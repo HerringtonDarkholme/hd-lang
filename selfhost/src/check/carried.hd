@@ -1,6 +1,5 @@
-## The types whose values the port carries: ones that hold no local
-## reference, function or trait value, so that no dependent result follows
-## from one, and whether a value of each copies (`ref.copy.structure`).
+## The types whose values the port carries: ones that hold no function or
+## trait value, and whether a value of each copies (`ref.copy.structure`).
 ##
 ## The Copy rule is `Ck::copies` (`crates/hd_check/src/moves.rs`): a value
 ## copies when each type it holds by value does. Every one it holds must be
@@ -25,15 +24,16 @@ pub struct Carried:
 # The deepest type the walk takes; Rust's `TYPE_DEPTH` is further.
 let DEPTH: u32 = 32
 
-# Whether `t` is solved, not deep, and names no function, opaque type or
-# local reference.
+# Whether `t` is solved, not deep, and names no function or opaque type.
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
-    if pool.has_infer(t) || pool.has_poison(t) || pool.has_assoc(t):
+    if pool.has_assoc(t):
+        return .Err("projection type")
+    if pool.has_poison(t):
+        return .Err("type in error")
+    if pool.has_infer(t):
         return .Err("open type")
-    if pool.has_opaque(t) || pool.has_fn(t):
-        return .Err("function or opaque type")
-    if pool.ref_slots(t) != 0:
-        return .Err("local reference type")
+    if pool.has_opaque(t):
+        return .Err("opaque type")
     if pool.depth(t) > DEPTH:
         return .Err("deep type")
     .Ok(())
@@ -107,18 +107,6 @@ impl Carried:
                 self.known[*s] = !moves.contains(s)
         .Ok(!moves.contains(&t))
 
-    ## [`Carried.check`] of `t`, or of a local reference to a type whose
-    ## values the port may otherwise not carry: its referent is not read
-    ## whole. A `&mut` does not copy (`ref.move`).
-    pub fn check_lent(&mut self, u: &mut Unit, t: u32) -> Result[bool, Refused]:
-        pool := &u.names.pool
-        let .Ref(inner, mutable, false) = pool.get(t) else:
-            return self.check(u, t)
-        closed(pool, inner)?
-        match pool.get(inner):
-            .TraitValue(_, _, _) => .Err("trait value")
-            _ => .Ok(!mutable)
-
     # Whether `t` copies by itself, if it is carried; `work` gets the types
     # it holds by value.
     fn step(&mut self, u: &mut Unit, t: u32, work: &mut List[u32]) -> Result[bool, Refused]:
@@ -130,12 +118,8 @@ impl Carried:
             .Never => .Ok(true)
             .Const(_) => .Ok(true)
             .Param(owner, index) => .Ok(u.param_copies(owner, index))
-            .Ref(inner, _, counted) =>
-                if !counted:
-                    return .Err("local reference type")
-                match pool.get(inner):
-                    .TraitValue(_, _, _) => .Err("trait value")
-                    _ => .Ok(true)
+            # A `&mut` does not copy (`ref.move`).
+            .Ref(_, mutable, counted) => .Ok(counted || !mutable)
             .Adt(id, args) =>
                 match id:
                     .Declared(def) => self.declared(u, def, args, work)
@@ -145,6 +129,11 @@ impl Carried:
                         work.extend(pool.list_items(args))
                         .Ok(true)
                     .Sum => .Err("union type")
+            .Fn(_, _, _, _, _, _) => .Ok(true)
+            # A closure copies when its captures do.
+            .Closure(_, _, _, _, captures, _) =>
+                work.extend(pool.list_items(captures))
+                .Ok(true)
             _ => .Err("type")
 
     fn declared(
@@ -154,8 +143,6 @@ impl Carried:
         args: u32,
         work: &mut List[u32],
     ) -> Result[bool, Refused]:
-        if def == u.names.known.suspend:
-            return .Err("suspension type")
         let .Some(item) = u.item(def) else:
             return .Err("type without a declaration")
         # No binding, field or argument takes a value of an auto-closing type
@@ -184,3 +171,53 @@ impl Carried:
         for m in &members:
             work.push(pool.subst_owner(*m, def, &types))
         .Ok(true)
+
+tests:
+    use pkg.check.alone.judge
+
+    it("moves a value whose type does not copy"):
+        judge(
+            [
+                (
+                    "ref.move.mut",
+                    "fn f(u: &User) -> i32:\n    a := u\n    look(a) + look(u)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.mut",
+                    "fn f(u: &mut User) -> void:\n    a := u\n    change(a)\n    change(u)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.reborrow.explicit",
+                    "fn f(u: &mut User) -> void:\n    a := &mut *u\n    change(a)\n    change(u)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reborrow.typed",
+                    "fn f(u: &mut User) -> void:\n    let a: &mut User = u\n    change(a)\n    change(u)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reborrow.excl",
+                    "fn f(u: &mut User) -> void:\n    let a: &mut User = u\n    change(u)\n    change(a)\n",
+                    "conflicting use of a borrowed place",
+                ),
+                ("ref.copy.structure", "fn f(v: User) -> i32:\n    take(v)\n    v.name\n", "taken"),
+                (
+                    "ref.copy.generic",
+                    "fn f[T](x: T) -> void:\n    take(x)\n    take(x)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.holds",
+                    "fn f[T](p: Pair[T, i32]) -> void:\n    take(p)\n    take(p)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.holds",
+                    "fn f(p: Pair[User, i32]) -> void:\n    take(p)\n    take(p)\n",
+                    "taken",
+                ),
+            ],
+        )
