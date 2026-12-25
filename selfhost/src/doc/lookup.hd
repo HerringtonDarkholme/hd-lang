@@ -1,0 +1,410 @@
+## `hd doc NAME` (`cli.doc.name`): one item, one module, or one standard
+## library entry, as Markdown (`crates/hd_doc/src/lookup.rs`,
+## `stdref.rs`).
+use pkg.doc.build.{module_markdown, render_in}
+use pkg.doc.exports.{Exports, Module, Package, exports, module_path, std_path}
+use pkg.doc.items.{ImplHead, Item, Section, items, reader}
+use pkg.doc.md.{Page, plain}
+use pkg.doc.text.{shown_name, summary}
+use pkg.resolve.src.Src
+use pkg.resolve.suggest.edit_distance
+
+## The most suggestions a missing NAME gets.
+pub let SUGGESTIONS: usize = 8
+
+## The names of `names` to suggest for `wanted`, as rustc's
+## `find_best_match_for_name` picks them: a name whose last segment holds
+## `wanted`'s, or is within `max(len, 3) / 3` edits of it. When some of
+## those sit under `wanted`'s parent (`Item.unit` in `pkg.Item.units`), only
+## those are kept. Then the nearest first, at most [`SUGGESTIONS`]. Cost:
+## one bounded edit distance per name, each over two final segments of at
+## most 64 bytes; longer segments match by substring only.
+pub fn rank(names: List[string], wanted: string) -> List[string]:
+    let last_of = fn(n: string) -> string:
+        match n.rsplit_once("."):
+            .Some((_, tail)) => tail.lower()
+            .None => n.lower()
+    last := last_of(wanted)
+    let parent: string? = .None
+    match wanted.rsplit_once("."):
+        .Some((p, _)) => parent = .Some(".$p.")
+        .None => pass
+    chars := last.chars().count()
+    limit := (if chars > 3: chars else: 3usize) / 3
+    # (outside the parent, not holding, distance, name)
+    let mut best: List[(usize, usize, usize, string)] = []
+    for name in &names:
+        candidate := last_of(*name)
+        holds := candidate.contains(last)
+        let distance: usize? = .None
+        if candidate.len() <= 64 && last.len() <= 64:
+            distance = edit_distance(last, candidate, limit)
+        if !holds && distance.is_none():
+            continue
+        outside := match &parent:
+            .Some(p) => if name.contains(p): 0usize else: 1usize
+            .None => 0usize
+        best.push((outside, if holds: 0usize else: 1usize, distance.unwrap_or(limit + 1), name.clone()))
+    best.sort()
+    best.dedup()
+    if best.len() > 0 && best[0]._0 == 0:
+        best = [for b in &best if b._0 == 0 => b.clone()]
+    if best.len() > SUGGESTIONS:
+        best = best.slice(0, SUGGESTIONS)
+    [for b in &best => b._3.clone()]
+
+## What `hd doc NAME` printed: the Markdown, or the names to suggest when
+## NAME names nothing documented (`cli.doc.name.missing`).
+pub enum Found:
+    Text(string)
+    Missing(List[string])
+
+# The section of item `item` on a module page, if it has one.
+fn item_section(page: &Page, item: string) -> string?:
+    for (name, range) in &page.sections:
+        if name == item:
+            return .Some(page.md.slice(range._0, range._1).trim_end() + "\n")
+    match page.hidden.get(&item):
+        .Some(hidden) => .Some(hidden.trim_end() + "\n")
+        .None => .None
+
+## What `hd doc NAME` prints for `name` in the package `p`
+## (`cli.doc.name.form`, `cli.doc.name.module`, `cli.doc.name.std`).
+pub fn lookup(p: &Package, name: string) -> Found:
+    ex := exports(p, false, fn(t): t)
+    if name == "std":
+        return std_page(ex, p, "")
+    match name.strip_prefix("std."):
+        .Some(rest) => return std_page(ex, p, rest)
+        .None => pass
+    let parts: List[string] = name.split(".").collect()
+    let found: (usize, string)? = .None
+    let k = parts.len()
+    while k >= 1 && found.is_none():
+        prefix := parts.slice(0, k).join(".")
+        for m in &p.modules:
+            if shown_name(m.path) == prefix && ex.published(module_path(p, m.path)):
+                found = .Some((k, m.path.clone()))
+                break
+        k -= 1
+    let .Some((k, path)) = found else:
+        let mut names: List[string] = []
+        for m in &p.modules:
+            if ex.published(module_path(p, m.path)):
+                names.push(shown_name(m.path))
+        return .Missing(rank(names, name))
+    full := module_path(p, path)
+    built := module_markdown(ex, p, full.clone(), false)
+    if k == parts.len():
+        return .Text(built.page.md.trim_end() + "\n")
+    item := parts.slice(k, parts.len()).join(".")
+    match item_section(&built.page, item):
+        .Some(text) => return .Text(text)
+        .None => pass
+    # A re-exported name prints the declaring item's section
+    # (`module.pub-use.identity`).
+    match ex.resolve_item(full.clone(), item):
+        .Some((at, local)) =>
+            if at != full && ex.source(at.clone()).is_some():
+                other := module_markdown(ex, p, at, false)
+                match item_section(&other.page, local):
+                    .Some(text) => return .Text(text)
+                    .None => pass
+        .None => pass
+    shown := shown_name(path)
+    let mut names: List[string] = [for (anchor, _) in &built.page.sections => "$shown.$anchor"]
+    for e in ex.items(full):
+        names.push("$shown.${e.public}")
+    .Missing(rank(names, item))
+
+# The module `path` (`std.text`) of `Package.std`.
+fn std_module(p: &Package, path: string) -> Module?:
+    let short = path.strip_prefix("std.")?
+    for m in &p.std:
+        if m.path == short:
+            return .Some(m.clone())
+    .None
+
+# The module's items, as `hd doc` documents them.
+fn read_std(m: &Module) -> List[Item]:
+    items(&reader(Src::new(0, m.text.to_utf8()), false), false, true)
+
+# The sections of a module: each item and each member.
+fn sections(list: &List[Item]) -> List[Section]:
+    let mut out: List[Section] = []
+    for it in list:
+        out.push(it.section.clone())
+        for m in &it.members:
+            out.push(m.clone())
+    out
+
+# The sections `item` names: `name` or `Type.name`, or else, with no such
+# section, the members called `name` of any type.
+fn named(list: &List[Item], item: string) -> List[Section]:
+    all := sections(list)
+    exact := [for s in &all if s.anchor == item => s.clone()]
+    if exact.len() > 0 || item.contains("."):
+        return exact
+    tail := ".$item"
+    [for s in &all if s.anchor.ends_with(tail) => s.clone()]
+
+# Where `item` of module `m` is documented: the items of `m` when it
+# declares the head name, else, through its `pub use`, those of the
+# declaring module, with the item's name there.
+fn std_home(ex: *mut Exports, p: &Package, m: &Module, item: string) -> (List[Item], string):
+    own := read_std(m)
+    for s in sections(&own):
+        if s.anchor == item:
+            return (own, item)
+    match ex.resolve_item(std_path(m.path), item):
+        .Some((at, local)) =>
+            match std_module(p, at):
+                .Some(d) => return (read_std(&d), local)
+                .None => pass
+        .None => pass
+    (own, item)
+
+## The page of `std.MODULE.ITEM` (`cli.doc.name.std.output`), where `rest`
+## is `MODULE.ITEM`, ITEM is `name` or `Type.name`, and a `MODULE` alone
+## gives the module's whole page.
+fn std_page(ex: *mut Exports, p: &Package, rest: string) -> Found:
+    let parts: List[string] = if rest == "": [] else: rest.split(".").collect()
+    let found: (usize, Module)? = .None
+    let k = parts.len()
+    while k >= 1 && found.is_none():
+        match std_module(p, "std.${parts.slice(0, k).join(".")}"):
+            .Some(m) => found = .Some((k, m))
+            .None => pass
+        k -= 1
+    let .Some((k, m)) = found else:
+        names := [for m in &p.std => "std.${m.path}"]
+        return .Missing(rank(names, if rest == "": "std" else: "std.$rest"))
+    shown := "std.${m.path}"
+    if k == parts.len():
+        built := module_markdown(ex, p, std_path(m.path), true)
+        return .Text(built.page.md.trim_end() + "\n")
+    item := parts.slice(k, parts.len()).join(".")
+    let (list, local) = std_home(ex, p, &m, item)
+    section_list := named(&list, local)
+    if section_list.len() == 0:
+        own := sections(&read_std(&m))
+        let mut names: List[string] = [for s in &own => "$shown.${s.anchor}"]
+        for e in ex.items(std_path(m.path)):
+            names.push("$shown.${e.public}")
+        return .Missing(rank(names, "$shown.$item"))
+    let mut out = ""
+    for i in 0..section_list.len():
+        s := &section_list[i]
+        if i > 0:
+            out += "\n"
+        out += "```hd\n"
+        for note in &s.annotations:
+            out += note.text + "\n"
+        out += s.signature.text + "\n```\n\n"
+        sum := render_in(ex, shown, summary(s.doc.clone()))
+        if sum != "":
+            out += "$sum\n\n"
+    .Text(out)
+
+LIB := """## Tools for the shop.
+
+pub use pkg.{text}
+
+@@ A cart's line.
+@derive(Eq)
+pub struct Line:
+    @@ The product.
+    pub name: string
+    price: i32
+
+@@ Shows a line.
+pub trait Show:
+    @@ The text.
+    fn show(self) -> string
+
+impl Show for Line:
+    fn show(self) -> string:
+        self.name
+
+impl Line:
+    @@ Makes a line.
+    @@
+    @@ ```hd
+    @@ use pkg.{Line}
+    @@
+    @@ l := Line.new("tea")
+    @@ ```
+    pub fn new(name: string) -> Line:
+        Line { name: name, price: 0 }
+
+    fn secret(self) -> i32: self.price
+
+@@ Adds the prices
+@@ of a cart. Then rounds.
+@@
+@@ ```hd
+@@ use pkg.{total}
+@@
+@@ x := total(1)  # error: type-mismatch
+@@ ```
+pub fn total(
+    prices: List[i32],
+) -> i32:
+    let sum = +0
+    for price in prices:
+        sum = sum + price
+    sum
+
+pub type Price = i32
+
+fn helper() -> i32: 1
+""".replace("@@", "##")
+
+TEXT := """## Text helpers.
+
+@@ Turns a title into a slug.
+pub fn slugify(title: string) -> string:
+    title
+""".replace("@@", "##")
+
+STD_TEXT := """## Text.
+
+pub struct Split:
+    n: i32
+
+impl string:
+    @@ Iterates the pieces between each occurrence of `separator`, in order.
+    @@
+    @@ See [`std.text.Split`].
+    pub fn split(self, separator: string) -> Split:
+        Split { n: 0 }
+
+    @@ Adds `fill` characters at the start.
+    pub fn pad_start(self, width: usize, fill: char = ' ') -> string:
+        self
+
+@@ Escapes.
+pub fn process_escapes(text: string) -> string: text
+""".replace("@@", "##")
+
+fn shop(private: bool) -> Package:
+    let mut impls: Map[(string, string), List[ImplHead]] = {}
+    impls[("shop", "Line")] = [
+        ImplHead {
+            module: "shop",
+            trait_module: "shop",
+            trait_name: "Show",
+            trait_path: "pkg.Show",
+            args: "",
+            self_ty: "Line",
+            derived: false,
+        },
+        ImplHead {
+            module: "shop",
+            trait_module: "std.cmp",
+            trait_name: "Eq",
+            trait_path: "std.cmp.Eq",
+            args: "",
+            self_ty: "Line",
+            derived: true,
+        },
+    ]
+    Package {
+        name: "shop",
+        root: "shop",
+        modules: [Module { path: "text", text: TEXT }, Module { path: "", text: LIB }],
+        doc_pages: ["shop", "shop.text"],
+        private,
+        std: [Module { path: "text", text: STD_TEXT }],
+        impls,
+    }
+
+fn printed(private: bool, name: string) -> string:
+    match lookup(&shop(private), name):
+        .Text(t) => t
+        .Missing(names) => "missing: ${names.join(",")}"
+
+tests:
+    it("prints one item's section"):
+        assert_equal(
+            printed(false, "text.slugify"),
+            "## `slugify`\n\n```hd\npub fn slugify(title: string) -> string\n```\n\nTurns a title into a slug.\n",
+        )
+        line := printed(false, "pkg.Line")
+        assert(line.starts_with("## `Line`\n"), reason=line)
+        assert(line.contains("### `Line.new`\n\n```hd\n"), reason=line)
+        assert(!line.contains("## `Show`"), reason=line)
+        new := printed(false, "pkg.Line.new")
+        assert(new.starts_with("### `Line.new`\n\n```hd\npub fn new("), reason=new)
+        assert(new.contains("Makes a line."), reason=new)
+        assert(!new.contains("## `Show`") && !new.contains("<a id"), reason=new)
+
+    it("prints a whole module page"):
+        pkg := printed(false, "pkg")
+        assert(pkg.starts_with("# Module `pkg`\n\nTools for the shop.\n\n"), reason=pkg)
+        assert(pkg.ends_with("\n") && !pkg.ends_with("\n\n"), reason=pkg)
+        want := [
+            "## `Line`\n\n```hd\npub struct Line:\n    pub name: string\n    # private fields omitted\n```\n\nA cart's line.\n\n",
+            "### `Line.name`\n\n```hd\npub name: string\n```\n\nThe product.\n\n",
+            "### `Line.new`\n\n```hd\npub fn new(name: string) -> Line\n```\n\nMakes a line.\n\n```hd\nuse pkg.{Line}\n\nl := Line.new(\"tea\")\n```\n\n",
+            "- `impl Show for Line`\n- `impl Eq for Line` (derived)\n\n",
+            "## `Show`\n\n```hd\npub trait Show:\n    fn show(self) -> string\n```\n",
+            "```hd\npub type Price = i32\n```\n",
+            "```hd\npub fn total(\n    prices: List[i32],\n) -> i32\n```\n\nAdds the prices\nof a cart. Then rounds.\n\nDoes not compile (type-mismatch):\n```hd\nuse pkg.{total}\n\nx := total(1)  # error: type-mismatch\n```\n\n",
+            "## Modules\n\n- `text`: Text helpers.\n",
+        ]
+        let at: usize = 0
+        for w in &want:
+            let .Some(found) = pkg.slice(at, pkg.len()).find(*w) else:
+                panic("missing after $at: $w in\n$pkg")
+            at += found + w.len()
+        assert(!pkg.contains("fn helper") && !pkg.contains("secret") && !pkg.contains("sum + price"), reason=pkg)
+        assert(!pkg.contains("`impl Line`"), reason=pkg)
+        # Kind groups order the page: structs, traits, type aliases, functions.
+        assert(pkg.find("## `Show`").unwrap() < pkg.find("## `Price`").unwrap())
+        assert(pkg.find("## `Price`").unwrap() < pkg.find("## `total`").unwrap())
+
+    it("shows private items and members with private"):
+        pkg := printed(true, "pkg")
+        assert(pkg.contains("## `helper`\n\n```hd\nfn helper() -> i32\n```\n"), reason=pkg)
+        assert(pkg.contains("    price: i32\n```"), reason=pkg)
+        assert(pkg.contains("### `Line.secret`\n\n```hd\n"), reason=pkg)
+        assert(!pkg.contains("private fields omitted"), reason=pkg)
+
+    it("hides private items without private"):
+        assert(!printed(false, "pkg.helper").contains("pkg.helper"))
+        assert_equal(printed(false, "pkg.tota"), "missing: pkg.total")
+        assert(printed(true, "pkg.helper").starts_with("## `helper`\n"))
+        assert(printed(false, "pkg.Line.secret").starts_with("missing"))
+        assert(printed(true, "pkg.Line.secret").starts_with("### `Line.secret`"))
+
+    it("suggests in each space"):
+        assert_equal(printed(false, "txt"), "missing: text")
+        assert_equal(printed(false, "shop"), "missing: ")
+        assert_equal(printed(false, "text.slug"), "missing: text.slugify")
+        std_items := printed(false, "std.text.splt")
+        assert(std_items.starts_with("missing: std.text."), reason=std_items)
+        assert(printed(false, "std.tex").contains("std.text"))
+
+    it("prints a std entry through the module that declares the impl"):
+        split := printed(false, "std.text.split")
+        assert(
+            split.starts_with("```hd\npub fn split(self, separator: string) -> Split\n```\n\nIterates the pieces between each occurrence of `separator`, in order.\n\n"),
+            reason=split,
+        )
+        assert(!split.contains("]("))
+        assert_equal(split, printed(false, "std.text.string.split"))
+        pad := printed(false, "std.text.pad_start")
+        assert(pad.contains("Adds `fill` characters at the start"), reason=pad)
+        assert(pad.contains("fill: char = ' '"), reason=pad)
+
+    it("prints a std module page"):
+        page := printed(false, "std.text")
+        assert(page.starts_with("# Module `std.text`\n"), reason=page)
+        assert(page.contains("## `process_escapes`"), reason=page)
+        assert(page.contains("### `string.split`\n\n```hd\n"), reason=page)
+        assert_equal(printed(false, "std.text.process_escapes").split("```hd").count(), 2)
+
+    it("ranks a suggestion by nearness"):
+        assert_equal(rank(["a.total", "a.sum", "b.totals"], "a.totl"), ["a.total"])
+        assert_equal(rank(["total", "sum", "totals"], "tota"), ["total", "totals"])

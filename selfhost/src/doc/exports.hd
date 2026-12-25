@@ -1,0 +1,430 @@
+## The re-export index (`cli.doc.reexport.link`, `module.pub-use.identity`),
+## as `crates/hd_doc/src/exports.rs`: each module's `pub use` names, read
+## once per command through `pkg.resolve.uses.use_decls`, and the
+## declaration a public name reaches. Item lookup, links and module pages
+## all follow it, so a module's names are its own declarations and its
+## re-exports, never its child modules' items. rustdoc inlines a `pub use`
+## of a private item and links to the others; hd chooses one public home
+## per hidden declaration so additional aliases can link to it too.
+use std.collections.{Deque, Set}
+use pkg.doc.items.{ImplHead, Item, Lifecycle, Reader, declared, items, reader}
+use pkg.doc.md.badge_of
+use pkg.doc.text.{module_doc_text, shown_name, summary}
+use pkg.resolve.src.Src
+use pkg.resolve.uses.{ROOT_OK, UseRoots, use_decls}
+
+# The value under `key`, cloned.
+fn get_of[K < Eq & Hash, V < Clone](map: &Map[K, V], key: &K) -> V?:
+    match map.get(key):
+        .Some(v) => .Some(v.clone())
+        .None => .None
+
+## One documented module: its path below its package (empty for the root
+## module `src/lib.hd`) and its text.
+pub struct Module:
+    pub path: string
+    pub text: string
+
+## What `hd doc` documents (`hd_doc::Package`), without the unit
+## interfaces: the trait implementations a type has come in `impls`.
+pub struct Package:
+    ## The package's name, as its manifest gives it.
+    pub name: string
+    ## Its module root, the first segment of its module paths.
+    pub root: string
+    pub modules: List[Module]
+    ## Full module paths visible to external importers, from the checker.
+    pub doc_pages: List[string]
+    ## `--private`: the private items and members too.
+    pub private: bool = false
+    ## The package's dependencies: each key after `dep.` and the root
+    ## module of its package.
+    pub deps: List[(string, string)] = []
+    ## The standard library's modules, `text` for `std.text`.
+    pub std: List[Module] = []
+    ## The trait implementations of each type, by (module path, type name),
+    ## as `impls::impl_lines` reads them from the unit interfaces.
+    pub impls: Map[(string, string), List[ImplHead]] = {}
+
+## A module's full path: the package's `root` for the root module.
+pub fn module_path(p: &Package, path: string) -> string:
+    if path == "":
+        p.root.clone()
+    else:
+        "${p.root}.$path"
+
+## The full path of a module of `Package.std`; `mod` is std's root.
+pub fn std_path(path: string) -> string:
+    if path == "mod": "std" else: "std.$path"
+
+## One public re-export: its public name, the module it names and the
+## name there as written.
+pub struct Export:
+    pub public: string
+    pub module: string
+    pub name: string
+
+## One module's declared names, its re-exports in source order, and each
+## public name's index.
+pub struct Facts:
+    pub declared: Set[string]
+    pub exports: List[Export]
+    pub by_name: Map[string, usize]
+
+## What a module's own source says about its items, for the rows that
+## re-export them.
+pub struct Descriptions:
+    pub module: string
+    pub module_marks: List[Lifecycle]
+    ## Each item's badge and summary.
+    pub summaries: Map[string, (string, string)]
+    pub marks: Map[string, List[Lifecycle]]
+
+## A re-export row: public name, declaring module, name there, and whether
+## this command holds the declaring source.
+pub struct Reexport:
+    pub public: string
+    pub module: string
+    pub name: string
+    pub found: bool
+
+## The items of a hidden module, for the entries a page inlines.
+pub struct Inlined:
+    pub items: List[Item]
+    pub index: Map[string, usize]
+
+## The modules of one command by full path, and the facts read from each
+## so far.
+pub struct Exports:
+    pages: Set[string]
+    root: string
+    private: bool
+    deps: List[(string, string)]
+    keys: Map[string, string]
+    texts: Map[string, string]
+    homes: Map[(string, string), (string, string)]
+    readers: Map[string, *Reader]
+    facts: Map[string, *Facts]
+    resolved: Map[(string, string), (string, string)?]
+    descriptions: Map[string, *Descriptions]
+    public_names: Map[(string, string), string]
+    inline: Map[string, *Inlined]
+    ## The documentation of an item with its `@include` lines expanded
+    ## (`cli.doc.include.readers`), for packages and std alike.
+    expand: fn(string) -> string
+
+## The index of `p`, with the homes of hidden declarations chosen unless
+## `browse` (`cli.doc.reexport.inline`).
+pub fn exports(p: &Package, browse: bool, expand: fn(string) -> string) -> *mut Exports:
+    let mut texts: Map[string, string] = {}
+    for m in &p.modules:
+        texts[module_path(p, m.path)] = m.text.clone()
+    for m in &p.std:
+        texts[std_path(m.path)] = m.text.clone()
+    let mut keys: Map[string, string] = {}
+    for (k, r) in &p.deps:
+        keys[r.clone()] = k.clone()
+    let mut ex = Exports {
+        pages: Set::new(),
+        root: p.root.clone(),
+        private: p.private,
+        deps: p.deps.clone(),
+        keys,
+        texts,
+        homes: {},
+        readers: {},
+        facts: {},
+        resolved: {},
+        descriptions: {},
+        public_names: {},
+        inline: {},
+        expand,
+    }
+    ex.publish(p, browse)
+    box(ex)
+
+impl Exports:
+    ## Only the checker decides which modules external importers can name.
+    fn publish(&mut self, p: &Package, browse: bool) -> void:
+        if p.private:
+            for m in &p.modules:
+                self.pages.insert(module_path(p, m.path))
+            return
+        for m in &p.doc_pages:
+            first := match m.split(".").next():
+                .Some(f) => f
+                .None => ""
+            if m != "std" && first == p.root && self.texts.contains_key(m):
+                self.pages.insert(m.clone())
+        if !browse:
+            self.choose_homes(p.root.clone())
+
+    ## Orders already published pages for `cli.doc.reexport.inline`. Starts
+    ## at the root even for std, whose root provides order but has no page.
+    ## Cost: one visit per public export plus the path bytes.
+    fn choose_homes(&mut self, root: string) -> void:
+        prefix := "$root."
+        let mut pending: Deque[string] = Deque::new()
+        pending.push_back(root)
+        let mut seen: Set[string] = Set::new()
+        while !pending.is_empty():
+            let .Some(module) = pending.pop_front() else:
+                break
+            if !seen.insert(module.clone()):
+                continue
+            match self.facts(module.clone()):
+                .Some(facts) =>
+                    for e in &facts.exports:
+                        if e.module == module:
+                            child := "${e.module}.${e.name}"
+                            if self.published(child):
+                                pending.push_back(child)
+                .None => pass
+            if !self.published(module):
+                continue
+            for r in self.items(module.clone()):
+                if r.found && r.module.starts_with(prefix) && !self.published(r.module):
+                    key := (r.module.clone(), r.name.clone())
+                    if !self.homes.contains_key(&key):
+                        self.homes[key] = (module.clone(), r.public.clone())
+
+    pub fn published(&self, module: string) -> bool:
+        self.pages.contains(&module)
+
+    pub fn home(&self, module: string, name: string) -> (string, string)?:
+        get_of(&self.homes, &(module, name))
+
+    pub fn source(&self, module: string) -> string?:
+        get_of(&self.texts, &module)
+
+    ## The reader of a module's source, parsed at its first use.
+    pub fn reader_of(&mut self, module: string) -> (*Reader)?:
+        match self.readers.get(&module).copied():
+            .Some(r) => return .Some(r)
+            .None => pass
+        text := get_of(&self.texts, &module)?
+        r := box(reader(Src::new(0, text.to_utf8()), false))
+        self.readers[module] = r
+        .Some(r)
+
+    ## A documentation text with its `@include` lines expanded.
+    pub fn expand_doc(&self, text: string) -> string:
+        (self.expand)(text)
+
+    ## The `hd doc` name of a module (`cli.doc.name.form`): `pkg` for the
+    ## root, `dep.KEY` for a dependency's.
+    pub fn argument(&self, module: string) -> string:
+        let (root, tail) = match module.split_once("."):
+            .Some((r, t)) => (r, t)
+            .None => (module, "")
+        if root == "std":
+            return module
+        key := get_of(&self.keys, &root)
+        if root == self.root && key.is_none():
+            return shown_name(tail)
+        match key:
+            .Some(k) => return "dep.$k${module.slice(root.len(), module.len())}"
+            .None => pass
+        module
+
+    ## A documentation name as the command line takes it
+    ## (`markup::plain`'s resolver).
+    pub fn source_name(&mut self, module: string, name: string) -> string?:
+        if name.starts_with("std.") || name.starts_with("dep."):
+            return .Some(name)
+        match name.strip_prefix("pkg."):
+            .Some(tail) => return .Some("${self.argument(self.root.clone())}.$tail")
+            .None => pass
+        let head = match name.split(".").next():
+            .Some(h) => h
+            .None => return .None
+        let (m, n) = self.resolve(module.clone(), head)?
+        match get_of(&self.public_names, &(m, n)):
+            .Some(path) => return .Some(path + name.slice(head.len(), name.len()))
+            .None => pass
+        .Some("${self.argument(module)}.$name")
+
+    ## Prefers the path used to enter a re-exported type for its own links.
+    pub fn remember(&mut self, source: string, local: string, public: string) -> void:
+        self.public_names[(source, local)] = public
+
+    ## The facts of `module`, parsed at its first use; `.None` without its
+    ## source, as for a dependency's module.
+    pub fn facts(&mut self, module: string) -> (*Facts)?:
+        match self.facts.get(&module).copied():
+            .Some(f) => return .Some(f)
+            .None => pass
+        r := self.reader_of(module.clone())?
+        let std = module == "std" || module.starts_with("std.")
+        pkg := if std: "std" else: self.root.clone()
+        roots := UseRoots { pkg: pkg.clone(), base: module.clone(), floor: pkg, deps: self.deps.clone() }
+        let mut exports: List[Export] = []
+        for u in use_decls(&r.src, &roots):
+            if !u.public || u.root_error != ROOT_OK:
+                continue
+            let mut path = u.path.clone()
+            let mut names: List[(string, string?)] = []
+            match &u.group:
+                .Some(group) =>
+                    for n in group:
+                        names.push((n.name.clone(), n.alias.clone()))
+                .None =>
+                    last := match path.pop():
+                        .Some(l) => l
+                        .None => ""
+                    names.push((last, u.alias.clone()))
+            from := path.join(".")
+            for (name, alias) in names:
+                exports.push(Export { public: alias.unwrap_or(name.clone()), module: from.clone(), name })
+        let mut by_name: Map[string, usize] = {}
+        for i in 0..exports.len():
+            by_name[exports[i].public.clone()] = i
+        let mut declared_names: Set[string] = Set::new()
+        for d in declared(&*r):
+            declared_names.insert(d.name)
+        facts := box(Facts { declared: declared_names, exports, by_name })
+        self.facts[module] = facts
+        .Some(facts)
+
+    ## The (module, name) of the item `name` of `module` reaches: one
+    ## `module` declares, or else what its `pub use` names, followed
+    ## module by module. A worklist with a visited set, so a chain ends at
+    ## its declaration and a loop (`module.pub-use.chain.loop`) at `.None`,
+    ## after at most as many steps as there are re-exports. A module is no
+    ## item. The aliases a walk crossed share its answer, so all lookups
+    ## together walk each alias edge at most once.
+    pub fn resolve(&mut self, module: string, name: string) -> (string, string)?:
+        let mut at = (module, name)
+        let mut seen: List[(string, string)] = []
+        let mut marked: Set[(string, string)] = Set::new()
+        let mut target: (string, string)? = .None
+        while true:
+            match get_of(&self.resolved, &at):
+                .Some(hit) =>
+                    target = hit
+                    break
+                .None => pass
+            let .Some(facts) = self.facts(at._0.clone()) else:
+                break
+            if facts.declared.contains(&at._1):
+                target = .Some(at.clone())
+                break
+            if self.texts.contains_key(&"${at._0}.${at._1}"):
+                break
+            let .Some(index) = facts.by_name.get(&at._1).copied() else:
+                break
+            e := &facts.exports[index]
+            if !marked.insert(at.clone()):
+                break
+            seen.push(at.clone())
+            at = (e.module.clone(), e.name.clone())
+        for alias in seen:
+            self.resolved[alias] = target.clone()
+        target
+
+    ## [`Exports.resolve`] for `name` or `Type.name`: the declaring module,
+    ## and the item's name there.
+    pub fn resolve_item(&mut self, module: string, item: string) -> (string, string)?:
+        match item.split_once("."):
+            .Some((head, t)) =>
+                let (m, name) = self.resolve(module, head)?
+                .Some((m, "$name.$t"))
+            .None => self.resolve(module, item)
+
+    ## The child modules `module` re-exports as modules, with their
+    ## summary and marks: public name, path, summary, marks.
+    pub fn modules(&mut self, module: string) -> List[(string, string, string, List[Lifecycle])]:
+        let mut out: List[(string, string, string, List[Lifecycle])] = []
+        let .Some(facts) = self.facts(module.clone()) else:
+            return out
+        for e in &facts.exports:
+            if e.module != module:
+                continue
+            path := "${e.module}.${e.name}"
+            match self.describe(path.clone()):
+                .Some(d) => out.push((e.public.clone(), path, d.module.clone(), d.module_marks.clone()))
+                .None => pass
+        out
+
+    ## The items `module` re-exports, in source order: each public name
+    ## with the declaring (module, name), or, with `found` false, as
+    ## written when this command lacks the declaring source (a
+    ## dependency's).
+    pub fn items(&mut self, module: string) -> List[Reexport]:
+        let mut out: List[Reexport] = []
+        let .Some(facts) = self.facts(module) else:
+            return out
+        for e in &facts.exports:
+            match self.resolve(e.module.clone(), e.name.clone()):
+                .Some((m, n)) => out.push(Reexport { public: e.public.clone(), module: m, name: n, found: true })
+                .None =>
+                    if !self.texts.contains_key(&e.module):
+                        out.push(Reexport { public: e.public.clone(), module: e.module.clone(), name: e.name.clone(), found: false })
+        out
+
+    ## The child modules of `module` that have a source here, as full
+    ## paths.
+    pub fn children(&mut self, module: string) -> List[string]:
+        let mut out: List[string] = []
+        let .Some(facts) = self.facts(module.clone()) else:
+            return out
+        for e in &facts.exports:
+            if e.module == module:
+                child := "${e.module}.${e.name}"
+                if self.texts.contains_key(&child):
+                    out.push(child)
+        out
+
+    ## The descriptions of `module`: its source's items indexed once.
+    pub fn describe(&mut self, module: string) -> (*Descriptions)?:
+        match self.descriptions.get(&module).copied():
+            .Some(d) => return .Some(d)
+            .None => pass
+        r := self.reader_of(module.clone())?
+        let std = module == "std" || module.starts_with("std.")
+        let mut found = items(&*r, false, std)
+        doc := module_doc_text(r.src.text, &r.src.parse.tokens)
+        let mut d = Descriptions {
+            module: summary((self.expand)(doc)),
+            module_marks: r.marks(0),
+            summaries: {},
+            marks: {},
+        }
+        for it in &mut found:
+            s := &it.section
+            if s.marks.len() > 0:
+                d.marks[s.anchor.clone()] = s.marks.clone()
+            d.summaries[s.anchor.clone()] = (badge_of(s.signature.text), summary((self.expand)(s.doc.clone())))
+        boxed := box(d)
+        self.descriptions[module] = boxed
+        .Some(boxed)
+
+    ## The badge and summary of item `name` of `module`.
+    pub fn summary_of(&mut self, module: string, name: string) -> (string, string)?:
+        d := self.describe(module)?
+        get_of(&d.summaries, &name)
+
+    ## The lifecycle marks of item `name` of `module`.
+    pub fn marks_of(&mut self, module: string, name: string) -> List[Lifecycle]:
+        match self.describe(module):
+            .Some(d) => get_of(&d.marks, &name).unwrap_or([])
+            .None => []
+
+    ## The item `name` of a module whose page does not exist, copied for a
+    ## page that publishes it (`cli.doc.reexport.inline`). Each hidden
+    ## source is parsed once.
+    pub fn inline_item(&mut self, module: string, name: string) -> Item?:
+        let cached = get_of(&self.inline, &module)
+        let table = match cached:
+            .Some(t) => t
+            .None =>
+                r := self.reader_of(module.clone())?
+                found := items(&*r, false, self.root == "std")
+                let mut index: Map[string, usize] = {}
+                for i in 0..found.len():
+                    index[found[i].section.anchor.clone()] = i
+                t := box(Inlined { items: found, index })
+                self.inline[module.clone()] = t
+                t
+        i := table.index.get(&name).copied()?
+        .Some(table.items[i].clone())

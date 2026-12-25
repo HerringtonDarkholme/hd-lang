@@ -249,6 +249,12 @@ pub fn adds_bounds(head: string, decl: string) -> bool:
 ## section for an `impl` on a built-in type, as `impl string`, is a
 ## `builtin` (`cli.doc.item-page`).
 pub fn kind_of(signature: string) -> string:
+    b := badge_of(signature)
+    if b == "item": "let" else: b
+
+## An item's badge: its group, or `item` when its signature names no
+## declaration keyword (`kind_of`'s second value).
+pub fn badge_of(signature: string) -> string:
     if signature.starts_with("impl"):
         return "builtin"
     let mut word = ""
@@ -265,7 +271,7 @@ pub fn kind_of(signature: string) -> string:
     for w in &words:
         if *w == "struct" || *w == "enum" || *w == "type" || *w == "trait" || *w == "fn" || *w == "let":
             return w.clone()
-    "let"
+    "item"
 
 ## What a Markdown page is built against: how a documentation text turns
 ## into Markdown (links resolved, as `Cx::both`).
@@ -342,14 +348,16 @@ pub fn module_page(
     module_marks: &List[Lifecycle],
     entries: &List[Item],
     impls: &List[List[ImplHead]],
-    cx: &Cx,
+    top: &Cx,
+    cxs: &List[Cx],
 ) -> Page:
     let mut page = Page {}
     page.md += "# Module `$argument`\n\n"
-    page.marks(module_marks, cx)
-    page.text((cx.render)(with_examples(module_doc)))
+    page.marks(module_marks, top)
+    page.text((top.render)(with_examples(module_doc)))
     for n in 0..entries.len():
         it := &entries[n]
+        cx := &cxs[n]
         start := page.section(2, &it.section, cx)
         let block: usize? = .None
         for member in &it.members:
@@ -425,7 +433,7 @@ tests:
                 derived: true,
             },
         )
-        page := module_page("pkg", "Tools for the shop.", &[], &found, &impls, &Cx { render: fn(s): s })
+        page := module_page("pkg", "Tools for the shop.", &[], &found, &impls, &Cx { render: fn(s): s }, &[Cx { render: fn(s): s }, Cx { render: fn(s): s }])
         want := [
             "# Module `pkg`\n\nTools for the shop.\n\n",
             "## `Line`\n\n```hd\npub struct Line:\n    pub name: string\n    # private fields omitted\n```\n\nA cart's line.\n\n",
