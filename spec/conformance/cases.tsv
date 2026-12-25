@@ -9726,3 +9726,4 @@ lang/grammar/declarations/a-receiver-is-the-first-parameter.hd	type	reject	lang/
 lang/control-flow/match-expressions/data-patterns/a-struct-pattern-of-another-type.hd	type	reject	lang/06-control-flow.md#r-flow.match.data.nominal
 lang/types/generics/too-many-arguments-of-a-std-trait-without-parameters.hd	type	reject	lang/04-type-system.md#r-types.generic.too-long
 lang/types/least-common-type/several-plain-values-before-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
+lang/references/generic-locality/a-closure-for-any-bare-parameter-reads-a-local-reference.hd	runtime	accept	lang/13-values-and-references.md#r-ref.generic.outlives.argument
