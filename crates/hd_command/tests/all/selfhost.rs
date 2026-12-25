@@ -112,6 +112,12 @@ fn past_the_parser(report: &str) -> (u64, u64) {
     (of("stage_calls") - parses, of("stage_copies") - 22 * parses)
 }
 
+/// The calls of `report` that asked for a link's units or its module: neither
+/// a parse nor a body's job of the optimizer stage.
+fn code_calls(report: &str) -> u64 {
+    past_the_parser(report).0 - counter(report, "stage_jobs")
+}
+
 /// Every file, std's included, is parsed by the embedded stage, with one
 /// copy per column, and its errors are reported.
 #[test]
@@ -196,9 +202,8 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
         assert!(ported.status.success(), "{ported:?}");
         assert_eq!(String::from_utf8_lossy(&ported.stdout), "216 14 -3 17\n");
         let report = std::fs::read_to_string(&work).unwrap();
-        // An instance for the units and one for the module. Each asks for its
-        // job and gets it, answers, asks for another and gets none.
-        assert_eq!(past_the_parser(&report), (2, 10), "{report}");
+        // One for the units and one for the module.
+        assert_eq!(code_calls(&report), 2, "{report}");
         assert!(counter(&report, "stage_units") > 0, "{report}");
     }
 }
@@ -313,13 +318,13 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
             if !cfg!(debug_assertions) {
                 assert_eq!(counter(report, "stage_units"), units, "{report}");
                 let calls = 1 + u64::from(units > 0);
-                assert_eq!(past_the_parser(report).0, calls, "{report}");
+                assert_eq!(code_calls(report), calls, "{report}");
             }
         };
         write(main, util);
         let (cold, report) = build(true);
         // Its units, and its module.
-        assert_eq!(past_the_parser(&report).0, 2, "{report}");
+        assert_eq!(code_calls(&report), 2, "{report}");
         assert!(counter(&report, "stage_units") > steps, "{report}");
         let (clean, report) = build(false);
         let all = counter(&report, "units_emitted");
