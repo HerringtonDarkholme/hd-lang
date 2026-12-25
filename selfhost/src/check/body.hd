@@ -22,6 +22,7 @@
 use std.mem.replace
 use std.collections.Set
 use pkg.check.args.{Formals, arguments}
+use pkg.check.comprehend.{comprehension, prepared}
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
 use pkg.check.facts.check_facts
@@ -1943,6 +1944,8 @@ impl Ck:
             return self.tuple_expr(n, want)
         if kind == LIST_EXPR || kind == MAP_EXPR:
             return self.builder_expr(n, kind == MAP_EXPR, want)
+        if kind == COMPREHENSION_EXPR:
+            return comprehension(self, n, want)
         if kind == CONTEXT_EXPR:
             return context_expr(self, n, want)
         if kind == CLOSURE_EXPR || kind == BLOCK:
@@ -3028,51 +3031,13 @@ impl Ck:
     # literal of another collection, are left to Rust hd. Cost: one check
     # and one call an item.
     pub fn builder_expr(&mut self, n: usize, map: bool, want: u32?) -> Result[Value, Declined]:
-        known := &self.names.known
-        let (of, trait_) = if map:
-            (known.map, known.from_map_literal)
-        else:
-            (known.list, known.from_list_literal)
         arity := if map: 2usize else: 1usize
-        choice := self.builder_choice(map)?
-        # An optional expects its payload, and another value's join nothing.
-        let target: u32? = .None
-        match want:
-            .Some(w) if !self.joins.contains_key(&w) =>
-                let at = self.shallow(w)
-                while true:
-                    let .Some(inner) = self.option_arg(at) else:
-                        break
-                    at = self.shallow(inner)
-                target = .Some(at)
-            _ => pass
-        let mut targs: List[u32] = []
-        match target:
-            .Some(t) if t != NEVER && t != VOID && !self.is_open(t) =>
-                match self.nominal(t):
-                    .Some((def, args)) if def == of => targs = self.names.pool.list_items(args)
-                    _ => return .Err("literal of another collection")
-            _ => pass
-        if targs.is_empty():
-            while targs.len() < arity:
-                targs.push(self.infer.fresh(&mut self.names.pool, GENERAL))
-        ty := self.applied(of, self.names.pool.list(&targs))
-        if map:
-            # The bounds of the implementation's parameters
-            # (`expr.map.builder`).
-            match self.m.u.item(choice._1):
-                .Some(block) =>
-                    owed := self.owed.len()
-                    self.owe(&block.generics, block.def, &targs)
-                    self.owed_by_call(owed)
-                .None => return .Err("literal of another collection")
+        built := prepared(self, n, map, want)?
         kids := self.parts(n)
         syn := self.syn(n)
         count := self.b.const_value(u32(USIZE), u64(kids.len()))
-        l := self.b.local(ty, self.names.sym("\$ref"), L_ASSIGNED, syn)
-        made := self.builder_call("literal_with_capacity", trait_, ty, &targs, choice, [count], syn)
-        self.b.set(l, made, syn)
-        sites := [for t in &targs => self.join_target(.Some(*t))]
+        built.start(self, count, syn)
+        sites := [for t in &built.targs => self.join_target(.Some(*t))]
         let mut items: List[List[u32]] = []
         for k in &kids:
             kind := self.src.kind(*k)
@@ -3089,17 +3054,10 @@ impl Ck:
             let (site, closes) = sites[arity - 1 - i]
             if closes:
                 self.close_join(site)
-                self.expect_ty(targs[arity - 1 - i], site)?
-        add := if map: "literal_insert" else: "literal_push"
+                self.expect_ty(built.targs[arity - 1 - i], site)?
         for i in 0..items.len():
-            at := self.syn(kids[i])
-            spot := Spot { root: .Local(l), path: [], ty }
-            recv := self.make_ref(&spot, true, false, at)
-            let mut args = [recv]
-            args.extend(items[i].clone())
-            call := self.builder_call(add, trait_, ty, &targs, choice, args, at)
-            self.lent.push(Lent { arg: recv, call, excl: true, receiver: true })
-        .Ok((self.b.get(l, READ_USE, ty, syn), ty))
+            built.add(self, items[i].clone(), self.syn(kids[i]))
+        .Ok((self.b.get(built.local, READ_USE, built.ty, syn), built.ty))
 
     # How std builds a list or a map literal: the `@literal_default`
     # implementation, which one ground instance names.
@@ -4554,11 +4512,9 @@ tests:
         assert_equal(of("a == true"), "type mismatch")
         assert_equal(of(".None == c"), "contextual left operand")
 
-    it("leaves a loop with an else clause, and one over a reference"):
-        over := fn(ty: string, after: string) -> string:
-            verdict("fn f(x: $ty) -> void:\n    for _ in x:\n        pass\n$after")
-        assert_equal(over("i32", "    else:\n        pass\n"), "loop with else")
-        assert_equal(over("&i32", ""), "loop over a reference")
+    it("leaves a loop with an else clause"):
+        source := "fn f(x: i32) -> void:\n    for _ in x:\n        pass\n    else:\n        pass\n"
+        assert_equal(verdict(source), "loop with else")
 
     it("leaves a method that differs from the trait's"):
         differs := "method that differs from the trait's"

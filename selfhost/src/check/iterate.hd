@@ -8,15 +8,16 @@
 ## Cost: two solves of the loop's goals, and the pattern's match.
 use pkg.check.body.{Ck, Declined, Patterns, Value}
 use pkg.check.bounds.CHOICE_BUILTIN
+use pkg.check.comprehend.Builder
 use pkg.check.decide.{Arm, Part, Pattern}
 use pkg.check.goals.{judge, projected, trait_call}
 use pkg.syntax.kind.ELSE_CLAUSE
 use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ}
-use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_USE}
+use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_COPY, READ_USE}
 use pkg.tir.tag.{BREAK, MATCH, NEW_STRUCT}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{MEMBER, NONE}
-use pkg.types.pool.{BOOL, CHAR, NEVER, VOID}
+use pkg.types.pool.{BOOL, CHAR, NEVER, USIZE, VOID}
 use pkg.types.unify.GENERAL
 
 # `a..b` and the other ranges: a struct of std, whose bounds have one type.
@@ -80,21 +81,44 @@ fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
         .Fails => .Ok(.None)
         _ => .Err("loop over an open type")
 
+## `for p in e: body`.
 pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     if ck.src.child(n, ELSE_CLAUSE).is_some():
         return .Err("loop with else")
     kids := ck.parts(n)
-    let (pattern, source, body) = (kids[0], kids[1], kids[2])
+    body := kids[2]
+    run := fn(ck: &mut Ck) -> Result[void, Declined]:
+        _ := ck.block_value(body, .Some(VOID))?
+        .Ok(())
+    iterate(ck, (kids[0], kids[1]), n, .None, run)
+
+## The loop of the form `n` over `of`, a pattern and what it takes its items
+## from, that runs `body` for each. `built` is what the loop alone fills,
+## which starts with room for as many items as the cursor says are left.
+pub fn iterate(
+    ck: &mut Ck,
+    of: (usize, usize),
+    n: usize,
+    built: Builder?,
+    body: fn(&mut Ck) -> Result[void, Declined],
+) -> Result[Value, Declined]:
+    let (pattern, source) = of
     let (sr, found) = ck.expr(source, .None)?
     st := ck.infer.resolve(&mut ck.names.pool, found)
     if st == NEVER || st == VOID || ck.is_open(st):
         return .Err("loop over an open type")
-    if ck.ref_inner(st).is_some():
-        return .Err("loop over a reference")
+    # A reference to an iterator is advanced through the reference
+    # (`flow.for.iterator.owned-binding`).
+    let (referent, writable) = match ck.names.pool.get(st):
+        .Ref(inner, excl, _) => (ck.infer.resolve(&mut ck.names.pool, inner), excl)
+        _ => (st, true)
+    lent := referent != st
     names := ck.names
     let cursor = sr
     let cursor_ty = st
     let item: u32 = NONE
+    # Whether the source itself refers to the cursor.
+    let advances = false
     match ck.nominal(st):
         # The one implementation over every integer names std's cursor, so
         # its type is known before the element's is (`flow.for.range.cursor`).
@@ -114,8 +138,13 @@ pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
             let none: Providers = .None
             cursor = ck.b.call(&callee, &[sr], &none, cursor_ty, ck.syn(source))
         _ =>
-            match cursor_item(ck, st)?:
-                .Some(t) => item = t
+            match cursor_item(ck, referent)?:
+                .Some(t) =>
+                    if !writable:
+                        return .Err("loop that advances a shared iterator")
+                    item = t
+                    cursor_ty = referent
+                    advances = lent
                 .None =>
                     made := trait_call(
                         ck,
@@ -129,11 +158,25 @@ pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
                     cursor_ty = made.ty
                     item = made.args[0]
     at := ck.syn(n)
-    own := ck.hold(cursor, cursor_ty, ck.syn(source))
-    held := ck.make_ref(&own, true, false, ck.syn(source))
+    held := if advances:
+        cursor
+    else:
+        own := ck.hold(cursor, cursor_ty, ck.syn(source))
+        ck.make_ref(&own, true, false, ck.syn(source))
     held_ty := ck.b.body.ty[usize(held)]
     iter := ck.b.local(held_ty, ck.names.sym("\$iter"), L_ASSIGNED, at)
     ck.b.set(iter, held, at)
+    match &built:
+        .Some(b) =>
+            # The lower bound is a hint, as in rustc's `Vec::from_iter`:
+            # every item is still pushed.
+            now := ck.b.get(iter, READ_USE, held_ty, at)
+            shared := ck.names.pool.intern_ty(&.Ref(cursor_ty, false, false))
+            seen := ck.retype(now, shared, at)
+            hint := trait_call(ck, names.known.iterator, "size_hint", (seen, cursor_ty), &[], n)?
+            room := ck.b.field(hint.value, 0, READ_COPY, u32(USIZE), at)
+            b.start(ck, room, at)
+        .None => pass
     label := ck.b.open_loop()
     round := ck.b.open_block()
     now := ck.b.get(iter, READ_USE, held_ty, at)
@@ -147,7 +190,7 @@ pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     # `flow.for.pattern.irrefutable`: it matches every item.
     ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
     block := ck.b.open_block()
-    _ := ck.block_value(body, .Some(VOID))?
+    body(ck)?
     first := ck.b.close_block(block, NONE, VOID, at)
     _ := ck.scopes.pop()
     _ := ck.loops.pop()
