@@ -5,6 +5,7 @@ pub use self.{
     coalesce,
     constant,
     facts,
+    encode,
     fold,
     forward,
     frame,
@@ -16,7 +17,9 @@ pub use self.{
     operands,
     schedule,
     shapes,
+    steps,
     structure,
+    subject,
     threads,
     zeros,
 }

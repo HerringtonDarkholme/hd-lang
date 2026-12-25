@@ -34,6 +34,10 @@ module = "bin.check"
 name = "emit"
 module = "bin.emit"
 
+[[executable]]
+name = "wasm-opt"
+module = "bin.wasm_opt"
+
 [host]
 "host.Compiler" = "provider.ts"
 

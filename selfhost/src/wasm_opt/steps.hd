@@ -1,0 +1,20 @@
+## The passes by name, for the test tools.
+use pkg.emit.unit.Func
+use pkg.wasm_opt.blocks
+use pkg.wasm_opt.coalesce
+use pkg.wasm_opt.constant
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.locals
+
+## Runs `pass` on `f`, or every pass of a `+` list in order.
+pub fn apply(pass_: string, f: &mut Func, env: &Env) -> void:
+    for name in pass_.split("+"):
+        match name:
+            "none" => pass
+            "constant" =>
+                _ := constant.run(f, fn(k, at): .None, true)
+            "locals" => locals.run(f, env)
+            "blocks" => _ := blocks.run(f, env)
+            "last-blocks" => _ := blocks.last(f, env)
+            "coalesce" => coalesce.run(f)
+            _ => panic("no pass $name")

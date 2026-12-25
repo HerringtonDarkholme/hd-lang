@@ -1,0 +1,228 @@
+## The functions of a recorded link as Wasm modules, before and after some
+## passes, for the runner that compares what the two do
+## (`tests/wasm_opt/run.mjs`): a test tool. Its input is a recording the emit
+## stage reads (`pkg.emit.view`), whose units the hd emitter makes.
+use std.ops.Fn
+use pkg.emit.emitter.emit_link
+use pkg.emit.request.read_link
+use pkg.emit.sym.{Global, Helper, HostArg, HostRes, LTy, Sym}
+use pkg.emit.unit.{Func, Ins, LOCAL, Unit}
+use pkg.types.wire.reader
+use pkg.wasm_opt.encode.{Shape, Signature, Solver, module, solver}
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.NONE
+
+## One link's functions, with the types of what they name.
+pub struct Subjects:
+    pub units: List[Unit]
+    # Each symbol's types, `.None` for one of no known counts, and each
+    # global's.
+    shapes: Map[Sym, Shape?] = {}
+    globals: Map[Global, u32] = {}
+    solver: Solver
+
+## The hd emitter's units of the recording `bytes`; how many it refused.
+pub fn units(bytes: List[u8]) -> (List[Unit], List[Sym], usize)?:
+    let mut r = reader(bytes)
+    _ := r.blob()
+    link := read_link(r.blob())?
+    let mut keys: List[Sym] = [for inst in &link.insts => .Inst(inst.key)]
+    let (made, _) = emit_link(link)
+    let mut out: List[Unit] = []
+    let mut names: List[Sym] = []
+    let refused: usize = 0
+    for k in 0..made.len():
+        match &made[k]:
+            .Ok(unit) =>
+                out.push(unit.clone())
+                names.push(keys[k].clone())
+            .Err(_) => refused += 1
+    .Some((out, names, refused))
+
+## Finds the types of all the symbols that `units` name, whose own symbols
+## are `names`.
+pub fn subjects(units: List[Unit], names: &List[Sym]) -> Subjects:
+    let mut s = Subjects { units: [], solver: solver() }
+    for k in 0..units.len():
+        s.define(&names[k], &units[k].main)
+        for (sym, f) in &units[k].defines:
+            s.define(&units[k].names[sym & ~LOCAL], f)
+    for unit in &units:
+        for name in &unit.names:
+            if !s.shapes.contains_key(name):
+                shape := s.declared(name)
+                s.shapes[name.clone()] = shape
+        for g in &unit.globals:
+            if !s.globals.contains_key(g):
+                s.globals[g.clone()] = s.solver.fresh()
+    # A type a later body fixes reaches earlier ones through the variables.
+    for unit in &units:
+        calls := [for name in &unit.names => s.shapes[name].clone()]
+        globals := [for g in &unit.globals => s.globals[g]]
+        s.solver.read(&unit.main, &calls, &globals, &unit.signatures)
+    s.units = units
+    s
+
+impl Subjects:
+    fn define(&mut self, name: &Sym, f: &Func) -> void:
+        self.shapes[name.clone()] = .Some(
+            Shape {
+                params: [for v in &f.params => u32(*v)],
+                results: [for v in &f.results => u32(*v)],
+            },
+        )
+
+    fn open(&mut self, params: usize, results: usize) -> Shape:
+        Shape {
+            params: [for _ in 0..params => self.solver.fresh()],
+            results: [for _ in 0..results => self.solver.fresh()],
+        }
+
+    # The types of a symbol no unit defines, from what its name says.
+    fn declared(&mut self, name: &Sym) -> Shape?:
+        match name:
+            .Inst(_) => .None
+            .Part(_, _) => .None
+            .Shim(_, _, width, _) => .Some(self.open(usize(width), 0))
+            .CellDrop(_) => .Some(self.open(1, 0))
+            .Import(i) =>
+                .Some(
+                    Shape {
+                        params: [for v in &i.params => u32(*v)],
+                        results: [for v in &i.results => u32(*v)],
+                    },
+                )
+            .Helper(h) =>
+                let (params, results) = arity(h)?
+                .Some(self.open(params, results))
+
+    ## What the passes ask of unit `k`'s surroundings.
+    pub fn env(&self, k: usize) -> Env:
+        unit := &self.units[k]
+        let mut e = Env {}
+        for name in &unit.names:
+            let row: (u32, u32)? = match &self.shapes[name]:
+                .Some(s) => .Some((u32(s.params.len()), u32(s.results.len())))
+                .None => .None
+            e.arity.push(row)
+        for (params, results) in &unit.signatures:
+            e.signatures.push((u32(params.len()), u32(results.len())))
+        for g in 0..unit.globals.len():
+            if unit.globals[g] == .Stack:
+                e.stack = LOCAL | u32(g)
+            else if unit.globals[g] == .StackLimit:
+                e.limit = LOCAL | u32(g)
+        e
+
+    ## `main`, a form of unit `k`'s function, as a module.
+    pub fn encode(&mut self, k: usize, main: &Func) -> List[u8]?:
+        let mut calls: List[Signature?] = []
+        for name in &self.units[k].names:
+            shape := self.shapes[name].clone()
+            let row: Signature? = match shape:
+                .Some(s) =>
+                    .Some(
+                        Signature {
+                            params: [for v in &s.params => self.solver.of(*v)],
+                            results: [for v in &s.results => self.solver.of(*v)],
+                        },
+                    )
+                .None => .None
+            calls.push(row)
+        globals := [for g in &self.units[k].globals => self.solver.of(self.globals[g])]
+        module(main, &calls, &globals, &self.units[k].signatures)
+
+    ## What a runner must know of what unit `k` names, a word per symbol then
+    ## per global: `+` and `-` for a count taken and given up, `!` for a
+    ## panic, `s` and `l` for the local stack's pointer and limit.
+    pub fn kinds(&self, k: usize) -> string:
+        let mut out: List[string] = []
+        for name in &self.units[k].names:
+            row := match name:
+                .Shim(_, retain, _, _) =>
+                    if retain: "+" else: "-"
+                .CellDrop(_) => "-"
+                .Helper(.RetainKnown) => "+"
+                .Helper(.ReleaseKnown) => "-"
+                .Helper(.ReleaseRef) => "-"
+                .Helper(.ReleaseDrain) => "-"
+                .Helper(.Panic(_)) => "!"
+                .Helper(.PanicStr) => "!"
+                .Helper(.PanicWith) => "!"
+                _ => "f"
+            out.push(row)
+        out.push("|")
+        for g in &self.units[k].globals:
+            row := match g:
+                .Stack => "s"
+                .StackLimit => "l"
+                .Tracing => "t"
+                _ => "g"
+            out.push(row)
+        out.join("")
+
+# What a helper pops and pushes (`rt::arity`); `.None` for one whose counts
+# lie in a boundary type.
+fn arity(h: &Helper) -> (usize, usize)?:
+    match h:
+        .MemoryCopy(_, _) => .Some((3, 0))
+        .MemoryFill(_) => .Some((3, 0))
+        .CycleTrace => .Some((3, 0))
+        .CycleRelease => .Some((3, 0))
+        .CycleFree => .Some((3, 0))
+        .FreeClassLoaded => .Some((3, 0))
+        .CanCancel => .Some((0, 1))
+        .MapSeed => .Some((0, 1))
+        .AllocClass(_, _) => .Some((0, 1))
+        .Frame(_) => .Some((0, 1))
+        .TypeIdOf(_) => .Some((0, 1))
+        .TypeInfo(_) => .Some((0, 1))
+        .CancellationRoot => .Some((0, 0))
+        .Teardown => .Some((0, 0))
+        .Collect => .Some((0, 0))
+        .Panic(_) => .Some((0, 0))
+        .ForbidCheck => .Some((0, 0))
+        .Alloc => .Some((1, 1))
+        .Str => .Some((1, 1))
+        .ListBuf(_) => .Some((1, 1))
+        .PollCheck => .Some((1, 1))
+        .CancelCheck => .Some((1, 1))
+        .RuntimeType(_) => .Some((1, 1))
+        .Opaque => .Some((1, 0))
+        .FreeClass => .Some((1, 0))
+        .FreeFrame => .Some((1, 0))
+        .ReleaseRef => .Some((1, 0))
+        .ReleaseDrain => .Some((1, 0))
+        .RetainKnown => .Some((1, 0))
+        .ReleaseKnown => .Some((1, 0))
+        .DropParts(_, _) => .Some((1, 0))
+        .RetainFields(_, _) => .Some((1, 0))
+        .DropElems(_) => .Some((1, 0))
+        .PackageHandleRelease(_) => .Some((1, 0))
+        .Fit => .Some((1, 0))
+        .HostCancel => .Some((1, 0))
+        .PanicStr => .Some((2, 0))
+        .CopyElems(_) => .Some((2, 0))
+        .PanicWith => .Some((4, 0))
+        .ToBuf => .Some((2, 1))
+        .New => .Some((2, 1))
+        .NewFixed(_) => .Some((2, 1))
+        .CtxFind => .Some((2, 1))
+        .CtxNew => .Some((2, 1))
+        .LebPut => .Some((2, 1))
+        .RowAdapter(row) => .Some((row.params.len(), row.results.len()))
+        .ReleaseSpilled(_, leaves, _) => .Some((leaves.len(), 0))
+        .DynTrap(params, results) => .Some((params.len(), results.len()))
+        .LebGet => .Some((1, 2))
+        .StrAppend => .Some((4, 2))
+        .FrameEnsure(_) => .Some((4, 2))
+        .FmtInt(_) => .Some((2, 2))
+        .StrEq => .Some((4, 1))
+        .BytesIndex => .Some((4, 1))
+        .BytesMismatch => .Some((4, 1))
+        .BytesIndexSet(at) =>
+            .Some((if at.is_some(): 3 else: 7, 1))
+        .BytesIndexPair => .Some((6, 1))
+        .HostPrim(_, result) =>
+            .Some((2, if result.is_some(): 1 else: 2))
+        _ => .None
