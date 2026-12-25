@@ -923,6 +923,7 @@ pub fn reference_equality(ck: &mut Ck, op: u8, sides: (usize, usize), n: usize) 
     fixes.push(Fix { message: "compare the values with `*`", exact: false, edits: values })
 
 ## What a body owes a bound for, which is what a failure of it is called.
+@derive(Eq)
 pub enum Owing:
     ## A type that is written, whose arguments its declaration bounds.
     Written
@@ -936,6 +937,16 @@ pub enum Owing:
     Recovers
     ## What the declaration's own check asks of it too, and reports.
     Declared
+    ## The type whose method a call of a trait's own function takes. No bound
+    ## of the function, so it decides no literal
+    ## (`types.literal.local.obligation.one-impl`).
+    Through
+    ## The trait whose method a call was built with. Another bound says what is
+    ## wrong, if one fails.
+    Chosen
+    ## What stands for a projection of a type that was still open. What names
+    ## the projection owes the trait itself.
+    Projected
 
 ## The bounds of one body that failed.
 pub struct Failed:
@@ -962,6 +973,8 @@ impl Failed:
     ) -> Result[void, Declined]:
         let (t, bound) = goal
         let (n, why) = at
+        if why == .Projected:
+            return .Ok(())
         let .TraitValue(trait_, args, bindings) = ck.names.pool.get(bound) else:
             return .Err("unproved bound")
         if trait_ == ck.names.known.static_bound:
@@ -996,6 +1009,9 @@ impl Failed:
                 _ := self.written.insert(t)
                 "unsatisfied-trait-bound"
             .Used => "unsatisfied-trait-bound"
+            .Through => "unsatisfied-trait-bound"
+            .Chosen => "unsatisfied-trait-bound"
+            .Projected => return .Ok(())
             .Declared =>
                 meet_declared(ck)
                 return .Ok(())

@@ -12,7 +12,7 @@ use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.conform.mentions
 use pkg.check.goals.{judge, meet_all, one_impl, signature}
-use pkg.check.report.{is_unknown, report, shown}
+use pkg.check.report.{Owing, is_unknown, position, report, shown}
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.types.canon.TraitRef
 use pkg.types.pool.{EMPTY_ROW, NEVER, POISON}
@@ -254,7 +254,7 @@ fn projected(ck: &mut Ck, of: u32, goal: (u32, u32), assoc: u32) -> u32:
 
 ## Checks what `bound` binds against the type `t`, both solved, which a call
 ## or a written type at the node `n` needs.
-pub fn misbound(ck: &mut Ck, t: u32, bound: u32, n: usize) -> Result[void, Declined]:
+pub fn misbound(ck: &mut Ck, t: u32, bound: u32, why: Owing, n: usize) -> Result[void, Declined]:
     let .TraitValue(trait_, args, bindings) = ck.names.pool.get(bound) else:
         return .Ok(())
     if t == NEVER || ck.names.pool.has_poison(t) || ck.names.pool.has_poison(bound):
@@ -272,6 +272,12 @@ pub fn misbound(ck: &mut Ck, t: u32, bound: u32, n: usize) -> Result[void, Decli
             _ => pass
         if ck.names.pool.has_assoc(given) && ck.names.pool.has_assoc(want):
             return .Err("projection that a bound binds")
+        if why == .Projected:
+            # What was inferred for the projection is not what it stands for.
+            head := ck.names.pool.intern_ty(&.Assoc(assoc, trait_, t, args))
+            says := "in ${position(ck, n)}: expected ${shown(ck, given)} for ${shown(ck, head)}, found ${shown(ck, want)}"
+            report(ck, "type-mismatch", n, says)
+            continue
         report(
             ck,
             "unsatisfied-trait-bound",

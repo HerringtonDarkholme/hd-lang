@@ -71,6 +71,7 @@ use pkg.check.carried.{Carried, IN_ERROR}
 use pkg.check.projected.Projected
 use pkg.check.closing.unregistered
 use pkg.check.closures.{
+    Built,
     OpenSub,
     adapt_rows,
     bounded,
@@ -79,6 +80,7 @@ use pkg.check.closures.{
     capture_modes,
     closure,
     fitted,
+    held,
     note_store_through,
     takes_closure,
     union_rows,
@@ -256,10 +258,10 @@ use pkg.check.init.{
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
-use pkg.check.normal.{normal, rigid}
+use pkg.check.normal.{default_projected, stood, normal, rigid}
 use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
-use pkg.check.methods.{one_applies, sole_trait, opaque_method, family_method}
+use pkg.check.methods.{sole_trait, opaque_method, family_method}
 use pkg.check.moves.mark_reads
 use pkg.check.literals.{SUFFIX, literal_call}
 use pkg.check.localfn.{
@@ -1619,6 +1621,10 @@ pub struct Ck:
     pub stmt_at: usize = 0
     # The projections whose bindings do not end, each reported once.
     pub endless: Set[u32] = Set::new()
+    # The types that stand for projections of open types.
+    pub stands: Map[u32, u32] = {}
+    # The projection of each of them.
+    pub stood: Map[u32, u32] = {}
     # The open places where values join into their least common type, by
     # the type variable they join (`types.lct`).
     pub joins: Map[u32, List[Joined]] = {}
@@ -3014,6 +3020,16 @@ impl Ck:
     pub fn owe_one(&mut self, t: u32, bound: u32, why: Owing, n: usize) -> void:
         self.owed.push(Owed { t, bound, at: n, why })
 
+    ## Undoes what a trial owed since number `from`, with the types that stood
+    ## for projections there.
+    pub fn forgive(&mut self, from: usize) -> void:
+        for x in self.owed.split_off(from):
+            if x.why != .Projected:
+                continue
+            for (_, v) in self.names.pool.trait_value_bindings(x.bound).unwrap_or([]):
+                for head in self.stood.remove(&v):
+                    _ := self.stands.remove(&head)
+
     # Whether the default of a literal decided a part of `t`, as it was before
     # it was solved. A bound may be what decides such a type, so one that
     # fails at the default is not known to be an error. Cost: one visit of
@@ -3094,7 +3110,8 @@ impl Ck:
             let .Some((trait_, args)) = self.names.pool.trait_value(at) else:
                 continue
             filled := fills_from(self, t, at, &Set::new())
-            if !one_impl(self, TraitRef { trait_, self_ty: t, args }) && !filled:
+            decides := self.owed[k].why != .Projected && self.owed[k].why != .Through
+            if !(decides && one_impl(self, TraitRef { trait_, self_ty: t, args })) && !filled:
                 continue
             for class in open:
                 work.extend(by_class.remove(&class).unwrap_or([]))
@@ -3115,13 +3132,16 @@ impl Ck:
 
     # Reports each owed bound that holds for no type that what is open of it
     # may be: that is the error, and not the open type
-    # (`types.generic.infer.bound.none`). Cost: one solve for an open bound.
+    # (`types.generic.infer.bound.none`). Nor is what stands for a projection
+    # of a type without the trait. Cost: one solve for an open bound, and for
+    # each bound of a body that names such a projection.
     fn refuse_open(&mut self) -> Result[void, Declined]:
         let mut failed = Failed::new()
         for k in 0..self.owed.len():
             bound := self.infer.resolve(&mut self.names.pool, self.owed[k].bound)
             t := self.infer.resolve(&mut self.names.pool, self.owed[k].t)
-            if !self.names.pool.has_infer(bound) || self.names.pool.has_infer(t):
+            settled := !self.names.pool.has_infer(bound) && self.stands.is_empty()
+            if settled || self.names.pool.has_infer(t) || self.owed[k].why == .Projected:
                 continue
             let .Some((trait_, args)) = self.names.pool.trait_value(bound) else:
                 continue
@@ -3144,6 +3164,8 @@ impl Ck:
         static_ := self.names.pool.bare_trait(self.names.known.static_bound)
         let mut local: Set[(u32, u32)] = Set::new()
         let mut found_bound: Set[(u32, u32)] = Set::new()
+        # Those that fail only when no other does.
+        let mut late: List[((u32, u32), usize)] = []
         # The calls took their bounds in the order these were owed.
         let next = 0
         for (k, x) in replace(&mut self.owed, []).into_iter().enumerate():
@@ -3154,7 +3176,7 @@ impl Ck:
             goal := (of, self.names.pool.without_bindings(whole))
             goals.push(goal)
             if goal._1 != whole && found_bound.insert((of, whole)):
-                misbound(self, of, whole, x.at)?
+                misbound(self, of, whole, x.why, x.at)?
             while next < self.called.len() && self.called[next].to <= k:
                 next += 1
             asked := if next < self.called.len() && self.called[next].from <= k:
@@ -3170,6 +3192,7 @@ impl Ck:
                             found[goal] = (.Builtin, NO_PROOF)
                         else:
                             _ := local.insert(goal)
+                    .None if x.why == .Chosen => late.push((goal, x.at))
                     .None => failed.unmet(self, goal, (x.at, x.why))?
             match found.get(&goal):
                 .Some((_, proof)) if proof != NO_PROOF =>
@@ -3178,6 +3201,9 @@ impl Ck:
             match asked:
                 .Some(n) if local.contains(&goal) => not_static(self, goal._0, n)
                 _ => pass
+        if !stops(self):
+            for (goal, at) in late:
+                failed.unmet(self, goal, (at, .Chosen))?
         if stops(self):
             return .Err(REFUSED)
         let mut seen: Set[ImplUse] = Set::new()
@@ -3215,7 +3241,9 @@ impl Ck:
         self.assume()
         let mut failed = Failed::new()
         for x in replace(&mut self.owed, []):
-            let (.Ok(of), .Ok(needs)) = (self.zonk(x.t), self.zonk(x.bound)) else:
+            # What a bound binds may stay open, and is judged apart from it.
+            bare := self.names.pool.without_bindings(x.bound)
+            let (.Ok(of), .Ok(needs)) = (self.zonk(x.t), self.zonk(bare)) else:
                 continue
             if self.m.bounds.taken(of, needs).is_none():
                 # What is not proved either way is no error beside the others.
@@ -4719,7 +4747,6 @@ impl Ck:
                         .Fails(_, _) if lookable(self, t) => return .Err(ABSENT)
                         _ => return .Err(why)
                 found => found?
-            one_applies(self, trait_, t, value)?
             owner_args := [for v in vars => self.infer.resolve(&mut self.names.pool, v)]
             self_ty := self.infer.resolve(&mut self.names.pool, t)
             return .Ok(
@@ -5133,7 +5160,8 @@ impl Ck:
                 return constructor_value(self, t, k, wants[0], want, n)
             if fields.len() > 1:
                 return .Ok(unsaturated(self, name, fields.len(), n))
-        let .Some(refs) = payload(self, self.names.text(sym), fields, &wants, args, n)? else:
+        of := Built { def, generics: item.generics.clone(), args: types }
+        let .Some(refs) = payload(self, self.names.text(sym), &of, fields, &wants, args, n)? else:
             return .Ok(error_value(self, n))
         payload := self.b.record(&refs)
         .Ok((self.b.emit(NEW_VARIANT, k, payload, t, self.syn(n)), t))
@@ -5823,13 +5851,24 @@ impl Ck:
         t := self.applied(c.def, self.names.pool.list(&vars))
         let .Some(inner) = inner else:
             return self.unwrapping(t, args, n)
-        if !plain:
+        of := Built { def: c.def, generics: item.generics.clone(), args: vars.clone() }
+        takes := held(self, &of, inner)?
+        literal := plain && self.src.kind(self.unwrapped(args[0])) == CLOSURE_EXPR
+        if !plain || (literal && takes.is_some()):
             want := self.names.pool.subst_owner(inner, c.def, &vars)
             wrap := fn(ck: &mut Ck, v: Value, e: usize) -> Result[u32, Declined]:
                 if ck.unwrapped_newtype(v, t, e)?.is_some():
                     return .Err("newtype unwrapped by a spread")
                 ck.coerce(v._0, v._1, want, e)
-            let .Some(held) = wrapped(self, self.names.text(item.name), want, args, n, wrap)? else:
+            let .Some(held) = wrapped(
+                self,
+                self.names.text(item.name),
+                want,
+                &takes,
+                args,
+                n,
+                wrap,
+            )? else:
                 return .Ok(error_value(self, n))
             record := self.b.record(&[held])
             return .Ok((self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n)), t))
@@ -5994,6 +6033,8 @@ impl Ck:
             name: self.names.text(item.name),
             crossing: crossings_of(sig),
             soft,
+            ret,
+            want: hinted(self, want),
         }
         around := enter_step(self, c.def, n)
         let (mut refs, spoils) = arguments(self, c, &inputs, recv, args, n)?
@@ -6023,7 +6064,8 @@ impl Ck:
         call_needs(self, c, &sig.generics, &vars, sig.row, n)?
         # The result has the types its arguments solved
         # (`Ck::open_projections`).
-        ret = self.normal(self.infer.resolve(&mut self.names.pool, ret))
+        ret = stood(self, ret, n)
+        ret = self.infer.resolve(&mut self.names.pool, ret)
         if self.names.pool.has_opaque(ret):
             self.assume()
             self.m.bounds.assume_opaque(ret)
@@ -6223,6 +6265,9 @@ impl Ck:
         if shift:
             if !self.unsigned_count(ct, right_at, "a shift count", true)?:
                 return .Ok(error_value(self, n))
+        else if self.shallow(ct) == NEVER:
+            # It fits every type (`types.never.assignable`).
+            pass
         else if self.infer.unify(&mut self.names.pool, ct, at).is_some():
             # The result is not checked against its context.
             mismatch(self, ct, at, right_at)?
@@ -6740,10 +6785,11 @@ impl Ck:
     pub fn tuple_pattern(
         &mut self,
         p: usize,
-        t: u32,
+        t0: u32,
         below: bool?,
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
+        let t = t0
         subs := self.src.children(p)
         if subs.is_empty():
             return unit_pattern(self, p, t, seen)
@@ -6752,6 +6798,17 @@ impl Ck:
         last := subs[subs.len() - 1]
         spread := self.src.kind(last) == SPREAD_PATTERN
         fixed := if spread: subs.len() - 1 else: subs.len()
+        if self.is_open(t) && self.class(t) == GENERAL:
+            # The pattern fixes the shape of a tuple, and what is around it the
+            # types of its elements.
+            elems := [for _ in 0..fixed => self.infer.fresh(&mut self.names.pool, GENERAL)]
+            rest := if spread:
+                item := self.infer.fresh(&mut self.names.pool, GENERAL)
+                self.applied(self.names.known.list, self.names.pool.list(&[item]))
+            else:
+                NONE
+            t = self.names.pool.product(self.names.pool.list(&elems), rest)
+            self.expect_at(t, t0, p)?
         let .Some((elems, rest)) = self.names.pool.product_parts(t) else:
             return tuple_shape(self, p, t, (fixed, spread), seen)
         if (rest != NONE) != spread || elems.len() != fixed:
@@ -7096,7 +7153,7 @@ impl Ck:
         if !stops(self):
             self.refuse_open()?
         if !stops(self):
-            let defaulted = false
+            let defaulted = default_projected(self)?
             for k in 0..self.b.body.consts.len():
                 let (t, bits) = self.b.body.consts[k]
                 defaulted = defaulted || self.is_open(t)
@@ -7104,6 +7161,7 @@ impl Ck:
             # These types may be what the bounds waited for.
             if take_literal_defaults(self, .None) || defaulted:
                 self.settle_bounds()
+                self.refuse_open()?
         self.check_ranges()?
         if stops(self):
             self.report_owed()
@@ -7382,6 +7440,19 @@ tests:
         # A value that moves is taken once.
         twice := "fn both[T](v: T, w: T) -> i32:\n    1\n\nfn one[T](v: T) -> i32:\n    1\n\npub fn f[T](k: T) -> i32:\n    x := Option.None\n    match x:\n        .Some(v) => both(v, k) + one(v)\n        .None => 0\n"
         assert_equal(verdict(twice), "use-of-moved-value")
+
+    it("gives a value that is not known yet the shape of a tuple pattern"):
+        head := "use std.collections.List\n\nfn one(x: i32) -> void: pass\n\nfn more(x: List[string]) -> void: pass\n\n"
+        for (body, says) in [
+            ("let xs = []\n    for (a, b...) in xs:\n        one(a)\n        more(b)", "taken"),
+            ("let xs = []\n    for (a, b) in xs:\n        one(a)\n        more([b])", "taken"),
+            (
+                "let xs = []\n    for (a, b...) in xs:\n        one(b)\n        more([a])",
+                "type-mismatch",
+            ),
+        ]:
+            source := "${head}fn f() -> void:\n    $body\n"
+            assert_equal(verdict_with_lists(source), says, reason=body)
 
     it("borrows a payload that moves below a reference"):
         # A payload of type `T` moves. Below a `&` the name is shared.
