@@ -23,6 +23,16 @@ use std.mem.replace
 use std.collections.Set
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_TRAIT_VALUE, bounds}
 use pkg.check.carried.Carried
+use pkg.check.closures.{
+    OpenSub,
+    bounded,
+    call_value,
+    capture_modes,
+    closure,
+    named_closure,
+    note_use,
+    wanted,
+}
 use pkg.check.conform.conforms
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
@@ -74,6 +84,7 @@ use pkg.syntax.kind.{
     BLOCK,
     BREAK_STMT,
     CALL_EXPR,
+    CLOSURE_EXPR,
     CLOSURE_EXPR,
     COMPARISON_EXPR,
     CONTEXT_EXPR,
@@ -703,6 +714,13 @@ pub struct Ck:
     # The instructions made for interpolated values of an open type.
     pub writes: List[IntegerWrite] = []
     pub waiting: List[Waiting] = []
+    # The sub-bodies being checked, the closures that change a capture, and
+    # the locals that hold one of those and are called.
+    pub subs: List[OpenSub] = []
+    pub writing: Set[u32] = Set::new()
+    pub changed: Set[u32] = Set::new()
+    # The expression statement being checked, which may be a binding.
+    pub stmt_binding: usize = 0
     # The open places where values join into their least common type, by
     # the type variable they join (`types.lct`).
     pub joins: Map[u32, List[Joined]] = {}
@@ -1007,7 +1025,8 @@ impl Ck:
             _ => .Ok(())
 
     pub fn add_flags(&mut self, l: u32, flags: u16) -> void:
-        self.b.body.local_flags[usize(l)] |= flags
+        noted := note_use(self, l, flags)
+        self.b.body.local_flags[usize(l)] |= noted
 
     # Unifies `got` with `want`. A mismatch is a diagnostic.
     pub fn expect_ty(&mut self, got: u32, want: u32) -> Result[void, Declined]:
@@ -1265,6 +1284,7 @@ impl Ck:
         if kind == EXPR_STMT:
             if kids.is_empty():
                 return .Ok(VOID)
+            self.stmt_binding = kids[0]
             let (v, t0) = self.expr(kids[0], .Some(VOID))?
             t := self.shallow(t0)
             if v != NONE && v == self.must_use:
@@ -1425,14 +1445,28 @@ impl Ck:
         let .Some(t) = self.src.direct_token(pat, IDENT) else:
             return .Err("binding pattern")
         name := self.sym(t)
-        let (v, found) = self.expr(rhs, want)?
+        # A closure that a statement binds may call the name, a local before
+        # its body (`names.scope.recursive-closure`).
+        own := (
+            self.src.kind(rhs) == CLOSURE_EXPR
+            && (self.src.kind(at) == LET_STMT || self.stmt_binding == at)
+        )
+        let named = NONE
+        let (v, found) = if own:
+            self.bindable(name, t)?
+            let (x, l) = named_closure(self, name, rhs, want)?
+            named = l
+            x
+        else:
+            self.expr(rhs, want)?
         if self.shallow(found) == NEVER || self.shallow(found) == VOID:
             return .Err("binding of no value")
         let (r, ty) = match want:
             .Some(w) => (self.coerce(v, found, w, rhs)?, w)
             .None => (v, found)
         self.bindable(name, t)?
-        l := self.b.local(ty, name, L_ASSIGNED, self.syn(pat))
+        l := if own: named else: self.b.local(ty, name, L_ASSIGNED, self.syn(pat))
+        self.b.body.local_ty[usize(l)] = ty
         self.scopes[self.scopes.len() - 1][name] = l
         if self.src.direct_token(pat, KW_MUT).is_some():
             _ := self.writable.insert(l)
@@ -1613,6 +1647,8 @@ impl Ck:
             return self.builder_expr(n, kind == MAP_EXPR, want)
         if kind == CONTEXT_EXPR:
             return context_expr(self, n, want)
+        if kind == CLOSURE_EXPR:
+            return closure(self, n, want)
         if kind == BINDING_EXPR:
             kids := self.parts(n)
             name := self.sym(self.first(kids[0]))
@@ -2887,7 +2923,8 @@ impl Ck:
             written = self.written_args(inner[1])?
         callee := self.src.kind(path)
         member := callee == FIELD_EXPR || callee == PATH_EXPR
-        if callee != NAME_EXPR && callee != VARIANT_EXPR && !member:
+        computed := callee == CALL_EXPR || callee == PAREN_EXPR || callee == CLOSURE_EXPR
+        if callee != NAME_EXPR && callee != VARIANT_EXPR && !member && !computed:
             return .Err("call of $callee")
         let mut args: List[usize] = []
         for c in self.src.children(kids[1]):
@@ -2905,10 +2942,20 @@ impl Ck:
             return self.variant(self.shallow(w), self.src.span_tokens(path)._1, &args, n)
         if member:
             return self.member_call(path, written, &args, n, want)
+        if computed:
+            if !written.is_empty():
+                return .Err("type arguments of a function value")
+            f := self.expr(path, .None)?
+            return call_value(self, f, &args, n)
         name := self.first(path)
         text := self.src.text(name)
-        if self.find_local(self.sym(name)).is_some():
-            return .Err("call of a value")
+        match self.bound_local(self.sym(name))?:
+            .Some(l) =>
+                if !written.is_empty():
+                    return .Err("type arguments of a function value")
+                f := self.read_local(l, path)
+                return call_value(self, f, &args, n)
+            .None => pass
         match self.scope.lookup(text):
             .Some(b) =>
                 if b.kind != ITEM:
@@ -3072,9 +3119,22 @@ impl Ck:
         for k in 0..args.len():
             formal := formals[skip + k]
             joins := open[skip + k] && !self.is_open(formal)
-            let (r, t) = self.expr(args[k], .Some(formal))?
+            takes := wanted(self, c, &sig.generics, sig.params[skip + k]._1, &vars)?
+            literal := self.src.kind(self.unwrapped(args[k])) == CLOSURE_EXPR
+            let hint = formal
+            match &takes:
+                .Some(f) if literal => hint = f.ty
+                _ => pass
+            let (r, t) = self.expr(args[k], .Some(hint))?
             if self.shallow(t) == NEVER || self.shallow(t) == VOID:
                 return .Err("argument without a value")
+            match &takes:
+                .Some(f) =>
+                    open := self.is_open(formal)
+                    let (v, own) = bounded(self, (r, t), &f, args[k], literal, open)?
+                    r = v
+                    t = own
+                .None => pass
             if joins && self.shallow(t) != self.shallow(formal):
                 bare := self.src.kind(self.unwrapped(args[k]))
                 if bare != LITERAL_EXPR && bare != STRING_EXPR:
@@ -3848,7 +3908,8 @@ impl Ck:
         loans := run_loans(&ck.b.body, &ck.names.pool, &ck.dyns, &ck.lent)
         finish_places(&mut ck.b.body, &loans)?
         end := ck.b.body.sub_root[0]
-        match ck.b.finish(end, &[], &[]):
+        modes := capture_modes(&mut ck)?
+        match ck.b.finish(end, &modes, &[]):
             .Ok(body) => .Ok(body)
             .Err(errs) => .Err("verifier: ${errs[0].what}")
 

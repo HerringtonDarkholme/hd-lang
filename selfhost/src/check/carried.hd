@@ -30,8 +30,8 @@ let DEPTH: u32 = 32
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
     if pool.has_infer(t) || pool.has_poison(t) || pool.has_assoc(t):
         return .Err("open type")
-    if pool.has_opaque(t) || pool.has_fn(t):
-        return .Err("function or opaque type")
+    if pool.has_opaque(t):
+        return .Err("opaque type")
     if pool.ref_slots(t) != 0:
         return .Err("local reference type")
     if pool.depth(t) > DEPTH:
@@ -141,6 +141,14 @@ impl Carried:
                         work.extend(pool.list_items(args))
                         .Ok(true)
                     .Sum => .Err("union type")
+            .Fn(_, _, _, suspends, _, _) =>
+                if suspends:
+                    return .Err("suspension type")
+                .Ok(true)
+            # A closure copies when its captures do.
+            .Closure(_, _, _, _, captures, _) =>
+                work.extend(pool.list_items(captures))
+                .Ok(true)
             _ => .Err("type")
 
     fn declared(
