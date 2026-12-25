@@ -17,5 +17,8 @@ toml = "0.9"
 toml_writer = "1"
 unicode-ident = "1.0"
 
+[dev-dependencies]
+hd_syntax = { path = "../hd_syntax", features = ["rust-syntax"] }
+
 [lints]
 workspace = true

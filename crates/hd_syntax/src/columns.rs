@@ -226,7 +226,12 @@ impl Syntax {
             Some(t) => {
                 Parse::from_parts(self.lexed.tokens, t.green, t.diagnostics, t.broken, t.whole)
             }
+            #[cfg(feature = "rust-syntax")]
             None => crate::parse_lexed(source, self.lexed),
+            // ruled out: without the Rust parser, a stage that gave no tree
+            // is the driver's error before this (`Session::syntax`).
+            #[cfg(not(feature = "rust-syntax"))]
+            None => unreachable!("tokens of {} bytes with no tree", source.len()),
         }
     }
 }

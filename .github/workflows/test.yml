@@ -660,6 +660,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check
 
+      # The build that leaves the ported stages' Rust out; the package job
+      # runs it on the schedule.
+      - name: Lint the reduced build
+        if: ${{ !cancelled() }}
+        run: cargo clippy -p hd_command --no-default-features --features wasmtime -- -D warnings
+
       # Compiles nothing: a `cargo tree` for each selection.
       - name: One feature set
         if: ${{ !cancelled() }}
@@ -1008,6 +1014,12 @@ jobs:
           echo "$PWD/target/release" >> "$GITHUB_PATH"
       - name: Package and verify the crates
         run: bash scripts/hd-tools.sh publish-crates
+
+      # Last: it writes over `target/release/hd`, which is on PATH.
+      - name: Build and run hd without the ported Rust
+        if: github.event_name == 'schedule'
+        timeout-minutes: 15
+        run: scripts/reduced-build.sh
 
   # The wasmtime host, the disk and dependency caches and the runtime's
   # process paths and signals depend on OS behavior (process groups, Job
