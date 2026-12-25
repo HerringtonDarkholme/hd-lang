@@ -93,6 +93,7 @@ pub struct Known:
     pub from_list_literal: u32
     pub from_map_literal: u32
     pub suspend: u32
+    pub template: u32
     pub annotate: u32
     pub inline: u32
     pub cold: u32
@@ -203,6 +204,7 @@ impl Known:
             from_list_literal: paths.intern(iter, ITEM, "FromListLiteral"),
             from_map_literal: paths.intern(iter, ITEM, "FromMapLiteral"),
             suspend: paths.intern(task, ITEM, "Suspend"),
+            template: paths.intern(ops, ITEM, "Template"),
             annotate: paths.intern(meta, ITEM, "annotate"),
             inline: paths.intern(hint, ITEM, "inline"),
             cold: paths.intern(hint, ITEM, "cold"),

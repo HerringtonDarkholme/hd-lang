@@ -31,6 +31,7 @@ use pkg.check.conform.check_method
 use pkg.check.contain.{Contained, contained}
 use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
 use pkg.check.fulfil.{check_impl, missing_members}
+use pkg.check.marked.{check_marked, marked}
 use pkg.check.report.in_order
 use pkg.check.optin.opt_in
 use pkg.check.signature.{check_signature, result_paths}
@@ -48,11 +49,13 @@ use pkg.resolve.anchor.{AnchorRow, NEGATIVE_CLONE_SLOT, Places, places}
 use pkg.resolve.diag.Diag
 use pkg.resolve.heads.{Head, IMPL, TRAIT}
 use pkg.resolve.item.{Generic, Item, ItemData}
+use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.show.show_ty
+use pkg.resolve.resolver.ModScopes
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.{Span, Src}
-use pkg.resolve.state.Unit
+use pkg.resolve.state.{Lower, Unit}
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.ModIn
 use pkg.syntax.kind.{BLOCK, FN_DECL}
@@ -194,6 +197,8 @@ pub fn unit_errors(built: &UnitOut, mods: &List[ModIn]) -> List[Declared]:
                 u,
                 solver,
                 mods[k].src,
+                mods[k].path,
+                &built.scopes[k],
                 &built.modules[k],
                 &built.anchors[k],
                 &built.heads[k],
@@ -209,6 +214,8 @@ fn module_errors(
     u: *mut Unit,
     solver: *mut Bounds,
     src: *Src,
+    path: string,
+    scopes: &ModScopes,
     items: &List[*Item],
     anchors: &List[AnchorRow],
     heads: &List[Head],
@@ -232,23 +239,33 @@ fn module_errors(
         structured,
         rejected,
     }
-    let mut nodes: Map[u32, usize] = {}
+    # Each declaration's node, and whether it is in a `tests:` block.
+    let mut nodes: Map[u32, (usize, bool)] = {}
     for head in heads:
-        _ := nodes.get_or_insert(head.def, head.node)
+        tested := head.test.is_some()
+        _ := nodes.get_or_insert(head.def, (head.node, tested))
         if head.kind != IMPL && head.kind != TRAIT:
             continue
         let .Some(block) = src.child(head.node, BLOCK) else:
             continue
         for f in src.children_of(block, FN_DECL):
             for name in src.name(f):
-                _ := nodes.get_or_insert(u.names.child(head.def, MEMBER, src.text(name)), f)
+                def := u.names.child(head.def, MEMBER, src.text(name))
+                _ := nodes.get_or_insert(def, (f, tested))
+    locals := box(Locals::new(u.names, heads))
     let mut seen: Set[u32] = Set::new()
     for it in items:
         # A name declared twice is an error already, and one definition.
         if !seen.insert(it.def):
             continue
         h.enter(*it)
-        check_item(&mut h, src, nodes.get(&it.def).copied(), *it)
+        at := nodes.get(&it.def).copied()
+        check_item(&mut h, src, at.map(fn(a): a._0), *it)
+        for (node, tested) in at:
+            if marked(*it):
+                scope := if tested: scopes.test_scope.unwrap_or(scopes.scope) else: scopes.scope
+                let mut l = Lower::new(u, src, path, scope, locals)
+                check_marked(&mut h, &mut l, node, *it)
     let mut at = places(src, anchors)
     for f in &h.found:
         rows.push(placed(&mut at, src, f))
