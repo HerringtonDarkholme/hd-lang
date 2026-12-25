@@ -12511,14 +12511,7 @@ impl Run<'_> {
         }
         {
             let c = &full.collected;
-            let body = |id: hd_base::InstId| {
-                let item = c.table.item[id.idx()];
-                c.instance_bodies
-                    .get(&id)
-                    .map(AsRef::as_ref)
-                    .or_else(|| c.supplied_body(&self.pool, item, c.table.args[id.idx()]))
-                    .or_else(|| self.body_of(p, item).map(|b| &b.0))
-            };
+            let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
             env.own_program(&hd_opt::whole::Instances {
                 table: &c.table,
@@ -13840,6 +13833,26 @@ impl Run<'_> {
         index.get(&def).cloned().unwrap_or_default()
     }
 
+    /// The TIR of instance `id`: its own body, the one supplied for it, or
+    /// its item's. An adapter forwards to its target and has none, but
+    /// where collection built its call: its item's would be a generic
+    /// function's body with the parameters open, which has no layout.
+    fn collected_body<'a>(
+        &'a self,
+        p: &'a ProgramTables,
+        c: &'a hd_mono::Collected,
+        id: hd_base::InstId,
+    ) -> Option<&'a hd_tir::ir::Body> {
+        let (item, args) = (c.table.item[id.idx()], c.table.args[id.idx()]);
+        let of_item = || match c.table.sub[id.idx()] {
+            hd_mono::Sub::Body(_) => self.body_of(p, item).map(|b| &b.0),
+            hd_mono::Sub::Adapter => None,
+        };
+        (c.instance_bodies.get(&id).map(AsRef::as_ref))
+            .or_else(|| c.supplied_body(&self.pool, item, args))
+            .or_else(of_item)
+    }
+
     /// The whole-program ownership pass over collection's output `out`
     /// (`Env::own_program`), then how each call passes its arguments,
     /// decided once and put on the call
@@ -13847,14 +13860,7 @@ impl Run<'_> {
     fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) {
         {
             let c = &out.collected;
-            let body = |id: hd_base::InstId| {
-                let item = c.table.item[id.idx()];
-                c.instance_bodies
-                    .get(&id)
-                    .map(AsRef::as_ref)
-                    .or_else(|| c.supplied_body(&self.pool, item, c.table.args[id.idx()]))
-                    .or_else(|| self.body_of(p, item).map(|b| &b.0))
-            };
+            let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
             env.own_program(&hd_opt::whole::Instances {
                 table: &c.table,
@@ -13952,16 +13958,7 @@ impl Run<'_> {
         self.with_env(p, |env| {
             let names = self.names();
             let path = |d: DefId| names.path(d);
-            let collected = |id: hd_base::InstId| {
-                let item = c.collected.table.item[id.idx()];
-                let args = c.collected.table.args[id.idx()];
-                c.collected
-                    .instance_bodies
-                    .get(&id)
-                    .map(AsRef::as_ref)
-                    .or_else(|| c.collected.supplied_body(&self.pool, item, args))
-                    .or_else(|| self.body_of(p, item).map(|b| &b.0))
-            };
+            let collected = |id| self.collected_body(p, &c.collected, id);
             // Each instance body with its final storage rows, once emission's
             // input exists (`hd_wasm::settled`).
             let settled = OnceLock::<hd_wasm::Settled>::new();
