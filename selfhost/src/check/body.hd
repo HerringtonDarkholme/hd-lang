@@ -1210,7 +1210,7 @@ pub fn template_bodies(
     let mut wanted: List[(u32, usize)] = []
     for h in heads:
         if h.kind == IMPL_HEAD && is_template(m, h.def):
-            wanted.append(&mut body_nodes(m.u.names, m.src, h))
+            wanted.extend(body_nodes(m.u.names, m.src, h))
     let mut groups = first
     groups.push(wanted.clone())
     m.reads.bodies = Bodies::new(m.src, &groups)
@@ -1282,7 +1282,7 @@ fn opened(
     let (by_method, knows_traits) = trait_methods(u, scope)
     let mut bodies: List[(u32, usize)] = []
     for h in heads:
-        bodies.append(&mut body_nodes(u.names, src, h))
+        bodies.extend(body_nodes(u.names, src, h))
     first := call_groups(src, &bodies, &open_results)
     let results: *mut Map[u32, u32] = box({})
     let globals: *mut Map[string, (u32, u32)?] = box({})

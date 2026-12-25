@@ -129,11 +129,11 @@ fn every_derivation(
         let .Some(methods) = called.get(&owner) else:
             continue
         cx := context(names, fn(d: u32) -> (*Item)?: m.u.item(d), target)
-        let mut made = derivation(&cx, target, owner, methods)
+        made := derivation(&cx, target, owner, methods)
         for body in &made.bodies:
             m.u.work += body.len()
-        out.items.append(&mut made.items)
-        out.bodies.append(&mut made.bodies)
+        out.items.extend(made.items)
+        out.bodies.extend(made.bodies)
     .Ok(())
 
 # The opt-in of the derivation `it`, whose block is the node `block`; `.None`

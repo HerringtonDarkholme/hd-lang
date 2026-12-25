@@ -14,6 +14,7 @@
 ## Cost: one pass over the bodies; then each part of a hidden type once for
 ## its function, however often the type repeats it, and one walk over what
 ## the hidden types name.
+use std.mem.replace
 use std.collections.Set
 use pkg.check.always.signature
 use pkg.check.body.Checked
@@ -145,7 +146,7 @@ fn named(
         for p in sites[k].params.get(&t).copied():
             if !sites[k].used[p]:
                 sites[k].used[p] = true
-                work.append(&mut sites[k].waits[p])
+                work.extend(replace(&mut sites[k].waits[p], []))
         match pool.get(t):
             .Opaque(owner, at, _, args, _) =>
                 for callee in index.get(&(owner, at)).copied():
