@@ -38,6 +38,7 @@ use pkg.resolve.lower.{
     with_held,
 }
 use pkg.resolve.names.Names
+use pkg.resolve.src.Span
 use pkg.resolve.state.{FN_PARAMS, Lower, NameEntry, ResultPaths, STATIC_LIFETIME, TyParam, Unit}
 use pkg.resolve.variance.{Seen, Variances, unseen, walk}
 use pkg.syntax.kind.{
@@ -173,8 +174,9 @@ pub fn sig(l: &mut Lower, f: usize, owner: u32) -> FnSig:
 ## bound is no part of the parameter's type: its references record no slot
 ## of the signature, but the bound's own.
 pub fn anonymous_parameter(l: &mut Lower, n: usize, owner: u32, index: u16) -> (u32, Generic):
-    name := l.names.sym("<impl:$index>")
-    l.names.paths.set_param_name(owner, index, "impl Trait")
+    label := "<impl:$index>"
+    name := l.names.sym(label)
+    l.names.paths.set_param_name(owner, index, label)
     t := l.names.pool.intern_ty(&.Param(owner, index))
     slot := l.gn.tys.push(TyParam { name, ty: t })
     span := l.src.span(n)
@@ -306,25 +308,24 @@ fn parameter(l: &mut Lower, p: usize, i: usize, owner: u32, out: &mut Params) ->
     # `fn.type.lifetime.call.written`: the lifetimes the inputs and results
     # of its function types write, which no type keeps.
     out.fn_lifetimes.push(take_fn_written(l, t))
-    # `fn.vararg.type.kinds`.
-    if vararg && t != POISON && !is_list(l, t) && !is_inputs_tuple(l, t):
+    if vararg:
+        vararg_type(l, span, t)
+    out.list.push((sym, t))
+    out.defaults.push(l.src.child(p, DEFAULT_VALUE).is_some())
+
+## A vararg holds a list or a tuple (`fn.vararg.type.kinds`): reports the
+## parameter at `span`, whose type `t` is neither.
+pub fn vararg_type(l: &mut Lower, span: Span, t: u32) -> void:
+    if t != POISON && !is_list(l, t) && !is_inputs_tuple(l, t):
         l.error(
             "type-mismatch",
             span,
             "a vararg's type must be a `List`, a tuple type, or a type parameter bounded by `Tuple`",
         )
-    out.list.push((sym, t))
-    out.defaults.push(l.src.child(p, DEFAULT_VALUE).is_some())
 
-fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
-    gs := generics(l, l.src.child(f, GENERIC_PARAMETER_LIST), owner, owner, 0)
-    let mut out = Params { generics: gs }
-    slots_around := begin_slots(l)
-    held_around := replace(&mut l.held, .Some([]))
-    nodes := nodes_of(l, l.src.child(f, PARAMETER_LIST), PARAMETER)
-    bare := final_bare_fn(l, &nodes, &out.generics)
-    default_order(l, &nodes, true, bare)
-    # `fn.vararg.final`: a vararg is the last positional parameter.
+## Reports a vararg that is not the last of the parameters `nodes`
+## (`fn.vararg.final`).
+pub fn vararg_last(l: &mut Lower, nodes: &List[usize]) -> void:
     for k in 1..nodes.len():
         p := nodes[nodes.len() - 1 - k]
         if l.src.direct_token(p, ELLIPSIS).is_some():
@@ -334,6 +335,16 @@ fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
                 l.src.span(p),
                 "`$name` is a vararg, so it must be the last parameter",
             )
+
+fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
+    gs := generics(l, l.src.child(f, GENERIC_PARAMETER_LIST), owner, owner, 0)
+    let mut out = Params { generics: gs }
+    slots_around := begin_slots(l)
+    held_around := replace(&mut l.held, .Some([]))
+    nodes := nodes_of(l, l.src.child(f, PARAMETER_LIST), PARAMETER)
+    bare := final_bare_fn(l, &nodes, &out.generics)
+    default_order(l, &nodes, true, bare)
+    vararg_last(l, &nodes)
     # `fn.limit.parameters.error`: the first past the limit is reported,
     # and the signature leaves out every one past it.
     if nodes.len() > FN_PARAMS:

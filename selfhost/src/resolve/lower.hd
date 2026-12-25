@@ -978,6 +978,20 @@ fn apply_trait(l: &mut Lower, def: u32, args: &Args, self_ty: u32?, span: Span) 
     full := with_outer_args(l, def, &args.tys, span)
     written := l.names.pool.list(&full)
     list := l.u.fill_trait_args(def, written, self_ty)
+    # That of a trait value or a key is told of the type or row it is in.
+    for gs in l.u.generics_of(def):
+        if self_ty.is_none():
+            break
+        # `types.generic.default.written-missing`
+        given := l.names.pool.list_len(list)
+        spoilt := gs.iter()
+            .any(fn(g):
+                g.default.is_some_and(fn(t): l.names.pool.has_poison(t))
+            )
+        if given < gs.len() && !spoilt:
+            message := "`${l.names.display_name(def)}` is written without all of its generic arguments"
+            l.error("partial-generic-arguments", span, message)
+            return .None
     let (bindings, bad) = resolve_bindings(
         l.names,
         l.u,

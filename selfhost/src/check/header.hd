@@ -599,6 +599,30 @@ tests:
             ],
         )
 
+    it("a trait is written with all its arguments (types.generic.default.written-missing)"):
+        for (source, want) in [
+            (
+                "fn f[T < Get](t: T) -> void: pass\n",
+                "resolver partial-generic-arguments `Get` is written without all of its generic arguments",
+            ),
+            (
+                "impl Get for i32\n",
+                "resolver partial-generic-arguments `Get` is written without all of its generic arguments",
+            ),
+            (
+                "trait Sub < Get\n",
+                "resolver partial-generic-arguments `Get` is written without all of its generic arguments",
+            ),
+            ("fn f[T < Get[i32]](t: T) -> void: pass\n", ""),
+            ("trait Has[A, B = A]\n\nfn f[T < Has[i32]](t: T) -> void: pass\n", ""),
+            (
+                "trait Has[A, B = A]\n\nfn f[T < Has](t: T) -> void: pass\n",
+                "resolver partial-generic-arguments `Has` is written without all of its generic arguments",
+            ),
+        ]:
+            let (got, _) = declarations("trait Get[T]\n\n$source")
+            assert_equal(got.join("; "), want, reason=source)
+
     it("implementations of one trait whose heads unify overlap (trait.overlap.definition)"):
         head := "trait Show\n\nstruct Box[T]:\n    pub it: T\n\n"
         judge(

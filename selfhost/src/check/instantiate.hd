@@ -13,6 +13,7 @@ use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.converts.assignable
 use pkg.check.fnref.CHOICE_OPEN
 use pkg.check.goals.{meet_all, open_parts}
+use pkg.check.needs.instances
 use pkg.check.normal.rigid
 use pkg.check.report.{REPORTED, defaulted, report, shown, spoiled}
 use pkg.check.unsolved.{choices, fitting}
@@ -78,14 +79,19 @@ fn allowed(ck: &mut Ck, trait_: u32, t: u32, owner: &List[u32]) -> List[u32]:
         .Opaque(_, _, _, _, _) => true
         .Assoc(_, _, _, _) => rigid(&ck.names.pool, t)
         _ => false
-    if !bounded:
+    # A trait value has those of its supertraits (`trait.dyn.value-methods`).
+    reached := match ck.names.pool.get(t):
+        .TraitValue(_, _, _) => true
+        _ => false
+    if !bounded && !reached:
         return fitting(ck, trait_, t, owner)
     ck.assume()
     ck.m.bounds.assume_opaque(t)
     ck.m.bounds.assume_projections(t)
     let mut seen: Set[u32] = Set::new()
     let mut out: List[u32] = []
-    for args in ck.m.bounds.clause_args(t, trait_):
+    given := if reached: instances(ck, t, trait_) else: ck.m.bounds.clause_args(t, trait_)
+    for args in given:
         mark := ck.infer.snapshot()
         fits := meet_all(ck, &paired(ck, owner, args))
         ck.infer.rollback(mark)
