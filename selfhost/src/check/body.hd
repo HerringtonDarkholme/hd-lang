@@ -48,6 +48,8 @@ use pkg.check.closures.{
 use pkg.check.conform.nonconforming
 use pkg.check.part.{FUNCTION, INITIALIZATION}
 use pkg.check.goals.{choose, settle_choice}
+use pkg.check.report.{REFUSED, Refusal, erring, meet_refused, mismatch, outcome, stand_in}
+use pkg.resolve.diag.Diags
 use pkg.check.index.{index_expr, index_place, through_index}
 use pkg.check.iterate.{for_expr, range_expr}
 use pkg.check.operate.operation
@@ -456,6 +458,12 @@ pub struct Module:
     # The initializers of the module's `:=` bindings, which a constant one
     # may name.
     pub constants: *Map[string, usize]
+    # The errors of the body being checked, and the refused body whose type it
+    # read (`check.report`).
+    pub reports: *mut Diags
+    pub met: *mut (u32?)
+    # For each body refused without an error of its own, the body with it.
+    pub roots: *mut Map[u32, u32]
 
 ## An implementation that a call of top-level statement `stmt`, 0 in a
 ## function, takes for a bound of what it calls: `impl_` of `trait_`, or
@@ -472,6 +480,8 @@ pub struct Checked:
     pub def: u32
     pub node: usize
     pub body: Result[Body, Declined]
+    ## The body's errors, when it has any: `body` is then `REFUSED`.
+    pub refusal: Refusal = Refusal {}
     ## The body's kind (`BodyKind`): a function's, or the module's `Init`.
     pub kind: u8 = 0
     ## What it is of `def` (`check.part`).
@@ -543,6 +553,7 @@ pub fn check_module(
     first := callees_first(src, &bodies, &open_results)
     let results: *mut Map[u32, u32] = box({})
     let globals: *mut Map[string, (u32, u32)?] = box({})
+    let met: *mut (u32?) = box(.None)
     m := box(
         Module {
             u,
@@ -568,6 +579,9 @@ pub fn check_module(
             keys: box(RowKeys::new()),
             changing: box({}),
             constants: box(constant_bindings(src)),
+            reports: box(Diags::new()),
+            met,
+            roots: box({}),
         },
     )
     let mut out: List[Checked] = []
@@ -581,7 +595,8 @@ pub fn check_module(
     let mut starts: List[usize] = []
     let mut uses = Uses {}
     let mut taken: List[ImplUse] = []
-    let (init_def, checked) = check_init(m, &stmts, &mut uses, &mut taken)
+    let (init_def, found) = check_init(m, &stmts, &mut uses, &mut taken)
+    let (checked, init_refusal) = outcome(m, init_def, found)
     init_body := match checked:
         .Ok((body, first)) =>
             starts = first
@@ -607,6 +622,7 @@ pub fn check_module(
             def: init_def,
             node: 0,
             body: init_body,
+            refusal: init_refusal,
             kind: INIT,
             part: INITIALIZATION,
             uses,
@@ -628,6 +644,7 @@ pub fn check_module(
     for i in 0..out.len():
         if unclear || times.get(&out[i].def).copied().unwrap_or(1) > 1:
             out[i].body = .Err("name declared twice")
+            out[i].refusal = Refusal {}
     for k in late_reads(&*m, heads, &out, init, &starts, &stmts):
         if out[k].body.is_ok():
             out[k].body = .Err("binding read before its initialization")
@@ -644,6 +661,7 @@ pub fn check_module(
     for c in &mut defaults:
         if unclear || named.get(&c.def).copied().unwrap_or(1) > 1:
             c.body = .Err("name declared twice")
+            c.refusal = Refusal {}
     out.append(&mut defaults)
     settle(m, &mut out)
     out
@@ -703,10 +721,14 @@ pub fn top_bindings(src: &Src) -> Map[string, usize]:
 pub fn check_one(m: *Module, def: u32, node: usize) -> Checked:
     let mut uses = Uses {}
     let mut taken: List[ImplUse] = []
-    body := check_fn(m, def, node, &mut uses, &mut taken)
+    checked := check_fn(m, def, node, &mut uses, &mut taken)
+    let (body, refusal) = outcome(m, def, checked)
     if body.is_ok() && m.open_rows.contains(&def):
         m.used_rows[def] = uses.clone()
-    Checked { def, node, body, uses, taken }
+    # Its callers read a type that none of them is to blame for.
+    if !refusal.is_none() && m.open_results.contains(&def):
+        m.results[def] = POISON
+    Checked { def, node, body, refusal, uses, taken }
 
 # The bodies of `open` among `bodies`, each after those it names, except
 # within a cycle. A name stands for a call of each body of that name, so the
@@ -1273,12 +1295,20 @@ impl Ck:
         noted := note_use(self, l, flags)
         self.b.body.local_flags[usize(l)] |= noted
 
-    # Unifies `got` with `want`. A mismatch is a diagnostic.
+    # Unifies `got`, the type of the value at `n`, with `want`, and reports a
+    # mismatch.
+    pub fn expect_at(&mut self, got: u32, want: u32, n: usize) -> Result[void, Declined]:
+        if got == NEVER || self.infer.unify(&mut self.names.pool, got, want).is_none():
+            return .Ok(())
+        mismatch(self, got, want, n)
+
+    # Unifies `got` with `want`. A mismatch is an error that this port leaves
+    # to the Rust checker.
     pub fn expect_ty(&mut self, got: u32, want: u32) -> Result[void, Declined]:
         if got == NEVER:
             return .Ok(())
         if self.infer.unify(&mut self.names.pool, got, want).is_some():
-            return .Err("type mismatch")
+            return .Err("type-mismatch: a place without its node")
         .Ok(())
 
     # Opens a place where values join: the variable they join.
@@ -1402,6 +1432,18 @@ impl Ck:
     # (`Ck::coerce`): one type, a writable reference as a read-only one, or
     # one optional layer more.
     pub fn coerce(&mut self, v: u32, got: u32, want: u32, n: usize) -> Result[u32, Declined]:
+        self.coerce_in(v, got, want, n, want)
+
+    # The same, where `want` is `whole` or, inside an optional, a part of it:
+    # an error names the whole.
+    fn coerce_in(
+        &mut self,
+        v: u32,
+        got: u32,
+        want: u32,
+        n: usize,
+        whole: u32,
+    ) -> Result[u32, Declined]:
         g := self.shallow(got)
         w := self.shallow(want)
         if g == NEVER || g == w:
@@ -1451,9 +1493,13 @@ impl Ck:
         open := pool.has_infer(g) && self.class(g) == GENERAL && self.is_open(g)
         if !open && self.option_layers(g) + 1 == self.option_layers(w):
             inner := self.option_arg(w).unwrap_or(w)
-            r := self.coerce(v, got, inner, n)?
+            r := self.coerce_in(v, got, inner, n, whole)?
             return .Ok(self.b.coerce(C_WRAP_SOME, NONE, r, want, self.syn(n)))
-        self.expect_ty(g, w)?
+        if self.names.pool.has_poison(g) || self.names.pool.has_poison(w):
+            return stand_in(self, v, w, n)
+        if self.infer.unify(&mut self.names.pool, g, w).is_some():
+            mismatch(self, g, whole, n)?
+            return stand_in(self, v, w, n)
         fitted(self, v, g, w, n)
 
     # Whether every variable in `t` is a literal's.
@@ -2105,9 +2151,13 @@ impl Ck:
                         found := self.written_global(name, *at)
                         m.globals[name] = found
                         found
-                if found.is_none():
+                let .Some((def, ty)) = found else:
                     return .Err("binding of an inferred type")
-                return .Ok(found)
+                if self.names.pool.has_poison(ty):
+                    # The module's initialization has the error.
+                    init := self.names.item(m.path, "init")
+                    meet_refused(self, self.names.child(init, HIDDEN, "init"))
+                return .Ok(.Some((def, ty)))
             .None => pass
         match self.scope.lookup(name):
             .Some(b) if b.kind == ITEM =>
@@ -3694,7 +3744,10 @@ impl Ck:
             return .Err("call of a function with an omitted result")
         if self.m.open_results.contains(&c.def):
             match self.m.results.get(&c.def):
-                .Some(t) => ret = *t
+                .Some(t) =>
+                    ret = *t
+                    if ret == POISON:
+                        meet_refused(self, c.def)
                 .None => return .Err("call of a function with an omitted result")
         owed := self.owed.len()
         vars := self.fresh_vars(&sig.generics, c.def, &c.written)?
@@ -3933,7 +3986,7 @@ impl Ck:
             else if self.src.kind(clause) == ELSE_CLAUSE:
                 last_else = .Some((clause, self.parts(clause)[0]))
         let (c0, ct) = self.expr(branches[0]._1, .Some(u32(BOOL)))?
-        self.expect_ty(ct, u32(BOOL))?
+        self.expect_at(ct, u32(BOOL), branches[0]._1)?
         # Without an `else` it is a statement.
         if last_else.is_none() && want != .Some(VOID):
             return .Err("missing else")
@@ -3948,7 +4001,7 @@ impl Ck:
                 c0
             else:
                 let (c, ct) = self.expr(cond, .Some(u32(BOOL)))?
-                self.expect_ty(ct, u32(BOOL))?
+                self.expect_at(ct, u32(BOOL), cond)?
                 c
             block := self.b.open_block()
             self.paths.then(cond)
@@ -4030,7 +4083,7 @@ impl Ck:
                 block := self.b.open_block()
                 cond := self.parts(parts[1])[0]
                 let (g, gt) = self.expr(cond, .Some(u32(BOOL)))?
-                self.expect_ty(gt, u32(BOOL))?
+                self.expect_at(gt, u32(BOOL), cond)?
                 guard = self.b.close_block(block, g, u32(BOOL), self.syn(parts[1]))
                 spans.push((start, guard))
             block := self.b.open_block()
@@ -4414,7 +4467,7 @@ impl Ck:
         label := self.b.open_loop()
         block := self.b.open_block()
         let (c, ct) = self.expr(cond, .Some(u32(BOOL)))?
-        self.expect_ty(ct, u32(BOOL))?
+        self.expect_at(ct, u32(BOOL), cond)?
         self.loops.push(label)
         inner := self.b.open_block()
         self.paths.then(cond)
@@ -4515,6 +4568,8 @@ impl Ck:
     # The end of `Ck::finish_with`, for a body of carried values.
     pub fn finish(self, root: u32, taken: &mut List[ImplUse]) -> Result[Body, Declined]:
         let mut ck = self
+        if erring(&ck):
+            return .Err(REFUSED)
         for k in 0..ck.b.body.consts.len():
             let (t, bits) = ck.b.body.consts[k]
             ck.b.body.consts[k] = (ck.zonk(t)?, bits)
@@ -4722,7 +4777,7 @@ tests:
         assert_equal(at("0", "usize"), "taken")
         assert_equal(at("k", "u8"), "taken")
         assert_equal(at("k", "u64"), "index by a u64")
-        assert_equal(at("k", "i32"), "type mismatch")
+        assert_equal(at("k", "i32"), "refused")
 
     it("reads a reference that is an operand, and leaves a contextual left one"):
         of := fn(e: string) -> string:
@@ -4730,7 +4785,7 @@ tests:
         assert_equal(of("a == c"), "taken")
         assert_equal(of("a < b"), "taken")
         assert_equal(of("c + a * b > 0"), "taken")
-        assert_equal(of("a == true"), "type mismatch")
+        assert_equal(of("a == true"), "type-mismatch: a place without its node")
         assert_equal(of(".None == c"), "contextual left operand")
 
     it("leaves a loop with an else clause, and one over a reference"):

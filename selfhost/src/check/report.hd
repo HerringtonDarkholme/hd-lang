@@ -1,0 +1,444 @@
+## The errors that a body's check reports, and what is left of the check
+## after one (#3384).
+##
+## A body ends one of three ways. It is checked; it is refused, when it has
+## an error; or it is declined, when it holds a form this port does not
+## check, and the Rust checker takes it. A refusal is final: a body with an
+## error is refused even when a form after the error is declined.
+##
+## One error causes no other, as with rustc's `ErrorGuaranteed`: after a
+## mismatch the value counts as one of the expected type, a value of no
+## known type has the type `POISON`, and nothing is reported of a type that
+## holds it. A refused body gets none of the passes that run on a finished
+## one, and its instructions are thrown away.
+##
+## Only a certain error is reported. What the port cannot judge is declined,
+## with a reason that starts with the code (`CODE: words`), so the errors
+## left to port can be counted.
+##
+## Cost: nothing for a body without an error but two compared lengths. An
+## error costs one descent from the function to its node, the text of its
+## types, whose length is bounded, and its place in the sort of the body's
+## errors.
+use pkg.check.alone.checked_after
+use pkg.check.body.{Ck, Declined, Module}
+use pkg.resolve.diag.{Diag, Diags}
+use pkg.resolve.show.show_ty
+use pkg.syntax.kind.{
+    ARGUMENT,
+    ARGUMENT_LIST,
+    ASSIGNMENT_STMT,
+    BINDING_EXPR,
+    BREAK_STMT,
+    CALL_EXPR,
+    DATA_EXPR,
+    DATA_FIELD_INIT,
+    DEFAULT_VALUE,
+    ELSE_IF_CLAUSE,
+    IF_EXPR,
+    INDEX_EXPR,
+    LET_STMT,
+    LIST_EXPR,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    MAP_ENTRY,
+    MAP_EXPR,
+    MATCH_GUARD,
+    NAMED_ARGUMENT,
+    PAREN_EXPR,
+    RANGE_EXPR,
+    RETURN_STMT,
+    TUPLE_EXPR,
+    WHILE_EXPR,
+}
+use pkg.syntax.lexer.{Edit, Fix}
+use pkg.tir.tag.C_IDENTITY
+use pkg.tir.body.word
+use pkg.types.intern.NONE
+use pkg.types.pool.{
+    F32,
+    I16,
+    I32,
+    I8,
+    TyData,
+    U16,
+    U32,
+    U8,
+    USIZE,
+    VOID,
+    is_float,
+    is_integer,
+    is_unsigned,
+}
+use pkg.types.wire.writer
+use pkg.types.unify.{FLOAT_LIT, GENERAL}
+use std.mem.replace
+use std.testing.assert
+
+## The reason of a body that is refused, where a `Declined` stands.
+pub let REFUSED: string = "refused"
+
+## What a refused body reported, in source order.
+pub struct Refusal:
+    pub rows: List[Diag] = []
+    ## Why the rest of the body was not checked, when it was not: errors
+    ## after that form show once these are mended.
+    pub partial: Declined? = .None
+    ## The function whose refusal the body met, when it has no error of its
+    ## own: that function has one.
+    pub cause: u32? = .None
+
+impl Refusal:
+    pub fn is_none(&self) -> bool:
+        self.rows.is_empty() && self.cause.is_none()
+
+## Reports the error `code` at the node `n`. The caller has made sure of
+## it, and that no type it names holds `POISON`.
+pub fn report(ck: &mut Ck, code: string, n: usize, message: string) -> void:
+    ck.m.reports.error(code, ck.src.span(n), message)
+
+## Whether the body has an error by now.
+pub fn erring(ck: &Ck) -> bool:
+    ck.m.reports.len() != 0 || ck.m.met.is_some()
+
+## Notes that the body reads a type which the refused body `of` could not
+## find: this one is refused for that body's error.
+pub fn meet_refused(ck: &mut Ck, of: u32) -> void:
+    if ck.m.met.is_none():
+        *ck.m.met = .Some(ck.m.roots.get(&of).copied().unwrap_or(of))
+
+## The type `t` as it is solved, in a message.
+pub fn shown(ck: &mut Ck, t: u32) -> string:
+    solved := ck.infer.resolve(&mut ck.names.pool, t)
+    if ck.is_open(solved):
+        class := ck.class(solved)
+        if class != GENERAL:
+            literal := if class == FLOAT_LIT: "a floating-point literal" else: "an integer literal"
+            return literal
+    show_ty(ck.names, solved)
+
+## Puts errors in source order, each once. The check goes by goals, some of
+## which wait, so an error may be found after a later one. Cost: one sort.
+pub fn in_order(rows: &mut List[Diag]) -> void:
+    rows.sort_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
+    rows.dedup_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
+
+## Ends the check of the body of `def`: `body` as it came out, and its
+## refusal when it has an error.
+pub fn outcome[T](
+    m: *Module,
+    def: u32,
+    body: Result[T, Declined],
+) -> (Result[T, Declined], Refusal):
+    let mut rows = replace(&mut m.reports.rows, [])
+    cause := replace(&mut *m.met, .None)
+    if rows.is_empty() && cause.is_none():
+        return (body, Refusal {})
+    in_order(&mut rows)
+    let partial: Declined? = match &body:
+        .Err(why) if why != REFUSED => .Some(why)
+        _ => .None
+    let cause = if rows.is_empty(): cause else: .None
+    match cause:
+        .Some(root) => m.roots[def] = root
+        .None => pass
+    (.Err(REFUSED), Refusal { rows, partial, cause })
+
+## The wire form of a body's errors in the check stage's frame
+## (`hd_check::ported::read_rows`): each with its code, its span in the
+## body's module, its message and its fix-its.
+pub fn encode_rows(rows: &List[Diag]) -> List[u8]:
+    let mut w = writer()
+    w.u32(word(rows.len()))
+    for d in rows:
+        w.str(d.code)
+        w.u32(d.span.lo)
+        w.u32(d.span.hi)
+        w.str(d.message)
+        w.u32(word(d.fixes.len()))
+        for f in &d.fixes:
+            w.str(f.message)
+            w.u8(if f.exact: 1 else: 0)
+            w.u32(word(f.edits.len()))
+            for e in &f.edits:
+                w.u32(e.lo)
+                w.u32(e.hi)
+                w.str(e.text)
+    w.bytes
+
+# The bits of the numeric primitive `p`, the least and the most: a `usize` has
+# those of the target's addresses.
+fn bits(p: u8) -> (u32, u32):
+    if p == USIZE:
+        return (32, 64)
+    for (width, of) in [(8u32, [I8, U8]), (16, [I16, U16]), (32, [I32, U32, F32])]:
+        if of.contains(&p):
+            return (width, width)
+    (64, 64)
+
+# How a value of a numeric type `got` stands to another one of its family,
+# `want` (`types.num.families`).
+enum Fit:
+    Narrower
+    Wider
+    # The target's addresses decide.
+    Unknown
+    Unrelated
+
+fn fit(got: u8, want: u8) -> Fit:
+    numeric := fn(p: u8): is_integer(p) || is_float(p)
+    if !numeric(got) || !numeric(want):
+        return .Unrelated
+    if is_float(got) != is_float(want) || is_unsigned(got) != is_unsigned(want):
+        return .Unrelated
+    let (least, most) = bits(got)
+    let (floor, room) = bits(want)
+    if room < least:
+        return .Narrower
+    if floor >= most:
+        return .Wider
+    # One size on some targets, another on others: `u64` to `usize`.
+    if floor < most && room <= least: .Unknown else: .Wider
+
+## What stands for the value `v` after an error at `n`: one of the type
+## `want`, so that no error follows from this one. A type that holds
+## `POISON` while the body has no error is one of the resolver's: declined.
+pub fn stand_in(ck: &mut Ck, v: u32, want: u32, n: usize) -> Result[u32, Declined]:
+    if !erring(ck):
+        return .Err("type of an error")
+    .Ok(ck.b.coerce(C_IDENTITY, NONE, v, want, ck.syn(n)))
+
+## The value at `n` has the type `got`, where one of `want` stands, and
+## the two do not meet. Reports it (`types.assign.mismatch`,
+## `types.num.narrowing`), or declines what may be another error or a
+## conversion that this port does not make.
+pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Declined]:
+    g := ck.infer.resolve(&mut ck.names.pool, got)
+    w := ck.infer.resolve(&mut ck.names.pool, want)
+    if (
+        ck.names.pool.has_assoc(g)
+        || ck.names.pool.has_assoc(w)
+        || ck.names.pool.has_opaque(g)
+        || ck.names.pool.has_opaque(w)
+    ):
+        return .Err("type-mismatch: projection or opaque type")
+    for t in [g, w]:
+        if ck.names.pool.has_infer(t) && !(ck.is_open(t) && ck.class(t) != GENERAL):
+            return .Err("type-mismatch: type still open")
+    # A range's bounds have codes of their own.
+    if position(ck, n) == "range bound":
+        return .Err("mixed-signedness: range bound")
+    # What a value is, by its head alone: two of different heads differ
+    # whatever their parts are.
+    match (ck.names.pool.get(g), ck.names.pool.get(w)):
+        (.Prim(a), .Prim(b)) =>
+            match fit(a, b):
+                .Narrower =>
+                    what := position(ck, n)
+                    to := shown(ck, w)
+                    report(
+                        ck,
+                        "implicit-narrowing",
+                        n,
+                        "converting to a narrower type in $what: expected $to, found ${shown(ck, g)}; write the conversion",
+                    )
+                    return .Ok(())
+                .Unknown => return .Err("implicit-narrowing: `usize` and a type of its size")
+                .Wider =>
+                    plain_mismatch(ck, g, w, n)
+                    convert_fix(ck, w, n)
+                    return .Ok(())
+                .Unrelated => pass
+        (.TraitValue(_, _, _), _) => return .Err("type-mismatch: trait value")
+        (_, .TraitValue(_, _, _)) => return .Err("type-mismatch: trait value")
+        (.Ref(_, _, _), .Ref(_, _, _)) => return .Err("type-mismatch: two references")
+        # What mends these is offered with the error: a borrow or a `push`.
+        (_, .Ref(_, _, _)) => return .Err("type-mismatch: a value for a reference")
+        (.Adt(a, _), .Adt(b, _)) if a == b => return .Err("type-mismatch: type arguments")
+        (a, b) if callable(&a) && callable(&b) => return .Err("type-mismatch: two functions")
+        _ => pass
+    # A call without its `!`, and a `Result` without `.ok()`.
+    for t in [g, w]:
+        match ck.names.pool.adt(t):
+            .Some((def, _)) if def == ck.names.known.suspend || def == ck.names.known.result =>
+                return .Err("type-mismatch: a task or a result")
+            _ => pass
+    if g == VOID || w == VOID:
+        return .Err("type-mismatch: `void`")
+    plain_mismatch(ck, g, w, n)
+    .Ok(())
+
+fn plain_mismatch(ck: &mut Ck, g: u32, w: u32, n: usize) -> void:
+    what := position(ck, n)
+    to := shown(ck, w)
+    report(ck, "type-mismatch", n, "in $what: expected $to, found ${shown(ck, g)}")
+
+# The fix of a value that a wider type of its family holds
+# (`types.num.no-implicit.fix`): the conversion around it.
+fn convert_fix(ck: &mut Ck, want: u32, n: usize) -> void:
+    ty := shown(ck, want)
+    kind := ck.src.kind(n)
+    whole := ck.src.span(n)
+    let mut open = "$ty("
+    let mut at = whole
+    if kind == DATA_FIELD_INIT || kind == NAMED_ARGUMENT:
+        match ck.src.first_child(n):
+            .Some(value) => at = ck.src.span(value)
+            # `{ x }` names its value: it becomes `x: i64(x)`.
+            .None => open = "${ck.src.node_text(n)}: $ty("
+    ck.m.reports.rows.last_mut()
+        .unwrap()
+        .fixes
+        .push(
+            Fix {
+                message: "convert the value with `$ty(...)`",
+                exact: true,
+                edits: [
+                    Edit { lo: at.lo, hi: at.lo, text: open },
+                    Edit { lo: at.hi, hi: at.hi, text: ")" },
+                ],
+            },
+        )
+
+fn callable(t: &TyData) -> bool:
+    match t:
+        .Fn(_, _, _, _, _, _) => true
+        .Closure(_, _, _, _, _, _) => true
+        _ => false
+
+# What stands below a node of each kind, in the words of a message.
+let PLACES: List[(u16, string)] = [
+    (IF_EXPR, "condition"),
+    (ELSE_IF_CLAUSE, "condition"),
+    (WHILE_EXPR, "condition"),
+    (MATCH_GUARD, "condition"),
+    (LOGICAL_AND_EXPR, "operand"),
+    (LOGICAL_OR_EXPR, "operand"),
+    (ARGUMENT, "argument"),
+    (NAMED_ARGUMENT, "argument"),
+    (CALL_EXPR, "argument"),
+    (LET_STMT, "binding"),
+    (BINDING_EXPR, "binding"),
+    (ASSIGNMENT_STMT, "assignment"),
+    (RETURN_STMT, "return"),
+    (BREAK_STMT, "break value"),
+    (DATA_FIELD_INIT, "field"),
+    (DATA_EXPR, "field"),
+    (DEFAULT_VALUE, "default"),
+    (LIST_EXPR, "list element"),
+    (MAP_EXPR, "map"),
+    (MAP_ENTRY, "map"),
+    (TUPLE_EXPR, "tuple element"),
+    (INDEX_EXPR, "index"),
+    (RANGE_EXPR, "range bound"),
+]
+
+# Where the value `n` stands, in the words of a message: one descent from
+# the root to the node, over the children on the way.
+fn position(ck: &Ck, n: usize) -> string:
+    src := ck.src
+    let mut path: List[usize] = []
+    let at: usize = 0
+    while at != n:
+        path.push(at)
+        # A child holds the nodes up to its end, in preorder.
+        let .Some(next) = src.children(at).find(fn(c): n < src.end(*c)) else:
+            break
+        at = next
+    # A label and its value are one place.
+    while true:
+        let .Some(up) = path.pop() else:
+            break
+        kind := src.kind(up)
+        if kind == PAREN_EXPR || kind == ARGUMENT_LIST:
+            continue
+        return match PLACES.find(fn(p): p._0 == kind):
+            .Some((_, word)) => word
+            .None => "result"
+    "value"
+
+# How each body of the module `source` that has an error ended, a line each:
+# its errors with their lines, what was not checked, and what it is refused
+# for.
+fn errors(source: string) -> string:
+    let (bodies, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
+    let mut out: List[string] = []
+    for c in &bodies:
+        if c.refusal.is_none():
+            continue
+        for d in &c.refusal.rows:
+            line := source.slice(0, usize(d.span.lo)).split("\n").count()
+            out.push("$line ${d.code}: ${d.message}")
+            for f in &d.fixes:
+                let mut at = 0u32
+                let mut text = ""
+                for e in &f.edits:
+                    text += source.slice(usize(at), usize(e.lo)) + e.text
+                    at = e.hi
+                text += source.slice(usize(at), source.len())
+                fixed := text.split("\n").nth(line - 1).unwrap_or("")
+                out.push("  fix: ${fixed.trim()}")
+        match c.refusal.partial:
+            .Some(why) => out.push("  then: $why")
+            .None => pass
+        if c.refusal.cause.is_some():
+            assert(c.refusal.rows.is_empty())
+            out.push("line ${c.node}: refused for another")
+    out.join("\n")
+
+tests:
+    it("reports each error of a body, in source order"):
+        source := "fn g(a: i32, b: string) -> i32: a\n\nfn f(n: i32) -> string:\n    x := g(\"a\", n)\n    let y: bool = n\n    x\n"
+        assert_equal(
+            errors(source),
+            """4 type-mismatch: in argument: expected i32, found string
+4 type-mismatch: in argument: expected string, found i32
+5 type-mismatch: in binding: expected bool, found i32
+6 type-mismatch: in result: expected string, found i32""",
+        )
+
+    it("lets no error cause another"):
+        # `x` counts as an `i32`, so its uses are fine.
+        source := "fn f(n: i32) -> i32:\n    let x: i32 = \"a\"\n    y := x + n\n    if y > 0: x else: y\n"
+        assert_equal(errors(source), "2 type-mismatch: in binding: expected i32, found string")
+
+    it("names the whole expected type of an optional"):
+        source := "fn f(n: bool) -> i32?:\n    n\n"
+        assert_equal(errors(source), "2 type-mismatch: in result: expected i32?, found bool")
+
+    it("tells a narrower type from a wider one, and mends the wider"):
+        source := "struct P:\n    a: i64\n\nfn f(n: i16, a: i32) -> i8:\n    let x: i64 = n\n    p := P { a }\n    q := P { a: n }\n    a\n"
+        assert_equal(
+            errors(source),
+            """5 type-mismatch: in binding: expected i64, found i16
+  fix: let x: i64 = i64(n)
+6 type-mismatch: in field: expected i64, found i32
+  fix: p := P { a: i64(a) }
+7 type-mismatch: in field: expected i64, found i16
+  fix: q := P { a: i64(n) }
+8 implicit-narrowing: converting to a narrower type in result: expected i8, found i32; write the conversion""",
+        )
+
+    it("names a condition and a literal"):
+        source := "fn f(n: i32) -> i32:\n    while n: pass\n    if n: 1 else: 2\n    let b: bool = 1\n    0\n"
+        assert_equal(
+            errors(source),
+            """2 type-mismatch: in condition: expected bool, found i32
+3 type-mismatch: in condition: expected bool, found i32
+4 type-mismatch: in binding: expected bool, found an integer literal""",
+        )
+
+    it("refuses a body that reads a refused result, for that body"):
+        source := "fn f(n: i32):\n    let x: bool = n\n    n\n\nfn g(n: i32):\n    f(n)\n\nfn h(n: i32) -> i32:\n    g(n)\n"
+        let (bodies, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
+        shown := [for c in &bodies if !c.refusal.is_none() => (
+            c.def,
+            c.refusal.rows.len(),
+            c.refusal.cause,
+        )]
+        assert_equal(shown.len(), 3)
+        let (first, rows, cause) = shown[0]
+        assert_equal((rows, cause), (1, .None))
+        # `h` calls `g`, but the error is in `f`.
+        for (_, rows, cause) in shown.slice(1, 3):
+            assert_equal((rows, cause), (0, .Some(first)))

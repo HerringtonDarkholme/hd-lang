@@ -4,11 +4,13 @@ use std.fs.{FsWrite, create_dir_all, write_text, temp_dir}
 use std.path.Path
 use std.process.{Command, Process}
 
+# Git's arguments with an identity of its own, which a machine may lack.
+fn identified(args: List[string]) -> List[string]:
+    ["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t", args...]
+
 fn git!(root: Path, args: List[string]) -> string $ Process:
     # cost: one Git operation over the test's isolated repository.
-    command := Command::new("git")
-        .args(["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t", args...])
-        .current_dir(root)
+    command := Command::new("git").args(identified(args)).current_dir(root)
     output := command.run!().expect("Git starts")
     output.ok().expect("Git succeeds").stdout
 
@@ -161,6 +163,122 @@ fn case_5!() -> void $ FsWrite + Process:
     assert(three.stderr.contains("(3 changes)"))
     assert(!three.stderr.contains("new-case"))
 
+fn write_emitter!(root: Path, name: string, text: string) -> string $ FsWrite:
+    path := "crates/hd_wasm/src/$name.rs"
+    write_text!(root.join(path), text).expect("source")
+    path
+
+# A commit of main that edits the emitter, with a price there if `priced`.
+fn main_emits!(root: Path, name: string, priced: bool) -> void $ FsWrite + Process:
+    git!(root, ["checkout", "-q", "main"])
+    path := write_emitter!(root, name, PLAIN)
+    price := if priced: "\n\nPrice-OK: main's own reason" else: ""
+    commit!(root, "main emits $name$price", [path])
+    _ := git!(root, ["checkout", "-q", "lane"])
+
+fn merge!(root: Path, branch: string) -> void $ Process:
+    _ := git!(root, ["merge", "-q", "--no-ff", "-m", "Merge $branch", branch])
+
+# Merges `branch` and leaves the result, conflicts included, uncommitted.
+fn open_merge!(root: Path, branch: string) -> void $ Process:
+    command := Command::new("git")
+        .args(identified(["merge", "-q", "--no-ff", "--no-commit", branch]))
+        .current_dir(root)
+    # A conflict is status 1.
+    assert(command.run!().expect("Git starts").status <= 1)
+
+# A lane from main's first commit, and the branch `other`, which adds a note.
+fn two_lanes!(root: Path) -> void $ FsWrite + Process:
+    initialize!(root, PLAIN)
+    git!(root, ["checkout", "-qb", "other"])
+    write_text!(root.join("notes.txt"), "b\n").expect("notes")
+    commit!(root, "notes", ["notes.txt"])
+    _ := git!(root, ["checkout", "-qb", "lane", "main"])
+
+# A lane that adds a program, merges main twice, whose commits edit the
+# emitter, and then merges `other`. The lane's own emitter edit, if any,
+# comes `at` the start, between the two merges or after them.
+fn lane_with_main!(at: usize?, priced: bool) -> Report $ FsWrite + Process:
+    using! directory = temp_dir!("check-change-").expect("directory")
+    root := directory.path
+    two_lanes!(root)
+    case!(root, "new-case")
+    commit!(root, "cli case", ["spec/conformance/cli/new-case/cmd"])
+    for step in 0..3usize:
+        if at == .Some(step):
+            path := write_emitter!(root, "own", PLAIN)
+            commit!(root, "lane emits", [path])
+        if step < 2:
+            main_emits!(root, "main$step", priced)
+            merge!(root, "main")
+    merge!(root, "other")
+    check!(root)
+
+# Main's edits are not the lane's, wherever the lane merged them in; the
+# lane's own are, and a price that main states does not cover them.
+fn case_6!() -> void $ FsWrite + Process:
+    clean := lane_with_main!(.None, false)
+    assert_equal(clean.stderr, "")
+    assert_equal(clean.status, 0)
+    assert(clean.stdout.contains("(2 changes)"))
+    for at in 0..3usize:
+        caught := lane_with_main!(.Some(at), true)
+        assert_equal(caught.status, 1)
+        assert(caught.stderr.contains("PRICE MISSING"))
+        assert(caught.stderr.contains("new-case"))
+
+# An emitter edit made only in the merge of main, in a file that conflicts
+# or in one that merges cleanly.
+fn case_7!() -> void $ FsWrite + Process:
+    for conflict in [true, false]:
+        using! directory = temp_dir!("check-change-").expect("directory")
+        root := directory.path
+        two_lanes!(root)
+        if conflict:
+            # The lane's side comes from a branch it merged earlier, which is
+            # a change of its own, so only the resolution is this run's.
+            git!(root, ["checkout", "-qb", "early"])
+            source!(root, "fn early() {}\n")
+            commit!(root, "early emits", ["crates/hd_wasm/src/a.rs"])
+            git!(root, ["checkout", "-q", "lane"])
+            merge!(root, "early")
+        case!(root, "new-case")
+        commit!(root, "cli case", ["spec/conformance/cli/new-case/cmd"])
+        git!(root, ["checkout", "-q", "main"])
+        source!(root, "fn main_edit() {}\n")
+        commit!(root, "main emits\n\nPrice-OK: main's own", ["crates/hd_wasm/src/a.rs"])
+        git!(root, ["checkout", "-q", "lane"])
+        open_merge!(root, "main")
+        source!(root, "fn main_edit() {}\nfn resolved() {}\n")
+        commit!(root, "Merge main", ["crates/hd_wasm/src/a.rs"])
+        merge!(root, "other")
+        report := check!(root)
+        assert_equal(report.status, 1)
+        assert(report.stderr.contains("PRICE MISSING"))
+        assert(report.stderr.contains("new-case"))
+
+# Another lane that is merged in is a change of its own, as on main: its
+# emitter edit is not paired with this lane's program, but with its own.
+fn case_8!() -> void $ FsWrite + Process:
+    for own_program in [false, true]:
+        using! directory = temp_dir!("check-change-").expect("directory")
+        root := directory.path
+        two_lanes!(root)
+        case!(root, "new-case")
+        commit!(root, "cli case", ["spec/conformance/cli/new-case/cmd"])
+        git!(root, ["checkout", "-q", "other"])
+        let mut paths = [write_emitter!(root, "other", PLAIN)]
+        if own_program:
+            case!(root, "other-case")
+            paths.push("spec/conformance/cli/other-case/cmd")
+        commit!(root, "other emits", paths)
+        git!(root, ["checkout", "-q", "lane"])
+        merge!(root, "other")
+        report := check!(root)
+        assert_equal(report.status, if own_program: 1 else: 0)
+        assert_equal(report.stderr.contains("other-case"), own_program)
+        assert(!report.stderr.contains("new-case"))
+
 pub fn main!() -> void $ FsWrite + Process + Console:
     case_0!()
     case_1!()
@@ -168,4 +286,7 @@ pub fn main!() -> void $ FsWrite + Process + Console:
     case_3!()
     case_4!()
     case_5!()
-    println("check-change Git fixtures: 6 passed")
+    case_6!()
+    case_7!()
+    case_8!()
+    println("check-change Git fixtures: 9 passed")

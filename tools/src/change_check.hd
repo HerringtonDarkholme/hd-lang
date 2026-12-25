@@ -35,15 +35,30 @@ struct Change:
     status: string
     path: string
 
-## One change the checks judge on its own: `base...head`.
+## One change the checks judge on its own: what `head` has over `from`, a
+## commit or a tree, and the messages of the commits that `since` and `main`
+## do not reach.
 struct Step:
-    base: string
+    from: string
+    since: string
     head: string
+    # The commit of the base branch that a run merged in.
+    main: string? = .None
+
+impl Step:
+    # The change's commits, as arguments of `git log` and `git rev-list`.
+    fn commits(&self) -> List[string]:
+        let mut range = ["${self.since}..${self.head}"]
+        match &self.main:
+            .Some(main) => range.push("^$main")
+            .None => pass
+        range
 
 struct Context:
     root: Path
     base: string
     head: string
+    commits: List[string] = []
     messages: string = ""
     test_lines: Map[string, usize?] = {}
     stdout: List[string] = []
@@ -81,7 +96,7 @@ impl Context:
         args := [
             "diff",
             "-U3",
-            "${self.base}...${self.head}",
+            "${self.base}..${self.head}",
             "--",
             paths...,
             [for path in exclude => ":(exclude)$path"]...,
@@ -182,17 +197,54 @@ fn reached!(root: Path, commit: string, base: string) -> Result[bool, ToolError]
         1 => .Ok(false)
         status => .Err(.Host("git merge-base failed ($status): ${output.stderr.trim()}"))
 
+## The tree of `ours` with `theirs` merged in, as Git merges them alone. A
+## conflict leaves its markers in the tree, so a file somebody resolved by
+## hand differs from it.
+fn merged!(root: Path, ours: string, theirs: string) -> Result[string, ToolError] $ Process:
+    # cost: one merge of two commits, made once per run that merged main in.
+    command := Command::new("git")
+        .args(["merge-tree", "--write-tree", "--no-messages", ours, theirs])
+        .current_dir(root)
+    output := command.run!().map_err(fn(error): ToolError.Host("$error"))?
+    # 1 says that the merge has conflicts; the tree's name is the first line.
+    if output.status > 1:
+        return .Err(.Host("git merge-tree failed (${output.status}): ${output.stderr.trim()}"))
+    .Ok(output.stdout.split("\n").next().unwrap_or("").trim())
+
+## The run of first-parent commits after `start`, up to `end`, in a range
+## from `base`. A merge of the base branch in it brings edits that were
+## judged there. The run is compared with that merge as Git alone makes it,
+## so those edits drop out, while the branch's own and those made in
+## resolving the merge remain. A trailer in the base branch's commits does
+## not excuse the run either.
+fn run_step!(
+    root: Path,
+    base: string,
+    start: string,
+    end: string,
+) -> Result[Step, ToolError] $ Process:
+    # cost: one merge-base and one ancestry query a run, and one merge when
+    # the run merged the base branch in.
+    context := Context { root, base, head: end }
+    main := context.git!(["merge-base", base, end])?.trim()
+    if reached!(root, main, start)?:
+        return .Ok(Step { from: start, since: start, head: end })
+    from := merged!(root, start, main)?
+    .Ok(Step { from, since: start, head: end, main: .Some(main) })
+
 ## The changes `base..head` holds. A push of hourly batched landings is one
 ## range but several changes: each first-parent merge whose second parent
 ## `base` does not reach is a landed branch, judged alone as `M^1...M`, so
 ## one branch's compiler edit is never paired with another's new programs.
-## The first-parent commits between such merges form one change each run.
+## The first-parent commits between such merges form one change each run
+## (`run_step!`).
 ## A range without a landed merge, as a branch push or one landing, is one
 ## change: `base...head`, as before, so a branch that merged main in is
 ## still judged against main.
 fn steps!(root: Path, base: string, head: string) -> Result[List[Step], ToolError] $ Process:
     # cost: one rev-list of the range's first-parent chain, plus one ancestry
-    # query per first-parent merge: O(merges in the push).
+    # query per first-parent merge and one `run_step!` per run between them:
+    # O(merges in the push).
     context := Context { root, base, head }
     chain := context.git!(["rev-list", "--first-parent", "--reverse", "--parents", "$base..$head"])?
     let mut found: List[Step] = []
@@ -212,18 +264,19 @@ fn steps!(root: Path, base: string, head: string) -> Result[List[Step], ToolErro
             lands = !reached!(root, fields[2], base)?
         if lands:
             if !run_start.is_empty():
-                found.push(Step { base: run_start, head: run_end })
+                found.push(run_step!(root, base, run_start, run_end)?)
                 run_start = ""
-            found.push(Step { base: parent, head: commit })
+            found.push(Step { from: parent, since: parent, head: commit })
             landed = true
         else:
             if run_start.is_empty():
                 run_start = parent
             run_end = commit
     if !landed:
-        return .Ok([Step { base, head }])
+        from := context.git!(["merge-base", base, head])?.trim()
+        return .Ok([Step { from, since: base, head }])
     if !run_start.is_empty():
-        found.push(Step { base: run_start, head: run_end })
+        found.push(run_step!(root, base, run_start, run_end)?)
     .Ok(found)
 
 pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolError] $ Process:
@@ -232,11 +285,16 @@ pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolErro
     let mut stderr: List[string] = []
     let failures: usize = 0
     for step in &changes:
-        let mut context = Context { root, base: step.base, head: step.head }
+        let mut context = Context {
+            root,
+            base: step.from,
+            head: step.head,
+            commits: step.commits(),
+        }
         audit_step!(&mut context)?
         # Several changes: say which one each finding belongs to.
         label := if changes.len() > 1:
-            "in ${prefix(step.base, 9)}..${prefix(step.head, 9)}:\n"
+            "in ${prefix(step.since, 9)}..${prefix(step.head, 9)}:\n"
         else:
             ""
         if !context.stdout.is_empty():
@@ -261,9 +319,7 @@ pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolErro
 
 ## Every check, on one change.
 fn audit_step!(context: &mut Context) -> Result[void, ToolError] $ Process:
-    base := context.base.clone()
-    head := context.head.clone()
-    context.messages = context.git!(["log", "--format=%B%x00", "$base..$head"])?
+    context.messages = context.git!(["log", "--format=%B%x00", context.commits.clone()...])?
     unsupported := pattern(r"\bunsupported\(|Code::Unsupported")?
     lines := context.added!(["crates/*/src/**"])?
     context.report(
@@ -361,9 +417,7 @@ fn check_fixes!(context: &mut Context) -> Result[void, ToolError] $ Process:
     new_fixture := pattern(r"(?m)^A\s+(spec/conformance/(lang|std|cli)/|crates/[a-z_]+/tests/)")?
     rust_test := pattern(r"(?m)^\+\s*#\[test\]")?
     other_test := pattern(r"(?m)^\+\s*(it|test)\(\s*[" + "\"'`" + "]")?
-    commits := context.git!(
-        ["rev-list", "--reverse", "--no-merges", "${context.base}..${context.head}"],
-    )?
+    commits := context.git!(["rev-list", "--reverse", "--no-merges", context.commits.clone()...])?
     let mut untested: List[string] = []
     for commit in commits.split("\n"):
         if commit.is_empty():
@@ -406,7 +460,7 @@ fn check_fixes!(context: &mut Context) -> Result[void, ToolError] $ Process:
     )
 
 fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
-    text := context.git!(["diff", "--name-status", "${context.base}...${context.head}"])?
+    text := context.git!(["diff", "--name-status", "${context.base}..${context.head}"])?
     let mut changes: List[Change] = []
     for line in text.split("\n"):
         if line.is_empty():
@@ -450,7 +504,7 @@ fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
     )
 
 fn added_programs!(context: &Context) -> Result[List[string], ToolError] $ Process:
-    base := context.git!(["merge-base", context.base, context.head])?.trim()
+    base := context.base.clone()
     diff := context.git!(["diff", "-U0", "$base..${context.head}", "--", "crates/**/*.rs"])?
     sections := [for section in pattern(r"(?m)^diff --git ")?.split(diff) => section]
     new_file := pattern(r"(?m)^\+\+\+ b/(.+)$")?
