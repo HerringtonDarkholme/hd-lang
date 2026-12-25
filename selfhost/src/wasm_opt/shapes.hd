@@ -295,3 +295,37 @@ fn stays_in_loop(b: &List[Ins], s: &Structure, fate: &List[u8], at: usize, exit:
     t := s.of[exit]
     inner := s.inner[at]
     t != FUNC && inner != FUNC && t > inner && code(&b[t]) != op.LOOP && fate[s.end[t] + 1] == BACK
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        _ := run(&mut f, &Env {})
+        text(&f)
+
+    it("an arm that only branches becomes a conditional branch"):
+        assert_equal(
+            ran(1, 1, "Block; get 0; If; Br 1; End; get 0; call 0; End"),
+            "Block; get 0; BrIf 0; get 0; call 0; End",
+        )
+
+    it("two arms that set one local give a value"):
+        assert_equal(
+            ran(
+                1,
+                1,
+                "get 0; If; i32 1; call 0; i32 5; set 1; Else; get 0; set 1; End; get 1; call 1",
+            ),
+            "get 0; If result 0; i32 1; call 0; i32 5; Else; get 0; End; call 1",
+        )
+
+    it("a local read twice keeps its writes"):
+        assert_equal(
+            ran(
+                1,
+                1,
+                "get 0; If; i32 1; call 0; i32 5; set 1; Else; get 0; set 1; End; get 1; call 1; get 1; call 1",
+            ),
+            "get 0; If; i32 1; call 0; i32 5; set 1; Else; get 0; set 1; End; get 1; call 1; get 1; call 1",
+        )

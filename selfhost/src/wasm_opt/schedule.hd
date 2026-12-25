@@ -253,3 +253,30 @@ fn schedule_stores(f: &mut Func, env: &Env) -> bool:
                     .None => pass
                 from = sum.parent
     order.finish(f)
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        _ := run(&mut f, &Env { arity: [.Some((0, 1))] })
+        text(&f)
+
+    it("an address's added constant moves into the access"):
+        assert_equal(ran(1, 0, "get 0; i32 8; I32Add; I32Load 4 2 0"), "get 0; I32Load 12 2 0")
+
+    it("a negative constant does not"):
+        assert_equal(
+            ran(1, 0, "get 0; i32 4294967292; I32Add; I32Load 4 2 0"),
+            "get 0; i32 4294967292; I32Add; I32Load 4 2 0",
+        )
+
+    it("a value set aside for one push swaps with it, but a call not with a global's read"):
+        assert_equal(
+            ran(1, 1, "get 0; I32Eqz; set 1; get 0; get 1; I32Add"),
+            "get 0; get 0; I32Eqz; I32Add",
+        )
+        assert_equal(
+            ran(1, 1, "call 0; set 1; global.get 0; get 1; I32Sub"),
+            "call 0; set 1; global.get 0; get 1; I32Sub",
+        )

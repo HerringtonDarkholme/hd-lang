@@ -170,3 +170,29 @@ fn settle[S < Slots](
         gone[at] = true
         if code_at(body, at) == op.LOCAL_SET:
             gone[at - 1] = true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        let mut blocks: Cfg? = .None
+        _ := run(&mut f, &mut blocks)
+        text(&f)
+
+    it("a release of a local that is zero on every path goes"):
+        assert_equal(ran(1, 1, "get 1; release 0"), "")
+        assert_equal(
+            ran(1, 1, "get 0; If; i32 0; set 1; Else; End; get 1; release 0"),
+            "get 0; If; Else; End",
+        )
+
+    it("one that one path writes stays"):
+        assert_equal(
+            ran(1, 1, "get 0; If; get 0; set 1; End; get 1; release 0"),
+            "get 0; If; get 0; set 1; End; get 1; release 0",
+        )
+        assert_equal(
+            ran(1, 1, "Loop; get 1; release 0; get 0; set 1; get 0; BrIf 0; End"),
+            "Loop; get 1; release 0; get 0; set 1; get 0; BrIf 0; End",
+        )

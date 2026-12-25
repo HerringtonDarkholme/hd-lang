@@ -1,6 +1,7 @@
 pub use self.{
     blocks,
     cfg,
+    case,
     chains,
     coalesce,
     constant,

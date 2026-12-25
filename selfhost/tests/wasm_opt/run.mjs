@@ -170,7 +170,7 @@ function run(m, s, kinds, seed, limit) {
         const p = Number(given[0]);
         if (p === 0) return undefined;
         const view = new DataView(exports.m0.buffer);
-        const at = p >>> 0;
+        const at = p;
         if (at < 8 || at > SIZE) throw new WebAssembly.RuntimeError("memory access out of bounds");
         const now = view.getInt32(at - 8, true);
         const tracing = [...globals].some(([k, what]) => what === "t" && Number(exports[`g${k}`].value) !== 0);

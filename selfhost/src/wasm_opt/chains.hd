@@ -218,3 +218,33 @@ pub fn run(f: &mut Func, group: &Ifs, env: &Env) -> bool:
     made.copy(&body, names, at, body.len())
     made.settle(f, body.len())
     true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.shapes.ifs
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        group := ifs(&f)
+        _ := run(&mut f, &group, &Env {})
+        text(&f)
+
+    it("`a && b` feeding a branch is two branches"):
+        assert_equal(
+            ran(
+                2,
+                0,
+                "Block; get 0; If result 0; get 1; Else; i32 0; End; I32Eqz; BrIf 0; get 0; call 0; End",
+            ),
+            "Block; get 0; I32Eqz; BrIf 0; get 1; I32Eqz; BrIf 0; get 0; call 0; End",
+        )
+
+    it("a value the label takes too keeps the join"):
+        assert_equal(
+            ran(
+                2,
+                0,
+                "Block result 0; i32 5; get 0; If result 0; get 1; Else; i32 0; End; BrIf 0; End",
+            ),
+            "Block result 0; i32 5; get 0; If result 0; get 1; Else; i32 0; End; BrIf 0; End",
+        )

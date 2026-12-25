@@ -310,3 +310,26 @@ fn thread_jumps(f: &mut Func) -> bool:
 # Where edges to label `x` go now.
 fn follow(route: &List[u32], x: u32) -> u32:
     if usize(x) < route.len() && route[x] != NONE: route[x] else: x
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        _ := run(&mut f, &Env { arity: [.Some((1, 0))] })
+        text(&f)
+
+    it("a block no branch names goes, and depths follow"):
+        assert_equal(
+            ran(1, 0, "Block; Block; get 0; BrIf 1; get 0; call 0; End; End"),
+            "Block; get 0; BrIf 0; get 0; call 0; End",
+        )
+
+    it("a branch to the next end goes"):
+        assert_equal(ran(1, 0, "Block; get 0; call 0; Br 0; End"), "get 0; call 0")
+
+    it("a loop's header is not its end"):
+        assert_equal(
+            ran(1, 0, "Loop; get 0; call 0; get 0; BrIf 0; End"),
+            "Loop; get 0; call 0; get 0; BrIf 0; End",
+        )

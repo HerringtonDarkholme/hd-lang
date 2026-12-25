@@ -301,3 +301,35 @@ pub fn exits(f: &mut Func) -> bool:
         f.body[*at] = ins(op.RETURN)
     drop_rows(f, &gone)
     true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        let mut again = true
+        while again:
+            again = pairs(&mut f)
+            again = forward(&mut f) || again
+            again = drops(&mut f) || again
+        text(&f)
+
+    it("a copy moves to its one read"):
+        assert_equal(ran(1, 2, "get 0; set 1; i32 3; Drop; get 1"), "get 0")
+
+    it("a copy stays when its source is written first"):
+        assert_equal(
+            ran(1, 2, "get 0; set 1; i32 3; set 0; get 1; get 0; I32Add"),
+            "get 0; set 1; i32 3; set 0; get 1; get 0; I32Add",
+        )
+
+    it("a set read twice becomes a tee"):
+        assert_equal(
+            ran(1, 1, "get 0; I32Eqz; set 1; get 1; get 1; I32Add"),
+            "get 0; I32Eqz; tee 1; get 1; I32Add",
+        )
+
+    it("a drop takes back a pure push but not a call or a trap"):
+        assert_equal(ran(2, 0, "get 0; get 1; I32Add; Drop"), "")
+        assert_equal(ran(2, 0, "get 0; get 1; I32DivU; Drop"), "get 0; get 1; I32DivU; Drop")
+        assert_equal(ran(0, 0, "global.get 0; I32Load 0 2 0; Drop"), "")

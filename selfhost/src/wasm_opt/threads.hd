@@ -333,3 +333,65 @@ fn rewrite(o: &mut Out, body: &List[Ins], names: &Structure, p: &Plan, at: usize
     # The test took the result; no instruction takes it now.
     if t.x.is_none():
         o.add(ins(op.DROP), NONE, origin)
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.shapes.ifs
+
+    # Whether the rule rewrites `body`, with its locals after one parameter.
+    fn rewrites(locals: usize, body: string) -> bool:
+        let mut f = case(1, locals, body)
+        group := ifs(&f)
+        run(&mut f, &group, &Env {})
+
+    fn tag() -> string:
+        "get 0; If; i32 1; set 1; Else; i32 0; set 1; End"
+    fn tested() -> string:
+        "Block; get 1; I32Eqz; BrIf 0; get 0; Drop; End"
+
+    it("each arm branches where its constant sends the test"):
+        let mut f = case(1, 2, "${tag()}; i32 7; set 2; ${tested()}")
+        group := ifs(&f)
+        assert(run(&mut f, &group, &Env {}))
+        assert_equal(
+            text(&f),
+            "Block; get 0; If; i32 1; set 1; i32 7; set 2; Else; i32 0; set 1; i32 7; set 2; Br 1; End; get 0; Drop; End",
+        )
+
+    it("a value the shared run takes moves into each arm"):
+        let mut f = case(
+            1,
+            1,
+            "get 0; If result 0; i32 0; Else; i32 1; End; set 1; Block; get 1; BrIf 0; get 0; Drop; End",
+        )
+        group := ifs(&f)
+        assert(run(&mut f, &group, &Env {}))
+        assert_equal(
+            text(&f),
+            "Block; get 0; If; i32 0; set 1; Else; i32 1; set 1; Br 1; End; get 0; Drop; End",
+        )
+
+    it("a tag written anywhere else stays tested"):
+        assert(rewrites(1, "${tag()}; ${tested()}"))
+        # Before the site, after it, and on one path inside an arm.
+        assert(!rewrites(1, "i32 1; set 1; ${tag()}; ${tested()}"))
+        assert(!rewrites(1, "${tag()}; ${tested()}; get 0; set 1"))
+        assert(
+            !rewrites(
+                1,
+                "get 0; If; i32 1; set 1; get 0; If; get 0; set 1; End; Else; i32 0; set 1; End; ${tested()}",
+            ),
+        )
+        assert(!rewrites(1, "${tag()}; i32 1; set 1; ${tested()}"))
+
+    it("a tag of no constant, a long shared run and a branch to the `if` stay"):
+        assert(!rewrites(1, "get 0; If; get 0; set 1; Else; i32 0; set 1; End; ${tested()}"))
+        pair := "i32 7; set 2"
+        assert(rewrites(2, "${tag()}; $pair; $pair; $pair; ${tested()}"))
+        assert(!rewrites(2, "${tag()}; $pair; $pair; $pair; $pair; ${tested()}"))
+        assert(
+            !rewrites(
+                1,
+                "get 0; If; get 0; BrIf 0; i32 1; set 1; Else; i32 0; set 1; End; ${tested()}",
+            ),
+        )

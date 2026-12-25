@@ -341,3 +341,27 @@ fn rewrite(
     swap(&mut f.body, &mut out)
     origins.finish(f)
     swap(dead, &mut dead_after)
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        _ := run(&mut f, &Env { arity: [.Some((0, 1))] }, .None)
+        text(&f)
+
+    it("a write no path reads goes"):
+        assert_equal(ran(1, 1, "i32 5; set 1; get 0; set 1; get 1"), "i32 5; Drop; get 0")
+
+    it("a write the next trip reads stays"):
+        assert_equal(
+            ran(1, 1, "Loop; get 1; Drop; get 0; set 1; get 0; BrIf 0; End"),
+            "Loop; get 1; Drop; get 0; set 1; get 0; BrIf 0; End",
+        )
+
+    it("a value read once stays on the stack, but not when the code between takes one below"):
+        assert_equal(ran(1, 1, "call 0; set 1; i32 1; Drop; get 1"), "call 0; i32 1; Drop")
+        assert_equal(
+            ran(1, 1, "get 0; get 0; I32Eqz; set 1; Drop; get 1"),
+            "get 0; get 0; I32Eqz; set 1; Drop; get 1",
+        )

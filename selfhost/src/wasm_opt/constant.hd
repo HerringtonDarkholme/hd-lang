@@ -617,3 +617,32 @@ fn arithmetic(c: u8, a: u64, b: u64, bits: u32) -> u64?:
     if c == op.I32_ROTR || c == op.I64_ROTR:
         return .Some(if n == 0: a else: (a >> n | a << (bits - n)) & mask)
     .None
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        _ := run(&mut f, fn(k, at): .None, false)
+        text(&f)
+
+    it("a literal local folds what reads it"):
+        assert_equal(
+            ran(0, 1, "i32 3; set 0; get 0; i32 4; I32Mul; call 0"),
+            "i32 3; set 0; i32 12; call 0",
+        )
+
+    it("an arm a constant rules out goes"):
+        assert_equal(
+            ran(1, 1, "i32 0; set 1; get 1; If; get 0; call 0; Else; get 0; call 1; End"),
+            "i32 0; set 1; get 0; call 1",
+        )
+
+    it("a local the loop writes later is not its first value"):
+        assert_equal(
+            ran(1, 1, "i32 3; set 1; Loop; get 1; call 0; get 0; set 1; get 0; BrIf 0; End"),
+            "i32 3; set 1; Loop; get 1; call 0; get 0; set 1; get 0; BrIf 0; End",
+        )
+
+    it("a division by a literal zero still traps"):
+        assert_equal(ran(0, 1, "i32 3; i32 0; I32DivU; call 0"), "i32 3; i32 0; I32DivU; call 0")

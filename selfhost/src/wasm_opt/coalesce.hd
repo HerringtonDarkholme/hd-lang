@@ -433,3 +433,29 @@ pub fn renumber(f: &mut Func) -> void:
             f.local_names = .Some(left)
         .None => pass
     f.locals = kept
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        run(&mut f)
+        text(&f)
+
+    it("two locals never live at once share one"):
+        assert_equal(
+            ran(1, 2, "call 0; set 1; get 1; call 1; call 0; set 2; get 2; call 1"),
+            "call 0; set 0; get 0; call 1; call 0; set 0; get 0; call 1",
+        )
+
+    it("two live at once do not"):
+        assert_equal(
+            ran(0, 2, "call 0; set 0; call 0; set 1; get 0; get 1; I32Sub; call 1"),
+            "call 0; set 0; call 0; set 1; get 0; get 1; I32Sub; call 1",
+        )
+
+    it("a local that must still hold its first zero shares none"):
+        assert_equal(
+            ran(1, 1, "get 0; call 1; Loop; get 1; call 1; get 0; BrIf 0; End"),
+            "get 0; call 1; Loop; get 1; call 1; get 0; BrIf 0; End",
+        )

@@ -342,3 +342,48 @@ pub fn narrow(f: &mut Func) -> bool:
     if changed:
         origins.finish(f)
     changed
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        let mut again = true
+        while again:
+            again = fold(&mut f)
+            again = narrow(&mut f) || again
+        text(&f)
+
+    it("two added constants become one"):
+        assert_equal(ran(1, 0, "get 0; i32 3; I32Add; i32 4; I32Add"), "get 0; i32 7; I32Add")
+
+    it("a zero added goes"):
+        assert_equal(ran(1, 0, "get 0; i32 0; I32Add"), "get 0")
+
+    it("a test of a comparison is its inverse, but not of a float order"):
+        assert_equal(
+            ran(2, 0, "get 0; get 1; I32LtU; If result 0; i32 0; Else; i32 1; End"),
+            "get 0; get 1; I32GeU",
+        )
+        assert_equal(
+            ran(
+                2,
+                0,
+                "get 0; F32ConvertI32S; get 1; F32ConvertI32S; F32Lt; If result 0; i32 0; Else; i32 1; End",
+            ),
+            "get 0; F32ConvertI32S; get 1; F32ConvertI32S; F32Lt; I32Eqz",
+        )
+
+    it("a mask goes only where the store narrows as much"):
+        assert_equal(
+            ran(2, 0, "get 0; get 1; i32 255; I32And; I32Store8 0 0 0"),
+            "get 0; get 1; I32Store8 0 0 0",
+        )
+        assert_equal(
+            ran(2, 0, "get 0; get 1; i32 127; I32And; I32Store8 0 0 0"),
+            "get 0; get 1; i32 127; I32And; I32Store8 0 0 0",
+        )
+        assert_equal(
+            ran(2, 0, "get 0; get 1; i32 255; I32And; I32Store16 0 1 0"),
+            "get 0; get 1; i32 255; I32And; I32Store16 0 1 0",
+        )

@@ -139,3 +139,31 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
     f.body = out
     origins.finish(f)
     true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        _ := run(&mut f, &Env { stack: 0 })
+        text(&f)
+
+    it("a slot's address is an offset off the frame base where its write dominates"):
+        assert_equal(
+            ran(
+                0,
+                2,
+                "global.get 0; i32 16; I32Sub; tee 0; global.set 0; get 0; i32 8; I32Add; set 1; get 1; I32Load 0 2 0; Drop",
+            ),
+            "global.get 0; i32 16; I32Sub; tee 0; global.set 0; get 0; i32 8; I32Add; Drop; get 0; i32 8; I32Add; I32Load 0 2 0; Drop",
+        )
+
+    it("a read its write may not reach keeps the local"):
+        assert_equal(
+            ran(
+                1,
+                2,
+                "global.get 0; i32 16; I32Sub; tee 1; global.set 0; get 0; If; get 1; i32 8; I32Add; set 2; End; get 2; release 0",
+            ),
+            "global.get 0; i32 16; I32Sub; tee 1; global.set 0; get 0; If; get 1; i32 8; I32Add; set 2; End; get 2; release 0",
+        )

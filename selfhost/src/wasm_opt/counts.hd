@@ -336,3 +336,64 @@ fn inlined(f: &mut Func, origin: u32?) -> u32?:
         },
     )
     .Some(base + u32(f.count_origins.len()) - 1)
+
+tests:
+    use pkg.hash.xxh3.Hash128
+    use pkg.wasm_opt.case.{case, text}
+
+    fn paired(body: string) -> string:
+        let mut f = case(2, 1, body)
+        _ := pairs(&mut f, &Env { arity: [.Some((1, 0)), .Some((1, 0)), .Some((0, 0))] })
+        text(&f)
+
+    it("a retain and a release of one value cancel, through copies too"):
+        assert_equal(paired("get 0; retain 0; get 0; release 1"), "get 0; Drop; get 0; Drop")
+        assert_equal(
+            paired("get 0; tee 2; retain 0; get 1; i32 8; I32Add; Drop; get 2; release 1"),
+            "get 0; tee 2; Drop; get 1; i32 8; I32Add; Drop; get 2; Drop",
+        )
+
+    it("a pair split by an effect or of two values stays"):
+        for between in [
+            "call 2",
+            "get 1; release 1",
+            "get 1; retain 0",
+            "get 1; i32 0; I32Store 0 2 0",
+            "get 0; I32Load 0 2 0; Drop",
+            "get 1; get 1; I32DivU; Drop",
+            "Block; get 1; BrIf 0; End",
+            "Unreachable",
+            "get 1; set 0",
+        ]:
+            body := "get 0; retain 0; $between; get 0; release 1"
+            assert_equal(paired(body), body)
+        for body in [
+            "get 0; retain 0; get 1; release 1",
+            "get 0; retain 0; get 0; set 2; get 1; set 2; get 2; release 1",
+        ]:
+            assert_equal(paired(body), body)
+
+    it("only a call of a function with no effect goes"):
+        facts := [
+            summary(&.Helper(.ReleaseRef), &case(1, 0, "get 0; Drop")),
+            summary(&.Helper(.ReleaseRef), &case(1, 0, "get 0; call 0")),
+            summary(&.Helper(.ReleaseRef), &case(1, 0, "get 0; i32 0; I32Store 0 2 0")),
+            summary(&.Helper(.ReleaseRef), &case(1, 0, "get 0; call 3")),
+            summary(&.Helper(.ReleaseRef), &case(1, 0, "get 0; call 2")),
+            summary(&.Inst(Hash128 { lo: 1, hi: 0 }), &case(1, 0, "get 0; Drop")),
+        ]
+        free := quiet(&[for s in facts => .Some(s)])
+        assert_equal(free.clone(), [.Some(1), .Some(1), .None, .None, .None, .None])
+        let mut f = case(1, 0, "get 0; call 1; get 0; call 2; get 0; call 3")
+        assert(drop_quiet(&mut f, &free))
+        assert_equal(text(&f), "get 0; Drop; get 0; call 2; get 0; call 3")
+
+    it("an inlined release still calls the helper for the last count"):
+        let mut f = case(1, 0, "get 0; release 4")
+        assert(inline(&mut f, &Env { tracing: 0 }, true))
+        assert_equal(
+            text(&f),
+            "get 0; set 1; Block; get 1; I32Eqz; BrIf 0; get 1; i32 8; I32Sub; tee 2; I32Load 0 2 0; tee 3; i32 1; I32GtU; If; get 2; get 3; i32 1; I32Sub; I32Store 0 2 0; Else; get 3; If; get 1; release 4; End; End; End",
+        )
+        let mut g = case(1, 0, "get 0; release 4")
+        assert(!inline(&mut g, &Env {}, false))
