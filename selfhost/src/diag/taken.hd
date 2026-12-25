@@ -1,0 +1,110 @@
+## Which edits of a round are taken, and whether another overlaps one
+## (`cli.check.fix.overlap`).
+##
+## The edits a round may take are all known before it takes the first, so
+## each has a rank by file and start, and the taken ones are counted by rank
+## in a Fenwick tree. Taken edits overlap nowhere, so one that starts before
+## a byte and reaches past it is the last one that starts before it. A test
+## therefore costs O(log n) in the edits of the round, not a scan of those
+## taken (#1851). rustfix finds an edit's place in a list of the file's
+## parts, which it searches and splits for each edit.
+use pkg.diag.record.Edit
+
+## The bytes `start..end` of the round's file `file`.
+@derive(Eq, Debug)
+pub struct Range:
+    pub file: usize
+    pub start: u32
+    pub end: u32
+
+pub struct Taken:
+    # The file and start of every edit that may be taken, sorted, once each.
+    starts: List[(usize, u32)]
+    # The end of the taken edit of each rank.
+    ends: List[u32]
+    # How many taken edits each run of ranks holds, as a Fenwick tree.
+    counts: List[usize]
+    ## Steps taken: the counted test's work.
+    pub steps: usize
+
+impl Taken:
+    ## Nothing taken yet, of the edits `ranges`.
+    pub fn among(ranges: &List[Range]) -> Taken:
+        let mut starts = [for r in ranges => (r.file, r.start)]
+        starts.sort()
+        starts.dedup()
+        n := starts.len()
+        Taken { starts, ends: List::filled(n, 0), counts: List::filled(n + 1, 0), steps: 0 }
+
+    # The first rank at or after byte `start` of `file`.
+    fn rank(&self, file: usize, start: u32) -> usize:
+        self.starts.partition_point(fn(s: &(usize, u32)) -> bool: *s < (file, start))
+
+    # How many edits of a rank below `rank` are taken.
+    fn before(&mut self, rank: usize) -> usize:
+        let sum: usize = 0
+        let at = rank
+        while at > 0:
+            self.steps += 1
+            sum += self.counts[at]
+            at = at & (at - 1)
+        sum
+
+    # The rank of the `k`-th taken edit, from 1.
+    fn nth(&mut self, k: usize) -> usize:
+        let step: usize = 1
+        while step * 2 < self.counts.len():
+            step *= 2
+        let at: usize = 0
+        let left = k
+        while step > 0:
+            self.steps += 1
+            if at + step < self.counts.len() && self.counts[at + step] < left:
+                at += step
+                left -= self.counts[at]
+            step /= 2
+        at
+
+    # Whether `r` overlaps a taken edit: one starts in it or at its start,
+    # or the last one that starts before it reaches past its start.
+    fn overlaps(&mut self, r: &Range) -> bool:
+        lo := self.rank(r.file, r.start)
+        before := self.before(lo)
+        past := if r.end > r.start: self.rank(r.file, r.end) else: self.after(lo, r)
+        if self.before(past) > before:
+            return true
+        if before == 0:
+            return false
+        last := self.nth(before)
+        self.starts[last]._0 == r.file && self.ends[last] > r.start
+
+    # The rank after `lo` when that is the start of `r`, else `lo`.
+    fn after(&self, lo: usize, r: &Range) -> usize:
+        if lo < self.starts.len() && self.starts[lo] == (r.file, r.start): lo + 1 else: lo
+
+    ## Takes the edits of one fix-it when they overlap neither a taken edit
+    ## nor one another; whether it took them. Each is among those the ranks
+    ## were made of.
+    pub fn take(&mut self, ranges: &List[Range]) -> bool:
+        for r in ranges:
+            if self.overlaps(r):
+                return false
+        own := ranges.sorted_by_key(fn(r: &Range): (r.file, r.start, r.end))
+        for i in 1..own.len():
+            if overlap(&own[i - 1], &own[i]):
+                return false
+        for r in ranges:
+            rank := self.rank(r.file, r.start)
+            self.ends[rank] = r.end
+            let at = rank + 1
+            while at < self.counts.len():
+                self.steps += 1
+                self.counts[at] += 1
+                at += at - (at & (at - 1))
+        true
+
+# Whether two edits overlap, the first no later than the second: they share
+# a byte, or they start at the same byte, so their order would decide the
+# result.
+fn overlap(a: &Range, b: &Range) -> bool:
+    a.file == b.file && (b.start < a.end || a.start == b.start)

@@ -10,11 +10,13 @@
 //! - [`server::Server`]: the protocol state, one typed call per message.
 //! - [`analysis`]: the analysis API the server and the REPL share.
 //! - [`overlay::Overlay`]: unsaved text over a source set.
+//! - [`documentation`]: `hd doc`'s entries, from the stage its client runs.
 //! - [`handlers`]: one module per request, pure over what an analysis
 //!   found.
 
 pub mod analysis;
 pub mod capabilities;
+pub mod documentation;
 pub mod handlers;
 pub mod overlay;
 pub mod server;

@@ -1,0 +1,189 @@
+## `host/gen/abi.ts`: every std type the host call table reaches as a codec
+## of the JavaScript host (`host/wire.ts`), and every host method's
+## descriptor by import module and name.
+use std.collections.Set
+use std.text.StringBuilder
+use pkg.host_abi.model_json.{resource_word, wait_word}
+use pkg.host_abi.names.js_literal
+use pkg.host_abi.reach.{Known, Reach}
+use pkg.host_abi.std_decls.Field
+use pkg.host_abi.table.{Codec, HostMethod, Table}
+use pkg.host_abi.type_text.{Ty, parse_type}
+
+# The widest line of the repository's TypeScript, which oxfmt keeps.
+let WIDTH: usize = 100
+
+# The codec of host/wire.ts for the primitive type `name`, or empty.
+fn scalar(name: string) -> string:
+    match name:
+        "void" => "unit"
+        "bool" => "boolean"
+        "string" => "str"
+        _ if ["u8", "u16", "u32", "usize"].contains(&name) => "unsigned"
+        "u64" => "unsigned64"
+        _ if ["i8", "i16", "i32", "isize"].contains(&name) => "signed"
+        "i64" => "signed64"
+        _ => ""
+
+struct Glue['a]:
+    reach: &'a Reach['a]
+    # The codecs of host/wire.ts that the text names, for its import.
+    used: Set[string] = Set::new()
+
+impl['a] Glue['a]:
+    fn wire(&mut self, name: string) -> string:
+        _ := self.used.insert(name)
+        name
+
+    fn all(&mut self, types: &List[Ty], generics: &List[string]) -> Result[string, string]:
+        let mut out: List[string] = []
+        for t in types:
+            out.push(self.codec(t, generics)?)
+        .Ok(out.join(", "))
+
+    # The codec of a type; `generics` are the parameters in scope.
+    fn codec(&mut self, ty: &Ty, generics: &List[string]) -> Result[string, string]:
+        match &ty.form:
+            .Optional =>
+                if ty.args[0].form == .Optional:
+                    return .Err("`T??` has no JS codec: `null` is both `.None`s")
+                .Ok("${self.wire("option")}(${self.codec(&ty.args[0], generics)?})")
+            .Tuple => .Ok("${self.wire("tuple")}(${self.all(&ty.args, generics)?})")
+            .Named(name) =>
+                named := if ty.args.is_empty():
+                    scalar(name)
+                else if name == "List" && ty.args.len() == 1:
+                    if ty.args[0].names("u8"): "bytes" else: "list"
+                else if name == "Result" && ty.args.len() == 2:
+                    "result"
+                else:
+                    ""
+                if named != "":
+                    codec := self.wire(named)
+                    if ty.args.is_empty() || named == "bytes":
+                        return .Ok(codec)
+                    return .Ok("$codec(${self.all(&ty.args, generics)?})")
+                if ty.args.is_empty() && generics.contains(&name):
+                    return .Ok(name)
+                if !self.reach.knows(name):
+                    return .Err("no JS codec for `$name`: add one to host/wire.ts")
+                if ty.args.is_empty():
+                    .Ok(name)
+                else:
+                    .Ok("$name(${self.all(&ty.args, generics)?})")
+
+    # The value of a method's parameter or result: a scalar is its Wasm
+    # type's name, a buffer value its codec.
+    fn value(&mut self, codec: &Codec) -> Result[string, string]:
+        match codec:
+            .Void => .Ok(js_literal("void"))
+            .Scalar(.I32) => .Ok(js_literal("i32"))
+            .Scalar(.I64) => .Ok(js_literal("i64"))
+            .Scalar(.F64) => .Err("no JS glue for an `f64` scalar yet")
+            .Buffer(of) => self.codec(&parse_type(of)?, &[])
+
+    # The fields of a data type or a variant, each `name: codec`.
+    fn fields(
+        &mut self,
+        fields: &List[Field],
+        generics: &List[string],
+    ) -> Result[List[string], string]:
+        let mut out: List[string] = []
+        for f in fields:
+            out.push("${f.name}: ${self.codec(&parse_type(f.of)?, generics)?}")
+        .Ok(out)
+
+    # The value that the constant of the type `t` has.
+    fn known(&mut self, t: &Known) -> Result[string, string]:
+        let .Some(decl) = t.decl else:
+            return .Ok(self.wire("handle"))
+        let (kind, lines) = match &decl.shape:
+            .Newtype(of) =>
+                codec := self.codec(&parse_type(of)?, &[])?
+                return .Ok("${self.wire("newtype")}($codec)")
+            .Data(fields) => ("data", self.fields(fields, &decl.generics)?)
+            .Choice(variants) =>
+                let mut rows: List[string] = []
+                for v in variants:
+                    fields := self.fields(&v.fields, &decl.generics)?.join(", ")
+                    rows.push(if fields == "": "${v.name}: {}" else: "${v.name}: { $fields }")
+                ("variants", rows)
+        # A generic type is a function of its parameters' codecs, whose body
+        # is one step further in.
+        indent := if decl.generics.is_empty(): "" else: "  "
+        body := [for line in &lines => "$indent  $line,\n"].join("")
+        value := "${self.wire(kind)}({\n$body$indent})"
+        if decl.generics.is_empty():
+            .Ok(value)
+        else:
+            .Ok("(${decl.generics.join(", ")}) =>\n  $value")
+
+    # The row of the method `m` of the module `key`, which `METHODS` holds.
+    fn method(&mut self, key: string, m: &HostMethod) -> Result[string, string]:
+        let is_scalar = match m.result:
+            .Scalar(_) => true
+            _ => false
+        if m.waits && is_scalar:
+            return .Err("`$key` `${m.name}` waits, so its result crosses in the buffer")
+        let mut params: List[string] = []
+        for p in &m.params:
+            params.push(self.value(p)?)
+        name := if m.name.contains("."): js_literal(m.name) else: m.name
+        resource := match m.resource:
+            .Some(r) => js_literal(resource_word(r))
+            .None => "null"
+        args := [
+            js_literal(wait_word(m)),
+            resource,
+            "[${params.join(", ")}]",
+            self.value(&m.result)?,
+        ]
+        method := self.wire("method")
+        # One line, or an argument on each.
+        line := "    $name: $method(${args.join(", ")}),\n"
+        if line.len() <= WIDTH + 1:
+            return .Ok(line)
+        rows := [for a in &args => "      $a,\n"].join("")
+        .Ok("    $name: $method(\n$rows    ),\n")
+
+HEAD := """// The host ABI's JS codecs and method descriptors, generated from the
+// ABI model (host/gen/abi.json) by crates/hd_host_abi/tests/abi_model.rs.
+// Do not edit: `HD_BLESS=1 cargo test -p hd_host_abi --test
+// abi_model` rewrites it. host/wire.ts says how each value crosses.
+"""
+
+METHODS := """
+// Each host method by import module and name (crates/hd_run_wasmtime/DESIGN.md
+// §17.2): `wait` is "never" for one import or "may" for `.start` and
+// `.finish`; `resource` names the argument a grant checks; a scalar
+// parameter or result is its Wasm type, any other a codec over the
+// exchange buffer.
+export const METHODS = {
+"""
+
+## The file's text. Cost: linear in it.
+pub fn typescript(table: &Table, reach: &Reach) -> Result[string, string]:
+    let mut glue = Glue { reach }
+    body := StringBuilder::new()
+    body.push("// Each std type a host method crosses, from its declaration in lib/std.\n")
+    for at in reach.ordered():
+        t := &reach.types[at]
+        body.push("export const ${t.name} = ${glue.known(t)?};\n")
+    body.push(METHODS)
+    # A trait and the handles it gives share its module.
+    let mut modules: Map[string, List[string]] = {}
+    for (_, traits) in table.groups():
+        for t in traits:
+            for m in &t.methods:
+                modules.get_or_insert(t.key, []).push(glue.method(t.key, m)?)
+    for (key, rows) in &modules:
+        body.push("  \"hd:$key\": {\n${rows.join("")}  },\n")
+    body.push("};\n")
+    names := [for n in &glue.used => *n].sorted()
+    line := "import { ${names.join(", ")} } from \"../wire.ts\";"
+    import := if line.len() <= WIDTH:
+        line
+    else:
+        rows := [for n in &names => "  $n,\n"].join("")
+        "import {\n$rows} from \"../wire.ts\";"
+    .Ok("$HEAD$import\n\n${body.build()}")

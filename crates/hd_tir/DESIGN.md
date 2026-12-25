@@ -137,7 +137,10 @@ own, with an instance for each unit.
   path of each body's definition, then for each module of the unit the
   length and bytes of its errors that belong to no body (the errors of its
   declarations; with one, the module is refused, whatever its bodies are),
-  then for each body its
+  what its derivations add, a method and its finished TIR each
+  (`hd_check::ported::Derivations`), or why the Rust checker makes them, and
+  for a module whose job line is `facts 0` what the linter reads of it
+  (`SourceFacts::read`), then for each body its
   module's index in the unit, the row of its definition, a byte that says
   what it is of that, its node or `NONE`, and a byte that says how it ended:
   - *Checked* (0): the lengths and bytes of its finished TIR
@@ -666,7 +669,11 @@ in `src/ir.rs`, so every encoding goes through it.
   `If`, `Match` or `Loop` child-block operand is owned by that
   instruction. It is also listed in the enclosing block (invariant 2),
   and walks skip it there. The structure passes (`ir::topo`) take the
-  owner as its parent, so a loop's body is inside its `Loop`.
+  owner as its parent, so a loop's body is inside its `Loop`. A guarded
+  `match` row has one condition block, named by the `Guard` of every
+  decision path that reaches the row. Its owner there is the innermost
+  instruction around those `Guard`s (`Topology::shared`), so the block
+  tree stays the dominator tree: what one path tests does not hold in it.
 - **Types** are pool indices. While a body is checked they may be
   inference variables; the checker's final pass resolves them.
 - **Capture modes** depend on statements after the closure, so they are
@@ -1497,7 +1504,7 @@ same way on every run, thread count and cache state.
 
 | Limit | Counts | Default | Diagnostic |
 | --- | --- | --- | --- |
-| nesting depth | brackets, blocks, closures and interpolations open at once | 160 (`crates/hd_syntax/src/parser/mod.rs`) | `nesting-too-deep` |
+| nesting depth | brackets, blocks, closures and interpolations open at once | 160 (`selfhost/src/syntax/parser.hd`) | `nesting-too-deep` |
 | chain length | binary operators and postfix operations on one path, brackets included; `.m(...)` is one; the `?` marks after one type | 10,000; 500 in the browser build (`MAX_CHAIN_LINKS`, same file) | `nesting-too-deep` |
 | trait resolution depth | nested subgoals | 64 | `trait-resolution-depth` |
 | projection depth | associated-type bindings one normalization follows, one after another, in the checker and in `hd_types::solver::normalize_concrete` | 64 (`hd_base::limits::PROJECTION_DEPTH`) | `trait-resolution-depth` |

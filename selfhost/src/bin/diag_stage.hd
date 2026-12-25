@@ -1,0 +1,27 @@
+# The diagnostics' stage (#3384), which `hd` runs to word what a command
+# reports and to fix a package.
+#
+# One instance serves a command. It asks for its next job
+# (`pkg.diag.jobs`) and gives its text in column 1, and column 2, empty, when
+# a fix left an error. An empty job ends it.
+#
+# Cost: O(the reports and the text), and for a fix the checks it asks for.
+# Nothing stays between jobs.
+use pkg.diag.jobs.run
+use pkg.host.Compiler
+
+fn read(compiler: *mut dyn Compiler, request: string) -> List[u8]:
+    let mut answer = List::filled(compiler.ask(&request.to_utf8()), u8(0))
+    compiler.answer(&mut answer)
+    answer
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    while true:
+        job := read(compiler, "next")
+        if job.is_empty():
+            return
+        done := run(job, fn(request): read(compiler, request))
+        compiler.bytes(1, &done.text.to_utf8())
+        if done.failed:
+            compiler.bytes(2, &[])

@@ -1,0 +1,99 @@
+## The check that the host call table and std's traits agree: every row is a
+## method of the trait it names, and every method that a host must provide
+## has a row.
+use std.collections.Set
+use pkg.host_abi.reach.place_of
+use pkg.host_abi.std_decls.{Method, Std, Trait}
+use pkg.host_abi.table.{HostTrait, Table}
+
+# A row's method: a handle's row is `<Trait>.<method>`.
+fn method_of(row: string) -> string:
+    parts := [for part in row.split(".") => part]
+    parts[parts.len() - 1]
+
+# The trait at `path` and every trait that it extends, each once.
+fn with_supers['a](std: &'a Std, path: string) -> Result[List[&'a Trait], string]:
+    let (file, name) = place_of(path)
+    own := std.interface(name, file)?
+    if own.module != file:
+        return .Err("$path is not in $file")
+    let mut out = [own]
+    let mut seen: Set[string] = [name].into_iter().collect()
+    let next: usize = 0
+    while next < out.len():
+        t := out[next]
+        next += 1
+        for sup in &t.supers:
+            if seen.insert(*sup):
+                out.push(std.interface(*sup, t.module)?)
+    .Ok(out)
+
+fn check_trait(t: &HostTrait, std: &Std) -> Result[void, string]:
+    let mut declared: Map[string, &Method] = {}
+    let mut rows: Set[string] = [for m in &t.methods => method_of(m.name)].into_iter().collect()
+    for from in with_supers(std, t.std_path)?:
+        for m in &from.methods:
+            # A method with a body links that body, unless the host has a
+            # row of its own for it (`trait.decl.default`).
+            if !m.provided && !rows.contains(&m.name) && !declared.contains_key(&m.name):
+                return .Err("${t.std_path}.${m.name} has no row in the host call table")
+            _ := declared.get_or_insert(m.name, m)
+    for row in &t.methods:
+        name := method_of(row.name)
+        let .Some(m) = declared.get(&name) else:
+            return .Err("${t.std_path} has no method for the row `${row.name}`")
+        # Every host reads an `i32` scalar argument unsigned, as a wasm32
+        # `usize`: an address, a length, a count, a port or a handle number.
+        for p in &m.params:
+            if ["i8", "i16", "i32"].contains(p):
+                return .Err("${t.std_path}.$name takes a signed `$p`, which a host reads unsigned")
+    .Ok(())
+
+## Checks every trait of `table` against `std`. Cost: linear in the traits
+## and the traits that they extend.
+pub fn agrees(table: &Table, std: &Std) -> Result[void, string]:
+    for (_, traits) in table.groups():
+        for t in traits:
+            check_trait(t, std)?
+    .Ok(())
+
+tests:
+    use std.testing.it_each
+    use pkg.host_abi.table.{Codec, HostMethod}
+
+    fn table(rows: List[string]) -> Table:
+        methods := [for name in rows => HostMethod {
+            name,
+            params: [.Scalar(.I32)],
+            result: .Void,
+            waits: true,
+            resource: .None,
+        }]
+        Table {
+            traits: [],
+            runners: [],
+            handles: [HostTrait { key: "X", std_path: "std.x.Pipe", methods }],
+        }
+
+    fn source() -> string:
+        "pub trait Source < Closing:\n    fn pull!(&mut self, n: usize) -> void\n    fn seek!(&mut self, by: i32) -> void: pass\n    fn close!(&mut self) -> void: pass\npub trait Closing:\n    fn drop!(self) -> void\npub trait Pipe < Source:\n    fn id(&self) -> u32: 1\n"
+
+    # `close!` and `id` have bodies, so they need no row and may have one.
+    it_each("compares rows with a handle's own and inherited methods", [
+        (["Pipe.pull", "Pipe.drop"], ""),
+        (["Pipe.pull", "Pipe.drop", "Pipe.close", "Pipe.id"], ""),
+        (["Pipe.pull"], "std.x.Pipe.drop has no row in the host call table"),
+        (
+            ["Pipe.pull", "Pipe.drop", "Pipe.push"],
+            "std.x.Pipe has no method for the row `Pipe.push`",
+        ),
+        (
+            ["Pipe.pull", "Pipe.drop", "Pipe.seek"],
+            "std.x.Pipe.seek takes a signed `i32`, which a host reads unsigned",
+        ),
+    ], body=fn!(row: (List[string], string)):
+        let (rows, why) = row
+        let mut std = Std {}
+        std.add("lib/std/x.hd", source())
+        assert_equal(agrees(&table(rows), &std), if why == "": .Ok(()) else: .Err(why))
+    )

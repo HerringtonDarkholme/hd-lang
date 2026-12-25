@@ -10,7 +10,7 @@
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -48,8 +48,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -71,11 +69,8 @@
     block
       local.get $capacity'2
       i64.extend_i32_u
-      i64.const 1
-      i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $jumps
       i64.const 4294836224
@@ -407,8 +402,7 @@
       i64.const 4
       i64.mul
       local.tee $bytes
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $bytes
       i64.const 4294836224
@@ -643,8 +637,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -669,8 +661,7 @@
       i64.const 4
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $jumps
       i64.const 4294836224
@@ -1047,8 +1038,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -1083,8 +1073,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -1119,8 +1108,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'3
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -1155,8 +1143,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'4
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -1191,8 +1178,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'5
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -1207,7 +1193,7 @@
     i32.ge_u
     if
       local.get $t13
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 24
@@ -1252,8 +1238,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -1278,8 +1262,7 @@
       i64.const 4
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $jumps
       i64.const 4294836224
@@ -1477,8 +1460,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -1503,8 +1484,7 @@
       i64.const 4
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $jumps
       i64.const 4294836224

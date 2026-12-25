@@ -5,8 +5,9 @@
 //! block, and what follows from the two. Lowering may append a block
 //! after its owner; inheritance follows parent links in memoized order.
 
-use super::{Body, NONE, Tag, Word, slots, u32_of};
+use super::{Body, NONE, Nest, Tag, Word, slots, u32_of};
 use crate::own::fill;
+use hd_base::SliceSort as _;
 
 /// The block structure of a body, a column per instruction.
 #[derive(Default)]
@@ -20,8 +21,14 @@ pub struct Topology {
     /// The instruction that runs each block, or `NONE`: it names the
     /// block in an operand, while `blk` holds the block that lists it.
     /// A cleanup scope owns its suites, since it runs them, not the
-    /// `Defer` that registers one.
+    /// `Defer` that registers one. A block several instructions run
+    /// ([`Self::shared`]) has the innermost one around them all, so what
+    /// encloses a block always runs before it.
     pub owner: Vec<u32>,
+    /// The blocks more than one instruction runs, ascending: the condition
+    /// of a guarded `match` row that several paths of the decision reach.
+    /// Their owner is around their runners and does not name them.
+    pub shared: Vec<u32>,
     /// The lowest instruction inside each instruction: its own index, or
     /// the first of the blocks it lists or runs.
     pub first: Vec<u32>,
@@ -55,6 +62,9 @@ impl Topology {
         fill(&mut self.label_of, n, NONE);
         fill(&mut self.loop_of, n, NONE);
         self.first.clear();
+        self.shared.clear();
+        // Each runner of a block after its first, with that block.
+        let mut again = Vec::new();
         for i in 0..n {
             let mut f = u32_of(i);
             if b.tags[i] == Tag::Block {
@@ -74,7 +84,14 @@ impl Topology {
                 if (x as usize) < i {
                     f = f.min(first[x as usize]);
                 }
-                if !(defer && owner[x as usize] != NONE) {
+                let before = owner[x as usize];
+                if before == NONE || !defer {
+                    if before != NONE
+                        && before != u32_of(i)
+                        && b.tags[before as usize] != Tag::Defer
+                    {
+                        again.push((x, before));
+                    }
                     owner[x as usize] = u32_of(i);
                 }
             });
@@ -107,7 +124,73 @@ impl Topology {
                 *slot = u32_of(l);
             }
         }
+        if !again.is_empty() {
+            self.meet(b, again, || {});
+        }
         self.inherit(b, || {});
+    }
+
+    /// Gives each block several instructions run the innermost instruction
+    /// around them all, its immediate dominator in the block tree. `again`
+    /// pairs each such block with its runners but the last, which `owner`
+    /// has.
+    ///
+    /// The common ancestor of a set is that of its first and last member
+    /// in preorder. When the walk is at the last, the path to it holds the
+    /// answer: the deepest instruction on it numbered no later than the
+    /// first. No path between a block's runners goes through another shared
+    /// block, so the tree with the last runner as each owner answers for
+    /// all of them. Reference: Bender and Farach-Colton, "The LCA Problem
+    /// Revisited", for the reduction to preorder; a shared block is LLVM's
+    /// `DominatorTree::findNearestCommonDominator` of its predecessors.
+    ///
+    /// Cost: the instructions and block operands once, and a binary search
+    /// of a path per shared block; none when no block is shared.
+    fn meet(&mut self, b: &Body, mut again: Vec<(u32, u32)>, mut visit: impl FnMut()) {
+        let nest = Nest::new(b, self);
+        // Per shared block, its last runner in preorder, the number of its
+        // first, and the block.
+        let mut ends = Vec::new();
+        again.sort_stable();
+        for runs in again.chunk_by(|x, y| x.0 == y.0) {
+            let blk = runs[0].0;
+            self.shared.push(blk);
+            let last = self.owner[blk as usize];
+            let runners = || runs.iter().map(|r| r.1).chain([last]);
+            let (mut lo, mut hi) = (NONE, last);
+            for r in runners().filter(|&r| nest.entry(r) != NONE) {
+                visit();
+                lo = lo.min(nest.entry(r));
+                if nest.entry(hi) == NONE || nest.entry(r) > nest.entry(hi) {
+                    hi = r;
+                }
+            }
+            // One in no block that runs keeps its last runner.
+            if lo != NONE {
+                ends.push((nest.entry(hi), lo, blk));
+            }
+        }
+        ends.sort_stable();
+        let mut ends = ends.into_iter().peekable();
+        let mut path: Vec<u32> = Vec::new();
+        for (p, &x) in nest.preorder().iter().enumerate() {
+            visit();
+            let p = u32_of(p);
+            while path.last().is_some_and(|&y| nest.exit(y) < p) {
+                visit();
+                path.pop();
+            }
+            path.push(x);
+            while let Some((_, lo, blk)) = ends.next_if(|e| e.0 == p) {
+                let k = path.partition_point(|&y| nest.entry(y) <= lo) - 1;
+                // Two statements of one block that run it: what runs that
+                // block is around both.
+                let mut around = path[..=k].iter().rev().copied();
+                self.owner[blk as usize] = around
+                    .find(|&y| b.tags[y as usize] != Tag::Block)
+                    .unwrap_or(path[0]);
+            }
+        }
     }
 
     /// Resolve parents before children, independently of instruction
@@ -217,9 +300,107 @@ pub(crate) fn inside(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::BodyKind;
+    use crate::ir::{BodyKind, PrimOp, TirBuilder};
     use hd_base::{DefId, NodeIdx};
     use hd_types::Ty;
+
+    /// The decision of `match b: 0 if g => ..., 1 if g => ..., _ if g => ...`
+    /// over `tests` literals: a chain of `If`s, each in the last one's else
+    /// block, whose arms all run the one condition block. The condition, the
+    /// first test's value, the first `If`, and a statement in its `then`.
+    fn guarded_chain(tests: usize) -> (Body, [u32; 4]) {
+        let n = NodeIdx::from_raw(1);
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let root = b.open_block();
+        let one = b.const_value(Ty::I32, 1);
+        let truth = b.const_value(Ty::BOOL, 1);
+        let cond = b.open_block();
+        let cond = b.close_block(cond, Some(truth), Ty::BOOL, n);
+        let arm = b.open_block();
+        let arm = b.close_block(arm, None, Ty::VOID, n);
+        let decision = b.open_block();
+        let guard = |b: &mut TirBuilder| {
+            let to = b.open_block();
+            b.emit(Tag::ToArm, 0, NONE, Ty::NEVER, n);
+            let to = b.close_block(to, None, Ty::NEVER, n);
+            let fail = b.open_block();
+            b.emit(Tag::Unreachable, NONE, NONE, Ty::NEVER, n);
+            let fail = b.close_block(fail, None, Ty::NEVER, n);
+            let arms = b.refs_record(&[to, fail]);
+            b.emit(Tag::Guard, cond.0, arms, Ty::NEVER, n);
+        };
+        let mut open = Vec::new();
+        let mut inside = NONE;
+        for _ in 0..tests {
+            let test = b.prim(PrimOp::Eq as u32, &[one, one], Ty::BOOL, n);
+            let then = b.open_block();
+            let x = b.prim(PrimOp::Add as u32, &[one, one], Ty::I32, n);
+            if inside == NONE {
+                inside = x.0;
+            }
+            guard(&mut b);
+            let then = b.close_block(then, None, Ty::NEVER, n);
+            open.push((test, then, b.open_block()));
+        }
+        guard(&mut b);
+        let mut first = [NONE; 2];
+        while let Some((test, then, other)) = open.pop() {
+            let other = b.close_block(other, None, Ty::NEVER, n);
+            let arms = b.refs_record(&[then, other]);
+            first = [test.0, b.emit(Tag::If, test.0, arms, Ty::NEVER, n).0];
+        }
+        let decision = b.close_block(decision, None, Ty::NEVER, n);
+        let blocks = b.refs_record(&[decision, arm]);
+        b.emit(Tag::Match, one.0, blocks, Ty::VOID, n);
+        let root = b.close_block(root, None, Ty::VOID, n);
+        // ruled out: the match is well formed.
+        let b = b.finish(root, &[]).expect("the match builds");
+        (b, [cond.0, first[0], first[1], inside])
+    }
+
+    /// A row's guard is one block that every path to the row runs. It sits
+    /// under the test those paths split at: what one side establishes does
+    /// not hold in it, what runs before the test does.
+    #[test]
+    fn a_guard_that_several_paths_run_sits_under_the_test_they_split_at() {
+        let (b, [cond, test, split, inside]) = guarded_chain(3);
+        let t = Topology::new(&b);
+        assert_eq!(t.shared, [cond]);
+        assert_eq!(t.owner[cond as usize], split);
+        let nest = Nest::in_operand_order(&b, &t);
+        assert!(nest.dominates(&t, test, cond) && !nest.dominates(&t, inside, cond));
+        assert!(nest.holds(split, cond) && !nest.holds(t.blk[inside as usize], cond));
+        // It is numbered after the blocks the test names.
+        let named = b.record(b.data[split as usize][1]);
+        assert!(named.iter().all(|&x| nest.exit(x) < nest.entry(cond)));
+        // One path runs it: its `Guard` owns it.
+        let (b, [cond, ..]) = guarded_chain(0);
+        let t = Topology::new(&b);
+        assert!(t.shared.is_empty());
+        assert_eq!(b.tags[t.owner[cond as usize] as usize], Tag::Guard);
+    }
+
+    #[test]
+    fn a_shared_guards_owner_costs_its_runners_and_the_instructions_once() {
+        for tests in [100, 10_000] {
+            let (b, [cond, _, split, _]) = guarded_chain(tests);
+            let mut t = Topology::new(&b);
+            assert_eq!(t.owner[cond as usize], split);
+            let last = u32_of(b.len());
+            let mut runners: Vec<u32> = (0..last)
+                .filter(|&i| b.tags[i as usize] == Tag::Guard)
+                .collect();
+            assert_eq!(runners.len(), tests + 1);
+            t.owner[cond as usize] = runners.pop().unwrap_or(NONE);
+            t.shared.clear();
+            let mut visits = 0;
+            t.meet(&b, runners.iter().map(|&r| (cond, r)).collect(), || {
+                visits += 1;
+            });
+            assert_eq!(t.owner[cond as usize], split);
+            assert!(visits <= 2 * b.len() + tests + 1, "{visits} visits");
+        }
+    }
 
     /// Owners precede their blocks, as deferred propagation lowering can
     /// produce. Each sub-body has its own chain of nested loops.

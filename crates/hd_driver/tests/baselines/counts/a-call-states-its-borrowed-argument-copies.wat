@@ -3,7 +3,7 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].push[List[string]]" (func $"impl[T] List[T].push[List[string]]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -97,7 +97,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -126,7 +126,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -157,7 +157,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -338,7 +338,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )

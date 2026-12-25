@@ -1,0 +1,94 @@
+## A contract with every form of a boundary type, which the tests of this
+## folder change and generate from. The Rust test contract of
+## `crates/hd_host_abi/src/schema.rs`, `sample`.
+use pkg.host_abi.schema.{Contract, Field, Identity, Interface, Method, Value, Variant}
+
+## Fields `p0`, `p1`... of `values`.
+pub fn params(c: &mut Contract, values: List[Value]) -> List[Field]:
+    let mut fields: List[Field] = []
+    for (n, value) in values.into_iter().enumerate():
+        fields.push(Field { name: "p$n", value: c.add(value) })
+    fields
+
+## A field of `value`.
+pub fn field(c: &mut Contract, name: string, value: Value) -> Field:
+    Field { name, value: c.add(value) }
+
+## `enum Sample: Leaf | Node(kids: List[kid])`.
+pub fn tree(c: &mut Contract, kid: Value) -> Value:
+    item := c.add(kid)
+    kids := field(c, "kids", .Items(item))
+    .Enum(
+        "Sample",
+        [Variant { name: "Leaf", fields: [] }, Variant { name: "Node", fields: [kids] }],
+    )
+
+## The sample.
+pub fn sample() -> Contract:
+    let mut c = Contract {}
+    text := c.add(.Str)
+    json := c.add(.Json)
+    unit := c.add(.Void)
+    count := c.add(.Int(32, false))
+    text_field := field(&mut c, "text", .Str)
+    node := field(&mut c, "node", .Int(64, false))
+    shape := tree(&mut c, .Ref(0))
+    body := c.add(shape)
+    drawn := params(
+        &mut c,
+        [
+            .Bool,
+            .Char,
+            .Int(64, true),
+            .Int(8, false),
+            .F32,
+            .F64,
+            .Str,
+            .Bytes,
+            .Items(text),
+            .Optional(json),
+            .Tuple([unit, count]),
+            .Record("Sample", [text_field]),
+            .Enum("Sample", [Variant { name: "Click", fields: [node] }]),
+            .Rec(0, body),
+        ],
+    )
+    events := c.add(.Handle("hd:pkg:events"))
+    result := c.add(.Outcome(events, text))
+    c.interfaces.push(
+        Interface {
+            identity: Identity {
+                package: "example.org/ui",
+                version: "1.2.3",
+                trait_path: "screen.Surface",
+            },
+            module: "hd:pkg:surface",
+            selectors: ["pkg.screen.Surface"],
+            handle: false,
+            methods: [
+                Method { name: "draw", member: "draw", params: drawn, result, suspends: true },
+            ],
+        },
+    )
+    c.interfaces.push(
+        Interface {
+            identity: Identity {
+                package: "example.org/ui",
+                version: "1.2.3",
+                trait_path: "screen.Events",
+            },
+            module: "hd:pkg:events",
+            selectors: [],
+            handle: true,
+            methods: [
+                Method {
+                    name: "close",
+                    member: "close",
+                    params: [],
+                    result: unit,
+                    suspends: false,
+                },
+            ],
+        },
+    )
+    c

@@ -130,6 +130,10 @@
     local.get $t1
     local.get $t0
     call $"impl[T < Eq & Hash] Set[T].difference[i32]"
+    local.set $t0
+    local.set $t1
+    local.get $t1
+    local.get $t0
     i32.const 1
   )
   (func $"impl[T < Eq & Hash, 'a] Iterator[&'a T] for Union[T, 'a].next[i32]" (param $t0 i32) (result i32) (local $t1 i32)

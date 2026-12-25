@@ -47,7 +47,7 @@
   },
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "promise"],
   "ignorePatterns": [
-    "crates/hd_doc/ui/assets/doc.js",
+    "crates/hd_command/doc-ui/assets/doc.js",
     "bench/programs/lru/main.js",
     "bench/programs/merkletrees/main.js",
     "bench/programs/awfy-havlak/main.js",

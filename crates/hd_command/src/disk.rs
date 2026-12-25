@@ -6,11 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hd_base::{Hash128, HashMap};
-use hd_diag::{Code, Severity};
+use hd_diag::Code;
 use hd_driver::{BuildProfile, CacheVerification, Dependency, Packages};
-use hd_project::{
-    Grant, Manifest, SourceEntry, SourceSet, content_stamp, module_below, parse_manifest,
-};
+use hd_project::{Grant, Manifest, SourceEntry, SourceSet, content_stamp, module_below};
 
 use crate::report::{Diag, Edit, Fix};
 
@@ -166,10 +164,10 @@ impl DiskSources {
             .expand(&self.root, path, text)
     }
 
-    pub(crate) fn documentation(&self, text: &str) -> String {
-        self.docs
-            .lock()
-            .map_or_else(|_| text.to_owned(), |docs| docs.documentation(text))
+    /// A file that a documentation text of this package includes, by its
+    /// path as written, after [`Self::doc_text`] read it.
+    pub(crate) fn included(&self, path: &str) -> Option<Arc<str>> {
+        self.docs.lock().ok()?.included(path)
     }
 
     pub(crate) fn with_doc_cache<R>(
@@ -328,10 +326,10 @@ pub fn source_dir(root: &Path) -> String {
     manifest_of(root)
         .ok()
         .flatten()
-        .and_then(|m| m.source_root)
+        .and_then(|m| m.source_root?.value)
         .map_or_else(
             || "src".to_owned(),
-            |(dir, _)| dir.trim_end_matches('/').to_owned(),
+            |dir| dir.trim_end_matches('/').to_owned(),
         )
 }
 
@@ -583,6 +581,11 @@ impl Program {
 
 /// A package directory's manifest, if it has one.
 fn manifest_of(dir: &Path) -> Result<Option<Manifest>, String> {
+    Ok(manifest_read(dir)?.map(|read| read.manifest))
+}
+
+/// The same, with the rules it breaks and its valid grants.
+fn manifest_read(dir: &Path) -> Result<Option<hd_deps::Read>, String> {
     match std::fs::read_to_string(dir.join("hd.toml")) {
         Ok(text) => parse_manifest(&text)
             .map(Some)
@@ -653,7 +656,7 @@ pub fn shown_from(from: &Path, path: &Path) -> String {
 /// A dependency problem as a diagnostic at its line of `hd.toml`, shown
 /// from the directory `from`.
 pub fn problem_diag(from: &Path, p: &hd_deps::Problem) -> Diag {
-    let file = shown_from(from, &p.place.dir.join("hd.toml"));
+    let file = shown_from(from, &p.place.directory.join("hd.toml"));
     Diag::error(p.code, &p.message).at(&file, Some(p.place.line as usize))
 }
 
@@ -682,7 +685,7 @@ impl WorkspaceSelection {
             .packages
             .iter()
             .enumerate()
-            .map(|(i, p)| (p.dir.as_path(), i))
+            .map(|(i, p)| (p.directory.as_path(), i))
             .collect();
         for member in members {
             let Ok(dir) = hd_run::canonicalize(member) else {
@@ -729,51 +732,41 @@ fn dependencies(
         ));
         hd_deps::Sum::default()
     });
-    let mut progress = |key: &str| eprintln!("hd: fetching {key}");
-    let mut remote = hd_deps::Remote::new(hd_deps::Cache::new(crate::cache_root()), &mut progress);
     #[cfg(test)]
     if let Some(shared) = &workspace {
         shared.selections.set(shared.selections.get() + 1);
     }
-    let sel = hd_deps::select(
+    let sel = hd_deps::Remote::new(crate::cache_root()).select(
         &members,
+        None,
         &sum,
         hd_deps::Mode::Verify,
-        &mut remote,
-        TOOLCHAIN,
-    );
+    )?;
     #[cfg(feature = "wasmtime")]
     let mut sel = sel;
     #[cfg(feature = "wasmtime")]
     if problems.is_empty() && sel.problems.is_empty() {
         match crate::native_assets::prepare_selected(&mut sel, &members) {
-            Ok(changed) => {
-                if changed {
-                    // Source pins are already verified. Only first-download asset
-                    // pins may be appended by an implicit fetch (`cli.dep.build-records`).
-                    let mut updated = sum;
-                    let before = updated.entries.len();
-                    for (key, hash) in &sel.sums {
-                        if hd_deps::sum::asset_source(key).is_some() {
-                            updated
-                                .entries
-                                .entry(key.clone())
-                                .or_insert_with(|| hash.clone());
-                        }
-                    }
-                    if updated.entries.len() != before {
-                        crate::dep_cmd::write_files(&[(sum_dir.join("hd.sum"), updated.text())])?;
-                    }
-                }
+            Ok(pins) if pins.is_empty() => {}
+            Ok(pins) => {
+                // Source pins are already verified. Only first-download asset
+                // pins may be appended by an implicit fetch (`cli.dep.build-records`).
+                let mut updated = sum;
+                updated.entries.extend(pins);
+                crate::dep_cmd::write_files(&[(sum_dir.join("hd.sum"), updated.text()?)])?;
             }
             Err(diags) => problems.extend(diags.into_iter().map(|diag| (None, diag))),
         }
     }
     for p in &sel.problems {
-        let line = (p.place.dir == canonical).then_some(p.place.line);
+        let line = (p.place.directory == canonical).then_some(p.place.line);
         problems.push((line, problem_diag(&canonical, p)));
     }
-    if sel.packages.first().is_none_or(|p| p.dir != canonical) {
+    if sel
+        .packages
+        .first()
+        .is_none_or(|p| p.directory != canonical)
+    {
         return Ok(Dependencies {
             problems,
             ..Dependencies::default()
@@ -819,7 +812,7 @@ fn selected_dependencies(
     let mut deps = Vec::new();
     for &i in &order[1..] {
         let p = &sel.packages[i];
-        let (sources, name) = sources_listed(&p.dir, Listing::Library)?;
+        let (sources, name) = sources_listed(&p.directory, Listing::Library)?;
         deps.push(DiskPackage {
             name,
             identity: p.identity.clone(),
@@ -836,11 +829,11 @@ fn selected_dependencies(
                 package: index[&i],
                 identity: match p.fetched {
                     Some(_) => p.identity.clone(),
-                    None => local_host_identity(&first.dir, &p.dir),
+                    None => local_host_identity(&first.directory, &p.directory),
                 },
                 versioned_source: p.fetched.clone(),
                 declarations: p.manifest.host.clone(),
-                manifest: shown_from(canonical, &p.dir.join("hd.toml")),
+                manifest: shown_from(canonical, &p.directory.join("hd.toml")),
             }
         })
         .collect();
@@ -1085,7 +1078,7 @@ fn unlisted_member(root: &Path) -> Result<Option<Diag>, String> {
             ("members", format!("add `{rel}` to `members`")),
             ("exclude", format!("add `{rel}` to `exclude`")),
         ] {
-            if let Some(new) = hd_project::edit::add_to_workspace_list(&text, key, &rel)
+            if let Some(new) = hd_deps::add_to_workspace_list(&text, key, &rel)?
                 && let Some(edit) = text_edit(&file, &text, &new)
             {
                 d.fixes.push(Fix {
@@ -1130,11 +1123,22 @@ fn text_edit(file: &str, old: &str, new: &str) -> Option<Edit> {
     })
 }
 
+/// What the `hd.toml` `text` says ([`hd_deps::parse_manifest`]). Every
+/// command reads a manifest through this.
+pub(crate) fn parse_manifest(text: &str) -> Result<hd_deps::Read, hd_deps::ManifestError> {
+    // `dispatch_command` says how to run the stage, and a unit test gets
+    // here without it.
+    #[cfg(test)]
+    crate::selfhost::install_packages();
+    hd_deps::parse_manifest(text)
+}
+
 /// The package name of a root directory: from its `hd.toml`.
 pub fn package_name(root: &Path) -> Result<String, String> {
     match std::fs::read_to_string(root.join("hd.toml")) {
         Ok(text) => Ok(parse_manifest(&text)
             .map_err(|e| format!("hd.toml: {e}"))?
+            .manifest
             .name),
         Err(_) => Ok(default_name(root)),
     }
@@ -1144,16 +1148,14 @@ pub fn package_name(root: &Path) -> Result<String, String> {
 /// or dotted name stops the command at the manifest's name line, before
 /// checking; use a safe directory-derived identity while reporting it.
 fn single_file_package(dir: &Path, written: &Path) -> Result<(String, Vec<Diag>), String> {
-    let Some(manifest) = manifest_of(dir)? else {
+    let Some(read) = manifest_read(dir)? else {
         return Ok((default_name(dir), Vec::new()));
     };
-    if let Some(problem) = hd_project::package_name_problem(&manifest) {
+    if let Some(problem) = &read.name_problem {
         let file = written.join("hd.toml").to_string_lossy().replace('\\', "/");
-        let d = Diag::error(problem.code, &problem.message)
-            .at(&file, problem.line.map(|line| line as usize));
-        return Ok((default_name(dir), vec![d]));
+        return Ok((default_name(dir), vec![manifest_diag(problem, &file)]));
     }
-    Ok((manifest.name, Vec::new()))
+    Ok((read.manifest.name, Vec::new()))
 }
 
 /// The sources and the package name of a root directory. A package with a
@@ -1398,7 +1400,7 @@ pub(crate) fn load_selected_package(
         .problems
         .iter()
         .map(|p| {
-            let line = (p.place.dir == canonical).then_some(p.place.line);
+            let line = (p.place.directory == canonical).then_some(p.place.line);
             (line, problem_diag(&canonical, p))
         })
         .collect();
@@ -1431,7 +1433,7 @@ fn loaded_package(
     let manifest = manifest_of(root)?;
     let manifest_target = (manifest.as_ref())
         .and_then(|m| m.build_target.as_ref())
-        .and_then(|(t, _)| hd_driver::WasmTarget::parse(t.as_deref()?));
+        .and_then(|t| hd_driver::WasmTarget::parse(t.value.as_deref()?));
     let lint = manifest.and_then(|manifest| manifest.lint);
     let entries = executables(root, &package)
         .iter()
@@ -1468,26 +1470,20 @@ pub fn manifest_syntax_problem(root: &Path) -> Option<Diag> {
         Some(Code::InvalidManifest),
         &format!("`hd.toml` is not valid TOML: {}", e.message),
     )
-    .at("hd.toml", e.at.map(|(l, _)| l as usize));
-    if let Some((_, c)) = e.at {
-        d.column = Some(c as usize);
-    }
+    .at("hd.toml", Some(e.line as usize));
+    d.column = Some(e.column as usize);
     Some(d)
 }
 
 /// The valid keys of a package's `[capabilities]` table (`cli.cap.table`);
 /// `manifest_problems` reports the others.
 fn capabilities(root: &Path) -> Result<Vec<(String, Grant)>, String> {
-    Ok(valid_grants(
-        manifest_of(root)?.map_or_default(|m| m.capabilities),
-    ))
+    Ok(manifest_read(root)?.map_or_default(|m| m.capabilities))
 }
 
 /// Root-only additional grants; dependency manifests never supply these.
 fn dev_capabilities(root: &Path) -> Result<Vec<(String, Grant)>, String> {
-    Ok(valid_grants(
-        manifest_of(root)?.map_or_default(|m| m.dev_capabilities),
-    ))
+    Ok(manifest_read(root)?.map_or_default(|m| m.dev_capabilities))
 }
 
 /// Tests share production and development grants, with deny winning.
@@ -1508,27 +1504,19 @@ impl Program {
     }
 }
 
-/// The entries of a grant table whose key and value are valid.
-fn valid_grants(table: Vec<(String, Option<Grant>, u32)>) -> Vec<(String, Grant)> {
-    table
-        .into_iter()
-        .filter_map(|(k, g, _)| {
-            let g = g?;
-            hd_project::grant_problem(&k, &g)
-                .is_none()
-                .then_some((k, g))
-        })
-        .collect()
-}
-
 /// Whether `dir` holds a manifest that declares a package
 /// (`module.path-dep.no-package`).
 pub(crate) fn declares_package(dir: &Path) -> Result<bool, String> {
     Ok(manifest_of(dir)?.is_some_and(|m| !m.name.is_empty()))
 }
 
+/// A rule that the manifest shown as `file` breaks.
+pub(crate) fn manifest_diag(problem: &hd_deps::ManifestProblem, file: &str) -> Diag {
+    Diag::error(Some(problem.code), &problem.message).at(file, Some(problem.line as usize))
+}
+
 /// What the root manifest breaks, in line order: the rules of the manifest
-/// alone (`hd_project::problems`), then those that need the disk: a path
+/// alone (`hd_deps::Read::problems`), then those that need the disk: a path
 /// requirement's package and library (`module.path-dep.no-package`,
 /// `cli.dep.no-library`), the selection's `dependency` problems, such as a
 /// missing or differing `hd.sum` entry (`cli.dep.missing-sum`,
@@ -1541,10 +1529,10 @@ fn manifest_problems(
     local_paths: bool,
 ) -> Result<Vec<Diag>, String> {
     const FILE: &str = "hd.toml";
-    let Some(m) = manifest_of(root)? else {
+    let Some(read) = manifest_read(root)? else {
         return Ok(Vec::new());
     };
-    let own = hd_project::problems(&m, TOOLCHAIN);
+    let (m, own) = (read.manifest, read.problems);
     let mut out: Vec<(Option<u32>, Diag)> = dependency;
     // Fetched path requirements have already been translated and checked
     // by the selector; their siblings are separate cached package trees.
@@ -1554,10 +1542,7 @@ fn manifest_problems(
         .chain(&m.dev_dependencies)
         .filter(|_| local_paths)
     {
-        if own
-            .iter()
-            .any(|p| p.line == Some(r.line) && p.severity == Severity::Error)
-        {
+        if own.iter().any(|p| p.line == r.line) {
             continue;
         }
         let Some(dir) = &r.path else { continue };
@@ -1585,10 +1570,7 @@ fn manifest_problems(
         ));
     }
     for p in own {
-        out.push((
-            p.line,
-            Diag::new(p.code, p.severity, &p.message).at(FILE, p.line.map(|l| l as usize)),
-        ));
+        out.push((Some(p.line), manifest_diag(&p, FILE)));
     }
     out.extend(executable_problems(root, &m));
     out.sort_stable_by_key(|(line, _)| *line);

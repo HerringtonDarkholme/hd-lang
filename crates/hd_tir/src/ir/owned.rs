@@ -699,7 +699,7 @@ impl<'a> Empties<'a> {
         // rule 3). A read through an unknown reference cannot reach such
         // a part, so the alias rows below leave it out.
         let mut tracked: hd_base::HashSet<u32> = hd_base::HashSet::default();
-        let mut t = crate::own::frame::Tables::default();
+        let mut t = crate::own::frame::Tables::loans();
         for chunk in moved.chunks(64) {
             let targets: Vec<(u32, u32)> = chunk.iter().map(|&(_, l, word)| (l, word)).collect();
             let escaped = crate::own::frame::part_uses(b, own, &mut t, &targets, |i, n, kind| {

@@ -94,15 +94,11 @@
           i32.add
           local.set $value
           local.get $heap
-          i32.const 12
-          i32.add
+          i32.load $heap offset=12
           local.set $t1
-          local.get $t1
-          i32.load $heap
-          local.set $self
-          local.get $t1
+          local.get $heap
           local.get $value
-          i32.store $heap
+          i32.store $heap offset=12
           local.get $heap
           i32.load $heap
           local.get $heap
@@ -372,15 +368,11 @@
           i32.add
           local.set $value
           local.get $heap
-          i32.const 12
-          i32.add
+          i32.load $heap offset=12
           local.set $t1
-          local.get $t1
-          i32.load $heap
-          local.set $self
-          local.get $t1
+          local.get $heap
           local.get $value
-          i32.store $heap
+          i32.store $heap offset=12
           local.get $heap
           i32.load $heap
           local.get $heap
@@ -559,24 +551,24 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $first (param $heap i32) (result i32 i32) (local $self.end i32) (local $cursor.end i32) (local $cursor.span.items i32) (local $cursor.span.start i32)
+  (func $first (param $heap i32) (result i32 i32) (local $self.start i32) (local $self.end i32) (local $cursor.end i32) (local $cursor.span.items i32)
     ;; 7 |     let mut cursor = heap.iter()
+    i32.const 0
     local.get $heap
     i32.load $heap offset=8
     local.set $self.end
-    local.get $heap
-    i32.const 0
-    local.set $heap
+    local.set $self.start
     local.get $self.end
-    local.get $heap
+    local.get $self.start
     i32.sub
     local.set $cursor.end
     local.get $heap
+    local.get $self.start
     local.get $self.end
     i32.const 0
     local.set $heap
     local.set $self.end
-    local.set $cursor.span.start
+    local.set $self.start
     local.set $cursor.span.items
     ;; 8 |     match cursor.next():
     block
@@ -586,11 +578,11 @@
       br_if 0
       local.get $heap
       local.get $self.end
-      local.get $cursor.span.start
+      local.get $self.start
       i32.sub
       i32.ge_u
       br_if 0
-      local.get $cursor.span.start
+      local.get $self.start
       local.get $heap
       i32.add
       local.tee $heap

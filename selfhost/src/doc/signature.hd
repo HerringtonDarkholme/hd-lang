@@ -1,0 +1,210 @@
+## Signatures as HTML (`cli.doc.signature.format`): the declaration as
+## written, its types linked and its parameters marked for the style sheet
+## to break lines at. One code element keeps the whole text, so copying,
+## filtering and the page's data file see what the source says.
+use std.collections.Set
+use std.text.StringBuilder
+use pkg.doc.data.Shown
+use pkg.doc.html.{Site, Templates, escape, highlight}
+use pkg.doc.items.Signature
+use pkg.doc.links.Links
+use pkg.doc.prose.prose
+use pkg.syntax.lexer.lex
+use pkg.syntax.token.{BANG, EQ, IDENT, KW_FN, LIFETIME}
+
+## What an HTML page is written against.
+@derive(Clone)
+pub struct View:
+    pub links: *mut Links
+    pub templates: *Templates
+    ## What the pages show, for their data files.
+    pub shown: *mut Shown
+    ## The module whose scope the page's names resolve in.
+    pub module: string
+    ## The page's directory and stem.
+    pub dir: string
+    pub here: string
+
+impl View:
+    ## Where the links of text from `module` start on this page.
+    pub fn site(&self, module: string) -> Site:
+        Site { module, dir: self.dir.clone(), here: .Some(self.here.clone()), ext: "html" }
+
+    ## Documentation text from `module` with its links made.
+    pub fn resolve(&self, text: string, module: string) -> string:
+        self.links.resolve(text, &self.site(module))
+
+    ## The address of a type that a signature of `module` names.
+    pub fn href(&self, module: string, path: string) -> string?:
+        self.links.signature(path, &self.site(module))
+
+    ## A documentation text of `module` as HTML, under `level` headings.
+    ## Its headings' anchors start with `prefix`.
+    pub fn prose(&self, text: string, module: string, level: usize, prefix: string) -> string:
+        prose(self.resolve(text, module), level, prefix, &*self.templates, .Some(self.shown))._0
+
+    ## The page's own text, and the links to its headings.
+    pub fn outlined(&self, text: string, module: string, level: usize) -> (string, string):
+        prose(self.resolve(text, module), level, "", &*self.templates, .Some(self.shown))
+
+## A class that says how wide the text is in characters, by fives.
+pub fn width(text: string) -> string:
+    w := (text.chars().count() + 4) / 5 * 5
+    shown := if w < 30: 30 else if w > 160: 160 else: w
+    "w$shown"
+
+## The type parameters a head declares, for its members.
+pub fn generics(sig: &Signature) -> Set[string]:
+    sig.generic_names.clone().into_iter().collect()
+
+# A token the page marks: its bytes and its class.
+struct Mark:
+    lo: usize
+    hi: usize
+    class: string
+
+# Writes one signature from its start to its end, with the marked tokens
+# and the links in order.
+struct Painter:
+    view: *View
+    module: string
+    text: string
+    generics: Set[string]
+    marks: List[Mark]
+    types: List[(usize, usize)]
+    out: *mut StringBuilder = StringBuilder.new()
+    at: usize = 0
+    mark: usize = 0
+    link: usize = 0
+
+impl Painter:
+    # Writes the text up to `to`.
+    fn paint(&mut self, to: usize) -> void:
+        while self.link < self.types.len() && self.types[self.link]._0 < to:
+            let (lo, hi) = self.types[self.link]
+            self.link += 1
+            path := self.text.slice(lo, hi)
+            if self.generics.contains(&path):
+                continue
+            match self.view.href(self.module.clone(), path):
+                .Some(url) =>
+                    self.plain(self.at, lo)
+                    self.out.push(
+                        "<a class=\"tok ty symbol-link\" href=\"${escape(url)}\">${escape(path)}</a>",
+                    )
+                    self.at = hi
+                .None => pass
+        self.plain(self.at, to)
+        self.at = to
+
+    # Writes `from..to` highlighted, but for the marked tokens.
+    fn plain(&mut self, from: usize, to: usize) -> void:
+        let at = from
+        while self.mark < self.marks.len() && self.marks[self.mark].lo < to:
+            m := self.marks[self.mark].clone()
+            self.mark += 1
+            if m.lo < at:
+                continue
+            self.out.push(highlight(self.text.slice(at, m.lo)))
+            shown := escape(self.text.slice(m.lo, m.hi))
+            self.out.push("<span class=\"tok ${m.class}\">$shown</span>")
+            at = m.hi
+        if to > at:
+            self.out.push(highlight(self.text.slice(at, to)))
+
+## The first `end` bytes of `sig`, a declaration of `module`, as HTML.
+## `outer` has the parameters of the block it stands in. Cost: one merge of
+## the tokens, the links and the list separators.
+pub fn render(
+    sig: &Signature,
+    module: string,
+    view: *View,
+    end: usize? = .None,
+    outer: Set[string] = Set.new(),
+) -> string:
+    text := match end:
+        .Some(end) => sig.text.slice(0, end)
+        .None => sig.text.clone()
+    view.shown.block(text, module, sig.generic_names.clone())
+    let mut generics = generics(sig)
+    generics.extend(outer)
+    let (marks, defaults) = marks_of(text, &generics)
+    let mut p = Painter {
+        view,
+        module,
+        text,
+        generics,
+        marks,
+        types: [for t in &sig.types if t._1 <= text.len() => (t._0, t._1)],
+    }
+    let next: usize = 0
+    for (generic, points) in &sig.lists:
+        close := points[points.len() - 1]
+        if close >= text.len():
+            break
+        p.paint(points[0] + 1)
+        if generic:
+            p.out.push("<span class=\"generics ${width(text.slice(0, close + 1))}\">")
+        else:
+            p.out.push("<span class=\"params\">")
+        for k in 1..points.len():
+            lo := points[k - 1] + 1
+            hi := if points[k] == close: close else: points[k] + 1
+            start := hi - text.slice(lo, hi).trim_start().len()
+            if start > lo:
+                p.out.push("<span class=\"sp\">")
+                p.paint(start)
+                p.out.push("</span>")
+            if hi == start:
+                continue
+            p.out.push("<span class=\"param\">")
+            while next < defaults.len() && defaults[next] < start:
+                next += 1
+            if next < defaults.len() && defaults[next] < hi:
+                p.paint(defaults[next])
+                next += 1
+                p.out.push("<span class=\"defaultArg\">")
+                p.paint(hi)
+                p.out.push("</span>")
+            else:
+                p.paint(hi)
+            p.out.push("</span>")
+        p.out.push("</span>")
+    # A member with no row of its own has its anchor here.
+    match view.here.rsplit_once("."):
+        .Some((_, owner)) =>
+            for ((lo, hi), name) in &sig.inline:
+                if hi > text.len():
+                    break
+                p.paint(lo)
+                p.out.push("<span id=\"${escape(owner)}.${escape(name.clone())}\">")
+                p.paint(hi)
+                p.out.push("</span>")
+        .None => pass
+    p.paint(text.len())
+    p.out.build()
+
+# The tokens of a signature that the highlighter does not tell apart, and
+# where each `=` stands.
+fn marks_of(text: string, generics: &Set[string]) -> (List[Mark], List[usize]):
+    toks := lex(text.to_utf8()).tokens
+    let mut marks: List[Mark] = []
+    let mut defaults: List[usize] = []
+    for i in 0..toks.len():
+        let (lo, hi) = (usize(toks.start[i]), usize(toks.end[i]))
+        kind := toks.kind[i]
+        if kind == EQ:
+            defaults.push(lo)
+        suspends := i > 1 && toks.kind[i - 1] == BANG && toks.kind[i - 2] == KW_FN
+        class := if kind == LIFETIME:
+            "life"
+        else if kind == IDENT && generics.contains(&text.slice(lo, hi)):
+            "generic"
+        else if kind == KW_FN && text.slice(hi, text.len()).starts_with("!"):
+            "async"
+        else if kind == IDENT && i > 0 && (toks.kind[i - 1] == KW_FN || suspends):
+            "call"
+        else:
+            continue
+        marks.push(Mark { lo, hi, class })
+    (marks, defaults)

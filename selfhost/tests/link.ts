@@ -7,23 +7,77 @@ import assert from "node:assert/strict";
 const [TYPE, IMPORT, FUNCTION, TABLE, MEMORY, GLOBAL] = [1, 2, 3, 4, 5, 6];
 const [EXPORT, ELEMENT, CODE, DATA] = [7, 9, 10, 11];
 
+/** Bytes of a section, or what makes them. */
+type Bytes = Uint8Array | number[];
+
+interface Import {
+  from: string;
+  name: string;
+  type: number;
+}
+interface Export {
+  name: string;
+  kind: number;
+  index: number;
+}
+/** A function of a module; one that `Linking` adds gets its body last. */
+interface Func {
+  type: number;
+  body: Uint8Array;
+}
+interface Memory {
+  flags: number;
+  min: number;
+  rest: number | undefined;
+}
+export interface Module {
+  types: Buffer[];
+  imports: Import[];
+  functions: Func[];
+  table: { min: number; bounded: boolean };
+  memories: Memory[];
+  globals: Buffer[];
+  exports: Export[];
+  elements: { first: number; functions: number[] }[];
+  data: Buffer[];
+  custom: { name: string; bytes: Uint8Array }[];
+  /** Each function's name, by its index, where the module gives one. */
+  names: (string | undefined)[];
+}
+
+interface Instruction {
+  code: number;
+  /** What it names: a function, a type, a local, a global or a label. */
+  index?: number;
+  table?: number;
+  bytes: Uint8Array;
+}
+
+const EMPTY = new Uint8Array(0);
+
 class Reader {
-  constructor(bytes, at = 0, end = bytes.length) {
-    Object.assign(this, { bytes, at, end });
+  bytes: Uint8Array;
+  at: number;
+  end: number;
+
+  constructor(bytes: Uint8Array, at = 0, end = bytes.length) {
+    this.bytes = bytes;
+    this.at = at;
+    this.end = end;
   }
 
-  get more() {
+  get more(): boolean {
     return this.at < this.end;
   }
 
-  byte() {
+  byte(): number {
     assert(this.at < this.end);
     this.at += 1;
     return this.bytes[this.at - 1];
   }
 
   /** An unsigned number in LEB128. */
-  num() {
+  num(): number {
     let out = 0;
     for (let unit = 1; ; unit *= 128) {
       const byte = this.byte();
@@ -35,29 +89,29 @@ class Reader {
   }
 
   /** A signed one of at most 64 bits, which only its bytes tell. */
-  skipSigned() {
+  skipSigned(): void {
     while (this.byte() >= 128) {
       // Its last byte is below 128.
     }
   }
 
-  take(count) {
+  take(count: number): Uint8Array {
     this.at += count;
     assert(this.at <= this.end);
     return this.bytes.subarray(this.at - count, this.at);
   }
 
-  text() {
+  text(): string {
     return Buffer.from(this.take(this.num())).toString();
   }
 
-  list(item) {
+  list<Item>(item: (reader: Reader) => Item): Item[] {
     return Array.from({ length: this.num() }, () => item(this));
   }
 }
 
-export const leb = (value) => {
-  const out = [];
+export const leb = (value: number): number[] => {
+  const out: number[] = [];
   let rest = value;
   for (; rest >= 128; rest = Math.floor(rest / 128)) {
     out.push((rest % 128) | 128);
@@ -65,8 +119,8 @@ export const leb = (value) => {
   return [...out, rest];
 };
 
-const sleb = (value) => {
-  const out = [];
+const sleb = (value: number): number[] => {
+  const out: number[] = [];
   let rest = value;
   for (;;) {
     const low = rest & 127;
@@ -78,27 +132,27 @@ const sleb = (value) => {
   }
 };
 
-const wasmText = (text) => {
+const wasmText = (text: string): number[] => {
   const bytes = Buffer.from(text);
   return [...leb(bytes.length), ...bytes];
 };
 
-const slice = (reader, read) => {
+const slice = (reader: Reader, read: (reader: Reader) => unknown): Uint8Array => {
   const from = reader.at;
   read(reader);
   return reader.bytes.subarray(from, reader.at);
 };
 
-const skipInit = (reader) => {
+const skipInit = (reader: Reader): void => {
   while (instruction(reader).code !== 0x0b) {
     // An initializer ends at its `end`.
   }
 };
 
-const isMemory = (code) => code >= 0x28 && code <= 0x3e;
+const isMemory = (code: number): boolean => code >= 0x28 && code <= 0x3e;
 
 /** The immediates of the vector instruction `sub`. */
-function vector(reader, sub) {
+function vector(reader: Reader, sub: number): void {
   const lane = sub >= 84 && sub <= 91;
   if (sub <= 11 || lane || sub === 92 || sub === 93) {
     memoryArg(reader);
@@ -112,7 +166,7 @@ function vector(reader, sub) {
 }
 
 /** The immediates after the prefixed opcode `sub` of `prefix`. */
-function prefixed(reader, prefix, sub) {
+function prefixed(reader: Reader, prefix: number, sub: number): void {
   if (prefix === 0xfd) {
     vector(reader, sub);
   } else if (prefix === 0xfe && sub !== 3) {
@@ -129,7 +183,7 @@ function prefixed(reader, prefix, sub) {
   }
 }
 
-function memoryArg(reader) {
+function memoryArg(reader: Reader): void {
   if (reader.num() & 64) {
     reader.num();
   }
@@ -140,7 +194,7 @@ function memoryArg(reader) {
 const SIGNED = new Set([0x02, 0x03, 0x04, 0x41, 0x42]);
 
 /** Reads what follows the opcode `code`, and gives the index it names. */
-function immediates(reader, code) {
+function immediates(reader: Reader, code: number): { index?: number; table?: number } {
   if ([0x0c, 0x0d, 0x10, 0x12, 0x20, 0x21, 0x22, 0x23, 0x24, 0x3f, 0x40].includes(code)) {
     return { index: reader.num() };
   }
@@ -166,7 +220,7 @@ function immediates(reader, code) {
   return {};
 }
 
-function instruction(reader) {
+function instruction(reader: Reader): Instruction {
   const from = reader.at;
   const code = reader.byte();
   const { index, table } = immediates(reader, code);
@@ -174,19 +228,22 @@ function instruction(reader) {
 }
 
 /** A module's parts, with each function's name. */
-export function parse(bytes) {
-  const module = {
+export function parse(bytes: Uint8Array): Module {
+  const module: Module = {
     types: [],
     imports: [],
     functions: [],
-    custom: [],
-    names: [],
+    table: { min: 0, bounded: false },
+    memories: [],
     globals: [],
+    exports: [],
     elements: [],
     data: [],
+    custom: [],
+    names: [],
   };
   const reader = new Reader(bytes, 8);
-  const read = {
+  const read: Record<number, (part: Reader) => void> = {
     [TYPE]: (part) => {
       module.types = part.list((item) =>
         Buffer.from(
@@ -206,7 +263,7 @@ export function parse(bytes) {
       });
     },
     [FUNCTION]: (part) => {
-      module.functions = part.list((item) => ({ type: item.num() }));
+      module.functions = part.list((item) => ({ type: item.num(), body: EMPTY }));
     },
     [TABLE]: (part) => {
       assert.equal(part.num(), 1);
@@ -275,20 +332,21 @@ export function parse(bytes) {
         module.custom.push({ name, bytes: part.take(part.end - part.at) });
       }
     } else {
-      assert(read[id], `section ${id}`);
-      read[id](part);
+      const section = read[id];
+      assert(section, `section ${id}`);
+      section(part);
     }
   }
   return module;
 }
 
-function functionNames(part) {
-  const names = [];
+function functionNames(part: Reader): Module["names"] {
+  const names: Module["names"] = [];
   while (part.more) {
     const id = part.byte();
     const size = part.num();
     if (id === 1) {
-      for (const [index, name] of part.list((item) => [item.num(), item.text()])) {
+      for (const [index, name] of part.list((item) => [item.num(), item.text()] as const)) {
         names[index] = name;
       }
     } else {
@@ -299,38 +357,49 @@ function functionNames(part) {
 }
 
 /** A function's locals, as bytes, and its instructions. */
-export function decode(body) {
+export function decode(body: Uint8Array): { locals: Uint8Array; code: Instruction[] } {
   const reader = new Reader(body);
   const locals = slice(reader, () => reader.list((item) => [item.num(), item.byte()]));
-  const code = [];
+  const code: Instruction[] = [];
   while (reader.more) {
     code.push(instruction(reader));
   }
   return { locals, code };
 }
 
-const isCall = (code) => code === 0x10 || code === 0x12;
-const isGlobal = (code) => code === 0x23 || code === 0x24;
+type Named = Instruction & { index: number };
+const isCall = (item: Instruction): item is Named => item.code === 0x10 || item.code === 0x12;
+const isCallIndirect = (item: Instruction): item is Named & { table: number } =>
+  item.code === 0x11 || item.code === 0x13;
+const isGlobal = (item: Instruction): item is Named => item.code === 0x23 || item.code === 0x24;
 
 /** One module into which functions of another are put. */
 export class Linking {
+  into: Module;
+  from: Module;
+  /** The global of `into` that each known one of `from` is. */
+  globals = new Map<number, number>();
+  /** The function of `into` that each one put in place becomes. */
+  added = new Map<number, number>();
+  /** The function of `into` that each import of `from` is. */
+  imported: (number | undefined)[] = [];
+  pending: number[] = [];
+
   /** `into`'s functions take the place of the same ones of `from`. */
-  constructor(into, from) {
-    Object.assign(this, { into, from });
-    this.globals = new Map();
-    this.added = new Map();
-    this.kept = into.functions.length;
+  constructor(into: Module, from: Module) {
+    this.into = into;
+    this.from = from;
   }
 
   /** The function index in `into` of what `from` imports, by `std`. */
-  bind(std) {
+  bind(std: (module: string, name: string) => number | undefined): void {
     this.imported = this.from.imports.map(({ from, name }) => {
       const own = this.into.imports.findIndex((item) => item.from === from && item.name === name);
       return own >= 0 ? own : std(from, name);
     });
   }
 
-  body(index) {
+  body(index: number): Uint8Array {
     return this.from.functions[index - this.from.imports.length].body;
   }
 
@@ -338,27 +407,28 @@ export class Linking {
    * Learns which global of `into` each one of `from` is, where function
    * `mine` reads and writes as many as function `theirs`, in one order.
    */
-  learn(mine, theirs) {
-    const uses = (body) => decode(body).code.filter((item) => isGlobal(item.code));
+  learn(mine: number, theirs: number): void {
+    const uses = (body: Uint8Array) => decode(body).code.filter(isGlobal);
     const lhs = uses(this.body(mine));
     const rhs = uses(this.into.functions[theirs - this.into.imports.length].body);
     if (lhs.length !== rhs.length || lhs.some((item, at) => item.code !== rhs[at].code)) {
       return;
     }
     for (const [at, item] of lhs.entries()) {
-      const known = this.globals.get(item.index) ?? rhs[at].index;
-      assert.equal(known, rhs[at].index, `two globals for one of ${this.name(mine)}`);
+      const own = rhs[at].index;
+      const known = this.globals.get(item.index) ?? own;
+      assert.equal(known, own, `two globals for one of ${this.name(mine)}`);
       this.globals.set(item.index, known);
     }
   }
 
   /** Whether function `index` of `into` calls one of `targets`. */
-  calls(index, targets) {
+  calls(index: number, targets: Set<number | undefined>): boolean {
     const { code } = decode(this.into.functions[index - this.into.imports.length].body);
-    return code.some((item) => isCall(item.code) && targets.has(item.index));
+    return code.some((item) => isCall(item) && targets.has(item.index));
   }
 
-  type(index) {
+  type(index: number): number {
     const { types } = this.into;
     const type = this.from.types[index];
     const at = types.findIndex((item) => item.equals(type));
@@ -366,10 +436,9 @@ export class Linking {
   }
 
   /** Whether `into` has all that function `index` of `from` gets to. */
-  fits(index, seen = new Set()) {
+  fits(index: number, seen = new Set<number>()): boolean {
     const open = [index];
-    while (open.length) {
-      const at = open.pop();
+    for (let at = open.pop(); at !== undefined; at = open.pop()) {
       if (seen.has(at)) {
         continue;
       }
@@ -381,10 +450,10 @@ export class Linking {
         continue;
       }
       for (const item of decode(this.body(at)).code) {
-        if (isGlobal(item.code) && !this.globals.has(item.index)) {
+        if (isGlobal(item) && !this.globals.has(item.index)) {
           return false;
         }
-        if (isCall(item.code)) {
+        if (isCall(item)) {
           open.push(item.index);
         }
       }
@@ -393,33 +462,35 @@ export class Linking {
   }
 
   /** The index in `into` of function `index` of `from`, which it gets. */
-  target(index) {
+  target(index: number): number {
     if (index < this.from.imports.length) {
       const at = this.imported[index];
       const { from, name } = this.from.imports[index];
       assert(at !== undefined, `the program has no ${from}.${name}`);
       return at;
     }
-    if (!this.added.has(index)) {
+    let at = this.added.get(index);
+    if (at === undefined) {
       const { functions, imports } = this.into;
       const { type } = this.from.functions[index - this.from.imports.length];
-      this.added.set(index, imports.length + functions.push({ type: this.type(type) }) - 1);
+      at = imports.length + functions.push({ type: this.type(type), body: EMPTY }) - 1;
+      this.added.set(index, at);
       this.pending.push(index);
     }
-    return this.added.get(index);
+    return at;
   }
 
   /** Function `index`'s body, in the numbers of `into`. */
-  moved(index) {
+  moved(index: number): Buffer {
     const { locals, code } = decode(this.body(index));
-    const parts = code.map((item) => {
-      if (isCall(item.code)) {
+    const parts = code.map((item): Bytes => {
+      if (isCall(item)) {
         return [item.code, ...leb(this.target(item.index))];
       }
-      if (item.code === 0x11 || item.code === 0x13) {
+      if (isCallIndirect(item)) {
         return [item.code, ...leb(this.type(item.index)), ...leb(item.table)];
       }
-      if (isGlobal(item.code)) {
+      if (isGlobal(item)) {
         const global = this.globals.get(item.index);
         assert(global !== undefined, `global ${item.index} of ${this.name(index)} is not known`);
         return [item.code, ...leb(global)];
@@ -429,7 +500,7 @@ export class Linking {
     return Buffer.concat([locals, ...parts.map((part) => Uint8Array.from(part))]);
   }
 
-  name(index) {
+  name(index: number): string | undefined {
     return this.from.exports.find((item) => item.kind === 0 && item.index === index)?.name;
   }
 
@@ -438,8 +509,7 @@ export class Linking {
    * whose index it takes. The table slots of `from` from `slot` on go along
    * when a function put in place names one.
    */
-  replace(pairs, slot) {
-    this.pending = [];
+  replace(pairs: [number, number][], slot: number): void {
     for (const [mine, theirs] of pairs) {
       this.added.set(mine, theirs);
       this.pending.push(mine);
@@ -454,11 +524,10 @@ export class Linking {
     for (const { index } of named) {
       this.target(index);
     }
-    while (this.pending.length) {
-      const index = this.pending.pop();
+    for (let index = this.pending.pop(); index !== undefined; index = this.pending.pop()) {
       const body = this.moved(index);
       const { functions, imports } = this.into;
-      const own = functions[this.added.get(index) - imports.length];
+      const own = functions[this.target(index) - imports.length];
       own.body = body;
       own.type = this.type(this.from.functions[index - this.from.imports.length].type);
     }
@@ -471,14 +540,14 @@ export class Linking {
 }
 
 /** The bytes of `module`, without the sections that say where code lies. */
-export function write(module) {
-  const sections = [];
-  const section = (id, parts) => {
+export function write(module: Module): Buffer<ArrayBuffer> {
+  const sections: Uint8Array[] = [];
+  const section = (id: number, parts: Bytes[]): void => {
     const body = Buffer.concat(parts.map((part) => Uint8Array.from(part)));
     sections.push(Uint8Array.from([id, ...leb(body.length)]), body);
   };
-  const list = (id, items) => section(id, [leb(items.length), ...items]);
-  const number = (item) => leb(item.type);
+  const list = (id: number, items: Bytes[]): void => section(id, [leb(items.length), ...items]);
+  const number = (item: { type: number }): number[] => leb(item.type);
   list(TYPE, module.types);
   list(
     IMPORT,

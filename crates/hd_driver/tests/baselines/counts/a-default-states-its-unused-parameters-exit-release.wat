@@ -5,8 +5,8 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[string]" (func $"impl[T] Buffer[T].capacity[string]" (param i32) (result i32)))
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
@@ -127,7 +127,7 @@
       local.set $log
       local.set $first.1
       local.get $first.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $first.1
     local.get $log
@@ -136,11 +136,11 @@
     ;; 13 |     limit: usize = 64,
     block
       local.get $log
-      call $rt:release_ref'2
+      call $rt:release_known
       local.get $first.0
-      call $rt:release_ref'1
+      call $rt:release_ref
       local.get $second.0
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 64
       local.set $log
     end
@@ -203,15 +203,11 @@
           i32.add
           local.set $size
           local.get $log
-          i32.const 8
-          i32.add
+          i32.load $heap offset=8
           local.set $t0
-          local.get $t0
-          i32.load $heap
-          local.set $t1
-          local.get $t0
+          local.get $log
           local.get $size
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end
@@ -226,7 +222,7 @@
       i32.const 0
       local.set $text.1
       local.get $log
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
     local.get $size
@@ -401,7 +397,7 @@
       local.get $second.1
       call $"impl StringBuilder.room_unsigned"
       local.get $log
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t9
     local.get $t8

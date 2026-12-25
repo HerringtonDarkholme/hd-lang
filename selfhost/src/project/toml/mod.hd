@@ -1,0 +1,742 @@
+## Reads TOML, the format of `hd.toml`, with the place of every key and
+## value, so that a message can name a line and an edit can change one key
+## and leave the rest of the file, its comments included, as it is.
+##
+## One pass over the tokens (`token.hd`) builds the tables. The first
+## mistake ends it: a broken manifest is fixed one message at a time, so
+## nothing is read past it. The messages are the ones of the `toml` crate,
+## which readers of `hd.toml` have seen since hd's first release.
+##
+## Values are in one list and name each other by index, and the arrays
+## and inline tables still open are in a list too, so a value may nest as
+## deep as memory allows: unlike the crate, which stops at 80, there is no
+## limit and no call for each level.
+##
+## Prior art: `toml_edit`'s spanned items, over the flat node lists of
+## Zig's AST and of this compiler's syntax tree.
+##
+## Cost: time and space in proportion to the text. A key takes one lookup
+## in the table that holds it.
+use pkg.project.toml.scalar.{
+    Scalar,
+    TomlError,
+    bare_key,
+    bare_value,
+    basic,
+    basic_lines,
+    fail,
+    literal,
+    literal_lines,
+}
+use pkg.project.toml.token.{Kind, Token, token}
+
+pub use self.scalar.{TomlError}
+pub use self.write.{quoted, show}
+
+## A value: a table and an array name their contents in the document.
+pub enum Value:
+    Text(text: string)
+    Integer(value: i64)
+    Float(value: f64)
+    Bool(value: bool)
+    DateTime(text: string)
+    Array(at: usize)
+    Table(at: usize)
+
+## A value and the bytes it is written in. A `[table]` spans its header,
+## and a table that only a longer header names spans that name.
+pub struct Node:
+    pub value: Value
+    pub start: usize
+    pub end: usize
+
+## One key of a table: its text, the bytes it is written in, and the
+## index of its value.
+pub struct Entry:
+    pub key: string
+    pub start: usize
+    pub end: usize
+    pub node: usize
+
+struct Table:
+    entries: List[Entry]
+    # Where each key is in `entries`.
+    index: Map[string, usize]
+    # Whether no header of its own made it, as `a` of `[a.b]`.
+    implicit: bool
+    # Whether a dotted key made it, as `a` of `a.b = 1`.
+    dotted: bool
+    inline: bool
+
+struct Array:
+    nodes: List[usize]
+    # Whether `[[headers]]` made it.
+    tables: bool
+
+## A document that parsed. Its first node is the table of the whole file.
+pub struct Doc:
+    pub text: string
+    nodes: List[Node]
+    tables: List[Table]
+    arrays: List[Array]
+
+impl Doc:
+    pub fn node(&self, at: usize) -> Node:
+        self.nodes[at]
+
+    ## The entries of the table `at`, in the order of their keys, which is
+    ## the order everything read from a manifest has; empty for a value
+    ## that is no table.
+    pub fn entries(&self, at: usize) -> List[Entry]:
+        match self.nodes[at].value:
+            .Table(t) =>
+                self.tables[t].entries.sorted_by_key(fn(e): e.key)
+            _ => []
+
+    ## The key `name` of the table `at`.
+    pub fn entry(&self, at: usize, name: string) -> Entry?:
+        match self.nodes[at].value:
+            .Table(t) => self.tables[t].find(name)
+            _ => .None
+
+    ## The key at the end of the path of names `path`.
+    pub fn at_path(&self, path: &List[string]) -> Entry?:
+        let found: Entry? = .None
+        for name in path:
+            found = self.entry(found.map(fn(e): e.node).unwrap_or(0), *name)
+            if found.is_none():
+                return .None
+        found
+
+    pub fn is_table(&self, at: usize) -> bool:
+        match self.nodes[at].value:
+            .Table(_) => true
+            _ => false
+
+    ## The values of the array `at`, or `.None` for another value.
+    pub fn items(&self, at: usize) -> List[usize]?:
+        match self.nodes[at].value:
+            .Array(a) => .Some(self.arrays[a].nodes.clone())
+            _ => .None
+
+    ## The text of the string `at`, or `.None` for another value.
+    pub fn string(&self, at: usize) -> string?:
+        match self.nodes[at].value:
+            .Text(text) => .Some(text)
+            _ => .None
+
+    ## The texts of the array `at`, or `.None` when it is not an array of
+    ## only strings.
+    pub fn strings(&self, at: usize) -> List[string]?:
+        let mut out: List[string] = []
+        for item in self.items(at)?:
+            out.push(self.string(item)?)
+        .Some(out)
+
+impl Table:
+    fn find(&self, name: string) -> Entry?:
+        match self.index.get(&name):
+            .Some(i) => .Some(self.entries[*i])
+            .None => .None
+
+struct Key:
+    name: string
+    start: usize
+    end: usize
+
+## Reads `text`, or says where it first stops being TOML.
+pub fn parse(text: string) -> Result[Doc, TomlError]:
+    let mut p = Parser {
+        text,
+        bytes: text.to_utf8(),
+        tok: Token { kind: .End, start: 0, end: 0 },
+        solid: 0,
+        nodes: [],
+        tables: [],
+        arrays: [],
+        current: 0,
+    }
+    _ := p.new_table(0, 0, implicit=false, dotted=false, inline=false)
+    # A byte order mark is not part of the text.
+    p.tok = token(&p.bytes, if text.starts_with("\u{feff}"): 3 else: 0)
+    p.document()?
+    .Ok(Doc { text, nodes: p.nodes, tables: p.tables, arrays: p.arrays })
+
+struct Parser:
+    text: string
+    bytes: List[u8]
+    # The token to read next.
+    tok: Token
+    # The end of the last token that is no space, comment or newline.
+    solid: usize
+    nodes: List[Node]
+    tables: List[Table]
+    arrays: List[Array]
+    # The table the last header opened.
+    current: usize
+
+## What an open array or inline table reads next.
+@derive(Eq)
+enum Needs:
+    Key
+    Equals
+    Value
+    Comma
+
+struct Open:
+    # The array or table.
+    at: usize
+    node: usize
+    array: bool
+    needs: Needs
+    # The key that the next value of a table is for.
+    path: List[Key]
+
+impl Needs:
+    fn text(&self) -> string:
+        match self:
+            .Key => "key"
+            .Equals => "`=`"
+            .Value => "value"
+            .Comma => "`,`"
+
+impl Parser:
+    fn step(&mut self) -> void:
+        match self.tok.kind:
+            .Space => ()
+            .Comment => ()
+            .Newline => ()
+            _ => self.solid = self.tok.end
+        self.tok = token(&self.bytes, self.tok.end)
+
+    fn here[T](&self, message: string) -> Result[T, TomlError]:
+        fail(message, self.tok.start)
+
+    fn spaces(&mut self) -> void:
+        if self.tok.kind == .Space:
+            self.step()
+
+    fn newline(&mut self) -> Result[void, TomlError]:
+        if self.tok.end == self.tok.start + 1 && self.bytes[self.tok.start] == 13:
+            return fail(
+                "carriage return must be followed by newline, expected newline",
+                self.tok.end,
+            )
+        self.step()
+        .Ok(())
+
+    fn comment(&mut self) -> Result[void, TomlError]:
+        for i in self.tok.start..self.tok.end:
+            b := self.bytes[i]
+            if b != 9 && (b < 32 || b == 127):
+                return fail("invalid comment character, expected printable characters", i)
+        self.step()
+        .Ok(())
+
+    fn new_table(
+        &mut self,
+        start: usize,
+        end: usize,
+        implicit: bool,
+        dotted: bool,
+        inline: bool,
+    ) -> usize:
+        self.tables.push(Table { entries: [], index: {}, implicit, dotted, inline })
+        self.nodes.push(Node { value: .Table(self.tables.len() - 1), start, end })
+        self.nodes.len() - 1
+
+    fn document(&mut self) -> Result[void, TomlError]:
+        while true:
+            match self.tok.kind:
+                .End => return .Ok(())
+                .Space => self.step()
+                .Newline => self.newline()?
+                .Comment => self.comment()?
+                .Open => self.header()?
+                .Close => return self.here("missing table open, expected `[`")
+                .Comma => return self.here("invalid key-value pair, expected key")
+                .OpenBrace => return self.here("invalid key-value pair, expected key")
+                .CloseBrace => return self.here("invalid key-value pair, expected key")
+                _ => self.expression()?
+
+    ## The end of a line after a header or a value.
+    fn line_end(&mut self) -> Result[void, TomlError]:
+        self.spaces()
+        match self.tok.kind:
+            .End => .Ok(())
+            .Newline => self.newline()
+            .Comment => self.comment()
+            _ => self.here("unexpected key or value, expected newline, `#`")
+
+    ## A dotted key, and the spaces after it.
+    fn key(&mut self) -> Result[List[Key], TomlError]:
+        let mut path: List[Key] = []
+        while true:
+            path.push(self.simple_key()?)
+            self.step()
+            self.spaces()
+            if self.tok.kind != .Dot:
+                break
+            self.step()
+            self.spaces()
+        .Ok(path)
+
+    fn simple_key(&mut self) -> Result[Key, TomlError]:
+        start := self.tok.start
+        end := self.tok.end
+        name := match self.tok.kind:
+            .Literal => literal(&self.bytes, self.text, start, end)?
+            .Basic => basic(&self.bytes, self.text, start, end)?
+            .LiteralLines =>
+                return self.here(
+                    "keys cannot be multi-line literal strings, expected basic string, literal string",
+                )
+            .BasicLines =>
+                return self.here(
+                    "keys cannot be multi-line basic strings, expected basic string, literal string",
+                )
+            .Atom =>
+                bare_key(&self.bytes, start, end)?
+                self.text.slice(start, end)
+            _ =>
+                bare_key(&self.bytes, start, start)?
+                ""
+        .Ok(Key { name, start, end })
+
+    ## `[a.b]` or `[[a.b]]`, and the end of its line.
+    fn header(&mut self) -> Result[void, TomlError]:
+        start := self.tok.start
+        self.step()
+        array := self.tok.kind == .Open
+        if array:
+            self.step()
+        self.spaces()
+        path := self.key()?
+        if self.tok.kind != .Close:
+            return fail(
+                (if array:
+                    "unclosed array table, expected `]]`"
+                else:
+                    "unclosed table, expected `]`"),
+                self.solid,
+            )
+        self.step()
+        if array:
+            if self.tok.kind != .Close:
+                return fail("unclosed array table, expected `]`", self.solid)
+            self.step()
+        self.open_table(&path, start, self.solid, array)?
+        self.line_end()
+
+    ## Makes the table a header names the one the next keys go to.
+    fn open_table(
+        &mut self,
+        path: &List[Key],
+        start: usize,
+        end: usize,
+        array: bool,
+    ) -> Result[void, TomlError]:
+        let table: usize = 0
+        for i in 0..path.len() - 1:
+            table = self.descend(table, path[i], dotted=false, inline=false)?
+        key := path[path.len() - 1]
+        found := self.tables[table].find(key.name)
+        if array:
+            if found.is_none():
+                self.arrays.push(Array { nodes: [], tables: true })
+                self.nodes.push(Node { value: .Array(self.arrays.len() - 1), start, end })
+                self.insert(table, key, self.nodes.len() - 1)
+            into := found.map(fn(e): e.node).unwrap_or(self.nodes.len() - 1)
+            let .Array(items) = self.nodes[into].value else:
+                return fail("duplicate key", key.start)
+            if !self.arrays[items].tables:
+                return fail("duplicate key", key.start)
+            node := self.new_table(start, end, implicit=false, dotted=false, inline=false)
+            self.arrays[items].nodes.push(node)
+            self.current = self.tables.len() - 1
+            return .Ok(())
+        let .Some(old) = found else:
+            node := self.new_table(start, end, implicit=false, dotted=false, inline=false)
+            self.insert(table, key, node)
+            self.current = self.tables.len() - 1
+            return .Ok(())
+        # `[a]` after `[a.b]` gives `a` its own header.
+        let .Table(made) = self.nodes[old.node].value else:
+            return fail("duplicate key", key.start)
+        if !self.tables[made].implicit || self.tables[made].dotted:
+            return fail("duplicate key", key.start)
+        self.tables[made].implicit = false
+        self.nodes[old.node].start = start
+        self.nodes[old.node].end = end
+        at := self.tables[table].index[&key.name]
+        self.tables[table].entries[at] = Entry {
+            key: key.name,
+            start: key.start,
+            end: key.end,
+            node: old.node,
+        }
+        self.current = made
+        .Ok(())
+
+    fn insert(&mut self, table: usize, key: Key, node: usize) -> void:
+        self.tables[table].index[key.name] = self.tables[table].entries.len()
+        self.tables[table].entries.push(
+            Entry { key: key.name, start: key.start, end: key.end, node },
+        )
+
+    ## The table that `key` names in `table`, made when there is none.
+    fn descend(
+        &mut self,
+        table: usize,
+        key: Key,
+        dotted: bool,
+        inline: bool,
+    ) -> Result[usize, TomlError]:
+        let .Some(found) = self.tables[table].find(key.name) else:
+            node := self.new_table(key.start, key.end, implicit=true, dotted=dotted, inline=inline)
+            self.insert(table, key, node)
+            return .Ok(self.tables.len() - 1)
+        let at = found.node
+        match self.nodes[at].value:
+            # The last table of `[[headers]]`.
+            .Array(items) if self.arrays[items].tables =>
+                at = self.arrays[items].nodes[self.arrays[items].nodes.len() - 1]
+            _ => ()
+        kind := match self.nodes[at].value:
+            .Table(t) =>
+                old := &self.tables[t]
+                if old.inline && !inline:
+                    "inline table"
+                else if dotted && !old.implicit:
+                    return fail("duplicate key", key.start)
+                else:
+                    return .Ok(t)
+            .Array(_) => "array"
+            .Text(_) => "string"
+            .Integer(_) => "integer"
+            .Float(_) => "float"
+            .Bool(_) => "boolean"
+            .DateTime(_) => "datetime"
+        fail("cannot extend value of type $kind with a dotted key", key.start)
+
+    ## Puts `value` at the key `path` of `table`, and returns its node.
+    fn assign(
+        &mut self,
+        table: usize,
+        path: &List[Key],
+        value: Node,
+        inline: bool,
+    ) -> Result[void, TomlError]:
+        let into = table
+        for i in 0..path.len() - 1:
+            into = self.descend(into, path[i], dotted=true, inline=inline)?
+        key := path[path.len() - 1]
+        # A dotted key may not add to a table that a header made.
+        if (
+            (path.len() > 1 && !self.tables[into].dotted)
+            || self.tables[into].find(key.name).is_some()
+        ):
+            return fail("duplicate key", key.start)
+        self.nodes.push(value)
+        self.insert(into, key, self.nodes.len() - 1)
+        .Ok(())
+
+    ## `key = value`, and the end of its line.
+    fn expression(&mut self) -> Result[void, TomlError]:
+        path := self.key()?
+        if self.tok.kind != .Equals:
+            return self.here("key with no value, expected `=`")
+        self.step()
+        self.spaces()
+        match self.tok.kind:
+            .Equals => return self.here("extra `=`, expected nothing")
+            .CloseBrace => return self.here("missing inline table opening, expected `{`")
+            .Close => return self.here("missing array opening, expected `[`")
+            _ => ()
+        opened := self.tok.kind
+        value := self.value()?
+        self.assign(self.current, &path, value, inline=false)?
+        if opened == .Open || opened == .OpenBrace:
+            self.contents(self.nodes.len() - 1)?
+        self.line_end()
+
+    ## Reads a value of one or more tokens, or opens an array or an inline
+    ## table, whose contents `contents` reads.
+    fn value(&mut self) -> Result[Node, TomlError]:
+        start := self.tok.start
+        let end = self.tok.end
+        scalar := match self.tok.kind:
+            .Open =>
+                self.step()
+                self.arrays.push(Array { nodes: [], tables: false })
+                return .Ok(Node { value: .Array(self.arrays.len() - 1), start, end })
+            .OpenBrace =>
+                self.step()
+                self.tables.push(
+                    Table { entries: [], index: {}, implicit: false, dotted: false, inline: true },
+                )
+                return .Ok(Node { value: .Table(self.tables.len() - 1), start, end })
+            .Literal => Scalar.Text(literal(&self.bytes, self.text, start, end)?)
+            .Basic => Scalar.Text(basic(&self.bytes, self.text, start, end)?)
+            .LiteralLines => Scalar.Text(literal_lines(&self.bytes, self.text, start, end)?)
+            .BasicLines => Scalar.Text(basic_lines(&self.bytes, self.text, start, end)?)
+            _ =>
+                end = self.bare_end()
+                bare_value(self.text.slice(start, end), start)?
+        value := match scalar:
+            .Text(text) => Value.Text(text)
+            .Integer(value) => Value.Integer(value)
+            .Float(value) => Value.Float(value)
+            .Bool(value) => Value.Bool(value)
+            .DateTime(text) => Value.DateTime(text)
+        while self.tok.start < end:
+            self.step()
+        .Ok(Node { value, start, end })
+
+    ## The end of a value without quotes: its atoms and dots, and the
+    ## spaces between two atoms, as in `1979-05-27 07:32:00`.
+    fn bare_end(&self) -> usize:
+        let end = self.tok.start
+        let next = self.tok
+        while next.kind == .Atom || next.kind == .Dot || next.kind == .Space:
+            if next.kind == .Space:
+                next = token(&self.bytes, next.end)
+                if next.kind != .Atom || end == self.tok.start:
+                    break
+            end = next.end
+            next = token(&self.bytes, end)
+        end
+
+    fn open(&self, node: usize) -> Open:
+        match self.nodes[node].value:
+            .Array(at) => Open { at, node, array: true, needs: .Value, path: [] }
+            .Table(at) => Open { at, node, array: false, needs: .Key, path: [] }
+            _ => panic("only an array or a table opens")
+
+    ## Reads what the array or inline table `node` holds, past its end.
+    fn contents(&mut self, node: usize) -> Result[void, TomlError]:
+        let mut stack: List[Open] = [self.open(node)]
+        while !stack.is_empty():
+            top := stack.len() - 1
+            match self.tok.kind:
+                .Space => self.step()
+                .Comment => self.comment()?
+                .Newline => self.newline()?
+                .End =>
+                    return fail(
+                        (if stack[top].array:
+                            "unclosed array, expected `]`"
+                        else:
+                            "unclosed inline table, expected `}`"),
+                        self.solid,
+                    )
+                _ =>
+                    done := if stack[top].array:
+                        self.item(&mut stack, top)?
+                    else:
+                        self.pair(&mut stack, top)?
+                    if done:
+                        self.nodes[stack[top].node].end = self.tok.end
+                        self.step()
+                        _ := stack.pop()
+        .Ok(())
+
+    ## Reads one token or value of an array; true at its end.
+    fn item(&mut self, stack: &mut List[Open], top: usize) -> Result[bool, TomlError]:
+        comma := stack[top].needs == .Comma
+        match self.tok.kind:
+            .Close => return .Ok(true)
+            .Comma =>
+                if !comma:
+                    return self.here("extra comma in array, expected value")
+                stack[top].needs = .Value
+                self.step()
+                return .Ok(false)
+            .Equals => return self.here("unexpected `=` in array, expected value, `]`")
+            _ => ()
+        if comma:
+            return self.here("missing comma between array elements, expected `,`")
+        if self.tok.kind == .CloseBrace:
+            return self.here("missing inline table opening, expected `{`")
+        opened := self.tok.kind
+        value := self.value()?
+        self.nodes.push(value)
+        node := self.nodes.len() - 1
+        self.arrays[stack[top].at].nodes.push(node)
+        stack[top].needs = .Comma
+        if opened == .Open || opened == .OpenBrace:
+            stack.push(self.open(node))
+        .Ok(false)
+
+    ## Reads one token, key or value of an inline table; true at its end.
+    fn pair(&mut self, stack: &mut List[Open], top: usize) -> Result[bool, TomlError]:
+        needs := stack[top].needs
+        match self.tok.kind:
+            .CloseBrace =>
+                if needs == .Equals || needs == .Value:
+                    return self.here("missing value for key, expected ${needs.text()}")
+                return .Ok(true)
+            .Comma =>
+                if needs != .Comma:
+                    return self.here("extra comma in inline table, expected ${needs.text()}")
+                stack[top].needs = .Key
+                self.step()
+                return .Ok(false)
+            .Equals =>
+                if needs == .Key:
+                    _ := self.simple_key()?
+                if needs != .Equals:
+                    return self.here(
+                        "extra assignment between key-value pairs, expected ${needs.text()}",
+                    )
+                stack[top].needs = .Value
+                self.step()
+                return .Ok(false)
+            .Close =>
+                if needs == .Value:
+                    return self.here("missing array opening, expected `[`")
+                return self.here("invalid inline table element, expected ${needs.text()}")
+            _ => ()
+        opens := self.tok.kind == .Open || self.tok.kind == .OpenBrace
+        match needs:
+            .Equals => return self.here("missing assignment between key-value pairs, expected `=`")
+            .Value => ()
+            .Key if !opens =>
+                stack[top].path = self.key()?
+                stack[top].needs = .Equals
+                return .Ok(false)
+            .Comma if !opens =>
+                return self.here("missing comma between key-value pairs, expected `,`")
+            _ => return self.here("missing key for inline table element, expected ${needs.text()}")
+        value := self.value()?
+        self.assign(stack[top].at, &stack[top].path, value, inline=true)?
+        stack[top].needs = .Comma
+        if opens:
+            stack.push(self.open(self.nodes.len() - 1))
+        .Ok(false)
+
+fn shown(text: string) -> string:
+    match parse(text):
+        .Ok(doc) => show(&doc, 0)
+        .Err(e) => "${e.message} at ${e.at}"
+
+tests:
+    use std.testing.it_each
+
+    it("keeps where each key and value is"):
+        doc := parse("a = 1\n[b]\n\"c d\" = 'x' # why\n").unwrap()
+        let .Some(c) = doc.at_path(&["b", "c d"]) else:
+            panic("no key")
+        assert_equal(doc.text.slice(c.start, c.end), "\"c d\"")
+        value := doc.node(c.node)
+        assert_equal(doc.text.slice(value.start, value.end), "'x'")
+        assert_equal(doc.string(c.node), .Some("x"))
+        assert_equal(doc.entries(0).map(fn(e): e.key), ["a", "b"])
+
+    it_each(
+        "reads every form of value",
+        [
+            ("a = 1", "{ a = 1 }"),
+            (
+                "b.c = +1_000\nb.\"d e\" = -0xF",
+                "integers with a radix cannot be signed, expected nothing at 23",
+            ),
+            ("a = [0xF, 0o17, 0b1_1, -17, 0]", "{ a = [15, 15, 3, -17, 0] }"),
+            ("a = [1.5, 6e2, -0.0, inf, 1_0.2_5]", "{ a = [1.5, 600.0, -0.0, inf, 10.25] }"),
+            ("a = true\nb = false", "{ a = true, b = false }"),
+            ("a = 1979-05-27 07:32:00Z # x", "{ a = 1979-05-27T07:32:00Z }"),
+            ("a = 07:32:00.50", "{ a = 07:32:00.5 }"),
+            ("a = \"\\u00e9\\t\\x41\\\\\"", "{ a = 'é\tA\\' }"),
+            ("a = \"\"\"\n one \\\n   two\"\"\"\"", "{ a = ' one two\"' }"),
+            ("a = '''\r\nx\\''''", "{ a = '''x\\'''' }"),
+            (
+                "a = [ [1, 2], # one\n {b = 1, c.d = 'x',}, ]",
+                "{ a = [[1, 2], { b = 1, c = { d = \"x\" } }] }",
+            ),
+            (
+                "z = 1\n[b]\nc = {}\n[a.b]\n[a]\nd = []",
+                "{ a = { b = {}, d = [] }, b = { c = {} }, z = 1 }",
+            ),
+            (
+                "[[a]]\nn = 1\n[a.b]\nc = 1\n[[a]]\n[a.b]\nc = 2",
+                "{ a = [{ b = { c = 1 }, n = 1 }, { b = { c = 2 } }] }",
+            ),
+            ("\u{feff}a = \"\"", "{ a = \"\" }"),
+            ("", "{}"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(shown(row._0), row._1)
+    )
+
+    it_each(
+        "says what is wrong and where",
+        [
+            ("a", "key with no value, expected `=` at 1"),
+            ("a b = 1", "key with no value, expected `=` at 2"),
+            ("a = ", "string values must be quoted, expected literal string at 4"),
+            ("a = @\n", "string values must be quoted, expected literal string at 4"),
+            ("a = x y", "string values must be quoted, expected literal string at 4"),
+            ("a = x\"", "missing opening quote, expected `\"` at 4"),
+            ("a = 1 2", "string values must be quoted, expected literal string at 4"),
+            ("a = 1 \"b\"", "unexpected key or value, expected newline, `#` at 6"),
+            ("a = = 1", "extra `=`, expected nothing at 4"),
+            ("= 1", "unquoted keys cannot be empty, expected letters, numbers, `-`, `_` at 0"),
+            ("a. = 1", "unquoted keys cannot be empty, expected letters, numbers, `-`, `_` at 3"),
+            ("a@b = 1", "invalid unquoted key, expected letters, numbers, `-`, `_` at 1"),
+            (
+                "'''a''' = 1",
+                "keys cannot be multi-line literal strings, expected basic string, literal string at 0",
+            ),
+            ("a = 1\na = 2", "duplicate key at 6"),
+            ("a.b = 1\na = 2", "duplicate key at 8"),
+            ("a = 1\na.b = 2", "cannot extend value of type integer with a dotted key at 6"),
+            ("a = {}\na.b = 2", "cannot extend value of type inline table with a dotted key at 7"),
+            ("[a]\n[a]", "duplicate key at 5"),
+            ("[a.b]\n[a]\nb.c = 1", "duplicate key at 10"),
+            ("[a.b.c]\n[a]\nb.d = 1", "duplicate key at 14"),
+            ("a = []\n[[a]]", "duplicate key at 9"),
+            ("[a]\n[[a]]", "duplicate key at 6"),
+            ("[a", "unclosed table, expected `]` at 2"),
+            ("[[a]", "unclosed array table, expected `]` at 4"),
+            ("[[a", "unclosed array table, expected `]]` at 3"),
+            ("[]", "unquoted keys cannot be empty, expected letters, numbers, `-`, `_` at 1"),
+            ("]", "missing table open, expected `[` at 0"),
+            ("{", "invalid key-value pair, expected key at 0"),
+            ("a = \"b", "invalid basic string, expected `\"` at 6"),
+            ("a = 'b\n", "invalid literal string, expected `'` at 6"),
+            (
+                "a = \"\\q\"",
+                "missing escaped value, expected `b`, `e`, `f`, `n`, `r`, `\\`, `\"`, `x`, `u`, `U` at 6",
+            ),
+            (
+                "a = \"\\u12\"",
+                "too few unicode value digits, expected unicode hexadecimal value at 9",
+            ),
+            ("a = \"\\ud800\"", "invalid value, expected unicode hexadecimal value at 7"),
+            ("a = 01", "unexpected leading zero, expected nothing at 4"),
+            ("a = 1__0", "`_` may only go between digits, expected nothing at 5"),
+            ("a = 1.", "invalid fraction, expected digits at 6"),
+            ("a = 0xg", "invalid hexadecimal number at 6"),
+            ("a = 9223372036854775808", "integer number overflowed at 4"),
+            ("a = 1e999", "floating-point number overflowed at 4"),
+            ("a = True", "invalid boolean, expected `true` at 4"),
+            ("a = 2024-13-01", "invalid date, expected month between 01 and 12 at 4"),
+            ("a = [1, 2", "unclosed array, expected `]` at 9"),
+            ("a = [1 2]", "string values must be quoted, expected literal string at 5"),
+            ("a = [1 'b']", "missing comma between array elements, expected `,` at 7"),
+            ("a = [,]", "extra comma in array, expected value at 5"),
+            ("a = {b = 1", "unclosed inline table, expected `}` at 10"),
+            ("a = {b = 1 c = 2}", "string values must be quoted, expected literal string at 9"),
+            ("a = {b = 'x' c = 2}", "missing comma between key-value pairs, expected `,` at 13"),
+            ("a = {b}", "missing value for key, expected `=` at 6"),
+            ("a = {b = 1, b = 2}", "duplicate key at 12"),
+            ("a = 1 # \u{1}", "invalid comment character, expected printable characters at 8"),
+            ("a = 1\r", "carriage return must be followed by newline, expected newline at 6"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(shown(row._0), row._1)
+    )
+
+    # The `toml` crate stops at 80 levels; a list of what is open has no
+    # such limit, and nothing here calls itself.
+    it("reads a value nested ten thousand deep"):
+        text := "a = ${"[".repeat(10000)}${"]".repeat(10000)}"
+        assert_equal(shown(text).len(), 20008)

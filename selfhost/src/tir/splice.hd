@@ -4,8 +4,9 @@
 ## operand that names an edit; [`Edits.apply`] then splices them all in at
 ## once. A body keeps its instructions in evaluation order, a block's
 ## members before the block, so an edit takes the column position before
-## the first instruction of the statement it precedes, and every word that
-## names an instruction is renumbered once, found by the operand schema.
+## the first instruction of the statement it precedes, and after the
+## statements that run before it ([`floors`]). Every word that names an
+## instruction is renumbered once, found by the operand schema.
 ##
 ## Cost: one pass over the columns and the operand words, and a sort of
 ## the edits.
@@ -24,10 +25,10 @@ use pkg.tir.body.{
 }
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.slots.{Loc, Operand, slots}
-use pkg.tir.tag.{BLOCK, DROP, FLAG_CLEAR, FLAG_SET, LOAN_BEGIN, LOAN_CLOSE, OWN_LOANS, PRIM}
+use pkg.tir.tag.{BLOCK, DROP, FLAG_CLEAR, FLAG_SET, GUARD, LOAN_BEGIN, LOAN_CLOSE, OWN_LOANS, PRIM}
 use pkg.tir.topo.{Topology, topology}
 use pkg.types.intern.NONE
-use pkg.types.pool.{I32, VOID}
+use pkg.types.pool.{I32, NEVER, VOID}
 
 ## A new instruction before member `pos` of `block`; the member count means
 ## its end. Its operands use the old body's numbers, and edit `k` is
@@ -133,6 +134,7 @@ impl Edits:
                 inserts[k].pos = past.find(b, inserts[k].block, inserts[k].pos)
         # Each edit's column position: before the first instruction of the
         # statement it precedes, or after a block's last statement.
+        floor := if inserts.is_empty(): [] else: floors(b, topo)
         let mut anchor: List[(u32, u32)] = List::with_capacity(inserts.len())
         for e in 0..inserts.len():
             blk := usize(inserts[e].block)
@@ -140,7 +142,8 @@ impl Edits:
             pos := usize(inserts[e].pos)
             len := b.record_len(b.a[blk])
             column := if pos < len:
-                topo.first[usize(b.extra[at + pos])]
+                m := usize(b.extra[at + pos])
+                if topo.first[m] < floor[m]: floor[m] else: topo.first[m]
             else if len > 0:
                 b.extra[at + len - 1] + 1
             else:
@@ -168,6 +171,33 @@ impl Edits:
             order.push(word(n) + anchor[next]._1)
             next += 1
         reorder(b, &order)
+
+# The lowest column position of an edit before each instruction: past the
+# statement that runs before it in its block, and past the one before that
+# block, and so on out. A block that another instruction runs is listed too,
+# but runs there and not where it is listed, so it is no such statement.
+#
+# The first instruction inside a statement is mostly later than that. It is
+# not where the statement runs a match guard, whose block the checker writes
+# with the arms, before the decision tree.
+#
+# Cost: each block's members once, from the last block, since a block comes
+# after its members.
+fn floors(b: &Body, topo: &Topology) -> List[u32]:
+    n := b.len()
+    let mut floor: List[u32] = List::filled(n, 0)
+    for k in 0..n:
+        i := n - 1 - k
+        if b.tags[i] != BLOCK:
+            continue
+        let past = floor[i]
+        at := usize(b.a[i]) + 1
+        for p in at..at + b.record_len(b.a[i]):
+            m := usize(b.extra[p])
+            floor[m] = past
+            if topo.owner[m] == NONE:
+                past = word(m) + 1
+    floor
 
 fn pair_key(hi: u32, lo: u32) -> u64:
     (u64(hi) << 32) | u64(lo)
@@ -458,3 +488,41 @@ tests:
         _ := bad.insert(Insert { block: 0, pos: 0, tag: PRIM, a: 0, b: 0, ty: 0, syn: 0 })
         t3 := topology(&b)
         assert(bad.apply(&mut b, &t3).is_err())
+
+    it("puts an edit before a guarded arm after what the arm binds"):
+        # A match writes a guard's block before the tree that runs it.
+        let mut t = builder(1, 0)
+        whole := t.open_block()
+        test := t.open_block()
+        one := t.const_value(u32(I32), 1)
+        asked := t.prim(0, &[one, one], u32(I32), 0)
+        guard := t.close_block(test, asked, u32(I32), 0)
+        bound := t.prim(0, &[one, one], u32(I32), 0)
+        arm := t.open_block()
+        fail := t.open_block()
+        failed := t.close_block(fail, NONE, NEVER, 0)
+        targets := t.record(&[failed, failed])
+        _ := t.emit(GUARD, guard, targets, NEVER, 0)
+        leaf := t.close_block(arm, NONE, NEVER, 0)
+        root := t.close_block(whole, NONE, VOID, 0)
+        let mut b = t.body.clone()
+        b.sub_root[0] = root
+        topo := topology(&b)
+        assert(topo.first[usize(leaf)] < bound)
+        let mut e = Edits {}
+        k := e.insert(
+            Insert {
+                block: topo.blk[usize(bound)],
+                pos: topo.pos[usize(bound)] + 1,
+                tag: LOAN_BEGIN,
+                a: bound,
+                b: 0,
+                ty: VOID,
+                syn: 0,
+            },
+        )
+        n := b.len()
+        new_of := e.apply(&mut b, &topo).unwrap()
+        begin := new_of[n + usize(k)]
+        assert_equal(begin, new_of[usize(bound)] + 1)
+        assert_equal(b.a[usize(begin)], new_of[usize(bound)])

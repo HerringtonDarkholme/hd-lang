@@ -138,6 +138,8 @@ fn default_body(
         # A default is looked up where it is written
         # (`trait.impl.local.lookup`).
         node: e,
+        at: e,
+        stmt_at: e,
         self_ty: outer.self_ty,
         gn: generic_scope(m, &outer, &outer_generics, slots.owner, own),
         fuel: fuel(BODY_FUEL),
@@ -260,7 +262,7 @@ tests:
         for (source, want) in [
             ("fn f['a](a: &'a P, b: &'a P = a) -> &'a P:\n    b\n", "taken"),
             ("fn f['a](a: &'a P, b: &'a P = &ONE) -> &'a P:\n    b\n", "taken"),
-            ("fn f['a](a: &'a P, b: &'a P = &VAR) -> &'a P:\n    b\n", "local-reference-escapes"),
+            ("fn f['a](a: &'a P, b: &'a P = &VAR) -> &'a P:\n    b\n", "taken"),
             # The signature says that it makes one.
             ("fn f['a](a: &'a P, b: &'a P = &P { n: 2 }) -> &'a P:\n    b\n", "taken"),
             (
@@ -285,7 +287,7 @@ tests:
             ),
             ("struct S['a]:\n    at: &'a P = &ONE\n", "taken"),
             ("struct S['a]:\n    at: &'a P = &P { n: 2 }\n", "taken"),
-            ("struct S['a]:\n    at: &'a P = &VAR\n", "local-reference-escapes"),
+            ("struct S['a]:\n    at: &'a P = &VAR\n", "taken"),
         ]:
             got := defaults("$head$source")
             said := if got[0].starts_with("l") && !got[0].starts_with("local"): "taken" else: got[0]

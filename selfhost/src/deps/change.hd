@@ -1,0 +1,58 @@
+## The version changes `hd add` and `hd update` make to a requirement
+## (`cli.dep.add.lower`, `cli.dep.update`, `cli.dep.update.release`).
+use pkg.project.manifest.Requirement
+use pkg.project.version.Version
+
+## The newest release among `versions` that moves a requirement at
+## `current`: the greatest version without a pre-release suffix on
+## `current`'s compatibility line (`cli.dep.update.release`). `.None` when
+## that is not above `current`, so a requirement already at or above it
+## keeps its version, a pre-release of a later release moves up to that
+## release, and no other line is ever entered.
+pub fn newest_release(versions: &List[Version], current: &Version) -> Version?:
+    versions.filter(fn(v): v.pre.is_empty() && v.line() == current.line() && *v > *current).max()
+
+## The version that setting a requirement to `version` of the host path
+## `path` lowers (`cli.dep.add.lower`): the one `old` requires, when it is
+## a later version of the same host path.
+pub fn lowered(old: &Requirement, path: string, version: &Version) -> Version?:
+    let (old_path, old_version) = old.host()?
+    if old_path == path && *version < old_version: .Some(old_version) else: .None
+
+fn v(text: string) -> Version:
+    Version::parse(text).unwrap()
+
+fn newest(tags: string, current: string) -> string:
+    let versions: List[Version] = tags.split_whitespace().map(fn(t): v(t)).collect()
+    newest_release(&versions, &v(current)).map(fn(v): "$v").unwrap_or("none")
+
+fn requirement(text: string) -> Requirement:
+    Requirement { key: "json", path: .None, text, table: false, version: .None, line: 1 }
+
+tests:
+    use std.testing.it_each
+
+    it_each(
+        "an update takes the newest release on the requirement's line",
+        [
+            # Version order, not text order; another line stays unused.
+            ("1.0.0 1.2.0 1.10.0 2.0.0 2.1.0 0.4.0", "1.2.0", "1.10.0"),
+            ("1.0.0 1.2.0 1.10.0 2.0.0 2.1.0 0.4.0", "2.0.0", "2.1.0"),
+            ("2.0.0 2.1.0 2.2.0-rc.1", "2.0.0", "2.1.0"),
+            ("2.0.0 2.1.0-rc.1", "2.0.0", "none"),
+            ("1.0.0 1.2.0", "1.2.0", "none"),
+            ("1.0.0 1.2.0", "1.5.0", "none"),
+            ("", "1.0.0", "none"),
+            ("0.3.0 0.3.4 0.4.0 0.4.2", "0.3.0", "0.3.4"),
+            ("1.0.0 1.1.0-rc.1 1.1.0 1.1.1-rc.1", "1.1.0-rc.1", "1.1.0"),
+        ],
+        body=fn!(row: (string, string, string)): assert_equal(newest(row._0, row._1), row._2)
+    )
+
+    it("only a later version of the same host path is lowered"):
+        old := requirement("github.com/acme/json@2.1.0")
+        assert_equal(lowered(&old, "github.com/acme/json", &v("2.0.0")), .Some(v("2.1.0")))
+        assert_equal(lowered(&old, "github.com/acme/json", &v("2.1.0")), .None)
+        assert_equal(lowered(&old, "github.com/acme/other", &v("1.0.0")), .None)
+        path := Requirement { ...requirement("{ path = \"x\" }"), table: true, path: .Some("x") }
+        assert_equal(lowered(&path, "github.com/acme/json", &v("1.0.0")), .None)

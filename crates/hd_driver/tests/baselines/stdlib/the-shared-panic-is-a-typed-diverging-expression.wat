@@ -12,7 +12,7 @@
   (import "fixture" "assert_equal[std.rt_tests.stage_case.Choice]" (func $"assert_equal[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64 i32 i32 i32 i64 i32 i32)))
   (import "fixture" "assert_equal.reason[(i64, string)]" (func $"assert_equal.reason[(i64, string)]" (param i64 i32 i32 i64 i32 i32) (result i32 i32)))
   (import "fixture" "assert_equal[(i64, string)]" (func $"assert_equal[(i64, string)]" (param i64 i32 i32 i64 i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "release_value[std.rt_tests.stage_case.Choice?]" (func $"release_value[std.rt_tests.stage_case.Choice?]" (param i32 i32 i32 i64)))
   (import "fixture" "release_value[(i64, string)?]" (func $"release_value[(i64, string)?]" (param i32 i32 i64)))
@@ -206,7 +206,7 @@
       call_indirect $table0 (param i32 i32) (result i64)
       local.set $t1
       local.get $value
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $value
       local.get $t1
@@ -456,7 +456,7 @@
         br 0
       end
       local.get $value
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -683,7 +683,7 @@
   (import "fixture" "assert_equal[std.rt_tests.stage_case.Choice]" (func $"assert_equal[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64 i32 i32 i32 i64 i32 i32)))
   (import "fixture" "assert_equal.reason[(i64, string)]" (func $"assert_equal.reason[(i64, string)]" (param i64 i32 i32 i64 i32 i32) (result i32 i32)))
   (import "fixture" "assert_equal[(i64, string)]" (func $"assert_equal[(i64, string)]" (param i64 i32 i32 i64 i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "release_value[std.rt_tests.stage_case.Choice?]" (func $"release_value[std.rt_tests.stage_case.Choice?]" (param i32 i32 i32 i64)))
   (import "fixture" "release_value[(i64, string)?]" (func $"release_value[(i64, string)?]" (param i32 i32 i64)))
@@ -877,7 +877,7 @@
       call_indirect $table0 (param i32 i32) (result i64)
       local.set $t1
       local.get $value
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $value
       local.get $t1
@@ -1127,7 +1127,7 @@
         br 0
       end
       local.get $value
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
   )

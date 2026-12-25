@@ -90,6 +90,13 @@ pub fn registers(ck: &Ck, def: u32) -> bool:
 
 ## `path::[T]` as a value (`Ck::explicit_item_value`).
 pub fn explicit(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+    v := given(ck, n, want)?
+    list := ck.parts(n)[1]
+    if ck.static_args.contains_key(&list):
+        ck.static_items.push((v._0, list))
+    .Ok(v)
+
+fn given(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     kids := ck.parts(n)
     written := ck.written_args(kids[1])?
     if ck.src.kind(kids[0]) == PATH_EXPR:
@@ -132,7 +139,9 @@ pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Resu
     match ck.named_type(base)?:
         .Some(t) =>
             c := member_of_type(ck, t, name, n)?
-            return unbound(ck, Member { ...c, written }, want, n)
+            v := unbound(ck, Member { ...c, written }, want, n)?
+            ck.named_by(v._0, base, true)
+            return .Ok(v)
         .None => pass
     bound(ck, base, name, written, want, n)
 

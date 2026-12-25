@@ -136,6 +136,8 @@ fn forwarder(
         suspends: [sig.suspends],
         forwards: true,
         node: part.node,
+        at: part.node,
+        stmt_at: usize(NONE),
         self_ty: outer.self_ty,
         gn: generic_scope(m, outer, generics, def, &sig.generics),
         fuel: fuel(BODY_FUEL),

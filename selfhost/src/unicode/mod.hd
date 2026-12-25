@@ -1,5 +1,5 @@
 ## The Unicode facts the lexer needs (#3387): `XID_Start` and
-## `XID_Continue` for identifiers (`unicode-ident` in the Rust lexer), and
+## `XID_Continue` for identifiers (as the crate `unicode-ident` has them), and
 ## NFC, its quick check and normalization (`unicode-normalization`), all
 ## of Unicode `tables.UNICODE_VERSION`; and Rust's `char::is_alphanumeric`,
 ## which the lexer asks after a radix literal.

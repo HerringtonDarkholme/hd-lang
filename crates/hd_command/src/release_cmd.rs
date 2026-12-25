@@ -26,12 +26,16 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
             "`hd release` takes one version, as `hd release 1.2.3`",
         );
     };
-    let Some(version) = hd_project::Version::parse(word) else {
-        return rep.command_fail(
-            "release",
-            "the version must be SemVer without a leading v or package prefix",
-        );
-    };
+    match hd_deps::is_version(word) {
+        Ok(true) => {}
+        Ok(false) => {
+            return rep.command_fail(
+                "release",
+                "the version must be SemVer without a leading v or package prefix",
+            );
+        }
+        Err(error) => return rep.fail(&error),
+    }
     let cwd = match std::env::current_dir() {
         Ok(path) => path,
         Err(error) => return rep.fail(&error.to_string()),
@@ -47,8 +51,8 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         Ok(text) => text,
         Err(error) => return rep.fail(&error.to_string()),
     };
-    let manifest = match hd_project::parse_manifest(&text) {
-        Ok(manifest) => manifest,
+    let manifest = match crate::disk::parse_manifest(&text) {
+        Ok(read) => read.manifest,
         Err(error) => return rep.fail(&error.to_string()),
     };
     // cost: one scan of this manifest's requirements; no dependency or source fetch.
@@ -64,8 +68,8 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         ));
         return rep.finish(HD_FAILURE);
     }
-    match hd_deps::git::Git::new().tag_package(&root, &version) {
+    match hd_deps::tag_package(&root, word) {
         Ok(_) => rep.finish(0),
-        Err(error) => rep.fail(&error.0),
+        Err(error) => rep.fail(&error),
     }
 }

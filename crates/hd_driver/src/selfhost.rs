@@ -1,12 +1,13 @@
 //! Ported stages (#3389, the stage-by-stage port of #3384): a compiler
-//! stage written in hd, run in place of the Rust stage it replaces.
+//! stage written in hd, run in place of the Rust stage it replaces. The
+//! parser is one, and the only parser there is.
 //!
 //! The driver calls a stage through a [`StageRunner`], which the client
-//! supplies (`hd_command` runs a release image on Wasmtime; the browser
-//! compiler supplies none). The stage reads its input and gives its
+//! supplies (`hd_command`'s runs a release image on Wasmtime or a module on
+//! Node; the page runs a module beside the compiler's). The stage reads its input and gives its
 //! output through its package host trait, which the runner provides: the
-//! source in, and the Rust stage's own columns out (`hd_syntax::columns`),
-//! each lent for one call, so the output becomes the same `TokenBuf`,
+//! source in, and the compiler's own columns out (`hd_syntax::columns`),
+//! each lent for one call, so the output becomes a `TokenBuf`, a
 //! `GreenTree` and diagnostics with one copy per column, and the next
 //! Rust stage reads them unchanged.
 //!
@@ -14,8 +15,9 @@
 //! be: [`install`] runs once, before any run, and its stages' keys join
 //! the compiler's identity in every toolchain key ([`identity`]), so
 //! results a Rust stage produced are never read back as a ported one's,
-//! and the other way round. The stage itself is built by the Rust stages,
-//! before the install, as a bootstrap's stage 0 builds its stage 1.
+//! and the other way round. The last release built the syntax stage, and
+//! that one parses the others while this compiler builds them
+//! ([`install_first`]), as a bootstrap's stage 0 builds its stage 1.
 //!
 //! `syntax` alone is a program called once per file. `resolve` is the
 //! front stage, one instance that lives for a run of the driver
@@ -26,13 +28,11 @@
 //! what the next Rust stage reads, once: a file's columns, a unit's
 //! interface entry and a module's items and scopes.
 //!
-//! A stage hands back the columns it built and the Rust stages build the
-//! rest: when it gives the tree, no Rust parser runs; when it gives tokens
-//! only, as a ported lexer does, the Rust parser reads them; when it gives
-//! none, the stage declined the file and the Rust lexer and parser take
-//! it, so a stage can be ported, and switched on, one part at a time.
-//! Tools that lex text outside the pipeline (import hints, docs, the
-//! language server) keep the Rust stage until it is deleted.
+//! A stage declines what it has no result for, and a Rust stage takes it
+//! where there is one ([`Ported::alone`]), so a stage can be ported, and
+//! switched on, one part at a time. Tools that parse text outside the
+//! pipeline (import hints, docs, the language server) call
+//! `hd_syntax::parse`, which runs the same stage.
 
 use std::fmt::Write as _;
 
@@ -41,7 +41,6 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
 use hd_base::Hash128;
-use hd_base::SliceSort as _;
 use hd_base::work::Counter;
 use hd_resolve::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
@@ -66,9 +65,11 @@ pub enum Ported {
     /// `hd_opt::cleanup`: an instance's body, or an inlined copy, in; the
     /// body its passes make out.
     Opt,
-    /// `hd_wasm`'s emission: a link's request in (`hd_wasm::ported`),
-    /// stored units out, one per instance it does not refuse.
-    Emit,
+    /// `hd_wasm`'s emission and link, which have no Rust implementation:
+    /// a link's instances in (`hd_wasm::ported`), their stored units out;
+    /// then every unit and what the link knows of the program in
+    /// (`hd_wasm::module::request`), the module out.
+    Code,
 }
 
 impl Ported {
@@ -77,7 +78,7 @@ impl Ported {
         Ported::Resolve,
         Ported::Check,
         Ported::Opt,
-        Ported::Emit,
+        Ported::Code,
     ];
 
     /// Whether this build leaves the stage's Rust implementation out: the
@@ -85,12 +86,11 @@ impl Ported {
     #[must_use]
     pub fn alone(self) -> bool {
         match self {
-            Ported::Syntax => !cfg!(feature = "rust-syntax"),
+            Ported::Syntax => true,
             Ported::Resolve => !cfg!(feature = "rust-resolve"),
             // The Rust checker takes the bodies the stage leaves out.
             Ported::Check | Ported::Opt => false,
-            // The Rust emitter takes the instances the stage refuses.
-            Ported::Emit => false,
+            Ported::Code => true,
         }
     }
 
@@ -102,7 +102,7 @@ impl Ported {
             Ported::Resolve => "resolve",
             Ported::Check => "check",
             Ported::Opt => "opt",
-            Ported::Emit => "emit",
+            Ported::Code => "code",
         }
     }
 
@@ -118,11 +118,13 @@ struct Installed {
     resolve: bool,
     check: bool,
     opt: bool,
-    emit: bool,
     identity: String,
 }
 
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
+
+/// What runs until [`INSTALLED`] is set ([`install_first`]).
+static FIRST: OnceLock<Installed> = OnceLock::new();
 
 /// Selects `stages` for the rest of the process, each with the key of its
 /// build (its image's input hash), run by `runner`. Refused when stages
@@ -131,8 +133,25 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
     INSTALLED
         .set(installs(runner, stages))
         .map_err(|_| "ported stages are already selected for this process".to_owned())?;
-    #[cfg(not(feature = "rust-syntax"))]
-    hd_syntax::install_parser(parse);
+    install_syntax();
+    Ok(())
+}
+
+/// Selects `stages`, those this build has no Rust implementation of, until
+/// [`install`] selects others, whose programs they build: each one's key
+/// holds theirs ([`identity`]). The arguments are [`install`]'s.
+///
+/// # Errors
+/// Stages are already selected.
+pub fn install_first(
+    runner: Arc<dyn StageRunner>,
+    stages: &[(Ported, Hash128)],
+) -> Result<(), String> {
+    let first = installs(runner, stages);
+    if INSTALLED.get().is_some() || FIRST.set(first).is_err() {
+        return Err("ported stages are already selected for this process".to_owned());
+    }
+    install_syntax();
     Ok(())
 }
 
@@ -149,22 +168,30 @@ fn installs(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Insta
         resolve: stages.iter().any(|(s, _)| *s == Ported::Resolve),
         check: stages.iter().any(|(s, _)| *s == Ported::Check),
         opt: stages.iter().any(|(s, _)| *s == Ported::Opt),
-        emit: stages.iter().any(|(s, _)| *s == Ported::Emit),
         identity,
     }
 }
 
-/// The stages this process runs. A test build with no Rust parser, whose
-/// tests call the driver with nothing selected, takes the embedded syntax
-/// stage on one Node process: `node` on PATH, started by the first file.
+/// The stages this process runs. A test build, whose tests call the driver
+/// with nothing selected, takes the embedded stages it has no Rust
+/// implementation of on Node processes: `node` on PATH, started by the first
+/// job.
 fn installed() -> Option<&'static Installed> {
-    #[cfg(all(feature = "testing", not(feature = "rust-syntax")))]
-    INSTALLED.get_or_init(|| {
+    if let Some(installed) = INSTALLED.get() {
+        return Some(installed);
+    }
+    #[cfg(feature = "testing")]
+    FIRST.get_or_init(|| {
         hd_stages::testing::install_parser();
-        let (runner, key) = hd_stages::testing::embedded();
-        installs(Arc::clone(runner) as _, &[(Ported::Syntax, *key)])
+        let embedded = hd_stages::testing::embedded();
+        let stages = [
+            (Ported::Syntax, embedded.syntax),
+            (Ported::Code, embedded.code),
+        ];
+        let alone: Vec<_> = stages.into_iter().filter(|(s, _)| s.alone()).collect();
+        installs(Arc::clone(&embedded.runner) as _, &alone)
     });
-    INSTALLED.get()
+    FIRST.get()
 }
 
 /// The ported stages' part of the compiler's identity, when any runs.
@@ -193,6 +220,12 @@ pub(crate) struct Session {
     serving: Mutex<Option<ThreadId>>,
 }
 
+/// `serve`, for the requests of a stage of the driver, which are words. One
+/// that is no UTF-8 has no answer, as any other the driver does not know.
+pub fn words(serve: &mut dyn FnMut(&str) -> Vec<u8>) -> impl FnMut(&[u8]) -> Vec<u8> {
+    move |request| serve(&String::from_utf8_lossy(request))
+}
+
 impl Session {
     fn run(
         &self,
@@ -212,36 +245,25 @@ impl Session {
             none => none.insert(installed.runner.front()?),
         };
         *serving() = Some(here);
-        let ran = front.run(job, given, serve);
+        let ran = front.run(job, given, &mut words(serve));
         *serving() = None;
         hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
         ran
     }
 
-    /// The syntax of module text `text`, of file `path`: the ported
-    /// stage's when one is selected, else the Rust lexer's, which the Rust
-    /// parser completes ([`Syntax::into_parse`]). The front stage gives it
-    /// when it runs, and keeps the parse for the unit's resolution; else
-    /// the syntax stage does. A ported stage that declines the file (it
-    /// gives no column) hands it to the Rust stage; `HD_WORK`'s
-    /// `stage_calls` and `stage_declined` count both, and `stage_parses`
-    /// the files the front stage parsed.
+    /// The syntax of module text `text`, of file `path`. The front stage
+    /// gives it when it runs, and keeps the parse for the unit's
+    /// resolution; else the syntax stage does. `HD_WORK`'s `stage_calls`
+    /// counts the calls, `stage_parses` the files parsed, and
+    /// `stage_declined` those declined.
     ///
     /// # Errors
-    /// A ported stage that fails, or gives columns that do not make a
-    /// syntax, is a compiler bug, as a panic in the Rust stage is: the
-    /// caller records the stop at [`Stage::Parse`] (`report_stop`), and no
-    /// Rust stage stands in for it, which would hide the bug.
+    /// A stage that is not installed, fails, declines the file (it gives no
+    /// column), or gives columns that do not make a syntax, is a compiler
+    /// bug: the caller records the stop at [`Stage::Parse`] (`report_stop`).
     pub(crate) fn syntax(&self, text: &Arc<str>, path: &str) -> Result<Syntax, NotImplemented> {
-        let rust = |why| {
-            if Ported::Syntax.alone() {
-                return Err(no_result(Ported::Syntax, Stage::Parse, path, why));
-            }
-            Ok(Syntax::lexed(hd_syntax::lex(text.as_bytes())))
-        };
-        let Some(installed) = installed().filter(|i| i.syntax) else {
-            return rust(NOT_INSTALLED);
-        };
+        let none = |why| no_result(Ported::Syntax, Stage::Parse, path, why);
+        let installed = (installed().filter(|i| i.syntax)).ok_or_else(|| none(NOT_INSTALLED))?;
         let ported = if installed.resolve {
             let job = format!("syntax {}", file_key(text)).into_bytes();
             let given = Given::Syntax(Box::new(Columns::new(text.as_bytes())));
@@ -254,6 +276,7 @@ impl Session {
         } else {
             let ran = installed.runner.syntax(text);
             hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
+            hd_base::work::add(Counter::StageParses, u64::from(ran.is_ok()));
             ran
         };
         let ported = ported.map_err(|why| {
@@ -262,18 +285,14 @@ impl Session {
                 format!("the ported `syntax` stage failed on {path}: {why}"),
             )
         })?;
-        match ported {
-            Some(syntax) if syntax.has_tree() || !Ported::Syntax.alone() => {
-                hd_base::stage_log::made();
-                Ok(syntax)
-            }
-            Some(_) => rust("it gave tokens and no tree"),
-            None => {
-                hd_base::work::add(Counter::StageDeclined, 1);
-                hd_base::stage_log::left("syntax", || path.to_owned(), DECLINED);
-                rust(DECLINED)
-            }
+        if ported.is_some() {
+            hd_base::stage_log::made();
         }
+        ported.ok_or_else(|| {
+            hd_base::work::add(Counter::StageDeclined, 1);
+            hd_base::stage_log::left("syntax", || path.to_owned(), DECLINED);
+            none(DECLINED)
+        })
     }
 
     /// The front stage's columns for the unit at `path`, or `None` when it
@@ -329,7 +348,7 @@ impl Session {
     }
 
     /// The bodies the ported check stage gives of the unit at `path`, one
-    /// table for each of its `modules` modules, or `None` when no such stage
+    /// table for each of its `modules`, or `None` when no such stage
     /// is selected. The front stage gives them when it runs, from the build
     /// it holds of the unit; else an instance of the check stage does. The
     /// Rust checker takes every body a table leaves out; `HD_WORK`'s
@@ -341,7 +360,7 @@ impl Session {
         &self,
         names: &Names<'_>,
         path: &str,
-        modules: usize,
+        modules: &[crate::unit_stage::Checking],
         bundle: impl FnOnce() -> Vec<u8>,
         serve: &mut dyn FnMut(&str) -> Vec<u8>,
     ) -> Result<Option<Vec<hd_check::ported::Ported>>, NotImplemented> {
@@ -353,7 +372,7 @@ impl Session {
             self.run(installed, bundle(), columns, serve)
         } else {
             let stage = installed.runner.check();
-            let ran = stage.and_then(|mut stage| stage.run(bundle(), columns, serve));
+            let ran = stage.and_then(|mut stage| stage.run(bundle(), columns, &mut words(serve)));
             hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
             ran
         };
@@ -394,14 +413,24 @@ fn no_result(stage: Ported, at: Stage, path: &str, why: &str) -> NotImplemented 
     )
 }
 
-/// What `hd_syntax::parse` calls in a build without the Rust parser: each
-/// text in an instance of its own, dropped with its tree.
-#[cfg(not(feature = "rust-syntax"))]
+/// Gives `hd_syntax` the parser and the lexer its callers use.
+fn install_syntax() {
+    hd_syntax::install_parser(parse);
+    // `hd` installed its own before this one, which the page keeps.
+    hd_syntax::install_lexer(hd_syntax::Lexer {
+        lex: |text| {
+            let syntax = Session::default().syntax(&Arc::from(text), "a text a tool reads");
+            syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
+        },
+        highlight: |_| Err("this compiler has no highlighter".to_owned()),
+    });
+}
+
+/// What `hd_syntax::parse` calls: each text in an instance of its own,
+/// dropped with its tree.
 fn parse(text: &str) -> Result<hd_syntax::Parse, String> {
     let syntax = Session::default().syntax(&Arc::from(text), "a text a tool reads");
-    syntax
-        .map(|syntax| syntax.into_parse(text.as_bytes()))
-        .map_err(|stop| stop.what)
+    syntax.map(Syntax::into_parse).map_err(|stop| stop.what)
 }
 
 /// The answer to the front stage's `source` request: a file it parses
@@ -419,125 +448,71 @@ pub(crate) fn resolve_bug(path: &str, why: &str) -> NotImplemented {
     )
 }
 
-/// The emitter a link of this run asks for its units
-/// ([`hd_wasm::ported`]): the ported emit stage, where it is selected, and
-/// the self-host harness's recorder. It holds the run's tables, which
-/// write a request and read an answer.
+/// What a request asks of the code stage, its last byte
+/// (`selfhost/src/bin/code_stage.hd`).
+#[derive(Clone, Copy)]
+enum Asked {
+    Units = 1,
+    Module = 2,
+}
+
+/// The code stage's answer to `request`, or why it has none.
 ///
-/// A unit the stage refuses is the Rust emitter's to make; `HD_WORK`'s
-/// `stage_units` and `stage_declined` count both, and `HD_TRACE`'s
-/// `phase` line of the call names the first reasons.
+/// cost: one copy of the request and one move of the answer.
+fn code(asked: Asked, mut request: Vec<u8>) -> Result<Vec<u8>, String> {
+    let installed = installed().ok_or(NOT_INSTALLED)?;
+    request.push(asked as u8);
+    let answer = installed.runner.code(&request.into())?;
+    hd_base::work::add(Counter::StageCalls, 1);
+    Ok(answer)
+}
+
+/// What a link of this run asks the code stage for its units and its module
+/// ([`hd_wasm::ported`]). It holds the
+/// run's tables, which write a request and read an answer.
 pub(crate) struct Emit<'a> {
     pub(crate) pool: &'a hd_types::InternPool,
     pub(crate) paths: &'a hd_intern::PathTable,
     pub(crate) syms: &'a hd_intern::ShardedInterner,
 }
 
-/// How many of a link's refusal reasons its trace line names.
-const REASONS: usize = 8;
-
 impl hd_wasm::ported::Emitter for Emit<'_> {
-    fn emits(&self) -> bool {
-        installed().is_some_and(|i| i.emit)
-    }
-
+    /// cost: one encoding of the request and one read of the answer;
+    /// `HD_WORK`'s `stage_units` counts the units.
     fn emit(
         &self,
         link: &hd_wasm::ported::Link<'_>,
-    ) -> hd_base::StageResult<Vec<Option<hd_wasm::ported::Unit>>> {
-        // ruled out: a call with no stage; `emits` was asked first.
-        let Some(installed) = installed() else {
-            return Ok(vec![None; link.len()]);
-        };
-        let request: Arc<[u8]> = link.encode(self.pool, self.paths, self.syms)?.into();
-        let answer = installed.runner.emit(&request).map_err(|why| {
+    ) -> hd_base::StageResult<Vec<Result<hd_wasm::ported::Unit, String>>> {
+        let bug = |why: String| {
             NotImplemented::bug(
                 Stage::Emit,
-                format!("the ported `emit` stage failed: {why}"),
+                format!("the ported `code` stage failed: {why}"),
             )
-        })?;
-        let units =
-            hd_wasm::ported::read_units(&answer, link.len(), self.pool, self.paths, self.syms)?;
-        let mut refused = std::collections::BTreeMap::<String, usize>::new();
-        let units: Vec<_> = units
-            .into_iter()
-            .map(|unit| {
-                unit.map_err(|why| *refused.entry(why).or_default() += 1)
-                    .ok()
-            })
-            .collect();
-        let declined: usize = refused.values().sum();
-        hd_base::work::add(Counter::StageCalls, 1);
-        hd_base::work::add(Counter::StageDeclined, declined as u64);
-        hd_base::work::add(Counter::StageUnits, (units.len() - declined) as u64);
-        drop(hd_base::trace::span("phase", || {
-            let mut most: Vec<_> = refused.iter().collect();
-            most.sort_stable_by_key(|(reason, n)| (std::cmp::Reverse(**n), reason.as_str()));
-            let mut text = format!(
-                "selfhost emit: {} of {} units",
-                units.len() - declined,
-                units.len()
-            );
-            for (reason, n) in most.into_iter().take(REASONS) {
-                let _ = write!(text, "; {n} {reason}");
-            }
-            text
-        }));
+        };
+        let mut request = link.encode(self.pool, self.paths, self.syms)?;
+        let bytes = std::mem::take(&mut request.bytes);
+        hd_layout::replay::requested(&bytes);
+        let answer = code(Asked::Units, bytes).map_err(bug)?;
+        let mut units =
+            hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms)?;
+        request.settle(&mut units);
+        hd_base::work::add(Counter::StageUnits, units.len() as u64);
         Ok(units)
     }
 
-    #[cfg(feature = "testing")]
-    fn records(&self) -> bool {
-        hd_layout::replay::recording()
-    }
-
-    #[cfg(feature = "testing")]
-    fn record(&self, link: &hd_wasm::ported::Link<'_>, units: &[Option<hd_wasm::ported::Unit>]) {
-        let (Ok(request), Some(units)) = (
-            link.encode(self.pool, self.paths, self.syms),
-            hd_wasm::ported::write_units(units, self.pool, self.paths, self.syms),
-        ) else {
-            return;
+    fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {
+        let bug = |why: &str| {
+            NotImplemented::bug(
+                Stage::Link,
+                format!("the ported `code` stage failed: {why}"),
+            )
         };
-        recorded::PENDING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(recorded::Emitted {
-                request,
-                units,
-                names: link.names().collect::<Vec<_>>().join("\n"),
-            });
-    }
-}
-
-/// The links the harness recorded, each its request and the Rust
-/// emitter's units, until the driver joins it to the link's layouts.
-#[cfg(feature = "testing")]
-pub(crate) mod recorded {
-    use std::sync::Mutex;
-
-    pub(crate) static PENDING: Mutex<Vec<Emitted>> = Mutex::new(Vec::new());
-
-    /// What one link asked the port for, and Rust's answer.
-    pub(crate) struct Emitted {
-        pub(crate) request: Vec<u8>,
-        pub(crate) units: Vec<u8>,
-        /// The units' names, a line each, for the harness's reports.
-        pub(crate) names: String,
-    }
-
-    /// One link's recording: its layouts, its request, its units and their
-    /// names, each after its length.
-    pub(crate) fn join(layouts: &[u8]) -> Option<Vec<u8>> {
-        let made = PENDING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .pop()?;
-        let mut w = hd_base::wire::Writer::default();
-        w.blob(layouts);
-        w.blob(&made.request);
-        w.blob(&made.units);
-        w.str(&made.names);
-        Some(w.bytes)
+        let mut answer = code(Asked::Module, request).map_err(|e| bug(&e))?;
+        // The answer after a 1, or why there is none after a 0.
+        match answer.first() {
+            Some(1) => Ok(answer.split_off(1)),
+            Some(_) => Err(bug(&String::from_utf8_lossy(&answer[1..]))),
+            None => Err(bug("its answer is empty")),
+        }
     }
 }

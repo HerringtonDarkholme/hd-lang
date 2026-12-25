@@ -44,43 +44,20 @@ impl Cache {
         }
     }
 
-    /// cost: output bytes plus one indexed lookup per include line.
-    pub(crate) fn documentation(&self, text: &str) -> String {
-        let root = self.root.as_ref().and_then(|r| r.as_ref().ok());
-        text.lines()
-            .map(|line| {
-                let content = hd_project::doc_include_text_path(line)
-                    .and_then(|path| self.paths.get(&root?.join(path)))
-                    .and_then(|path| path.as_ref().ok())
-                    .and_then(|path| self.files.get(path))
-                    .and_then(|f| f.as_ref().ok());
-                content.map_or_else(
-                    || line.to_owned(),
-                    |f| f.text.lines().collect::<Vec<_>>().join("\n"),
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+    /// The file that an include line of an expanded text names as `path`.
+    pub(crate) fn included(&self, path: &str) -> Option<Arc<str>> {
+        let root = self.root.as_ref()?.as_ref().ok()?;
+        let real = self.paths.get(&root.join(path))?.as_ref().ok()?;
+        Some(Arc::clone(&self.files.get(real)?.as_ref().ok()?.text))
     }
 
-    /// [`Self::documentation`] that reads each include on its first use,
-    /// for std, whose pages are rendered from texts no command expanded.
-    /// A file that does not read stays a written include line; std's
-    /// reader keeps its error for the command's report.
-    /// cost: one line scan; one verified read per distinct included file.
-    pub(crate) fn documentation_reading(&mut self, text: &str) -> String {
-        if !text.contains("@include(") {
-            return text.to_owned();
-        }
-        let Some(Ok(root)) = self.root.clone() else {
-            return text.to_owned();
-        };
-        for line in text.lines() {
-            if let Some(path) = hd_project::doc_include_text_path(line) {
-                let _ = self.read(&root, path);
-            }
-        }
-        self.documentation(text)
+    /// [`Self::included`] that reads the file on its first use, for std,
+    /// whose pages are rendered from texts no command expanded. A file that
+    /// does not read stays a written include line; std's reader keeps its
+    /// error for the command's report.
+    pub(crate) fn read_included(&mut self, path: &str) -> Option<Arc<str>> {
+        let root = self.root.clone()?.ok()?;
+        Some(self.read(&root, path).ok()?.text)
     }
 
     /// [`Self::expand`] below the cache's own root: std's sources, whose
@@ -338,18 +315,20 @@ mod tests {
     #[test]
     fn a_std_include_resolves_in_an_installed_std() -> Result<(), Box<dyn std::error::Error>> {
         use hd_project::SourceSet as _;
-        use hd_project::std_bundle::{Kind, decode_manifest, encode_manifest};
+        use hd_project::std_bundle::{decode_manifest, encode_manifest};
 
+        hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-std",
         );
         let source = include_str!("doc_include_std_time.hd");
         let guide = include_str!("doc_include_std_time.md");
+        let skim = hd_testkit::file_skim(source);
         let manifest = encode_manifest(
             &[
-                ("guides/time.md", guide, Kind::Document),
-                ("time.hd", source, Kind::Source),
+                ("guides/time.md", guide, None),
+                ("time.hd", source, Some(&skim)),
             ],
             "0.0.0",
         )?;
@@ -379,15 +358,13 @@ mod tests {
             "an included document is no module"
         );
         let mut cache = Cache::std(&root, sources.clone());
-        let page = "Intro.\n@include(\"guides/time.md\")\n@include(\"./guides/../guides/time.md\")";
-        assert_eq!(
-            cache.documentation_reading(page),
-            format!("Intro.\n{guide}{}", guide.trim_end())
-        );
+        for path in ["guides/time.md", "./guides/../guides/time.md"] {
+            assert_eq!(cache.read_included(path).as_deref(), Some(guide), "{path}");
+        }
         assert_eq!(cache.reads, 1, "one read per included file");
         let expanded = cache
             .expand(&root, "time.hd", source)
-            .map_err(|e| e.text())?;
+            .map_err(|e| e.message.clone())?;
         assert_eq!(
             hd_project::doc_tests("src/time.hd", &expanded.text)
                 .iter()
@@ -398,8 +375,7 @@ mod tests {
         assert_eq!(cache.reads, 1);
         // Files outside the manifest, or outside the root, are no includes.
         for path in ["outside.md", "../outside.md", "/abs.md"] {
-            let line = format!("@include(\"{path}\")");
-            assert_eq!(cache.documentation_reading(&line), line, "{path}");
+            assert_eq!(cache.read_included(path), None, "{path}");
         }
         assert!(
             sources.errors().is_empty(),
@@ -412,7 +388,7 @@ mod tests {
         assert!(
             cache
                 .expand(&root, "time.hd", source)
-                .is_err_and(|e| e.text().contains("guides/time.md"))
+                .is_err_and(|e| e.message.contains("guides/time.md"))
         );
         assert!(changed.has_read_errors());
         Ok(())
@@ -421,6 +397,7 @@ mod tests {
     #[test]
     fn shared_includes_read_once_and_expansion_is_not_recursive()
     -> Result<(), Box<dyn std::error::Error>> {
+        hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-work",
@@ -438,7 +415,7 @@ mod tests {
                 let source = include_str!("doc_include_directive.hd").replace("guide.md", &path);
                 let text = cache
                     .expand(&root, &format!("src/item{i}.hd"), &source)
-                    .map_err(|e| e.text())?;
+                    .map_err(|e| e.message.clone())?;
                 assert_eq!(
                     text.lines.iter().map(|o| o.line).collect::<Vec<_>>(),
                     [1, 2, 2]
@@ -458,6 +435,7 @@ mod tests {
     #[test]
     fn include_markers_in_string_contents_are_not_documentation()
     -> Result<(), Box<dyn std::error::Error>> {
+        hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-string",
@@ -466,7 +444,7 @@ mod tests {
         let source = include_str!("doc_include_marker_string.hd");
         let expanded = cache
             .expand(&root, "src/lib.hd", source)
-            .map_err(|e| e.text())?;
+            .map_err(|e| e.message.clone())?;
         assert_eq!(expanded.text, source);
         assert_eq!(cache.reads, 0);
         Ok(())
@@ -476,6 +454,7 @@ mod tests {
     #[test]
     fn settled_include_validation_reads_no_unchanged_content()
     -> Result<(), Box<dyn std::error::Error>> {
+        hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-settled",
@@ -511,6 +490,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_symbolic_link_cannot_read_outside_the_package() -> Result<(), Box<dyn std::error::Error>> {
+        hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-symlink",

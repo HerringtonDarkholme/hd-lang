@@ -10,8 +10,9 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use hd_deps::sum::summary_hash;
 use hd_testkit::Scratch;
+
+use crate::tree_sum::summary_hash;
 
 /// A test's directory: its remotes, home, cache and packages. The cache
 /// entries are read-only (`cli.cache.read-only`); the scratch removes them

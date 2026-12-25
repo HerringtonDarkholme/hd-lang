@@ -191,15 +191,11 @@
               i32.eq
               local.set $self.end
               local.get $t2
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start
-              local.get $self.start
-              i32.load8_u $heap
-              local.set $t1
-              local.get $self.start
+              local.get $t2
               local.get $self.end
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t2
               i32.load8_u $heap offset=9
               local.set $self.end
@@ -509,15 +505,11 @@
               i32.eq
               local.set $self.end
               local.get $t2
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start
-              local.get $self.start
-              i32.load8_u $heap
-              local.set $t1
-              local.get $self.start
+              local.get $t2
               local.get $self.end
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t2
               i32.load8_u $heap offset=9
               local.set $self.end
@@ -706,7 +698,8 @@
               ;; ...
             end
           end
-          ;; ...
+    ;; (no span)
+          br 2
         end
       end
       block

@@ -118,6 +118,7 @@ pub(crate) fn build(std: &dyn SourceSet) -> ImportIndex {
 mod tests {
     #[test]
     fn embedded_advice_keeps_reexports_module_leaves_and_runtime_privacy() {
+        hd_testkit::install_parser();
         let index = super::build(hd_testkit::std_library());
         for (name, path) in [
             ("json", "std.encoding.json"),

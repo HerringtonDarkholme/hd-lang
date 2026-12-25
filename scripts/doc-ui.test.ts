@@ -1,23 +1,23 @@
-// hd doc's interactive layer (crates/hd_doc/ui): the committed bundle matches
+// hd doc's interactive layer (crates/hd_command/doc-ui): the committed bundle matches
 // its sources and stays within the size budget, and the query language
-// matches what crates/hd_doc/DESIGN.md I3 says (#3317).
+// matches what crates/hd_command/doc-ui/DESIGN.md I3 says (#3317).
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 
-import { BUDGET_GZIP_BYTES, BUNDLE, bundleText } from "../crates/hd_doc/ui/build.ts";
-import { type Candidate, matches, parseQuery } from "../crates/hd_doc/ui/src/query.ts";
+import { BUDGET_GZIP_BYTES, BUNDLE, bundleText } from "../crates/hd_command/doc-ui/build.ts";
+import { type Candidate, matches, parseQuery } from "../crates/hd_command/doc-ui/src/query.ts";
 
-import { exampleInput, granted, runnable } from "../crates/hd_doc/ui/src/examples.ts";
+import { exampleInput, granted, runnable } from "../crates/hd_command/doc-ui/src/examples.ts";
 
 test("the committed doc bundle is built from its sources", async () => {
   const committed = await readFile(BUNDLE, "utf8");
   assert.equal(
     committed,
     await bundleText(),
-    "run: node --experimental-strip-types crates/hd_doc/ui/build.ts",
+    "run: node --experimental-strip-types crates/hd_command/doc-ui/build.ts",
   );
 });
 
@@ -29,7 +29,7 @@ test("the doc bundle stays within its gzipped budget", async () => {
   );
 });
 
-// The query language (crates/hd_doc/DESIGN.md I3), on real std signatures.
+// The query language (crates/hd_command/doc-ui/DESIGN.md I3), on real std signatures.
 const list = "std.collections.List[T]";
 const signatures: Omit<Candidate, "qualified">[] = [
   { name: "pop", inputs: ["&mut " + list], output: "T?" },
@@ -200,9 +200,9 @@ test("a known type wins over a variable and a literal bypasses variable binding"
 
 test("doc layout takes colors, syntax and fonts from the site theme", async () => {
   const css = (path: string) =>
-    readFile(new URL("../crates/hd_doc/" + path, import.meta.url), "utf8");
-  const layout = (await css("ui/style.css")).replaceAll(/\/\*[\s\S]*?\*\//g, "");
-  const theme = (await css("src/assets/theme.css")) + (await css("src/assets/fonts/fonts.css"));
+    readFile(new URL("../crates/hd_command/doc-ui/" + path, import.meta.url), "utf8");
+  const layout = (await css("style.css")).replaceAll(/\/\*[\s\S]*?\*\//g, "");
+  const theme = (await css("static/theme.css")) + (await css("static/fonts/fonts.css"));
   const tokens = new Set(Array.from(theme.matchAll(/(--[\w-]+)\s*:/g), (match) => match[1]));
   // The layout's own lengths and motion; every color, syntax color and font
   // is the theme's.

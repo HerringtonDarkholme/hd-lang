@@ -54,11 +54,15 @@ async function copyStatic(outDir: string): Promise<void> {
   }
   await rm(outDir, { recursive: true, force: true });
   await mkdir(join(outDir, "assets"), { recursive: true });
-  await cp(join(playground, "../../crates/hd_doc/src/assets/fonts"), join(outDir, "assets/fonts"), {
-    recursive: true,
-  });
+  await cp(
+    join(playground, "../../crates/hd_command/doc-ui/static/fonts"),
+    join(outDir, "assets/fonts"),
+    {
+      recursive: true,
+    },
+  );
   await copyFile(
-    join(playground, "../../crates/hd_doc/src/assets/theme.css"),
+    join(playground, "../../crates/hd_command/doc-ui/static/theme.css"),
     join(outDir, "assets/theme.css"),
   );
   await copyFile(join(playground, "index.html"), join(outDir, "index.html"));

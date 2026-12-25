@@ -4,12 +4,12 @@
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -140,7 +140,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
   )
   (func $pause#1'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
@@ -338,7 +338,7 @@
                   i32.ge_u
                   if
                     local.get $t4
-                    call $rt:release_ref'1
+                    call $rt:release_ref
                   end
                 end
               end
@@ -364,7 +364,7 @@
               i32.ge_u
               if
                 local.get $t4
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             local.get $t1
@@ -379,7 +379,7 @@
               i32.or
               if
                 local.get $t6
-                call $rt:release_ref'2
+                call $rt:release_known
               end
             end
             local.get $t1
@@ -402,7 +402,7 @@
             i32.or
             if
               local.get $t4
-              call $rt:release_ref'2
+              call $rt:release_known
             end
           end
           local.get $t1
@@ -590,7 +590,7 @@
       i32.ge_u
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )
@@ -721,7 +721,7 @@
                 i32.ge_u
                 if
                   local.get $provider0
-                  call $rt:release_ref'1
+                  call $rt:release_ref
                 end
               end
               br 1
@@ -746,7 +746,7 @@
               i32.ge_u
               if
                 local.get $provider0.vtable
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             i32.const 0
@@ -959,7 +959,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.load $heap offset=16
@@ -971,7 +971,7 @@
       i32.ge_u
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )

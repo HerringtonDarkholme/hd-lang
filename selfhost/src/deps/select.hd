@@ -1,0 +1,788 @@
+## Minimal version selection (`module.select.*`): it starts at the package,
+## or at every member of its workspace (`module.workspace.selection`),
+## reads the manifest of every local package that a path requirement
+## reaches (`module.select.path`) and of every version that a dependency
+## requirement reaches (`module.select.reach`, `cli.dep.reached`), and
+## selects the largest minimum of each host path and compatibility line
+## (`module.select.largest`, `module.select.one-per-line`). Each manifest
+## it reads is checked against its `hd.sum` manifest line first
+## (`cli.dep.verify.manifest`), and each selected tree against its tree
+## line (`cli.dep.verify`).
+##
+## Prior art: Go's `cmd/go/internal/mvs` and Russ Cox, "Minimal Version
+## Selection" (2018).
+##
+## Cost: each local manifest and each version reached is read once; the
+## rest is one map lookup per requirement.
+use pkg.deps.cache.CacheEntry
+use pkg.deps.machine.Machine
+use pkg.deps.remote.{Failure, Remote, invalid_requirement, is_file}
+use pkg.deps.sum.{Sum, asset_source, manifest_hash, manifest_key, tree_key}
+use pkg.project.manifest.{Manifest, Requirement, parse_manifest}
+use pkg.project.problems.{package_name_problem, problems}
+use pkg.project.version.{HostPath, Version, host_path}
+use std.collections.Set
+use std.encoding.{Deserialize, Serialize}
+use std.fs.{FsError, FsRead, canonicalize, read_text}
+use std.path.Path
+
+## A line of a local package's `hd.toml`, where a problem is reported.
+@derive(Serialize, Eq, Debug)
+pub struct Place:
+    ## The directory of the package whose `hd.toml` holds the line.
+    pub directory: string
+    pub line: u32
+
+## A dependency problem: its code (`.None` for one no rule names, as an
+## unreadable cache), its place, and its message.
+@derive(Serialize, Eq, Debug)
+pub struct Problem:
+    pub code: string?
+    pub place: Place
+    pub message: string
+
+## What a missing `hd.sum` line is.
+@derive(Deserialize, Eq, Debug)
+pub enum Mode:
+    ## An error (`cli.dep.missing-sum`, `cli.dep.missing-sum.manifest`),
+    ## as in `hd check`, `hd build`, `hd run` and `hd test`.
+    Verify
+    ## A line to add, as in `hd fetch` (`cli.dep.fetch-assets`).
+    Record
+
+## A manifest that a command is about to write: selection reads `text` as
+## the `hd.toml` of the package in `directory`, so the command writes
+## nothing before selection succeeds (`cli.dep.unchanged-on-error`).
+@derive(Deserialize)
+pub struct Edited:
+    pub directory: string
+    pub text: string
+
+## What to select.
+pub struct Request:
+    ## The packages selection starts at, the one a command works on first.
+    pub members: List[string]
+    pub edited: Edited? = .None
+    ## The key of a direct requirement of the only member that names the
+    ## package of an executable to install. That requirement alone may name
+    ## a package without a library.
+    pub executable: string? = .None
+    pub sum: Sum = Sum {}
+    pub mode: Mode
+    pub toolchain: string
+
+## A package of the selected graph.
+@derive(Serialize)
+pub struct Package:
+    pub directory: string
+    pub manifest: *Manifest
+    ## A fetched version's `HOST_PATH@VERSION`; `.None` for a local
+    ## package.
+    pub fetched: string?
+    ## Its identity (`module.dep.identity`): a fetched version's host path
+    ## and compatibility line, as `github.com/acme/json@2`, or a local
+    ## package's canonical directory.
+    pub identity: string
+    ## Each requirement's key, as `hd.toml` spells it (source writes it
+    ## with each `-` as `_`), and the index of its package.
+    pub requires: List[(string, usize)]
+    ## The dev requirements of a member, in the same form; empty for any
+    ## other package (`module.select.dev-dependencies`).
+    pub dev_requires: List[(string, usize)]
+
+## The selected graph and its `hd.sum` lines.
+@derive(Serialize)
+pub struct Selection:
+    ## The members first, in the order given, then the other local
+    ## packages, then the selected versions.
+    pub packages: List[Package] = []
+    ## The `hd.sum` lines of the whole selection: the existing entries, or
+    ## the hashes of versions they lack.
+    pub sums: Map[string, string] = {}
+    pub problems: List[Problem] = []
+
+enum Target:
+    ## A local package, by its canonical directory.
+    Local(directory: string)
+    Host(host: HostPath, version: Version)
+
+struct Edge:
+    # The requirement's key, as `hd.toml` spells it.
+    key: string
+    dev: bool
+    target: Target
+    at: Place
+
+struct Fetched:
+    host: HostPath
+    version: Version
+    hash: string
+
+struct Node:
+    directory: string
+    manifest: *Manifest
+    fetched: Fetched?
+    edges: List[Edge]
+
+## A version to read, and the line of a local package that reaches it.
+struct Reached:
+    host: HostPath
+    version: Version
+    at: Place
+
+impl Reached:
+    fn key(&self) -> string:
+        tree_key(self.host.path, &self.version)
+
+## The identity of a version: its host path and compatibility line
+## (`module.dep.identity`).
+fn line_of(host: &HostPath, version: &Version) -> string:
+    "${host.path}@${version.line()}"
+
+## The lines of a manifest's requirements that break a rule of the
+## manifest alone, and a too-old toolchain (`cli.dep.invalid`,
+## `module.toolchain.graph-minimum`).
+struct RequirementErrors:
+    # The first message of each line.
+    invalid: Map[u32, string] = {}
+    too_old: (u32, string)? = .None
+
+fn requirement_errors(m: &Manifest, toolchain: string) -> RequirementErrors:
+    let mut out = RequirementErrors {}
+    for p in problems(m, toolchain):
+        if p.code == "toolchain-too-old":
+            out.too_old = .Some((p.line, p.message))
+        else if p.code == "invalid-requirement":
+            _ := out.invalid.get_or_insert(p.line, p.message)
+    out
+
+## The host path and version of a dependency requirement.
+fn host_target(r: &Requirement) -> Target?:
+    let (path, version) = r.host()?
+    .Some(.Host(host_path(path).ok()?, version))
+
+## The dependency requirement that a fetched version's path requirement
+## stands for: its version, at the host path of the other directory of
+## the same repository (`module.workspace.path-version.fetched-version`,
+## `module.workspace.path-version.fetched-host`); or why it has none.
+fn fetched_path_target(
+    host: &HostPath,
+    shown: string,
+    r: &Requirement,
+    directory: string,
+) -> Result[Target, string]:
+    let .Some(written) = r.version else:
+        return .Err(
+            "$shown requires `${r.key}` by a path with no version, so this version cannot be fetched as a dependency",
+        )
+    let mut segments: List[string] = host.subdirectory.split("/").filter(fn(s): *s != "").collect()
+    for s in directory.split("/"):
+        if s == "..":
+            if segments.pop().is_none():
+                return .Err(
+                    "$shown requires `${r.key}` at `$directory`, which lies outside its repository",
+                )
+        else if s != "" && s != ".":
+            segments.push(s)
+    let mut path = [host.repository]
+    path.extend(segments)
+    required := "$shown requires `${r.key}`"
+    other := host_path(path.join("/")).map_err(fn(e): "$required: $e")?
+    if other.repository != host.repository:
+        return .Err(
+            "$shown requires `${r.key}` at `$directory`, which names no package of its repository",
+        )
+    match Version::parse(written):
+        .Some(version) => .Ok(.Host(other, version))
+        .None => .Err("$shown requires `${r.key}` at the version `$written`")
+
+fn missing_manifest(key: string, line: string) -> string:
+    "$key has no `hd.sum` line for its manifest, `$line`, so selection cannot read it; run `hd fetch` to fetch it and record its hash, or `hd add` to change the requirement"
+
+fn missing_tree(key: string) -> string:
+    "$key has no `hd.sum` entry, so its tree cannot be checked; run `hd fetch` to fetch it and record its hash, or `hd add` to change the requirement"
+
+fn mismatch(key: string, what: string, hash: string, entry: string) -> string:
+    "$key: the fetched $what's hash $hash differs from its `hd.sum` entry $entry; `hd` never replaces an entry, so find out why the $what changed, as a moved tag, before you delete the entry and run `hd fetch`"
+
+## A selection while it is made.
+struct Selector:
+    request: Request
+    nodes: List[Node] = []
+    # The node of each local package's directory.
+    locals: Map[string, usize] = {}
+    # The manifest of each directory read, `.None` for one that declares
+    # no package.
+    manifests: Map[string, (*Manifest)?] = {}
+    # The node of each version read.
+    reached: Map[string, usize] = {}
+    # The largest version of each compatibility line.
+    selected: Map[string, Reached] = {}
+    out: Selection = Selection {}
+
+impl Selector:
+    fn problem(&mut self, code: string?, at: &Place, message: string) -> void:
+        self.out.problems.push(Problem { code, place: at.clone(), message })
+
+    ## The manifest in the canonical `directory` when it declares a
+    ## package, from the edited text when that replaces it.
+    fn package_manifest!(&mut self, directory: string) -> (*Manifest)? $ FsRead:
+        match self.manifests.get(&directory):
+            .Some(known) => return *known
+            .None => ()
+        let read: Result[string, FsError] = match &self.request.edited:
+            .Some(edited) if edited.directory == directory => .Ok(edited.text)
+            _ => read_text!(Path(directory).join("hd.toml"))
+        let found: (*Manifest)? = .None
+        match read.map(fn(text): parse_manifest(text)):
+            .Ok(.Ok(m)) if m.declares_package && m.name != "" => found = .Some(box(m))
+            _ => ()
+        _ := self.manifests.insert(directory, found)
+        found
+
+    ## Adds the local package in the canonical `directory`, with its valid
+    ## requirements as edges, its dev requirements too when it is a
+    ## member. A path requirement whose directory holds no package is left
+    ## out; the command reports it at the package it builds
+    ## (`module.path-dep.no-package`).
+    fn add_local!(&mut self, directory: string, member: bool) -> void $ FsRead:
+        if self.locals.contains_key(&directory):
+            return
+        let .Some(manifest) = self.package_manifest!(directory) else:
+            return
+        errors := requirement_errors(&*manifest, self.request.toolchain)
+        let mut edges: List[Edge] = []
+        for (dev, r) in requirements(manifest, member):
+            if errors.invalid.contains_key(&r.line):
+                continue
+            target := match r.path:
+                .Some(path) => self.path_target!(Path(directory).join(path))
+                .None => host_target(&r)
+            match target:
+                .Some(target) =>
+                    edges.push(
+                        Edge { key: r.key, dev, target, at: Place { directory, line: r.line } },
+                    )
+                .None => ()
+        _ := self.locals.insert(directory, self.nodes.len())
+        self.nodes.push(Node { directory, manifest, fetched: .None, edges })
+
+    fn path_target!(&mut self, path: Path) -> Target? $ FsRead:
+        directory := "${canonicalize!(path).ok()?}"
+        self.package_manifest!(directory)?
+        .Some(.Local(directory))
+
+    ## The members, and the local packages that path requirements reach, in
+    ## or outside the workspace (`module.path-dep.any-package`). Their own
+    ## workspace and `hd.sum` are not read
+    ## (`module.path-dep.root-selection`).
+    fn add_locals!(&mut self) -> void $ FsRead:
+        for member in self.request.members.clone():
+            match canonicalize!(Path(member)):
+                .Ok(directory) => self.add_local!("$directory", true)
+                .Err(_) => ()
+        members := self.nodes.len()
+        let next: usize = 0
+        while next < self.nodes.len():
+            let mut reached: List[string] = []
+            for e in &self.nodes[next].edges:
+                match &e.target:
+                    .Local(directory) => reached.push(directory)
+                    .Host(_, _) => ()
+            for directory in reached:
+                self.add_local!(directory, false)
+            next += 1
+        for i in members..self.nodes.len():
+            self.check_local(i)
+
+    ## A reached local package's minimum and name apply like a member's
+    ## (`module.toolchain.graph-minimum`, `cli.name.std.manifest`); a
+    ## member's are reported by the command that works on it.
+    fn check_local(&mut self, index: usize) -> void:
+        manifest := self.nodes[index].manifest
+        directory := self.nodes[index].directory
+        match package_name_problem(&*manifest):
+            .Some(p) => self.problem(.Some(p.code), &Place { directory, line: p.line }, p.message)
+            .None => ()
+        match requirement_errors(&*manifest, self.request.toolchain).too_old:
+            .Some((line, message)) =>
+                self.problem(
+                    .Some("toolchain-too-old"),
+                    &Place { directory, line },
+                    "${manifest.name}: $message",
+                )
+            .None => ()
+
+    ## Reads every version that a requirement reaches, once, in the order
+    ## they are first reached.
+    fn add_versions!(&mut self, remote: &mut Remote) -> void $ FsRead + Machine:
+        let mut queue: List[Reached] = []
+        for node in &self.nodes:
+            queue.extend(host_edges(node))
+        # Without a manifest line, selection cannot read a version, so a
+        # command that only checks fails before it fetches anything
+        # (`cli.dep.missing-sum.manifest`).
+        if self.request.mode == .Verify:
+            for r in &queue:
+                self.check_line(r)
+        if !self.out.problems.is_empty():
+            return
+        let mut read: Set[string] = Set::new()
+        let at: usize = 0
+        while at < queue.len():
+            next := queue[at].clone()
+            at += 1
+            line := line_of(&next.host, &next.version)
+            match self.selected.get(&line):
+                .Some(best) if best.version >= next.version => ()
+                _ => _ := self.selected.insert(line, next.clone())
+            if read.insert(next.key()):
+                match self.add_version!(&next, remote):
+                    .Ok(index) => queue.extend(host_edges(&self.nodes[index]))
+                    .Err(failure) => self.problem(failure.code, &next.at, failure.message)
+
+    ## Reports a version whose manifest has no line; whether it has one.
+    fn check_line(&mut self, r: &Reached) -> void:
+        line := manifest_key(r.host.path, &r.version)
+        if !self.request.sum.entries.contains_key(&line):
+            self.problem(.Some("missing-sum-entry"), &r.at, missing_manifest(r.key(), line))
+
+    ## Reads one version: its node, or why it is none.
+    fn add_version!(
+        &mut self,
+        r: &Reached,
+        remote: &mut Remote,
+    ) -> Result[usize, Failure] $ FsRead + Machine:
+        key := r.key()
+        line := manifest_key(r.host.path, &r.version)
+        expected := self.request.sum.entries.get(&line).copied()
+        if expected.is_none() && self.request.mode == .Verify:
+            return .Err(
+                Failure { code: .Some("missing-sum-entry"), message: missing_manifest(key, line) },
+            )
+        entry := remote.entry!(&r.host, &r.version)?
+        hash := manifest_hash!(Path(entry.directory))
+            .map_err(
+                fn(e): invalid_requirement("$key is no package: its `hd.toml` cannot be read: $e")
+            )?
+        match expected:
+            .Some(wanted) if wanted != hash =>
+                return .Err(
+                    Failure {
+                        code: .Some("sum-mismatch"),
+                        message: mismatch(line, "manifest", hash, wanted),
+                    },
+                )
+            _ => ()
+        _ := self.out.sums.insert(line, hash)
+        let .Some(manifest) = self.package_manifest!(entry.directory) else:
+            return .Err(invalid_requirement("$key is no package: its `hd.toml` declares none"))
+        edges := self.version_edges(r, key, manifest)
+        index := self.nodes.len()
+        _ := self.reached.insert(key, index)
+        self.nodes.push(
+            Node {
+                directory: entry.directory,
+                manifest,
+                fetched: .Some(
+                    Fetched { host: r.host.clone(), version: r.version.clone(), hash: entry.hash },
+                ),
+                edges,
+            },
+        )
+        .Ok(index)
+
+    ## The requirements of a fetched version. Its dev dependencies are
+    ## never read (`module.select.dev-dependencies`).
+    fn version_edges(&mut self, r: &Reached, key: string, manifest: *Manifest) -> List[Edge]:
+        errors := requirement_errors(&*manifest, self.request.toolchain)
+        match errors.too_old:
+            .Some((_, message)) => self.problem(.Some("toolchain-too-old"), &r.at, "$key: $message")
+            .None => ()
+        match package_name_problem(&*manifest):
+            .Some(p) => self.problem(.Some(p.code), &r.at, "$key: ${p.message}")
+            .None => ()
+        let mut edges: List[Edge] = []
+        for required in &manifest.dependencies:
+            let target: Result[Target, string] = match (
+                errors.invalid.get(&required.line),
+                required.path,
+            ):
+                (.Some(message), _) =>
+                    .Err("$key has an invalid requirement in its `hd.toml`: ${*message}")
+                (.None, .Some(path)) => fetched_path_target(&r.host, key, required, path)
+                (.None, .None) =>
+                    host_target(required).ok_or("$key: `${required.text}` is no requirement")
+            match target:
+                .Ok(target) =>
+                    edges.push(Edge { key: required.key, dev: false, target, at: r.at.clone() })
+                .Err(message) => self.problem(.Some("invalid-requirement"), &r.at, message)
+        edges
+
+    ## Each selected version's node, by its line, with its tree line kept,
+    ## recorded, or an error (`cli.dep.verify`, `cli.dep.missing-sum`,
+    ## `cli.sum.keep`).
+    fn check_trees(&mut self) -> Map[string, usize]:
+        let mut chosen: Map[string, usize] = {}
+        if !self.out.problems.is_empty():
+            return chosen
+        for (line, r) in self.selected.clone():
+            key := r.key()
+            let .Some(index) = self.reached.get(&key).copied() else:
+                continue
+            _ := chosen.insert(line, index)
+            hash := match &self.nodes[index].fetched:
+                .Some(fetched) => fetched.hash
+                .None => ""
+            match self.request.sum.entries.get(&key).copied():
+                .None if self.request.mode == .Verify =>
+                    self.problem(.Some("missing-sum-entry"), &r.at, missing_tree(key))
+                .Some(entry) if entry != hash =>
+                    self.problem(.Some("sum-mismatch"), &r.at, mismatch(key, "tree", hash, entry))
+                _ => _ := self.out.sums.insert(key, hash)
+        chosen
+
+    ## Every target's asset pins stay for the selected versions
+    ## (`cli.dep.tidy-assets`).
+    fn keep_assets(&mut self) -> void:
+        for (key, hash) in &self.request.sum.entries:
+            match asset_source(*key):
+                .Some(source) if self.out.sums.contains_key(&source) =>
+                    _ := self.out.sums.insert(*key, *hash)
+                _ => ()
+
+    ## The place in the selection of what a requirement names, by the node
+    ## `chosen` for each line and the place of each node.
+    fn place_of(
+        &self,
+        target: &Target,
+        chosen: &Map[string, usize],
+        places: &Map[usize, usize],
+    ) -> usize?:
+        node := match target:
+            .Local(directory) => self.locals.get(&directory)
+            .Host(host, version) => chosen.get(&line_of(&host, version))
+        places.get(node?).copied()
+
+    ## The packages: the local ones, then the selected versions.
+    fn add_packages!(&mut self, locals: usize, chosen: Map[string, usize]) -> void $ FsRead:
+        let mut order: List[usize] = []
+        for index in 0..locals:
+            order.push(index)
+        if self.out.problems.is_empty():
+            for index in chosen.values():
+                order.push(*index)
+        # The place in the selection of each node in it.
+        let mut places: Map[usize, usize] = {}
+        for (at, index) in order.enumerate():
+            _ := places.insert(*index, at)
+        # A package that another depends on has a library
+        # (`cli.dep.no-library`); a local one is checked where it is built.
+        let mut checked: Set[usize] = Set::new()
+        let mut missing: List[Problem] = []
+        for index in &order:
+            for e in &self.nodes[*index].edges:
+                if !e.dev && *index == 0 && self.request.executable == .Some(e.key):
+                    # Its target is not checked: a dependency edge to the
+                    # same package still needs a library.
+                    continue
+                let .Some(to) = self.place_of(&e.target, &chosen, &places) else:
+                    continue
+                node := &self.nodes[order[to]]
+                match &node.fetched:
+                    .Some(fetched) if checked.insert(to) =>
+                        src := node.manifest.source_directory()
+                        if !is_file!("${node.directory}/$src/lib.hd"):
+                            key := tree_key(fetched.host.path, &fetched.version)
+                            missing.push(
+                                Problem {
+                                    code: .Some("invalid-requirement"),
+                                    place: e.at.clone(),
+                                    message: "$key has no library (`$src/lib.hd`), so no package can depend on it",
+                                },
+                            )
+                    _ => ()
+        for index in &order:
+            node := &self.nodes[*index]
+            let mut requires: List[(string, usize)] = []
+            let mut dev_requires: List[(string, usize)] = []
+            for e in &node.edges:
+                match self.place_of(&e.target, &chosen, &places):
+                    .Some(to) if e.dev => dev_requires.push((e.key, to))
+                    .Some(to) => requires.push((e.key, to))
+                    .None => ()
+            let (fetched, identity): (string?, string) = match &node.fetched:
+                .Some(f) => (.Some(tree_key(f.host.path, &f.version)), line_of(&f.host, &f.version))
+                .None => (.None, node.directory)
+            self.out.packages.push(
+                Package {
+                    directory: node.directory,
+                    manifest: node.manifest,
+                    fetched,
+                    identity,
+                    requires,
+                    dev_requires,
+                },
+            )
+        self.out.problems.extend(missing)
+
+## A manifest's requirements, its dev ones after them when `member`, each
+## with whether it is one.
+fn requirements(m: *Manifest, member: bool) -> List[(bool, Requirement)]:
+    let mut out: List[(bool, Requirement)] = m.dependencies.map(fn(r): (false, r.clone()))
+    if member:
+        out.extend(m.dev_dependencies.map(fn(r): (true, r.clone())))
+    out
+
+fn host_edges(node: &Node) -> List[Reached]:
+    let mut out: List[Reached] = []
+    for e in &node.edges:
+        match &e.target:
+            .Host(host, version) =>
+                out.push(Reached { host: host.clone(), version: version.clone(), at: e.at.clone() })
+            .Local(_) => ()
+    out
+
+## Selects the versions of the packages in `request.members`, taking each
+## version it reads from `remote`.
+pub fn select!(request: Request, remote: &mut Remote) -> Selection $ FsRead + Machine:
+    let mut selector = Selector { request }
+    selector.add_locals!()
+    locals := selector.nodes.len()
+    selector.add_versions!(remote)
+    chosen := selector.check_trees()
+    selector.keep_assets()
+    selector.add_packages!(locals, chosen)
+    selector.out
+
+tests:
+    use pkg.deps.testing.FakeMachine
+    use std.testing.it_each
+
+    ## Writes the file at `path`.
+    fn put!(machine: *mut FakeMachine, path: string, text: string) -> void:
+        let (directory, _) = path.rsplit_once("/").unwrap()
+        machine.make_directories!(directory).unwrap()
+        machine.write!(path, text.to_utf8()).unwrap()
+
+    ## A machine with the package `app`, whose manifest goes on with
+    ## `rest`. No git command of it succeeds.
+    fn app!(rest: string) -> *mut FakeMachine:
+        machine := FakeMachine::new()
+        put!(machine, "/w/app/hd.toml", "[package]\nname = \"app\"\n\n$rest")
+        machine
+
+    fn cached(key: string) -> string:
+        "/cache/pkg/github.com/acme/$key"
+
+    ## Puts a version with a library in the cache, whose manifest has
+    ## `rest` as its `[dependencies]`.
+    fn version!(machine: *mut FakeMachine, key: string, name: string, rest: string) -> void:
+        manifest := "[package]\nname = \"$name\"\n\n[dependencies]\n$rest"
+        put!(machine, "${cached(key)}/hd.toml", manifest)
+        put!(machine, "${cached(key)}/src/lib.hd", "pub fn f() -> i32: 1\n")
+
+    fn select_app!(
+        machine: *mut FakeMachine,
+        mode: Mode = .Record,
+        sums: Map[string, string] = {},
+        edited: Edited? = .None,
+        executable: string? = .None,
+    ) -> Selection:
+        request := Request {
+            members: ["/w/app"],
+            edited,
+            executable,
+            sum: Sum { entries: sums },
+            mode,
+            toolchain: "9.9.9",
+        }
+        let mut remote = Remote::new("/cache")
+        $.with(Machine=machine, FsRead=machine.files):
+            select!(request, &mut remote)
+
+    fn versions(sel: &Selection) -> string:
+        let mut out: List[string] = []
+        for p in &sel.packages:
+            match p.fetched:
+                .Some(key) => out.push(key.strip_prefix("github.com/acme/").unwrap_or(key))
+                .None => ()
+        out.join(" ")
+
+    ## Each problem as `CODE LINE`.
+    fn codes(sel: &Selection) -> string:
+        sel.problems.map(fn(p): "${p.code.unwrap_or("-")} ${p.place.line}").join(", ")
+
+    it("an edited manifest is selected without being written"):
+        machine := app!("[dependencies]\njson = \"github.com/acme/json@2.1.0\"\n")
+        version!(machine, "json@2.0.0", "json", "")
+        text := "[package]\nname = \"app\"\n\n[dependencies]\njson = \"github.com/acme/json@2.0.0\"\n"
+        sel := select_app!(machine, edited=.Some(Edited { directory: "/w/app", text }))
+        assert_equal(codes(&sel), "")
+        assert_equal(versions(&sel), "json@2.0.0")
+        assert(machine.commands.is_empty())
+
+    fn three_versions!() -> *mut FakeMachine:
+        machine := app!(
+            "[dependencies]\njson = \"github.com/acme/json@2.1.0\"\nbilling = \"github.com/acme/billing@1.4.2\"\nold = \"github.com/acme/json@1.9.0\"\n",
+        )
+        version!(machine, "json@2.1.0", "json", "")
+        version!(machine, "json@2.3.0", "json", "")
+        version!(machine, "json@1.9.0", "json", "")
+        version!(machine, "billing@1.4.2", "billing", "json = \"github.com/acme/json@2.3.0\"\n")
+        machine
+
+    it("the largest minimum of each line is selected"):
+        machine := three_versions!()
+        sel := select_app!(machine)
+        assert_equal(codes(&sel), "")
+        # A manifest's requirements are read in key order.
+        assert_equal(versions(&sel), "billing@1.4.2 json@2.3.0 json@1.9.0")
+        assert_equal(&sel.packages[0].requires, &[("billing", 1), ("json", 2), ("old", 3)])
+        assert_equal(&sel.packages[1].requires, &[("json", 2)])
+        assert_equal(sel.packages[2].identity, "github.com/acme/json@2")
+        # A tree line per selected version, a manifest line per version
+        # read.
+        let mut keys: List[string] = []
+        for key in sel.sums.keys():
+            keys.push(key.replace("github.com/acme/", ""))
+        assert_equal(
+            keys.sorted(),
+            [
+                "billing@1.4.2",
+                "billing@1.4.2/hd.toml",
+                "json@1.9.0",
+                "json@1.9.0/hd.toml",
+                "json@2.1.0/hd.toml",
+                "json@2.3.0",
+                "json@2.3.0/hd.toml",
+            ],
+        )
+        # Checking against the recorded lines selects the same versions.
+        again := select_app!(machine, mode=.Verify, sums=sel.sums.clone())
+        assert_equal(codes(&again), "")
+        assert_equal(versions(&again), versions(&sel))
+
+    it("the asset pins of the selected versions stay"):
+        machine := three_versions!()
+        hash := "sha256:${"a".repeat(64)}"
+        kept := "github.com/acme/json@2.3.0/native/other-target-libjson.so"
+        removed := "github.com/acme/json@2.1.0/native/old-target-libjson.so"
+        sel := select_app!(machine, sums={ kept: hash, removed: hash })
+        assert_equal(sel.sums.get(&kept).copied(), .Some(hash))
+        assert(!sel.sums.contains_key(&removed))
+
+    it("a check without manifest lines fails before it fetches"):
+        machine := app!(
+            "[dependencies]\njson = \"github.com/acme/json@2.1.0\"\n\n[dev-dependencies]\nfx = \"github.com/acme/fx@1.0.0\"\n",
+        )
+        sel := select_app!(machine, mode=.Verify)
+        assert_equal(codes(&sel), "missing-sum-entry 5, missing-sum-entry 8")
+        assert(sel.problems[0].message.contains("hd fetch"))
+        assert(sel.problems[0].message.contains("hd add"))
+        assert(machine.commands.is_empty())
+
+    it("a changed tree or manifest is a mismatch"):
+        machine := app!("[dependencies]\njson = \"github.com/acme/json@2.1.0\"\n")
+        version!(machine, "json@2.1.0", "json", "")
+        good := select_app!(machine).sums
+        for key in ["github.com/acme/json@2.1.0", "github.com/acme/json@2.1.0/hd.toml"]:
+            let mut sums = good.clone()
+            _ := sums.insert(key, "h1:${"A".repeat(43)}=")
+            for mode in [Mode.Verify, Mode.Record]:
+                assert_equal(
+                    codes(&select_app!(machine, mode=mode, sums=sums.clone())),
+                    "sum-mismatch 5",
+                )
+
+    it("a version that cannot be fetched is a problem at its requirement"):
+        sel := select_app!(app!("[dependencies]\njson = \"github.com/acme/json@2.1.0\"\n"))
+        assert_equal(codes(&sel), "fetch-failed 5")
+        assert_equal(sel.packages.len(), 1)
+
+    it("only members read dev dependencies"):
+        machine := app!(
+            "[dependencies]\nlib = \"github.com/acme/lib@1.0.0\"\n\n[dev-dependencies]\nfx = \"github.com/acme/fx@1.0.0\"\n",
+        )
+        unread := "\n[dev-dependencies]\nnever = \"github.com/acme/never@1.0.0\"\n"
+        version!(machine, "lib@1.0.0", "lib", unread)
+        version!(machine, "fx@1.0.0", "fx", "")
+        sel := select_app!(machine)
+        assert_equal(codes(&sel), "")
+        assert_equal(versions(&sel), "lib@1.0.0 fx@1.0.0")
+        assert_equal(&sel.packages[0].dev_requires, &[("fx", 2)])
+
+    it_each("a fetched path requirement stands for its version", [
+        ("core = { path = \"../core\", version = \"0.3.1\" }", ""),
+        ("core = { path = \"../core\" }", "by a path with no version"),
+        ("core = { path = \"../../x\", version = \"1.0.0\" }", "which lies outside its repository"),
+    ], body=fn!(row: (string, string)):
+        machine := app!("[dependencies]\nlint = \"github.com/acme/tools/lint@0.3.0\"\n")
+        version!(machine, "tools/lint@0.3.0", "lint", "${row._0}\n")
+        version!(machine, "tools/core@0.3.1", "core", "")
+        sel := select_app!(machine)
+        if row._1 == "":
+            assert_equal(versions(&sel), "tools/lint@0.3.0 tools/core@0.3.1")
+        else:
+            assert_equal(codes(&sel), "invalid-requirement 5")
+            assert(sel.problems[0].message.contains(row._1))
+    )
+
+    it("a fetched version needs a library"):
+        machine := app!("[dependencies]\ntool = \"github.com/acme/tool@1.0.0\"\n")
+        put!(machine, "${cached("tool@1.0.0")}/hd.toml", "[package]\nname = \"tool\"\n")
+        sel := select_app!(machine)
+        assert_equal(codes(&sel), "invalid-requirement 5")
+        assert(sel.problems[0].message.contains("has no library (`src/lib.hd`)"))
+        # An executable to install needs none.
+        assert_equal(codes(&select_app!(machine, executable=.Some("tool"))), "")
+
+    it("a dependency on an executable's package still needs a library"):
+        machine := app!(
+            "[dependencies]\nentry = \"github.com/acme/cli@1.0.0\"\nhelper = \"github.com/acme/helper@1.0.0\"\n",
+        )
+        put!(machine, "${cached("cli@1.0.0")}/hd.toml", "[package]\nname = \"cli\"\n")
+        version!(machine, "helper@1.0.0", "helper", "cli = \"github.com/acme/cli@1.0.0\"\n")
+        sel := select_app!(machine, executable=.Some("entry"))
+        assert_equal(sel.problems.len(), 1)
+        assert(sel.problems[0].message.starts_with("github.com/acme/cli@1.0.0 has no library"))
+
+    ## A path package beside `app`.
+    fn beside!(machine: *mut FakeMachine, name: string, minimum: string, rest: string) -> void:
+        text := "[package]\nname = \"$name\"\nhd = \"$minimum\"\n\n[dependencies]\n$rest"
+        put!(machine, "/w/$name/hd.toml", text)
+
+    it("path packages are named by their canonical directories"):
+        machine := app!(
+            "[dependencies]\nlib = { path = \"../lib\" }\nown = { path = \"../lib/../app\" }\n",
+        )
+        beside!(machine, "lib", "1.0.0", "back = { path = \"../app\" }\n")
+        sel := select_app!(machine)
+        assert_equal(codes(&sel), "")
+        assert_equal(sel.packages.map(fn(p): p.identity), ["/w/app", "/w/lib"])
+        assert_equal(&sel.packages[0].requires, &[("lib", 1), ("own", 0)])
+        assert_equal(&sel.packages[1].requires, &[("back", 0)])
+
+    it("a path package's minimum toolchain applies, however it is reached"):
+        machine := app!("[dependencies]\nmoney = { path = \"../money\" }\n")
+        beside!(machine, "money", "1.0.0", "tax = { path = \"../tax\" }\n")
+        beside!(machine, "tax", "999.0.0", "")
+        sel := select_app!(machine)
+        assert_equal(codes(&sel), "toolchain-too-old 3")
+        assert(sel.problems[0].message.starts_with("tax: "))
+
+    it_each("a package reached has a name it may have", ["std", "alpha.beta"], body=fn!(
+        name: string,
+    ):
+        machine := app!("[dependencies]\ncore = { path = \"../core\" }\n")
+        put!(machine, "/w/core/hd.toml", "[package]\nname = \"$name\"\n")
+        sel := select_app!(machine)
+        assert_equal(codes(&sel), "invalid-manifest 2")
+        assert_equal(sel.problems[0].place.directory, "/w/core")
+        # A fetched one is reported at its requirement.
+        fetched := app!("[dependencies]\ncore = \"github.com/acme/core@1.0.0\"\n")
+        version!(fetched, "core@1.0.0", name, "")
+        said := select_app!(fetched)
+        assert_equal(codes(&said), "invalid-manifest 5")
+        assert(said.problems[0].message.starts_with("github.com/acme/core@1.0.0: "))
+    )

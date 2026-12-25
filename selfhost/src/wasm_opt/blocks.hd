@@ -1,0 +1,333 @@
+## Rule 18: control instructions that only fall through go, then unused void
+## labels, after the passes that can empty their bodies; and, once the branches
+## have their last shape, a jump to a jump goes straight there. A direct
+## stack-polymorphic instruction keeps its validation boundary.
+##
+## Cost: O(N + T) for N instructions and T branch-table targets.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.{Env, stack}
+use pkg.wasm_opt.ins.{
+    NONE,
+    arg,
+    block_results,
+    code,
+    code_at,
+    drop_rows,
+    is_void,
+    leaves,
+    opens,
+    relabel,
+    remap,
+    take_body,
+    void_block,
+    word2,
+}
+use pkg.wasm_opt.names.{out, takes_values}
+use pkg.wasm_opt.structure.{FUNC, structure}
+
+pub fn run(f: &mut Func, env: &Env) -> bool:
+    clean(f, env, false)
+
+## [`run`] after branch shaping, where a jump may also pass several `end`s:
+## two explicit transfers become visible only after the condition and its
+## arms have been lowered.
+pub fn last(f: &mut Func, env: &Env) -> bool:
+    threaded := thread_jumps(f)
+    clean(f, env, true) || threaded
+
+# One open label of [`falls_through`]: the operand height under it, the
+# values its end leaves, what opened it, whether a branch met so far names
+# it, and whether the code after the last stack-polymorphic instruction in it
+# is unreachable.
+struct Height:
+    base: usize
+    results: usize
+    opener: u8
+    incoming: bool = false
+    unreachable: bool = false
+
+# The control instructions that only fall through, by position.
+#
+# A `br 0` straight before the `end` or `else` of a block or an `if` jumps
+# where falling through goes. It goes when the stack holds no more than the
+# label's values there: exactly them in reachable code, and in unreachable
+# code the polymorphic stack supplies the rest. A `br 0` that discards values
+# under them, and a loop's back edge, stay. An `else` straight before the
+# `end` of a void `if` goes too.
+#
+# With `last`, a jump past consecutive void `end`s also falls through if no
+# other edge enters those blocks' continuations. Joins stay in place so the
+# fallthrough arm of a diamond stays first. The runs of `end`s are disjoint.
+#
+# One forward walk; `.None` for a body with an instruction whose stack effect
+# is not known, which keeps every instruction.
+fn falls_through(f: &Func, env: &Env, last: bool) -> List[usize]?:
+    b := &f.body
+    # The function's own label: a `br 0` to it returns.
+    let mut frames = [Height { base: 0, results: f.results.len(), opener: op.LOOP }]
+    let height: usize = 0
+    let mut found: List[usize] = []
+    for at in 0..b.len():
+        c := code(&b[at])
+        n := frames.len()
+        top := frames[n - 1]
+        if opens(c):
+            if c == op.IF:
+                height = below(&top, height, 1)?
+            frames.push(Height { base: height, results: block_results(&b[at])?, opener: c })
+        else if c == op.ELSE:
+            if code_at(b, at + 1) == op.END && top.opener == op.IF && top.results == 0:
+                found.push(at)
+            height = top.base
+            frames[n - 1].unreachable = false
+        else if c == op.END:
+            if n == 1:
+                return .None
+            _ := frames.pop()
+            height = top.base + top.results
+        else if c == op.BR:
+            depth := arg(&b[at])
+            next := code_at(b, at + 1)
+            falls := (
+                depth == 0
+                && top.opener != op.LOOP
+                && (next == op.END || next == op.ELSE)
+                && height <= top.base + top.results
+            )
+            if falls || (last && passes_ends(b, &frames, at, usize(depth), height)):
+                found.push(at)
+            else:
+                height = top.base
+                frames[n - 1].unreachable = true
+                enter(&mut frames, depth)
+        else if c == op.BR_IF:
+            height = below(&top, height, 1)?
+            enter(&mut frames, arg(&b[at]))
+        else if leaves(c):
+            height = top.base
+            frames[n - 1].unreachable = true
+            if last && c == op.BR_TABLE:
+                for depth in &f.labels[arg(&b[at])]:
+                    enter(&mut frames, *depth)
+                enter(&mut frames, u32(word2(&b[at])))
+        else:
+            let (pops, pushes) = stack(&b[at], env)?
+            height = below(&top, height, pops)? + pushes
+    if frames.len() == 1: .Some(found) else: .None
+
+# The height after `n` operands go: an unreachable label's stack is
+# polymorphic. `.None` where valid code cannot be.
+fn below(top: &Height, height: usize, n: usize) -> usize?:
+    if height >= top.base + n:
+        .Some(height - n)
+    else if top.unreachable:
+        .Some(top.base)
+    else:
+        .None
+
+fn enter(frames: &mut List[Height], depth: u32) -> void:
+    n := frames.len()
+    if usize(depth) < n:
+        frames[n - 1 - usize(depth)].incoming = true
+
+# Whether the `br depth` at `at` only passes `end`s that nothing else enters.
+# Only a straight-line block with work before its jump is shortened:
+# rejoining control at a delimiter can change live ranges across both
+# incoming paths without saving any work on either.
+fn passes_ends(
+    b: &List[Ins],
+    frames: &List[Height],
+    at: usize,
+    depth: usize,
+    height: usize,
+) -> bool:
+    n := frames.len()
+    if depth == 0 || depth >= n:
+        return false
+    if at > 0:
+        before := code(&b[at - 1])
+        if before == op.END || before == op.BLOCK || before == op.ELSE || before == op.BR_IF:
+            return false
+    for up in 0..=depth:
+        frame := &frames[n - 1 - up]
+        if (
+            code_at(b, at + 1 + up) != op.END
+            || frame.opener != op.BLOCK
+            || frame.results != 0
+            || frame.base != height
+            || frame.unreachable
+            || frame.incoming
+        ):
+            return false
+    true
+
+fn clean(f: &mut Func, env: &Env, last: bool) -> bool:
+    let changed = false
+    match falls_through(f, env, last):
+        .Some(found) =>
+            if !found.is_empty():
+                let mut gone: List[bool] = List::filled(f.body.len(), false)
+                for at in &found:
+                    gone[*at] = true
+                drop_rows(f, &gone)
+                changed = true
+        .None => pass
+    s := structure(f)
+    if !s.valid:
+        return changed
+    # The void blocks no branch names, and that hold no direct
+    # stack-polymorphic instruction, by opener.
+    b := &f.body
+    let mut idle: List[bool] = List::filled(b.len(), false)
+    for at in 0..b.len():
+        idle[at] = void_block(b, at) && !s.targeted[at]
+    for at in 0..b.len():
+        if leaves(code(&b[at])) && s.arm[at] != FUNC:
+            idle[s.arm[at]] = false
+    if !idle.contains(&true):
+        return changed
+    # How many labels are open around each kept label, the function first.
+    let mut kept: List[u32] = [0]
+    let count: u32 = 0
+    let mut origins = remap(f)
+    body := take_body(f)
+    let mut made: List[Ins] = List::with_capacity(body.len())
+    for at in 0..body.len():
+        c := code(&body[at])
+        if opens(c):
+            if !idle[at]:
+                count += 1
+            kept.push(count)
+        else if c == op.END:
+            _ := kept.pop()
+            if !idle[s.opener[at]]:
+                count -= 1
+        if (opens(c) || c == op.END) && idle[s.opener[at]]:
+            continue
+        made.push(relabel(f, body[at], fn(d): count - kept[kept.len() - 1 - usize(d)]))
+        origins.copy(at, at + 1)
+    f.body = made
+    origins.finish(f)
+    true
+
+## As in Binaryen `RemoveUnusedBrs`, redirects edges through a void
+## continuation whose only action is a branch. Normal fallthrough keeps the
+## tail. A tail reachable only through the old label is erased when doing so
+## exposes no operands at its parent's `end`.
+##
+## Consecutive opener runs after distinct `end`s are disjoint. Each route goes
+## to an ancestor, so one pass in opener order resolves the chains. Cost:
+## linear in instructions and table entries.
+fn thread_jumps(f: &mut Func) -> bool:
+    n := f.body.len()
+    let any = false
+    for i in 1..n:
+        if code(&f.body[i - 1]) == op.END:
+            any = any || void_block(&f.body, i) || code(&f.body[i]) == op.BR
+    if !any:
+        return false
+    b := &f.body
+    let mut names = structure(f)
+    # Where the edges to each label go instead, or [`FUNC`] for a label that
+    # keeps its edges.
+    let mut route: List[u32] = List::filled(n, NONE)
+    let mut removed: List[(usize, usize)] = []
+    for i in 0..n:
+        c := code(&b[i])
+        # An explicit transfer on both arms has no fallthrough to shorten.
+        # Keep both targets ordered: Cranelift can otherwise initialize a
+        # join's payload on the common path.
+        if (
+            (
+                (c == op.BR_IF && leaves(code_at(b, i + 1)))
+                || (c == op.BR && i > 0 && code(&b[i - 1]) == op.BR_IF)
+            )
+            && usize(names.of[i]) < n
+        ):
+            route[names.of[i]] = FUNC
+        if c != op.END || names.opener[i] == FUNC:
+            continue
+        open := usize(names.opener[i])
+        if route[open] == FUNC:
+            route[open] = NONE
+            continue
+        if !void_block(b, open):
+            continue
+        let j = i + 1
+        while void_block(b, j):
+            j += 1
+        if code_at(b, j) != op.BR:
+            continue
+        target := names.of[j]
+        if (target != FUNC && usize(target) >= open) || takes_values(f, target):
+            continue
+        if names.arm[open] == FUNC:
+            continue
+        parent := usize(names.opener[names.arm[open]])
+        if (
+            !void_block(b, parent)
+            || code(&b[i - 1]) != op.BR
+            || arg(&b[i - 1]) != 1
+            || (j == i + 1 && open != parent + 1)
+        ):
+            continue
+        # Skip one `end` per wrapper, preserving the parent's `end`.
+        last := j + (j - i)
+        let ends = last < n
+        for k in j + 1..=last:
+            ends = ends && code_at(b, k) == op.END
+        if !ends:
+            continue
+        route[open] = target
+        removed.push((i + 1, last))
+    if removed.is_empty():
+        return false
+    for i in 0..n:
+        next := route[i]
+        if usize(next) < i && route[next] != NONE:
+            route[i] = route[next]
+    for i in 0..n:
+        c := code(&b[i])
+        if c == op.BR || c == op.BR_IF:
+            names.of[i] = follow(&route, names.of[i])
+    for t in 0..names.tables.len():
+        names.tables[t]._1 = follow(&route, names.tables[t]._1)
+        for k in 0..names.tables[t]._0.len():
+            names.tables[t]._0[k] = follow(&route, names.tables[t]._0[k])
+    let mut made = out(f, 0)
+    body := take_body(f)
+    let at: usize = 0
+    for (first, last) in &removed:
+        made.copy(&body, &names, at, first)
+        at = last
+    made.copy(&body, &names, at, n)
+    made.settle(f, n)
+    true
+
+# Where edges to label `x` go now.
+fn follow(route: &List[u32], x: u32) -> u32:
+    if usize(x) < route.len() && route[x] != NONE: route[x] else: x
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        _ := run(&mut f, &Env { arity: [.Some((1, 0))] })
+        text(&f)
+
+    it("a block no branch names goes, and depths follow"):
+        assert_equal(
+            ran(1, 0, "Block; Block; get 0; BrIf 1; get 0; call 0; End; End"),
+            "Block; get 0; BrIf 0; get 0; call 0; End",
+        )
+
+    it("a branch to the next end goes"):
+        assert_equal(ran(1, 0, "Block; get 0; call 0; Br 0; End"), "get 0; call 0")
+
+    it("a loop's header is not its end"):
+        assert_equal(
+            ran(1, 0, "Loop; get 0; call 0; get 0; BrIf 0; End"),
+            "Loop; get 0; call 0; get 0; BrIf 0; End",
+        )

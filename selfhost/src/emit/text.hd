@@ -1,5 +1,4 @@
-## Strings: a port of `crates/hd_wasm/src/emit/text.rs` and of the chains of
-## string tests in `emit/int_switch.rs`. A string is a view, its bytes'
+## Strings, and the chains of string tests. A string is a view, its bytes'
 ## address and length; a slice is a new view of the same bytes, and every
 ## empty string is the one static empty value.
 ##
@@ -22,6 +21,7 @@ use pkg.emit.cell
 use pkg.emit.facts.whole_local
 use pkg.emit.own.{PART_OPERAND, take}
 use pkg.emit.place.flat_of
+use pkg.emit.susp
 use pkg.emit.sym.Helper
 use pkg.emit.value.{From, push_value}
 use pkg.tir.body.{BARE_LOCAL, Body, PlaceRoot, Proj, READ_MOVE, is_const}
@@ -37,7 +37,7 @@ let INLINE_BYTES: usize = 16
 
 ## What is known of the strings of the function being emitted.
 pub struct Texts:
-    ## The constant each value stands for (`Em::scalar_constant`).
+    ## The constant each value stands for.
     origins: Map[u32, u32?] = {}
     ## Each comparison that shares its loads with others, by the first of
     ## them, and the locals that hold the first one's.
@@ -52,9 +52,9 @@ impl Texts:
 
 # Concatenation.
 
-## Value `i`, a concatenation or an interpolation of `parts`
-## (`Em::concat`): one part is itself, `x = x + y` appends to `x`'s own
-## buffer, and more are copied into one new buffer.
+## Value `i`, a concatenation or an interpolation of `parts`: one part is
+## itself, `x = x + y` appends to `x`'s own buffer, and more are copied into
+## one new buffer.
 pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     if parts.is_empty():
         em.code.addr(EMPTY_STRING)
@@ -72,7 +72,10 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
                 em.code.helper(Helper.StrAppend)
                 return em.store(i)
             .None => pass
-        let moved: List[u32]? = if take(em, left, i): .Some([]) else: appended_local(em, i, left)?
+        let moved: (*List[u32])? = if take(em, left, i):
+            .Some(box([]))
+        else:
+            appended_local(em, i, left)?
         match &moved:
             .Some(ls) =>
                 for r in [left, right]:
@@ -81,7 +84,7 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
                 em.code.helper(Helper.StrAppend)
                 # The helper took the old count: the store that follows
                 # must find none.
-                for l in ls:
+                for l in &*ls:
                     em.code.zero(*l)
                 return em.store(i)
             .None => pass
@@ -143,9 +146,9 @@ fn place_words(b: &Body, i: u32) -> List[u32]?:
     .Some(p.words().unwrap_or([w]))
 
 ## The values given to the append helper when `left` reads the reference's
-## place that the store of `i` writes, whose count then moves there
-## (`Em::appended_place`): only across reads and arithmetic, since a call
-## or a write could replace what the place holds.
+## place that the store of `i` writes, whose count then moves there: only
+## across reads and arithmetic, since a call or a write could replace what the
+## place holds.
 fn appended_place(em: &mut Em, i: u32, left: u32, right: u32) -> Result[List[u32]?, string]:
     if left == NONE || is_const(left):
         return .Ok(.None)
@@ -181,10 +184,15 @@ fn appended_place(em: &mut Em, i: u32, left: u32, right: u32) -> Result[List[u32
         em.comp(right, k)?
         em.code.set(l)
         suffix.push(l)
-    own.release_value(em, left)?
+    match own.operation_reason(em, i, tag.RELEASE, PART_OPERAND, 0):
+        .Some(why) =>
+            was := own.because(em, why)
+            own.release_value(em, left)?
+            own.again(em, was)
+        .None => own.release_value(em, left)?
     let .Some(m) = em.link.cx.mem(u32(STRING)) else:
         return .Err("a type with no layout")
-    # The value there, and zeros in its place (`rt::ref_take`).
+    # The value there, and zeros in its place.
     let mut ls = [for l in &m.leaves => em.code.local(l.val)]
     for k in 0..ls.len():
         em.code.get(at)
@@ -247,9 +255,8 @@ fn between(em: &Em, read: u32, i: u32, store: u32, root: &PlaceRoot) -> bool:
             return false
     true
 
-## The locals of `x` in `x = x + right`, whose count the append helper
-## takes (`Em::appended_local`).
-fn appended_local(em: &mut Em, i: u32, left: u32) -> Result[List[u32]?, string]:
+## The locals of `x` in `x = x + right`, whose count the append helper takes.
+fn appended_local(em: &mut Em, i: u32, left: u32) -> Result[(*List[u32])?, string]:
     b := em.b
     store := em.consumer(i)
     if left == NONE || is_const(left) || store == NONE:
@@ -264,7 +271,7 @@ fn appended_local(em: &mut Em, i: u32, left: u32) -> Result[List[u32]?, string]:
 # Bytes and slices.
 
 ## Value `i`, the byte of `text` at `index`, which is tested against the
-## length when `checked` (`Em::str_at`).
+## length when `checked`.
 pub fn at(em: &mut Em, i: u32, text: u32, index: u32, checked: bool) -> Result[void, string]:
     ix := em.code.local(em.code.ptr())
     em.comp(index, 0)?
@@ -280,8 +287,8 @@ pub fn at(em: &mut Em, i: u32, text: u32, index: u32, checked: bool) -> Result[v
     em.code.put(mem(op.I32_LOAD8_U, 0, 0, HEAP))
     em.store(i)
 
-## Value `i`, the view of `args[0]`'s bytes from `args[1]` to `args[2]`:
-## the empty value when it has none (`Em::str_slice`).
+## Value `i`, the view of `args[0]`'s bytes from `args[1]` to `args[2]`: the
+## empty value when it has none.
 pub fn slice(em: &mut Em, i: u32, args: &List[u32], checked: bool) -> Result[void, string]:
     text := args[0]
     lo := em.code.local(em.code.ptr())
@@ -312,8 +319,8 @@ pub fn slice(em: &mut Em, i: u32, args: &List[u32], checked: bool) -> Result[voi
     em.code.addr_op(op.I32_SUB, op.I64_SUB)
     em.store(i)
 
-## Value `i`, `.Some` of the `char` whose scalar is `point`, or `.None`
-## for a number that is no scalar (`Em::char_from_scalar`).
+## Value `i`, `.Some` of the `char` whose scalar is `point`, or `.None` for a
+## number that is no scalar.
 pub fn char_from_scalar(em: &mut Em, i: u32, point: u32) -> Result[void, string]:
     p := em.code.local(I32)
     ok := em.code.local(I32)
@@ -330,12 +337,12 @@ pub fn char_from_scalar(em: &mut Em, i: u32, point: u32) -> Result[void, string]
     em.code.op(op.I32_AND)
     em.code.set(ok)
     flat := flat_of(em, em.ty_of(i))?
-    some := making(&flat, 1)
-    none := making(&flat, 0)
+    some := making(flat, 1)
+    none := making(flat, 0)
     from := From.Locals([p])
     for c in 0..flat.mem.leaves.len():
-        push_value(em, &flat, &some, c, &from)?
-        push_value(em, &flat, &none, c, &from)?
+        push_value(em, flat, &some, c, &from)?
+        push_value(em, flat, &none, c, &from)?
         em.code.get(ok)
         em.code.op(op.SELECT)
     em.store(i)
@@ -352,9 +359,9 @@ pub fn equal(em: &mut Em, i: u32, args: &List[u32]) -> Result[void, string]:
         em.store(i)?
     .Ok(())
 
-## The constant `r` stands for through identity coercions, newtype wraps
-## and newtype field reads (`Em::scalar_constant`). Every value on the way
-## is remembered, so each is walked once a function.
+## The constant `r` stands for through identity coercions, newtype wraps and
+## newtype field reads. Every value on the way is remembered, so each is
+## walked once a function.
 fn constant(em: &mut Em, r: u32) -> u32?:
     b := em.b
     let mut way: List[u32] = []
@@ -371,12 +378,13 @@ fn constant(em: &mut Em, r: u32) -> u32?:
             .None => pass
         way.push(at)
         em.texts.walked += 1
+        em.steps += 1
         k := usize(at)
         t := b.tags[k]
         if t == tag.COERCE && b.coercion(k) == tag.C_IDENTITY:
             at = b.a[k]
         else if t == tag.NEW_STRUCT && em.link.cx.newtype(b.ty[k]).is_some():
-            at = b.record(b.b[k]).first().unwrap_or(NONE)
+            at = b.record_first(b.b[k]).unwrap_or(NONE)
         else if t == tag.READ:
             at = newtype_read(em, k)
         else:
@@ -402,17 +410,16 @@ fn short(em: &mut Em, r: u32) -> List[u8]?:
     let (t, bits) = em.b.const_of(c)?
     if t != u32(STRING):
         return .None
-    bytes := em.b.strings.get(usize(bits))?.to_utf8()
-    if bytes.len() > INLINE_BYTES: .None else: .Some(bytes)
+    text := em.b.strings.get(usize(bits))?
+    if text.len() > INLINE_BYTES: .None else: .Some(text.to_utf8())
 
 fn drop_both(em: &mut Em) -> void:
     for _ in 0..4:
         em.code.op(op.DROP)
 
-## `i`, `left == right`, when one is a short literal
-## (`Em::short_literal_eq`); false, with nothing written, when neither is.
-## No load reads outside the view: on another length it reads the literal's
-## own bytes.
+## `i`, `left == right`, when one is a short literal; false, with nothing
+## written, when neither is. No load reads outside the view: on another length
+## it reads the literal's own bytes.
 fn equal_short(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
     let of_right = true
     bytes := match short(em, right):
@@ -506,12 +513,14 @@ fn equal_short(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, strin
 
 # Chains of tests of one string.
 
-## `If` `i` as a test of a string against a short literal, whose size is
-## its bits (`Em::text_test`).
+## `If` `i` as a test of a string against a short literal, whose size is its
+## bits.
 fn text_test(em: &mut Em, i: u32) -> Test?:
     b := em.b
     cmp := b.a[usize(i)]
     if b.tags[usize(i)] != tag.IF || cmp == NONE || is_const(cmp):
+        return .None
+    if susp.range(em, i).is_some():
         return .None
     if b.tags[usize(cmp)] != tag.INTRINSIC || b.a[usize(cmp)] != tag.I_STR_EQ:
         return .None
@@ -527,16 +536,16 @@ fn text_test(em: &mut Em, i: u32) -> Test?:
     let (t, slot) = b.const_of(k)?
     if t != u32(STRING):
         return .None
-    size := b.strings.get(usize(slot))?.to_utf8().len()
+    size := b.strings.get(usize(slot))?.len()
     if size == 0 || size > INLINE_BYTES:
         return .None
     .Some(Test { place: read_words(&*b, x), x, cmp, bits: u64(size) })
 
 ## Whether item `pos` of block items `items` tests a string; when it is the
 ## first of a chain of tests, finds the comparisons of the chain that may
-## share their loads (`Em::text_chain`). Nothing but the next test's own
-## read and comparison may run between two, on a way that enters an `else`
-## or follows a `then` that leaves.
+## share their loads. Nothing but the next test's own read and comparison may
+## run between two, on a way that enters an `else` or follows a `then` that
+## leaves.
 pub fn test_chain(em: &mut Em, items: &List[u32], pos: usize) -> bool:
     i := items[pos]
     let .Some(head) = text_test(em, i) else:
@@ -557,6 +566,7 @@ pub fn test_chain(em: &mut Em, items: &List[u32], pos: usize) -> bool:
     let at = pos + 1
     while true:
         em.texts.walked += 1
+        em.steps += 1
         let (then, other) = arms(&*(em.b), cur)
         if other != NONE:
             if !plain(em, other):

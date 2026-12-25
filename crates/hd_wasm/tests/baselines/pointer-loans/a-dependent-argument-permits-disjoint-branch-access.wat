@@ -9,8 +9,8 @@
   (import "fixture" "impl Slots.at" (func $"impl Slots.at" (param i32 i32) (result i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -158,15 +158,11 @@
               i32.eq
               local.set $self.end
               local.get $t2
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start
-              local.get $self.start
-              i32.load8_u $heap
-              local.set $t1
-              local.get $self.start
+              local.get $t2
               local.get $self.end
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t2
               i32.load8_u $heap offset=9
               local.set $self.end
@@ -437,7 +433,7 @@
               end
     ;; 26 |     for round in 0..4:
               local.get $self.inclusive
-              call $rt:release_ref'1
+              call $rt:release_ref
               i32.const 0
               local.set $self.inclusive
               i32.const 0
@@ -457,11 +453,11 @@
       i32.const 0
       local.set $t2
       local.get $p
-      call $rt:release_ref'2
+      call $rt:release_known
       i32.const 0
       local.set $p
       local.get $other
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
     i32.const 24
@@ -476,8 +472,8 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
@@ -734,7 +730,7 @@
             i32.ge_u
             if
               local.get $value
-              call $rt:release_ref'1
+              call $rt:release_ref
             end
             local.get $alias
             if
@@ -744,7 +740,7 @@
               i32.load $heap
               if
                 local.get $alias
-                call $rt:release_ref'2
+                call $rt:release_known
               end
             end
             br 1
@@ -761,7 +757,7 @@
       i32.load $heap
       if
         local.get $p
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
   )

@@ -27,7 +27,7 @@ impl SourceSet for Input {
             static EMPTY: std::sync::OnceLock<Arc<hd_project::file_skim::FileSkim>> =
                 std::sync::OnceLock::new();
             Some(Arc::clone(EMPTY.get_or_init(|| {
-                Arc::new(hd_project::file_skim::FileSkim::of(""))
+                Arc::new(hd_project::file_skim::FileSkim::empty())
             })))
         } else {
             hd_testkit::std_library().precomputed_skim(path)

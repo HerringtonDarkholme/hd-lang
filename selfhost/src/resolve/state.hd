@@ -377,7 +377,13 @@ impl Unit:
             _ => pass
         for unit in &units:
             match self.store.units.get_mut(unit):
-                .Some(i) => out.extend(i.inherent_of(head, self.names))
+                .Some(i) =>
+                    # A finished interface holds the module lowered over it too.
+                    out.extend(
+                        [for it in i.inherent_of(head, self.names) if !self.own.contains_key(
+                            &it.def,
+                        ) => it],
+                    )
                 .None => pass
         out
 

@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*Item]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]" (param i32 i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -147,7 +147,7 @@
       i32.or
       if
         local.get $t4
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -166,7 +166,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -268,7 +268,7 @@
       i32.or
       if
         local.get $t4
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end

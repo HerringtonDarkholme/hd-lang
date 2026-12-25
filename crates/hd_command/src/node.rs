@@ -395,7 +395,8 @@ impl Scratch {
         if !wasm.is_empty()
             && let Some(artifacts) = hd_driver::host_artifacts(wasm).map_err(str::to_owned)?
         {
-            std::fs::write(s.0.join("main.host.mjs"), artifacts.javascript)
+            let glue = crate::host_text::javascript(&artifacts)?;
+            std::fs::write(s.0.join("main.host.mjs"), glue)
                 .map_err(|e| format!("{}: {e}", s.0.display()))?;
         }
         Ok(s)
@@ -1070,6 +1071,7 @@ fn grants_json(g: &Grants) -> String {
 /// nothing it compiles can go on, and it is no compiler bug to report.
 pub(crate) fn exit_unusable(why: &str) {
     let _ = crate::fail(why);
+    crate::selfhost::finish();
     std::process::exit(crate::HD_FAILURE.into());
 }
 

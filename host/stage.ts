@@ -22,6 +22,8 @@ export interface StageCaller {
   ask?(request: Uint8Array): Uint8Array;
   /** The key of the instance's hash maps. */
   hashSeed(): bigint;
+  /** Whether the paths it names are those of Windows. */
+  windowsPaths?: boolean;
 }
 
 type Memory = WebAssembly.Memory;
@@ -110,6 +112,7 @@ export function runStage(module: WebAssembly.Module, caller: StageCaller): void 
   const imports: WebAssembly.Imports = {
     "hd:rt": {
       hash_seed: () => caller.hashSeed(),
+      path_is_windows: () => Number(caller.windowsPaths ?? false),
       // The report follows on standard error, until the trap.
       panic: () => {
         reported += "panic: ";

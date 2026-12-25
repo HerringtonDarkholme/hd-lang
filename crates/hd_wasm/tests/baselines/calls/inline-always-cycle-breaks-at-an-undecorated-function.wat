@@ -11,7 +11,6 @@
       i32.const 1
       i32.sub
       return_call $ordinary
-      local.set $t0
     end
     local.get $t0
   )

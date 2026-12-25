@@ -1,4 +1,4 @@
-## A function as Wasm bytes (`module.rs`, the encoder at the link's end).
+## A function as Wasm bytes, the last step of a link.
 ##
 ## Cost: linear in the function's instructions.
 use pkg.emit.op
@@ -84,7 +84,8 @@ fn memory_arg(out: &mut List[u8], o: &Op) -> void:
         leb(out, memory)
     leb(out, o.a)
 
-fn instruction(out: &mut List[u8], f: &Func, o: &Op) -> void:
+## Appends instruction `o` of `f`.
+pub fn instruction(out: &mut List[u8], f: &Func, o: &Op) -> void:
     opcode(out, OPCODES[usize(o.code)])
     c := o.code
     if c == op.BLOCK || c == op.LOOP || c == op.IF:
@@ -138,31 +139,37 @@ fn instruction(out: &mut List[u8], f: &Func, o: &Op) -> void:
 fn at(table: &List[u32], id: u32) -> u64:
     u64(table[usize(id & ~LOCAL)])
 
-fn static_const(out: &mut List[u8], f: &Func, x: u64) -> void:
-    if f.memory64:
+## Appends the constant of address `x`, below 4 GiB.
+pub fn address_const(out: &mut List[u8], memory64: bool, x: u64) -> void:
+    if memory64:
         opcode(out, 0x42)
         sleb(out, x)
     else:
         opcode(out, 0x41)
         sleb(out, if x >> 31 == 1: x | 0xFFFF_FFFF_0000_0000 else: x)
 
-fn i32_const(out: &mut List[u8], x: u64) -> void:
+## Appends the `i32` constant whose bits are `x`.
+pub fn i32_const(out: &mut List[u8], x: u64) -> void:
     opcode(out, 0x41)
     sleb(out, if x >> 31 == 1: x | 0xFFFF_FFFF_0000_0000 else: x)
 
-## The function's entry in the code section, without its length: its locals,
-## a run a class, and its instructions.
-pub fn body(f: &Func, p: &Placed) -> List[u8]:
-    let mut out: List[u8] = []
+## Appends the locals of `f`, a run a class, as its code begins.
+pub fn locals(out: &mut List[u8], f: &Func) -> void:
     let mut runs: List[(u32, u8)] = []
     for v in &f.locals:
         match runs.last_mut():
             .Some(run) if run._1 == *v => run._0 += 1
             _ => runs.push((1, *v))
-    leb(&mut out, u64(runs.len()))
+    leb(out, u64(runs.len()))
     for (n, v) in &runs:
-        leb(&mut out, u64(n))
+        leb(out, u64(n))
         out.push(class(v))
+
+## The function's entry in the code section, without its length: its locals,
+## a run a class, and its instructions.
+pub fn body(f: &Func, p: &Placed) -> List[u8]:
+    let mut out: List[u8] = []
+    locals(&mut out, f)
     for ins in &f.body:
         match ins:
             .Op(o) => instruction(&mut out, f, &o)
@@ -187,7 +194,7 @@ pub fn body(f: &Func, p: &Placed) -> List[u8]:
             .Descriptor(to, _) => i32_const(&mut out, at(&p.slots, to))
             # A note to the link.
             .DrainGlue(_) => pass
-            .Static(d) => static_const(&mut out, f, address(p, d.data, d.offset))
+            .Static(d) => address_const(&mut out, f.memory64, address(p, d.data, d.offset))
             .Static64(d) =>
                 low := address(p, d._0.data, d._0.offset)
                 high := address(p, d._1.data, d._1.offset)
@@ -196,7 +203,7 @@ pub fn body(f: &Func, p: &Placed) -> List[u8]:
             .VTable(k) =>
                 own := k & u64(LOCAL) != 0
                 k := usize(k & ~u64(LOCAL))
-                static_const(&mut out, f, u64(if own: p.objects[k] else: p.vtables[k]))
+                address_const(&mut out, f.memory64, u64(if own: p.objects[k] else: p.vtables[k]))
     opcode(&mut out, 0x0B)
     out
 

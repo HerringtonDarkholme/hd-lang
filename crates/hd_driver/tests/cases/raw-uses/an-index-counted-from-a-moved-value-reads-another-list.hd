@@ -1,0 +1,80 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# expected: every build verifies; an element at an index counted from `r` is no use of `r.k`, which moved out before
+use std.console.println
+
+struct Kit:
+    names: List[string]
+    size: usize
+
+struct Ready:
+    n: usize
+    k: Kit
+    refs: List[string]
+
+fn kept(r: &Ready) -> usize:
+    let mut n = r.n
+    for x in &r.refs:
+        if x == "a":
+            n += 1
+    n
+
+struct Row:
+    a: List[u32]
+    b: string
+
+struct Out:
+    ty: List[Row]
+    names: List[string]
+
+fn store(marks: &mut List[u32], r: Ready) -> usize:
+    keep := kept(&r)
+    k := r.k
+    root := marks.len() + keep - 3
+    marks[root] = 7
+    k.size + k.names.len()
+
+fn change(out: &mut Out, r: Ready) -> usize:
+    root := kept(&r)
+    k := r.k
+    row := &mut out.ty[root]
+    row.a.push(3)
+    row.b = "new"
+    k.size + row.a.len() + k.names.len()
+
+fn look(out: &Out, r: Ready) -> usize:
+    root := kept(&r)
+    k := r.k
+    name := out.names.get(root).unwrap_or("none")
+    row := &out.ty[root]
+    name.len() + k.size + k.names.len() + row.a.len() + row.b.len()
+
+fn pick[T](xs: &List[T], at: usize) -> &T:
+    &xs[at]
+
+fn borrow(out: &Out, r: Ready) -> usize:
+    root := kept(&r)
+    k := r.k
+    row := pick(&out.ty, root)
+    k.size + k.names.len() + row.a.len() + row.b.len()
+
+fn reorder(out: &mut Out, r: Ready) -> usize:
+    root := kept(&r)
+    k := r.k
+    out.ty.swap(root, 0)
+    let mut sum = 0
+    for row in out.ty.iter().skip(root):
+        sum += row.a.len() + k.size
+    out.ty.insert(root, Row { a: k.names.map(fn(s): u32(s.len())), b: "i" })
+    sum
+
+pub fn main() -> void $ Console:
+    row := fn(n: u32): Row { a: [n], b: "r" }
+    let mut out = Out { ty: [row(1), row(2), row(3), row(4)], names: ["x", "yy", "zzz"] }
+    let mut marks: List[u32] = [1, 2, 3]
+    ready := fn(): Ready { n: 1, k: Kit { names: ["q"], size: 4 }, refs: ["a", "b"] }
+    println("${store(&mut marks, ready())} ${marks[2]}")
+    println(change(&mut out, ready()))
+    println(look(&out, ready()))
+    println(borrow(&out, ready()))
+    println(reorder(&mut out, ready()))

@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Forest]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Forest]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Forest]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Wrap[Wrap[i32]]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Wrap[Wrap[i32]]]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[Wrap[Wrap[i32]]]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[Wrap[Wrap[i32]]]" (param i32 i32)))
   (import "fixture" "impl[T] T?.is_none[Link]" (func $"impl[T] T?.is_none[Link]" (param i32) (result i32)))
@@ -169,7 +169,7 @@
       call $seven
       local.set $t1
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t1
     ;; 21 |     let wrapped: List[Wrap[Wrap[i32]]] = [Wrap(Wrap(5))]
@@ -258,7 +258,7 @@
         i32.load $heap
         local.set $maybe
         local.get $maybe
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $maybe

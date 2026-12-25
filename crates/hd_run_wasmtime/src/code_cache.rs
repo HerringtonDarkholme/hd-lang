@@ -513,7 +513,13 @@ pub(crate) fn compile_module(
     with_compiler_pool(jobs, || wasmtime::Module::new(engine, wasm))
 }
 
-pub(crate) fn with_compiler_pool<T: Send>(
+/// Runs `compile` on a pool of its own, of `jobs` workers.
+///
+/// A worker of another pool that waits for this one would run that pool's
+/// other tasks meanwhile, on top of the locks its caller holds: the map that
+/// parses files compiles the parser's image under one, which the next file
+/// waits for. So a worker's call waits on a thread that is in no pool.
+pub fn with_compiler_pool<T: Send>(
     jobs: usize,
     compile: impl FnOnce() -> wasmtime::Result<T> + Send,
 ) -> wasmtime::Result<T> {
@@ -521,17 +527,25 @@ pub(crate) fn with_compiler_pool<T: Send>(
         return compile();
     }
     let session = SESSION.with_borrow(Clone::clone);
-    rayon::ThreadPoolBuilder::new()
-        .num_threads(jobs)
-        .thread_name(|i| format!("hd-cranelift-{i}"))
-        .build_scoped(
-            |thread| {
-                let _scope = SessionScope::enter(session.clone());
-                thread.run();
-            },
-            |pool| pool.install(compile),
-        )
-        .map_err(wasmtime::Error::new)?
+    let run = || {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(jobs)
+            .thread_name(|i| format!("hd-cranelift-{i}"))
+            .build_scoped(
+                |thread| {
+                    let _scope = SessionScope::enter(session.clone());
+                    thread.run();
+                },
+                |pool| pool.install(compile),
+            )
+            .map_err(wasmtime::Error::new)?
+    };
+    if rayon::current_thread_index().is_none() {
+        return run();
+    }
+    // cost: one thread per module compiled, beside the pool's `jobs`.
+    std::thread::scope(|scope| scope.spawn(run).join())
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 /// Cranelift's view of the pack: the function store wasmtime calls while

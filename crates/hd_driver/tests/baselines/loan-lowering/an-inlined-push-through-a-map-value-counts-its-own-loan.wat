@@ -5,7 +5,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "release_value[Map[u32, *mut List[u32]]]" (func $"release_value[Map[u32, *mut List[u32]]]" (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]" (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
@@ -383,7 +383,7 @@
       i32.load $heap
       if
         local.get $t3
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     ;; 13 |     push_one(&children)
@@ -467,7 +467,7 @@
       i32.load $heap
       if
         local.get $children
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )

@@ -268,6 +268,12 @@ impl conformance::Record for Record {
 }
 
 fn main() {
+    // The process cases run this executable with `--help` as their child.
+    // Without an answer of its own, each child would judge the suite again.
+    if std::env::args().skip(1).any(|arg| arg == "--help") {
+        println!("Judges the ported stages named by HD_SELFHOST with the conformance suite.");
+        return;
+    }
     if std::env::var_os("HD_SELFHOST").is_none_or(|stages| stages.is_empty()) {
         println!("no HD_SELFHOST: nothing to judge");
         return;

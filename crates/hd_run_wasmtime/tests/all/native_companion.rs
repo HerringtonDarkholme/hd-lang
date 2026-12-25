@@ -602,10 +602,10 @@ fn handles_contract() -> Contract {
 }
 
 fn snapshot(name: &str, contract: &Contract) {
-    let text = hd_host_abi::native_rust::generate(contract).unwrap();
+    let text = hd_testkit::native_companion(&contract.encode()).unwrap();
     assert_eq!(
         text,
-        hd_host_abi::native_rust::generate(contract).unwrap(),
+        hd_testkit::native_companion(&contract.encode()).unwrap(),
         "two generations of one contract differ"
     );
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -650,18 +650,18 @@ fn the_companion_of_a_recursive_group_is_its_snapshot() {
 #[test]
 fn a_module_without_package_host_traits_has_no_companion() {
     assert_eq!(
-        hd_host_abi::native_rust::generate(&Contract::default()).unwrap(),
+        hd_testkit::native_companion(&Contract::default().encode()).unwrap(),
         ""
     );
     let mut bad = surface_contract();
     bad.interfaces[0].methods[0].params = vec![field("value", Value::Ref(9))];
-    assert!(hd_host_abi::native_rust::generate(&bad).is_err());
+    assert!(hd_testkit::native_companion(&bad.encode()).is_err());
     // A trait path's last segment names the Rust trait.
     let mut nameless = surface_contract();
     nameless.interfaces[0].identity.trait_path = "surface.".into();
     assert_eq!(
-        hd_host_abi::native_rust::generate(&nameless),
-        Err("package host trait path ends in an empty segment")
+        hd_testkit::native_companion(&nameless.encode()),
+        Err("package host trait path ends in an empty segment".to_owned())
     );
 }
 

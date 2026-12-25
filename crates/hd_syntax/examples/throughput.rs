@@ -4,7 +4,7 @@ use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use hd_syntax::{lex, parse, skim};
+use hd_testkit::{lex, parse};
 
 fn files(root: &Path, output: &mut Vec<PathBuf>) {
     for entry in
@@ -54,14 +54,6 @@ fn main() {
         },
         bytes,
     );
-    let skim_mbps = measure(
-        || {
-            for source in &sources {
-                black_box(skim(black_box(source)));
-            }
-        },
-        bytes,
-    );
     let parse_mbps = measure(
         || {
             for source in &sources {
@@ -70,7 +62,5 @@ fn main() {
         },
         bytes,
     );
-    println!(
-        "lib/std: {bytes} bytes; lex {lex_mbps:.1} MB/s; skim {skim_mbps:.1} MB/s; parse {parse_mbps:.1} MB/s"
-    );
+    println!("lib/std: {bytes} bytes; lex {lex_mbps:.1} MB/s; parse {parse_mbps:.1} MB/s");
 }

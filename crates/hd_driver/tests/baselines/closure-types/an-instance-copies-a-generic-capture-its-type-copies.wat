@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "invoke[both#closure2]" (func $"invoke[both#closure2]" (param i32) (result i32)))
   (import "fixture" "invoke[both#closure1]" (func $"invoke[both#closure1]" (param i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -52,7 +52,7 @@
       i32.or
       if
         local.get $held
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     ;; 31 |     copied := fn() -> i32: last.number()
@@ -80,7 +80,7 @@
       i32.or
       if
         local.get $other
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     ;; 29 |     shared := fn() -> i32: held.number()
@@ -99,7 +99,7 @@
       i32.or
       if
         local.get $seed
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     i32.add

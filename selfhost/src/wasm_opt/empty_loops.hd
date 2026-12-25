@@ -1,0 +1,136 @@
+## Deletes finite induction loops whose counter nothing observes: `loop;
+## local.get i; N; i < N; i32.eqz; br_if 1; i += 1; br 0; end`, where both
+## reads of `i` are the loop's own. A strict comparison followed by a unit
+## increment reaches its bound without wrapping, signed or not; a larger step,
+## an inclusive comparison or another backedge has no such proof. `br_if 1`
+## must land where the deleted loop would fall through: label 1 is a `block` or
+## an `if` of no result, which ends right after the loop. This is the local
+## form of LLVM `LoopDeletion`'s finite, side-effect-free loop rule.
+##
+## Cost: O(instructions + locals): a candidate stops at its first control
+## instruction, so nested loops never read an enclosing body again.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.facts
+use pkg.wasm_opt.ins.{
+    arg,
+    code,
+    code_at,
+    counts,
+    drop_rows,
+    is_void,
+    number_const,
+    opens,
+    static_const,
+    word,
+}
+
+pub fn run(f: &mut Func) -> bool:
+    let mut found: List[(u32, usize, usize)] = []
+    let mut open: List[usize] = []
+    for at in 0..f.body.len():
+        c := code(&f.body[at])
+        if c == op.LOOP && is_void(&f.body[at]) && leaves_to_end(&f.body, open.last()):
+            match candidate(&f.body, at):
+                .Some((counter, end)) => found.push((counter, at, end))
+                .None => pass
+        if opens(c):
+            open.push(at)
+        else if c == op.END:
+            _ := open.pop()
+    if found.is_empty():
+        return false
+    let (reads, _) = counts(f)
+    let mut gone: List[bool] = List::filled(f.body.len(), false)
+    let any = false
+    for (counter, at, end) in &found:
+        # Both reads are this loop's, so its last value is unobserved, also
+        # through an enclosing loop's backedge.
+        if reads[counter] == 2:
+            any = true
+            for k in at..end:
+                gone[k] = true
+    if any:
+        drop_rows(f, &gone)
+    any
+
+# Whether a branch to the construct opened at `around` gives no value and goes
+# on at its `end`.
+fn leaves_to_end(b: &List[Ins], around: usize?) -> bool:
+    match around:
+        .Some(o) => code(&b[o]) != op.LOOP && is_void(&b[o])
+        .None => false
+
+# The counter of the loop at `at`, and the position past its `end`, which is
+# the `end` of the construct around it.
+fn candidate(b: &List[Ins], at: usize) -> (u32, usize)?:
+    if code_at(b, at + 1) != op.LOCAL_GET:
+        return .None
+    counter := arg(&b[at + 1])
+    let end = at + 2
+    # The bound: a local or constant, loaded through held storage. An emitted
+    # load is in bounds, and nothing in the loop writes.
+    bound := code_at(b, end)
+    if bound == op.LOCAL_GET:
+        if arg(&b[end]) == counter:
+            return .None
+    else if !number_const(bound) && !static_const(bound):
+        return .None
+    end += 1
+    while end < b.len() && (code(&b[end]) == op.I32_LOAD || code(&b[end]) == op.I64_LOAD):
+        end += 1
+    less := code_at(b, end)
+    wide := less == op.I64_LT_U || less == op.I64_LT_S
+    if !wide && less != op.I32_LT_U && less != op.I32_LT_S:
+        return .None
+    tail := [
+        op.I32_EQZ,
+        op.BR_IF,
+        op.LOCAL_GET,
+        if wide: op.I64_CONST else: op.I32_CONST,
+        if wide: op.I64_ADD else: op.I32_ADD,
+        op.LOCAL_SET,
+        op.BR,
+        op.END,
+        op.END,
+    ]
+    for k in 0..tail.len():
+        if code_at(b, end + 1 + k) != tail[k]:
+            return .None
+    fits := (
+        arg(&b[end + 2]) == 1
+        && arg(&b[end + 3]) == counter
+        && word(&b[end + 4]) == 1
+        && arg(&b[end + 6]) == counter
+        && arg(&b[end + 7]) == 0
+    )
+    if fits: .Some((counter, end + 9)) else: .None
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(body: string) -> string:
+        let mut f = case(1, 2, body)
+        _ := run(&mut f)
+        text(&f)
+
+    fn counted(less: string, step: usize) -> string:
+        "Block; Loop; get 1; get 0; $less; I32Eqz; BrIf 1; get 1; i32 $step; I32Add; set 1; Br 0; End; End"
+
+    it("a counted loop with an unread counter goes"):
+        assert_equal(ran(counted("I32LtU", 1)), "Block; End")
+        assert_equal(ran(counted("I32LtS", 1)), "Block; End")
+
+    it("a loop that may not end, or whose counter is read, stays"):
+        for body in [
+            counted("I32LeU", 1),
+            counted("I32LtU", 2),
+            "${counted("I32LtU", 1)}; get 1; Drop",
+            counted("I32LtU", 1).replace("get 0", "get 1"),
+            # The branch out skips code after the loop, starts an enclosing
+            # loop again, or returns.
+            counted("I32LtU", 1).replace("End; End", "End; Unreachable; End"),
+            counted("I32LtU", 1).replace("Block", "Loop"),
+            counted("I32LtU", 1).replace("Block; ", "").replace("End; End", "End"),
+        ]:
+            assert_equal(ran(body), body)

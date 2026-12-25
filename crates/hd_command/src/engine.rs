@@ -1015,21 +1015,28 @@ pub(crate) const STAGE_ENGINE: EngineKind = if STAGES_ON_NODE {
     EngineKind::Wasmtime
 };
 
-/// The runner of the ported stages' programs, each its image's path. `dir`
-/// is where the Node host's modules may be written.
+/// The runner of the ported stages' programs. The Node host's modules go
+/// where images go, and `unusable` hears why there is no Node to run
+/// them on, or no image of one.
 pub(crate) fn stage_runner(
-    stages: &[(hd_stages::Program, &Path)],
-    dir: &Path,
+    images: Vec<(hd_stages::Program, crate::selfhost::Image)>,
+    unusable: fn(&str),
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     if STAGES_ON_NODE {
+        let mut files = Vec::new();
+        for (program, image) in &images {
+            files.push((*program, image.file()?));
+        }
+        let stages: Vec<_> = files.iter().map(|(p, file)| (*p, &**file)).collect();
+        let host = crate::selfhost::keep(hd_stages::node::keep_host)?;
         return Ok(std::sync::Arc::new(hd_stages::node::NodeStages::new(
-            stages,
-            dir,
+            &stages,
+            &host,
             crate::node::node_program(),
-            crate::node::exit_unusable,
+            unusable,
         )));
     }
-    wasmtime::stage_runner(stages)
+    Ok(wasmtime::stage_runner(images, unusable))
 }
 
 /// The key of what makes a stage's image from its Wasm.
@@ -1037,7 +1044,7 @@ pub(crate) fn stage_image_key() -> Result<hd_base::Hash128, String> {
     if STAGES_ON_NODE {
         return Ok(hd_base::hash128(b"stage-wasm-v1"));
     }
-    native_key(false)
+    wasmtime::stage_key()
 }
 
 /// The image of a stage's module, of key `key`. cost: one native compile,
@@ -1046,7 +1053,7 @@ pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>,
     if STAGES_ON_NODE {
         return Ok(wasm.to_vec());
     }
-    precompile(wasm).and_then(|native| hd_run::artifact::encode(native, wasm, key))
+    wasmtime::precompile_stage(wasm).and_then(|native| hd_run::artifact::encode(native, wasm, key))
 }
 
 /// Whether `path`, which its key names, is the whole image of `key`. A

@@ -655,8 +655,9 @@ fn cache_shape_skips_only_the_stores_folded_directories() {
 }
 
 /// Eight `hd check`s of one package at once, twice, leave the files one
-/// check leaves alone (#2842): one pack, each shard's log and lock, and
-/// the run files. Each entry is published once; the runs that met share
+/// check leaves alone (#2842): each shard's log and lock, the run files
+/// and the package stage's image, with every entry in one pack, where one
+/// check has a pack for each answer of that stage and one for its build. Each entry is published once; the runs that met share
 /// one pack each, which the last to leave merges, and it removes the
 /// claim files, `waits` and `group`. A stall, which a loaded machine may
 /// cause, adds its log and nothing else. Runs that meet append more index
@@ -702,7 +703,9 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
     if stalls(&cache).is_some() {
         files.retain(|name| !name.ends_with("stalls"));
     }
-    assert_eq!(files, shape(&alone));
+    let mut want = shape(&alone);
+    want.dedup_by(|a, b| a == b && a.starts_with("obj/pack-v3/*."));
+    assert_eq!(files, want);
 }
 
 /// A hundred edits keep the cache under its cap (#2842). Each edit
@@ -714,6 +717,9 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
 fn a_hundred_edits_keep_the_cache_under_its_cap() {
     let pkg = package("growth");
     let cache = pkg.cache();
+    // The cap is the compiled entries' (`cli.cache.obj.cap`). The parser's
+    // image, one file beside them, is none.
+    let obj = cache.join("obj");
     // Every step multiplies by the edit number, so each edit changes every
     // function's entry.
     let tax = |edit: usize| GROWTH_TAX.replace("x * 1000", &format!("x * {edit}"));
@@ -721,7 +727,7 @@ fn a_hundred_edits_keep_the_cache_under_its_cap() {
         std::fs::write(pkg.join("src/tax.hd"), tax(edit)).expect("write");
         let r = hd(&pkg, &cache, cap, &["check"]);
         assert_eq!(r.code, Some(0), "{}", r.err);
-        tree(&cache)
+        tree(&obj)
     };
     let first = check(0, None);
     let grown = check(1, None) - first;
@@ -737,11 +743,25 @@ fn a_hundred_edits_keep_the_cache_under_its_cap() {
     let cap: u64 = cap.parse().expect("cap");
     assert!(most <= cap, "{most} bytes over the cap {cap}");
     assert!(
-        DiskStore::new(cache.join("obj"))
-            .last_collection_cap()
-            .is_none(),
+        DiskStore::new(obj).last_collection_cap().is_none(),
         "no check asked for a collection"
     );
+}
+
+/// `hd clean --cache` takes a cache that commands filled: a check leaves the
+/// image of the parser there, and `hd doc --std` its pages
+/// (`cli.clean.cache.owned-entries`).
+#[test]
+fn clean_takes_a_cache_that_commands_filled() {
+    let pkg = package("clean-filled");
+    let cache = pkg.cache();
+    let checked = hd(&pkg, &cache, None, &["check"]);
+    assert_eq!(checked.code, Some(0), "{}", checked.err);
+    assert!(cache.join("native/stages").is_dir());
+    std::fs::create_dir(cache.join("doc")).expect("pages");
+    let cleaned = hd(&pkg, &cache, None, &["clean", "--cache"]);
+    assert_eq!(cleaned.code, Some(0), "{}", cleaned.err);
+    assert_eq!(std::fs::read_dir(&cache).expect("cache").count(), 0);
 }
 
 /// The bytes of every file under `dir`.
@@ -838,9 +858,16 @@ fn rejected_type_checks_then_warm_checks_release_claims_across_processes() {
 /// Exercise claim liveness across actual cold, warm and repaired commands.
 /// Diagnostics themselves remain covered by the included CLI fixtures.
 fn rejected_checks(label: &str, files: &[(&str, &str)], good: &str, errors: u64) {
+    // The parser and the reporter are made here, outside the deadline, which
+    // is for the waits between processes.
+    let images = scratch(&format!("rejected-{label}-images"));
+    std::fs::write(images.join("bad.hd"), "let").unwrap();
+    let made = crate::hd_cached(&images, &images.join("cache"), &["check", "bad.hd"]);
+    assert_eq!(made.status.code(), Some(101));
     for round in 0..8 {
         let dir = scratch(&format!("rejected-{label}-claim-{round}"));
         let cache = dir.join("cache");
+        crate::shared_images(&cache);
         std::fs::write(dir.join("hd.toml"), "[package]\nname = \"rejectclaim\"\n").unwrap();
         std::fs::create_dir(dir.join("src")).unwrap();
         for &(name, source) in files {

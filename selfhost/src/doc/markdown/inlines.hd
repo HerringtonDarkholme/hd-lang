@@ -1,0 +1,676 @@
+## The inline spans of a paragraph's, a heading's or a table cell's text:
+## CommonMark 0.31.2 (6) and GitHub's strikethrough (6.5). The method is the
+## appendix's "Phase 2": delimiter runs and brackets wait on two stacks for
+## what closes them.
+##
+## Cost: linear in the text, but for the table of delimiters that no opener
+## answers, which is the appendix's `openers_bottom`. Each search that can
+## fail (for a code span's end, a comment's, a destination's `)`) is made
+## once for the text, not at each place that could start one.
+use pkg.doc.markdown.blocks.Content
+use pkg.doc.markdown.event.{Event, Spanned, Tag}
+use pkg.doc.markdown.punctuation.is_punctuation
+use pkg.doc.markdown.scan.{
+    References,
+    at,
+    destination,
+    gap,
+    is_digit,
+    is_letter,
+    is_punct,
+    is_space,
+    label,
+    normal,
+    starts,
+    tag,
+    text_of,
+    title,
+}
+
+# A span that a token starts or ends: its bytes of the text.
+struct Mark:
+    tag: Tag
+    lo: usize
+    hi: usize
+
+# One piece of the text in order. `event` is what it shows, none for the
+# brackets of a link and for a run whose characters all make spans.
+struct Token:
+    event: Event?
+    lo: usize
+    hi: usize
+    opens: List[Mark] = []
+    closes: List[Mark] = []
+
+# A run of `*`, `_` or `~`, in the list of those that wait.
+struct Run:
+    token: usize
+    mark: u8
+    # How many characters it had, and how many are left.
+    whole: usize
+    left: usize
+    # Its first character still left.
+    lo: usize
+    opens: bool
+    closes: bool
+    before: usize? = .None
+    after: usize? = .None
+
+struct Bracket:
+    token: usize
+    lo: usize
+    image: bool
+    # The last run that waited when it came.
+    run: usize?
+
+# Where the `(` of one stretch without white space close.
+struct Parens:
+    lo: usize = 0
+    hi: usize = 0
+    close: Map[usize, usize] = {}
+    # The last `(` with no `)`.
+    open: usize? = .None
+
+struct Scan:
+    b: *List[u8]
+    references: *mut References
+    links: *Map[string, (string, string)]
+    strike: bool
+    i: usize = 0
+    # Where the text not yet in a token starts.
+    from: usize = 0
+    tokens: List[Token] = []
+    runs: List[Run] = []
+    head: usize? = .None
+    tail: usize? = .None
+    brackets: List[Bracket] = []
+    # The brackets below this, but for an image's, are inside or before a
+    # link and cannot open another.
+    floor: usize = 0
+    # The last run of each number of backticks up to `ticked`.
+    ticks: Map[usize, usize] = {}
+    ticked: usize = 0
+    # The ends of raw HTML that the rest of the text does not have.
+    missing: List[string] = []
+    parens: Parens = Parens {}
+    # The bytes and runs read by the searches, for the tests.
+    work: usize = 0
+
+## Adds the events of `text` to `out`, past its first `skip` bytes.
+pub fn inlines(
+    text: Content,
+    skip: usize,
+    references: *mut References,
+    links: *Map[string, (string, string)],
+    strike: bool,
+    out: &mut List[Spanned],
+) -> void:
+    b := box(text.bytes.clone())
+    let mut scan = Scan { b, references, links, strike, i: skip, from: skip }
+    scan.all()
+    scan.close_runs(.None)
+    for token in &scan.tokens:
+        for m in &token.closes:
+            out.push(at_source(&text, .End(m.tag.clone()), m.lo, m.hi))
+        match &token.event:
+            .Some(event) => out.push(at_source(&text, event.clone(), token.lo, token.hi))
+            .None => pass
+        # The last pair a run opened is the outermost.
+        for k in 0..token.opens.len():
+            m := &token.opens[token.opens.len() - 1 - k]
+            out.push(at_source(&text, .Start(m.tag.clone()), m.lo, m.hi))
+
+fn at_source(text: &Content, event: Event, lo: usize, hi: usize) -> Spanned:
+    # The end is past a byte of the text, whose place the end's is not when
+    # the next is on another line.
+    end := if hi > lo: text.source(hi - 1) + 1 else: text.source(lo)
+    Spanned { event, lo: text.source(lo), hi: end }
+
+impl Scan:
+    # Reads the whole text into tokens.
+    fn all(&mut self) -> void:
+        while self.i < self.b.len():
+            c := self.b[self.i]
+            if c == 0x5C:
+                self.escape()
+            else if c == 0x60:
+                self.code()
+            else if c == 0x26:
+                match self.references.read(self.b, self.i):
+                    .Some((text, next)) => _ := self.put(.Some(.Text(text)), next)
+                    .None => self.i += 1
+            else if c == 0x3C:
+                self.angle()
+            else if c == 0x0A:
+                self.line_end()
+            else if c == 0x2A || c == 0x5F || (c == 0x7E && self.strike):
+                self.run(c)
+            else if c == 0x5B:
+                self.bracket(false)
+            else if c == 0x21 && at(self.b, self.i + 1) == 0x5B:
+                self.bracket(true)
+            else if c == 0x5D:
+                self.close()
+            else:
+                self.i += 1
+        self.flush(self.i)
+
+    # Makes a token of the text before `to` that is in none.
+    fn flush(&mut self, to: usize) -> void:
+        if to > self.from:
+            text := text_of(self.b, self.from, to)
+            self.tokens.push(Token { event: .Some(.Text(text)), lo: self.from, hi: to })
+        self.from = to
+
+    # Adds a token for the bytes from here to `next`, and goes there.
+    fn put(&mut self, event: Event?, next: usize) -> usize:
+        self.flush(self.i)
+        self.tokens.push(Token { event, lo: self.i, hi: next })
+        self.i = next
+        self.from = next
+        self.tokens.len() - 1
+
+    fn escape(&mut self) -> void:
+        c := at(self.b, self.i + 1)
+        if c == 0x0A:
+            _ := self.put(.Some(.HardBreak), self.i + 2)
+        else if is_punct(c):
+            _ := self.put(.Some(.Text(text_of(self.b, self.i + 1, self.i + 2))), self.i + 2)
+        else:
+            self.i += 1
+
+    # A line's end, without the spaces before it: two make a hard break.
+    fn line_end(&mut self) -> void:
+        let end = self.i
+        while end > self.from && self.b[end - 1] == 0x20:
+            end -= 1
+        hard := self.i - end >= 2
+        self.flush(end)
+        next := self.i + 1
+        self.i = end
+        _ := self.put(.Some(if hard: .HardBreak else: .SoftBreak), next)
+
+    # A code span (6.1), or the backticks themselves.
+    fn code(&mut self) -> void:
+        let open = self.i
+        while at(self.b, open) == 0x60:
+            open += 1
+        width := open - self.i
+        let .Some(close) = self.closing_ticks(open, width) else:
+            self.i = open
+            return
+        text := text_of(self.b, open, close).replace("\n", " ")
+        let mut shown = text
+        if (
+            text.len() > 1
+            && text.starts_with(" ")
+            && text.ends_with(" ")
+            && text.trim_matches(" ") != ""
+        ):
+            shown = text.slice(1, text.len() - 1)
+        _ := self.put(.Some(.Code(shown)), close + width)
+
+    # Where the next run of `width` backticks from `open` starts.
+    fn closing_ticks(&mut self, open: usize, width: usize) -> usize?:
+        match self.ticks.get(&width):
+            .Some(last) if *last >= open => pass
+            _ =>
+                if self.ticked >= self.b.len():
+                    return .None
+        # The runs from here to the closing one, or all those not yet seen.
+        let k = open
+        while k < self.b.len():
+            self.work += 1
+            if self.b[k] != 0x60:
+                k += 1
+                continue
+            from := k
+            while at(self.b, k) == 0x60:
+                k += 1
+            if k > self.ticked:
+                self.ticks[k - from] = from
+                self.ticked = k
+            if k - from == width:
+                return .Some(from)
+        self.ticked = self.b.len()
+        .None
+
+    # An autolink (6.5), raw HTML (6.6), or a `<`.
+    fn angle(&mut self) -> void:
+        match autolink(self.b, self.i):
+            .Some((next, mail)) =>
+                text := text_of(self.b, self.i + 1, next - 1)
+                target := if mail: "mailto:$text" else: text
+                link := Tag.Link(target, "")
+                let (lo, hi) = (self.i, next - 1)
+                open := self.put(.None, lo + 1)
+                self.tokens[open].opens.push(Mark { tag: link.clone(), lo, hi: next })
+                _ := self.put(.Some(.Text(text)), hi)
+                close := self.put(.None, next)
+                self.tokens[close].closes.push(Mark { tag: link, lo: hi, hi: next })
+                return
+            .None => pass
+        match self.raw():
+            .Some(next) => _ := self.put(.Some(.Html(text_of(self.b, self.i, next))), next)
+            .None => self.i += 1
+
+    fn raw(&mut self) -> usize?:
+        b := self.b
+        i := self.i
+        match tag(b, i):
+            .Some(next) => return .Some(next)
+            .None => pass
+        if starts(b, i, "<!--"):
+            # `<!-->` and `<!--->` are whole.
+            if starts(b, i + 4, ">"):
+                return .Some(i + 5)
+            if starts(b, i + 4, "->"):
+                return .Some(i + 6)
+            return self.ending(i + 4, "-->")
+        if starts(b, i, "<?"):
+            return self.ending(i + 2, "?>")
+        if starts(b, i, "<![CDATA["):
+            return self.ending(i + 9, "]]>")
+        if starts(b, i, "<!") && is_letter(at(b, i + 2)):
+            return self.ending(i + 3, ">")
+        .None
+
+    # Past the first `end` from `i`.
+    fn ending(&mut self, i: usize, end: string) -> usize?:
+        if self.missing.contains(&end):
+            return .None
+        for k in i..self.b.len():
+            self.work += 1
+            if starts(self.b, k, end):
+                return .Some(k + end.len())
+        self.missing.push(end)
+        .None
+
+    # A run of delimiters (6.2), which may open spans, close them, or both.
+    fn run(&mut self, mark: u8) -> void:
+        lo := self.i
+        let hi = lo
+        while at(self.b, hi) == mark:
+            hi += 1
+        whole := hi - lo
+        if mark == 0x7E && whole > 2:
+            self.i = hi
+            return
+        before := char_before(self.b, lo)
+        after := char_at(self.b, hi)
+        let (space_before, punct_before) = (before.is_whitespace(), is_punctuation(before))
+        let (space_after, punct_after) = (after.is_whitespace(), is_punctuation(after))
+        left := !space_after && (!punct_after || space_before || punct_before)
+        right := !space_before && (!punct_before || space_after || punct_after)
+        # `_` does nothing inside a word.
+        # Two tildes strike what they are around, a mark in a word too.
+        wide := mark == 0x7E && whole == 2
+        opens := (wide && !space_after) || left && (mark != 0x5F || !right || punct_before)
+        closes := (wide && !space_before) || right && (mark != 0x5F || !left || punct_after)
+        token := self.put(.None, hi)
+        id := self.runs.len()
+        self.runs.push(
+            Run { token, mark, whole, left: whole, lo, opens, closes, before: self.tail },
+        )
+        match self.tail:
+            .Some(t) => self.runs[t].after = .Some(id)
+            .None => self.head = .Some(id)
+        self.tail = .Some(id)
+
+    fn bracket(&mut self, image: bool) -> void:
+        lo := self.i
+        next := if image: lo + 2 else: lo + 1
+        token := self.put(.Some(.Text(text_of(self.b, lo, next))), next)
+        self.brackets.push(Bracket { token, lo, image, run: self.tail })
+
+    # A `]`, which ends a link or an image when what is after it says where
+    # it goes (6.3), or when the text in it is a label.
+    fn close(&mut self) -> void:
+        let .Some(open) = self.brackets.pop() else:
+            self.i += 1
+            return
+        active := open.image || self.brackets.len() >= self.floor
+        if self.floor > self.brackets.len():
+            self.floor = self.brackets.len()
+        if !active:
+            self.i += 1
+            return
+        let .Some((target, about, next)) = self.goal(&open) else:
+            self.i += 1
+            return
+        made := if open.image: Tag.Image(target, about) else: Tag.Link(target, about)
+        lo := self.i
+        token := self.put(.None, next)
+        self.close_runs(open.run)
+        self.tokens[open.token].event = .None
+        self.tokens[open.token].opens.push(Mark { tag: made.clone(), lo: open.lo, hi: next })
+        self.tokens[token].closes.push(Mark { tag: made, lo, hi: next })
+        # No link holds another.
+        if !open.image:
+            self.floor = self.brackets.len()
+
+    # Where the link that ends at the `]` here goes, its title, and past it.
+    fn goal(&mut self, open: &Bracket) -> (string, string, usize)?:
+        b := self.b
+        after := self.i + 1
+        if at(b, after) == 0x28:
+            match self.inline_goal(after + 1):
+                .Some(found) => return .Some(found)
+                .None => pass
+        if self.links.is_empty():
+            return .None
+        let from = if open.image: open.lo + 1 else: open.lo
+        let to = after
+        let next = after
+        match label(b, after):
+            .Some(past) => (from, to, next) = (after, past, past)
+            .None =>
+                # `[text][]` and `[text]` name their own text.
+                if label(b, from) != .Some(after):
+                    return .None
+                if starts(b, after, "[]"):
+                    next = after + 2
+        let (target, about) = self.links.get(&normal(text_of(b, from + 1, to - 1)))?
+        .Some((target.clone(), about.clone(), next))
+
+    # The destination and title in parentheses, whose `(` is before `i`.
+    fn inline_goal(&mut self, i: usize) -> (string, string, usize)?:
+        b := self.b
+        start := gap(b, i)
+        let (lo, hi, next) = (start, start, start)
+        if at(b, start) == 0x3C:
+            (lo, hi, next) = destination(b, start)?
+        else:
+            hi = self.bare(start)?
+            next = hi
+        let end = gap(b, next)
+        let mut about = ""
+        if end > next:
+            match title(b, end):
+                .Some((a, z, past)) =>
+                    about = self.references.unescape(b, a, z)
+                    end = gap(b, past)
+                .None => pass
+        if at(b, end) != 0x29:
+            return .None
+        .Some((self.references.unescape(b, lo, hi), about, end + 1))
+
+    # The end of a destination without `<` at `i`, whose `(` are all closed.
+    fn bare(&mut self, i: usize) -> usize?:
+        b := self.b
+        # The `(` of the link itself is in the stretch when nothing is
+        # between them.
+        own := if b[i - 1] == 0x28: i - 1 else: i
+        if own < self.parens.lo || own >= self.parens.hi:
+            self.parens = parens(b, own)
+            self.work += self.parens.hi - own
+        if own < i:
+            match self.parens.close.get(&own):
+                .Some(close) => return .Some(*close)
+                .None => pass
+        match self.parens.open:
+            .Some(last) if last >= i => .None
+            _ => .Some(self.parens.hi)
+
+    # Makes spans of the runs that wait past `bottom`, and forgets them.
+    fn close_runs(&mut self, bottom: usize?) -> void:
+        let mut closer = match bottom:
+            .Some(id) => self.runs[id].after
+            .None => self.head
+        # For each kind of closer, the last run that no earlier one opens.
+        let mut floors: Map[usize, usize?] = {}
+        while true:
+            let .Some(c) = closer else:
+                break
+            if !self.runs[c].closes:
+                closer = self.runs[c].after
+                continue
+            key := kind_of(&self.runs[c])
+            stop := floors.get(&key).copied().unwrap_or(bottom)
+            let opener = self.runs[c].before
+            let found: usize? = .None
+            while opener != stop && opener != bottom:
+                let .Some(o) = opener else:
+                    break
+                self.work += 1
+                if pairs(&self.runs[o], &self.runs[c]):
+                    found = .Some(o)
+                    break
+                opener = self.runs[o].before
+            match found:
+                .Some(o) =>
+                    self.span(o, c)
+                    # The runs between them can close nothing outside.
+                    self.drop_between(.Some(o), .Some(c))
+                    if self.runs[o].left == 0:
+                        self.drop(o)
+                    if self.runs[c].left == 0:
+                        closer = self.runs[c].after
+                        self.drop(c)
+                .None =>
+                    floors[key] = self.runs[c].before
+                    closer = self.runs[c].after
+                    if !self.runs[c].opens:
+                        self.drop(c)
+        self.drop_between(bottom, .None)
+
+    # Takes the runs after `from` and before `to` out of those that wait.
+    fn drop_between(&mut self, from: usize?, to: usize?) -> void:
+        let next = match from:
+            .Some(id) => self.runs[id].after
+            .None => self.head
+        while next != to:
+            let .Some(id) = next else:
+                return
+            next = self.runs[id].after
+            self.drop(id)
+
+    # Takes run `id` out of those that wait. The characters it has left are
+    # text.
+    fn drop(&mut self, id: usize) -> void:
+        let (before, after) = (self.runs[id].before, self.runs[id].after)
+        match before:
+            .Some(k) => self.runs[k].after = after
+            .None => self.head = after
+        match after:
+            .Some(k) => self.runs[k].before = before
+            .None => self.tail = before
+        run := &self.runs[id]
+        self.write(run.token, run.lo, run.left)
+
+    # A span from the end of run `o` to the start of run `c`.
+    fn span(&mut self, o: usize, c: usize) -> void:
+        strike := self.runs[c].mark == 0x7E
+        strong := !strike && self.runs[o].left >= 2 && self.runs[c].left >= 2
+        width := if strike: self.runs[c].left else if strong: 2 else: 1
+        made := if strike: Tag.Strikethrough else if strong: Tag.Strong else: Tag.Emphasis
+        self.runs[o].left -= width
+        self.runs[c].left -= width
+        lo := self.runs[o].lo + self.runs[o].left
+        end := self.runs[c].lo
+        self.runs[c].lo += width
+        opened := &mut self.tokens[self.runs[o].token]
+        opened.opens.push(Mark { tag: made.clone(), lo, hi: end + width })
+        closed := &mut self.tokens[self.runs[c].token]
+        closed.closes.push(Mark { tag: made, lo: end, hi: end + width })
+
+    # Shows the `count` bytes at `lo` as token `token`'s text.
+    fn write(&mut self, token: usize, lo: usize, count: usize) -> void:
+        if count > 0:
+            self.tokens[token].event = .Some(.Text(text_of(self.b, lo, lo + count)))
+            self.tokens[token].lo = lo
+            self.tokens[token].hi = lo + count
+
+# Whether `o` opens what `c` closes. When one of the two could do both, the
+# lengths may not add to a multiple of 3 unless each is one (6.2, rule 9).
+fn pairs(o: &Run, c: &Run) -> bool:
+    if o.mark != c.mark || !o.opens:
+        return false
+    if c.mark == 0x7E:
+        return o.left == c.left
+    !((o.closes || c.opens) && c.whole % 3 != 0 && (o.whole + c.whole) % 3 == 0)
+
+# The closers that no opener tells apart.
+fn kind_of(c: &Run) -> usize:
+    if c.mark == 0x7E:
+        return 12 + c.left
+    (if c.mark == 0x2A: 0 else: 6) + (if c.opens: 3 else: 0) + c.whole % 3
+
+# Where each `(` from `lo` to the next white space is closed.
+fn parens(b: &List[u8], lo: usize) -> Parens:
+    let mut out = Parens { lo }
+    let mut waiting: List[usize] = []
+    let k = lo
+    while k < b.len() && b[k] > 0x20 && b[k] != 0x7F:
+        if b[k] == 0x5C && is_punct(at(b, k + 1)):
+            k += 1
+        else if b[k] == 0x28:
+            waiting.push(k)
+        else if b[k] == 0x29:
+            match waiting.pop():
+                .Some(open) => out.close[open] = k
+                .None => break
+        k += 1
+    out.hi = k
+    if !waiting.is_empty():
+        out.open = .Some(waiting[waiting.len() - 1])
+    out
+
+# An autolink at the `<` at `i`: past its `>`, and whether it is an address
+# of mail.
+fn autolink(b: &List[u8], i: usize) -> (usize, bool)?:
+    let k = i + 1
+    if !is_letter(at(b, k)) && !is_mail(at(b, k)):
+        return .None
+    while (
+        is_letter(at(b, k))
+        || is_digit(at(b, k))
+        || at(b, k) == 0x2B
+        || at(b, k) == 0x2D
+        || at(b, k) == 0x2E
+    ):
+        k += 1
+    if at(b, k) == 0x3A && is_letter(b[i + 1]) && k - i > 2 && k - i < 34:
+        while k < b.len() && b[k] > 0x20 && b[k] != 0x3C && b[k] != 0x3E:
+            k += 1
+        return if at(b, k) == 0x3E: .Some((k + 1, false)) else: .None
+    while is_mail(at(b, k)):
+        k += 1
+    if at(b, k) != 0x40:
+        return .None
+    # Labels of at most 63 letters, digits and inner hyphens.
+    while true:
+        k += 1
+        from := k
+        while is_letter(at(b, k)) || is_digit(at(b, k)) || at(b, k) == 0x2D:
+            k += 1
+        if k == from || k - from > 63 || b[from] == 0x2D || b[k - 1] == 0x2D:
+            return .None
+        if at(b, k) != 0x2E:
+            return if at(b, k) == 0x3E: .Some((k + 1, true)) else: .None
+    .None
+
+# Whether the name before a mail address's `@` holds `c`.
+fn is_mail(c: u8) -> bool:
+    if is_letter(c) || is_digit(c):
+        return true
+    for ok in ".!#$%&'*+/=?^_`{|}~-".bytes():
+        if ok == c:
+            return true
+    false
+
+# The character at `i`, a line's end past the last.
+fn char_at(b: &List[u8], i: usize) -> char:
+    if i >= b.len():
+        return '\n'
+    let end = i + 1
+    while at(b, end) & 0xC0 == 0x80:
+        end += 1
+    text_of(b, i, end).chars().next().unwrap_or('\n')
+
+# The character that ends at `i`, a line's end before the first.
+fn char_before(b: &List[u8], i: usize) -> char:
+    if i == 0:
+        return '\n'
+    let from = i - 1
+    while from > 0 && b[from] & 0xC0 == 0x80:
+        from -= 1
+    text_of(b, from, i).chars().next().unwrap_or('\n')
+
+tests:
+    # The inline events of `text`, each as a short word.
+    fn shape(text: string) -> string:
+        let mut out: List[Spanned] = []
+        let mut links: Map[string, (string, string)] = {}
+        links["REF"] = ("to", "")
+        inlines(Content.of(text), 0, box(References.new()), box(links), true, &mut out)
+        let mut shown = ""
+        for e in &out:
+            shown += match &e.event:
+                .Start(tag) => "<${word(tag)}>"
+                .End(tag) => "</${word(tag)}>"
+                .Text(text) => text.clone()
+                .Code(text) => "`$text`"
+                .Html(text) => "{$text}"
+                .SoftBreak => "/"
+                .HardBreak => "//"
+                .Rule => "?"
+        shown
+
+    fn word(tag: &Tag) -> string:
+        match tag:
+            .Emphasis => "em"
+            .Strong => "b"
+            .Strikethrough => "del"
+            .Link(target, title) => "a $target$title"
+            .Image(target, title) => "img $target$title"
+            _ => "?"
+
+    it("pairs delimiter runs"):
+        assert_equal(shape("*a **b** c*"), "<em>a <b>b</b> c</em>")
+        assert_equal(shape("***a** b*"), "<em><b>a</b> b</em>")
+        assert_equal(shape("*a _b* c_"), "<em>a _b</em> c_")
+        assert_equal(shape("a_b_c 2 * 3 * 4"), "a_b_c 2 * 3 * 4")
+        assert_equal(shape("*foo**bar*"), "<em>foo**bar</em>")
+        assert_equal(shape("~a~ ~~b~~ ~c~~ ~~~d~~~"), "<del>a</del> <del>b</del> ~c~~ ~~~d~~~")
+        assert_equal(shape("—*a*—"), "—<em>a</em>—")
+
+    it("reads links, images and references"):
+        assert_equal(
+            shape("[a](b 'c') [ref] [x][Ref] [no]"),
+            "<a bc>a</a bc> <a to>ref</a to> <a to>x</a to> [no]",
+        )
+        assert_equal(shape("[a [b](c) d](e)"), "[a <a c>b</a c> d](e)")
+        assert_equal(shape("![a [b](c)](d)"), "<img d>a <a c>b</a c></img d>")
+        assert_equal(
+            shape("[a](b(c)d) [a](b(c) [a](<b c>)"),
+            "<a b(c)d>a</a b(c)d> [a](b(c) <a b c>a</a b c>",
+        )
+        assert_equal(
+            shape("<http://a.b?c> <a@b.c> <a b>"),
+            "<a http://a.b?c>http://a.b?c</a http://a.b?c> <a mailto:a@b.c>a@b.c</a mailto:a@b.c> {<a b>}",
+        )
+
+    it("reads code, breaks and what a backslash escapes"):
+        assert_equal(shape("`` a`b `` `c"), "`a`b` `c")
+        assert_equal(shape("a  \nb\\\nc \nd"), "a//b//c/d")
+        assert_equal(shape("\\*a\\* &amp; `&amp;`"), "*a* & `&amp;`")
+        assert_equal(shape("<!-- *a* --> <?b?> <!-- c"), "{<!-- *a* -->} {<?b?>} <!-- c")
+
+    it("looks once for what the text does not have"):
+        # Each would be a search to the end of the text from every start.
+        work := fn(part: string, n: usize) -> usize:
+            b := box(part.repeat(n).to_utf8())
+            let mut scan = Scan {
+                b,
+                references: box(References.new()),
+                links: box({}),
+                strike: true,
+            }
+            scan.all()
+            scan.close_runs(.None)
+            scan.work
+        for part in ["[a](b", "<!-- ", "<?", "`a``b", "*a _b ", "a**b", "![a](", "c* "]:
+            small := work(part, 100)
+            large := work(part, 1000)
+            assert(large <= 11 * small + 100, reason="$part: $small then $large")

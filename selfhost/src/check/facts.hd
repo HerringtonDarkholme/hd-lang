@@ -128,6 +128,8 @@ pub fn checker(
         # No block of a decorator is the body's own.
         fn_body: usize(NONE),
         node: to.node,
+        at: to.node,
+        stmt_at: to.node,
         self_ty: .None,
         gn: generic_scope(m, &outer, &[], to.owner, generics),
         fuel: fuel(BODY_FUEL),
