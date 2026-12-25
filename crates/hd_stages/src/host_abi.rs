@@ -113,7 +113,7 @@ mod tests {
             &mut self,
             job: Vec<u8>,
             mut given: Given,
-            _: &mut dyn FnMut(&str) -> Vec<u8>,
+            _: &mut dyn FnMut(&[u8]) -> Vec<u8>,
         ) -> Result<Given, String> {
             if let Given::Unit(columns) = &mut given
                 && job[0] != 3

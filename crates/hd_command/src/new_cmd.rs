@@ -9,8 +9,7 @@ use std::io::{BufRead as _, IsTerminal as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-use hd_deps::target::TargetForm;
-
+use crate::template_links::{TemplateLink, TemplateLinks};
 use crate::{disk, fail};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -222,55 +221,27 @@ fn template(
     word: &str,
     name: &str,
 ) -> Result<(Files, crate::template_links::Plan, String), String> {
-    let target = hd_deps::target::parse_target(word)?;
-    let TargetForm::Host(host) = target.form else {
-        return Err(format!(
-            "the template `{word}` is a local path; a template is a repository, named as OWNER/REPO[/DIR], a host path, or a repository URL"
-        ));
-    };
-    let query = hd_deps::query::parse_query(target.query.as_deref())?;
-    crate::dep_cmd::remote!(remote);
-    let hint = |f| crate::dep_cmd::offline_hint(f, &query, word).1;
-    let version = remote.resolve(&host, &query).map_err(hint)?.version;
-    let (entry, links) = remote.template_entry(&host, &version).map_err(hint)?;
-    let shown = format!("{}@{version}", host.path);
-    let read = |path: &str| {
-        let full = entry.dir.join(path);
-        std::fs::read(&full).map_err(|e| format!("{}: {e}", full.display()))
-    };
-    let paths = hd_deps::sum::tree_files(&entry.dir)
-        .map_err(|e| format!("{}: {e}", entry.dir.display()))?;
-    let mut files = Vec::with_capacity(paths.len());
-    for path in paths {
-        let mut content = read(&path)?;
-        if path == "hd.toml" {
-            content = named_manifest(content, name, &shown)?;
-        }
+    let template = hd_deps::Remote::new(crate::cache_root()).template(word, name)?;
+    let mut files = Vec::with_capacity(template.files.len());
+    for path in template.files {
+        let content = if path == "hd.toml" {
+            template.manifest.clone().into_bytes()
+        } else {
+            let full = template.directory.join(&path);
+            std::fs::read(&full).map_err(|e| format!("{}: {e}", full.display()))?
+        };
         files.push((path, content));
     }
+    let links = TemplateLinks {
+        links: template
+            .links
+            .into_iter()
+            .map(|(path, target)| TemplateLink { path, target })
+            .collect(),
+        nested_packages: template.nested_packages,
+    };
     let links = crate::template_links::Plan::new(&files, &links)?;
-    Ok((files, links, shown))
-}
-
-/// A template's `hd.toml` with `name` as its package's name
-/// (`cli.new.template.name`), its other text as it is.
-fn named_manifest(content: Vec<u8>, name: &str, shown: &str) -> Result<Vec<u8>, String> {
-    let text = String::from_utf8(content)
-        .map_err(|_| format!("the template {shown} has an hd.toml that is not UTF-8"))?;
-    let manifest =
-        hd_project::parse_manifest(&text).map_err(|e| format!("{shown}: hd.toml: {e}"))?;
-    if !manifest.declares_package {
-        return Err(format!(
-            "the template {shown} is no package: its hd.toml has no [package] section"
-        ));
-    }
-    hd_project::edit::set_key(&text, "package", "name", name)
-        .map(String::into_bytes)
-        .ok_or_else(|| {
-            format!(
-                "the template {shown} writes its package's name in a form that `hd new` cannot set; write `name = \"...\"` under [package]"
-            )
-        })
+    Ok((files, links, template.shown))
 }
 
 /// Whether `dir` lies inside a git repository (`cli.new.vcs`).
@@ -438,14 +409,14 @@ fn workspace_of(dir: &Path) -> Result<Option<(PathBuf, String)>, String> {
     let manifest = root.join("hd.toml");
     let text =
         std::fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
-    let excluded = hd_project::parse_manifest(&text)
+    let excluded = crate::disk::parse_manifest(&text)
         .ok()
-        .and_then(|m| m.workspace)
+        .and_then(|read| read.manifest.workspace)
         .is_some_and(|w| w.exclude.iter().any(|x| x.trim_end_matches('/') == rel));
     if excluded {
         return Ok(None);
     }
-    Ok(hd_project::edit::add_member(&text, &rel).map(|t| (manifest, t)))
+    Ok(hd_deps::add_to_workspace_list(&text, "members", &rel)?.map(|t| (manifest, t)))
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@
 //! `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped executable, else
 //! the checkout's. A program's release image is built
 //! once, by this `hd` (`hd_driver::selfhost::install_first`), and kept in
-//! `<cache>/selfhost/` under
+//! `<cache>/obj/stages/` under
 //! the key of the build's inputs (its sources, std and this compiler,
 //! `hd_driver::result_key`), the key `hd build --release` keeps its
 //! `.cwasm` under. A warm run reads the sources' stamps and maps the
@@ -79,10 +79,7 @@ pub(crate) fn install() -> Result<(), String> {
 }
 
 /// The runner of `images`, each a program and its image's path.
-fn runner(
-    images: &[(Program, &Path)],
-    unusable: fn(&str),
-) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
+fn runner(images: &[(Program, &Path)], unusable: fn(&str)) -> Result<Runner, String> {
     let dir = keep(crate::engine::keep_stage_host)?;
     crate::engine::stage_runner(images, &dir, unusable)
 }
@@ -115,8 +112,40 @@ fn load_tool(
     module: &[u8],
     unusable: fn(&str),
 ) -> Result<Box<dyn Front>, String> {
+    tool_runner(program, module, unusable)?.tool(program)
+}
+
+type Runner = std::sync::Arc<dyn hd_driver::selfhost::StageRunner>;
+
+fn tool_runner(program: Program, module: &[u8], unusable: fn(&str)) -> Result<Runner, String> {
     let (_, path) = module_image(program, module)?;
-    runner(&[(program, &path)], unusable)?.tool(program)
+    runner(&[(program, &path)], unusable)
+}
+
+/// Says how this process runs the package stage, whose module is in the
+/// binary too. Its answers are kept with the compiled entries.
+///
+/// cost: one hash of the module, in a command that reads an `hd.toml`; the
+/// rest when the stage starts.
+pub(crate) fn install_packages() {
+    hd_deps::install(|| hd_deps::Setup {
+        start: start_packages,
+        key: hd_base::hash128(hd_stages::PACKAGES),
+        toolchain: disk::TOOLCHAIN,
+        kept: Some(|| Box::new(crate::package_store())),
+    });
+}
+
+/// Starts the package stage. A command may need two instances, one per cache
+/// directory it names, which share the loaded image, and on Node a process.
+fn start_packages() -> Result<Box<dyn Front>, String> {
+    static RUNNER: std::sync::OnceLock<Result<Runner, String>> = std::sync::OnceLock::new();
+    let runner =
+        RUNNER.get_or_init(|| tool_runner(Program::Packages, hd_stages::PACKAGES, exit_unusable));
+    runner
+        .as_ref()
+        .map_err(Clone::clone)?
+        .tool(Program::Packages)
 }
 
 /// Starts the documentation's stage.
@@ -154,11 +183,33 @@ fn module_image(program: Program, wasm: &[u8]) -> Result<(hd_base::Hash128, Path
     key.hash(crate::engine::stage_image_key()?);
     key.hash(hd_base::hash128(wasm));
     let key = key.finish();
-    let path = match kept_image(program, key) {
+    if let Some(path) = kept_image(program, key) {
+        return Ok((key, path));
+    }
+    // Runs that need it together make it once: each waits for the first,
+    // whose lock ends with it. Without a lock each makes its own.
+    let first = lock_image(program, key);
+    let path = match kept_image(program, key).filter(|_| first.is_some()) {
         Some(path) => path,
         None => publish_image(program, wasm, key)?,
     };
     Ok((key, path))
+}
+
+/// The lock of an image that is being made, `None` when the cache takes no
+/// file or the system locks none.
+fn lock_image(program: Program, key: hd_base::Hash128) -> Option<hd_cache::LockFile> {
+    let dir = images_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(image_name(program, key)).with_extension("lock");
+    let file = hd_cache::LockFile::from(std::fs::File::create(path).ok()?);
+    file.lock().is_ok().then_some(file)
+}
+
+/// Below the compiled cache, so `hd clean --cache` removes the images with
+/// the rest of what `hd` compiled (`cli.clean.cache.compiled`).
+fn images_dir() -> PathBuf {
+    crate::cache_dir().join("stages")
 }
 
 /// The folder this command keeps images in when the cache takes no file.
@@ -188,12 +239,11 @@ impl Drop for OwnImages {
 /// cost: a cache that takes no file costs one failed write per image, and
 /// each command makes its images again.
 fn keep(write: impl Fn(&Path) -> Result<(), String>) -> Result<PathBuf, String> {
-    let root = crate::cache_root();
-    let shared = root.join("selfhost");
+    let shared = images_dir();
     let Err(why) = write(&shared) else {
         return Ok(shared);
     };
-    crate::warn_cache_write(&root, &why);
+    crate::warn_cache_write(&crate::cache_root(), &why);
     let mut own = own();
     let dir = match &*own {
         Some(dir) => dir.clone(),
@@ -228,7 +278,7 @@ fn image_name(program: Program, key: hd_base::Hash128) -> String {
 /// Where the image of `program` with key `key` is, if it is made.
 fn kept_image(program: Program, key: hd_base::Hash128) -> Option<PathBuf> {
     let name = image_name(program, key);
-    [Some(crate::cache_root().join("selfhost")), own().clone()]
+    [Some(images_dir()), own().clone()]
         .into_iter()
         .flatten()
         .map(|dir| dir.join(&name))

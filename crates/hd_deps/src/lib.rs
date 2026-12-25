@@ -1,28 +1,24 @@
 #![forbid(unsafe_code)]
-//! `hd_deps`: a package's remote dependencies (`spec/cli/command-line.md`,
-//! Dependencies; `spec/lang/10-modules.md`, Version Selection and
-//! Integrity). Minimal version selection over the manifests a package
-//! reaches, the version cache, fetching with the system's `git`, tree and
-//! manifest hashes, and `hd.sum`. Requirement and version parsing are
-//! `hd_project`'s, which checks a manifest on its own.
+//! `hd_deps`: a package's manifest, its lock file and its remote
+//! dependencies (`spec/cli/command-line.md`, Dependencies;
+//! `spec/lang/10-modules.md`, Version Selection and Integrity). The
+//! package stage, `selfhost/src/project` and `selfhost/src/deps`, does the
+//! work; this crate gives it jobs ([`stage`]) and does for it what only the
+//! system can: files, `git` processes and file locks.
 
 pub mod cache;
-mod change;
-mod fetch;
-pub mod git;
-pub mod links;
-pub mod query;
-mod select;
+mod machine;
+mod process;
+pub mod stage;
 pub mod stdlib;
-pub mod sum;
-pub mod target;
-pub mod version;
+mod wire;
 
-pub use cache::{Cache, Entry};
-pub use change::{lowered, newest_release};
-pub use fetch::{Failure, Remote, Resolved};
-pub use select::{
-    Edited, Mode, Package, Place, Problem, Selection, Source, select, select_edited,
-    select_executable_entry,
+pub use cache::{Cache, Scratch};
+pub use stage::{
+    Remote, Setup, add_to_workspace_list, capability_insertion, grant_problem, install, is_version,
+    package_version, parse_manifest, release_of, tag_package,
 };
-pub use sum::{Sum, SumError};
+pub use wire::{
+    Change, Edits, FetchedSource, ManifestError, ManifestProblem, Mode, Package, Place, Problem,
+    Read, Refused, Release, Selection, Source, Sum, SumError, Template,
+};

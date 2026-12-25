@@ -88,9 +88,26 @@ static COUNTS: [AtomicU64; Counter::ALL.len()] = [const { AtomicU64::new(0) }; C
 /// Adds `n` units to `counter` while the signal is on.
 #[inline]
 pub fn add(counter: Counter, n: u64) {
-    if ON.load(Ordering::Relaxed) {
+    if ON.load(Ordering::Relaxed) && !QUIET.get() {
         COUNTS[counter as usize].fetch_add(n, Ordering::Relaxed);
     }
+}
+
+thread_local! {
+    /// Whether this thread's work is left out ([`waiting`]). An allocator
+    /// reads it, so it allocates nothing.
+    static QUIET: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `f`, which hands this thread's result to another and waits for
+/// more to do, with this thread's work left out: when it starts to wait
+/// depends on the scheduler, so what that costs would fall now inside the
+/// other thread's [`uncounted`], now after it.
+pub fn waiting<R>(f: impl FnOnce() -> R) -> R {
+    let before = QUIET.replace(true);
+    let result = f();
+    QUIET.set(before);
+    result
 }
 
 /// Turns the signal on for the rest of the process, from zero.

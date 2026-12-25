@@ -59,14 +59,14 @@ impl Front for BuggyFront {
         &mut self,
         job: Vec<u8>,
         given: Given,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Given, String> {
         let bug = *locked(&BUG);
         match (bug, given) {
             (Bug::GivesNothing, given) => Ok(given),
             (Bug::Stops, _) => Err("no job for me".to_owned()),
             (Bug::OutOfOrder, Given::Unit(mut columns)) => {
-                serve("deep std.http");
+                serve(b"deep std.http");
                 for column in &mut columns[..13] {
                     *column = Some(vec![0]);
                 }

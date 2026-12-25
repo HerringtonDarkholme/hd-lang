@@ -35,9 +35,7 @@ fn source(returns: usize, second: Option<&str>) -> String {
 fn counted(source: &str) -> Result<u64, String> {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
-    let declarations = hd_project::parse_manifest("[host]\n\"main.Factory\" = \"provider.ts\"\n")
-        .map_err(|error| format!("manifest: {error:?}"))?
-        .host;
+    let declarations = hd_testkit::manifest("[host]\n\"main.Factory\" = \"provider.ts\"\n").host;
     let store = hd_cache::MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
     let packages = Packages {

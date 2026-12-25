@@ -187,6 +187,12 @@ pub(crate) struct Session {
     serving: Mutex<Option<ThreadId>>,
 }
 
+/// `serve`, for the requests of a stage of the driver, which are words. One
+/// that is no UTF-8 has no answer, as any other the driver does not know.
+pub fn words(serve: &mut dyn FnMut(&str) -> Vec<u8>) -> impl FnMut(&[u8]) -> Vec<u8> {
+    move |request| serve(&String::from_utf8_lossy(request))
+}
+
 impl Session {
     fn run(
         &self,
@@ -206,7 +212,7 @@ impl Session {
             none => none.insert(installed.runner.front()?),
         };
         *serving() = Some(here);
-        let ran = front.run(job, given, serve);
+        let ran = front.run(job, given, &mut words(serve));
         *serving() = None;
         hd_base::work::add(Counter::StageJobs, u64::from(ran.is_ok()));
         ran

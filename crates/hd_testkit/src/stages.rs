@@ -40,8 +40,8 @@ pub fn unit_columns(text: &str) -> hd_stages::UnitColumns {
     let (runner, _) = hd_stages::testing::front();
     let mut front = runner.front().unwrap_or_else(|why| panic!("{why}"));
     let none = Given::Unit(Box::default());
-    let mut serve = |request: &str| match request {
-        "unit app" => b"app".to_vec(),
+    let mut serve = |request: &[u8]| match request {
+        b"unit app" => b"app".to_vec(),
         _ => b"-".to_vec(),
     };
     match front.run(job.into_bytes(), none, &mut serve) {
@@ -1010,9 +1010,7 @@ fn host_packages(p: &Program, package: &str) -> Vec<hd_driver::HostPackage> {
             package: 0,
             identity: package.to_owned(),
             versioned_source: None,
-            declarations: hd_project::parse_manifest(&manifest)
-                .expect("a stage case's `@host` traits make a manifest")
-                .host,
+            declarations: crate::manifest(&manifest).host,
             manifest: "hd.toml".to_owned(),
         }]
     }

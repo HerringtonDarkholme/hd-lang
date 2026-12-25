@@ -5,6 +5,8 @@
 
 #[path = "../support/std_lines.rs"]
 mod std_lines;
+#[path = "../support/tree_sum.rs"]
+mod tree_sum;
 use std_lines::normalize_std_lines;
 
 /// Gives a test's cache the object store and the images of the compiler's own

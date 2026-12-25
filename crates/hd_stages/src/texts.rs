@@ -166,7 +166,7 @@ mod tests {
             &mut self,
             _: Vec<u8>,
             _: Given,
-            _: &mut dyn FnMut(&str) -> Vec<u8>,
+            _: &mut dyn FnMut(&[u8]) -> Vec<u8>,
         ) -> Result<Given, String> {
             Err("it ended".to_owned())
         }

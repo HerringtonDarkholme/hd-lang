@@ -111,7 +111,6 @@ pub extern "C" fn hd_ask() -> usize {
     ASKED.with(|asked| {
         let mut serve = asked.serve.take().expect("a request inside a job");
         let request = asked.request.take();
-        let request = String::from_utf8(request).expect("a stage's request is UTF-8");
         // SAFETY: `front_job` put it there, and its call of `run_job`, which
         // this one is inside, has not returned; taking it leaves no second.
         let answer = unsafe { serve.as_mut() }(&request);

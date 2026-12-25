@@ -9,7 +9,7 @@ use hd_driver::selfhost::{self, Front, StageRunner};
 use hd_stages::{Given, Program};
 
 /// What answers a stage's requests while its job runs.
-pub type Serve<'a> = dyn FnMut(&str) -> Vec<u8> + 'a;
+pub type Serve<'a> = dyn FnMut(&[u8]) -> Vec<u8> + 'a;
 
 /// What the page does for the compiler's stages.
 #[derive(Clone, Copy)]
@@ -101,7 +101,7 @@ impl Front for Resident {
         &mut self,
         job: Vec<u8>,
         given: Given,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Given, String> {
         if let Some(why) = &self.failed {
             return Err(why.clone());

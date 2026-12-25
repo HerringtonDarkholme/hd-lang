@@ -1,0 +1,341 @@
+# The packages stage (#3384): `hd.toml`, `hd.sum`, the version cache and
+# git, which `crates/hd_deps` runs for the commands of `hd`.
+#
+# An instance takes jobs until one is empty. The first is the settings of
+# the others, and each other one is a `Job` of `pkg.deps.serve`; column 1
+# is its answer. While one runs, the stage asks for what it needs of the
+# machine: a JSON request, and for a write a newline and the bytes. An
+# answer starts with a byte, 1 when the machine could do it, 0 for a path
+# that is not there and 2 for another failure, whose message follows.
+#
+# Cost: one request per file or directory a job reads or writes, and one
+# per git command.
+use pkg.deps.machine.{Machine, RunError}
+use pkg.deps.serve.Server
+use pkg.host.Compiler
+use std.encoding.json.{decode, encode}
+use std.encoding.{Deserialize, Serialize}
+use std.fs.{Entry, EntryKind, FsError, FsRead}
+use std.path.Path
+use std.process.{Command, ProcessOutputBytes}
+
+@derive(Serialize)
+enum Ask:
+    ## The bytes of a file.
+    Read(path: string)
+    ## The name and kind of each entry of a directory.
+    List(path: string)
+    ## The kind of what a path names, after any symbolic link.
+    Kind(path: string)
+    Canonicalize(path: string)
+    ## A program's `Ended`, a newline, and what it wrote.
+    Run(
+        program: string,
+        args: List[string],
+        env: List[(string, string?)],
+        directory: string?,
+        seconds: u64,
+    )
+    Variable(name: string)
+    Fetching(key: string)
+    Scratch(parent: string)
+    MakeDirectories(path: string)
+    Write(path: string)
+    Rename(from: string, to: string)
+    MakeReadOnly(path: string)
+    RemoveTree(path: string)
+    Lock(path: string)
+    Unlock(path: string)
+
+@derive(Deserialize)
+enum Kind:
+    File
+    Directory
+    Other
+
+## How a program ended: its status or the signal that ended it, and how
+## many bytes it wrote to its standard output, which the bytes it wrote to
+## its standard error follow.
+@derive(Deserialize)
+enum Ended:
+    Exited(status: i32, signal: i32?, stdout: usize)
+    NotFound
+    TimedOut
+    Failed(message: string)
+
+## Why the machine could not do what it was asked.
+enum Fault:
+    Missing
+    Because(message: string)
+
+## The machine, as the program that runs the stage serves it.
+struct Host:
+    compiler: *mut dyn Compiler
+
+impl Host:
+    fn ask(&self, asked: Ask, payload: List[u8] = []) -> Result[List[u8], Fault]:
+        let mut request = encode(asked).expect("no request holds a number JSON cannot").to_utf8()
+        if !payload.is_empty():
+            request.push(10)
+            request.extend(payload)
+        let mut answer = List::filled(self.compiler.ask(&request), u8(0))
+        self.compiler.answer(&mut answer)
+        kind := answer.first().expect("an answer starts with its kind")
+        rest := answer.slice(1, answer.len())
+        match kind:
+            1 => .Ok(rest)
+            0 => .Err(.Missing)
+            _ => .Err(.Because(string::from_utf8_lossy(rest)))
+
+    fn done(&self, asked: Ask, payload: List[u8] = []) -> Result[void, string]:
+        match self.ask(asked, payload):
+            .Ok(_) => .Ok(())
+            .Err(.Because(message)) => .Err(message)
+            .Err(.Missing) => .Err("no such file or directory")
+
+    ## The answer of a request about the file at `path`.
+    fn about(&self, path: Path, asked: Ask) -> Result[List[u8], FsError]:
+        match self.ask(asked):
+            .Ok(answer) => .Ok(answer)
+            .Err(.Missing) => .Err(.NotFound(path))
+            .Err(.Because(message)) => .Err(.Other(message))
+
+## What a JSON answer says.
+fn json[T < Deserialize](answer: List[u8]) -> T:
+    decode(string::from_utf8_lossy(answer)).expect("the compiler answers in the stage's own form")
+
+fn entry(path: Path, name: string, kind: Kind) -> Entry:
+    let shown: EntryKind = match kind:
+        .File => .File
+        .Directory => .Directory
+        .Other => .Other
+    Entry { path, kind: shown, size: 0, name }
+
+impl FsRead for Host:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+        self.about(path, .Read("$path"))
+
+    fn read_text!(&self, path: Path) -> Result[string, FsError]:
+        match string::from_utf8(self.about(path, .Read("$path"))?):
+            .Ok(text) => .Ok(text)
+            .Err(_) => .Err(.InvalidUtf8(path))
+
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+        let named: List[(string, Kind)] = json(self.about(path, .List("$path"))?)
+        let mut out: List[Entry] = []
+        for (name, kind) in named:
+            out.push(entry(path.join(name), name, kind))
+        .Ok(out)
+
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+        match self.about(path, .Kind("$path")):
+            .Ok(answer) => .Ok(.Some(entry(path, path.file_name().unwrap_or(""), json(answer))))
+            .Err(.NotFound(_)) => .Ok(.None)
+            .Err(e) => .Err(e)
+
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+        let found: string = json(self.about(path, .Canonicalize("$path"))?)
+        .Ok(Path(found))
+
+impl Machine for Host:
+    fn run!(&mut self, command: Command, seconds: u64) -> Result[ProcessOutputBytes, RunError]:
+        asked := Ask.Run(
+            program=command.program,
+            args=command.args.clone(),
+            env=command.env.clone(),
+            directory=command.current_dir.map(fn(d): "$d"),
+            seconds=seconds,
+        )
+        answer := match self.ask(asked, command.stdin_bytes.unwrap_or([])):
+            .Ok(answer) => answer
+            .Err(.Because(message)) => return .Err(.Other(message))
+            .Err(.Missing) => return .Err(.NotFound)
+        end := answer.index_of(&10).expect("a program's end is on its own line")
+        match json::[Ended](answer.slice(0, end)):
+            .Exited(status, signal, stdout) =>
+                at := end + 1 + stdout
+                .Ok(
+                    ProcessOutputBytes {
+                        stdout: answer.slice(end + 1, at),
+                        stderr: answer.slice(at, answer.len()),
+                        status,
+                        signal,
+                        program: command.program,
+                    },
+                )
+            .NotFound => .Err(.NotFound)
+            .TimedOut => .Err(.TimedOut)
+            .Failed(message) => .Err(.Other(message))
+
+    fn variable(&mut self, name: string) -> string?:
+        match self.ask(.Variable(name)):
+            .Ok(answer) => .Some(string::from_utf8_lossy(answer))
+            .Err(_) => .None
+
+    fn fetching(&mut self, key: string) -> void:
+        _ := self.ask(.Fetching(key))
+
+    fn scratch!(&mut self, parent: string) -> Result[string, string]:
+        match self.ask(.Scratch(parent)):
+            .Ok(answer) => .Ok(json(answer))
+            .Err(.Because(message)) => .Err(message)
+            .Err(.Missing) => .Err("$parent: no such directory")
+
+    fn make_directories!(&mut self, path: string) -> Result[void, string]:
+        self.done(.MakeDirectories(path))
+
+    fn write!(&mut self, path: string, bytes: List[u8]) -> Result[void, string]:
+        self.done(.Write(path), bytes)
+
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
+        self.done(.Rename(from, to))
+
+    fn make_read_only!(&mut self, path: string) -> Result[void, string]:
+        self.done(.MakeReadOnly(path))
+
+    fn remove_tree!(&mut self, path: string) -> Result[void, string]:
+        self.done(.RemoveTree(path))
+
+    fn lock!(&mut self, path: string) -> Result[void, string]:
+        self.done(.Lock(path))
+
+    fn unlock!(&mut self, path: string) -> Result[void, string]:
+        self.done(.Unlock(path))
+
+pub fn main!() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    host := box(Host { compiler })
+    let mut server: Server? = .None
+    while true:
+        let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        compiler.answer(&mut job)
+        text := string::from_utf8(job).expect("a job is UTF-8")
+        match &mut server:
+            .None => server = .Some(Server::new(text))
+            .Some(server) =>
+                $.with(FsRead=host, Machine=host):
+                    # First, since the calls it makes borrow the compiler too.
+                    answer := server.answer!(text)
+                    compiler.bytes(1, &answer.to_utf8())
+
+tests:
+    ## The program that runs the stage, with `jobs` to do and `replies` for
+    ## what the stage asks.
+    struct Program:
+        jobs: List[string]
+        next: usize = 0
+        replies: fn(string) -> List[u8]
+        asked: List[string] = []
+        held: List[u8] = []
+        given: List[string] = []
+
+    impl Compiler for Program:
+        fn source_len(&mut self) -> usize:
+            0
+
+        fn source(&mut self, into: &mut List[u8]) -> void:
+            into.clear()
+
+        fn ask(&mut self, request: &List[u8]) -> usize:
+            text := string::from_utf8_lossy(request.clone())
+            if text == "next":
+                self.held = self.jobs.get(self.next).map(fn(job): job.to_utf8()).unwrap_or([])
+                self.next += 1
+            else:
+                self.asked.push(text)
+                self.held = (self.replies)(text)
+            self.held.len()
+
+        fn answer(&mut self, into: &mut List[u8]) -> void:
+            for i in 0..into.len():
+                into[i] = self.held[i]
+
+        fn bytes(&mut self, tag: u32, column: &List[u8]) -> void:
+            assert_equal(tag, 1)
+            self.given.push(string::from_utf8_lossy(column.clone()))
+
+        fn halves(&mut self, tag: u32, column: &List[u16]) -> void:
+            panic("$tag ${column.len()}")
+
+        fn words(&mut self, tag: u32, column: &List[u32]) -> void:
+            panic("$tag ${column.len()}")
+
+    ## An answer of kind `kind`.
+    fn reply(kind: u8, text: string) -> List[u8]:
+        let mut out = [kind]
+        out.extend(text.to_utf8())
+        out
+
+    ## What `replies` makes of `jobs`, which follow the settings.
+    fn ran!(jobs: List[string], replies: fn(string) -> List[u8]) -> *Program:
+        let mut all = ["{\"cache\": \"/c\", \"toolchain\": \"1.0.0\", \"windows\": false}"]
+        all.extend(jobs)
+        program := box(Program { jobs: all, replies })
+        $.with(Compiler=program):
+            main!()
+        program
+
+    it("jobs run one after another until an empty one"):
+        job := "{\"IsVersion\": {\"text\": \"1.0.0\"}}"
+        program := ran!([job, job], fn(asked): [])
+        assert_equal(program.given.clone(), ["true", "true"])
+        assert_equal(program.asked.clone(), [])
+
+    it("a program's output is the bytes after how it ended"):
+        head := """{"Exited":{"status":128,"signal":null,"stdout":0}}"""
+        program := ran!(
+            ["{\"TagPackage\": {\"directory\": \"/w\", \"version\": \"1.0.0\"}}"],
+            fn(asked): reply(1, "$head\nfatal: no worktree\n")
+        )
+        given := program.given.get(0).expect("one answer")
+        if !given.contains("no worktree"):
+            panic(given)
+        first := program.asked.get(0).expect("git is asked")
+        starts := first.starts_with("{\"Run\":{\"program\":\"git\",")
+        if !starts || !first.ends_with("\"seconds\":120}}"):
+            panic(first)
+
+    ## A `Select` of the package in `/w0`.
+    fn select_job() -> string:
+        """{"Select": {"members": ["/w0"], "edited": null, "entries": {}, "mode": "Verify"}}"""
+
+    it("a file that is not there and one that cannot be read are told apart"):
+        path := Path("/w/hd.toml")
+        asked := fn(kind: u8, text: string):
+            box(Host { compiler: box(Program { jobs: [], replies: fn(asked): reply(kind, text) }) })
+        assert_equal(asked(0, "").read_text!(path), .Err(.NotFound(path)))
+        assert_equal(asked(2, "denied").read_text!(path), .Err(.Other("denied")))
+        assert_equal(asked(0, "").stat!(path).map(fn(e): e.is_some()), .Ok(false))
+        assert_equal(asked(2, "denied").stat!(path).err(), .Some(.Other("denied")))
+
+    ## A disk of `n` packages `/wI`, each of which needs the next one by
+    ## its path, as the program answers for it.
+    fn disk(asked: string, n: usize) -> List[u8]:
+        path := match asked.split_once("\"path\":\""):
+            .Some((_, rest)) =>
+                rest.split_once("\"").map(fn(p): p._0).unwrap_or("")
+            .None => ""
+        name := path.strip_suffix("/hd.toml").unwrap_or(path).split("/").last().unwrap_or("")
+        i := name.strip_prefix("w").unwrap_or("").parse::[usize]().unwrap_or(0)
+        if asked.starts_with("{\"Read\""):
+            needs := (if i + 1 < n:
+                "[dependencies]\nw${i + 1} = { path = \"../w${i + 1}\" }\n"
+            else:
+                "")
+            return reply(1, "[package]\nname = \"$name\"\n$needs")
+        if asked.starts_with("{\"Canonicalize\""):
+            return reply(1, "\"/$name\"")
+        if asked.starts_with("{\"Kind\""):
+            return reply(1, (if path.ends_with(".toml"): "\"File\"" else: "\"Directory\""))
+        reply(0, "")
+
+    fn requests!(n: usize) -> usize:
+        program := ran!([select_job()], fn(asked): disk(asked, n))
+        given := program.given.get(0).expect("one answer")
+        assert_equal(given.split("\"directory\":\"/w").count(), n + 1)
+        program.asked.len()
+
+    it("a job asks for each package a fixed number of times"):
+        assert_equal((requests!(10), requests!(100)), (20, 200))

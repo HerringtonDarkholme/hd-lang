@@ -42,6 +42,9 @@ pub enum Program {
     Lex,
     /// The linter, an instance per command, as the formatter.
     Lint,
+    /// What `hd` does with `hd.toml`, `hd.sum` and the version cache, an
+    /// instance per command that needs one. No stage of a build either.
+    Packages,
     /// The words of a command's report, and its fixes, an instance per
     /// command, as the formatter.
     Diag,
@@ -67,6 +70,7 @@ impl Program {
             Program::Format => "fmt",
             Program::Lex => "lex",
             Program::Lint => "lint",
+            Program::Packages => "packages",
             Program::Diag => "diag",
             Program::Doc => "doc",
             Program::HostAbi => "host_abi",

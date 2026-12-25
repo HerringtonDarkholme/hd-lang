@@ -150,6 +150,14 @@ impl NodeStages {
             idle: Arc::clone(&self.idle),
         }))
     }
+
+    /// The same, with `settings` as the first job, which gives nothing.
+    fn jobs_with(&self, program: Program, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        let mut running = self.jobs(program)?;
+        let none = Given::Unit(Box::default());
+        running.run(settings, none, &mut |_| Vec::new())?;
+        Ok(running)
+    }
 }
 
 impl StageRunner for NodeStages {
@@ -171,10 +179,7 @@ impl StageRunner for NodeStages {
     }
 
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
-        let mut running = self.jobs(Program::Opt)?;
-        let none = Given::Unit(Box::default());
-        running.run(settings, none, &mut |_| Vec::new())?;
-        Ok(running)
+        self.jobs_with(Program::Opt, settings)
     }
 
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
@@ -201,17 +206,15 @@ impl Running {
         process: &mut Process,
         job: &[u8],
         given: &mut Result<Given, String>,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<(), String> {
         let mut answer = Some(job.to_vec());
         loop {
             match process.receive_unless(self.asked)? {
                 Some(Frame::Column(tag, width, bytes)) => take(given, tag, width, &bytes),
                 Some(Frame::Ask(request)) if request != b"next" => {
-                    let request = std::str::from_utf8(&request)
-                        .map_err(|e| format!("its request is not UTF-8: {e}"))?;
                     copied(request.len());
-                    let answer = serve(request);
+                    let answer = serve(&request);
                     process.send(DATA, &answer)?;
                     copied(answer.len());
                 }
@@ -254,7 +257,7 @@ impl Front for Running {
         &mut self,
         job: Vec<u8>,
         given: Given,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Given, String> {
         let Some(mut process) = self.live.take() else {
             return Err(self.failed.clone());

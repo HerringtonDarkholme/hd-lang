@@ -295,7 +295,7 @@ fn a_warm_run_takes_the_same_lookups_at_ten_times_the_modules() {
 /// the place of a wrong name.
 #[test]
 fn a_package_policy_puts_the_commands_levels_over_the_manifests() {
-    let manifest = |text: &str| hd_project::parse_manifest(text).expect("a manifest").lint;
+    let manifest = |text: &str| hd_testkit::manifest(text).lint;
     let table = manifest("[lint]\ndeny = [\"broken-doc-link\", \"deprecated\"]\n");
     let given = |levels: &[(&str, Level)]| {
         Linter::new(levels.iter().map(|(n, l)| ((*n).to_owned(), *l)).collect())

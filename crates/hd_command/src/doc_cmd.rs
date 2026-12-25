@@ -167,20 +167,14 @@ const STD_REPOSITORY: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/tree/HEAD/l
 /// loading the package already checked.
 fn bar_of(root: &Path, site_nav: Option<String>) -> Bar {
     // A version git cannot tell leaves the bar without one.
-    let version = hd_deps::git::Git::new()
-        .package_version(root)
+    let version = hd_deps::package_version(root).ok().flatten();
+    let read = std::fs::read_to_string(root.join("hd.toml"))
         .ok()
-        .flatten()
-        .map(|v| v.to_string());
-    let manifest = std::fs::read_to_string(root.join("hd.toml"))
-        .ok()
-        .and_then(|text| hd_project::parse_manifest(&text).ok());
-    let (repository, links) = manifest.map_or_else(Default::default, |m| {
-        let repository = m
-            .repository
-            .and_then(|(path, _)| hd_project::host_path(&path?).ok())
-            .map(|h| repository_url(&h));
-        let links = m
+        .and_then(|text| crate::disk::parse_manifest(&text).ok());
+    let (repository, links) = read.map_or_else(Default::default, |read| {
+        let repository = read.repository.as_ref().map(repository_url);
+        let links = read
+            .manifest
             .doc_links
             .into_iter()
             .filter_map(|l| Some((l.name?, l.url?)))

@@ -48,28 +48,19 @@ impl Release {
         let Some(source) = source else {
             return Ok(None);
         };
-        let Some((host, version)) = source.rsplit_once('@') else {
+        let release = hd_deps::release_of(source).map_err(|why| Refusal::new(None, why))?;
+        let Some(release) = release else {
             return Ok(None);
         };
-        let host = hd_project::host_path(host).map_err(|why| Refusal::new(None, why))?;
-        if !host.repository.starts_with("github.com/") {
-            return Ok(None);
-        }
-        let Some(version) = hd_project::Version::parse(version) else {
-            return Err(Refusal::new(
-                None,
-                format!("invalid selected dependency version: {version}"),
-            ));
-        };
-        if hd_deps::version::pseudo_commit(&version).is_some() {
-            return Ok(None);
-        }
-        let tag = hd_deps::version::tag_name(&host, &version).replace('/', "%2F");
+        let tag = release.tag.replace('/', "%2F");
         let local_file = node::c_file(library);
         let file = format!("{TARGET_TRIPLE}-{local_file}");
-        let url = format!("https://{}/releases/download/{tag}/{file}", host.repository);
+        let url = format!(
+            "https://{}/releases/download/{tag}/{file}",
+            release.repository
+        );
         Ok(Some(Self {
-            key: hd_deps::sum::asset_key(source, &file),
+            key: format!("{source}/native/{file}"),
             url,
             #[cfg(feature = "wasmtime")]
             file,
@@ -257,19 +248,20 @@ pub(crate) fn library(
     ))
 }
 
-/// Prepare native assets while preserving the selection's transactional sums.
+/// Prepares native assets while preserving the selection's transactional
+/// sums, and gives the `hd.sum` lines it added to them: those of assets that
+/// were not pinned.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn prepare_selected(
     selection: &mut hd_deps::Selection,
     members: &[PathBuf],
-) -> Result<bool, Vec<crate::report::Diag>> {
-    let before = selection.sums.len();
+) -> Result<Vec<Pin>, Vec<crate::report::Diag>> {
     let mut sum = hd_deps::Sum {
         entries: std::mem::take(&mut selection.sums),
     };
     let result = prepare_graph(selection, members, &mut sum);
     selection.sums = sum.entries;
-    result.map(|()| selection.sums.len() != before)
+    result
 }
 
 #[cfg(feature = "wasmtime")]
@@ -277,7 +269,7 @@ fn prepare_graph(
     selection: &hd_deps::Selection,
     members: &[PathBuf],
     sum: &mut hd_deps::Sum,
-) -> Result<(), Vec<crate::report::Diag>> {
+) -> Result<Vec<Pin>, Vec<crate::report::Diag>> {
     use crate::{caps, disk, report};
     let fail = |message: String| vec![report::Diag::error(None, &message)];
     // cost: one pass over selected host entries; a warm pinned cache hit or
@@ -291,7 +283,7 @@ fn prepare_graph(
             .flat_map(|d| d.providers.iter().flatten())
         {
             let Some(library) = &entry.c else { continue };
-            if committed(&package.dir, library).is_some() {
+            if committed(&package.directory, library).is_some() {
                 continue;
             }
             let release =
@@ -299,8 +291,9 @@ fn prepare_graph(
             cold |= release.is_some_and(|r| r.pinned(sum).and_then(|a| a.cached()).is_none());
         }
     }
+    let mut pins = Vec::new();
     if !cold {
-        return Ok(());
+        return Ok(pins);
     }
     let store = crate::disk_store();
     // Selection puts workspace members first, in the order supplied.
@@ -342,7 +335,7 @@ fn prepare_graph(
                     "selected C provider has no package metadata".to_owned(),
                 ));
             };
-            prepare(
+            let pin = prepare(
                 root,
                 package.versioned_source.as_deref(),
                 &disk::package_name(root).unwrap_or_default(),
@@ -350,13 +343,19 @@ fn prepare_graph(
                 sum,
             )
             .map_err(|e| vec![e.for_trait(&provider.trait_path).diag()])?;
+            pins.extend(pin);
         }
     }
-    Ok(())
+    Ok(pins)
 }
+
+/// An `hd.sum` line of a release asset: its key and the hash of its bytes.
+#[cfg(feature = "wasmtime")]
+type Pin = (String, String);
 
 /// Fetching calls this only after root consent has selected the declaring trait.
 /// Without Wasmtime, dependency commands never download or demand asset hashes.
+/// Gives the line it added to `sum`.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn prepare(
     root: &Path,
@@ -364,7 +363,7 @@ pub(crate) fn prepare(
     package: &str,
     name: &str,
     sum: &mut hd_deps::Sum,
-) -> Result<(), Refusal> {
+) -> Result<Option<Pin>, Refusal> {
     prepare_with(root, source, package, name, sum, &mut |url, output| {
         hd_run_wasmtime::release_asset::download(&download_url(url), output)
     })
@@ -378,9 +377,9 @@ fn prepare_with(
     name: &str,
     sum: &mut hd_deps::Sum,
     download: &mut impl FnMut(&str, &mut dyn std::io::Write) -> Result<(), String>,
-) -> Result<(), Refusal> {
+) -> Result<Option<Pin>, Refusal> {
     if committed(root, name).is_some() {
-        return Ok(());
+        return Ok(None);
     }
     if let Some(release) = Release::of(source, name)? {
         // cost: a pin selects its content address directly; only an unpinned
@@ -393,11 +392,13 @@ fn prepare_with(
             download(&release.url, output)
                 .map_err(|why| missing(package, name, &format!("{}: {why}", release.url)))
         })?;
-        sum.entries
-            .entry(release.key)
-            .or_insert_with(|| format!("sha256:{}", asset.checksum));
+        if !sum.entries.contains_key(&release.key) {
+            let pin = (release.key, format!("sha256:{}", asset.checksum));
+            sum.entries.insert(pin.0.clone(), pin.1.clone());
+            return Ok(Some(pin));
+        }
     }
-    Ok(())
+    Ok(None)
 }
 
 #[cfg(feature = "wasmtime")]
@@ -493,6 +494,7 @@ mod tests {
 
     #[test]
     fn first_download_pins_bytes_and_changed_release_cannot_replace_them() -> Result<(), String> {
+        crate::selfhost::install_packages();
         let root = hd_deps::Cache::new(crate::cache_root()).scratch()?;
         let source = Some("github.com/fixture/native-pin-protocol@1.0.0");
         let Some(release) = super::Release::of(source, "protocol").map_err(|e| e.diag().message)?
@@ -579,7 +581,7 @@ mod tests {
         );
         let error = match result {
             Err(error) => error.diag(),
-            Ok(()) => return Err("changed release replaced consumer pin".to_owned()),
+            Ok(_) => return Err("changed release replaced consumer pin".to_owned()),
         };
         assert_eq!(error.code, Some(Code::SumMismatch));
         assert!(error.message.contains(&release.file));
