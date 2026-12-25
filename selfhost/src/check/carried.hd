@@ -54,6 +54,11 @@ impl Carried:
     pub fn new() -> Carried:
         Carried {}
 
+    ## The type parameter `t` of a local function, which its item does not
+    ## list.
+    pub fn declare(&mut self, t: u32, copies: bool) -> void:
+        self.known[t] = copies
+
     ## Whether a value of the solved type `t` copies, if it is carried. A
     ## walk answers for every type it meets: one that holds a type which does
     ## not copy does not copy either.
@@ -123,9 +128,7 @@ impl Carried:
             .Adt(id, args) =>
                 match id:
                     .Declared(def) => self.declared(u, def, args, work)
-                    .Product(rest) =>
-                        if rest:
-                            return .Err("rest tuple type")
+                    .Product(_) =>
                         work.extend(pool.list_items(args))
                         .Ok(true)
                     .Sum => .Err("union type")
@@ -186,7 +189,7 @@ tests:
                 (
                     "ref.move.mut",
                     "fn f(u: &mut User) -> void:\n    a := u\n    change(a)\n    change(u)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.reborrow.explicit",
@@ -201,18 +204,18 @@ tests:
                 (
                     "ref.move.reborrow.excl",
                     "fn f(u: &mut User) -> void:\n    let a: &mut User = u\n    change(u)\n    change(a)\n",
-                    "conflicting use of a borrowed place",
+                    "conflicting-access: conflicting use of a borrowed place",
                 ),
                 ("ref.copy.structure", "fn f(v: User) -> i32:\n    take(v)\n    v.name\n", "taken"),
                 (
                     "ref.copy.generic",
                     "fn f[T](x: T) -> void:\n    take(x)\n    take(x)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.holds",
                     "fn f[T](p: Pair[T, i32]) -> void:\n    take(p)\n    take(p)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.holds",

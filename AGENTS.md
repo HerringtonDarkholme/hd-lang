@@ -50,6 +50,13 @@ code, the author checks each of these and says so in the report:
   code, an `hd.toml`, a command line or program output adds its entry to
   [BREAKING.md](BREAKING.md) under `Unreleased` in the same commit (owner). A commit that retires a spec rule without breaking
   anything says `Breaking: none (<reason>)`. Rust crate APIs do not count.
+- **The previous release compiles this repository's hd code.** `selfhost/`
+  and `tools/` are built with the last published `hd`, never with one built
+  from the commit just to run them. A breaking change therefore takes two
+  releases (owner): the first accepts the old form and the new one, and after
+  it is published the code here moves to the new form; the second deletes the
+  old form. A new feature is used here only once a release has it. Go and
+  Rust bootstrap the same way.
 
 ## Design Cost Order
 

@@ -295,6 +295,7 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
 /// and linked once for the process.
 struct Stages {
     syntax: Option<stage::SyntaxStage>,
+    emit: Option<stage::EmitStage>,
     front: Option<stage::front::FrontStage>,
     check: Option<stage::front::FrontStage>,
     opt: Option<stage::front::FrontStage>,
@@ -309,6 +310,13 @@ impl hd_driver::selfhost::StageRunner for Stages {
             return Err("the `syntax` stage is not loaded".to_owned());
         };
         loaded.syntax(source)
+    }
+
+    fn emit(&self, request: &std::sync::Arc<[u8]>) -> Result<Vec<u8>, String> {
+        let Some(loaded) = &self.emit else {
+            return Err("the `emit` stage is not loaded".to_owned());
+        };
+        loaded.emit(request)
     }
 
     fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
@@ -339,6 +347,7 @@ pub(crate) fn stage_runner(
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     let mut loaded = Stages {
         syntax: None,
+        emit: None,
         front: None,
         check: None,
         opt: None,
@@ -352,6 +361,9 @@ pub(crate) fn stage_runner(
         match stage {
             crate::selfhost::Program::Syntax => {
                 loaded.syntax = Some(stage::SyntaxStage::new(image)?);
+            }
+            crate::selfhost::Program::Emit => {
+                loaded.emit = Some(stage::EmitStage::new(image)?);
             }
             crate::selfhost::Program::Front => {
                 loaded.front = Some(stage::front::FrontStage::new("front", image)?);

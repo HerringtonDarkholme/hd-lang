@@ -13,6 +13,7 @@ use pkg.resolve.item.{Generic, Item, Records, decode_items}
 use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
+use pkg.resolve.std_names.std_index
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
 use pkg.syntax.file.File
 use pkg.types.impls.HeadKey
@@ -83,6 +84,8 @@ pub enum Goal:
     Bodies
     ## One module of it, private items and all (`ModOut`).
     Module
+    ## The import index of its modules, which are all of std's.
+    Hints
 
 ## The driver, asked while a unit is resolved in the compiler. A question
 ## is a bundle's `ask` word, and its answer the bundle's words after the
@@ -95,6 +98,12 @@ pub trait Questions:
     ## The interface of the unit `key`, which `iface` answered `1` for:
     ## what [`decode_iface`] reads.
     fn interface(&mut self, key: string) -> List[u8]
+    ## The import index this run built (`std_index`), and a place to keep
+    ## it. The driver takes its rows.
+    fn held_index(&mut self) -> (*ImportIndex)?:
+        .None
+    fn keep_index(&mut self, index: *ImportIndex) -> void:
+        _ := index
 
 ## The world's answers to one unit's questions.
 pub struct Answers:
@@ -228,13 +237,20 @@ impl Answers:
         a == "1"
 
     ## Where std offers `name`: the rows a bundle lists for it, or those
-    ## the driver's index holds.
+    ## the driver's index holds. The driver answers `?` when it has none
+    ## yet, and the index is then built here, once a run.
     pub fn hint(&mut self, name: string) -> ImportHint:
         match self.live:
             .Some(live) =>
+                match live.held_index():
+                    .Some(index) => return index.hint(name)
+                    .None => pass
                 if !self.hinted.contains_key(&name):
+                    rows := live.ask("hints", name)
+                    if rows == "?":
+                        return std_index(live).hint(name)
                     self.hinted[name] = true
-                    for row in live.ask("hints", name).split("\n"):
+                    for row in rows.split("\n"):
                         self.hints.add_row(words(row))
             .None => pass
         self.hints.hint(name)
@@ -277,6 +293,11 @@ pub struct Iface:
     ## The records of an interface the driver gave, which `items` and
     ## `generics` are filled from.
     pub records: Records? = .None
+    ## The implementations of a trait ([`Item.of_trait`]) and those without
+    ## one, in the unit's order: the same lists whether the driver gave the
+    ## interface or this run built it.
+    pub of_traits: List[u32] = []
+    pub without_trait: List[u32] = []
     ## The unit's modules, in order.
     pub modules: List[string] = []
     ## Its deep hash (`UnitIface::deep_hash`).
@@ -306,16 +327,11 @@ impl Iface:
         match self.heads_of.get(&trait_def):
             .Some(known) => return *known
             .None => pass
-        let mut impls: List[*Item] = []
-        match &self.records:
-            .Some(records) =>
-                if records.names(trait_def):
-                    for def in records.of_traits.clone():
-                        match self.item(def):
-                            .Some(it) => impls.push(it)
-                            .None => pass
-            .None => impls = [for (_, it) in &self.items => *it]
         let mut heads: Set[u32] = Set::new()
+        named := match &self.records:
+            .Some(records) => records.names(trait_def)
+            .None => true
+        let impls: List[*Item] = if named: self.trait_impls() else: []
         for it in impls:
             match it.implements(trait_def, pool):
                 .Some(head) => _ := heads.insert(head)
@@ -326,9 +342,14 @@ impl Iface:
 
     ## The implementations of a trait. Cost: the first ask reads each once.
     pub fn trait_impls(&mut self) -> List[*Item]:
-        defs := match &self.records:
-            .Some(records) => records.of_traits.clone()
-            .None => return [for (_, it) in &self.items if it.of_trait() => *it]
+        self.items_of(self.of_traits.clone())
+
+    ## The implementations without a trait. Cost: the first ask reads each
+    ## once.
+    pub fn trait_less(&mut self) -> List[*Item]:
+        self.items_of(self.without_trait.clone())
+
+    fn items_of(&mut self, defs: List[u32]) -> List[*Item]:
         let mut out: List[*Item] = []
         for d in defs:
             match self.item(d):
@@ -340,14 +361,7 @@ impl Iface:
     ## first ask reads each such implementation of the unit once.
     pub fn inherent_of(&mut self, head: HeadKey, names: &Names) -> List[*Item]:
         if self.inherent.is_none():
-            let mut found: List[*Item] = []
-            match &self.records:
-                .Some(records) =>
-                    for d in records.inherent.clone():
-                        match self.item(d):
-                            .Some(it) => found.push(it)
-                            .None => pass
-                .None => found = [for (_, it) in &self.items => *it]
+            found := self.trait_less()
             self.inherent = .Some(by_head(&found, names))
         match &self.inherent:
             .Some(index) =>
@@ -380,9 +394,13 @@ fn read_names(r: &mut Reader, rows: &mut Map[(string, string), bool]) -> void:
 ## holds them, the unit's modules and its deep hash.
 pub fn decode_iface(names: *mut Names, bytes: List[u8]) -> Iface?:
     let mut r = reader(bytes)
-    let (records, exports) = decode_items(names, r.blob())?
-    let mut i = Iface { records: .Some(records) }
-    for e in &exports:
+    decoded := decode_items(names, r.blob())?
+    let mut i = Iface {
+        records: .Some(decoded.records),
+        of_traits: decoded.of_traits,
+        without_trait: decoded.without_trait,
+    }
+    for e in &decoded.exports:
         i.exports[(e.module, e.name)] = (e.def, e.kind)
     read_names(&mut r, &mut i.private)
     read_names(&mut r, &mut i.loops)
@@ -403,17 +421,9 @@ impl Store:
     ## The implementations with no trait of unit `unit`'s interface, which
     ## `open` found.
     pub fn inherent_impls(&mut self, unit: string) -> List[*Item]:
-        let .Some(i) = self.units.get_mut(&unit) else:
-            return []
-        defs := match &i.records:
-            .Some(records) => records.inherent.clone()
+        match self.units.get_mut(&unit):
+            .Some(i) => i.trait_less()
             .None => []
-        let mut out: List[*Item] = []
-        for def in defs:
-            match i.item(def):
-                .Some(it) => out.push(it)
-                .None => pass
-        out
 
     ## Whether the world gives unit `unit`'s interface, which `units`
     ## then holds.
@@ -527,6 +537,7 @@ pub fn read_job(names: *mut Names, live: *mut dyn Questions, bytes: List[u8]) ->
         "goal uses" => Goal.Uses
         "goal bodies" => Goal.Bodies
         "goal module" => Goal.Module
+        "goal hints" => Goal.Hints
         _ => panic("expected a goal, found '$line'")
     match read_units(names, &mut c, .Some(live)):
         .Ok(units) =>

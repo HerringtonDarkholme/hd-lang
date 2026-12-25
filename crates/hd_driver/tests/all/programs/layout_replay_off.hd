@@ -1,0 +1,8 @@
+pub enum Shape:
+    Dot
+    Box(i64, i64)
+
+pub fn area(s: Shape) -> i64:
+    match s:
+        .Dot => 0
+        .Box(w, h) => w * h

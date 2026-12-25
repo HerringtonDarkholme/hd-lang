@@ -198,6 +198,9 @@ fn forward(b: &mut Body) -> Forwarded:
         p := view(b, b.a[i])
         let .Some(l) = p.local() else:
             continue
+        # A store through the binding writes the object, not the binding.
+        if p.has_deref(b):
+            continue
         let held = UNBOUND
         if stored[usize(l)] == NONE && p.whole():
             match loan_read(b, b.b[i]):
@@ -1041,6 +1044,20 @@ tests:
         # The copy reads its binding again; the move reads the payload.
         assert_equal(m.places[usize(first)], "[\$$x]")
         assert_equal(m.places[usize(last)], "[\$$l as .1 .0]")
+
+    it("a store through a binding does not bind it again"):
+        let mut d = draft()
+        l := d.local(PAIR)
+        x := d.binding(TEXT)
+        d.b.set(x, d.part(l, [.Field(0)], READ_BORROW, TEXT), 1)
+        first := d.copy(x, TEXT)
+        d.put(x, [.Deref, .Field(0)], first)
+        last := d.copy(x, TEXT)
+        d.eat(last)
+        m := moved(d, facts())
+        # The store reads the binding, so the copy before it stays.
+        assert_equal([m.word(first), m.word(last)], [READ_COPY, READ_MOVE])
+        assert_equal(m.places[usize(last)], "[\$$l .0]")
 
     it("a borrow keeps its place at any depth"):
         let mut d = draft()

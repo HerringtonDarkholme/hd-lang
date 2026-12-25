@@ -100,7 +100,7 @@ pub mod count_tests {
     pub use crate::count_tests::{Counts, lower, lower_with_work};
 }
 pub mod cycle_graph {
-    pub use crate::cycle_graph::{Graph, Ranks, Shape};
+    pub use crate::cycle_graph::{Graph, Growth, Ranks, Shape};
 }
 pub mod emit {
     pub use crate::emit::payload::specialize;

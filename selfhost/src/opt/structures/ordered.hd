@@ -325,7 +325,7 @@ fn forward(b: &Body) -> Callee?:
 ## that holds the subject of its `variant` hook, if it has one, and a digest
 ## of the hooks. Each selected method is inspected once per closed argument
 ## list; a bridge and what it delegates to charge one allowance.
-pub fn sequence(cx: &Cx, pool: &mut Pool, b: &Body, target: u32) -> (u32?, Hash128)?:
+pub fn sequence(cx: &Cx, pool: *mut Pool, b: &Body, target: u32) -> (u32?, Hash128)?:
     let mut key = stable("structure-sequence-v1")
     let budget = COPY_METADATA_BUDGET
     let mut seen: Set[(u32, u32)] = Set::new()
@@ -408,7 +408,7 @@ fn reads(b: &Body, row: u32, l: u32) -> bool:
 # handle that holds the field. The list has every tag exactly once, so no code
 # after it ends can run. This matches the lowered iterator protocol and both
 # arms, with the origin of the returned handle.
-fn held(cx: &Cx, pool: &Pool, b: &Body, target: u32) -> u32?:
+fn held(cx: &Cx, pool: *mut Pool, b: &Body, target: u32) -> u32?:
     if b.sub_root.len() != 1:
         return .None
     outer := protocol(b, b.sub_root[0], 8)?

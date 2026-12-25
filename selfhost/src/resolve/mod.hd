@@ -34,6 +34,7 @@ pub use self.{
     sig,
     src,
     state,
+    std_names,
     suggest,
     unify,
     unit,

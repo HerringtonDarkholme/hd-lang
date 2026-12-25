@@ -17,6 +17,7 @@
 use std.collections.Set
 use pkg.check.deps.gen.Gen
 use pkg.check.deps.order.Order
+use pkg.check.deps.opaque.opaque_param
 use pkg.check.deps.place.{NOWHERE, Path, is_mut}
 use pkg.check.deps.regions.Solution
 use pkg.check.deps.stab.{Stab, stab}
@@ -228,7 +229,11 @@ impl['a] Exclusive['a]:
             if holders.is_empty() && temps.is_empty():
                 continue
             excl := is_mut(self.pool(), b.ty[usize(i)])
-            out.push(Site { at: i, place, excl, holders, temps })
+            # What the result of a call holds of it.
+            held := match g.f.parts.get(&i):
+                .Some((_, part)) => part
+                .None => place
+            out.push(Site { at: i, place: held, excl, holders, temps })
         out
 
     fn value_holds(&self, v: u32, loan: u32) -> bool:
@@ -492,33 +497,48 @@ impl['a] Exclusive['a]:
         b := g.f.b
         places := &g.f.places
         place := places.loan[usize(v)]
+        # A pointer that the callee can only keep lends nothing.
+        if self.passed_pointer(v)._1 == place._0 && opaque_param(g.ls.u, b, usize(call), v):
+            return false
         if !is_mut(self.pool(), b.ty[usize(v)]):
-            return self.hits(&t.writes, place, v, call) || self.hits(&t.moves, place, v, call)
+            return (
+                self.hits(&t.writes, place, v, call, &[])
+                || self.hits(&t.moves, place, v, call, &[])
+            )
         match held.get(&place._0):
             .Some(list) =>
                 for (u, i) in list:
                     *self.work += 1
-                    if u != v && i != v && places.overlap(place, places.loan[usize(i)]):
+                    let q = places.loan[usize(i)]
+                    # After the call that took it, a loan covers only its part.
+                    match g.f.parts.get(&i):
+                        .Some((c, part)) if c != call => q = part
+                        _ => pass
+                    if u != v && i != v && places.overlap(place, q):
                         return true
             .None => pass
         # A pointer passed beside a reference into what it points at may be
-        # written through (`ref.excl.args.pointer`). The Rust checker lets
-        # one through that the callee can only keep; the port leaves such a
-        # call to it.
+        # written through (`ref.excl.args.pointer`), but one that the callee
+        # can only keep is no access, and neither is the read of it.
+        let mut kept: List[u32] = []
         if (
             places.starts_deref(place)
             && (b.tags[usize(v)] == REF || (receiver && places.is_one_deref(place)))
         ):
             for u in args:
-                if *u != v && self.passed_pointer(*u) == place._0:
-                    return true
+                let (read, root) = self.passed_pointer(*u)
+                if *u != v && root == place._0:
+                    if !opaque_param(g.ls.u, b, usize(call), *u):
+                        return true
+                    kept.push(read)
         if places.is_site(b, self.pool(), &*g.f.src, usize(v)):
-            return self.hits(&t.touches, place, v, call)
+            return self.hits(&t.touches, place, v, call, &kept)
         false
 
     # Whether an access of `list`, in the order of its effects, overlaps
-    # `place` between the instructions `lo` and `hi`.
-    fn hits(&self, list: &List[Touch], place: Path, lo: u32, hi: u32) -> bool:
+    # `place` between the instructions `lo` and `hi`, but for those that
+    # the instructions `but` make.
+    fn hits(&self, list: &List[Touch], place: Path, lo: u32, hi: u32, but: &List[u32]) -> bool:
         let k: usize = 0
         let end = list.len()
         while k < end:
@@ -529,26 +549,27 @@ impl['a] Exclusive['a]:
                 end = mid
         while k < list.len() && list[k]._2 < hi:
             *self.work += 1
-            if self.g.f.places.overlap(place, list[k]._1):
+            if self.g.f.places.overlap(place, list[k]._1) && !but.contains(&list[k]._0):
                 return true
             k += 1
         false
 
-    # The binding whose whole pointer argument `u` passes, or `NONE`.
-    fn passed_pointer(&self, u: u32) -> u32:
+    # The read of the whole pointer that argument `u` passes, and the binding
+    # it reads, or `NONE`.
+    fn passed_pointer(&self, u: u32) -> (u32, u32):
         b := self.g.f.b
         if is_const(u):
-            return NONE
+            return (NONE, NONE)
         match self.pool().get(b.ty[usize(u)]):
             .Ref(_, _, true) => pass
-            _ => return NONE
+            _ => return (NONE, NONE)
         let v = u
         while !is_const(v) && b.tags[usize(v)] == COERCE && b.row_adaptation(usize(v)).is_none():
             v = b.a[usize(v)]
         if is_const(v) || b.tags[usize(v)] != READ:
-            return NONE
+            return (NONE, NONE)
         let (root, path) = self.g.f.places.at[usize(v)]
-        if path == 0: root else: NONE
+        (v, if path == 0: root else: NONE)
 
 # The body's accesses by where their effects happen.
 struct Tables:

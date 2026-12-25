@@ -140,10 +140,8 @@ fn an_instance_takes_jobs_and_leaves_its_process_to_the_next() {
     assert_eq!(lock(&stages.idle).len(), 1);
 }
 
-/// What a job's stage asks is answered, and its columns are kept.
-#[test]
-fn a_job_is_served_until_the_stage_asks_for_the_next() {
-    let script = "import { readSync, writeSync } from 'node:fs';
+/// The frames of a script that stands in for the host.
+const FRAMES: &str = "import { readSync, writeSync } from 'node:fs';
 const read = () => {
   const head = Buffer.alloc(5); readSync(0, head);
   const rest = Buffer.alloc(head.readUInt32LE(1)); if (rest.length) readSync(0, rest);
@@ -153,7 +151,35 @@ const send = (kind, bytes) => {
   const head = Buffer.alloc(5); head[0] = kind; head.writeUInt32LE(bytes.length, 1);
   writeSync(1, Buffer.concat([head, bytes]));
 };
-read();
+";
+
+/// The emit stage gives one column, its answer; another is an error.
+#[test]
+fn the_emit_stage_gives_its_one_column() {
+    for (name, tag, given) in [
+        ("answer", 1, Ok(b"units of link".to_vec())),
+        ("other", 2, Err("a column that is not its answer")),
+    ] {
+        let script = format!(
+            "{FRAMES}read(); const request = read();
+send(1, Buffer.concat([Buffer.from([{tag}, 0, 0, 0, 1]), Buffer.from('units of ' + request)]));
+send(3, Buffer.alloc(0));
+while (read());"
+        );
+        let mut stages = running(name, &script);
+        stages.modules = vec![(Program::Emit, PathBuf::from("none.wasm"))];
+        match (stages.emit(&Arc::from(&b"link"[..])), given) {
+            (Ok(units), Ok(want)) => assert_eq!(units, want),
+            (Err(why), Err(want)) => assert!(why.contains(want), "{why}"),
+            (got, _) => panic!("{got:?}"),
+        }
+    }
+}
+
+/// What a job's stage asks is answered, and its columns are kept.
+#[test]
+fn a_job_is_served_until_the_stage_asks_for_the_next() {
+    let script = "read();
 send(2, Buffer.from('next'));
 const job = read();
 send(2, Buffer.from('source'));
@@ -163,7 +189,7 @@ send(2, Buffer.from('next'));
 read();
 send(3, Buffer.alloc(0));
 while (read());";
-    let mut stages = running("served", script);
+    let mut stages = running("served", &format!("{FRAMES}{script}"));
     stages.modules = vec![(Program::Front, PathBuf::from("none.wasm"))];
     let mut front = stages.front().unwrap();
     let mut serve = |request: &str| format!("<{request}>").into_bytes();

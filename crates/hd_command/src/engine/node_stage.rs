@@ -101,6 +101,27 @@ impl NodeStages {
         Ok(process)
     }
 
+    /// One instance of `program` on `source`: its columns, put in `given`.
+    /// cost: the stage's work, and one pipe write and read of the source and
+    /// of each column.
+    fn once(&self, program: Program, source: &[u8], given: Given) -> Result<Given, String> {
+        let name = program.name();
+        let mut process = self.begin(program)?;
+        process.send(DATA, source).map_err(|e| of(name, &e))?;
+        copied(source.len());
+        let mut given = Ok(given);
+        let ended = loop {
+            match process.receive().map_err(|e| of(name, &e))? {
+                Frame::Column(tag, width, bytes) => take(&mut given, tag, width, &bytes),
+                Frame::Ask(_) => return Err(of(name, "it asks for something")),
+                Frame::Done => break Ok(()),
+                Frame::Failed(why) => break Err(of(name, &why)),
+            }
+        };
+        lock(&self.idle).push(process);
+        ended.and(given)
+    }
+
     fn jobs(&self, program: Program) -> Result<Box<dyn Front>, String> {
         Ok(Box::new(Running {
             name: program.name(),
@@ -115,29 +136,24 @@ impl NodeStages {
 impl StageRunner for NodeStages {
     fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String> {
         let _one = lock(&self.parsing);
-        let name = Program::Syntax.name();
-        let mut process = self.begin(Program::Syntax)?;
-        process
-            .send(DATA, source.as_bytes())
-            .map_err(|e| of(name, &e))?;
-        copied(source.len());
-        let mut given = Ok(Given::Syntax(Box::new(Columns::new(source.as_bytes()))));
-        loop {
-            match process.receive().map_err(|e| of(name, &e))? {
-                Frame::Column(tag, width, bytes) => take(&mut given, tag, width, &bytes),
-                Frame::Ask(_) => return Err(of(name, "it asks for something")),
-                Frame::Done => break,
-                Frame::Failed(why) => {
-                    lock(&self.idle).push(process);
-                    return Err(of(name, &why));
-                }
-            }
-        }
-        lock(&self.idle).push(process);
-        match given? {
+        let columns = Given::Syntax(Box::new(Columns::new(source.as_bytes())));
+        match self.once(Program::Syntax, source.as_bytes(), columns)? {
             Given::Syntax(columns) => columns.finish().map_err(|e| e.0),
             Given::Unit(_) => unreachable!("ruled out: the call began with a file's columns"),
         }
+    }
+
+    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        let none = Given::Unit(Box::default());
+        let Given::Unit(columns) = self.once(Program::Emit, request, none)? else {
+            unreachable!("ruled out: the call began with a unit's columns");
+        };
+        // Its one column, the first: the link's units.
+        let [answer, rest @ ..] = *columns;
+        if rest.iter().any(Option::is_some) {
+            return Err(of("emit", "it gave a column that is not its answer"));
+        }
+        answer.ok_or_else(|| of("emit", "it gave no answer"))
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {

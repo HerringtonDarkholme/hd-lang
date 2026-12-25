@@ -195,7 +195,7 @@ tests:
                 (
                     "ref.excl.call",
                     "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := name(&v)\n    v.name = 3\n    *r\n",
-                    "conflicting use of a borrowed place",
+                    "conflicting-access: conflicting use of a borrowed place",
                 ),
                 (
                     "ref.excl.call",
@@ -205,12 +205,12 @@ tests:
                 (
                     "ref.excl.call",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    r := slot(&mut v)\n    look(&v)\n    *r = 3\n",
-                    "conflicting use of a borrowed place",
+                    "conflicting-access: conflicting use of a borrowed place",
                 ),
                 (
                     "ref.excl.args",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    both(&mut v, &v)\n",
-                    "conflicting use of a borrowed place",
+                    "conflicting-access: conflicting use of a borrowed place",
                 ),
                 (
                     "ref.excl.args",
@@ -225,12 +225,12 @@ tests:
                 (
                     "ref.excl.args",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    parts(&mut v.name, &v.name)\n",
-                    "conflicting use of a borrowed place",
+                    "conflicting-access: conflicting use of a borrowed place",
                 ),
                 (
                     "ref.excl.args.shared",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    after(&v, count(&mut v))\n",
-                    "conflicting use of a borrowed place",
+                    "conflicting-access: conflicting use of a borrowed place",
                 ),
                 (
                     "ref.excl.args.shared",

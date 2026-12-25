@@ -50,6 +50,20 @@ impl ImportIndex:
         else if row.len() == 3 && row[0] == "leaf":
             self.add_module(row[2])
 
+    ## The index as rows [`ImportIndex.add_row`] reads, one a line, in name
+    ## order.
+    pub fn rows(&self) -> string:
+        let mut lines: List[string] = []
+        for (name, homes) in &self.by_name:
+            for h in homes:
+                reexport := if h.reexport: 1 else: 0
+                lines.push("home $name ${h.module} ${h.declared} $reexport\n")
+        for (leaf, modules) in &self.by_leaf:
+            for m in modules:
+                lines.push("leaf $leaf $m\n")
+        lines.sort()
+        lines.join("")
+
     ## The hint for `name`: one probe plus work proportional to its
     ## candidates.
     pub fn hint(&self, name: string) -> ImportHint:

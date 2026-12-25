@@ -1,0 +1,18 @@
+fn collatz(n: u64) -> u32:
+    let x = n
+    let steps: u32 = 0
+    while x != 1:
+        x = if x % 2 == 0: x / 2 else: 3 * x + 1
+        steps += 1
+    steps
+
+fn half(x: i32, y: i32) -> i32:
+    if y > 3 && x > 0 || x == -7: x / y else: x * y - 1
+
+pub fn main() -> void $ Console:
+    let best: u32 = 0
+    for n in 1..3000:
+        s := collatz(u64(n))
+        if s > best:
+            best = s
+    println("$best ${half(100, 7)} ${half(-7, 2)} ${half(9, 2)}")
