@@ -113,11 +113,9 @@ impl Env<'_> {
     /// takes the body, else through the Rust passes.
     ///
     /// # Errors
-    /// The cleanup's own refusal of a body, from either.
-    ///
-    /// # Panics
-    /// When the stage fails, or gives a body that breaks an invariant its
-    /// input held: a compiler bug that no Rust pass may hide.
+    /// The cleanup's own refusal of a body, from either; or a compiler bug
+    /// that no Rust pass may hide: the stage failed, or gave a body that
+    /// breaks an invariant its input held.
     pub(super) fn clean(
         &self,
         body: &mut Body,
@@ -125,12 +123,11 @@ impl Env<'_> {
         hash: Hash128,
     ) -> StageResult<Hash128> {
         if let Some(runner) = selfhost::opt() {
-            let made = self
-                .cleaned(runner, body, cleanup, hash)
-                .unwrap_or_else(|why| {
-                    let item = self.run.names().path(body.item);
-                    panic!("the ported `opt` stage failed on {item}: {why}")
-                });
+            let made = self.cleaned(runner, body, cleanup, hash).map_err(|why| {
+                let item = self.run.names().path(body.item);
+                let what = format!("the ported `opt` stage failed on {item}: {why}");
+                NotImplemented::bug(Stage::Collect, what)
+            })?;
             match made {
                 Made::Body(made, hash) => {
                     *body = *made;
