@@ -11,7 +11,7 @@
 ## names in scope.
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.naming.in_test_code
-use pkg.check.report.{error_value, report}
+use pkg.check.report.{error_value, meet_declared, report}
 use pkg.resolve.src.Span
 use pkg.resolve.hints.ImportHint
 use pkg.resolve.scope.{ITEM, POISON as UNUSABLE}
@@ -47,9 +47,6 @@ fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
     called := role == .Call && ck.generics.contains(&sym)
     if (name == "Self" && ck.self_ty.is_some()) || called:
         return .Some("unknown-name: a parameter as a value")
-    # A `use` that failed has an error of its own.
-    if ck.scope.lookup(name).is_some_and(fn(b): b.kind == UNUSABLE):
-        return .Some("name of a failed `use`")
     # An assignment sees bindings only.
     if role == .Binding && !names_global(ck, name):
         return .None
@@ -58,6 +55,15 @@ fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
     if ck.scope.lookup(name).is_some() || names_builtin(ck, name):
         return .Some("name of an item")
     .None
+
+## Whether a `use` that failed is all that the scope has for `name`. The
+## `use` has an error of its own, for which the body is refused, and nothing
+## more is reported of the name.
+pub fn failed_use(ck: &mut Ck, name: string) -> bool:
+    failed := ck.scope.lookup(name).is_some_and(fn(b): b.kind == UNUSABLE)
+    if failed:
+        meet_declared(ck)
+    failed
 
 ## Whether the scope has `name` as a top-level binding.
 pub fn names_global(ck: &mut Ck, name: string) -> bool:
@@ -78,6 +84,8 @@ fn names_builtin(ck: &Ck, name: string) -> bool:
 ## Reports that nothing declares `name`, which `$name` writes at `at` in the
 ## string literal `n`. The literal goes on without it.
 pub fn unknown_in_literal(ck: &mut Ck, name: string, n: usize, at: Span) -> Result[void, Declined]:
+    if failed_use(ck, name):
+        return .Ok(())
     match uncertain(ck, name, n, .Value):
         .Some(why) => return .Err(why)
         .None => pass
@@ -91,6 +99,8 @@ pub fn unknown_in_literal(ck: &mut Ck, name: string, n: usize, at: Span) -> Resu
 ## Reports that nothing declares `name`, which the node `n` uses, and gives
 ## the value that stands for it.
 pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[Value, Declined]:
+    if failed_use(ck, name):
+        return .Ok(error_value(ck, n))
     match uncertain(ck, name, n, role):
         .Some(why) => return .Err(why)
         .None => pass
@@ -287,10 +297,10 @@ fn f(n: i32) -> string:
         )
 
     it("says nothing of a name whose `use` failed"):
-        for line in ["GONE = 1", "_ := GONE"]:
+        for line in ["GONE = 1", "_ := GONE", "GONE(1).x", "_ := 1GONE", "_ := GONE\"a\""]:
             assert_equal(
                 errors("use pkg.gone.GONE\n\nfn f() -> void:\n    $line\n"),
-                "",
+                "line 2: refused for another",
                 reason=line,
             )
 

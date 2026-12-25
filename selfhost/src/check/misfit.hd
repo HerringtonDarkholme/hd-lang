@@ -18,7 +18,6 @@ use pkg.resolve.src.Span
 use pkg.resolve.item.Field
 use pkg.resolve.suggest.did_you_mean
 use pkg.syntax.kind.{BINDING_PATTERN, DATA_PATTERN_FIELD, SPREAD_PATTERN}
-use pkg.syntax.token.IDENT
 use pkg.tir.body.L_ASSIGNED
 use pkg.types.intern.NONE
 use pkg.types.pool.{POISON, TyData, VOID}
@@ -38,7 +37,7 @@ pub fn reject(ck: &mut Ck, p: usize, seen: &mut Patterns) -> Result[What, Declin
             || (kind == DATA_PATTERN_FIELD && ck.src.first_child(n).is_none())
         )
         if names:
-            match ck.src.direct_token(n, IDENT):
+            match ck.src.name(n):
                 # `_...` binds nothing.
                 .Some(token) if ck.src.text(token) != "_" => bind_lost(ck, token, n, seen)?
                 _ => pass
@@ -291,6 +290,25 @@ tests:
         few := looked(20)
         assert(few >= 20)
         assert(looked(200) <= 10 * few)
+
+    it("binds and matches names between backticks"):
+        source := """enum Shape:
+    `match`
+    Line(`if`: i32)
+
+struct P:
+    `for`: i32
+
+fn f(s: Shape, p: P) -> i32:
+    let `let` = 1
+    let P { `for` } = p
+    let (`in`, _) = (2, 3)
+    `else` := fn(`fn`: i32): `fn` + `let`
+    match s:
+        .`match` => `else`(`in`)
+        .Line(`if`) => `if` + `for`
+"""
+        assert_equal(errors(source), "")
 
     it("reports a variant without its dot and one that its enum lacks"):
         source := """enum Shape:

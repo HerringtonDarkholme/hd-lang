@@ -64,7 +64,7 @@ use pkg.syntax.kind.{
     USING_STMT,
     VARIANT_SHARED_DATA,
 }
-use pkg.syntax.token.{AMP, EQ, LIFETIME, IDENT, KW_MUT, RAW_IDENT}
+use pkg.syntax.token.{AMP, EQ, LIFETIME, KW_MUT}
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{
@@ -564,7 +564,7 @@ fn shared_value(ck: &mut Ck, e: usize, want: u32) -> Result[u32, Declined]:
 fn bound_name(ck: &mut Ck, pat: usize) -> Result[string, Declined]:
     if ck.src.kind(pat) != BINDING_PATTERN || ck.src.first_child(pat).is_some():
         return .Err("binding pattern")
-    let .Some(t) = ck.src.direct_token(pat, IDENT) else:
+    let .Some(t) = ck.src.name(pat) else:
         return .Err("binding pattern")
     check_bindable(ck, ck.sym(t), pat)
     name := ck.src.text(t)
@@ -803,7 +803,7 @@ pub fn before_init(m: &Module, first: &List[List[(u32, usize)]]) -> Set[u32]:
 # the functions that `names` counts.
 fn names_only(m: &Module, node: usize, names: &Map[string, usize]) -> bool:
     for t in m.src.tokens(node):
-        if m.src.tkind(t) != .Some(IDENT) && m.src.tkind(t) != .Some(RAW_IDENT):
+        if !m.src.is_ident(t):
             continue
         text := m.src.text(t)
         if m.tops.contains_key(&text) || names.get(&text).copied().unwrap_or(0) != 0:
@@ -847,6 +847,11 @@ tests:
         v := verdicts("a := 1\nb := a + 1\nc := f()\n\nfn f() -> i32:\n    1\n")
         # The call, its store and the block.
         assert_equal(v[&"init"], "c2 s3")
+
+    it("binds a name between backticks"):
+        v := verdicts("`if` := f()\n\nfn f() -> i32: 1\n\nfn g() -> i32: `if`\n")
+        assert_equal(v[&"init"], "c0 s3")
+        assert_equal(v[&"g"], "")
 
     it("stores a chain from its last name to its first"):
         v := verdicts("a := b := f()\n\nfn f() -> i32:\n    1\n")

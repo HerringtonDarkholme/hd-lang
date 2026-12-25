@@ -18,7 +18,7 @@ use pkg.check.args.{Formals, arguments}
 use pkg.check.binds.{default_of, fill_defaults}
 use pkg.check.consts.settle as settle_constants
 use pkg.check.body.{Ck, Declined, Member, Value}
-use pkg.check.closures.{Parts, call_with, closure_value, reads_own}
+use pkg.check.closures.{Parts, call_with, closure_value, name_type}
 use pkg.check.report.report
 use pkg.check.unsolved.open_name
 use pkg.check.naming.{check_bindable, check_unbound}
@@ -322,11 +322,14 @@ fn instance_vars(
     n: usize,
 ) -> Result[List[u32], Declined]:
     # `types.impl-parameter.explicit`: only a written parameter takes one.
-    if written.len() > made.gs.iter().filter(fn(g): !g.anonymous).count():
-        return .Err("too many type arguments")
-    settle_constants(ck, &made.gs, NONE, &written)?
-    from_written := written.len()
+    takes := made.gs.iter().filter(fn(g): !g.anonymous).count()
     let mut vars = written
+    if vars.len() > takes:
+        says := "${vars.len()} type arguments are written, but the function takes $takes"
+        report(ck, "argument-count", n, says)
+        vars.truncate(takes)
+    settle_constants(ck, &made.gs, NONE, &vars)?
+    from_written := vars.len()
     while vars.len() < made.gs.len():
         vars.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     whole := numbered(ck, made, &vars)
@@ -355,6 +358,7 @@ fn numbered(ck: &mut Ck, made: &Template, vars: &List[u32]) -> List[u32]:
 fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
         return .Err("local function form")
+    let of = made.ty
     match &made.caps:
         .Some(caps) =>
             # They cross every closure open around this use.
@@ -362,34 +366,28 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
                 ck.add_flags(*c, L_READ)
         .None =>
             # In its own body they are its own.
-            reads_own(ck, l)
+            read := name_type(ck, l, made.ty)
+            of = ck.infer.resolve(&mut ck.names.pool, read)
+            # What its body joins to may name its own type parameters.
+            if ck.names.pool.has_infer(of):
+                return .Err("recursive use of a generic function whose result is open")
             if ck.subs[ck.subs.len() - 1].mark.sub != made.sub:
                 return .Err("recursive use inside a closure")
             match ck.templates.get_mut(&l):
                 .Some(t) => t.used = true
                 .None => pass
     whole := numbered(ck, &made, vars)
-    ty := ck.names.pool.subst_owner(made.ty, ck.b.body.item, &whole)
+    ty := ck.names.pool.subst_owner(of, ck.b.body.item, &whole)
     record := ck.b.record(&[0, 0, u32(made.first), ck.names.pool.list(vars)])
     .Ok((ck.b.emit(CLOSURE, made.sub, record, ty, ck.syn(n)), ty))
 
-## The name of the generic local function `l` as a value, with the type
+## The name of the generic local function `l` as a value, at the type
 ## arguments `written` (`Ck::local_generic_value`).
 pub fn instance_value(ck: &mut Ck, l: u32, written: List[u32], n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
         return .Err("local function form")
-    vars := instance_vars(ck, &made, taken_args(ck, &made, written, n), n)?
+    vars := instance_vars(ck, &made, written, n)?
     instance(ck, l, &vars, n)
-
-# The type arguments `written` for `made`, less those that it does not take
-# (`fn.generic.explicit.too-long-count`).
-fn taken_args(ck: &mut Ck, made: &Template, written: List[u32], n: usize) -> List[u32]:
-    let mut given = written
-    if given.len() > made.gs.len():
-        says := "${given.len()} type arguments are written, but the function takes ${made.gs.len()}"
-        report(ck, "argument-count", n, says)
-        given.truncate(made.gs.len())
-    given
 
 ## A call of the generic local function `of._0`, named at `of._1`, with the
 ## type arguments `written`.
@@ -406,7 +404,7 @@ pub fn call_instance(
         return .Err("local function form")
     # Its own body knows the parameters' types alone.
     let mut form = ck.forms.get(&l).map(fn(f): f.clone())
-    vars := instance_vars(ck, &made, taken_args(ck, &made, written, n), n)?
+    vars := instance_vars(ck, &made, written, n)?
     f := instance(ck, l, &vars, path)?
     match &mut form:
         .Some(known) =>
@@ -492,6 +490,20 @@ tests:
             ),
             (
                 "    fn down(x: i32):\n        if x == 0: k else: down(x - 1)\n    down(3)\n",
+                "recursive-function-needs-result-type",
+            ),
+            # `fn.decl.omitted-cycle.resolve`: a written result within ends
+            # the cycle, whose other calls have the type the body joins to.
+            (
+                "    fn a(n: i32):\n        fn b(n: i32) -> i32:\n            if n == 0: 0 else: a(n - 1)\n        if n == 0: 0 else: b(n - 1)\n    a(k)\n",
+                "taken",
+            ),
+            (
+                "    fn a(n: i32):\n        g := fn() -> i32: a(n - 1)\n        if n == 0: true else: g() == 0\n    if a(k): 1 else: 0\n",
+                "no-common-type, type-mismatch",
+            ),
+            (
+                "    fn a(n: i32):\n        g := fn() -> i32: a(n - 1)\n        if n == 0: a(n) else: g()\n    a(k)\n",
                 "recursive-function-needs-result-type",
             ),
         ]:
@@ -603,6 +615,20 @@ tests:
             ("    fn id[T](x: T) -> T:\n        x\n    id(true)\n", "type-mismatch"),
             ("    fn id[T](x: T) -> T:\n        1\n    k\n", "type-mismatch"),
             ("    fn id[T](x: T) -> T:\n        x\n    id::[i32, i32](1)\n", "argument-count"),
+            # As a value (`expr.call.generic.targets`).
+            ("    fn id[T](x: T) -> T:\n        x\n    g := id::[i32]\n    g(1)\n", "taken"),
+            (
+                "    fn id[T](x: T) -> T:\n        x\n    g := id::[i32]\n    g(true)\n",
+                "type-mismatch",
+            ),
+            (
+                "    fn id[T](x: T) -> T:\n        x\n    _ := id::[i32, i32]\n    k\n",
+                "argument-count",
+            ),
+            (
+                "    fn a[T](x: T):\n        g := fn() -> i32: a(1)\n        if k == 0: 1 else: g()\n    a(k)\n",
+                "recursive use of a generic function whose result is open",
+            ),
             # Its captures are those of its declaration, at each use.
             ("    fn of[T](x: T) -> i32:\n        k\n    of(1) + of(true)\n", "taken"),
             ("    fn of[T](x: T) -> i32:\n        k\n    (fn(): of(1))()\n", "taken"),

@@ -105,8 +105,7 @@ fn set_value(ck: &mut Ck, set: u32, t: u32, kt: u32) -> Result[u32, Declined]:
     v := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     k := ck.infer.resolve(&mut ck.names.pool, kt)
     _ := choose(ck, TraitRef { trait_: set, self_ty: t, args: ck.names.pool.list(&[k, v]) })?
-    solved := ck.infer.resolve(&mut ck.names.pool, v)
-    if ck.names.pool.has_infer(solved): .Err("element of an open type") else: .Ok(solved)
+    .Ok(ck.infer.resolve(&mut ck.names.pool, v))
 
 # The type of the element that `Index` of the type `t` lends at a key of type
 # `kt` (`Ck::index_out`).
@@ -320,6 +319,11 @@ tests:
             "(r[0]).n = 2",
         ]:
             assert_equal(said("r: &mut Row", line), "taken", reason=line)
+
+    it("stores to a container whose element is not known yet"):
+        source := "pub struct Slot[T]:\n    one: T\n\nimpl[T] IndexSet[usize, T] for Slot[T]:\n    fn index_set(&mut self, key: usize, value: T) -> void:\n        self.one = value\n\nfn slot[T]() -> Slot[T]: slot()\n\nfn f() -> void:\n    let mut s = slot()\n    s[0] = VALUE\n"
+        for value in ["cell()", "1"]:
+            assert_equal(checked(source.replace("VALUE", value))._0, "taken", reason=value)
 
     it("runs each operand of the place once"):
         # The key, and the call of `IndexMut` or `IndexSet`.

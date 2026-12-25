@@ -474,6 +474,20 @@ impl InferTable:
             .Infer(v) => self.marked.contains(&self.root(v))
             _ => false
 
+    # Where one of `a` and `b`, which are to be equal, names a variable of a
+    # marked class that has a type, and the other an unbound variable, marks
+    # that one's too: it would have joined the class before.
+    fn share_mark(&mut self, pool: &mut Pool, a: u32, b: u32) -> void:
+        if self.marked.is_empty():
+            return
+        marked := self.is_marked(pool, a)
+        if marked == self.is_marked(pool, b):
+            return
+        other := self.shallow(pool, if marked: b else: a)
+        match pool.get(other):
+            .Infer(v) => self.mark(v)
+            _ => pass
+
     ## The kind of an unbound variable, if `t` is one.
     pub fn kind_of(&self, pool: &mut Pool, t: u32) -> u8?:
         s := self.shallow(pool, t)
@@ -750,6 +764,7 @@ impl InferTable:
         self.unify_in(pool, a, b, true)
 
     fn unify_in(&mut self, pool: &mut Pool, a0: u32, b0: u32, join0: bool) -> UnifyError?:
+        self.share_mark(pool, a0, b0)
         a := self.shallow(pool, a0)
         b := self.shallow(pool, b0)
         if a == b:
@@ -803,6 +818,7 @@ impl InferTable:
         parent: (u32, u32, bool)?,
         join: bool,
     ) -> UnifyError?:
+        self.share_mark(pool, a0, b0)
         a := self.shallow(pool, a0)
         b := self.shallow(pool, b0)
         if a == b:
@@ -1319,6 +1335,15 @@ tests:
         _ := table.unify(pool, vars[1], vars[2])
         _ := table.unify(pool, vars[2], vars[0])
         _ := table.unify(pool, vars[1], u32(I32))
+        assert_equal([for v in &vars => table.is_marked(pool, *v)], [true, true, true, false])
+        table.rollback(mark)
+        assert_equal([for v in &vars => table.is_marked(pool, *v)], [true, false, false, false])
+        # One that joins the class once it has a type, itself or in a pair.
+        _ := table.unify(pool, vars[0], u32(I32))
+        _ := table.unify(pool, vars[1], vars[0])
+        one := pool.reference(vars[2], false, false)
+        other := pool.reference(vars[0], false, false)
+        _ := table.unify(pool, one, other)
         assert_equal([for v in &vars => table.is_marked(pool, *v)], [true, true, true, false])
         table.rollback(mark)
         assert_equal([for v in &vars => table.is_marked(pool, *v)], [true, false, false, false])

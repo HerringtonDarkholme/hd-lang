@@ -28,7 +28,6 @@ use pkg.syntax.kind.{
     SPREAD_EXPR,
     VARIANT_EXPR,
 }
-use pkg.syntax.token.IDENT
 use pkg.types.intern.NONE
 use pkg.types.pool.{STRING, TyData}
 
@@ -70,7 +69,7 @@ fn style_of(h: &mut Held, f: &Written) -> string?:
         return .None
     let last: string? = .None
     for t in src.tokens(at):
-        if src.tkind(t) == .Some(IDENT):
+        if src.is_ident(t):
             last = .Some(src.text(t))
     last
 

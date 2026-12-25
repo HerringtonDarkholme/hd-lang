@@ -60,7 +60,7 @@ use pkg.check.closures.{
     union_rows,
     named_closure,
     note_use,
-    reads_own,
+    name_type,
     wanted,
     lowered,
 }
@@ -273,7 +273,7 @@ use pkg.check.suspend.{
     unread_suspension,
 }
 use pkg.check.contextual.{expected_enum, no_data, unknown_data, unsaturated}
-use pkg.check.unknown.{item_as_value, names_global, type_as_value, unknown_name}
+use pkg.check.unknown.{failed_use, item_as_value, names_global, type_as_value, unknown_name}
 use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.{rest_tuple, vararg}
 use pkg.check.cover.{Row, check_match, spans}
@@ -444,8 +444,6 @@ use pkg.syntax.token.{
     EQ_EQ,
     GT,
     GT_EQ,
-    IDENT,
-    RAW_IDENT,
     KW_FALSE,
     KW_MUT,
     KW_SELF_VALUE,
@@ -1161,7 +1159,7 @@ pub fn top_bindings(src: &Src) -> Map[string, usize]:
                 short := kind == DATA_PATTERN_FIELD && src.first_child(n).is_none()
                 if kind != BINDING_PATTERN && kind != SPREAD_PATTERN && !short:
                     continue
-                match src.direct_token(n, IDENT):
+                match src.name(n):
                     .Some(t) => out[src.text(t)] = *stmt
                     .None => pass
     out
@@ -1228,7 +1226,7 @@ pub fn call_groups(
         match src.child(nodes[i]._1, BLOCK):
             .Some(body) =>
                 for t in src.tokens(body):
-                    if src.tkind(t) == .Some(IDENT) || src.tkind(t) == .Some(RAW_IDENT):
+                    if src.is_ident(t):
                         match by_name.get(&src.text(t)):
                             .Some(k) => edges[i].push(*k)
                             .None => pass
@@ -1948,17 +1946,20 @@ impl Ck:
             return .Ok(true)
         self.assume()
         self.m.projected.check(&mut *self.m.bounds, t)?
-        match self.m.carried.check(&mut *self.m.bounds, t):
-            # A field of it has no type, which its declaration reports.
+        self.excused_part(self.m.carried.check(&mut *self.m.bounds, t), true)
+
+    # `found` of a type, and `other` when a type it holds has an error.
+    fn excused_part[T](&mut self, found: Result[T, Declined], other: T) -> Result[T, Declined]:
+        match found:
             .Err(why) if why == IN_ERROR =>
                 meet_declared(self)
-                .Ok(true)
-            found => found
+                .Ok(other)
+            _ => found
 
     ## The first part of the solved type `t` that does not copy.
     pub fn not_copied(&mut self, t: u32) -> Result[u32?, Declined]:
         self.assume()
-        self.m.carried.blocker(&mut *self.m.bounds, t)
+        self.excused_part(self.m.carried.blocker(&mut *self.m.bounds, t), .None)
 
     pub fn shallow(&self, t: u32) -> u32:
         self.infer.shallow(&mut self.names.pool, t)
@@ -2011,7 +2012,7 @@ impl Ck:
 
     # [`bound_local`], which may be a generic local function's name: it holds
     # no value.
-    fn visible_local(&mut self, name: u32, n: usize) -> u32?:
+    pub fn visible_local(&mut self, name: u32, n: usize) -> u32?:
         l := self.find_local(name)?
         flags := self.b.body.local_flags[usize(l)]
         if flags & L_NOT_YET != 0:
@@ -3071,7 +3072,7 @@ impl Ck:
     pub fn bind(&mut self, pat: usize, want: u32?, rhs: usize, at: usize) -> Result[u32, Declined]:
         if self.src.kind(pat) != BINDING_PATTERN:
             return .Err("binding pattern")
-        let .Some(t) = self.src.direct_token(pat, IDENT) else:
+        let .Some(t) = self.src.name(pat) else:
             return .Err("binding pattern")
         name := self.sym(t)
         # A closure that a statement binds may call the name, a local before
@@ -3238,9 +3239,7 @@ impl Ck:
         if misused(self, l, n):
             return error_value(self, n)
         self.add_flags(l, L_READ)
-        if !self.owns.is_empty():
-            reads_own(self, l)
-        t := self.b.body.local_ty[usize(l)]
+        t := name_type(self, l, self.b.body.local_ty[usize(l)])
         (self.b.get(l, READ_USE, t, self.syn(n)), t)
 
     # The expression `n` where a value of type `want` is expected. Its type
@@ -3640,8 +3639,6 @@ impl Ck:
                     .Some(t) => return .Ok(.Some(t))
                     .None => pass
         let .Some((def, written)) = self.item_path(base)? else:
-            if self.src.kind(base) == TYPE_ARGS_EXPR:
-                return .Err("type arguments of a value")
             return .Ok(.None)
         let .Some(item) = self.m.u.item(def) else:
             return .Err("member of a type")
@@ -5402,8 +5399,7 @@ impl Ck:
             .None => pass
         match self.named_item(name):
             .Some(def) => return self.call_item(&Member { def, written }, args, n, want)
-            .None if self.scope.lookup(text).is_some() =>
-                return .Err("call of a name that is no item")
+            .None if failed_use(self, text) => return .Ok(error_value(self, n))
             .None => pass
         match self.primitive(text):
             .Some(to) if written.is_empty() => self.conversion(to, args, n)
@@ -6276,7 +6272,7 @@ impl Ck:
             bare := self.stripped(t)
             # `mut` marks a binding, never a variant.
             binds := self.src.direct_token(p, KW_MUT).is_some()
-            match self.src.direct_token(p, IDENT):
+            match self.src.name(p):
                 .Some(name) if !binds && self.has_variant(bare, name) =>
                     bare_variant(self, p, name, seen)?
                 .Some(name) => .Bind(self.bind_part(name, p, t0, below, seen)?)
@@ -6491,7 +6487,7 @@ impl Ck:
             parts.push(Part { k: word(k), ty: elems[k], at: word(subs[k]), pattern })
         if spread:
             let what: What = .Wild
-            match self.src.direct_token(last, IDENT):
+            match self.src.name(last):
                 .Some(name) if self.src.text(name) != "_" =>
                     seen.moving[self.infer.resolve(&mut self.names.pool, rest)] = self.moves(rest)?
                     what = .Bind(self.bind_part(name, last, rest, below, seen)?)
@@ -6509,7 +6505,7 @@ impl Ck:
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         list := self.src.child(p, PATTERN_ARGUMENT_LIST)
-        idents := [for t in self.src.direct_tokens(p) if self.src.tkind(t) == .Some(IDENT) => t]
+        idents := self.src.idents(p)
         let .Some(name) = idents.last() else:
             return .Err("variant pattern")
         if self.src.direct_token(p, DOT).is_none():
@@ -6578,7 +6574,7 @@ impl Ck:
     # The token of the variant that the pattern `p` of an enum `def` names,
     # alone or after the enum (`flow.match.variant.shorthand`).
     fn variant_name(&mut self, p: usize, def: u32) -> Result[u32, Declined]:
-        names := [for t in self.src.direct_tokens(p) if self.src.tkind(t) == .Some(IDENT) => t]
+        names := self.src.idents(p)
         if names.is_empty() || self.src.direct_token(p, DOT).is_none():
             return .Err("bare variant pattern")
         last := names[names.len() - 1]
@@ -6642,9 +6638,7 @@ impl Ck:
                     .Some(item) =>
                         match &item.data:
                             .Struct(fields, _) =>
-                                written := [for x in self.src.direct_tokens(p) if self.src.tkind(
-                                    x,
-                                ) == .Some(IDENT) => x]
+                                written := self.src.idents(p)
                                 self.names_subject(&written, def)?
                                 .Some(fields.len())
                             .Enum(_, _, _) => .None
@@ -6654,7 +6648,7 @@ impl Ck:
         for f in self.src.children(p):
             if self.src.kind(f) != DATA_PATTERN_FIELD:
                 continue
-            let .Some(name) = self.src.direct_token(f, IDENT) else:
+            let .Some(name) = self.src.name(f) else:
                 return .Err("struct pattern")
             if !named.insert(self.sym(name)):
                 repeated_field(self, name, f)

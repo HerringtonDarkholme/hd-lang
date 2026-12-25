@@ -19,7 +19,8 @@ use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
 ## Why the port leaves a type to the Rust checker.
 pub type Refused = string
 
-## The reason of a type that holds one a declaration in error leaves unknown.
+## Why a type that holds one in error, which a declaration reports, has no
+## answer.
 pub let IN_ERROR: Refused = "type in error"
 
 pub struct Carried:
