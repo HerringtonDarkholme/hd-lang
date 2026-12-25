@@ -21,6 +21,7 @@
 ## the unifier's work.
 use std.mem.replace
 use std.collections.Set
+use pkg.check.peek.{Link, peek, receiver_place_ty}
 use pkg.check.through.{by_value, last_reference}
 use pkg.check.args.{Formals, arguments}
 use pkg.check.default.{DEFAULT, check_defaults}
@@ -902,6 +903,8 @@ pub struct Ck:
     # node: a receiver's computed root (`place_root`), and those of a store
     # through an element.
     pub parked: Map[usize, Value] = {}
+    # The types of the links of the places that were asked for.
+    pub links: Map[usize, Link] = {}
     # The references that calls take, in the calls' order.
     pub lent: List[Lent] = []
     # The references that `box(..)` made.
@@ -2682,71 +2685,14 @@ impl Ck:
                 r
         .Ok((c, recv, outer))
 
-    # The type of the place `n` names, without checking it
-    # (`Ck::peek_place_ty`); `.None` when it names none.
+    # The type of the place `n` names, without checking it; `.None` when it
+    # names none.
     pub fn peek(&mut self, n: usize) -> Result[u32?, Declined]:
-        kind := self.src.kind(n)
-        if kind == PAREN_EXPR:
-            return self.peek(self.parts(n)[0])
-        if kind == NAME_EXPR:
-            match self.find_local(self.sym(self.first(n))):
-                .Some(l) => return .Ok(.Some(self.b.body.local_ty[usize(l)]))
-                .None => pass
-            return .Ok(
-                self.global(self.src.text(self.first(n)))?.map(fn(g: (u32, u32)) -> u32: g._1)
-            )
-        if kind == FIELD_EXPR:
-            let .Some(outer) = self.peek(self.parts(n)[0])? else:
-                return .Ok(.None)
-            let t = outer
-            while true:
-                let .Some(inner) = self.ref_inner(t) else:
-                    break
-                t = inner
-            path := self.field_path(t, self.src.span_tokens(n)._1)?
-            return .Ok(.Some(path[path.len() - 1]._1))
-        if kind == DEREF_EXPR:
-            let .Some(t) = self.peek(self.parts(n)[0])? else:
-                return .Ok(.None)
-            return .Ok(self.ref_inner(t))
-        if kind == INDEX_EXPR:
-            # An element of a list or a value of a map; a slice is no place.
-            kids := self.parts(n)
-            if self.src.kind(kids[1]) == RANGE_EXPR:
-                return .Ok(.None)
-            let .Some(outer) = self.peek(kids[0])? else:
-                return .Ok(.None)
-            of := self.ref_inner(outer).unwrap_or(outer)
-            held := self.infer.resolve(&mut self.names.pool, of)
-            let .Some((def, args)) = self.nominal(held) else:
-                return .Ok(.None)
-            if def == self.names.known.list:
-                return .Ok(.Some(self.names.pool.list_at(args, 0)))
-            if def == self.names.known.map:
-                return .Ok(.Some(self.names.pool.list_at(args, 1)))
-            return .Ok(.None)
-        .Ok(self.parked.get(&n).map(fn(v): v._1))
+        peek(self, n)
 
-    # The type of the receiver `n` when it is a place: what its path names,
-    # or what it reaches through a computed reference, which is checked
-    # here and parked (`Ck::receiver_place_ty`).
+    # The type of the receiver `n` when it is a place.
     pub fn receiver_place_ty(&mut self, n: usize) -> Result[u32?, Declined]:
-        found := self.peek(n)?
-        if found.is_some():
-            return .Ok(found)
-        let root = n
-        while true:
-            kind := self.src.kind(root)
-            if kind != FIELD_EXPR && kind != PAREN_EXPR && kind != DEREF_EXPR:
-                break
-            root = self.parts(root)[0]
-        if root == n || self.src.kind(root) == NAME_EXPR:
-            return .Ok(.None)
-        let (v, t) = self.expr(root, .None)?
-        self.parked[root] = (v, t)
-        if self.ref_inner(t).is_none():
-            return .Ok(.None)
-        self.peek(n)
+        receiver_place_ty(self, n)
 
     # `v` at the type `to`, which differs from its own at most in a
     # reference's permission (`Ck::retype`). As there, a value whose type
