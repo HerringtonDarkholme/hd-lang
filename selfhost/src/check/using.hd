@@ -9,9 +9,9 @@
 ## registration.
 use pkg.check.noted.note_using
 use pkg.check.body.{ABSENT, Ck, Declined, Member, Spot, Through}
-use pkg.check.bounds.Found
-use pkg.check.iterate.{default_literals, open_literals}
-use pkg.check.goals.{UNPROVED, derived_lacks, judge, prove, unmet}
+use pkg.check.bounds.{CHOICE_BUILTIN, Found}
+use pkg.check.iterate.open_literals
+use pkg.check.goals.{PENDING, UNPROVED, choose, derived_lacks, judge, unmet}
 use pkg.check.needs.{call_needs, dyn_method}
 use pkg.check.report.{REPORTED, is_unknown, not_known, report, shown, spoiled}
 use pkg.check.suspend.bang_context
@@ -93,21 +93,27 @@ fn goal(ck: &mut Ck, t: u32, name: string) -> TraitRef:
 # The method `dispose` of the std trait `name` for a value of the solved
 # type `t`. The trait's row argument is what its implementation fixes.
 fn disposal(ck: &mut Ck, t: u32, name: string, s: usize) -> Result[Member, Declined]:
-    # An implementation for one type of a literal in `t` decides nothing of it
-    # (`types.literal.local.obligation.one-impl`).
-    default_literals(ck, &open_literals(ck, t))
     asked := goal(ck, ck.infer.resolve(&mut ck.names.pool, t), name)
     let (trait_, args) = (asked.trait_, asked.args)
-    p := match prove(ck, asked):
-        .Err(why) if why == UNPROVED => return .Err(unprovided(ck, asked, name, s)?)
-        found => found?
+    # An implementation for one type of a literal in `t` decides nothing of it
+    # (`types.literal.local.obligation.one-impl`).
+    let (choice, value) = if !open_literals(ck, t).is_empty():
+        (CHOICE_BUILTIN, PENDING)
+    else:
+        match choose(ck, asked):
+            .Err(why) if why == UNPROVED => return .Err(unprovided(ck, asked, name, s)?)
+            found => found?
+    if value == PENDING:
+        # The end of the body knows the implementation, and with it the row.
+        bound := ck.names.pool.intern_ty(&.TraitValue(trait_, args, []))
+        ck.owe_one(t, bound, .Through, s)
     row := ck.names.pool.list_at(args, 0)
     .Ok(
         Member {
             def: ck.names.child(trait_, MEMBER, "dispose"),
             owner: trait_,
             owner_args: [ck.infer.resolve(&mut ck.names.pool, row)],
-            through: .Some(Through { self_ty: t, choice: p.choice._0, value: p.choice._1 }),
+            through: .Some(Through { self_ty: t, choice, value }),
         },
     )
 
@@ -409,3 +415,36 @@ tests:
                 want,
                 reason=body,
             )
+
+    it("tells the implementation of an open type at the end of the body"):
+        head := "use std.ops.{AutoClosing, AsyncDisposable, Disposable}\n\npub trait Db\n\nstruct R[T]:\n    x: T\n\nimpl Disposable[\$ Db] for R[i32]:\n    fn dispose(&mut self) -> void \$ Db: pass\n\nimpl Disposable for R[u8]:\n    fn dispose(&mut self) -> void: pass\n\nfn same[T](a: T, b: T) -> void: pass\n\n"
+        for (body, says) in [
+            # `types.literal.local.class.open`
+            (
+                "fn f(k: u8) -> void \$():\n    let x = 1\n    using a = R { x: x }\n    same(x, k)",
+                "",
+            ),
+            (
+                "fn f(k: i32) -> void \$():\n    let x = 1\n    using a = R { x: x }\n    same(x, k)",
+                "18 missing-requirement",
+            ),
+            (
+                "fn f(k: i32) -> void \$ Db:\n    let x = 1\n    using a = R { x: x }\n    same(x, k)",
+                "",
+            ),
+            (
+                "fn f(k: i64) -> void \$():\n    let x = 1\n    using a = R { x: x }\n    same(x, k)",
+                "18 unsatisfied-trait-bound",
+            ),
+            # `flow.auto-closing.protocol`
+            (
+                "impl AutoClosing for R[u8]\n\n@auto_closing\nfn open(x: u8) -> R[u8]: R { x }\n\nfn f() -> void: open(1)",
+                "",
+            ),
+            # `trait.resolve.lookup.unknown-argument`
+            (
+                "impl AsyncDisposable for R[string]:\n    fn dispose!(&mut self) -> void: pass\n\nimpl AutoClosing for R[u8]\n\nimpl AutoClosing for R[string]\n\n@auto_closing\nfn open[T](x: T?) -> R[T]: panic(\"\")\n\nfn f() -> void: open(.None)",
+                "26 cannot-infer-type",
+            ),
+        ]:
+            assert_equal(told([("std.ops", ops())], "${head}$body\n"), says, reason=body)
