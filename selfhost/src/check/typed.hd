@@ -14,7 +14,7 @@ use pkg.check.facts.{Attached, checker, fact_value}
 use pkg.check.fnref.own_fn_type
 use pkg.check.needs.{fit_row, key_among}
 use pkg.check.goals.too_deep
-use pkg.check.report.{report, shown}
+use pkg.check.report.{REPORTED, meet_declared, report, shown}
 use pkg.resolve.decorators.named_def
 use pkg.resolve.item.{Generic, Item}
 use pkg.resolve.state.Lower
@@ -265,7 +265,8 @@ fn infer(ck: &mut Ck, fact: u32, target: u32, e: usize) -> Result[List[u32]?, De
     vars := [for _ in &item.generics => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
     want := ck.names.pool.subst_owner(pattern, fact, &vars)
     if ck.names.pool.has_poison(want) || ck.names.pool.has_poison(target):
-        return .Err("typed fact of an erroneous type")
+        meet_declared(ck)
+        return .Err(REPORTED)
     mark := ck.infer.snapshot()
     if ck.infer.unify(&mut ck.names.pool, target, want).is_some():
         ck.infer.rollback(mark)
