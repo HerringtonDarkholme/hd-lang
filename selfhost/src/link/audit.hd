@@ -216,7 +216,9 @@ fn instrument(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mut Ou
             match i:
                 .GlobalSet(g) =>
                     match &l.m.globals[g]:
-                        .Storage(_, _, v) if v == I32 =>
+                        # An address is 64 bits wide on wasm64, where a 32-bit
+                        # global can't hold one.
+                        .Storage(_, _, v) if v == p =>
                             e.upto(k)
                             e.put(&[hook(calls.observe)], k, k + 1)
                         _ => pass
@@ -226,6 +228,7 @@ fn instrument(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mut Ou
 
 tests:
     use pkg.emit.rt.probe.key
+    use pkg.emit.sym.Global
     use pkg.link.probe.{body, made}
     use std.testing.assert_equal
 
@@ -241,11 +244,18 @@ tests:
 
     # The body of a function of source `item`, once hooked, among the hooks'.
     fn hooked(item: string?, text: string) -> string:
+        hooked_among(item, text, [], false)
+
+    # `hooked` in a module of `globals`, on `memory64` or not.
+    fn hooked_among(item: string?, text: string, globals: List[Global], memory64: bool) -> string:
         let mut l = made(
             &[(0, 1, text), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, "")],
         )
+        l.m.globals = globals
         match &mut l.m.funcs[0]:
-            .Some(f) => f.origin_item = item
+            .Some(f) =>
+                f.origin_item = item
+                f.memory64 = memory64
             .None => pass
         _ := run(&mut l, &hooks())
         body(&l, 0)
@@ -265,6 +275,18 @@ tests:
         assert_equal(
             hooked(.None, "get 0; i64 5; I64Store 8 3 0"),
             "get 0; i64 5; set 3; tee 4; get 3; I64Store 8 3 0; get 4; i32 8; I32Add; i32 8; call 6",
+        )
+
+    it("a global that can hold an address reports it, whatever an address's width"):
+        globals := fn() -> List[Global]: [.Storage(key(7), 0, I32), .Storage(key(8), 0, I64)]
+        stores := "i32 0; global.set 0; i64 0; global.set 1"
+        assert_equal(
+            hooked_among(.None, stores, globals(), false),
+            "i32 0; call 3; global.set 0; i64 0; global.set 1",
+        )
+        assert_equal(
+            hooked_among(.None, stores, globals(), true),
+            "i32 0; global.set 0; i64 0; call 3; global.set 1",
         )
 
     it("the exchange buffer and the runtime's own code are not hooked"):
