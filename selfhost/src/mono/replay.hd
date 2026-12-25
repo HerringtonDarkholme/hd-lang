@@ -92,14 +92,7 @@ fn instantiated(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
     args := a.given("args").list(&*a)
     pool := shared(r)
     let env: *dyn ProgramEnv = box(recorded(a, pool, &mut r.paths))
-    instantiate(
-        pool,
-        env,
-        item,
-        args,
-        b,
-        fn(t: u32, s: u32, l: u32) -> Chosen?: pick(a, t, s, l)
-    )
+    instantiate(pool, env, item, args, b, fn(t: u32, s: u32, l: u32) -> Chosen?: pick(a, t, s, l))
     give_back(r, pool)
     .Ok([])
 

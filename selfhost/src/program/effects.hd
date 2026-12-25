@@ -88,10 +88,7 @@ pub struct Effects:
     found: *mut Found
 
 pub fn effects(build: Build) -> Effects:
-    Effects {
-        build,
-        found: box(Found { known: box({}), canons: canons(), depths: depths() }),
-    }
+    Effects { build, found: box(Found { known: box({}), canons: canons(), depths: depths() }) }
 
 impl Effects:
     # Whether `c` may write by the names of the operations that only read.
@@ -315,9 +312,7 @@ impl Effects:
             if direct.external:
                 break
             if self.build.item(self.found.nodes[call.callee]._0).handle():
-                _ := direct.join(
-                    &call.transfer.apply(&self.summary(call.callee).writes, &mut work),
-                )
+                _ := direct.join(&call.transfer.apply(&self.summary(call.callee).writes, &mut work))
             else:
                 calls.push(call)
         if direct.external:
@@ -566,14 +561,18 @@ impl At:
                 if choice == CHOICE_IMPL:
                     return e.build.call(c).target
                 pool := e.build.pool
-                open := pool.has_param(self_ty) || pool.has_assoc(self_ty) || pool.has_opaque(self_ty)
+                open := (
+                    pool.has_param(self_ty)
+                    || pool.has_assoc(self_ty)
+                    || pool.has_opaque(self_ty)
+                )
                 chosen := choice == CHOICE_BUILTIN || choice == CHOICE_BOUND
                 if !chosen || open || trait_ != e.build.known.structure:
                     return .None
                 if e.build.paths.segment(method) != "walk":
                     return .None
                 match e.build.choice(trait_, self_ty, EMPTY_LIST):
-                    .Some(.Builtin(_)) => 
+                    .Some(.Builtin(_)) =>
                         let mut pool = e.build.pool
                         let mut all = [self_ty]
                         all.extend(pool.list_items(args))
@@ -644,7 +643,8 @@ impl Calls for At:
         match c:
             .Item(def, _) =>
                 match &e.build.item(def).intrinsic:
-                    .Some(key) => return if measures(key): .Always else: .Never
+                    .Some(key) =>
+                        return if measures(key): .Always else: .Never
                     .None => pass
             _ => pass
         let .Instance(k) = self.target(c)._0 else:
@@ -706,7 +706,8 @@ impl View for At:
                 pool := self.effects.build.pool
                 own := self.list(args)
                 action_of(key, pool.list_len(own) == 1 && pool.list_at(own, 0) == u32(U8))
-            .None => if item.fresh(): .Allocate else: .Other
+            .None =>
+                if item.fresh(): .Allocate else: .Other
 
 # Whether a row of `tag` calls something, or waits for it.
 fn runs_code(tag: u8) -> bool:

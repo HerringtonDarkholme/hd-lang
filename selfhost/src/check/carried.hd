@@ -13,7 +13,7 @@
 use std.collections.Set
 use pkg.check.bounds.Bounds
 use pkg.check.by_type.{ByType, by_type}
-use pkg.check.normal.{normal_in, rigid}
+use pkg.check.normal.{Normals, normal_with, rigid_past}
 use pkg.resolve.state.Unit
 use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
 
@@ -48,6 +48,10 @@ pub struct Carried:
     # By type, whether it copies, once a value of it is known to have no
     # error: `MOVES` or `COPIES`. A body asks this of each of its values.
     settled: ByType[u8] = by_type(0)
+    # Of the walk at hand: the normal forms of the parts it met, and those
+    # whose projections are all rigid.
+    normals: Normals = {}
+    rigid: Set[u32] = Set::new()
 
 let MOVES: u8 = 1
 let COPIES: u8 = 2
@@ -72,9 +76,10 @@ impl Carried:
         self.here = {}
         self.refused_here = {}
 
-# Whether `t` is solved and no deeper than a part may be.
-fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
-    if !rigid(pool, t):
+# Whether `t` is solved and no deeper than a part may be. `rigid` holds the
+# parts of the types that passed.
+fn closed(pool: &Pool, t: u32, rigid: &mut Set[u32]) -> Result[void, Refused]:
+    if !rigid_past(pool, t, rigid):
         return .Err(UNNORMAL)
     if pool.has_poison(t):
         return .Err(IN_ERROR)
@@ -140,6 +145,7 @@ impl Carried:
         match self.kept(b, t):
             .Some(answer) => return answer
             .None => pass
+        self.start()
         # The types met, and for each type the ones that hold it.
         let mut seen: Set[u32] = Set::new()
         let mut holders: Map[u32, List[u32]] = {}
@@ -190,6 +196,7 @@ impl Carried:
     ## that keeps a value of it from being copied. Cost: one visit a
     ## distinct type it holds, for a message.
     pub fn blocker(&mut self, b: &mut Bounds, t: u32) -> Result[u32?, Refused]:
+        self.start()
         let mut seen: Set[u32] = Set::new()
         let mut work = [t]
         let mut parts: List[u32] = []
@@ -205,13 +212,19 @@ impl Carried:
             work.extend(parts.clone())
         .Ok(.None)
 
+    # A walk of one type. The parts of what it holds are normalized once: a
+    # nest of `n` types costs `n` and not its square.
+    fn start(&mut self) -> void:
+        self.normals = {}
+        self.rigid = Set::new()
+
     # Whether `t` copies by itself, if it is carried; `work` gets the types
     # it holds by value.
     fn step(&mut self, b: &mut Bounds, t: u32, work: &mut List[u32]) -> Result[bool, Refused]:
         let mut u = b.u
         names := u.names
         pool := &names.pool
-        closed(pool, t)?
+        closed(pool, t, &mut self.rigid)?
         match pool.get(t):
             .Prim(_) => .Ok(true)
             .Never => .Ok(true)
@@ -286,7 +299,12 @@ impl Carried:
         types := u.names.pool.list_items(args)
         for m in &members:
             of := u.names.pool.subst_owner(*m, def, &types)
-            work.push(if u.names.pool.has_assoc(of): normal_in(b, of, &mut []) else: of)
+            work.push(
+                if u.names.pool.has_assoc(of):
+                    normal_with(b, of, &mut [], &mut self.normals)
+                else:
+                    of
+            )
         .Ok(true)
 
 tests:

@@ -224,11 +224,7 @@ pub fn owning(build: &Build, kept: &OwnTypes, job: Job) -> Owning:
     Owning {
         build: build.clone(),
         kept: kept.clone(),
-        places: Cleaning {
-            build: build.clone(),
-            effects: kept.effects.clone(),
-            inliner: nothing,
-        },
+        places: Cleaning { build: build.clone(), effects: kept.effects.clone(), inliner: nothing },
         callees: callees(),
         job,
     }
