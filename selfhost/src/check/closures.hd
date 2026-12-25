@@ -182,12 +182,14 @@ fn closure_value(ck: &mut Ck, n: usize, want: u32?, name: u32?) -> Result[(Value
     ck.subs.push(OpenSub { mark, base })
     outer := replace(&mut ck.ret, ret)
     around := replace(&mut ck.loops, [])
+    entry := ck.paths.here()
     ck.rows.push(Frame { kind: INFERRED })
     ck.suspends.push(suspends)
     open := ck.b.open_block()
     let (tail, _) = ck.block_value(body, .Some(ret))?
     root := ck.b.close_block(open, tail.unwrap_or(NONE), ret, ck.syn(n))
     ck.loops = around
+    ck.paths.rejoin(entry)
     ck.ret = outer
     _ := ck.suspends.pop()
     let .Some(frame) = ck.rows.pop() else:
