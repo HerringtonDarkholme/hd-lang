@@ -29,6 +29,29 @@ pub use hd_node as node;
 pub mod stages;
 pub use hd_stages::testing::{documentation, install_parser, parse};
 
+/// Gives `hd_deps` the embedded package stage, on Node, in a test that calls
+/// it. No answer is kept.
+pub fn install_packages() {
+    hd_deps::install(|| hd_deps::Setup {
+        start: hd_stages::testing::packages,
+        key: Hash128(0),
+        toolchain: env!("CARGO_PKG_VERSION"),
+        kept: None,
+    });
+}
+
+/// What the `hd.toml` `text` says, for a test's package.
+///
+/// # Panics
+/// The text does not parse.
+#[must_use]
+pub fn manifest(text: &str) -> hd_project::Manifest {
+    install_packages();
+    hd_deps::parse_manifest(text)
+        .expect("a test's manifest parses")
+        .manifest
+}
+
 /// The Rust companion (`cli.host.package.native-artifact-companion`) of the
 /// encoded package host `contract`, as `hd build` writes it.
 ///

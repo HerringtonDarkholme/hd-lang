@@ -10,7 +10,7 @@
 //! recorded inputs. The package ships beside `hd` as std does:
 //! `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped executable, else
 //! the checkout's. A program's release image is built
-//! once, by this `hd`'s Rust stages, and kept in `<cache>/selfhost/` under
+//! once, by this `hd`'s Rust stages, and kept in `<cache>/obj/stages/` under
 //! the key of the build's inputs (its sources, std and this compiler,
 //! `hd_driver::result_key`), the key `hd build --release` keeps its
 //! `.cwasm` under. A warm run reads the sources' stamps and maps the
@@ -83,7 +83,7 @@ pub(crate) fn install() -> Result<(), String> {
         keys.push((*stage, key));
     }
     let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
-    let runner = crate::engine::stage_runner(&paths, &images_dir(), exit_unusable)?;
+    let runner = crate::engine::stage_runner(&paths, beside(paths[0].1), exit_unusable)?;
     hd_driver::selfhost::install(runner, &keys)
 }
 
@@ -126,8 +126,41 @@ fn load_tool(
     module: &[u8],
     unusable: fn(&str),
 ) -> Result<Box<dyn Front>, String> {
+    tool_runner(program, module, unusable)?.tool(program)
+}
+
+type Runner = std::sync::Arc<dyn hd_driver::selfhost::StageRunner>;
+
+fn tool_runner(program: Program, module: &[u8], unusable: fn(&str)) -> Result<Runner, String> {
     let (_, path) = module_image(program, module)?;
-    crate::engine::stage_runner(&[(program, &path)], &images_dir(), unusable)?.tool(program)
+    crate::engine::stage_runner(&[(program, &path)], beside(&path), unusable)
+}
+
+/// Says how this process runs the package stage, whose module is in the
+/// binary too. Its answers are kept with the compiled entries.
+///
+/// cost: one hash of the module, in a command that reads an `hd.toml`; the
+/// rest when the stage starts.
+pub(crate) fn install_packages() {
+    hd_deps::install(|| hd_deps::Setup {
+        start: start_packages,
+        key: hd_stages::PACKAGES
+            .map_or_else(|why| hd_base::hash128(why.as_bytes()), hd_base::hash128),
+        toolchain: disk::TOOLCHAIN,
+        kept: Some(|| Box::new(crate::package_store())),
+    });
+}
+
+/// Starts the package stage. A command may need two instances, one per cache
+/// directory it names, which share the loaded image, and on Node a process.
+fn start_packages() -> Result<Box<dyn Front>, String> {
+    static RUNNER: std::sync::OnceLock<Result<Runner, String>> = std::sync::OnceLock::new();
+    let runner =
+        RUNNER.get_or_init(|| tool_runner(Program::Packages, hd_stages::PACKAGES?, exit_unusable));
+    runner
+        .as_ref()
+        .map_err(Clone::clone)?
+        .tool(Program::Packages)
 }
 
 /// Starts the documentation's stage.
@@ -216,14 +249,69 @@ fn module_image(program: Program, wasm: &[u8]) -> Result<(hd_base::Hash128, Path
     key.hash(hd_base::hash128(wasm));
     let key = key.finish();
     let path = image_path(program, key);
+    if crate::engine::has_stage_image(&path, key) {
+        return Ok((key, path));
+    }
+    // Runs that need it together make it once: each waits for the first,
+    // whose lock ends with it. Without a lock each makes its own.
+    let first = path
+        .parent()
+        .and_then(|dir| std::fs::create_dir_all(dir).ok())
+        .and_then(|()| std::fs::File::create(path.with_extension("lock")).ok())
+        .map(hd_cache::LockFile::from)
+        .filter(|file| file.lock().is_ok());
+    if first.is_some() && crate::engine::has_stage_image(&path, key) {
+        return Ok((key, path));
+    }
+    let Err(why) = publish_image(wasm, key, &path) else {
+        return Ok((key, path));
+    };
+    // A cache that cannot be written leaves the command uncached, as its
+    // build is (`crates/hd_cache/DESIGN.md` §5.4).
+    let dir = uncached_images().ok_or(why)?;
+    let path = dir.join(path.file_name().unwrap_or_default());
     if !crate::engine::has_stage_image(&path, key) {
         publish_image(wasm, key, &path)?;
     }
     Ok((key, path))
 }
 
+/// This process's own directory for images, below the system's temporary
+/// one, which no other user may write, since an image is code; `None` when
+/// that cannot be made either.
+static UNCACHED: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+
+fn uncached_images() -> Option<&'static Path> {
+    UNCACHED
+        .get_or_init(|| {
+            let since = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos());
+            let name = format!("hd-stages-{}-{since}", std::process::id());
+            let dir = std::env::temp_dir().join(name);
+            let mut make = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+            // Fails when something is there already.
+            make.create(&dir).ok().map(|()| dir)
+        })
+        .as_deref()
+}
+
+/// Removes the images this process kept for itself, at its end.
+pub(crate) fn finish() {
+    if let Some(Some(dir)) = UNCACHED.get() {
+        let _ = hd_deps::cache::remove_tree(dir);
+    }
+}
+
+/// The directory of an image, where the Node host's modules go too.
+fn beside(image: &Path) -> &Path {
+    image.parent().unwrap_or(Path::new("."))
+}
+
+/// Below the compiled cache, so `hd clean --cache` removes the images with
+/// the rest of what `hd` compiled (`cli.clean.cache.compiled`).
 fn images_dir() -> PathBuf {
-    crate::cache_root().join("selfhost")
+    crate::cache_dir().join("stages")
 }
 
 fn image_path(program: Program, key: hd_base::Hash128) -> PathBuf {

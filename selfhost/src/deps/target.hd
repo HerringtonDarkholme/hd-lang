@@ -1,0 +1,195 @@
+## The targets of `hd add` (`cli.dep.target.*` of `spec/cli.md`) and the
+## key a target's package gives (`cli.dep.key.inferred`). Nothing here
+## reads a file or runs git, so `hd add` checks every target before it
+## fetches anything (`cli.dep.add.check`).
+use pkg.deps.query.parse_query
+use pkg.project.problems.key_problem
+use pkg.project.version.{HostPath, host_path}
+use std.encoding.Serialize
+
+## What a target names: a local directory or a fetched package.
+@derive(Serialize, Eq, Debug)
+pub enum TargetForm:
+    ## A path requirement's directory, as written, relative to the working
+    ## directory (`cli.dep.target.path`).
+    Path(directory: string)
+    ## A host path, from a repository URL, a host path, or `OWNER/REPO`.
+    Host(host: HostPath)
+
+## One target word of `hd add`: its form and the text after its `@`.
+@derive(Serialize, Eq, Debug)
+pub struct Target:
+    pub form: TargetForm
+    pub query: string?
+
+## The target word split at its first `@` that is not the `git@` of a
+## repository URL (`cli.dep.target.split`).
+pub fn split_target(word: string) -> (string, string?):
+    let skip: usize = 0
+    for start in ["ssh://git@", "git@"]:
+        if skip == 0 && word.starts_with(start):
+            skip = start.len()
+    match word.slice(skip, word.len()).split_once("@"):
+        .Some((before, query)) => (word.slice(0, skip + before.len()), .Some(query))
+        .None => (word, .None)
+
+## Whether `text` is a path target: `.`, `..`, a path that starts with
+## `./` or `../`, or an absolute path. On Windows a path may also use `\`
+## and start with a drive.
+fn is_path(text: string, windows: bool) -> bool:
+    if text == "." || text == "..":
+        return true
+    for start in ["./", "../", "/"]:
+        if text.starts_with(start) || (windows && text.starts_with(start.replace("/", "\\"))):
+            return true
+    drive := text.get(0, 1).unwrap_or("").chars().any(fn(c): c.is_ascii_alphabetic())
+    rooted := text.get(1, 3) == .Some(":\\") || text.get(1, 3) == .Some(":/")
+    windows && drive && rooted
+
+## The host path a repository URL names (`cli.dep.target.url`,
+## `cli.dep.target.url.git-suffix`), `.None` when `text` is no URL of the
+## table, or why it names no repository.
+fn url_host_path(text: string) -> Result[string, string]?:
+    let rest = text.strip_prefix("https://").or(text.strip_prefix("ssh://git@")).unwrap_or("")
+    if rest == "" && !text.starts_with("https://") && !text.starts_with("ssh://git@"):
+        let .Some((host, path)) = text.strip_prefix("git@")?.split_once(":") else:
+            return .Some(
+                .Err(
+                    "`$text` is no repository URL: write `git@HOST:PATH`, as `git@github.com:acme/json.git`",
+                ),
+            )
+        rest = "$host/$path"
+    rest = rest.trim_end_matches("/")
+    let .Some((host, _)) = rest.split_once("/") else:
+        return .Some(.Err("`$text` names no repository"))
+    if host != "github.com":
+        return .Some(.Ok(if rest.ends_with(".git"): rest else: "$rest.git"))
+    path := rest.strip_suffix(".git").unwrap_or(rest)
+    if path.count("/") != 2:
+        return .Some(
+            .Err(
+                "`$text` is no repository URL: on github.com it is `https://github.com/OWNER/REPO`; for a package in a directory of a repository, write `OWNER/REPO/DIR`",
+            ),
+        )
+    .Some(.Ok(path))
+
+## A target word, or why it names no package (`cli.dep.target.order`):
+## the first of a path, a repository URL, a host path whose first segment
+## holds a dot, and `OWNER/REPO[/DIR...]` on `github.com`
+## (`cli.dep.target.github`, `cli.dep.target.github.only`) that it
+## matches. A path target takes no query (`cli.dep.target.path.no-query`).
+pub fn parse_target(word: string, windows: bool) -> Result[Target, string]:
+    let (text, query) = split_target(word)
+    if text == "":
+        return .Err(
+            "`$word` names no package: write OWNER/REPO, a host path, a repository URL, or a path that starts with `./`",
+        )
+    if is_path(text, windows):
+        match query:
+            .Some(q) =>
+                return .Err(
+                    "the path target `$text` takes no version, but `$word` names `$q`; a path requirement uses the package in that directory as it is",
+                )
+            .None => return .Ok(Target { form: .Path(text), query: .None })
+    path := match url_host_path(text):
+        .Some(found) => found?
+        .None if text.split("/").next().unwrap_or("").contains(".") => text
+        .None if text.contains("/") => "github.com/$text"
+        .None =>
+            return .Err(
+                "`$text` names no repository: write OWNER/REPO for a package on github.com, as `acme/$text`, or a path that starts with `./` for a local one",
+            )
+    host := host_path(path)?
+    match query:
+        .Some(q) => _ := parse_query(q)?
+        .None => ()
+    .Ok(Target { form: .Host(host), query })
+
+## The key of a package named `name` in its `hd.toml`
+## (`cli.dep.key.inferred`): the name with each `-` as `_`, or why source
+## could not write it as `dep.NAME` (`cli.dep.key.inferred.invalid`).
+pub fn inferred_key(name: string, shown: string) -> Result[string, string]:
+    key := name.replace("-", "_")
+    if key == "":
+        return .Err("$shown declares no package name in its hd.toml; choose a key with `--name`")
+    if key_problem(key).is_none():
+        return .Ok(key)
+    .Err(
+        "the package name `$name` of $shown gives the key `$key`, which source cannot write as `dep.$key`; choose a key with `--name`, as `hd add --name NAME ...`",
+    )
+
+## The host path and query of a target, or `error`.
+fn host(word: string) -> string:
+    match parse_target(word, false):
+        .Ok(target) =>
+            match target.form:
+                .Host(h) => "${h.path} ${target.query.unwrap_or("-")}"
+                .Path(p) => "path $p"
+        .Err(_) => "error"
+
+tests:
+    use std.testing.it_each
+
+    it_each("a word splits at its first `@` past `git@`", [
+        ("acme/json@2.1.0", "acme/json", "2.1.0"),
+        ("acme/json", "acme/json", "-"),
+        ("git@github.com:acme/json.git@2.1.0", "git@github.com:acme/json.git", "2.1.0"),
+        ("ssh://git@github.com/acme/json@main", "ssh://git@github.com/acme/json", "main"),
+        ("./a@b@c", "./a", "b@c"),
+    ], body=fn!(row: (string, string, string)):
+        let (text, query) = split_target(row._0)
+        assert_equal((text, query.unwrap_or("-")), (row._1, row._2))
+    )
+
+    it_each(
+        "a target names a host path or a directory",
+        [
+            ("acme/json", "github.com/acme/json -"),
+            ("acme/tools/lint@2.3", "github.com/acme/tools/lint 2.3"),
+            ("json", "error"),
+            ("git.example.com/shop/billing.git@0.4.2", "git.example.com/shop/billing.git 0.4.2"),
+            ("git.example.com/shop/billing@0.4.2", "error"),
+            ("github.com/acme/json", "github.com/acme/json -"),
+            ("github.com/acme@2.1.0", "error"),
+            ("https://github.com/acme/json", "github.com/acme/json -"),
+            ("https://github.com/acme/json.git", "github.com/acme/json -"),
+            ("https://github.com/acme/json/", "github.com/acme/json -"),
+            ("ssh://git@github.com/acme/json.git", "github.com/acme/json -"),
+            ("git@github.com:acme/json", "github.com/acme/json -"),
+            ("git@github.com:acme/json.git@2.1.0", "github.com/acme/json 2.1.0"),
+            ("https://git.example.com/shop/billing", "git.example.com/shop/billing.git -"),
+            ("git@git.example.com:shop/billing", "git.example.com/shop/billing.git -"),
+            # A URL names a repository, never a directory in one.
+            ("https://github.com/acme/tools/lint", "error"),
+            ("git@github.com", "error"),
+            ("https://github.com", "error"),
+            ("https://", "error"),
+            (".", "path ."),
+            ("..", "path .."),
+            ("./money", "path ./money"),
+            ("../billing", "path ../billing"),
+            ("/srv/pkg", "path /srv/pkg"),
+            ("./money@1.0.0", "error"),
+            ("@1.0.0", "error"),
+            ("acme/json@", "error"),
+            ("acme/json@-x", "error"),
+            ("acme/json@a..b", "error"),
+            ("acme/json@feature/x", "github.com/acme/json feature/x"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(host(row._0), row._1)
+    )
+
+    it_each("Windows paths are paths only on Windows", [
+        ".\\money",
+        "..\\money",
+        "C:\\money",
+        "c:/money",
+    ], body=fn!(word: string):
+        assert_equal(parse_target(word, true), .Ok(Target { form: .Path(word), query: .None }))
+        assert(parse_target(word, false).is_err())
+    )
+
+    it("a key comes from the package's name"):
+        assert_equal(inferred_key("left-pad", "x"), .Ok("left_pad"))
+        assert(inferred_key("9tools", "x").err().unwrap().contains("--name"))
+        assert(inferred_key("", "x").is_err())

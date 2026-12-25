@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use hd_deps::{Cache, Remote, Source as _};
+use hd_deps::{Remote, grant_problem};
 use hd_project::Grant;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -156,7 +156,7 @@ fn options(args: &[OsString], remove: bool) -> Result<Options, String> {
                     .ok_or("--deny needs a capability")?
                     .to_string_lossy()
                     .into_owned();
-                if let Some(error) = hd_project::grant_problem(&key, &Grant::Deny) {
+                if let Some(error) = grant_problem(&key, &Grant::Deny) {
                     return Err(error);
                 }
                 result.deny.push(key);
@@ -329,75 +329,26 @@ struct Source {
 }
 
 fn source(word: &str) -> Result<Source, String> {
-    let target = hd_deps::target::parse_target(word)?;
-    match target.form {
-        hd_deps::target::TargetForm::Path(path) => {
-            let directory = hd_run::canonicalize(path).map_err(io)?;
-            Ok(Source {
+    let named = Remote::new(crate::cache_root()).install_source(word)?;
+    Ok(match named {
+        hd_deps::Source::Path { directory } => {
+            let directory = hd_run::canonicalize(directory).map_err(io)?;
+            Source {
                 owner: format!("path:{}", directory.display()),
                 directory: directory.clone(),
                 revision: "local".into(),
                 reinstall: directory.to_string_lossy().into_owned(),
                 selection: None,
-            })
-        }
-        hd_deps::target::TargetForm::Host(host) => {
-            let mut progress = |key: &str| eprintln!("hd: fetching {key}");
-            let cache = Cache::new(crate::cache_root());
-            let mut remote = Remote::new(cache.clone(), &mut progress);
-            let query = hd_deps::query::parse_query(target.query.as_deref())?;
-            let selected = remote.resolve(&host, &query).map_err(|(_, e)| e)?;
-            let entry = remote.entry(&host, &selected.version).map_err(|(_, e)| e)?;
-            let scratch = cache.scratch()?;
-            fs::write(
-                scratch.path.join("hd.toml"),
-                format!(
-                    "[package]\nname=\"install_selector\"\n[dependencies]\napp={}\n",
-                    hd_project::edit::string_value(&format!("{}@{}", host.path, selected.version))
-                ),
-            )
-            .map_err(io)?;
-            let sum = disk::read_sum(&entry.dir)
-                .map_err(|(line, error)| format!("hd.sum:{line}: {error}"))?;
-            let selection = hd_deps::select_executable_entry(
-                &scratch.path,
-                "app",
-                &sum,
-                hd_deps::Mode::Record,
-                &mut remote,
-                disk::TOOLCHAIN,
-            );
-            if let Some(problem) = selection.problems.first() {
-                return Err(problem.message.clone());
             }
-            let identity = format!(
-                "{}@{}",
-                host.path,
-                hd_project::compatibility_line(&selected.version)
-            );
-            let first = selection
-                .packages
-                .iter()
-                .position(|p| p.identity == identity)
-                .ok_or("installation source was not selected")?;
-            let package = &selection.packages[first];
-            let fetched = package
-                .fetched
-                .as_ref()
-                .ok_or("installation source is not a fetched package")?;
-            Ok(Source {
-                directory: package.dir.clone(),
-                owner: format!("host:{}", host.path),
-                revision: fetched
-                    .rsplit_once('@')
-                    .ok_or("invalid selected version")?
-                    .1
-                    .to_owned(),
-                reinstall: fetched.clone(),
-                selection: Some((selection, first)),
-            })
         }
-    }
+        hd_deps::Source::Fetched { source } => Source {
+            directory: source.package().directory.clone(),
+            owner: format!("host:{}", source.host),
+            revision: source.version,
+            reinstall: source.key,
+            selection: Some((source.selection, source.first)),
+        },
+    })
 }
 
 fn grants(table: &[(String, Grant)], directory: &Path) -> Value {
@@ -442,7 +393,7 @@ fn table(record: &Value) -> Result<Vec<(String, Grant)>, String> {
                 ),
                 _ => return Err("invalid installation grant".into()),
             };
-            if let Some(e) = hd_project::grant_problem(key, &grant) {
+            if let Some(e) = grant_problem(key, &grant) {
                 return Err(e);
             }
             Ok((key.clone(), grant))

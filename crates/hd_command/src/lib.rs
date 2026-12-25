@@ -98,6 +98,7 @@ fn usage() -> ExitCode {
 /// As the command's: an unknown stage, or one that does not build.
 #[cfg(feature = "testing")]
 pub fn install_stages() -> Result<(), String> {
+    selfhost::install_packages();
     selfhost::install()
 }
 
@@ -121,6 +122,7 @@ pub fn main() -> ExitCode {
         Err(_) => command_main(),
     };
     join_publishing();
+    selfhost::finish();
     work::finish(work);
     work::finish_trace(trace);
     status
@@ -182,6 +184,7 @@ fn dispatch_command() -> ExitCode {
         Some(arg) if arg == "--process-job" => return process_job::run(),
         _ => {}
     }
+    selfhost::install_packages();
     let arguments = format_after_command(std::env::args_os().skip(1).collect());
     let Some(command) = arguments.first().and_then(|c| c.to_str()) else {
         // `cli.repl.open.terminal`: `hd` with no arguments on a terminal
@@ -434,6 +437,20 @@ pub(crate) fn disk_store() -> work::Store {
         open_disk_store()
             .with_claims()
             .with_record(run_record_name())
+    }))
+}
+
+/// The store of the package stage's answers, which a command opens before
+/// its build's. The build's holds the cap for both as the command ends:
+/// evicting here would make the build compute what it is about to read. It
+/// also warns for both when the cache cannot be written.
+pub(crate) fn package_store() -> work::Store {
+    work::Store::new(hd_base::work::uncounted(|| {
+        set_cache_file_budget();
+        DiskStore::new(cache_dir())
+            .with_cap(u64::MAX)
+            .on_collection_due(spawn_collection)
+            .with_claims()
     }))
 }
 

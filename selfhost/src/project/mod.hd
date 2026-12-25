@@ -1,0 +1,3 @@
+## A package on disk: its manifest `hd.toml` and what the manifest alone
+## decides. What a package depends on is `pkg.deps`.
+pub use self.{edit, manifest, names, problems, toml, version}

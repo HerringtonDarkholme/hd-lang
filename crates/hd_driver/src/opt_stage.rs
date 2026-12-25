@@ -241,7 +241,7 @@ impl Env<'_> {
         };
         RUNNING.set(true);
         let given = stage.run(job.bytes, Given::Unit(Box::default()), &mut |request| {
-            self.noted_answer(request, &mut notes)
+            self.noted_answer(&String::from_utf8_lossy(request), &mut notes)
         });
         RUNNING.set(false);
         let Given::Unit(columns) = given? else {

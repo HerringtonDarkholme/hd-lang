@@ -1,7 +1,7 @@
 use hd_base::{FileId, Span};
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_lint::{Level, Policy, RULES};
-use hd_project::parse_manifest;
+use hd_testkit::manifest;
 
 fn policy_free_findings() -> DiagBuf {
     let mut findings = DiagBuf::default();
@@ -89,10 +89,9 @@ fn registry_names_reject_unknown_and_conflicting_levels() {
 
 #[test]
 fn manifest_policy_validates_then_cli_levels_overlay_it() {
-    let manifest = parse_manifest(
+    let manifest = manifest(
         "[lint]\ndeny = [\"unsigned-comparison-always\"]\nallow = [\"unused-debug-text\"]\n",
-    )
-    .unwrap();
+    );
     let policy = Policy::from_manifest(manifest.lint.as_ref()).unwrap();
     let raw = policy_free_findings();
     let applied = policy.apply(&raw);
@@ -131,7 +130,7 @@ fn invalid_manifest_values_names_and_conflicts_keep_their_line() {
             "conflicting levels for lint `unused-debug-text`",
         ),
     ] {
-        let manifest = parse_manifest(text).unwrap();
+        let manifest = manifest(text);
         let error = Policy::from_manifest(manifest.lint.as_ref()).unwrap_err();
         assert_eq!(error.line, line);
         assert_eq!(error.message, message);

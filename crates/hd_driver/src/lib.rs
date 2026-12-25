@@ -13796,9 +13796,7 @@ impl Run<'_> {
                     .find(|t| {
                         hd_host_abi::public_provider_path(t)
                             == format!("std.{}", identity.trait_path)
-                            && hd_project::CAPABILITY_KEYS
-                                .iter()
-                                .any(|(key, _)| *key == t.key)
+                            && hd_project::CAPABILITY_KEYS.contains(&t.key)
                     })
                     .map_or_else(Vec::new, |t| vec![t.key.to_owned()])
             } else if self.package_host_identity(def).is_some() {

@@ -1,0 +1,127 @@
+## A machine for tests of `pkg.deps`: files in memory, and git's answers
+## from a table.
+use pkg.deps.machine.{Machine, RunError}
+use std.fs.{FsRead, FsWrite, MemoryFs}
+use std.path.Path
+use std.process.{Command, ProcessOutputBytes}
+
+pub type Reply = Result[ProcessOutputBytes, RunError]
+
+pub struct FakeMachine:
+    ## The files, which a test reads with `$.with(FsRead=machine.files)`.
+    pub files: *mut MemoryFs
+    ## The environment variables that are set.
+    pub variables: Map[string, string] = {}
+    ## Each command that was run.
+    pub commands: List[Command] = []
+    ## Each key that a fetch started for.
+    pub fetched: List[string] = []
+    ## Each lock taken and given back, in order.
+    pub locks: List[string] = []
+    # The answers, each to a command whose line holds the text.
+    replies: List[(string, Reply)] = []
+    scratches: usize = 0
+
+impl FakeMachine:
+    pub fn new() -> *mut FakeMachine:
+        box(FakeMachine { files: MemoryFs::new() })
+
+    ## Answers `reply` from now on to each command whose line holds `text`.
+    ## The last answer given for a command is the one it gets, and one with
+    ## none fails.
+    pub fn reply(&mut self, text: string, reply: Reply) -> void:
+        self.replies.push((text, reply))
+
+    ## The line of each command that was run.
+    pub fn ran(&self) -> List[string]:
+        self.commands.map(fn(c): line(c))
+
+fn line(command: &Command) -> string:
+    "${command.program} ${command.args.join(" ")}"
+
+## The answer of a command that prints `text`.
+pub fn answered(text: string) -> Reply:
+    .Ok(ProcessOutputBytes { stdout: text.to_utf8(), program: "git" })
+
+## The answer of a command that fails.
+pub fn failed(status: i32, stderr: string) -> Reply:
+    .Ok(ProcessOutputBytes { stderr: stderr.to_utf8(), status, program: "git" })
+
+impl Machine for FakeMachine:
+    fn run!(&mut self, command: Command, seconds: u64) -> Reply:
+        said := line(&command)
+        self.commands.push(command)
+        match self.replies.reversed().find(fn(r): said.contains(r._0)):
+            .Some((_, reply)) => reply
+            .None => failed(1, "")
+
+    fn variable(&mut self, name: string) -> string?:
+        self.variables.get(&name).copied()
+
+    fn fetching(&mut self, key: string) -> void:
+        self.fetched.push(key)
+
+    fn scratch!(&mut self, parent: string) -> Result[string, string]:
+        self.scratches += 1
+        path := "$parent/${self.scratches}"
+        self.make_directories!(path)?
+        .Ok(path)
+
+    fn make_directories!(&mut self, path: string) -> Result[void, string]:
+        self.files.create_dir_all!(Path(path)).map_err(fn(e): "$e")
+
+    fn write!(&mut self, path: string, bytes: List[u8]) -> Result[void, string]:
+        self.files.write_bytes!(Path(path), bytes).map_err(fn(e): "$e")
+
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
+        # A `MemoryFs` replaces a directory that is not empty.
+        match self.files.list_dir!(Path(to)):
+            .Ok(entries) if !entries.is_empty() => return .Err("directory not empty: $to")
+            _ => ()
+        self.files.rename!(Path(from), Path(to)).map_err(fn(e): "$e")
+
+    fn make_read_only!(&mut self, path: string) -> Result[void, string]:
+        self.files.set_readonly!(Path(path), true).map_err(fn(e): "$e")
+
+    fn remove_tree!(&mut self, path: string) -> Result[void, string]:
+        match self.files.remove_dir_all!(Path(path)):
+            .Err(.NotFound(_)) => .Ok(())
+            removed =>
+                removed.map_err(fn(e): "$e")
+
+    fn lock!(&mut self, path: string) -> Result[void, string]:
+        self.locks.push("lock $path")
+        .Ok(())
+
+    fn unlock!(&mut self, path: string) -> Result[void, string]:
+        self.locks.push("unlock $path")
+        .Ok(())
+
+let MANIFEST: string = "[package]\nname = \"json\"\n"
+## The commit of the repository's default branch.
+pub let HEAD: string = "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"
+let REFS: string = """a94a8fe5ccb19ba61c4c0873d391e987982fbbd3\tHEAD
+a94a8fe5ccb19ba61c4c0873d391e987982fbbd3\trefs/heads/main
+bbbb\trefs/heads/next
+cccc\trefs/tags/v1.0.0
+dddd\trefs/tags/v1.2.0
+bbbb\trefs/tags/v2.0.0-rc.1
+eeee\trefs/tags/lint/v0.3.0
+"""
+
+## A machine whose git has one repository, of the package `json` with a
+## library, and answers over HTTPS.
+pub fn json_repository() -> *mut FakeMachine:
+    machine := FakeMachine::new()
+    machine.reply("init --bare", answered(""))
+    machine.reply("ls-remote", answered(REFS))
+    machine.reply(" fetch ", answered(""))
+    machine.reply("cat-file -t", answered("tree\n"))
+    machine.reply("ls-tree", answered("100644 blob m1\thd.toml\0100644 blob l1\tsrc/lib.hd\0"))
+    blobs := "m1 blob ${MANIFEST.len()}\n$MANIFEST\nl1 blob 4\npass\n"
+    machine.reply("cat-file --batch", answered(blobs))
+    machine.reply("rev-parse --verify --quiet $HEAD^{commit}", answered("$HEAD\n"))
+    machine.reply("rev-parse --verify --quiet a94a8fe5ccb1^{commit}", answered("$HEAD\n"))
+    machine.reply("log -1 --format=%ct", answered("1757665500\n"))
+    machine.reply("--merged=$HEAD", answered("refs/tags/v1.0.0\nrefs/tags/lint/v0.3.0\n"))
+    machine

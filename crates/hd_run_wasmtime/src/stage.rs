@@ -252,8 +252,13 @@ impl Stage {
             // cost: one thread per process, reused by every call (one per
             // call made at once, when callers overlap).
             .spawn(move || {
-                while let Ok((bind, answer)) = next.recv() {
-                    let _ = answer.send(core.call(bind));
+                let mut job = hd_base::work::waiting(|| next.recv());
+                while let Ok((bind, answer)) = job {
+                    let ended = core.call(bind);
+                    job = hd_base::work::waiting(|| {
+                        let _ = answer.send(ended);
+                        next.recv()
+                    });
                 }
             })
             .map_err(|e| e.to_string())?;

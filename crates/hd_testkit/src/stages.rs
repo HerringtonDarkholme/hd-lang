@@ -985,9 +985,7 @@ fn host_packages(p: &Program, package: &str) -> Vec<hd_driver::HostPackage> {
             package: 0,
             identity: package.to_owned(),
             versioned_source: None,
-            declarations: hd_project::parse_manifest(&manifest)
-                .expect("a stage case's `@host` traits make a manifest")
-                .host,
+            declarations: crate::manifest(&manifest).host,
             manifest: "hd.toml".to_owned(),
         }]
     }

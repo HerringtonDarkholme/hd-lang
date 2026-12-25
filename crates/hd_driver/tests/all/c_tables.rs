@@ -47,11 +47,8 @@ fn check(level: hd_driver::OptLevel, build_profile: hd_driver::BuildProfile) {
                 identity: "c-tables".into(),
                 versioned_source: None,
                 manifest: "hd.toml".into(),
-                declarations: hd_project::parse_manifest(
-                    "[host]\n\"main.Disk\" = { c = \"hd_disk\" }\n",
-                )
-                .expect("manifest")
-                .host,
+                declarations: hd_testkit::manifest("[host]\n\"main.Disk\" = { c = \"hd_disk\" }\n")
+                    .host,
             }],
             level,
             build_profile,
@@ -210,9 +207,7 @@ fn provider_changes_recheck_only_the_boundary() -> Result<(), String> {
     );
     let run = |store: &hd_cache::MemoryStore, binding: &str| -> Result<_, String> {
         let declarations =
-            hd_project::parse_manifest(&format!("[host]\n\"disk.Disk\" = {binding}\n"))
-                .map_err(|e| format!("{e:?}"))?
-                .host;
+            hd_testkit::manifest(&format!("[host]\n\"disk.Disk\" = {binding}\n")).host;
         Ok(hd_driver::build_packages(
             &hd_testkit::serial_host(&sources, store),
             "app",
