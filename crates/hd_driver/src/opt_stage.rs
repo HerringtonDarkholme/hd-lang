@@ -212,7 +212,7 @@ impl Env<'_> {
             Some((hash, made, read(r, told)?))
         })? {
             Made::Done(done) => done,
-            Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
+            Made::Refused(why) => return Err(self.failed(body, &why)),
         };
         *body = self
             .checked_made(body, made)
