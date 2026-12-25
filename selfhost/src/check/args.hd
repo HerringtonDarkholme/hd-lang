@@ -19,7 +19,7 @@ use pkg.check.report.{
     is_unknown,
 }
 use std.collections.Set
-use pkg.check.body.{Ck, Declined, Member, Value}
+use pkg.check.body.{Ck, Declined, Member, Value, given_args}
 use pkg.resolve.show.show_ty
 use pkg.check.closures.{Built, FnWant, bounded, held, may_borrow, wanted}
 use pkg.check.crossing.{crossing_argument, passed}
@@ -34,6 +34,7 @@ use pkg.check.vararg.{takes_of, vararg}
 use pkg.resolve.item.{Crossing, Field, FnSig}
 use pkg.resolve.names.HIDDEN
 use pkg.syntax.kind.{
+    ARGUMENT_LIST,
     BLOCK,
     CALL_EXPR,
     CLOSURE_EXPR,
@@ -385,8 +386,8 @@ fn given_values(
         values.push(v)
     .Ok((values, spoils))
 
-# The value that the argument `e` writes.
-fn value_of(ck: &Ck, e: usize) -> usize:
+## The value that the argument `e` writes.
+pub fn value_of(ck: &Ck, e: usize) -> usize:
     if ck.src.kind(e) == NAMED_ARGUMENT: ck.src.children(e)[0] else: e
 
 # The arguments of a call that chooses an instantiation of its trait, checked
@@ -466,11 +467,7 @@ fn chosen_first(
                 e := value_of(ck, args[i])
                 if is_literal_fn(ck, e):
                     closures.push(Waiting { e, place: ck.b.keep_place(), k: .Some(k) })
-                else if variant_at(ck, e).is_some() && x.names(ck, f.types[k]):
-                    # Its enum is known once the choice is made.
-                    for name in variant_at(ck, e):
-                        x.needs(name, f.types[k])
-                else:
+                else if !later(ck, &mut x, e, f.types[k], &mut out)?:
                     look(ck, c, f, &mut x, (k, e), met, &mut out)?
             .Each(free) =>
                 parts := spread_parts(ck, args[i], free.len(), f.sig.variadic)?
@@ -522,11 +519,9 @@ fn look_part(
     names := match part.formal:
         .Some(t) => x.names(ck, t)
         .None => false
-    if names && variant_at(ck, e).is_some():
-        for name in variant_at(ck, e):
-            for t in part.formal:
-                x.needs(name, t)
-        return .Ok(POISON)
+    for t in part.formal:
+        if later(ck, x, e, t, out)?:
+            return .Ok(POISON)
     v := ck.expr(e, part.hint)?
     if names:
         for t in part.formal:
@@ -534,9 +529,46 @@ fn look_part(
     out.early[e] = v
     .Ok(v._1)
 
-# The token that names the variant that the value `e` is or builds, when what
-# is expected there says of which enum (`expr.name.contextual`).
-fn variant_at(ck: &Ck, e: usize) -> u32?:
+# Whether the argument `e` for one of the type `formal`, which the choice says
+# more of, is checked after it: a variant, whose enum is known then only.
+#
+# What it holds is checked now, but for variants and functions, and tells which
+# enum it is of. Cost: a visit of each part that a variant holds.
+fn later(
+    ck: &mut Ck,
+    x: &mut Contest,
+    e: usize,
+    formal: u32,
+    out: &mut First,
+) -> Result[bool, Declined]:
+    if variant_at(ck, e).is_none() || !x.names(ck, formal):
+        return .Ok(false)
+    let mut within: List[(usize, u32)] = []
+    let mut work = [e]
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        for held in held_by(ck, at):
+            v := value_of(ck, held)
+            if variant_at(ck, v).is_some():
+                work.push(v)
+            else if !is_literal_fn(ck, v) && ck.src.kind(v) != SPREAD_EXPR:
+                found := ck.expr(v, .None)?
+                ck.parked[v] = found
+                within.push((v, found._1))
+    x.needs(e, formal, within)
+    out.places[e] = ck.b.keep_place()
+    .Ok(true)
+
+## The arguments of the variant at `e`, in source order.
+pub fn held_by(ck: &Ck, e: usize) -> List[usize]:
+    let .Some(list) = ck.src.child(ck.unwrapped(e), ARGUMENT_LIST) else:
+        return []
+    given_args(ck.src, &ck.src.children(list)).unwrap_or([])
+
+## The token that names the variant that the value `e` is or builds, when what
+## is expected there says of which enum (`expr.name.contextual`).
+pub fn variant_at(ck: &Ck, e: usize) -> u32?:
     let at = ck.unwrapped(e)
     if ck.src.kind(at) == CALL_EXPR:
         at = ck.src.first_child(at)?

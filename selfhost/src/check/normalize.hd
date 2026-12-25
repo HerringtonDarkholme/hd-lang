@@ -100,12 +100,7 @@ pub fn normal_with(
                     .Assoc(_, _, self_ty, args) =>
                         parts.out.push(self_ty)
                         parts.out.extend(pool.list_items(args))
-                    # A union keeps its identity.
-                    .Adt(.Sum, _) => pass
-                    .Adt(_, _) => _ := pool.map_children(t, &mut parts)
-                    .Ref(_, _, _) => _ := pool.map_children(t, &mut parts)
-                    .Fn(_, _, _, _, _, _) => _ := pool.map_children(t, &mut parts)
-                    _ => pass
+                    _ => _ := pool.map_children(t, &mut parts)
                 let k = parts.out.len()
                 if k == 0:
                     done.push(t)

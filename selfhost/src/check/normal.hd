@@ -129,12 +129,7 @@ pub fn stood(ck: &mut Ck, t0: u32, n: usize) -> u32:
                         .Assoc(_, _, self_ty, args) =>
                             parts.out.push(self_ty)
                             parts.out.extend(pool.list_items(args))
-                        # A union keeps its identity.
-                        .Adt(.Sum, _) => pass
-                        .Adt(_, _) => _ := pool.map_children(at, &mut parts)
-                        .Ref(_, _, _) => _ := pool.map_children(at, &mut parts)
-                        .Fn(_, _, _, _, _, _) => _ := pool.map_children(at, &mut parts)
-                        _ => pass
+                        _ => _ := pool.map_children(at, &mut parts)
                 if parts.out.is_empty():
                     done.push(known.get(&at).copied().unwrap_or(at))
                     continue
