@@ -276,6 +276,11 @@ pub struct Persistent:
 pub fn persistent(slots: usize) -> Persistent:
     Persistent { sets: sets(), slots: List::filled(slots, EMPTY) }
 
+impl Persistent:
+    ## What the operations so far cost: the nodes made and the pairs met.
+    pub fn work(&self) -> usize:
+        self.sets.nodes.len() + self.sets.results.len()
+
 impl Slots for Persistent:
     fn difference(&mut self, a: usize, b: usize, out: &mut List[u32], limit: usize) -> void:
         rest := self.sets.subtract(self.slots[a], self.slots[b])

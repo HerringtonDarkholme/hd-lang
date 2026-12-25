@@ -178,3 +178,30 @@ impl Live:
             else if x < f.params.len():
                 ranges.push((u32(x), 0, 0))
         ranges
+
+tests:
+    use pkg.wasm_opt.case.case
+
+    # `n` nested loops that each write a local of their own, all left from
+    # the innermost one, and read after it: the set operations of a solve.
+    fn work(n: u32) -> usize:
+        let mut body: List[string] = []
+        for k in 1..=n:
+            body.push("Block; Loop; get 0; set $k")
+        for k in 0..n:
+            body.push("get 0; BrIf ${2 * k + 1}")
+        for k in 0..n:
+            body.push("get ${n - k}; call 1; Br 0; End; End; get ${n - k}; call 1")
+        f := case(1, usize(n), body.join("; "))
+        let .Some(l) = live(&f, .None) else:
+            return 0
+        p := paths(&l.g)
+        let mut s = persistent(p.slots())
+        p.backward(&mut s, &l)
+        s.work()
+
+    it("set operations grow with the body, not with the loops around it"):
+        few := work(125)
+        assert(few > 0)
+        # Four times the body, and a set one level of the trie taller.
+        assert(work(500) <= 6 * few, "a loop is solved again for the loops around it")
