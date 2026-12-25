@@ -146,6 +146,10 @@ pub struct Unit:
     ## The methods and the literals that name lookups and negations looked
     ## at so far, for cost tests (`work::scan_work`).
     pub work: usize = 0
+    # The most expressions of a body whose checks were open at once, each a
+    # native call: no more than the source nests brackets, however long a
+    # chain is.
+    pub deepest: usize = 0
     ## What the headers' written paths name (`ModOut::uses`).
     pub written: List[Written] = []
     ## The lifecycle lines of the unit's modules.
