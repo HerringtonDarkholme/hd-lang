@@ -24,7 +24,7 @@ pub struct Host {
     pub close: fn(instance: u32),
 }
 
-type RunJob = fn(instance: u32, job: &[u8], serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Vec<u8>;
+type RunJob = fn(instance: u32, job: &[u8], serve: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Vec<u8>;
 
 struct Page {
     host: Host,
@@ -59,7 +59,7 @@ impl Front for Running {
         &mut self,
         job: Vec<u8>,
         given: Given,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Given, String> {
         columns(given, &(self.host.job)(self.instance, &job, serve))
     }

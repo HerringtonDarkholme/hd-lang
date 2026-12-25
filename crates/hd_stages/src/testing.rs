@@ -18,7 +18,7 @@ use hd_syntax::{Lexed, Lexer, Parse};
 
 use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
-use crate::{Given, Program, StageRunner as _, Texts};
+use crate::{Front, Given, Program, StageRunner as _, Texts};
 
 /// The runner of the embedded stages, and the key of each of
 /// [`crate::ALONE`], in its order.
@@ -51,6 +51,19 @@ fn runner(program: Program, wasm: &[u8]) -> Result<NodeStages, String> {
     let (module, dir) = written(program.name(), wasm)?;
     let modules = [(program, module.as_path())];
     Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
+}
+
+/// Starts the embedded package stage.
+///
+/// # Errors
+/// As [`embedded`] panics, and as the stage's start.
+pub fn packages() -> Result<Box<dyn Front>, String> {
+    static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
+    let stage = STAGE.get_or_init(|| runner(Program::Packages, crate::PACKAGES));
+    stage
+        .as_ref()
+        .map_err(Clone::clone)?
+        .tool(Program::Packages)
 }
 
 /// The embedded generators of the host bindings, on a Node process of

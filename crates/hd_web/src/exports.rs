@@ -53,7 +53,7 @@ unsafe extern "C" {
 
 /// What answers the questions of a running job.
 pub struct Asker<'a> {
-    serve: &'a mut dyn FnMut(&str) -> Vec<u8>,
+    serve: &'a mut dyn FnMut(&[u8]) -> Vec<u8>,
 }
 
 thread_local! {
@@ -75,12 +75,12 @@ pub extern "C" fn hd_request(len: usize) -> *mut u8 {
 
 /// Answers the question that JS wrote into [`hd_request`]'s buffer, and
 /// returns the answer's address: JS calls it while it runs the `job` that
-/// `asker` came with. It is null for a question that is not text.
+/// `asker` came with.
 #[unsafe(no_mangle)]
 #[allow(improper_ctypes_definitions)]
 pub extern "C" fn hd_answer(asker: &mut Asker<'_>) -> *const u8 {
     let question = ASKED.take();
-    let answer = std::str::from_utf8(&question).map_or_else(|_| Vec::new(), |q| (asker.serve)(q));
+    let answer = (asker.serve)(&question);
     ASKED.set(answer);
     ASKED.with_borrow(|answer| answer.as_ptr())
 }
@@ -92,7 +92,7 @@ pub extern "C" fn hd_answer_len() -> usize {
 }
 
 /// Has the page run `job` on `instance` of a stage that takes jobs.
-fn run_job(instance: u32, bytes: &[u8], serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Vec<u8> {
+fn run_job(instance: u32, bytes: &[u8], serve: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Vec<u8> {
     let mut asker = Asker { serve };
     taken(job(instance, bytes.as_ptr(), bytes.len(), &mut asker))
 }

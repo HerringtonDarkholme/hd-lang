@@ -146,7 +146,7 @@ while (read());";
     let mut stages = running("served", &format!("{FRAMES}{script}"));
     stages.modules = vec![(Program::Front, PathBuf::from("none.wasm"))];
     let mut front = stages.front().unwrap();
-    let mut serve = |request: &str| format!("<{request}>").into_bytes();
+    let mut serve = |request: &[u8]| [b"<", request, b">"].concat();
     let given = front.run(b"job".to_vec(), Given::Unit(Box::default()), &mut serve);
     let Ok(Given::Unit(columns)) = given else {
         panic!("the job's columns");

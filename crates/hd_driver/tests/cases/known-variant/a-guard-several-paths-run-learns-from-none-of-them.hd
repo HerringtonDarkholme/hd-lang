@@ -1,0 +1,153 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A row's guard is one block, which every path of the decision to that row
+# runs: `_ if b != 10` runs where `b` is 10 and `10 if !lines` fails, and
+# where `b` is not 10. A test on one of those paths decides nothing in it,
+# and what the guard writes is seen by the rows after it on each path. Once
+# release filed the guard under one path, and `b != 10` was always true.
+use std.console.println
+
+enum Tok:
+    Num(i32)
+    Word(string)
+    End
+
+struct Cell:
+    pub n: i32 = 0
+
+@derive(Eq)
+enum Dir:
+    Up
+    Down
+    Left
+
+fn byte(b: u8, lines: bool) -> string:
+    match b:
+        10 if !lines => "newline"
+        _ if b < 32 && b != 10 => "control"
+        _ => "plain"
+
+fn chain(b: i32, on: bool) -> i32:
+    match b:
+        1 if on => 1
+        2 if on => 2
+        3 if on => 3
+        _ if b != 1 && b != 3 => 4
+        _ if b == 3 => 5
+        _ => 6
+
+fn range(b: i32, on: bool) -> i32:
+    match b:
+        0..10 if on => 1
+        10..20 if on => 2
+        _ if b < 10 => 3
+        _ if b >= 20 => 4
+        _ => 5
+
+fn tok(t: &Tok, on: bool) -> i32:
+    match t:
+        .Num(n) if on => n
+        .Word(w) if on => i32(w.len())
+        _ if is_num(t) => 100
+        _ if is_end(t) => 200
+        _ => 300
+
+fn is_num(t: &Tok) -> bool:
+    match t:
+        .Num(_) => true
+        _ => false
+
+fn is_end(t: &Tok) -> bool:
+    match t:
+        .End => true
+        _ => false
+
+fn text(s: string, on: bool) -> i32:
+    match s:
+        "a" if on => 1
+        "b" if on => 2
+        _ if s != "a" => 3
+        _ => 4
+
+fn pair(a: i32, b: i32, on: bool) -> i32:
+    match (a, b):
+        (1, 2) if on => 1
+        (1, _) if b != 2 => 2
+        (_, 2) if a != 1 => 3
+        _ if a == 1 && b == 2 => 4
+        _ => 5
+
+fn bump(c: &mut Cell) -> bool:
+    c.n += 1
+    false
+
+fn writes(k: i32, c: &mut Cell) -> i32:
+    if c.n != 0:
+        return -1
+    match k:
+        1 if bump(c) => 1
+        _ if bump(c) => 2
+        _ if c.n == 0 => 3
+        _ if c.n == 2 => 4
+        _ => 5
+
+fn index(xs: &List[i32], i: usize, on: bool) -> i32:
+    match i:
+        2 if on => 1
+        _ if i < xs.len() && xs[i] > 4 => 2
+        _ if i >= xs.len() => 3
+        _ => 4
+
+fn opt(x: i32?, on: bool) -> i32:
+    match x:
+        .Some(1) if on => 1
+        .None if on => 2
+        _ if x.is_some() => 3
+        _ => 4
+
+fn dir(d: Dir, on: bool) -> i32:
+    match d:
+        .Up if on => 1
+        .Down if on => 2
+        _ if d != .Up => 3
+        _ => 4
+
+fn looped(n: i32, on: bool) -> i32:
+    let total = 0
+    for k in 0..n:
+        total = total * 10 + (match k:
+            1 if on => 1
+            _ if k != 1 && (match k:
+                2 if on => false
+                _ if k != 2 => true
+                _ => false) => 2
+            _ => 3)
+    total
+
+pub fn main() -> void $ Console:
+    for on in [true, false]:
+        for b in [9u8, 10, 65]:
+            println("byte ${on} ${b} ${byte(b, on)}")
+        for b in 0..6:
+            println("chain ${on} ${b} ${chain(b, on)}")
+        for b in [5, 15, 25]:
+            println("range ${on} ${b} ${range(b, on)}")
+        for t in &[Tok.Num(7), .Word("hey"), .End]:
+            println("tok ${on} ${tok(t, on)}")
+        for s in ["a", "b", "c"]:
+            println("text ${on} ${s} ${text(s, on)}")
+        for a in 1..3:
+            for b in 1..3:
+                println("pair ${on} ${a} ${b} ${pair(a, b, on)}")
+        for i in 0usize..5:
+            println("index ${on} ${i} ${index(&[3, 5, 6, 1], i, on)}")
+        let options: List[i32?] = [.Some(1), .Some(2), .None]
+        for x in &options:
+            println("opt ${on} ${opt(*x, on)}")
+        for d in [Dir.Up, .Down, .Left]:
+            println("dir ${on} ${dir(d, on)}")
+        println("looped ${on} ${looped(5, on)}")
+    for k in 0..3:
+        let mut c = Cell {}
+        r := writes(k, &mut c)
+        println("writes ${k} ${r} ${c.n}")

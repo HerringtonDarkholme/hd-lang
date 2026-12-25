@@ -1023,9 +1023,7 @@ mod main_capability_tests {
         let store = crate::support::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let declarations =
-            hd_project::parse_manifest("[host]\n\"main.Process\" = \"provider.mjs\"\n")
-                .unwrap()
-                .host;
+            hd_testkit::manifest("[host]\n\"main.Process\" = \"provider.mjs\"\n").host;
         let packages = Packages {
             entry_capabilities: true,
             entries: vec!["main".to_owned()],

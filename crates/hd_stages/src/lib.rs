@@ -41,6 +41,9 @@ pub enum Program {
     /// The lexer for texts outside a file's parse, an instance per process
     /// ([`Texts`]). No stage of a build either.
     Lex,
+    /// What `hd` does with `hd.toml`, `hd.sum` and the version cache, an
+    /// instance per command that needs one. No stage of a build either.
+    Packages,
     /// The words of a command's report, and its fixes, an instance per
     /// command, as the formatter.
     Diag,
@@ -66,6 +69,7 @@ impl Program {
             Program::Emit => "emit",
             Program::Format => "fmt",
             Program::Lex => "lex",
+            Program::Packages => "packages",
             Program::Diag => "diag",
             Program::Doc => "doc",
             Program::HostAbi => "host_abi",

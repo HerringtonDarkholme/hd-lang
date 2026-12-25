@@ -18,7 +18,7 @@ in each crate's `Cargo.toml`.
 | `hd_intern` | Interned strings and stable paths | [Interners](../docs/compiler/data-structures.md#33-interners) |
 | `hd_diag` | Diagnostic codes and records | [Diagnostic records](../docs/compiler/data-structures.md#38-diagnostic-records), [diagnostics](hd_tir/DESIGN.md#414-diagnostics) |
 | `hd_syntax` | Lexer, layout, parser, green tree, and skeletons | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
-| `hd_project` | Manifests, source discovery, modules, units, package graph | [Discovery and units](hd_resolve/DESIGN.md#47-discovery-module-identity-and-units) |
+| `hd_project` | A manifest's data, source discovery, modules, units, package graph | [Discovery and units](hd_resolve/DESIGN.md#47-discovery-module-identity-and-units) |
 | `hd_types` | Type storage, inference primitives, rows, solver data | [Types](../docs/compiler/data-structures.md#34-types), [type checking](hd_check/DESIGN.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_resolve` | Names, unit interfaces, hashes, ownership, visibility | [Resolution and interfaces](hd_resolve/DESIGN.md) |
@@ -30,7 +30,7 @@ in each crate's `Cargo.toml`.
 | `hd_layout` | Target-independent type layout and the type facts the passes and backends read | [Lowered TIR](../docs/compiler/tir-v2.md#lowered-tir-what-a-backend-reads) |
 | `hd_wasm` | The linear-memory backend, the only one: reference-counted values in linear memory, one module per program | [Linear-memory layout](hd_wasm/DESIGN.md#23-linear-memory-layout) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
-| `hd_deps` | Remote dependencies: version selection, `git` fetching, tree hashes, `hd.sum` | [Dependencies](../spec/cli/command-line.md#dependencies) |
+| `hd_deps` | Runs the package stage (`selfhost/src/project`, `selfhost/src/deps`): manifests, version selection, `git` fetching, tree hashes, `hd.sum` | [Dependencies](../spec/cli/command-line.md#dependencies) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
 | `hd_sched` | Serial, stepping, and threaded task executors; leaf crate | [Scheduler](hd_sched/DESIGN.md) |

@@ -4,10 +4,12 @@
 ## which block lists each instruction, which instruction runs each block,
 ## and what follows from the two (`docs/compiler/tir-v2.md`, "Data layout
 ## of the passes").
+use std.cmp.{max, min}
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
+    CONST_BIT,
     PROJ_DEREF,
     PROJ_FIELD,
     PROJ_INDEX,
@@ -20,6 +22,7 @@ use pkg.tir.body.{
     is_const,
     word,
 }
+use pkg.tir.nest.{nest, nest_in_order}
 use pkg.tir.slots.{Operand, for_blocks}
 use pkg.tir.tag.{
     AND,
@@ -179,8 +182,14 @@ pub struct Topology:
     pub blk: List[u32] = []
     pub pos: List[u32] = []
     ## The instruction that runs each block, or `NONE`. A cleanup scope
-    ## owns its suites, not the `Defer` that registers one.
+    ## owns its suites, not the `Defer` that registers one. A block several
+    ## instructions run (`shared`) has the innermost one around them all, so
+    ## what encloses a block always runs before it.
     pub owner: List[u32] = []
+    ## The blocks more than one instruction runs, ascending: the condition of
+    ## a guarded `match` row that several paths of the decision reach. Their
+    ## owner is around their runners and does not name them.
+    pub shared: List[u32] = []
     ## The lowest instruction inside each instruction.
     pub first: List[u32] = []
     ## Each instruction's sub-body; 0 for one in no block.
@@ -215,6 +224,9 @@ impl Topology:
         refill(&mut self.label_of, n, NONE)
         refill(&mut self.loop_of, n, NONE)
         self.first.clear()
+        self.shared.clear()
+        # Each runner of a block after its first, with that block.
+        let mut again: List[(u32, u32)] = []
         let mut scratch: List[Operand] = []
         let mut blocks: List[u32] = []
         for i in 0..n:
@@ -234,7 +246,10 @@ impl Topology:
                 k := usize(*x)
                 if k < i && self.first[k] < f:
                     f = self.first[k]
-                if b.tags[i] != DEFER || self.owner[k] == NONE:
+                before := self.owner[k]
+                if before == NONE || b.tags[i] != DEFER:
+                    if before != NONE && before != word(i) && b.tags[usize(before)] != DEFER:
+                        again.push((*x, before))
                     self.owner[k] = word(i)
             self.first.push(f)
         # A cancel block no list holds; its point runs it.
@@ -255,7 +270,62 @@ impl Topology:
             x := usize(b.label_inst[l])
             if x < n:
                 self.label_of[x] = word(l)
+        if !again.is_empty():
+            self.meet(b, again)
         self.inherit(b)
+
+    # Gives each block several instructions run the innermost instruction
+    # around them all, its immediate dominator in the block tree. `again`
+    # pairs each such block with its runners but the last, which `owner` has.
+    #
+    # The common ancestor of a set is that of its first and last member in
+    # preorder. When the walk is at the last, the path to it holds the answer:
+    # the deepest instruction on it numbered no later than the first. No path
+    # between a block's runners goes through another shared block, so the tree
+    # with the last runner as each owner answers for all of them. Cost: the
+    # instructions and block operands once, and a binary search of a path per
+    # shared block; none when no block is shared.
+    fn meet(&mut self, b: &Body, again: List[(u32, u32)]) -> void:
+        tree := nest(b, self)
+        let mut again = again
+        again.sort()
+        # Per shared block, the numbers of its last and its first runner.
+        let mut ends: List[(u32, u32, u32)] = []
+        let k = 0usize
+        while k < again.len():
+            blk := again[k]._0
+            self.shared.push(blk)
+            let lo = tree.entry[usize(self.owner[usize(blk)])]
+            let hi = if lo == NONE: 0 else: lo
+            while k < again.len() && again[k]._0 == blk:
+                at := tree.entry[usize(again[k]._1)]
+                if at != NONE:
+                    lo = min(lo, at)
+                    hi = max(hi, at)
+                k += 1
+            # One in no block that runs keeps its last runner.
+            if lo != NONE:
+                ends.push((hi, lo, blk))
+        ends.sort()
+        let next = 0usize
+        let mut path: List[u32] = []
+        for p in 0..tree.order.len():
+            while true:
+                let .Some(y) = path.last() else:
+                    break
+                if tree.exit[usize(y)] >= word(p):
+                    break
+                _ := path.pop()
+            path.push(tree.order[p])
+            while next < ends.len() && ends[next]._0 == word(p):
+                let (_, lo, blk) = ends[next]
+                let at = path.partition_point(fn(y): tree.entry[usize(*y)] <= lo) - 1
+                # Two statements of one block that run it: what runs that
+                # block is around both.
+                while at > 0 && b.tags[usize(path[at])] == BLOCK:
+                    at -= 1
+                self.owner[usize(blk)] = path[at]
+                next += 1
 
     # A child block inherits from the instruction that runs it, so a loop
     # body sees its loop rather than the listing block.
@@ -328,7 +398,58 @@ fn appended_blocks(width: usize, depth: usize) -> Body:
             b.label_inst.push(word(lp))
     b
 
+# The decision of `match b: 0 if g => ..., 1 if g => ..., _ if g => ...` over
+# `count` literals: a chain of `If`s, each in the last one's else block, whose
+# arms all run the condition block 1. Row 0 is the root; test `k` is an `If`
+# at `2 + 4 * k`, then its two blocks, and its `then` block's `Guard`.
+fn guarded_chain(count: usize) -> Body:
+    n := 3 + 4 * count
+    let mut b = Body { item: 1, kind: 0 }
+    b.tags = List::filled(n, BLOCK)
+    b.a = List::filled(n, 0)
+    b.b = List::filled(n, NONE)
+    b.ty = List::filled(n, VOID)
+    b.syn = List::filled(n, NONE)
+    b.extra = [0]
+    b.sub_root = [0]
+    for k in 0..count:
+        test := 2 + 4 * k
+        around := if k == 0: 0 else: test - 2
+        b.a[around] = word(b.extra.len())
+        b.extra.extend([1, word(test)])
+        b.tags[test] = IF
+        b.a[test] = CONST_BIT
+        b.b[test] = word(b.extra.len())
+        b.extra.extend([2, word(test + 1), word(test + 2)])
+        b.a[test + 1] = word(b.extra.len())
+        b.extra.extend([1, word(test + 3)])
+        b.tags[test + 3] = GUARD
+        b.a[test + 3] = 1
+        b.b[test + 3] = 0
+    last := n - 1
+    b.a[if count == 0: 0 else: last - 2] = word(b.extra.len())
+    b.extra.extend([1, word(last)])
+    b.tags[last] = GUARD
+    b.a[last] = 1
+    b.b[last] = 0
+    b
+
 tests:
+    it("puts a guard several paths run under the test they split at"):
+        for count in [1usize, 3, 1000]:
+            b := guarded_chain(count)
+            t := topology(&b)
+            assert(t.shared == [1])
+            assert_equal(t.owner[1], 2)
+            tree := nest_in_order(&b, &t)
+            assert(tree.holds(2, 1) && !tree.holds(3, 1) && !tree.holds(4, 1))
+            # It is numbered after the blocks the test names.
+            assert(tree.exit[3] < tree.entry[1] && tree.exit[4] < tree.entry[1])
+        # One path runs it: its `Guard` owns it.
+        t := topology(&guarded_chain(0))
+        assert(t.shared.is_empty())
+        assert_equal(t.owner[1], 2)
+
     it("resolves appended blocks once, at any width and depth"):
         for depth in [1usize, 20]:
             for width in [100usize, 1000]:

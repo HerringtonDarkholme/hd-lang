@@ -1,0 +1,160 @@
+## Writes TOML text: a string or key in the quotes it needs, and a value
+## on one line.
+use pkg.project.toml.scalar.bare_key_byte
+use pkg.project.toml.{Doc}
+use std.cmp.max
+use std.text.StringBuilder
+
+## What a text holds that some quotes cannot.
+struct Holds:
+    # A control character other than a tab or a newline.
+    control: bool = false
+    newline: bool = false
+    backslash: bool = false
+    # The longest run of each quote.
+    single: usize = 0
+    double: usize = 0
+
+fn holds(text: string) -> Holds:
+    let mut found = Holds {}
+    let single: usize = 0
+    let double: usize = 0
+    for b in text.bytes():
+        single = if b == 39: single + 1 else: 0
+        double = if b == 34: double + 1 else: 0
+        found.single = max(found.single, single)
+        found.double = max(found.double, double)
+        match b:
+            92 => found.backslash = true
+            10 => found.newline = true
+            9 => ()
+            _ => found.control = found.control || b < 32 || b == 127
+    found
+
+## `text` as a `"..."` string.
+pub fn quoted(text: string) -> string:
+    "\"${escaped(text, lines=false)}\""
+
+## `text` in the quotes that need the least escaping: `"..."`, then
+## `'...'`, then the same for several lines.
+pub fn string_value(text: string) -> string:
+    has := holds(text)
+    if !has.control && !has.newline:
+        if !has.backslash && has.double == 0:
+            return "\"$text\""
+        if has.single == 0:
+            return "'$text'"
+    start := if has.newline: "\n" else: ""
+    if !has.control:
+        if !has.backslash && has.double <= 2:
+            return "\"\"\"$start${escaped(text, lines=true)}\"\"\""
+        if has.single <= 2:
+            return "\'\'\'$start$text\'\'\'"
+    if has.newline: "\"\"\"\n${escaped(text, lines=true)}\"\"\"" else: quoted(text)
+
+## `name` as a key, without quotes when it needs none.
+pub fn key(name: string) -> string:
+    if name != "" && name.bytes().all(fn(b): bare_key_byte(*b)):
+        return name
+    has := holds(name)
+    plain := !has.control && !has.newline
+    if plain && !has.backslash && has.double == 0:
+        return "\"$name\""
+    if plain && has.single == 0: "'$name'" else: quoted(name)
+
+## `text` with what a basic string cannot hold escaped; in one of several
+## `lines`, a newline and up to two quotes in a row stay.
+fn escaped(text: string, lines: bool) -> string:
+    out := StringBuilder::new()
+    let plain: usize = 0
+    let quotes: usize = 0
+    for (i, b) in text.bytes().enumerate():
+        quotes = if b == 34: quotes + 1 else: 0
+        let with = ""
+        match b:
+            8 => with = "\\b"
+            9 => with = "\\t"
+            10 =>
+                with = if lines: "" else: "\\n"
+            12 => with = "\\f"
+            13 => with = "\\r"
+            34 if quotes > (if lines: 2 else: 0) => with = "\\\""
+            92 => with = "\\\\"
+            _ if b < 32 || b == 127 => with = "\\u${b:04X}"
+            _ => ()
+        if with != "":
+            out.push(text.slice(plain, i))
+            out.push(with)
+            plain = i + 1
+            quotes = 0
+    out.push(text.slice(plain, text.len()))
+    out.build()
+
+## One thing `show` has still to write.
+enum Piece:
+    Words(text: string)
+    Node(at: usize)
+
+## The value `at` on one line, its tables in key order.
+##
+## Cost: time in proportion to the text it writes, and a list of the
+## pieces still to write in place of a call for each level.
+pub fn show(doc: &Doc, at: usize) -> string:
+    out := StringBuilder::new()
+    let mut todo: List[Piece] = [.Node(at)]
+    while true:
+        let .Some(piece) = todo.pop() else:
+            break
+        match piece:
+            .Words(text) => out.push(text)
+            .Node(node) =>
+                match doc.node(node).value:
+                    .Text(text) => out.push(string_value(text))
+                    .Integer(value) => out.push("$value")
+                    .Float(value) => out.push("$value")
+                    .Bool(value) => out.push("$value")
+                    .DateTime(text) => out.push(text)
+                    .Array(_) =>
+                        items := doc.items(node).unwrap_or([])
+                        todo.push(.Words("]"))
+                        for i in 0..items.len():
+                            last := items.len() - 1 - i
+                            todo.push(.Node(items[last]))
+                            if last > 0:
+                                todo.push(.Words(", "))
+                        todo.push(.Words("["))
+                    .Table(_) =>
+                        entries := doc.entries(node)
+                        todo.push(.Words(if entries.is_empty(): "}" else: " }"))
+                        for i in 0..entries.len():
+                            last := entries.len() - 1 - i
+                            todo.push(.Node(entries[last].node))
+                            comma := if last > 0: "," else: ""
+                            todo.push(.Words("$comma ${key(entries[last].key)} = "))
+                        todo.push(.Words("{"))
+    out.build()
+
+tests:
+    use std.testing.it_each
+
+    it_each(
+        "a string takes the quotes it needs",
+        [
+            ("a b", "\"a b\""),
+            ("a\"b", "'a\"b'"),
+            ("a\"'b", "\"\"\"a\"'b\"\"\""),
+            ("a\nb", "\"\"\"\na\nb\"\"\""),
+            ("a\\'\"b", "\'\'\'a\\'\"b\'\'\'"),
+            ("a\u{1}\"\\", "\"a\\u0001\\\"\\\\\""),
+        ],
+        body=fn!(row: (string, string)): assert_equal(string_value(row._0), row._1)
+    )
+
+    it_each(
+        "a key has quotes only when it needs them",
+        [("a-b_1", "a-b_1"), ("a.b", "\"a.b\""), ("", "\"\""), ("a\"", "'a\"'")],
+        body=fn!(row: (string, string)): assert_equal(key(row._0), row._1)
+    )
+
+    it("a quoted string escapes what it must"):
+        assert_equal(quoted("a\t\"\n\\é\u{7f}"), "\"a\\t\\\"\\n\\\\é\\u007F\"")

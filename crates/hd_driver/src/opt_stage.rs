@@ -325,7 +325,7 @@ impl Env<'_> {
         let words = job.finish();
         RUNNING.set(true);
         let given = stage.run(words, Given::Unit(Box::default()), &mut |request| {
-            self.noted_answer(request, notes, told)
+            self.noted_answer(&String::from_utf8_lossy(request), notes, told)
         });
         RUNNING.set(false);
         let Given::Unit(columns) = given? else {
