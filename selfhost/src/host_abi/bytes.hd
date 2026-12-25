@@ -1,0 +1,130 @@
+## The bytes of a module's host sections: unsigned LEB128 numbers and
+## length-delimited UTF-8 (`crates/hd_host_abi/src/schema.rs`'s `Writer` and
+## `Reader`, over `hd_base::leb`).
+##
+## Cost: one pass; a read never copies more than it gives.
+
+pub struct Writer:
+    pub bytes: List[u8] = []
+
+impl Writer:
+    pub fn byte(&mut self, value: u8) -> void:
+        self.bytes.push(value)
+
+    pub fn flag(&mut self, value: bool) -> void:
+        self.bytes.push(if value: 1 else: 0)
+
+    ## Seven bits a byte, low bits first.
+    pub fn number(&mut self, value: u32) -> void:
+        let rest = value
+        while rest >= 0x80:
+            self.bytes.push(u8(rest & 0x7f) | 0x80)
+            rest = rest >> 7
+        self.bytes.push(u8(rest))
+
+    ## A length. A section holds fewer than 2^32 bytes, since Wasm's own
+    ## section length has 32 bits.
+    pub fn len(&mut self, count: usize) -> void:
+        self.number(u32(count))
+
+    pub fn text(&mut self, value: string) -> void:
+        self.len(value.len())
+        self.bytes.extend(value.to_utf8())
+
+pub struct Reader:
+    pub bytes: List[u8]
+    pub at: usize = 0
+
+impl Reader:
+    # Where the next `count` bytes start, moved past.
+    fn take(&mut self, count: usize) -> Result[usize, string]:
+        if count > self.bytes.len() - self.at:
+            return .Err("truncated package host contract")
+        at := self.at
+        self.at += count
+        .Ok(at)
+
+    pub fn byte(&mut self) -> Result[u8, string]:
+        at := self.take(1)?
+        .Ok(self.bytes[at])
+
+    pub fn flag(&mut self) -> Result[bool, string]:
+        match self.byte()?:
+            0 => .Ok(false)
+            1 => .Ok(true)
+            _ => .Err("invalid package host boolean")
+
+    ## A number of at most 32 bits; padding within five bytes is accepted.
+    pub fn number(&mut self) -> Result[u32, string]:
+        let value: u32 = 0
+        let shift: u32 = 0
+        while true:
+            byte := self.byte()?
+            if shift == 28 && byte > 15:
+                return .Err("oversized package host contract length")
+            value = value | (u32(byte & 0x7f) << shift)
+            if byte < 0x80:
+                return .Ok(value)
+            shift += 7
+
+    ## A length, which the bytes left can hold.
+    pub fn len(&mut self) -> Result[usize, string]:
+        count := usize(self.number()?)
+        if count > self.bytes.len() - self.at:
+            return .Err("truncated package host contract vector")
+        .Ok(count)
+
+    ## The next `count` bytes.
+    pub fn slice(&mut self, count: usize) -> Result[List[u8], string]:
+        at := self.take(count)?
+        .Ok(self.bytes.slice(at, at + count))
+
+    pub fn text(&mut self) -> Result[string, string]:
+        count := self.len()?
+        match string::from_utf8(self.slice(count)?):
+            .Ok(value) => .Ok(value)
+            .Err(_) => .Err("invalid UTF-8 in package host contract")
+
+    pub fn at_end(&self) -> bool:
+        self.at == self.bytes.len()
+
+tests:
+    fn written(value: u32) -> List[u8]:
+        let mut w = Writer {}
+        w.number(value)
+        w.bytes
+
+    fn read(bytes: List[u8]) -> (Result[u32, string], usize):
+        let mut r = Reader { bytes }
+        value := r.number()
+        (value, r.at)
+
+    it("writes and reads numbers of every width"):
+        for (value, bytes) in [
+            (0u32, [0u8]),
+            (127, [127]),
+            (128, [128, 1]),
+            (16_384, [128, 128, 1]),
+            (0xffffffff, [255, 255, 255, 255, 15]),
+        ]:
+            used := bytes.len()
+            assert_equal(written(value), bytes)
+            assert_equal(read(written(value)), (Result.Ok(value), used))
+
+    it("refuses a number that ends early or has more than 32 bits"):
+        for (bytes, error) in [
+            ([128u8, 128, 128, 128, 16], "oversized package host contract length"),
+            ([128, 128, 128, 128, 128, 0], "oversized package host contract length"),
+            ([128, 128, 128, 128], "truncated package host contract"),
+        ]:
+            used := if bytes.len() < 5: bytes.len() else: 5
+            assert_equal(read(bytes), (Result.Err(error), used))
+
+    it("reads a padded number"):
+        assert_equal(read([128, 0]), (Result.Ok(0), 2))
+
+    it("refuses text that is cut short or no UTF-8"):
+        let mut short = Reader { bytes: [3, 97, 98] }
+        assert_equal(short.text(), .Err("truncated package host contract vector"))
+        let mut broken = Reader { bytes: [1, 255] }
+        assert_equal(broken.text(), .Err("invalid UTF-8 in package host contract"))

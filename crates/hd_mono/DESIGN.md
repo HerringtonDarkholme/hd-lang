@@ -132,7 +132,7 @@ TIR lives in `hd_tir`; there is no MIR crate.
 | `hd_web` | the compiler in the playground's worker |
 
 The JS host's codecs and method descriptors (`host/gen/abi.ts`) are
-generated from the ABI model by `crates/hd_host_abi/tests/abi_model.rs`;
+generated from the ABI model by `selfhost/src/host_abi/model.hd`;
 its providers and driver (`host/core.ts`) are written by hand.
 
 ## 12. Emitting From TIR

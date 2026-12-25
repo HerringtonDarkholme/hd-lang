@@ -401,9 +401,13 @@ pub(crate) fn stage_runner(
             hd_stages::Program::Format
             | hd_stages::Program::Diag
             | hd_stages::Program::Doc
+            | hd_stages::Program::HostAbi
             | hd_stages::Program::Packages => {
                 let tool = stage::front::FrontStage::new(stage.name(), image)?;
                 loaded.tool = Some((*stage, tool));
+            }
+            hd_stages::Program::AbiModel => {
+                return Err("only a test runs the `abi_model` program".to_owned());
             }
         }
     }

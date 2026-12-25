@@ -125,6 +125,7 @@ impl NodeStages {
         ended.and(given)
     }
 
+    /// Starts an instance of `program` that takes jobs.
     fn jobs(&self, program: Program) -> Result<Box<dyn Front>, String> {
         Ok(Box::new(Running {
             name: program.name(),

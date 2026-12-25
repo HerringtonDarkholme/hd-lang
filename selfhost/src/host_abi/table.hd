@@ -1,0 +1,748 @@
+## The host ABI's one table (`crates/hd_run_wasmtime/DESIGN.md` §16.4, §17.1,
+## §17.2): std's capability traits, the test runner's traits and the host
+## handles, method by method, with each value's codec and whether the
+## method waits; the runtime's own imports; and the texts both hosts print.
+##
+## `pkg.host_abi.model` reads the std declarations its types reach and
+## writes everything the hosts and the Rust crates generate from it, the
+## Rust copy of the table (`crates/hd_host_abi/src/table.rs`) included. So a
+## host call is added here, and `HD_BLESS=1 cargo test -p hd_host_abi --test
+## abi_model` rewrites the rest.
+
+## Scalar Wasm types at the boundary.
+@derive(Eq, Debug)
+pub enum Scalar:
+    I32
+    I64
+    F64
+
+## How a value crosses the boundary (§17.2, §17.4).
+@derive(Eq, Debug)
+pub enum Codec:
+    Void
+    Scalar(of: Scalar)
+    ## A structured value in the exchange buffer, named by its std type.
+    Buffer(of: string)
+
+## Which argument a grant checks (§17.7).
+@derive(Eq, Debug)
+pub enum Resource:
+    Path
+    Host
+    Addr
+    EnvName
+    Program
+    SysName
+
+## A host method.
+pub struct HostMethod:
+    pub name: string
+    pub params: List[Codec]
+    pub result: Codec
+    ## Whether it may wait: start-and-poll, or one call.
+    pub waits: bool
+    pub resource: Resource?
+
+## A trait whose methods the host provides, and the import module
+## `hd:<key>` they are in.
+pub struct HostTrait:
+    pub key: string
+    pub std_path: string
+    pub methods: List[HostMethod]
+
+impl HostMethod:
+    # The method, whose grant checks `resource`.
+    fn checks(self, resource: Resource) -> HostMethod:
+        HostMethod { ...self, resource: .Some(resource) }
+
+# A method of one import, which returns at once.
+fn once(name: string, params: List[Codec], result: Codec) -> HostMethod:
+    HostMethod { name, params, result, waits: false, resource: .None }
+
+# A method of two imports, `.start` and `.finish`, which may wait.
+fn waits(name: string, params: List[Codec], result: Codec) -> HostMethod:
+    HostMethod { name, params, result, waits: true, resource: .None }
+
+## Compatibility revision for installed Wasm programs. Bump this whenever
+## the core runtime or host wire ABI changes incompatibly; installation
+## records are checked before guest initialization (#823).
+pub let RUNTIME_ABI_REVISION: u32 = 2
+
+## Every trait whose methods the host provides.
+pub struct Table:
+    ## Std's capability traits.
+    pub traits: List[HostTrait]
+    ## The test runner's host traits (§16.4,
+    ## `docs/compiler/engines-and-test-runner.md` §19;
+    ## `std-testing.runner.declares-ref.reference-values`), and a worker
+    ## instance's (`std-remote.workers.port`): imported from `hd:<Key>` like a
+    ## capability, but no grant names them.
+    pub runners: List[HostTrait]
+    ## Host handles (§17.4): the traits of values that a host method returns
+    ## as a handle number, such as `Net`'s sockets. In hd such a value is a
+    ## trait value whose vtable's slots are host calls that take the handle
+    ## first, as an `i32`; they are imported from the module of the capability
+    ## that made the handle, named `<Trait>.<method>`. A supertrait's methods
+    ## are the handle trait's too, as `TcpStream.dispose` for
+    ## `std.ops.AsyncDisposable`.
+    pub handles: List[HostTrait]
+
+impl Table:
+    ## The three parts, by their names in the model.
+    pub fn groups['a](&'a self) -> List[(string, &'a List[HostTrait])]:
+        [("traits", &self.traits), ("runners", &self.runners), ("handles", &self.handles)]
+
+## The host calls of this release.
+pub let TABLE: Table = Table {
+    traits: [
+        HostTrait {
+            key: "Console",
+            std_path: "std.console.Console",
+            methods: [
+                once("write_sync", [.Buffer("string")], .Buffer("Result[void, ConsoleError]")),
+                once(
+                    "write_error_sync",
+                    [.Buffer("string")],
+                    .Buffer("Result[void, ConsoleError]"),
+                ),
+                once("stdout", [], .Buffer("Write")),
+                once("stderr", [], .Buffer("Write")),
+                once("is_terminal", [.Buffer("ConsoleStream")], .Buffer("bool")),
+                once(
+                    "terminal_size",
+                    [.Buffer("ConsoleStream")],
+                    .Buffer("Result[TerminalSize?, ConsoleError]"),
+                ),
+            ],
+        },
+        HostTrait {
+            key: "ConsoleInput",
+            std_path: "std.console.ConsoleInput",
+            methods: [
+                waits("read_line", [], .Buffer("Result[string?, ConsoleError]")),
+                waits("read_all", [], .Buffer("Result[string, ConsoleError]")),
+                once("stdin", [], .Buffer("StdinHandle")),
+            ],
+        },
+        HostTrait {
+            key: "Clock",
+            std_path: "std.time.Clock",
+            methods: [
+                once("now", [], .Buffer("Timestamp")),
+                once("monotonic", [], .Buffer("Instant")),
+                waits("sleep", [.Scalar(.I64)], .Void),
+            ],
+        },
+        HostTrait {
+            key: "FsRead",
+            std_path: "std.fs.FsRead",
+            methods: [
+                waits("read_bytes", [.Buffer("Path")], .Buffer("Result[List[u8], FsError]"))
+                    .checks(.Path),
+                waits("read_text", [.Buffer("Path")], .Buffer("Result[string, FsError]"))
+                    .checks(.Path),
+                waits("list_dir", [.Buffer("Path")], .Buffer("Result[List[Entry], FsError]"))
+                    .checks(.Path),
+                waits("stat", [.Buffer("Path")], .Buffer("Result[Entry?, FsError]")).checks(.Path),
+                waits("lstat", [.Buffer("Path")], .Buffer("Result[Entry?, FsError]")).checks(.Path),
+                waits("read_link", [.Buffer("Path")], .Buffer("Result[Path?, FsError]"))
+                    .checks(.Path),
+                waits("canonicalize", [.Buffer("Path")], .Buffer("Result[Path, FsError]"))
+                    .checks(.Path),
+                waits("open", [.Buffer("Path")], .Buffer("Result[File, FsError]")).checks(.Path),
+            ],
+        },
+        HostTrait {
+            key: "FsWrite",
+            std_path: "std.fs.FsWrite",
+            methods: [
+                waits("create_temp_dir", [.Buffer("string")], .Buffer("Result[Path, FsError]")),
+                waits("remove_temp_dir", [.Buffer("Path")], .Buffer("Result[void, FsError]"))
+                    .checks(.Path),
+                waits("remove_dir_all", [.Buffer("Path")], .Buffer("Result[void, FsError]"))
+                    .checks(.Path),
+                waits(
+                    "write_bytes",
+                    [.Buffer("Path"), .Buffer("List[u8]")],
+                    .Buffer("Result[void, FsError]"),
+                )
+                    .checks(.Path),
+                waits(
+                    "write_text",
+                    [.Buffer("Path"), .Buffer("string")],
+                    .Buffer("Result[void, FsError]"),
+                )
+                    .checks(.Path),
+                waits(
+                    "append_text",
+                    [.Buffer("Path"), .Buffer("string")],
+                    .Buffer("Result[void, FsError]"),
+                )
+                    .checks(.Path),
+                waits(
+                    "append_bytes",
+                    [.Buffer("Path"), .Buffer("List[u8]")],
+                    .Buffer("Result[void, FsError]"),
+                )
+                    .checks(.Path),
+                waits("create_dir", [.Buffer("Path")], .Buffer("Result[void, FsError]"))
+                    .checks(.Path),
+                waits("remove_file", [.Buffer("Path")], .Buffer("Result[void, FsError]"))
+                    .checks(.Path),
+                waits("remove_dir", [.Buffer("Path")], .Buffer("Result[void, FsError]"))
+                    .checks(.Path),
+                waits("create_dir_all", [.Buffer("Path")], .Buffer("Result[void, FsError]"))
+                    .checks(.Path),
+                waits("remove", [.Buffer("Path")], .Buffer("Result[void, FsError]")).checks(.Path),
+                waits(
+                    "rename",
+                    [.Buffer("Path"), .Buffer("Path")],
+                    .Buffer("Result[void, FsError]"),
+                )
+                    .checks(.Path),
+                waits("copy", [.Buffer("Path"), .Buffer("Path")], .Buffer("Result[void, FsError]"))
+                    .checks(.Path),
+                waits(
+                    "symlink",
+                    [.Buffer("Path"), .Buffer("Path")],
+                    .Buffer("Result[void, FsError]"),
+                )
+                    .checks(.Path),
+                waits(
+                    "hard_link",
+                    [.Buffer("Path"), .Buffer("Path")],
+                    .Buffer("Result[void, FsError]"),
+                )
+                    .checks(.Path),
+                waits(
+                    "set_readonly",
+                    [.Buffer("Path"), .Buffer("bool")],
+                    .Buffer("Result[void, FsError]"),
+                )
+                    .checks(.Path),
+                waits(
+                    "set_permissions",
+                    [.Buffer("Path"), .Buffer("u32")],
+                    .Buffer("Result[void, FsError]"),
+                )
+                    .checks(.Path),
+                waits(
+                    "open_options",
+                    [.Buffer("Path"), .Buffer("OpenOptions")],
+                    .Buffer("Result[File, FsError]"),
+                )
+                    .checks(.Path),
+                waits("create", [.Buffer("Path")], .Buffer("Result[FileWriter?, FsError]"))
+                    .checks(.Path),
+            ],
+        },
+        HostTrait {
+            key: "Random",
+            std_path: "std.random.Random",
+            methods: [
+                once("next_u64", [], .Scalar(.I64)),
+                once("fill", [.Scalar(.I32)], .Buffer("List[u8]")),
+            ],
+        },
+        HostTrait {
+            key: "Http",
+            std_path: "std.http.WireHttp",
+            methods: [
+                waits(
+                    "send",
+                    [.Buffer("WireRequest")],
+                    .Buffer("Result[WireResponse, WireHttpError]"),
+                )
+                    .checks(.Host),
+            ],
+        },
+        HostTrait {
+            key: "HttpServer",
+            std_path: "std.http.WireServer",
+            methods: [
+                waits(
+                    "start",
+                    [.Buffer("ServerLimits")],
+                    .Buffer("Result[ServerLimits, ServerError]"),
+                ),
+                waits("accept", [], .Buffer("Result[WireIncoming?, ServerError]")),
+                waits(
+                    "read",
+                    [.Buffer("RequestId"), .Scalar(.I32)],
+                    .Buffer("Result[List[u8], ServerError]"),
+                ),
+                waits(
+                    "respond",
+                    [.Buffer("RequestId"), .Buffer("WireResponse"), .Buffer("bool")],
+                    .Buffer("Result[void, ServerError]"),
+                ),
+                waits(
+                    "write",
+                    [.Buffer("RequestId"), .Buffer("List[u8]")],
+                    .Buffer("Result[void, ServerError]"),
+                ),
+                waits("cancelled", [.Buffer("RequestId")], .Buffer("CancelReason")),
+                once("finish", [.Buffer("RequestId"), .Buffer("RequestEnd")], .Void),
+                once("client", [.Buffer("RequestId")], .Buffer("Http")),
+                once("clock", [.Buffer("RequestId")], .Buffer("Clock")),
+                once("console", [.Buffer("RequestId")], .Buffer("Console")),
+            ],
+        },
+        HostTrait {
+            key: "Workers",
+            std_path: "std.remote.Workers",
+            methods: [
+                waits("send", [.Buffer("List[u8]")], .Buffer("Result[List[u8], CrossError]")),
+            ],
+        },
+        HostTrait {
+            key: "Net",
+            std_path: "std.net.Net",
+            methods: [
+                waits("lookup", [.Buffer("string")], .Buffer("Result[List[string], NetError]"))
+                    .checks(.Host),
+                waits(
+                    "connect",
+                    [.Buffer("string"), .Scalar(.I32)],
+                    .Buffer("Result[TcpStream, NetError]"),
+                )
+                    .checks(.Addr),
+                waits(
+                    "listen",
+                    [.Buffer("string"), .Scalar(.I32)],
+                    .Buffer("Result[TcpListener, NetError]"),
+                )
+                    .checks(.Addr),
+                waits(
+                    "bind_udp",
+                    [.Buffer("string"), .Scalar(.I32)],
+                    .Buffer("Result[UdpSocket, NetError]"),
+                )
+                    .checks(.Addr),
+            ],
+        },
+        HostTrait {
+            key: "Process",
+            std_path: "std.process.Process",
+            methods: [
+                waits("run", [.Buffer("Command")], .Buffer("Result[ProcessOutput, ProcessError]"))
+                    .checks(.Program),
+                waits(
+                    "output_bytes",
+                    [.Buffer("Command")],
+                    .Buffer("Result[ProcessOutputBytes, ProcessError]"),
+                )
+                    .checks(.Program),
+                waits("status", [.Buffer("Command")], .Buffer("Result[i32, ProcessError]"))
+                    .checks(.Program),
+                waits("spawn", [.Buffer("Command")], .Buffer("Result[ChildProcess, ProcessError]"))
+                    .checks(.Program),
+                waits("which", [.Buffer("string")], .Buffer("Result[Path?, ProcessError]"))
+                    .checks(.Program),
+                once("id", [], .Scalar(.I32)),
+            ],
+        },
+        HostTrait {
+            key: "Sys",
+            std_path: "std.host.Sys",
+            methods: [
+                once("os", [], .Buffer("Result[string, HostError]")).checks(.SysName),
+                once("arch", [], .Buffer("Result[string, HostError]")).checks(.SysName),
+                once("hostname", [], .Buffer("Result[string, HostError]")).checks(.SysName),
+                once("cpu_count", [], .Buffer("Result[u32, HostError]")).checks(.SysName),
+                once("current_dir", [], .Buffer("Result[Path, HostError]")).checks(.SysName),
+                once("current_exe", [], .Buffer("Result[Path, HostError]")).checks(.SysName),
+                once("absolute", [.Buffer("Path")], .Buffer("Result[Path, HostError]"))
+                    .checks(.SysName),
+            ],
+        },
+        HostTrait {
+            key: "Signals",
+            std_path: "std.host.Signals",
+            methods: [waits("wait", [.Buffer("Signal")], .Void)],
+        },
+        HostTrait {
+            key: "Env",
+            std_path: "std.host.Env",
+            methods: [
+                once("get", [.Buffer("string")], .Buffer("string?")).checks(.EnvName),
+                once("names", [], .Buffer("List[string]")),
+                once("vars", [], .Buffer("List[(string, string)]")),
+            ],
+        },
+        HostTrait {
+            key: "Args",
+            std_path: "std.cli.Args",
+            methods: [
+                once("program", [], .Buffer("string")),
+                once("list", [], .Buffer("List[string]")),
+            ],
+        },
+    ],
+    runners: [
+        HostTrait {
+            key: "WorkerPort",
+            std_path: "std.remote.WorkerPort",
+            methods: [
+                once("next", [], .Buffer("List[u8]?")),
+                once("reply", [.Buffer("List[u8]")], .Void),
+            ],
+        },
+        HostTrait {
+            key: "TestRunner",
+            std_path: "std.testing.TestRunner",
+            methods: [
+                once("row", [.Scalar(.I32)], .Scalar(.I32)),
+                once("report_timeout", [.Scalar(.I64)], .Void),
+                once("snapshot_check", [.Buffer("string")], .Buffer("string")),
+                once("temp_dir", [], .Buffer("string")),
+                once("skip", [.Buffer("string")], .Void),
+            ],
+        },
+        HostTrait {
+            key: "TestExecution",
+            std_path: "std.testing.TestExecution",
+            methods: [
+                once(
+                    "request",
+                    [.Scalar(.I32), .Scalar(.I32), .Scalar(.I32)],
+                    .Buffer("CaseRequest"),
+                ),
+                once("buffer", [.Scalar(.I32)], .Void),
+                once("show", [.Buffer("string")], .Void),
+            ],
+        },
+        # The property engine's (`std.testing.engine`), which only its own
+        # instance imports.
+        HostTrait {
+            key: "TestEngine",
+            std_path: "std.testing.engine.TestEngine",
+            methods: [
+                once("input", [], .Buffer("EngineInput")),
+                once("answer", [.Buffer("EngineStep")], .Void),
+            ],
+        },
+    ],
+    handles: [
+        HostTrait {
+            key: "HttpServer",
+            std_path: "std.http.Http",
+            methods: [
+                waits(
+                    "Http.send",
+                    [.Scalar(.I32), .Buffer("WireRequest")],
+                    .Buffer("Result[WireResponse, WireHttpError]"),
+                )
+                    .checks(.Host),
+            ],
+        },
+        HostTrait {
+            key: "HttpServer",
+            std_path: "std.time.Clock",
+            methods: [
+                once("Clock.now", [.Scalar(.I32)], .Buffer("Timestamp")),
+                once("Clock.monotonic", [.Scalar(.I32)], .Buffer("Instant")),
+                waits("Clock.sleep", [.Scalar(.I32), .Scalar(.I64)], .Void),
+            ],
+        },
+        HostTrait {
+            key: "HttpServer",
+            std_path: "std.console.Console",
+            methods: [
+                once(
+                    "Console.write_sync",
+                    [.Scalar(.I32), .Buffer("string")],
+                    .Buffer("Result[void, ConsoleError]"),
+                ),
+                once(
+                    "Console.write_error_sync",
+                    [.Scalar(.I32), .Buffer("string")],
+                    .Buffer("Result[void, ConsoleError]"),
+                ),
+                once("Console.stdout", [.Scalar(.I32)], .Buffer("Write")),
+                once("Console.stderr", [.Scalar(.I32)], .Buffer("Write")),
+                once(
+                    "Console.is_terminal",
+                    [.Scalar(.I32), .Buffer("ConsoleStream")],
+                    .Buffer("bool"),
+                ),
+                once(
+                    "Console.terminal_size",
+                    [.Scalar(.I32), .Buffer("ConsoleStream")],
+                    .Buffer("Result[TerminalSize?, ConsoleError]"),
+                ),
+            ],
+        },
+        HostTrait {
+            key: "Console",
+            std_path: "std.io.Write",
+            methods: [
+                waits(
+                    "Write.write",
+                    [.Scalar(.I32), .Buffer("List[u8]")],
+                    .Buffer("Result[void, IoError]"),
+                ),
+                waits("Write.flush", [.Scalar(.I32)], .Buffer("Result[void, IoError]")),
+            ],
+        },
+        HostTrait {
+            key: "FsRead",
+            std_path: "std.fs.File",
+            methods: [
+                once("File.host_handle", [.Scalar(.I32)], .Buffer("u64?")),
+                waits(
+                    "File.read",
+                    [.Scalar(.I32), .Scalar(.I32)],
+                    .Buffer("Result[List[u8], IoError]"),
+                ),
+                waits(
+                    "File.read_at",
+                    [.Scalar(.I32), .Scalar(.I64), .Scalar(.I32)],
+                    .Buffer("Result[List[u8], IoError]"),
+                ),
+                waits("File.size", [.Scalar(.I32)], .Buffer("Result[u64, IoError]")),
+                waits(
+                    "File.write",
+                    [.Scalar(.I32), .Buffer("List[u8]")],
+                    .Buffer("Result[void, IoError]"),
+                ),
+                waits("File.flush", [.Scalar(.I32)], .Buffer("Result[void, IoError]")),
+                waits(
+                    "File.set_len",
+                    [.Scalar(.I32), .Scalar(.I64)],
+                    .Buffer("Result[void, IoError]"),
+                ),
+                waits("File.sync_all", [.Scalar(.I32)], .Buffer("Result[void, IoError]")),
+                waits("File.sync_data", [.Scalar(.I32)], .Buffer("Result[void, IoError]")),
+                waits(
+                    "File.seek",
+                    [.Scalar(.I32), .Buffer("SeekFrom")],
+                    .Buffer("Result[u64, IoError]"),
+                ),
+                waits("File.metadata", [.Scalar(.I32)], .Buffer("Result[Entry, IoError]")),
+                waits(
+                    "File.set_times",
+                    [.Scalar(.I32), .Buffer("FileTimes")],
+                    .Buffer("Result[void, IoError]"),
+                ),
+                waits("File.dispose", [.Scalar(.I32)], .Void),
+            ],
+        },
+        HostTrait {
+            key: "FsWrite",
+            std_path: "std.fs.FileWriter",
+            methods: [
+                waits(
+                    "FileWriter.write",
+                    [.Scalar(.I32), .Buffer("List[u8]")],
+                    .Buffer("Result[void, IoError]"),
+                ),
+                waits("FileWriter.flush", [.Scalar(.I32)], .Buffer("Result[void, IoError]")),
+                waits("FileWriter.dispose", [.Scalar(.I32)], .Void),
+            ],
+        },
+        HostTrait {
+            key: "Process",
+            std_path: "std.process.ChildProcess",
+            methods: [
+                once("ChildProcess.id", [.Scalar(.I32)], .Scalar(.I32)),
+                once("ChildProcess.kill", [.Scalar(.I32)], .Void),
+                once("ChildProcess.terminate", [.Scalar(.I32)], .Void),
+                waits(
+                    "ChildProcess.wait",
+                    [.Scalar(.I32)],
+                    .Buffer("Result[ProcessOutput, ProcessError]"),
+                ),
+                waits(
+                    "ChildProcess.try_wait",
+                    [.Scalar(.I32)],
+                    .Buffer("Result[i32?, ProcessError]"),
+                ),
+                once("ChildProcess.take_stdin", [.Scalar(.I32)], .Buffer("ChildStdin?")),
+                once("ChildProcess.take_stdout", [.Scalar(.I32)], .Buffer("ChildOutput?")),
+                once("ChildProcess.take_stderr", [.Scalar(.I32)], .Buffer("ChildOutput?")),
+                once("ChildProcess.release", [.Scalar(.I32)], .Void),
+            ],
+        },
+        HostTrait {
+            key: "Process",
+            std_path: "std.process.ChildStdin",
+            methods: [
+                once("ChildStdin.host_handle", [.Scalar(.I32)], .Buffer("u64?")),
+                waits(
+                    "ChildStdin.write",
+                    [.Scalar(.I32), .Buffer("List[u8]")],
+                    .Buffer("Result[void, IoError]"),
+                ),
+                waits("ChildStdin.flush", [.Scalar(.I32)], .Buffer("Result[void, IoError]")),
+                once("ChildStdin.close", [.Scalar(.I32)], .Void),
+            ],
+        },
+        HostTrait {
+            key: "Process",
+            std_path: "std.process.ChildOutput",
+            methods: [
+                once("ChildOutput.host_handle", [.Scalar(.I32)], .Buffer("u64?")),
+                waits(
+                    "ChildOutput.read",
+                    [.Scalar(.I32), .Scalar(.I32)],
+                    .Buffer("Result[List[u8], IoError]"),
+                ),
+            ],
+        },
+        HostTrait {
+            key: "ConsoleInput",
+            std_path: "std.console.StdinHandle",
+            methods: [
+                waits(
+                    "StdinHandle.read",
+                    [.Scalar(.I32), .Scalar(.I32)],
+                    .Buffer("Result[List[u8], IoError]"),
+                ),
+            ],
+        },
+        HostTrait {
+            key: "Net",
+            std_path: "std.net.TcpStream",
+            methods: [
+                waits(
+                    "TcpStream.read",
+                    [.Scalar(.I32), .Scalar(.I32)],
+                    .Buffer("Result[List[u8], NetError]"),
+                ),
+                waits(
+                    "TcpStream.write",
+                    [.Scalar(.I32), .Buffer("List[u8]")],
+                    .Buffer("Result[void, NetError]"),
+                ),
+                once(
+                    "TcpStream.set_timeout",
+                    [.Scalar(.I32), .Buffer("Duration?")],
+                    .Buffer("Result[void, NetError]"),
+                ),
+                once(
+                    "TcpStream.set_nodelay",
+                    [.Scalar(.I32), .Scalar(.I32)],
+                    .Buffer("Result[void, NetError]"),
+                ),
+                once(
+                    "TcpStream.set_keepalive",
+                    [.Scalar(.I32), .Buffer("Duration?")],
+                    .Buffer("Result[void, NetError]"),
+                ),
+                once("TcpStream.close", [.Scalar(.I32)], .Buffer("Result[void, NetError]")),
+                waits("TcpStream.dispose", [.Scalar(.I32)], .Void),
+            ],
+        },
+        HostTrait {
+            key: "Net",
+            std_path: "std.net.TcpListener",
+            methods: [
+                waits(
+                    "TcpListener.accept",
+                    [.Scalar(.I32)],
+                    .Buffer("Result[TcpStream, NetError]"),
+                ),
+                once(
+                    "TcpListener.set_timeout",
+                    [.Scalar(.I32), .Buffer("Duration?")],
+                    .Buffer("Result[void, NetError]"),
+                ),
+                once(
+                    "TcpListener.local_address",
+                    [.Scalar(.I32)],
+                    .Buffer("Result[(string, u16), NetError]"),
+                ),
+                once("TcpListener.close", [.Scalar(.I32)], .Buffer("Result[void, NetError]")),
+                waits("TcpListener.dispose", [.Scalar(.I32)], .Void),
+            ],
+        },
+        HostTrait {
+            key: "Net",
+            std_path: "std.net.UdpSocket",
+            methods: [
+                waits(
+                    "UdpSocket.send_to",
+                    [.Scalar(.I32), .Buffer("string"), .Scalar(.I32), .Buffer("List[u8]")],
+                    .Buffer("Result[void, NetError]"),
+                )
+                    .checks(.Addr),
+                waits(
+                    "UdpSocket.receive",
+                    [.Scalar(.I32), .Scalar(.I32)],
+                    .Buffer("Result[Datagram, NetError]"),
+                ),
+                once(
+                    "UdpSocket.set_timeout",
+                    [.Scalar(.I32), .Buffer("Duration?")],
+                    .Buffer("Result[void, NetError]"),
+                ),
+                once(
+                    "UdpSocket.local_address",
+                    [.Scalar(.I32)],
+                    .Buffer("Result[(string, u16), NetError]"),
+                ),
+                once("UdpSocket.close", [.Scalar(.I32)], .Buffer("Result[void, NetError]")),
+                waits("UdpSocket.dispose", [.Scalar(.I32)], .Void),
+            ],
+        },
+    ],
+}
+
+## A public capability whose default provider is ordinary library code over a
+## separate host wire trait. The adapter is generic over the wire trait's
+## value, so root providers and returned handles use one factory.
+pub struct Bridge:
+    pub public_path: string
+    pub wire_path: string
+    pub adapter: string
+
+pub let BRIDGES: List[Bridge] = [
+    Bridge {
+        public_path: "std.http.Http",
+        wire_path: "std.http.WireHttp",
+        adapter: "std.http.host_provider",
+    },
+    Bridge {
+        public_path: "std.http.HttpServer",
+        wire_path: "std.http.WireServer",
+        adapter: "std.http.server_provider",
+    },
+]
+
+## Non-capability import modules (§16.4).
+pub let RUNTIME_MODULES: List[string] = [
+    "hd:rt",
+    "hd:TestRunner",
+    "hd:TestExecution",
+    "hd:TestEngine",
+]
+
+## The runtime's own imports, of module `hd:rt` (§17.2).
+pub let RUNTIME_IMPORTS: List[string] = [
+    "block",
+    "abort",
+    "stderr",
+    "stdout",
+    "panic",
+    "fact",
+    "hash_seed",
+    "path_is_windows",
+    # A program that starts threads (`module.rt.thread.heap`): its shared
+    # heap, a memory, the start of each thread, and a task's wait for one to
+    # end (`module.rt.thread.running`).
+    "heap",
+    "thread_spawn",
+    "thread_watch.start",
+    "thread_watch.finish",
+    # A program that runs steps (`std-remote.steps.run.named`): how its host
+    # runs each (`std-durable.step-do`), and a run in an instance of its own.
+    "step_mode",
+    "step.start",
+    "step.finish",
+]
+
+## The host primitives, imports of module `hd:prim`: the std intrinsics whose
+## body is the host's (the `hd_resolve::intrinsics` table lists every
+## intrinsic, and the linear backend's `host_prim` lowers these).
+pub let PRIMITIVES: List[string] = ["string_lower", "string_upper", "snapshot_update"]

@@ -11,6 +11,7 @@
 
 pub mod columns;
 pub mod fields;
+pub mod host_abi;
 #[cfg(feature = "node")]
 pub mod node;
 mod runner;
@@ -43,6 +44,12 @@ pub enum Program {
     Diag,
     /// The documentation, an instance per command. No stage of a build.
     Doc,
+    /// The host bindings' generators, an instance per command that writes
+    /// one. No stage of a build either.
+    HostAbi,
+    /// The program that writes the ABI model's files, which only
+    /// `hd_host_abi`'s test runs.
+    AbiModel,
 }
 
 impl Program {
@@ -59,6 +66,8 @@ impl Program {
             Program::Packages => "packages",
             Program::Diag => "diag",
             Program::Doc => "doc",
+            Program::HostAbi => "host_abi",
+            Program::AbiModel => "abi_model",
         }
     }
 }

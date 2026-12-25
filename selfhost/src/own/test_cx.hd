@@ -19,6 +19,8 @@ pub struct TestCx:
     pub local_refs: List[u32] = []
     pub mutable: List[u32] = []
     pub pointers: List[u32] = []
+    ## Raw pointer types.
+    pub addresses: List[u32] = []
     pub targets: Map[u32, u32] = {}
     ## Struct types, whose values lie in their places.
     pub structs: List[u32] = []
@@ -221,7 +223,10 @@ impl OwnCx for TestCx:
         self.lists.contains(&ty)
 
     fn holds_ref(&self, ty: u32) -> bool:
-        self.local_refs.contains(&ty) || self.pointers.contains(&ty)
+        for held in [&self.local_refs, &self.pointers, &self.addresses]:
+            if held.contains(&ty):
+                return true
+        false
 
     fn holds_suspension(&self, ty: u32) -> bool:
         false

@@ -1,0 +1,37 @@
+# The program that writes every file of the ABI model (#3384), which only
+# `crates/hd_host_abi/tests/abi_model.rs` runs: the host call table
+# (`pkg.host_abi.table`) and std in, both hosts' bindings out.
+#
+# It asks for one job: the count of the files it reads, and each one's path
+# and text. Column 1 has the files it writes in the same form, or column 2
+# says why the table does not fit std. An empty job ends it.
+#
+# Cost: one parse of each std file, and linear in the texts written.
+use pkg.host.Compiler
+use pkg.host_abi.bytes.{Reader, Writer}
+use pkg.host_abi.model.generated
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    while true:
+        let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        compiler.answer(&mut job)
+        match answer(job):
+            .Ok(files) => compiler.bytes(1, &files)
+            .Err(why) => compiler.bytes(2, &why.to_utf8())
+
+fn answer(job: List[u8]) -> Result[List[u8], string]:
+    let mut r = Reader { bytes: job }
+    count := r.len()?
+    let mut sources: List[(string, string)] = []
+    for _ in 0..count:
+        sources.push((r.text()?, r.text()?))
+    files := generated(&sources)?
+    let mut w = Writer {}
+    w.len(files.len())
+    for (path, text) in files:
+        w.text(path)
+        w.text(text)
+    .Ok(w.bytes)

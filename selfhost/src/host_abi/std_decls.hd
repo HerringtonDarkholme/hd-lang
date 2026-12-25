@@ -1,0 +1,223 @@
+## What std declares, as the host call table needs it: each top-level data
+## type, enum and newtype with its fields' type texts, and each trait with
+## its methods, read from the source of `lib/std` itself.
+##
+## Cost: one parse of each file and one pass over its declarations.
+use pkg.resolve.src.{Src, is_type}
+use pkg.syntax.kind.{
+    BLOCK,
+    BOUND_LIST,
+    DATA_FIELD,
+    ENUM_DECL,
+    ENUM_VARIANT,
+    FN_DECL,
+    GENERIC_PARAMETER_LIST,
+    NAMED_TYPE,
+    PARAMETER_LIST,
+    STRUCT_DECL,
+    TRAIT_DECL,
+    TYPE_DECL,
+}
+
+## A field, or a variant's payload: its name, empty for a payload that has
+## none, and its type's text.
+@derive(Eq, Debug)
+pub struct Field:
+    pub name: string
+    pub of: string
+
+@derive(Eq, Debug)
+pub struct Variant:
+    pub name: string
+    pub fields: List[Field]
+
+@derive(Eq, Debug)
+pub enum Shape:
+    Data(fields: List[Field])
+    Choice(variants: List[Variant])
+    Newtype(of: string)
+
+## A data type, enum or newtype, and the file that declares it.
+@derive(Eq, Debug)
+pub struct Decl:
+    pub name: string
+    pub module: string
+    pub generics: List[string]
+    pub shape: Shape
+
+## A trait's method: its parameter types, `self` left out, and whether the
+## trait gives it a body.
+@derive(Eq, Debug)
+pub struct Method:
+    pub name: string
+    pub params: List[string]
+    pub provided: bool
+
+## A trait, the names of the traits it extends, and the file that declares
+## it.
+@derive(Eq, Debug)
+pub struct Trait:
+    pub name: string
+    pub module: string
+    pub supers: List[string]
+    pub methods: List[Method]
+
+## Everything std declares, by name: two modules may declare one name.
+pub struct Std:
+    pub types: Map[string, List[Decl]] = {}
+    pub traits: Map[string, List[Trait]] = {}
+
+# The one of `found`, each with its file, that `name` names in the file
+# `from`: that file's own, or else the only one there is.
+fn pick(found: List[string], name: string, from: string) -> Result[usize, string]:
+    own := [for (at, module) in found.iter().enumerate() if module == from => at]
+    if own.len() == 1:
+        .Ok(own[0])
+    else if found.len() == 1:
+        .Ok(0)
+    else:
+        .Err("`$name` in $from names ${found.len()} std declarations")
+
+fn name_of(src: &Src, node: usize) -> string:
+    match src.name(node):
+        .Some(t) => src.text(t)
+        .None => ""
+
+# The text of `node`, each run of white space in it one space.
+fn text_of(src: &Src, node: usize) -> string:
+    words := [for word in src.node_text(node).split_whitespace() => word]
+    words.join(" ")
+
+# The text of the first type in `node`. A `mut` mode is not part of the type
+# that crosses.
+fn type_of(src: &Src, node: usize) -> string?:
+    for c in src.children(node):
+        if is_type(src.kind(c)):
+            text := text_of(src, c)
+            return .Some(text.strip_prefix("mut ").unwrap_or(text))
+    .None
+
+# The children of `node`'s child of kind `list`, those of kind `kind`.
+fn members(src: &Src, node: usize, list: u16, kind: u16? = .None) -> List[usize]:
+    match src.child(node, list):
+        .Some(l) =>
+            [for c in src.children(l) if kind.is_none_or(fn(k): src.kind(c) == k) =>
+            c]
+        .None => []
+
+fn fields(src: &Src, nodes: List[usize]) -> List[Field]:
+    let mut out: List[Field] = []
+    for n in nodes:
+        match type_of(src, n):
+            .Some(of) => out.push(Field { name: name_of(src, n), of })
+            .None => pass
+    out
+
+fn method(src: &Src, node: usize) -> Method:
+    params := fields(src, members(src, node, PARAMETER_LIST))
+    Method {
+        name: name_of(src, node),
+        params: [for p in params => p.of],
+        provided: src.child(node, BLOCK).is_some(),
+    }
+
+impl Std:
+    ## The type that `name` names in the file `from`.
+    pub fn data['a](&'a self, name: string, from: string) -> Result[&'a Decl, string]:
+        match self.types.get(&name):
+            .Some(all) => .Ok(&all[pick([for d in all => d.module], name, from)?])
+            .None => .Err("`$name` in $from names no std type")
+
+    ## The trait that `name` names in the file `from`.
+    pub fn interface['a](&'a self, name: string, from: string) -> Result[&'a Trait, string]:
+        match self.traits.get(&name):
+            .Some(all) => .Ok(&all[pick([for t in all => t.module], name, from)?])
+            .None => .Err("`$name` in $from names no std trait")
+
+    ## Adds what the file `module` declares, whose source is `text`.
+    pub fn add(&mut self, module: string, text: string) -> void:
+        src := Src::new(0, text.to_utf8())
+        for n in src.children(0):
+            name := name_of(&src, n)
+            if name == "":
+                continue
+            generics := [for g in members(&src, n, GENERIC_PARAMETER_LIST) => name_of(&src, g)]
+            kind := src.kind(n)
+            if kind == TRAIT_DECL:
+                self.traits.get_or_insert(name, [])
+                    .push(
+                        Trait {
+                            name,
+                            module,
+                            supers: [for b in members(
+                                &src,
+                                n,
+                                BOUND_LIST,
+                                .Some(NAMED_TYPE),
+                            ) => name_of(&src, b)],
+                            methods: [for m in members(&src, n, BLOCK, .Some(FN_DECL)) => method(
+                                &src,
+                                m,
+                            )],
+                        },
+                    )
+                continue
+            let shape: Shape? = if kind == STRUCT_DECL:
+                .Some(.Data(fields(&src, members(&src, n, BLOCK, .Some(DATA_FIELD)))))
+            else if kind == ENUM_DECL:
+                .Some(
+                    .Choice(
+                        [for v in members(&src, n, BLOCK, .Some(ENUM_VARIANT)) => Variant {
+                            name: name_of(&src, v),
+                            fields: fields(&src, members(&src, v, PARAMETER_LIST)),
+                        }],
+                    ),
+                )
+            else if kind == TYPE_DECL:
+                type_of(&src, n).map(fn(of): Shape::Newtype(of))
+            else:
+                .None
+            match shape:
+                .Some(shape) =>
+                    self.types.get_or_insert(name, []).push(Decl { name, module, generics, shape })
+                .None => pass
+
+tests:
+    it("reads types and traits"):
+        let mut std = Std {}
+        std.add(
+            "lib/std/x.hd",
+            "struct Page[T]:\n    pub items: List[ T ]\n    next: mut string?\n\nenum Kind:\n    A\n    B(code: i32, bool)\n\ntype Id = u32\n\n@must_use\npub trait Pipe[T] < Source[T] & Disposable:\n    type Item\n    fn pull!(&mut self, n: usize, mut b: List[u8]) -> i32\n    fn peek(self) -> i32: 1\n",
+        )
+        page := std.data("Page", "").unwrap()
+        assert_equal(&page.generics, &["T"])
+        assert_equal(
+            &page.shape,
+            &Shape::Data(
+                [Field { name: "items", of: "List[ T ]" }, Field { name: "next", of: "string?" }],
+            ),
+        )
+        kind := std.data("Kind", "").unwrap()
+        assert_equal(
+            &kind.shape,
+            &Shape::Choice(
+                [
+                    Variant { name: "A", fields: [] },
+                    Variant {
+                        name: "B",
+                        fields: [Field { name: "code", of: "i32" }, Field { name: "", of: "bool" }],
+                    },
+                ],
+            ),
+        )
+        id := std.data("Id", "").unwrap()
+        assert_equal(&id.shape, &.Newtype("u32"))
+        pipe := std.interface("Pipe", "").unwrap()
+        assert_equal(&pipe.supers, &["Source", "Disposable"])
+        assert_equal(
+            &pipe.methods,
+            &[
+                Method { name: "pull", params: ["usize", "List[u8]"], provided: false },
+                Method { name: "peek", params: [], provided: true },
+            ],
+        )

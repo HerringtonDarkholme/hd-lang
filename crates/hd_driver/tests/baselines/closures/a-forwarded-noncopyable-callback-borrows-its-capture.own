@@ -5,12 +5,12 @@ app/main/forward
     frame cell [$0]
   local $1 value: &i32 [param read]
   local $2 _present: &mut bool [param]
-  %0 = Retain %14 Entry captures #0 : ()
-  %1 = Retain %14 Entry local $1 #0 : ()
-  %2 = Retain %14 Entry local $2 #0 : ()
-  %3 = Drop [$2] : ()
-  %4 = Retain %20 Entry local $0 #0 : ()
-  %5 = Box #0 #0 : ()
+  %0 = Drop [$2] : ()
+  %1 = Retain %20 Entry local $0 #0 : ()
+  %2 = Box #0 #0 : ()
+  %3 = Retain %14 Entry captures #0 : ()
+  %4 = Retain %14 Entry local $1 #0 : ()
+  %5 = Retain %14 Entry local $2 #0 : ()
   %6 = Read borrow [$0] : F
   %7 = Read move [$1] : &i32
   %8 = Intrinsic Empty [] : ()
@@ -36,12 +36,12 @@ app/main/forward
     frame cell [$0]
   local $1 value: &i32 [param read]
   local $2 _present: &mut bool [param]
-  %0 = Retain %14 Entry captures #0 : ()
-  %1 = Retain %14 Entry local $1 #0 : ()
-  %2 = Retain %14 Entry local $2 #0 : ()
-  %3 = Drop [$2] : ()
-  %4 = Retain %20 Entry local $0 #0 : ()
-  %5 = Box #0 #0 : ()
+  %0 = Drop [$2] : ()
+  %1 = Retain %20 Entry local $0 #0 : ()
+  %2 = Box #0 #0 : ()
+  %3 = Retain %14 Entry captures #0 : ()
+  %4 = Retain %14 Entry local $1 #0 : ()
+  %5 = Retain %14 Entry local $2 #0 : ()
   %6 = Read borrow [$0] : F
   %7 = Read move [$1] : &i32
   %8 = Intrinsic Empty [] : ()
@@ -67,12 +67,12 @@ app/main/forward
     frame cell [$0]
   local $1 value: &i32 [param read]
   local $2 _present: &mut bool [param]
-  %0 = Retain %14 Entry captures #0 : ()
-  %1 = Retain %14 Entry local $1 #0 : ()
-  %2 = Retain %14 Entry local $2 #0 : ()
-  %3 = Drop [$2] : ()
-  %4 = Retain %20 Entry local $0 #0 : ()
-  %5 = Box #0 #0 : ()
+  %0 = Drop [$2] : ()
+  %1 = Retain %20 Entry local $0 #0 : ()
+  %2 = Box #0 #0 : ()
+  %3 = Retain %14 Entry captures #0 : ()
+  %4 = Retain %14 Entry local $1 #0 : ()
+  %5 = Retain %14 Entry local $2 #0 : ()
   %6 = Read borrow [$0] : F
   %7 = Read move [$1] : &i32
   %8 = Intrinsic Empty [] : ()
