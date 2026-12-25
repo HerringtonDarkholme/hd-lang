@@ -22,6 +22,7 @@
 use std.mem.replace
 use std.collections.Set
 use pkg.check.default.check_defaults
+use pkg.check.error.check_errors
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_TRAIT_VALUE, bounds}
 use pkg.check.carried.Carried
 use pkg.check.conform.nonconforming
@@ -531,6 +532,7 @@ pub fn check_module(
     # for each.
     let mut defaults: List[Checked] = []
     check_defaults(m, heads, &mut defaults)
+    check_errors(m, heads, &mut defaults)
     let mut named: Map[u32, usize] = {}
     for c in &defaults:
         named[c.def] = named.get(&c.def).copied().unwrap_or(0) + 1
@@ -2475,10 +2477,15 @@ impl Ck:
         let (trait_, def) = found[0]
         if !self.m.u.item(trait_).is_some_and(fn(it): it.generics.is_empty()):
             return .Err("method of a generic trait")
-        self.assume()
-        let .Some((choice, value)) = self.m.bounds.choice(t, trait_) else:
+        let .Some((choice, value)) = self.chosen_for(t, trait_) else:
             return .Err("method of an unproved trait")
         .Ok(Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) })
+
+    # What gives the type `t` the trait `trait_`, which has no parameters, as
+    # a call names it.
+    pub fn chosen_for(&mut self, t: u32, trait_: u32) -> (u32, u32)?:
+        self.assume()
+        self.m.bounds.choice(t, trait_)
 
     # The own method or function `name` of the type `t`, if it has one
     # (`Ck::find_inherent`). More than one candidate leaves the choice to
