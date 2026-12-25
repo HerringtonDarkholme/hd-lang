@@ -1,18 +1,21 @@
-//! The stages of the page's compiler: the modules that `hd_stages` holds,
-//! which the page runs beside this one (`compiler-host.ts`), since a Wasm
-//! module cannot run another.
+//! The stages of the page's compiler, for the syntax, the optimizer and the
+//! editor's documentation: modules that `hd_stages` holds, which the page
+//! runs beside this one (`compiler-host.ts`), since a Wasm module cannot run
+//! another.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
 use hd_stages::{Given, Program};
 use hd_syntax::columns::{Columns, Syntax};
 
+/// Runs a fresh instance of `module` on a source.
+pub type Run = fn(module: &[u8], source: &[u8]) -> Vec<u8>;
+
 /// What the page does for a stage. An answer is in `Answer`'s form.
 #[derive(Clone, Copy)]
 pub struct Host {
-    /// Runs a fresh instance of a module on a text.
-    pub text: fn(module: &[u8], source: &[u8]) -> Vec<u8>,
+    pub text: Run,
     /// Starts an instance of a module that takes jobs, and gives its number.
     pub start: fn(module: &'static [u8]) -> u32,
     /// Runs a job on an instance, whose questions the last argument answers.
@@ -27,15 +30,19 @@ struct Page {
     host: Host,
 }
 
-/// Selects the stages for the rest of the process.
+/// Selects the stages and the page that runs them for the rest of the
+/// process.
 ///
 /// # Errors
-/// Stages are selected already.
+/// Some are selected already.
 pub fn install(host: Host) -> Result<(), String> {
     let keys = [
         (Ported::Syntax, hd_base::hash128(hd_stages::PAGE_SYNTAX)),
         (Ported::Opt, hd_base::hash128(hd_stages::PAGE_OPT)),
     ];
+    if !select(host.text) {
+        return Err("a page is selected already".to_owned());
+    }
     selfhost::install(Arc::new(Page { host }), &keys)
 }
 
@@ -62,6 +69,29 @@ impl Drop for Running {
     fn drop(&mut self) {
         (self.host.close)(self.instance);
     }
+}
+
+static RUN: OnceLock<Run> = OnceLock::new();
+
+/// Has `run` run the documentation's stage, unless a page is selected
+/// already. Native tests, whose parser is Rust's, select only this.
+pub fn select(run: Run) -> bool {
+    RUN.set(run).is_ok()
+}
+
+/// The answer of the documentation's stage to `job`
+/// (`hd_lsp::documentation`).
+///
+/// # Errors
+/// No page is selected, or the stage failed.
+pub fn documentation(job: &[u8]) -> Result<Vec<u8>, String> {
+    let run = RUN.get().ok_or_else(|| absent("doc"))?;
+    let answer = run(hd_stages::PAGE_DOC, job);
+    let mut found = None;
+    parts(&answer, |_, _, bytes| {
+        found = Some(bytes.to_vec());
+    })?;
+    found.ok_or_else(|| "the documentation's stage gave no answer".to_owned())
 }
 
 impl StageRunner for Page {
@@ -106,26 +136,34 @@ fn absent(stage: &str) -> String {
     format!("the page's compiler has no `{stage}` stage")
 }
 
-/// `given` with the columns of an answer (the page's `Answer`), or why the
-/// stage failed.
-/// cost: one pass over the answer and one copy of each column.
-fn columns(given: Given, answer: &[u8]) -> Result<Given, String> {
+/// Gives `each` the tag, the element width and the bytes of each column of
+/// an answer (the page's `Answer`), or says why the stage failed.
+fn parts(answer: &[u8], mut each: impl FnMut(u32, u32, &[u8])) -> Result<(), String> {
     let cut = || "the page cut a stage's answer short".to_owned();
     let (&status, mut rest) = answer.split_first().ok_or_else(cut)?;
     if status != 0 {
         return Err(String::from_utf8_lossy(rest).into_owned());
     }
-    let mut given = Ok(given);
     while !rest.is_empty() {
         let (head, after) = rest.split_first_chunk::<12>().ok_or_else(cut)?;
         let (words, _) = head.as_chunks::<4>();
         let [tag, width, len] = [0, 1, 2].map(|k| u32::from_le_bytes(words[k]));
         let (bytes, after) = after.split_at_checked(len as usize).ok_or_else(cut)?;
         rest = after;
+        each(tag, width, bytes);
+    }
+    Ok(())
+}
+
+/// `given` with the columns of an answer, or why the stage failed.
+/// cost: one pass over the answer and one copy of each column.
+fn columns(given: Given, answer: &[u8]) -> Result<Given, String> {
+    let mut given = Ok(given);
+    parts(answer, |tag, width, bytes| {
         // No column is 255 bytes wide, so `take` refuses it.
         let width = u8::try_from(width).unwrap_or(u8::MAX);
         hd_stages::columns::take(&mut given, tag, width, bytes);
-    }
+    })?;
     given
 }
 

@@ -199,7 +199,11 @@ each edit is an anchor of its first token plus byte distances from it.
 
 - **Whole package** (`doc_cmd.rs`): check the package as `hd check`
   does; when that reports no error, write its pages, HTML and Markdown
-  together, with `hd_doc`.
+  together, with the documentation's stage (`selfhost/src/doc`, an hd
+  program). `doc_stage.rs` gives it one job: the sources, the units'
+  interfaces, the scopes, the examples' facts and the page templates of
+  `doc-ui/`, whose [DESIGN.md](doc-ui/DESIGN.md) specifies the pages.
+  The stage asks for each included file as it reaches it.
 - **`hd doc NAME`:** check the package the same way, then print one item,
   module or standard library entry to standard output and write no file.
 

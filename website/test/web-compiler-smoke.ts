@@ -137,7 +137,7 @@ const checkFiles = (files: Record<string, string>) =>
 assert.equal(checkFiles({ "src/lib.hd": "pub fn value() -> i32: +1\n" }).status, STATUS.ok);
 assert.equal(nfcCalls, 0, "ASCII checking never calls normalization");
 assert.equal(checkFiles({ "src/lib.hd": "pub fn café() -> i32: +1\n" }).status, STATUS.ok);
-assert.ok(nfcCalls > 0);
+assert.equal(nfcCalls, 0, "the syntax stage checks an identifier's form itself");
 for (const name of ["cafe\u0301", "`cafe\u0301`"]) {
   const result = checkFiles({ "src/lib.hd": `pub fn ${name}() -> i32: +1\n` });
   assert.equal(result.status, STATUS.errors);
@@ -158,6 +158,7 @@ for (const names of [
   assert.ok((result.json.diagnostics ?? []).some(({ code }) => code === "duplicate-module-name"));
   if (names[1] === "cafe\u0301") {
     assert.ok((result.json.diagnostics ?? []).some(({ code }) => code === "invalid-module-path"));
+    assert.ok(nfcCalls > 0, "a module path takes the page's normalization");
   }
 }
 console.log("NFC: ASCII host calls 0; identifiers and case-fold collisions passed");

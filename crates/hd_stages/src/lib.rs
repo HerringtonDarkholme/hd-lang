@@ -10,6 +10,7 @@
 //! themselves; hd does so for the stages only, since Rust builds the rest.
 
 pub mod columns;
+pub mod fields;
 #[cfg(feature = "node")]
 pub mod node;
 mod runner;
@@ -42,6 +43,8 @@ pub enum Program {
     /// The words of a command's report, and its fixes, an instance per
     /// command, as the formatter.
     Diag,
+    /// The documentation, an instance per command. No stage of a build.
+    Doc,
 }
 
 impl Program {
@@ -57,6 +60,7 @@ impl Program {
             Program::Format => "fmt",
             Program::Lex => "lex",
             Program::Diag => "diag",
+            Program::Doc => "doc",
         }
     }
 }

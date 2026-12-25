@@ -219,12 +219,11 @@ impl Session {
     /// The documentation of the item labelled `label` that the last
     /// completion offered with `key`, as `hd lsp`'s `completionItem/resolve`
     /// gives it: the Markdown its hover shows, or `None`.
-    #[must_use]
     pub fn resolve(
-        &self,
+        &mut self,
         label: &str,
         key: &hd_lsp::handlers::completion::ItemKey,
-    ) -> Option<String> {
+    ) -> Result<Option<String>, String> {
         self.lsp.resolve(label, key)
     }
 

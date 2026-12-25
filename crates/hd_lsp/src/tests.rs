@@ -62,7 +62,7 @@ const LIB: &str = include_str!("tests/lib.hd");
 
 /// An initialized server with `src/lib.hd` open as `text`.
 fn opened(disk: &Memory, text: &str) -> Server {
-    let mut server = Server::new("0.0.0");
+    let mut server = Server::new("0.0.0").with_documentation(Box::new(hd_testkit::documentation));
     server
         .initialize(&serde_json::from_value(json!({"capabilities": {}})).unwrap())
         .unwrap();
@@ -702,13 +702,14 @@ fn offered(
 /// The documentation of the item labelled `label` among `items`, as
 /// `completionItem/resolve` gives it.
 fn resolved(
-    server: &Server,
+    server: &mut Server,
     items: &[crate::handlers::completion::Offered],
     label: &str,
 ) -> Option<String> {
     let o = items.iter().find(|o| o.item.label == label)?;
     match server
         .completion_resolve(o.item.clone(), o.key.as_ref())
+        .expect("the documentation's stage")
         .documentation?
     {
         ls_types::Documentation::MarkupContent(m) => Some(m.value),
@@ -741,8 +742,8 @@ fn a_resolved_completion_item_shows_its_hover() {
         &COMPLETE.replace("println(p.twice().to_string())", "println(p.)"),
     );
     let members = offered(&mut server, &disk, 13, 14);
-    assert_eq!(resolved(&server, &members, "twice"), Some(twice));
-    assert_eq!(resolved(&server, &members, "x"), Some(x));
+    assert_eq!(resolved(&mut server, &members, "twice"), Some(twice));
+    assert_eq!(resolved(&mut server, &members, "x"), Some(x));
     open(
         &mut server,
         &COMPLETE.replace(
@@ -757,13 +758,13 @@ fn a_resolved_completion_item_shows_its_hover() {
         &COMPLETE.replace("println(p.twice().to_string())", "println(p.x.)"),
     );
     let methods = offered(&mut server, &disk, 13, 16);
-    assert_eq!(resolved(&server, &methods, "abs"), Some(abs));
+    assert_eq!(resolved(&mut server, &methods, "abs"), Some(abs));
     open(
         &mut server,
         &COMPLETE.replace("println(p.twice().to_string())", "println(shapes.)"),
     );
     let items = offered(&mut server, &disk, 13, 19);
-    let area = resolved(&server, &items, "area").unwrap_or_default();
+    let area = resolved(&mut server, &items, "area").unwrap_or_default();
     assert_eq!(
         parts(&area),
         ("pub fn area(side: i64) -> i64", "The area of a square.")
@@ -773,11 +774,11 @@ fn a_resolved_completion_item_shows_its_hover() {
         &COMPLETE.replace("println(p.twice().to_string())", "println()"),
     );
     let scope = offered(&mut server, &disk, 13, 12);
-    let p = resolved(&server, &scope, "P").expect("P");
+    let p = resolved(&mut server, &scope, "P").expect("P");
     assert!(parts(&p).0.starts_with("struct P"), "{p}");
-    assert_eq!(resolved(&server, &scope, "count"), None);
+    assert_eq!(resolved(&mut server, &scope, "count"), None);
     // The earlier list's keys are stale once another completion ran.
-    assert_eq!(resolved(&server, &members, "twice"), None);
+    assert_eq!(resolved(&mut server, &members, "twice"), None);
 }
 
 /// A variant's references: its declaration, a qualified use
@@ -960,14 +961,14 @@ fn marks_follow_the_declared_name_in_hover_and_completion() {
     assert!(tagged(&members, "twice"));
     assert!(tagged(&members, "x"));
     assert!(!tagged(&members, "y"));
-    let field = resolved(&server, &members, "x").expect("field");
+    let field = resolved(&mut server, &members, "x").expect("field");
     assert!(field.contains("**Deprecated:** read `y`"), "{field}");
     assert_eq!(hover(&mut server, &disk, 11, 13), Some(field));
     let method = hover(&mut server, &disk, 15, 19).expect("method");
     assert!(method.contains("**Deprecated.**"), "{method}");
     let items = offered(&mut server, &disk, 15, 11);
     assert!(tagged(&items, "area"));
-    let area = resolved(&server, &items, "area").expect("area");
+    let area = resolved(&mut server, &items, "area").expect("area");
     assert!(area.contains("**Deprecated:** use square"), "{area}");
     assert!(area.contains("The area of a square."), "{area}");
     assert_eq!(hover(&mut server, &disk, 15, 12), Some(area));
@@ -978,7 +979,7 @@ fn marks_follow_the_declared_name_in_hover_and_completion() {
     assert!(tagged(&scope, "shapes"));
     assert!(!tagged(&scope, "Point"));
     assert!(!tagged(&scope, "p"));
-    let point = resolved(&server, &scope, "Point").expect("Point");
+    let point = resolved(&mut server, &scope, "Point").expect("Point");
     assert!(
         point.contains("**Experimental:** layout may change"),
         "{point}"

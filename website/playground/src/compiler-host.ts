@@ -84,8 +84,8 @@ export function startJobs(module: WebAssembly.Module): RunJob {
 // buffer. A zero-capacity call queries the required UTF-8 length; a later
 // call fills that buffer.
 //
-// The syntax stage, which is written in hd: Rust lends the stage's module,
-// which its own data holds, and a text. The first call compiles the module.
+// The stages, which are written in hd: Rust lends a stage's module, which its
+// own data holds, and a source. The module's first call compiles it.
 // The answer waits here until Rust takes it into a buffer of its length.
 //
 // The optimizer's stage takes jobs, so an instance of it lives here from its
@@ -121,7 +121,7 @@ export function compilerImports(getExports: () => CompilerExports): WebAssembly.
         }
         return bytes.length;
       },
-      syntax(module: number, moduleLength: number, source: number, length: number): number {
+      run_stage(module: number, moduleLength: number, source: number, length: number): number {
         const given = new Answer();
         answer = given.of(() =>
           runStage(stageAt(module, moduleLength), {

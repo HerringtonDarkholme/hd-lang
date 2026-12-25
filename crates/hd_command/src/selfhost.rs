@@ -206,6 +206,11 @@ fn load_tool(
 /// too. The first such text starts it.
 static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Lex, hd_stages::LEX));
 
+/// Starts the documentation's stage.
+pub(crate) fn start_doc() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Doc, hd_stages::DOC)
+}
+
 /// Where the `selfhost` package is.
 fn package_dir() -> PathBuf {
     std::env::var_os("HD_SELFHOST_PATH")

@@ -176,7 +176,7 @@ impl Stage:
             self.own(&mut r)
         else if kind == KEPT:
             self.kept(&mut r)
-        else if kind == VERIFY:
+        else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else:
             flagged(FAILED, "no such job")
