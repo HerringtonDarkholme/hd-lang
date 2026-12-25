@@ -3848,14 +3848,16 @@ impl Ck:
             last = self.src.kind(*a)
             if last == NAMED_ARGUMENT:
                 return .Err("named argument of a type")
+            # What a spread fills depends on its operand's type.
+            if last == SPREAD_EXPR:
+                return .Err("spread into a type")
         if last == BLOCK:
             no_trailing(self, name, n)
             return .Ok(false)
-        if args.len() == 1 && last != SPREAD_EXPR:
+        if args.len() == 1:
             return .Ok(true)
         for a in args:
-            e := if self.src.kind(*a) == SPREAD_EXPR: self.parts(*a)[0] else: *a
-            _ := self.expr(e, .None)?
+            _ := self.expr(*a, .None)?
         report(self, "argument-count", n, takes(name, 1))
         .Ok(false)
 
@@ -3920,6 +3922,16 @@ impl Ck:
                 report(self, "not-callable", n, says)
                 return .Ok(error_value(self, n))
             _ => return self.call_member(c, .None, args, n, want)
+        match inner:
+            .Some(t) if args.len() == 1 && self.src.kind(args[0]) == BLOCK =>
+                # The block may be the function that the type wraps.
+                solved := self.shallow(t)
+                match self.names.pool.get(solved):
+                    .Fn(_, _, _, _, _, _) => return .Err("trailing block of a newtype")
+                    .Param(_, _) => return .Err("trailing block of a newtype")
+                    .Infer(_) => return .Err("trailing block of a newtype")
+                    _ => pass
+            _ => pass
         if inner.is_some() && !self.sole_argument(self.names.text(item.name), args, n)?:
             return .Ok(error_value(self, n))
         if args.len() != 1:
@@ -4058,7 +4070,7 @@ impl Ck:
                         meet_refused(self, c.def)
                 .None =>
                     # It is not checked yet, so it calls this one in turn.
-                    if self.m.open_results.contains(&self.b.body.item):
+                    if self.m.open_results.contains(&self.b.body.item) && self.subs.is_empty():
                         self.m.awaited[self.b.body.item] = c.def
                     return .Err("call of a function with an omitted result")
         # `fn.generic.explicit.too-long-count`

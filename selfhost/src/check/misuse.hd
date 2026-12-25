@@ -89,6 +89,7 @@ pub fn no_trailing(ck: &mut Ck, name: string, n: usize) -> void:
 
 tests:
     use std.testing.assert_equal
+    use pkg.check.alone.{verdict, verdict_with_fns}
     use pkg.check.report.errors
 
     fn head() -> string:
@@ -231,3 +232,13 @@ tests:
             first("${two}fn f(n: Both) -> i32:\n    n.go()\n"),
             "14 ambiguous-method: `go` on Both is ambiguous: the traits `A` and `B` each supply it; write `Trait::go(..)`",
         )
+
+    it("leaves to Rust what a spread or a block of a type's call may fill"):
+        # expr.call.spread.unknown: the operand's type decides.
+        assert_equal(
+            verdict("type Meter(i32)\n\nfn unknown[T]() -> T:\n    panic(\"\")\n\nfn f() -> void:\n    _ := Meter(unknown()...)\n"),
+            "spread into a type",
+        )
+        # fn.trailing.fn-bound: the type may wrap a function.
+        source := "type Stored[F < Fn() -> i32](F)\n\nfn f() -> void:\n    _ := Stored:\n        1\n"
+        assert_equal(verdict_with_fns("use std.ops.Fn\n\n$source"), "trailing block of a newtype")
