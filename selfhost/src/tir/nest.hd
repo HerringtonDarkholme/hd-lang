@@ -9,7 +9,7 @@
 use pkg.tir.body.{Body, Slot, word}
 use pkg.tir.facts.{Rows, buckets}
 use pkg.tir.slots.{Operand, slots}
-use pkg.tir.tag.BLOCK
+use pkg.tir.tag.{BLOCK, LOOP}
 use pkg.tir.topo.Topology
 use pkg.types.intern.NONE
 
@@ -118,7 +118,9 @@ fn build(b: &Body, topo: &Topology, operand_order: bool) -> Nest:
     for i in 0..n:
         # An unnumbered instruction stays `NONE`.
         exit.push(if entry[i] == NONE: NONE else: entry[i] + size[i] - 1)
-    own := buckets(n, &topo.loop_of)
+    # Most bodies have no loop, and an empty table answers for them.
+    looped := b.tags.contains(&LOOP)
+    own := if looped: buckets(n, &topo.loop_of) else: Rows { at: List::filled(n + 1, 0), items: [] }
     Nest { parent, entry, exit, low, order, kids, own }
 
 impl Nest:

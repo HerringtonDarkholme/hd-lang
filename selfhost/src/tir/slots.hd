@@ -291,15 +291,46 @@ fn walk[S < Sink](b: &Body, i: usize, k: u8, w: u32, layout: Layout, s: &mut S) 
         .Coerced =>
             s.take(b, .Data(k), w, if coercion_takes(b, i): .Consume else: .Lend)
 
+## What a data word holds that a renumbering maps: nothing, one operand by
+## itself, a place, or a record that only [`slots`] reads.
+pub let HOLDS_NONE: u8 = 0
+pub let HOLDS_ONE: u8 = 1
+pub let HOLDS_PLACE: u8 = 2
+pub let HOLDS_RECORD: u8 = 3
+
+fn holds(layout: &Layout) -> u8:
+    match layout:
+        .Opaque => HOLDS_NONE
+        .OneLend => HOLDS_ONE
+        .OneConsume => HOLDS_ONE
+        .OneTail => HOLDS_ONE
+        .OneBlock => HOLDS_ONE
+        .OneInst => HOLDS_ONE
+        .Returned => HOLDS_ONE
+        .Coerced => HOLDS_ONE
+        .PlaceLend => HOLDS_PLACE
+        .PlaceDropped => HOLDS_PLACE
+        _ => HOLDS_RECORD
+
+## What each tag's data words hold.
+pub let HOLDS_A: List[u8] = [for layout in &LAYOUT_A => holds(layout)]
+pub let HOLDS_B: List[u8] = [for layout in &LAYOUT_B => holds(layout)]
+
+# Whether data word `w`, of kind `holds`, is a local's place, which names no
+# operand.
+fn bare(holds: u8, w: u32) -> bool:
+    holds == HOLDS_PLACE && w & BARE_LOCAL != 0
+
 # Gives `s` the operands of instruction `i` in emission order: data word
 # `a`'s before `b`'s, but a tuple's elements before its first operand.
 fn visit[S < Sink](b: &Body, i: usize, s: &mut S) -> void:
     tag := usize(b.tags[i])
     first := b.a[i]
     second := b.b[i]
-    # Most data words name nothing, and take no call to say so.
-    has_first := first != NONE && NAMES_A[tag]
-    if second != NONE && NAMES_B[tag]:
+    # Most data words name nothing or a bare local, and take no call to say
+    # so.
+    has_first := first != NONE && NAMES_A[tag] && !bare(HOLDS_A[tag], first)
+    if second != NONE && NAMES_B[tag] && !bare(HOLDS_B[tag], second):
         if has_first && tag != usize(NEW_TUPLE):
             walk(b, i, 0, first, LAYOUT_A[tag], s)
         walk(b, i, 1, second, LAYOUT_B[tag], s)
@@ -355,31 +386,6 @@ fn blocks_of(b: &Body, w: u32, layout: Layout, out: &mut List[u32]) -> void:
 fn ran(b: &Body, blk: u32, out: &mut List[u32]) -> void:
     if usize(blk) < b.len() && b.tags[usize(blk)] == BLOCK:
         out.push(blk)
-
-## What a data word holds that a renumbering maps: nothing, one operand by
-## itself, a place, or a record that only [`slots`] reads.
-pub let HOLDS_NONE: u8 = 0
-pub let HOLDS_ONE: u8 = 1
-pub let HOLDS_PLACE: u8 = 2
-pub let HOLDS_RECORD: u8 = 3
-
-fn holds(layout: &Layout) -> u8:
-    match layout:
-        .Opaque => HOLDS_NONE
-        .OneLend => HOLDS_ONE
-        .OneConsume => HOLDS_ONE
-        .OneTail => HOLDS_ONE
-        .OneBlock => HOLDS_ONE
-        .OneInst => HOLDS_ONE
-        .Returned => HOLDS_ONE
-        .Coerced => HOLDS_ONE
-        .PlaceLend => HOLDS_PLACE
-        .PlaceDropped => HOLDS_PLACE
-        _ => HOLDS_RECORD
-
-## What each tag's data words hold.
-pub let HOLDS_A: List[u8] = [for layout in &LAYOUT_A => holds(layout)]
-pub let HOLDS_B: List[u8] = [for layout in &LAYOUT_B => holds(layout)]
 
 ## How an instruction uses one of its value operands (`Role`).
 @derive(Eq)
