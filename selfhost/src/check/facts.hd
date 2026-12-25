@@ -23,6 +23,7 @@ use pkg.check.body.{
 }
 use pkg.check.default.DEFAULT
 use pkg.check.lends.Lent
+use pkg.check.part.FACTS
 use pkg.check.needs.{DECLARED, Frame, as_dyn, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.decorators.fact_lines
@@ -60,7 +61,7 @@ pub fn check_facts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> v
         let mut taken: List[ImplUse] = []
         body := facts_body(m, h, def, &sig.generics, &mut uses, &mut taken)
         names.pool.end_body()
-        out.push(Checked { def, node: h.node, body, kind: FACT, uses, taken })
+        out.push(Checked { def, node: h.node, body, kind: FACT, part: FACTS, uses, taken })
 
 # The body of the facts of the function that `h` declares
 # (`check_fact_list`).

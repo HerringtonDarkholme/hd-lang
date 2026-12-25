@@ -42,6 +42,7 @@ use pkg.check.closures.{
     wanted,
 }
 use pkg.check.conform.nonconforming
+use pkg.check.part.{FUNCTION, INITIALIZATION}
 use pkg.check.goals.settle_choice
 use pkg.check.index.{index_expr, index_place, through_index}
 use pkg.check.iterate.{for_expr, range_expr}
@@ -459,6 +460,8 @@ pub struct Checked:
     pub body: Result[Body, Declined]
     ## The body's kind (`BodyKind`): a function's, or the module's `Init`.
     pub kind: u8 = 0
+    ## What it is of `def` (`check.part`).
+    pub part: u8 = FUNCTION
     # The keys the body uses and the rows it needs of the functions whose
     # rows are found with it.
     pub uses: Uses = Uses {}
@@ -585,7 +588,17 @@ pub fn check_module(
             out.push(check_one(m, def, node))
     out.sort_by_key(fn(c): c.node)
     init := out.len()
-    out.push(Checked { def: init_def, node: 0, body: init_body, kind: INIT, uses, taken })
+    out.push(
+        Checked {
+            def: init_def,
+            node: 0,
+            body: init_body,
+            kind: INIT,
+            part: INITIALIZATION,
+            uses,
+            taken,
+        },
+    )
     # A name declared twice is one definition, whose item is one of the two
     # declarations (`names.module.unique`).
     let mut times: Map[u32, usize] = {}
