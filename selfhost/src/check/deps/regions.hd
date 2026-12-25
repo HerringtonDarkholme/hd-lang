@@ -29,6 +29,8 @@ pub let FIELD_CAPTURE: u8 = 6
 pub let HELD: u8 = 7
 ## An argument of a `'static` type parameter.
 pub let STATIC_PARAM: u8 = 8
+## A value behind a counted reference to a trait value.
+pub let ERASED: u8 = 14
 ## An argument constrained by a deferred static trait proof.
 pub let STATIC_PROOF: u8 = 9
 ## A value where a static reference is expected.
@@ -39,7 +41,7 @@ pub let TOP_LEVEL: u8 = 11
 ## bounded by `'static`.
 pub let SCOPED_STATIC: u8 = 12
 ## A value whose type is marked if it is `'static`: no error when it is not.
-pub let MARKED: u8 = 13
+pub let MARKED: u8 = 15
 ## A captured function value passed for a type parameter with no position for
 ## captures.
 pub let FORWARD: u8 = 13

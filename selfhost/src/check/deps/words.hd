@@ -9,6 +9,7 @@ use pkg.check.deps.gen.provider_ref
 use pkg.check.deps.origin.Origin
 use pkg.check.deps.regions.{
     BOXED,
+    ERASED,
     FIELD_CAPTURE,
     FORWARD,
     HELD,
@@ -51,6 +52,8 @@ pub fn kept_message(cat: u8, tag: u8) -> string:
         "the closure's result borrows what it captured, and a type parameter bounded by `'static` holds no local reference"
     else if cat == STATIC_PROOF:
         "a reference does not outlive the lifetime required by its trait bound"
+    else if cat == ERASED:
+        "a counted reference to a trait value holds no local reference, as its type names no lifetime for one"
     else if cat == FIELD_CAPTURE && tag == STORE:
         "$captured never escapes to a field, a top-level binding, or a place the caller owns"
     else if cat == FIELD_CAPTURE && tag == INTRINSIC:
