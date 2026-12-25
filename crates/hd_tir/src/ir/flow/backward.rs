@@ -255,7 +255,7 @@ impl Graph {
                             }
                         }
                         // A point's cancel exit leaves after its operands,
-                        // before its value is made (`own::scopes`).
+                        // before its value is made (`pkg.own.scopes`).
                         tag if tag.is_await() => {
                             if halts(b, x) {
                                 graph.next[node + 1] = Edges::Empty;

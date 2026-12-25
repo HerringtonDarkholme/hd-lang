@@ -3,7 +3,7 @@
 # @build: wasmtime release
 # #2882: in release, an element access whose list and index an identical
 # earlier check covers, on every path to it, is not checked again
-# (`hd_opt::prove`'s dominated checks): a read then a write, a write then
+# (`pkg.opt.prove`'s dominated checks): a read then a write, a write then
 # a read, a compound assignment, an access in an arm after one before
 # it, and a read then a write in a loop's body, each one check. `get`
 # inlines, but its check runs only where `j` is below the length, so the

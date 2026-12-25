@@ -1,7 +1,6 @@
-## Borrows at last use (#3095): a port of `hd_tir::own::lent_moves`. The
-## checker's `borrow` of a place in a local or an owned value, after which
-## no path touches that place again, becomes a `move` of the place, as
-## Swift consumes a value at its last use.
+## Borrows at last use (#3095). The checker's `borrow` of a place in a local
+## or an owned value, after which no path touches that place again, becomes
+## a `move` of the place, as Swift consumes a value at its last use.
 ##
 ## A **root** is the place a candidate reads, with no dereference on the
 ## way. A local a closure captures, a reference that may outlive the

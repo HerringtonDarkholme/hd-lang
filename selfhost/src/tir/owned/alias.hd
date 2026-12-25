@@ -1,8 +1,7 @@
 ## What the storage rules of an owned body read of its places: each
 ## instruction's place as a root and an interned path, whether two places
-## may share storage, the local place a place through a reference names,
-## and the parameter behind which a chain of borrows lies (`Cx` of
-## `hd_tir::ir::owned`).
+## may share storage, the local place a place through a reference names, and
+## the parameter behind which a chain of borrows lies.
 ##
 ## Cost: every place's steps once, and one answer a row for each chain
 ## (`resolve`), so a rule asks each question in constant time.

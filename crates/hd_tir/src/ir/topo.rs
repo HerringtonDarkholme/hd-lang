@@ -153,17 +153,6 @@ impl Topology {
         }
     }
 
-    /// The statement that holds block `blk`: its owner's block and
-    /// position, or `None` at a sub-body's root.
-    #[must_use]
-    pub fn up(&self, blk: u32) -> Option<(u32, u32)> {
-        let o = self.owner[blk as usize];
-        if self.is_root[blk as usize] || o == NONE || self.blk[o as usize] == NONE {
-            return None;
-        }
-        Some((self.blk[o as usize], self.pos[o as usize]))
-    }
-
     /// The blocks that enclose instruction `i` in its own sub-body,
     /// innermost first. A sub-body's root block ends the walk, so a
     /// closure's instructions are never inside the blocks around it.

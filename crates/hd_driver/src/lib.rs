@@ -2566,7 +2566,7 @@ pub struct Packages<'a> {
     /// Needs the `checked-report` feature; without it, or with this false,
     /// a build emits what a compiler without the feature emits (#2308).
     pub report: bool,
-    /// Verify the ownership passes' output (`hd_tir::ir::verify_owned`)
+    /// Verify the ownership passes' output (`pkg.tir.owned.verify`)
     /// in a compiler built without debug assertions too, as debug and
     /// checked builds always do, so a release-built conformance run
     /// rejects a body a pass leaves broken. Requires the default-enabled

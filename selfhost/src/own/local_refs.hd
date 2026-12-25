@@ -1,8 +1,8 @@
 ## Accesses through a fully visible local reference become accesses of the
-## local's own place: a port of `hd_tir::own::local_refs`, local scalar
-## replacement before storage selection. An address a call, a capture, an
-## identity or a pointer operation observes keeps its storage, as in LLVM's
-## SROA; no path that dereferences memory enters the proof.
+## local's own place: local scalar replacement before storage selection. An
+## address a call, a capture, an identity or a pointer operation observes
+## keeps its storage, as in LLVM's SROA; no path that dereferences memory
+## enters the proof.
 ##
 ## Cost: a fixed number of passes over the instructions, locals and
 ## operands. An origin has at most `FIELDS` steps; a longer path keeps its

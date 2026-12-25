@@ -660,15 +660,6 @@ pub fn changed_in_place(b: &Body, call: usize, facts: &Promotion) -> Option<usiz
         .then_some(v)
 }
 
-/// The instruction whose reference `v` of `b` is again, through whole
-/// reads and coercions to its own type, as an inlined `self` passes it on.
-#[must_use]
-pub fn reference_source(b: &Body, v: usize) -> usize {
-    std::iter::successors(Some(v), |&x| link(b, x))
-        .last()
-        .unwrap_or(v)
-}
-
 /// The value `v` reads all of or coerces, of `v`'s type.
 fn link(b: &Body, v: usize) -> Option<usize> {
     let x = match *b.tags.get(v)? {
@@ -1060,12 +1051,8 @@ mod projection_work_tests {
                     .map(|&(call, _, _)| changed_in_place(&body, call.0 as usize, &facts))
                     .collect::<Vec<_>>()
             });
-            for (&(call, r, kind), got) in calls.iter().zip(found) {
+            for (&(_, r, kind), got) in calls.iter().zip(found) {
                 assert_eq!(got, (kind == 0).then_some(r.0 as usize));
-                assert_eq!(
-                    reference_source(&body, body.call_args(call.0 as usize)[0] as usize),
-                    r.0 as usize
-                );
             }
             // The census, then up to two links a call.
             assert!(work <= u64::try_from(body.len()).expect("len") + 2 * u64::from(n));

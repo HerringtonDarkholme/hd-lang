@@ -353,6 +353,10 @@ cargo build -p hd_command --no-default-features --features wasmtime
   starts with the first file to parse (`hd_stages/src/node/stages.rs`,
   `host/stage-node.ts`). Build their modules with `--engine node`: V8 lacks
   the wide arithmetic that a module for Wasmtime may use.
+- **The ownership passes**, the bounds proofs and selects over an owned body,
+  its verifier and the SIMD legalization run in the optimizer stage
+  (`selfhost/src/program/job.hd`) in every build, native and web. The Rust
+  they replaced is gone, so they have no feature.
 - **Nothing stands in for a stage.** What it declines or fails on is an
   internal error that names the stage and the file.
 - **Tools** (`hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests) call

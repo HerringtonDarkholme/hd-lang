@@ -1,8 +1,5 @@
 ## Which references to a frame local die inside the uses that read through
-## them: ports of `ReadThroughUses`, `local_lending_calls`,
-## `reference_uses`, `frame_reference_origins`, `frame_lending_roots`,
-## `count_neutral_stores` and `frame_reference_uses` of `hd_tir::own`,
-## whose docs give each rule.
+## them.
 ##
 ## Cost: the instructions, operands and distinct place words, with one
 ## question per distinct type.

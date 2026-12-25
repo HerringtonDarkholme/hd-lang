@@ -1,8 +1,7 @@
 ## A raw access through an address made from a value's memory runs before
-## that value's `Drop` (`hd_tir::ir::owned::raw_owners`). The passes place
-## drops from `pkg.own.frame`'s origins; this check derives the owners
-## again, more simply, so a gap in those shows as a refused body and not as
-## a write into a freed block.
+## that value's `Drop`. The passes place drops from `pkg.own.frame`'s
+## origins; this check derives the owners again, more simply, so a gap in
+## those shows as a refused body and not as a write into a freed block.
 ##
 ## An address's owner is the counted local or value whose memory a call
 ## views (`string_bytes(text)`) or whose place it takes the address of. An

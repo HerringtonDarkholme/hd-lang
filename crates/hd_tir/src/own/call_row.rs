@@ -6,73 +6,7 @@
 //! conditional Release/Operand permission leaves the ordinary Drop intact
 //! unless lowering selects that exact provider for that exact final call.
 
-use super::OwnCx;
-use crate::ir::{
-    Body, Callee, NONE, Ref, Root, Tag, Topology,
-    count::{At, Info, Part},
-    u32_of,
-};
-use hd_base::DefId;
-use hd_types::{Ty, TyList};
-
-pub(super) fn counts(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32, Info)> {
-    let mut out = Vec::new();
-    let mut row_calls = vec![false; b.len()];
-    for (i, &tag) in b.tags.iter().enumerate() {
-        let needed = match tag {
-            Tag::CallValue => {
-                let callee = Ref(b.data[i][0]);
-                let ty = b.value_ty(callee.0).unwrap_or(Ty::POISON);
-                cx.function_has_requirement_row(ty)
-            }
-            Tag::Call | Tag::Await => b
-                .callee(i)
-                .is_some_and(|c| cx.call_has_requirement_context(&c)),
-            Tag::DefaultCall => match b.record(b.data[i][0]) {
-                &[def, args, ..] => cx.call_has_requirement_context(&Callee::Item {
-                    def: DefId::from_raw(def),
-                    targs: TyList(args),
-                }),
-                _ => false,
-            },
-            _ => false,
-        };
-        row_calls[i] = needed;
-        if !needed {
-            continue;
-        }
-        for (tag, reason) in [(Tag::Retain, 0), (Tag::Release, 2)] {
-            out.push((tag, u32_of(i), Info::new(At::Operation, Part::Row, reason)));
-        }
-    }
-    let candidates = transfers(b, topo);
-    let mut cold = vec![false; b.sub_root.len()];
-    if !candidates.is_empty() {
-        for sub in super::cold::sub_bodies(b, cx) {
-            cold[sub as usize] = true;
-        }
-    }
-    for (scope, operand, call) in candidates {
-        // Suspended scopes retain their ordinary owners for their cancel
-        // blocks.
-        if cold[topo.sub[scope as usize] as usize] {
-            continue;
-        }
-        if !row_calls[call as usize] {
-            continue;
-        }
-        let pairs = b.record(b.data[scope as usize][0]);
-        if !cx.trait_value(hd_types::Ty(pairs[2 * operand as usize])) {
-            continue;
-        }
-        out.push((
-            Tag::Release,
-            scope,
-            Info::new(At::Operation, Part::Operand(operand), 2),
-        ));
-    }
-    out
-}
+use crate::ir::{Body, NONE, Ref, Root, Tag, Topology, u32_of};
 
 /// Final scoped owners that a tail function-value context may take.
 /// One operand census and a bottom-up tail summary are linear in body size.
@@ -191,70 +125,11 @@ fn transfer_facts(b: &Body, topo: &Topology, mut visit: impl FnMut()) -> Vec<(u3
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{
-        BodyKind, Callee, ChoiceKind, Providers, ReadMode, TirBuilder, Topology, count, local_flags,
-    };
-    use crate::own::{counts as statements, splice};
-    use hd_base::{DefId, NodeIdx, Symbol};
+
+    use crate::ir::{BodyKind, TirBuilder, Topology};
+
+    use hd_base::{DefId, NodeIdx};
     use hd_types::Ty;
-
-    struct Facts {
-        cold: bool,
-    }
-    const FACTS: Facts = Facts { cold: false };
-    crate::own::test_cx::own_cx!(
-        Facts,
-        [
-            temporary_owner_name,
-            counted,
-            pass,
-            pass_value,
-            may_write,
-            parts,
-            received,
-            holds_coll
-        ],
-        {
-            fn suspending(&self, _: DefId) -> bool {
-                self.cold
-            }
-            fn trait_value(&self, ty: Ty) -> bool {
-                ty == Ty(43)
-            }
-            fn function_has_requirement_row(&self, ty: Ty) -> bool {
-                ty == Ty(43) || ty == Ty(45)
-            }
-            fn call_has_requirement_context(&self, c: &Callee) -> bool {
-                matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(7))
-                    || matches!(c, Callee::TraitMethod { method, .. } if *method == DefId::from_raw(7))
-            }
-        }
-    );
-
-    fn body(ty: Ty, constant: bool) -> Body {
-        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-        let block = b.open_block();
-        let callee = if constant {
-            b.const_value(ty, 0)
-        } else {
-            let l = b.local(ty, Symbol::from_raw(0), local_flags::PARAM, NodeIdx::NONE);
-            b.get(l, crate::ir::ReadMode::Copy, ty, NodeIdx::NONE)
-        };
-        let args = b.call_args_record(&[], crate::ir::Providers::None);
-        b.emit(Tag::CallValue, callee.0, args, Ty::I32, NodeIdx::NONE);
-        let root = b.close_block(block, None, Ty::VOID, NodeIdx::NONE);
-        let mut b = b.finish(root, &[]).unwrap();
-        for (i, &tag) in b.tags.iter().enumerate() {
-            if tag == Tag::Read {
-                b.data[i][1] = ReadMode::Borrow as u32;
-            }
-        }
-        b
-    }
-
-    fn state(b: &mut Body) {
-        crate::own::tests::state(b, &FACTS);
-    }
 
     fn scoped(width: usize, depth: usize, shared: bool, later: bool, cleanup: bool) -> Body {
         let n = NodeIdx::NONE;
@@ -307,49 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn suspended_scopes_keep_their_owner_for_unwind_and_cancellation() {
-        let b = scoped(1, 0, false, false, false);
-        let packets = counts(&b, &Facts { cold: true }, &Topology::new(&b));
-        assert!(
-            packets
-                .iter()
-                .all(|&(_, target, _)| b.tags[target as usize] != Tag::With)
-        );
-    }
-
-    #[test]
-    fn scoped_transfer_packet_is_recomputed_and_rejects_forged_permission() {
-        let mut b = scoped(1, 0, false, false, false);
-        let initial_topo = Topology::new(&b);
-        statements::run(
-            &mut b,
-            &FACTS,
-            &initial_topo,
-            &mut splice::Tables::default(),
-        )
-        .unwrap();
-        let topo = Topology::new(&b);
-        let mut errors = Vec::new();
-        statements::verify(&b, &FACTS, &topo, |i, error| errors.push((i, error)));
-        assert_eq!(errors, []);
-        let packet = b
-            .tags
-            .iter()
-            .enumerate()
-            .find_map(|(i, &tag)| {
-                (tag == Tag::Release && b.tags[b.data[i][0] as usize] == Tag::With).then_some(i)
-            })
-            .expect("scope transfer permission");
-        let mut info = Info::read(&b, packet).unwrap();
-        info.reason = 0;
-        b.data[packet][1] = info.write(&mut b);
-        statements::verify(&b, &FACTS, &Topology::new(&b), |i, error| {
-            errors.push((i, error));
-        });
-        assert!(!errors.is_empty());
-    }
-
-    #[test]
     fn scoped_owner_proof_counts_linear_work_at_width_1000_and_depth_20() {
         for (width, depth) in [(1, 0), (1000, 0), (1, 20), (1000, 20)] {
             let b = scoped(width, depth, false, false, false);
@@ -372,126 +204,6 @@ mod tests {
             scoped(1, 1, false, false, true),
         ] {
             assert_eq!(transfers(&b, &Topology::new(&b)), []);
-        }
-    }
-
-    #[test]
-    fn a_direct_default_or_awaited_call_uses_its_selected_signature_fact() {
-        for tag in [Tag::Call, Tag::Await, Tag::DefaultCall] {
-            for needed in [false, true] {
-                for dynamic in [false, true] {
-                    if dynamic && tag == Tag::DefaultCall {
-                        continue;
-                    }
-                    let mut builder = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-                    let block = builder.open_block();
-                    let def = DefId::from_raw(if needed { 7 } else { 8 });
-                    if tag == Tag::DefaultCall {
-                        let call = builder.words_record(&[def.raw(), TyList::EMPTY.0]);
-                        let args = builder.call_args_record(&[], crate::ir::Providers::None);
-                        builder.emit(tag, call, args, Ty::I32, NodeIdx::NONE);
-                    } else {
-                        let callee = if dynamic {
-                            Callee::TraitMethod {
-                                trait_: DefId::from_raw(9),
-                                method: def,
-                                self_ty: Ty(46),
-                                targs: TyList::EMPTY,
-                                choice: (ChoiceKind::TraitValue, 0),
-                            }
-                        } else {
-                            Callee::Item {
-                                def,
-                                targs: TyList::EMPTY,
-                            }
-                        };
-                        builder.call(&callee, &[], Providers::None, Ty::I32, NodeIdx::NONE);
-                    }
-                    let root = builder.close_block(block, None, Ty::VOID, NodeIdx::NONE);
-                    let mut b = builder.finish(root, &[]).unwrap();
-                    b.tags[0] = tag;
-                    b.anchors = vec![41; b.len()];
-                    for _ in 0..2 {
-                        state(&mut b);
-                        let ds: Vec<_> = (0..b.len())
-                            .filter(|&i| Info::read(&b, i).is_some_and(|c| c.part == Part::Row))
-                            .collect();
-                        assert_eq!(ds.len(), usize::from(needed) * 2);
-                        for i in ds {
-                            let target = b.data[i][0];
-                            assert_eq!(b.tags[target as usize], tag);
-                            assert!(count::adjacent(&b, &Topology::new(&b), target, u32_of(i)));
-                            assert_eq!(b.anchors[i], b.anchors[target as usize]);
-                            assert_eq!(
-                                count::operation(
-                                    &b,
-                                    &Topology::new(&b),
-                                    target,
-                                    b.tags[i],
-                                    Part::Row
-                                ),
-                                Info::read(&b, i),
-                            );
-                            if tag == Tag::Await {
-                                assert!(
-                                    count::operation(
-                                        &b,
-                                        &Topology::new(&b),
-                                        target,
-                                        Tag::Release,
-                                        Part::Child,
-                                    )
-                                    .is_some()
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_call_states_both_row_counts_once_and_an_empty_row_needs_neither() {
-        for ty in [Ty(43), Ty(44), Ty(45)] {
-            for constant in [false, true] {
-                let mut b = body(ty, constant);
-                b.anchors = vec![37; b.len()];
-                for _ in 0..2 {
-                    state(&mut b);
-                    let ds: Vec<_> = (0..b.len())
-                        .filter(|&i| Info::read(&b, i).is_some_and(|c| c.part == Part::Row))
-                        .collect();
-                    assert_eq!(ds.len(), if ty == Ty(44) { 0 } else { 2 });
-                    for i in ds {
-                        let point = b.data[i][0];
-                        assert_eq!(b.tags[point as usize], Tag::CallValue);
-                        let reason = if b.tags[i] == Tag::Retain { 0 } else { 2 };
-                        assert_eq!(
-                            Info::read(&b, i),
-                            Some(Info::new(At::Operation, Part::Row, reason))
-                        );
-                        assert!(count::adjacent(&b, &Topology::new(&b), point, u32_of(i)));
-                        assert_eq!(b.anchors[i], b.anchors[point as usize]);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_call_needs_each_actions_phase_row_reason_and_target() {
-        let mut b = body(Ty(43), false);
-        state(&mut b);
-        for action in [Tag::Retain, Tag::Release] {
-            let i = b.tags.iter().position(|&t| t == action).unwrap();
-            let reason = if action == Tag::Retain { 0 } else { 2 };
-            let infos = [
-                Info::new(At::Cold, Part::Row, reason),
-                Info::new(At::Operation, Part::Captures, reason),
-                Info::new(At::Operation, Part::Row, if reason == 0 { 2 } else { 0 }),
-            ];
-            crate::own::tests::assert_contract_enforced(&b, i, &infos, &FACTS);
         }
     }
 }

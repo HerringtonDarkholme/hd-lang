@@ -811,7 +811,7 @@ impl Em<'_, '_, '_> {
         Ok(())
     }
 
-    /// An exit set's `Drop` of local `l` (`hd_tir::own::elaborate`): it ends
+    /// An exit set's `Drop` of local `l` (`pkg.own.elaborate`): it ends
     /// the body, so its locals stay as they are.
     fn release_exit(&mut self, l: LocalId) -> StageResult<()> {
         crate::work::exit_rows(1);
@@ -908,11 +908,11 @@ impl Em<'_, '_, '_> {
     }
 
     /// The backend's part of the exit: the frame's saved referents and
-    /// wakers. The exit set runs in the body (`hd_tir::own::elaborate`).
+    /// wakers. The exit set runs in the body (`pkg.own.elaborate`).
     fn release_all_inner(&mut self) {
         // Saved reference-object slots have their own normal-exit contract.
         for saved in self.frame_refs.clone() {
-            // ruled out: own::referent states this saved reference's Exit release.
+            // ruled out: pkg.own.counts states this saved reference's Exit release.
             let reason = self.required_stated_count(
                 Tag::Release,
                 At::Exit,
@@ -959,7 +959,7 @@ impl Em<'_, '_, '_> {
         if word & hd_tir::ir::place::BARE_LOCAL != 0 {
             let l = bare_local(self.b, word);
             // What a store overwrites in a cell is the value there, not
-            // the cell (`hd_tir::own::elaborate`).
+            // the cell (`pkg.own.elaborate`).
             if reason == hd_tir::own::OVERWRITTEN && self.is_cell(l.idx()) {
                 let root = hd_tir::ir::PlaceRoot::Local(l);
                 return self.drop_part(&hd_tir::ir::Place {
@@ -974,11 +974,11 @@ impl Em<'_, '_, '_> {
             }
             return self.release_local(l);
         }
-        // A part of a local or a value (`hd_tir::own::elaborate`).
+        // A part of a local or a value (`pkg.own.elaborate`).
         if let Some(p) = self.b.decode_place(word).filter(|p| !p.proj.is_empty()) {
             return self.drop_part(&p);
         }
-        // ruled out: own::insert writes only [ROOT_VALUE, instruction] records
+        // ruled out: pkg.own.insert writes only [ROOT_VALUE, instruction] records
         // for non-local Drops; moves leave that whole root Drop in place.
         let value = self.b.record(word)[1];
         // A frame environment's value counts nothing: its zero count word
@@ -1002,7 +1002,7 @@ impl Em<'_, '_, '_> {
         self.release_value(value)
     }
 
-    /// A `Drop` of a part of a local or a value (`hd_tir::own::elaborate`):
+    /// A `Drop` of a part of a local or a value (`pkg.own.elaborate`):
     /// the part's values, where the root's locals hold them or loaded from
     /// where it lies in memory (a local kept by address, a cell, what a
     /// `Deref` at the place's start reaches), while the enum on its path
@@ -1076,7 +1076,7 @@ impl Em<'_, '_, '_> {
         };
         let part = super::required(
             crate::layout::facts::place_part(self.pool(), self.env(), t, proj)?,
-            "ruled out: own::elaborate opens only fields and variants laid out in place",
+            "ruled out: pkg.own.elaborate opens only fields and variants laid out in place",
         );
         let mut open = 0;
         for (d, step) in proj.iter().enumerate() {
@@ -1128,7 +1128,7 @@ impl Em<'_, '_, '_> {
     }
 
     /// Pushes `CellFlag` of the place word `word`: its node's drop slot, in
-    /// the cell or memory its root reaches (`hd_tir::own::elaborate`).
+    /// the cell or memory its root reaches (`pkg.own.elaborate`).
     pub(super) fn cell_flag(&mut self, word: u32) -> StageResult<()> {
         let p = self.b.decode_place(word).ok_or_else(|| {
             hd_base::NotImplemented::bug(hd_base::Stage::Emit, "a cell flag of no place")
@@ -1188,7 +1188,7 @@ impl Em<'_, '_, '_> {
     /// `Read [$l]` `i` of an owned body, as its mode says: a copy takes a
     /// count of its own; a move takes the local's and empties it; a
     /// borrow takes none and is no place's to release. The passes decide
-    /// every read's mode (`verify_owned`, "decided"), so a read that is
+    /// every read's mode (`pkg.tir.owned.verify`, "decided"), so a read that is
     /// neither a move nor a borrow is a copy.
     pub(super) fn own_local_read(&mut self, i: u32, l: hd_base::LocalId) -> StageResult<()> {
         use hd_tir::ir::ReadMode;

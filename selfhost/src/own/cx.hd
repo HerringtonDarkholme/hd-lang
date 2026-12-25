@@ -1,6 +1,6 @@
-## What the ownership passes ask of the program besides the body (`OwnCx`
-## of `hd_tir::own`, which documents each question): layout and signature
-## facts, never another body's. [`Recorded`] answers from a recording.
+## What the ownership passes ask of the program besides the body: layout and
+## signature facts, never another body's. [`Recorded`] answers from a
+## recording.
 pub use pkg.own.memory_effects.{Writes}
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.recording.{Answers, question}

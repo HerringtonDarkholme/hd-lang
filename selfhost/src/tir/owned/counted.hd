@@ -1,7 +1,7 @@
-## The count statements a body must have (`hd_tir::own::counts::verify`):
-## each operation's and boundary's counts ([`expected`]) are stated once,
-## where they run, and no other count is; and each exit count runs exactly
-## once on every way out of its sub-body.
+## The count statements a body must have: each operation's and boundary's
+## counts ([`expected`]) are stated once, where they run, and no other count
+## is; and each exit count runs exactly once on every way out of its
+## sub-body.
 ##
 ## Cost: one hash lookup a count statement, and for a sub-body with exit
 ## counts one forward walk with three bits a count.

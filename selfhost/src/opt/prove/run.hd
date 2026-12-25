@@ -1,9 +1,9 @@
-## Check elimination over owned TIR: a port of `hd_opt::prove::run`. Each
-## vector access whose index its loop's table bounds loses its check; in
-## release, divisions of nonnegative operands divide unsigned, invariant
-## loads leave their loops, decided bounds guards become constants, and
-## repeated loads read once; where arithmetic is checked, a sum whose exact
-## result is in range loses its overflow check.
+## Check elimination over owned TIR. Each vector access whose index its
+## loop's table bounds loses its check; in release, divisions of nonnegative
+## operands divide unsigned, invariant loads leave their loops, decided
+## bounds guards become constants, and repeated loads read once; where
+## arithmetic is checked, a sum whose exact result is in range loses its
+## overflow check.
 ##
 ## A sub-body with an await is left alone, since a resume enters it in the
 ## middle.

@@ -1,9 +1,8 @@
 ## One loop's table of interval facts, and the vector bounds checks that
-## read it: a port of `hd_opt::prove`'s `table`, `clamp` and `vectors`,
-## whose module comments give the soundness of each row. As LLVM's
-## `ConstraintElimination`, each row bounds a `usize` local where some
-## reads of it see the value the fact describes, and a check decomposes its
-## index into reads, constants, `+` and `- 1` and adds up their bounds.
+## read it. As LLVM's `ConstraintElimination`, each row bounds a `usize`
+## local where some reads of it see the value the fact describes, and a
+## check decomposes its index into reads, constants, `+` and `- 1` and adds
+## up their bounds.
 ##
 ## Cost: a loop, one pass over its test's conjuncts; an access, at most 32
 ## terms of its index, each with its local's rows and a binary search for

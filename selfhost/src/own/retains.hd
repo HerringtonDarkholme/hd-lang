@@ -18,7 +18,7 @@
 ## count, one more over the instructions and their operands, a preorder
 ## numbering, and per shared result a binary search among its source's
 ## drops. What a value owns is settled once for each value, by an explicit
-## stack: the Rust pass asks again at each use and stops at depth 8 and 16.
+## stack, so no depth is refused.
 use std.collections.Set
 use std.testing.{assert, assert_equal}
 use pkg.own.cold.sub_bodies

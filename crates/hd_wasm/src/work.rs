@@ -356,7 +356,7 @@ pub(crate) fn init_probes(n: usize) {
 }
 
 /// Counts the work of open drops on this thread: each part an elaborated
-/// drop releases (`hd_tir::own::elaborate`), as a release of a local with
+/// drop releases (`pkg.own.elaborate`), as a release of a local with
 /// moved fields does.
 pub fn count_moved_paths<R>(run: impl FnOnce() -> R) -> (R, u64) {
     count(&MOVED_PATHS, run)

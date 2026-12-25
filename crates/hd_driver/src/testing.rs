@@ -13,8 +13,6 @@
 //! (`own::test_hooks`).
 
 pub use crate::own::place_types::substitute;
-#[cfg(not(target_arch = "wasm32"))]
-pub use crate::own::test_hooks::metadata::{arm_metadata_checks, metadata_checks};
 pub use crate::own::test_hooks::{
     ReadKind, forget_reads, hide_thread_guards, nested_owning_keeps_assumptions,
     verify_stored_bodies,

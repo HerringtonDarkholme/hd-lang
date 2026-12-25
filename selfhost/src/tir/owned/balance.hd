@@ -1,5 +1,5 @@
 ## Every owned value has exactly one consumer or one `Drop` on each path
-## (invariant 23, `Balance` of `hd_tir::ir::owned`).
+## (invariant 23).
 ##
 ## A forward walk of each sub-body's structured control flow carries bit
 ## sets, joined by union ("on some path"), and a loop runs to a fixed

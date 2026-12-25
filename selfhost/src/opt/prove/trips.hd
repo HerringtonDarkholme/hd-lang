@@ -1,6 +1,6 @@
-## Exact trip counts from the shared scalar-place inductions: a port of
-## `hd_opt::prove::unroll`. As LLVM's `ScalarEvolution`, a strict unit
-## recurrence is proved; the loop is never executed.
+## Exact trip counts from the shared scalar-place inductions. As LLVM's
+## `ScalarEvolution`, a strict unit recurrence is proved; the loop is never
+## executed.
 ##
 ## Cost: one body census, then one visit to each asked innermost loop's own
 ## instructions. A loop that holds another is refused before its contents

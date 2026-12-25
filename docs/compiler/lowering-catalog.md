@@ -273,8 +273,8 @@ name. Producing it allocates nothing. See
   `from_list` of constants become constant vectors at decode
   ([simd_reference.rs](../../crates/hd_opt/src/simd_reference.rs)).
 - **Legalization** is one TIR pass per instance,
-  [simd_legalize.rs](../../crates/hd_layout/src/simd_legalize.rs), run
-  by the driver after the ownership passes. It makes hd's rules explicit
+  [simd_legalize.hd](../../selfhost/src/opt/simd_legalize.hd), run
+  in the optimizer stage after the ownership passes. It makes hd's rules explicit
   (wrapping, the division panic on live lanes, shift masking, saturating
   casts, the min and max rule, the reduction tree) and splits cross-lane
   operations into 16-byte pieces; an operation the target lacks is
@@ -457,7 +457,7 @@ Propagation tests an option or result, converts an error when required,
 and returns. A return out of a cleanup scope breaks to the scope's
 chain for that target, which runs the registered suites first; the
 ownership passes lower that in TIR
-([scopes.rs](../../crates/hd_tir/src/own/scopes.rs)). See also
+([scopes.hd](../../selfhost/src/own/scopes.hd)). See also
 [scalar emission](../../crates/hd_wasm/DESIGN.md#2311-scalar-instruction-emission).
 It uses scalar tags or addresses, not reference-typed branches.
 
@@ -497,7 +497,7 @@ addresses, rather than an object and a closure for every element.
 These use structured branches and result locals. A jump out of a cleanup
 scope breaks to a chain shared per target and registered count, whose
 end runs the suites and takes the jump; the ownership passes lower that
-in TIR ([scopes.rs](../../crates/hd_tir/src/own/scopes.rs)), so the
+in TIR ([scopes.hd](../../selfhost/src/own/scopes.hd)), so the
 backend sees only blocks and breaks.
 
 ### Comprehensions
@@ -573,7 +573,7 @@ for child polling, cancellation and entry drivers.
 (`hd_check/src/using.rs`); there is no `defer` keyword, and the std
 `defer` function is an auto-closing value. A `Defer` registers its suite where it stands. The ownership passes
 lower each cleanup scope in TIR
-([scopes.rs](../../crates/hd_tir/src/own/scopes.rs)): the scope's end
+([scopes.hd](../../selfhost/src/own/scopes.hd)): the scope's end
 runs a copy of each registered suite, last in, first out, and each way
 out breaks to a chain that runs them before the jump, so no flag local
 or exit code is needed. Each suspension point gets a cancel block that
@@ -584,7 +584,7 @@ runs the suites around it, then a cancelled return. See also
 
 Pattern tests and extraction use scalar values and structured branches;
 a diverging else leaves through its cleanup scopes' chains, lowered in
-TIR ([scopes.rs](../../crates/hd_tir/src/own/scopes.rs)). See also
+TIR ([scopes.hd](../../selfhost/src/own/scopes.hd)). See also
 [aggregate values](../../crates/hd_wasm/DESIGN.md#2314-inline-aggregate-layouts).
 Tuple destructuring does not itself allocate a wrapper.
 

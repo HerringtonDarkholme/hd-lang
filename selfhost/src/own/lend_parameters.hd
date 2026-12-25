@@ -1,5 +1,4 @@
-## A parameter the body only copies from is lent: a port of
-## `hd_tir::own::derive::lend_copied_parameters`. Each copy has a count of
+## A parameter the body only copies from is lent. Each copy has a count of
 ## its own, so the parameter needs no owner here, and its drop goes. It runs
 ## after the moves are settled, so a parameter whose count some consumer
 ## takes keeps it.

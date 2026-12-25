@@ -1,9 +1,9 @@
 ## Known-null: which places may hold a count, on a forward walk of the
-## structured control flow; a port of `hd_tir::own::known`. A place is empty
-## before its first store, after a `move` or a `Drop` of all of it, after
-## the use that takes it, and once the parts taken on every path cover each
-## counted leaf (rustc's `MaybeInitializedPlaces`). States join by union,
-## and a loop's head runs to a fixed point. What the walk decides:
+## structured control flow. A place is empty before its first store, after a
+## `move` or a `Drop` of all of it, after the use that takes it, and once
+## the parts taken on every path cover each counted leaf (rustc's
+## `MaybeInitializedPlaces`). States join by union, and a loop's head runs
+## to a fixed point. What the walk decides:
 ##
 ## - **Drops.** One no path reaches with a count goes. One right after a
 ##   branch moves into the one normal arm that may still hold its count.

@@ -33,7 +33,6 @@ pub mod layouts;
 pub mod replay;
 pub mod rows;
 pub mod shims;
-pub mod simd_legalize;
 pub mod work;
 
 pub use layouts::{Fields, Layout, LayoutId, Layouts, Repr, layout, layouts};

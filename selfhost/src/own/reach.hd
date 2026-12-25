@@ -1,8 +1,7 @@
-## Where a body's references may point: the origins of each value and
-## local, a port of the solver of `hd_tir::own::frame` (rules 2, 3 and 7),
-## whose module doc gives the rules. Per value and local, the candidate
-## locals it may point into, as the checker solves them but over this
-## body; the candidates that escape; and each instruction's uses of a
+## Where a body's references may point: the origins of each value and local
+## (rules 2, 3 and 7 of [`pkg.own.frame`]). Per value and local, the
+## candidate locals it may point into, as the checker solves them but over
+## this body; the candidates that escape; and each instruction's uses of a
 ## candidate through what may point into it. `pkg.own.frame` picks the
 ## candidates.
 ##

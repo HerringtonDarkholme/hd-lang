@@ -1,7 +1,6 @@
 ## What the loop proofs read of one body: its blocks and loop forest, its
 ## stores, the unit inductions over scalar places, and the shape queries
-## over them. A port of `hd_opt::prove`'s `BodyFacts`, `Sets`,
-## `Conditions` and `Lists`, and of `hd_opt::prove::induction`.
+## over them.
 ##
 ## As LLVM's `IndVarSimplify` over `ScalarEvolution`, a proof reads the
 ## actual recurrence: one initializer, one unit step on the strict

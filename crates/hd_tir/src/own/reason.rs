@@ -54,11 +54,11 @@ impl Reason {
 
 /// The data word b of a `Drop` the passes place after a last use.
 pub(crate) const LAST_USE: u32 = 2;
-/// The data word b of an exit set's `Drop` (`own::elaborate`): a last
+/// The data word b of an exit set's `Drop` (`pkg.own.elaborate`): a last
 /// use that ends the body, so nothing reads the local after it.
 pub const EXIT_DROP: u32 = 9;
 /// The reason word of a store's release of what it overwrites, and of
-/// the `Drop`s it elaborates to (`own::elaborate`).
+/// the `Drop`s it elaborates to (`pkg.own.elaborate`).
 pub const OVERWRITTEN: u32 = 3;
 /// The reason word of a `Release` in a cancel block.
 pub(crate) const CANCELLED: u32 = 4;

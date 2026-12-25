@@ -252,25 +252,34 @@ browser must support the emitted multi-memory and multi-value features.
 
 ## 6. Exports
 
-The six hand-written exports carry `#[unsafe(no_mangle)]` in one
+The nine hand-written exports carry `#[unsafe(no_mangle)]` in one
 `exports` module of `hd_web`, the only module with
 `#[allow(unsafe_code)]`; it has no unsafe blocks. No wasm-bindgen.
 
-## Web Syntax Stage
+## Stages Run By The Page
 
-The parser is an hd program (`selfhost/`), whose module `hd_stages` embeds
+The parser, the optimizer and the editor's documentation are hd programs
+(`selfhost/`), whose modules `hd_stages` embeds
 in this one's data, so the page downloads and versions one file. A Wasm
-module cannot run another, so the page does, through two imports:
+module cannot run another, so the page does, through these imports:
 
-- `hd_web.syntax(module, module_len, source, len)` runs a fresh instance of
-  the stage on the text and returns the length of its answer. The first call
+- `hd_web.run_stage(module, module_len, source, len)` runs a fresh instance
+  of a stage on the text and returns the length of its answer. The first call
   compiles the module, in the worker, and keeps it.
+- `hd_web.start(module, module_len)` starts an instance of a stage that
+  takes jobs, as the optimizer does, and returns its number.
+  `hd_web.job(instance, job, len, asker)` runs one job on it and returns the
+  length of its answer, and `hd_web.close(instance)` drops it. While a job
+  runs, the page passes each question of the stage to this module through the
+  exports `hd_request`, `hd_answer` and `hd_answer_len`.
 - `hd_web.take_answer(output)` writes the answer into a buffer of that
   length: each column as its tag, element width, length and bytes, or why
   the stage failed, which is an internal error of the compiler.
 
 `host/stage.ts` is the stage's own host, the one an `hd` without Wasmtime
-runs in Node. `src/stage.rs` reads the answer.
+runs in Node. `src/stage.rs` reads the answer. The page's optimizer
+(`page_opt`) holds the development pipeline alone, the only one the page
+builds.
 
 ## Web Unicode Normalization
 

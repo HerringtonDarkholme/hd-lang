@@ -1,4 +1,4 @@
-## The verifier of a body after the ownership passes: `hd_tir::ir::owned`.
+## The verifier of a body after the ownership passes.
 pub use self.{
     alias,
     balance,

@@ -1,15 +1,56 @@
 ## Conditional updates and two-way values as selects, on owned TIR, after
-## the bounds proofs: a port of `hd_opt::select`, whose module comment
-## gives the soundness of each form.
+## the bounds proofs.
 ##
-## - `if c: n += k` becomes `n = n + select(c, k, 0)`, where the operator
-##   has a right identity and cannot panic.
-## - `if c: a else: b` of reads of scalar locals becomes `select(c, a, b)`.
-## - `a || r` with a cheap right side that cannot trap becomes the eager
-##   `a | r`, unless a branch tests the operator.
+## - **A conditional update.** One arm is `n = n op v`, the other empty,
+##   where `n` is a local of integer type that lives in Wasm locals and
+##   `op` has a right identity `e` (`+ - | ^ << >>`: 0, `*`: 1, `&`: all
+##   ones). It becomes `n = n op select(c, v, e)` (`select(c, e, v)` when
+##   the update is the `else` arm): when `c` is false the update stores
+##   `n` back. LLVM reaches the same form in two steps: `SimplifyCFG`'s
+##   `FoldTwoEntryPHINode` speculates the arm into `select(c, n op v, n)`,
+##   and `InstCombine`'s `foldSelectIntoOp` moves the select into the
+##   operand. An operator that a checked build checks (`+ - * << >>`)
+##   qualifies only where overflow wraps: a checked `n + v` would run its
+##   check on every iteration, not only where the branch was taken.
+## - **A two-way value.** `if c: a else: b` of a scalar type, each arm
+##   computing nothing but reads of locals, becomes `select(c, a, b)`
+##   (`FoldTwoEntryPHINode` with nothing to speculate).
 ##
-## LLVM reaches these forms through `SimplifyCFG`'s
-## `FoldTwoEntryPHINode` and `InstCombine`'s `foldSelectIntoOp`.
+## The arms may read locals: a bare local's read has no effect and never
+## panics, so it runs unconditionally. So may a scalar local's read under
+## an identity coercion, which the checker puts in an arm to give both
+## arms the `If`'s type and which the backend emits as nothing (#3030:
+## the sort's `if goes: start else: back`). Anything else in an arm keeps the
+## branch: a call, an element or field read, a second store, a nested
+## `if`. The condition is evaluated before the `If` in both forms, so
+## unlike the arms it may be anything, a call or a checked element read
+## among them, as for `FoldTwoEntryPHINode`. The backend lowers the
+## scalar `select` of a 1 and a 0 to the condition itself, zero-extended
+## (`InstCombine`'s `select c, 1, 0` to `zext c`), and any other to Wasm's
+## `select`, which Cranelift lowers to a conditional move.
+##
+## - **A short-circuit operator with a cheap right side.** `a || r` and
+##   `a && r` branch around `r`'s block. When that block only reads
+##   locals, reads scalar elements whose bounds checks `prove` removed,
+##   and computes operations that never trap, running it whatever `a`
+##   gives changes nothing a program can see, so the operator becomes the
+##   eager `a | r` (`a & r`) of two `bool`s: LLVM `SimplifyCFG`'s
+##   `SpeculativelyExecuteBB` and `FoldBranchToCommonDest` hoist such
+##   cheap, safe instructions above the branch the same way. An unchecked
+##   element read is safe where it moves: `prove` never draws a bound from
+##   an `||` or `&&` operand, only from loop tests, `if`s and dominating
+##   checks, each of which holds before the operator as well as in its
+##   right side. `is_top = is_top || counts[x] > min` in a counting scan
+##   then runs straight through (#2863). An operator whose value is an
+##   `if`'s or a loop's test, directly, through `!`, or as an operand of
+##   another such operator, keeps its branch: there each side is its own
+##   predicted branch, which an eager `|` would serialise behind both
+##   sides' compares. LLVM splits a branch on such an `or` back into two
+##   branches the same way (`SelectionDAGBuilder.visitBr`'s
+##   `FindMergedConditions`).
+##
+## It runs after `prove`, whose interval facts read a conditional step
+## as it is written, and before the owned verifier.
 ##
 ## Cost: one pass over the tags, and each arm's members once; then one
 ## rebuild of each touched block record and one renumbering. Linear in the

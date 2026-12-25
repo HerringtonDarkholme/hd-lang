@@ -128,11 +128,6 @@ impl Nest {
         &self.kids[self.at[i as usize] as usize..self.at[i as usize + 1] as usize]
     }
 
-    /// Instruction `i` and everything below it, in preorder.
-    fn subtree(&self, i: u32) -> &[u32] {
-        &self.order[self.entry[i as usize] as usize..=self.exit[i as usize] as usize]
-    }
-
     /// Instruction `i`'s preorder number, `NONE` under no root.
     #[must_use]
     pub fn entry(&self, i: u32) -> u32 {
@@ -220,19 +215,7 @@ impl Nest {
         &self.own[self.own_at[l as usize] as usize..self.own_at[l as usize + 1] as usize]
     }
 
-    /// Loop `l`'s instructions ([`Nest::in_loop`]) in index order.
-    /// O(their number, log).
-    #[must_use]
-    pub fn loop_body(&self, l: u32) -> Vec<u32> {
-        let mut out = Vec::new();
-        for &blk in self.children(l) {
-            out.extend_from_slice(&self.subtree(blk)[1..]);
-        }
-        out.sort_stable();
-        out
-    }
-
-    /// The lowest instruction of loop `l`'s body ([`Nest::loop_body`]),
+    /// The lowest instruction of loop `l`'s body,
     /// `None` when it has none. O(its blocks).
     #[must_use]
     pub fn loop_first(&self, l: u32) -> Option<u32> {
@@ -272,23 +255,6 @@ impl Nest {
                     .take_while(|&&(e, _)| e <= hi)
                     .map(|&(_, i)| i),
             );
-        }
-        out.sort_stable();
-        out
-    }
-
-    /// Every instruction of the statements of block `blk` at positions
-    /// `from..=to`, each statement included, in index order. O(their
-    /// number, log).
-    #[must_use]
-    pub fn statements(&self, b: &Body, blk: u32, from: usize, to: usize) -> Vec<u32> {
-        let mut out = Vec::new();
-        // A child block listed here sits under the statement that runs it.
-        let record = b.record(b.data[blk as usize][0]);
-        for &m in record.iter().take(to.saturating_add(1)).skip(from) {
-            if b.tags[m as usize] != Tag::Block {
-                out.extend_from_slice(self.subtree(m));
-            }
         }
         out.sort_stable();
         out
@@ -403,8 +369,8 @@ mod tests {
         let b = b.finish(root, &[]).expect("verifies");
         let topo = Topology::new(&b);
         let nest = Nest::new(&b, &topo);
-        let [s0, s1, s2, s3, l, test, body, root, then] =
-            [s0, s1, s2, s3, l, test, body, root, then].map(|r| r.0);
+        let [s0, s1, s2, s3, l, test, body, root] =
+            [s0, s1, s2, s3, l, test, body, root].map(|r| r.0);
         assert!(nest.dominates(&topo, s0, s1) && nest.dominates(&topo, s0, s3));
         assert!(nest.dominates(&topo, s1, s2) && nest.dominates(&topo, test, s2));
         assert!(!nest.dominates(&topo, s1, s0) && !nest.dominates(&topo, s2, s3));
@@ -414,17 +380,8 @@ mod tests {
         assert_eq!(nest.child_above(root, s1), Some(l));
         assert_eq!(nest.child_above(body, s0), None);
         assert_eq!(nest.child_above(body, body), None);
-        let brk = nest.loop_body(l);
-        assert!(brk.windows(2).all(|w| w[0] < w[1]) && brk.contains(&then));
-        assert!(brk.contains(&s1) && brk.contains(&s2) && !brk.contains(&s3));
         assert!(nest.own(l).contains(&s1) && !nest.own(l).contains(&s0));
-        assert_eq!(nest.statements(&b, root, 0, 0), [s0]);
         let at = |i: u32| topo.pos[i as usize] as usize;
-        assert_eq!(nest.statements(&b, body, at(s2), usize::MAX), [s2]);
-        assert!(
-            nest.statements(&b, body, at(test), at(test))
-                .contains(&then)
-        );
         assert_eq!(
             Nest::block_path(&topo, &b, s1),
             Some(vec![(body, at(s1)), (root, at(l))])

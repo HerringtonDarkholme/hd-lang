@@ -1,14 +1,50 @@
 ## Moves out of a place: a `copy` read of a place behind a `&mut T`
 ## parameter that every path overwrites whole before anything can see it
-## again becomes a `move`, and the store that refills it finds it empty. A
-## port of `hd_tir::own::place_moves`, whose module doc says why no flag is
-## needed and what may see the place.
+## again becomes a `move`, and the store that refills it finds it empty.
 ##
 ## A place is the parameter's referent with fields and variant payloads
 ## under it, one bit each. A backward liveness walk finds the last reads,
 ## and a forward one checks that each store finds its place moved on every
 ## path or on none. A local that holds the moved value for the whole
 ## window, stored only in parts, becomes the place itself.
+##
+## A place is the parameter's referent with fields and variant payloads
+## under it (`[*$p .name]`). Between the move and the overwrite the place
+## is moved out, and anything that could see it ends the move, which then
+## stays a copy: a read, `Ref`, drop or partial store of an overlapping
+## place, a call or intrinsic given a reference into an overlapping place, a suspension (its cancellation leaves), a
+## `Return`, and the body's end: the caller reads the place. Nothing else
+## reaches the referent: a `&mut` is the only use of its place while it
+## lives (`ref.excl.mut`); any other way to an object it lies in, a `*T`,
+## a shared variable or a top-level binding, meets a run-time loan whose
+## conflicting read panics (`ref.excl.alias.conflict`); and std's raw
+## pointers, as Rust's, never alias a live `&mut`. A callee given the whole
+## reference touches the fields its release summary names
+## (`OwnCx.param_fields`, `Tables.param_fields`: what the census
+## below finds in its own body). One backward liveness walk decides, one
+## bit per place.
+##
+## Why the cleanup needs no flag. A panic runs no cleanup
+## (`flow.cleanup.panic`), and every other way out is a `Return` or the
+## end, which end a move: so no drop or caller ever finds a moved place,
+## and it needs no zeroing (known-null's rule 4), as rustc's drop
+## elaboration needs no flag for a place statically uninitialized at an
+## assignment. Rust refuses a move out of `*r` (E0507) because a panic
+## unwinds and would drop it, so it takes `mem.take`, which leaves a
+## value; nothing unwinds here. Swift's `modify` accessor lends the storage
+## for the same window. A forward walk then checks each overwrite: a
+## `Store` that one path reaches moved and another not would need a flag,
+## so every move of that place stays a copy instead.
+##
+## A local that holds the moved value for the whole window, stored only
+## in parts, becomes the place itself (`in_place`): `let mut c = p.x;
+## c.a += 1; p.x = c` reads and writes `p.x.a`, with no copy of the other
+## fields, as `p.x.a += 1` does. The rule tracks the place, not
+## the count: a read of a struct with no counted field moves nothing, so
+## it is a candidate only when it binds a local, and its place moves only
+## into a holder that becomes the place (`uncounted`). Rust's MIR keeps
+## that copy and LLVM drops it after SROA, as stores of values just loaded
+## from the same `noalias` address.
 ##
 ## Cost: one hashed path per place word, then the two walks of
 ## `pkg.tir.flow` over the bits.

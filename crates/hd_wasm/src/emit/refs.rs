@@ -285,7 +285,7 @@ impl Em<'_, '_, '_> {
         Ok(true)
     }
 
-    /// `Empty` of the place word `word` (`hd_tir::own::elaborate`): the
+    /// `Empty` of the place word `word` (`pkg.own.elaborate`): the
     /// place a move took, left empty where this instance lays it out:
     /// zeros in a local's values or a cell's payload when they count, and
     /// in a part's, its enums' niches repaired; a value's locals for a

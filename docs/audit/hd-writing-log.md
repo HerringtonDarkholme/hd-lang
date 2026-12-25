@@ -1823,3 +1823,5 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-25 | self-host ownership verifier (#3384) | syntax | `let .Some(&k) = map.get(&key) else:`. | `syntax-error: expected a pattern, found '&'` | Yes | `.copied()` on the option. | Opus 5.6 |
 | 2026-12-25 | self-host ownership verifier (#3384) | trait | `@derive(Copy)` on an enum with no payload. | ``underivable-trait: `Copy` has no template and cannot be derived`` | Partly: it does not say that such an enum copies already. | `@derive(Eq)` alone. | Opus 5.6 |
 | 2026-12-25 | self-host ownership verifier (#3384) | cli | `hd test A.hd B.hd`. | ``error: `hd test` takes at most one FILE`` | Yes | One run a file. | Opus 5.6 |
+| 2026-12-25 | self-host ownership (#3384) | syntax | `describe("…"):` around `it` cases in a module's tests. | `unknown-name: no name `describe`` | Partly: it does not name `tests:`. | A `tests:` block with `it(...)`. | Opus 5.6 |
+| 2026-12-25 | self-host ownership (#3384) | cli | `hd fmt src/own`, a folder. | `hd fmt` takes files. | Yes | The files by name. | Opus 5.6 |

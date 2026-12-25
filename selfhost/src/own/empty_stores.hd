@@ -1,10 +1,9 @@
-## Whether a store into a whole local finds it empty on every path, though
-## a loop runs the store again: a port of `hd_tir::own::frame`'s
-## `store_finds_empty`. The local has no other whole store, and either no
-## loop of its sub-body holds this one, or a block inside the loop, around
-## the store, drops or moves the local after it, and each jump that leaves
-## that block drops the local right before it goes, or lands outside every
-## loop and never comes back.
+## Whether a store into a whole local finds it empty on every path, though a
+## loop runs the store again. The local has no other whole store, and either
+## no loop of its sub-body holds this one, or a block inside the loop,
+## around the store, drops or moves the local after it, and each jump that
+## leaves that block drops the local right before it goes, or lands outside
+## every loop and never comes back.
 ##
 ## Rust scans the body once for each store. Here the block tree's preorder
 ## makes "under" an interval test, as in Go's `SparseTree`, and one prefix

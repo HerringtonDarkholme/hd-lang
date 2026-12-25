@@ -82,7 +82,7 @@ pub mod flags {
     /// The bounds-check proofs that hold only where overflow wraps
     /// (`crate::prove`'s release proofs).
     pub const RELEASE_PROOFS: u32 = 4096;
-    /// Calls lowered as tail calls (`hd_tir::own::tail`, #2422).
+    /// Calls lowered as tail calls (`pkg.own.tail`, #2422).
     pub const TAIL_CALLS: u32 = 8192;
     /// Collection proves fact lookups and folds them to their source
     /// (`hd_mono::facts`).

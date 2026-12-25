@@ -134,7 +134,7 @@ pub struct Counters {
     /// Counts work eligible for parallel execution even on one thread.
     pub batched_inlines: usize,
     /// How many bodies' elaborated form the build verified
-    /// (`hd_tir::ir::verify_owned`): one per body the ownership
+    /// (`pkg.tir.owned.verify`): one per body the ownership
     /// passes ran on, in a build that verifies them; none in any other.
     pub elaborated_verified: usize,
     /// Ownership-pass runs with no separate Owned cache entry: supplied

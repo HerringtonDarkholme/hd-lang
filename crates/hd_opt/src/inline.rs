@@ -792,23 +792,6 @@ pub fn rechoose_closed(env: &dyn OptEnv, body: &mut Body) {
     });
 }
 
-/// Copies into `body` each call of a small function `callee_copy`
-/// allows (`docs/compiler/tir-v2.md`, "The inliner"), before the passes,
-/// each parameter bound by its pass mode, and returns the body's hash with
-/// each copied callee's TIR hash.
-pub fn inline_calls(env: &dyn OptEnv, body: &mut Body, args: TyList, hash: Hash128) -> Hash128 {
-    let copy = |env: &dyn OptEnv, body: &mut Body| {
-        let h = inline_raw(env, body, args, hash);
-        initializers::fold(env, body, h)
-    };
-    let name = if env.memo().is_some() {
-        "inline_calls"
-    } else {
-        "inline_calls_dev"
-    };
-    recorded(env, name, body, (args, hash), copy)
-}
-
 #[cfg(feature = "test-utils")]
 mod tape;
 

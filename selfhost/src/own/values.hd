@@ -9,11 +9,16 @@
 ## [`aliases`] drops a value local that only renames another, and
 ## [`forward`] gives a stored value to the one read that takes it.
 use std.collections.Set
+use std.testing.assert_equal
 use pkg.own.cx.OwnCx
+use pkg.own.draft.{POINTER, TEXT, draft}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     L_PARAM,
+    Place,
+    READ_BORROW,
+    REF_LOCAL,
     PROJ_DEREF,
     PROJ_KIND,
     ROOT_LOCAL,
@@ -64,10 +69,15 @@ pub fn classify(b: &Body) -> List[u32]:
     let mut out: List[u32] = List::with_capacity(b.local_ty.len())
     for flags in &b.local_flags:
         out.push(if flags & L_PARAM != 0: 1 else: 0)
+    # The local whose storage each read reads. An operand comes before its
+    # reader, so one pass follows a chain of any length.
+    let mut through: List[u32] = List::filled(b.len(), NONE)
     for i in 0..b.len():
         tag := b.tags[i]
-        if tag == REF:
-            match storage_local(b, b.a[i]):
+        if tag == READ:
+            through[i] = storage_local(b, b.a[i], &through).unwrap_or(NONE)
+        else if tag == REF:
+            match storage_local(b, b.a[i], &through):
                 .Some(l) => out[usize(l)] = PLACE
                 .None => pass
         else if tag == STORE:
@@ -119,23 +129,19 @@ fn joined(b: &Body, out: &mut List[u32]) -> void:
             else if home[l] != word(i):
                 out[l] = PLACE
 
-# The local whose own storage place word `w` names, directly or through a
-# chain of reads, when no step on the way is a dereference. A longer chain
-# than 64 reads names none, as in the Rust pass.
-fn storage_local(b: &Body, w: u32) -> u32?:
-    let at = w
-    for _ in 0..64:
-        p := view(b, at)
-        if p.has_deref(b):
-            return .None
-        match p.root:
-            .Local(l) => return .Some(l)
-            .Value(r) =>
-                if b.tags[usize(r)] != READ:
-                    return .None
-                at = b.a[usize(r)]
-            _ => return .None
-    .None
+# The local whose own storage place word `w` names, directly or through the
+# reads of whole places on the way (`through`, one per instruction), when no
+# step is a dereference.
+fn storage_local(b: &Body, w: u32, through: &List[u32]) -> u32?:
+    p := view(b, w)
+    if p.has_deref(b):
+        return .None
+    match p.root:
+        .Local(l) => .Some(l)
+        .Value(r) =>
+            l := through[usize(r)]
+            if l == NONE: .None else: .Some(l)
+        _ => .None
 
 fn suspends(b: &Body) -> bool:
     b.tags.any(fn(tag: &u8) -> bool: is_await(*tag))
@@ -683,3 +689,19 @@ pub fn forward(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
             .Extra(x) => b.extra[x] = v
     _ := ed.apply(b, &topo)?
     .Ok(())
+
+tests:
+    it("a reference through any number of whole reads makes its local a place"):
+        for n in [1usize, 65, 1000]:
+            let mut d = draft()
+            l := d.local(TEXT)
+            other := d.local(TEXT)
+            let v = d.copy(l, TEXT)
+            for _ in 0..n:
+                v = d.of(v, [], READ_BORROW, TEXT)
+            at := d.b.place(&Place { root: .Value(v), proj: [] })
+            r := d.b.emit(REF, at, REF_LOCAL, POINTER, 1)
+            d.look(r)
+            found := classify(&d.body())
+            assert_equal(found[usize(l)], PLACE)
+            assert_equal(found[usize(other)], 1)

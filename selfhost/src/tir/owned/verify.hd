@@ -1,5 +1,5 @@
 ## Verifies a body after the ownership passes, or after elaboration and the
-## lowerings after it (`hd_tir::ir::verify_owned`): the invariants of every
+## lowerings after it: the invariants of every
 ## body, 10 and 23 to 25.
 use std.mem.replace
 use std.ops.FnMut

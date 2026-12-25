@@ -1,6 +1,5 @@
-## What an instruction's shape says of its value's counts: ports of the
-## helpers of `hd_tir::own` and the borrow queries of `hd_tir::ir::Body`.
-## Each reads a bounded number of rows but where its doc says.
+## What an instruction's shape says of its value's counts. Each reads a
+## bounded number of rows but where its doc says.
 use std.ops.FnMut
 use pkg.own.cx.{OwnCx, Pass, Tri}
 use pkg.tir.body.{Body, L_PARAM, READ_BORROW, S_BORROWED_RESULT, is_call, is_const, word}

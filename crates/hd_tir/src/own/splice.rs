@@ -125,19 +125,6 @@ pub(crate) struct Tables {
 }
 
 impl Tables {
-    /// Carries sparse analysis facts through the last apply. Deleted
-    /// instructions lose their facts; inserted instructions gain none.
-    pub(crate) fn remap(&self, facts: &mut Vec<u32>) {
-        if self.new_of.is_empty() {
-            return;
-        }
-        facts.retain_mut(|x| {
-            crate::ir::flow::charge(1);
-            *x = self.new_of[*x as usize];
-            *x != NONE
-        });
-    }
-
     pub(crate) fn clear(&mut self) {
         self.edits.clear();
         self.rewrites.clear();
@@ -174,26 +161,6 @@ impl Tables {
     /// Deletes statement `inst`, which no instruction uses.
     pub(crate) fn remove(&mut self, inst: u32) {
         self.removed.push(inst);
-    }
-}
-
-/// The body as the pending edits leave it, for a pass that walks it
-/// before the splice: each deleted statement marked. The passes that read
-/// it run before any pass inserts a statement.
-#[derive(Default)]
-pub(crate) struct Pending {
-    /// Per instruction: a statement an earlier pass deleted.
-    pub(crate) dead: Vec<bool>,
-}
-
-impl Pending {
-    /// Reads `edits` over a body of `n` instructions.
-    pub(crate) fn build(&mut self, n: usize, edits: &Tables) {
-        self.dead.clear();
-        self.dead.resize(n, false);
-        for &x in &edits.removed {
-            self.dead[x as usize] = true;
-        }
     }
 }
 
@@ -522,12 +489,11 @@ mod tests {
     }
 
     #[test]
-    fn sparse_facts_follow_surviving_instructions_and_an_empty_apply_is_identity() {
+    fn an_empty_apply_is_identity() {
         let mut b = body();
         let topo = Topology::new(&b);
         let root = b.sub_root[0];
         let mut edits = Tables::default();
-        let mut facts = vec![0, 1, 2];
         edits.remove(1);
         edits.insert(
             root,
@@ -538,15 +504,14 @@ mod tests {
             NodeIdx::from_raw(40),
         );
         apply(&mut b, &topo, &mut edits).unwrap();
-        edits.remap(&mut facts);
-        assert_eq!(facts, [1, 2]);
-        assert_eq!(b.syn[facts[0] as usize], NodeIdx::from_raw(10));
-        assert_eq!(b.syn[facts[1] as usize], NodeIdx::from_raw(10));
+        let after = b.clone();
         edits.clear();
         let topo = Topology::new(&b);
         apply(&mut b, &topo, &mut edits).unwrap();
-        edits.remap(&mut facts);
-        assert_eq!(facts, [1, 2]);
+        assert_eq!(
+            (&b.tags, &b.data, &b.syn),
+            (&after.tags, &after.data, &after.syn)
+        );
     }
 
     /// The anchor of the instruction each edit `(position, syntax node)`

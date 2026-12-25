@@ -1,8 +1,8 @@
-## In-place copy-updates exposed to the borrow and move passes: a port of
-## `hd_tir::own::copy_struct`. Each field a `CopyStruct` of an instruction's
-## value keeps becomes an ordinary `Read copy`, and the update a
-## `NewStruct`, so a field at the source's last use moves by the same rules
-## as an explicit read. A constant base keeps its form: it owns no count.
+## In-place copy-updates exposed to the borrow and move passes. Each field a
+## `CopyStruct` of an instruction's value keeps becomes an ordinary `Read
+## copy`, and the update a `NewStruct`, so a field at the source's last use
+## moves by the same rules as an explicit read. A constant base keeps its
+## form: it owns no count.
 ##
 ## Cost: each field and replacement a constant number of times, one splice,
 ## and at most one body's worth of copied path prefixes.

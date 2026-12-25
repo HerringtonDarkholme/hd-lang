@@ -67,7 +67,7 @@ the local no slot and its fields are Wasm locals. After it, `known_ctor`
 (`known_ctor.rs`) sends an inlined body's enum constructors
 straight to the arms of the `match` that reads them (case of known
 constructor), so a `for` over a user iterator keeps no tag; and
-`prove::loop_loads` (`prove/loop_loads.rs`) hoists a load through
+`pkg.opt.prove.loop_loads` (in the optimizer stage, after the ownership passes) hoists a load through
 a reference out of a loop that writes no memory (the loan rules
 `ref.excl.*` stand in for alias analysis). Under the `SUMMARIES` flag the driver owns
 bodies callees first, in `inline::bottom_up`'s order, and records their
@@ -320,7 +320,7 @@ for frame slots measured no gain.
 
 `if c: n += k` in a counting loop branches on every iteration, and
 Cranelift keeps the branch, which mispredicts on irregular data.
-`hd_opt::select` (the `SELECT` flag) rewrites each owned body after the
+`pkg.opt.select` (the `SELECT` flag) rewrites each owned body after the
 bounds proofs, which read a conditional step as written:
 
 - **A conditional update**: one arm `n = n op v`, the other empty, where

@@ -429,7 +429,7 @@ mod tests {
         outer: Option<bool>,
     ) -> (Body, u32, u32, u32) {
         let at = NodeIdx::NONE;
-        let ty = super::super::usize_ty();
+        let ty = Ty::prim(hd_types::Prim::Usize);
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
         let root = b.open_block();
         let local = b.local(
@@ -759,7 +759,7 @@ mod tests {
     fn routed_fixture(depth: usize, change: RouteChange) -> (Body, u32) {
         use hd_tir::ir::{Coercion, Providers, local_flags, ref_word};
         let at = NodeIdx::NONE;
-        let ty = super::super::usize_ty();
+        let ty = Ty::prim(hd_types::Prim::Usize);
         // An opaque test enum is sufficient for the structural route proof.
         let enum_ty = Ty::BOOL; // Opaque to this proof, as known_variant tests::ENUM.
         let mut b = TirBuilder::new(DefId::from_raw(90), BodyKind::Fn);

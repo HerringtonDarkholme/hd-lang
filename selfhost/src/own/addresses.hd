@@ -1,7 +1,5 @@
-## Raw addresses: which values may become an address, where in a local
-## they were read from, and which local owns the memory they reach. A port
-## of the address analysis of `hd_tir::own::frame` (`addresses`, `owners`),
-## whose comments give each rule's reason.
+## Raw addresses: which values may become an address, where in a local they
+## were read from, and which local owns the memory they reach.
 ##
 ## Cost: one backward pass over the body, and one more each time a local
 ## gains an addressed place, whose number the local's type bounds; the

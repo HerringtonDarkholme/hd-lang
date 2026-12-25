@@ -91,7 +91,7 @@ fn operand_blocks(b: &Body, i: u32) -> Vec<u32> {
         }
         Tag::And | Tag::Or | Tag::With => vec![bw],
         // A point's cancel block runs the cleanup suites around it, which
-        // may wait (`own::scopes`).
+        // may wait (`pkg.own.scopes`).
         _ => b.cancel_block(i).into_iter().collect(),
     };
     out.retain(|x| *x != NONE && b.tags.get(*x as usize) == Some(&Tag::Block));
@@ -522,7 +522,7 @@ impl Em<'_, '_, '_> {
         // ruled out: counts::expected states separate Cold/Materialize copies
         // for cold_row::roots, including each closure's caller context.
         let reason = self.stated_count(Tag::Retain, at, CountPart::Row);
-        assert!(reason.is_some(), "own::cold_row must state this row copy");
+        assert!(reason.is_some(), "pkg.own.counts must state this row copy");
         if let Some(reason) = reason {
             self.because(reason, |em| {
                 for d in row {
@@ -698,7 +698,7 @@ impl Em<'_, '_, '_> {
         self.f.op(I::Br(1));
         self.close();
         // Cancel the child, then leave through the point's cancel block
-        // (`hd_tir::own::scopes`). A child left unwinding is waited for here first; the
+        // (`pkg.own.scopes`). A child left unwinding is waited for here first; the
         // child cancels are bracketed as a frame's cancel brackets its
         // work (`req.abandon.carry`).
         let [c, wait, seen] = self.f.locals([self.f.ptr(), Val::I32, Val::I32]);
@@ -770,7 +770,7 @@ impl Em<'_, '_, '_> {
         let outer = self.cancel_path_entered();
         // The point's cancel block: the releases of what the point holds,
         // then the suites of the cleanup scopes around it and a cancelled
-        // `Return` (`own::scopes`).
+        // `Return` (`pkg.own.scopes`).
         if self.counting
             && let Some(blk) = blk
         {
@@ -795,7 +795,7 @@ impl Em<'_, '_, '_> {
     /// A point inside a waiting dispose suite: shielded, it has no
     /// cancellation branch. Once it completes in a task cancelled
     /// meanwhile, it takes its cancel block, the rest of the scopes'
-    /// suites and a cancelled `Return` (`own::scopes`); a resume into that
+    /// suites and a cancelled `Return` (`pkg.own.scopes`); a resume into that
     /// block enters it.
     fn shielded_point(&mut self, i: u32, k: u32, a: u32, bw: u32) -> StageResult<()> {
         let Some(blk) = self
@@ -1011,7 +1011,7 @@ impl Em<'_, '_, '_> {
     /// A physical reference count stated at a suspension point.
     pub(super) fn count_point_ref(&mut self, i: u32, part: CountPart, c: u32, retain: bool) {
         let tag = if retain { Tag::Retain } else { Tag::Release };
-        // ruled out: own::child states Await/AwaitValue's child ownership;
+        // ruled out: pkg.own.counts states Await/AwaitValue's child ownership;
         // own::waker states AwaitAll's release, including its cleanup path.
         let reason = self.required_operation_count(i, tag, part);
         self.because(reason, |em| {
@@ -1730,7 +1730,7 @@ pub(super) fn finish(
         }
         Some(loaded)
     };
-    // Its root's cancel block (`hd_tir::own::elaborate`), over the saved
+    // Its root's cancel block (`pkg.own.elaborate`), over the saved
     // owners rebound to their loaded values.
     let mut body_places = Vec::new();
     for (l, ls) in places {
@@ -1759,7 +1759,7 @@ pub(super) fn finish(
             load(&mut em, &saved.held),
             "saved referent owners are live through the frame's exit and have frame slots",
         );
-        // ruled out: own::referent states each saved parameter object's
+        // ruled out: pkg.own.counts states each saved parameter object's
         // FrameDrop release, separately from its value count.
         let reason = em.required_stated_count(
             Tag::Release,
@@ -1940,7 +1940,7 @@ pub(super) fn finish(
                 em.f.set(held);
                 active.push(held);
             }
-            // ruled out: own::referent states Cold for every thin parameter
+            // ruled out: pkg.own.counts states Cold for every thin parameter
             // referent whose object the concrete frame layout saves here.
             let reason = em.required_stated_count(
                 Tag::Retain,

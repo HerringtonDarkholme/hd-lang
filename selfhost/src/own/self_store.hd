@@ -1,7 +1,7 @@
-## A store of a struct that keeps fields of the place it replaces
-## (`p.item = Item { ...p.item, n: 1 }`) writes only the fields it changes:
-## a port of `hd_tir::own::self_store`. A kept field takes no count and no
-## write, and no part of the old value gains a second owner.
+## A store of a struct that keeps fields of the place it replaces (`p.item =
+## Item { ...p.item, n: 1 }`) writes only the fields it changes. A kept
+## field takes no count and no write, and no part of the old value gains a
+## second owner.
 ##
 ## This rests on a value's fact that its source doesn't change while it
 ## lives, carried up to the store: a kept read's chain up to the place is

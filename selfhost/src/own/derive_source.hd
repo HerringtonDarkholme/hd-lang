@@ -1,7 +1,6 @@
 ## Where a read's value comes from: the places its source goes through, by
 ## the value or local each is at, up to its parent (`Bit.parent`), and what
-## may change the storage there. A port of `Tables::source`, `sources` and
-## `effective` of `hd_tir::own::derive`.
+## may change the storage there.
 ##
 ## The candidate reads form a forest, as rustc's move paths do. Each place
 ## is walked by its own steps, and a parent's source is folded into its

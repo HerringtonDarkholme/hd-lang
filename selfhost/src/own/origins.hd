@@ -1,8 +1,7 @@
 ## Unbounded sets of candidate numbers, and the worklist of the analysis
-## that grows them: a port of `hd_tir::own::frame::origins`. A set within
-## one word stays inline; a wider one keeps only its nonzero words, shared
-## until a union changes them, so an independent reference costs one word
-## even in a body with many owners.
+## that grows them. A set within one word stays inline; a wider one keeps
+## only its nonzero words, shared until a union changes them, so an
+## independent reference costs one word even in a body with many owners.
 ##
 ## Cost: each operation the words of its operands.
 use std.testing.{assert, assert_equal}

@@ -29,7 +29,7 @@ pub(in crate::own) struct Recorded {
     memory: Mutex<HashMap<Node, Writes>>,
     /// Per instance outside a recursive component, the fields of each
     /// reference parameter's referent it may touch
-    /// ([`hd_tir::own::OwnScratch::param_fields`]).
+    /// (`param_fields` of the job's answer).
     fields: Mutex<HashMap<Node, ParamFields>>,
     /// Per instance whose passes would borrow through a `&T` or `&mut T`
     /// parameter across a call that may write (#1118): the parameters

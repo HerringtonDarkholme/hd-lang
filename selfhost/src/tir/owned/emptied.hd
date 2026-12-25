@@ -1,5 +1,4 @@
-## No read of a place after a `move` or a `Drop` emptied it, on any path
-## (`Empties` of `hd_tir::ir::owned`).
+## No read of a place after a `move` or a `Drop` emptied it, on any path.
 ##
 ## A forward walk over each sub-body carries a bit for each place that a
 ## move, a `Drop` or a `LoanEnd` empties there, a path and not one a move,
@@ -207,7 +206,7 @@ impl['t] Walk['t]:
             # A whole local's move or drop empties that local alone, never
             # the storage its old value owned. A move out of a reference
             # held in a local leaves the storage as it was: only the place
-            # itself is out until it is refilled (`own::place_moves`).
+            # itself is out until it is refilled (`pkg.own.place_moves`).
             local := al.local(s).is_some()
             referent := local && b.tags[i] == READ && al.starts_deref(s)
             if local && s.path == ROOT_PATH || referent || tracked.contains(&(sub, bit)):
@@ -231,7 +230,7 @@ impl['t] Walk['t]:
                 return p.root == r.root
             # Reading a reference reads its address, not the referent that
             # a move left out: what a callee given it may touch is
-            # `own::place_moves`' claim, from the callee's summary.
+            # `pkg.own.place_moves`' claim, from the callee's summary.
             if b.tags[e] == READ && al.starts_deref(p) && r.path == ROOT_PATH && p.root == r.root:
                 return false
             # A parameter's referent was there before the call, so a place

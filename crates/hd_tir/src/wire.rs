@@ -1500,7 +1500,7 @@ mod tests {
 
     #[test]
     fn a_closure_object_in_the_frame_round_trips_and_other_evidence_is_refused() {
-        use crate::ir::{CLOSURE_IN_FRAME, Coercion, NONE};
+        use crate::ir::{CLOSURE_IN_FRAME, Coercion, NONE, u32_of};
         let (pool, paths, syms) = (
             InternPool::new(),
             PathTable::new(),
@@ -1514,7 +1514,8 @@ mod tests {
         let root = b.close_block(blk, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).expect("verifies");
         let i = (body.tags.iter().position(|&t| t == Tag::Coerce)).expect("a coercion");
-        body.set_closure_in_frame(i);
+        body.data[i][1] = u32_of(body.extra.len());
+        (body.extra).extend([2, Coercion::ClosureToFn as u32, CLOSURE_IN_FRAME]);
         let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
         let back = read_body(&bytes, &pool, &paths, &syms).expect("read");
         assert!(back.closure_to_frame_fn(i));
@@ -2033,7 +2034,7 @@ mod tests {
     }
 
     /// An elaborated drop's `CellFlag` holds its place word in a constant
-    /// (`own::elaborate`): a record nothing reaches before the place's
+    /// (`pkg.own.elaborate`): a record nothing reaches before the place's
     /// moves it when the wire form compacts `extra`, and the constant
     /// moves with it, so the flag still names the drop's place.
     #[test]

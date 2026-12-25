@@ -1,7 +1,6 @@
 ## The Wasm table's semantic legalization of every `std.simd` vector
 ## operation of an instance body, as plain TIR, after which a backend maps
-## each operation to a fixed sequence and decides nothing: a port of
-## `hd_layout::simd_legalize`.
+## each operation to a fixed sequence and decides nothing.
 ##
 ## The register form is one 16-byte piece per 16 bytes of the vector, or
 ## one piece whose lanes past a narrower vector's are dead. A piecewise

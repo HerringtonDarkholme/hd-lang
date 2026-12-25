@@ -219,7 +219,7 @@ own, with an instance for each unit.
   wire relocation visit that list, so inlining preserves the lexical binding
   without making unused generic slots live. Its instantiations share those captures, so their
   convention is the generic sub-body's: each environment takes its own
-  copy, and none moves a capture (`own::moves`, rule 5), as
+  copy, and none moves a capture (`pkg.own.moves`, rule 5), as
   Swift's lifted function takes its captures by one convention. A local `impl` emits no item and captures nothing
   (`names.local-impl.static`, `names.local-impl.no-capture`). It extends
   the lexical impl-table overlay to the suite's end, so method and trait
@@ -688,7 +688,7 @@ is readonly; `Read [@g]` has the binding's type.
 
 | Tag | Operands | Type rule |
 | --- | --- | --- |
-| `Prim` | a: `PrimOp`, b: `[operands]` (one or two; three for `Select`: a `bool`, then the value if true and if false, which `hd_opt::select` writes) | arithmetic, bitwise and shifts: the operand type; comparisons: `bool`; conversions: the target; `Select`: its value operands'. Only on primitive types |
+| `Prim` | a: `PrimOp`, b: `[operands]` (one or two; three for `Select`: a `bool`, then the value if true and if false, which `pkg.opt.select` writes) | arithmetic, bitwise and shifts: the operand type; comparisons: `bool`; conversions: the target; `Select`: its value operands'. Only on primitive types |
 | `And`, `Or` | a: left, b: right `Block` | `bool`; the right block runs only when needed |
 | `Call` | a: `[callee]`, b: `[arguments, providers]` | the callee's result, substituted; `Suspend[T]` when the callee suspends and the call is plain (a cold call) |
 | `CallValue` | a: function value, b: `[arguments, providers]` | the function type's result |
@@ -802,7 +802,7 @@ ownership analysis or caching. `Pending` cannot escape that boundary.
 | `AwaitAll` | b: `[children]`, each `Suspend[X_i]` | `(X_1, ..., X_n)`. `join!`: one suspension point |
 
 Ownership lowering records each suspension point's cancellation block
-in `Body::cancel` (`own::scopes`). Emission derives suspension states
+in `Body::cancel` (`pkg.own.scopes`). Emission derives suspension states
 from instructions and follows those blocks; it computes liveness.
 
 **Data and closures**
@@ -867,7 +867,7 @@ dereference writes or addresses a referent, not the local, and the passes and th
 | --- | --- | --- |
 | `Read` | a: place, b: `ReadMode` (`Use` from the checker; `Copy`, `Move` or `Borrow` after the ownership passes) | the place's type; the value at the place |
 | `Store` | a: place, b: value | `void`; replaces the value at the place. The place is writable (invariant 21) |
-| `Ref` | a: place, b: `0` shared or `1` mutable (`ref_word::MUT`), plus `8` (`ref_word::LOCAL`) for a local reference, `&T` or `&mut T`, which the checker sets as it erases the kind, `2` (`ref_word::TAKES`) after the move pass, and `16` (`ref_word::FRAME`) after insertion for a frame local's (`own/frame.rs`) | `&T` or `&mut T`: the place's address. A mutable one's place is writable (invariant 21). A taking one, of a whole local in a cell at its last access, takes the local's count of the cell and leaves the local empty. A frame one's local lives until the last use of every value that may point into it, so the backend may keep it in a frame slot |
+| `Ref` | a: place, b: `0` shared or `1` mutable (`ref_word::MUT`), plus `8` (`ref_word::LOCAL`) for a local reference, `&T` or `&mut T`, which the checker sets as it erases the kind, `2` (`ref_word::TAKES`) after the move pass, and `16` (`ref_word::FRAME`) after insertion for a frame local's (`own/frame.hd`) | `&T` or `&mut T`: the place's address. A mutable one's place is writable (invariant 21). A taking one, of a whole local in a cell at its last access, takes the local's count of the cell and leaves the local empty. A frame one's local lives until the last use of every value that may point into it, so the backend may keep it in a frame slot |
 
 `value_operands` of these is the place's value root (then a `Store`'s
 value); a local or global root is no value.
@@ -889,7 +889,7 @@ A body's one exit per sub-body drops the locals of its exit set,
 write. A suspension point's cancellation, a way out no TIR jump spells,
 runs its cancel block, as rustc's `yield` names its `drop` target:
 `cancel` rows of a point and a `Block` that no list holds, sorted, one per
-point, which `own::scopes` makes (the cleanup suites around the point,
+point, which `pkg.own.scopes` makes (the cleanup suites around the point,
 then a cancelled `Return`) and the known-null pass starts with a
 `Release` (at `Value`, reason `cancelled`) of each value that may hold a
 count there.
@@ -1193,7 +1193,7 @@ The verifier checks each of these:
     is not a trait value (instance TIR's verifier):
     `hd_mono::instantiate` chooses each one at a concrete receiver as an
     `Impl` or `Builtin` call. The driver marks each body it owns for an
-    instance before the ownership passes, and `verify_owned` checks the
+    instance before the ownership passes, and `pkg.tir.owned.verify` checks the
     passes' output.
     A generic local function is lifted as Swift lifts it
     (`ir/lift.rs`): its code is collection's closure instance at the
@@ -1209,13 +1209,13 @@ The verifier checks each of these:
     ownership passes refuse a read still marked `use`. They keep every
     mark except one: insertion reads a `move` of a non-`Copy` value whose
     only uses are lent arguments as `copy`, since the passes choose
-    whether a parameter is lent. The copy verifier (`own::uncopied`)
+    whether a parameter is lent. The copy verifier (`pkg.own.uncopied`)
     checks the copies that result.
 
 `verify` checks invariants 1 to 6, 8 to 16
-and 20 to 22 (`CHECKED_INVARIANTS`), several in part, and `verify_owned` the
+and 20 to 22 (`CHECKED_INVARIANTS`), several in part, and `pkg.tir.owned.verify` the
 same with 23 in place of 22, for a body after the ownership passes.
-On an instance body `verify_owned` checks 24 too, wherever it runs:
+On an instance body `pkg.tir.owned.verify` checks 24 too, wherever it runs:
 one pass over the columns and the calls, O(1) per type by its flags.
 The checker finishes each body with `verify_checked` in debug compilers,
 allocation/count audit builds, or explicit verification (`HD_VERIFY=1` in
@@ -1288,7 +1288,7 @@ Those test-only queries do not require a second checker-facing fact API.
     local is empty. A `Ref` that takes its local's count
     empties the local, as a `move` read of it does. Which uses consume is
     `own::operands` and `own::consumes`, with `OwnCx`'s parameter modes
-    and counted types; `verify_owned` takes the same `OwnCx` as the
+    and counted types; `pkg.tir.owned.verify` takes the same `OwnCx` as the
     passes. No `Ref` takes its local's count in a sub-body with a
     suspension point.
 - **8.** The verifier rejects pending provider packets, malformed pair
@@ -1327,44 +1327,43 @@ Those test-only queries do not require a second checker-facing fact API.
 - The `check` entry's types stay generic (`Param`). The driver makes an
   instance body (`Body::instance`, invariant 24) from an item's checked
   body for each generic instance, before the ownership passes.
-- **The ownership passes** (`src/own.rs`, docs/compiler/tir-v2.md "The
+- **The ownership passes** (`selfhost/src/own/`, docs/compiler/tir-v2.md "The
   ownership passes") run on every body the program reaches, once per
   instance, after the folds and the inliner; their output never reaches
   the `check` entry (a dev build stores some owned bodies in `owned`
   entries, docs/compiler/tir-v2.md "Where and when the passes run"). They read
   places the checker roots at their local (above). The main stages
-  (`own::run`):
-  insertion (`own/insert.rs`): copies, drops and the exit set; a list
+  (`pkg.own.run`):
+  insertion (`own/insert.hd`): copies, drops and the exit set; a list
   or a map is a std struct that no statement counts or checks for
   sharing; then
-  borrow (`own/derive.rs`): a `copy` read whose value only lends,
+  borrow (`own/derive.hd`): a `copy` read whose value only lends,
   over a span no write of what it reads, call that may reach it or
   suspension point crosses, becomes a `borrow` and loses its `Drop`s
   (one an instance may make fresh keeps them); a local stored once with
   such a read holds a borrow and owns nothing, and so does a lent
   parameter the body never stores (both leave the exit set); then move
-  (`own/moves.rs`): a backward liveness walk turns each
+  (`own/moves.hd`): a backward liveness walk turns each
   `copy` that no path reads after into a `move` (a `Ref` of a whole
   celled local into a taking one), deletes the `Drop` that follows it
   in its block, and splits a base's drop into its other parts' when a
   part moves; a use of a borrow keeps what it lives on live, and a counted part
   of a local or a temporary has its own liveness bit, so its read moves
   where no path touches that part again and a `Drop` of just that part
-  goes; then known-null (`own/known.rs`): a forward walk of which owned locals and
+  goes; then known-null (`own/known.hd`): a forward walk of which owned locals and
   values may hold a count deletes the `Drop`s no path reaches with one,
   removes the exit rows of locals empty at every way out (a `Return`,
   the root's end, a suspension point; never a parameter's or a
   capture's), and fills each suspension point's cancel block. Insertion
   rebuilds the body once, and the other passes record their edits for
-  one more rebuild at the end, renumbering it (`own/splice.rs`). They
+  one more rebuild at the end, renumbering it (`selfhost/src/tir/splice.hd`). They
   read the body and `OwnCx` (counted types, parameter modes, how a body
   receives its own parameters, `may_write`, the in-place parts of a
   type, which types hold a collection in place, and receivers)
   only.
-  `own::operands` names each value operand of an instruction with its
-  role (lent, consumed, a call argument, a block tail, a drop), and
-  `own::consumers` each value's consumer by insertion's rule; the
-  verifier and the backend read the same two.
+  `pkg.tir.slots` names each value operand of an instruction with its
+  use (lent, consumed, a call argument, a block tail, a drop); the
+  verifier reads the same.
 
 **The wire form** (`write_body`, `src/wire.rs`): one blob per body.
 

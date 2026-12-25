@@ -158,7 +158,7 @@ impl Em<'_, '_, '_> {
         let slot =
             p.proj.is_empty() && matches!(root, Root::Local(l) if self.slots.contains_key(&l));
         // Not a cell's: a flag the elaborated drops read, as
-        // `hd_tir::own::elaborate` keeps only those.
+        // `pkg.own.elaborate` keeps only those.
         let cell = self.cell_slots(root);
         ledger!(if slot => "flag-stmt/slot-whole" else if cell.is_some() => "flag-stmt/cell-slot"
             else "flag-stmt/local");
@@ -176,7 +176,7 @@ impl Em<'_, '_, '_> {
     }
 
     /// Releases the `ty` value `ls` at place `p`: its flags, and a cell's
-    /// drop slots, guard it in TIR (`hd_tir::own::elaborate`), and its
+    /// drop slots, guard it in TIR (`pkg.own.elaborate`), and its
     /// release shim runs its hooks (`hd_layout::shims`).
     pub(super) fn release_drop_place(&mut self, ls: &[u32], ty: Ty, p: &Place) -> StageResult<()> {
         if let Some((root, _)) = self.drop_root(p) {
@@ -222,7 +222,7 @@ impl Em<'_, '_, '_> {
 
     /// The node paths under a `ty` value laid out in place, in preorder:
     /// the parts `OwnCx::drop_parts` names, each variant a node over its
-    /// payload's fields, as `hd_tir::own::elaborate` opens them. None when
+    /// payload's fields, as `pkg.own.elaborate` opens them. None when
     /// `ty` holds no hook.
     fn drop_node_paths(&self, ty: Ty) -> Vec<Vec<Proj>> {
         fn add(em: &Em<'_, '_, '_>, ty: Ty, path: &mut Vec<Proj>, out: &mut Vec<Vec<Proj>>) {
@@ -332,7 +332,7 @@ impl Em<'_, '_, '_> {
     }
 
     /// The locals a frame's drop before its first poll reads, its root's
-    /// cancel block (`hd_tir::own::elaborate`): the flag locals it tests,
+    /// cancel block (`pkg.own.elaborate`): the flag locals it tests,
     /// then the owners it releases. One walk of the block.
     pub(super) fn cold_reads(&self) -> (Vec<LocalId>, Vec<LocalId>) {
         let (mut flags, mut owners) = (Vec::new(), Vec::new());

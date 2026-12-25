@@ -1,9 +1,8 @@
 ## The count statements of operations and function boundaries, as written
-## instructions: a port of `hd_tir::own::counts` and its producers. What
-## each operation or boundary counts is read off the body and the build's
-## facts ([`expected`]); [`run`] writes what is missing, and the verifier
-## asks for the same list. Value counts are `own.retains`'s and old values
-## `own.overwrites`'s.
+## instructions. What each operation or boundary counts is read off the body
+## and the build's facts ([`expected`]); [`run`] writes what is missing, and
+## the verifier asks for the same list. Value counts are `own.retains`'s and
+## old values `own.overwrites`'s.
 ##
 ## Swift's `OwnershipModelEliminator` and Perceus write every count too, so
 ## that one pass after them may move or delete a pair. hd keeps a boundary's

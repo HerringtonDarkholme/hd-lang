@@ -1,8 +1,101 @@
 ## Frame locals: which locals the references into them never leave, so the
 ## backend keeps them in a slot of the function's frame, and every use of
-## a local through what may point into it. A port of `hd_tir::own::frame`,
-## whose module doc numbers the rules; `pkg.own.reach` solves the origins
+## a local through what may point into it. `pkg.own.reach` solves the origins
 ## and `pkg.own.frame_cells` plans the locals closures share.
+##
+## 1. **Candidates.** A local of the root sub-body, a parameter too but
+##    not a capture, every `Ref` of whose storage is local
+##    (`REF_LOCAL`) there, in a root with no suspension point,
+##    however many. A parameter's value moves into its slot at entry.
+## 2. **Origins.** Per value and local, the candidates it may point into,
+##    as the checker solves them (`hd_check/src/dep_results.rs`) but over
+##    this body, where the inliner binds parameters to locals: a `Ref`
+##    points where its place lies, a read of a reference holds what its
+##    place holds, a `Store` adds to what its place's locals hold (an
+##    element's is whatever holds its list, as for a `ListPush` or
+##    `MapSet`; through a pointer, only the locals whose type may hold a
+##    reference, `note_inert`), a
+##    `Break` to its target, and any other value that may hold a reference
+##    (`OwnCx.holds_ref`) or a suspension, which holds what its call's
+##    arguments held (`ref.dep.suspension`, `OwnCx.holds_suspension`),
+##    takes its operands' and its blocks'. A call result takes an
+##    argument `&place`'s only when the checker's call-loan rows link the
+##    two (`Body.loan_slots`, `ref.dep.call`), and else what the place
+##    holds (`unlent_arg`). A read
+##    through a reference may become a borrow, which lives on what it
+##    reads, so its uses keep those locals alive too (`dep`).
+## 3. **Escapes.** A candidate keeps its cell when a value with its origin
+##    is stored where no local of the body holds it, returned (a default
+##    argument's body returns its value), awaited,
+##    captured, read by a cleanup suite (which runs after a jump dropped
+##    what it leaves), or consumed by an instruction other than a call
+##    whose value holds no reference.
+##
+## Their `Ref`s get `REF_FRAME`, and move never takes their count.
+##
+## 4. **Cell locals.** In every sub-body, a local that keeps its cell (a closure captures it,
+##    or a candidate escapes) is tracked the same way, after the frame
+##    candidates: the uses of what points into it are its accesses too, so
+##    its drop follows them, as a frame local's does. A reference into
+##    what a cell holds (an element of a list in it) takes no count of the
+##    cell, so the local's own count keeps the cell alive until then.
+## 5. **Roots.** A counted local a place dereferences (`[*$p .items]`) or
+##    takes an element of (`[$xs [%i]]`), or whose value, or a part of it
+##    held in place (`[$h .p]`), a coercion or a call lends as a local
+##    reference (`ref.convert.lend`, `OwnCx.lends`), is tracked the
+##    same way (`ref.box.root`), a captured one too (`fn.capture.cell`:
+##    a read of it copies, the copy drops after the call that lends it,
+##    and no `Ref` makes it a cell local of rule 4), in a body with no
+##    frame candidate too: what a
+##    reference or a borrowed read through it points into holds no count
+##    of its object or buffer, so the uses of what may point there are the
+##    local's uses too, and its drop or a move of it waits for them (the
+##    move pass reads them through `roots`). A value such a coercion
+##    lends stays undropped until the reference's last use (insertion,
+##    rule 2).
+## 6. **Frame cells** (`plan_cells`). A local a closure of the root
+##    shares, whose closure never leaves the frame, could live in a frame
+##    slot: the closure value points into it, and rule 3's escapes apply,
+##    with a call that may keep its argument, a compiler-supplied call,
+##    another closure's capture, a slot of a collection, and a local
+##    declared outside the loop round that declares the cell (each round
+##    reuses the slot) added. Its captures become
+##    `CaptureMode.Frame`, and every use of what may point into it is
+##    its use, so insertion drops it after the closure's last use.
+## 7. **Raw uses** (`UseKind.DropOnly`). A use that reaches a local
+##    only through raw addresses (a `usize` or a `Ptr` computed from an
+##    address read out of it, then `load_u32`, `copy`, `[ptr %p]`) holds
+##    no loan of it: the memory such an address names moves with the
+##    local's value. It delays the local's drop (insertion counts it) but
+##    never makes a read of the local a copy (the move and derivation
+##    passes skip it). A local moved out before such a use has no drop,
+##    and one still owned there drops after it. A call that views a
+##    value's memory as an address (`CallMemory.Derive`:
+##    `string_bytes(text)`) makes the same raw uses of what it views: of
+##    a local it reads, and of a value no local holds (a call's result, a
+##    temporary's field, `viewed_values`), whose drop insertion places
+##    after them too. This is Go's `runtime.KeepAlive`, which the passes
+##    apply, so no lowering or std function has to; the verifier checks
+##    it on its own analysis (`pkg.tir.owned.raw_owners`).
+## 8. **Frame environments** (#2918, `plan_cells`). A closure of the
+##    root that makes a function object, whose value never leaves the
+##    frame by rule 6's escapes and that no aggregate holds (a release
+##    through an aggregate finds the count by the block that holds the
+##    address, and a thread's stack is a block), keeps its environment in a slot of the
+##    frame (`S_FRAME_ENV`): a zero count word, then its captures
+##    with no count. Each local it copies is planned as a frame cell is,
+##    so a call that may keep the value (the callee's summary keeps that
+##    parameter: it stores, returns, captures or suspends with it) lets it
+##    escape, and every use of what may point into the closure is that
+##    local's use, so its drop, or a move of it, follows the closure's
+##    last use. The environment's slot is the closure's, so a holder must
+##    not outlive the closure's loop round. Only insertion's run decides
+##    (`Query.Insertion`); the move pass moves no capture of such a closure, and
+##    the count packets state no copy of its captures. This is Swift's
+##    `partial_apply [on_stack]` of a non-escaping closure
+##    (`ClosureLifetimeFixup`), whose context borrows its captures and is
+##    freed by `dealloc_stack` after the last use; hd decides it from the
+##    value's uses and the callee summaries, not from a `@noescape` type.
 ##
 ## Cost: the solver's, once each for the frame and cell locals, the roots
 ## and the remaining cells.
@@ -355,7 +448,8 @@ fn extra_cell_uses(
     origin_uses(b, cx, &mut t, targets, &[], &mut found)
     report(&found, &locals, uses)
 
-# How many values one run of `viewed_values` follows, as the Rust pass.
+# How many values one run of `viewed_values` follows: what one word of a
+# candidate set holds.
 let VIEWED: usize = 64
 
 ## Rule 7 for a value no local holds: each value whose own memory a call

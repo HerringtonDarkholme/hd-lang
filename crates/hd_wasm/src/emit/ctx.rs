@@ -454,10 +454,10 @@ impl Em<'_, '_, '_> {
         self.f.helper(Helper::CtxNew);
         self.f.set(c);
         let copy = self.operation_count(i, Tag::Retain, Part::Row);
-        // ruled out: own::context states the constructed context's provider copies.
+        // ruled out: pkg.own.counts states the constructed context's provider copies.
         assert!(
             keys.is_empty() || copy.is_some(),
-            "own::context must state Retain/Row when concrete context keys are copied"
+            "pkg.own.counts must state Retain/Row when concrete context keys are copied"
         );
         if let Some(copy) = copy {
             for (j, (key, ([d, v], take))) in keys.iter().zip(provs).enumerate() {
@@ -470,7 +470,7 @@ impl Em<'_, '_, '_> {
         for (pair, j) in pairs.as_chunks::<2>().0.iter().zip(0u32..) {
             if !used[j as usize] && self.take(pair[1]) {
                 let end = self.operation_count(i, Tag::Release, Part::Operand(j));
-                // ruled out: own::context states each direct entry's conditional end.
+                // ruled out: pkg.own.counts states each direct entry's conditional end.
                 assert!(
                     end.is_some(),
                     "a shadowed direct provider must state its release"

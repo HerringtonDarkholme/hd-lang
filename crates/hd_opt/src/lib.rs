@@ -17,7 +17,6 @@ pub mod known_ctor;
 pub mod known_variant;
 pub mod passes;
 pub mod prove;
-pub mod select;
 pub mod simd_reference;
 pub mod sroa;
 pub mod static_data;

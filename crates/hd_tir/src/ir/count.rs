@@ -115,41 +115,6 @@ pub fn boundary(b: &Body, i: usize) -> bool {
     Info::read(b, i).is_some_and(|c| c.at != At::Value)
 }
 
-#[must_use]
-pub fn find(b: &Body, tag: Tag, target: u32, at: At, part: Part) -> Option<Info> {
-    b.tags.iter().enumerate().find_map(|(i, &t)| {
-        (t == tag && b.data[i][0] == target)
-            .then(|| Info::read(b, i))
-            .flatten()
-            .filter(|c| c.at == at && c.part == part)
-    })
-}
-
-/// A record in the adjacent operation bundle for `target`. Checking the
-/// preceding record suffices: the verifier also checks that record's link.
-#[must_use]
-pub fn adjacent(b: &Body, topo: &Topology, target: u32, statement: u32) -> bool {
-    let t = target as usize;
-    let i = statement as usize;
-    if t >= b.len()
-        || i >= b.len()
-        || topo.blk[t] == NONE
-        || topo.blk[t] != topo.blk[i]
-        || topo.pos[t] >= topo.pos[i]
-    {
-        return false;
-    }
-    let previous = b.record(b.data[topo.blk[i] as usize][0])[(topo.pos[i] - 1) as usize];
-    previous == target
-        || (b.data[previous as usize][0] == target
-            && Info::read(b, previous as usize).is_some_and(|c| {
-                c.at == At::Operation
-                    || (c.at == At::Value
-                        && c.part == Part::Result
-                        && b.tags[previous as usize] == Tag::Retain)
-            }))
-}
-
 /// Reads one action from the adjacent count bundle, without scanning a body.
 #[must_use]
 pub fn following(b: &Body, topo: &Topology, target: u32, tag: Tag) -> Option<Info> {

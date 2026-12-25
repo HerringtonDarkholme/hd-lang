@@ -285,7 +285,7 @@ fn stack_restore(f: &Func, k: usize) -> Option<u8> {
 }
 
 /// What a marked call of the function itself computes on its way out,
-/// when that only adds to its result (`hd_tir::own::tail`, rule 5).
+/// when that only adds to its result (`pkg.own.tail`, rule 5).
 #[derive(Default)]
 struct Way {
     /// The code that computes, at the call, the sum of what its way out

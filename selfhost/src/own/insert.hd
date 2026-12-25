@@ -1,13 +1,47 @@
 ## Insertion: each owned value and local gets its `Drop` after its last
 ## use, each consumer of a shared value its own copy, and each jump the
-## drops it needs. A port of `hd_tir::own::insert`, whose module doc states
-## the rules.
+## drops it needs.
 ##
-## Where Rust marks the chain of blocks around each value, this finds a
-## home by the block tree's intervals (`pkg.tir.nest`), as LLVM's
+## A home is found by the block tree's intervals (`pkg.tir.nest`), as LLVM's
 ## `findNearestCommonDominator` over numbered dominator trees: the uses
 ## under a value are one interval of preorder numbers, so its home is the
 ## first block around it that covers the interval.
+##
+## 1. **Modes.** Each read keeps its mark (invariant 26); a read through
+##    a pointer (`[ptr %p]`) is a `move`: it takes the heap's count. A
+##    `move` that owns nothing to move, of a value copied as bits or one
+##    no use takes, reads as a `copy`.
+## 2. **Temporaries.** An owned value whose one use consumes it, as a
+##    statement of the value's own block (or as that block's tail, which
+##    the block's owner takes), is consumed there and gets no `Drop`. Any
+##    other consumer gets a `Read copy` of the value just before it, which
+##    it consumes instead, so a consumed value always has exactly one use;
+##    the value then gets a `Drop` after the statement of its **home**
+##    block that holds its last use. A coercion that lends a counted
+##    reference as a local one (`OwnCx.lends`) consumes nothing, and
+##    its uses are uses of the value it lends. The drops after one statement run
+##    youngest first, so a binding made from a value (a payload's) is
+##    dropped before that value. The home is the innermost block
+##    around the value that holds every use: its own block, or for a value
+##    a match decision makes and an arm reads, the block of the `Match`.
+## 3. **Locals.** An owned local gets a `Drop` after the statement of the
+##    innermost block holding all its accesses that holds the last one
+##    (the emitter's old rule, §23.20). A frame local's accesses include
+##    every use of a value or a local that may point into it (`frame`),
+##    and a local's accesses each store or reference through a read of
+##    its place. Parameters and captures live in their sub-body's root
+##    block. Every owned local is in its sub-body's exit
+##    set.
+## 4. **Jumps.** A `Break`, `Continue` or `ToArm` gets a `Drop` before it
+##    of each value and local whose home it leaves while it may still hold
+##    a count; a `Return` of each such value (the exit set drops the
+##    locals).
+##
+## Why it is sound: on every path an owned value is consumed by its one
+## use or dropped once, after its last use or before a jump that leaves
+## its home; a local is dropped after its last access, before a jump that
+## leaves its block, or at the exit, where a place already dropped holds
+## zeros and drops as nothing.
 ##
 ## Cost: linear in the operands, plus for each value and local the blocks
 ## up to its home and a binary search, and for each jump the drops it

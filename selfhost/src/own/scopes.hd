@@ -1,12 +1,11 @@
-## Cleanup scopes and cancel exits lowered to blocks: a port of
-## `hd_tir::own::scopes`. A `Scope` with suites becomes a plain wrapper.
-## Its body's end runs a copy of each suite registered so far, last in,
-## first out; each way out breaks to a chain shared per (target,
-## registered count), a labelled block whose end runs the suites and takes
-## the jump, as rustc's drop tree shares a drop chain per target. A
-## `Defer` registers its suite where it stands, so no flag is needed; a
-## suite no `Defer` names runs on every way out. Each suspension point
-## gets its cancel block (`Body.cancel`): the suites around it, then a
+## Cleanup scopes and cancel exits lowered to blocks. A `Scope` with suites
+## becomes a plain wrapper. Its body's end runs a copy of each suite
+## registered so far, last in, first out; each way out breaks to a chain
+## shared per (target, registered count), a labelled block whose end runs
+## the suites and takes the jump, as rustc's drop tree shares a drop chain
+## per target. A `Defer` registers its suite where it stands, so no flag is
+## needed; a suite no `Defer` names runs on every way out. Each suspension
+## point gets its cancel block (`Body.cancel`): the suites around it, then a
 ## cancelled `Return`. A shielded point in a waiting suite's copy gets the
 ## scope's cancel exit.
 ##

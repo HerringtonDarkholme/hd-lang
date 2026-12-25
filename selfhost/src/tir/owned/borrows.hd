@@ -1,8 +1,7 @@
-## No write to a place while a `borrow` value of it is live (`borrow_spans`
-## of `hd_tir::ir::owned`): no `Store`, `Drop`, emptying move or mutable
-## `Ref` of storage a live borrow reads, no call that may write behind a
-## reference parameter it was read through, and no suspension point while
-## other code may change what it reads.
+## No write to a place while a `borrow` value of it is live: no `Store`,
+## `Drop`, emptying move or mutable `Ref` of storage a live borrow reads, no
+## call that may write behind a reference parameter it was read through, and
+## no suspension point while other code may change what it reads.
 ##
 ## A borrow is live where a path goes on to a use of it, as in rustc's NLL:
 ## a backward walk with a bit a borrow. A use of a value uses every borrow

@@ -214,7 +214,7 @@ fn compute_params(input: &Input<'_>, b: &hd_tir::ir::Body) -> Option<Arc<[Option
         let fields = p.proj.iter().all(|s| matches!(s, Proj::Field(_)));
         let kept = match (tag, counted.get(&l.idx())) {
             (Tag::Read, None) => fields,
-            // Its drops, whole or of fields (`hd_tir::own::elaborate`),
+            // Its drops, whole or of fields (`pkg.own.elaborate`),
             // release from the address.
             (Tag::Drop, Some(_)) => fields,
             // A move out of a counted one is skipped by its drop: a whole
@@ -923,7 +923,7 @@ impl Em<'_, '_, '_> {
                 (super::value::Src::Ref(r), self.take_from(r, root))
             }
             // A returned value took its count before the exit set
-            // (`hd_tir::own::elaborate`).
+            // (`pkg.own.elaborate`).
             Some(borrowed) => (super::value::Src::Ref(r), !borrowed && self.take(r)),
         };
         self.store_src(HEAP, base, 0, &mem.leaves, &src)?;
@@ -1368,7 +1368,7 @@ impl Em<'_, '_, '_> {
             return Ok(true);
         }
         // Released from its address by the type's object glue, one helper
-        // per layout, in place; its flags guard this (`hd_tir::own::elaborate`).
+        // per layout, in place; its flags guard this (`pkg.own.elaborate`).
         address(&mut self.f, at, off);
         self.f.helper(crate::rt::Helper::DropParts {
             leaves: mem.leaves.clone(),

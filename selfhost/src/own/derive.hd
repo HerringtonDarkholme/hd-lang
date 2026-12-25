@@ -1,6 +1,5 @@
 ## Which reads borrow: the one place each count is decided
-## (`docs/compiler/ownership.md#ownership-per-instance`). A port of
-## `hd_tir::own::derive`.
+## (`docs/compiler/ownership.md#ownership-per-instance`).
 ##
 ## A read borrows when its value only lends and nothing changes its source
 ## while it lives. One backward walk finds what each live read crosses. A

@@ -10,7 +10,7 @@
 //! (`Run::instance_owned_key`). Checked and debug
 //! builds, and any build that asks
 //! (`Packages::verify_own`), verify the result
-//! (`hd_tir::ir::verify_owned`). [`Env`] answers the passes' own
+//! (`pkg.tir.owned.verify`). [`Env`] answers the passes' own
 //! questions from signatures and layouts, and remembers each answer for
 //! the run. Three steps read other bodies, so a body's owned form depends
 //! on its callees' bodies too: the folds and the inliner that run before
@@ -2364,8 +2364,6 @@ impl Env<'_> {
     /// returns the body's summary and its parameter fields.
     pub(super) fn own_passes(&self, mut body: Body, summarize: bool) -> StageResult<Passed> {
         self.prepare_owning(&mut body);
-        #[cfg(all(feature = "testing", not(target_arch = "wasm32")))]
-        test_hooks::metadata::verify_checked_variants(&self.run.armed, self, &body);
         let returns = summarize
             .then(|| hd_tir::own::returned_param(&body))
             .flatten();
@@ -4532,7 +4530,7 @@ impl Env<'_> {
     /// Marks `body`, about to be owned as instance `(body.item, args)`, an
     /// instance body (`hd_tir::ir::Body::instance`), which holds no
     /// generic form (invariant 24, checked with the passes' output by
-    /// `hd_tir::ir::verify_owned`): a generic item's at its type arguments, a non-generic item's own
+    /// `pkg.tir.owned.verify`): a generic item's at its type arguments, a non-generic item's own
     /// body with no copy. A generic item's own body keeps its template mark.
     /// A facts body that names none of its owner's type parameters is
     /// not one: a generic function's facts body builds its decorators'

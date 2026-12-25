@@ -157,7 +157,7 @@ The lowering of each TIR form to linear-memory Wasm is
 with the layouts and the runtime in crates/hd_wasm/DESIGN.md §23.
 
 **Cleanup scopes** are lowered in TIR before the backend sees them, by
-the first ownership pass (`hd_tir/src/own/scopes.rs`). A `Scope` with
+the first ownership pass (`selfhost/src/own/scopes.hd`). A `Scope` with
 suites becomes a plain wrapper: its body's end runs a copy of each suite
 registered so far, last in, first out, and each way out of it (`Break`,
 `Continue`, `Return`, a failing `?` leaf) breaks to a chain shared per

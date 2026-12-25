@@ -212,7 +212,7 @@ fn analyze(
     }
     let subject = b.data[head as usize][0];
     // A Match keeps a temporary that owns a borrowed scrutinee alive
-    // through its decision (own::insert::decides). A scalar map has no
+    // through its decision (pkg.own.insert.decides). A scalar map has no
     // such region. Keep the original decision if removing its boundary
     // could separate a projected read from its owner, including reads
     // of intermediate columns that would move into the parent.

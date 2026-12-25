@@ -279,7 +279,7 @@ impl Em<'_, '_, '_> {
         let m = self.cell_mem(l)?;
         // Its address says it is made and not yet released: an exit after
         // the slot's own end finds it cleared. Its whole flag guards this
-        // in TIR (`hd_tir::own::elaborate`).
+        // in TIR (`pkg.own.elaborate`).
         self.f.get(c);
         self.f.addr_nonzero();
         self.f.op(I::If(BlockType::Empty));
@@ -811,7 +811,7 @@ impl Em<'_, '_, '_> {
         }
         // A moved capture leaves its local empty, as a move read does.
         // ruled out: a dropless moved capture here. Inline closure moves
-        // donate counted Copy captures (own::moves, rule 5);
+        // donate counted Copy captures (pkg.own.moves, rule 5);
         // non-Copy captures use cells and crossing closures use Fn values.
         for ((l, _), _) in caps.iter().zip(moved).filter(|(_, mv)| **mv) {
             for x in self.local(l.raw())? {

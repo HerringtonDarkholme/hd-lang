@@ -3030,7 +3030,7 @@ impl Em<'_, '_, '_> {
                     self.slot(i)?;
                 }
                 self.open(Ctl::Plain);
-                // A cleanup suite (`own::scopes`). One that holds a bang
+                // A cleanup suite (`pkg.own.scopes`). One that holds a bang
                 // call runs under the driver
                 // (flow.using.async.not-forbidden), its points shielded
                 // (flow.using.async.cancel.shielded), though its calls may
@@ -3560,7 +3560,7 @@ impl Em<'_, '_, '_> {
         }
         // ruled out: a per-component retain for a spread. Function inputs
         // that Copy borrow; an owning spread transfers native components
-        // and own::arguments states its borrowed count-carrier release.
+        // and pkg.own.counts states its borrowed count-carrier release.
         // Direct/default calls already have one argument per parameter.
         let mut given = 0;
         for r in args {
@@ -4069,7 +4069,7 @@ impl Em<'_, '_, '_> {
         }
         if a != NONE && !self.results.is_empty() {
             // The value moves out at its only use, or took its count for
-            // the caller before the exit set (`hd_tir::own::elaborate`).
+            // the caller before the exit set (`pkg.own.elaborate`).
             let moved = !borrowed && self.take(a);
             self.push(a)?;
             for l in self.ret.clone().iter().rev() {
@@ -5213,7 +5213,7 @@ impl Em<'_, '_, '_> {
         self.store(i)
     }
 
-    /// Pushes scalar `select(c, x, y)` of type `ty` (`hd_opt::select`):
+    /// Pushes scalar `select(c, x, y)` of type `ty` (`pkg.opt.select`):
     /// `c` itself, zero-extended, where `x` and `y` are an integer's 1
     /// and 0 (`InstCombine`'s `select c, 1, 0` to `zext c`), `c == 0` where
     /// they are 0 and 1, else Wasm's `select`, a conditional move.

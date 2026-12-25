@@ -1,6 +1,5 @@
 ## The exit set and drop elaboration as statements, after the passes'
-## verifier, as rustc elaborates drops after borrow checking: a port of
-## `hd_tir::own::elaborate`.
+## verifier, as rustc elaborates drops after borrow checking.
 ##
 ## Each release of a place goes under the drop flags
 ## ([`pkg.own.drop_flags`]) its drops read: the place's own flag guards it
