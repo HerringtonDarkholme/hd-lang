@@ -398,9 +398,13 @@ fn uncached_images() -> Option<&'static Path> {
             let since = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos());
             let name = format!("hd-stages-{}-{since}", std::process::id());
             let dir = std::env::temp_dir().join(name);
-            let mut make = std::fs::DirBuilder::new();
+            let make = std::fs::DirBuilder::new();
             #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+            let make = {
+                let mut make = make;
+                std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+                make
+            };
             // Fails when something is there already.
             make.create(&dir).ok().map(|()| dir)
         })
