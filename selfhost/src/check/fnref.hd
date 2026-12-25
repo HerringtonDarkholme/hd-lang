@@ -164,6 +164,15 @@ struct MemberFn:
     vars: List[u32]
     receiver: bool
 
+## Whether `def` registers test cases, so that only a registration in test
+## position calls it (`Ck::is_registration_fn`, `module.testing.direct-call`);
+## `it` is an intrinsic.
+pub fn registers(ck: &Ck, def: u32) -> bool:
+    (
+        ck.names.module_of(def) == "std.testing"
+        && ["it_each", "it_prop", "it_prop_with"].contains(&ck.names.paths.segment(def))
+    )
+
 fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]:
     let .Some(item) = ck.m.u.item(c.def) else:
         return .Err("callee")
@@ -178,6 +187,8 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         return .Err("value of an attributed function")
     if ck.names.module_of(c.def) == "std.meta":
         return .Err("value of a structure's handle")
+    if registers(ck, c.def):
+        return .Err("value of a test registration")
     match call.intrinsic:
         .Some(k) if !ck.plain_intrinsic(c.def, ck.names.text(k)) =>
             return .Err("value of an intrinsic")
@@ -196,6 +207,7 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     sig := FnSig { ...declared.clone(), ret }
     owed := ck.owed.len()
     vars := ck.fresh_vars(&sig.generics, c.def, &c.written)?
+    ck.owed_by_call(owed)
     if c.owner != NONE:
         for k in owed..ck.owed.len():
             let (t, of) = ck.owed[k]
@@ -263,7 +275,8 @@ fn unbound(ck: &mut Ck, c: Member, want: u32?, n: usize) -> Result[Value, Declin
     targs.extend(c.owner_args.clone())
     targs.extend(f.vars)
     a := ck.b.record(&[c.def])
-    list := ck.names.pool.list(&targs)
+    solved := [for t in &targs => ck.infer.resolve(&mut ck.names.pool, *t)]
+    list := ck.names.pool.list(&solved)
     b := ck.b.record(&[list])
     .Ok((ck.b.emit(ITEM_REF, a, b, f.ty, ck.syn(n)), f.ty))
 
@@ -349,7 +362,7 @@ tests:
             ("fn f[T < Make](x: T) -> i32:\n    Make.read(x)\n", "taken"),
             ("fn f[T < Make]() -> fn(T) -> i32:\n    T::read\n", "taken"),
             (
-                "fn f[T < Make + Other]() -> T:\n    T.make()\n",
+                "fn f[T < Make & Other]() -> T:\n    T.make()\n",
                 "method of a parameter no bound declares",
             ),
         ]:

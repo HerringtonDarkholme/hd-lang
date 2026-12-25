@@ -789,6 +789,11 @@ tests:
                     "capture of a parameter's value",
                 ),
                 (
+                    "fn.trait.read-only.through",
+                    "pub fn run[F < Fn() -> i32](g: F) -> i32:\n    g()\n\nfn f(u: &mut User) -> i32:\n    run(fn() -> i32:\n        u.age = 2\n        1\n    )\n",
+                    "closure that changes a capture for an `Fn` bound",
+                ),
+                (
                     "ref.generic.static.capture.scoped",
                     "pub fn run[F < Fn() -> i32](g: F) -> i32:\n    g()\n\nfn f[T](x: T) -> i32:\n    run(fn() -> i32:\n        _ := &x\n        1\n    )\n",
                     "taken",

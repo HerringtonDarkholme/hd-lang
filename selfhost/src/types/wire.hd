@@ -19,6 +19,7 @@ use pkg.types.pool.{
     CHAR,
     ConstValue,
     EMPTY_LIST,
+    EMPTY_ROW,
     F32,
     F64,
     NEVER,
@@ -636,6 +637,35 @@ impl TableWriter:
             w.len(r.end - r.start)
             for k in r.start..r.end:
                 w.u32(self.ty_words[k])
+
+## What a checked body has beside its TIR, on its own: the tables, the row
+## `row`, then each of `taken`, a statement, a trait and an implementation of
+## it or `NONE` (`hd_types::wire::read_beside`). With neither it is empty.
+## Cost: one visit of each part of the row's keys and of each implementation.
+pub fn write_beside(
+    row: u32,
+    taken: &List[(u32, u32, u32)],
+    pool: &Pool,
+    paths: &Paths,
+) -> List[u8]?:
+    let mut w = writer()
+    if row == EMPTY_ROW && taken.is_empty():
+        return .Some(w.bytes)
+    let mut t = table_writer()
+    at := t.row_id(pool, paths, row)?
+    uses := [for (stmt, trait_, impl_) in taken => (
+        stmt,
+        t.def(paths, trait_),
+        if impl_ == NONE: NONE else: t.def(paths, impl_)
+    )]
+    t.write(paths, &mut w)
+    w.u32(at)
+    w.len(uses.len())
+    for (stmt, trait_, impl_) in &uses:
+        w.u32(stmt)
+        w.u32(trait_)
+        w.u32(impl_)
+    .Some(w.bytes)
 
 ## A blob's rows re-interned into this run (`Tables`): each path, symbol
 ## and row's item, and each row's wire tag.

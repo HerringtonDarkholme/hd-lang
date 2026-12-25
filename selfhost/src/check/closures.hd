@@ -89,6 +89,26 @@ pub fn note_use(ck: &mut Ck, l: u32, flags: u16) -> u16:
     out := flags | L_CAPTURED
     if flags & L_MUTATED != 0: (out & ~L_MUTATED) | L_CAPTURED_ASSIGNED else: out
 
+## Notes a store through the reference `r`: where it reads a local `&mut`
+## reference, each open closure that captures the local changes a capture
+## (`Ck::note_ref_write`, `fn.trait.read-only.through`).
+pub fn note_store_through(ck: &mut Ck, r: u32) -> void:
+    let v = r
+    while !is_const(v) && ck.b.body.tags[usize(v)] == COERCE:
+        v = ck.b.body.a[usize(v)]
+    if is_const(v) || ck.b.body.tags[usize(v)] != READ:
+        return
+    at := ck.b.body.a[usize(v)]
+    if at & BARE_LOCAL == 0:
+        return
+    l := at & ~BARE_LOCAL
+    t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
+    let .Ref(_, true, false) = ck.names.pool.get(t) else:
+        return
+    for k in 0..ck.subs.len():
+        if l < ck.subs[k].base:
+            ck.subs[k].writes = true
+
 ## The closure expression at `n` (`Ck::closure`). It has a type of its own
 ## unless a function type is expected (`fn.closure.own-type`).
 pub fn closure(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
