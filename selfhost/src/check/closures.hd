@@ -465,8 +465,8 @@ pub fn closure_value(
     sig := signature(ck, &types, (result, given), suspends, rest, &wanted, n)?
     if recurs && !circular:
         # What its body read of its type is its type but for the row.
-        read := ck.zonk(ck.b.body.local_ty[usize(own)])?
-        if with_row(ck, read, given) != ck.zonk(sig)?:
+        read := ck.normal(ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(own)]))
+        if with_row(ck, read, given) != ck.normal(ck.infer.resolve(&mut ck.names.pool, sig)):
             return .Err("ruled out: recursive closure whose type its body changed (checked before)")
     if captured:
         # The name is a shared cell made before the closure, and set after

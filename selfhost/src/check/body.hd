@@ -252,7 +252,7 @@ use pkg.resolve.diag.Diags
 use pkg.check.pipe.{pipe, suspending_step}
 use pkg.check.index.through_index
 use pkg.check.intrinsic.{has_form, lowered as form_call}
-use pkg.check.iterate.{for_loop, loop_site, range_expr, while_loop}
+use pkg.check.iterate.{for_loop, late_bounds, loop_site, range_expr, while_loop}
 use pkg.check.operate.{Side, built_in, no_operator, operation, read_operand, sign, with_left}
 use pkg.check.decide.{Arm, Ask, Part, Pattern, Twin, What, decision}
 use pkg.check.guards.GuardView
@@ -313,6 +313,7 @@ use pkg.check.methods.{ambiguous, sole_trait, opaque_may, family_method, too_dee
 use pkg.check.moves.mark_reads
 use pkg.check.literals.{SUFFIX, literal_call, unmarked}
 use pkg.check.localfn.{
+    OpenUse,
     Form,
     LateCaptures,
     LocalDefault,
@@ -325,6 +326,8 @@ use pkg.check.localfn.{
     settle_instances,
 }
 use pkg.check.needs.{
+    Awaited,
+    awaited_keys,
     DECLARED,
     Frame,
     INFERRED,
@@ -1874,6 +1877,11 @@ pub struct Ck:
     pub lifetime_scope: (Map[string, u16], Scoped[NameEntry])? = .None
     # The literal that its literal function is being called with.
     pub lit_arg: usize? = .None
+    ## The bounds of ranges whose type was not known there, each with its node.
+    pub ranged: List[(u32, usize)] = []
+    # The uses of a generic local function in its own body before its result is
+    # known.
+    pub open_uses: Map[u32, List[OpenUse]] = {}
     # The generic local functions, by the locals of their names.
     pub templates: Map[u32, Template] = {}
     # The uses of generic local functions in the closures of their own bodies,
@@ -1902,6 +1910,8 @@ pub struct Ck:
     # The open type that is expected where the values of each variable of
     # [`Ck.joins`] go, which the body's bounds may solve before they join.
     pub awaited: Map[u32, u32] = {}
+    ## The keys whose type arguments a later use tells.
+    pub asked_keys: List[Awaited] = []
     # The variables whose values were reported to have no common type.
     pub unjoined: Set[u32] = Set::new()
     # Each `?` that returns to an inferred result: that result, whether the
@@ -4956,6 +4966,9 @@ impl Ck:
             into_form(self, base, want, n)
         let (c, recv, of) = found?
         if c.def == NONE:
+            if self.shallow(of) == NEVER:
+                alone(self, args)?
+                return .Ok((recv, of))
             return call_value(self, (recv, of), args, n)
         self.call_member(&c, .Some(recv), args, n, want)
 
@@ -5008,6 +5021,12 @@ impl Ck:
         found := peeked.unwrap_or(op.map(fn(v): v._1).unwrap_or(POISON))
         if spoiled(self, found):
             let (v, t) = error_value(self, base)
+            return .Ok((Member { def: NONE, written: [] }, v, t))
+        if self.shallow(found) == NEVER:
+            # It ends the body before the call.
+            let (v, t) = match op:
+                .Some(v) => v
+                .None => self.expr(base, .None)?
             return .Ok((Member { def: NONE, written: [] }, v, t))
         self.settle_literal(found)?
         known := self.infer.resolve(&mut self.names.pool, found)
@@ -5076,8 +5095,9 @@ impl Ck:
         let takes = match self.receiver_kind(c.def):
             .Ok(kind) => kind
             .Err(why) =>
-                # A function of the type itself is no method of its value.
-                if why == NO_RECEIVER && c.through.is_none():
+                # It is called through its type or its trait
+                # (`trait.decl.associated-fn`).
+                if why == NO_RECEIVER:
                     return .Err(no_receiver(self, vt, name, n, bound))
                 return .Err(why)
         if !whole:
@@ -5497,6 +5517,9 @@ impl Ck:
         let t = self.infer.resolve(&mut self.names.pool, t0)
         while self.ref_inner(t).is_some():
             (r, t) = self.deref(r, t, self.syn(at._0))
+        # The body ends before the field.
+        if t == NEVER:
+            return .Ok((r, t))
         for f in shared_param(self, t, name):
             return shared_field(self, r, t, &f, false, at._1)
                 .ok_or("ruled out: shared field of no enum (checked before)")
@@ -6693,6 +6716,7 @@ impl Ck:
             name: self.names.text(item.name),
             crossing: crossings_of(self.m.u, sig),
             soft,
+            received: recv.is_some(),
             ret,
             want: hinted(self, want),
         }
@@ -7853,6 +7877,7 @@ impl Ck:
                 self.settle_bounds()
                 self.refuse_open()?
         self.check_ranges()?
+        late_bounds(self)?
         if stops(self):
             self.report_owed()
             unshown_values(self)?
@@ -7864,6 +7889,7 @@ impl Ck:
             ambiguous_calls(self)
         settle_names(self, 0, 0, 0)
         settle_calls(self)
+        awaited_keys(self)?
         if !erring(self):
             untyped(self)
         if stops(self):

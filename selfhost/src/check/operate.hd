@@ -259,7 +259,7 @@ pub fn with_left(ck: &mut Ck, op: u8, left: Side, r: usize, n: usize) -> Result[
     if by_trait(ck, op, left.t)? || (by_ref(op) && is_unknown(ck, left.t)):
         match ck.ref_inner(left.t):
             .Some(inner) if is_equality(op) =>
-                if counted(ck, right.t):
+                if ck.ref_inner(right.t).is_some():
                     reference_equality(ck, op, (left.n, right.n), n)
                     return .Ok(error_value(ck, n))
                 # Where the referent has the comparison, the operand that is no

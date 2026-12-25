@@ -83,9 +83,7 @@ fn names_builtin(ck: &Ck, name: string) -> bool:
 pub fn unknown_in_literal(ck: &mut Ck, name: string, n: usize, at: Span) -> Result[void, Declined]:
     if failed_use(ck, name):
         return .Ok(())
-    match uncertain(ck, name, n, .Value):
-        .Some(why) => return .Err(why)
-        .None => pass
+    # It names a value, so what else has the name is not meant.
     best := misspelt(ck, name, n, .Binding)
     report(ck, "unknown-name", n, "`$name` is not defined${did_you_mean(best)}")
     match best:

@@ -275,7 +275,10 @@ fn meets(ck: &mut Ck, a: u32, b: u32) -> bool:
 pub fn assignable(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[bool, Declined]:
     if ck.shallow(got) == NEVER:
         return .Ok(true)
-    let (from, to) = (stood(ck, got, n), stood(ck, want, n))
+    # A closure goes where its function type does (`fn.closure.type.call`).
+    own := ck.shallow(got)
+    from := stood(ck, ck.names.pool.fn_view(own), n)
+    to := stood(ck, want, n)
     waits := ck.uses.same.len()
     fits := converts(ck, from, to, n)?
     ck.uses.same.truncate(waits)
@@ -304,7 +307,7 @@ fn inserts(ck: &mut Ck, from0: u32, to0: u32) -> Result[bool, Declined]:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.verdict_with_fns
+    use pkg.check.alone.{told, verdict_with_fns}
 
     it("passes a function where its inputs are one tuple of unknown arity"):
         # `fn.type.ctor.inputs`
@@ -315,3 +318,16 @@ tests:
             ("fn t(f: fn(i32) -> i32) -> i32:\n    call(f, (true,))\n", "type-mismatch"),
         ]:
             assert_equal(verdict_with_fns("$head$body"), says, reason=body)
+
+    it("gives a closure to an instantiation that takes its function type"):
+        head := "trait Lg[A]:\n    fn l(&self, a: A) -> i32\n\nstruct P: pass\n\nimpl Lg[fn() -> i32] for P:\n    fn l(&self, a: fn() -> i32) -> i32: 1\n\nimpl Lg[fn() -> string] for P:\n    fn l(&self, a: fn() -> string) -> i32: 1\n\n"
+        for (body, says) in [
+            # `trait.resolve.applies.closure`
+            ("fn f(p: P) -> i32: p.l(fn(): 1)", ""),
+            ("fn f(p: P) -> i32: p.l(fn() -> string: \"a\")", ""),
+            ("fn f(p: P) -> i32:\n    return p.l:\n        1", ""),
+            ("fn f(p: P) -> i32: p.l(fn(): true)", "12 type-mismatch"),
+            ("fn f(p: P) -> i32: p.l(fn(a: i32): 1)", "12 type-mismatch"),
+            ("fn f(p: P) -> i32: p.l(fn(): panic(\"\"))", "12 ambiguous-method"),
+        ]:
+            assert_equal(told([], "${head}$body\n"), says, reason=body)

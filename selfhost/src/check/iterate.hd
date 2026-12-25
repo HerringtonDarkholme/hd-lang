@@ -7,6 +7,7 @@
 ##
 ## Cost: two solves of the loop's goals, two more when the source holds open
 ## literals, and the pattern's match.
+use std.mem.replace
 use pkg.check.report.{
     REPORTED,
     error_value,
@@ -68,15 +69,27 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     match hint:
         .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL => ck.expect_ty(element, h)?
         _ => pass
-    if !takes_range(ck, element):
-        # `expr.range.bound.numeric`
-        return wrong_value(ck, element, "a range's bounds are integers or floats", kids[0])
+    if is_unknown(ck, element):
+        ck.ranged.push((element, kids[0]))
+    else if !takes_range(ck, element):
+        return wrong_bound(ck, element, kids[0])
     if of != names.known.range_from:
         inclusive := ck.src.direct_token(n, DOT_DOT_EQ).is_some()
         values.push(ck.b.const_value(u32(BOOL), if inclusive: 1 else: 0))
     t := ck.applied(of, ck.names.pool.list(&[element]))
     record := ck.b.record(&values)
     .Ok((ck.b.emit(NEW_STRUCT, NONE, record, t, ck.syn(n)), t))
+
+fn wrong_bound(ck: &mut Ck, t: u32, n: usize) -> Result[Value, Declined]:
+    # `expr.range.bound.numeric`
+    wrong_value(ck, t, "a range's bounds are integers or floats", n)
+
+## Checks the bounds whose type was not known at their range.
+pub fn late_bounds(ck: &mut Ck) -> Result[void, Declined]:
+    for (t, n) in replace(&mut ck.ranged, []):
+        if !is_unknown(ck, t) && !takes_range(ck, t):
+            _ := wrong_bound(ck, t, n)?
+    .Ok(())
 
 # Whether a range may have bounds of the type `t`: a number, or a parameter
 # that `Integer` or `Float` bounds.

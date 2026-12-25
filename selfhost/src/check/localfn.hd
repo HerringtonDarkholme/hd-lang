@@ -21,7 +21,7 @@ use pkg.check.goals.UNPROVED
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{Parts, call_with, closure_value, name_type, no_receiver}
 use pkg.check.needs.solve_pending
-use pkg.check.report.{report, shown}
+use pkg.check.report.{above, mismatch, report, shown}
 use pkg.check.unsolved.open_name
 use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.check.soft.{finish, hint_of, hints_of}
@@ -33,6 +33,7 @@ use pkg.resolve.sig.{anonymous_parameter, default_order, final_bare_fn}
 use pkg.resolve.src.is_type
 use pkg.resolve.state.{Lower, Mark}
 use pkg.syntax.kind.{
+    CALL_EXPR,
     BLOCK,
     DEFAULT_VALUE,
     GENERIC_PARAMETER,
@@ -265,6 +266,8 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     let ((r, sig), l) = closure_value(ck, n, .None, &parts)?
     if made(ck, l, r, sig, n):
         leave(ck, scope)
+        for of in ck.templates.get(&l).map(fn(t): t.clone()):
+            hold_uses(ck, l, &of)?
     for k in 0..form.defaults.len():
         let (own, _) = form.defaults[k]
         if own == NONE:
@@ -483,11 +486,7 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
         .None =>
             # In its own body they are its own.
             read := name_type(ck, l, made.ty)
-            of = ck.infer.resolve(&mut ck.names.pool, read)
-            # What its body joins to may name its own type parameters.
-            if ck.names.pool.has_infer(of):
-                ck.m.bounds.open_at = .Some(ck.at)
-                return .Err(UNPROVED)
+            of = open_result(ck, l, ck.infer.resolve(&mut ck.names.pool, read), vars, n)
             match ck.templates.get_mut(&l):
                 .Some(t) => t.used = true
                 .None => pass
@@ -507,6 +506,42 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
     )
     record := ck.b.record(&[0, 0, u32(made.first), ck.names.pool.list(vars)])
     .Ok((ck.b.emit(CLOSURE, made.sub, record, ty, ck.syn(n)), ty))
+
+## A use of a generic local function in its own body before its result is
+## known: the type arguments, the variable that stands for the result there,
+## and the use's node.
+pub struct OpenUse:
+    vars: List[u32]
+    result: u32
+    at: usize
+
+# The type `of` of the generic local function `l` in its own body, for a use at
+# `vars`: its result may name its own type parameters, so where it is still
+# open a variable stands for it at `vars` until the body has ended
+# (`fn.decl.omitted-cycle.resolve`).
+fn open_result(ck: &mut Ck, l: u32, of: u32, vars: &List[u32], n: usize) -> u32:
+    let .Fn(params, ret, row, suspends, inputs, deps) = ck.names.pool.get(of) else:
+        return of
+    if !ck.names.pool.has_infer(ret):
+        return of
+    result := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    ck.open_uses.get_or_insert(l, []).push(OpenUse { vars: vars.clone(), result, at: n })
+    ck.names.pool.intern_ty(&.Fn(params, result, row, suspends, inputs, deps))
+
+# Holds the uses of the generic local function `l` in its own body to its
+# result, now known.
+fn hold_uses(ck: &mut Ck, l: u32, of: &Template) -> Result[void, Declined]:
+    let .Fn(_, ret, _, _, _, _) = ck.names.pool.get(of.ty) else:
+        return .Ok(())
+    for u in ck.open_uses.remove(&l).unwrap_or([]):
+        whole := numbered(ck, of, &u.vars)
+        found := ck.infer.resolve(&mut ck.names.pool, ret)
+        at := ck.names.pool.subst_owner(found, ck.b.body.item, &whole)
+        if ck.infer.unify(&mut ck.names.pool, u.result, at).is_some():
+            around := above(ck)[u.at]
+            called := ck.src.kind(around) == CALL_EXPR && ck.parts(around)[0] == u.at
+            mismatch(ck, at, u.result, if called: around else: u.at)?
+    .Ok(())
 
 ## The name of the generic local function `l` as a value, at the type arguments
 ## `written`.
@@ -952,7 +987,21 @@ tests:
             ),
             (
                 "    fn a[T](x: T):\n        g := fn() -> i32: a(1)\n        if k == 0: 1 else: g()\n    a(k)\n",
-                "cannot-infer-type",
+                "taken",
+            ),
+            # The result names the function's own type parameter
+            # (`fn.decl.omitted-cycle.resolve`).
+            (
+                "    fn a[T](x: T):\n        g := fn() -> string: a(\"\")\n        x\n    a(k)\n",
+                "taken",
+            ),
+            (
+                "    fn a[T](x: T):\n        g := fn() -> string: a(1)\n        x\n    a(k)\n",
+                "type-mismatch",
+            ),
+            (
+                "    fn a[T](x: T):\n        g := fn() -> i32:\n            _ := a(1)\n            1\n        1\n    a(k)\n",
+                "taken",
             ),
             # Its captures are those of its declaration, at each use.
             ("    fn of[T](x: T) -> i32:\n        k\n    of(1) + of(true)\n", "taken"),

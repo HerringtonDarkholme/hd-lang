@@ -151,6 +151,11 @@ impl KeyIndex:
             .None =>
                 if self.all.contains(&want): .Some(want) else: .None
 
+    ## The arguments of `trait_` in each instance of it that a key of the row
+    ## is or has as a supertrait. Cost: a visit to each instance of any trait.
+    pub fn instances(&self, trait_: u32) -> List[u32]:
+        [for (of, args) in self.by_trait.keys() if of == trait_ => args]
+
     ## A key listed for this very trait instance, not one that supplies it
     ## through a supertrait.
     pub fn direct_supplier(&self, pool: &Pool, want: u32) -> u32?:

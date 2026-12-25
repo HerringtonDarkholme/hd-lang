@@ -67,6 +67,8 @@ pub struct Formals:
     pub soft: List[u32?] = []
     ## What a message calls the callee.
     pub name: string
+    ## Whether a receiver gives the first parameter.
+    pub received: bool = false
     ## The type of the result, and what is expected of it.
     pub ret: u32 = VOID
     pub want: u32? = .None
@@ -592,12 +594,34 @@ fn takes_block(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, D
     .Ok(is_callback(ck, formal))
 
 # Whether a trailing block may have the type `formal`: that of a function
-# without parameters (`fn.trailing.form`), or an error's.
+# without parameters (`fn.trailing.form`), or one not known yet.
 fn is_callback(ck: &mut Ck, formal: u32) -> bool:
     t := ck.infer.resolve(&mut ck.names.pool, formal)
     match ck.names.pool.get(t):
         .Fn(params, _, _, _, inputs, _) => inputs != TUPLE && ck.names.pool.list_len(params) == 0
-        _ => t == POISON
+        .Prim(_) => t == POISON
+        .Adt(_, _) => false
+        .Ref(_, _, _) => false
+        _ => true
+
+# Whether `formal` is known to be the type of a function without parameters.
+fn is_known_callback(ck: &mut Ck, formal: u32) -> bool:
+    t := ck.shape(formal)
+    match &t:
+        .Fn(_, _, _, _, _, _) => is_callback(ck, formal)
+        _ => ck.shallow(formal) == POISON
+
+# Reports the trailing block `e` for a parameter that no argument before it
+# made a function without parameters (`fn.trailing.form`), and whether it is
+# one.
+fn stray_block(ck: &mut Ck, f: &Formals, hint: u32, e: usize) -> Result[bool, Declined]:
+    if ck.src.kind(e) != BLOCK || is_known_callback(ck, hint):
+        return .Ok(false)
+    n := ck.src.above(e).last().unwrap_or(e)
+    report(ck, "argument-count", n, takes(f.name, f.types.len() - (if f.received: 1 else: 0)))
+    no_trailing(ck, f.name, n)
+    alone(ck, e)?
+    .Ok(true)
 
 # Whether `e` is `x::name` for a local `x`.
 fn bound_local(ck: &Ck, e: usize) -> bool:
@@ -647,6 +671,8 @@ fn argument(
     match &takes:
         .Some(w) if literal => hint = w.ty
         _ => pass
+    if stray_block(ck, f, hint, e)?:
+        return .Ok((error_value(ck, e)._0, true))
     around := ck.lending
     # A bound method reference keeps its receiver, as a closure keeps what it
     # captures.
@@ -680,8 +706,9 @@ fn argument(
             t = own
         .None => pass
     # A value that never comes leaves the type that it is of to the others.
-    if open_ && ck.shallow(t) == NEVER:
-        ck.opens.nevers.push(formal)
+    if ck.shallow(t) == NEVER:
+        whole := ck.infer.resolve(&mut ck.names.pool, formal)
+        ck.opens.nevers.extend(open_parts(ck, &[whole]))
     # A literal takes the solved type (`types.generic.infer.join.literal`).
     # One that never completes is of every type.
     if open_ && written != LITERAL_EXPR && written != STRING_EXPR && ck.shallow(t) != NEVER:
@@ -1116,3 +1143,46 @@ impl Go[(bool,)] for S:
             line := source.split("\n").count() - 1
             want := if says == "": "" else: "$line $says"
             assert_equal(told(std, source), want, reason=call)
+
+    it("takes `never` for a parameter that only a value that never comes meets"):
+        # `types.lct.never.infer`
+        head := "struct Cell[T]:\n    v: T\n\nfn take[T](c: *mut Cell[T], d: Cell[T]) -> void: pass\n\n"
+        assert_equal(
+            verdict("${head}fn f(d: Cell[i32]) -> void:\n    take(panic(\"\"), d)\n"),
+            "taken",
+        )
+        assert_equal(
+            verdict("${head}fn f() -> void:\n    take(panic(\"\"), panic(\"\"))\n"),
+            "taken",
+        )
+
+    it("gives a trailing block to a parameter that inference made a callback"):
+        head := "struct Cell[T]:\n    v: T\n\nimpl[T] Cell[T]:\n    fn put(&self, t: T) -> void: pass\n    fn other[A](&self, t: A) -> void: pass\n\nfn cell[T]() -> Cell[T]: panic(\"\")\n\nfn run[T](job: T) -> void: pass\n\nfn two[T](a: T, b: T) -> void: pass\n\n"
+        for (body, says) in [
+            # `fn.trailing.form`
+            ("fn f(g: fn() -> i32) -> void:\n    two(g):\n        1", ""),
+            ("fn f() -> void:\n    run::[fn() -> i32]:\n        1", ""),
+            ("fn f(c: Cell[fn() -> i32]) -> void:\n    c.put:\n        1", ""),
+            # `grammar.call.trailing-block.eligible`
+            (
+                "fn f(g: fn(i32) -> i32) -> void:\n    two(g):\n        1",
+                "15 argument-count, 15 trailing-block-ineligible",
+            ),
+            (
+                "fn f() -> void:\n    two(3):\n        1",
+                "15 argument-count, 15 trailing-block-ineligible",
+            ),
+            (
+                "fn f() -> void:\n    run:\n        lost",
+                "15 argument-count, 15 trailing-block-ineligible, 16 unknown-name",
+            ),
+            (
+                "fn f(c: Cell[i32]) -> void:\n    c.other:\n        1",
+                "15 argument-count, 15 trailing-block-ineligible",
+            ),
+            (
+                "fn f() -> void:\n    c := cell()\n    c.put:\n        1",
+                "16 argument-count, 16 trailing-block-ineligible",
+            ),
+        ]:
+            assert_equal(told([], "${head}$body\n"), says, reason=body)
