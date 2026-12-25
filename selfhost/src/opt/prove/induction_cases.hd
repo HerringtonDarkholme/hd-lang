@@ -1,0 +1,538 @@
+## Which loops count up by one, what a read of the counter equals, and what
+## that proves of a remainder. Each case runs with the counter in a local
+## and in a field of a tuple.
+use std.mem.swap
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.cx.Plain
+use pkg.opt.prove.facts.{Counter, Facts, NONNEG, facts}
+use pkg.opt.prove.signs
+use pkg.opt.prove.table.terms
+use pkg.tir.body.{
+    Body,
+    L_ASSIGNED,
+    L_MUTATED,
+    L_PARAM,
+    L_SHORT,
+    Place,
+    Proj,
+    READ_COPY,
+    READ_MOVE,
+    REF_LOCAL,
+    REF_MUT,
+    local_place,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{
+    AND,
+    BREAK,
+    C_IDENTITY,
+    DROP,
+    IF,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    OR,
+    P_ADD,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_NE,
+    P_NOT,
+    P_REM,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+
+let INT: u32 = 2
+let US: u32 = 8
+let BIT: u32 = 11
+# Types this proof only carries.
+let RANGE: u32 = 9100
+let CURSOR: u32 = 9101
+let REF_TY: u32 = 9102
+let RECORD: u32 = 9103
+
+# How a loop differs from `while i < n: x = i; i += 1; x % 17`.
+@derive(Eq)
+enum Change:
+    Same
+    # The test leaves an enclosing scope that ends the iteration.
+    ExitScope
+    # The same, but the scope ends before the step.
+    RejoinBeforeStep
+    # A `&mut` of another place, of the counter, or of its whole tuple.
+    SiblingBorrow
+    FieldBorrow
+    WholeBorrow
+    # The step adds to a read from before the loop.
+    Snapshot
+    # The step stands under an `if`, or in a loop of its own.
+    Conditional
+    Nested
+    # The test is `i <= n`.
+    Inclusive
+    # The counter starts at -1.
+    Negative
+
+struct Loop:
+    at: u32
+    # The test's read of the counter, and its bound.
+    current: u32
+    bound: u32
+    step: u32
+    # The read the step adds to, the read of its copy, and the remainder.
+    snapshot: u32
+    item: u32
+    remainder: u32
+
+fn close_root(mut b: TirBuilder, root: usize) -> Body:
+    block := b.close_block(root, NONE, VOID, 0)
+    b.finish(block, &[], &[22]).unwrap()
+
+fn when(b: &mut TirBuilder, c: u32, block: usize, tail: u32) -> void:
+    arm := b.close_block(block, tail, VOID, 0)
+    arms := b.record(&[arm, NONE])
+    _ := b.emit(IF, c, arms, VOID, 0)
+
+# `width` loops, whose step stands in `depth` scopes.
+fn fixture(field: bool, width: usize, depth: usize, change: Change) -> (Body, List[Loop]):
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    parameter := b.local(INT, 0, L_PARAM, 0)
+    n := b.get(parameter, READ_COPY, INT, 0)
+    zero := b.const_value(INT, if change == .Negative: 0xFFFF_FFFF_FFFF_FFFF else: 0)
+    one := b.const_value(INT, 1)
+    # The counter starts from a field of another tuple.
+    range_words := b.record(&[zero, n])
+    range_value := b.emit(NEW_TUPLE, NONE, range_words, RANGE, 0)
+    range := b.local(RANGE, 0, L_ASSIGNED, 0)
+    b.set(range, range_value, 0)
+    range_read := b.get(range, READ_COPY, RANGE, 0)
+    initial := b.field(range_read, 0, READ_COPY, INT, 0)
+    let mut parts = List::filled(width, initial)
+    parts.push(n)
+    words := b.record(&parts)
+    made := b.emit(NEW_TUPLE, NONE, words, CURSOR, 0)
+    cursor := b.local(CURSOR, 0, L_ASSIGNED | L_MUTATED, 0)
+    b.set(cursor, made, 0)
+    let mut counters: List[u32] = []
+    for _ in 0..width:
+        l := b.local(INT, 0, L_ASSIGNED | L_MUTATED, 0)
+        b.set(l, initial, 0)
+        counters.push(l)
+    if change == .FieldBorrow || change == .SiblingBorrow || change == .WholeBorrow:
+        let mut place = local_place(if change == .SiblingBorrow: parameter else: counters[0])
+        if field:
+            place = local_place(cursor)
+            if change == .FieldBorrow:
+                place.proj.push(.Field(0))
+            if change == .SiblingBorrow:
+                place.proj.push(.Field(u32(width)))
+        at := b.place(&place)
+        _ := b.emit(REF, at, REF_LOCAL | REF_MUT, REF_TY, 0)
+    let mut loops: List[Loop] = []
+    for k in 0..width:
+        let mut place = local_place(counters[k])
+        if field:
+            place = Place { root: .Local(cursor), proj: [.Field(u32(k))] }
+        at := b.place(&place)
+        saved := if change == .Snapshot: b.emit(READ, at, READ_COPY, INT, 0) else: NONE
+        label := b.open_loop()
+        block := b.open_block()
+        wrapped := change == .ExitScope || change == .RejoinBeforeStep
+        let out = label
+        let scope: usize = 0
+        let inner: usize = 0
+        if wrapped:
+            out = b.open_loop()
+            scope = b.open_scope()
+            inner = b.open_block()
+        current := b.emit(READ, at, READ_COPY, INT, 0)
+        c := b.prim(if change == .Inclusive: P_GT else: P_GE, &[current, n], BIT, 0)
+        exit := b.open_block()
+        _ := b.emit(BREAK, out, NONE, NEVER, 0)
+        leave := b.close_block(exit, NONE, NEVER, 0)
+        arms := b.record(&[leave, NONE])
+        _ := b.emit(IF, c, arms, VOID, 0)
+        if change == .RejoinBeforeStep:
+            suite := b.close_block(inner, NONE, VOID, 0)
+            b.body.label_inst[usize(out)] = suite
+            _ := b.close_scope(scope, suite, VOID, 0)
+        let own: u32 = 0
+        let own_block: usize = 0
+        if change == .Nested:
+            own = b.open_loop()
+            own_block = b.open_block()
+        let mut scopes: List[(usize, usize)] = []
+        for _ in 0..depth:
+            from := b.open_scope()
+            scopes.push((from, b.open_block()))
+        conditional := if change == .Conditional: b.open_block() else: 0usize
+        before := if saved == NONE: b.emit(READ, at, READ_COPY, INT, 0) else: saved
+        slot := b.local(INT, 0, L_SHORT | L_ASSIGNED, 0)
+        b.set(slot, before, 0)
+        from_slot := b.get(slot, READ_COPY, INT, 0)
+        # The increment comes out of a scope, as an inlined conversion's.
+        unit := b.open_scope()
+        unit_block := b.open_block()
+        scalar := b.close_block(unit_block, one, INT, 0)
+        step_one := b.close_scope(unit, scalar, INT, 0)
+        sum := b.prim(P_ADD, &[from_slot, step_one], INT, 0)
+        step := b.emit(STORE, at, sum, VOID, 0)
+        copy := b.local(INT, 0, L_ASSIGNED, 0)
+        value := b.get(slot, READ_COPY, INT, 0)
+        b.set(copy, value, 0)
+        item := b.get(copy, READ_COPY, INT, 0)
+        divisor := b.const_value(INT, 17)
+        remainder := b.prim(P_REM, &[item, divisor], INT, 0)
+        if change == .Conditional:
+            when(&mut b, c, conditional, NONE)
+        let tail = NONE
+        while true:
+            let .Some((from, suite)) = scopes.pop() else:
+                break
+            closed := b.close_block(suite, tail, VOID, 0)
+            tail = b.close_scope(from, closed, VOID, 0)
+        if change == .Nested:
+            suite := b.close_block(own_block, tail, VOID, 0)
+            _ := b.close_loop(own, suite, VOID, 0)
+            tail = NONE
+        if change == .ExitScope:
+            suite := b.close_block(inner, tail, VOID, 0)
+            b.body.label_inst[usize(out)] = suite
+            tail = b.close_scope(scope, suite, VOID, 0)
+        body := b.close_block(block, tail, VOID, 0)
+        looping := b.close_loop(label, body, VOID, 0)
+        loops.push(Loop { at: looping, current, bound: n, step, snapshot: before, item, remainder })
+    (close_root(b, root), loops)
+
+fn indexed(b: &mut Body, work: *mut usize) -> Facts:
+    let mut p = facts(b, box(Plain { bits: 32 }), work)
+    p.count()
+    p
+
+# Whether the remainder is proved to divide a nonnegative value.
+fn proved(field: bool, change: Change) -> bool:
+    let (mut b, loops) = fixture(field, 1, 2, change)
+    let mut p = indexed(&mut b, box(0))
+    signs.run(&mut p, true, false)
+    p.b.a[usize(loops[0].remainder)] & NONNEG != 0
+
+# `x0 = 5`, then `n` times `x = prev % 7; x = x % 7`; then `x % 3` and `p %
+# 3` of a parameter. Whether each of the two came out marked, and the work.
+fn chain(n: usize) -> (bool, bool, usize):
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    param := b.local(INT, 0, L_PARAM, 0)
+    let prev = b.local(INT, 0, L_ASSIGNED, 0)
+    five := b.const_value(INT, 5)
+    b.set(prev, five, 0)
+    seven := b.const_value(INT, 7)
+    for _ in 0..n:
+        x := b.local(INT, 0, L_ASSIGNED, 0)
+        for from in [prev, x]:
+            read := b.get(from, READ_COPY, INT, 0)
+            rest := b.prim(P_REM, &[read, seven], INT, 0)
+            b.set(x, rest, 0)
+        prev = x
+    three := b.const_value(INT, 3)
+    last := b.get(prev, READ_COPY, INT, 0)
+    proven := b.prim(P_REM, &[last, three], INT, 0)
+    given := b.get(param, READ_COPY, INT, 0)
+    kept := b.prim(P_REM, &[given, three], INT, 0)
+    let mut body = close_root(b, root)
+    work := box(0usize)
+    let mut p = facts(&mut body, box(Plain { bits: 32 }), work)
+    p.count()
+    signs.run(&mut p, true, false)
+    (p.b.a[usize(proven)] & NONNEG != 0, p.b.a[usize(kept)] & NONNEG != 0, *work)
+
+tests:
+    it("sees one unit induction through copies and scopes"):
+        for field in [false, true]:
+            let (mut b, loops) = fixture(field, 1, 2, .Same)
+            p := indexed(&mut b, box(0))
+            l := &loops[0]
+            ind := p.induction_of(l.at).unwrap()
+            assert_equal(p.b.const_of(ind.initial), .Some((INT, 0u64)))
+            assert_equal(ind.step, l.step)
+            assert_equal(ind.len, p.counters.source(l.bound))
+            assert_equal(p.counters.source(l.item), l.snapshot)
+            # The copy's slot is other storage than the counter.
+            assert(p.counters.place(&p.b, l.item) != .Some(ind.current))
+            for r in [l.current, p.counters.source(l.item)]:
+                assert(p.counters.place(&p.b, r) == .Some(ind.current))
+            is_field := match ind.current:
+                .Field(_, _) => true
+                _ => false
+            assert_equal(is_field, field)
+
+    it("guards a saved index only up to the join its exit leaves to"):
+        for field in [false, true]:
+            let (mut b, loops) = fixture(field, 1, 4, .ExitScope)
+            p := indexed(&mut b, box(0))
+            l := &loops[0]
+            ind := p.induction_of(l.at).unwrap()
+            join := ind.exit_block + 1
+            assert_equal(p.b.tags[usize(join)], SCOPE)
+            assert(!p.guarded_by(&ind, l.current))
+            assert(p.guarded_by(&ind, l.remainder))
+            assert(p.induction_index(&ind, l.item))
+            assert(!p.guarded_by(&ind, join))
+            assert(!p.guarded_by(&ind, l.at))
+
+    it("proves a remainder of the counter nonnegative only when it must be"):
+        for field in [false, true]:
+            assert(proved(field, .Same))
+            assert(proved(field, .ExitScope))
+            for change in &[
+                Change.RejoinBeforeStep,
+                Change.Negative,
+                Change.Inclusive,
+                Change.Snapshot,
+                Change.FieldBorrow,
+            ]:
+                assert(!proved(field, *change))
+
+    it("refuses a counter a borrow reaches or a step can skip or repeat"):
+        for field in [false, true]:
+            for change in &[
+                Change.FieldBorrow,
+                Change.WholeBorrow,
+                Change.Snapshot,
+                Change.Conditional,
+                Change.Nested,
+            ]:
+                let (mut b, loops) = fixture(field, 1, 1, *change)
+                assert(indexed(&mut b, box(0)).induction_of(loops[0].at).is_none())
+            # Another local's borrow does not touch the counter; a tuple's
+            # fields are all given up at once.
+            let (mut b, loops) = fixture(field, 1, 1, .SiblingBorrow)
+            assert_equal(indexed(&mut b, box(0)).induction_of(loops[0].at).is_some(), !field)
+
+    it("counts many counters and answers again without a rescan"):
+        for field in [false, true]:
+            let previous: usize = 0
+            for width in [100usize, 1000]:
+                let (mut b, loops) = fixture(field, width, 20, .Same)
+                work := box(0usize)
+                let mut p = facts(&mut b, box(Plain { bits: 32 }), work)
+                *work = 0
+                p.count()
+                assert(*work <= 12 * p.b.len())
+                built := *work
+                for l in &loops:
+                    for _ in 0..10:
+                        assert(p.induction_of(l.at).is_some())
+                assert(*work - built <= 80 * width)
+                assert(previous == 0 || *work <= 11 * previous)
+                previous = *work
+
+    it("proves a chain of remainders that read themselves in linear work"):
+        let (small_proven, small_kept, small) = chain(200)
+        assert(small_proven && !small_kept)
+        let (large_proven, large_kept, large) = chain(400)
+        assert(large_proven && !large_kept)
+        assert(large <= 2 * small + 64)
+
+    it("follows only scopes and constant arms to the entry test"):
+        for (depth, selected) in [(0usize, 0u64), (12, 1), (120, 2)]:
+            for (op, first, holds) in [
+                (P_LT, false, true),
+                (P_GE, true, true),
+                (P_LE, false, false),
+                (P_GE, false, false),
+            ]:
+                let mut b = builder(1, 0)
+                root := b.open_block()
+                label := b.open_loop()
+                block := b.open_block()
+                let mut scopes: List[(usize, usize)] = []
+                for _ in 0..depth:
+                    from := b.open_scope()
+                    scopes.push((from, b.open_block()))
+                arm_block := if selected != 0: b.open_block() else: 0usize
+                counter := b.local(US, 0, L_PARAM, 0)
+                current := b.get(counter, READ_COPY, US, 0)
+                end := b.const_value(US, 8)
+                c := b.prim(op, &[current, end], BIT, 0)
+                yb := b.open_block()
+                stay := b.close_block(yb, NONE, VOID, 0)
+                nb := b.open_block()
+                _ := b.emit(BREAK, label, NONE, NEVER, 0)
+                leave := b.close_block(nb, NONE, NEVER, 0)
+                sides := b.record(&(if first: [leave, stay] else: [stay, leave]))
+                test := b.emit(IF, c, sides, VOID, 0)
+                if selected != 0:
+                    arm := b.close_block(arm_block, NONE, VOID, 0)
+                    eb := b.open_block()
+                    empty := b.close_block(eb, NONE, VOID, 0)
+                    taken := selected == 1
+                    known := b.const_value(BIT, if taken: 1 else: 0)
+                    arms := b.record(&(if taken: [arm, empty] else: [empty, arm]))
+                    _ := b.emit(IF, known, arms, VOID, 0)
+                while true:
+                    let .Some((from, inner)) = scopes.pop() else:
+                        break
+                    suite := b.close_block(inner, NONE, VOID, 0)
+                    _ := b.close_scope(from, suite, VOID, 0)
+                body := b.close_block(block, NONE, VOID, 0)
+                at := b.close_loop(label, body, VOID, 0)
+                let mut whole = close_root(b, root)
+                work := box(0usize)
+                p := facts(&mut whole, box(Plain { bits: 32 }), work)
+                *work = 0
+                guard := p.prefix_guard(at)
+                assert_equal(guard, .Some((test, first, at)))
+                bound := p.bound_of(c, !first)
+                strict := match bound:
+                    .Some((low, high, 1)) => low == current && high == end
+                    _ => false
+                assert_equal(strict, holds)
+                assert(*work <= p.b.len() + 1)
+
+    it("orders a comparison's operands by the edge that goes on"):
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        a := b.const_value(US, 0)
+        z := b.const_value(US, 7)
+        let mut cases: List[(u32, bool, bool)] = []
+        for (op, forward, outcome, ordered) in [
+            (P_LT, true, true, true),
+            (P_GE, true, false, true),
+            (P_GT, false, true, true),
+            (P_LE, false, false, true),
+            (P_LE, true, true, false),
+            (P_GE, true, true, false),
+            (P_EQ, true, true, false),
+            (P_NE, true, false, false),
+        ]:
+            c := b.prim(op, &(if forward: [a, z] else: [z, a]), BIT, 0)
+            cases.push((c, outcome, ordered))
+            cases.push((b.prim(P_NOT, &[c], BIT, 0), !outcome, ordered))
+        let mut whole = close_root(b, root)
+        p := indexed(&mut whole, box(0))
+        for (c, outcome, ordered) in &cases:
+            strict := p.bound_of(c, outcome) == .Some((a, z, 1u64))
+            assert_equal(strict, ordered)
+
+    it("walks each negation once at any width and depth"):
+        for width in [100usize, 1000]:
+            for depth in [0usize, 20, 40]:
+                let mut b = builder(1, 0)
+                root := b.open_block()
+                a := b.const_value(US, 0)
+                z := b.const_value(US, 7)
+                let mut conditions: List[u32] = []
+                for _ in 0..width:
+                    let c = b.prim(P_LT, &[a, z], BIT, 0)
+                    for _ in 0..depth:
+                        c = b.prim(P_NOT, &[c], BIT, 0)
+                    conditions.push(c)
+                let mut whole = close_root(b, root)
+                work := box(0usize)
+                p := facts(&mut whole, box(Plain { bits: 32 }), work)
+                *work = 0
+                for c in &conditions:
+                    for _ in 0..2:
+                        assert(p.bound_of(*c, true) == .Some((a, z, 1u64)))
+                assert(*work <= width * (depth + 2))
+
+    it("expands a shared operand of a conjunction once"):
+        for (tag, outcome) in [(AND, true), (OR, false)]:
+            for depth in [1usize, 16, 1024]:
+                let mut b = builder(1, 0)
+                root := b.open_block()
+                leaf := b.const_value(BIT, if outcome: 1 else: 0)
+                let value = leaf
+                for _ in 0..depth:
+                    side := b.open_block()
+                    rhs := b.close_block(side, value, BIT, 0)
+                    value = b.emit(tag, value, rhs, BIT, 0)
+                whole := close_root(b, root)
+                let mut work: usize = 0
+                assert_equal(terms(&whole, value, outcome, &mut work), [leaf])
+                assert_equal(work, 2 * depth + 1)
+
+    it("empties a place by its prefixes, and keeps a sibling field"):
+        for moving in [false, true]:
+            let mut b = builder(1, 0)
+            root := b.open_block()
+            let cases: List[(List[u32], List[u32], bool)] = [
+                ([0], [], true),
+                ([0, 1], [0], true),
+                ([0], [0, 1], true),
+                ([0], [0], true),
+                ([0], [1], false),
+            ]
+            let mut queries: List[(u32, u32)] = []
+            for (emptied, _, _) in &cases:
+                l := b.local(RECORD, 0, L_PARAM, 0)
+                at := b.place(
+                    &Place { root: .Local(l), proj: [for k in emptied => Proj.Field(*k)] },
+                )
+                if moving:
+                    queries.push((l, b.emit(READ, at, READ_MOVE, INT, 0)))
+                else:
+                    queries.push((l, b.emit(DROP, at, NONE, VOID, 0)))
+            let mut whole = close_root(b, root)
+            p := facts(&mut whole, box(Plain { bits: 32 }), box(0))
+            for k in 0..cases.len():
+                let (l, at) = queries[k]
+                # A field step's word is the field's number.
+                key := &cases[k]._1
+                assert_equal(p.sets.emptied(&p.b, usize(l), at, at, key), cases[k]._2)
+                assert(!p.sets.emptied(&p.b, usize(l), at + 1, at + 1, key))
+
+    it("reads a field of a record it saw built, and of no other value"):
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        one := b.const_value(US, 1)
+        scalar := b.coerce(C_IDENTITY, NONE, one, US, 0)
+        words := b.record(&[scalar])
+        made := b.emit(NEW_STRUCT, NONE, words, RECORD, 0)
+        known := b.field(made, 0, READ_COPY, US, 0)
+        opaque := b.call(&.Item(4, 16), &[], &.None, RECORD, 0)
+        unknown := b.field(opaque, 0, READ_COPY, US, 0)
+        let mut whole = close_root(b, root)
+        p := indexed(&mut whole, box(0))
+        assert_equal(p.source(scalar), one)
+        assert_equal(p.source(known), one)
+        assert_equal(p.source(unknown), unknown)
+
+    it("finds the operand a comparison puts above zero"):
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        number := b.local(US, 0, L_PARAM, 0)
+        x := b.get(number, READ_COPY, US, 0)
+        zero := b.const_value(US, 0)
+        one := b.const_value(US, 1)
+        let mut cases: List[(u32, bool, u32)] = []
+        for (op, left, right, outcome, want) in [
+            (P_LT, zero, x, true, x),
+            (P_GT, x, zero, true, x),
+            (P_LE, one, x, true, x),
+            (P_GE, x, one, true, x),
+            (P_NE, x, zero, true, x),
+            (P_NE, zero, x, true, x),
+            (P_EQ, x, one, true, x),
+            (P_EQ, one, x, true, x),
+            (P_LE, x, zero, false, x),
+            (P_LT, x, zero, false, NONE),
+            (P_EQ, x, zero, true, NONE),
+        ]:
+            cases.push((b.prim(op, &[left, right], BIT, 0), outcome, want))
+        small := b.prim(P_LE, &[x, zero], BIT, 0)
+        cases.push((b.prim(P_NOT, &[small], BIT, 0), true, x))
+        signed := b.const_value(INT, 1)
+        cases.push((b.prim(P_GT, &[signed, signed], BIT, 0), true, NONE))
+        let mut whole = close_root(b, root)
+        p := indexed(&mut whole, box(0))
+        for (c, outcome, want) in &cases:
+            assert_equal(p.positive_operand(c, outcome).unwrap_or(NONE), want)

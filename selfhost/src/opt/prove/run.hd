@@ -14,9 +14,23 @@ use pkg.opt.prove.load_reuse
 use pkg.opt.prove.loop_loads
 use pkg.opt.prove.signs
 use pkg.opt.prove.table.{UNCHECKED, proofs}
-use pkg.tir.body.{Body, Callee, L_PARAM, Place, READ_COPY, is_const, word}
+use pkg.tir.body.{Body, Callee, L_PARAM, Place, PlaceRoot, READ_COPY, is_const, word}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{BREAK, IF, LOOP, P_ADD, P_GE, P_LT, P_MUL, P_SUB, READ, VECTOR, V_LANE, V_LOAD_STR}
+use pkg.tir.tag.{
+    BREAK,
+    C_IDENTITY,
+    IF,
+    LOOP,
+    P_ADD,
+    P_GE,
+    P_LT,
+    P_MUL,
+    P_SUB,
+    READ,
+    VECTOR,
+    V_LANE,
+    V_LOAD_STR,
+}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, I32, NEVER, STRING, USIZE, VOID}
@@ -100,9 +114,12 @@ fn proved(b: &mut Body, checked: bool) -> usize:
 fn call(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
     b.call(&.Item(def, 16), args, &.None, ty, 0)
 
-fn field(b: &mut TirBuilder, l: u32, k: u32) -> u32:
-    place := b.place(&Place { root: .Local(l), proj: [.Deref, .Field(k)] })
+fn load(b: &mut TirBuilder, root: &PlaceRoot, k: u32) -> u32:
+    place := b.place(&Place { root: root.clone(), proj: [.Deref, .Field(k)] })
     b.emit(READ, place, READ_COPY, US, 0)
+
+fn field(b: &mut TirBuilder, l: u32, k: u32) -> u32:
+    load(b, &.Local(l), k)
 
 fn copy(b: &mut TirBuilder, l: u32, ty: u32) -> u32:
     b.get(l, READ_COPY, ty, 0)
@@ -148,27 +165,56 @@ fn done(mut b: TirBuilder, root: usize) -> Body:
     block := b.close_block(root, NONE, VOID, 0)
     b.finish(block, &[], &[]).unwrap()
 
+# Where the loops' reference comes from: a parameter, an identity
+# conversion of one, or a local each arm of an `if` sets.
+@derive(Eq)
+enum Base:
+    Param
+    Converted
+    Chosen
+
+fn based(b: &mut TirBuilder, base: Base) -> PlaceRoot:
+    if base != .Chosen:
+        xs := b.local(REF_LIST, 0, L_PARAM, 0)
+        if base == .Param:
+            return .Local(xs)
+        source := copy(b, xs, REF_LIST)
+        return .Value(b.coerce(C_IDENTITY, NONE, source, REF_LIST, 0))
+    xs := b.local(REF_LIST, 0, 0, 0)
+    flag := b.local(u32(BOOL), 0, L_PARAM, 0)
+    c := copy(b, flag, u32(BOOL))
+    let mut arms: List[u32] = []
+    for _ in 0..2:
+        source := b.local(REF_LIST, 0, L_PARAM, 0)
+        arm := b.open_block()
+        value := copy(b, source, REF_LIST)
+        b.set(xs, value, 0)
+        arms.push(b.close_block(arm, NONE, VOID, 0))
+    sides := b.record(&arms)
+    _ := b.emit(IF, c, sides, VOID, 0)
+    .Local(xs)
+
 # `k` loops `for i in 0..*xs .0`, whose body loads `*xs .0` and `*xs .1`
 # and guards `i >= *xs .0` with a panic.
-fn read_only_loops(k: usize, reversed: bool) -> Body:
+fn read_only_loops(k: usize, reversed: bool, base: Base) -> Body:
     let mut b = builder(1, 0)
     root := b.open_block()
-    xs := b.local(REF_LIST, 0, L_PARAM, 0)
+    from := based(&mut b, base)
     for _ in 0..k:
         index := b.local(US, 0, 0, 0)
         bound := b.local(US, 0, 0, 0)
-        n := field(&mut b, xs, 0)
+        n := load(&mut b, &from, 0)
         b.set(bound, n, 0)
         o := enter(&mut b, index, bound, reversed)
         at := copy(&mut b, index, US)
-        len := field(&mut b, xs, 0)
+        len := load(&mut b, &from, 0)
         out := b.prim(P_GE, &[at, len], u32(BOOL), 0)
         pb := b.open_block()
         _ := call(&mut b, 2, &[], VOID)
         fails := b.close_block(pb, NONE, VOID, 0)
         arms := b.record(&[fails, NONE])
         _ := b.emit(IF, out, arms, VOID, 0)
-        _ := field(&mut b, xs, 1)
+        _ := load(&mut b, &from, 1)
         _ := step(&mut b, index, 1)
         leave(&mut b, &o)
     done(b, root)
@@ -209,7 +255,8 @@ fn lane_loops(k: usize, shared: bool) -> (Body, List[u32]):
     (done(b, root), lanes)
 
 # `n` loops `if k < c: while size - at >= 64: load_str(text, at + k); at +=
-# 16`, `k` a parameter: the first half with `c` 32, the rest with 60.
+# 16`, `k` a parameter: the first half with `c` 32, the rest with 60. The
+# first loads at a local set from `k` before the test, which bounds `k`.
 fn offset_loops(n: usize) -> (Body, List[u32]):
     let mut b = builder(1, 0)
     root := b.open_block()
@@ -224,6 +271,9 @@ fn offset_loops(n: usize) -> (Body, List[u32]):
         at := b.local(US, 0, 0, 0)
         zero := b.const_value(US, 0)
         b.set(at, zero, 0)
+        early := b.local(US, 0, 0, 0)
+        value := copy(&mut b, k, US)
+        b.set(early, value, 0)
         bound := b.const_value(US, if m < n / 2: 32 else: 60)
         read := copy(&mut b, k, US)
         c := b.prim(P_LT, &[read, bound], u32(BOOL), 0)
@@ -238,7 +288,7 @@ fn offset_loops(n: usize) -> (Body, List[u32]):
         branch(&mut b, label, fits, false)
         s := copy(&mut b, text, u32(STRING))
         base := copy(&mut b, at, US)
-        by := copy(&mut b, k, US)
+        by := copy(&mut b, if m == 0: early else: k, US)
         index := b.prim(P_ADD, &[base, by], US, 0)
         args := b.record(&[s, index])
         loads.push(b.emit(VECTOR, V_LOAD_STR, args, VECTOR_TY, 0))
@@ -319,7 +369,7 @@ tests:
         for reversed in [false, true]:
             let previous: usize = 0
             for k in [8usize, 16]:
-                let mut b = read_only_loops(k, reversed)
+                let mut b = read_only_loops(k, reversed, .Param)
                 before := b.len()
                 work := proved(&mut b, false)
                 assert_equal(b.len(), before + 4 * k + 4)
@@ -327,6 +377,13 @@ tests:
                 assert_equal(decided(&b), k)
                 assert(previous == 0 || work <= 2 * previous)
                 previous = work
+
+    it("moves loads through a conversion, not of a reference a branch chose"):
+        for (base, more) in [(Base.Converted, 4usize), (Base.Chosen, 0)]:
+            let mut b = read_only_loops(1, false, base)
+            before := b.len()
+            _ := proved(&mut b, false)
+            assert_equal(b.len(), before + more)
 
     it("clears the check of a lane below a constant bound"):
         let previous: usize = 0
@@ -354,7 +411,7 @@ tests:
             let (mut b, loads) = offset_loops(n)
             work := proved(&mut b, false)
             for m in 0..n:
-                assert_equal(b.a[usize(loads[m])] & UNCHECKED != 0, m < n / 2)
+                assert_equal(b.a[usize(loads[m])] & UNCHECKED != 0, m > 0 && m < n / 2)
             assert(previous == 0 || work <= 2 * previous)
             previous = work
 
