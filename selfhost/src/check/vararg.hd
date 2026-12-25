@@ -32,7 +32,7 @@ pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u3
             if rest != NONE:
                 tail = rest
                 item = ck.names.pool.sole_arg(rest, ck.names.known.list)
-        .None if !is_list && !ck.is_open(lt) => return .Err("vararg of another type")
+        # A list, or a type parameter that a tuple gives.
         .None => pass
     fixed := wants.len()
     let mut items: List[u32] = []

@@ -24,6 +24,7 @@ use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.resolve.show.show_ty
 use pkg.check.closures.{Built, FnWant, bounded, held, wanted}
 use pkg.check.crossing.{crossing_argument, passed}
+use pkg.check.goals.open_parts
 use pkg.check.instantiate.{Contest, contest, names_open}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
@@ -49,6 +50,7 @@ use pkg.tir.body.READ_USE
 use pkg.tir.tag.DEFAULT_CALL
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, POISON, TUPLE, VOID}
+use pkg.types.unify.GENERAL
 
 ## A callee as its arguments see it: its parameters' types at the call, and
 ## which of them were bare open variables before the expected result came in.
@@ -251,6 +253,11 @@ fn alone(ck: &mut Ck, e: usize) -> Result[void, Declined]:
 
 ## The value of each parameter of `c` in order, with `recv` as the first, and
 ## whether an argument is an error's value.
+##
+## A closure whose parameters' types are not known yet waits for the arguments
+## after it, which may solve them (`fn.closure.annotations-omitted`), and still
+## runs in its place. Rust hd checks those arguments twice, which is
+## exponential in a nest of such calls.
 pub fn arguments(
     ck: &mut Ck,
     c: &Member,
@@ -286,6 +293,10 @@ pub fn arguments(
     # What the arguments that choose an instantiation gave.
     let mut first = First {}
     let settled = c.through.is_none() || c.owner_args.is_empty()
+    # The closures that wait, each with its parameter and the place it runs in.
+    let mut late: List[(usize, usize, usize)] = []
+    plain := last_plain(ck, args)
+    names := ck.scopes[ck.scopes.len() - 1].len()
     for i in 0..args.len():
         e := args[i]
         if !rest.is_empty() && !is_positional(ck, e):
@@ -297,9 +308,17 @@ pub fn arguments(
                 if !settled && !m.wrong && names_open(ck, &c.owner_args, f.types[k]):
                     settled = true
                     first = chosen_first(ck, c, f, (&m, args, i), &mut met, n)?
+                chosen := first.done.contains_key(&given) || first.early.contains_key(&given)
+                if i < plain && !chosen && is_literal_fn(ck, given) && is_vague(ck, c, f, k)?:
+                    place := first.places.remove(&given)
+                    late.push((k, given, place.unwrap_or_else(fn(): ck.b.keep_place())))
+                    continue
+                from := ck.b.here()
                 let (v, bad) = match first.done.remove(&given):
                     .Some(done) => done
                     .None => argument(ck, c, f, &mut met, k, given, first.early.remove(&given))?
+                for place in first.places.remove(&given):
+                    ck.b.put_in_place(place, from)
                 slots[k] = .Some(v)
                 spoils = spoils || bad
             .Rest => rest.push(e)
@@ -319,6 +338,14 @@ pub fn arguments(
                 x.decide(ck, f, c, n)?
     if sig.variadic && slots[fixed].is_none():
         slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], n)?)
+    if !late.is_empty() && ck.scopes[ck.scopes.len() - 1].len() != names:
+        return .Err("closure before an argument that binds a name")
+    for (k, e, place) in late:
+        from := ck.b.here()
+        let (v, bad) = argument(ck, c, f, &mut met, k, e, .None)?
+        ck.b.put_in_place(place, from)
+        slots[k] = .Some(v)
+        spoils = spoils || bad
     let mut values: List[u32] = List::with_capacity(last)
     for slot in &slots:
         v := match slot:
@@ -338,6 +365,8 @@ fn value_of(ck: &Ck, e: usize) -> usize:
 struct First:
     early: Map[usize, Value] = {}
     done: Map[usize, (u32, bool)] = {}
+    # The places where the closures that are not checked yet run.
+    places: Map[usize, usize] = {}
 
 # Checks the arguments of the call `n` of `c` from the first on that names the
 # trait's open arguments, and chooses the instantiation that they all fit
@@ -357,16 +386,15 @@ fn chosen_first(
     let .Some(found) = contest(ck, c) else:
         return .Ok(out)
     let mut x = found
-    let mut closures: List[(usize, usize)] = []
+    let mut closures: List[(usize, usize, usize)] = []
     for i in start..args.len():
         let .One(k) = m.gives[i] else:
             return .Err(
                 "ambiguous-method: spread or variadic arguments that choose an instantiation",
             )
         e := value_of(ck, args[i])
-        kind := ck.src.kind(ck.unwrapped(e))
-        if kind == CLOSURE_EXPR || kind == BLOCK:
-            closures.push((k, e))
+        if is_literal_fn(ck, e):
+            closures.push((k, e, ck.b.keep_place()))
         else if variant_at(ck, e).is_some() && x.names(ck, f.types[k]):
             # Its enum is known once the choice is made.
             for name in variant_at(ck, e):
@@ -374,9 +402,14 @@ fn chosen_first(
         else:
             look(ck, c, f, &mut x, (k, e), met, &mut out)?
     if x.narrow(ck, f, n)? != 1:
-        for at in closures:
-            look(ck, c, f, &mut x, at, met, &mut out)?
+        for (k, e, place) in closures:
+            from := ck.b.here()
+            look(ck, c, f, &mut x, (k, e), met, &mut out)?
+            ck.b.put_in_place(place, from)
         x.decide(ck, f, c, n)?
+    else:
+        for (_, e, place) in closures:
+            out.places[e] = place
     .Ok(out)
 
 # The token that names the variant that the value `e` is or builds, when what
@@ -406,10 +439,34 @@ fn look(
     out.early[e] = v
     .Ok(())
 
+# Whether `e` is a closure or a block, whose type is known by its use.
+fn is_literal_fn(ck: &Ck, e: usize) -> bool:
+    kind := ck.src.kind(ck.unwrapped(e))
+    kind == CLOSURE_EXPR || kind == BLOCK
+
+# The number of the last argument that is no closure.
+fn last_plain(ck: &Ck, args: &List[usize]) -> usize:
+    let mut k = args.len()
+    while k > 0 && is_literal_fn(ck, value_of(ck, args[k - 1])):
+        k -= 1
+    if k == 0: 0 else: k - 1
+
+# Whether the type of a parameter that the function for the parameter `k`
+# takes is not known yet, or that type itself.
+fn is_vague(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, Declined]:
+    formal := match wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars, true)?:
+        .Some(w) => w.ty
+        .None => f.types[k]
+    t := ck.infer.resolve(&mut ck.names.pool, formal)
+    takes := match ck.names.pool.get(t):
+        .Fn(params, _, _, _, _, _) => ck.names.pool.list_items(params)
+        _ => [t]
+    .Ok(open_parts(ck, &takes).iter().any(fn(v): ck.class(*(*v)) == GENERAL))
+
 # Whether the parameter `k` may take a trailing block: a function without
 # parameters. A type that is still open is left to the closure's check.
 fn takes_block(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, Declined]:
-    formal := match wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars)?:
+    formal := match wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars, true)?:
         .Some(w) => w.ty
         .None => f.types[k]
     .Ok(is_callback(ck, formal))
@@ -450,7 +507,8 @@ fn contextual(ck: &mut Ck, v: Value, hint: u32, e: usize) -> Result[Value, Decli
     .Ok((ck.coerce(v._0, v._1, hint, e)?, hint))
 
 # The argument `e` for the parameter `k`, and whether it is an error's value.
-# `early` is its value when it was checked already, and `met` has the type of the first argument for each open parameter type.
+# `early` is its value when it was checked already, and `met` has the type of
+# the first argument for each open parameter type.
 fn argument(
     ck: &mut Ck,
     c: &Member,
@@ -465,9 +523,9 @@ fn argument(
     # with nothing.
     open_ := f.open[k] && early.is_none()
     joins := open_ && !ck.is_open(formal)
-    takes := wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars)?
     written := ck.src.kind(ck.unwrapped(e))
     literal := written == CLOSURE_EXPR || written == BLOCK
+    takes := wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars, literal)?
     let hint = formal
     match &takes:
         .Some(w) if literal => hint = w.ty
@@ -753,7 +811,7 @@ fn block_fits(ck: &mut Ck, args: &List[usize], wants: &List[u32], takes: &List[F
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{verdict, verdict_with_fns}
+    use pkg.check.alone.{told, verdict, verdict_with_fns, work_of}
 
     it("gives a constructor the block that its parameter's bound takes"):
         head := "use std.ops.{Fn, FnMut}\n\ntype Stored[F < Fn() -> i32](F)\n\ntype Counter[F < FnMut() -> i32](F)\n\ntype One[F < Fn(i32) -> i32](F)\n\ntype Whole[T](T)\n\nenum Call[F < Fn() -> i32]:\n    Run(job: F)\n    Two(n: i32, job: F)\n\nfn f() -> void:\n    let n = +0\n"
@@ -811,3 +869,44 @@ tests:
             ("fn f(a: &P, b: &dyn Say) -> void:\n    _ := one(b, a)\n", "no-common-type"),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)
+
+    fn waiting() -> string:
+        """struct Item:
+    name: string
+    cents: i32
+
+struct One[A]:
+    a: A
+
+fn map[A, B](f: fn(A) -> B, items: One[A]) -> B: f(items.a)
+
+fn fold[A, S](step: fn(S, A) -> S, items: One[A], start: S) -> S: step(start, items.a)
+
+fn both[T](a: T, b: T) -> T: a
+
+"""
+
+    it("checks a closure after the arguments that give its parameters' types"):
+        # `fn.closure.annotations-omitted`
+        for (call, says) in [
+            ("map(fn(x): x.name, One { a: i })", ""),
+            ("fold(fn(s, x): s + x.cents, One { a: i }, +0)", ""),
+            ("fold(start=+0, step=fn(s, x): s + x.cents, items=One { a: i })", ""),
+            ("fold(fn(s, x): s + x.cents, start=+0, items=One { a: i })", ""),
+            ("map(fn(x): x.cents, One { a: map(fn(y): y.a, One { a: One { a: i } }) })", ""),
+            ("both(fn(x): x + 1, fn(x: i32) -> i32: x)", "15 closure-parameter-needs-annotation"),
+            ("both(fn(x: i32) -> i32: x, fn(x): x + 1)", "15 closure-parameter-needs-annotation"),
+            ("map(fn(x): x.none, One { a: i })", "15 unknown-field"),
+            ("map(fn(x): x.name, 1)", "15 cannot-infer-type, 15 type-mismatch"),
+        ]:
+            source := "${waiting()}fn f(i: Item) -> void:\n    _ := $call\n"
+            assert_equal(told([], source), says, reason=call)
+
+    it("checks each argument once in a nest of calls whose closures wait"):
+        fn nest(n: usize) -> string:
+            let mut out = "+1"
+            for _ in 0..n:
+                out = "map(fn(x): x, One { a: $out })"
+            "${waiting()}fn f() -> void:\n    _ := $out\n"
+        works := [for n in [5usize, 10, 20] => work_of(nest(n))]
+        assert_equal(works[2] - works[1], 2 * (works[1] - works[0]))

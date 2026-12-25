@@ -20,7 +20,7 @@
 ## Cost: one visit an expression, one more a value where values join, and
 ## the unifier's work.
 use std.mem.replace
-use std.cmp.max
+use std.cmp.{max, min}
 use std.collections.Set
 use pkg.check.noted.{
     Notes,
@@ -217,7 +217,7 @@ use pkg.check.binds.{
     solve_named_in_bounds,
     unpicked,
 }
-use pkg.check.goals.{choose, judge, one_impl, open_parts, refuted, settle_choice}
+use pkg.check.goals.{choose, judge, one_impl, open_parts, refuted, settle_choice, trait_vars}
 use pkg.resolve.diag.Diags
 use pkg.check.pipe.{pipe, suspending_step}
 use pkg.check.index.through_index
@@ -264,7 +264,7 @@ use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.normal.{default_projected, stood, normal, rigid}
 use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
-use pkg.check.methods.{sole_trait, opaque_method, family_method}
+use pkg.check.methods.{sole_trait, opaque_method, family_method, undecided}
 use pkg.check.moves.mark_reads
 use pkg.check.literals.{SUFFIX, literal_call}
 use pkg.check.localfn.{
@@ -1307,7 +1307,7 @@ pub fn withdraw(out: &mut List[Checked]) -> void:
     for i in 0..out.len():
         if out[i].is_left():
             failed.push(out[i].def)
-        for e in &out[i].uses.edges:
+        for (e, _) in &out[i].uses.edges:
             callers.get_or_insert(e.callee, []).push(i)
         for (e, _, _, _) in &out[i].uses.waits:
             callers.get_or_insert(e.callee, []).push(i)
@@ -1482,6 +1482,9 @@ pub struct Ck:
     # The block scopes, innermost last: a name's symbol to its local.
     pub scopes: List[Map[u32, u32]] = [{}]
     pub ret: u32
+    ## The result of the function itself, which writes none, where a local
+    ## function that writes its own calls it first.
+    pub own_result: (u32, usize)? = .None
     # The result of a remote implementation's method as it is written, and as
     # its callers see it, which the function's exits make (`check.remote`).
     pub public_ret: (u32, u32)? = .None
@@ -1925,9 +1928,9 @@ pub fn fn_body(
     let .Some(body) = src.child(node, BLOCK) else:
         return .Err("no body")
     omitted := src.type_child(node).is_none()
-    public := omitted && m.reads.unstated.contains(&def)
-    if omitted && !public && !m.open_results.contains(&def):
-        return .Err("omitted result")
+    # A public function or a trait's method that writes no result, which is an
+    # error of its declaration (`fn.decl.result-required-pub`).
+    public := omitted && !m.open_results.contains(&def)
     if !one_solution(&m.u.names.pool, sig):
         return .Err("row patterns with two solutions")
     move_to(m, node)
@@ -2011,6 +2014,8 @@ pub fn fn_body(
     ck.settle_bounds()
     if omitted:
         ck.close_join(ck.ret)
+        for (t, call) in ck.own_result:
+            ck.expect_at(ck.ret, t, call)?
     let gives = ck.ret
     last := match tail:
         .Some(r) => public_exit(&mut ck, r, gives, word(body))
@@ -3708,8 +3713,8 @@ impl Ck:
                         found := self.written_global(name, *at)
                         m.globals[name] = found
                         found
-                let .Some((def, ty)) = found else:
-                    return .Err("binding of an inferred type")
+                # One with no type yet is made by a statement that has an error.
+                let (def, ty) = found.unwrap_or((self.names.item(m.path, name), u32(POISON)))
                 if self.names.pool.has_poison(ty):
                     # The module's initialization has the error.
                     init := self.names.item(m.path, "init")
@@ -3936,9 +3941,9 @@ impl Ck:
             .Struct(_, _) => pass
             .Newtype(_, _) => pass
             .Builtin(_) => pass
-            .Binding(_) => return .Ok(.None)
             .Alias(_, _) => return .Ok(.Some(self.alias(item, &written, base)?))
-            _ => return .Err("member of a type")
+            # The name of a function or a binding is a value.
+            _ => return .Ok(.None)
         args := self.type_args(&item.generics, def, &written)?
         .Ok(.Some(self.applied(def, self.names.pool.list(&args))))
 
@@ -4011,15 +4016,18 @@ impl Ck:
         &mut self,
         gs: &List[Generic],
         def: u32,
-        written: &List[u32],
+        all: &List[u32],
     ) -> Result[List[u32], Declined]:
-        if written.len() > gs.len():
-            return .Err("too many type arguments")
-        settle_constants(self, gs, def, written)?
         # Nothing names the parameter of an `impl Trait`
         # (`types.impl-parameter.explicit`).
-        if !written.is_empty() && gs.iter().any(fn(g): g.anonymous):
-            return .Err("type arguments beside an anonymous parameter")
+        named := gs.iter().filter(fn(g): !g.anonymous).count()
+        if all.len() > named:
+            # `fn.generic.explicit.too-long-count`
+            count := all.len()
+            says := "$count type arguments are written, but the function takes $named"
+            report(self, "argument-count", self.at, says)
+        written := &all.slice(0, min(all.len(), named))
+        settle_constants(self, gs, def, written)?
         let mut out = written.clone()
         while out.len() < gs.len():
             # A lifetime takes its one argument (`ref.lifetime.struct`).
@@ -4567,6 +4575,7 @@ impl Ck:
         # Whether the method takes the reference as any other value: it is one
         # that the type `outer` has itself.
         let whole = reached.own.is_some() && !reached.behind
+        owed := (self.owed.len(), self.called.len())
         looked := match reached.own.clone():
             .Some(own) => own
             .None =>
@@ -4591,7 +4600,11 @@ impl Ck:
                     return .Err(no_receiver(self, vt, name, n, bound))
                 return .Err(why)
         if !whole:
-            for own in by_value(self, outer, self.sym(name), takes)?:
+            fails := outer != vt && self.bounds_fail(&c, self.sym(name))?
+            for own in by_value(self, outer, self.sym(name), if fails: .None else: takes)?:
+                if fails:
+                    self.owed.truncate(owed._0)
+                    self.called.truncate(owed._1)
                 c = Member { ...own, written: c.written }
                 takes = .None
                 whole = true
@@ -4731,9 +4744,20 @@ impl Ck:
             .Assoc(_, _, _, _) => rigid(&self.names.pool, solved)
             _ => false
         if !bounded:
-            match self.inherent(solved, name)?:
-                .Some(own) => return .Ok(own)
-                .None => return self.trait_method(solved, sym, n)
+            owed := (self.owed.len(), self.called.len())
+            let .Some(own) = self.inherent(solved, name)? else:
+                return self.trait_method(solved, sym, n)
+            if !self.bounds_fail(&own, sym)?:
+                return .Ok(own)
+            # A trait's method of the name is then the one meant, if it has one
+            # for this type (`names.method-lookup.inherent.bounds`).
+            return match self.trait_method(solved, sym, n):
+                .Err(why) if why == ABSENT => .Ok(own)
+                found =>
+                    # Nothing asks for the bounds of the other then.
+                    self.owed.truncate(owed._0)
+                    self.called.truncate(owed._1)
+                    found
         # `names.method-lookup.inherent`: a projection has the methods of its
         # bounds alone.
         if !self.names.pool.has_assoc(solved):
@@ -4750,9 +4774,7 @@ impl Ck:
             return self.trait_method(solved, sym, n)
         # A hook's default body calls the hooks beside it.
         own := self.names.pool.get(solved) == .Param(trait_, 0)
-        if !own && is_member_hook(self, trait_, def):
-            if !hooks_member(self, trait_, def):
-                return .Err("generic-member-call")
+        if !own && is_member_hook(self, trait_, def) && hooks_member(self, trait_, def):
             # `annot.walker.generic-member-hook-call`
             says := "`${self.src.text(name)}` through a generic `${self.names.display_name(trait_)}` may only be called by generated code"
             report(self, "generic-member-call", n, says)
@@ -4794,12 +4816,11 @@ impl Ck:
                 return .Err("method of an error's value")
             return .Err(ABSENT)
         let (trait_, def) = if found.len() > 1: sole_trait(self, t, &found, name, n)? else: found[0]
-        let .Some(arity) = self.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+        let .Some(vars) = trait_vars(self, trait_) else:
             return .Err("trait in scope that cannot be read")
         # The one implementation that fits fixes the trait's arguments and
         # what is open of the receiver.
-        if arity > 0 || self.names.pool.has_infer(t):
-            vars := [for _ in 0..arity => self.infer.fresh(&mut self.names.pool, GENERAL)]
+        if !vars.is_empty() || self.names.pool.has_infer(t):
             args := self.names.pool.list(&vars)
             let (choice, value) = match choose(self, TraitRef { trait_, self_ty: t, args }):
                 .Err(why) =>
@@ -4864,18 +4885,17 @@ impl Ck:
             return .Ok(.None)
         if !self.may_call(own.def):
             return .Ok(.None)
-        # Where the block's bounds fail, a trait's method of the name is the
-        # one meant (`names.method-lookup.inherent.bounds`).
-        if !self.traits_with(sym).is_empty() && self.bounds_fail(&own)?:
-            return .Err("method whose implementation's bounds fail")
         .Ok(.Some(own))
 
     # Whether the method `def` is public or this module's own.
     pub fn may_call(&self, def: u32) -> bool:
         self.declared_here(def) || self.m.u.item(def).is_some_and(fn(it): it.public)
 
-    # Whether a bound of the block that declares `own` surely fails.
-    fn bounds_fail(&mut self, own: &Member) -> Result[bool, Declined]:
+    # Whether a bound of the block that declares `own`, a type's own method
+    # named `sym`, surely fails, where a trait in scope has one of the name.
+    fn bounds_fail(&mut self, own: &Member, sym: u32) -> Result[bool, Declined]:
+        if own.through.is_some() || self.traits_with(sym).is_empty():
+            return .Ok(false)
         let .Some(block) = self.m.u.item(own.owner) else:
             return .Err("callee")
         for k in 0..block.generics.len():
@@ -4915,8 +4935,11 @@ impl Ck:
             found = [for f in found if self.is_target(f._0, solved) => f]
             if found.is_empty():
                 return .Ok(.None)
-            if found.len() > 1:
-                return .Err("several methods of one name")
+            open := variables(&self.names.pool, &[solved])
+            if found.len() > 1 && !open.is_empty():
+                return .Err(undecided(self, &open, sym, self.at))
+        # More than one for one type is an error of the declarations
+        # (`trait.inherent.unique-unifying`), and the first is meant.
         let (block, method) = found[0]
         let .Impl(data) = &block.data else:
             return .Err("callee")
@@ -4925,13 +4948,9 @@ impl Ck:
         vars := match self.names.pool.get(data.self_ty):
             .Param(_, _) => [self.infer.fresh(&mut self.names.pool, GENERAL)]
             _ => self.fresh_vars(&block.generics, block.def, &[])?
+        for k in owed..self.owed.len():
+            self.owed[k].why = .Method
         self.owed_by_call(owed, .None)
-        # Where a bound here fails, the method of a trait is called
-        # (`trait.resolve.inherent-first`).
-        if !self.traits_with(sym).is_empty():
-            for k in owed..self.owed.len():
-                self.owed[k].at = self.at
-                self.owed[k].why = .Recovers
         target := self.names.pool.subst_owner(data.self_ty, block.def, &vars)
         if self.infer.unify(&mut self.names.pool, target, t).is_some():
             return .Err("method of another instantiation")
@@ -5929,10 +5948,14 @@ impl Ck:
         literal := plain && self.src.kind(self.unwrapped(args[0])) == CLOSURE_EXPR
         if !plain || (literal && takes.is_some()):
             want := self.names.pool.subst_owner(inner, c.def, &vars)
+            # A value of the newtype itself, which a spread gives.
+            let within: *mut (Value?) = box(.None)
             wrap := fn(ck: &mut Ck, v: Value, e: usize) -> Result[u32, Declined]:
-                if ck.unwrapped_newtype(v, t, e)?.is_some():
-                    return .Err("newtype unwrapped by a spread")
-                ck.coerce(v._0, v._1, want, e)
+                match ck.unwrapped_newtype(v, t, e)?:
+                    .Some(u) =>
+                        *within = .Some(u)
+                        .Ok(u._0)
+                    .None => ck.coerce(v._0, v._1, want, e)
             let .Some(held) = wrapped(
                 self,
                 self.names.text(item.name),
@@ -5943,6 +5966,9 @@ impl Ck:
                 wrap,
             )? else:
                 return .Ok(error_value(self, n))
+            match *within:
+                .Some(v) => return .Ok(v)
+                .None => pass
             record := self.b.record(&[held])
             return .Ok((self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n)), t))
         kept := self.names.pool.subst_owner(inner, c.def, &vars)
@@ -6062,19 +6088,12 @@ impl Ck:
                 key == "box"
             .None => false
         let ret = result_of(self, c.def, sig.ret)?
-        # `fn.generic.explicit.too-long-count`
-        named := sig.generics.iter().filter(fn(g): !g.anonymous).count()
-        if c.written.len() > named:
-            count := c.written.len()
-            says := "$count type arguments are written, but the function takes $named"
-            report(self, "argument-count", n, says)
         owed := self.owed.len()
-        fits := c.written.slice(0, if c.written.len() > named: named else: c.written.len())
-        solvable(self, sig, c.def, fits.len())?
+        solvable(self, sig, c.def, c.written.len())?
         vars := if reads_fact:
-            handle_fact(self, c.owner_args[1], &fits, n)?
+            handle_fact(self, c.owner_args[1], &c.written, n)?
         else:
-            self.fresh_vars(&sig.generics, c.def, &fits)?
+            self.fresh_vars(&sig.generics, c.def, &c.written)?
         own := self.owed.len()
         # The bounds on the parameters of the method's owner (`trait.where.call`).
         for (t, bound) in &sig.wheres:
@@ -7480,7 +7499,7 @@ tests:
             verdict("fn f(s: string, k: $ty) -> u8:\n    s[$key]\n")
         assert_equal(at("0", "usize"), "taken")
         assert_equal(at("k", "u8"), "taken")
-        assert_equal(at("k", "u64"), "index by a u64")
+        assert_equal(at("k", "u64"), "taken")
         assert_equal(at("k", "i32"), "type-mismatch")
 
     it("reads a reference that is an operand, and types a contextual left one"):
@@ -7590,10 +7609,16 @@ tests:
         assert_equal(verdict("${source}fn f() -> i32:\n    1\n"), "taken")
         assert_equal(verdict("${source}fn f() -> i32:\n    true\n"), REFUSED)
 
-    it("leaves type arguments beside an anonymous parameter"):
+    it("takes no type argument for an anonymous parameter"):
         source := "trait T:\n    fn a(&self) -> i32\n\nimpl T for i32:\n    fn a(&self) -> i32:\n        1\n\nfn g(x: impl T) -> i32:\n    1\n\n"
         assert_equal(verdict("${source}fn f(x: i32) -> i32:\n    g(x)\n"), "taken")
         assert_equal(verdict("${source}fn f(x: i32) -> i32:\n    g::[i32](x)\n"), "argument-count")
+        both := "${source}fn h[U](u: U, x: impl T) -> U:\n    u\n\n"
+        assert_equal(verdict("${both}fn f(x: i32) -> bool:\n    h::[bool](true, x)\n"), "taken")
+        assert_equal(
+            verdict("${both}fn f(x: i32) -> bool:\n    h::[bool, i32](true, x)\n"),
+            "argument-count",
+        )
 
     it("refuses a function declared twice, and checks each of a `@cfg` pair"):
         twice := fn(first: string, second: string, one: string, two: string) -> List[string]:

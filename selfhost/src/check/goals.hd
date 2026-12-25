@@ -14,6 +14,7 @@ use pkg.check.report.{Failed, Owing, REFUSED, REPORTED, meet_declared, settled_t
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Proved}
 use pkg.check.normal.{rigid, stood}
 use pkg.resolve.item.FnSig
+use pkg.resolve.lower.outer_args
 use pkg.tir.body.{Callee, Providers}
 use pkg.types.canon.TraitRef
 use pkg.types.matching.callable_args
@@ -30,7 +31,15 @@ pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
             if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
                 return .Err("goal with no one proof")
             .Ok(p)
-        _ => .Err("goal with no one proof")
+        _ => .Err(proofless(ck, goal))
+
+# Why `goal` has no one proof: a bound in error may be the one that proves it,
+# which that bound's own check reports.
+fn proofless(ck: &mut Ck, goal: TraitRef) -> Declined:
+    if !ck.m.bounds.breaks() || !in_param(ck, goal):
+        return "goal with no one proof"
+    meet_declared(ck)
+    REPORTED
 
 ## Takes the types of the one implementation that alone can satisfy `goal`
 ## (`Ck::single_impl_fixes`, `types.literal.local.obligation.one-impl`): an
@@ -158,11 +167,7 @@ pub fn choose(ck: &mut Ck, goal: TraitRef) -> Result[(u32, u32), Declined]:
             learned = p.learned.clone()
             choice = p.choice
         .Waits(some) => learned = some
-        # A bound in error may be the one that proves it.
-        _ if ck.m.bounds.breaks() && in_param(ck, goal) =>
-            meet_declared(ck)
-            return .Err(REPORTED)
-        _ => return .Err("goal with no one proof")
+        _ => return .Err(proofless(ck, goal))
     if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
         return .Err("goal with no one proof")
     .Ok(choice)
@@ -289,6 +294,16 @@ pub struct Called:
     pub value: u32
     pub ty: u32
     pub args: List[u32]
+
+## The arguments of `trait_` where only its method is named: those it takes
+## from around it, and a variable for each of its own. `.None` for a trait that
+## cannot be read.
+pub fn trait_vars(ck: &mut Ck, trait_: u32) -> List[u32]?:
+    item := ck.m.u.item(trait_)?
+    let mut out = outer_args(ck.names, &ck.gn, trait_, &item.generics)._0
+    while out.len() < item.generics.len():
+        out.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
+    .Some(out)
 
 ## Calls the method `name` of `trait_` on `recv` of type `rt`, with `args`:
 ## each value, its type and its node (`Ck::trait_call_inferred`). `n` is

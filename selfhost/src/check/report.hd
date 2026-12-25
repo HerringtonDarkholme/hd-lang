@@ -929,12 +929,13 @@ pub enum Owing:
     Written
     ## A use: a call, a literal, a loop or a value put in a text.
     Used
+    ## A type's own method, whose implementation bounds the type. The first
+    ## use of the type that fails the bound says so.
+    Method
     ## A value that becomes a trait value.
     Dyn
     ## `is` between a value and a trait value.
     Identity
-    ## A type's own method, where a trait in scope has one of the name.
-    Recovers
     ## What the declaration's own check asks of it too, and reports.
     Declared
     ## The type whose method a call of a trait's own function takes. No bound
@@ -953,6 +954,8 @@ pub struct Failed:
     # Each type that a node was told of. A type with one bound unmet gets no
     # second error there (`trait.bound.unsatisfied`).
     told: Set[(usize, u32)] = Set::new()
+    # Each failed bound of a type, the first time.
+    first: Set[(u32, u32)] = Set::new()
     # The types that a written type may not have as arguments. What is made at
     # such a type owes the same bounds and repeats nothing.
     written: Set[u32] = Set::new()
@@ -997,6 +1000,8 @@ impl Failed:
             return .Err("unproved bound")
         if self.written.contains(&t) || !self.told.insert((n, t)):
             return .Ok(())
+        if !self.first.insert((t, bound)) && why == .Method:
+            return .Ok(())
         let mut message = "${shown(ck, t)} does not implement ${shown(ck, bound)}"
         if leaf.trait_ != trait_ || leaf.self_ty != t:
             part := ck.names.pool.intern_ty(&.TraitValue(leaf.trait_, leaf.args, []))
@@ -1009,13 +1014,13 @@ impl Failed:
                 _ := self.written.insert(t)
                 "unsatisfied-trait-bound"
             .Used => "unsatisfied-trait-bound"
+            .Method => "unsatisfied-trait-bound"
             .Through => "unsatisfied-trait-bound"
             .Chosen => "unsatisfied-trait-bound"
             .Projected => return .Ok(())
             .Declared =>
                 meet_declared(ck)
                 return .Ok(())
-            .Recovers => return .Err("method of a type or of a trait")
             .Dyn =>
                 message = "in ${position(ck, n)}: $message"
                 "type-mismatch"

@@ -9,7 +9,7 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.check.binds.fills_from
-use pkg.check.closures.adapt_body
+use pkg.check.closures.{KEY_TOO_DEEP, adapt_body}
 use pkg.check.body.{
     ABSENT,
     Checked,
@@ -286,7 +286,7 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
     d := ck.names.pool.row_data(row)
     for key in &d.keys:
         if ck.names.pool.trait_value(*key).is_none():
-            return .Err("key that names no trait")
+            return .Err("key that names no trait ${shown(ck, *key)}")
         require_key(ck, *key, n)?
     for p in &d.params:
         match ck.m.pending.edge(p):
@@ -387,9 +387,11 @@ pub fn fit_row(
     let mut beyond: List[u32] = []
     for k in &g.keys:
         if ck.names.pool.trait_value(*k).is_none():
-            if !open.is_empty():
-                return .Err("open row of a function value")
-            _ := ck.infer.unify(&mut ck.names.pool, *k, none)
+            if open.is_empty():
+                _ := ck.infer.unify(&mut ck.names.pool, *k, none)
+            else if !open.contains(k):
+                # The row that this one is a part of is known when it is.
+                beyond.push(*k)
             continue
         if !key_among(ck, &known, *k)?:
             if open.is_empty() && open_key(ck, *k, &known):
@@ -569,7 +571,7 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
                 ck.rows[k].used.params.extend(ck.names.pool.row_data(row).params)
                 return .Ok(())
         if ck.rows[k].kind != DECLARED:
-            ck.uses.edges.push(e)
+            ck.uses.edges.push((e, ck.syn(n)))
         else:
             ck.uses.waits.push((e, ck.rows[k].row, ck.syn(n), k > 0))
         return .Ok(())
@@ -596,7 +598,7 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
     while complete && k < group.len():
         match ck.m.used_rows.get(&group[k]):
             .Some(of) =>
-                for e in &of.edges:
+                for (e, _) in &of.edges:
                     match known.get(&e.callee):
                         .Some(row) => complete = complete && *row != NONE
                         .None =>
@@ -605,11 +607,11 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
                 uses.push(of.clone())
             .None => complete = false
         k += 1
-    found := if complete:
+    let (rows, deep) = if complete:
         least_rows(&mut *ck.m.u, &mut *ck.m.keys, &*ck.m.pending, &group, &uses, known)
     else:
-        .None
-    let .Some(rows) = found else:
+        ([], [])
+    if !complete || !deep.is_empty():
         known[def] = NONE
         return .None
     for i in 0..group.len():
@@ -700,10 +702,10 @@ pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
         solved := solved_row(ck, row)?
         ck.m.pending.solve(callee, solved)
     let mut edges: Set[Edge] = Set::new()
-    for e in replace(&mut ck.uses.edges, []):
+    for (e, n) in replace(&mut ck.uses.edges, []):
         solved := solved_edge(ck, e)?
         if edges.insert(solved.clone()):
-            out.edges.push(solved)
+            out.edges.push((solved, n))
     let mut waits: Set[(Edge, u32, u32, bool)] = Set::new()
     for (e, row, n, closure) in replace(&mut ck.uses.waits, []):
         solved := (solved_edge(ck, e)?, row, n, closure)
@@ -775,19 +777,15 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             group.push(out[i].def)
             uses.push(replace(&mut out[i].uses, Uses {}))
             at.push(i)
-    found := least_rows(u, keys, &*m.pending, &group, &uses, &{})
+    let (found, deep) = least_rows(u, keys, &*m.pending, &group, &uses, &{})
     let mut rows: Map[u32, u32] = {}
     for k in 0..group.len():
-        match &found:
-            .Some(list) =>
-                rows[group[k]] = list[k]
-                out[at[k]].row = list[k]
-            .None if out[at[k]].body.is_ok() => out[at[k]].body = .Err("key that grows without end")
-            .None => pass
+        rows[group[k]] = found[k]
+        out[at[k]].row = found[k]
         out[at[k]].uses = replace(&mut uses[k], Uses {})
-    if found.is_none():
-        withdraw(out)
-        return
+    let mut endless: Map[usize, List[u32]] = {}
+    for (k, n) in deep:
+        endless.get_or_insert(at[k], []).push(n)
     held := pending_rows(u, keys, &mut *m.pending, &rows)
     let failed = false
     # A pair has one signature (`annot.cfg.signature`): the row of its first
@@ -797,15 +795,18 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
         row := rows[&c.def]
         c.row = row
         let mut needs = [u.names.pool.row(&c.uses.used)]
-        for e in &c.uses.edges:
-            needs.push(through(u, keys, e, rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)))
+        for (e, _) in &c.uses.edges:
+            needs.push(through(u, keys, &e, rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)))
         if needs.iter().any(fn(r): !keys.entails(u, row, *(*r))):
             c.body = .Err("configured pair whose bodies need different rows")
             failed = true
-    for c in &mut *out:
+    for i in 0..out.len():
+        c := &mut out[i]
         if c.body.is_err():
             continue
         let mut said = Diags::new()
+        for n in endless.get(&i).map(fn(l): l.clone()).unwrap_or([]):
+            said.error("instantiation-too-deep", src.span(usize(n)), KEY_TOO_DEEP)
         let why: string? = .None
         for (got, want, n, place) in &c.uses.fits:
             pool := &mut u.names.pool
@@ -1425,20 +1426,19 @@ fn let_in(ck: &mut Ck, from: u32, into: u32) -> Result[bool, Declined]:
 pub fn as_dyn(
     ck: &mut Ck,
     v: Value,
-    tv: u32,
-    to: u32,
+    tv0: u32,
+    to0: u32,
     why: Owing,
     n: usize,
 ) -> Result[u32, Declined]:
     let (r0, got0) = v
+    let (tv, to) = (tv0, to0)
     let (.Ref(inner0, from_mut, from_counted), .Ref(_, mutable, counted)) = (
         ck.names.pool.get(got0),
         ck.names.pool.get(to),
     ) else:
         return .Err("value where a trait value reference goes")
     behind := ck.infer.resolve(&mut ck.names.pool, inner0)
-    if ck.names.pool.has_infer(tv) && ck.names.pool.trait_value(behind).is_none():
-        return .Err("open type")
     if (
         ck.names.pool.trait_value(behind).is_none()
         && (from_counted || !counted)
@@ -1447,10 +1447,13 @@ pub fn as_dyn(
     ):
         return stand_in(ck, r0, to, n)
     literal := ck.is_open(behind) && ck.class(behind) != GENERAL
-    # What the trait value binds decides an open literal in the type.
-    _ := fills_from(ck, behind, tv, &Set::new())
+    # What the trait value binds decides an open literal in the type, and the
+    # type what is open of the trait value.
+    if fills_from(ck, behind, tv, &Set::new()):
+        tv = ck.infer.resolve(&mut ck.names.pool, tv)
+        to = ck.infer.resolve(&mut ck.names.pool, to)
     inner := ck.zonk(inner0)?
-    if inner == NEVER || inner == VOID:
+    if inner == NEVER:
         return .Err("value where a trait value reference goes")
     # `types.literal.local.erased.reference-values`
     if literal && !binds_as(ck, inner, tv, n)?:
@@ -1585,9 +1588,17 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32, n: usize) -> Result
     found := members(ck, t, sym)?
     if found.is_empty():
         return .Err(ABSENT)
-    if found.len() > 1:
-        return .Err("method several traits declare")
     let (def, args, method) = found[0]
+    for (other, _, _) in found.slice(1, found.len()):
+        if other == def:
+            return .Err("method of two instances of a supertrait")
+        # `trait.resolve.ambiguous`
+        called := ck.names.text(sym)
+        let mut both = [ck.names.display_name(def), ck.names.display_name(other)]
+        both.sort()
+        says := "`$called` on ${shown(ck, t)} is ambiguous: the traits `${both[0]}` and `${both[1]}` each supply it; write `Trait::$called(..)`"
+        report(ck, "ambiguous-method", n, says)
+        return .Err(REPORTED)
     let .Some(item) = ck.m.u.item(method) else:
         return .Err("callee")
     let .Method(_, sig, _, _) = &item.data else:

@@ -49,7 +49,8 @@ pub struct Same:
 pub struct Uses:
     ## The keys and parameters the body itself uses, when it writes no row.
     pub used: RowData = RowData { keys: [], params: [] }
-    pub edges: List[Edge] = []
+    ## The calls of functions that write no row, each at its first call's node.
+    pub edges: List[(Edge, u32)] = []
     ## The calls below a written row, which must entail the callee's: that
     ## row, the call's node, and whether the row is a closure's.
     pub waits: List[(Edge, u32, u32, bool)] = []
@@ -126,9 +127,9 @@ pub fn both(pool: &mut Pool, a: u32, b: u32) -> u32:
     pool.row(&d)
 
 ## The least rows of the functions `group`, whose uses are `uses` and whose
-## edges lead into the group or to a row of `known`; `.None` when a key
-## grows past the limit. An argument may hold a row of `pending`, which then
-## crosses an edge of its own.
+## edges lead into the group or to a row of `known`, and each function and
+## call that grows a key past the limit, a key that no row holds. An argument
+## may hold a row of `pending`, which then crosses an edge of its own.
 pub fn least_rows(
     u: &mut Unit,
     keys: &mut RowKeys,
@@ -136,28 +137,29 @@ pub fn least_rows(
     group: &List[u32],
     uses: &List[Uses],
     known: &Map[u32, u32],
-) -> List[u32]?:
+) -> (List[u32], List[(usize, u32)]):
     let mut index: Map[u32, usize] = {}
     for i in 0..group.len():
         index[group[i]] = i
-    # Each edge and the function it leads from, and those that lead to each
-    # row.
-    let mut edges: List[(usize, Edge)] = []
+    # Each edge, the function it leads from and its node, and those that lead
+    # to each row.
+    let mut edges: List[(usize, Edge, u32)] = []
     let mut readers: List[List[usize]] = [for _ in group => []]
-    # A part of a function's row, whether it crossed an edge, and what that
-    # edge's blocks supply.
-    let mut queue: List[(usize, u32, bool, u32)] = []
+    # A part of a function's row, the node of the edge it crossed, and what
+    # that edge's blocks supply.
+    let mut queue: List[(usize, u32, u32?, u32)] = []
+    let mut deep: List[(usize, u32)] = []
     let mut held: List[Set[u32]] = [for _ in group => Set::new()]
     let mut params: List[List[RowParam]] = [for _ in group => []]
     for i in 0..group.len():
-        queue.push((i, u.names.pool.row(&uses[i].used), false, EMPTY_ROW))
-        edges.extend([for e in &uses[i].edges => (i, e.clone())])
+        queue.push((i, u.names.pool.row(&uses[i].used), .None, EMPTY_ROW))
+        edges.extend([for (e, n) in &uses[i].edges => (i, e.clone(), n)])
     let mut met: Set[(usize, Edge)] = Set::new()
     let joined: usize = 0
     let next: usize = 0
     while true:
         while joined < edges.len():
-            let (i, e) = edges[joined].clone()
+            let (i, e, n) = edges[joined].clone()
             now := match index.get(&e.callee):
                 .Some(c) =>
                     readers[*c].push(joined)
@@ -167,18 +169,21 @@ pub fn least_rows(
                     u.names.pool.row(&d)
                 .None => known.get(&e.callee).copied().unwrap_or(EMPTY_ROW)
             if now != EMPTY_ROW:
-                queue.push((i, through(u, keys, &e, now), true, e.minus))
+                queue.push((i, through(u, keys, &e, now), .Some(n), e.minus))
             joined += 1
         if next == queue.len():
             break
-        let (i, delta, checked, minus) = queue[next]
+        let (i, delta, crossed, minus) = queue[next]
         u.work += 1
         next += 1
         found := u.names.pool.row_data(delta)
         let mut fresh = RowData { keys: [], params: [] }
         for key in found.keys:
-            if checked && key_depth(&u.names.pool, key) > MAX_KEY_DEPTH:
-                return .None
+            if crossed.is_some() && key_depth(&u.names.pool, key) > MAX_KEY_DEPTH:
+                at := (i, crossed.unwrap_or(NONE))
+                if !deep.contains(&at):
+                    deep.push(at)
+                continue
             if held[i].insert(key):
                 fresh.keys.push(key)
         for p in found.params:
@@ -187,7 +192,7 @@ pub fn least_rows(
                     let mut own = e
                     own.minus = both(&mut u.names.pool, own.minus, minus)
                     if met.insert((i, own.clone())):
-                        edges.push((i, own))
+                        edges.push((i, own, crossed.unwrap_or(uses[i].node)))
                     continue
                 .None => pass
             if !params[i].contains(&p):
@@ -197,12 +202,12 @@ pub fn least_rows(
             continue
         row := u.names.pool.row(&fresh)
         for k in &readers[i]:
-            let (from, e) = &edges[*k]
-            queue.push((from, through(u, keys, &e, row), true, e.minus))
+            let (from, e, n) = &edges[*k]
+            queue.push((from, through(u, keys, &e, row), .Some(n), e.minus))
     let mut out: List[u32] = []
     for i in 0..group.len():
         let mut d = RowData { keys: [], params: params[i].clone() }
         for key in &held[i]:
             d.keys.push(*key)
         out.push(u.names.pool.row(&d))
-    .Some(out)
+    (out, deep)

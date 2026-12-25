@@ -23,7 +23,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.body.{Checked, Ck, Declined, Module, Owner, check_fn, conclude, Taken}
 use pkg.check.init.{set_aside, take_back}
-use pkg.check.report.{REFUSED, Refusal, in_order, meet_refused, report}
+use pkg.check.report.{REFUSED, Refusal, in_order, meet_declared, meet_refused, report}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, body_nodes}
@@ -35,6 +35,7 @@ use pkg.resolve.sig.variance_message
 use pkg.resolve.variance.{Variances, unseen, walk}
 use pkg.syntax.kind.{BLOCK, PARAMETER_LIST}
 use pkg.types.pool.POISON
+use pkg.types.unify.GENERAL
 
 let UNKNOWN: Declined = "call of a function with an omitted result"
 
@@ -80,7 +81,8 @@ pub fn result_of(ck: &mut Ck, def: u32, written: u32) -> Result[u32, Declined]:
         meet_refused(ck, def)
         return .Ok(POISON)
     if ck.m.open_methods.contains(&def):
-        return .Err(UNKNOWN)
+        meet_declared(ck)
+        return .Ok(POISON)
     if !ck.m.open_results.contains(&def):
         return .Ok(written)
     if ck.in_template:
@@ -101,6 +103,11 @@ pub fn result_of(ck: &mut Ck, def: u32, written: u32) -> Result[u32, Declined]:
         return .Err(UNKNOWN)
     if !reads.waiting.contains(&def):
         reads.asked.push(def)
+    else if apart && reads.active == .Some(def):
+        # Its body says it, where the join of its results ends.
+        if ck.own_result.is_none():
+            ck.own_result = .Some((ck.infer.fresh(&mut ck.names.pool, GENERAL), ck.at))
+        return .Ok(ck.own_result.unwrap()._0)
     else if apart || reads.guessed.contains(&def):
         return .Err(UNKNOWN)
     meet_refused(ck, def)
@@ -415,6 +422,10 @@ tests:
                 ("fn a(n: i32):\n    b(n)\n\nfn b(n: i32) -> i32:\n    a(n)\n", []),
                 ("fn f() -> i32:\n    f()\n", []),
                 ("fn f():\n    fn local():\n        f()\n    local()\n", [calls(1, "f")]),
+                (
+                    "fn f():\n    fn local() -> i32:\n        f()\n    if true: 0 else: local()\n",
+                    [],
+                ),
             ],
         )
 
