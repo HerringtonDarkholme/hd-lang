@@ -12,6 +12,7 @@
 ## twice, costs its nodes and not its expansion. A written argument asks one
 ## goal for each bound declared on its parameter.
 use std.collections.Set
+use pkg.check.projected.HOLDS_ITSELF
 use pkg.check.contain.inline_types
 use pkg.check.deps.outlives.{Written, goal_lifetimes, goal_tuple}
 use pkg.check.header.Heads
@@ -28,7 +29,7 @@ use pkg.types.pool.{EMPTY_LIST, NEVER, POISON, TYPE_DEPTH, is_float}
 ## argument, and one bound of its parameter.
 pub type Goals = List[(usize, u32, u32)]
 
-let TOO_DEEP: string = "this type nests deeper than the compiler allows; name a struct to wrap part of it"
+pub let TOO_DEEP: string = "this type nests deeper than the compiler allows; name a struct to wrap part of it"
 pub let TOO_MANY: string = "this type holds more references than the compiler allows, counting each use of a part; keep them in a list"
 
 ## The goals of the arguments `args` of `def`, whose parameters `generics`
@@ -472,11 +473,7 @@ fn containment(h: &mut Heads, t: u32, slot: u32) -> void:
                     for (of, _) in path.slice(k, path.len()):
                         _ := h.cycles.insert(of)
                     if !known:
-                        h.report(
-                            slot,
-                            "recursive-value-type",
-                            "this instance contains itself by value through an associated payload; use a counted reference (`*`) to break the cycle",
-                        )
+                        h.report(slot, "recursive-value-type", HOLDS_ITSELF)
                     return
                 continue
             .None => pass

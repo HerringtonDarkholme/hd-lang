@@ -129,9 +129,12 @@ fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
             inner := ck.src.children(ip)
             if ck.src.kind(ip) != INTERPOLATION || inner.is_empty():
                 return .Err("interpolation form")
-            if ck.src.direct_token(ip, FORMAT_SPEC).is_some():
+            match ck.src.direct_token(ip, FORMAT_SPEC):
                 # `expr.interp.spec.template`
-                return .Err("format spec in a template")
+                .Some(spec) =>
+                    says := "a prefixed string takes no format spec: its function receives the values, not their text"
+                    ck.m.reports.error("format-spec-in-template", ck.src.token_span(spec), says)
+                .None => pass
             texts.push(ck.b.const_str(cur))
             cur = ""
             v := ck.expr(inner[0], .Some(elem))?
@@ -211,3 +214,12 @@ tests:
             ("plain(1nope + true)", "7 unknown-name"),
         ]:
             assert_equal(told([], "$head    _ := $e\n"), says, reason=e)
+
+    it("reports a format spec in a prefixed string"):
+        # expr.interp.spec.template
+        ops := "pub struct Template[T]:\n    pub n: T\n"
+        source := "use std.ops.Template\n\n@str_prefix\nfn sql(t: Template[i32]) -> i32: 1\n\nfn f(n: i32) -> void:\n    _ := sql\"a \${n:>4}\"\n"
+        assert_equal(
+            told([("std.ops", ops)], source),
+            "7 invalid-string-prefix, declined: `Facts` without its items",
+        )

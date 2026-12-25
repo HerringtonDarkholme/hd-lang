@@ -201,6 +201,12 @@ fn element(
     made := trait_call(ck, of, name, (lent, t), &[k], n)?
     .Ok((made.value, made.ty))
 
+## Reports at `n` that no implementation of `Index`, or for a write of
+## `IndexMut`, takes the key of a value of type `t`.
+pub fn no_element(ck: &mut Ck, t: u32, mutable: bool, n: usize) -> void:
+    let (code, trait_) = if mutable: ("not-writable", "IndexMut") else: ("type-mismatch", "Index")
+    report(ck, code, n, "${shown(ck, t)} has no `$trait_` implementation for this key")
+
 # The types of the literals in a key that nothing else fixes
 # (`Ck::open_key_choice`): those of the one implementation that takes it, and
 # for an integer literal, when that one takes any key its bound allows, its
@@ -246,6 +252,9 @@ tests:
             ("s[i]", "11 type-mismatch"),
             ("s[-1]", "11 type-mismatch"),
             ("s[true]", "11 type-mismatch"),
+            # A value whose type has an error has that one alone.
+            ("nope[0]", "11 unknown-name"),
+            ("r[nope]", "11 unknown-name"),
         ]:
             source := "${head}fn f(r: Rows, k: usize, s: string, i: i32) -> void:\n    _x := $e\n"
             assert_equal(told([("std.ops", ops)], source), says, reason=e)

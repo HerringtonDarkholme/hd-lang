@@ -251,6 +251,11 @@ pub fn no_variable(ck: &mut Ck, n: usize) -> void:
 ## Whether no trait proof of the solved type `t` waits or fails for an error
 ## elsewhere: a trait that it lacks gives it no method.
 pub fn lookable(ck: &Ck, t: u32) -> bool:
+    !ck.names.pool.has_infer(t) && refutable(ck, t)
+
+## Whether a trait that the type `t` lacks, whatever its open parts are, gives
+## it no method.
+pub fn refutable(ck: &Ck, t: u32) -> bool:
     pool := &ck.names.pool
     match pool.get(t):
         .Param(_, _) => plainly(ck, t)
