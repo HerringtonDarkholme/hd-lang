@@ -228,7 +228,11 @@ impl['a] Exclusive['a]:
             if holders.is_empty() && temps.is_empty():
                 continue
             excl := is_mut(self.pool(), b.ty[usize(i)])
-            out.push(Site { at: i, place, excl, holders, temps })
+            # What the result of a call holds of it.
+            held := match g.f.parts.get(&i):
+                .Some((_, part)) => part
+                .None => place
+            out.push(Site { at: i, place: held, excl, holders, temps })
         out
 
     fn value_holds(&self, v: u32, loan: u32) -> bool:
@@ -498,7 +502,12 @@ impl['a] Exclusive['a]:
             .Some(list) =>
                 for (u, i) in list:
                     *self.work += 1
-                    if u != v && i != v && places.overlap(place, places.loan[usize(i)]):
+                    let q = places.loan[usize(i)]
+                    # After the call that took it, a loan covers only its part.
+                    match g.f.parts.get(&i):
+                        .Some((c, part)) if c != call => q = part
+                        _ => pass
+                    if u != v && i != v && places.overlap(place, q):
                         return true
             .None => pass
         # A pointer passed beside a reference into what it points at may be

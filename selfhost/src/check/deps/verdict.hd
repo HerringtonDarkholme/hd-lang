@@ -24,7 +24,7 @@ use pkg.check.deps.regions.{
     TOP_LEVEL,
 }
 use pkg.check.deps.scope.{Nodes, Scope, within}
-use pkg.check.deps.sig.{DepSig, STATIC}
+use pkg.check.deps.sig.{DepSig, PATH, STATIC}
 use pkg.tir.body.{Body, L_PARAM, is_const, word}
 use pkg.tir.tag.{INTRINSIC, READ, REF, STORE}
 use pkg.tir.topo.view
@@ -93,6 +93,11 @@ impl['a] Rules['a]:
         match o:
             .Site(_) => return true
             .Lent(_) => return true
+            # An outside mark leaves only a returned slot of its path.
+            .Outside(k) =>
+                let .Some((x, n)) = self.results.get(&e.to).copied() else:
+                    return true
+                return e.cat != RESULT || !self.given[x].ids[n].contains(&(PATH + word(k)))
             _ => pass
         cat := e.cat
         if (

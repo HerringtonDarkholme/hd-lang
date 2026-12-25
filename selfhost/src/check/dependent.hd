@@ -14,7 +14,8 @@ use pkg.check.deps.exclusive.conflicts
 use pkg.check.deps.fn_flows.Spot
 use pkg.check.deps.gen.{Facts, Gen, Results, direct}
 use pkg.check.deps.layout.{SlotCounts, Layouts, layouts, referent}
-use pkg.check.deps.place.{Places, is_mut}
+use pkg.check.deps.path.{Named, own_paths}
+use pkg.check.deps.place.{Path, Places, is_mut}
 use pkg.check.deps.regions.STATIC_PARAM
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
 use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn}
@@ -289,8 +290,8 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     let base = ck.node
     match signature(ck):
         .Some(declared) =>
-            if !declared.paths.is_empty() || !declared.crossing.is_empty():
-                return .Err("result that names a path")
+            if !declared.crossing.is_empty():
+                return .Err("function with a crossing parameter")
             # gap: the lifetimes that a returned function's type writes are
             # not compared (`fn.type.lifetime.input`).
             for l in &declared.fn_lifetimes:
@@ -321,6 +322,31 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
             keeps := k < lay.tops.len() && lay.slots[lay.tops[k]].fun
             if (ids[k].is_empty() && !keeps) || ids[k].contains(&NO_SOURCE):
                 return .Err(no_source(&own.elided))
+    let mut places = Places::new(b, &ck.names.pool)
+    let mut paths: List[Path] = []
+    match signature(ck):
+        .Some(sig) if !sig.paths.is_empty() =>
+            public := match ck.m.u.item(b.item):
+                .Some(item) => item.public
+                .None => false
+            let mut seen: List[Named] = []
+            for (p, steps) in own_paths(&mut *ls, &sig, &mut ids, &mut seen)?:
+                paths.push(places.below((p, 0), &steps))
+            for (def, open) in &seen:
+                if !open && !ck.declared_here(def):
+                    return .Err("private-member: step of a result path")
+                if public && !open:
+                    return .Err("private-type-leak: step of a result path")
+        _ => pass
+    let mut parts: Map[u32, (u32, Path)] = {}
+    for (call, sig) in &found.calls:
+        for (a, steps) in &sig.parts:
+            first := match parts.get(&a):
+                .Some((c, _)) => *call < c
+                .None => true
+            if first:
+                at := places.loan[usize(a)]
+                parts[a] = (*call, places.below(at, steps))
     let mut scoped: Map[u32, (u32, List[Spot])] = {}
     for (_, sig) in &found.calls:
         for (literal, spots) in &sig.scoped:
@@ -328,7 +354,7 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     facts := Facts {
         b,
         src: ck.src,
-        places: Places::new(b, &ck.names.pool),
+        places,
         calls: found.calls,
         own,
         reborrows: moved.reborrows,
@@ -336,6 +362,8 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
         lent,
         runtime,
         boxes: ck.boxes.clone(),
+        paths,
+        parts,
     }
     let mut results: List[Results] = []
     let mut skip: Set[u32] = Set::new()

@@ -274,6 +274,27 @@ pub fn judge(cases: List[(string, string, string)]) -> void:
             wrong.push("$rule: $found, not $says:\n$source")
     assert_equal(wrong.join("\n"), "")
 
+# What the programs of [`judge_parts`] use besides [`HEAD`]: a struct with a
+# part, a pair and a pointer to reach through, and functions whose results
+# name a path.
+let PARTS: string = """struct Team:
+    lead: User
+    pair: (i32, User)
+    boss: *User
+    size: i32
+
+fn lead(t: &Team) -> &'t.lead User:
+    &t.lead
+
+fn lead_mut(t: &mut Team) -> &'t.lead mut User:
+    &mut t.lead
+
+"""
+
+## [`judge`] with a struct of parts, for result paths (`ref.result.path.*`).
+pub fn judge_parts(cases: List[(string, string, string)]) -> void:
+    judge([for (rule, source, says) in cases => (rule, "$PARTS$source", says)])
+
 tests:
     it("does not take a derive template for an implementation"):
         # `P` moves, and clones member by member with no implementation.
