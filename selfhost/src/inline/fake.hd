@@ -22,6 +22,7 @@ pub struct Fake:
     pub signatures: Map[u32, Signature] = {}
     pub results: Map[u32, u32] = {}
     pub cold: List[u32] = []
+    pub intrinsics: Map[u32, string] = {}
     pub derived: List[u32] = []
     pub callers: Map[u32, u32] = {}
     ## The functions whose calls may write, and the arguments each only
@@ -75,8 +76,8 @@ impl Program for Fake:
             .Some(s) => s.suspends
             .None => false
 
-    fn intrinsic(&self, _def: u32) -> string?:
-        .None
+    fn intrinsic(&self, def: u32) -> string?:
+        self.intrinsics.get(&def).copied()
 
     fn is_trait_method(&self, _def: u32) -> bool:
         false
