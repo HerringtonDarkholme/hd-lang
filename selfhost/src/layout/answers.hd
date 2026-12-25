@@ -150,3 +150,19 @@ tests:
         let mut a = answered(Vectors { simd: NONE, mask: NONE })
         a.note(&mut cx, env, first, fn(_t: u32) -> u32: 0)
         assert_equal(a.work, 1000)
+
+    it("a closure's payload starts with its code and holds shared captures by address"):
+        for wide in [false, true]:
+            let mut cx = new_cx(new_pool(), new_env(), wide)
+            env := table_env(&Paths::new(), &[], Tables {})
+            for t in [u32(I64), u32(U8)]:
+                _ := laid(&mut cx, env, t)
+            let .Some((whole, places)) = cx.env_mem(
+                &[(u32(U8), false), (u32(I64), true), (u32(I64), false)],
+            ) else:
+                panic("captures without a layout")
+            # The code, then each capture in order at its own alignment.
+            assert_equal([for p in &places => p.offset], [4, 8, 16])
+            assert_equal((whole.size, whole.align), (24, 8))
+            # The shared one is an address, whatever it points to.
+            assert_equal(whole.leaves[places[1].first].bytes, if wide: 8 else: 4)

@@ -872,6 +872,24 @@ impl Cx:
         _ := self.payload_by(fields, false)?
         self.payload_by(fields, true)
 
+    ## A closure object's payload (`env_mem`): its code's table slot at
+    ## offset 0, 4 bytes on every target, then its captures, each its
+    ## type's value or, when shared, a cell's address; with the captures'
+    ## places. `.None` past [`VALUE_SIZE`].
+    pub fn env_mem(&mut self, fields: &List[(u32, bool)]) -> (Mem, List[Part])?:
+        # The sum fits before any capture's leaves are copied.
+        let mut parts: List[Mem] = [one(VAL_I32, 4, false)]
+        for (t, shared) in fields:
+            parts.push(if shared: address(self.wasm64) else: self.part_layout(t)?.part())
+        let order: List[usize] = [for k in 0..parts.len() => k]
+        offsets := offsets_in(&parts, &order, 0)?
+        for k in 0..fields.len():
+            let (t, shared) = fields[k]
+            if !shared:
+                parts[k + 1] = self.mem(t)?
+        let (whole, places) = place(&parts, &offsets, 0, false)
+        .Some((whole, places.slice(1, places.len())))
+
     ## A type's [`Layout`] (`hd_layout::layout`), `.None` when it fails.
     pub fn layout(&mut self, t: u32) -> Layout?:
         u := self.strip(t)
