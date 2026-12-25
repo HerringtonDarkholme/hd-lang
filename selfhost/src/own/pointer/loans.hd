@@ -1,0 +1,146 @@
+## The loans of one instance and what each of them crosses: the first half
+## of `kept_loans` of `hd_tir::own::pointer`.
+use std.collections.Set
+use pkg.own.pointer.context.PointerCx
+use pkg.own.pointer.facts.{Prepared, mutable, place_crossings, whole_pointer}
+use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_EXCL, LOAN_RESULT, LOAN_TRANSFER, word}
+use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, READ, REF}
+use pkg.tir.topo.{Topology, view}
+use pkg.types.intern.NONE
+
+## The crossing number of a whole pointer's object.
+pub let WHOLE_STEP: u32 = NONE
+
+## One object that a loan is on: the crossing it is reached at.
+pub struct Site:
+    pub step: u32
+    pub object: u32
+    pub unique: bool
+    ## Another instruction of the program accesses the object.
+    pub met: bool = false
+
+pub struct Loan:
+    ## The value lent.
+    pub at: u32
+    ## The instructions at which it may be live.
+    pub from: u32
+    pub to: u32
+    ## It leaves the function that takes it.
+    pub escapes: bool
+    ## It becomes exclusive at its call.
+    pub activated: bool
+    ## `at` is a reference, whose crossings are `sites`.
+    pub is_ref: bool
+    pub sites: List[Site]
+    ## The whole objects that `at` itself points to.
+    pub wholes: List[Site]
+
+## The loans of instance `row` among its instructions `rows`, in order.
+##
+## A loan is live from its site to its last `LoanClose`, or the body's end
+## with none, and from the start of each loop that it outlives a round of.
+## Cost: the instructions, a sort of the loans, and each loop around one
+## once.
+pub fn loans(
+    cx: *dyn PointerCx,
+    types: &Map[u32, List[u32]],
+    row: u32,
+    b: &Body,
+    pre: &Prepared,
+    pointers: &Set[u32],
+    rows: &List[u32],
+    work: &mut usize,
+) -> List[Loan]:
+    let mut ends: Map[u32, u32] = {}
+    let mut escaping: Set[u32] = Set::new()
+    let mut activated: Set[u32] = Set::new()
+    let mut begins: List[u32] = []
+    for at in rows:
+        i := usize(*at)
+        if b.tags[i] == LOAN_CLOSE:
+            if b.b[i] == LOAN_TRANSFER:
+                _ := escaping.insert(b.a[i])
+            ends[b.a[i]] = *at + 1
+        else if b.tags[i] == LOAN_BEGIN:
+            if b.b[i] & LOAN_ACTIVATE != 0:
+                _ := activated.insert(b.a[i])
+            else if b.b[i] & LOAN_RESULT == 0:
+                begins.push(*at)
+    let mut out: List[Loan] = []
+    for begin in &begins:
+        at := b.a[usize(*begin)]
+        v := usize(at)
+        two_phase := activated.contains(&at)
+        unique := b.b[usize(*begin)] & LOAN_EXCL != 0 || two_phase
+        dynamic := cx.dyn_receiver(row, at)
+        is_ref := b.tags[v] == REF
+        let mut sites: List[Site] = []
+        # A value that is forwarded has no place of its own.
+        if is_ref || b.tags[v] == READ:
+            crossed := place_crossings(cx, b, pre, pointers, &view(b, b.a[v]))
+            # Only a `&mut`'s last crossing is lent exclusively.
+            writes := is_ref && dynamic.is_none() && mutable(cx, b.ty[v])
+            let left = crossed.steps.len()
+            for (step, object) in &crossed.steps:
+                left -= 1
+                sites.push(Site { step, object, unique: writes && left == 0 })
+        let mut wholes: List[Site] = []
+        if !is_ref || dynamic.is_some():
+            match whole_pointer(cx, b.ty[v]):
+                .Some(object) => wholes.push(Site { step: WHOLE_STEP, object, unique })
+                .None =>
+                    payloads := match dynamic:
+                        .Some(def) => types.get(&def)
+                        .None => .None
+                    match payloads:
+                        .Some(objects) =>
+                            for object in objects:
+                                wholes.push(Site { step: WHOLE_STEP, object: *object, unique })
+                        .None => pass
+        out.push(
+            Loan {
+                at,
+                from: at,
+                to: ends.get(begin).copied().unwrap_or(word(b.len())),
+                escapes: escaping.contains(begin),
+                activated: two_phase,
+                is_ref,
+                sites,
+                wholes,
+            },
+        )
+    widen(&pre.topo, &mut out, work)
+    out
+
+# Starts each loan at the outermost loop that it lives past the end of, for
+# it may be live in that loop's next round. A loop's instruction follows its
+# body, so the loops around a value end in order, and the loops that a loan
+# outlives are outlived by every loan with a later end: taken by their ends,
+# loans share the climb, with a union-find over the loops passed.
+fn widen(topo: &Topology, loans: &mut List[Loan], work: &mut usize) -> void:
+    let mut order: List[(u32, u32)] = [for k in 0..loans.len() => (loans[k].to, word(k))]
+    order.sort()
+    let mut up: Map[u32, u32] = {}
+    for (to, k) in &order:
+        let l = topo.loop_of[usize(loans[usize(k)].at)]
+        if l == NONE || l >= to:
+            continue
+        let mut path: List[u32] = []
+        while true:
+            *work += 1
+            match up.get(&l).copied():
+                .Some(outer) =>
+                    path.push(l)
+                    l = outer
+                    continue
+                .None => pass
+            outer := topo.loop_of[usize(l)]
+            if outer == NONE || outer >= to:
+                break
+            path.push(l)
+            l = outer
+        for inner in &path:
+            up[*inner] = l
+        first := topo.first[usize(l)]
+        if first < loans[usize(k)].from:
+            loans[usize(k)].from = first
