@@ -17,7 +17,16 @@ use pkg.resolve.names.Names
 use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
 use pkg.syntax.kind.{ASSIGNMENT_STMT, LET_STMT}
-use pkg.tir.body.{Body, L_PARAM, READ_BORROW, READ_COPY, READ_MOVE, is_call, is_const, word}
+use pkg.tir.body.{
+    Body,
+    L_PARAM,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    is_const,
+    takes_call_loans,
+    word,
+}
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag.{COERCE, DEFAULT_CALL, IF, MATCH, NEW_STRUCT, NEW_VARIANT, READ, STORE, SWITCH_TAG}
 use pkg.tir.topo.{Topology, topology, view}
@@ -34,7 +43,7 @@ fn is_mut_ref(pool: &Pool, t: u32) -> bool:
 # reborrows it; `lends` holds those, by call and argument value.
 fn reborrows(b: &Body, pool: &Pool, i: usize, v: u32, lends: &Map[(u32, u32), bool]) -> bool:
     (
-        (is_call(b.tags[i]) || b.tags[i] == DEFAULT_CALL)
+        (takes_call_loans(b.tags[i]) || b.tags[i] == DEFAULT_CALL)
         && is_mut_ref(pool, b.ty[usize(v)])
         && lends.contains_key(&(word(i), v))
     )
@@ -228,3 +237,72 @@ pub fn moves_out_of_place(b: &Body) -> bool:
         if kept[i] && b.b[i] == READ_MOVE:
             return true
     false
+
+tests:
+    use pkg.check.alone.judge
+
+    it("finds a use after a move on each path"):
+        judge(
+            [
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n    take(x)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n    else:\n        take(x)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n        return\n    take(x)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T, c: bool) -> void:\n    while c:\n        take(x)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T, c: bool) -> void:\n    while c:\n        take(x)\n        break\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reassign",
+                    "fn f[T](x: T, y: T) -> void:\n    let z = x\n    take(z)\n    z = y\n    take(z)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.use.partial",
+                    "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p.b)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.use.partial",
+                    "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p.a)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.use.partial",
+                    "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.pattern",
+                    "fn f[T](m: Maybe[T]) -> void:\n    match m:\n        .Some(x) => take(x)\n        .None => pass\n    take(m)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.out-of-place",
+                    "fn f[T](p: &Pair[T, i32]) -> void:\n    take(p.a)\n",
+                    "move out of a place",
+                ),
+                (
+                    "ref.move.out-of-place",
+                    "fn f[T](p: &Pair[T, i32]) -> void:\n    take(p.b)\n",
+                    "taken",
+                ),
+            ],
+        )

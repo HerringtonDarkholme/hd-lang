@@ -10,13 +10,13 @@ use pkg.check.body.{
     Checked,
     Ck,
     Declined,
+    ImplUse,
     Module,
     Owner,
     Spot,
     generic_scope,
     plain,
     scope_generics,
-    ImplUse,
 }
 use pkg.check.lends.Lent
 use pkg.check.needs.{DECLARED, Frame, taken_uses}

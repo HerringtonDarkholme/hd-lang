@@ -13,6 +13,7 @@ use pkg.check.body.{
     Checked,
     Ck,
     Declined,
+    ImplUse,
     Member,
     Module,
     Owner,
@@ -21,7 +22,6 @@ use pkg.check.body.{
     generic_scope,
     plain,
     scope_generics,
-    ImplUse,
 }
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses

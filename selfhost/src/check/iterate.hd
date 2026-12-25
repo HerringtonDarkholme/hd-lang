@@ -143,7 +143,7 @@ pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     ck.loops.push(label)
     ck.scopes.push({})
     let mut seen = Patterns {}
-    bound := ck.pattern(pattern, item, false, &mut seen)?
+    bound := ck.pattern(pattern, item, .None, &mut seen)?
     # `flow.for.pattern.irrefutable`: it matches every item.
     ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
     block := ck.b.open_block()

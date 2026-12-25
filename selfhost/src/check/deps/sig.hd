@@ -206,7 +206,9 @@ pub fn dep_of_fn(ls: &mut Layouts, t: u32) -> DepSig?:
     let (ins, written_outs) = match ls.u.names.pool.fn_ty_deps(fun):
         .Some((ins, outs)) if !outs.is_empty() => (ins, outs)
         _ => ([], [])
-    let mut w = Written { ids: ins, trust: true, held: 0xFFFFFFFF }
+    # The type writes no lifetime for a suspension: each is past the end.
+    held_at := ins.len()
+    let mut w = Written { ids: ins, trust: true, held: held_at }
     ps := [for t in ls.u.names.pool.list_items(params) => (t, w.of(ls, t))]
     let mut ids: List[u32] = []
     for (t, slots) in &ps:

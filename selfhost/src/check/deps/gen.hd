@@ -1056,6 +1056,11 @@ impl['a] Gen['a]:
                 .None => pass
         else if calls_signature(tag):
             self.call(i, &me)
+        else if tag == COERCE && b.row_adaptation(i).is_some():
+            # The wrapper owns the function value and holds what it captured.
+            match self.val(a):
+                .Some(from) => self.each_into(&self.tops(&from), &me.r)
+                .None => pass
         else if tag == COERCE:
             match self.val(a):
                 .Some(from) => self.relate(&from, &me, false, false)
