@@ -233,15 +233,20 @@ pub fn judge_entry(cases: List[(string, List[string])]) -> void:
 ## by its path and kind: its text (`tir.view`), or why it was declined.
 ## `home` is the module's path; one in `std` may use what only std may.
 pub fn with_std(source: string, home: string = "app") -> Map[string, string]:
+    with_std_counted(source, home)._0
+
+## [`with_std`], and what the check of the module counted (`Unit.work`).
+pub fn with_std_counted(source: string, home: string) -> (Map[string, string], usize):
     let mut out: Map[string, string] = {}
     let (unit, bodies) = std_bodies(source, home)
+    work := unit.work
     names := unit.names
     for c in &bodies:
         text := match &c.body:
             .Ok(b) => tir_view.read(write_body(b, &names.pool, &names.paths).unwrap_or([]))
             .Err(why) => why.clone()
         out["${names.path(c.def)} ${c.kind}"] = text
-    out
+    (out, work)
 
 ## The unit of the module `source`, whose path is `home`, over the
 ## declarations of [`STD`], and every body of it.

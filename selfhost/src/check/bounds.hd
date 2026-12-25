@@ -273,13 +273,19 @@ fn table_of(u: &Unit, items: &List[*Item]) -> ImplTable:
     table
 
 ## How a call reaches a trait's method (`ChoiceKind`): an implementation,
-## by its definition; a clause of the environment, by its index; or one the
-## compiler supplies, by its number (`Builtin`) plus one.
+## by its definition; a clause of the environment, by [`BY_BOUND`]; a trait
+## value, by the trait of the callee; or one the compiler supplies, by its
+## number (`Builtin`) plus one.
 pub let CHOICE_IMPL: u32 = 0
 pub let CHOICE_BOUND: u32 = 1
 pub let CHOICE_TRAIT_VALUE: u32 = 2
 pub let CHOICE_BUILTIN: u32 = 3
 let BUILTIN_COPY: u32 = 14
+## The value word of a call through a bound. No stage reads which clause it
+## was, and the clauses' order is the check's own: a word that told them apart
+## would make two equal bodies differ. The word of a call through a trait
+## value is the callee's own trait for the same reason.
+pub let BY_BOUND: u32 = 0
 
 ## What proves a closed bound: an implementation, the compiler, or a bound
 ## or trait value of the body, which stands for any implementation.
@@ -692,6 +698,7 @@ impl Bounds:
                 continue
             if !self.env.push(t, def, args, bindings):
                 continue
+            self.u.work += 1
             let .Some(item) = self.u.item(def) else:
                 continue
             let .Trait(data) = &item.data else:
@@ -757,8 +764,10 @@ impl Bounds:
             .Impl(row, _) =>
                 table := self.view.units.get(&row.module)?.table
                 .Some((CHOICE_IMPL, table.def[usize(row.row)]))
-            .Bound(_, _, index) => .Some((CHOICE_BOUND, u32(index)))
-            .TraitValue(def) => .Some((CHOICE_TRAIT_VALUE, def))
+            .Bound(_, _, _) => .Some((CHOICE_BOUND, BY_BOUND))
+            .TraitValue(_) =>
+                asked := self.u.names.pool.trait_value(bound)?
+                .Some((CHOICE_TRAIT_VALUE, asked._0))
             # A type that copies clones by copying.
             .Builtin(.Copy) => .Some((CHOICE_BUILTIN, 1 + BUILTIN_COPY))
             _ => .None
@@ -928,8 +937,8 @@ impl Bounds:
                     return .Unsure
                 choice := (CHOICE_IMPL, unit.table.def[usize(row.row)])
                 .Proves(Proved { choice, learned, by: .Some((row, args)) })
-            .Bound(_, _, index) =>
-                .Proves(Proved { choice: (CHOICE_BOUND, u32(index)), learned, by: .None })
+            .Bound(_, _, _) =>
+                .Proves(Proved { choice: (CHOICE_BOUND, BY_BOUND), learned, by: .None })
             .Builtin(.Copy) =>
                 .Proves(Proved { choice: (CHOICE_BUILTIN, 1 + BUILTIN_COPY), learned, by: .None })
             _ => .Unsure

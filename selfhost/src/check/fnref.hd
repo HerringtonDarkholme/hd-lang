@@ -10,7 +10,7 @@
 ## Cost: a lookup for each name and the parameters of its signature.
 use pkg.check.normal.rigid
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT, UNCLEAR}
-use pkg.check.bounds.{CHOICE_BOUND, CHOICE_TRAIT_VALUE}
+use pkg.check.bounds.{BY_BOUND, CHOICE_BOUND, CHOICE_TRAIT_VALUE}
 use pkg.check.consts.solvable
 use pkg.check.closures.captures_nothing_lent
 use pkg.check.deps.layout.layouts
@@ -255,9 +255,9 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
     if bounded:
         # The call names the trait, so another bound of `t` may declare the
         # same method.
-        let .Some(clause) = ck.m.bounds.clause_of(t, c.owner) else:
+        if ck.m.bounds.clause_of(t, c.owner).is_none():
             return .Err("method of a parameter no bound declares")
-        return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: word(clause) }))
+        return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: BY_BOUND }))
     let .Some((choice, value)) = ck.m.bounds.choice(t, c.owner) else:
         return .Err("method of an unproved trait")
     .Ok(.Some(Through { self_ty: t, choice, value }))
