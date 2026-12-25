@@ -5602,7 +5602,10 @@ impl Ck:
                     match &item.data:
                         .Enum(_, _, _) => pass
                         .Newtype(_, _, _) => pass
-                        _ => return .Err("ruled out: field of no struct (checked before)")
+                        _ =>
+                            # Another declaration has the struct's name.
+                            meet_declared(self)
+                            return .Ok((0, POISON))
                     no_field(self, t, name, n)
                     return .Ok((0, POISON))
                 let .Some(k) = self.field_index(def, fields, sym) else:

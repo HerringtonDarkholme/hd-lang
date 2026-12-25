@@ -516,7 +516,9 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
     let .Some(item) = ck.m.u.item(ck.names.item(ck.m.path, enum_name)) else:
         return .Err("ruled out: shared constructor data (the parser builds no other)")
     let .Enum(shared, variants, _) = &item.data else:
-        return .Err("ruled out: shared constructor data (the parser builds no other)")
+        # Another declaration has the name.
+        meet_declared(ck)
+        return .Ok(())
     let mut by_name: Map[u32, u32] = {}
     for v in variants:
         if by_name.insert(v.name, v.def).is_some():
@@ -534,14 +536,18 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
                 )
         .None => pass
     if defaults.len() != shared.len():
-        return .Err("ruled out: shared constructor data (the parser builds no other)")
+        # Another declaration has the name.
+        meet_declared(ck)
+        return .Ok(())
     for v in s..ck.src.end(s):
         if ck.src.kind(v) != ENUM_VARIANT:
             continue
         let .Some(named) = ck.src.name(v) else:
             return .Err("ruled out: shared constructor data (the parser builds no other)")
         let .Some(variant) = by_name.get(&ck.sym(named)).copied() else:
-            return .Err("ruled out: shared constructor data (the parser builds no other)")
+            # Another declaration has the name.
+            meet_declared(ck)
+            return .Ok(())
         let .Some(call) = ck.src.child(v, VARIANT_SHARED_DATA) else:
             # `data.shared.constructor`
             name := ck.src.text(named)
@@ -976,6 +982,15 @@ tests:
                 .Ok(b) if c.kind == INIT => "c${b.const_inits.len()} s${b.len()}"
                 .Ok(_) => ""
         out
+
+    # names.module.unique
+    it("says nothing of a body that uses a name declared twice"):
+        for source in [
+            "enum E(x: i32):\n    A -> E(1)\n\nenum E(x: i32):\n    B -> E(2)\n",
+            "struct E:\n    y: i32\n\nenum E(x: i32):\n    B -> E(2)\n",
+            "trait Cell:\n    fn c(&self) -> i32\n\nstruct Cell:\n    x: i32\n\nfn f(c: Cell) -> i32: c.x\n",
+        ]:
+            assert_equal(told([], source), "", reason=source)
 
     it("gives a constant without a statement and stores any other value"):
         v := verdicts("a := 1\nb := a + 1\nc := f()\n\nfn f() -> i32:\n    1\n")
