@@ -512,10 +512,10 @@ fn position(ck: &Ck, n: usize) -> string:
             .None => "result"
     "value"
 
-# How each body of the module `source` that has an error ended, a line each:
-# its errors with their lines, what was not checked, and what it is refused
-# for.
-fn errors(source: string) -> string:
+## How each body of the module `source` that has an error ended, a line each:
+## its errors with their lines, what was not checked, and what it is refused
+## for.
+pub fn errors(source: string) -> string:
     let (bodies, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
     let mut out: List[string] = []
     for c in &bodies:

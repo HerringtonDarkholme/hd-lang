@@ -12,8 +12,16 @@
 use std.collections.Set
 use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.check.report.report
-use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TRAILING_CALL_EXPR, TYPE_ARGS_EXPR}
+use pkg.check.misuse.no_trailing
+use pkg.check.report.{error_value, report, shown}
+use pkg.syntax.kind.{
+    BLOCK,
+    CALL_EXPR,
+    SPREAD_EXPR,
+    SUSPEND_EXPR,
+    TRAILING_CALL_EXPR,
+    TYPE_ARGS_EXPR,
+}
 use pkg.tir.body.{L_PARAM, L_READ, Providers, READ_USE, is_const, takes_call_loans}
 use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, ITEM_REF}
 use pkg.types.intern.NONE
@@ -94,8 +102,16 @@ pub fn await_cold(ck: &mut Ck, v: u32, result: u32, n: usize) -> Result[Value, D
 pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
     if args.iter().any(fn(e): ck.src.kind(*(*e)) == SPREAD_EXPR):
         return join_list(ck, args, n)
+    # `req.combinator.join-arity`
     if args.len() > JOIN_CHILDREN:
-        return .Err("join of too many tasks")
+        says := "`join!` takes at most 31 direct children; use its list form for a larger group"
+        report(ck, "argument-count", args[JOIN_CHILDREN], says)
+        return .Ok(error_value(ck, n))
+    match args.last():
+        .Some(e) if ck.src.kind(e) == BLOCK =>
+            no_trailing(ck, "join", n)
+            return .Ok(error_value(ck, n))
+        _ => pass
     bang := awaits(ck, n)
     if bang:
         bang_context(ck, n)?
@@ -183,17 +199,24 @@ fn cold_join(
     args := ck.b.call_args_record(children, &none)
     .Ok((ck.b.emit(CALL_VALUE, function, args, suspension, syn), suspension))
 
-## Whether a binding holds a suspension that nothing reads
-## (`flow.unused.must-use`), once the locals' types are solved.
-pub fn unread_suspension(ck: &Ck) -> bool:
+## Reports each suspension that a binding holds and nothing reads
+## (`flow.unused.must-use`), and says whether there is one. Cost: one step a
+## local.
+pub fn unread_suspension(ck: &mut Ck) -> bool:
+    let mut found: List[usize] = []
     b := &ck.b.body
     for l in 0..b.local_ty.len():
         if (
             b.local_flags[l] & (L_READ | L_PARAM) == 0
             && ck.names.pool.sole_arg(b.local_ty[l], ck.names.known.suspend).is_some()
         ):
-            return true
-    false
+            found.push(l)
+    for l in &found:
+        name := ck.names.text(ck.b.body.local_name[*l])
+        t := shown(ck, ck.b.body.local_ty[*l])
+        says := "`$name` binds a $t value that is never read; handle it or write `_ := ...`"
+        report(ck, "discarded-must-use-value", usize(ck.b.body.local_syn[*l]), says)
+    !found.is_empty()
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -332,7 +355,7 @@ tests:
             tasks := [for _ in 0..n => "one()"].join(", ")
             points("fn f!() -> ($types):\n    join!($tasks)\n")
         assert_equal(joined(31), "AwaitAll")
-        assert_equal(joined(32), "join of too many tasks")
+        assert_equal(joined(32), "refused")
 
     it("types a race as the plain variadic function it is"):
         # `req.combinator.race-signature`.

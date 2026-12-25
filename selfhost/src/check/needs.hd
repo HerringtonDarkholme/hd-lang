@@ -10,6 +10,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.body.{Checked, Ck, Declined, Member, Module, Spot, Through, Value, withdraw}
 use pkg.check.bounds.CHOICE_TRAIT_VALUE
+use pkg.check.misuse.no_method
 use pkg.check.report.{REFUSED, Refusal, in_order, report, shown}
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
@@ -889,7 +890,7 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
 ## The method `sym` of the trait value `t`, its trait's or a supertrait's
 ## (`trait.dyn.value-methods`), called through a reference of type `outer`:
 ## one that one object can supply (`trait.dyn.ref.member`).
-pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32) -> Result[Member, Declined]:
+pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32, n: usize) -> Result[Member, Declined]:
     let mut found: List[(u32, u32, u32)] = []
     supers := ck.m.keys.supers_of(&mut *ck.m.u, t)
     for k in 0..=supers.len():
@@ -904,7 +905,8 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32) -> Result[Member, D
             if name == sym:
                 found.push((def, args, method))
     if found.is_empty():
-        return .Err("method a trait value lacks")
+        no_method(ck, t, ck.names.text(sym), n)
+        return .Err("unknown-method: method a trait value lacks")
     if found.len() > 1:
         return .Err("method several traits declare")
     let (def, args, method) = found[0]
@@ -913,25 +915,37 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32) -> Result[Member, D
     let .Method(_, sig, _, _) = &item.data else:
         return .Err("callee")
     pool := &ck.names.pool
-    if (
-        !sig.receiver
-        || !sig.generics.is_empty()
-        || !sig.wheres.is_empty()
-        || pool.has_opaque(sig.ret)
-    ):
-        return .Err("method a trait value cannot supply")
+    # `trait.dyn.member`: what only a type known to the caller supplies.
+    says := if pool.has_opaque(sig.ret):
+        "returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead"
+    else if !sig.generics.is_empty():
+        "has a type or row parameter of its own, which is unavailable on a trait value; use a generic bound on the caller, or give the method a parameter typed `&dyn Trait` or `*dyn Trait`"
+    else if !sig.wheres.is_empty():
+        "has a `where` bound on the trait's parameters, which a trait value cannot check, so it is unavailable on a trait value; call it on a type that implements the trait, or through a generic bound"
+    else if !sig.receiver:
+        "is an associated function, which is unavailable on a trait value"
+    else:
+        ""
+    if says != "":
+        report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
+        return .Err("dyn-member-unavailable: its signature")
+    # Only the receiver may name `Self` (`trait.dyn.member.self`).
+    let mut parts = [for (_, p) in sig.params.slice(1, sig.params.len()) => p]
+    parts.push(sig.ret)
+    match names_self(pool, parts, def):
+        .Some(true) =>
+            says := "names `Self` outside its receiver, which is unavailable on a trait value"
+            report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
+            return .Err("dyn-member-unavailable: `Self` beyond the receiver")
+        .Some(false) => return .Err("projection of a trait value")
+        .None => pass
     let (.Ref(_, excl, counted), .Ref(_, writable, held)) = (
         pool.get(sig.params[0]._1),
         pool.get(outer),
     ) else:
-        return .Err("method a trait value cannot supply")
+        return .Err("move-out-of-place: receiver of a trait value")
     if (excl && !writable) || (counted && !held):
         return .Err("receiver of another reference kind")
-    # Only the receiver may name `Self` (`trait.dyn.member.self`).
-    let mut parts = [for (_, p) in sig.params.slice(1, sig.params.len()) => p]
-    parts.push(sig.ret)
-    if names_self(pool, parts, def):
-        return .Err("method a trait value cannot supply")
     .Ok(
         Member {
             def: method,
@@ -942,8 +956,10 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32) -> Result[Member, D
     )
 
 # Whether one of `tys` names the `Self` of the trait `def`, but for the
-# base of a projection. Cost: one visit a distinct part.
-fn names_self(pool: &Pool, tys: List[u32], def: u32) -> bool:
+# base of a projection; `false` when only such a base may, which is not
+# followed. Cost: one visit a distinct part.
+fn names_self(pool: &Pool, tys: List[u32], def: u32) -> bool?:
+    let found: bool? = .None
     let mut work = tys
     let mut seen: Set[u32] = Set::new()
     while true:
@@ -952,10 +968,10 @@ fn names_self(pool: &Pool, tys: List[u32], def: u32) -> bool:
         if !pool.has_param(at) || !seen.insert(at):
             continue
         match pool.get(at):
-            .Param(owner, 0) if owner == def => return true
-            .Assoc(_, _, _, _) => return true
+            .Param(owner, 0) if owner == def => return .Some(true)
+            .Assoc(_, _, _, _) => found = .Some(false)
             _ => pool.children(at, &mut work)
-    false
+    found
 
 tests:
     use pkg.check.alone.{checked_alone, linear, verdict}

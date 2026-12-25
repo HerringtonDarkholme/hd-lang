@@ -5,6 +5,7 @@
 use std.collections.Set
 use pkg.check.body.{Ck, Declined, Member}
 use pkg.check.goals.{judge, keys, waits}
+use pkg.check.report.{report, shown}
 use pkg.types.canon.TraitRef
 use pkg.types.impls.HeadKey
 use pkg.types.pool.{F64, I32, U32}
@@ -13,7 +14,13 @@ use pkg.types.unify.GENERAL
 ## The one of `found`, traits in scope with their methods, that the solved
 ## type `t` implements. A trait that the port cannot decide leaves the call to
 ## Rust: a second implementation would make it ambiguous.
-pub fn sole_trait(ck: &mut Ck, t: u32, found: &List[(u32, u32)]) -> Result[(u32, u32), Declined]:
+pub fn sole_trait(
+    ck: &mut Ck,
+    t: u32,
+    found: &List[(u32, u32)],
+    name: u32,
+    n: usize,
+) -> Result[(u32, u32), Declined]:
     if ck.names.pool.has_infer(t):
         return .Err("method of an open type")
     let one: (u32, u32)? = .None
@@ -26,8 +33,15 @@ pub fn sole_trait(ck: &mut Ck, t: u32, found: &List[(u32, u32)]) -> Result[(u32,
             .Fails => continue
             .Unsure => return .Err("method several traits declare")
             _ => pass
-        if one.is_some():
-            return .Err("ambiguous method")
+        match one:
+            .Some((first, _)) =>
+                a := ck.names.display_name(first)
+                b := ck.names.display_name(trait_)
+                called := ck.names.text(name)
+                says := "`$called` on ${shown(ck, t)} is ambiguous: the traits `$a` and `$b` each supply it; write `Trait::$called(..)`"
+                report(ck, "ambiguous-method", n, says)
+                return .Err("ambiguous-method: method of two traits")
+            .None => pass
         one = .Some((trait_, def))
     one.ok_or("method no trait gives the type")
 
@@ -95,7 +109,7 @@ tests:
                 (
                     "trait.resolve.ambiguous",
                     "${source}fn f(x: Both) -> i32:\n    x.go()\n",
-                    "ambiguous method",
+                    "refused",
                 ),
                 (
                     "trait.method.lookup",
@@ -129,8 +143,8 @@ tests:
             ("Signed", "twice", "taken"),
             ("Signed", "negative", "taken"),
             ("Integer", "hidden", "callee"),
-            ("Integer", "negative", "method no trait in scope declares"),
-            ("Num", "twice", "method no trait in scope declares"),
+            ("Integer", "negative", "refused"),
+            ("Num", "twice", "refused"),
         ]:
             source := "${uses}fn f[T < $bound](x: T) -> bool:\n    x.$method()\n"
             text := with_std(source).get(&"app/f 0").copied().unwrap_or("")

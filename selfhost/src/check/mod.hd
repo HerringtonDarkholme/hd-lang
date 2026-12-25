@@ -13,6 +13,8 @@ pub use self.{
     init,
     lends,
     moves,
+    misuse,
+    pipe,
     report,
     view,
 }

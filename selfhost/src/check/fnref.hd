@@ -15,6 +15,7 @@ use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.lends.Lent
 use pkg.check.needs.row_at
+use pkg.check.report.report
 use pkg.resolve.item.FnSig
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.STATIC_LIFETIME
@@ -90,11 +91,11 @@ pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Resu
             return declaration(ck, def, written, want, n)
         .None => pass
     match trait_named(ck, base):
-        .Some(def) => return unbound(ck, member_of_trait(ck, def, name, written)?, want, n)
+        .Some(def) => return unbound(ck, member_of_trait(ck, def, name, written, n)?, want, n)
         .None => pass
     match ck.named_type(base)?:
         .Some(t) =>
-            c := member_of_type(ck, t, name)?
+            c := member_of_type(ck, t, name, n)?
             return unbound(ck, Member { ...c, written }, want, n)
         .None => pass
     bound(ck, base, name, written, want, n)
@@ -120,6 +121,7 @@ pub fn member_of_trait(
     trait_: u32,
     name: u32,
     written: List[u32],
+    n: usize,
 ) -> Result[Member, Declined]:
     let .Some(item) = ck.m.u.item(trait_) else:
         return .Err("trait that cannot be read")
@@ -137,15 +139,17 @@ pub fn member_of_trait(
             self_ty := ck.infer.fresh(&mut ck.names.pool, GENERAL)
             through := Through { self_ty, choice: CHOICE_OPEN, value: 0 }
             return .Ok(Member { def, owner: trait_, through: .Some(through), written })
-    .Err("method the trait lacks")
+    says := "no method `${ck.src.text(name)}` on trait ${ck.names.display_name(trait_)}"
+    report(ck, "unknown-method", n, says)
+    .Err("unknown-method: the trait lacks it")
 
 ## The member `name` of the type `t`, its own or a trait's
 ## (`Ck::member_of`).
-pub fn member_of_type(ck: &mut Ck, t: u32, name: u32) -> Result[Member, Declined]:
+pub fn member_of_type(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Member, Declined]:
     solved := ck.shallow(t)
     if ck.names.pool.trait_value(solved).is_some():
         return .Err("member of a trait value's type")
-    ck.method(t, name)
+    ck.method(t, name, n)
 
 ## How the call of `c` reaches a trait's method, once its arguments are
 ## checked (`Ck::call_choice`).

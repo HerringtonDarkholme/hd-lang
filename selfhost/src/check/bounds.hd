@@ -287,6 +287,8 @@ pub struct Bounds:
     # indexed when it is first asked about.
     methods: Map[(u32, u32), (usize, u32)] = {}
     unclear: Set[(u32, u32)] = Set::new()
+    # The types with a bound that names no trait: any method may be its.
+    broken: Set[u32] = Set::new()
     indexed: Set[u32] = Set::new()
     # The tuple and union templates whose steps for each member a solve asked
     # for (`TuplePlans`), which the port does not make: an answer that went
@@ -370,6 +372,7 @@ impl Bounds:
         self.env = box(param_env())
         self.methods = {}
         self.unclear = Set::new()
+        self.broken = Set::new()
         self.indexed = Set::new()
         let .Some(item) = self.u.item(def) else:
             return
@@ -448,8 +451,12 @@ impl Bounds:
                 return true
         false
 
+    ## Whether a bound of `t` names no trait.
+    pub fn is_broken(&self, t: u32) -> bool:
+        self.broken.contains(&t)
+
     ## Whether several bounds of `t`, which [`Bounds.bound_method`] was asked
-    ## about, declare the method `name`.
+    ## for, declare `name`.
     pub fn unclear(&self, t: u32, name: u32) -> bool:
         self.unclear.contains(&(t, name))
 
@@ -463,6 +470,7 @@ impl Bounds:
                 break
             pool := &mut self.u.names.pool
             let .TraitValue(def, args, bindings) = pool.get(at) else:
+                _ := self.broken.insert(t)
                 continue
             if !self.env.push(t, def, args, bindings):
                 continue

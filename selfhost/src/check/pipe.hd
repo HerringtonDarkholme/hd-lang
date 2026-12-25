@@ -1,0 +1,151 @@
+## Pipes, `value |> step` (`Ck::pipe`, `crates/hd_check/src/expr.rs`): the
+## value first, then its step, a call that takes the value where the step
+## writes `_`, or one of a bare path, which takes it alone.
+##
+## Cost: one visit a node of the step to find its `_`, over a list and not
+## the native stack. A nested pipe searches its own step, which the one
+## around it leaves out, so no node is visited for two pipes.
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.report.{error_value, report}
+use pkg.syntax.kind.{
+    BLOCK,
+    CLOSURE_EXPR,
+    FIELD_EXPR,
+    NAME_EXPR,
+    PATH_EXPR,
+    PIPE_EXPR,
+    PLACEHOLDER_EXPR,
+}
+use std.mem.replace
+
+# Whether the step is names joined by `.`, or a path (`expr.pipe.bare.form`).
+fn is_bare(ck: &Ck, step: usize) -> bool:
+    let at = step
+    while ck.src.kind(at) == FIELD_EXPR:
+        at = ck.parts(at)[0]
+    ck.src.kind(at) == NAME_EXPR || ck.src.kind(at) == PATH_EXPR
+
+# What a step holds, in source order: its own `_`, those inside a closure in
+# it, and whether an indented suite is in it.
+struct Slots:
+    own: List[usize] = []
+    closed: List[usize] = []
+    suite: bool = false
+
+fn slots_of(ck: &mut Ck, step: usize) -> Slots:
+    let mut out = Slots {}
+    let mut work = [(step, false)]
+    while true:
+        let .Some((n, within)) = work.pop() else:
+            break
+        ck.m.u.work += 1
+        kind := ck.src.kind(n)
+        if kind == PLACEHOLDER_EXPR:
+            if within:
+                out.closed.push(n)
+            else:
+                out.own.push(n)
+            continue
+        if kind == BLOCK && starts_line(ck, n):
+            out.suite = true
+        kids := ck.src.children(n)
+        # A nested pipe's step belongs to that pipe (`expr.pipe.slot.nested`).
+        held := if kind == PIPE_EXPR && !kids.is_empty(): 1usize else: kids.len()
+        for k in 0..held:
+            work.push((kids[held - 1 - k], within || kind == CLOSURE_EXPR))
+    out
+
+# Whether only blanks lie between the node `n` and its line's start.
+fn starts_line(ck: &Ck, n: usize) -> bool:
+    let (first, _) = ck.src.span_tokens(n)
+    if first == 0:
+        return true
+    tokens := &ck.src.parse.tokens
+    # The token before it is a line break, or one lies after it.
+    gap := ck.src.text.slice(usize(tokens.end[usize(first - 1)]), usize(tokens.start[usize(first)]))
+    gap.contains("\n") || ck.src.text(first - 1).trim().is_empty()
+
+## `lhs |> step`, the pipe `n`.
+pub fn pipe(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+    kids := ck.parts(n)
+    let (lhs, step) = (kids[0], kids[1])
+    found := slots_of(ck, step)
+    # `expr.pipe.single-line`
+    if found.suite:
+        says := "a pipe step must not contain an indented suite"
+        report(ck, "multi-line-pipe-step", step, says)
+        return .Ok(error_value(ck, step))
+    v := ck.expr(lhs, .None)?
+    if is_bare(ck, step):
+        # `value |> path` is `path(value)`, the value already evaluated
+        # (`expr.pipe.bare.call`).
+        ck.parked[lhs] = v
+        around := replace(&mut ck.bare_step, true)
+        out := ck.call_args(step, [], &[lhs], step, want)
+        ck.bare_step = around
+        return out
+    for slot in &found.closed:
+        says := "a closure cannot use the pipe's `_`; bind the value first"
+        report(ck, "pipe-placeholder-in-closure", *slot, says)
+    if found.own.len() > 1:
+        says := "a pipe step takes exactly one `_`"
+        report(ck, "duplicate-pipe-placeholder", found.own[1], says)
+    else if found.own.is_empty() && found.closed.is_empty():
+        # `expr.pipe.bare.needs-placeholder`
+        says := "write `_` where the piped value goes"
+        report(ck, "pipe-step-needs-placeholder", step, says)
+    if found.own.len() != 1 || !found.closed.is_empty():
+        return .Ok(error_value(ck, step))
+    ck.parked[found.own[0]] = v
+    ck.expr(step, want)
+
+## A bare step that would suspend with no `!` (`expr.pipe.bare.no-suspend`).
+pub fn suspending_step(ck: &mut Ck, n: usize) -> Value:
+    says := "a bare pipe step cannot suspend; write `_` and `!`"
+    report(ck, "suspending-pipe-step", n, says)
+    error_value(ck, n)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{linear, verdict}
+    use pkg.check.report.errors
+
+    it("takes the value of a pipe where its step writes `_`, or alone"):
+        head := "fn add(x: i32, y: i32) -> i32: x\n\nfn twice(x: i32) -> i32: x\n\nfn run(f: fn(i32) -> i32) -> i32: 1\n\nfn later!(x: i32) -> i32: x\n\n"
+        for (body, says) in [
+            # expr.pipe.slot
+            ("n |> add(_, 2)", ""),
+            ("n |> add(1, _) |> add(_, 3)", ""),
+            ("n |> add(1, _ |> twice)", ""),
+            # expr.pipe.bare
+            ("n |> twice", ""),
+            ("n |> add", "10 argument-count: `add` takes 2 arguments"),
+            (
+                "n |> later",
+                "10 suspending-pipe-step: a bare pipe step cannot suspend; write `_` and `!`",
+            ),
+            (
+                "n |> add(1, 2)",
+                "10 pipe-step-needs-placeholder: write `_` where the piped value goes",
+            ),
+            # expr.pipe.once
+            ("n |> add(_, _)", "10 duplicate-pipe-placeholder: a pipe step takes exactly one `_`"),
+            (
+                "n |> run(fn(x: i32) -> i32: _)",
+                "10 pipe-placeholder-in-closure: a closure cannot use the pipe's `_`; bind the value first",
+            ),
+            (
+                "add(_, 1)",
+                "10 placeholder-outside-pipe: `_` stands for a pipe's value only in its step",
+            ),
+        ]:
+            source := "${head}fn f(n: i32) -> i32:\n    $body\n"
+            assert_equal(errors(source).split("\n").next().unwrap_or(""), says, reason=body)
+            if says == "":
+                assert_equal(verdict(source), "taken", reason=body)
+
+    it("checks a long chain of pipes in linear work"):
+        linear(fn(n: usize) -> string:
+            steps := [for _ in 0..n => " |> twice"].join("")
+            "fn twice(x: i32) -> i32: x\n\nfn f(n: i32) -> i32:\n    n$steps\n"
+        , 1)

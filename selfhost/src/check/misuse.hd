@@ -1,0 +1,233 @@
+## The errors of a call and of the members it names (#3384): arguments that
+## do not fit the parameters, fields and methods that a type lacks or hides,
+## and a value that is dropped but must be used.
+##
+## Each function reports one error at its node, which the caller has made
+## sure of. A misspelt field's message names the field it meant.
+##
+## Cost: an error costs its message; a missing field also one comparison
+## with each field of the struct (`suggest.near`).
+use pkg.check.body.Ck
+use pkg.check.report.{report, shown}
+use pkg.resolve.suggest.{best_of, did_you_mean, near}
+use pkg.types.pool.{NEVER, POISON, VOID}
+
+## How many arguments `name` takes (`takes_arguments`).
+pub fn takes(name: string, count: usize) -> string:
+    match count:
+        0 => "`$name` takes no arguments"
+        1 => "`$name` takes 1 argument"
+        _ => "`$name` takes $count arguments"
+
+## The name of `among` that a misspelt `name` meant, when only one is near.
+fn meant(name: string, among: &List[string]) -> string?:
+    ranked := near(name, among)
+    best_of(&ranked, &[for _ in 0..ranked.len() => true])
+
+## The struct `def`'s fields that this module may name.
+fn seen_fields(ck: &mut Ck, def: u32) -> List[string]:
+    let .Some(item) = ck.m.u.item(def) else:
+        return []
+    match &item.data:
+        .Struct(fields, _) => [for f in fields if ck.visible(def, f) => ck.names.text(f.name)]
+        _ => []
+
+## The type `t` has no field `name` (`names.field-lookup.unknown`).
+pub fn no_field(ck: &mut Ck, t: u32, name: string, n: usize) -> void:
+    names := match ck.names.pool.adt(t):
+        .Some((def, _)) => seen_fields(ck, def)
+        .None => []
+    did := did_you_mean(meant(name, &names))
+    report(ck, "unknown-field", n, "no field `$name` on ${shown(ck, t)}$did")
+
+## The struct literal or pattern part `n` names no field of the struct `def`.
+pub fn no_such_part(ck: &mut Ck, def: u32, name: string, n: usize) -> void:
+    did := did_you_mean(meant(name, &seen_fields(ck, def)))
+    report(ck, "unknown-field", n, "no field `$name`$did")
+
+## The field `name` of `t` belongs to its module (`names.field-lookup.private`).
+pub fn hidden_field(ck: &mut Ck, t: u32, name: string, n: usize) -> void:
+    report(ck, "private-member", n, "the field `$name` of ${shown(ck, t)} is private to its module")
+
+## The type `t` has no method `name` (`names.method-lookup.unknown`).
+pub fn no_method(ck: &mut Ck, t: u32, name: string, n: usize) -> void:
+    report(ck, "unknown-method", n, "no method `$name` on ${shown(ck, t)}")
+
+## Whether a failed proof about `t` is of the type itself: neither a part of
+## it nor an error's bound can be the cause.
+pub fn plainly(ck: &Ck, t: u32) -> bool:
+    match ck.names.pool.get(t):
+        .Param(_, _) => !ck.m.bounds.is_broken(t)
+        .Prim(_) => t != NEVER && t != VOID && t != POISON
+        .Adt(_, args) => ck.names.pool.list_len(args) == 0
+        _ => false
+
+## The value of the type `t` is dropped, though it must be used
+## (`flow.must-use.discard`); a `call`'s result when its function says so.
+pub fn discarded(ck: &mut Ck, t: u32, call: bool, n: usize) -> void:
+    what := if call: "the result of this call" else: "a ${shown(ck, t)} value"
+    report(ck, "discarded-must-use-value", n, "$what is discarded; handle it or write `_ := ...`")
+
+## What the cast of a value of type `t` to `to` is (`types.cast.nonnumeric`).
+pub fn no_cast(ck: &mut Ck, t: u32, to: u32, numeric: bool, n: usize) -> void:
+    target := shown(ck, to)
+    says := if numeric:
+        "`$target(...)` converts a number, and this argument is ${shown(ck, t)}"
+    else:
+        "`$target` is not a function: only numeric types convert by a constructor-style call"
+    report(ck, "not-callable", n, says)
+
+## A trailing block for `name`, whose last parameter takes none
+## (`fn.trailing.eligible`).
+pub fn no_trailing(ck: &mut Ck, name: string, n: usize) -> void:
+    report(
+        ck,
+        "trailing-block-ineligible",
+        n,
+        "a trailing block for `$name`, whose final parameter is not a zero-argument function",
+    )
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.report.errors
+
+    fn head() -> string:
+        "struct User:\n    name: string\n    age: i32\n\nenum Kind:\n    One\n    Two\n\nimpl User:\n    fn older(&self) -> i32: self.age\n\nfn add(x: i32, y: i32) -> i32: x\n\nfn then(x: i32, f: fn() -> void) -> i32: x\n\n"
+
+    # The first error of `source`: what a body holds after it may be declined.
+    fn first(source: string) -> string:
+        errors(source).split("\n").next().unwrap_or("")
+
+    fn of(body: string) -> string:
+        first(
+            "${head()}fn f(u: User, k: Kind, n: i32, g: fn(i32) -> i32, t: (i32, i32)) -> void:\n    $body\n",
+        )
+
+    it("reports arguments that do not fit the parameters"):
+        for (body, says) in [
+            # expr.call.arity
+            ("_ := add(1)", "17 argument-count: `add` takes 2 arguments"),
+            ("_ := add(1, 2, 3)", "17 argument-count: `add` takes 2 arguments"),
+            ("_ := g(1, 2)", "17 argument-count: `the function value` takes 1 argument"),
+            ("_ := i64(n, n)", "17 argument-count: `i64` takes 1 argument"),
+            (
+                "_ := add::[i32](1, 2)",
+                "17 argument-count: 1 type arguments are written, but the function takes 0",
+            ),
+            # expr.call.named
+            ("_ := add(1, x=2)", "17 duplicate-argument: `x` is given twice"),
+            ("_ := add(1, z=2)", "17 unknown-named-argument: `add` has no parameter `z`"),
+            # fn.trailing
+            (
+                "_ := add(1):\n        pass",
+                "17 trailing-block-ineligible: a trailing block for `add`, whose final parameter is not a zero-argument function",
+            ),
+            ("_ := then(1):\n        pass", ""),
+            ("_ := add(y=1, x=2)", ""),
+        ]:
+            assert_equal(of(body), says, reason=body)
+
+    it("reports a field or a method that a type lacks"):
+        for (body, says) in [
+            ("_ := u.nam", "17 unknown-field: no field `nam` on User; did you mean `name`?"),
+            ("_ := u.older", "17 unknown-field: no field `older` on User"),
+            ("_ := k.age", "17 unknown-field: no field `age` on Kind"),
+            ("_ := n.age", "17 unknown-field: no field `age` on i32"),
+            ("_ := t._2", "17 unknown-field: no field `_2` on (i32, i32)"),
+            ("_ := t._1", ""),
+            (
+                "_ := User { ...u, nme: \"a\" }",
+                "17 unknown-field: no field `nme`; did you mean `name`?",
+            ),
+            ("_ := User { name: \"a\" }", "17 missing-required-field: `age` is required in `User`"),
+            (
+                "_ := User { name: \"a\", age: 1, age: 2 }",
+                "17 duplicate-field: the field `age` is given twice",
+            ),
+            ("_ := u.younger()", "17 unknown-method: no method `younger` on User"),
+            ("_ := u.older()", ""),
+        ]:
+            assert_equal(of(body), says, reason=body)
+
+    it("reports the arguments of a variant's payload"):
+        head := "enum Pair:\n    Value(first: i32, second: i32)\n    Only(x: i32)\n    Unit(x: void)\n\n"
+        for (made, says) in [
+            ("Pair.Value(1, 2)", ""),
+            ("Pair.Value(second=1, first=2)", ""),
+            ("Pair.Unit(())", ""),
+            ("Pair.Unit()", "7 argument-count: `Unit` takes 1 argument"),
+            ("Pair.Value(t...)", ""),
+            ("Pair.Value(1)", "7 argument-count: `Value` takes 2 arguments"),
+            ("Pair.Only(1, 2)", "7 argument-count: `Only` takes 1 argument"),
+            ("Pair.Value(1, first=2)", "7 duplicate-argument: `first` is given twice"),
+            ("Pair.Value(1, third=2)", "7 unknown-field: no field `third` of variant `Value`"),
+            (
+                "Pair.Only(t..., 1)",
+                "7 nonfinal-positional-spread: a positional spread must be the final positional argument",
+            ),
+        ]:
+            assert_equal(
+                first("${head}fn f(t: (i32, i32)) -> Pair:\n    $made\n"),
+                says,
+                reason=made,
+            )
+
+    it("reports a cycle of functions without a result type once"):
+        for (source, says) in [
+            (
+                "fn a(n: i32):\n    b(n)\n\nfn b(n: i32):\n    a(n)\n",
+                "1 recursive-function-needs-result-type: `a` calls itself through functions without a result type; write its result type",
+            ),
+            (
+                "fn c(n: i32):\n    c(n)\n",
+                "1 recursive-function-needs-result-type: `c` calls itself through functions without a result type; write its result type",
+            ),
+            ("fn a(n: i32):\n    b(n)\n\nfn b(n: i32):\n    n\n", ""),
+            (
+                "pub fn d(n: i32):\n    n\n",
+                "1 missing-result-type: this declaration must state its result type: write `-> T`",
+            ),
+        ]:
+            assert_equal(first(source), says, reason=source)
+
+    it("reports a call of what is no function, and a cast of no number"):
+        for (body, says) in [
+            (
+                "_ := i64(u)",
+                "17 not-callable: `i64(...)` converts a number, and this argument is User",
+            ),
+            (
+                "_ := i64(&n)",
+                "17 not-callable: `i64(...)` converts a number, and this argument is &i32",
+            ),
+            (
+                "_ := string(n)",
+                "17 not-callable: `string` is not a function: only numeric types convert by a constructor-style call",
+            ),
+            ("_ := i64(n)", ""),
+        ]:
+            assert_equal(of(body), says, reason=body)
+
+    it("reports a method that a trait value cannot supply"):
+        dyns := "trait Shape:\n    fn same(&self, other: &Self) -> bool\n    fn show[T](&self, x: T) -> i32\n    fn area(&self) -> i32\n\n"
+        for (call, code) in [
+            (
+                "s.same(s)",
+                "7 dyn-member-unavailable: `same` names `Self` outside its receiver, which is unavailable on a trait value",
+            ),
+            ("s.area()", ""),
+        ]:
+            assert_equal(
+                first("${dyns}fn f(s: &dyn Shape) -> void:\n    _ := $call\n"),
+                code,
+                reason=call,
+            )
+        shown := errors("${dyns}fn f(s: &dyn Shape) -> void:\n    _ := s.show(1)\n")
+        assert(shown.starts_with("7 dyn-member-unavailable: `show` has a type or row parameter"))
+
+    it("reports a method that two traits supply"):
+        two := "trait A:\n    fn go(&self) -> i32: 1\n\ntrait B:\n    fn go(&self) -> i32: 2\n\nstruct Both: pass\n\nimpl A for Both\n\nimpl B for Both\n\n"
+        assert_equal(
+            first("${two}fn f(n: Both) -> i32:\n    n.go()\n"),
+            "14 ambiguous-method: `go` on Both is ambiguous: the traits `A` and `B` each supply it; write `Trait::go(..)`",
+        )

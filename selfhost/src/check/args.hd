@@ -12,14 +12,16 @@ use pkg.check.body.{Ck, Declined, Member}
 use pkg.check.closures.{bounded, wanted}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
+use pkg.check.misuse.{no_trailing, takes}
+use pkg.check.report.{error_value, report}
 use pkg.check.vararg.vararg
-use pkg.resolve.item.FnSig
+use pkg.resolve.item.{Field, FnSig}
 use pkg.resolve.names.HIDDEN
 use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, LITERAL_EXPR, NAMED_ARGUMENT, SPREAD_EXPR, STRING_EXPR}
 use pkg.tir.body.READ_USE
 use pkg.tir.tag.DEFAULT_CALL
 use pkg.types.intern.NONE
-use pkg.types.pool.{NEVER, VOID}
+use pkg.types.pool.{NEVER, POISON, TUPLE, VOID}
 
 ## A callee as its arguments see it: its parameters' types at the call, and
 ## which of them were bare open variables before the expected result came in.
@@ -30,6 +32,8 @@ pub struct Formals:
     pub open: List[bool]
     ## A local function's defaults (`localfn.Form`).
     pub hidden: List[(u32, u32)] = []
+    ## What a message calls the callee.
+    pub name: string = "this function"
 
 ## The value of each parameter of `c` in order, with `recv` as the first.
 pub fn arguments(
@@ -56,6 +60,10 @@ pub fn arguments(
     let mut met: Map[u32, u32] = {}
     # The arguments that the vararg collects, until it is made.
     let mut rest: List[usize] = []
+    # Whether an error already says that the arguments do not fit.
+    let wrong = false
+    # Whether a spread has filled the parameters left.
+    let spreads = false
     for e in args:
         kind := ck.src.kind(*e)
         if kind == NAMED_ARGUMENT:
@@ -63,19 +71,38 @@ pub fn arguments(
                 slots[fixed] = vararg(ck, &rest, f.types[fixed], n)?
                 rest = []
             let .Some(k) = named(ck, sig, skip, *e) else:
-                return .Err("named argument of no parameter")
+                name := ck.src.text(ck.first(*e))
+                says := "`${f.name}` has no parameter `$name`"
+                report(ck, "unknown-named-argument", ck.src.children(*e)[0], says)
+                wrong = true
+                continue
+            given := ck.src.children(*e)[0]
             if slots[k] != NONE:
-                return .Err("parameter given twice")
-            slots[k] = argument(ck, c, f, &mut met, k, ck.src.children(*e)[0])?
+                twice(ck, sig, k, given)
+                wrong = true
+                continue
+            slots[k] = argument(ck, c, f, &mut met, k, given)?
             continue
         if kind == BLOCK:
             if sig.variadic || last == skip:
-                return .Err("trailing block")
+                no_trailing(ck, f.name, n)
+                wrong = true
+                continue
+            if !takes_block(ck, c, f, last - 1)?:
+                no_trailing(ck, f.name, n)
+                wrong = true
+                continue
             if slots[last - 1] != NONE:
-                return .Err("parameter given twice")
+                twice(ck, sig, last - 1, *e)
+                continue
             slots[last - 1] = argument(ck, c, f, &mut met, last - 1, *e)?
             continue
         if kind == SPREAD_EXPR:
+            if spreads:
+                says := "a positional spread must be the final positional argument"
+                report(ck, "nonfinal-positional-spread", *e, says)
+                wrong = true
+                continue
             free := unnamed(ck, f, skip, at, args)
             if sig.variadic && (at >= fixed || free.first() == .Some(fixed)):
                 rest.push(*e)
@@ -84,24 +111,68 @@ pub fn arguments(
             values := spread(ck, *e, &types, sig.variadic)?
             for k in 0..free.len():
                 slots[free[k]] = values[k]
+            spreads = true
+            continue
+        # `expr.call.spread.position`
+        if spreads:
+            if !wrong:
+                says := "a positional spread must be the final positional argument"
+                report(ck, "nonfinal-positional-spread", *e, says)
+            wrong = true
             continue
         if at < fixed:
             if slots[at] != NONE:
-                return .Err("parameter given twice")
+                return .Err("positional argument after a named one")
             slots[at] = argument(ck, c, f, &mut met, at, *e)?
             at += 1
         else if sig.variadic:
             rest.push(*e)
         else:
-            return .Err("argument count")
+            if !wrong:
+                report(ck, "argument-count", n, takes(f.name, last - skip))
+            wrong = true
+            _ := ck.expr(*e, .None)?
     if sig.variadic && slots[fixed] == NONE:
         slots[fixed] = vararg(ck, &rest, f.types[fixed], n)?
     for k in skip..last:
         if slots[k] == NONE:
             if !sig.defaults.get(k).unwrap_or(false):
-                return .Err("missing argument")
+                if !wrong:
+                    ranges := sig.defaults.contains(&true)
+                    says := if ranges:
+                        "`${f.name}` needs an argument for `${ck.names.text(sig.params[k]._0)}`"
+                    else:
+                        takes(f.name, last - skip)
+                    report(ck, "argument-count", n, says)
+                wrong = true
+                slots[k] = error_value(ck, n)._0
+                continue
+            if wrong:
+                slots[k] = error_value(ck, n)._0
+                continue
             slots[k] = default(ck, c, f, &slots.slice(0, k), n)?
     .Ok(slots)
+
+# Whether the parameter `k` may take a trailing block: a function without
+# parameters. A type that is still open is left to the closure's check.
+fn takes_block(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, Declined]:
+    formal := match wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars)?:
+        .Some(w) => w.ty
+        .None => f.types[k]
+    t := ck.infer.resolve(&mut ck.names.pool, formal)
+    match ck.names.pool.get(t):
+        .Fn(params, _, _, _, inputs, _) =>
+            .Ok(inputs != TUPLE && ck.names.pool.list_len(params) == 0)
+        .Prim(_) => .Ok(t == POISON)
+        .Adt(_, _) => .Ok(false)
+        .Ref(_, _, _) => .Ok(false)
+        _ => .Ok(true)
+
+# The parameter `k` is given a second time, by `e`
+# (`expr.call.named.duplicate`).
+fn twice(ck: &mut Ck, sig: &FnSig, k: usize, e: usize) -> void:
+    name := ck.names.text(sig.params[k]._0)
+    report(ck, "duplicate-argument", e, "`$name` is given twice")
 
 # The parameter that the named argument `e` supplies.
 fn named(ck: &Ck, sig: &FnSig, skip: usize, e: usize) -> usize?:
@@ -246,7 +317,12 @@ pub fn spread(
     if ck.shallow(t) == NEVER || ck.is_open(t):
         return .Err("spread of an unknown type")
     let .Some((fixed, rest)) = ck.names.pool.product_parts(t) else:
-        return .Err("spread of no tuple")
+        if ck.names.pool.sole_arg(t, ck.names.known.list).is_none():
+            return .Err("spread of no tuple")
+        says := "a list spreads only at a vararg parameter"
+        report(ck, "positional-spread-needs-vararg", e, says)
+        lost := error_value(ck, e)._0
+        return .Ok([for _ in types => lost])
     # A rest fills the vararg.
     if (rest != NONE) != vararg:
         return .Err("spread of another length")
@@ -260,6 +336,80 @@ pub fn spread(
         v := ck.b.field(r, u32(k), READ_USE, elems[k], ck.syn(e))
         out.push(ck.coerce(v, elems[k], types[k], e)?)
     .Ok(out)
+
+## The values of a variant's payload `fields`, of the types `wants`, that the
+## arguments of its constructor `name` give (`Ck::constructor_args`).
+pub fn payload(
+    ck: &mut Ck,
+    name: string,
+    fields: &List[Field],
+    wants: &List[u32],
+    args: &List[usize],
+    n: usize,
+) -> Result[List[u32], Declined]:
+    let mut slots: List[u32] = List::filled(fields.len(), NONE)
+    # A `void` value has no instruction, so a slot alone does not tell.
+    let mut filled: List[bool] = List::filled(fields.len(), false)
+    let wrong = false
+    let at: usize = 0
+    for i in 0..args.len():
+        e := args[i]
+        kind := ck.src.kind(e)
+        if kind == NAMED_ARGUMENT:
+            given := ck.src.children(e)[0]
+            called := ck.src.text(ck.first(e))
+            sym := ck.sym(ck.first(e))
+            match fields.iter().position(fn(f): f.name == sym):
+                .None =>
+                    says := "no field `$called` of variant `$name`"
+                    report(ck, "unknown-field", given, says)
+                    wrong = true
+                .Some(k) if filled[k] =>
+                    report(ck, "duplicate-argument", given, "`$called` is given twice")
+                    wrong = true
+                .Some(k) =>
+                    slots[k] = ck.stored(given, wants[k])?
+                    filled[k] = true
+            continue
+        if kind == BLOCK:
+            last := if wants.is_empty(): VOID else: wants[wants.len() - 1]
+            solved := ck.infer.resolve(&mut ck.names.pool, last)
+            match ck.names.pool.get(solved):
+                .Fn(_, _, _, _, _, _) => return .Err("trailing block of a variant")
+                .Infer(_) => return .Err("trailing block of a variant")
+                _ => pass
+            no_trailing(ck, name, n)
+            wrong = true
+            continue
+        if kind == SPREAD_EXPR:
+            if i + 1 < args.len() && ck.src.kind(args[i + 1]) != NAMED_ARGUMENT:
+                says := "a positional spread must be the final positional argument"
+                report(ck, "nonfinal-positional-spread", args[i + 1], says)
+                return .Ok([for _ in fields => error_value(ck, n)._0])
+            if i + 1 < args.len():
+                return .Err("spread beside named arguments")
+            values := spread(ck, e, &wants.slice(at, wants.len()), false)?
+            for k in 0..values.len():
+                slots[at + k] = values[k]
+                filled[at + k] = true
+            at = fields.len()
+            continue
+        if at < fields.len():
+            slots[at] = ck.stored(e, wants[at])?
+            filled[at] = true
+            at += 1
+            continue
+        if !wrong:
+            report(ck, "argument-count", n, takes(name, fields.len()))
+        wrong = true
+        _ := ck.expr(e, .None)?
+    for k in 0..slots.len():
+        if !filled[k]:
+            if !wrong:
+                report(ck, "argument-count", n, takes(name, fields.len()))
+            wrong = true
+            slots[k] = error_value(ck, n)._0
+    .Ok(slots)
 
 tests:
     use std.testing.assert_equal
@@ -276,12 +426,12 @@ tests:
             ("add((1, 2, 3)...)", "taken"),
             ("add(1, (2, 3)...)", "taken"),
             ("add((1, 2)..., z=3)", "taken"),
-            ("add(1)", "missing argument"),
-            ("add(1, z=2)", "missing argument"),
-            ("add(1, x=2)", "parameter given twice"),
-            ("add(1, y=2, y=3)", "parameter given twice"),
-            ("add(1, 2, w=3)", "named argument of no parameter"),
-            ("add(1, 2, 3, 4)", "argument count"),
+            ("add(1)", "refused"),
+            ("add(1, z=2)", "refused"),
+            ("add(1, x=2)", "refused"),
+            ("add(1, y=2, y=3)", "refused"),
+            ("add(1, 2, w=3)", "refused"),
+            ("add(1, 2, 3, 4)", "refused"),
             ("add((1, 2, 3, 4)...)", "spread of another length"),
             ("add(1, 2, true...)", "spread of no tuple"),
         ]:

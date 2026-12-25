@@ -19,13 +19,24 @@ use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.check.deps.fn_flows.scoped_generic
 use pkg.check.lends.Lent
 use pkg.check.localfn.{Form, Template}
+use pkg.check.misuse.takes
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
+use pkg.check.pipe.suspending_step
+use pkg.check.report.{error_value, report}
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
 use pkg.resolve.src.is_type
 use pkg.resolve.state.{FN_PARAMS, Lower}
-use pkg.syntax.kind.{BLOCK, DEFAULT_VALUE, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW, SPREAD_EXPR}
+use pkg.syntax.kind.{
+    BLOCK,
+    DEFAULT_VALUE,
+    NAMED_ARGUMENT,
+    PARAMETER,
+    PARAMETER_LIST,
+    REQUIREMENT_ROW,
+    SPREAD_EXPR,
+}
 use pkg.syntax.token.{BANG, ELLIPSIS, KW_MUT, LIFETIME}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -63,7 +74,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, REST, TUPLE, TyData, VOID}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, POISON, REST, TUPLE, TyData, VOID}
 
 ## A sub-body being checked: its mark, the first local of its own, and
 ## whether it changes a capture.
@@ -236,6 +247,12 @@ pub fn closure_value(
             wanted = .Some(Wanted { params: formals.clone(), result, deps, lends })
         _ if trailing => return .Err("trailing block for a parameter that takes none")
         _ => pass
+    # Whether what is expected is not known, or an error's.
+    unsure := match want:
+        .Some(w) =>
+            at := ck.shallow(w)
+            ck.is_open(at) || at == POISON
+        .None => false
     base := u32(ck.b.body.local_ty.len())
     let mut locals: List[u32] = []
     let mut types: List[u32] = []
@@ -251,7 +268,7 @@ pub fn closure_value(
                     .Some(k) =>
                         if at < k: SEEN_LENT else: NOT_SEEN
                     .None => SEEN
-                parameter(ck, c, seen, &formals, &mut locals, &mut types)?
+                parameter(ck, c, seen, (&formals, unsure), &mut locals, &mut types)?
                 at += 1
         .None => pass
     if locals.len() > FN_PARAMS:
@@ -362,10 +379,11 @@ fn parameter(
     ck: &mut Ck,
     p: usize,
     seen: u8,
-    formals: &List[u32],
+    expected: (&List[u32], bool),
     locals: &mut List[u32],
     types: &mut List[u32],
 ) -> Result[void, Declined]:
+    let (formals, unsure) = expected
     let t = NONE
     for c in ck.src.children(p):
         if ck.src.kind(c) == DEFAULT_VALUE && t != NONE:
@@ -380,8 +398,15 @@ fn parameter(
         ck.owe_within(t)?
     if t == NONE:
         if locals.len() >= formals.len():
-            return .Err("closure parameter without a type")
-        t = formals[locals.len()]
+            # An open expected type may be solved by a later argument.
+            if unsure:
+                return .Err("closure-parameter-needs-annotation: open type")
+            # `fn.closure.needs-annotation`
+            says := "a closure parameter needs a type annotation here"
+            report(ck, "closure-parameter-needs-annotation", p, says)
+            t = POISON
+        else:
+            t = formals[locals.len()]
     let .Some(at) = ck.src.name(p) else:
         return .Err("closure parameter form")
     name := ck.sym(at)
@@ -734,8 +759,22 @@ pub fn call_with(
     else if whole:
         refs = spread(ck, args[0], &formals, false)?
     else:
+        let named = false
+        for a in args:
+            if ck.src.kind(*a) == SPREAD_EXPR:
+                return .Err("spread beside other arguments")
+            if ck.src.kind(*a) == NAMED_ARGUMENT:
+                named = true
+                says := "`the function value` has no parameter `${ck.src.text(ck.first(*a))}`"
+                report(ck, "unknown-named-argument", ck.src.children(*a)[0], says)
+        if named:
+            return .Ok(error_value(ck, n))
+        if args.len() < formals.len() && !ck.subs.is_empty():
+            # It may be the local function around it, which has defaults.
+            return .Err("argument-count: call in a local function")
         if formals.len() != args.len():
-            return .Err("argument count")
+            report(ck, "argument-count", n, takes("the function value", formals.len()))
+            return .Ok(error_value(ck, n))
         for k in 0..args.len():
             let (r, at) = ck.expr(args[k], .Some(formals[k]))?
             if ck.shallow(at) == NEVER || ck.shallow(at) == VOID:
@@ -757,6 +796,8 @@ pub fn call_with(
     record := ck.b.call_args_record(&refs, &.None)
     # A plain call of a suspending function value is cold; a bang call
     # awaits it.
+    if suspends && ck.bare_step:
+        return .Ok(suspending_step(ck, n))
     ret := if suspends: cold(ck, result) else: result
     v := ck.b.emit(CALL_VALUE, callee, record, ret, ck.syn(n))
     if !own && inputs != TUPLE:
@@ -977,8 +1018,8 @@ tests:
     it("leaves what breaks a closure's rules to Rust hd"):
         for (source, says) in [
             ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1)\n", "taken"),
-            ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1, 2)\n", "argument count"),
-            ("fn f() -> i32:\n    g := fn(x): x\n    1\n", "closure parameter without a type"),
+            ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1, 2)\n", "refused"),
+            ("fn f() -> i32:\n    g := fn(x): x\n    1\n", "refused"),
             ("fn f(n: i32) -> i32:\n    g := fn(x: i32) -> i32: g(x)\n    g(n)\n", "taken"),
             (
                 "fn f(n: i32) -> i32:\n    let k = n\n    g := fn() -> void: k = 1\n    g()\n    k\n",
@@ -1004,7 +1045,7 @@ tests:
             ("change(fn(x): x + k)", "taken"),
             ("change(fn(x):\n        k += 1\n        x\n    )", "taken"),
             # fn.type.ctor.inputs
-            ("read(fn(x, y): x)", "closure parameter without a type"),
+            ("read(fn(x, y): x)", "refused"),
             ("read(fn(): 1)", "type-mismatch: two functions"),
             ("read(fn(x): true)", "refused"),
         ]:
@@ -1013,7 +1054,7 @@ tests:
         for (source, says) in [
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(1)\n", "taken"),
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(true)\n", "refused"),
-            ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g()\n", "argument count"),
+            ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g()\n", "refused"),
             (
                 "fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    g(1)\n",
                 "call of a closure that changes a capture",
@@ -1031,7 +1072,7 @@ tests:
                 "call of a closure that changes a capture",
             ),
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    change(g)\n", "taken"),
-            ("fn f[F](g: F) -> i32:\n    g(1)\n", "argument count"),
+            ("fn f[F](g: F) -> i32:\n    g(1)\n", "refused"),
         ]:
             assert_equal(verdict_with_fns("$head$source"), says, reason=source)
 
