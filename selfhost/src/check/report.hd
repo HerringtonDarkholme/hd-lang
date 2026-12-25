@@ -627,10 +627,9 @@ pub fn no_result(ck: &mut Ck, want: u32, n: usize) -> Result[void, Declined]:
 ## The block `n` ends without the value of the type `want` that its place
 ## needs (`flow.if.value.branches`), or, with `form`, an `if` there has no
 ## `else` (`flow.if.value.else`).
-pub fn no_value(ck: &mut Ck, want: u32, n: usize, form: bool) -> Result[void, Declined]:
+pub fn no_value(ck: &mut Ck, want: u32, n: usize) -> Result[void, Declined]:
     to := settled_type(ck, want)?
-    said := if form: "; an `if` without `else` gives no value" else: ""
-    report(ck, "type-mismatch", n, "in result: expected ${shown(ck, to)}, found void$said")
+    report(ck, "type-mismatch", n, "in result: expected ${shown(ck, to)}, found void")
     .Ok(())
 
 ## The last expression `n` of a `void` function has the value `v` of the type
@@ -1253,7 +1252,7 @@ tests:
         assert_equal(
             errors(source),
             """12 no-common-type: in result: P[fn() -> () \$ A] and P[fn() -> ()] have no common type; write the type you mean, as in `let x: T = ...`
-15 type-mismatch: in result: expected i32, found void; an `if` without `else` gives no value
+15 type-mismatch: an `if` used as a value needs an `else`, for the value when the condition is false
 18 type-mismatch: in result: expected void, found an integer literal""",
         )
 

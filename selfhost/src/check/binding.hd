@@ -30,6 +30,7 @@ pub fn let_pattern(
     els: usize?,
     at: usize,
 ) -> Result[void, Declined]:
+    statics := if annot.is_some(): ck.take_static() else: []
     let (v0, found) = ck.expr(rhs, annot)?
     held := ck.shallow(found)
     if v0 == NONE && held != VOID:
@@ -37,6 +38,8 @@ pub fn let_pattern(
     let (v, t) = match annot:
         .Some(a) => (ck.coerce(v0, found, a, rhs)?, a)
         .None => (v0, found)
+    if !statics.is_empty():
+        ck.static_values.push((v, statics))
     subject := ck.infer.resolve(&mut ck.names.pool, t)
     let mut seen = Patterns {}
     # The names have a scope of their own until the statement ends: `else`

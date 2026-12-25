@@ -31,6 +31,8 @@ pub let HELD: u8 = 7
 pub let STATIC_PARAM: u8 = 8
 ## A value behind a counted reference to a trait value.
 pub let ERASED: u8 = 14
+## What a local of a type that writes `'static` holds, however it came there.
+pub let STATIC_LOCAL: u8 = 16
 ## An argument constrained by a deferred static trait proof.
 pub let STATIC_PROOF: u8 = 9
 ## A value where a static reference is expected.

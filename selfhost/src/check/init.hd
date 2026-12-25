@@ -370,7 +370,7 @@ fn top_level(ck: &mut Ck, s: usize, start: usize) -> Result[void, Declined]:
     if kind == LET_STMT:
         annotated := kids.len() > 1 && is_type(ck.src.kind(kids[1]))
         rest := if annotated: 2usize else: 1usize
-        let ty: u32? = if annotated: .Some(ck.written_ty(kids[1])?) else: .None
+        let ty: u32? = if annotated: .Some(ck.annotation(kids[1])?) else: .None
         for t in ty:
             check_annotation(ck, t, kids[1])
         let els: usize? = if kids.len() > rest + 1: .Some(kids[rest + 1]) else: .None
@@ -625,6 +625,7 @@ fn top_binding(
     mark := ck.b.checkpoint()
     literals := ck.literals.len()
     lent := ck.lent.len()
+    statics := if annot.is_some(): ck.take_static() else: []
     let (v, found) = ck.expr(rhs, annot)?
     let (r, t) = match annot:
         .Some(a) => (ck.coerce(v, found, a, rhs)?, a)
@@ -643,6 +644,8 @@ fn top_binding(
         ck.literals.truncate(literals)
         ck.lent.truncate(lent)
         return .Ok(())
+    if !statics.is_empty():
+        ck.static_values.push((r, statics))
     store_global(ck, def, t, r, s, annot.is_none())
     .Ok(())
 

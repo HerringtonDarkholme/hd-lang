@@ -767,7 +767,8 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     # The other body of each `@cfg` pair that writes no row.
     let mut others: List[usize] = []
     for i in 0..out.len():
-        if out[i].body.is_ok() && m.open_rows.contains(&out[i].def):
+        # One with an error has the row of what it used before that.
+        if !out[i].is_left() && m.open_rows.contains(&out[i].def):
             if !seen.insert(out[i].def):
                 others.push(i)
                 continue
@@ -781,7 +782,8 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             .Some(list) =>
                 rows[group[k]] = list[k]
                 out[at[k]].row = list[k]
-            .None => out[at[k]].body = .Err("key that grows without end")
+            .None if out[at[k]].body.is_ok() => out[at[k]].body = .Err("key that grows without end")
+            .None => pass
         out[at[k]].uses = replace(&mut uses[k], Uses {})
     if found.is_none():
         withdraw(out)
@@ -1607,7 +1609,11 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32, n: usize) -> Result
         pool.get(sig.params[0]._1),
         pool.get(outer),
     ) else:
-        return .Err("move-out-of-place: receiver of a trait value")
+        # `trait.dyn.ref.by-value-self`
+        name := ck.names.text(sym)
+        says := "`$name` takes its receiver by value, which cannot move out of a trait value; declare it `&self`, or call it on the concrete value"
+        report(ck, "move-out-of-place", n, says)
+        return .Err(REPORTED)
     if excl && !writable:
         # `trait.dyn.ref.member.mut`
         name := ck.names.text(sym)
@@ -1807,6 +1813,18 @@ tests:
     it("reports the key a caller lacks beside one that a narrower key supplies"):
         source := "trait Base:\n    fn base(&self) -> i32\n\ntrait Named < Base:\n    fn name(&self) -> i32\n\ntrait K:\n    fn k(&self) -> i32\n\nfn needs() -> i32 \$ Base + K: 1\n\nfn f() -> i32 \$ Named: needs()\n"
         assert_equal(told([], source), "12 missing-requirement")
+
+    # `trait.dyn.ref.by-value-self`.
+    it("calls no method of a trait value that takes `self`"):
+        shape := "trait Shape:\n    fn take(self) -> i32\n\n"
+        for body in [
+            "fn f(s: &dyn Shape) -> i32: s.take()\n",
+            "fn f(s: &mut dyn Shape) -> i32: s.take()\n",
+            "fn f(s: *dyn Shape) -> i32: s.take()\n",
+            "impl dyn Shape:\n    fn f(&self) -> i32: self.take()\n",
+            "impl dyn Shape:\n    fn f(self) -> i32: self.take()\n",
+        ]:
+            assert_equal(verdict("$shape$body"), "move-out-of-place", reason=body)
 
     it("keeps the provider that a method takes counted"):
         head := "trait Base:\n    fn keep(*mut self) -> i32\n\ntrait Save < Base:\n    fn hold(*self) -> i32\n    fn see(&self) -> i32\n\n"

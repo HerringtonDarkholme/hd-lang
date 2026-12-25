@@ -23,6 +23,7 @@ use pkg.check.deps.regions.{
     SCOPED_STATIC,
     STATIC_PARAM,
     STATIC_PROOF,
+    STATIC_LOCAL,
     STATIC_VALUE,
     Solution,
     TOP_LEVEL,
@@ -164,6 +165,7 @@ impl['a] Rules['a]:
         cat := e.cat
         if (
             cat == STATIC_VALUE
+            || cat == STATIC_LOCAL
             || cat == TOP_LEVEL
             || cat == STATIC_PARAM
             || cat == STATIC_PROOF
@@ -455,6 +457,8 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
     # A function value kept where it may not go is reported there, and not
     # again where a value holding it is passed on or returned.
     let mut passed: Set[u32] = Set::new()
+    # What a value at a slot written `'static` holds.
+    let mut placed: Set[u32] = Set::new()
     let mut done: List[bool] = [for _ in &judged.bad => false]
     for x in &judged.broken:
         cat := x.edge.cat
@@ -469,9 +473,11 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
                 .None => false)
         )
         of_closure.push(closes)
+        if cat == STATIC_VALUE:
+            placed.extend(judged.bad[x.bad].clone())
         into := if closes:
             &mut out.returned
-        else if cat != BOUND && cat != RESULT && cat != CALLER_PLACE:
+        else if cat != BOUND && cat != RESULT && cat != CALLER_PLACE && cat != STATIC_LOCAL:
             &mut passed
         else:
             continue
@@ -514,6 +520,11 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
         x := &judged.broken[k]
         cat := x.edge.cat
         if cat == BOUND || cat == MARKED:
+            continue
+        # Told where it came to the local, if a form of its own took it there.
+        if cat == STATIC_LOCAL:
+            for l in rules.least(&judged.bad[x.bad], &placed):
+                statics.push((x.node, words.not_static(&g.loans[usize(l)])))
             continue
         let least: u32? = .None
         match first.get(&x.bad):
