@@ -528,22 +528,14 @@
     i32.add
     i32.store $heap offset=8
     ;; 19 |     buffers.items.truncate(2)
-    block
-      loop
-        local.get $buffers
-        i32.load $heap offset=8
-        i32.const 2
-        i32.gt_u
-        i32.eqz
-        br_if 1
-        local.get $buffers
-        local.get $buffers
-        i32.load $heap offset=8
-        i32.const 1
-        i32.sub
-        i32.store $heap offset=8
-        br 0
-      end
+    i32.const 2
+    local.get $buffers
+    i32.load $heap offset=8
+    i32.lt_u
+    if
+      local.get $buffers
+      i32.const 2
+      i32.store $heap offset=8
     end
     ;; 20 |     buffers.count += 1
     local.get $buffers
