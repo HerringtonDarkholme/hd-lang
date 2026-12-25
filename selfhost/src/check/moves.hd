@@ -18,7 +18,7 @@ use pkg.resolve.state.Unit
 use pkg.syntax.kind.{ASSIGNMENT_STMT, LET_STMT}
 use pkg.tir.body.{Body, READ_BORROW, READ_COPY, READ_MOVE, takes_call_loans, is_const, word}
 use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{COERCE, IF, MATCH, NEW_STRUCT, NEW_VARIANT, READ, STORE, SWITCH_TAG}
+use pkg.tir.tag.{COERCE, DEFAULT_CALL, IF, MATCH, NEW_STRUCT, NEW_VARIANT, READ, STORE, SWITCH_TAG}
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
@@ -121,7 +121,10 @@ fn used_values(
                 continue
             x.moved[v] = match op.role:
                 .Consume => true
-                .Arg(_) => !reborrows(b, &u.names.pool, i, op.value, lends)
+                .Arg(_) =>
+                    # A default's body views the earlier values
+                    # (`fn.default.earlier-borrows`).
+                    b.tags[i] != DEFAULT_CALL && !reborrows(b, &u.names.pool, i, op.value, lends)
                 .Tail =>
                     owner := topo.owner[i]
                     # The body's result goes to its caller, and an arm's

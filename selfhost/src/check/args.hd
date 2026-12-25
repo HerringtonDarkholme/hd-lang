@@ -1,0 +1,205 @@
+## The arguments of a call: a port of `Ck::check_args` and `Ck::spread_arg`
+## (`crates/hd_check/src/call.rs`).
+##
+## Positional arguments fill the parameters in order, a named one its own, a
+## trailing block the last, and a spread those left. A parameter still empty
+## then takes its default, which is a body of its own over the values before
+## it (`fn.default.earlier`).
+##
+## Cost: a visit an argument, and for a named one or a spread the
+## parameters.
+use pkg.check.body.{Ck, Declined, Member}
+use pkg.check.closures.{bounded, wanted}
+use pkg.check.vararg.vararg
+use pkg.resolve.item.FnSig
+use pkg.resolve.names.HIDDEN
+use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, LITERAL_EXPR, NAMED_ARGUMENT, SPREAD_EXPR, STRING_EXPR}
+use pkg.tir.body.READ_USE
+use pkg.tir.tag.DEFAULT_CALL
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+
+## A callee as its arguments see it: its parameters' types at the call, and
+## which of them were bare open variables before the expected result came in.
+pub struct Formals:
+    pub sig: FnSig
+    pub vars: List[u32]
+    pub types: List[u32]
+    pub open: List[bool]
+
+## The value of each parameter of `c` in order, with `recv` as the first.
+pub fn arguments(
+    ck: &mut Ck,
+    c: &Member,
+    f: &Formals,
+    recv: u32?,
+    args: &List[usize],
+    n: usize,
+) -> Result[List[u32], Declined]:
+    let mut slots: List[u32] = List::filled(f.types.len(), NONE)
+    let at: usize = 0
+    match recv:
+        .Some(r) =>
+            slots[0] = r
+            at = 1
+        .None => pass
+    skip := at
+    sig := &f.sig
+    last := slots.len()
+    fixed := last - (if sig.variadic: 1usize else: 0usize)
+    # The arguments that the vararg collects, until it is made.
+    let mut rest: List[usize] = []
+    for e in args:
+        kind := ck.src.kind(*e)
+        if kind == NAMED_ARGUMENT:
+            if !rest.is_empty():
+                slots[fixed] = vararg(ck, &rest, f.types[fixed], n)?
+                rest = []
+            let .Some(k) = named(ck, sig, skip, *e) else:
+                return .Err("named argument of no parameter")
+            if slots[k] != NONE:
+                return .Err("parameter given twice")
+            slots[k] = argument(ck, c, f, k, ck.src.children(*e)[0])?
+            continue
+        if kind == BLOCK:
+            if sig.variadic || last == skip:
+                return .Err("trailing block")
+            if slots[last - 1] != NONE:
+                return .Err("parameter given twice")
+            slots[last - 1] = argument(ck, c, f, last - 1, *e)?
+            continue
+        if kind == SPREAD_EXPR:
+            free := unnamed(ck, f, skip, at, args)
+            if sig.variadic && (at >= fixed || free.first() == .Some(fixed)):
+                rest.push(*e)
+                continue
+            if sig.variadic:
+                return .Err("spread before a vararg")
+            types := [for k in &free => f.types[*k]]
+            values := spread(ck, *e, &types)?
+            for k in 0..free.len():
+                slots[free[k]] = values[k]
+            continue
+        if at < fixed:
+            if slots[at] != NONE:
+                return .Err("parameter given twice")
+            slots[at] = argument(ck, c, f, at, *e)?
+            at += 1
+        else if sig.variadic:
+            rest.push(*e)
+        else:
+            return .Err("argument count")
+    if sig.variadic && slots[fixed] == NONE:
+        slots[fixed] = vararg(ck, &rest, f.types[fixed], n)?
+    for k in skip..last:
+        if slots[k] == NONE:
+            if !sig.defaults.get(k).unwrap_or(false):
+                return .Err("missing argument")
+            slots[k] = default(ck, c, f, &slots.slice(0, k), n)
+    .Ok(slots)
+
+# The parameter that the named argument `e` supplies.
+fn named(ck: &Ck, sig: &FnSig, skip: usize, e: usize) -> usize?:
+    name := ck.sym(ck.first(e))
+    for k in skip..sig.params.len():
+        if sig.params[k]._0 == name:
+            return .Some(k)
+    .None
+
+# The parameters from `at` that no named argument supplies, which a spread
+# fills (`expr.call.spread.fills`).
+fn unnamed(ck: &Ck, f: &Formals, skip: usize, at: usize, args: &List[usize]) -> List[usize]:
+    let mut given = List::filled(f.types.len(), false)
+    for e in args:
+        if ck.src.kind(*e) == NAMED_ARGUMENT:
+            match named(ck, &f.sig, skip, *e):
+                .Some(k) => given[k] = true
+                .None => pass
+    [for k in at..f.types.len() if !given[k] => k]
+
+# The argument `e` for the parameter `k`.
+fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[u32, Declined]:
+    formal := f.types[k]
+    joins := f.open[k] && !ck.is_open(formal)
+    takes := wanted(ck, c, &f.sig.generics, f.sig.params[k]._1, &f.vars)?
+    written := ck.src.kind(ck.unwrapped(e))
+    literal := written == CLOSURE_EXPR || written == BLOCK
+    let hint = formal
+    match &takes:
+        .Some(w) if literal => hint = w.ty
+        _ => pass
+    let (r, t) = ck.expr(e, .Some(hint))?
+    if ck.shallow(t) == NEVER || ck.shallow(t) == VOID:
+        return .Err("argument without a value")
+    match &takes:
+        .Some(w) =>
+            open := ck.is_open(formal)
+            let (v, own) = bounded(ck, (r, t), &w, e, literal, open)?
+            r = v
+            t = own
+        .None => pass
+    if joins && ck.shallow(t) != ck.shallow(formal):
+        if written != LITERAL_EXPR && written != STRING_EXPR:
+            return .Err("arguments that join")
+    ck.coerce(r, t, formal, e)
+
+# The call of the default of the parameter after `earlier`.
+fn default(ck: &mut Ck, c: &Member, f: &Formals, earlier: &List[u32], n: usize) -> u32:
+    k := earlier.len()
+    body := ck.names.child(c.def, HIDDEN, ck.names.text(f.sig.params[k]._0))
+    let mut targs: List[u32] = []
+    match &c.through:
+        .Some(by) => targs.push(by.self_ty)
+        .None => pass
+    targs.extend(c.owner_args.clone())
+    targs.extend(f.vars.clone())
+    list := ck.names.pool.list(&targs)
+    a := ck.b.record(&[body, list])
+    b := ck.b.call_args_record(earlier, &.None)
+    ck.b.emit(DEFAULT_CALL, a, b, f.types[k], ck.syn(n))
+
+## The spread `e` of a tuple as the values of the inputs `types`, one for
+## each (`expr.call.spread.inputs`).
+pub fn spread(ck: &mut Ck, whole: usize, types: &List[u32]) -> Result[List[u32], Declined]:
+    e := ck.parts(whole)[0]
+    let (r, t0) = ck.expr(e, .None)?
+    t := ck.infer.resolve(&mut ck.names.pool, t0)
+    if ck.shallow(t) == NEVER || ck.is_open(t):
+        return .Err("spread of an unknown type")
+    let .Some((elems, rest)) = ck.names.pool.product_parts(t) else:
+        return .Err("spread of no tuple")
+    if rest != NONE:
+        return .Err("spread of a rest tuple")
+    if elems.len() != types.len():
+        return .Err("spread of another length")
+    let mut out: List[u32] = []
+    for k in 0..elems.len():
+        v := ck.b.field(r, u32(k), READ_USE, elems[k], ck.syn(e))
+        out.push(ck.coerce(v, elems[k], types[k], e)?)
+    .Ok(out)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict
+
+    it("gives each parameter one value"):
+        head := "fn add(x: i32, y: i32, z: i32 = 3) -> i32:\n    x + y + z\n\n"
+        for (call, says) in [
+            ("add(1, 2)", "taken"),
+            ("add(1, 2, 4)", "taken"),
+            ("add(y=1, x=2)", "taken"),
+            ("add(1, y=2)", "taken"),
+            ("add(1, z=2, y=3)", "taken"),
+            ("add((1, 2, 3)...)", "taken"),
+            ("add(1, (2, 3)...)", "taken"),
+            ("add((1, 2)..., z=3)", "taken"),
+            ("add(1)", "missing argument"),
+            ("add(1, z=2)", "missing argument"),
+            ("add(1, x=2)", "parameter given twice"),
+            ("add(1, y=2, y=3)", "parameter given twice"),
+            ("add(1, 2, w=3)", "named argument of no parameter"),
+            ("add(1, 2, 3, 4)", "argument count"),
+            ("add((1, 2, 3, 4)...)", "spread of another length"),
+            ("add(1, 2, true...)", "spread of no tuple"),
+        ]:
+            assert_equal(verdict("${head}fn f() -> i32:\n    $call\n"), says, reason=call)

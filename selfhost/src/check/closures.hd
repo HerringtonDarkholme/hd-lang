@@ -12,6 +12,7 @@
 ## local one step an open closure.
 use std.collections.Set
 use std.mem.replace
+use pkg.check.args.spread
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.lends.Lent
 use pkg.check.needs.{Frame, INFERRED, check_row, fit_row}
@@ -20,7 +21,7 @@ use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.ty as lower_ty
 use pkg.resolve.src.is_type
 use pkg.resolve.state.FN_PARAMS
-use pkg.syntax.kind.{BLOCK, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW}
+use pkg.syntax.kind.{BLOCK, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW, SPREAD_EXPR}
 use pkg.syntax.token.{BANG, KW_MUT, LIFETIME}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -34,13 +35,14 @@ use pkg.tir.body.{
     L_PARAM,
     L_READ,
     READ_MOVE,
+    READ_USE,
     is_const,
 }
 use pkg.tir.builder.SubMark
 use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, C_ROW_ADAPT, C_ROW_SUBSUME, ITEM_REF, READ}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, FIXED, NEVER, NO_DEPS, TUPLE, TyData, VOID}
+use pkg.types.pool.{EMPTY_LIST, FIXED, NEVER, NO_DEPS, REST, TUPLE, TyData, VOID}
 
 ## A sub-body being checked: its mark, the first local of its own, and
 ## whether it changes a capture.
@@ -332,10 +334,26 @@ pub fn wanted(
         return .Ok(.None)
     if owner != c.def || usize(index) >= gs.len():
         return .Ok(.None)
+    let .Some(f) = bound_fn(ck, &gs[usize(index)].bounds)? else:
+        return .Ok(.None)
+    .Ok(.Some(FnWant { ty: ck.instance(c, f.ty, vars), read_only: f.read_only }))
+
+# The bounds that the parameter `index` of the declaration `owner` writes.
+fn bounds_of(ck: &Ck, owner: u32, index: usize) -> List[u32]:
+    let .Some(item) = ck.m.u.item(owner) else:
+        return []
+    gs := match &item.data:
+        .Fn(sig, _) => sig.generics.clone()
+        .Method(_, sig, _, _) => sig.generics.clone()
+        _ => item.generics.clone()
+    if index < gs.len(): gs[index].bounds.clone() else: []
+
+# The function type that the `Fn` or `FnMut` bound among `bounds` gives.
+fn bound_fn(ck: &mut Ck, bounds: &List[u32]) -> Result[FnWant?, Declined]:
     known := &ck.names.known
     let bound: u32? = .None
     let read_only = false
-    for b in &gs[usize(index)].bounds:
+    for b in bounds:
         match ck.names.pool.trait_value(*b):
             .Some((d, args)) if d == known.fn_trait || d == known.fn_mut_trait =>
                 if bound.is_none():
@@ -351,8 +369,20 @@ pub fn wanted(
         return .Err("function bound")
     deps := ck.names.pool.fn_deps_written(&[parts[0]], parts[1], &[])
     inputs := ck.names.pool.list(&[parts[0]])
-    whole := ck.names.pool.intern_ty(&.Fn(inputs, parts[1], row, false, TUPLE, deps))
-    .Ok(.Some(FnWant { ty: ck.instance(c, whole, vars), read_only }))
+    ty := ck.names.pool.intern_ty(&.Fn(inputs, parts[1], row, false, TUPLE, deps))
+    .Ok(.Some(FnWant { ty: normal(ck, ty), read_only }))
+
+# `ty` with the parameters of an input tuple that is known.
+fn normal(ck: &mut Ck, ty: u32) -> u32:
+    let .Fn(params, result, row, s, inputs, deps) = ck.names.pool.get(ty) else:
+        return ty
+    if inputs != TUPLE:
+        return ty
+    match ck.names.pool.product_parts(ck.names.pool.list_items(params)[0]):
+        .Some((elems, rest)) if rest == NONE =>
+            list := ck.names.pool.list(&elems)
+            ck.names.pool.intern_ty(&.Fn(list, result, row, s, FIXED, deps))
+        _ => ty
 
 ## The argument `v`, a closure literal or a function value, for a parameter
 ## whose bound gives `f` (`Ck::bounded_closure`). `open` when nothing has
@@ -377,6 +407,22 @@ pub fn bounded(
     if literal && open && out == r && ck.src.kind(e) != BLOCK:
         return .Ok((r, own_type(ck, r, f.ty)))
     .Ok((out, f.ty))
+
+# The spread `e` of the tuple `input` that a function takes as its inputs,
+# whose arity may be open (`Ck::tuple_inputs_args`).
+fn spread_inputs(ck: &mut Ck, whole: usize, input: u32) -> Result[List[u32], Declined]:
+    e := ck.parts(whole)[0]
+    let (r, t0) = ck.expr(e, .None)?
+    t := ck.infer.resolve(&mut ck.names.pool, t0)
+    if ck.shallow(t) == NEVER || ck.is_open(t):
+        return .Err("spread of an unknown type")
+    v := ck.coerce(r, t, input, e)?
+    solved := ck.infer.resolve(&mut ck.names.pool, input)
+    match ck.names.pool.product_parts(solved):
+        .Some((elems, rest)) if rest == NONE =>
+            .Ok([for k in 0..elems.len() => ck.b.field(v, u32(k), READ_USE, elems[k], ck.syn(e))])
+        .Some(_) => .Err("spread of a rest tuple")
+        .None => .Ok([v])
 
 # Whether the function value `r` is a function's name or a closure, not a
 # value of unknown captures (`Ck::check_read_only_fn`).
@@ -403,31 +449,50 @@ pub fn call_value(ck: &mut Ck, f0: Value, args: &List[usize], n: usize) -> Resul
         .None => pass
     let sig = ck.infer.resolve(&mut ck.names.pool, t)
     let own = false
+    let held = false
     match ck.names.pool.get(sig):
         .Closure(_, _, _, inner, _, writes) =>
             own = true
+            held = true
             if writes:
                 changed_callee(ck, f)?
             sig = inner
+        .Param(owner, index) =>
+            # What its `Fn` or `FnMut` bound exposes (`Ck::fn_bound_type`).
+            match bound_fn(ck, &bounds_of(ck, owner, usize(index)))?:
+                .Some(found) =>
+                    if !found.read_only:
+                        changed_callee(ck, f)?
+                    sig = found.ty
+                    held = true
+                .None => pass
         _ => pass
     let .Fn(params, result, row, suspends, inputs, _) = ck.names.pool.get(sig) else:
         return .Err("call of a value that is no function")
     formals := ck.names.pool.list_items(params)
-    if inputs != FIXED:
-        return .Err("call of a function value with open inputs")
-    if formals.len() != args.len():
-        return .Err("argument count")
+    if inputs == REST:
+        return .Err("call of a function value with a vararg")
     let mut refs: List[u32] = []
-    for k in 0..args.len():
-        let (r, at) = ck.expr(args[k], .Some(formals[k]))?
-        if ck.shallow(at) == NEVER || ck.shallow(at) == VOID:
-            return .Err("argument without a value")
-        refs.push(ck.coerce(r, at, formals[k], args[k])?)
+    whole := args.len() == 1 && ck.src.kind(args[0]) == SPREAD_EXPR
+    if inputs == TUPLE:
+        if !whole:
+            return .Err("inputs of an unknown arity")
+        refs = spread_inputs(ck, args[0], formals[0])?
+    else if whole:
+        refs = spread(ck, args[0], &formals)?
+    else:
+        if formals.len() != args.len():
+            return .Err("argument count")
+        for k in 0..args.len():
+            let (r, at) = ck.expr(args[k], .Some(formals[k]))?
+            if ck.shallow(at) == NEVER || ck.shallow(at) == VOID:
+                return .Err("argument without a value")
+            refs.push(ck.coerce(r, at, formals[k], args[k])?)
     check_row(ck, row)?
     let callee = f
     # A value that does not copy is read where it is called
     # (`Ck::late_callee`).
-    if own && !is_const(f) && ck.b.body.tags[usize(f)] == READ && usize(f) + 1 != ck.b.body.len():
+    if held && !is_const(f) && ck.b.body.tags[usize(f)] == READ && usize(f) + 1 != ck.b.body.len():
         whole := ck.infer.resolve(&mut ck.names.pool, t)
         if !ck.carry(whole)?:
             i := usize(f)
@@ -437,7 +502,7 @@ pub fn call_value(ck: &mut Ck, f0: Value, args: &List[usize], n: usize) -> Resul
     # awaits it.
     ret := if suspends: cold(ck, result) else: result
     v := ck.b.emit(CALL_VALUE, callee, record, ret, ck.syn(n))
-    if !own:
+    if !own && inputs != TUPLE:
         for k in 0..formals.len():
             match ck.names.pool.get(formals[k]):
                 .Ref(_, excl, false) =>

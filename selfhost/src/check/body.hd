@@ -21,6 +21,7 @@
 ## the unifier's work.
 use std.mem.replace
 use std.collections.Set
+use pkg.check.args.{Formals, arguments}
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_TRAIT_VALUE, bounds}
 use pkg.check.caller.{caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.Carried
@@ -118,6 +119,7 @@ use pkg.resolve.state.{
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
     ARGUMENT,
+    NAMED_ARGUMENT,
     ARGUMENT_LIST,
     ASSIGNMENT_STMT,
     BINDING_EXPR,
@@ -3162,8 +3164,12 @@ impl Ck:
         # A spread stays the node it is, and only a vararg takes one.
         let spread = false
         for c in given:
+            # A named argument stays the node it is too.
+            if self.src.kind(c) == NAMED_ARGUMENT:
+                args.push(c)
+                continue
             if self.src.kind(c) != ARGUMENT:
-                return .Err("named argument")
+                return .Err("argument form")
             if spread:
                 return .Err("argument after a spread")
             e := self.src.children(c)[0]
@@ -3173,7 +3179,7 @@ impl Ck:
         # parameters (`fn.trailing.arguments`), which `closure` checks.
         match block:
             .Some(b) =>
-                if spread || callee == VARIANT_EXPR:
+                if callee == VARIANT_EXPR:
                     return .Err("trailing block")
                 args.push(b)
             .None => pass
@@ -3322,8 +3328,11 @@ impl Ck:
             .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
         if self.names.module_of(c.def) == "std.meta" && accessor.is_none():
             return .Err("call of a structure's handle")
-        if args.is_empty() && c.def == self.names.item("std.task", "race"):
-            return .Err("race of no tasks")
+        if c.def == self.names.item("std.task", "race"):
+            if args.is_empty():
+                return .Err("race of no tasks")
+            if self.src.kind(args[0]) == NAMED_ARGUMENT:
+                return .Err("race of a named list")
         # Its root implements a remote trait (`module.remote.handle-call.root`).
         if (
             self.names.module_of(c.def) == "std.remote"
@@ -3354,16 +3363,6 @@ impl Ck:
             match self.m.results.get(&c.def):
                 .Some(t) => ret = *t
                 .None => return .Err("call of a function with an omitted result")
-        let mut refs: List[u32] = []
-        match recv:
-            .Some(r) => refs.push(r)
-            .None => pass
-        skip := refs.len()
-        # A vararg is the last parameter, and collects what follows the others.
-        fixed := sig.params.len() - (if sig.variadic: 1usize else: 0usize)
-        given := args.len() + skip
-        if given < fixed || (!sig.variadic && given > fixed):
-            return .Err("default argument")
         owed := self.owed.len()
         vars := self.fresh_vars(&sig.generics, c.def, &c.written)?
         # A method's bound may name its implementation's parameters.
@@ -3380,37 +3379,8 @@ impl Ck:
             self.result_hint(ret, want, &vars)
         else if recv.is_some() && takes_closure(self, c, sig):
             self.result_hint(ret, want, &[])
-        for k in 0..fixed - skip:
-            formal := formals[skip + k]
-            if self.src.kind(args[k]) == SPREAD_EXPR:
-                return .Err("spread argument")
-            joins := open[skip + k] && !self.is_open(formal)
-            takes := wanted(self, c, &sig.generics, sig.params[skip + k]._1, &vars)?
-            written := self.src.kind(self.unwrapped(args[k]))
-            literal := written == CLOSURE_EXPR || written == BLOCK
-            let hint = formal
-            match &takes:
-                .Some(f) if literal => hint = f.ty
-                _ => pass
-            let (r, t) = self.expr(args[k], .Some(hint))?
-            if self.shallow(t) == NEVER || self.shallow(t) == VOID:
-                return .Err("argument without a value")
-            match &takes:
-                .Some(f) =>
-                    open := self.is_open(formal)
-                    let (v, own) = bounded(self, (r, t), &f, args[k], literal, open)?
-                    r = v
-                    t = own
-                .None => pass
-            if joins && self.shallow(t) != self.shallow(formal):
-                bare := self.src.kind(self.unwrapped(args[k]))
-                if bare != LITERAL_EXPR && bare != STRING_EXPR:
-                    return .Err("arguments that join")
-            refs.push(self.coerce(r, t, formal, args[k])?)
-        if sig.variadic:
-            if !args.is_empty() && self.src.kind(args[args.len() - 1]) == BLOCK:
-                return .Err("trailing block")
-            refs.push(vararg(self, &args.slice(fixed - skip, args.len()), formals[fixed], n)?)
+        inputs := Formals { sig: sig.clone(), vars: vars.clone(), types: formals, open }
+        let mut refs = arguments(self, c, &inputs, recv, args, n)?
         if boxes:
             # A parameter's value may hold a local reference.
             held := self.infer.resolve(&mut self.names.pool, vars[0])

@@ -262,7 +262,8 @@ fn unbound(ck: &mut Ck, c: Member, want: u32?, n: usize) -> Result[Value, Declin
     targs.extend(c.owner_args.clone())
     targs.extend(f.vars)
     a := ck.b.record(&[c.def])
-    list := ck.names.pool.list(&targs)
+    solved := [for t in &targs => ck.infer.resolve(&mut ck.names.pool, *t)]
+    list := ck.names.pool.list(&solved)
     b := ck.b.record(&[list])
     .Ok((ck.b.emit(ITEM_REF, a, b, f.ty, ck.syn(n)), f.ty))
 
@@ -338,7 +339,7 @@ tests:
             ("fn f[T < Make](x: T) -> i32:\n    Make.read(x)\n", "taken"),
             ("fn f[T < Make]() -> fn(T) -> i32:\n    T::read\n", "taken"),
             (
-                "fn f[T < Make + Other]() -> T:\n    T.make()\n",
+                "fn f[T < Make & Other]() -> T:\n    T.make()\n",
                 "method of a parameter no bound declares",
             ),
         ]:
