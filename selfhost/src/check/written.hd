@@ -47,7 +47,11 @@ pub fn goals_of(h: &mut Heads, def: u32, self_ty: u32?, args: &List[u32]) -> Goa
 pub fn ask(h: &mut Heads, t: u32, bound: u32, slot: u32) -> Answer?:
     # There is no value of type `never`, so it breaks no bound
     # (`types.never`).
-    if h.too_complex || t == NEVER:
+    if t == NEVER: .None else: implements(h, t, bound, slot)
+
+## [`ask`] whether `t` itself has an implementation, `never` too.
+pub fn implements(h: &mut Heads, t: u32, bound: u32, slot: u32) -> Answer?:
+    if h.too_complex:
         return .None
     let (trait_, args) = h.names.pool.trait_value(bound)?
     if h.names.pool.has_poison(t) || h.names.pool.has_poison(args):

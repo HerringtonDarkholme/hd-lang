@@ -14,7 +14,7 @@ use pkg.check.deps.outlives.argument_lifetimes
 use pkg.check.derive.{member_at, member_lines, members_covered}
 use pkg.check.fulfil.member_escapes
 use pkg.check.header.{Fault, Heads}
-use pkg.check.written.ask
+use pkg.check.written.implements
 use pkg.resolve.item.{DERIVATION, DERIVED, Field, ImplData, Item}
 use pkg.resolve.src.{Span, Src}
 use pkg.types.intern.NONE
@@ -90,7 +90,7 @@ fn covered(h: &mut Heads, target: &Item, data: &ImplData) -> void:
         slot := m.slot
         if h.uncovered.contains(&(target.def, slot)):
             continue
-        lacks := match ask(h, m.ty, bound, slot):
+        lacks := match implements(h, m.ty, bound, slot):
             .Some(.Fails(_)) => "does not implement ${h.show(bound)}"
             .Some(.Holds(p, _, _)) if held_too_short(h, p, target, data, m.place) =>
                 "implements ${h.show(bound)} only with a lifetime that is `'static`"
