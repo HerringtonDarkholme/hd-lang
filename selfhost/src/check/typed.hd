@@ -188,7 +188,7 @@ pub fn handle_fact(
             .None => false
         ck.infer.rollback(mark)
         ck.m.reports.rows.truncate(before)
-        ck.owed.truncate(owed)
+        ck.forgive(owed)
         if fits:
             vars = infer(ck, fact, inner, n)?
     if vars.is_none():
@@ -250,7 +250,7 @@ fn matched(
             fits = ck.infer.unify(&mut ck.names.pool, written, made).is_none()
         ck.infer.rollback(mark)
         ck.m.reports.rows.truncate(before)
-        ck.owed.truncate(owed)
+        ck.forgive(owed)
         if fits:
             return infer(ck, fact, inner, e)
     infer(ck, fact, target, e)

@@ -168,6 +168,13 @@ pub struct FnWant:
     ## the call (`ref.generic.outlives.argument`).
     pub scoped: bool
 
+## The type that a constructor builds: its declaration, with its parameters, and
+## the arguments they have.
+pub struct Built:
+    pub def: u32
+    pub generics: List[Generic]
+    pub args: List[u32]
+
 ## Notes a use of local `l`, whose flags `flags` say how: it is captured
 ## into each open closure it crosses, and a write there is a write of a
 ## capture (`Ck::note_read`, `Ck::note_write`). Returns the flags to add.
@@ -782,6 +789,19 @@ pub fn wanted(
         return .Ok(.None)
     scoped := scoped_generic(&*ck.names, sig, owner, index)
     .Ok(.Some(FnWant { ty: ck.instance(c, f.ty, vars), read_only: f.read_only, scoped }))
+
+## The function type that the bound of the bare parameter `t` of the type `of`
+## gives what one of its constructors holds; `.None` for any other type.
+pub fn held(ck: &mut Ck, of: &Built, t: u32) -> Result[FnWant?, Declined]:
+    let .Param(owner, index) = ck.names.pool.get(t) else:
+        return .Ok(.None)
+    if owner != of.def || usize(index) >= of.generics.len():
+        return .Ok(.None)
+    g := &of.generics[usize(index)]
+    let .Some(f) = bound_fn(ck, &g.bounds, &g.bound_lifetimes)? else:
+        return .Ok(.None)
+    ty := ck.normal(ck.names.pool.subst_owner(f.ty, of.def, &of.args))
+    .Ok(.Some(FnWant { ty, read_only: f.read_only, scoped: false }))
 
 # The bounds that the parameter `index` of the declaration `owner` writes.
 fn bounds_of(ck: &Ck, owner: u32, index: usize) -> List[u32]:

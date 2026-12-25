@@ -58,7 +58,7 @@ fn method_there(ck: &mut Ck, t: u32, name: u32, n: usize) -> u32?:
     let (owed, said) = (ck.owed.len(), ck.m.reports.len())
     found := ck.method(t, name, n)
     ck.infer.rollback(mark)
-    ck.owed.truncate(owed)
+    ck.forgive(owed)
     ck.m.reports.truncate(said)
     match found:
         .Ok(c) if ck.receiver_kind(c.def).is_ok() => .Some(c.def)

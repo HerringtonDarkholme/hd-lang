@@ -24,7 +24,8 @@ use pkg.check.escapes.receiver_kept
 use pkg.check.lends.Lent
 use pkg.check.needs.{dyn_method, row_at, unavailable}
 use pkg.check.unknown.item_as_value
-use pkg.check.goals.{PENDING, choose, judge}
+use pkg.check.instantiate.candidates
+use pkg.check.goals.{PENDING, choose, judge, meet_all}
 use pkg.check.report.{Failed, erring, REPORTED, error_value, is_unknown, report, shown, spoiled}
 use pkg.check.results.result_of
 use pkg.resolve.item.{FnSig, is_template}
@@ -280,6 +281,9 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
     let .Some(by) = c.through else:
         return .Ok(.None)
     if by.choice != CHOICE_OPEN:
+        if by.value == PENDING:
+            of := ck.infer.resolve(&mut ck.names.pool, by.self_ty)
+            one_fits(ck, c, of)
         return .Ok(.Some(by))
     t := ck.infer.resolve(&mut ck.names.pool, by.self_ty)
     if is_unknown(ck, t):
@@ -293,7 +297,12 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
             ck.owe_one(t, bound, .Used, n)
         return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BUILTIN, value: PENDING }))
     if ck.names.pool.has_infer(t):
-        return .Err("trait member of an open type")
+        # A literal's type, or one with an open part, is known at the end of
+        # the body, and the implementation with it.
+        args := ck.names.pool.list(&c.owner_args)
+        bound := ck.names.pool.intern_ty(&.TraitValue(c.owner, args, []))
+        ck.owe_one(t, bound, .Through, n)
+        return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BUILTIN, value: PENDING }))
     whole := ck.ref_inner(t).unwrap_or(t)
     if ck.names.pool.trait_value(whole).is_some():
         let .Some(item) = ck.m.u.item(c.def) else:
@@ -333,7 +342,21 @@ fn one_of(ck: &mut Ck, c: &Member, t: u32, n: usize) -> Result[Through?, Decline
             return .Err(REPORTED)
         _ => pass
     let (choice, value) = choose(ck, goal)?
+    if value == PENDING:
+        one_fits(ck, c, t)
     .Ok(.Some(Through { self_ty: t, choice, value }))
+
+# Takes the one instantiation of the trait of `c` that the call's arguments
+# fit, for the type `t` (`trait.resolve.one-applies`). A literal that several
+# take waits for its default type (`trait.resolve.literal-arg`). Cost: one
+# trial for each implementation of the trait for such a type.
+fn one_fits(ck: &mut Ck, c: &Member, t: u32) -> void:
+    asked := [for a in &c.owner_args => ck.infer.resolve(&mut ck.names.pool, *a)]
+    if !asked.iter().any(fn(a): ck.names.pool.has_infer(*(*a))):
+        return
+    fit := candidates(ck, c.owner, t, &asked)
+    if fit.len() == 1:
+        _ := meet_all(ck, &asked.into_iter().zip(ck.names.pool.list_items(fit[0])).collect())
 
 # A member's function type without its receiver, for a bound reference, and
 # the parts that a wrapper of it needs (`MemberFnType`).

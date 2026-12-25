@@ -632,12 +632,12 @@ pub fn no_result(ck: &mut Ck, want: u32, n: usize) -> Result[void, Declined]:
     .Ok(())
 
 ## The block `n` ends without the value of the type `want` that its place
-## needs (`flow.if.value.branches`), or, with `form`, an `if` there has no
-## `else` (`flow.if.value.else`).
-pub fn no_value(ck: &mut Ck, want: u32, n: usize, form: bool) -> Result[void, Declined]:
+## needs (`flow.if.value.branches`).
+pub fn no_value(ck: &mut Ck, want: u32, n: usize) -> Result[void, Declined]:
+    if spoiled(ck, want):
+        return .Ok(())
     to := settled_type(ck, want)?
-    said := if form: "; an `if` without `else` gives no value" else: ""
-    report(ck, "type-mismatch", n, "in result: expected ${shown(ck, to)}, found void$said")
+    report(ck, "type-mismatch", n, "in result: expected ${shown(ck, to)}, found void")
     .Ok(())
 
 ## The last expression `n` of a `void` function has the value `v` of the type
@@ -923,6 +923,7 @@ pub fn reference_equality(ck: &mut Ck, op: u8, sides: (usize, usize), n: usize) 
     fixes.push(Fix { message: "compare the values with `*`", exact: false, edits: values })
 
 ## What a body owes a bound for, which is what a failure of it is called.
+@derive(Eq)
 pub enum Owing:
     ## A type that is written, whose arguments its declaration bounds.
     Written
@@ -936,6 +937,16 @@ pub enum Owing:
     Recovers
     ## What the declaration's own check asks of it too, and reports.
     Declared
+    ## The type whose method a call of a trait's own function takes. No bound
+    ## of the function, so it decides no literal
+    ## (`types.literal.local.obligation.one-impl`).
+    Through
+    ## The trait whose method a call was built with. Another bound says what is
+    ## wrong, if one fails.
+    Chosen
+    ## What stands for a projection of a type that was still open. What names
+    ## the projection owes the trait itself.
+    Projected
 
 ## The bounds of one body that failed.
 pub struct Failed:
@@ -962,6 +973,8 @@ impl Failed:
     ) -> Result[void, Declined]:
         let (t, bound) = goal
         let (n, why) = at
+        if why == .Projected:
+            return .Ok(())
         let .TraitValue(trait_, args, bindings) = ck.names.pool.get(bound) else:
             return .Err("unproved bound")
         if trait_ == ck.names.known.static_bound:
@@ -996,6 +1009,9 @@ impl Failed:
                 _ := self.written.insert(t)
                 "unsatisfied-trait-bound"
             .Used => "unsatisfied-trait-bound"
+            .Through => "unsatisfied-trait-bound"
+            .Chosen => "unsatisfied-trait-bound"
+            .Projected => return .Ok(())
             .Declared =>
                 meet_declared(ck)
                 return .Ok(())
@@ -1155,6 +1171,39 @@ tests:
 
     use pkg.check.alone.told
 
+    it("wants an `else` of an `if` whose value is used"):
+        source := """fn id[T](t: T) -> T: t
+
+fn values(c: bool) -> void:
+    x := if c: 1
+    y := id(if c: 1)
+    let n: i32 = if c: 1
+    _ := match c:
+        true =>
+            if c:
+                _ := 1
+        false => 1
+
+fn within(c: bool):
+    match c:
+        true =>
+            if c:
+                1
+        false => pass
+
+fn last(c: bool):
+    if c:
+        1
+
+fn closure(c: bool) -> void:
+    _ := id(fn():
+        if c:
+            1
+    )
+"""
+        says := "type-mismatch: an `if` used as a value needs an `else`, for the value when the condition is false"
+        assert_equal(errors(source), [for k in [4, 5, 6, 9, 16, 26] => "$k $says"].join("\n"))
+
     it("reports each error of a body, in source order"):
         source := "fn g(a: i32, b: string) -> i32: a\n\nfn f(n: i32) -> string:\n    x := g(\"a\", n)\n    let y: bool = n\n    x\n"
         assert_equal(
@@ -1265,7 +1314,7 @@ tests:
         assert_equal(
             errors(source),
             """12 no-common-type: in result: P[fn() -> () \$ A] and P[fn() -> ()] have no common type; write the type you mean, as in `let x: T = ...`
-15 type-mismatch: in result: expected i32, found void; an `if` without `else` gives no value
+15 type-mismatch: an `if` used as a value needs an `else`, for the value when the condition is false
 18 type-mismatch: in result: expected void, found an integer literal""",
         )
 
