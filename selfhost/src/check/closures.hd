@@ -628,7 +628,9 @@ fn dependency_map(
         .None => pass
     deps := pool.fn_deps_written(&params, result, &[])
     match pool.deps_of(deps):
-        .Some((_, outs)) if outs.contains(&0) =>
+        # What a default may give is checked with what the calls that omit
+        # its argument do with it (`fn.default.earlier-borrows`).
+        .Some((_, outs)) if outs.contains(&0) && ck.src.kind(n) != PARAMETER =>
             let mut memo: Escapes = {}
             if holds_local_ref(pool, result, &mut memo):
                 sourceless(ck, n, inputs != 0)

@@ -67,7 +67,8 @@ use pkg.tir.body.{
     word,
 }
 use pkg.check.deps.regions.{FIELD_CAPTURE, FLOW, FORWARD, STATIC_PARAM, STATIC_PROOF}
-use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, DEFAULT_CALL, REF}
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, DEFAULT_CALL, READ, REF}
+use pkg.tir.topo.view
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{Pool, VOID}
 
@@ -112,6 +113,8 @@ pub struct CallSig:
     ## Whether any slot of the result may refer to what the call makes, as a
     ## default's may (resolve/fresh.hd).
     pub fresh: bool = false
+    ## Whether the call is of a default, whose temporaries its caller holds.
+    pub default: bool = false
 
 impl CallSig:
     # Whether an argument has a lifetime that another place may name.
@@ -148,6 +151,9 @@ pub struct Calls:
     ## By call, the reference slots that its written type arguments write
     ## `'static`, each by its position (`ref.static.form`).
     pub written: Map[u32, List[(usize, List[usize])]] = {}
+    ## By local, the map of the default of a local function's parameter that
+    ## it holds, and whether its value may refer to what it makes.
+    pub defaults: Map[u32, (DepSig, bool)] = {}
     # The structs whose fields were read, and the bodies of the defaults
     # among them that make what they refer to.
     owners: Set[u32] = Set::new()
@@ -300,6 +306,16 @@ fn held_inputs(pool: &Pool, sig: &FnSig) -> Map[(u32, u16), List[Var]]:
                 if *l != 0:
                     _ := add_to(&mut out, q, .Life(u32(*l)))
     out
+
+# The local whose value call `i` of a function value calls, or `NONE`.
+fn called_local(b: &Body, i: usize) -> u32:
+    f := usize(b.a[i])
+    if is_const(b.a[i]) || b.tags[f] != READ:
+        return NONE
+    at := view(b, b.a[f])
+    match at.root:
+        .Local(l) if at.from == at.to => l
+        _ => NONE
 
 # Where the callee keeps what a function value that its type parameter `p`
 # holds captured (`ref.generic.outlives.instance`).
@@ -525,6 +541,14 @@ impl Calls:
         if b.tags[i] == DEFAULT_CALL:
             return self.of_default(ls, b, i)
         if b.tags[i] == CALL_VALUE:
+            match self.defaults.get(&called_local(b, i)).map(fn(d): d.clone()):
+                .Some((map, fresh)) =>
+                    by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
+                    let mut out = self.mapped(ls, b, i, &map, &by, (NONE, .None), [])?
+                    out.fresh = fresh
+                    out.default = true
+                    return .Ok(.Some(out))
+                .None => pass
             function := b.ty[usize(b.a[i])]
             return self.of_value(ls, b, i, function)
         let .Some(callee) = b.callee(i) else:
@@ -592,13 +616,14 @@ impl Calls:
         let .Some(sig) = ls.u.item(owner).and_then(fn(item): sig_of(item)) else:
             outs := [for _ in 0..ls.count(b.ty[i]) => []]
             fresh := self.fresh_field(ls, owner, b.record(b.a[i])[0])
-            return .Ok(if fresh: .Some(CallSig { outs, fresh }) else: .None)
+            return .Ok(if fresh: .Some(CallSig { outs, fresh, default: true }) else: .None)
         count := b.call_args(i).len()
         let mut dep = default_map(ls, &mut self.lives, &sig, count)
         dep.params.truncate(count)
         by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
         let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, .None), [])?
         out.fresh = sig.fresh.contains(&u16(count))
+        out.default = true
         .Ok(.Some(out))
 
     # The map of the call `i` of a function value, that of its type `own`

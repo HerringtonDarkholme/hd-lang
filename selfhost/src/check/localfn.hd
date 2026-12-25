@@ -22,6 +22,7 @@ use pkg.check.closures.{Parts, call_with, closure_value, name_type}
 use pkg.check.report.report
 use pkg.check.unsolved.open_name
 use pkg.check.naming.{check_bindable, check_unbound}
+use pkg.resolve.fresh.fresh_default
 use pkg.resolve.generic_scope.Scoped
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.resolve.lower.generics
@@ -58,6 +59,17 @@ pub struct Form:
     ## and the type expected of the call.
     pub over: (Template, List[u32])? = .None
     pub want: u32? = .None
+
+## A default of a local function's parameter whose type holds a reference.
+pub struct LocalDefault:
+    ## The local that holds its closure, and the closure's sub-body.
+    pub own: u32
+    pub sub: u32
+    ## The local of the function, and the parameter's number.
+    pub owner: u32
+    pub at: usize
+    ## Whether its value may refer to what the default makes.
+    pub makes: bool
 
 impl Form:
     ## The value of each parameter of a call with `args`.
@@ -171,13 +183,16 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     # After a parameter with a default each one has one, but a last one that
     # is a function (`fn.default.order-final-function`).
     let defaulted = false
+    let mut subs = List::filled(nodes.len(), 0u32)
     for k in 0..nodes.len():
         match ck.src.child(nodes[k], DEFAULT_VALUE):
             .Some(d) =>
                 defaulted = true
                 if generic.is_some():
                     return .Err("default of a generic local function")
-                form.defaults[k] = default(ck, params, (name, form.names[k]), nodes[k], k, d)?
+                let (held, sub) = default(ck, params, (name, form.names[k]), nodes[k], k, d)?
+                form.defaults[k] = held
+                subs[k] = sub
             .None =>
                 if defaulted:
                     return .Err("parameter without a default after one with it")
@@ -200,12 +215,18 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
             ck.b.body.sub_flags[usize(made.sub)] |= S_GENERIC
             leave(ck, scope)
         .None => ck.b.set(l, r, ck.syn(n))
+    for k in 0..form.defaults.len():
+        let (own, _) = form.defaults[k]
+        if own == NONE:
+            continue
+        makes := fresh_default(ck.src, nodes[k])
+        ck.local_defaults.push(LocalDefault { own, sub: subs[k], owner: l, at: k, makes })
     ck.forms[l] = form
     .Ok(())
 
 # The default `d` of the parameter `k`, whose node is `p`, as a closure of
-# those before it (`Ck::default_closure`): the local that holds it, and what
-# it views.
+# those before it (`Ck::default_closure`): the local that holds it, what it
+# views, and its sub-body.
 fn default(
     ck: &mut Ck,
     params: usize?,
@@ -213,7 +234,7 @@ fn default(
     p: usize,
     k: usize,
     d: usize,
-) -> Result[(u32, u32), Declined]:
+) -> Result[((u32, u32), u32), Declined]:
     let ret: usize? = .None
     for c in ck.src.children(p):
         if is_type(ck.src.kind(c)):
@@ -228,11 +249,12 @@ fn default(
     ck.b.body.local_ty[usize(l)] = sig
     ck.b.set(l, r, ck.syn(p))
     let lends: u32 = 0
-    seen := ck.b.body.sub_param_locals(usize(ck.b.body.a[usize(r)]))
+    sub := ck.b.body.a[usize(r)]
+    seen := ck.b.body.sub_param_locals(usize(sub))
     for i in 0..seen.len():
         if ck.b.body.local_flags[usize(seen[i])] & L_VIEW != 0:
             lends |= u32(1) << u32(i)
-    .Ok((l, lends))
+    .Ok(((l, lends), sub))
 
 # The type parameters that the list `list` and then the `impl Trait` of the
 # parameters `hidden` declare for a local function, now in scope with
