@@ -173,7 +173,7 @@ impl<'a> FileSkims<'a> {
             } else {
                 // The parse reports the stop; the skim holds nothing.
                 self.failed[m].store(true, std::sync::atomic::Ordering::Relaxed);
-                FileSkim::of_lexed(&text, &hd_syntax::lex(b""))
+                FileSkim::empty()
             };
             *kept[m]
                 .lock()

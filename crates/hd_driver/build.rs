@@ -172,11 +172,18 @@ fn main() {
             std::process::exit(1);
         })
         .hash;
+    let mut entry_skim = hd_base::wire::Writer::default();
+    hd_project::file_skim::FileSkim::of(include_str!("src/rt_entry.hd")).write(&mut entry_skim);
+    std_bundle::decode_skim(&entry_skim.bytes).unwrap_or_else(|error| {
+        eprintln!("cannot read the skim of rt_entry.hd: {error}");
+        std::process::exit(1);
+    });
     let native_path = Path::new(&out).join("hd-std.manifest");
     let browser_path = Path::new(&out).join("hd-std.bundle");
     for (path, bytes) in [
         (&native_path, native_manifest),
         (&browser_path, browser_bundle),
+        (&Path::new(&out).join("rt_entry.skim"), entry_skim.bytes),
     ] {
         std::fs::write(path, bytes).unwrap_or_else(|error| {
             eprintln!("cannot write std artifact {}: {error}", path.display());

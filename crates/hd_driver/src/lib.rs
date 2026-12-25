@@ -1740,9 +1740,10 @@ impl ReplInputs {
 /// its name alone (`names.member.trait-available`). From its tokens, so
 /// a library that does not parse or check still has them.
 fn lib_names(text: &str) -> HashSet<String> {
-    hd_syntax::top_level_names(text)
+    let tokens = hd_syntax::lex(text.as_bytes()).tokens;
+    hd_syntax::top_level_names_from_tokens(text, &tokens)
         .into_iter()
-        .chain(hd_syntax::function_names(text))
+        .chain(hd_syntax::function_names(text, &tokens))
         .collect()
 }
 
@@ -4370,9 +4371,10 @@ fn module_graph(
     let mut known = known;
     let skims: Vec<SkimOut> = {
         let t = &*table;
+        let empty = std::sync::OnceLock::new();
         let skim = |m: usize| {
             let file = if reached.is_some_and(|r| !r[m]) {
-                Arc::new(skims::FileSkim::of(&texts[m]))
+                Arc::clone(empty.get_or_init(|| Arc::new(skims::FileSkim::empty())))
             } else {
                 files.get(t, m, || Arc::clone(&texts[m]))
             };

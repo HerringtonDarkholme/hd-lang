@@ -100,12 +100,10 @@ fn declaration(text: &str, tokens: &TokenBuf, range: Range<usize>, out: &mut Vec
     }
 }
 
-/// The name after each `fn` of `text`, at any depth: its top-level
+/// The name after each `fn` of `text`, whose tokens are `tokens`, at any depth: its top-level
 /// functions, and the methods of its traits and implementations.
 #[must_use]
-pub fn function_names(text: &str) -> Vec<String> {
-    let lexed = lex(text.as_bytes());
-    let tokens = &lexed.tokens;
+pub fn function_names(text: &str, tokens: &TokenBuf) -> Vec<String> {
     (1..tokens.len())
         .filter(|&i| tokens.kind[i - 1] == T::KwFn && tokens.kind[i] == T::Ident)
         .filter_map(|i| text.get(tokens.start[i] as usize..tokens.end[i] as usize))
@@ -121,6 +119,7 @@ mod tests {
     fn a_method_name_is_a_function_name_but_not_a_top_level_one() {
         let text = include_str!("names_declared.hd");
         assert_eq!(top_level_names(text), ["most", "Shape", "bonus", "rate"]);
-        assert_eq!(function_names(text), ["area", "bonus"]);
+        let tokens = lex(text.as_bytes()).tokens;
+        assert_eq!(function_names(text, &tokens), ["area", "bonus"]);
     }
 }
