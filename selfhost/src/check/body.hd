@@ -3298,7 +3298,7 @@ impl Ck:
     # it was solved. A bound may be what decides such a type, so one that
     # fails at the default is not known to be an error. Cost: one visit of
     # each distinct part.
-    fn by_default(&mut self, t: u32) -> bool:
+    pub fn by_default(&mut self, t: u32) -> bool:
         let mut seen: Set[u32] = Set::new()
         let mut work = [t]
         while true:

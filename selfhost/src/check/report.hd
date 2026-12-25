@@ -1014,13 +1014,13 @@ impl Failed:
             # A bound that names no trait, which its declaration's check reports.
             meet_declared(ck)
             return .Ok(())
-        if trait_ == ck.names.known.static_bound:
-            not_static(ck, t, n)
-            return .Ok(())
         for part in [t, bound]:
             if ck.names.pool.has_poison(part):
                 meet_declared(ck)
                 return .Ok(())
+        if trait_ == ck.names.known.static_bound:
+            not_static(ck, t, n)
+            return .Ok(())
         ck.at = n
         # A closure literal that changes a capture is told of the change.
         if trait_ == ck.names.known.fn_trait:
