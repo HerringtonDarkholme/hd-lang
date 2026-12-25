@@ -12,17 +12,16 @@
 ## local one step an open closure.
 use std.collections.Set
 use std.mem.replace
-use pkg.check.args.spread
+use pkg.check.args.{Formals, arguments}
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.callable.apply_call
 use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.check.deps.fn_flows.scoped_generic
 use pkg.check.lends.Lent
 use pkg.check.localfn.{Form, Template}
-use pkg.check.misuse.takes
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
 use pkg.check.pipe.suspending_step
-use pkg.check.report.{error_value, report}
+use pkg.check.report.{REPORTED, error_value, is_unknown, report, shown}
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
@@ -84,6 +83,18 @@ pub struct OpenSub:
     ## The local of the closure's own name, which its body captures.
     pub own: u32 = NONE
     pub writes: bool = false
+    ## Whether its result type is written, and one past the innermost open
+    ## one whose is, zero for none.
+    pub written: bool = false
+    pub bound: usize = 0
+    ## Whether it is a local function, not a closure.
+    pub fixed: bool = false
+    ## The outermost open local function without a result type that its body
+    ## calls, by number: its own when it calls none.
+    pub low: usize = 0
+    ## Whether one within it that writes its result calls it, which ends the
+    ## cycle (`fn.decl.omitted-cycle.resolve`).
+    pub ended: bool = false
 
 ## What a closure expression, a local function, a trailing block and a
 ## default of a local function's parameter share (`ClosureParts`).
@@ -245,6 +256,8 @@ pub fn closure_value(
                 suspends = awaited
             expected_ret = .Some(result)
             wanted = .Some(Wanted { params: formals.clone(), result, deps, lends })
+        # One that no parameter takes, which an error says.
+        .Poison if trailing => pass
         _ if trailing => return .Err("trailing block for a parameter that takes none")
         _ => pass
     # Whether what is expected is not known, or an error's.
@@ -287,13 +300,27 @@ pub fn closure_value(
     let own = NONE
     if p.name != NONE:
         # The name's type before the body is that of its written parts.
-        let t = VOID
-        if p.ret.is_some():
-            t = signature(ck, &types, ret, written, suspends, &wanted)?
+        given := if p.ret.is_some(): ret else: POISON
+        t := signature(ck, &types, given, written, suspends, &wanted)?
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
         ck.scopes[around_params][p.name] = own
     mark := ck.b.open_sub(&locals)
-    ck.subs.push(OpenSub { mark, base, own })
+    depth := ck.subs.len()
+    around_bound := if depth == 0: 0usize else: ck.subs[depth - 1].bound
+    wrote := p.ret.is_some()
+    ck.subs.push(
+        OpenSub {
+            mark,
+            base,
+            own,
+            written: wrote,
+            bound: if wrote: depth + 1 else: around_bound,
+            fixed: p.fixed,
+            low: depth,
+        }
+    )
+    if own != NONE:
+        ck.owns[own] = depth
     match &p.generic:
         .Some((gs, first)) =>
             # What a call in its own body instantiates.
@@ -332,23 +359,18 @@ pub fn closure_value(
         return .Err("closure form")
     let .Some(sub) = ck.subs.pop() else:
         return .Err("closure form")
+    if own != NONE:
+        _ := ck.owns.remove(&own)
     row := if frame.kind == INFERRED: ck.names.pool.row(&frame.used) else: written
-    sig := signature(ck, &types, ret, row, suspends, &wanted)?
-    recurs := match ck.templates.get(&own):
-        .Some(made) => made.used
-        .None => false
-    if recurs:
-        if p.ret.is_none():
-            return .Err("recursive closure without a result type")
-        if ck.b.body.local_ty[usize(own)] != sig:
-            return .Err("recursive closure whose row is inferred")
-    if own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0:
-        # It calls itself, by the type its name had
-        # (`fn.closure.recursive-result`).
-        if p.ret.is_none():
-            return .Err("recursive closure without a result type")
-        if ck.b.body.local_ty[usize(own)] != sig:
-            return .Err("recursive closure whose row is inferred")
+    captured := own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0
+    recurs := captured || ck.templates.get(&own).is_some_and(fn(made): made.used)
+    circular := !wrote && calls_itself(ck, &sub, recurs, n)?
+    # Its callers have nothing to say of a type that an error left out.
+    result := if circular: POISON else: ret
+    sig := signature(ck, &types, result, row, suspends, &wanted)?
+    if recurs && !circular && ck.b.body.local_ty[usize(own)] != sig:
+        return .Err("recursive closure whose row is inferred")
+    if captured:
         # The name is a shared cell made before the closure, and set after
         # it (`fn.local.capture-rules`).
         ck.b.set(own, NONE, ck.syn(n))
@@ -362,6 +384,54 @@ pub fn closure_value(
     if joins:
         ck.close_join(ret)
     .Ok(((r, sig), own))
+
+## Notes that the body being checked reads the local `l`: a local function
+## around it, whose result type this read needs (`Cycles::read`,
+## `result_cycles.rs`).
+pub fn reads_own(ck: &mut Ck, l: u32) -> void:
+    let .Some(at) = ck.owns.get(&l).copied() else:
+        return
+    if ck.subs[at].written || !ck.subs[at].fixed:
+        return
+    last := ck.subs.len() - 1
+    if ck.subs[last].bound > at:
+        ck.subs[at].ended = true
+        return
+    if at < ck.subs[last].low:
+        ck.subs[last].low = at
+
+# Whether the closed `sub` of the node `n`, which writes no result type,
+# needs its own result to find it, itself or through those within it
+# (`fn.closure.recursive-result`, `fn.decl.omitted-cycle`). A cycle of local
+# functions is reported once, at the outermost, which is the first. Cost:
+# constant, as in Tarjan's walk, whose stack the open ones are.
+fn calls_itself(ck: &mut Ck, sub: &OpenSub, recurs: bool, n: usize) -> Result[bool, Declined]:
+    at := ck.subs.len()
+    if at > 0 && sub.low < ck.subs[at - 1].low:
+        ck.subs[at - 1].low = sub.low
+    if !recurs:
+        return .Ok(false)
+    if !sub.fixed:
+        says := "a recursive closure must write its result type"
+        report(ck, "recursive-function-needs-result-type", n, says)
+        return .Ok(true)
+    if sub.ended:
+        return .Err("recursive local function whose result a call within it needs")
+    if sub.low < at:
+        return .Ok(true)
+    let .Some(name) = ck.src.name(n) else:
+        return .Err("closure form")
+    ck.m.reports.error(
+        "recursive-function-needs-result-type",
+        ck.src.token_span(name),
+        circular_result(ck.src.text(name)),
+    )
+    .Ok(true)
+
+## What an error says of the function `name` whose result type its own calls
+## need.
+pub fn circular_result(name: string) -> string:
+    "`$name` calls itself through functions without a result type; write its result type"
 
 fn signature(
     ck: &mut Ck,
@@ -677,8 +747,13 @@ fn spread_inputs(ck: &mut Ck, whole: usize, input: u32) -> Result[List[u32], Dec
     e := ck.parts(whole)[0]
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
-    if ck.shallow(t) == NEVER || ck.is_open(t):
-        return .Err("spread of an unknown type")
+    if t == NEVER:
+        return .Err("spread of a value that never is")
+    # `expr.call.spread.unknown`
+    if is_unknown(ck, t):
+        says := "the type of this spread operand is not known here: annotate the value"
+        report(ck, "cannot-infer-type", e, says)
+        return .Err(REPORTED)
     v := ck.coerce(r, t, input, e)?
     solved := ck.infer.resolve(&mut ck.names.pool, input)
     match ck.names.pool.product_parts(solved):
@@ -746,40 +821,42 @@ pub fn call_with(
     let .Fn(params, result, row, suspends, inputs, _) = ck.names.pool.get(sig) else:
         return apply_call(ck, (f, t), args, n)
     formals := ck.names.pool.list_items(params)
-    if inputs == REST:
-        return .Err("call of a function value with a vararg")
     let mut refs: List[u32] = []
     whole := args.len() == 1 && ck.src.kind(args[0]) == SPREAD_EXPR
     if form.is_some():
         refs = form.unwrap().placed(ck, &formals, result, args, n)?
+    else if args.iter().any(fn(a): ck.src.kind(*(*a)) == NAMED_ARGUMENT):
+        # `fn.arg.unknown-name`: its type gives its parameters no names.
+        for a in args:
+            if ck.src.kind(*a) == NAMED_ARGUMENT:
+                name := ck.src.text(ck.first(*a))
+                says := "a function value has no parameter names, so `$name=` names none; pass it by position"
+                report(ck, "unknown-named-argument", ck.src.children(*a)[0], says)
+        return .Ok(error_value(ck, n))
     else if inputs == TUPLE:
         if !whole:
-            return .Err("inputs of an unknown arity")
+            # `expr.call.spread.inputs`: how many there are is not known.
+            says := "${shown(ck, sig)} takes its inputs `${shown(ck, formals[0])}` as one spread, as in `f(args...)`: their arity is not known here"
+            report(ck, "type-mismatch", n, says)
+            for a in args:
+                e := if ck.src.kind(*a) == SPREAD_EXPR: ck.parts(*a)[0] else: *a
+                _ := ck.expr(e, if ck.src.kind(e) == BLOCK: .Some(POISON) else: .None)?
+            return .Ok(error_value(ck, n))
         refs = spread_inputs(ck, args[0], formals[0])?
-    else if whole:
-        refs = spread(ck, args[0], &formals, false)?
     else:
-        let named = false
-        for a in args:
-            if ck.src.kind(*a) == SPREAD_EXPR:
-                return .Err("spread beside other arguments")
-            if ck.src.kind(*a) == NAMED_ARGUMENT:
-                named = true
-                says := "`the function value` has no parameter `${ck.src.text(ck.first(*a))}`"
-                report(ck, "unknown-named-argument", ck.src.children(*a)[0], says)
-        if named:
-            return .Ok(error_value(ck, n))
-        if args.len() < formals.len() && !ck.subs.is_empty():
-            # It may be the local function around it, which has defaults.
-            return .Err("argument-count: call in a local function")
-        if formals.len() != args.len():
-            report(ck, "argument-count", n, takes("the function value", formals.len()))
-            return .Ok(error_value(ck, n))
-        for k in 0..args.len():
-            let (r, at) = ck.expr(args[k], .Some(formals[k]))?
-            if ck.shallow(at) == NEVER || ck.shallow(at) == VOID:
-                return .Err("argument without a value")
-            refs.push(ck.coerce(r, at, formals[k], args[k])?)
+        f := Formals {
+            sig: FnSig {
+                params: [for t in &formals => (NONE, *t)],
+                variadic: inputs == REST,
+                ret: VOID,
+                row: EMPTY_ROW,
+            },
+            vars: [],
+            types: formals.clone(),
+            open: [for t in &formals => ck.is_open(*t)],
+            name: "the function value",
+        }
+        refs = arguments(ck, &Member { def: NONE }, &f, .None, args, n)?._0
     # Its arguments may have solved what its row names.
     solved := ck.infer.resolve(&mut ck.names.pool, sig)
     match ck.names.pool.get(solved):

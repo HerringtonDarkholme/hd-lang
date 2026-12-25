@@ -142,7 +142,7 @@ tests:
             ("Integer", "twice", "taken"),
             ("Signed", "twice", "taken"),
             ("Signed", "negative", "taken"),
-            ("Integer", "hidden", "callee"),
+            ("Integer", "hidden", "refused"),
             ("Integer", "negative", "refused"),
             ("Num", "twice", "refused"),
         ]:

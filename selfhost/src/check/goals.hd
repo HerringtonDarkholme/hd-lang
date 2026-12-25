@@ -228,4 +228,4 @@ tests:
             "fn f(a: &Two, k: bool) -> i32:\n    a[k]\n",
             "fn f(a: &Two, k: i32) -> bool:\n    a[k]\n",
         ]:
-            assert_equal(verdict(source), "type mismatch", reason=source)
+            assert_equal(verdict(source), "refused", reason=source)

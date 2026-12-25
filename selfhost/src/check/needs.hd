@@ -8,7 +8,7 @@
 ## the one that decides, each question a probe (`rows/keys.hd`).
 use std.collections.Set
 use std.mem.replace
-use pkg.check.body.{Checked, Ck, Declined, Member, Module, Spot, Through, Value, withdraw}
+use pkg.check.body.{ABSENT, Checked, Ck, Declined, Member, Module, Spot, Through, Value, withdraw}
 use pkg.check.bounds.CHOICE_TRAIT_VALUE
 use pkg.check.misuse.no_method
 use pkg.check.report.{REFUSED, Refusal, in_order, report, shown}
@@ -905,8 +905,7 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32, n: usize) -> Result
             if name == sym:
                 found.push((def, args, method))
     if found.is_empty():
-        no_method(ck, t, ck.names.text(sym), n)
-        return .Err("unknown-method: method a trait value lacks")
+        return .Err(ABSENT)
     if found.len() > 1:
         return .Err("method several traits declare")
     let (def, args, method) = found[0]

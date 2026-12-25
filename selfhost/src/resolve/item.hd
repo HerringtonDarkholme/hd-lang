@@ -185,6 +185,13 @@ pub struct ImplData:
 pub fn is_impl(kind: u8) -> bool:
     kind != TEMPLATE && kind != POISON_IMPL
 
+## Whether `it` is an implementation that did not parse or whose trait is
+## unknown, so that what it holds is unknown too.
+pub fn is_poisoned(it: &Item) -> bool:
+    match &it.data:
+        .Impl(data) => data.kind == POISON_IMPL
+        _ => false
+
 @derive(Eq, Clone)
 pub enum ItemData:
     Fn(sig: FnSig, attrs: FnAttrs)

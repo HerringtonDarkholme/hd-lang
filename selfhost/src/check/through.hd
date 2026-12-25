@@ -9,10 +9,10 @@ use pkg.check.goals.judge
 use pkg.types.canon.TraitRef
 use pkg.types.unify.GENERAL
 
-# The method `name` that a trait in scope gives the reference type `t`
-# itself, as an `impl Tr for &T` does; with `by_value`, only one that takes
-# the reference by value.
-fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Member?, Declined]:
+## The method `name` that a trait in scope gives the reference type `t`
+## itself, as an `impl Tr for &T` does; with `by_value`, only one that takes
+## the reference by value.
+pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Member?, Declined]:
     if !ck.m.knows_traits:
         return .Err("trait in scope that cannot be read")
     let mut found: Member? = .None

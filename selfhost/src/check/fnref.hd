@@ -8,14 +8,15 @@
 ## method of a trait value are left to Rust hd.
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
-use pkg.check.body.{Ck, Declined, Member, Through, Value}
+use pkg.check.body.{ABSENT, Ck, Declined, Member, Through, Value}
 use pkg.check.bounds.{CHOICE_BOUND, CHOICE_TRAIT_VALUE}
 use pkg.check.closures.captures_nothing_lent
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.lends.Lent
+use pkg.check.misuse.no_method
 use pkg.check.needs.row_at
-use pkg.check.report.report
+use pkg.check.report.{REPORTED, report}
 use pkg.resolve.item.FnSig
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.STATIC_LIFETIME
@@ -141,7 +142,7 @@ pub fn member_of_trait(
             return .Ok(Member { def, owner: trait_, through: .Some(through), written })
     says := "no method `${ck.src.text(name)}` on trait ${ck.names.display_name(trait_)}"
     report(ck, "unknown-method", n, says)
-    .Err("unknown-method: the trait lacks it")
+    .Err(REPORTED)
 
 ## The member `name` of the type `t`, its own or a trait's
 ## (`Ck::member_of`).
@@ -149,7 +150,9 @@ pub fn member_of_type(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Member
     solved := ck.shallow(t)
     if ck.names.pool.trait_value(solved).is_some():
         return .Err("member of a trait value's type")
-    ck.method(t, name, n)
+    match ck.method(t, name, n):
+        .Err(why) if why == ABSENT => .Err(no_method(ck, solved, name, n, false))
+        found => found
 
 ## How the call of `c` reaches a trait's method, once its arguments are
 ## checked (`Ck::call_choice`).
@@ -376,9 +379,6 @@ tests:
             ("fn f[T < Make]() -> T:\n    T.make()\n", "taken"),
             ("fn f[T < Make](x: T) -> i32:\n    Make.read(x)\n", "taken"),
             ("fn f[T < Make]() -> fn(T) -> i32:\n    T::read\n", "taken"),
-            (
-                "fn f[T < Make & Other]() -> T:\n    T.make()\n",
-                "ambiguous-method: method of several bounds",
-            ),
+            ("fn f[T < Make & Other]() -> T:\n    T.make()\n", "refused"),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)

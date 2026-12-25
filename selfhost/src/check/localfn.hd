@@ -16,7 +16,7 @@
 ## parameter of the list, at most the language's limit of them.
 use pkg.check.args.{Formals, arguments}
 use pkg.check.body.{Ck, Declined, Member, Value}
-use pkg.check.closures.{Parts, call_with, closure_value}
+use pkg.check.closures.{Parts, call_with, closure_value, reads_own}
 use pkg.check.report.report
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.resolve.lower.generics
@@ -94,8 +94,8 @@ impl Form:
         match &self.over:
             .Some((_, given)) =>
                 ck.result_hint(ret, self.want, given)
-                arguments(ck, &Member { def: ck.b.body.item }, &f, .None, args, n)
-            .None => arguments(ck, &Member { def: NONE }, &f, .None, args, n)
+                .Ok(arguments(ck, &Member { def: ck.b.body.item }, &f, .None, args, n)?._0)
+            .None => .Ok(arguments(ck, &Member { def: NONE }, &f, .None, args, n)?._0)
 
 ## A generic local function: what a use of its name instantiates
 ## (`LocalGeneric`).
@@ -340,6 +340,7 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
                 ck.add_flags(*c, L_READ)
         .None =>
             # In its own body they are its own.
+            reads_own(ck, l)
             if ck.subs[ck.subs.len() - 1].mark.sub != made.sub:
                 return .Err("recursive use inside a closure")
             match ck.templates.get_mut(&l):
@@ -463,7 +464,7 @@ tests:
             ),
             (
                 "    fn down(x: i32):\n        if x == 0: k else: down(x - 1)\n    down(3)\n",
-                "call of a value that is no function",
+                "refused",
             ),
         ]:
             assert_equal(verdict("fn f(k: i32) -> i32:\n$body"), says, reason=body)
@@ -476,7 +477,7 @@ tests:
             ),
             (
                 "    down := fn(x: i32):\n        if x == 0: k else: down(x - 1)\n    down(3)\n",
-                "call of a value that is no function",
+                "refused",
             ),
         ]:
             assert_equal(verdict("fn f(k: i32) -> i32:\n$body"), says, reason=body)

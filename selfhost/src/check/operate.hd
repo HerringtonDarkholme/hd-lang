@@ -32,7 +32,7 @@ use pkg.tir.body.{PROJ_DEREF, READ_USE, ROOT_VALUE}
 use pkg.tir.tag.{MATCH, NEW_VARIANT, P_NOT, READ, SWITCH_TAG, TO_ARM}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{ITEM, NONE}
-use pkg.types.pool.{BOOL, EMPTY_LIST, NEVER, STRING}
+use pkg.types.pool.{BOOL, EMPTY_LIST, NEVER, POISON, STRING}
 
 ## An operand: its value or, when `held`, the address of the place that has
 ## it, its type, and its node.
@@ -135,7 +135,7 @@ pub fn operation(
                 return .Err("contextual left operand")
             operand(ck, op, l, .None, .None)?
     if spoiled(ck, left.t):
-        _ := ck.expr(r, .None)?
+        _ := ck.expr(r, .Some(POISON))?
         return .Ok(error_value(ck, n))
     shift := op == SHL || op == SHR
     declared := ck.nominal(left.t).is_some()

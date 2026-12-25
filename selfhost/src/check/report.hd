@@ -89,6 +89,11 @@ use std.testing.assert
 ## The reason of a body that is refused, where a `Declined` stands.
 pub let REFUSED: string = "refused"
 
+## The reason of an expression that has no value because of an error in it
+## that is reported: `Ck.expr` gives such a one the value of an error, so the
+## rest of the body is still checked.
+pub let REPORTED: string = "error in an expression"
+
 ## What a refused body reported, in source order.
 pub struct Refusal:
     pub rows: List[Diag] = []
@@ -319,6 +324,11 @@ pub fn error_value(ck: &mut Ck, n: usize) -> (u32, u32):
 pub fn spoiled(ck: &Ck, t: u32) -> bool:
     erring(ck) && ck.shallow(t) == POISON
 
+## Whether nothing has solved or narrowed the type `t`: it is not known.
+pub fn is_unknown(ck: &mut Ck, t: u32) -> bool:
+    found := ck.infer.resolve(&mut ck.names.pool, t)
+    ck.is_open(found) && ck.class(found) == GENERAL
+
 # Whether the known type `t` may be named in an error of its own.
 fn settled_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
     found := ck.infer.resolve(&mut ck.names.pool, t)
@@ -516,7 +526,16 @@ fn position(ck: &Ck, n: usize) -> string:
 ## its errors with their lines, what was not checked, and what it is refused
 ## for.
 pub fn errors(source: string) -> string:
-    let (bodies, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
+    errors_after([], source)
+
+## [`errors`] of a module that uses the modules `others`, each a path and a
+## source.
+pub fn errors_after(others: List[(string, string)], source: string) -> string:
+    let mut units = others
+    for path in ["std.core", "std.ops"]:
+        if !units.iter().any(fn(u): u._0 == path):
+            units.push((path, ""))
+    let (bodies, _) = checked_after(units, source)
     let mut out: List[string] = []
     for c in &bodies:
         if c.refusal.is_none():

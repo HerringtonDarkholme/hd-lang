@@ -7,9 +7,12 @@
 ##
 ## Cost: an error costs its message; a missing field also one comparison
 ## with each field of the struct (`suggest.near`).
-use pkg.check.body.Ck
-use pkg.check.report.{report, shown}
+use pkg.check.body.{Ck, Declined}
+use pkg.check.report.{REPORTED, report, shown}
+use pkg.resolve.item.{TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
+use pkg.resolve.src.Span
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
+use pkg.types.impls.head_key
 use pkg.types.pool.{NEVER, POISON, VOID}
 
 ## How many arguments `name` takes (`takes_arguments`).
@@ -24,40 +27,194 @@ fn meant(name: string, among: &List[string]) -> string?:
     ranked := near(name, among)
     best_of(&ranked, &[for _ in 0..ranked.len() => true])
 
-## The struct `def`'s fields that this module may name.
+## The fields of the struct `def`, or those that the variants of the enum
+## `def` share, that this module may name.
 fn seen_fields(ck: &mut Ck, def: u32) -> List[string]:
     let .Some(item) = ck.m.u.item(def) else:
         return []
     match &item.data:
         .Struct(fields, _) => [for f in fields if ck.visible(def, f) => ck.names.text(f.name)]
+        .Enum(shared, _, _) => [for f in shared if ck.visible(def, f) => ck.names.text(f.name)]
         _ => []
 
-## The type `t` has no field `name` (`names.field-lookup.unknown`).
-pub fn no_field(ck: &mut Ck, t: u32, name: string, n: usize) -> void:
+# Offers to write the name `best` over the misspelt one at `token`.
+fn respell(ck: &mut Ck, token: u32, best: string?) -> void:
+    match best:
+        .Some(b) => ck.m.reports.add_fix("write `$b`", true, ck.src.token_span(token), b)
+        .None => pass
+
+# The method that the token `name` names of the type `t`, tried and undone.
+fn method_there(ck: &mut Ck, t: u32, name: u32, n: usize) -> u32?:
+    mark := ck.infer.snapshot()
+    let (owed, said) = (ck.owed.len(), ck.m.reports.len())
+    found := ck.method(t, name, n)
+    ck.infer.rollback(mark)
+    ck.owed.truncate(owed)
+    ck.m.reports.truncate(said)
+    match found:
+        .Ok(c) if ck.receiver_kind(c.def).is_ok() => .Some(c.def)
+        _ => .None
+
+# Whether a call of the method `def` may have no argument.
+fn needs_none(ck: &Ck, def: u32) -> bool:
+    let .Some(item) = ck.m.u.item(def) else:
+        return false
+    let .Method(_, sig, _, _) = &item.data else:
+        return false
+    optional := sig.defaults.iter().skip(1).filter(fn(d): *(*d)).count()
+    more := if sig.variadic: 1usize else: 0usize
+    sig.params.len() <= 1 + optional + more
+
+## The type `t` has no field that the token `name` names
+## (`names.field-lookup.unknown`). One that is a method is said to be one
+## (`expr.member.field-read.method`).
+pub fn no_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
+    called := ck.src.text(name)
+    match method_there(ck, t, name, n):
+        .Some(def) =>
+            says := "no field `$called` on ${shown(ck, t)}; `$called` is a method: call it as `$called(…)`"
+            report(ck, "unknown-field", n, says)
+            if needs_none(ck, def):
+                at := ck.src.token_span(name)
+                ck.m.reports.add_fix("call `$called()`", true, Span { ...at, lo: at.hi }, "()")
+            return
+        .None => pass
     names := match ck.names.pool.adt(t):
         .Some((def, _)) => seen_fields(ck, def)
         .None => []
-    did := did_you_mean(meant(name, &names))
-    report(ck, "unknown-field", n, "no field `$name` on ${shown(ck, t)}$did")
+    best := meant(called, &names)
+    did := did_you_mean(best)
+    report(ck, "unknown-field", n, "no field `$called` on ${shown(ck, t)}$did")
+    respell(ck, name, best)
 
 ## The struct literal or pattern part `n` names no field of the struct `def`.
-pub fn no_such_part(ck: &mut Ck, def: u32, name: string, n: usize) -> void:
-    did := did_you_mean(meant(name, &seen_fields(ck, def)))
-    report(ck, "unknown-field", n, "no field `$name`$did")
+pub fn no_such_part(ck: &mut Ck, def: u32, name: u32, n: usize) -> void:
+    called := ck.src.text(name)
+    best := meant(called, &seen_fields(ck, def))
+    did := did_you_mean(best)
+    report(ck, "unknown-field", n, "no field `$called`$did")
+    respell(ck, name, best)
+
+## The type `t` has no variant that the token `name` names
+## (`data.enum.unknown-variant`).
+pub fn no_variant(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
+    called := ck.src.text(name)
+    names := [for v in variants_of(ck, t) => ck.names.text(v._0)]
+    best := meant(called, &names)
+    did := did_you_mean(best)
+    report(ck, "unknown-variant", n, "no variant `$called` of ${shown(ck, t)}$did")
+    respell(ck, name, best)
+
+# The variants of the enum type `t`, each with the number of its fields.
+fn variants_of(ck: &Ck, t: u32) -> List[(u32, usize)]:
+    let .Some((def, _)) = ck.names.pool.adt(t) else:
+        return []
+    let .Some(item) = ck.m.u.item(def) else:
+        return []
+    match &item.data:
+        .Enum(_, variants, _) => [for v in variants => (v.name, v.fields.len())]
+        _ => []
+
+## Whether the values of the type `t` are variants that have names.
+pub fn is_enum(ck: &Ck, t: u32) -> bool:
+    let .Some((def, _)) = ck.names.pool.adt(t) else:
+        return false
+    match ck.m.u.item(def):
+        .Some(item) =>
+            match &item.data:
+                .Enum(_, _, _) => true
+                _ => false
+        .None => false
+
+## How many fields the variant `sym` of the type `t` has, if it is one.
+pub fn payload_of(ck: &Ck, t: u32, sym: u32) -> usize?:
+    .Some(variants_of(ck, t).into_iter().find(fn(v): v._0 == sym)?._1)
 
 ## The field `name` of `t` belongs to its module (`names.field-lookup.private`).
-pub fn hidden_field(ck: &mut Ck, t: u32, name: string, n: usize) -> void:
-    report(ck, "private-member", n, "the field `$name` of ${shown(ck, t)} is private to its module")
+pub fn hidden_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
+    called := ck.src.text(name)
+    report(
+        ck,
+        "private-member",
+        n,
+        "the field `$called` of ${shown(ck, t)} is private to its module",
+    )
 
-## The type `t` has no method `name` (`names.method-lookup.unknown`).
-pub fn no_method(ck: &mut Ck, t: u32, name: string, n: usize) -> void:
-    report(ck, "unknown-method", n, "no method `$name` on ${shown(ck, t)}")
+## Nothing gives the type `t` a method that the token `name` names, for the
+## call or the reference `n`: its own is private to another module
+## (`names.method-lookup.private`), or it has none
+## (`names.method-lookup.unknown`). `valued` when a value of the type would
+## be its receiver. Gives why `n` has no value.
+pub fn no_method(ck: &mut Ck, t: u32, name: u32, n: usize, valued: bool) -> Declined:
+    called := ck.src.text(name)
+    if ck.m.u.poisons(head_key(&ck.names.pool, t)):
+        return "method that a broken implementation may hold"
+    match ck.own_method(t, ck.sym(name)):
+        .Ok(.Some(c)) if !ck.may_call(c.def) =>
+            says := "the method `$called` of ${shown(ck, t)} is private to its module"
+            report(ck, "private-member", n, says)
+            return REPORTED
+        _ => pass
+    says := "no method `$called` on ${shown(ck, t)}"
+    if valued && holds_function(ck, t, ck.sym(name)):
+        # `expr.member.stored-fn.hint`
+        hint := "; `$called` is a field: call the function it holds as `(value.$called)(…)`"
+        report(ck, "unknown-method", n, "$says$hint")
+        return REPORTED
+    ranked := near(called, &own_names(ck, t, valued))
+    best := best_of(&ranked, &[for _ in 0..ranked.len() => true])
+    report(ck, "unknown-method", n, "$says${did_you_mean(best)}")
+    respell(ck, name, best)
+    REPORTED
+
+# The names of the methods that the type `t` declares and this module may
+# call, those with a receiver when `valued`. Cost: one probe for each, when
+# an error asks.
+fn own_names(ck: &mut Ck, t: u32, valued: bool) -> List[string]:
+    let mut out: List[string] = []
+    for block in ck.m.u.inherent_of(head_key(&ck.names.pool, t)):
+        let .Impl(data) = &block.data else:
+            continue
+        for (name, def) in &data.methods:
+            if ck.may_call(def) && (!valued || ck.receiver_kind(def).is_ok()):
+                out.push(ck.names.text(name))
+    out
+
+# Whether the field `name` of the type `t`, which this module may read,
+# holds a function.
+fn holds_function(ck: &Ck, t: u32, name: u32) -> bool:
+    let .Some((def, _)) = ck.names.pool.adt(t) else:
+        return false
+    let .Some(item) = ck.m.u.item(def) else:
+        return false
+    let .Struct(fields, _) = &item.data else:
+        return false
+    fields.iter().any(fn(f): f.name == name && ck.visible(def, *f) && is_function(ck, f.ty))
+
+## Whether `t` is a function type.
+pub fn is_function(ck: &Ck, t: u32) -> bool:
+    match ck.names.pool.get(t):
+        .Fn(_, _, _, _, _, _) => true
+        _ => false
+
+## Whether `t` is the type that a template of `by Structure` stands for,
+## whose structure gives it methods that no bound names
+## (`annot.template.structure`).
+pub fn is_templated(ck: &Ck, t: u32) -> bool:
+    let .Param(owner, 0) = ck.names.pool.get(t) else:
+        return false
+    match ck.m.u.item(owner):
+        .Some(item) =>
+            match &item.data:
+                .Impl(data) => [TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE].contains(&data.kind)
+                _ => false
+        .None => false
 
 ## Whether a failed proof about `t` is of the type itself: neither a part of
 ## it nor an error's bound can be the cause.
 pub fn plainly(ck: &Ck, t: u32) -> bool:
     match ck.names.pool.get(t):
-        .Param(_, _) => !ck.m.bounds.is_broken(t)
+        .Param(_, _) => !ck.m.bounds.is_broken(t) && !is_templated(ck, t)
         .Prim(_) => t != NEVER && t != VOID && t != POISON
         .Adt(_, args) => ck.names.pool.list_len(args) == 0
         _ => false
@@ -118,8 +275,9 @@ tests:
             ("_ := add(1, x=2)", "17 duplicate-argument: `x` is given twice"),
             ("_ := add(1, z=2)", "17 unknown-named-argument: `add` has no parameter `z`"),
             # fn.trailing
+            ("_ := add(1):\n        pass", "17 argument-count: `add` takes 2 arguments"),
             (
-                "_ := add(1):\n        pass",
+                "_ := add(1, 2):\n        pass",
                 "17 trailing-block-ineligible: a trailing block for `add`, whose final parameter is not a zero-argument function",
             ),
             ("_ := then(1):\n        pass", ""),
@@ -130,7 +288,10 @@ tests:
     it("reports a field or a method that a type lacks"):
         for (body, says) in [
             ("_ := u.nam", "17 unknown-field: no field `nam` on User; did you mean `name`?"),
-            ("_ := u.older", "17 unknown-field: no field `older` on User"),
+            (
+                "_ := u.older",
+                "17 unknown-field: no field `older` on User; `older` is a method: call it as `older(…)`",
+            ),
             ("_ := k.age", "17 unknown-field: no field `age` on Kind"),
             ("_ := n.age", "17 unknown-field: no field `age` on i32"),
             ("_ := t._2", "17 unknown-field: no field `_2` on (i32, i32)"),

@@ -16,7 +16,7 @@ use pkg.resolve.generic_scope.{Entry, Scoped}
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.ImportHint
 use pkg.resolve.inherent.{builtin_home, by_head, by_name}
-use pkg.resolve.item.{AliasUse, Generic, Item, ResultPath}
+use pkg.resolve.item.{AliasUse, Generic, Item, ResultPath, is_poisoned}
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.resolver.{Res, Resolver, Written}
@@ -27,7 +27,7 @@ use pkg.resolve.world.Store
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
 use pkg.types.impls.HeadKey
 use pkg.types.intern.NONE
-use pkg.types.pool.PRIM_NAMES
+use pkg.types.pool.{POISON as POISONED, PRIM_NAMES}
 
 ## Lifetime number of `'static` (`iface::STATIC_LIFETIME`).
 pub let STATIC_LIFETIME: u16 = 0xFFFF
@@ -299,6 +299,15 @@ impl Unit:
                 .Some(i) => out.extend(i.inherent_of(head, self.names))
                 .None => pass
         out
+
+    ## Whether an implementation of the types `head` is broken, so that it may
+    ## hold any member (`grammar.recovery.item`); its error is reported where
+    ## it stands. Cost: the candidates, when an error asks.
+    pub fn poisons(&mut self, head: HeadKey) -> bool:
+        let mut all = self.inherent_of(head)
+        all.extend(self.inherent_of(.Param))
+        all.extend(self.inherent_of(.Prim(u8(POISONED))))
+        all.iter().any(fn(it): is_poisoned(*(*it)))
 
     ## Whether the unit that declares `d` can be read.
     pub fn reads(&mut self, d: u32) -> bool:
