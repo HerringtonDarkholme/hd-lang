@@ -415,13 +415,6 @@ fn fitting(ck: &mut Ck, takes: &List[u32], t: u32) -> List[u32]:
         ck.infer.rollback(mark)
     fits
 
-## Whether it is certain that a value of the type `t` lends no element at a key
-## of type `key` through `trait_`: no implementation takes the key, or the one
-## that would has a bound that does not hold, as a list's has for a signed key
-## (`expr.index.list.unsigned`, `expr.index.range.unavailable`).
-pub fn no_key(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> bool:
-    lacked(ck, trait_, t, [key]).is_some() || untaken(ck, trait_, t, key)
-
 ## Whether it is certain that no implementation of `trait_`, whose first
 ## argument is the type of a key or an operand, takes one of type `key` for
 ## the type `t` (`expr.index.trait.no-read`). A literal that several take has
