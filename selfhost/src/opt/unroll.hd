@@ -15,7 +15,7 @@ use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, READ_COPY, is_call, is_const, wor
 use pkg.tir.builder.builder
 use pkg.tir.facts.anchor
 use pkg.tir.labels.compact_labels
-use pkg.tir.nest.Nest
+use pkg.tir.nest.{Nest, nest}
 use pkg.tir.repeat.{Regions, regions}
 use pkg.tir.splice.{push_record, reorder}
 use pkg.tir.tag.{
@@ -37,13 +37,15 @@ use pkg.tir.tag.{
     OP_PLACE,
     OP_RECORD,
     OP_VALUES,
+    PRIM,
     PROVIDER_GET,
     P_ADD,
     P_LT,
     SCOPE,
     SWITCH_INT,
 }
-use pkg.tir.topo.{Topology, is_await}
+use pkg.tir.topo.{Topology, is_await, topology}
+use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
 
@@ -457,6 +459,78 @@ fn counted_loop(bound: u64) -> Body:
     root := b.close_block(rb, NONE, VOID, 0)
     b.finish(root, &[], &[]).unwrap()
 
+# A loop of `width` trips that switches on its counter, through `aliases`
+# coercions, to an arm of its own work under `depth` scopes; and its trip.
+fn dispatch(width: u32, depth: usize, aliases: usize) -> (Body, Trip):
+    us := u32(USIZE)
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    counter := b.local(us, 0, 0, 0)
+    zero := b.const_value(us, 0)
+    one := b.const_value(us, 1)
+    end := b.const_value(us, u64(width))
+    b.set(counter, zero, 0)
+    label := b.open_loop()
+    block := b.open_block()
+    current := b.get(counter, READ_COPY, us, 0)
+    cond := b.prim(P_LT, &[current, end], u32(BOOL), 0)
+    first := b.open_block()
+    yes := b.close_block(first, NONE, VOID, 0)
+    second := b.open_block()
+    _ := b.emit(BREAK, label, NONE, NEVER, 0)
+    no := b.close_block(second, NONE, NEVER, 0)
+    sides := b.record(&[yes, no])
+    test := b.emit(IF, cond, sides, VOID, 0)
+    let mut cases: List[u32] = []
+    for k in 0..width:
+        arm := b.open_block()
+        let mut scopes: List[(usize, usize)] = []
+        for _ in 0..depth:
+            scope := b.open_scope()
+            scopes.push((scope, b.open_block()))
+        operand := b.const_value(us, u64(k))
+        let v = current
+        for _ in 0..16:
+            v = b.prim(P_ADD, &[v, operand], us, 0)
+        while true:
+            let .Some((scope, inner)) = scopes.pop() else:
+                break
+            held := b.close_block(inner, NONE, VOID, 0)
+            _ := b.close_scope(scope, held, VOID, 0)
+        cases.push(k)
+        cases.push(b.close_block(arm, NONE, VOID, 0))
+    other := b.open_block()
+    cases.push(b.close_block(other, NONE, VOID, 0))
+    list := b.record(&cases)
+    let selector = current
+    for _ in 0..aliases:
+        selector = b.coerce(C_IDENTITY, NONE, selector, us, 0)
+    _ := b.emit(SWITCH_INT, selector, list, VOID, 0)
+    next := b.prim(P_ADD, &[current, one], us, 0)
+    b.set(counter, next, 0)
+    done := b.close_block(block, NONE, VOID, 0)
+    at := b.close_loop(label, done, VOID, 0)
+    last := b.close_block(root, NONE, VOID, 0)
+    trip := Trip {
+        at,
+        trips: width,
+        descending: false,
+        test,
+        exits_on_true: false,
+        terminal: (NONE, NONE),
+        reads: [(current, 0)],
+    }
+    (b.finish(last, &[], &[22]).unwrap(), trip)
+
+# [`expand`] with `trip` alone.
+fn expanded(b: &mut Body, trip: &Trip) -> bool:
+    topo := topology(b)
+    nst := nest(b, &topo)
+    expand(b, &topo, &nst, &[trip.clone()]).unwrap()
+
+fn tagged(b: &Body, tag: u8) -> usize:
+    [for t in &b.tags if *t == tag => 1].len()
+
 tests:
     it("copies a proven loop's body once a trip"):
         for bits in [32u32, 64]:
@@ -477,3 +551,57 @@ tests:
         before := b.len()
         assert_equal(run(&mut b, 32), .Ok(false))
         assert_equal(b.len(), before)
+
+    it("copies only the arm each trip takes, at any width and depth"):
+        for (width, depth) in [(100u32, 0usize), (1000, 0), (1, 1000)]:
+            let (mut b, _) = dispatch(width, depth, 0)
+            before := b.len()
+            assert_equal(run(&mut b, 32), .Ok(true))
+            assert(!b.tags.contains(&LOOP))
+            assert_equal(tagged(&b, SWITCH_INT), usize(width))
+            assert_equal(tagged(&b, PRIM), 18 * usize(width) + 1)
+            # Each copy names the checked instruction it came from.
+            assert_equal(b.anchors.len(), b.len())
+            assert(b.anchors.all(fn(a): usize(*a) < before))
+            b.anchors = []
+            assert(verify_checked(&b).is_empty())
+
+    it("follows a counter's coercions to the arm"):
+        for aliases in [1usize, 100, 1000]:
+            let (b, trip) = dispatch(3, 0, aliases)
+            topo := topology(&b)
+            nst := nest(&b, &topo)
+            ix := index(&b, &topo, &nst.own(trip.at), &trip, &scope_forwarders(&b)).unwrap()
+            assert_equal((ix.switches.len(), ix.reads.len()), (1, 1))
+            costs := [for i in 0..b.len() => (price(&b, i), 0usize)]
+            for k in 0..3u32:
+                let mut budget: usize = 2 * (b.len() + b.extra.len())
+                picked := ix.select(b.a[usize(trip.at)], k, &costs, &mut budget).unwrap()
+                assert_equal(picked.chosen.len(), 1)
+                let (switch, arm) = picked.chosen[0]
+                assert_equal(ix.switches.get(&switch).unwrap().arms.get(&k).copied(), .Some(arm))
+
+    it("refuses copies past the budget, whole"):
+        let (mut b, given) = dispatch(2, 0, 0)
+        let mut trip = given
+        rows := b.len()
+        words := b.extra.len()
+        trip.trips = word(rows)
+        assert(!expanded(&mut b, &trip))
+        assert_equal((b.len(), b.extra.len()), (rows, words))
+        assert(b.tags.contains(&LOOP))
+        for width in [100u32, 1000]:
+            let (mut c, trip) = dispatch(width, 0, 0)
+            size := c.len() + c.extra.len()
+            c.fallback = List::filled(size, (trip.reads[0]._0, 0u32))
+            assert(!expanded(&mut c, &trip))
+            assert_equal(c.fallback.len(), size)
+
+    it("keeps the one argument a borrowed parameter names"):
+        for local in [0u32, NONE]:
+            let (mut b, trip) = dispatch(16, 0, 0)
+            b.inlined.borrowed.push((local, trip.reads[0]._0))
+            assert_equal(expanded(&mut b, &trip), local == NONE)
+            if local != NONE:
+                assert_equal(b.inlined.borrowed.len(), 1)
+                assert(b.tags.contains(&LOOP))

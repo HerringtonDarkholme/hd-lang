@@ -1,0 +1,135 @@
+## The body of a fact lookup whose slot is proved, with the receiver as the
+## caller passes it: a port of `hd_opt::cleanup::fact_find_tir`.
+##
+## Cost: one scan of the template; the body built has a fixed size.
+use pkg.hash.xxh3.Hash128
+use pkg.opt.structures.env.Cx
+use pkg.tir.body.{
+    Body,
+    CHOICE_BOUND,
+    Callee,
+    L_PARAM,
+    Place,
+    Proj,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    REF_LOCAL,
+}
+use pkg.tir.builder.builder
+use pkg.tir.facts.params
+use pkg.tir.rechoose.rechoose
+use pkg.tir.tag.{CALL, C_WEAKEN, NEW_VARIANT, READ, REF}
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, USIZE}
+
+## The declarations the body names: the list type, `Index`, `Option`, and the
+## type of a `Facts` value's shared list.
+pub struct Names:
+    pub list: u32
+    pub index: u32
+    pub option: u32
+    pub items: u32?
+
+# The template's downcast: its call, callee and the type arguments.
+fn downcast(cx: &Cx, raw: &Body) -> (usize, Callee, u32)?:
+    for i in 0..raw.len():
+        if raw.tags[i] != CALL:
+            continue
+        callee := raw.callee(i)?
+        match callee:
+            .Item(def, targs) if cx.env.intrinsic(def) == .Some("downcast_ref") =>
+                return .Some((i, callee, targs))
+            _ => pass
+    .None
+
+## The lookup `def` at `args` for the fact in `slot` (`.None`: no such fact),
+## taking its receiver's referent when `by_value`; with the template's hash.
+## `.None` when the template is missing or has another shape, which leaves the
+## generic lookup in place.
+pub fn fact_find(
+    cx: &Cx,
+    pool: &mut Pool,
+    names: &Names,
+    def: u32,
+    args: u32,
+    slot: usize?,
+    by_value: bool,
+) -> (Body, Hash128)?:
+    reads := cx.items.reads_fact(def)
+    checked := cx.env.checked_body(def)?
+    let mut raw = checked.body.clone()
+    cx.passes.instantiate(pool, def, args, &mut raw)
+    declared := raw.local_ty.get(usize(params(&raw).get(0)?))?
+    ret := raw.ty.get(usize(raw.sub_root.get(0)?))?
+    let (receiver, borrowed) = match pool.get(declared):
+        .Ref(inner, _, _) =>
+            if by_value: (inner, false) else: (declared, true)
+        _ => (declared, false)
+    let mut b = builder(def, raw.kind)
+    this := b.local(receiver, 0, L_PARAM, NONE)
+    block := b.open_block()
+    let result: u32 = match slot:
+        .None =>
+            none := b.record(&[])
+            b.emit(NEW_VARIANT, 0, none, ret, NONE)
+        .Some(at) =>
+            let (site, callee, targs) = downcast(cx, &raw)?
+            cast := raw.ty[site]
+            wanted := raw.value_ty(raw.call_args(site).get(0)?)?
+            items := names.items?
+            elem := pool.sole_arg(items, names.list)?
+            # The slot's proof names the lookup's argument: only a cast to that
+            # exact type is made, even if the template changes.
+            if pool.list_items(targs).get(0) != pool.list_items(args).last():
+                return .None
+            # `Index::index(&self.items, slot)`: the context proves the literal
+            # list complete and the fact in this slot, and the index keeps its
+            # one bounds check. `items` is the `*List` each copy shares.
+            let mut proj: List[Proj] = if borrowed: [.Deref] else: []
+            proj.push(.Field(0))
+            proj.push(.Deref)
+            list := b.place(&Place { root: .Local(this), proj })
+            list_ref := pool.reference(items, false, false)
+            lent := b.emit(REF, list, REF_LOCAL, list_ref, NONE)
+            index := b.const_value(u32(USIZE), u64(at))
+            index_args := pool.list(&[u32(USIZE)])
+            elem_ref := pool.reference(elem, false, false)
+            found := b.call(
+                &.TraitMethod(
+                    names.index,
+                    cx.items.index_method(),
+                    items,
+                    index_args,
+                    CHOICE_BOUND,
+                    0,
+                ),
+                &[lent, index],
+                &.None,
+                elem_ref,
+                NONE,
+            )
+            slot_place := b.place(&Place { root: .Value(found), proj: [.Deref] })
+            item := b.emit(READ, slot_place, READ_BORROW, elem, NONE)
+            weak := b.coerce(C_WEAKEN, NONE, item, wanted, NONE)
+            got := b.call(&callee, &[weak], &.None, cast, NONE)
+            if reads:
+                ref_ty := pool.sole_arg(cast, names.option)?
+                ty := pool.sole_arg(ret, names.option)?
+                reference := b.payload(got, 1, 0, READ_MOVE, ref_ty, NONE)
+                target := b.place(&Place { root: .Value(reference), proj: [.Deref] })
+                value := b.emit(READ, target, READ_COPY, ty, NONE)
+                fields := b.record(&[value])
+                b.emit(NEW_VARIANT, 1, fields, ret, NONE)
+            else:
+                got
+    root := b.close_block(block, result, ret, NONE)
+    let mut made = match b.finish(root, &[], &[]):
+        .Ok(body) => body
+        .Err(_) => panic("the body of a proved fact lookup is malformed")
+    env := cx.env
+    _ := rechoose(
+        &mut made,
+        fn(trait_: u32, self_ty: u32, targs: u32): env.select_choice(trait_, self_ty, targs)
+    )
+    .Some((made, checked.hash))

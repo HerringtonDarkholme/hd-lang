@@ -409,6 +409,18 @@ impl Answers:
     pub fn holds(&self, name: string) -> bool:
         self.find(&question(name)).is_some()
 
+    ## Whether the recording holds a question `name`, of any arguments. Cost:
+    ## one step a row.
+    pub fn asks(&self, name: string) -> bool:
+        let .Some(k) = self.names.get(&name) else:
+            return false
+        let at: usize = 0
+        while at + 2 < self.words.len():
+            if self.words[at] == *k:
+                return true
+            at += 3 + usize(self.words[at + 1]) + usize(self.words[at + 2])
+        false
+
     ## The words a value `Result[void, string]` has in a recording. An error
     ## the recording has no text for gives a row no recording has.
     pub fn done(&self, value: &Result[void, string]) -> List[u32]:

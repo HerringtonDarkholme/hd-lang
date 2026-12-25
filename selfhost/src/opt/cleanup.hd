@@ -1,0 +1,583 @@
+## The cleanup an inlined copy and a final instance share: a port of
+## `hd_opt::cleanup`. The order of the passes, and the hash of each fact a
+## rewrite reads, stay together.
+##
+## Cost: each pass once, with the initializer fold's one repeat of the fold
+## and the dead sweep: no fixpoint. The guards take one scan of the caller
+## and one question for each result it guards.
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+
+use pkg.hash.xxh3.Hash128
+use pkg.inline.allocations.{CallMemory, Memory as Allocations, remove_allocations}
+use pkg.inline.dead.{Effects, remove_dead}
+use pkg.inline.fake.Fake
+use pkg.mono.folds.{fold, known_values, specialize}
+use pkg.mono.lanes.Shape
+use pkg.mono.stable.{ZERO, stable}
+use pkg.opt.control.forward as control
+use pkg.opt.known_ctor.mapping
+use pkg.opt.known_ctor.thread
+use pkg.opt.known_variant.run as known_variant
+use pkg.opt.known_variant.state.Check
+use pkg.opt.pipeline.pipeline
+use pkg.opt.sroa.run as split
+use pkg.opt.steps.{
+    CONTROL,
+    DISCARD_DEAD,
+    DROP_UNREAD_RECORDS,
+    FOLD,
+    FOLD_INITIALIZERS,
+    FORWARD_COPIES,
+    Gates,
+    H_CHANGED,
+    H_CLONE_READ,
+    H_DECIDED,
+    H_EXPANDED,
+    H_FOLDED_INLINE,
+    H_FOLDING,
+    H_INLINED,
+    H_INSTANCE,
+    H_KNOWN,
+    H_VARIANTS,
+    KNOWN_CTOR,
+    KNOWN_VARIANT,
+    SETTLE_CAPTURES,
+    SPECIALIZE,
+    SROA,
+    TAG_MAP,
+    UNROLL,
+    gates,
+}
+use pkg.opt.structures.env.Cx
+use pkg.opt.structures.fake.Nothing
+use pkg.opt.structures.specialize.drop_unread_records
+use pkg.opt.tag_map
+use pkg.opt.types.Types
+use pkg.opt.unroll
+use pkg.own.full_copy.motion
+use pkg.own.full_copy.scan.Memory
+use pkg.own.full_copy.stream.{FINISH, OTHER, piece, stream}
+use pkg.tir.body.{Body, Callee, LOAN_RESULT, LOAN_TRANSFER, word}
+use pkg.tir.builder.builder
+use pkg.tir.captures.settle_captures
+use pkg.tir.splice.edits
+use pkg.tir.tag.{AWAIT, CALL, LOAN_BEGIN, LOAN_CLOSE, NEW_VARIANT, READ, REF, SCOPE}
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
+
+## Which body [`simplify_inlined`] cleans.
+pub enum Cleanup:
+    ## A final body: whether the inliner copied into it, generated decisions
+    ## folded, and a builtin `clone` became its copy.
+    Instance(inlined: bool, decided: bool, clone_read: bool)
+    ## A callee's copy. Its storage splits and its tests wait for the caller's
+    ## storage and dominating tests: a premature fold can keep a redundant
+    ## match, or make a borrowed list unique for each derived comparison.
+    Copy(inlined: bool)
+
+## What the cleanup asks about types, places and callees, which only the
+## build knows.
+pub trait Questions:
+    ## Whether dropping a value of type `t` may do something.
+    fn holds_drop(&self, t: u32) -> bool
+    ## Whether a value of type `t` holds a count.
+    fn counted(&self, t: u32) -> bool
+    fn copies(&self, t: u32) -> bool
+    ## Whether `t`'s layout is not closed, and whether the ownership passes
+    ## track its values.
+    fn is_open(&self, t: u32) -> bool
+    fn tracked(&self, t: u32) -> bool
+    ## How many variants an enum type has.
+    fn variants(&self, t: u32) -> usize?
+    ## The vector shape of type `t`.
+    fn lane_shape(&self, t: u32) -> Shape?
+    ## Whether place `w` of `b`, read or lent and unused, is observable: a
+    ## counted value, or a run-time check on the way.
+    fn dead_access(&self, b: &Body, w: u32) -> bool
+    ## Whether place `w` holds the pointer of a writable buffer's room.
+    fn room_pointer(&self, b: &Body, w: u32) -> bool
+    ## Whether `def` may give back a guard on its arguments.
+    fn returns_guard(&self, def: u32) -> bool
+    ## Whether a call of `callee` appends its text argument, and the arguments
+    ## it only appends through, by bit.
+    fn stream_summary(&self, callee: &Callee) -> (bool, u64)?
+    ## Whether `callee`'s declaration may write its caller's memory.
+    fn declared_write(&self, callee: &Callee) -> bool
+    fn call_memory(&self, callee: &Callee) -> CallMemory
+    fn facts_factory(&self, def: u32) -> bool
+    ## The name of the local that holds a constructor's payload.
+    fn ctor_payload(&self) -> u32
+
+pub struct Cleaner:
+    pub cx: Cx
+    pub ask: *dyn Questions
+    pub gates: *Gates
+
+# The types' answers, for the passes over `Types`.
+struct Known:
+    ask: *dyn Questions
+    cx: Cx
+    refs: Map[u32, (u32, bool)] = {}
+
+impl Types for Known:
+    fn local_ref(&self, t: u32) -> (u32, bool)?:
+        self.refs.get(&t).copied()
+
+    fn copies(&self, t: u32) -> bool:
+        self.ask.copies(t)
+
+    fn no_drop(&self, t: u32) -> bool:
+        !self.ask.counted(t) && !self.ask.holds_drop(t)
+
+    fn variants(&self, t: u32) -> usize?:
+        self.ask.variants(t)
+
+    fn intrinsic_item(&self, def: u32) -> bool:
+        self.cx.env.intrinsic(def).is_some()
+
+# The effects of what nothing reads. Each packed place is asked about once.
+struct Dead:
+    ask: *dyn Questions
+    cx: Cx
+    # Whether each type of the body is a local reference, which drops nothing
+    # whatever it refers to.
+    lends: Map[u32, bool]
+    places: *mut Map[u32, bool]
+
+impl Effects for Dead:
+    # A facts factory builds a record of type facts and runs no user code; a
+    # fact lookup only reads the shared list and copies what it finds. A
+    # handle factory evaluates its fields' annotations, which may write: only
+    # `drop_unread_records` drops one, once it is proved to run nothing.
+    fn quiet(&self, b: &Body, i: usize) -> bool:
+        if b.tags[i] != CALL:
+            return false
+        match b.callee(i):
+            .Some(.Item(def, _)) => self.ask.facts_factory(def) || self.cx.items.reads_fact(def)
+            _ => false
+
+    fn drops(&self, t: u32) -> bool:
+        !self.lends.contains_key(&t) && self.ask.holds_drop(t)
+
+    fn access(&self, b: &Body, i: usize) -> bool:
+        if b.tags[i] != READ && b.tags[i] != REF:
+            return self.ask.counted(b.ty[i])
+        w := b.a[i]
+        let mut places = self.places
+        match places.get(&w):
+            .Some(known) => return *known
+            .None => pass
+        found := self.ask.dead_access(b, w)
+        places[w] = found
+        found
+
+# What a call does to fresh storage. Only a plain write or its deallocator
+# can go: an atomic access or a copy may observe other storage though it
+# writes argument zero.
+struct Plain:
+    ask: *dyn Questions
+    cx: Cx
+    lends: Map[u32, bool]
+
+impl Allocations for Plain:
+    fn memory(&self, callee: &Callee) -> CallMemory:
+        op := self.ask.call_memory(callee)
+        match op:
+            .Write(_) =>
+                frees := match callee:
+                    .Item(def, _) => self.cx.env.frees(def)
+                    _ => false
+                if operation(&self.cx, callee) != .Write && !frees:
+                    return .None
+            _ => pass
+        op
+
+    fn drops(&self, t: u32) -> bool:
+        !self.lends.contains_key(&t) && self.ask.holds_drop(t)
+
+fn intrinsic(cx: &Cx, callee: &Callee) -> string:
+    match callee:
+        .Item(def, _) => cx.env.intrinsic(def).unwrap_or("")
+        _ => ""
+
+fn operation(cx: &Cx, callee: &Callee) -> Memory:
+    match intrinsic(cx, callee):
+        "mem_new_string" => .Fresh
+        "ptr_offset" => .Offset
+        "mem_string_bytes" => .Base
+        "bytes_len" => .Length
+        "mem_copy" => .Copy
+        "mem_store_u8" => .Write
+        "mem_store_u16" => .Write
+        "mem_store_u32" => .Write
+        "mem_store_u64" => .Write
+        "mem_fill" => .Write
+        _ => .Other
+
+fn check(cx: &Cx, callee: &Callee) -> Check?:
+    match intrinsic(cx, callee):
+        "bytes_len" => .Some(.Len)
+        "bytes_at" => .Some(.At)
+        "bytes_slice" => .Some(.Slice)
+        _ => .None
+
+fn bit(on: bool, fact: u16) -> u16:
+    if on: fact else: 0
+
+# Puts `made` in place of `b`; whether there was one.
+fn replace(b: &mut Body, made: Body?) -> bool:
+    match made:
+        .Some(body) =>
+            *b = body
+            true
+        .None => false
+
+impl Cleaner:
+    fn usize_bits(&self) -> u32:
+        if self.cx.env.wasm64(): 64 else: 32
+
+    # The local references among `b`'s types.
+    fn refs(&self, pool: &Pool, b: &Body) -> Map[u32, (u32, bool)]:
+        let mut out: Map[u32, (u32, bool)] = {}
+        let mut seen: Set[u32] = Set::new()
+        for t in &b.ty:
+            if seen.insert(*t):
+                match pool.get(*t):
+                    .Ref(inner, mutable, false) => out[*t] = (inner, mutable)
+                    _ => pass
+        for t in &b.local_ty:
+            if seen.insert(*t):
+                match pool.get(*t):
+                    .Ref(inner, mutable, false) => out[*t] = (inner, mutable)
+                    _ => pass
+        out
+
+    fn lends(&self, pool: &Pool, b: &Body) -> Map[u32, bool]:
+        let mut out: Map[u32, bool] = {}
+        for (t, _) in self.refs(pool, b):
+            out[t] = true
+        out
+
+    ## Removes what nothing reads.
+    pub fn discard_dead(&self, pool: &Pool, b: &mut Body) -> void:
+        dead := Dead {
+            ask: self.ask,
+            cx: self.cx.clone(),
+            lends: self.lends(pool, b),
+            places: box({}),
+        }
+        _ := remove_dead(b, &dead)
+
+    fn fold(&self, b: &mut Body, swept: bool) -> bool:
+        ask := self.ask
+        shapes := fn(t: u32) -> Shape?: ask.lane_shape(t)
+        made := fold(b, shapes, swept, self.cx.env.wasm64())
+        replace(b, made)
+
+    ## Removes the guards of results that no exit transfers: an exit proved
+    ## to give none back needs none. `hash`, extended by what went.
+    pub fn prune_result_guards(&self, b: &mut Body, hash: Hash128) -> Result[Hash128, string]:
+        let mut removed: List[u32] = []
+        let mut empty: List[bool] = List::filled(b.len(), false)
+        let topo: Topology? = .None
+        let transfer: u32? = .None
+        for i in 0..b.len():
+            tag := b.tags[i]
+            site := b.a[i]
+            w := b.b[i]
+            if tag == LOAN_CLOSE:
+                if empty.get(usize(site)) == .Some(true):
+                    removed.push(word(i))
+                else if w == LOAN_TRANSFER:
+                    transfer = .Some(word(i))
+                continue
+            if tag != LOAN_BEGIN || w & LOAN_RESULT == 0:
+                continue
+            call := usize(site)
+            let none_given = false
+            if b.tags[call] == SCOPE:
+                # An inlined call is a contiguous scope whose surviving
+                # transfers come before its result's loan: the latest one is
+                # enough, nested scopes included.
+                if topo.is_none():
+                    topo = .Some(topology(b))
+                first := match &topo:
+                    .Some(t) => t.first[call]
+                    .None => 0
+                none_given = match transfer:
+                    .Some(t) => t < first
+                    .None => true
+            else if b.tags[call] == CALL || b.tags[call] == AWAIT:
+                let def: u32? = match b.callee(call):
+                    .Some(.Item(def, _)) => .Some(def)
+                    .Some(callee) =>
+                        match self.cx.env.impl_target(&callee):
+                            .Some((def, _)) => .Some(def)
+                            .None => .None
+                    .None => .None
+                none_given = match def:
+                    .Some(d) => !self.ask.returns_guard(d)
+                    .None => false
+            if none_given:
+                empty[i] = true
+                removed.push(word(i))
+        if removed.is_empty():
+            return .Ok(hash)
+        let mut key = stable("empty-result-guards-v1")
+        key.hash(hash)
+        let mut out = edits()
+        for i in &removed:
+            key.u32(*i)
+            out.remove(*i)
+        # The position table still names the checked instructions: they are
+        # kept before the first renumbering.
+        if b.anchors.is_empty():
+            b.anchors = [for i in 0..b.len() => word(i)]
+        shape := match topo:
+            .Some(t) => t
+            .None => topology(b)
+        _ := out.apply(b, &shape)?
+        .Ok(key.finish())
+
+    ## Streams the pieces of a concatenation into the append that takes it.
+    ## Lowering marks only the producer; the consumer and each writer are
+    ## proved from their bodies. Two calls of one body may gain or lose the
+    ## proof apart, so the body's new hash holds the exact answers, in
+    ## instruction order. `.None` when nothing changed.
+    pub fn stream_pieces(
+        &self,
+        pool: &Pool,
+        b: &mut Body,
+        hash: Hash128,
+    ) -> Result[Hash128?, string]:
+        kinds := [for i in 0..b.len() => piece(b, i)]
+        # A concatenation of scalars alone has one measured extent already:
+        # whole-copy motion after inlining takes it.
+        if !kinds.contains(&FINISH):
+            return .Ok(.None)
+        let mut writers: List[u64] = List::filled(b.len(), 0)
+        let mut consumers: List[bool] = List::filled(b.len(), false)
+        let mut digest = stable("stream-pieces-v1")
+        digest.hash(hash)
+        let found = false
+        for i in 0..b.len():
+            if kinds[i] != OTHER || b.tags[i] != CALL:
+                continue
+            let .Some(callee) = b.callee(i) else:
+                continue
+            let .Some((appends, through)) = self.ask.stream_summary(&callee) else:
+                continue
+            consumers[i] = appends
+            writers[i] = through
+            found = found || appends
+            digest.len(i)
+            digest.u8(if appends: 1 else: 0)
+            digest.u64(through)
+        if !found:
+            return .Ok(.None)
+        ask := self.ask
+        let mut loans: Map[u32, bool] = {}
+        for (t, (inner, mutable)) in self.refs(pool, b):
+            loans[t] = !mutable && !ask.is_open(inner) && !ask.tracked(inner)
+        held := box(loans)
+        loan := fn(t: u32) -> bool: held.contains_key(&t)
+        plain := fn(t: u32) -> bool: held.get(&t).copied().unwrap_or(false)
+        changed := stream(b, &kinds, &consumers, &writers, loan, plain)?
+        .Ok(if changed: .Some(digest.finish()) else: .None)
+
+    ## Cleans `b` before its copy is priced or its instance emitted. The hash
+    ## keeps step with each pass that reads another body.
+    pub fn simplify_inlined(
+        &self,
+        pool: &mut Pool,
+        b: &mut Body,
+        cleanup: &Cleanup,
+        first: Hash128,
+    ) -> Result[Hash128, string]:
+        gates := &*self.gates
+        let (inlined, decided, instance, clone_read) = match cleanup:
+            .Instance(inlined, decided, clone_read) => (inlined, decided, true, clone_read)
+            .Copy(inlined) => (inlined, false, false, false)
+        folding := gates.runs(FOLD)
+        base := (
+            bit(instance, H_INSTANCE)
+            | bit(inlined, H_INLINED)
+            | bit(decided, H_DECIDED)
+            | bit(clone_read, H_CLONE_READ)
+            | bit(folding, H_FOLDING)
+            | bit(inlined && folding, H_FOLDED_INLINE)
+        )
+        bits := self.usize_bits()
+        let hash = self.prune_result_guards(b, first)?
+        if gates.runs_on(SROA, base):
+            types := Known { ask: self.ask, cx: self.cx.clone(), refs: self.refs(pool, b) }
+            _ := split(b, &types, gates.knobs().cold_spill)?
+        types := Known { ask: self.ask, cx: self.cx.clone() }
+        # A match on an inlined body's constructors jumps to its arms.
+        if gates.runs_on(KNOWN_CTOR, base):
+            _ := mapping.run(b, &types, bits)
+            _ := thread.run(b, &types, self.ask.ctor_payload())?
+        let known = false
+        let expanded = false
+        let changed = false
+        if folding:
+            # Only the final instance grows: a priced copy cannot expand again
+            # in each parent.
+            if gates.runs_on(UNROLL, base):
+                expanded = unroll.run(b, bits)?
+            # A tag test, comparison or bounds check a dominating one decides
+            # goes before the folder settles what that decides.
+            if gates.runs_on(KNOWN_VARIANT, base):
+                ask := self.ask
+                cx := self.cx.clone()
+                writes := fn(c: &Callee) -> bool: ask.declared_write(c)
+                access := fn(c: &Callee) -> Check?: check(&cx, c)
+                known = known_variant.run(b, writes, access, bits)
+            known = known || expanded
+            changed = self.fold(b, known)
+        else if gates.runs_on(SPECIALIZE, base):
+            made := specialize(b, &[], self.cx.env.wasm64())
+            changed = replace(b, made)
+        facts := base | bit(known, H_KNOWN) | bit(expanded, H_EXPANDED) | bit(changed, H_CHANGED)
+        if gates.runs_on(DISCARD_DEAD, facts):
+            self.discard_dead(pool, b)
+            if gates.runs_on(FOLD_INITIALIZERS, facts):
+                next := self.cx.passes.fold_initializers(pool, b, hash)
+                if next != hash:
+                    hash = next
+                    _ := self.fold(b, true)
+                    self.discard_dead(pool, b)
+            # Arithmetic sunk past a reservation must never delay an overflow's
+            # panic: the gate reads the overflow mode too.
+            if gates.runs_on(FORWARD_COPIES, facts):
+                self.copies(pool, b)?
+        # Copies, folds and sweeps leave capture facts behind the closures and
+        # references they removed: recomputed once for every later pass.
+        if gates.runs_on(SETTLE_CAPTURES, facts):
+            settle_captures(b)
+        # Those folds can decide what read a copied walk's handle record.
+        variants := instance && b.tags.contains(&NEW_VARIANT)
+        if gates.runs_on(DROP_UNREAD_RECORDS, facts | bit(variants, H_VARIANTS)):
+            hash = drop_unread_records(&self.cx, b, hash)
+        # Inlining can leave constant assignments behind the calls it erased.
+        if gates.runs_on(TAG_MAP, facts):
+            _ := tag_map.run(b, &types)?
+        # The caller prices the same continuation graph that is spliced.
+        if gates.runs_on(CONTROL, facts):
+            _ := control.run(b, fn(x: &Body): known_values(x, bits == 64))?
+        .Ok(hash)
+
+    fn copies(&self, pool: &Pool, b: &mut Body) -> Result[void, string]:
+        ask := self.ask
+        cx := self.cx.clone()
+        moved := motion.forward(
+            b,
+            fn(c: &Callee) -> Memory: operation(&cx, c),
+            fn(x: &Body, w: u32) -> bool: ask.room_pointer(x, w)
+        )?
+        if moved:
+            self.discard_dead(pool, b)
+        plain := Plain { ask, cx: self.cx.clone(), lends: self.lends(pool, b) }
+        if remove_allocations(b, &plain):
+            self.discard_dead(pool, b)
+        .Ok(())
+
+# Answers from tables: what a callee gives back, and nothing dead to keep.
+struct Given:
+    guards: List[u32] = []
+
+impl Questions for Given:
+    fn holds_drop(&self, _t: u32) -> bool:
+        false
+
+    fn counted(&self, _t: u32) -> bool:
+        false
+
+    fn copies(&self, _t: u32) -> bool:
+        true
+
+    fn is_open(&self, _t: u32) -> bool:
+        false
+
+    fn tracked(&self, _t: u32) -> bool:
+        false
+
+    fn variants(&self, _t: u32) -> usize?:
+        .None
+
+    fn lane_shape(&self, _t: u32) -> Shape?:
+        .None
+
+    fn dead_access(&self, _b: &Body, _w: u32) -> bool:
+        false
+
+    fn room_pointer(&self, _b: &Body, _w: u32) -> bool:
+        false
+
+    fn returns_guard(&self, def: u32) -> bool:
+        self.guards.contains(&def)
+
+    fn stream_summary(&self, _callee: &Callee) -> (bool, u64)?:
+        .None
+
+    fn declared_write(&self, _callee: &Callee) -> bool:
+        true
+
+    fn call_memory(&self, _callee: &Callee) -> CallMemory:
+        .None
+
+    fn facts_factory(&self, _def: u32) -> bool:
+        false
+
+    fn ctor_payload(&self) -> u32:
+        0
+
+fn cleaner(release: bool, guards: List[u32]) -> Cleaner:
+    names := pipeline(false, release)
+    Cleaner {
+        cx: Cx { env: box(Fake {}), passes: box(Fake {}), items: box(Nothing {}) },
+        ask: box(Given { guards }),
+        gates: box(gates(&names, release, false, false)),
+    }
+
+# `n` calls of item 9, each result's loan closed after it.
+fn guarded(n: usize) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    for _ in 0..n:
+        call := b.call(&.Item(9, EMPTY_LIST), &[], &.None, VOID, 0)
+        begin := b.emit(LOAN_BEGIN, call, LOAN_RESULT, VOID, 0)
+        _ := b.emit(LOAN_CLOSE, begin, NONE, VOID, 0)
+    end := b.close_block(root, NONE, VOID, 0)
+    b.finish(end, &[], &[]).unwrap()
+
+tests:
+    it("removes the guard of a result that gives none back"):
+        for n in [1usize, 1000]:
+            c := cleaner(false, [])
+            let mut b = guarded(n)
+            hash := c.prune_result_guards(&mut b, ZERO).unwrap()
+            assert(hash != ZERO)
+            assert_equal(b.len(), n + 1)
+            assert(!b.tags.contains(&LOAN_BEGIN) && !b.tags.contains(&LOAN_CLOSE))
+            # Each call still names the checked instruction.
+            assert_equal(b.anchors[n - 1], word(3 * (n - 1)))
+
+    it("keeps the guard a callee may give back"):
+        c := cleaner(false, [9])
+        let mut b = guarded(2)
+        assert_equal(c.prune_result_guards(&mut b, ZERO), .Ok(ZERO))
+        assert_equal(b.len(), 7)
+
+    it("leaves a plain body and its hash in every build"):
+        for release in [false, true]:
+            c := cleaner(release, [9])
+            let mut pool = new_pool()
+            let mut b = guarded(2)
+            before := b.clone()
+            for kind in [Cleanup.Instance(true, false, false), .Copy(true)]:
+                got := c.simplify_inlined(&mut pool, &mut b, &kind, ZERO)
+                assert_equal(got, .Ok(ZERO))
+                assert(b.tags == before.tags && b.a == before.a)

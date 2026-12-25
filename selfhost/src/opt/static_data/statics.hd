@@ -20,9 +20,10 @@
 ## source; each source body is fetched once per body that reads it.
 use std.collections.Map
 
+use pkg.inline.args.value_sets
 use pkg.hash.xxh3.Hash128
 use pkg.opt.static_data.env.{Environment, MAX_LINKS}
-use pkg.opt.static_data.source.{Source, definitions, init_source, item_source}
+use pkg.opt.static_data.source.{Source, init_source, item_source, repeated_sets}
 use pkg.opt.unroll.scope_forwarders
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_COPY, READ_MOVE, is_const, word}
 use pkg.tir.facts.local_read
@@ -83,13 +84,13 @@ pub struct Statics:
 
 ## Indexes `b`'s locals stored once.
 pub fn statics(b: &Body) -> Statics:
-    Statics { loads: false, sets: definitions(b, false) }
+    Statics { loads: false, sets: value_sets(b) }
 
 ## The same for a body whose loads through pointers resolve too. Unrolling
 ## repeats whole stores of the same definition, so a local's stores may be
 ## several when all agree, on cold paths too.
 pub fn for_loads(b: &Body) -> Statics:
-    let mut sets = definitions(b, true)
+    let mut sets = repeated_sets(b)
     for l in &b.cap_local:
         sets[usize(*l)] = NONE
     Statics { loads: true, sets }
@@ -99,7 +100,7 @@ impl Statics:
     ## already fetched.
     pub fn refresh(&mut self, b: &Body) -> void:
         self.projections = Map::new()
-        self.sets = definitions(b, false)
+        self.sets = value_sets(b)
 
     fn forwarded(&mut self, b: &Body, value: u32) -> u32?:
         let v = value

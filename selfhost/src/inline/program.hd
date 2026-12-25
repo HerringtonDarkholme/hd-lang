@@ -190,6 +190,9 @@ pub trait Passes:
     ## Whether `def` at `args` is a flag method (`flags.is_flag_method`).
     fn is_flag(&self, pool: &mut Pool, def: u32, args: u32) -> bool
 
+    ## Folds the loads of initializers in `b`, extending `hash`, for the
+    ## cleanup of a whole body: the inliner folds its own copies itself.
+    fn fold_initializers(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128
     ## The folds a fact lookup takes once its handle is in place
     ## (`fact_specialize`).
     fn fold_lookups(&self, pool: &mut Pool, b: &mut Body) -> void
