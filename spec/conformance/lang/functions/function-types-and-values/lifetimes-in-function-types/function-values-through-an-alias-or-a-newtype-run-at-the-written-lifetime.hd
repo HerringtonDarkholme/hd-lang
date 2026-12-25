@@ -1,0 +1,40 @@
+# test: a function value typed by an alias or a newtype runs at the written lifetime
+# Spec 07 Function Types: fn.type.lifetime.call.written. An alias or a newtype
+# whose function type writes no lifetime takes a local reference.
+# expect-stdout: 3
+# expect-stdout: 3
+# expect-stdout: 3
+# expect-stdout: 1
+struct Point:
+    x: i32
+
+type Static = fn(&'static Point) -> i32
+type Reads['a] = fn(&'a Point) -> i32
+type Held(fn(&'static Point) -> i32)
+type Free = fn(&Point) -> i32
+
+ORIGIN := Point { x: 3 }
+
+fn at_static(h: Static) -> i32:
+    h(&ORIGIN)
+
+fn at_argument['a](h: Reads['a], p: &'a Point) -> i32:
+    h(p)
+
+fn in_newtype(h: Held) -> i32:
+    f := Static(h)
+    f(&ORIGIN)
+
+fn at_free(h: Free) -> i32:
+    q := Point { x: 1 }
+    h(&q)
+
+fn x_of(p: &Point) -> i32:
+    p.x
+
+pub fn main() -> void $ Console:
+    println(at_static(x_of))
+    p := Point { x: 3 }
+    println(at_argument(x_of, &p))
+    println(in_newtype(Held(x_of)))
+    println(at_free(x_of))

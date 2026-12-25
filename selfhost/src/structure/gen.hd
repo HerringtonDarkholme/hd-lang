@@ -512,7 +512,7 @@ impl Gen:
         match (self.cx.items)(v.def):
             .Some(item) =>
                 match &item.data:
-                    .Newtype(_, _) => return self.b.coerce(C_WEAKEN, NONE, s, to, SYN)
+                    .Newtype(_, _, _) => return self.b.coerce(C_WEAKEN, NONE, s, to, SYN)
                     _ => pass
             .None => pass
         let mut proj: List[Proj] = [.Deref]

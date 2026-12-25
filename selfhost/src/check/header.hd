@@ -120,7 +120,7 @@ impl Heads:
     ## The type `t` in a message about the item.
     pub fn show(&mut self, t: u32) -> string:
         alias := match &self.item.data:
-            .Alias(_, _) => true
+            .Alias(_, _, _) => true
             _ => false
         if !alias:
             return show_ty(self.names, t)
@@ -393,8 +393,8 @@ fn written_types(h: &Heads, it: &Item) -> List[WrittenType]:
                 for f in &v.fields:
                     out.push(WrittenType { ty: f.ty, slot: u32(out.len() + 1) })
         .Impl(data) => out.push(WrittenType { ty: data.self_ty, slot: 0 })
-        .Alias(body, _) => out.push(WrittenType { ty: body, slot: 1 })
-        .Newtype(base, _) => out.push(WrittenType { ty: base, slot: 1 })
+        .Alias(body, _, _) => out.push(WrittenType { ty: body, slot: 1 })
+        .Newtype(base, _, _) => out.push(WrittenType { ty: base, slot: 1 })
         .Binding(ty) => out.push(WrittenType { ty, slot: 0 })
         _ =>
             let .Some(sig) = it.sig() else:
@@ -477,7 +477,7 @@ fn check_item(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
 fn parameter_bounds(h: &mut Heads, it: &Item, generics: &List[Generic]) -> void:
     let (owner, first) = match &it.data:
         .Trait(_) => (it.def, 1usize)
-        .Alias(_, _) => (h.names.known.alias_params, 0usize)
+        .Alias(_, _, _) => (h.names.known.alias_params, 0usize)
         _ => (it.def, 0usize)
     for k in 0..generics.len():
         if generics[k].row:
@@ -492,7 +492,7 @@ fn negative_clone(h: &mut Heads, it: &Item) -> void:
     let (not_copy, not_clone) = match &it.data:
         .Struct(_, a) => (a.not_copy, a.not_clone)
         .Enum(_, _, a) => (a.not_copy, a.not_clone)
-        .Newtype(_, a) => (a.not_copy, a.not_clone)
+        .Newtype(_, _, a) => (a.not_copy, a.not_clone)
         _ => (false, false)
     if !not_clone || not_copy || !h.bounds.may_copy(it.def):
         return

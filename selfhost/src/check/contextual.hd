@@ -99,7 +99,7 @@ pub fn data_head(ck: &mut Ck, at: usize) -> Result[(u32, List[u32])?, Declined]:
     let .Some(item) = ck.m.u.item(def) else:
         return .Ok(.Some((def, written)))
     match &item.data:
-        .Alias(_, _) =>
+        .Alias(_, _, _) =>
             t := ck.alias(item, &written, at)?
             # An alias of what has no fields is refused by its own name.
             .Ok(built(ck, t).or(.Some((def, written))))

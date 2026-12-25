@@ -20,7 +20,7 @@
 use std.collections.Set
 use pkg.check.body.{Checked, Module}
 use pkg.check.init.INIT
-use pkg.check.joined.{CONSTANT, Does, Flow, MUTABLE, SHORT, UNSHARED, WRITTEN, write_flow}
+use pkg.check.joined.{CONSTANT, Does, Flow, MUTABLE, OWN, SHORT, UNSHARED, WRITTEN, write_flow}
 use pkg.check.late.{Facts, add_facts}
 use pkg.check.part.FUNCTION
 use pkg.check.remote.public_result
@@ -213,9 +213,9 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
             flags += MUTABLE
         if constant.contains(&def):
             flags += CONSTANT
-        # The storage of the runtime's modules is an instance's own
-        # (`fn.crossing.global.runtime`).
-        if !runtime_module(m.path) && !shared(m, ty):
+        if runtime_module(m.path):
+            flags += OWN
+        else if !shared(m, ty):
             flags += UNSHARED
         out.push(Binding { def, ty, stmt, flags })
     let mut written: Set[u32] = Set::new()
@@ -459,4 +459,11 @@ tests:
         assert_equal(
             [for line in summary(source) if line.starts_with("gives") => line],
             ["gives app/f  row", "gives app/g i32 row"],
+        )
+
+    it("lists a binding of a function whose row is inferred"):
+        source := "job := f\n\nfn f() -> i32: 1\n\npub fn g() -> i32: job()\n"
+        assert_equal(
+            [for line in summary(source) if line.contains("app/job") => line],
+            ["bind app/job 0 1", "body app/g app/job |  | "],
         )

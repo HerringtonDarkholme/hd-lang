@@ -167,7 +167,7 @@ fn std_interfaces_hold_no_poison_type() {
                     }
                     ItemData::AssocType { .. } => {}
                     ItemData::Alias { body, .. }
-                    | ItemData::Newtype(body, _)
+                    | ItemData::Newtype(body, ..)
                     | ItemData::Binding(body) => tys.push(*body),
                     ItemData::Builtin(_) => {}
                 }

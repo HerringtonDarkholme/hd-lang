@@ -138,7 +138,7 @@ fn keeps(ck: &Ck, i: usize, op: &Operand, at: (&Map[u32, u32], u32, bool)) -> st
     if tag == NEW_STRUCT || tag == COPY_STRUCT:
         let (def, _) = ck.names.pool.adt(b.ty[i])?
         newtype := match &ck.m.u.item(def)?.data:
-            .Newtype(_, _) => true
+            .Newtype(_, _, _) => true
             _ => false
         return .Some(stored(if newtype: "in this newtype" else: "in this field"))
     if tag == CALL || tag == AWAIT:

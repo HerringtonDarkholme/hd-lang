@@ -1,0 +1,14 @@
+# test: a function type keeps the lifetimes it writes through a type alias of an alias
+# Spec 07 Function Types: fn.type.lifetime.call.written. An alias is the type
+# it names (types.alias.same), so `h` takes a `'static` reference, and `free`
+# one of any lifetime.
+struct Point:
+    x: i32
+
+type Reads = fn(&'static Point) -> i32
+type Again = Reads
+type Free = fn(&Point) -> i32
+
+fn local(free: Free, h: Again) -> i32:
+    q := Point { x: 1 }
+    free(&q) + h(&q) # diagnostic: static-reference-source

@@ -219,7 +219,7 @@ pub fn pattern_of(ck: &Ck, def: u32) -> u32?:
     match &item.data:
         .Struct(_, attrs) => attrs.fact_pattern
         .Enum(_, _, attrs) => attrs.fact_pattern
-        .Newtype(_, attrs) => attrs.fact_pattern
+        .Newtype(_, _, attrs) => attrs.fact_pattern
         _ => .None
 
 # The arguments of `fact` that the target infers. A field `T?` offers its `T`

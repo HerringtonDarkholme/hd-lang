@@ -582,7 +582,9 @@ impl<'a> ItemCheck<'_, 'a> {
                 .map(|f| f.ty)
                 .collect(),
             ItemData::Impl { self_ty, .. } => vec![*self_ty],
-            ItemData::Alias { body, .. } | ItemData::Newtype(body, _) | ItemData::Binding(body) => {
+            ItemData::Alias { body, .. }
+            | ItemData::Newtype(body, ..)
+            | ItemData::Binding(body) => {
                 vec![*body]
             }
             ItemData::Trait(_) | ItemData::AssocType { .. } | ItemData::Builtin(_) => vec![],
@@ -1592,7 +1594,7 @@ impl<'a> ItemCheck<'_, 'a> {
         let Some((def, args)) = pool.adt(self_ty) else {
             return Ok(());
         };
-        let Some(ItemData::Newtype(inner, _)) = self.cx.lookup.item(def).map(|i| &i.data) else {
+        let Some(ItemData::Newtype(inner, ..)) = self.cx.lookup.item(def).map(|i| &i.data) else {
             return Ok(());
         };
         let args = pool.list_items(args);
@@ -3256,7 +3258,7 @@ impl ItemCheck<'_, '_> {
                             .map(|f| sub(f.ty))
                             .collect(),
                         // A newtype contains its base (`data.struct.contains`).
-                        Some(ItemData::Newtype(base, _)) => vec![sub(*base)],
+                        Some(ItemData::Newtype(base, ..)) => vec![sub(*base)],
                         _ => Vec::new(),
                     }
                 }

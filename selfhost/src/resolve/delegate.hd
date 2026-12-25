@@ -119,7 +119,7 @@ fn part_of(names: *mut Names, d: &ImplData, target: &Item, args: u32) -> (u32, b
                 return .Some((names.pool.subst_owner(f.ty, target.def, &actual), true))
         return .None
     match &target.data:
-        .Newtype(inner, _) => .Some((names.pool.subst_owner(inner, target.def, &actual), false))
+        .Newtype(inner, _, _) => .Some((names.pool.subst_owner(inner, target.def, &actual), false))
         _ => .None
 
 ## The members a delegating implementation `impl Tr for C by E`, or a

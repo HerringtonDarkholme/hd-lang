@@ -88,7 +88,7 @@ fn static_slots(ck: &mut Ck, ls: &mut Layouts, head: usize, t: u32) -> List[usiz
     match ck.static_aliases.get(&head).copied():
         .Some(d) =>
             item := ck.m.u.item(d)?
-            let .Alias(body, written) = &item.data else:
+            let .Alias(body, written, _) = &item.data else:
                 return .None
             whole = body
             lifetimes = written.clone()

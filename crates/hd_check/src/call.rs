@@ -1709,7 +1709,7 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         let t = self.infer.resolve(pool, t);
         let (def, args) = pool.adt(t)?;
-        let Some(ItemData::Newtype(inner, _)) = self.cx.lookup.item(def).map(|i| &i.data) else {
+        let Some(ItemData::Newtype(inner, ..)) = self.cx.lookup.item(def).map(|i| &i.data) else {
             return None;
         };
         Some(pool.subst_owner(*inner, def, pool.list_items(args)))
@@ -2772,7 +2772,7 @@ impl Ck<'_, '_> {
         {
             // Reuse the already selected variant index; no second variant search.
             let raw: Vec<_> = match &item.data {
-                ItemData::Newtype(inner, _) => vec![*inner],
+                ItemData::Newtype(inner, ..) => vec![*inner],
                 ItemData::Enum { variants, .. } => variant
                     .and_then(|index| variants.get(index as usize))
                     .map_or_default(|v| v.fields.iter().map(|f| f.ty).collect()),
@@ -4088,7 +4088,7 @@ impl Ck<'_, '_> {
                 let form = (explicit, None, CallForm::Item { runner });
                 self.call_member(m, form, (args, &name), (n, bang, want))
             }
-            ItemData::Newtype(inner, _) => {
+            ItemData::Newtype(inner, ..) => {
                 let inner = *inner;
                 let name = self.cx.names.text(item.name).to_owned();
                 let targs = self.ctor_args(item, explicit, n);
