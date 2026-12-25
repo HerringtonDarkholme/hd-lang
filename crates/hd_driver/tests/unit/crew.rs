@@ -1,10 +1,7 @@
 //! The code stage's instances that share a link's work.
 
-use std::sync::Arc;
-
 use hd_driver::selfhost::{Front, Given, StageRunner, UnitColumns};
 use hd_driver::testing::crew_answers;
-use hd_syntax::columns::Syntax;
 
 /// A code stage whose instances each answer a job with the bytes of it and
 /// of the jobs before it, and gives one of `x` in the wrong column.
@@ -28,16 +25,10 @@ impl Front for Instance {
 }
 
 impl StageRunner for Echo {
-    fn syntax(&self, _: &Arc<str>) -> Result<Option<Syntax>, String> {
-        Err("no parser".to_owned())
-    }
     fn code(&self) -> Result<Box<dyn Front>, String> {
         Ok(Box::new(Instance(Vec::new())))
     }
     fn front(&self) -> Result<Box<dyn Front>, String> {
-        self.code()
-    }
-    fn check(&self) -> Result<Box<dyn Front>, String> {
         self.code()
     }
     fn opt(&self, _: Vec<u8>) -> Result<Box<dyn Front>, String> {

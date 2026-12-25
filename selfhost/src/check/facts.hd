@@ -207,7 +207,7 @@ fn is_typed_fact(ck: &Ck, def: u32) -> bool:
     match &item.data:
         .Struct(_, attrs) => attrs.fact_pattern.is_some()
         .Enum(_, _, attrs) => attrs.fact_pattern.is_some()
-        .Newtype(_, attrs) => attrs.fact_pattern.is_some()
+        .Newtype(_, _, attrs) => attrs.fact_pattern.is_some()
         _ => false
 
 # A list of type `ty` that holds `values` (`Ck::list_of_parts`).

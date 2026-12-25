@@ -6,8 +6,8 @@
 
 use hd_base::{DefId, StageResult};
 use hd_diag::Code;
-use hd_resolve::BindingKind;
-use hd_resolve::iface::{LITERAL_PREFIX, LITERAL_SUFFIX};
+use hd_iface::BindingKind;
+use hd_iface::iface::{LITERAL_PREFIX, LITERAL_SUFFIX};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{NONE, Ref, Tag};
 use hd_types::AdtId;
@@ -17,7 +17,7 @@ use crate::body::{Ck, ExpectPosition};
 use crate::call::Args;
 use crate::expr::{normalize_line_endings, strip_piece};
 
-pub(crate) use hd_resolve::literal::{decimal_digits, radix_digits, split_suffix};
+pub(crate) use hd_iface::literal::{decimal_digits, radix_digits, split_suffix};
 
 /// Primitive names are reserved for type suffixes, never user suffix functions.
 pub(crate) fn primitive_suffix(name: &str) -> Option<Prim> {
@@ -91,7 +91,7 @@ impl Ck<'_, '_> {
             let hint = self.import_hint(name);
             let msg = format!(
                 "`{name}` is not defined{}{}",
-                hd_resolve::iface::numeric_type_hint(name),
+                hd_iface::iface::numeric_type_hint(name),
                 hint.text
             );
             self.err(Code::UnknownName, n, &msg);

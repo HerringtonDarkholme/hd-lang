@@ -16,7 +16,7 @@
 use hd_base::StageResult;
 use hd_base::{HashMap, HashSet, LocalId, SliceSort as _};
 use hd_diag::Code;
-use hd_resolve::{Item, ItemData};
+use hd_iface::{Item, ItemData};
 use hd_syntax::SyntaxKind;
 use hd_tir::Callee;
 use hd_tir::ir::flow::{BitArena, Flow, Forward, Suites, forward};
@@ -122,7 +122,7 @@ fn copy_step(cx: CopyContext<'_, '_>, t: Ty) -> Result<Option<Ty>, Vec<Ty>> {
         // `Copy`: the hidden type's copies do not leak (`ref.copy.opaque`).
         TyData::Opaque { bound, .. } => {
             let copies = pool.trait_value(bound).is_some_and(|(trait_, _)| {
-                hd_resolve::iface::trait_implies_copy(pool, find, copy, trait_)
+                hd_iface::iface::trait_implies_copy(pool, find, copy, trait_)
             });
             Ok((!copies).then_some(t))
         }
@@ -130,7 +130,7 @@ fn copy_step(cx: CopyContext<'_, '_>, t: Ty) -> Result<Option<Ty>, Vec<Ty>> {
             let copies = find(assoc).is_some_and(|item| match &item.data {
                 ItemData::AssocType { bounds, .. } => bounds.iter().any(|&bound| {
                     pool.trait_value(bound).is_some_and(|(trait_, _)| {
-                        hd_resolve::iface::trait_implies_copy(pool, find, copy, trait_)
+                        hd_iface::iface::trait_implies_copy(pool, find, copy, trait_)
                     })
                 }),
                 _ => false,
@@ -356,14 +356,14 @@ fn param_copies<'p>(
         return true;
     };
     if matches!(item.data, ItemData::Trait(_)) && p.index == 0 {
-        return hd_resolve::iface::trait_implies_copy(pool, find, copy, p.owner);
+        return hd_iface::iface::trait_implies_copy(pool, find, copy, p.owner);
     }
     let generics = item.sig().map_or(&item.generics[..], |s| &s.generics[..]);
     let at = usize::from(p.index) - usize::from(matches!(item.data, ItemData::Trait(_)));
     generics.get(at).is_none_or(|g| {
         g.bounds.iter().any(|&b| {
             pool.trait_value(b)
-                .is_some_and(|(d, _)| hd_resolve::iface::trait_implies_copy(pool, find, copy, d))
+                .is_some_and(|(d, _)| hd_iface::iface::trait_implies_copy(pool, find, copy, d))
         })
     })
 }
@@ -695,7 +695,7 @@ impl Ck<'_, '_> {
         let copy = self.cx.names.known.copy;
         let copies = |b: &Ty| {
             pool.trait_value(*b).is_some_and(|(d, _)| {
-                hd_resolve::iface::trait_implies_copy(pool, &|x| lookup.item(x), copy, d)
+                hd_iface::iface::trait_implies_copy(pool, &|x| lookup.item(x), copy, d)
             })
         };
         (self.spec.local_generics.values())
@@ -712,7 +712,7 @@ impl Ck<'_, '_> {
         let Some(part) = self.not_copied_by(t) else {
             return "its type is not copied".to_string();
         };
-        let shown = hd_resolve::show_ty(&self.cx.names, part);
+        let shown = hd_iface::show_ty(&self.cx.names, part);
         match pool.get(part) {
             TyData::Adt(..) if part == t => {
                 format!("its type `{shown}` is declared `impl !Copy`, so it is not copied")
@@ -1069,7 +1069,7 @@ impl Ck<'_, '_> {
         };
         let of_trait = p.index == 0
             && (self.cx.lookup.item(p.owner)).is_some_and(|i| matches!(i.data, ItemData::Trait(_)));
-        let name = hd_resolve::show_ty(&self.cx.names, ty);
+        let name = hd_iface::show_ty(&self.cx.names, ty);
         let (src, file) = (self.cx.src, self.cx.src.file);
         let (tree, toks) = (&src.parse.tree, &src.parse.tokens);
         // Existing bounds keep their meaning; append the required marker.

@@ -30,7 +30,7 @@ use std::cell::{Cell, RefCell};
 
 use hd_base::{DefId, NotImplemented, Stage, StageResult, Symbol};
 use hd_diag::{Code, DiagBuf};
-use hd_resolve::{FnSig, Item, ItemData, Lookup, Names};
+use hd_iface::{FnSig, Item, ItemData, Lookup, Names};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::ChoiceKind;
 use hd_types::solver::{Answer, Evidence, MEMBER_PARAM, MemberOn, MemberStep, TraitRef};
@@ -198,7 +198,7 @@ impl OptIn {
         let (def, args) = pool.adt(*self_ty)?;
         let args = pool.list_items(args);
         let ty = |t: Ty| pool.subst_owner(t, def, args);
-        let label = |f: &hd_resolve::Field| {
+        let label = |f: &hd_iface::Field| {
             let n = names.text(f.name);
             // An unnamed payload parameter is `_0`, `_1`... (`data.derive.payload-names`).
             if n.starts_with(|c: char| c.is_ascii_digit()) {
@@ -278,9 +278,9 @@ impl OptIn {
 
 /// The member lines of a derivation block that omit their member
 /// (`name = pass`), with the member's name.
-fn omit_lines<'t>(src: &hd_resolve::Src<'t>, block: NodeRef<'t>) -> Vec<(String, NodeRef<'t>)> {
+fn omit_lines<'t>(src: &hd_iface::Src<'t>, block: NodeRef<'t>) -> Vec<(String, NodeRef<'t>)> {
     let mut out = Vec::new();
-    let Some(body) = hd_resolve::Src::child(block, SyntaxKind::Block) else {
+    let Some(body) = hd_iface::Src::child(block, SyntaxKind::Block) else {
         return out;
     };
     for line in body
@@ -308,7 +308,7 @@ fn omit_lines<'t>(src: &hd_resolve::Src<'t>, block: NodeRef<'t>) -> Vec<(String,
 
 /// The members a derivation block's member lines omit: `name = pass`.
 #[must_use]
-pub fn omitted_members(src: &hd_resolve::Src<'_>, block: NodeRef<'_>) -> Vec<String> {
+pub fn omitted_members(src: &hd_iface::Src<'_>, block: NodeRef<'_>) -> Vec<String> {
     omit_lines(src, block).into_iter().map(|(n, _)| n).collect()
 }
 
@@ -318,7 +318,7 @@ pub fn omitted_members(src: &hd_resolve::Src<'_>, block: NodeRef<'_>) -> Vec<Str
 pub fn check_omitted_defaults(
     names: &Names<'_>,
     lookup: &Lookup<'_>,
-    src: &hd_resolve::Src<'_>,
+    src: &hd_iface::Src<'_>,
     (it, block): (&Item, NodeRef<'_>),
     diags: &mut DiagBuf,
 ) {
@@ -356,8 +356,8 @@ pub struct MemberLine<'t> {
 /// The member lines of a derivation block, with or without a trait, in
 /// source order.
 #[must_use]
-pub fn member_lines<'t>(src: &hd_resolve::Src<'t>, block: NodeRef<'t>) -> Vec<MemberLine<'t>> {
-    let Some(body) = hd_resolve::Src::child(block, SyntaxKind::Block) else {
+pub fn member_lines<'t>(src: &hd_iface::Src<'t>, block: NodeRef<'t>) -> Vec<MemberLine<'t>> {
+    let Some(body) = hd_iface::Src::child(block, SyntaxKind::Block) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -445,7 +445,7 @@ pub fn check_opt_in<'i>(
     failed.sort_stable_by_key(|f| f.0);
     failed.dedup_by_key(|f| f.0);
     let names = &cx.names;
-    let target = hd_resolve::show_ty(names, opt.target);
+    let target = hd_iface::show_ty(names, opt.target);
     let mut failures: Vec<(usize, String)> = failed
         .into_iter()
         .map(|(i, bound)| {
@@ -453,8 +453,8 @@ pub fn check_opt_in<'i>(
             let msg = format!(
                 "the member `{}` of type {} does not implement {}, so {target} cannot derive {}",
                 m.label,
-                hd_resolve::show_ty(names, m.ty),
-                hd_resolve::show_ty(names, bound),
+                hd_iface::show_ty(names, m.ty),
+                hd_iface::show_ty(names, bound),
                 names.display_name(opt.trait_)
             );
             (i, msg)
@@ -518,7 +518,7 @@ pub fn check_opt_in<'i>(
                 format!(
                     "the positional member `{}` is skipped but its type {} does not implement `Default`, so `build` has no value to use and {target} cannot derive {}; implement `Default` for that type",
                     member.label,
-                    hd_resolve::show_ty(names, member.ty),
+                    hd_iface::show_ty(names, member.ty),
                     names.display_name(opt.trait_)
                 )
             } else {
@@ -645,7 +645,7 @@ pub fn instance(
             owner: opt.impl_,
             sig,
             has_body: true,
-            call: hd_resolve::CallAttrs::default(),
+            call: hd_iface::CallAttrs::default(),
         },
     );
     Ok((item, body))
@@ -801,7 +801,7 @@ impl<'c> Ck<'_, 'c> {
         // `Walker[S, 's]` takes the walked value's lifetime too
         // (annot.walk.lifetime); any lifetime selects the same impl.
         let args = if protocol == k.walker {
-            pool.list(&[t, hd_resolve::iface::lifetime_arg(pool)])
+            pool.list(&[t, hd_iface::iface::lifetime_arg(pool)])
         } else {
             pool.list(&[t])
         };

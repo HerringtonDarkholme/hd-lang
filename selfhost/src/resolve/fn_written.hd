@@ -1,0 +1,88 @@
+## The lifetimes that the function types of a written type name
+## (`fn.type.lifetime.call.written`), as they are lowered.
+use std.mem.replace
+
+pub fn all_zero(v: &List[u16]) -> bool:
+    for x in v:
+        if *x != 0:
+            return false
+    true
+
+## The lifetimes the function types of what is being lowered write, one per
+## slot in `Pool.fn_written_slots` order. The slots after the last written one
+## are counted and not listed: an alias of an alias may have `2^i` of them in
+## `i` declarations (`type A2[S] = (A1[S], A1[S])`).
+pub struct FnWritten:
+    lifetimes: List[u16] = []
+    count: usize = 0
+
+impl FnWritten:
+    pub fn new() -> FnWritten:
+        FnWritten {}
+
+    ## How many slots are recorded.
+    pub fn len(&self) -> usize:
+        self.count
+
+    ## Records one more slot for each of `own`.
+    pub fn extend(&mut self, own: &List[u16]) -> void:
+        if !all_zero(own):
+            while self.lifetimes.len() < self.count:
+                self.lifetimes.push(0)
+            self.lifetimes.extend(own.clone())
+        self.count = self.count.saturating_add(own.len())
+
+    ## The slots from `at` on, up to the last written one.
+    pub fn since(&self, at: usize) -> List[u16]:
+        if at >= self.lifetimes.len(): [] else: self.lifetimes.slice(at, self.lifetimes.len())
+
+    pub fn truncate(&mut self, n: usize) -> void:
+        self.lifetimes.truncate(n)
+        if self.count > n:
+            self.count = n
+
+    ## Makes the slots from `at` on the `want` slots of the type just lowered.
+    ## Fewer are recorded where a type's parts are not written, as a default
+    ## argument; more where the type does not count a part's, as a union, and
+    ## no position of those can be trusted.
+    pub fn settle(&mut self, at: usize, want: usize) -> void:
+        end := at.saturating_add(want)
+        if self.count > end:
+            self.truncate(at)
+        self.count = end
+
+    ## What a type with `want` slots recorded; empty when it writes none.
+    pub fn take(&mut self, want: usize) -> List[u16]:
+        let mut out = replace(&mut self.lifetimes, [])
+        fits := self.count == want
+        self.count = 0
+        if !fits || all_zero(&out):
+            return []
+        while out.len() < want:
+            out.push(0)
+        out
+
+tests:
+    use std.testing.assert_equal
+
+    it("a slot keeps its place among the parts of a type"):
+        let mut w = FnWritten::new()
+        w.extend(&[0, 0])
+        # A default argument with one slot is not written.
+        w.settle(0, 3)
+        w.extend(&[7])
+        # A union does not count its member's slots.
+        at := w.len()
+        w.extend(&[5])
+        w.settle(at, 0)
+        assert_equal(w.since(3), [7])
+        w.settle(0, 6)
+        assert_equal(w.take(6), [0, 0, 0, 7, 0, 0])
+        assert_equal(w.len(), 0)
+
+    it("slots that no type writes are counted and not listed"):
+        let mut w = FnWritten::new()
+        for _ in 0..30:
+            w.settle(0, w.len() * 2 + 1)
+        assert_equal(w.len(), (1 << 30) - 1)
+        assert_equal(w.take(w.len()), [])

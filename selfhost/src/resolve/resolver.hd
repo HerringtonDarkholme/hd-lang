@@ -1,6 +1,5 @@
-## Use resolution and module scopes for one unit: the scope stage of
-## `crates/hd_resolve/src/lower.rs`'s `build_unit` (`scope_stage`), before
-## any header is lowered.
+## Use resolution and module scopes for one unit, before any header is
+## lowered.
 ##
 ## Design. A `pub use` has one successor, so the export walk follows a
 ## chain once and memoizes every link: each link is walked once per unit,
@@ -140,15 +139,6 @@ pub struct Exports:
     ## For each REPL input: the modules its `use`s bind, as (module path,
     ## local name, used module path), sorted.
     pub module_uses: List[(string, string, string)] = []
-
-## What the scope stage gives for one unit (`ScopeStage`).
-pub struct ScopeStage:
-    pub scopes: List[ModScopes]
-    pub names: Exports
-    pub diags: Diags
-    pub work: Work
-    ## The world questions the bundle did not answer.
-    pub missing: List[string]
 
 fn found(r: &Res) -> bool:
     match r:
@@ -1325,17 +1315,6 @@ pub fn module_uses(unit: &UnitIn, scopes: &List[ModScopes]) -> List[(string, str
     out.sort()
     out
 
-## The scope stage of one unit (`hd_resolve::lower::scope_stage`).
-pub fn scope_stage(unit: &mut UnitIn, store: *mut Store) -> ScopeStage:
-    s := bind_scopes(unit, store, false)
-    let mut diags = s.diags
-    # Every module's `tests:` diagnostics follow every module's own.
-    for d in s.test_diags:
-        diags.append(d)
-    r := s.r
-    names := unit_exports(r, unit, &s.uses, store, &mut diags)
-    ScopeStage { scopes: s.scopes, names, diags, work: r.work, missing: r.world.missing.clone() }
-
 impl Exports:
     ## The names of the frozen interface a dependent unit reads.
     pub fn iface(&self) -> Iface:
@@ -1353,6 +1332,19 @@ impl Exports:
 tests:
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store, read_bundle}
+
+    # What binding the scopes of a unit and naming its exports gave.
+    struct ScopeStage:
+        names: Exports
+        diags: Diags
+        work: Work
+
+    fn scope_stage(unit: &mut UnitIn, store: *mut Store) -> ScopeStage:
+        s := bind_scopes(unit, store, false)
+        let mut diags = s.diags
+        r := s.r
+        names := unit_exports(r, unit, &s.uses, store, &mut diags)
+        ScopeStage { names, diags, work: r.work }
 
     # A unit of `n` modules `app.m0` to `app.m{n-1}`, each `pub use`-ing
     # `x` from the next; the last declares it, or with `looping` re-exports

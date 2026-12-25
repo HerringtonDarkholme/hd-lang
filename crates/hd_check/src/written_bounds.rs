@@ -2,7 +2,7 @@
 //! checking ask the same goals through their own solver contexts.
 
 use hd_base::DefId;
-use hd_resolve::Generic;
+use hd_iface::Generic;
 use hd_types::solver::TraitRef;
 use hd_types::{ParamRef, Ty, TyData, Types};
 
@@ -65,7 +65,7 @@ pub(crate) fn goals(
 }
 
 /// [`goals`]' form of goals already substituted: (argument position,
-/// argument, bound) each, as [`hd_resolve::AliasUse::goals`] keeps them.
+/// argument, bound) each, as [`hd_iface::AliasUse::goals`] keeps them.
 pub(crate) fn of_bounds(
     pool: Types<'_>,
     bounds: &[(u16, Ty, Ty)],

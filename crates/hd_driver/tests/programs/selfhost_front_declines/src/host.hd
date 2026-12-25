@@ -1,4 +1,0 @@
-# The compiler's side of the stage (crates/hd_resolve/DESIGN.md §4.13).
-@host
-pub trait Compiler:
-    fn ask(&mut self, request: &List[u8]) -> usize

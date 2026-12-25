@@ -11,7 +11,7 @@
 
 use hd_base::{HashMap, HashSet, LocalId, SliceSort as _};
 use hd_diag::Code;
-use hd_resolve::ItemData;
+use hd_iface::ItemData;
 use hd_tir::ir::paths::{PathId, Paths};
 use hd_tir::ir::{Body, NONE, Place, PlaceRoot, Proj, Role, Tag, Word, slots};
 use hd_types::AdtId;

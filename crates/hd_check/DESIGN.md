@@ -5,10 +5,10 @@ these sections of the [compiler design overview](../../docs/compiler/design-over
 
 - [§3 Core Data Structures](../../docs/compiler/data-structures.md#3-core-data-structures):
   IDs, interners, types, arenas, the poison type, diagnostics;
-- [§4.9 Name Resolution](../hd_resolve/DESIGN.md#49-name-resolution) and
-  [§4.10 Unit Interface Construction](../hd_resolve/DESIGN.md#410-unit-interface-construction):
+- [§4.9 Name Resolution](../hd_iface/DESIGN.md#49-name-resolution) and
+  [§4.10 Unit Interface Construction](../hd_iface/DESIGN.md#410-unit-interface-construction):
   what the checker receives;
-- [§4.12 Traits, Impls And Coherence](../hd_resolve/DESIGN.md#412-traits-impls-and-coherence):
+- [§4.12 Traits, Impls And Coherence](../hd_iface/DESIGN.md#412-traits-impls-and-coherence):
   what the checker asks the trait solver;
 - [§4.13 Body Checking](../hd_tir/DESIGN.md#413-body-checking): the
   per-module phases M1, M2 and M3;
@@ -47,7 +47,7 @@ Section 1.6 states the interface between the two.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
-| Resolution (`hd_resolve`, before) | uses, module scope, paths in headers, unit interfaces, impl tables, derived heads, the header checks that need no goal, the overlap check | anything in a body except path lookup through the frozen scope |
+| Resolution (`selfhost/src/resolve`, before) | uses, module scope, paths in headers, unit interfaces, impl tables, derived heads, the header checks that need no goal, the overlap check | anything in a body except path lookup through the frozen scope |
 | **Type checker (`hd_check`, this document)** | name lookup of locals, every expression, statement and pattern in a body; inference variables; coercions; rows used by bodies; suspension checks; exhaustiveness and match decisions; mutability; definite initialization; omitted results and rows; parameter-environment elaboration (`body::add_bound`); normalization of projections; body diagnostics; the header checks that need goals (`hd_check::header`) | trait impl search, impl matching, TIR encoding, instantiation |
 | Trait solver (`hd_types::solver`, beside) | `Implements`, `Instantiations` and the trait part of `Methods`; its memo | inference variables (it reads them, never writes them), diagnostic text |
 | TIR builder (`hd_tir::ir::TirBuilder`, called by the checker) | the instruction encoding, checkpoints, the TIR verifier | types, names, any decision the checker makes |
@@ -907,7 +907,7 @@ Collection never re-derives one.
 | `Identity` | `T` → `T` | none: a least-common-type slot whose value needed no conversion (section 4.3), or a conversion accepted while a type in it was open whose types met where the body settled |
 | `RefToTraitValue` | `&S` → `Tr`, inside the `get` of a trait value reference (`dynref.rs`) | box the reference itself; the vtable reads through it or passes it per slot |
 
-Variance markers are declared, not inferred (`hd_resolve/src/variance.rs`). List and Map take theirs from the language rule, through `KnownItems::language_variance`.
+Variance markers are declared, not inferred (`hd_iface/src/variance.rs`). List and Map take theirs from the language rule, through `KnownItems::language_variance`.
 
 The error conversion of `?` is not a coercion: it is a `Call` of the
 resolved `From` method on the failing path (section 4.4). Literal widths
@@ -1744,9 +1744,9 @@ This document details the trait solver of the new compiler. It implements
 the interface that [crates/hd_check/DESIGN.md (type checking) §1.6](#16-the-trait-solver-interface)
 fixes, and it refines these sections:
 
-- [§4.12 Traits, Impls And Coherence](../hd_resolve/DESIGN.md#412-traits-impls-and-coherence):
+- [§4.12 Traits, Impls And Coherence](../hd_iface/DESIGN.md#412-traits-impls-and-coherence):
   owner-unit impl tables, solving and coherence;
-- [§4.10 Unit Interface Construction](../hd_resolve/DESIGN.md#410-unit-interface-construction):
+- [§4.10 Unit Interface Construction](../hd_iface/DESIGN.md#410-unit-interface-construction):
   what the interface records about traits and impls;
 - [§4.13.11 The Typed IR](../hd_tir/DESIGN.md#41311-the-typed-ir-tir):
   how a choice is recorded;
@@ -1806,10 +1806,10 @@ owning a second solver.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
-| Resolution (`hd_resolve`) | impl heads, bound plans and derived heads in the interface; every header check that needs no solver: orphan, module ownership, targets, unconstrained parameters, sealed traits, per-member `dyn` availability, template placement, associated-type bindings; the overlap check (`Universe::trait_overlaps`) | goals |
+| Resolution (`selfhost/src/resolve`) | impl heads, bound plans and derived heads in the interface; every header check that needs no solver: orphan, module ownership, targets, unconstrained parameters, sealed traits, per-member `dyn` availability, template placement, associated-type bindings; the overlap check (`Universe::trait_overlaps`) | goals |
 | **Trait solver (`hd_types::solver`, this document)** | `Implements`, `Instantiations` and the trait part of `Methods`; canonical goals and the memo; selection for codegen (`select`, `normalize_concrete`); `FailInfo` | inference variables (it reads them, never writes them), diagnostic text, spans |
 | Candidate lookup (`hd_types::lookup`) | owner units, unowned rows, the candidate directory, impl universes | answers |
-| Header checks (`hd_check::header`, the `HeaderCheck(F)` task) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_resolve/DESIGN.md §4.10.1](../hd_resolve/DESIGN.md#4101-header-validation-stages)) | the answers |
+| Header checks (`hd_check::header`, the `HeaderCheck(F)` task) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_iface/DESIGN.md §4.10.1](../hd_iface/DESIGN.md#4101-header-validation-stages)) | the answers |
 | Type checker (`hd_check`) | when to ask, environment elaboration, normalization of projections, applying learned bindings, pending goals, the instantiation choice by trial, every diagnostic | impl search |
 | Coherence (the `Coherence` task) | overlap across the program graph | goals |
 | Codegen collection (`hd_mono`) | instances and vtables | anything but a selection at concrete types (rule TS-6) |
@@ -1887,7 +1887,7 @@ TyData::Assoc { assoc: DefId, trait_: DefId, self_ty: Ty, args: TyList }
 
 - Types reach the solver with aliases expanded. Newtypes stay nominal.
 - Trait argument defaults are filled before the goal is formed
-  (`hd_resolve::fill_trait_args`), so `impl Add for Money` and the goal
+  (`hd_iface::fill_trait_args`), so `impl Add for Money` and the goal
   `Money: Add[Money]` agree
   ([`expr.op.trait.rhs-self`](../../spec/lang/05-expressions.md#r-expr.op.trait.rhs-self)).
   `Self::X` inside a trait keeps its trait arguments implicit; each use
@@ -2010,7 +2010,7 @@ the outer constructor of `Target`, or the outer constructor of one of
 `Args` ([Implementation Modules](../../spec/lang/09-traits.md#implementation-modules)).
 Each unit's interface holds one impl table, and lookup reads the tables
 of the owner units
-([§4.12.1](../hd_resolve/DESIGN.md#4121-owner-module-impl-tables)).
+([§4.12.1](../hd_iface/DESIGN.md#4121-owner-module-impl-tables)).
 `Impls::candidates` finds the owners through an `OwnerMap` (module path
 to unit) and reads the asking module's own table first.
 
@@ -2041,7 +2041,7 @@ its target head key.
 as a section in the interface: nothing persists the directory, and the unit's `api_hash` already covers the
 impl's head, so the `check` key changes when an argument-owned impl is
 added in a unit of the closure
-([crates/hd_resolve/DESIGN.md §4.10](../hd_resolve/DESIGN.md#410-unit-interface-construction)).
+([crates/hd_iface/DESIGN.md §4.10](../hd_iface/DESIGN.md#410-unit-interface-construction)).
 
 **The impl universe.** The directory makes an answer depend on which
 units the asking context sees. Two units may both ask
@@ -2376,7 +2376,7 @@ A projection `<S as Tr[A]>::Name` is the pool's `Assoc` type (section
 4. **A conflict is a header error.** Resolution reports two different
    bound types for one projection as `duplicate-associated-binding`, and
    two bounds declaring one name as `ambiguous-associated-type`
-   (`hd_resolve::assoc`), before any body.
+   (`hd_iface::assoc`), before any body.
 5. The run memo interns the clause list as a chain: each clause with
    the key of the clauses before it. Equal lists get one `EnvKey`. A
    change drops the keys from the changed clause on, so no query reads a
@@ -3059,9 +3059,9 @@ What bounds each case:
 | Spec area | Component |
 | --- | --- |
 | [Supertraits](../../spec/lang/09-traits.md#supertraits), [Supertrait Bindings](../../spec/lang/09-traits.md#supertrait-bindings) | `hd_check::body::add_bound`; `hd_check::header` |
-| [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | `hd_check` normalization; `hd_resolve::assoc` |
+| [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | `hd_check` normalization; `hd_iface::assoc` |
 | [Implementation Targets](../../spec/lang/09-traits.md#implementation-targets), [Implementation Ownership](../../spec/lang/09-traits.md#implementation-ownership) | resolution header checks; `hd_types::lookup` |
-| [Overlap](../../spec/lang/09-traits.md#overlap) | `hd_resolve::Universe::trait_overlaps`; bound plans |
+| [Overlap](../../spec/lang/09-traits.md#overlap) | `hd_iface::Universe::trait_overlaps`; bound plans |
 | [Derived Implementations](../../spec/lang/09-traits.md#derived-implementations), [Templates](../../spec/lang/14-annotations.md#templates), [Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds) | derived heads; `hd_check::derive` |
 | [Method Resolution](../../spec/lang/09-traits.md#method-resolution), [Trait Availability](../../spec/lang/09-traits.md#trait-availability) | `Search::methods`; `hd_check::MethodIndex` |
 | [Instantiations Of One Generic Trait](../../spec/lang/09-traits.md#instantiations-of-one-generic-trait), [Inference Through A Bound](../../spec/lang/04-type-system.md#inference-through-a-bound) | `Search::instantiations`; `hd_check::trial` |

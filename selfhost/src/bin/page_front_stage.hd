@@ -1,0 +1,42 @@
+# The front stage of the playground's compiler (`crates/hd_web`): the one `hd`
+# runs (`front_stage.hd`), with the chain limit of a browser's stack and
+# without the checker. It also does the documentation's jobs of the editor's
+# hover: `doc `, then the job (`pkg.doc.fields`), whose answer is column 1.
+# One module does both, since both need the parser and the page downloads it.
+#
+# A page's Wasm cannot wait inside a call for a job that its caller has yet
+# to make, so the stage suspends for it: the compiler finishes the call and
+# polls the instance, which does the job and suspends for the next. What a
+# job asks is answered in its call, as in `hd`.
+use pkg.doc.entry.answer_entry
+use pkg.doc.fields.{Answer, Fields}
+use pkg.front.new_front
+use pkg.host.{Compiler, Page}
+use pkg.resolve.unit.UnitOut
+use pkg.resolve.world.{Store, UnitIn}
+use pkg.syntax.parser.PAGE_CHAIN_LINKS
+
+pub fn main!() -> void $ Compiler + Page:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    let mut front = new_front(compiler, no_checker)
+    front.driver.chain_limit = PAGE_CHAIN_LINKS
+    while true:
+        job := $.use(Page).next!()
+        if job.is_empty():
+            return
+        if job.len() > 4 && job.slice(0, 4) == "doc ".to_utf8():
+            compiler.bytes(1, &documented(job.slice(4, job.len())))
+        else:
+            front.run(job)
+
+fn documented(job: List[u8]) -> List[u8]:
+    let mut fields = Fields.new(job)
+    let mut out = Answer {}
+    kind := fields.text()
+    if !answer_entry(kind, &mut fields, &mut out):
+        panic("the job asks for `$kind`")
+    out.bytes
+
+# `HD_SELFHOST` cannot name `check` in a page, so no job asks for bodies.
+fn no_checker(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List[u8]:
+    panic("the page's front stage has no checker")

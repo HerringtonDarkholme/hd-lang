@@ -1,5 +1,5 @@
-//! The driver's side of a ported resolve or check stage (#3389, #3384,
-//! `crates/hd_resolve/DESIGN.md` §4.13): the unit it gives, its answers to
+//! The driver's side of the front stage (#3389, #3384,
+//! `crates/hd_iface/DESIGN.md` §4.13): the unit it gives, its answers to
 //! what the stage asks, and the interface entry it takes back.
 //!
 //! A unit crosses as a bundle, the form the equivalence harness writes to
@@ -9,23 +9,19 @@
 //! reads a few of the interfaces its closure holds; rustc's query calls
 //! are such a boundary too. What comes back is the entry the store keeps
 //! per unit (`Run::unit_iface`), so the driver reads it as it reads a
-//! stored one, and a dependent, ported or not, sees the bytes hd wrote.
+//! stored one.
 
 use std::fmt::Write as _;
 
-#[cfg(feature = "rust-resolve")]
-use hd_base::DefId;
 use hd_base::NodeIdx;
 use hd_base::wire::{Reader, Writer};
 use hd_check::ported::{Key, Part, Ported};
+use hd_iface::UnitIface;
+use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
-#[cfg(feature = "rust-resolve")]
-use hd_resolve::BindingKind;
-use hd_resolve::UnitIface;
-use hd_resolve::iface::{ImportIndex, Names};
 use hd_types::wire::Tables;
 
-use hd_stages::{COLUMNS, UnitColumns as Columns};
+use hd_stages::UnitColumns as Columns;
 
 /// What the driver asks the stage for, the first line of its bundle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,14 +29,14 @@ pub enum UnitGoal {
     /// The unit's interface entry ([`UnitEntry`]).
     Entry,
     /// What the unit's uses report, for an interface this run reused
-    /// (`hd_resolve::use_diags`): the last column alone.
+    /// (`use_diags` in `selfhost/src/resolve/resolver.hd`): the last column alone.
     Uses,
     /// The unit's function bodies, for the check stage ([`bodies`]): the
     /// first column alone.
     Bodies,
     /// One module of the unit, the only one the bundle names, as the
     /// checks read it (`Run::lower_module`): five columns, its items, their
-    /// documentation, its facts (`hd_resolve::module_wire`), and what its
+    /// documentation, its facts (`hd_iface::module_wire`), and what its
     /// uses and its `tests:` block report.
     Module,
     /// Which use paths name no root or no module, for a unit the run
@@ -76,15 +72,15 @@ pub struct UnitEntry {
     /// The names of declarations that do not parse, which only an
     /// interface built this run holds (`encode_private_names`).
     pub broken: Vec<u8>,
-    /// What the uses report (`UnitOut::use_diags`), encoded as the
+    /// What the uses report, encoded as the
     /// diagnostics section is.
     pub use_diags: Vec<u8>,
 }
 
 impl UnitEntry {
-    /// The entry of every column but the import index.
+    /// The entry of every column.
     pub fn of(columns: Columns) -> Result<UnitEntry, String> {
-        if let Some(k) = columns[..COLUMNS - 1].iter().position(Option::is_none) {
+        if let Some(k) = columns.iter().position(Option::is_none) {
             return Err(format!("the stage gave no column {}", k + 1));
         }
         let [
@@ -101,7 +97,6 @@ impl UnitEntry {
             transitive,
             broken,
             use_diags,
-            _hints,
         ] = columns.map(Option::unwrap_or_default);
         Ok(UnitEntry {
             reads,
@@ -119,17 +114,10 @@ pub(crate) struct ModLines<'a> {
     pub path: &'a str,
     pub tests: bool,
     pub roots: &'a UseRoots,
-    pub session: Option<Session<'a>>,
+    /// For a REPL input: the modules its session is made of, in the order
+    /// they nest.
+    pub session: Option<&'a [Nested]>,
     pub source: Source<'a>,
-}
-
-/// The session of a REPL input.
-pub(crate) enum Session<'a> {
-    /// Its scope, for a bundle on disk.
-    #[cfg(feature = "rust-resolve")]
-    Bound(&'a Names<'a>, &'a hd_resolve::SessionScope),
-    /// The modules the stage makes it of, in the order they nest.
-    Nest(&'a [Nested]),
 }
 
 /// A module whose top-level names a REPL input sees.
@@ -143,7 +131,6 @@ pub(crate) struct Nested {
 /// A module's text in a bundle.
 pub(crate) enum Source<'a> {
     /// The text itself, for a bundle on disk.
-    #[cfg_attr(not(feature = "rust-resolve"), expect(dead_code))]
     Text(&'a str),
     /// Its key ([`file_key`]): the stage holds its parse, or asks for the
     /// text once (`source PATH`). For a module a query asked about, an
@@ -183,11 +170,8 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
             }
         }
         roots(m.roots, &mut head);
-        match m.session {
-            #[cfg(feature = "rust-resolve")]
-            Some(Session::Bound(names, session)) => session_rows(names, session, &mut head),
-            Some(Session::Nest(outer)) => nest_rows(outer, &mut head),
-            None => {}
+        if let Some(outer) = m.session {
+            nest_rows(outer, &mut head);
         }
     }
     bundle.extend_from_slice(head.as_bytes());
@@ -231,45 +215,6 @@ fn nest_rows(outer: &[Nested], out: &mut String) {
     }
 }
 
-/// The session a REPL input's scope is nested in: `session` and its
-/// modules, then a `bind NAME ORIGIN BY TARGET` row per name, where `BY` is
-/// what declared it (`SessionScope::declared_by`) and the target is
-/// `item MODULE NAME KIND`, `prelude MODULE NAME KIND`, `module PATH`,
-/// `ambiguous` or `poison`. A scope binds only top-level items, so a
-/// module and a name give one.
-#[cfg(feature = "rust-resolve")]
-fn session_rows(names: &Names<'_>, session: &hd_resolve::SessionScope, out: &mut String) {
-    out.push_str("session");
-    for m in &session.modules {
-        let _ = write!(out, " {m}");
-    }
-    out.push('\n');
-    let scope = &session.scope;
-    for ((name, b), origin) in scope.name.iter().zip(&scope.binding).zip(&scope.origin) {
-        let by = session.declared_by.get(name).map_or("-", String::as_str);
-        let _ = write!(out, "bind {} {} {by} ", names.text(*name), *origin as u8);
-        let item = |out: &mut String, word: &str| {
-            let def = DefId::from_raw(b.value);
-            let kind = session
-                .kinds
-                .get(&def)
-                .map_or_else(|| "-".to_owned(), |k| (*k as u8).to_string());
-            let module = names.module_text(names.module_node(def));
-            let _ = writeln!(out, "{word} {module} {} {kind}", names.display_name(def));
-        };
-        match b.kind {
-            BindingKind::Item => item(out, "item"),
-            BindingKind::Prelude => item(out, "prelude"),
-            BindingKind::Module => {
-                let path = scope.modules.get(b.value as usize);
-                let _ = writeln!(out, "module {}", path.map_or("-", String::as_str));
-            }
-            BindingKind::Ambiguous => out.push_str("ambiguous\n"),
-            BindingKind::Poison => out.push_str("poison\n"),
-        }
-    }
-}
-
 /// Std's public exports of `name` and its modules of that name, a row a
 /// line: `home NAME MODULE DECLARED REEXPORT` and `leaf NAME MODULE`.
 pub(crate) fn hint_rows(index: &ImportIndex, name: &str) -> String {
@@ -293,11 +238,10 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
     w.blob(&iface.blob);
     for rows in [&iface.private_names, &iface.loop_names, &iface.broken_names] {
         let rows: Vec<_> = rows.iter().cloned().collect();
-        w.bytes
-            .extend(hd_resolve::encode_private_names(names, &rows));
+        w.bytes.extend(hd_iface::encode_private_names(names, &rows));
     }
     w.bytes
-        .extend(hd_resolve::encode_module_uses(&iface.module_uses));
+        .extend(hd_iface::encode_module_uses(&iface.module_uses));
     w.len_of(modules);
     for m in modules {
         w.str(m);
@@ -336,12 +280,6 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: usize) -> Option<
     Some(out)
 }
 
-/// The columns a job gave, or `None` when it gave none: the stage
-/// declines the job.
-pub(crate) fn given(columns: Columns) -> Option<Columns> {
-    columns.iter().any(Option::is_some).then_some(columns)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,7 +289,7 @@ mod tests {
         let pool = hd_types::InternPool::new();
         let paths = hd_intern::PathTable::new();
         let syms = hd_intern::ShardedInterner::default();
-        let known = hd_resolve::KnownItems::new(&paths);
+        let known = hd_iface::KnownItems::new(&paths);
         let names = Names {
             pool: &pool,
             paths: &paths,
@@ -386,15 +324,12 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_gives_every_column_or_none() {
-        assert!(given(Default::default()).is_none());
-        let mut columns: [Option<Vec<u8>>; COLUMNS] =
-            std::array::from_fn(|k| Some(vec![u8::try_from(k).unwrap()]));
+    fn an_entry_takes_every_column() {
+        let mut columns: Columns = std::array::from_fn(|k| Some(vec![u8::try_from(k).unwrap()]));
         let entry = UnitEntry::of(columns.clone()).unwrap();
         assert_eq!((entry.reads[0], entry.sections[9][0]), (0, 10));
         assert_eq!((entry.broken[0], entry.use_diags[0]), (11, 12));
         columns[4] = None;
-        let columns = given(columns).unwrap();
         assert_eq!(
             UnitEntry::of(columns).unwrap_err(),
             "the stage gave no column 5"

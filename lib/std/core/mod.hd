@@ -10,7 +10,7 @@ use std.meta.{Structure, UnionType, Walker, Source, Variant, Field, Members, Key
 # std.core: the language's core declarations
 # (spec/lang/10-modules.md#core-layer). The compiler supplies the
 # primitives, `List`, `Map`, `Option`, `Result`, the `Any` traits, `panic`
-# and `box` (hd_resolve::seed). The traits below are the ones those
+# and `box` (selfhost/src/resolve/seed.hd). The traits below are the ones those
 # declarations name: `List[T < Copy]` and `Map[K < Eq & Hash, V]`.
 # `std.ops`, `std.cmp` and `std.hash` re-export them. Other dependencies
 # follow the ordinary module import rules.

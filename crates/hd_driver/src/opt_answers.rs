@@ -11,11 +11,11 @@
 use super::own::{Traversal, note_reads, reading};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId};
+use hd_iface::ItemData;
 use hd_intern::PathKind;
 use hd_mono::ProgramEnv;
 use hd_mono::facts::SourceEnv;
 use hd_opt::inline::InlineHint;
-use hd_resolve::ItemData;
 use hd_structure::GeneratedBody;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};

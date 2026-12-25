@@ -1,5 +1,5 @@
 ## Which trait declares an associated type, as
-## `crates/hd_resolve/src/assoc.rs`: a projection and a binding name the
+## `crates/hd_iface/src/assoc.rs`: a projection and a binding name the
 ## declaring trait's item, which a trait may reach through its supertraits
 ## (`trait.assoc.projection`, `trait.binding.name-reach`). Header lowering
 ## and the body checker both read traits through these, each with its own
