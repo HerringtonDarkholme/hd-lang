@@ -42,7 +42,16 @@ fn a_serial_run_reports_every_counter_and_repeats_its_counts() {
     // `disk::SETTLE`) and start from the same cache, however slow the
     // machine. A settled file cannot be made by setting its times back:
     // that moves its change time to now.
-    let save = || std::fs::write(dir.join("src/main.hd"), MAIN).expect("write");
+    let manifest = std::fs::read(dir.join("hd.toml")).expect("manifest");
+    let save = || {
+        std::fs::write(dir.join("src/main.hd"), MAIN).expect("write");
+        std::fs::write(dir.join("hd.toml"), &manifest).expect("write");
+    };
+    assert!(check(&dir, &work).status.success());
+    // A first run that outlasts `disk::SETTLE`, as one that makes the
+    // package stage's image can, keeps the files as settled, and the next
+    // run takes that back: this one, which is not compared.
+    save();
     assert!(check(&dir, &work).status.success());
     save();
     let first = check(&dir, &work);
@@ -287,6 +296,8 @@ fn a_dependency_tests_are_not_listed() {
     let save = || {
         std::fs::write(dir.join("src/main.hd"), MAIN).expect("write");
         std::fs::write(dep.join("src/lib.hd"), lib).expect("write");
+        std::fs::write(dir.join("hd.toml"), manifest).expect("write");
+        std::fs::write(dep.join("hd.toml"), "[package]\nname = \"dep\"\n").expect("write");
     };
     let allocs = || {
         save();
@@ -305,6 +316,9 @@ fn a_dependency_tests_are_not_listed() {
         );
         counter(&std::fs::read_to_string(&work).expect("report"), "allocs")
     };
+    // Not compared: the run after a cold one that outlasts `disk::SETTLE`
+    // takes back what that one kept of the files as settled.
+    allocs();
     let none = allocs();
     for k in 0..300 {
         let test = format!("use dep.dep.{{one}}\n\nfn t{k}() -> i32: one()\n");

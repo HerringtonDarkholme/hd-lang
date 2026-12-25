@@ -8,7 +8,7 @@
   (import "fixture" "impl Slots.at" (func $"impl Slots.at" (param i32 i32) (result i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 27 |     observe(p.items.at(0), later(alias))
@@ -205,7 +205,7 @@
       i32.const 0
       local.set $t0
       local.get $p
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t2
     local.get $alias
@@ -219,7 +219,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "later" (func $later (param i32) (result i32)))
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
@@ -349,7 +349,7 @@
       i32.load $heap
       if
         local.get $p
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t1

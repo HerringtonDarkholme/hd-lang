@@ -12,6 +12,8 @@ use std::time::Duration;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
+use crate::tree_sum::summary_hash;
+
 pub struct Fixture {
     config: Value,
     bytes: Arc<[u8]>,
@@ -279,35 +281,45 @@ impl Fixture {
             return Ok(());
         }
         let source = self.source()?;
-        let (host, version) = source
+        let path = source
             .rsplit_once('@')
-            .ok_or("fixture source has no version")?;
-        let host = hd_project::host_path(host)?;
-        let version = hd_project::Version::parse(version).ok_or("invalid fixture version")?;
-        let into = remotes.join("pin-source");
-        std::fs::create_dir_all(&into).map_err(|e| e.to_string())?;
-        let (found, _) = hd_deps::git::Git::new()
-            .export_tree(
-                &remotes.join(&host.repository),
-                word(&self.config, "tag")?,
-                &host.subdirectory,
-                &into,
-            )
-            .map_err(|e| e.0)?;
-        if !found {
-            return Err("fixture source tree is absent".to_owned());
+            .ok_or("fixture source has no version")?
+            .0;
+        // As `github.com/OWNER/REPO[/DIRECTORY]`.
+        let parts: Vec<&str> = path.splitn(4, '/').collect();
+        let (repository, directory) = match parts.as_slice() {
+            [host, owner, name] => ([*host, owner, name].join("/"), ""),
+            [host, owner, name, directory] => ([*host, owner, name].join("/"), *directory),
+            _ => return Err(format!("fixture source `{path}` names no repository")),
+        };
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .arg("-C")
+                .arg(remotes.join(&repository))
+                .args(args)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !output.status.success() {
+                return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+            }
+            Ok(output.stdout)
+        };
+        let root = format!("{}:{directory}", word(&self.config, "tag")?);
+        let listed = git(&["ls-tree", "-r", "--name-only", "-z", &root])?;
+        let listed = String::from_utf8(listed).map_err(|e| e.to_string())?;
+        let mut files = Vec::new();
+        for path in listed.split_terminator('\0') {
+            let at = format!("{}/{path}", root.trim_end_matches('/')).replace(":/", ":");
+            files.push((path.to_owned(), git(&["show", &at])?));
         }
-        let mut sum = hd_deps::Sum::default();
-        sum.entries.insert(
-            hd_deps::sum::tree_key(&host.path, &version),
-            hd_deps::sum::tree_hash(&into).map_err(|e| e.to_string())?,
+        let manifest = files.iter().find(|(path, _)| path == "hd.toml");
+        let manifest = manifest.ok_or("fixture source tree is absent")?.clone();
+        let text = format!(
+            "{source} {}\n{source}/hd.toml {}\n",
+            summary_hash(&files),
+            summary_hash(&[manifest])
         );
-        sum.entries.insert(
-            hd_deps::sum::manifest_key(&host.path, &version),
-            hd_deps::sum::manifest_hash(&into).map_err(|e| e.to_string())?,
-        );
-        std::fs::write(dir.join("hd.sum"), sum.text()).map_err(|e| e.to_string())?;
-        hd_deps::cache::remove_tree(&into).map_err(|e| e.to_string())
+        std::fs::write(dir.join("hd.sum"), text).map_err(|e| e.to_string())
     }
 
     pub fn base(&self) -> &str {
@@ -399,15 +411,16 @@ impl Fixture {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
                 Err(error) => return Err(error.to_string()),
             };
-            let sum = hd_deps::Sum::parse(&text).map_err(|e| e.message)?;
+            let pins: std::collections::BTreeMap<&str, &str> =
+                text.lines().filter_map(|l| l.split_once(' ')).collect();
             let key = format!("{}/native/{}", self.source()?, self.asset);
             let expected = format!("sha256:{}", self.checksum);
-            if pinned && sum.entries.get(&key) != Some(&expected) {
+            if pinned && pins.get(key.as_str()) != Some(&expected.as_str()) {
                 return Err(format!(
                     "consumer hd.sum omitted original asset pin {key} {expected}"
                 ));
             }
-            if !pinned && sum.entries.contains_key(&key) {
+            if !pinned && pins.contains_key(key.as_str()) {
                 return Err(format!("consumer hd.sum unexpectedly pinned {key}"));
             }
         }

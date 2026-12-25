@@ -40,7 +40,7 @@ type Job = (Vec<u8>, Given);
 
 /// What the instance's thread sends the caller while a job runs.
 enum Event {
-    Ask(String),
+    Ask(Vec<u8>),
     /// The job ended: its columns, or why one of them was refused.
     Done(Result<Given, String>),
 }
@@ -60,19 +60,22 @@ struct FrontCall {
 impl FrontCall {
     /// The answer to `request`. cost: the driver's answer, and two thread
     /// handoffs.
-    fn ask(&mut self, request: &str) -> Result<Vec<u8>, String> {
+    fn ask(&mut self, request: &[u8]) -> Result<Vec<u8>, String> {
         // The caller takes a job's end before it drops the instance, so
         // only an instance with no job finds it gone.
         let gone = || "the compiler stopped answering".to_owned();
-        if request != "next" {
+        if request != b"next" {
             let event = Event::Ask(request.to_owned());
             self.events.send(event).map_err(|_| gone())?;
             return self.answers.recv().map_err(|_| gone());
         }
-        if let Some(given) = self.given.take() {
-            self.events.send(Event::Done(given)).map_err(|_| gone())?;
-        }
-        Ok(self.jobs.recv().map_or_else(
+        let next = hd_base::work::waiting(|| {
+            if let Some(given) = self.given.take() {
+                self.events.send(Event::Done(given)).map_err(|_| gone())?;
+            }
+            Ok::<_, String>(self.jobs.recv())
+        })?;
+        Ok(next.map_or_else(
             |_| Vec::new(),
             |(job, given)| {
                 self.given = Some(Ok(given));
@@ -105,8 +108,7 @@ impl FrontCall {
         let mut reply = Vec::new();
         match op {
             Op::Ask => {
-                let request = std::str::from_utf8(borrowed.slice::<u8>(0).map_err(threw)?)
-                    .map_err(|e| refuse(format!("the stage's request is not UTF-8: {e}")))?;
+                let request = borrowed.slice::<u8>(0).map_err(threw)?;
                 copied(request.len());
                 self.held = self.ask(request).map_err(refuse)?;
                 let mut handles = Handles::default();
@@ -239,7 +241,7 @@ impl Front for Running {
         &mut self,
         job: Vec<u8>,
         given: Given,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Given, String> {
         if let Some(live) = &self.live
             && live.jobs.send((job, given)).is_ok()

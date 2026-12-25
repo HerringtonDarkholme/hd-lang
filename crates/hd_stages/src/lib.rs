@@ -33,11 +33,14 @@ pub enum Program {
     Check,
     /// The optimizer's stage, an instance per thread that cleans bodies.
     Opt,
-    /// The emit stage, an instance per link.
-    Emit,
+    /// The emitter and the linker, an instance per request of a link.
+    Code,
     /// The formatter, an instance per command. No
     /// stage of a build, so `HD_SELFHOST` does not name it.
     Format,
+    /// What `hd` does with `hd.toml`, `hd.sum` and the version cache, an
+    /// instance per command that needs one. No stage of a build either.
+    Packages,
     /// The lexer for texts outside a file's parse, an instance per process
     /// ([`Texts`]). No stage of a build either.
     Lex,
@@ -65,14 +68,33 @@ impl Program {
             Program::Front => "front",
             Program::Check => "check",
             Program::Opt => "opt",
-            Program::Emit => "emit",
+            Program::Code => "code",
             Program::Format => "fmt",
+            Program::Packages => "packages",
             Program::Lex => "lex",
             Program::Lint => "lint",
             Program::Diag => "diag",
             Program::Doc => "doc",
             Program::HostAbi => "host_abi",
             Program::AbiModel => "abi_model",
+        }
+    }
+
+    /// The program's module where every build of `hd` holds it
+    /// (`selfhost/STAGES`).
+    #[must_use]
+    pub fn embedded(self) -> Option<&'static [u8]> {
+        match self {
+            Program::Syntax => Some(SYNTAX),
+            Program::Code => Some(CODE),
+            Program::Format => Some(FMT),
+            Program::Packages => Some(PACKAGES),
+            Program::Lex => Some(LEX),
+            Program::Lint => Some(LINT),
+            Program::Diag => Some(DIAG),
+            Program::Doc => Some(DOC),
+            Program::HostAbi => Some(HOST_ABI),
+            Program::Front | Program::Check | Program::Opt | Program::AbiModel => None,
         }
     }
 }

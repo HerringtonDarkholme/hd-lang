@@ -7,9 +7,10 @@ use std::ffi::OsString;
 
 use std::path::Path;
 
+use hd_deps::grant_problem;
 use hd_diag::Code;
 use hd_host_abi::schema::Contract;
-use hd_project::{Grant, SourceSet as _, grant_problem};
+use hd_project::{Grant, GrantEntry, SourceSet as _};
 use hd_run::{GrantValue, Grants};
 
 use crate::report::{Diag, Edit, Fix};
@@ -104,19 +105,19 @@ pub(crate) fn required(program: &crate::disk::Program, out: &hd_driver::Output) 
     let Ok(text) = std::str::from_utf8(&bytes) else {
         return Vec::new();
     };
-    let manifest = match hd_project::parse_manifest(text) {
-        Ok(m) => m,
+    let manifest = match crate::disk::parse_manifest(text) {
+        Ok(read) => read.manifest,
         Err(error) => {
             return vec![
                 Diag::error(Some(Code::InvalidManifest), &error.message)
-                    .at("hd.toml", error.at.map(|p| p.0 as usize)),
+                    .at("hd.toml", Some(error.line as usize)),
             ];
         }
     };
-    let listed = |table: &[(String, Option<Grant>, u32)], selectors: &[String]| {
+    let listed = |table: &[GrantEntry], selectors: &[String]| {
         table
             .iter()
-            .any(|(key, grant, _)| grant.is_some() && selectors.contains(key))
+            .any(|e| e.grant.is_some() && selectors.contains(&e.key))
     };
     let missing: Vec<_> = out
         .entry_capabilities
@@ -138,7 +139,13 @@ pub(crate) fn required(program: &crate::disk::Program, out: &hd_driver::Output) 
         .map(|need| need.selectors[0].clone())
         .collect();
     let fix = |keys: &[String], development| {
-        hd_project::capability_insertion_for(text, keys, development).map(|(at, text)| Fix {
+        if keys.is_empty() {
+            return None;
+        }
+        // Without an answer the diagnostic has no fix.
+        let (at, text) = hd_deps::capability_insertion(text, keys, development).ok()??;
+        let at = u32::try_from(at).ok()?;
+        Some(Fix {
             message: "list the missing capabilities in hd.toml".to_owned(),
             exact: true,
             edits: vec![Edit {

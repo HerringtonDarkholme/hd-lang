@@ -1071,7 +1071,7 @@ fn grants_json(g: &Grants) -> String {
 /// nothing it compiles can go on, and it is no compiler bug to report.
 pub(crate) fn exit_unusable(why: &str) {
     let _ = crate::fail(why);
-    drop(crate::selfhost::OwnImages);
+    crate::selfhost::finish();
     std::process::exit(crate::HD_FAILURE.into());
 }
 

@@ -145,6 +145,7 @@ const caller: Omit<StageCaller, "source"> = {
     return answer;
   },
   hashSeed: () => randomBytes(8).readBigInt64LE(0),
+  windowsPaths: process.platform === "win32",
 };
 
 const need = (process.argv[2] ?? "0").split(".").map(Number);

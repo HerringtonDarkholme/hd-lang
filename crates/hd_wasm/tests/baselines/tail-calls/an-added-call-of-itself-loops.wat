@@ -26,6 +26,7 @@
         end
       end
     end
+    ;; (no span)
     local.get $t1
     i32.add
   )
@@ -34,8 +35,7 @@
     block (result i64)
       loop (result i64)
         local.get $n
-        i64.const 0
-        i64.eq
+        i64.eqz
         if (result i64)
           i64.const 0
         else
@@ -51,6 +51,7 @@
         end
       end
     end
+    ;; (no span)
     local.get $t0
     i64.add
   )
@@ -59,8 +60,7 @@
     block (result i64)
       loop (result i64)
         local.get $n
-        i64.const 0
-        i64.eq
+        i64.eqz
         if (result i64)
           i64.const 0
         else
@@ -76,6 +76,7 @@
         end
       end
     end
+    ;; (no span)
     local.get $t0
     i64.add
   )
@@ -104,6 +105,7 @@
         end
       end
     end
+    ;; (no span)
     local.get $t0
     i32.add
   )
@@ -171,6 +173,7 @@
         local.get $t0
       end
     end
+    ;; (no span)
     local.get $t1
     i64.add
   )
@@ -198,9 +201,9 @@
         i32.add
         local.set $t0
         br 0
-    ;; 34 |     if n == 0:
       end
     end
+    ;; (no span)
     local.get $t0
     i32.add
   )

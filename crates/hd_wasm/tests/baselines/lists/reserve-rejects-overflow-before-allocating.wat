@@ -120,15 +120,11 @@
       local.get $t3
       i32.store $heap
       local.get $t0
-      i32.const 4
-      i32.add
-      local.set $t0
-      local.get $t0
-      i32.load $heap
+      i32.load $heap offset=4
       local.set $t1
       local.get $t0
       local.get $t2
-      i32.store $heap
+      i32.store $heap offset=4
     end
   )
   (func $reserve (param $items i32) (param $additional i32)

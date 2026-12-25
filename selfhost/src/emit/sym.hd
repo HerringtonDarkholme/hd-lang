@@ -343,8 +343,8 @@ impl Coded for RowAdapter:
         let code: Hash128? = read(i)?
         .Some(RowAdapter { params, results, entries, open, code })
 
-## A value at a host or wire boundary. A handle and a recursive codec are
-## numbered by the module, so a stored unit names neither (tags 11, 13).
+## A value at a host or wire boundary. The module numbers a handle's vtable
+## and a recursive type, so only a link's request names either.
 @derive(Eq, Hash, Debug)
 pub enum LTy:
     Void
@@ -355,7 +355,11 @@ pub enum LTy:
     Str(u8)
     Record(List[LTy])
     Enum(*LEnum)
+    Handle(*LHandle)
     Codec(*LCodec)
+    ## A type that one of its parts reaches again: its number among the
+    ## program's (`Program.named`), and its values.
+    Named(id: u64, vals: List[u8])
     Never(string)
     Object(*LObject)
     Seq(*LSeq)
@@ -381,9 +385,16 @@ impl Coded for LTy:
             .Enum(x) =>
                 o.w.u8(10)
                 x.put(o)
+            .Handle(x) =>
+                o.w.u8(11)
+                x.put(o)
             .Codec(x) =>
                 o.w.u8(12)
                 x.put(o)
+            .Named(id, vals) =>
+                o.w.u8(13)
+                id.put(o)
+                vals.put(o)
             .Never(x) =>
                 o.w.u8(15)
                 x.put(o)
@@ -407,7 +418,9 @@ impl Coded for LTy:
             5 => .Some(.Str(read(i)?))
             9 => .Some(.Record(read(i)?))
             10 => .Some(.Enum(read(i)?))
+            11 => .Some(.Handle(read(i)?))
             12 => .Some(.Codec(read(i)?))
+            13 => .Some(.Named(read(i)?, read(i)?))
             15 => .Some(.Never(read(i)?))
             16 => .Some(.Object(read(i)?))
             17 => .Some(.Seq(read(i)?))
@@ -429,6 +442,31 @@ impl Coded for LEnum:
         let layout: *Flat = read(i)?
         let variants: List[List[LTy]] = read(i)?
         .Some(LEnum { layout, variants })
+
+## A host handle's trait value: a box holding the handle's number, beside the
+## vtable of host calls that take the number first, and `wrap`, the instance
+## of `std.rt.host_provider` that puts it behind a trait value. A package's
+## handle ends at the host when its last count does, through `release`.
+@derive(Eq, Hash, Debug)
+pub struct LHandle:
+    pub ptr: u8
+    pub vtable: u64
+    pub wrap: Hash128
+    pub release: string?
+
+impl Coded for LHandle:
+    fn put(&self, o: &mut Out) -> void:
+        self.ptr.put(o)
+        self.vtable.put(o)
+        self.wrap.put(o)
+        self.release.put(o)
+
+    fn get(i: &mut In) -> LHandle?:
+        let ptr: u8 = read(i)?
+        let vtable: u64 = read(i)?
+        let wrap: Hash128 = read(i)?
+        let release: string? = read(i)?
+        .Some(LHandle { ptr, vtable, wrap, release })
 
 ## A type with a generated codec.
 @derive(Eq, Hash, Debug)
@@ -674,12 +712,14 @@ impl Coded for HostRes:
             2 => .Some(.Buf(read(i)?))
             _ => .None
 
-## The result of a host call that never waits; a handle is not stored.
+## The result of a host call that never waits.
 @derive(Eq, Hash, Debug)
 pub enum CallRes:
     Void
     Scalar(u8)
     Buf(LTy)
+    ## A C provider's: a handle's number as the call's own result.
+    Handle(LHandle)
     Usize
 
 impl Coded for CallRes:
@@ -692,6 +732,9 @@ impl Coded for CallRes:
             .Buf(x) =>
                 o.w.u8(2)
                 x.put(o)
+            .Handle(x) =>
+                o.w.u8(3)
+                x.put(o)
             .Usize => o.w.u8(4)
 
     fn get(i: &mut In) -> CallRes?:
@@ -699,12 +742,12 @@ impl Coded for CallRes:
             0 => .Some(.Void)
             1 => .Some(.Scalar(read(i)?))
             2 => .Some(.Buf(read(i)?))
+            3 => .Some(.Handle(read(i)?))
             4 => .Some(.Usize)
             _ => .None
 
 ## A function the linker writes: the runtime's entries, allocation and
-## counting, vtable slots, scans, host calls and task frames. Each variant
-## is documented where Rust declares it (`rt.rs`, `Helper`).
+## counting, vtable slots, scans, host calls and task frames.
 @derive(Eq, Hash, Debug)
 pub enum Helper:
     MemoryCopy(source: u32, dest: u32)

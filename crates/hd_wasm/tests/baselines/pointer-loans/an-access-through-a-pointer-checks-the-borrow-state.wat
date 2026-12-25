@@ -2,9 +2,9 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
@@ -100,7 +100,7 @@
       local.get $t2
       i32.store $heap
       local.get $t3
-      call $rt:release_ref'1
+      call $rt:release_known
     ;; 32 |     *held = box(User { name: "c", age: +0 })
       i32.const 598 ;; &"c"
       i32.const 1
@@ -134,7 +134,7 @@
       local.get $t2
       i32.store $heap
       local.get $t3
-      call $rt:release_ref'1
+      call $rt:release_known
       local.get $t1
       if
         local.get $t1
@@ -154,9 +154,9 @@
       i32.const 0
       local.set $held
       local.get $t
-      call $rt:release_ref'1
+      call $rt:release_known
       local.get $other
-      call $rt:release_ref'1
+      call $rt:release_known
     end
   )
   (func $plain (param $p i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
@@ -181,12 +181,12 @@
       local.get $t0
       i32.store $heap offset=4
       local.get $t2
-      call $rt:release_ref'2
+      call $rt:release_ref
       local.get $p
-      call $rt:release_ref'1
+      call $rt:release_known
     end
   )
-  (func $write (param $u i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $write (param $u i32) (local $t0 i32) (local $t1 i32)
     ;; 35 |     u.age = +2
     block
       i32.const 2
@@ -204,17 +204,13 @@
         unreachable
       end
       local.get $u
-      i32.const 8
-      i32.add
+      i32.load $heap offset=8
       local.set $t1
-      local.get $t1
-      i32.load $heap
-      local.set $t2
-      local.get $t1
-      local.get $t0
-      i32.store $heap
       local.get $u
-      call $rt:release_ref'1
+      local.get $t0
+      i32.store $heap offset=8
+      local.get $u
+      call $rt:release_known
     end
   )
   (func $mutate (param $u i32) (local $t0 i32) (local $t1 i32)
@@ -243,7 +239,7 @@
       i32.const 0
       local.set $t1
       local.get $u
-      call $rt:release_ref'1
+      call $rt:release_known
     end
   )
   (func $read (param $t i32) (result i32) (local $t0 i32) (local $t1 i32)
@@ -280,7 +276,7 @@
       i32.load $heap offset=8
       local.set $t0
       local.get $t
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -403,7 +399,7 @@
       local.get $t1
       i32.store $heap offset=4
       local.get $t5
-      call $rt:release_ref'2
+      call $rt:release_ref
     ;; 22 |     *held
       local.get $held
       i32.load $heap
@@ -471,14 +467,14 @@
       i32.const 0
       local.set $held
       local.get $t
-      call $rt:release_ref'1
+      call $rt:release_known
       local.get $other
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $t1
     local.get $t4
   )
-  (func $lend_mut (param $t i32) (param $other i32) (local $t3 i32) (local $t6 i32) (local $held i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32)
+  (func $lend_mut (param $t i32) (param $other i32) (local $t3 i32) (local $t5 i32) (local $held i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32)
     ;; 25 |     held := &mut t.lead.age
     block
       local.get $t
@@ -559,15 +555,11 @@
         unreachable
       end
       local.get $other
-      i32.const 8
-      i32.add
+      i32.load $heap offset=8
       local.set $t4
-      local.get $t4
-      i32.load $heap
-      local.set $t5
-      local.get $t4
+      local.get $other
       local.get $t1
-      i32.store $heap
+      i32.store $heap offset=8
     ;; 27 |     *held = +1
       i32.const 1
       local.set $t1
@@ -592,9 +584,9 @@
         i32.const 0
         local.set $t3
       end
-      local.get $t6
+      local.get $t5
       if
-        local.get $t6
+        local.get $t5
         i32.load $heap
         local.set $held
         local.get $held
@@ -603,10 +595,10 @@
         i32.const 2031616
         i32.eq
         if
-          local.get $t6
+          local.get $t5
           call $loan_unshare
         else
-          local.get $t6
+          local.get $t5
           local.get $held
           i32.const 65536
           i32.sub
@@ -617,15 +609,15 @@
         i32.sub
         local.set $t0
         i32.const 0
-        local.set $t6
+        local.set $t5
       end
     ;; 25 |     held := &mut t.lead.age
       i32.const 0
       local.set $held
       local.get $t
-      call $rt:release_ref'1
+      call $rt:release_known
       local.get $other
-      call $rt:release_ref'1
+      call $rt:release_known
     end
   )
   (func $set (param $slot i32) (local $t0 i32) (local $t1 i32)

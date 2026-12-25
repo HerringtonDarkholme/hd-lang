@@ -1,0 +1,137 @@
+## Bodies of one shape and any size, and what the emitter does with them, for
+## `bin/emit_steps.hd`. Each shape is one block of `n` instructions, or one
+## record of `n` words, that the emitter asks about once for each of them.
+use pkg.emit.cost.{Lowered, ONE, Size, Sizes}
+use pkg.emit.decide
+use pkg.emit.drive.{block_on_of, closed_before}
+use pkg.emit.emitter.{Em, em_of_body}
+use pkg.emit.request.{Call, CallKind, Inst, Target}
+use pkg.inline.price.RowCost
+use pkg.tir.body.{Body, Callee, ELABORATED, KIND_FN, Place, READ_MOVE}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, I32, NEVER, STRING, VOID}
+
+# The body that `rows` fills the one block of.
+fn body(rows: fn(&mut TirBuilder) -> void) -> Body:
+    let mut t = builder(0, KIND_FN)
+    block := t.open_block()
+    rows(&mut t)
+    t.body.sub_root[0] = t.close_block(block, NONE, VOID, NONE)
+    t.body.phase = ELABORATED
+    t.body
+
+# `n` moves out of a local, each of which leaves it empty.
+fn moves(n: usize) -> Body:
+    body(fn(t):
+        l := t.local(u32(STRING), NONE, 0, NONE)
+        for _ in 0..n:
+            v := t.get(l, READ_MOVE, u32(STRING), NONE)
+            _ := t.emit(tag.INTRINSIC, tag.I_EMPTY, t.record(&[]), VOID, NONE)
+            at := t.place(&Place { root: .Value(v), proj: [] })
+            _ := t.emit(tag.DROP, at, NONE, VOID, NONE)
+    )
+
+# `n` cold calls, each driven by the `block_on` after it.
+fn drives(n: usize) -> Body:
+    body(fn(t):
+        for _ in 0..n:
+            cold := t.call(&Callee.Item(1, EMPTY_LIST), &[], &.None, VOID, NONE)
+            _ := t.call(&Callee.Item(2, EMPTY_LIST), &[cold], &.None, VOID, NONE)
+    )
+
+# `n` stores of one literal of `16 * n` bytes.
+fn texts(n: usize) -> Body:
+    body(fn(t):
+        l := t.local(u32(STRING), NONE, 0, NONE)
+        text := t.const_str("0123456789abcdef".repeat(n))
+        for _ in 0..n:
+            t.set(l, text, NONE)
+    )
+
+# A switch of `n` cases with gaps.
+fn cases(n: usize) -> Body:
+    body(fn(t):
+        arm := t.close_block(t.open_block(), NONE, VOID, NONE)
+        let mut words = [for k in 0..2 * n => if k % 2 == 0: u32(3 * k + 1) else: arm]
+        words.push(arm)
+        value := t.const_value(u32(I32), 5)
+        _ := t.emit(tag.SWITCH_INT, value, t.record(&words), VOID, NONE)
+    )
+
+# A block that `n` breaks leave.
+fn breaks(n: usize) -> Body:
+    let mut b = body(fn(t):
+        t.body.label_inst.push(NONE)
+        for _ in 0..n:
+            _ := t.emit(tag.BREAK, 0, NONE, NEVER, NONE)
+    )
+    b.label_inst[0] = b.sub_root[0]
+    b
+
+struct Plain: pass
+
+impl Sizes for Plain:
+    fn intrinsic(&self, def: u32) -> string?:
+        .None
+
+    fn size(&self, t: u32) -> Size:
+        ONE
+
+    fn closure_image(&self, t: u32) -> usize:
+        0
+
+# The code of the whole body.
+fn emitted(em: &mut Em) -> Result[usize, string]:
+    .Ok(em.instance(Inst::of_body("main", 0, VOID), .None)?.main.body.len())
+
+# How many cold calls of `em`'s body a `block_on` drives.
+fn driven(em: &mut Em) -> usize:
+    calls := [for i in 0..em.b.len() if em.b.tags[i] == tag.CALL => u32(i)]
+    let mut driven: Map[u32, Target] = {}
+    for k in 0..calls.len() / 2:
+        to := CallKind.Intrinsic("block_on", [])
+        driven[calls[2 * k + 1]] = Target.Call(Call { ret: VOID, lends: 0, kind: to })
+    em.calls = box(driven)
+    let found: usize = 0
+    for k in 0..calls.len() / 2:
+        match block_on_of(em, calls[2 * k]):
+            .Some(on) => found += 1 + closed_before(em, calls[2 * k], on).len()
+            .None => pass
+    found
+
+# Each case of `em`'s one switch, as the work list asks for them.
+fn compared(em: &mut Em, n: usize) -> Result[usize, string]:
+    let .Some(at) = em.b.tags.position(fn(t): *t == tag.SWITCH_INT) else:
+        return .Err("no switch")
+    for k in 0..=n:
+        decide.case(em, u32(at), u32(k))?
+        em.work = []
+    .Ok(em.code.f.body.len())
+
+fn priced(b: &Body) -> usize:
+    costs := Lowered { sizes: Plain {} }
+    let sum: usize = 1
+    for i in 0..b.len():
+        sum += costs.row(b, i, true)
+    sum
+
+## What the emitter wrote or found in the body of `shape` and size `n`; with
+## `on` off, the size of the body alone.
+pub fn run(shape: string, n: usize, on: bool) -> Result[usize, string]:
+    b := match shape:
+        "moves" => moves(n)
+        "drives" => drives(n)
+        "texts" => texts(n)
+        "cases" => cases(n)
+        "breaks" => breaks(n)
+        _ => return .Err("no shape $shape")
+    let mut em = em_of_body(b)
+    if !on:
+        return .Ok(em.b.len())
+    match shape:
+        "drives" => .Ok(driven(&mut em))
+        "cases" => compared(&mut em, n)
+        "breaks" => .Ok(priced(&*em.b))
+        _ => emitted(&mut em)

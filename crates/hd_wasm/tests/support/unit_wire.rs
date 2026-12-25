@@ -131,6 +131,7 @@ fn check<T: Wire + Debug>(value: &T) {
     let mut input = In {
         r: Reader::new(&out.w.bytes),
         tys: &out.tys,
+        linked: false,
     };
     let decoded = T::get(&mut input);
     if out.unstorable {
@@ -149,6 +150,7 @@ fn check<T: Wire + Debug>(value: &T) {
         let mut input = In {
             r: Reader::new(&out.w.bytes[..n]),
             tys: &out.tys,
+            linked: false,
         };
         let decoded = T::get(&mut input);
         assert!(
@@ -633,7 +635,6 @@ impl Sample for SigId {
 }
 pub fn round_trip_records() {
     exact_float_bits();
-    frozen_symbol_base();
     malformed_records();
     emitted_units();
     check(&false);
@@ -1129,8 +1130,6 @@ pub fn round_trip_records() {
     check(&Ins::Descriptor(s(11), s(12)));
     check(&Ins::CallIndirect(s(11), s(12)));
     check(&Ins::VTable(s(11)));
-    check(&Ins::LoadAll);
-    check(&Ins::SpillBase);
     check(&Counted::None);
     check(&Counted::Address {
         index: s(11),
@@ -1232,6 +1231,7 @@ fn malformed<T: Wire>(bytes: &[u8], tys: &[Ty]) {
     let mut input = In {
         r: Reader::new(bytes),
         tys,
+        linked: false,
     };
     assert!(T::get(&mut input).is_none() || !input.r.ok());
 }
@@ -1244,7 +1244,7 @@ fn malformed_records() {
     malformed::<ValType>(&[255], &[]);
     malformed::<Vec<u32>>(&[255, 255, 255, 255], &[]);
 }
-fn fresh_unit() -> Emitted<()> {
+fn fresh_unit() -> Emitted {
     let symbols = Symbols::unit();
     let m = crate::module::Module::default();
     let mut f = m.func(
@@ -1253,12 +1253,11 @@ fn fresh_unit() -> Emitted<()> {
         vec![hd_layout::Val::I32],
     );
     f.symbols = symbols.clone();
-    f.i32(37);
+    f.body.push(Ins::Op(Op::I32Const(37)));
     Emitted {
         symbols,
         unit: Unit::default(),
-        f: Ok(f),
-        cell: None,
+        f,
     }
 }
 fn emitted_units() {
@@ -1268,40 +1267,35 @@ fn emitted_units() {
     unit.unit.shim_queue = vec![(shape, (Ty::STRING, Shim::Retain, Portion::All, true, key))];
     unit.unit.shims.insert((shape, Shim::Retain, true), key);
     unit.unit.edits.push(Edit::StorageName(s(2), s(3), true));
-    let mut defined = fresh_unit().f.unwrap();
+    let mut defined = fresh_unit().f;
     defined.symbols = unit.symbols.clone();
     let target = Sym::Inst(Hash128(73));
     let defined_id = unit.symbols.intern(target.clone());
     unit.unit.defines.push((defined_id, defined));
-    unit.f.as_mut().unwrap().call(target);
-    let _global = unit.symbols.intern_global(Global::HeapTop);
+    unit.f.call(target);
+    unit.symbols.live_mut().globals.push(Global::HeapTop);
     let _signature = unit
         .symbols
         .intern_signature(vec![hd_layout::Val::I32], vec![hd_layout::Val::I64]);
     let (bytes, tys) = encode(&unit).expect("storable unit");
-    let decoded = decode::<()>(&bytes, &tys).expect("unit round trip");
+    let decoded = decode(&bytes, &tys).expect("unit round trip");
     assert_eq!(encode(&decoded), Some((bytes.clone(), tys.clone())));
     assert_eq!(unit.unit.shims, decoded.unit.shims);
     assert_eq!(
-        format!("{:?}", unit.f.as_ref().unwrap().callees),
-        format!("{:?}", decoded.f.as_ref().unwrap().callees)
+        format!("{:?}", unit.f.callees),
+        format!("{:?}", decoded.f.callees)
     );
     for n in 0..bytes.len() {
-        assert!(decode::<()>(&bytes[..n], &tys).is_none());
+        assert!(decode(&bytes[..n], &tys).is_none());
     }
     let mut bad = bytes.clone();
     bad[0] = 255;
-    assert!(decode::<()>(&bad, &tys).is_none());
+    assert!(decode(&bad, &tys).is_none());
     let mut bad = bytes;
     bad.push(1);
-    assert!(decode::<()>(&bad, &tys).is_none());
-    unit.unit.serial = true;
-    assert!(encode(&unit).is_none());
-    unit.unit.serial = false;
-    unit.f = Err(());
-    assert!(encode(&unit).is_none());
+    assert!(decode(&bad, &tys).is_none());
     let mut unit = fresh_unit();
-    unit.f.as_mut().unwrap().body.push(Ins::VTable(17));
+    unit.f.body.push(Ins::VTable(17));
     assert!(encode(&unit).is_none());
     let interface = hd_host_abi::schema::Interface {
         identity: hd_host_abi::schema::Identity {
@@ -1329,22 +1323,6 @@ fn emitted_units() {
     }
 }
 
-fn frozen_symbol_base() {
-    let base = Symbols::default();
-    let sym = Sym::Inst(Hash128(73));
-    let name = base.intern(sym.clone());
-    let global = base.intern_global(Global::HeapTop);
-    let signature = base.intern_signature(vec![hd_layout::Val::I32], vec![hd_layout::Val::F64]);
-    base.freeze();
-    let local = Symbols::local(&base);
-    assert_eq!(local.intern(sym), name);
-    assert_eq!(local.intern_global(Global::HeapTop), global);
-    assert_eq!(
-        local.intern_signature(vec![hd_layout::Val::I32], vec![hd_layout::Val::F64]),
-        signature
-    );
-}
-
 fn exact_float_bits() {
     for bits in [0u32, 0x8000_0000, 0x7fc0_1234, 0x7f80_0000] {
         let mut out = Out::default();
@@ -1353,6 +1331,7 @@ fn exact_float_bits() {
         let mut input = In {
             r: Reader::new(&out.w.bytes),
             tys: &[],
+            linked: false,
         };
         assert_eq!(Ieee32::get(&mut input).unwrap().bits(), bits);
     }
@@ -1368,6 +1347,7 @@ fn exact_float_bits() {
         let mut input = In {
             r: Reader::new(&out.w.bytes),
             tys: &[],
+            linked: false,
         };
         assert_eq!(Ieee64::get(&mut input).unwrap().bits(), bits);
     }

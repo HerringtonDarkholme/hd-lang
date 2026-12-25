@@ -1,0 +1,15 @@
+
+@inline(.Never)
+fn stepNUMBER(all: &mut List[i64]) -> void:
+    let sum: i64 = NUMBER
+    for x in &*all:
+        sum = sum.wrapping_mul(31).wrapping_add(*x)
+    if sum % 7 == NUMBER % 7:
+        all.push(sum)
+    let name = match sum % 5:
+        0 => "zero"
+        1 => "one"
+        2 => "two"
+        _ => "more"
+    if all.len() > name.len() + 9:
+        _ := all.pop()

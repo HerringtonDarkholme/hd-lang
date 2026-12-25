@@ -9,7 +9,9 @@ use std::process::ExitCode;
 
 use crate::{cache_root, disk, fail};
 
-/// The entries of a cache directory that `hd` owns (`cli.clean.cache.owned-entries`).
+/// The entries of a cache directory that `hd` owns
+/// (`cli.clean.cache.owned-entries`). `selfhost` is where earlier versions keep the
+/// images of its stages, which are in `native` now.
 const ENTRIES: &[&str] = &[
     "pkg", "hash", "links", "lock", "obj", "native", "tmp", "doc", "selfhost",
 ];

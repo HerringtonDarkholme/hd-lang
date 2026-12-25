@@ -1,0 +1,7 @@
+use std.meta.inline
+
+pub fn main() -> void $ Console:
+    let mut all: List[i64] = [1, 2, 3]
+    STEPS
+    println("${all.len()} ${all[0usize]}")
+

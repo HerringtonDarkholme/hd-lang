@@ -7,7 +7,7 @@
   (import "fixture" "release_value[Buffers]" (func $"release_value[Buffers]" (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
@@ -197,8 +197,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -233,8 +232,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -269,8 +267,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'3
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -285,7 +282,7 @@
     i32.ge_u
     if
       local.get $t5
-      call $rt:release_ref
+      call $rt:release_known
     end
     ;; 34 |     local := local_field(5)
     i32.const 5
@@ -384,8 +381,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -420,8 +416,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -456,8 +451,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'3
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -473,7 +467,7 @@
     i32.ge_u
     if
       local.get $t4
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 80

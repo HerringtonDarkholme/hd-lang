@@ -44,9 +44,6 @@
         i32.eqz
         if
         else
-          i32.const 1
-          local.get $t4
-          local.get $t3
           local.get $t3
           i64.extend_i32_u
           local.get $t0
@@ -54,6 +51,11 @@
           i64.const 32
           i64.shl
           i64.or
+          local.set $t2
+          i32.const 1
+          local.get $t4
+          local.get $t3
+          local.get $t2
           local.get $t0
           return
         end
@@ -70,9 +72,6 @@
       i32.eqz
       if
       else
-        i32.const 1
-        local.get $t4
-        local.get $t3
         local.get $t3
         i64.extend_i32_u
         local.get $t0
@@ -80,6 +79,11 @@
         i64.const 32
         i64.shl
         i64.or
+        local.set $t2
+        i32.const 1
+        local.get $t4
+        local.get $t3
+        local.get $t2
         local.get $t0
         return
       end
@@ -162,9 +166,7 @@
         i64.gt_u
         if
           local.get $t1
-          i64.const 0
           local.get $t0
-          i64.add
           i64.lt_u
           br_if 1
         end
@@ -273,9 +275,6 @@
         i32.eqz
         if
         else
-          i32.const 1
-          local.get $t4
-          local.get $t3
           local.get $t3
           i64.extend_i32_u
           local.get $t0
@@ -283,6 +282,11 @@
           i64.const 32
           i64.shl
           i64.or
+          local.set $t2
+          i32.const 1
+          local.get $t4
+          local.get $t3
+          local.get $t2
           local.get $t0
           return
         end
@@ -299,9 +303,6 @@
       i32.eqz
       if
       else
-        i32.const 1
-        local.get $t4
-        local.get $t3
         local.get $t3
         i64.extend_i32_u
         local.get $t0
@@ -309,6 +310,11 @@
         i64.const 32
         i64.shl
         i64.or
+        local.set $t2
+        i32.const 1
+        local.get $t4
+        local.get $t3
+        local.get $t2
         local.get $t0
         return
       end
@@ -391,9 +397,7 @@
         i64.gt_u
         if
           local.get $t1
-          i64.const 0
           local.get $t0
-          i64.add
           i64.lt_u
           br_if 1
         end

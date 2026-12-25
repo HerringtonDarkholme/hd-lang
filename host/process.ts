@@ -3,7 +3,12 @@
 // commit or cancel an operation; completion never posts unsolicited replies.
 import { recordGroup } from "./child-groups.ts";
 import type { Readable } from "node:stream";
-import { routedStdio, fileRouteConnection, closeFileRoutes } from "./process-routing.ts";
+import {
+  closeFileRoutes,
+  closeUnrelayed,
+  fileRouteConnection,
+  routedStdio,
+} from "./process-routing.ts";
 import type { RoutedStdio } from "./process-routing.ts";
 import { outputStdio } from "./process-stdio.ts";
 import type { Destination, OutputStdio } from "./process-stdio.ts";
@@ -713,7 +718,14 @@ function beginOwnedProcess(
 // it completes prevents a child start; a completed, unclaimed spawn is owned
 // by the operation's abort until finish transfers it to the guest handle.
 function search(
-  request: { program: string; cwd: string; env: NodeJS.ProcessEnv },
+  request: {
+    program: string;
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    input?: unknown;
+    stdout?: unknown;
+    stderr?: unknown;
+  },
   start: (path: string | null, own: (abort: () => void) => boolean) => Promise<unknown>,
 ): Pending {
   let cancelled = false;
@@ -745,7 +757,8 @@ function search(
       if (!cancelled) {
         state.result = failure(error);
       }
-    });
+    })
+    .finally(() => closeUnrelayed([request.input, request.stdout, request.stderr]));
   return state;
 }
 const absent = (): never => {
@@ -783,7 +796,9 @@ function startRunSearch(request: ProcessStartRequest): { ok: number } {
   // Preserve the existing missing-launcher refusal before any lookup.
   // beginOwnedProcess returns immediately here and starts no child.
   if ((process.platform === "win32" || request.inherit) && !request.launcher) {
-    return register(begin(request));
+    const state = begin(request);
+    closeUnrelayed([request.stdout, request.stderr]);
+    return register(state);
   }
   return register(
     search(request, async (path, own) => {

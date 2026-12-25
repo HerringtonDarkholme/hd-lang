@@ -307,7 +307,6 @@
     i32.const 1
     i32.add
     global.set $forbid
-    i32.const 0
     call $Machine.tape
     global.get $forbid
     i32.const -1
@@ -359,6 +358,7 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 19 |     let mut machine = Machine {}
+    i32.const 0
     local.get $machine.tape.position
     local.get $machine.tape.cells.buffer.ptr
     local.get $machine.tape.cells.buffer.capacity

@@ -9,7 +9,8 @@ export type StdioResource =
   | { tag: "Descriptor"; fd: number }
   // A regular file whose logical cursor is past 0: relayed from `at` with
   // positioned IO, since Node has no public way to move a descriptor's
-  // OS cursor before a child inherits it.
+  // OS cursor before a child inherits it. The process worker closes it, as
+  // its relay can outlive the start of the child (process-routing.ts).
   | { tag: "Positioned"; fd: number; at: number }
   | { tag: "ChildPipe"; pipe: number; stream: "stdin" | "stdout" | "stderr" }
   | { tag: "SpecialFile"; file: number };
@@ -21,6 +22,8 @@ interface Provider {
 }
 export interface ClaimedStdio {
   destinations: (Value | null)[];
+  // Ends the claim once the process worker has the request: closes what a
+  // child inherits, and a special file unless `keepSpecial`.
   dispose: (keepSpecial?: boolean) => void;
 }
 
@@ -51,13 +54,13 @@ export class StdioSources {
     }
     const claimed = new Map<string, StdioResource>();
     let disposed = false;
-    const dispose = (keepSpecial = false): void => {
+    const release = (keepSpecial: boolean, sent: boolean): void => {
       if (disposed) {
         return;
       }
       disposed = true;
       for (const source of claimed.values()) {
-        if (source.tag === "Descriptor" || source.tag === "Positioned") {
+        if (source.tag === "Descriptor" || (source.tag === "Positioned" && !sent)) {
           closeSync(source.fd);
         }
         if (source.tag === "SpecialFile" && !keepSpecial) {
@@ -82,9 +85,9 @@ export class StdioSources {
         }
         return source;
       });
-      return { destinations, dispose };
+      return { destinations, dispose: (keepSpecial = false) => release(keepSpecial, true) };
     } catch (error) {
-      dispose();
+      release(false, false);
       throw error;
     }
   }

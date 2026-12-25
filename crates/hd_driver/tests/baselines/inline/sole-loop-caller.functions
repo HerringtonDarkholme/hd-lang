@@ -28,39 +28,39 @@ std/console/println#0 [i32]
 std/rt.memory/impl[T] Buffer[T].grow#0 [i32]
 std/collections.list/growth_capacity#0
 std/rt.alloc/take#0
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(usize, usize)]]
 std/rt.alloc/release_value#0 [List[List[i32]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[List[i32]]]
 std/rt.alloc/release_value#0 [List[List[(usize, usize)]]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(usize, usize)]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32]]
-rt:memory_copy/0/0
-rt:memory_copy/0/1
-rt:memory_fill/0/0
-rt:entry_init
-rt:entry_poll
-rt:collect_poll
+rt:hd:Console/write_sync
 rt:panic#0
-rt:panic#1
-rt:panic#2
-rt:panic#3
-rt:panic#4
-rt:panic#5
-rt:panic_str
 rt:panic_with
-rt:to_buf
-rt:new
-rt:str
-rt:release_ref#0
-rt:release_drain
-rt:release_ref#1
 rt:release_spilled#0
 rt:release_spilled#1
+rt:panic#1
 rt:release_spilled#2
+rt:release_ref
 rt:release_spilled#3
+rt:str
 rt:fmt_i64
-rt:hd:Console/write_sync
-rt:leb_get
+rt:panic_str
+rt:release_known
+rt:entry_init
+rt:collect_poll
+rt:to_buf
 rt:dec#0
+rt:leb_get
+rt:panic#2
 rt:dec#1
 rt:dec#2
 rt:dec#3
+rt:panic#3
+rt:panic#4
+rt:entry_poll
+rt:release_drain
+rt:new
+rt:panic#5
+rt:memory_fill/0/0
+rt:memory_copy/0/0
+rt:memory_copy/0/1

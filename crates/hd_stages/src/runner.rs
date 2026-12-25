@@ -21,9 +21,9 @@ pub trait StageRunner: Send + Sync {
     /// make a syntax. Each call is a fresh instance.
     fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String>;
 
-    /// The emit stage's answer to a link's `request`, both in the forms
-    /// of `hd_wasm::ported`, or why the stage failed.
-    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String>;
+    /// Starts an instance of the code stage, whose jobs and answers have the
+    /// forms of `selfhost/src/bin/code_stage.hd`.
+    fn code(&self) -> Result<Box<dyn Front>, String>;
 
     /// Starts the front stage for one run of the driver.
     fn front(&self) -> Result<Box<dyn Front>, String>;
@@ -57,7 +57,7 @@ pub trait Front: Send {
         &mut self,
         job: Vec<u8>,
         given: Given,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Given, String>;
 }
 

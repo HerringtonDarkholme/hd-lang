@@ -107,29 +107,6 @@ const send = (kind, bytes) => {
 };
 ";
 
-/// The emit stage gives one column, its answer; another is an error.
-#[test]
-fn the_emit_stage_gives_its_one_column() {
-    for (name, tag, given) in [
-        ("answer", 1, Ok(b"units of link".to_vec())),
-        ("other", 2, Err("a column that is not its answer")),
-    ] {
-        let script = format!(
-            "{FRAMES}read(); const request = read();
-send(1, Buffer.concat([Buffer.from([{tag}, 0, 0, 0, 1]), Buffer.from('units of ' + request)]));
-send(3, Buffer.alloc(0));
-while (read());"
-        );
-        let mut stages = running(name, &script);
-        stages.modules = vec![(Program::Emit, PathBuf::from("none.wasm"))];
-        match (stages.emit(&Arc::from(&b"link"[..])), given) {
-            (Ok(units), Ok(want)) => assert_eq!(units, want),
-            (Err(why), Err(want)) => assert!(why.contains(want), "{why}"),
-            (got, _) => panic!("{got:?}"),
-        }
-    }
-}
-
 /// What a job's stage asks is answered, and its columns are kept.
 #[test]
 fn a_job_is_served_until_the_stage_asks_for_the_next() {
@@ -146,7 +123,7 @@ while (read());";
     let mut stages = running("served", &format!("{FRAMES}{script}"));
     stages.modules = vec![(Program::Front, PathBuf::from("none.wasm"))];
     let mut front = stages.front().unwrap();
-    let mut serve = |request: &str| format!("<{request}>").into_bytes();
+    let mut serve = |request: &[u8]| [b"<", request, b">"].concat();
     let given = front.run(b"job".to_vec(), Given::Unit(Box::default()), &mut serve);
     let Ok(Given::Unit(columns)) = given else {
         panic!("the job's columns");

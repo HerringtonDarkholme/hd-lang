@@ -1,0 +1,527 @@
+## The optimizer over a whole module, one step: [`optimize`] takes a linked
+## module's functions and gives the optimized ones.
+##
+## The passes that read one function run between the steps that read them all,
+## as LLVM's module pass manager nests its function passes: the constants of
+## the inits, then what each parameter holds at every call, then the functions
+## whose calls do nothing. Each whole-program step reads a summary that one
+## walk of a function gives, so the module costs its instructions and its call
+## edges once per step.
+##
+## A module that lowers wide signatures or bulk memory operations does so
+## between [`rules`] and [`finish`]: the first leaves plain calls and
+## signatures, and the second expects the final ones, since a `return_call`
+## must end its function.
+##
+## Nothing here knows a 32-bit heap: each function says which it has.
+use std.mem.replace
+
+use pkg.emit.op
+use pkg.emit.sym.{Global, Sym}
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.bases
+use pkg.wasm_opt.blocks
+use pkg.wasm_opt.coalesce
+use pkg.wasm_opt.constant.VTable
+use pkg.wasm_opt.count_tests.Counts
+use pkg.wasm_opt.counts
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.fill
+use pkg.wasm_opt.inits
+use pkg.wasm_opt.inits.Inits
+use pkg.wasm_opt.ins.{NONE, code, symbol}
+use pkg.wasm_opt.minmax
+use pkg.wasm_opt.parts
+use pkg.wasm_opt.parts.{Crew, Edges, Item, Shared}
+use pkg.wasm_opt.rotate
+use pkg.wasm_opt.static_values
+use pkg.wasm_opt.static_values.Values
+use pkg.wasm_opt.strides
+use pkg.wasm_opt.tables
+use pkg.wasm_opt.tables.Records
+use pkg.wasm_opt.tail
+use pkg.wasm_opt.tail.Results
+use pkg.wasm_opt.verify.Check
+
+## What a build asks of the optimizer.
+pub struct Settings:
+    ## Code outside the module may call any function and write any binding,
+    ## as a session's next input does: nothing is dropped, and no fact rests
+    ## on having seen every caller.
+    pub open: bool = false
+    ## Whether counts take their fast paths in place.
+    pub inline_counts: bool = true
+    ## No object takes part in cycle collection.
+    pub acyclic: bool = false
+    ## A checked build's function that a skipped count calls, or [`NONE`]. Such
+    ## a build audits every count, so none is inline and a release of null stays.
+    pub skipped: u32 = NONE
+    ## Whether `x * 2.0` becomes `x + x`.
+    pub double: bool = true
+
+## A linked module as the optimizer reads it. A function, a global and a
+## signature go by number, as instructions name them.
+pub struct Module:
+    pub names: List[Sym] = []
+    ## The function of each symbol, `.None` for an import, a helper that the
+    ## link has yet to build, and a function that nothing reaches.
+    pub funcs: List[Func?] = []
+    ## The parameter and result classes of each symbol of no function, where
+    ## they are known.
+    pub types: List[(List[u8], List[u8])?] = []
+    pub globals: List[Global] = []
+    pub signatures: List[(List[u8], List[u8])] = []
+    ## The functions that code outside the module calls.
+    pub roots: List[u32] = []
+    pub vtables: List[VTable] = []
+    ## The function objects among them, by number: such a one is reached only
+    ## through a function that names it.
+    pub objects: List[u32] = []
+    pub inits: Inits = Inits {}
+    ## The static data that the optimizer made.
+    pub records: Records = tables.records(0)
+    ## What [`rules`] rests on, for the tools that test it: the bindings it
+    ## read as constants, by global, which parameters of each function hold
+    ## only constants, and how many parameters each function whose call does
+    ## nothing takes.
+    pub folded: List[(u32, Ins)] = []
+    pub fixed: List[List[bool]] = []
+    pub quiet: List[u32?] = []
+    ## The instances of the compiler that may take part of the work, at most
+    ## `workers` of them (`pkg.wasm_opt.parts`).
+    pub crew: (*mut dyn Crew)? = .None
+    pub workers: usize = 1
+    ## The check of every body after each step, in builds that verify.
+    pub check: Check = Check {}
+
+## Checks every body of `m` as `step` left them, in a build that verifies.
+pub fn verify(m: &mut Module, step: &string) -> void:
+    if m.check.on:
+        env := environment(m)
+        m.check.all(step, &m.funcs, &env)
+
+## Optimizes `m`.
+pub fn optimize(m: Module, settings: &Settings) -> Module:
+    let mut m = m
+    rules(&mut m, settings)
+    finish(&mut m)
+    m
+
+## The passes before the link lowers signatures: all of them but [`finish`]'s.
+pub fn rules(m: &mut Module, settings: &Settings) -> void:
+    fold(m, settings)
+    passes(m, settings)
+
+## Reads each binding that an init stores a constant to as that constant, for
+## the whole module. A link does this in every build: the bindings that it
+## folds, `m.folded`, need no store, and an init of nothing else needs no call.
+pub fn fold(m: &mut Module, settings: &Settings) -> void:
+    reach(m, settings)
+    if !settings.open:
+        env := environment(m)
+        is_init := inits.init_symbols(&m.names, &m.inits)
+        init_constants(m, &is_init, settings.skipped != NONE, &env)
+        m.check.all(&"the inits' constants", &m.funcs, &env)
+        reach(m, settings)
+
+## The passes of [`rules`] after [`fold`].
+pub fn passes(m: &mut Module, settings: &Settings) -> void:
+    inline := settings.inline_counts && settings.skipped == NONE
+    shared := Shared {
+        env: environment(m),
+        double: settings.double,
+        inline,
+        kept: Counts {
+            acyclic: settings.acyclic,
+            known_inlined: inline,
+            skipped: settings.skipped,
+        },
+    }
+    is_init := if settings.open:
+        List::filled(m.names.len(), false)
+    else:
+        inits.init_symbols(&m.names, &m.inits)
+    let mut parts = parts.split(
+        items(m, &is_init),
+        shared,
+        &m.check,
+        m.names.len(),
+        m.crew,
+        m.workers,
+    )
+    let mut facts = parts.constants()
+    m.fixed = fixed(m, settings, &mut facts)
+    m.quiet = counts.quiet(&parts.static_counts(&m.fixed))
+    # Without the calls of what does nothing, more may go.
+    reached := reached(m, settings, &parts.counts(&m.quiet))
+    for (k, f) in (
+        parts.rules(&reached, &m.vtables, &mut m.records, &mut m.check)
+            .into_iter()
+            .enumerate()
+    ):
+        if f.is_some():
+            m.funcs[k] = f
+        else if !reached[k]:
+            m.funcs[k] = .None
+    # A folded vtable word leaves its vtable unnamed.
+    reach(m, settings)
+
+# The functions of `m` that have a body, taken out of it.
+fn items(m: &mut Module, is_init: &List[bool]) -> List[Item]:
+    let mut items: List[Item] = []
+    for k in 0..m.funcs.len():
+        match &m.funcs[k]:
+            .Some(f) if f.raw.is_none() => pass
+            _ => continue
+        match replace(&mut m.funcs[k], .None):
+            .Some(f) =>
+                items.push(
+                    Item { at: u32(k), plain: counts.plain(&m.names[k]), init: is_init[k], f },
+                )
+            .None => pass
+    items
+
+## Shares the locals of each function whose emitter has not.
+pub fn share_locals(m: &mut Module) -> void:
+    for f in &mut m.funcs:
+        match f:
+            .Some(f) if f.raw.is_none() && !f.coalesced => coalesce.run(f)
+            _ => pass
+    verify(m, &"shared locals")
+
+## The passes on the module's final signatures.
+pub fn finish(m: &mut Module) -> void:
+    env := environment(m)
+    for f in &mut m.funcs:
+        match f:
+            .Some(f) if f.raw.is_none() =>
+                # All of them but the last blocks are about loops, which few
+                # functions have.
+                loops := f.body.any(fn(i): code(i) == op.LOOP)
+                if loops:
+                    _ := bases.run(f, &env)
+                    m.check.after(&"bases", f, &env)
+                    _ := strides.run(f)
+                    m.check.after(&"strides", f, &env)
+                _ := blocks.last(f, &env)
+                m.check.after(&"the last blocks", f, &env)
+                if !loops:
+                    continue
+                _ := fill.run(f)
+                m.check.after(&"fills", f, &env)
+                _ := rotate.run(f)
+                m.check.after(&"loop rotation", f, &env)
+                _ := minmax.run(f)
+                m.check.after(&"minima and maxima", f, &env)
+            _ => pass
+    jumps(m)
+
+## Makes each call that the program marks as a jump, and that nothing follows,
+## one. A build without the other passes does this too: a program may rest on
+## it to run in bounded stack.
+pub fn jumps(m: &mut Module) -> void:
+    env := environment(m)
+    let mut results = Results { signatures: m.signatures.clone() }
+    for k in 0..m.names.len():
+        results.calls.push(
+            match &m.funcs[k]:
+                .Some(f) => .Some(f.results.clone())
+                .None =>
+                    m.types[k].as_ref().map(fn(t): t._1.clone())
+        )
+    for k in 0..m.funcs.len():
+        match &mut m.funcs[k]:
+            .Some(f) if f.raw.is_none() => _ := tail.run(f, u32(k), &results, &env)
+            _ => pass
+    m.check.jumps = true
+    m.check.all(&"tail calls", &m.funcs, &env)
+
+# What the passes ask about the symbols, signatures and globals of `m`. It
+# names the globals that a pass reads, so it adds the ones `m` does not have.
+fn environment(m: &mut Module) -> Env:
+    let mut env = Env {}
+    for k in 0..m.names.len():
+        env.arity.push(
+            match &m.funcs[k]:
+                .Some(f) => .Some((u32(f.params.len()), u32(f.results.len())))
+                .None =>
+                    m.types[k].as_ref().map(fn(t): (u32(t._0.len()), u32(t._1.len())))
+        )
+    for s in &m.signatures:
+        env.signatures.push((u32(s._0.len()), u32(s._1.len())))
+    for g in 0..m.globals.len():
+        match &m.globals[g]:
+            .Stack => env.stack = u32(g)
+            .StackLimit => env.limit = u32(g)
+            .Tracing => env.tracing = u32(g)
+            .HeapFloor => env.floor = u32(g)
+            _ => pass
+    if env.tracing == NONE:
+        env.tracing = u32(m.globals.len())
+        m.globals.push(.Tracing)
+    if env.floor == NONE:
+        env.floor = u32(m.globals.len())
+        m.globals.push(.HeapFloor)
+    env
+
+# Drops the functions of `m` that nothing reaches from its roots and from the
+# vtables that are no function object.
+#
+# Cost: each function's body and each vtable once.
+fn reach(m: &mut Module, settings: &Settings) -> void:
+    if settings.open:
+        return
+    reached := reached(m, settings, &m.funcs)
+    for k in 0..m.funcs.len():
+        if !reached[k]:
+            m.funcs[k] = .None
+
+# What each function names, by symbol: its body, or a worker's list.
+trait Names:
+    fn name(&self, k: u32, to: &mut Reach) -> void
+
+impl Names for List[Func?]:
+    fn name(&self, k: u32, to: &mut Reach) -> void:
+        let .Some(f) = &self[k] else:
+            return
+        for i in &f.body:
+            match i:
+                .VTable(at) => to.vtable(at)
+                _ =>
+                    match symbol(i):
+                        .Some(callee) => to.symbol(callee)
+                        .None => pass
+
+impl Names for List[Edges?]:
+    fn name(&self, k: u32, to: &mut Reach) -> void:
+        let .Some(edges) = &self[k] else:
+            return
+        for callee in &edges.symbols:
+            to.symbol(*callee)
+        for at in &edges.vtables:
+            to.vtable(*at)
+
+# The functions and the vtables that a walk has reached, and the functions that
+# it has yet to go on from.
+struct Reach:
+    seen: List[bool]
+    vtables: List[bool]
+    work: List[u32] = []
+    reached: List[u64] = []
+
+impl Reach:
+    fn symbol(&mut self, k: u32) -> void:
+        if !self.seen[k]:
+            self.seen[k] = true
+            self.work.push(k)
+
+    fn vtable(&mut self, k: u64) -> void:
+        if !self.vtables[k]:
+            self.vtables[k] = true
+            self.reached.push(k)
+
+# Which functions something reaches, where each names what `names` says; every
+# one in an open module.
+fn reached[N < Names](m: &Module, settings: &Settings, names: &N) -> List[bool]:
+    let mut to = Reach {
+        seen: List::filled(m.funcs.len(), settings.open),
+        vtables: List::filled(m.vtables.len(), false),
+    }
+    if settings.open:
+        return to.seen
+    let mut objects: List[bool] = List::filled(m.vtables.len(), false)
+    for k in &m.objects:
+        objects[*k] = true
+    for k in 0..m.vtables.len():
+        if !objects[k]:
+            to.vtable(u64(k))
+    for k in &m.roots:
+        to.symbol(*k)
+    while true:
+        while true:
+            let .Some(k) = to.reached.pop() else:
+                break
+            for callee in &m.vtables[k].slots:
+                to.symbol(*callee)
+            for callee in &m.vtables[k].drives:
+                to.symbol(*callee)
+        let .Some(k) = to.work.pop() else:
+            break
+        names.name(k, &mut to)
+    to.seen
+
+# Folds what the inits store. An init's release of its binding's old value
+# reads the constant the fold just gave it, so a release of null may go, and
+# that or the fold itself may leave a helper that wrote another binding
+# unreached: then the fold runs once more.
+fn init_constants(m: &mut Module, is_init: &List[bool], checked: bool, env: &Env) -> void:
+    m.folded = inits.constants(&mut m.funcs, &m.names, &m.globals, &m.inits.starts, is_init, env)
+    let again = !m.folded.is_empty()
+    if !checked:
+        for k in 0..m.funcs.len():
+            match &mut m.funcs[k]:
+                .Some(f) if is_init[k] => again = inits.null_releases(f) || again
+                _ => pass
+    if again:
+        reach(m, &Settings {})
+        more := inits.constants(&mut m.funcs, &m.names, &m.globals, &m.inits.starts, is_init, env)
+        m.folded.extend(more)
+
+# Which parameters of each function hold only constants. A root, a function in
+# a vtable, and a suspended body, which resumes with what its frame holds, have
+# callers that no body shows.
+fn fixed(m: &Module, settings: &Settings, facts: &mut List[Values?]) -> List[List[bool]]:
+    let mut open: List[u32] = m.roots.clone()
+    for v in &m.vtables:
+        open.extend(v.slots.clone())
+        open.extend(v.drives.clone())
+    for k in 0..m.funcs.len():
+        match &m.names[k]:
+            .Part(_, .Body) => open.push(u32(k))
+            _ =>
+                if settings.open:
+                    open.push(u32(k))
+    static_values.solve(facts, &open)
+
+tests:
+    use pkg.hash.xxh3.Hash128
+    use pkg.types.wire.reader
+    use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.parts.{Worker, new_worker}
+
+    # A module whose function `k` is the instance `k` with body `bodies[k]`.
+    fn made(bodies: List[(usize, usize, string)], roots: List[u32]) -> Module:
+        let mut m = Module { roots, globals: [.Stack, .StackLimit, .Tracing] }
+        for (params, locals_, body) in &bodies:
+            m.names.push(.Inst(Hash128 { lo: u64(m.names.len()), hi: 0 }))
+            m.funcs.push(.Some(case(params, locals_, body)))
+            m.types.push(.None)
+        m
+
+    fn texts(m: &Module) -> List[string]:
+        [for f in &m.funcs => f.as_ref().map(fn(f): text(f)).unwrap_or("gone")]
+
+    it("an init's constant reaches its readers, and what is left of the init goes"):
+        let mut m = made(
+            [
+                (0, 0, "call 1; global.get 3; I32Eqz; If; call 2; End"),
+                (0, 0, "i32 7; global.set 3"),
+                (0, 0, "Unreachable"),
+            ],
+            [0],
+        )
+        m.globals.push(.Storage(Hash128 { lo: 1, hi: 0 }, 0, 0))
+        m.inits.keys.push(Hash128 { lo: 1, hi: 0 })
+        assert_equal(texts(&optimize(m, &Settings {})), ["", "gone", "gone"])
+
+    # A crew inside this program.
+    struct Here:
+        workers: List[Worker]
+
+    impl Crew for Here:
+        fn run(&mut self, jobs: List[u8]) -> List[u8]:
+            let mut r = reader(jobs)
+            let mut answers: List[u8] = []
+            for k in 0..r.count():
+                answers.extend(self.workers[k].run(r.blob()))
+            answers
+
+    # `n` functions that the root calls, which give the passes a table to make,
+    # a count of a constant and a call of what does nothing.
+    fn program(n: usize) -> Module:
+        let bodies: List[string] = [
+            "get 0; I32Eqz; If result 0; i32 5; Else; get 0; i32 1; I32Eq; If result 0; i32 6; Else; i32 7; End; End; global.set 0",
+            "get 0; retain 2; get 0; call 2",
+            "get 0; Drop",
+            "get 0; call 6; i32 1; i32 2; I32Add; global.set 0",
+        ]
+        let mut all: List[(usize, usize, string)] = [
+            (0, 0, [for k in 1..n => "i32 ${k % 9}; call $k"].join("; ")),
+            (1, 0, ""),
+            (1, 0, "get 0; Drop; Unreachable"),
+        ]
+        for k in 3..n:
+            all.push((1, 3, bodies[k % 4]))
+        let mut m = made(all, [0])
+        for k in 0..n:
+            match &mut m.funcs[k]:
+                .Some(f) =>
+                    f.inlined = [(0, 1, 2)]
+                    f.frame_paths = ["path $k"]
+                .None => pass
+            # A shim's call may go when it does nothing.
+            if k % 4 == 2 && k > 2:
+                m.names[k] = .Shim(Hash128 { lo: u64(k), hi: 0 }, false, 1, false)
+        m
+
+    it("a crew of any size gives the module that one instance does"):
+        alone := optimize(program(2000), &Settings {})
+        assert(!alone.records.made.is_empty())
+        assert_equal(texts(&alone)[7usize], "i32 3; global.set 0")
+        for size in [1usize, 2, 3]:
+            let mut m = program(2000)
+            m.crew = .Some(box(Here { workers: [for _ in 0..size => new_worker()] }))
+            m.workers = size
+            out := optimize(m, &Settings {})
+            assert(texts(&out) == texts(&alone))
+            assert(out.records.made == alone.records.made)
+            assert(out.fixed == alone.fixed)
+            assert(out.quiet == alone.quiet)
+            for k in 0..2000:
+                match &out.funcs[k]:
+                    .Some(f) =>
+                        assert(f.inlined == [(0, 1, 2)])
+                        assert(f.frame_paths == ["path $k"])
+                    .None => pass
+
+    it("an open module keeps every function and every write"):
+        let mut m = made(
+            [(0, 0, "call 1"), (0, 0, "i32 7; global.set 3"), (0, 0, "i32 1; Drop")],
+            [0],
+        )
+        m.globals.push(.Storage(Hash128 { lo: 1, hi: 0 }, 0, 0))
+        m.inits.keys.push(Hash128 { lo: 1, hi: 0 })
+        assert_equal(
+            texts(&optimize(m, &Settings { open: true })),
+            ["call 1", "i32 7; global.set 3", ""],
+        )
+
+    it("a count of a parameter that every call gives a constant goes"):
+        let mut m = made(
+            [
+                (0, 0, "i32 0; call 1; static 1 0; call 1"),
+                (1, 0, "get 0; retain 2; get 0; call 2"),
+                (1, 0, "get 0; Drop; Unreachable"),
+            ],
+            [0],
+        )
+        out := optimize(m, &Settings {})
+        assert_equal(texts(&out)[1usize], "get 0; call 2")
+        assert(out.fixed[1usize] == [true])
+
+    it("a function in a vtable may be called with anything"):
+        let mut m = made(
+            [
+                (0, 0, "i32 0; call 1; vtable 0; global.set 0"),
+                (1, 0, "get 0; retain 2; get 0; call 2"),
+                (1, 0, "get 0; Drop; Unreachable"),
+            ],
+            [0],
+        )
+        m.vtables = [VTable { slots: [1] }]
+        out := optimize(m, &Settings {})
+        assert(texts(&out)[1usize].contains("I32Store"))
+        assert(out.fixed[1usize] == [false])
+
+    it("a function object is reached only through a function that names it"):
+        folds := (0, 0, "vtable 1; I32Load 0 2 0; call 1")
+        let mut m = made([folds, (1, 0, "get 0; global.set 0"), (0, 0, ""), (0, 0, "")], [0])
+        m.vtables = [VTable { slots: [2] }, VTable { slots: [3] }]
+        m.objects = [0, 1]
+        out := optimize(m, &Settings {})
+        # The load folds to the slot, which still names function 3.
+        assert_equal(texts(&out), ["slot 3; call 1", "get 0; global.set 0", "gone", ""])
+
+    it("a global that a pass names joins the module"):
+        out := optimize(made([(1, 0, "get 0; release.any 0")], [0]), &Settings {})
+        assert(out.globals.contains(&Global.HeapFloor))

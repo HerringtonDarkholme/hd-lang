@@ -1,0 +1,560 @@
+## The rules a manifest breaks on its own ([Dependency Requirements],
+## [Host Paths], [Versions] and [Toolchain Version] of
+## `spec/lang/10-modules.md`, `cli.dep.invalid` and `cli.manifest.*` of
+## `spec/cli.md`).
+use pkg.project.manifest.{
+    Grant,
+    GrantEntry,
+    HostDeclarations,
+    Manifest,
+    Requirement,
+    parse_manifest,
+}
+use pkg.project.names.is_source_ident
+use pkg.project.version.{Version, host_path}
+use pkg.syntax.lexer.lex
+use pkg.syntax.token.IDENT
+use std.encoding.Serialize
+
+## A rule a manifest breaks: its diagnostic's code, the 1-based line it is
+## at, and the message. Every one is an error.
+@derive(Serialize, Eq, Debug)
+pub struct Problem:
+    pub code: string
+    pub line: u32
+    pub message: string
+
+## The host capability traits a grant may name, and whether each takes
+## scope entries (`cli.cap.table.keys.with-package-host`).
+let CAPABILITY_KEYS: List[(string, bool)] = [
+    ("Console", false),
+    ("ConsoleInput", false),
+    ("Args", false),
+    ("Env", true),
+    ("Clock", false),
+    ("Random", false),
+    ("FsRead", true),
+    ("FsWrite", true),
+    ("Process", true),
+    ("Http", true),
+    ("HttpServer", true),
+    ("Net", true),
+    ("Sys", true),
+    ("Signals", false),
+    ("Workers", false),
+]
+
+## Why a grant for `key` breaks `cli.cap.table.keys.with-package-host` or
+## `cli.cap.value.unscoped`, or `.None`.
+pub fn grant_problem(key: string, grant: &Grant) -> string?:
+    scopes := match grant:
+        .Scopes(_) => true
+        _ => false
+    if is_capability_selector(key):
+        if !scopes:
+            return .None
+        return .Some("`$key` is a package capability; its grant is `true` or `false`, not a list")
+    let .Some(known) = CAPABILITY_KEYS.find(fn(k): k._0 == key) else:
+        names := CAPABILITY_KEYS.map(fn(k): k._0).join(", ")
+        return .Some("`$key` is no host capability trait; a grant names one of $names")
+    if known._1 || !scopes:
+        return .None
+    .Some("`$key` has no scope entries, so its grant is `true` or `false`, not a list")
+
+## Whether `key` is a root source path to a package's capability, as
+## `pkg.ui.Ui` or `dep.sdk.server.HttpServer`.
+pub fn is_capability_selector(key: string) -> bool:
+    let parts: List[string] = key.split(".").collect()
+    least := match parts[0]:
+        "pkg" => 2
+        "dep" => 3
+        _ => return false
+    parts.len() >= least && parts.all(fn(p): is_source_ident(*p))
+
+## Why `key` cannot be a dependency key, or `.None` (`module.dep.key-name`):
+## source writes it as `dep.NAME`, so `NAME` is one identifier and no
+## keyword, and a bare TOML key has only letters, digits, `_` and `-`.
+pub fn key_problem(key: string) -> string?:
+    if key.contains("."):
+        return .Some(
+            "the dependency key `$key` contains `.`; a dot separates modules, so rename the key",
+        )
+    name := key.replace("-", "_")
+    if key.is_ascii() && one_identifier(name):
+        return .None
+    .Some(
+        "the dependency key `$key` is not a name source can write as `dep.$name`; use letters, digits, `_` and `-`, starting with a letter",
+    )
+
+fn one_identifier(name: string) -> bool:
+    lexed := lex(name.to_utf8())
+    identifier := lexed.diagnostics.is_empty() && lexed.tokens.kind.first() == .Some(IDENT)
+    identifier && usize(lexed.tokens.end[0]) == name.len()
+
+## Why a version in a requirement is malformed, or `.None`.
+fn version_problem(text: string) -> string?:
+    if Version::parse(text).is_some():
+        return .None
+    bare := text.strip_prefix("v").unwrap_or("")
+    if Version::parse(bare).is_some():
+        return .Some("the version `$text` has a leading `v`; write `$bare`")
+    .Some("`$text` is not a version: write MAJOR.MINOR.PATCH, as `2.1.0`")
+
+## Why one requirement breaks `module.dep.requirement-form` or
+## `module.path-dep.form`, or `.None`.
+fn form_problem(r: &Requirement) -> string?:
+    if r.table:
+        if r.path.is_none():
+            return .Some(
+                "the requirement `${r.key}` is a table without `path`; write `PATH@VERSION` or `{ path = \"DIR\" }`",
+            )
+        return version_problem(r.version?)
+    let .Some((path, version)) = r.text.rsplit_once("@") else:
+        return .Some(
+            "`${r.text}` has no version: write PATH@VERSION, as `github.com/acme/json@2.1.0`",
+        )
+    match host_path(path):
+        .Err(why) => .Some(why)
+        .Ok(_) => version_problem(version)
+
+## What one package is to `module.dep.one-key-per-line`: a host path and
+## compatibility line, or a local directory.
+fn identity(r: &Requirement) -> string?:
+    match r.path:
+        .Some(path) =>
+            dir := path.trim_end_matches("/")
+            .Some("path ${dir.strip_prefix("./").unwrap_or(dir)}")
+        .None =>
+            let (path, version) = r.host()?
+            .Some("$path@${version.line()}")
+
+## Why a manifest may not name its package `std` (`cli.name.std`).
+pub let STD_NAME: string = "no package is named `std`, the standard library's name; rename the package"
+
+## A reserved or dotted package name, at its `name` key
+## (`cli.name.std.manifest`, `cli.name.dot.manifest`). Package roots must
+## not overlap the module path separator or the standard library.
+pub fn package_name_problem(m: &Manifest) -> Problem?:
+    if m.name == "std":
+        return .Some(invalid(m.name_line, STD_NAME))
+    if !m.name.contains("."):
+        return .None
+    .Some(
+        invalid(
+            m.name_line,
+            "the package name `${m.name}` contains `.`; a dot separates modules, so rename the package",
+        ),
+    )
+
+fn invalid(line: u32, message: string) -> Problem:
+    Problem { code: "invalid-manifest", line, message }
+
+## The rules a manifest alone breaks, in line order: each requirement's
+## form, key-name collisions and keys that share a package
+## (`cli.dep.invalid`), a minimum toolchain above `toolchain`
+## (`module.toolchain.graph-minimum`), each host entry and grant
+## (`cli.host.*`, `cli.cap.*`), the build target and source root, a
+## reserved or dotted package name, executables without a name or module,
+## the documentation keys, and each unknown table or key
+## (`cli.manifest.unknown-key.error`).
+##
+## Cost: one map lookup per requirement and per C library.
+pub fn problems(m: &Manifest, toolchain: string) -> List[Problem]:
+    let mut out: List[Problem] = []
+    requirement_problems(m, &mut out)
+    toolchain_problem(m, toolchain, &mut out)
+    match &m.host:
+        .Some(host) => host_problems(host, &mut out)
+        .None => ()
+    for entry in &m.capabilities:
+        grant_entry_problem(entry, &mut out)
+    for entry in &m.dev_capabilities:
+        grant_entry_problem(entry, &mut out)
+    # `cli.target.manifest.invalid`.
+    match m.build_target:
+        .Some(target) if target.value != .Some("wasm32") && target.value != .Some("wasm64") =>
+            out.push(
+                invalid(target.line, "`[build] target` is the string \"wasm32\" or \"wasm64\""),
+            )
+        _ => ()
+    source_root_problem(m, &mut out)
+    out.extend(package_name_problem(m))
+    for e in &m.executables:
+        if e.name.is_none() || e.module.is_none():
+            out.push(
+                invalid(
+                    e.line,
+                    "an `[[executable]]` table has a string `name` and a string `module`",
+                ),
+            )
+    doc_problems(m, &mut out)
+    for u in &m.unknown:
+        out.push(
+            Problem {
+                code: "unknown-manifest-key",
+                line: u.line,
+                message: "`${u.path}` has no meaning in `hd.toml`; remove it",
+            },
+        )
+    out.sort_by_key(fn(p): p.line)
+    out
+
+fn requirement_problems(m: &Manifest, out: &mut List[Problem]) -> void:
+    let mut names: Map[string, string] = {}
+    let mut packages: Map[string, string] = {}
+    for list in [&m.dependencies, &m.dev_dependencies]:
+        for r in list:
+            match requirement_problem(r, &mut names, &mut packages):
+                .Some(message) =>
+                    out.push(Problem { code: "invalid-requirement", line: r.line, message })
+                .None => ()
+
+fn requirement_problem(
+    r: &Requirement,
+    names: &mut Map[string, string],
+    packages: &mut Map[string, string],
+) -> string?:
+    form := key_problem(r.key).or_else(fn(): form_problem(r))
+    if form.is_some():
+        return form
+    match names.insert(r.name(), r.key):
+        .Some(other) =>
+            return .Some("the keys `$other` and `${r.key}` both name `dep.${r.name()}`; rename one")
+        .None => ()
+    other := packages.insert(identity(r)?, r.key)?
+    .Some("the keys `$other` and `${r.key}` name one package and compatibility line; keep one key")
+
+fn toolchain_problem(m: &Manifest, toolchain: string, out: &mut List[Problem]) -> void:
+    let .Some(hd) = m.hd else:
+        return
+    text := hd.value.unwrap_or("")
+    let .Some(least) = Version::parse(text) else:
+        return
+    let .Some(have) = Version::parse(toolchain) else:
+        return
+    if least > have:
+        out.push(
+            Problem {
+                code: "toolchain-too-old",
+                line: hd.line,
+                message: "this package needs toolchain $text or newer, and this `hd` is $toolchain",
+            },
+        )
+
+fn host_problems(host: &HostDeclarations, out: &mut List[Problem]) -> void:
+    let .Some(providers) = &host.providers else:
+        out.push(
+            invalid(
+                host.line,
+                "`[host]` must map package-relative trait paths to provider file paths",
+            ),
+        )
+        return
+    # `cli.host.c.entry-unique`: each library's entry symbol `NAME_TRAIT`
+    # names one trait.
+    let mut entries: Map[(string, string), string] = {}
+    for p in providers:
+        path := p.trait_path
+        # A raw identifier has its canonical spelling here.
+        if !path.split(".").all(fn(part): is_source_ident(*part)):
+            out.push(
+                invalid(
+                    p.line,
+                    "host trait `$path` is not a package-relative trait path; write a path such as `server.HttpServer`",
+                ),
+            )
+        match p.malformed:
+            .Some(why) =>
+                out.push(invalid(p.line, why))
+                continue
+            .None => ()
+        # The string form always names a file; a table may name a C
+        # library alone.
+        if (p.c.is_none() || p.path.is_some()) && !provider_file(p.path.unwrap_or("")):
+            out.push(
+                invalid(
+                    p.line,
+                    "provider for host trait `$path` must be a nonempty package-relative file path, such as \"providers/http.mjs\"",
+                ),
+            )
+        let .Some(library) = p.c else:
+            continue
+        # The entry symbol is `NAME_TRAIT` (`cli.host.c.entry`).
+        name := path.rsplit(".").next().unwrap_or(path)
+        if !c_identifier(library):
+            out.push(
+                invalid(
+                    p.line,
+                    "C library `$library` for host trait `$path` must be a C identifier, such as \"hd_sqlite\": the library exports `${library}_$name`",
+                ),
+            )
+        match entries.insert((library, name), path):
+            .Some(first) =>
+                out.push(
+                    invalid(
+                        p.line,
+                        "host traits `$first` and `$path` would both export the entry symbol `${library}_$name` from library `$library`; rename one, or give it another library",
+                    ),
+                )
+            .None => ()
+
+## Whether `file` is a path below the package: none that starts at a root
+## or a drive.
+fn provider_file(file: string) -> bool:
+    rooted := file.starts_with("/") || file.starts_with("\\") || file.get(1, 2) == .Some(":")
+    file != "" && !file.contains("\0") && !rooted
+
+## Whether `name` is a C identifier: an ASCII letter or `_`, then ASCII
+## letters, digits or `_` (`cli.host.c.name`).
+fn c_identifier(name: string) -> bool:
+    word := name.chars().all(fn(c): c.is_ascii_alphanumeric() || *c == '_')
+    word && name != "" && !name.slice(0, 1).chars().all(fn(c): c.is_ascii_digit())
+
+fn grant_entry_problem(entry: &GrantEntry, out: &mut List[Problem]) -> void:
+    why := match &entry.grant:
+        .Some(grant) => grant_problem(entry.key, grant)
+        .None => .Some("the grant of `${entry.key}` is `true`, `false`, or a list of scope entries")
+    match why:
+        .Some(message) => out.push(invalid(entry.line, message))
+        .None => ()
+
+fn source_root_problem(m: &Manifest, out: &mut List[Problem]) -> void:
+    let .Some(found) = m.source_root else:
+        return
+    root := found.value.unwrap_or("")
+    plain := root.split("/").all(fn(part): part != "" && part != "." && part != "..")
+    if !plain || root == "tests" || root == "tasks" || root == "build":
+        out.push(
+            invalid(
+                found.line,
+                "`[source] root = \"$root\"` is no source root: it is a directory below the package directory, other than `tests`, `tasks` and `build`",
+            ),
+        )
+
+## What the documentation keys break: a `[package] repository` that is no
+## host path, and a `[[doc.link]]` without a string `name` and an `http`
+## or `https` `url` (`cli.manifest.repository`, `cli.manifest.doc-link`).
+fn doc_problems(m: &Manifest, out: &mut List[Problem]) -> void:
+    match m.repository:
+        .Some(repository) =>
+            why := match repository.value:
+                .Some(path) => host_path(path).err()
+                .None => .Some("it is a string")
+            match why:
+                .Some(why) =>
+                    out.push(
+                        invalid(
+                            repository.line,
+                            "`[package] repository` is the package's host path, as \"github.com/acme/tools\": $why",
+                        ),
+                    )
+                .None => ()
+        .None => ()
+    for link in &m.doc_links:
+        url := link.url.unwrap_or("")
+        if link.name.is_none() || !(url.starts_with("https://") || url.starts_with("http://")):
+            out.push(
+                invalid(
+                    link.line,
+                    "a `[[doc.link]]` table has a string `name` and a `url` that starts with `https://` or `http://`",
+                ),
+            )
+
+fn all_problems(text: string) -> List[Problem]:
+    match parse_manifest(text):
+        .Ok(m) => problems(&m, "0.1.0")
+        .Err(e) => panic("${e.line}:${e.column}: ${e.message}")
+
+fn found(text: string) -> List[string]:
+    all_problems(text).map(fn(p): "${p.code} ${p.line}")
+
+fn messages(text: string) -> List[string]:
+    all_problems(text).map(fn(p): p.message)
+
+tests:
+    use std.testing.it_each
+
+    it("each problem has a code and a line"):
+        assert_equal(
+            found(
+                "[package]\nname = \"app\"\nhd = \"9.0.0\"\n\n[dependencies]\njson = \"github.com/acme@2.1.0\"\nmy-money = { path = \"a\" }\nmy_money = { path = \"b\" }\nm1 = { path = \"m\", version = \"0.4.0\" }\nm2 = { path = \"m/\", version = \"0.4.2\" }\n",
+            ),
+            [
+                "toolchain-too-old 3",
+                "invalid-requirement 6",
+                "invalid-requirement 8",
+                "invalid-requirement 10",
+            ],
+        )
+
+    it("two compatibility lines of one package take two keys"):
+        assert_equal(
+            found(
+                "[package]\nname = \"app\"\n[dependencies]\njson = \"github.com/acme/json@2.1.0\"\njson_v1 = \"github.com/acme/json@1.9.0\"\nbilling = \"git.example.com/shop/billing.git@0.4.2\"\n",
+            ),
+            [],
+        )
+        assert_equal(
+            messages(
+                "[dependencies]\na = \"github.com/a/b@2.1.0\"\nb = \"github.com/a/b@2.0.0\"\n",
+            ),
+            ["the keys `a` and `b` name one package and compatibility line; keep one key"],
+        )
+
+    it_each(
+        "a requirement that is malformed says why",
+        [
+            ("\"github.com/a/b@v1.0.0\"", "the version `v1.0.0` has a leading `v`; write `1.0.0`"),
+            (
+                "\"github.com/a/b@1.0\"",
+                "`1.0` is not a version: write MAJOR.MINOR.PATCH, as `2.1.0`",
+            ),
+            (
+                "\"github.com/a/b\"",
+                "`github.com/a/b` has no version: write PATH@VERSION, as `github.com/acme/json@2.1.0`",
+            ),
+            (
+                "{ version = \"1.0.0\" }",
+                "the requirement `x` is a table without `path`; write `PATH@VERSION` or `{ path = \"DIR\" }`",
+            ),
+            ("1", "`1` has no version: write PATH@VERSION, as `github.com/acme/json@2.1.0`"),
+        ],
+        body=fn!(row: (string, string)):
+            assert_equal(messages("[dependencies]\nx = ${row._0}\n"), [row._1])
+    )
+
+    it("a package named `std` is invalid at its name"):
+        assert_equal(found("# app\n[package]\n\nname = \"std\"\n"), ["invalid-manifest 4"])
+
+    it_each("a dotted package name is invalid at its name", [
+        "alpha.beta",
+        ".alpha",
+        "alpha.",
+        "a..b",
+    ], body=fn!(name: string):
+        all := messages("[package]\nname = \"$name\"\n")
+        assert_equal(all.len(), 1)
+        assert(all[0].contains("contains `.`"))
+    )
+
+    it("an unknown key is an error at its line"):
+        text := "[package]\nname = \"app\"\nversion = \"1.0.0\"\n\n[profile]\nrelease = true\n"
+        assert_equal(found(text), ["unknown-manifest-key 3", "unknown-manifest-key 5"])
+        assert_equal(
+            messages(text),
+            [
+                "`package.version` has no meaning in `hd.toml`; remove it",
+                "`profile` has no meaning in `hd.toml`; remove it",
+            ],
+        )
+
+    it("grants have a known key and a value it takes"):
+        text := "[package]\nname = \"app\"\n[capabilities]\nConsole = false\nFsRead = [\"data/\"]\nClock = [\"x\"]\nTime = true\nHttp = 3\n"
+        assert_equal(
+            found(text),
+            ["invalid-manifest 6", "invalid-manifest 7", "invalid-manifest 8"],
+        )
+        assert(grant_problem("Signals", &.All).is_none())
+        assert(grant_problem("Signals", &.Scopes(["Interrupt"])).is_some())
+
+    it_each("a package's capability is a source path", [
+        ("pkg.Ui", true),
+        ("pkg.ui.Ui", true),
+        ("dep.server_sdk.server.HttpServer", true),
+        ("dep.sdk.type", true),
+        ("Ui", false),
+        ("pkg", false),
+        ("dep.sdk", false),
+        ("dep..Ui", false),
+        ("pkg._", false),
+        ("pkg.ui\$", false),
+        ("example.org/sdk@1.2.3/Ui", false),
+    ], body=fn!(row: (string, bool)):
+        assert_equal(is_capability_selector(row._0), row._1)
+        assert_equal(grant_problem(row._0, &.All).is_none(), row._1)
+        assert(grant_problem(row._0, &.Scopes(["x"])).is_some())
+    )
+
+    it("host entries are in key order with their own lines"):
+        text := "[package]\nname = \"sdk\"\n[host]\n\"server.HttpServer\" = \"providers/http.mjs\"\n\"ui.Σurface\" = \"ui.mjs\"\n\"server.type\" = { c = \"hd_x\" }\n"
+        assert_equal(found(text), [])
+        let .Ok(m) = parse_manifest(text) else:
+            panic("parses")
+        providers := m.host.unwrap().providers.unwrap()
+        assert_equal(
+            providers.map(fn(p): "${p.trait_path} ${p.line}"),
+            ["server.HttpServer 4", "server.type 6", "ui.Σurface 5"],
+        )
+
+    it_each(
+        "a bad host entry is one error at its line",
+        [
+            "true",
+            "[\"Server\"]",
+            "\"\"",
+            "\"/provider.mjs\"",
+            "\"C:/provider.mjs\"",
+            "{}",
+            "{ c = 1 }",
+            "{ js = true }",
+            "{ c = \"hd_x\", rust = \"x.rs\" }",
+            "{ c = \"\" }",
+            "{ c = \"lib/x\" }",
+            "{ c = \"9x\" }",
+            "{ c = \"hd_x\", js = \"\" }",
+        ],
+        body=fn!(value: string):
+            assert_equal(found("[host]\nServer = $value"), ["invalid-manifest 2"])
+    )
+
+    it_each(
+        "a bad host trait path is an error",
+        ["server..Server", "server.\$internal", "server._"],
+        body=fn!(path: string):
+            assert_equal(found("[host]\n\"$path\" = \"p.mjs\""), ["invalid-manifest 2"])
+    )
+
+    it("two traits may not share one entry symbol"):
+        assert_equal(
+            messages("[host]\n\"a.T\" = { c = \"x\" }\n\"b.T\" = { c = \"x\" }\n"),
+            [
+                "host traits `a.T` and `b.T` would both export the entry symbol `x_T` from library `x`; rename one, or give it another library",
+            ],
+        )
+        assert_equal(found("host = true"), ["invalid-manifest 1"])
+
+    it_each(
+        "the other tables take only what they list",
+        [
+            "[build]\ntarget = \"wasm\"",
+            "[source]\nroot = \"tests\"",
+            "[source]\nroot = \"../x\"",
+            "[[executable]]\nname = \"x\"",
+            "[package]\nrepository = \"acme\"",
+            "[package]\nrepository = 1",
+            "[[doc.link]]\nname = \"x\"\nurl = \"ftp://x\"",
+            "[doc]\nlink = 1",
+        ],
+        body=fn!(text: string): assert_equal(found(text).len(), 1)
+    )
+
+    it_each(
+        "a key is a name source can write",
+        [
+            ("json", true),
+            ("my-app", true),
+            ("my_app", true),
+            ("_x", true),
+            ("json2", true),
+            ("9json", false),
+            ("", false),
+            ("a b", false),
+            ("fn", false),
+            ("if", false),
+            ("self", false),
+            ("_", false),
+            ("a.b", false),
+            ("jsoné", false),
+        ],
+        body=fn!(row: (string, bool)): assert_equal(key_problem(row._0).is_none(), row._1)
+    )

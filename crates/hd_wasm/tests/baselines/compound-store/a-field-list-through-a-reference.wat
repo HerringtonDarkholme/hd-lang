@@ -255,7 +255,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $tape.position i32) (local $tape.cells.buffer.ptr i32) (local $tape.cells.buffer.capacity i32) (local $tape.cells.len i32) (local $key i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $tape.cells.buffer.ptr i32) (local $tape.cells.buffer.capacity i32) (local $tape.cells.len i32)
     ;; 15 |     let mut tape = Tape {}
     global.get $forbid
     i32.const 1
@@ -270,9 +270,7 @@
     local.set $tape.cells.len
     local.set $tape.cells.buffer.capacity
     local.set $tape.cells.buffer.ptr
-    local.tee $tape.position
     ;; 16 |     add(&mut tape, 3)
-    local.tee $key
     local.get $tape.cells.len
     i32.ge_u
     if
@@ -285,12 +283,7 @@
       unreachable
     end
     local.get $tape.cells.buffer.ptr
-    local.get $key
-    i32.const 4
-    i32.mul
-    i32.add
-    local.tee $key
-    local.get $key
+    local.get $tape.cells.buffer.ptr
     i32.load $heap
     i32.const 3
     i32.add
@@ -314,7 +307,7 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 15 |     let mut tape = Tape {}
-    local.get $tape.position
+    i32.const 0
     local.get $tape.cells.buffer.ptr
     local.get $tape.cells.buffer.capacity
     local.get $tape.cells.len

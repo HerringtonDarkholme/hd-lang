@@ -99,7 +99,7 @@ tests:
     use pkg.types.intern.{NONE, Paths}
     use pkg.types.pool.{BOOL, EMPTY_LIST, I32, I64, U8, new_pool}
 
-    fn laid(cx: &mut Cx, env: *dyn ProgramEnv, t: u32) -> Layout:
+    fn laid(cx: &mut Cx, env: *dyn ProgramEnv, t: u32) -> *Layout:
         let mut a = answered(Vectors { simd: NONE, mask: NONE })
         a.note(cx, env, t, fn(_t: u32) -> u32: 0)
         match cx.layout(t):
@@ -121,22 +121,27 @@ tests:
             tables.newtypes[4] = i
             tables.fields[5] = [maybe, maybe]
             env := table_env(&Paths::new(), &[], tables)
-            at := fn(cx: &mut Cx, def: u32) -> Layout:
+            at := fn(cx: &mut Cx, def: u32) -> *Layout:
                 t := cx.pool.intern_ty(&.Adt(.Declared(def), EMPTY_LIST))
                 laid(cx, env, t)
             # The widest field first, as rustc's `univariant` orders them.
             mixed := at(&mut cx, 1)
             assert_equal((mixed.size, mixed.align), (16, 8))
-            assert_equal(mixed.fields, .Some([8, 0, 9]))
+            assert_equal(mixed.fields.clone(), .Some([8, 0, 9]))
             # An address is the target's pointer class.
             let word: u32 = if wide: 8 else: 4
             held := at(&mut cx, 2)
             assert_equal((held.size, held.align), (2 * word, word))
-            assert_equal(held.fields, .Some([word, 0]))
+            assert_equal(held.fields.clone(), .Some([word, 0]))
             # `None` takes a free value of the `bool`.
             assert_equal(at(&mut cx, 3).size, 1)
             assert_equal(at(&mut cx, 4).size, 4)
             assert_equal(at(&mut cx, 5).size, 2)
+
+    it("a type that nothing answered for has no layout, and is not empty"):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        t := cx.pool.intern_ty(&.Adt(.Declared(1), EMPTY_LIST))
+        assert(cx.layout(t).is_none(), "a layout from no answer")
 
     it("each type of a chain is asked once"):
         let mut cx = new_cx(new_pool(), new_env(), false)

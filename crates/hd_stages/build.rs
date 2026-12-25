@@ -36,7 +36,8 @@ fn main() {
     watch(&listed);
     let list =
         std::fs::read_to_string(&listed).unwrap_or_else(|e| panic!("{}: {e}", listed.display()));
-    let (mut code, mut all) = (String::new(), String::new());
+    let page = std::env::var_os("CARGO_FEATURE_PAGE").is_some();
+    let (mut code, mut all, mut packed) = (String::new(), String::new(), String::new());
     for line in list.lines().filter(|l| !l.starts_with('#')) {
         let Some((name, inputs)) = line.split_once(':') else {
             continue;
@@ -73,13 +74,50 @@ fn main() {
             code,
             "/// The `{name}` stage (`selfhost/src/bin/{name}_stage.hd`).\npub const {item}: &[u8] = {value};"
         );
+        if page && PAGE.contains(&name) {
+            let _ = writeln!(
+                packed,
+                "pub const {item}: &[u8] = include_bytes!({:?});",
+                pack(&root, &kept).display().to_string()
+            );
+        }
         let _ = write!(all, "({name:?}, {item}), ");
     }
     let _ = writeln!(
         code,
         "/// Every stage by its name.\npub const ALL: &[(&str, &[u8])] = &[{all}];"
     );
+    if page {
+        let _ = writeln!(
+            code,
+            "/// The page's stages as `scripts/pack-stage.ts` stores them.\npub mod packed {{\n{packed}}}"
+        );
+    }
     std::fs::write(out.join("stages.rs"), code).expect("write stages.rs");
+}
+
+/// The stages that the page's compiler holds.
+const PAGE: [&str; 3] = ["page_syntax", "page_doc", "code"];
+
+/// Writes the packed form of `module` beside it, with Node.
+///
+/// cost: about 3 s for the 6 MB of the code stage, once per module.
+fn pack(root: &Path, module: &Path) -> PathBuf {
+    let script = root.join("scripts/pack-stage.ts");
+    watch(&script);
+    let packed = module.with_extension("wasm.zst");
+    let output = Command::new("node")
+        .arg("--no-warnings")
+        .args([&script, module, &packed])
+        .output()
+        .unwrap_or_else(|e| panic!("packing a stage for the page runs `node` on PATH: {e}"));
+    assert!(
+        output.status.success(),
+        "{} failed: {}",
+        script.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    packed
 }
 
 fn watch(path: &Path) {

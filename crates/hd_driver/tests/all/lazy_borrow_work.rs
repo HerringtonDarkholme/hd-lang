@@ -1,5 +1,5 @@
 //! #1540: the emitter decides which enum reads through `&` a match reads
-//! in place (`Em::lazy_borrow`, `Em::nested_lazy`) from a per-body use
+//! in place (`Lazy` of `selfhost/src/emit/place.hd`) from a per-body use
 //! fact, so a body with n matches through `&` costs O(n), not n body
 //! scans (.agents/skills/shared-rules.md "Cost Model").
 
@@ -40,7 +40,7 @@ fn source_work(source: &str) -> u64 {
     let goal = Goal::Program {
         entry: "main".into(),
     };
-    let (out, work) = hd_wasm::work::count_use_facts(|| build(&host, "app", &goal));
+    let (out, work) = hd_wasm::work::count_emission(|| build(&host, "app", &goal));
     assert!(!out.diags.has_errors(), "{}", out.render());
     assert!(out.wasm.is_some(), "no wasm");
     work

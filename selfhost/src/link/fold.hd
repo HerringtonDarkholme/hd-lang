@@ -1,0 +1,191 @@
+## Identical functions made one, as lld's `--icf=safe` does with sections
+## (`module/fold.rs` of `crates/hd_wasm/src`): two that would have the same
+## bytes once their callees have numbers.
+##
+## A function's key is the hash of its signature, its code and its
+## relocations, with a callee's key in place of the callee, so twins fold once
+## their callees have. One walk takes the callees first. A call of itself is
+## that in both of two twins; a call into a cycle that the walk is still
+## inside, and any other name, only matches the same one. A function that a
+## panic's trace would name keeps its name in its key.
+##
+## A function that no other has the signature, the code's length and the number
+## of relocations of is the same as none, so its number is its key: the hash is
+## for the others, as lld's first classes are by a section's size and flags.
+##
+## Cost: at most one hash of each object, and one step a relocation.
+use pkg.emit.codec.{Coded, new_out}
+use pkg.emit.unit.Func
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.link.object.Object
+use pkg.wasm_opt.ins.{NONE, call_anchor}
+
+pub struct Folds:
+    ## Each function of the order's representative, itself for most.
+    pub to: List[u32] = []
+    ## The relocations that the walk looked at, for the test of its cost.
+    pub looked: usize = 0
+    ## The functions that it hashed.
+    pub hashed: usize = 0
+
+## For each function of `order` in turn, by symbol, the first one that is the
+## same: itself when there is none before it.
+pub fn folds(order: &List[u32], funcs: &List[Func?], objects: &List[Object]) -> Folds:
+    n := funcs.len()
+    let mut mine: List[bool] = List::filled(n, false)
+    for id in order:
+        mine[*id] = true
+    let mut keys: List[Hash128?] = List::filled(n, .None)
+    let mut like: Map[Class, u32] = {}
+    for id in order:
+        match &funcs[*id]:
+            .Some(f) =>
+                class := class_of(f, &objects[*id])
+                before := like.get(&class).copied().unwrap_or(0)
+                like[class] = before + 1
+            .None => pass
+    let mut open: List[bool] = List::filled(n, false)
+    let looked: usize = 0
+    let hashed: usize = 0
+    # A function, and the relocation to go on at.
+    let mut work: List[(u32, usize)] = []
+    for root in order:
+        if keys[*root].is_some():
+            continue
+        open[*root] = true
+        work.push((*root, 0))
+        while true:
+            let .Some((id, from)) = work.pop() else:
+                break
+            relocs := &objects[id].relocs
+            let at = from
+            let next = NONE
+            while at < relocs.len() && next == NONE:
+                match relocs[at].ins:
+                    .Call(to, _) if mine[to] && keys[to].is_none() && !open[to] => next = to
+                    _ => pass
+                at += 1
+                looked += 1
+            if next != NONE:
+                work.push((id, at))
+                open[next] = true
+                work.push((next, 0))
+                continue
+            open[id] = false
+            match &funcs[id]:
+                .Some(f) if like.get(&class_of(f, &objects[id])).copied() == .Some(1) =>
+                    keys[id] = .Some(Hash128 { lo: u64(id), hi: 0 })
+                .Some(f) =>
+                    hashed += 1
+                    keys[id] = .Some(key(id, f, &objects[id], &keys))
+                .None => pass
+    let mut first: Map[Hash128, u32] = {}
+    let mut out = Folds {}
+    out.looked = looked
+    out.hashed = hashed
+    for id in order:
+        let .Some(key) = keys[*id] else:
+            out.to.push(*id)
+            continue
+        match first.get(&key).copied():
+            .Some(same) => out.to.push(same)
+            .None =>
+                first[key] = *id
+                out.to.push(*id)
+    out
+
+# What two functions that are the same share, in constant time but for a
+# signature: the parameters and results, and the sizes of the code.
+type Class = (List[u8], List[u8], usize, usize)
+
+fn class_of(f: &Func, o: &Object) -> Class:
+    (f.params.clone(), f.results.clone(), o.bytes.len(), o.relocs.len())
+
+fn key(id: u32, f: &Func, o: &Object, keys: &List[Hash128?]) -> Hash128:
+    let mut out = new_out()
+    f.memory64.put(&mut out)
+    f.params.put(&mut out)
+    f.results.put(&mut out)
+    f.raw.put(&mut out)
+    o.bytes.put(&mut out)
+    let anchored = false
+    for r in &o.relocs:
+        r.at.put(&mut out)
+        r.plus.put(&mut out)
+        anchored = anchored || call_anchor(&r.ins).is_some()
+        match r.ins:
+            .Call(to, site) =>
+                match keys[to]:
+                    _ if to == id => u8(0).put(&mut out)
+                    .Some(key) =>
+                        u8(1).put(&mut out)
+                        key.put(&mut out)
+                    .None =>
+                        u8(2).put(&mut out)
+                        to.put(&mut out)
+                site.put(&mut out)
+            i =>
+                u8(3).put(&mut out)
+                i.put(&mut out)
+    if anchored:
+        f.name.put(&mut out)
+        f.inlined.put(&mut out)
+        f.frame_paths.put(&mut out)
+    xxh3_128(&out.w.bytes)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.unit.Site
+    use pkg.link.object.encode
+    use pkg.wasm_opt.case
+
+    fn folded(bodies: &List[string]) -> List[u32]:
+        ran([for text in bodies => case.case(1, 0, *text)]).to
+
+    fn ran(given: List[Func]) -> Folds:
+        objects := [for f in &given => encode(f, false)]
+        order := [for k in 0..given.len() => u32(k)]
+        funcs := [for f in given => .Some(f)]
+        folds(&order, &funcs, &objects)
+
+    it("twins fold once their callees have, whatever order they come in"):
+        assert_equal(
+            folded(&["get 0; call 2", "get 0; call 3", "get 0; Drop", "get 0; Drop", "get 0"]),
+            [0, 0, 2, 2, 4],
+        )
+
+    it("recursive twins fold, and mutual recursion stays apart"):
+        assert_equal(folded(&["get 0; call 0", "get 0; call 1"]), [0, 0])
+        assert_equal(folded(&["get 0; call 1", "get 0; call 0"]), [0, 1])
+
+    it("a name that is no callee must be the same one"):
+        assert_equal(folded(&["slot 2", "slot 3", "Unreachable", "Unreachable"]), [0, 1, 2, 2])
+
+    it("a function that a trace names keeps its name"):
+        named := fn(name: string) -> Func:
+            let mut f = case.case(0, 0, "call 0")
+            f.body = [.Call(9, Site { at: .Some(4), tail: false })]
+            f.name = name
+            f
+        let mut given = [named("a"), named("b"), named("a")]
+        # Symbol 9 has no function here.
+        given.resize_with(10, fn(): case.case(0, 0, "Unreachable"))
+        assert_equal(ran(given).to.slice(0, 4), [0, 1, 0, 3])
+
+    it("hashes only a function that another is as long as"):
+        given := [for text in [
+            "get 0; Drop",
+            "get 0; Drop",
+            "i32 1; get 0; I32Add; Drop",
+        ] => case.case(1, 0, text)]
+        folds := ran(given)
+        assert_equal((folds.to.clone(), folds.hashed), ([0, 0, 2], 2))
+
+    it("looks at each relocation once"):
+        n := 2000
+        let mut given: List[Func] = []
+        for k in 0..n:
+            calls := [for j in 1..5 => if k + j < n: "call ${k + j}" else: "Unreachable"]
+            given.push(case.case(0, 0, calls.join(";")))
+        relocs := 4 * n - 10
+        assert_equal(ran(given).looked, relocs)

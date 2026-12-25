@@ -18,14 +18,14 @@ hd_cache = { path = "../hd_cache" }
 hd_diag = { path = "../hd_diag" }
 hd_project = { path = "../hd_project" }
 hd_driver = { path = "../hd_driver", default-features = false, features = ["rust-resolve"] }
-hd_stages = { path = "../hd_stages" }
+hd_stages = { path = "../hd_stages", features = ["page"] }
 # The language server core, for the editor's hover (`src/lsp.rs`, #3265).
 hd_lsp = { path = "../hd_lsp" }
 
 [dev-dependencies]
-# Its native tests have no page to run the syntax stage.
+# Its native tests have no page to run the stages: `testing` runs the syntax
+# stage, the code stage and the documentation's in Node.
 hd_driver = { path = "../hd_driver", features = ["testing"] }
-# They have none to run the documentation's stage either.
 hd_stages = { path = "../hd_stages", features = ["testing"] }
 # Share section parsing in native REPL fixtures; absent from compiler wasm.
 hd_run = { path = "../hd_run" }

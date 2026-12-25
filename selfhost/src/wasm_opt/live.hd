@@ -1,0 +1,245 @@
+## The locals live into and out of each basic block, exactly.
+##
+## A block is summarised once, as the textbook `UEVar` and `VarKill` sets
+## are (Cooper and Torczon, "Engineering a Compiler", 8.6.1): the first
+## access of each local it touches, a read putting the local in and a write
+## taking it out. Those flow against the paths of the body by the steps of
+## [`pkg.wasm_opt.paths`], last to first, which never walk a loop again for
+## the loops around it as a worklist does (regalloc2's `compute_liveness`).
+##
+## Cost: a few set operations per block and edge, whatever the loops.
+use std.mem.replace
+use pkg.emit.op
+use pkg.emit.unit.Func
+use pkg.wasm_opt.cfg.{Cfg, cfg}
+use pkg.wasm_opt.ins.{NONE, NOWHERE, arg, code, names_local}
+use pkg.wasm_opt.paths.{Effects, paths}
+use pkg.wasm_opt.sets.{Slots, persistent, row_words, rows}
+
+pub struct Live:
+    pub g: Cfg
+    locals: usize
+    # The locals that some block reads before it writes them, ascending: no
+    # other is live between blocks, so only these are in the sets, by their
+    # place here. Briggs, Cooper, Harvey and Simpson call them the global names
+    # ("Practical Improvements to the Construction and Destruction of Static
+    # Single Assignment Form", 1998). Most locals of emitted code hold one
+    # value within one block.
+    shared: List[u32]
+    # Each local's place in `shared`, or [`NONE`].
+    place: List[u32]
+    # The first access of each shared local block `p` touches, in
+    # `firsts[at[p]..at[p + 1]]`: its place, and whether it reads.
+    at: List[usize]
+    firsts: List[(u32, bool)]
+
+## A body's blocks with their first accesses, from `blocks` when it holds
+## them; `.None` for a body with no local or no instruction.
+pub fn live(f: &Func, blocks: Cfg?) -> Live?:
+    n := f.params.len() + f.locals.len()
+    if n == 0:
+        return .None
+    g := if blocks.is_some(): blocks? else: cfg(f)?
+    let mut at: List[usize] = List::with_capacity(g.blocks() + 1)
+    let mut firsts: List[(u32, bool)] = []
+    let mut met: List[u32] = List::filled(n, NONE)
+    for p in 0..g.blocks():
+        at.push(firsts.len())
+        for k in g.starts[p]..g.end(p):
+            c := code(&f.body[k])
+            if names_local(c):
+                l := arg(&f.body[k])
+                if met[l] != u32(p):
+                    met[l] = u32(p)
+                    firsts.push((l, c == op.LOCAL_GET))
+    at.push(firsts.len())
+    let mut place: List[u32] = List::filled(n, NONE)
+    for (l, reads) in &firsts:
+        if reads:
+            place[l] = 0
+    let mut shared: List[u32] = []
+    for l in 0..n:
+        if place[l] != NONE:
+            place[l] = u32(shared.len())
+            shared.push(u32(l))
+    # The accesses of the others go, and those left keep their order.
+    let kept: usize = 0
+    let from: usize = 0
+    for p in 0..g.blocks():
+        to := at[p + 1]
+        for k in from..to:
+            let (l, reads) = firsts[k]
+            if place[l] != NONE:
+                firsts[kept] = (place[l], reads)
+                kept += 1
+        from = to
+        at[p + 1] = kept
+    firsts.truncate(kept)
+    .Some(Live { g, locals: n, shared, place, at, firsts })
+
+impl Effects for Live:
+    fn writes[S < Slots](&self, s: &mut S, to: usize, b: usize) -> void:
+        for k in self.at[b]..self.at[b + 1]:
+            let (l, reads) = self.firsts[k]
+            if !reads:
+                s.insert(to, l)
+
+    fn through[S < Slots](&self, s: &mut S, to: usize, from: usize, b: usize) -> void:
+        s.assign(to, from)
+        for k in self.at[b]..self.at[b + 1]:
+            let (l, reads) = self.firsts[k]
+            if reads:
+                s.insert(to, l)
+            else:
+                s.remove(to, l)
+
+impl Live:
+    ## For each instruction: a write that no read follows, or a read after
+    ## which its local is dead. Walking each block back, a local's next access
+    ## in the block answers, and the block's live-out set only for its last.
+    pub fn dead_accesses(&self, f: &Func) -> List[bool]:
+        p := paths(&self.g)
+        slots := p.slots()
+        match row_words(slots, self.shared.len(), f.body.len()):
+            .Some(words) =>
+                let mut s = rows(slots, words)
+                p.backward(&mut s, self)
+                self.dead(f, &s)
+            .None =>
+                let mut s = persistent(slots)
+                p.backward(&mut s, self)
+                self.dead(f, &s)
+
+    fn dead[S < Slots](&self, f: &Func, s: &S) -> List[bool]:
+        blocks := self.g.blocks()
+        let mut dead: List[bool] = List::filled(f.body.len(), false)
+        # The block whose walk met each local already, and whether that next
+        # access writes it.
+        let mut later: List[u32] = List::filled(self.locals, NONE)
+        let mut next_writes: List[bool] = List::filled(self.locals, false)
+        for p in 0..blocks:
+            let at = self.g.end(p)
+            while at > self.g.starts[p]:
+                at -= 1
+                c := code(&f.body[at])
+                if !names_local(c):
+                    continue
+                l := arg(&f.body[at])
+                dead[at] = if later[l] == u32(p):
+                    next_writes[l]
+                else:
+                    self.place[l] == NONE || !s.has(blocks + p, self.place[l])
+                later[l] = u32(p)
+                next_writes[l] = c != op.LOCAL_GET
+        dead
+
+    ## The ranges of positions each local is written or live just after, as
+    ## `(local, first, last)`, where the entry is position 0 and instruction
+    ## `at` is at `at + 1`. One backward walk over the blocks: a read opens a
+    ## range, a write closes it, and at a block's end the locals open and not
+    ## live after it may close (a hole), and those live after it and not open
+    ## open.
+    ##
+    ## A block's end closes at most as many holes as the block has local
+    ## accesses, since a range fits a hole only if it begins or ends at an
+    ## access inside it; what it leaves open stays open until a block that
+    ## pays for its hole or a write. So `m` values read past the `n` arms of
+    ## an else-if chain make holes only where an arm has accesses, not `m n`.
+    pub fn ranges(&self, f: &Func) -> List[(u32, u32, u32)]:
+        p := paths(&self.g)
+        slots := p.slots()
+        match row_words(slots, self.shared.len(), f.body.len()):
+            .Some(words) =>
+                let mut s = rows(slots, words)
+                p.backward(&mut s, self)
+                self.collect(f, &mut s)
+            .None =>
+                let mut s = persistent(slots)
+                p.backward(&mut s, self)
+                self.collect(f, &mut s)
+
+    fn collect[S < Slots](&self, f: &Func, s: &mut S) -> List[(u32, u32, u32)]:
+        blocks := self.g.blocks()
+        let mut ranges: List[(u32, u32, u32)] = []
+        # The end of each local's range open in the walk.
+        let mut open: List[u32] = List::filled(self.locals, NONE)
+        let mut found: List[u32] = []
+        # The open ranges' shared locals, in a live-in slot nothing reads
+        # again: those live, and those whose hole no access paid for yet. The
+        # range of any other begins and ends within its block.
+        let now: usize = 0
+        s.clear(now)
+        let p = blocks
+        while p > 0:
+            p -= 1
+            start := self.g.starts[p]
+            end := self.g.end(p)
+            let accesses: usize = 0
+            for at in start..end:
+                if names_local(code(&f.body[at])):
+                    accesses += 1
+            found.clear()
+            s.difference(now, blocks + p, &mut found, accesses)
+            for k in &found:
+                x := self.shared[*k]
+                ranges.push((x, u32(end + 1), replace(&mut open[x], NONE)))
+                s.remove(now, *k)
+            found.clear()
+            s.difference(blocks + p, now, &mut found, NOWHERE)
+            for k in &found:
+                open[self.shared[*k]] = u32(end)
+                s.insert(now, *k)
+            let at = end
+            while at > start:
+                at -= 1
+                c := code(&f.body[at])
+                if !names_local(c):
+                    continue
+                x := arg(&f.body[at])
+                place := self.place[x]
+                here := u32(at + 1)
+                if c == op.LOCAL_GET:
+                    if open[x] == NONE:
+                        open[x] = here
+                    if place != NONE:
+                        s.insert(now, place)
+                else:
+                    if place != NONE:
+                        s.remove(now, place)
+                    e := replace(&mut open[x], NONE)
+                    ranges.push((x, here, if e == NONE: here else: e))
+        # What is open at the entry holds a parameter or a zero there, and a
+        # parameter is written there whether it is read or not.
+        for x in 0..self.locals:
+            if open[x] != NONE:
+                ranges.push((u32(x), 0, open[x]))
+            else if x < f.params.len():
+                ranges.push((u32(x), 0, 0))
+        ranges
+
+tests:
+    use pkg.wasm_opt.case.case
+
+    # `n` nested loops that each write a local of their own, all left from
+    # the innermost one, and read after it: the set operations of a solve.
+    fn work(n: u32) -> usize:
+        let mut body: List[string] = []
+        for k in 1..=n:
+            body.push("Block; Loop; get 0; set $k")
+        for k in 0..n:
+            body.push("get 0; BrIf ${2 * k + 1}")
+        for k in 0..n:
+            body.push("get ${n - k}; call 1; Br 0; End; End; get ${n - k}; call 1")
+        f := case(1, usize(n), body.join("; "))
+        let .Some(l) = live(&f, .None) else:
+            return 0
+        p := paths(&l.g)
+        let mut s = persistent(p.slots())
+        p.backward(&mut s, &l)
+        s.work()
+
+    it("set operations grow with the body, not with the loops around it"):
+        few := work(125)
+        assert(few > 0)
+        # Four times the body, and a set one level of the trie taller.
+        assert(work(500) <= 6 * few, "a loop is solved again for the loops around it")

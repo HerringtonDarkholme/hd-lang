@@ -103,15 +103,11 @@
       i64.const 17
       local.set $t4
       local.get $values.len
-      i32.const 8
-      i32.add
-      local.set $values.len
-      local.get $values.len
-      i64.load $heap
+      i64.load $heap offset=8
       local.set $t5
       local.get $values.len
       local.get $t4
-      i64.store $heap
+      i64.store $heap offset=8
       i32.const 0
       local.set $values.len
     ;; 26 |     before + items[at].right
@@ -265,15 +261,11 @@
       i64.const 17
       local.set $t4
       local.get $values.len
-      i32.const 8
-      i32.add
-      local.set $values.len
-      local.get $values.len
-      i64.load $heap
+      i64.load $heap offset=8
       local.set $t5
       local.get $values.len
       local.get $t4
-      i64.store $heap
+      i64.store $heap offset=8
       i32.const 0
       local.set $values.len
     ;; 26 |     before + items[at].right

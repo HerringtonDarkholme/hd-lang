@@ -53,11 +53,11 @@
         i32.add
         local.get $value
         i32.store $heap
-        i32.const 52
+        i32.const 44 ;; &GLOBAL
         local.get $size
         i32.const 1
         i32.add
-        i32.store $heap
+        i32.store $heap offset=8
     ;; 11 |         total += read[3 + i]
         i32.const 3
         local.get $value

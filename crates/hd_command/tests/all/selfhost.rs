@@ -49,6 +49,7 @@ fn run_stage(
     crate::own_objects(&cache);
     let mut command = crate::hd_cmd(dir, &cache);
     if let Some(package) = package {
+        prime(dir, stage, package);
         command
             .env("HD_SELFHOST", stage)
             .env("HD_SELFHOST_PATH", package);
@@ -59,6 +60,22 @@ fn run_stage(
         .args(args)
         .output()
         .unwrap()
+}
+
+/// Has `hd` build the programs of `stage` from `package`, whose images all
+/// these tests share, so the run a test counts asks no stage to build one.
+fn prime(dir: &Path, stage: &str, package: &Path) {
+    let primer = dir.join("primer");
+    std::fs::create_dir_all(primer.join("src")).unwrap();
+    std::fs::write(primer.join("hd.toml"), "[package]\nname = \"primer\"\n").unwrap();
+    std::fs::write(primer.join("src/main.hd"), "").unwrap();
+    // Its result is the test's to judge: a broken stage fails here too.
+    crate::hd_cmd(&primer, &dir.join("cache-primer"))
+        .env("HD_SELFHOST", stage)
+        .env("HD_SELFHOST_PATH", package)
+        .arg("check")
+        .output()
+        .unwrap();
 }
 
 /// How many hd files `dir` holds.
@@ -137,11 +154,10 @@ fn a_file_the_parser_declines_ends_the_run_with_an_internal_error() {
     assert!(!stderr.contains("panicked at"), "{out:?}");
 }
 
-/// The real emit stage: the linker takes the units the port emits, makes
-/// the ones it refuses with the Rust emitter, and the program runs as it
-/// does on the Rust stages, in a dev and a release build.
+/// The code stage makes a link's units in one call and its module in
+/// another, in a dev and a release build, and makes them alike when `HD_SELFHOST` builds it from its package.
 #[test]
-fn a_program_runs_on_the_units_the_ported_emitter_makes() {
+fn a_program_runs_on_the_module_the_code_stage_makes() {
     let dir = empty_package("emit");
     std::fs::write(
         dir.join("src/main.hd"),
@@ -154,13 +170,22 @@ fn a_program_runs_on_the_units_the_ported_emitter_makes() {
     )
     .unwrap();
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
-    for profile in [&["run"][..], &["run", "--release"][..]] {
+    for (profile, built) in [
+        (&["run"][..], false),
+        (&["run"][..], true),
+        (&["run", "--release"][..], false),
+    ] {
         let work = dir.join("work.json");
-        let cache = dir.join("cache");
+        let cache = dir.join(if built { "cache-built" } else { "cache" });
         crate::own_objects(&cache);
-        let ported = crate::hd_cmd(&dir, &cache)
-            .env("HD_SELFHOST", "emit")
-            .env("HD_SELFHOST_PATH", &package)
+        let mut command = crate::hd_cmd(&dir, &cache);
+        if built {
+            prime(&dir, "code", &package);
+            command
+                .env("HD_SELFHOST", "code")
+                .env("HD_SELFHOST_PATH", &package);
+        }
+        let ported = command
             .env("HD_WORK", &work)
             .env("HD_JOBS", "1")
             .args(profile)
@@ -169,21 +194,65 @@ fn a_program_runs_on_the_units_the_ported_emitter_makes() {
         assert!(ported.status.success(), "{ported:?}");
         assert_eq!(String::from_utf8_lossy(&ported.stdout), "216 14 -3 17\n");
         let report = std::fs::read_to_string(&work).unwrap();
-        // One call for the whole link: its request in, its answer out.
-        assert_eq!(past_the_parser(&report), (1, 2), "{report}");
+        // Five for each call: the ask for a job, the job, its answer, the ask
+        // for the next, and the empty job that ends the run.
+        assert_eq!(past_the_parser(&report), (2, 10), "{report}");
         assert!(counter(&report, "stage_units") > 0, "{report}");
     }
 }
 
-/// A rebuild asks the ported emitter for the units an edit reaches, not
-/// for the program's: the store keeps the ones it made, with what they
-/// read. A rebuild with no change makes no stage call, and neither does
-/// one that adds a function no unit reaches. Each module is the one a
-/// clean build of the same source makes on the Rust stages. This `hd`
-/// checks its cache hits, so each reused unit is also the Rust emitter's.
+/// A link runs in as many instances of the code stage as the build has
+/// threads for, and its module is the same with one: a program this long is
+/// emitted in more than one request, and its functions are optimized in parts.
 #[test]
-fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
-    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+fn a_link_gives_the_same_module_on_any_number_of_threads() {
+    let dir = empty_package("threads");
+    let step = include_str!("programs/selfhost/long_step.hd");
+    let steps = 600;
+    let calls: String = (0..steps)
+        .map(|k| format!("    step{k}(&mut all)\n"))
+        .collect();
+    let main = include_str!("programs/selfhost/long_main.hd").replace("    STEPS\n", &calls);
+    let main: String = std::iter::once(main)
+        .chain((0..steps).map(|k| step.replace("NUMBER", &k.to_string())))
+        .collect();
+    std::fs::write(dir.join("src/main.hd"), main).unwrap();
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"long\"\n\n[capabilities]\nConsole = true\n",
+    )
+    .unwrap();
+    let [alone, shared] = ["1", "4"].map(|threads| {
+        let cache = dir.join(format!("cache-{threads}"));
+        crate::own_objects(&cache);
+        let trace = dir.join("trace.json");
+        let built = crate::hd_cmd(&dir, &cache)
+            .env("HD_JOBS", threads)
+            .env("HD_TRACE", &trace)
+            .args(["build", "--release", "--engine=node", "--format=wasm"])
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "{built:?}");
+        let trace = std::fs::read_to_string(&trace).unwrap();
+        let spans = |name: &str| trace.matches(name).count();
+        (
+            std::fs::read(dir.join("build/release/long.wasm")).unwrap(),
+            spans("link: emit batch"),
+            spans("link: a part"),
+        )
+    });
+    assert_eq!((alone.1, alone.2), (1, 0));
+    assert!(shared.1 > 1 && shared.2 > 1, "{} {}", shared.1, shared.2);
+    assert!(alone.0 == shared.0, "the module depends on the threads");
+}
+
+/// A rebuild asks the code stage for the units an edit reaches, not for the
+/// program's: the store keeps the ones it made, with what they read. A
+/// rebuild with no change makes no stage call, and one that adds a function
+/// no unit reaches asks for no unit. Each module is the one a clean build of
+/// the same source makes.
+#[test]
+fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
     let dir = empty_package("rebuild");
     std::fs::write(
         dir.join("hd.toml"),
@@ -212,21 +281,16 @@ fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
     for (output, profile) in [("debug", &portable[..]), ("release", &release[..])] {
         let mut builds = 0;
         // The module a build makes, and its counters.
-        let mut build = |ported: bool| {
+        let mut build = |warm: bool| {
             let work = dir.join("work.json");
             let fresh = dir.join(format!("clean-{output}-{builds}"));
-            let mut command = if ported {
+            let mut command = if warm {
                 crate::hd_cmd(&dir, &cache)
             } else {
                 builds += 1;
                 crate::own_objects(&fresh);
                 crate::hd_cmd(&dir, &fresh)
             };
-            if ported {
-                command
-                    .env("HD_SELFHOST", "emit")
-                    .env("HD_SELFHOST_PATH", &package);
-            }
             let out = command
                 .env("HD_WORK", &work)
                 .env("HD_JOBS", "1")
@@ -238,14 +302,22 @@ fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
             let out = dir.join(format!("build/{output}/steps.wasm"));
             (std::fs::read(out).unwrap(), report)
         };
-        let asked =
-            |report: &str| counter(report, "stage_units") + counter(report, "stage_declined");
+        // The build made `units` anew, and asked the stage for no other. A
+        // debug `hd` asks for the units its store holds too, to compare them
+        // (`hd_wasm::UnitStore::verify`), so there only the first is known.
+        let made = |report: &str, units: u64| {
+            assert_eq!(counter(report, "units_emitted"), units, "{report}");
+            if !cfg!(debug_assertions) {
+                assert_eq!(counter(report, "stage_units"), units, "{report}");
+                let calls = 1 + u64::from(units > 0);
+                assert_eq!(past_the_parser(report).0, calls, "{report}");
+            }
+        };
         write(main, util);
         let (cold, report) = build(true);
-        assert_eq!(past_the_parser(&report).0, 1, "{report}");
+        // Its units, and its module.
+        assert_eq!(past_the_parser(&report).0, 2, "{report}");
         assert!(counter(&report, "stage_units") > steps, "{report}");
-        // The first ported build also builds the stage, so the clean one
-        // counts the program's units.
         let (clean, report) = build(false);
         let all = counter(&report, "units_emitted");
         assert!(cold == clean, "{profile:?}: the first build");
@@ -257,18 +329,14 @@ fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
         // `note` and `main`, which reads it.
         write(&noted, util);
         let (edited, report) = build(true);
-        assert_eq!(asked(&report), 2, "{report}");
+        made(&report, 2);
         assert_eq!(counter(&report, "units_reused"), all - 2, "{report}");
-        assert_eq!(
-            counter(&report, "stage_units") + counter(&report, "units_emitted"),
-            2,
-            "{report}"
-        );
         assert!(edited == build(false).0, "{profile:?}: the edited build");
 
         write(&unused, util);
         let (added, report) = build(true);
-        assert_eq!(past_the_parser(&report).0, 0, "{report}");
+        // The link alone: no unit.
+        made(&report, 0);
         assert!(
             edited == added,
             "{profile:?}: the build with an unused function"
@@ -277,7 +345,7 @@ fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
         // `bump` and its callers, each of which read it.
         write(&unused, &bumped);
         let (edited, report) = build(true);
-        assert_eq!(asked(&report), steps + 1, "{report}");
+        made(&report, steps + 1);
         assert_eq!(counter(&report, "units_reused"), all - steps - 1);
         assert!(
             edited == build(false).0,
@@ -650,14 +718,14 @@ fn built(dir: &Path) -> PathBuf {
 fn an_unknown_stage_name_is_refused() {
     let dir = empty_package("unknown");
     let out = crate::hd_cmd(&dir, &dir.join("cache"))
-        .env("HD_SELFHOST", "link")
+        .env("HD_SELFHOST", "assemble")
         .arg("check")
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve, check, opt, emit"
+            "HD_SELFHOST names `assemble`, which is no ported stage; the stages are: syntax, resolve, check, opt, code"
         ),
         "{out:?}"
     );
@@ -674,6 +742,7 @@ fn optimized(name: &str, main: &str, jobs: &str) -> (Vec<u8>, String) {
     let cache = dir.join("cache");
     crate::own_objects(&cache);
     let work = dir.join("work.json");
+    prime(&dir, "opt", &package);
     let out = crate::hd_cmd(&dir, &cache)
         .env("HD_SELFHOST", "opt")
         .env("HD_SELFHOST_PATH", &package)
@@ -738,7 +807,9 @@ fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
         let (_, report) = optimized(&format!("opt-chain-{depth}"), &main, "1");
         past_the_parser(&report).0
     };
-    let (short, long) = (calls(1000), calls(4000));
+    // The jobs of std's functions, and the link's calls, which every build has.
+    let fixed = calls(1);
+    let (short, long) = (calls(1000) - fixed, calls(4000) - fixed);
     // The caller's job cleans the links it copies: fewer jobs than links.
     // A job that starts another fails the build.
     assert!(short < 1000, "{short} {long}");

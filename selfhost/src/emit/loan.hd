@@ -1,10 +1,9 @@
-## Pointer loans and the checks of an access through a `*T`: a port of
-## `crates/hd_wasm/src/emit/borrow.rs`. Every counted object keeps its loans
-## in its descriptor, as Rust's `RefCell` keeps a borrow count beside its
-## value: a count of shared loans and one bit for an exclusive one. A
-## `LoanBegin` takes a loan on each object its site's place crosses, a
-## `LoanClose` ends them, and an access compares the state with the loans
-## the function took itself through the same pointer.
+## Pointer loans and the checks of an access through a `*T`. Every counted
+## object keeps its loans in its descriptor, as Rust's `RefCell` keeps a
+## borrow count beside its value: a count of shared loans and one bit for an
+## exclusive one. A `LoanBegin` takes a loan on each object its site's place
+## crosses, a `LoanClose` ends them, and an access compares the state with
+## the loans the function took itself through the same pointer.
 ##
 ## Which loans are kept, which objects a place crosses and which types a
 ## loan may hold are answers of the link pass (`hd_tir::own::pointer`), and
@@ -40,9 +39,8 @@ use pkg.tir.body.LOAN_EXCL as EXCL
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
-## The loan state in a descriptor (`crates/hd_wasm/src/module.rs`): one
-## shared loan, the exclusive one, the field whole, and the shared count at
-## which `std.rt.loan` keeps the rest.
+## The loan state in a descriptor: one shared loan, the exclusive one, the
+## field whole, and the shared count at which `std.rt.loan` keeps the rest.
 let SHARED: u32 = 0x1_0000
 let EXCLUSIVE: u32 = 0x20_0000
 let STATE: u32 = 0x3F_0000
@@ -94,7 +92,7 @@ struct Lent:
     site: u32
     at: u32
 
-## A function's loans and own-loan checks (`borrow::Borrows`).
+## A function's loans and own-loan checks.
 pub struct Borrows:
     ## The inlined parameters and snapshots that stand for another pointer,
     ## the parameters among them, and the value-rooted pointers they name.
@@ -135,11 +133,13 @@ pub struct Borrows:
     ## The step up to which a check walked an instruction's place, and the
     ## local that holds the pointer there.
     pub walked: Map[u32, (usize, u32)] = {}
+    ## Whether the code is past a cancelled point, which ended every loan.
+    ended: bool = false
     read: Lent? = .None
 
-## What a body says of its loans, shared by the instances that share it
-## (`borrow::BorrowFacts`): the inlined copy each instruction came from, and
-## the inlined parameters that take a lent argument's pointer.
+## What a body says of its loans, shared by the instances that share it: the
+## inlined copy each instruction came from, and the inlined parameters that
+## take a lent argument's pointer.
 pub struct Shared:
     frames: List[u32]
     lent_params: List[(u32, Pointer)]
@@ -162,8 +162,8 @@ fn key_words(p: &Pointer, frame: u32) -> List[u32]:
     words.push(frame)
     words
 
-## The number of pointer `p`'s key in `frame` (`Borrows::intern_key`): a
-## whole local that stands for another pointer has that one's.
+## The number of pointer `p`'s key in `frame`: a whole local that stands for
+## another pointer has that one's.
 fn key(em: &mut Em, p: &Pointer, frame: u32) -> u32:
     let words = key_words(p, frame)
     if frame == ANY_FRAME && p.steps.is_empty() && p.root[0] == 0:
@@ -211,9 +211,8 @@ fn lends_from(root: PlaceRoot) -> bool:
         .Ptr(_) => false
         _ => true
 
-## The inlined parameters that take a lent argument's pointer, each with
-## the pointer (`borrow::lent_params`): an access through one is the
-## argument's loan's own.
+## The inlined parameters that take a lent argument's pointer, each with the
+## pointer: an access through one is the argument's loan's own.
 fn lent_params(em: &mut Em) -> List[(u32, Pointer)]:
     b := em.b
     let mut argument: Map[u32, u32] = {}
@@ -230,7 +229,7 @@ fn lent_params(em: &mut Em) -> List[(u32, Pointer)]:
             sites[b.a[i]] = true
         else if b.tags[i] == tag.STORE:
             l := whole_local(&*b, i)
-            if l != NONE:
+            if argument.contains_key(&l):
                 stores[l] = stores.get(&l).copied().unwrap_or(0) + 1
     let mut lent: Map[u32, bool] = {}
     for i in 0..b.len():
@@ -293,11 +292,18 @@ fn find_origins(em: &mut Em, shared: &Shared) -> void:
             .None => p
         em.borrows.origins[*l] = whole
 
-## The inlined copy each instruction came from (`borrow::frames_of`): its
-## anchor's, or for one the passes added the next one's.
+## The inlined copy each instruction came from: its anchor's, or for one the
+## passes added the next one's.
 fn frames_of(b: &Body) -> List[u32]:
     let mut out: List[u32] = List::filled(b.len(), OWN_FRAME)
+    frames := &b.inlined.frames
+    if frames.is_empty():
+        return out
     let next = OWN_FRAME
+    # The anchors of the copy found last: its neighbours are mostly of it.
+    let from = NONE
+    let to: u32 = 0
+    let copy = OWN_FRAME
     for k in 0..b.len():
         i := b.len() - 1 - k
         a := b.anchors.get(i).unwrap_or(NONE)
@@ -306,7 +312,14 @@ fn frames_of(b: &Body) -> List[u32]:
                 OWN_FRAME
             else:
                 at := a & ~INLINED
-                u32(b.inlined.frames.partition_point(fn(f): f._0 <= at))
+                if from <= at && at < to:
+                    copy
+                else:
+                    k := frames.partition_point(fn(f): f._0 <= at)
+                    from = if k == 0: 0 else: frames[k - 1]._0
+                    to = if k == frames.len(): NONE else: frames[k]._0
+                    copy = u32(k)
+                    copy
         out[i] = next
     out
 
@@ -335,9 +348,8 @@ fn through(p: &Place) -> u32:
         (.Local(l), .Some(.Deref)) => l
         _ => NONE
 
-## Finds the function's loan sites and the pointers its loans go through,
-## then makes the locals of its loans (`Em::find_borrows`,
-## `Em::borrow_init_flags`).
+## Finds the function's loan sites and the pointers its loans go through, then
+## makes the locals of its loans.
 pub fn open(
     em: &mut Em,
     kept: List[(u32, u32)],
@@ -353,6 +365,7 @@ pub fn open(
     facts := shared(em)
     find_origins(em, &*facts)
     rows := em.facts.rows[usize(em.sub)].clone()
+    em.steps += u64(rows.len() + facts.counters.len())
     # A closure's check through a pointer it shares compares with the
     # counter even where the closure takes no loan itself.
     for (l, counter) in &facts.counters:
@@ -399,6 +412,7 @@ pub fn open(
         let .Some(p) = b.decode_place(b.a[usize(*site)]) else:
             continue
         found := crossings(em, *site, &p)
+        em.steps += u64(found.steps.len())
         let mut keys = [for s in &found.steps => s.key]
         if em.borrows.lent.contains_key(site):
             match lend(em, *site):
@@ -428,6 +442,8 @@ fn shared(em: &mut Em) -> *Shared:
         },
     )
     em.loans_of[em.body_at] = made
+    # The scans of the body above, three of them.
+    em.steps += u64(3 * em.b.len())
     made
 
 ## The pointer locals whose own loans a counter counts, each with its
@@ -521,8 +537,7 @@ fn root_read(b: &Body, p: &Place) -> (u32, Place)?:
         .Global(_, _) => .Some((v, q))
         _ => .None
 
-## The objects access `i`'s place `p` crosses, in order
-## (`Em::crossings_of`).
+## The objects access `i`'s place `p` crosses, in order.
 fn crossings(em: &mut Em, i: u32, p: &Place) -> Crossings:
     let mut root: PlaceRoot? = .None
     let mut listed: List[(u32, u32)] = []
@@ -570,10 +585,9 @@ fn crossings(em: &mut Em, i: u32, p: &Place) -> Crossings:
         steps.push(Step { at, object, key: k })
     Crossings { steps, root, read }
 
-## What a `*T` read lends to a call (`Em::lend_of`): its place, how many
-## steps reach the pointer, whether it is a trait value's, the lent
-## object's type, whether a loan of it may be exclusive, and the pointer's
-## key.
+## What a `*T` read lends to a call: its place, how many steps reach the
+## pointer, whether it is a trait value's, the lent object's type, whether a
+## loan of it may be exclusive, and the pointer's key.
 struct Lend:
     place: Place
     upto: usize
@@ -606,9 +620,9 @@ fn lend(em: &mut Em, i: u32) -> Lend?:
 
 # Accesses.
 
-## Before instruction `i`: the checks of the access it makes through each
-## `*T` on its place (`Em::borrow_access`). A `Store` writes the place, a
-## `Ref` lends it as its mutability says and a `Read` reads it.
+## Before instruction `i`: the checks of the access it makes through each `*T`
+## on its place. A `Store` writes the place, a `Ref` lends it as its
+## mutability says and a `Read` reads it.
 pub fn access(em: &mut Em, i: u32) -> Result[void, string]:
     if !em.link.on(LENDS):
         return .Ok(())
@@ -698,8 +712,8 @@ fn header_of(em: &mut Em) -> void:
     em.code.addr(DESCRIPTOR)
     em.code.addr_op(op.I32_SUB, op.I64_SUB)
 
-## The pointer read `i` lends whole, if its check loaded it, for a read
-## that goes through no reference (`Em::lent_read`).
+## The pointer read `i` lends whole, if its check loaded it, for a read that
+## goes through no reference.
 pub fn lent_read(em: &mut Em, i: u32, p: &Place, mode: u32) -> u32?:
     let .Some(r) = em.borrows.read else:
         return .None
@@ -709,8 +723,8 @@ pub fn lent_read(em: &mut Em, i: u32, p: &Place, mode: u32) -> u32?:
 pub fn lends(em: &Em, i: u32) -> bool:
     em.borrows.lent.contains_key(&i)
 
-## At read `i` of a `*T` a call lends: the check of its whole object, and
-## that object's header for its `LoanBegin` (`Em::borrow_lend_pointer`).
+## At read `i` of a `*T` a call lends: the check of its whole object, and that
+## object's header for its `LoanBegin`.
 fn lend_pointer(em: &mut Em, i: u32, mutable: bool, phased: bool) -> Result[Crossing?, string]:
     let .Some(l) = lend(em, i) else:
         return .Ok(.None)
@@ -747,9 +761,9 @@ fn lend_pointer(em: &mut Em, i: u32, mutable: bool, phased: bool) -> Result[Cros
 
 # Loans.
 
-## `LoanBegin` `i` of `site` (`Em::loan_begin`): the loans on each object
-## the site crossed, shared but on the last for a `&mut`. A site that runs
-## again first ends the loans of its last run.
+## `LoanBegin` `i` of `site`: the loans on each object the site crossed,
+## shared but on the last for a `&mut`. A site that runs again first ends the
+## loans of its last run.
 pub fn begin(em: &mut Em, i: u32, site: u32, word: u32) -> Result[void, string]:
     if word & LOAN_ACTIVATE != 0:
         return activate(em, site)
@@ -792,10 +806,10 @@ pub fn begin(em: &mut Em, i: u32, site: u32, word: u32) -> Result[void, string]:
             em.code.op(op.END)
     .Ok(())
 
-## A site that is a `*T` value: its whole object's check and header, which
-## its `LoanBegin` takes as any site's (`Em::loan_value`).
+## A site that is a `*T` value: its whole object's check and header, which its
+## `LoanBegin` takes as any site's.
 fn lend_value(em: &mut Em, site: u32) -> Result[void, string]:
-    let .Some(o) = em.vals.get(&site).and_then(fn(ls): ls.first()) else:
+    let .Some(o) = em.held(site).and_then(fn(ls): ls.first()) else:
         return .Ok(())
     let .Some((target, false)) = em.link.cx.counted_ref(em.ty_of(site)) else:
         return .Ok(())
@@ -820,10 +834,31 @@ fn lend_value(em: &mut Em, site: u32) -> Result[void, string]:
     em.borrows.sites[site] = [Crossing { header, key: NONE, keep }]
     .Ok(())
 
-## `LoanClose` of `begin` (`Em::loan_close`): its loans end, if this path
-## holds them, or pass to the caller.
+## `LoanClose` of `begin`: its loans end, if this path holds them, or pass to
+## the caller.
 pub fn close(em: &mut Em, begin: u32, mode: u32) -> Result[void, string]:
     finish(em, begin, mode == LOAN_TRANSFER)
+
+## Ends every loan the function holds on this path: each is guarded by its
+## header's local, so one that ended does not end twice.
+fn close_all(em: &mut Em) -> Result[void, string]:
+    for begin in &begins_in_order(em):
+        finish(em, *begin, false)?
+    .Ok(())
+
+## The start of a cancelled point's way out, once its child is cancelled: the
+## loans end before its releases and its cleanup suites, since a release may
+## free a loan's object. Gives what [`cancel_left`] puts back.
+pub fn cancel_entered(em: &mut Em) -> Result[bool, string]:
+    close_all(em)?
+    .Ok(replace(&mut em.borrows.ended, true))
+
+pub fn cancel_left(em: &mut Em, outer: bool) -> void:
+    em.borrows.ended = outer
+
+## Ends the loans of a cancelled way out that no point ended.
+pub fn close_cancelled(em: &mut Em) -> Result[void, string]:
+    if em.borrows.ended: .Ok(()) else: close_all(em)
 
 fn finish(em: &mut Em, begin: u32, transfer: bool) -> Result[void, string]:
     let .Some(slots) = em.borrows.begins.get(&begin).map(fn(s): s.clone()) else:
@@ -879,8 +914,8 @@ fn guard(em: &mut Em, begin: u32, s: usize, slot: Slot, delta: u32) -> Result[vo
     pass_guards(em, node)
     .Ok(())
 
-## Joins the ring of guards at `node` to the ones the call returns
-## (`Em::pass_guards`), by swapping successors.
+## Joins the ring of guards at `node` to the ones the call returns, by
+## swapping successors.
 fn pass_guards(em: &mut Em, node: u32) -> void:
     old := em.code.local(em.code.ptr())
     em.code.global_get(.LoanResult)
@@ -900,7 +935,7 @@ fn pass_guards(em: &mut Em, node: u32) -> void:
     em.code.get(node)
     em.code.global_set(.LoanResult)
 
-## Takes the loan guard `node` names, or ends it (`Em::guard_charge`).
+## Takes the loan guard `node` names, or ends it.
 fn charge(em: &mut Em, node: u32, takes: bool) -> void:
     h := em.code.local(em.code.ptr())
     em.code.get(node)
@@ -920,8 +955,7 @@ fn charge(em: &mut Em, node: u32, takes: bool) -> void:
     add_state(em, h, SHARED, takes)
     em.code.op(op.END)
 
-## Ends every guard of the ring whose last node is in `tail`
-## (`Em::drop_guards`).
+## Ends every guard of the ring whose last node is in `tail`.
 fn drop_guards(em: &mut Em, tail: u32) -> void:
     node := em.code.local(em.code.ptr())
     em.code.get(tail)
@@ -944,8 +978,8 @@ fn drop_guards(em: &mut Em, tail: u32) -> void:
     em.code.op1(op.BR_IF, 0)
     em.code.op(op.END)
 
-## Ends the loan of slot `s` of `begin`: `delta`, or an exclusive one once
-## its two-phase call activated it (`Em::slot_end`).
+## Ends the loan of slot `s` of `begin`: `delta`, or an exclusive one once its
+## two-phase call activated it.
 fn end_slot(em: &mut Em, begin: u32, s: usize, slot: Slot, delta: u32) -> Result[void, string]:
     let active: u32? = if s == 0: em.borrows.active.get(&begin).copied() else: .None
     let .Some(flag) = active else:
@@ -970,10 +1004,9 @@ fn elided_receiver(em: &Em, site: u32) -> bool:
         .Some(begin) => em.borrows.active.contains_key(begin)
         .None => false
 
-## The activation of `site`'s two-phase loan, right before its call
-## (`Em::loan_activate`): its last object's shared loan becomes exclusive,
-## which the state allows only when the function's own loans through the
-## pointer are all it holds.
+## The activation of `site`'s two-phase loan, right before its call: its last
+## object's shared loan becomes exclusive, which the state allows only when
+## the function's own loans through the pointer are all it holds.
 fn activate(em: &mut Em, site: u32) -> Result[void, string]:
     let .Some(begin) = em.borrows.begin_of.get(&site).copied() else:
         return .Ok(())
@@ -1010,7 +1043,7 @@ fn activate(em: &mut Em, site: u32) -> Result[void, string]:
 
 ## Where the own loans through key `k` are counted: a counter a closure
 ## shares, its local and its offset when it is a cell's, or a local of the
-## function's (`Em::own_at`).
+## function's.
 fn own_at(em: &mut Em, k: u32) -> Result[(u32, u32?), string]:
     match em.borrows.counters.get(&k).copied():
         .Some(c) => return .Ok((em.local(c)?[0], em.borrows.counter_at.get(&c).copied().flatten()))
@@ -1036,7 +1069,7 @@ fn counts(em: &Em, k: u32) -> bool:
     k != NONE && usize(k) < em.borrows.loans
 
 ## Panics when the state at `header` differs in the bits of `mask` from the
-## own loans through key `k` (`Em::borrow_check`).
+## own loans through key `k`.
 fn check(em: &mut Em, header: u32, mask: u32, k: u32, t: u32, writes: bool) -> Result[void, string]:
     conflict(em, header, mask, k, 0)?
     let .Some(name) = em.link.lent_names.get(&t).map(fn(s): s.clone()) else:
@@ -1047,11 +1080,11 @@ fn check(em: &mut Em, header: u32, mask: u32, k: u32, t: u32, writes: bool) -> R
     )
     .Ok(())
 
-## Pushes a value that is nonzero where the state at `header` differs in
-## the bits of `mask` from the own loans through key `k`, or from `unkeyed`
-## when no loan goes through it (`Em::own_conflict`). A wide count compares
-## the exclusive flag with whether it holds an exclusive loan, and for a
-## write the exact shared count too.
+## Pushes a value that is nonzero where the state at `header` differs in the
+## bits of `mask` from the own loans through key `k`, or from `unkeyed` when
+## no loan goes through it. A wide count compares the exclusive flag with
+## whether it holds an exclusive loan, and for a write the exact shared count
+## too.
 fn conflict(em: &mut Em, header: u32, mask: u32, k: u32, unkeyed: u32) -> Result[void, string]:
     counted := counts(em, k)
     own := if counted: own_read(em, k)? else: NONE
@@ -1108,8 +1141,8 @@ fn exclusive_count(em: &mut Em, own: u32) -> void:
     em.code.op(op.I64_SHR_U)
     em.code.op(op.I32_WRAP_I64)
 
-## Takes a loan `delta` on the object at `header`, or ends it, here and in
-## the own count of key `k` (`Em::borrow_add`).
+## Takes a loan `delta` on the object at `header`, or ends it, here and in the
+## own count of key `k`.
 fn add(em: &mut Em, header: u32, k: u32, delta: u32, takes: bool) -> Result[void, string]:
     if !counts(em, k):
         add_state(em, header, delta, takes)
@@ -1125,9 +1158,9 @@ fn add(em: &mut Em, header: u32, k: u32, delta: u32, takes: bool) -> Result[void
     em.code.set(own)
     .Ok(())
 
-## [`add`] through a key of a wide count (`Em::wide_add`): the first
-## exclusive loan sets the state's flag and the last one clears it, so two
-## disjoint ones never carry past it.
+## [`add`] through a key of a wide count: the first exclusive loan sets the
+## state's flag and the last one clears it, so two disjoint ones never carry
+## past it.
 fn add_wide(em: &mut Em, header: u32, k: u32, delta: u32, takes: bool) -> Result[void, string]:
     exclusive := delta == EXCLUSIVE
     let (at, word) = own_at(em, k)?
@@ -1156,9 +1189,8 @@ fn add_wide(em: &mut Em, header: u32, k: u32, delta: u32, takes: bool) -> Result
     em.code.op(op.END)
     .Ok(())
 
-## Adds `delta` to the state at `header`, or takes it off
-## (`Em::loan_state_add`). A shared loan goes through `std.rt.loan` once
-## the inline count is full.
+## Adds `delta` to the state at `header`, or takes it off. A shared loan goes
+## through `std.rt.loan` once the inline count is full.
 fn add_state(em: &mut Em, header: u32, delta: u32, takes: bool) -> void:
     change := if takes: op.I32_ADD else: op.I32_SUB
     if delta != SHARED:

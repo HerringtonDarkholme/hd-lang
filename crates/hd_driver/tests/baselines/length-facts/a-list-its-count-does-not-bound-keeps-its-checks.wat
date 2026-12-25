@@ -612,8 +612,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -638,8 +636,7 @@
       i64.const 4
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $jumps
       i64.const 4294836224
@@ -858,8 +855,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -884,8 +879,7 @@
       i64.const 4
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $jumps
       i64.const 4294836224
@@ -1127,8 +1121,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -1153,8 +1145,7 @@
       i64.const 4
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $jumps
       i64.const 4294836224

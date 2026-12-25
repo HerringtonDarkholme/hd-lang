@@ -1,6 +1,5 @@
-## An emitted unit: what one instance's emission made, as a later link
-## merges it (`Emitted` and `Func` of `crates/hd_wasm/src/module.rs`), its
-## stored form (`module/wire.rs`), and a listing of it for the views.
+## An emitted unit: what one instance's emission made, as a later link merges
+## it, its stored form (`module/wire.rs`), and a listing of it for the views.
 ##
 ## As wasm-ld's object files do, a unit names only its own tables: each
 ## function, global and signature is an index into the unit's lists, with
@@ -8,6 +7,7 @@
 ## given. The Rust linker renumbers them when it merges the unit.
 ##
 ## Cost: reading, writing and listing are linear in the unit.
+use std.mem.replace
 use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
 use pkg.emit.layout.Leaf
 use pkg.emit.op.Op
@@ -16,7 +16,7 @@ use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 30
+pub let VERSION: u32 = 32
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -65,11 +65,11 @@ pub enum Ins:
     DrainGlue(to: u32)
     Descriptor(to: u32, kind: u8)
     CallIndirect(sig: u32, site: Site)
-    ## The address of one of the unit's function objects.
+    ## The address of one of the unit's static objects.
     VTable(at: u64)
 
 ## What a count at one site does, for the count views.
-@derive(Eq, Hash)
+@derive(Eq, Hash, Debug)
 pub enum CountAction:
     Retain
     Release
@@ -115,7 +115,11 @@ pub struct Func:
     pub names_counts: bool = false
     pub raw: List[u8]? = .None
     pub at: u32? = .None
-    pub inlined: List[(string, u32, u32)] = []
+    ## The inlined frames an anchor `INLINED | k` names: entry `k` is the place
+    ## of its callee's path in `frame_paths`, its instruction and its call's
+    ## anchor. Many frames are of one callee.
+    pub inlined: List[(u32, u32, u32)] = []
+    pub frame_paths: List[string] = []
     ## Whether the function's locals are shared already.
     pub coalesced: bool = false
 
@@ -171,6 +175,53 @@ pub struct ShimRequest:
     pub by_value: bool
     pub key: Hash128
 
+## A static object a unit names (`module::Object`).
+@derive(Eq, Hash)
+pub enum Object:
+    ## The closure object of a capture-free function.
+    Code(code: u32)
+    ## The vtable of a coercion to a trait value.
+    Table(ask: TraitTable)
+
+## The vtable that coercion `at` gives a value of type `from`. A link
+## numbers its tables, so the unit names the coercion instead. The merge
+## builds the table after the first `names` symbols and `shims` count shims
+## of the unit, those it had named by then.
+@derive(Eq, Hash)
+pub struct TraitTable:
+    pub at: u32
+    pub from: u32
+    pub names: u32
+    pub shims: u32
+
+impl Object:
+    fn text(&self) -> string:
+        match self:
+            .Code(code) => "code ${code & ~LOCAL}"
+            .Table(t) => "table at ${t.at} t${t.from} names ${t.names} shims ${t.shims}"
+
+impl Coded for Object:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Code(code) =>
+                o.w.u8(0)
+                code.put(o)
+            .Table(t) =>
+                o.w.u8(1)
+                t.at.put(o)
+                o.ty(t.from)
+                t.names.put(o)
+                t.shims.put(o)
+
+    fn get(i: &mut In) -> Object?:
+        match i.r.u8():
+            0 => .Some(.Code(read(i)?))
+            1 =>
+                let at: u32 = read(i)?
+                from := i.ty()?
+                .Some(.Table(TraitTable { at, from, names: read(i)?, shims: read(i)? }))
+            _ => .None
+
 ## What one instance's emission made.
 @derive(Eq)
 pub struct Unit:
@@ -184,8 +235,8 @@ pub struct Unit:
     pub edits: List[Edit] = []
     pub statics: List[Static] = []
     pub labels: List[(DataAddr, string)] = []
-    ## The functions that have a static function object.
-    pub fn_objects: List[u32] = []
+    ## The static objects its code names, which the link numbers.
+    pub objects: List[Object] = []
 
 impl Unit:
     ## The unit's stored bytes, and the types they name by index.
@@ -201,7 +252,7 @@ impl Unit:
         self.edits.put(&mut o)
         self.statics.put(&mut o)
         self.labels.put(&mut o)
-        self.fn_objects.put(&mut o)
+        self.objects.put(&mut o)
         (o.w.bytes, o.tys)
 
     ## The unit as text: its tables, then each function's code, a line per
@@ -221,11 +272,141 @@ impl Unit:
         for s in &self.shims:
             out.push("shim ${s.key.hex()} t${s.ty} ${s.kind} ${s.portion} ${s.by_value}\n")
         out.push(
-            "edits ${self.edits.len()} statics ${self.statics.len()} labels ${self.labels.len()} objects ${self.fn_objects.len()}\n",
+            "edits ${self.edits.len()} statics ${self.statics.len()} labels ${self.labels.len()} objects ${self.objects.len()}\n",
         )
+        for object in &self.objects:
+            out.push("object ${object.text()}\n")
         out.join("")
 
 impl Func:
+    ## Appends `ins` at the place in the source that the function is at.
+    pub fn push(&mut self, ins: Ins) -> void:
+        match &mut self.origins:
+            .Some(origins) => origins.push(self.origin_at)
+            .None => pass
+        self.body.push(ins)
+
+    ## The note of the count that origin `at` names, when it names one:
+    ## origins from `count_origin_base` on are notes and not instructions.
+    pub fn count_origin(&self, at: u32) -> (&CountOrigin)?:
+        self.count_origins.get_ref(usize(at.checked_sub(self.count_origin_base?)?))
+
+    ## The body's instruction that origin `at` stands for.
+    pub fn source_origin(&self, at: u32) -> u32?:
+        match self.count_origin(at):
+            .Some(note) => note.origin
+            .None => .Some(at)
+
+    ## Notes that the code from instruction `start` on is one count, of
+    ## `subject` for `reason`: each of its origins becomes a note that names
+    ## the origin.
+    pub fn note_count(
+        &mut self,
+        start: usize,
+        action: CountAction,
+        subject: string,
+        reason: Reason,
+    ) -> void:
+        let .Some(base) = self.count_origin_base else:
+            return
+        let mut origins = match replace(&mut self.origins, .None):
+            .Some(origins) => origins
+            .None => return
+        if start < origins.len():
+            site := self.count_sites
+            self.count_sites += 1
+            let mut notes: Map[u32, u32] = {}
+            for k in start..origins.len():
+                let .Some(at) = origins[k] else:
+                    continue
+                let .Some(source) = self.source_origin(at) else:
+                    continue
+                note := match notes.get(&source).copied():
+                    .Some(note) => note
+                    .None =>
+                        note := base + u32(self.count_origins.len())
+                        self.count_origins.push(
+                            CountOrigin {
+                                origin: .Some(source),
+                                site,
+                                action: action.clone(),
+                                subject,
+                                reason: reason.clone(),
+                                inlined: false,
+                            },
+                        )
+                        notes[source] = note
+                        note
+                origins[k] = .Some(note)
+        self.origins = .Some(origins)
+
+    ## Notes that the code from instruction `start` on, which stands for no
+    ## code of the source, is one count, of `subject` for `reason`.
+    pub fn note_runtime_count(
+        &mut self,
+        start: usize,
+        action: CountAction,
+        subject: string,
+        reason: Reason,
+    ) -> void:
+        if start == self.body.len():
+            return
+        note := CountOrigin {
+            origin: .None,
+            site: self.count_sites,
+            action,
+            subject,
+            reason,
+            inlined: false,
+        }
+        self.count_sites += 1
+        base := self.count_origin_base.unwrap_or(0)
+        self.count_origin_base = .Some(base)
+        at := base + u32(self.count_origins.len())
+        self.count_origins.push(note)
+        let mut origins = replace(&mut self.origins, .None)
+            .unwrap_or(List::filled(self.body.len(), .None))
+        for k in start..origins.len():
+            origins[k] = .Some(at)
+        self.origins = .Some(origins)
+
+    ## Names local `l` for development tools, when they ask.
+    pub fn name_local(&mut self, l: u32, name: string) -> void:
+        match &mut self.local_names:
+            .Some(names) => names.push((l, name))
+            .None => pass
+
+    ## Notes that the body names static address `at`.
+    pub fn mark_static(&mut self, at: DataAddr) -> void:
+        self.data_refs.push(at)
+        self.name_static(at)
+
+    ## Notes it for development tools alone.
+    pub fn name_static(&mut self, at: DataAddr) -> void:
+        match &mut self.statics:
+            .Some(statics) => statics.push(at)
+            .None => pass
+
+    ## Puts what development tools ask in the order they read it: each
+    ## local's last name, and each static address once.
+    pub fn order_tables(&mut self) -> void:
+        match replace(&mut self.local_names, .None):
+            .Some(names) =>
+                let mut last: Map[u32, string] = {}
+                for (l, name) in names:
+                    last[l] = name
+                let mut held = [for l in last.keys() => *l]
+                held.sort()
+                self.local_names = .Some([for l in held => (l, last[&l])])
+            .None => pass
+        match replace(&mut self.statics, .None):
+            .Some(statics) =>
+                let mut held = [for at in &statics => (at.data, at.offset)]
+                held.sort()
+                held.dedup()
+                self.statics = .Some([for (data, offset) in held => DataAddr { data, offset }])
+            .None => pass
+
     fn list(&self, title: string, out: &mut List[string]) -> void:
         out.push("$title ${self.name}\n")
         out.push(
@@ -237,14 +418,15 @@ impl Func:
         out.push(
             "  reason $reason sites ${self.count_sites} data ${self.data_refs.len()} labels ${debug(self.labels.clone())}\n",
         )
+        self.list_tools(out)
         let mut depth: usize = 1
-        for ins in &self.body:
-            text := ins.text()
+        for k in 0..self.body.len():
+            text := self.body[k].text()
             if text == "End" || text == "Else":
                 depth -= if depth > 1: 1 else: 0
             # A body nests as deep as its source; the listing stops at 32.
             pad := "  ".repeat(if depth < 32: depth else: 32)
-            out.push("$pad$text\n")
+            out.push("$pad$text${self.origin_text(k)}\n")
             if (
                 text == "Else"
                 || text.starts_with("Block")
@@ -252,6 +434,44 @@ impl Func:
                 || text.starts_with("Loop")
             ):
                 depth += 1
+
+    ## What development tools read of the function beside its code.
+    fn list_tools(&self, out: &mut List[string]) -> void:
+        let .Some(item) = &self.origin_item else:
+            return
+        out.push(
+            "  item $item args ${self.origin_args.join(", ")} root ${shown(self.origin_root)}\n",
+        )
+        match &self.local_names:
+            .Some(names) =>
+                for (l, name) in names:
+                    out.push("  local $l $name\n")
+            .None => pass
+        match &self.statics:
+            .Some(statics) =>
+                for at in statics:
+                    out.push("  static ${at.data & ~LOCAL}+${at.offset}\n")
+            .None => pass
+
+    ## The place in the source of instruction `k`, and the count it is of.
+    fn origin_text(&self, k: usize) -> string:
+        let .Some(origins) = &self.origins else:
+            return ""
+        let .Some(at) = origins.get(k).unwrap_or(.None) else:
+            return " ; -"
+        match self.count_origin(at):
+            .None => " ; $at"
+            .Some(c) =>
+                action := match c.action:
+                    .Retain => "retain"
+                    .Release => "release"
+                    .Free => "free"
+                " ; ${shown(c.origin)} $action ${c.subject}, ${debug(c.reason)}, ${c.site}"
+
+fn shown(at: u32?) -> string:
+    match at:
+        .Some(at) => "$at"
+        .None => "-"
 
 impl Ins:
     ## The instruction as a listing prints it, an id by its position.
@@ -283,21 +503,27 @@ impl Site:
 ## bytes are not a unit of this version.
 pub fn decode(bytes: List[u8], tys: List[u32]) -> Unit?:
     let mut i = new_in(bytes, tys)
+    unit := next_unit(&mut i)?
+    if i.r.ok() && i.r.at_end(): .Some(unit) else: .None
+
+## The unit that is next in `i`, which holds that unit's types.
+pub fn next_unit(i: &mut In) -> Unit?:
     if i.r.u32() != VERSION:
         return .None
-    unit := Unit {
-        names: read(&mut i)?,
-        globals: read(&mut i)?,
-        signatures: read(&mut i)?,
-        defines: read(&mut i)?,
-        main: read(&mut i)?,
-        shims: read(&mut i)?,
-        edits: read(&mut i)?,
-        statics: read(&mut i)?,
-        labels: read(&mut i)?,
-        fn_objects: read(&mut i)?,
-    }
-    if i.r.ok() && i.r.at_end(): .Some(unit) else: .None
+    .Some(
+        Unit {
+            names: read(i)?,
+            globals: read(i)?,
+            signatures: read(i)?,
+            defines: read(i)?,
+            main: read(i)?,
+            shims: read(i)?,
+            edits: read(i)?,
+            statics: read(i)?,
+            labels: read(i)?,
+            objects: read(i)?,
+        },
+    )
 
 impl Coded for ShimRequest:
     fn put(&self, o: &mut Out) -> void:
@@ -382,6 +608,7 @@ impl Coded for Func:
         self.raw.put(o)
         self.at.put(o)
         self.inlined.put(o)
+        self.frame_paths.put(o)
         self.coalesced.put(o)
 
     fn get(i: &mut In) -> Func?:
@@ -411,6 +638,7 @@ impl Coded for Func:
                 raw: read(i)?,
                 at: read(i)?,
                 inlined: read(i)?,
+                frame_paths: read(i)?,
                 coalesced: read(i)?,
             },
         )

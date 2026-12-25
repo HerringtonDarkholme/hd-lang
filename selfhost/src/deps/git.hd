@@ -1,0 +1,754 @@
+## Fetching with the system's `git` (`cli.dep.git`): git's own
+## configuration applies, so its credential helpers, SSH keys and
+## `url.<base>.insteadOf` rewrites reach a private repository, and `hd`
+## stores no credentials (`module.repo.credentials`,
+## `module.repo.no-stored-credentials`). git never asks a question
+## (`cli.dep.no-prompt`), and no message shows a credential
+## (`cli.dep.no-secret`).
+##
+## Every repository `hd` fetches into is a bare scratch repository of its
+## own, named with `--git-dir`, so neither the working directory's
+## repository nor a `GIT_DIR` that a hook set is read or written. A
+## version's files are read from git's objects, not checked out, so no
+## attribute, filter or line-ending setting changes their bytes.
+##
+## Prior art: Go's `cmd/go/internal/modfetch/codehost`, which keeps bare
+## repositories and reads trees from objects, and cargo's
+## `net.git-fetch-with-cli`.
+use pkg.deps.links.{TemplateLink, TemplateLinks}
+use pkg.deps.machine.{Machine, RunError}
+use pkg.deps.query.Refs
+use pkg.deps.tags.{pseudo_version, tag_name, tag_version}
+use pkg.project.version.Version
+use std.cmp.min
+use std.collections.Set
+use std.path.Path
+use std.process.{Command, ProcessOutputBytes}
+use std.time.Timestamp
+
+## How many seconds listing a repository's refs may take.
+let LIST_SECONDS: u64 = 60
+## How many seconds one `git fetch` may take: a pseudo-version's fetch
+## brings the whole history.
+let FETCH_SECONDS: u64 = 600
+## How many seconds a git command that reaches no network may take.
+let LOCAL_SECONDS: u64 = 120
+
+## The variables that would point git at another repository than the one
+## `hd` names, as a hook's `GIT_DIR` does; git runs without them.
+let REPOSITORY_VARIABLES: List[string] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+]
+
+## The ssh command `hd` sets when the user set none: it never asks, gives
+## up on a host that does not answer, and drops a connection whose peer
+## stops answering (about 45 seconds). A server that stays alive and says
+## nothing is ended by the limit of each git command instead.
+let SSH_COMMAND: string = "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3"
+
+## The lines git adds to every failed connection, which say nothing about
+## the cause.
+let GENERIC_COMPLAINTS: List[string] = [
+    "Could not read from remote repository",
+    "Please make sure you have the correct access rights",
+    "and the repository exists",
+]
+
+## How a pseudo-version's commit relates to its base tag
+## (`cli.dep.pseudo.base.*`).
+@derive(Eq, Debug)
+pub enum TagRelation:
+    ## The repository has no such tag.
+    Missing
+    ## The tag names the commit itself.
+    Same
+    ## The tag's commit is an ancestor of the commit.
+    Descends
+    Unrelated
+
+## A git command, without the repository variables and in the C locale, so
+## that its messages read the same on every machine.
+fn command() -> *mut Command:
+    out := Command::new("git").env("LC_ALL", "C")
+    for name in &REPOSITORY_VARIABLES:
+        out.env_remove(*name)
+    out
+
+## Runs git (`args[0]` names its subcommand in messages, after any
+## `--git-dir`).
+fn run_command!(
+    command: *mut Command,
+    seconds: u64,
+) -> Result[ProcessOutputBytes, string] $ Machine:
+    name := command.args.find(fn(a): !a.starts_with("-")).unwrap_or("")
+    match $.use(Machine).run!(command.clone(), seconds):
+        .Ok(output) => .Ok(output)
+        .Err(.NotFound) => .Err("the `git` command is not installed or not on PATH")
+        .Err(.TimedOut) =>
+            .Err("`git $name` timed out after $seconds second${(if seconds == 1: "" else: "s")}")
+        .Err(.Other(message)) => .Err("git did not run: $message")
+
+fn text(bytes: &List[u8]) -> string:
+    string::from_utf8_lossy(bytes.clone())
+
+fn succeeded(output: &ProcessOutputBytes) -> bool:
+    output.status == 0 && output.signal.is_none()
+
+## The output of a git command that succeeds, or its complaint.
+fn checked(output: ProcessOutputBytes) -> Result[ProcessOutputBytes, string]:
+    if succeeded(&output): .Ok(output) else: .Err(complaint(&output))
+
+## The system's `git`, with prompts turned off.
+pub struct Git:
+    # Whether to run ssh in batch mode: when the user set no ssh command.
+    batch_ssh: bool? = .None
+
+impl Git:
+    pub fn new() -> Git:
+        Git {}
+
+    ## A git command that never asks: no prompt, no dialog of a credential
+    ## manager, and ssh in batch mode with a connect timeout unless the
+    ## user set an ssh command, so a passphrase, an unknown host or an
+    ## unreachable one fails instead of asking or waiting.
+    fn quiet!(&mut self, args: List[string]) -> *mut Command $ Machine:
+        out := command().env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never").args(args)
+        batch := match self.batch_ssh:
+            .Some(known) => known
+            .None => !has_ssh_command!()
+        self.batch_ssh = .Some(batch)
+        if batch: out.env("GIT_SSH_COMMAND", SSH_COMMAND) else: out
+
+    ## Runs a git command that reads only the scratch repository `repo`.
+    fn run!(
+        &mut self,
+        repo: string,
+        args: List[string],
+    ) -> Result[ProcessOutputBytes, string] $ Machine:
+        let mut all = [git_dir(repo)]
+        all.extend(args)
+        run_command!(self.quiet!(all), LOCAL_SECONDS)
+
+    ## The text such a command prints when it succeeds, or its complaint.
+    fn must!(&mut self, repo: string, args: List[string]) -> Result[string, string] $ Machine:
+        output := checked(self.run!(repo, args)?)?
+        .Ok(text(&output.stdout))
+
+    ## The text of a command on the network, whose limit `HD_GIT_TIMEOUT`
+    ## sets in whole seconds, for a slow link.
+    fn remote!(
+        &mut self,
+        repo: string,
+        seconds: u64,
+        args: List[string],
+    ) -> Result[string, string] $ Machine:
+        let limit = seconds
+        match $.use(Machine).variable("HD_GIT_TIMEOUT"):
+            .Some(written) =>
+                match written.trim().parse::[u64]():
+                    .Ok(n) if n > 0 => limit = n
+                    _ => ()
+            .None => ()
+        let mut all = [git_dir(repo)]
+        all.extend(args)
+        output := checked(run_command!(self.quiet!(all), limit)?)?
+        .Ok(text(&output.stdout))
+
+    ## Makes a new bare repository at `repo` to fetch into.
+    pub fn init!(&mut self, repo: string) -> Result[void, string] $ Machine:
+        args := ["init", "--bare", "--quiet", repo]
+        checked(run_command!(self.quiet!(args), LOCAL_SECONDS)?)?
+        .Ok(())
+
+    ## The refs of the repository at `url`: its default branch's head, and
+    ## each branch and tag with its commit, an annotated tag peeled
+    ## (`cli.dep.query.network`). A repository git cannot reach or read is
+    ## an error.
+    pub fn list_refs!(&mut self, repo: string, url: string) -> Result[Refs, string] $ Machine:
+        args := ["ls-remote", "--", url, "HEAD", "refs/heads/*", "refs/tags/*"]
+        .Ok(parse_refs(self.remote!(repo, LIST_SECONDS, args)?))
+
+    ## Fetches the commit of `tag` from `url` into `repo`, shallowly, as
+    ## `FETCH_HEAD`.
+    pub fn fetch_tag!(
+        &mut self,
+        repo: string,
+        url: string,
+        tag: string,
+    ) -> Result[void, string] $ Machine:
+        args := ["fetch", "--quiet", "--depth", "1", "--no-tags", "--", url, "refs/tags/$tag"]
+        self.remote!(repo, FETCH_SECONDS, args)?
+        .Ok(())
+
+    ## Fetches every branch and tag of `url` into `repo`, to find the
+    ## commit of a pseudo-version (`cli.dep.pseudo`).
+    pub fn fetch_all!(&mut self, repo: string, url: string) -> Result[void, string] $ Machine:
+        heads := "+refs/heads/*:refs/remotes/origin/*"
+        args := ["fetch", "--quiet", "--no-tags", "--", url, heads, "+refs/tags/*:refs/tags/*"]
+        self.remote!(repo, FETCH_SECONDS, args)?
+        .Ok(())
+
+    ## The full hash of the commit that `rev` names in `repo`, if any.
+    fn revision!(&mut self, repo: string, rev: string) -> Result[string?, string] $ Machine:
+        output := self.run!(repo, ["rev-parse", "--verify", "--quiet", "$rev^{commit}"])?
+        .Ok(if succeeded(&output): .Some(text(&output.stdout).trim()) else: .None)
+
+    ## The full hash of the commit of `repo` whose hash starts with
+    ## `prefix`, or `.None` when it has none.
+    pub fn commit!(&mut self, repo: string, prefix: string) -> Result[string?, string] $ Machine:
+        found := self.revision!(repo, prefix)?
+        .Ok(found.filter(fn(hash): hash.starts_with(prefix)))
+
+    ## A commit's committer time in UTC, as `yyyymmddhhmmss`
+    ## (`module.version.pseudo.commit`).
+    pub fn commit_time!(
+        &mut self,
+        repo: string,
+        commit: string,
+    ) -> Result[string, string] $ Machine:
+        printed := self.must!(repo, ["log", "-1", "--format=%ct", commit, "--"])?.trim()
+        match printed.parse::[i64]():
+            .Ok(seconds) => .Ok(utc_stamp(seconds))
+            .Err(_) => .Err("git printed `$printed` as a commit time")
+
+    ## How `commit` relates to the tag `tag` of `repo`.
+    pub fn tag_relation!(
+        &mut self,
+        repo: string,
+        tag: string,
+        commit: string,
+    ) -> Result[TagRelation, string] $ Machine:
+        let .Some(tagged) = self.revision!(repo, "refs/tags/$tag")? else:
+            return .Ok(.Missing)
+        if tagged == commit:
+            return .Ok(.Same)
+        ancestor := self.run!(repo, ["merge-base", "--is-ancestor", tagged, commit])?
+        if succeeded(&ancestor):
+            return .Ok(.Descends)
+        if ancestor.signal.is_none() && ancestor.status == 1:
+            return .Ok(.Unrelated)
+        .Err(complaint(&ancestor))
+
+    ## The tags of `repo` that `filter`, as `--merged=COMMIT`, keeps.
+    fn tags!(&mut self, repo: string, filter: string) -> Result[List[string], string] $ Machine:
+        args := ["for-each-ref", filter, "--format=%(refname)", "refs/tags/"]
+        let mut out: List[string] = []
+        for line in self.must!(repo, args)?.lines():
+            match line.strip_prefix("refs/tags/"):
+                .Some(tag) => out.push(tag)
+                .None => ()
+        .Ok(out)
+
+    ## The version of the package at `directory` that a commit's
+    ## pseudo-version follows: the greatest of its tags on the commit's
+    ## history (`module.version.pseudo`).
+    pub fn base_version!(
+        &mut self,
+        repo: string,
+        directory: string,
+        commit: string,
+    ) -> Result[Version?, string] $ Machine:
+        .Ok(greatest(directory, &self.tags!(repo, "--merged=$commit")?))
+
+    ## The directory `subdirectory` of the commit `rev` lists, as records
+    ## of `git ls-tree`, or `.None` when the commit has no such directory.
+    fn listing!(
+        &mut self,
+        repo: string,
+        rev: string,
+        subdirectory: string,
+    ) -> Result[List[string]?, string] $ Machine:
+        tree := if subdirectory == "": "$rev^{tree}" else: "$rev:$subdirectory"
+        kind := self.run!(repo, ["cat-file", "-t", tree])?
+        if !succeeded(&kind) || text(&kind.stdout).trim() != "tree":
+            return .Ok(.None)
+        output := checked(self.run!(repo, ["ls-tree", "-r", "-z", tree])?)?
+        let mut out: List[string] = []
+        for record in text(&output.stdout).split("\0"):
+            if record != "":
+                out.push(record)
+        .Ok(.Some(out))
+
+    ## Each directory below `subdirectory` in the commit `rev` that holds
+    ## an `hd.toml`, relative to `subdirectory` and ending in `/`, sorted
+    ## (`cli.dep.target.no-manifest`). Empty when the commit has no such
+    ## directory.
+    pub fn manifest_directories!(
+        &mut self,
+        repo: string,
+        rev: string,
+        subdirectory: string,
+    ) -> Result[List[string], string] $ Machine:
+        let mut out: List[string] = []
+        for record in self.listing!(repo, rev, subdirectory)?.unwrap_or([]):
+            let .Some((_, path)) = record.split_once("\t") else:
+                continue
+            match path.strip_suffix("/hd.toml"):
+                .Some(directory) => out.push("$directory/")
+                .None => ()
+        out.sort()
+        .Ok(out)
+
+    ## Writes the package directory `subdirectory` of the commit `rev` of
+    ## `repo` into the new directory `into` (`cli.dep.tag`), its regular
+    ## files only (`cli.sum.tree`): no submodule, and no file of a
+    ## subdirectory that holds its own `hd.toml`. A symbolic link is left
+    ## out and kept in the answer. `.None` when the commit has no such
+    ## directory.
+    ##
+    ## Cost: one listing, sorted once, and one git process for the
+    ## contents of all files.
+    pub fn export_tree!(
+        &mut self,
+        repo: string,
+        rev: string,
+        subdirectory: string,
+        into: string,
+    ) -> Result[TemplateLinks?, string] $ Machine:
+        let .Some(records) = self.listing!(repo, rev, subdirectory)? else:
+            return .Ok(.None)
+        let (files, nested) = package_files(&records)?
+        contents := self.blobs!(repo, &files)?
+        $.use(Machine).make_directories!(into)?
+        let mut links = TemplateLinks { nested_packages: nested }
+        # Files are in path order, so a directory's files follow each other.
+        let made = into
+        for (file, bytes) in files.zip(&contents):
+            if file.link:
+                # Git's entry.c likewise reads a link's blob as its target.
+                links.links.push(TemplateLink { path: file.path, target: bytes })
+                continue
+            parent := match file.path.rsplit_once("/"):
+                .Some((directory, _)) => "$into/$directory"
+                .None => into
+            if parent != made:
+                $.use(Machine).make_directories!(parent)?
+                made = parent
+            $.use(Machine).write!("$into/${file.path}", bytes)?
+        .Ok(.Some(links))
+
+    ## The contents of `files`, in order, from one `git cat-file --batch`.
+    fn blobs!(
+        &mut self,
+        repo: string,
+        files: &List[TreeEntry],
+    ) -> Result[List[List[u8]], string] $ Machine:
+        input := files.map(fn(f): "${f.object}\n").join("")
+        batch := self.quiet!([git_dir(repo), "cat-file", "--batch"]).stdin_bytes(input.to_utf8())
+        output := checked(run_command!(batch, LOCAL_SECONDS)?)?
+        read_blobs(files, &output.stdout)
+
+    ## The version of HEAD for a package in this worktree, as a dependent
+    ## would pin it (`cli.doc.top-bar.version`): the greatest of its
+    ## version tags on HEAD, else the pseudo-version of HEAD after its
+    ## closest earlier tag (`module.version.pseudo`). `.None` outside a git
+    ## work tree or before its first commit.
+    ##
+    ## Cost: four local git processes, and one pass over the tags.
+    pub fn package_version!(&mut self, package: string) -> Result[Version?, string] $ Machine:
+        args := ["rev-parse", "--absolute-git-dir", "--show-prefix", "HEAD"]
+        output := in_package!(package, args)?
+        if !succeeded(&output):
+            return .Ok(.None)
+        let lines: List[string] = text(&output.stdout).lines().collect()
+        if lines.len() < 3:
+            return .Ok(.None)
+        repo := lines[0]
+        directory := lines[1].trim_end_matches("/")
+        head := lines[2]
+        match greatest(directory, &self.tags!(repo, "--points-at=$head")?):
+            .Some(version) => return .Ok(.Some(version))
+            .None => ()
+        base := self.base_version!(repo, directory, head)?
+        .Ok(pseudo_version(base, self.commit_time!(repo, head)?, head))
+
+    ## Tags HEAD for the package in `package`, a directory of a worktree
+    ## (`cli.release.tag`), and gives the tag. No remote, signing process,
+    ## or build is involved.
+    pub fn tag_package!(
+        &self,
+        package: string,
+        version: &Version,
+    ) -> Result[string, string] $ Machine:
+        prefix := checked(in_package!(package, ["rev-parse", "--show-prefix"])?)?
+        let .Ok(written) = string::from_utf8(prefix.stdout) else:
+            return .Err("the package directory is not UTF-8")
+        tag := tag_name(written.trim_end().trim_end_matches("/"), version)
+        checked(in_package!(package, ["tag", "--no-sign", "--", tag, "HEAD"])?)?
+        .Ok(tag)
+
+fn in_package!(package: string, args: List[string]) -> Result[ProcessOutputBytes, string] $ Machine:
+    run_command!(command().current_dir(Path(package)).args(args), LOCAL_SECONDS)
+
+## The greatest version that a tag of `tags` names for the package in
+## `directory`.
+fn greatest(directory: string, tags: &List[string]) -> Version?:
+    let mut best: Version? = .None
+    for tag in tags:
+        let .Some(version) = tag_version(directory, *tag) else:
+            continue
+        match &best:
+            .Some(known) if *known >= version => ()
+            _ => best = .Some(version)
+    best
+
+## Whether the user set an ssh command, which then stays as it is: the
+## variables `GIT_SSH_COMMAND` or `GIT_SSH`, or git's `core.sshCommand`.
+fn has_ssh_command!() -> bool $ Machine:
+    for name in ["GIT_SSH_COMMAND", "GIT_SSH"]:
+        if $.use(Machine).variable(name).unwrap_or("") != "":
+            return true
+    asked := command().args(["config", "--global", "--get", "core.sshCommand"])
+    match run_command!(asked, LOCAL_SECONDS):
+        .Ok(output) => succeeded(&output) && text(&output.stdout).trim() != ""
+        .Err(_) => false
+
+## `--git-dir=REPO`.
+fn git_dir(repo: string) -> string:
+    "--git-dir=$repo"
+
+## The refs that `git ls-remote` printed: `HEAD`, branches, and tags, each
+## annotated tag's `^{}` line giving its commit.
+fn parse_refs(listing: string) -> Refs:
+    let mut refs = Refs {}
+    for line in listing.lines():
+        let .Some((object, name)) = line.split_once("\t") else:
+            continue
+        if object.starts_with("ref:"):
+            continue
+        if name == "HEAD":
+            refs.head = .Some(object)
+            continue
+        match name.strip_prefix("refs/heads/"):
+            .Some(branch) => _ := refs.heads.insert(branch, object)
+            .None => ()
+        match name.strip_prefix("refs/tags/"):
+            .Some(tag) =>
+                match tag.strip_suffix("^{}"):
+                    .Some(peeled) => _ := refs.tags.insert(peeled, object)
+                    .None => _ := refs.tags.get_or_insert(tag, object)
+            .None => ()
+    refs
+
+## A file of a commit's tree, or a symbolic link of it.
+@derive(Eq, Debug)
+struct TreeEntry:
+    path: string
+    object: string
+    link: bool
+
+## The files of the package whose directory `records` list, in path order,
+## and the outermost directories in it that are other packages.
+fn package_files(records: &List[string]) -> Result[(List[TreeEntry], List[string]), string]:
+    let mut entries: List[TreeEntry] = []
+    for record in records:
+        # MODE TYPE OBJECT, a tab, and the path.
+        let .Some((meta, path)) = record.split_once("\t") else:
+            continue
+        let fields: List[string] = meta.split(" ").collect()
+        if fields.len() < 3 || !["100644", "100755", "120000"].contains(&fields[0]):
+            continue
+        if !safe_path(path):
+            return .Err("the tree holds the path `$path`, which no package file can have")
+        entries.push(TreeEntry { path, object: fields[2], link: fields[0] == "120000" })
+    let mut packages: Set[string] = Set::new()
+    for e in &entries:
+        match e.path.strip_suffix("/hd.toml"):
+            .Some(directory) if !e.link => _ := packages.insert(directory)
+            _ => ()
+    let mut roots: Set[string] = Set::new()
+    let mut kept: List[TreeEntry] = []
+    for e in entries:
+        match outermost(e.path, &packages):
+            .Some(root) => _ := roots.insert(root)
+            .None => kept.push(e)
+    kept.sort_by_key(fn(e): e.path)
+    let mut nested: List[string] = roots.into_iter().collect()
+    nested.sort()
+    .Ok((kept, nested))
+
+## The outermost directory of `path` that is in `packages`.
+##
+## Cost: one lookup per segment of the path.
+fn outermost(path: string, packages: &Set[string]) -> string?:
+    let at: usize = 0
+    while true:
+        let .Some(slash) = path.slice(at, path.len()).find("/") else:
+            return .None
+        directory := path.slice(0, at + slash)
+        if packages.contains(&directory):
+            return .Some(directory)
+        at += slash + 1
+
+let NEWLINE: u8 = 10
+
+## What `git cat-file --batch` printed for `files`: for each, a line
+## `OBJECT blob SIZE`, its bytes, and a newline.
+fn read_blobs(files: &List[TreeEntry], printed: &List[u8]) -> Result[List[List[u8]], string]:
+    let mut out: List[List[u8]] = []
+    let at: usize = 0
+    for file in files:
+        let end = at
+        while end < printed.len() && printed[end] != NEWLINE:
+            end += 1
+        header := string::from_utf8_lossy(printed.slice(at, end))
+        size := header.strip_prefix("${file.object} blob ").and_then(fn(n): n.parse::[usize]().ok())
+        match size:
+            .Some(n) if end < printed.len() && n <= printed.len() - end - 1 =>
+                out.push(printed.slice(end + 1, end + 1 + n))
+                # The newline after the last blob may be missing.
+                at = min(end + 2 + n, printed.len())
+            _ => return .Err("git cannot read `${file.path}`: ${header.trim()}")
+    .Ok(out)
+
+## git's complaint, masked, for a message (never the decision to fall
+## back, which needs only that git failed).
+fn complaint(output: &ProcessOutputBytes) -> string:
+    ended := match output.signal:
+        .Some(signal) => "git was ended by signal $signal"
+        .None => "git exited with status ${output.status}"
+    mask_credentials(cause(text(&output.stderr)).unwrap_or(ended))
+
+## The text of a line git prints as `fatal: TEXT` or `error: TEXT`.
+fn message(line: string) -> string?:
+    line.strip_prefix("fatal: ").or(line.strip_prefix("error: "))
+
+## The line of git's `stderr` that names the cause, as ssh's `Permission
+## denied (publickey)` or `fatal: repository ... not found`, not the
+## generic lines or the `hint:` advice around it: the last of git's own
+## `fatal:` or `error:` lines if there are any, else the last line, and
+## the generic ones only when nothing else is left.
+fn cause(stderr: string) -> string?:
+    let lines: List[string] = stderr.lines()
+        .map(fn(l): l.trim())
+        .filter(fn(l): *l != "" && !l.starts_with("hint:"))
+        .collect()
+    informative := lines.filter(fn(l):
+        said := message(*l).unwrap_or(*l)
+        !GENERIC_COMPLAINTS.any(fn(g): said.starts_with(*g))
+    )
+    pool := if informative.is_empty(): lines else: informative
+    line := pool.reversed().find(fn(l): message(*l).is_some()).or(pool.last())?
+    .Some(message(line).unwrap_or(line).trim_end_matches("."))
+
+## Replaces the user name and password of each URL in `text` with `***`
+## (`cli.dep.no-secret`), as `https://***@github.com/acme/private`.
+pub fn mask_credentials(text: string) -> string:
+    let mut out: List[string] = []
+    let rest = text
+    while true:
+        let .Some((before, after)) = rest.split_once("://") else:
+            break
+        scheme := before.slice(scheme_start(before), before.len())
+        end := user_end(after)
+        out.push("$before://")
+        named := scheme.chars().next().is_some_and(fn(c): c.is_ascii_alphabetic())
+        rest = after
+        if named && end > 0 && after.slice(end, after.len()).starts_with("@"):
+            out.push("***")
+            rest = after.slice(end, after.len())
+    out.push(rest)
+    out.join("")
+
+## Where the user name, password or host that starts `text` ends.
+fn user_end(text: string) -> usize:
+    for (at, c) in text.char_indices():
+        if c == '/' || c == '@' || c.is_whitespace():
+            return at
+    text.len()
+
+## Where the URL scheme that ends `text` starts.
+fn scheme_start(text: string) -> usize:
+    let at = text.len()
+    for c in text.chars().rev():
+        if !(c.is_ascii_alphanumeric() || c == '+' || c == '.' || c == '-'):
+            break
+        at -= 1
+    at
+
+## Whether a path of a tree is one a package file can have: relative
+## segments, none empty, `.`, `..` or `.git`.
+pub fn safe_path(path: string) -> bool:
+    path.split("/")
+        .all(fn(s):
+            plain := *s != "" && *s != "." && *s != ".." && !s.contains("\\")
+            plain && s.to_ascii_lowercase() != ".git"
+        )
+
+## Seconds since the Unix epoch as `yyyymmddhhmmss` in UTC.
+fn utc_stamp(seconds: i64) -> string:
+    Timestamp::from_unix_milliseconds(seconds * 1000).format("%Y%m%d%H%M%S")
+
+let DENIED: string = """git@github.com: Permission denied (publickey).
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+"""
+
+let MISSING: string = """remote: Repository not found.
+fatal: repository 'https://github.com/acme/x/' not found
+hint: check the URL
+"""
+
+tests:
+    use pkg.deps.testing.{FakeMachine, answered, failed}
+    use std.testing.it_each
+
+    it_each(
+        "the cause is not the generic trailer",
+        [
+            (DENIED, "git@github.com: Permission denied (publickey)"),
+            (
+                "fatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
+                "could not read Username for 'https://github.com': terminal prompts disabled",
+            ),
+            (MISSING, "repository 'https://github.com/acme/x/' not found"),
+            (
+                "ssh: connect to host example.com port 22: Connection timed out\nfatal: Could not read from remote repository.\n",
+                "ssh: connect to host example.com port 22: Connection timed out",
+            ),
+            # Nothing else is left: the generic line stays.
+            (
+                "fatal: Could not read from remote repository.\n",
+                "Could not read from remote repository",
+            ),
+            ("", "-"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(cause(row._0).unwrap_or("-"), row._1)
+    )
+
+    it_each(
+        "credentials are masked",
+        [
+            (
+                "fatal: could not read https://bot:t0ken@github.com/acme/private",
+                "fatal: could not read https://***@github.com/acme/private",
+            ),
+            (
+                "'https://user@host.example/x' and ssh://git@h/y",
+                "'https://***@host.example/x' and ssh://***@h/y",
+            ),
+            ("https://github.com/acme/a@1.0.0", "https://github.com/acme/a@1.0.0"),
+            ("no url here", "no url here"),
+            ("://x@y", "://x@y"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(mask_credentials(row._0), row._1)
+    )
+
+    it("a tree's paths stay inside it"):
+        for good in ["src/lib.hd", ".github/ci.yml"]:
+            assert(safe_path(good))
+        for bad in ["../x", "a/../b", "/abs", "a//b", ".git/config", "a/.GIT/x", "a\\b"]:
+            assert(!safe_path(bad))
+
+    it("an annotated tag gives its commit"):
+        lines := [
+            "ref: refs/heads/main\tHEAD",
+            "aaa\tHEAD",
+            "aaa\trefs/heads/main",
+            "bbb\trefs/heads/feature/x",
+            "ccc\trefs/tags/v1.0.0",
+            "ddd\trefs/tags/v1.1.0",
+            "eee\trefs/tags/v1.1.0^{}",
+            "fff\trefs/remotes/origin/HEAD",
+        ]
+        refs := parse_refs(lines.join("\n"))
+        assert_equal(refs.head, .Some("aaa"))
+        assert_equal(refs.heads, { "main": "aaa", "feature/x": "bbb" })
+        assert_equal(refs.tags, { "v1.0.0": "ccc", "v1.1.0": "eee" })
+
+    it("a commit's time is in UTC"):
+        assert_equal(utc_stamp(0), "19700101000000")
+        assert_equal(utc_stamp(1_757_665_500), "20250912082500")
+        assert_equal(utc_stamp(951_782_400), "20000229000000")
+
+    it("a package leaves out the packages inside it"):
+        records := [
+            "100644 blob b1\tsub.txt",
+            "100644 blob b2\tsub/a.hd",
+            "100755 blob b3\tsub/hd.toml",
+            "100644 blob b4\tsub/deep/hd.toml",
+            "120000 blob b5\tlink",
+            "120000 blob b6\todd/hd.toml",
+            "160000 commit b7\tmodule",
+            "100644 blob b8\thd.toml",
+        ]
+        let (files, nested) = package_files(&records).unwrap()
+        assert_equal(
+            files.map(fn(f): "${f.path} ${f.object} ${f.link}"),
+            ["hd.toml b8 false", "link b5 true", "odd/hd.toml b6 true", "sub.txt b1 false"],
+        )
+        assert_equal(nested, ["sub"])
+        assert(package_files(&["100644 blob b1\t../x"]).is_err())
+
+    it("blobs are read by their sizes"):
+        entry := fn(object: string): TreeEntry { path: "p$object", object, link: false }
+        files := [entry("a1"), entry("b2")]
+        printed := "a1 blob 3\nx\ny\nb2 blob 0\n\n".to_utf8()
+        blobs := read_blobs(&files, &printed).unwrap()
+        assert_equal(blobs, ["x\ny".to_utf8(), []])
+        for (bad, why) in [
+            ("a1 blob 9\nx\n", "git cannot read `pa1`: a1 blob 9"),
+            ("a1 missing\n", "git cannot read `pa1`: a1 missing"),
+        ]:
+            assert_equal(read_blobs(&files, &bad.to_utf8()), .Err(why))
+
+    it("a command names no other repository and never asks"):
+        machine := FakeMachine::new()
+        machine.reply("ls-remote", answered("aaa\tHEAD\n"))
+        $.with(Machine=machine):
+            let mut git = Git::new()
+            refs := git.list_refs!("/r", "https://h.example/a").unwrap()
+            assert_equal(refs.head, .Some("aaa"))
+        ran := machine.ran()
+        assert_equal(ran[0], "git config --global --get core.sshCommand")
+        assert_equal(
+            ran[1],
+            "git --git-dir=/r ls-remote -- https://h.example/a HEAD refs/heads/* refs/tags/*",
+        )
+        command := machine.commands.last().unwrap()
+        assert(command.env.contains(&("GIT_DIR", .None)))
+        assert(command.env.contains(&("GIT_TERMINAL_PROMPT", .Some("0"))))
+        assert(command.env.contains(&("GIT_SSH_COMMAND", .Some(SSH_COMMAND))))
+
+    it("a set ssh command stays"):
+        machine := FakeMachine::new()
+        _ := machine.variables.insert("GIT_SSH", "plink")
+        machine.reply("fetch", answered(""))
+        $.with(Machine=machine):
+            let mut git = Git::new()
+            git.fetch_all!("/r", "https://h.example/a").unwrap()
+        assert_equal(machine.commands.len(), 1)
+        assert(!machine.commands[0].env.any(fn(e): e._0 == "GIT_SSH_COMMAND"))
+
+    it("a command that takes too long says so"):
+        machine := FakeMachine::new()
+        _ := machine.variables.insert("HD_GIT_TIMEOUT", "1")
+        machine.reply("fetch", .Err(.TimedOut))
+        $.with(Machine=machine):
+            let mut git = Git::new()
+            assert_equal(
+                git.fetch_tag!("/r", "https://h.example/a", "v1.0.0"),
+                .Err("`git fetch` timed out after 1 second"),
+            )
+
+    it("a commit is one whose hash starts as asked"):
+        machine := FakeMachine::new()
+        machine.reply("rev-parse", answered("abcdef0123\n"))
+        $.with(Machine=machine):
+            let mut git = Git::new()
+            assert_equal(git.commit!("/r", "abcdef0"), .Ok(.Some("abcdef0123")))
+            # A branch may have the name of a commit's prefix.
+            assert_equal(git.commit!("/r", "abc9999"), .Ok(.None))
+        machine.reply("rev-parse", failed(128, "fatal: Needed a single revision\n"))
+        $.with(Machine=machine):
+            let mut git = Git::new()
+            assert_equal(git.commit!("/r", "abcdef0"), .Ok(.None))

@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
@@ -16,7 +16,7 @@
   (import "fixture" "rt:forbid_check" (func $rt:forbid_check))
   (import "fixture" "rt:idle_block" (func $rt:idle_block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
@@ -218,7 +218,7 @@
                 i32.ge_u
                 if
                   local.get $values.buffer.ptr
-                  call $rt:release_ref'1
+                  call $rt:release_ref
                 end
                 local.set $values.buffer.ptr
                 local.tee $reader.1
@@ -281,7 +281,7 @@
                   i32.ge_u
                   if
                     local.get $reader.1
-                    call $rt:release_ref'1
+                    call $rt:release_ref
                   end
                 end
               end
@@ -307,7 +307,7 @@
               i32.ge_u
               if
                 local.get $reader.1
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             local.get $t1
@@ -317,7 +317,7 @@
             i32.ge_u
             if
               local.get $values.buffer.ptr
-              call $rt:release_ref'1
+              call $rt:release_ref
             end
             i32.const 0
             local.set $values.buffer.ptr
@@ -332,7 +332,7 @@
           i32.ge_u
           if
             local.get $reader.1
-            call $rt:release_ref'1
+            call $rt:release_ref
           end
           local.get $t1
           i32.const 0
@@ -563,7 +563,7 @@
       i32.ge_u
       if
         local.get $t5
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
       local.get $t4
       if
@@ -580,7 +580,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.load $heap offset=16
@@ -592,7 +592,7 @@
       i32.ge_u
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )
@@ -753,7 +753,7 @@
       i32.or
       if
         local.get $block'1
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
@@ -860,7 +860,7 @@
       i32.or
       if
         local.get $provider0
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $t0
@@ -1023,7 +1023,7 @@
                 i32.ge_u
                 if
                   local.get $self
-                  call $rt:release_ref'1
+                  call $rt:release_ref
                 end
               end
               br 1
@@ -1048,7 +1048,7 @@
               i32.ge_u
               if
                 local.get $values.buffer.ptr
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             local.get $t1
@@ -1104,7 +1104,7 @@
         i32.ge_u
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
         local.get $values.buffer.ptr
         local.get $frame
@@ -1331,7 +1331,7 @@
       i32.ge_u
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     local.get $t0
@@ -1341,7 +1341,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.load $heap offset=16
@@ -1353,7 +1353,7 @@
       i32.ge_u
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )
@@ -1638,7 +1638,7 @@
                 i32.ge_u
                 if
                   local.get $values.buffer.ptr
-                  call $rt:release_ref'1
+                  call $rt:release_ref
                 end
               end
               br 1
@@ -1663,7 +1663,7 @@
               i32.ge_u
               if
                 local.get $values.buffer.capacity
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             local.get $t1
@@ -1686,7 +1686,7 @@
         i32.ge_u
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
         local.get $values.len
         local.get $frame

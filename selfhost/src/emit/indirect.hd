@@ -1,20 +1,26 @@
-## Values passed and kept by address: a port of
-## `crates/hd_wasm/src/emit/indirect.rs`. A struct, tuple or enum of more
-## than `INDIRECT` values goes to an instance's *worker*,
-## `Sym.Part(key, .Indirect)`, as the address of its bits on the shadow
-## stack, and a result of such a type is written into a block its caller
-## provides: rustc's `PassMode::Indirect` and its `sret` pointer. A local of
-## such a type that is stored once lives in a slot of one frame block, as
-## rustc's `LocalRef::Place`, and a literal or a worker's result that heads
-## there is written in place. The instance's own symbol stays the leaf ABI,
-## a wrapper that spills its parameters, as GHC's worker/wrapper split.
+## Values passed and kept by address. A struct, tuple or enum of more than
+## `INDIRECT` values goes to an instance's *worker*, `Sym.Part(key,
+## .Indirect)`, as the address of its bits on the shadow stack, and a result
+## of such a type is written into a block its caller provides: rustc's
+## `PassMode::Indirect` and its `sret` pointer. A local of such a type that
+## is stored once lives in a slot of one frame block, as rustc's
+## `LocalRef::Place`, and a literal or a worker's result that heads there is
+## written in place. The instance's own symbol stays the leaf ABI, a wrapper
+## that spills its parameters, as GHC's worker/wrapper split.
+##
+## A parameter keeps this form when every use of it is a read. A read loads
+## only the leaves it names, and a field that is itself passed so goes on as
+## the address plus its offset, so forwarding a value costs one address
+## whatever its size. One that holds counts moves them with its bits. Its
+## `Drop` counts from the address, over its fields, and skips one that a move
+## took out under that field's flag, as rustc's drop elaboration does.
 ##
 ## Cost: each plan visits its sub-body's instructions once, and each value
 ## it places once, from a work list. The use counts are one pass over the
 ## body, shared by its instances and closures.
 use pkg.emit.cell
 use pkg.emit.code.{ABSOLUTE, F32, HEAP}
-use pkg.emit.count.Lies
+use pkg.emit.count.{ALL, Lies}
 use pkg.emit.emitter.Em
 use pkg.emit.frame
 use pkg.emit.layout.{COUNTED, Leaf, Mem, Members, Part}
@@ -26,20 +32,9 @@ use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.request.{SUSPENDS, Target}
 use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
 use pkg.emit.unit.Func
-use pkg.emit.value.borrowed_alias
+use pkg.own.shape.borrowed_alias
 use pkg.hash.xxh3.Hash128
-use pkg.tir.body.{
-    Body,
-    CONST_BIT,
-    Place,
-    PlaceRoot,
-    Proj,
-    READ_BORROW,
-    READ_COPY,
-    READ_MOVE,
-    is_const,
-}
-use pkg.tir.slots.{Operand, slots}
+use pkg.tir.body.{Body, Place, PlaceRoot, Proj, READ_BORROW, READ_COPY, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
@@ -64,7 +59,7 @@ pub struct Homes:
     ## value, or a kept result, lies.
     forward: Map[u32, bool] = {}
     pub vals: Map[u32, (u32, u32)] = {}
-    ## Where a copy loaded from memory was read (`Em::copied_from`).
+    ## Where a copy loaded from memory was read.
     pub copied: Map[u32, (u32, u32)] = {}
     ## The parameter that holds the address of the result's block, and the
     ## result's type.
@@ -96,7 +91,7 @@ impl Homes:
 fn round8(x: u32) -> u32:
     (x + 7) & ~7
 
-## Pushes the address in local `at` plus `off` (`indirect::address`).
+## Pushes the address in local `at` plus `off`.
 pub fn address(em: &mut Em, at: u32, off: u32) -> void:
     em.code.get(at)
     if off != 0:
@@ -109,32 +104,9 @@ fn copy(em: &mut Em, to: (u32, u32), from: (u32, u32), size: u32) -> void:
     em.code.addr(size)
     em.code.op1(op.MEMORY_COPY, HEAP)
 
-## How often value `v` is an operand, its `Drop`s among them
-## (`indirect::value_uses`).
-fn uses(em: &mut Em, v: u32) -> u32:
-    at := used_at(&*(em.b), v)
-    match em.operands_of.get(&em.body_at):
-        .Some(counts) => return counts[at]
-        .None => pass
-    counts := value_uses(&*(em.b))
-    n := counts[at]
-    em.operands_of[em.body_at] = counts
-    n
-
-## Where [`value_uses`] counts value `v`: the constants follow the
-## instructions.
-fn used_at(b: &Body, v: u32) -> usize:
-    if is_const(v): b.len() + usize(v & ~CONST_BIT) else: usize(v)
-
-fn value_uses(b: &Body) -> List[u32]:
-    let mut out: List[u32] = List::filled(b.len() + b.consts.len(), 0)
-    let mut words: List[Operand] = []
-    for i in 0..b.len():
-        slots(b, i, &mut words)
-        for w in &words:
-            if w.slot.is_value() && w.value != NONE:
-                out[used_at(b, w.value)] += 1
-    out
+## How often value `v` is an operand, its `Drop`s among them.
+fn uses(em: &Em, v: u32) -> u32:
+    em.facts.uses(&*(em.b), v)
 
 fn is_inst(v: u32) -> bool:
     v != NONE && !is_const(v)
@@ -142,8 +114,7 @@ fn is_inst(v: u32) -> bool:
 fn all_fields(proj: &List[Proj]) -> bool:
     place.fields(proj).is_some()
 
-## Whether a value of `t` kept by address is released from it at its drop
-## (`Em::released`).
+## Whether a value of `t` kept by address is released from it at its drop.
 fn released(em: &mut Em, t: u32) -> bool:
     em.tracked(t) || em.link.cx.holds_drop(t)
 
@@ -171,7 +142,7 @@ struct Worker:
     lends: u64
 
 ## The worker that call `i` reaches, when its arguments line up with the
-## worker's parameters one to one (`Em::worker_abi`).
+## worker's parameters one to one.
 fn worker(em: &Em, i: u32) -> Worker?:
     let .Some(.Call(c)) = em.calls.get(&i) else:
         return .None
@@ -185,7 +156,7 @@ fn worker(em: &Em, i: u32) -> Worker?:
         return .None
     .Some(Worker { callee: usize(at), lends: c.lends | callee.promoted })
 
-## Whether call `i`'s worker writes its result (`Em::writes_result`).
+## Whether call `i`'s worker writes its result.
 fn writes_result(em: &Em, i: u32) -> bool:
     match worker(em, i):
         .Some(w) => em.link.callees[w.callee].by_address.last() == .Some(true)
@@ -194,7 +165,7 @@ fn writes_result(em: &Em, i: u32) -> bool:
 # Reads and stores.
 
 ## Where `Read` `r` of a local kept in memory lies, with its type and the
-## leaves of it, when it names the local or fields of it (`Em::mem_field`).
+## leaves of it, when it names the local or fields of it.
 struct Field:
     at: u32
     off: u32
@@ -211,7 +182,7 @@ fn field(em: &Em, r: u32) -> Field?:
     .Some(Field { at, off, local: l, path: place.fields(&p.proj)? })
 
 ## Emits `Read` `i` of a local kept in memory: its address when that only
-## passes on, else its leaves (`Em::mem_read`). Whether it did.
+## passes on, else its leaves. Whether it did.
 pub fn read(em: &mut Em, i: u32) -> Result[bool, string]:
     if em.homes.locals.is_empty():
         return .Ok(false)
@@ -231,7 +202,7 @@ pub fn read(em: &mut Em, i: u32) -> Result[bool, string]:
 
 ## Emits `Store` `i` of `v` in the whole of a local kept in memory: nothing
 ## for a value written there already, a copy for one in memory, else its
-## leaves (`Em::mem_store`). Whether it did.
+## leaves. Whether it did.
 pub fn store(em: &mut Em, i: u32, v: u32) -> Result[bool, string]:
     if em.homes.locals.is_empty():
         return .Ok(false)
@@ -251,8 +222,8 @@ pub fn store(em: &mut Em, i: u32, v: u32) -> Result[bool, string]:
         .None => store_src(em, to._0, to._1, &m.leaves, &.Ref(v))?
     .Ok(true)
 
-## Releases local `l` kept in memory from its address, whole: its flags
-## guard this (`Em::mem_release`). Whether `l` is such a local.
+## Releases local `l` kept in memory from its address, whole: its flags guard
+## this. Whether `l` is such a local.
 pub fn release(em: &mut Em, l: u32) -> Result[bool, string]:
     let .Some((at, off)) = em.homes.locals.get(&l).copied() else:
         return .Ok(false)
@@ -268,8 +239,8 @@ pub fn release(em: &mut Em, l: u32) -> Result[bool, string]:
     em.code.helper(.DropParts(m.leaves.clone(), [(0, way)]))
     .Ok(true)
 
-## `Retain` of copy read `v` whose bits lie in memory, counted where they
-## lie by one address (`Em::retain_where_read`). Whether it is one.
+## `Retain` of copy read `v` whose bits lie in memory, counted where they lie
+## by one address. Whether it is one.
 pub fn retain(em: &mut Em, v: u32) -> Result[bool, string]:
     t := em.ty_of(v)
     let (at, off) = match em.homes.vals.get(&v).copied():
@@ -279,7 +250,7 @@ pub fn retain(em: &mut Em, v: u32) -> Result[bool, string]:
                 return .Ok(false)
             if !em.link.cx.by_address(t):
                 return .Ok(false)
-            match &own.counted(em, t)?:
+            match &em.counts.way(&mut em.link.cx, t, ALL)?:
                 .Shims(s) =>
                     if !s.retain_at:
                         return .Ok(false)
@@ -296,9 +267,9 @@ pub fn note_copied(em: &mut Em, i: u32, at: u32, off: u32) -> void:
 
 # Plans.
 
-## The reads of a local that this sub-body's direct calls pass by address
-## and that can pass as one: a move, a read that counts nothing, a copy to
-## a callee that owns it, or a lent place (`Em::worker_reads`).
+## The reads of a local that this sub-body's direct calls pass by address and
+## that can pass as one: a move, a read that counts nothing, a copy to a
+## callee that owns it, or a lent place.
 fn worker_reads(em: &mut Em) -> List[u32]:
     b := em.b
     let mut out: List[u32] = []
@@ -332,8 +303,7 @@ fn worker_reads(em: &mut Em) -> List[u32]:
                 out.push(r)
     out
 
-## The reads that only pass on as an address, at their one use
-## (`Em::forwarded`).
+## The reads that only pass on as an address, at their one use.
 fn forwarded(em: &mut Em) -> Map[u32, bool]:
     let mut out: Map[u32, bool] = {}
     if em.homes.locals.is_empty():
@@ -349,9 +319,9 @@ fn forwarded(em: &mut Em) -> Map[u32, bool]:
             out[r] = true
     out
 
-## The calls whose result stays in its block for the call right after,
-## which takes it by address at its one use (`Em::kept_results`): nothing
-## runs between the two, so nothing leaves the block reserved.
+## The calls whose result stays in its block for the call right after, which
+## takes it by address at its one use: nothing runs between the two, so
+## nothing leaves the block reserved.
 fn kept_results(em: &mut Em) -> Map[u32, bool]:
     b := em.b
     let mut out: Map[u32, bool] = {}
@@ -391,13 +361,14 @@ pub fn plan(em: &mut Em, tail: u32) -> Result[void, string]:
                 if is_inst(r) && uses(em, r) <= 1:
                     place_at(em, r, base, 0)?
         .None => pass
-    em.homes.keep = kept_results(em)
+    if !em.susp.on:
+        em.homes.keep = kept_results(em)
     em.homes.forward = forwarded(em)
     .Ok(())
 
 ## Plans `root`, headed for local `base` plus `off`, written there: a
-## literal's fields, a wrapper's value, each arm of a branch, and a call to
-## a worker that writes its result (`Em::plan_in_place`).
+## literal's fields, a wrapper's value, each arm of a branch, and a call to a
+## worker that writes its result.
 fn place_at(em: &mut Em, root: u32, base: u32, off: u32) -> Result[void, string]:
     b := em.b
     let mut work = [(root, off)]
@@ -483,10 +454,9 @@ struct Seen:
     value: u32
     ok: bool = true
 
-## Plans the locals this function keeps in its frame block
-## (`Em::frame_locals`): one stored whole once, with a value that lands
-## there without its leaves, and otherwise only read, whole or by fields,
-## or dropped whole.
+## Plans the locals this function keeps in its frame block: one stored whole
+## once, with a value that lands there without its leaves, and otherwise only
+## read, whole or by fields, or dropped whole.
 pub fn frame_locals(em: &mut Em) -> Result[void, string]:
     b := em.b
     let mut seen: Map[u32, Seen] = {}
@@ -502,6 +472,9 @@ pub fn frame_locals(em: &mut Em) -> Result[void, string]:
         let .Some(p) = b.decode_place(b.a[i]) else:
             continue
         let .Local(l) = p.root else:
+            continue
+        # Every other local lives in locals or in a cell.
+        if !em.link.cx.by_address(b.local_ty[usize(l)]):
             continue
         let mut s = seen.remove(&l).unwrap_or(Seen { stores: 0, value: NONE })
         path := place.fields(&p.proj)
@@ -523,6 +496,8 @@ pub fn frame_locals(em: &mut Em) -> Result[void, string]:
         else:
             s.ok = false
         seen[l] = s
+    if seen.is_empty():
+        return .Ok(())
     # A move that passes a field not kept by address rules its local out.
     let mut far: Map[u32, bool] = {}
     for (l, i, path) in &moves:
@@ -562,8 +537,6 @@ pub fn frame_locals(em: &mut Em) -> Result[void, string]:
         ):
             continue
         t := b.local_ty[usize(l)]
-        if !em.link.cx.by_address(t):
-            continue
         single := uses(em, v) == 1
         mode := b.b[usize(v)]
         if (
@@ -609,7 +582,8 @@ pub fn frame_locals(em: &mut Em) -> Result[void, string]:
         em.homes.block = .Some((base, size))
     .Ok(())
 
-## Plans `v`, which `Store` `i` declares slot local `l` with, in the slot.
+## Plans `v`, which `Store` `i` declares slot local `l`, kept by address,
+## with, in the slot.
 fn slot_store(em: &mut Em, l: u32, i: u32, v: u32) -> Result[void, string]:
     let .Some(off) = em.slots.get(&l).copied() else:
         return .Ok(())
@@ -618,7 +592,7 @@ fn slot_store(em: &mut Em, l: u32, i: u32, v: u32) -> Result[void, string]:
     t := em.b.tags[usize(v)]
     if t != tag.CALL && t != tag.NEW_STRUCT && t != tag.NEW_TUPLE && t != tag.SCOPE:
         return .Ok(())
-    if own.store_releases(em, i) || !em.link.cx.by_address(em.b.local_ty[usize(l)]):
+    if own.store_releases(em, i):
         return .Ok(())
     base := cell.frame_base(em)?
     em.homes.copies.push(v)
@@ -626,8 +600,8 @@ fn slot_store(em: &mut Em, l: u32, i: u32, v: u32) -> Result[void, string]:
 
 # Writing in place.
 
-## Writes `r`, the tail that `user` reads, where `dest` is planned
-## (`Em::placed_tail`). Whether it is planned.
+## Writes `r`, the tail that `user` reads, where `dest` is planned. Whether it
+## is planned.
 pub fn tail(em: &mut Em, r: u32, dest: u32, user: u32) -> Result[bool, string]:
     let .Some(to) = em.homes.placed.get(&dest).copied() else:
         return .Ok(false)
@@ -641,8 +615,8 @@ pub fn tail(em: &mut Em, r: u32, dest: u32, user: u32) -> Result[bool, string]:
     em.homes.written[dest] = true
     .Ok(true)
 
-## Writes literal `i` where it is planned, each of `members` that is not
-## there already (`Em::write_in_place`).
+## Writes literal `i` where it is planned, each of `members` that is not there
+## already.
 pub fn write(em: &mut Em, i: u32, members: &List[u32]) -> Result[void, string]:
     let (base, off) = em.homes.placed[&i]
     if write_constant(em, i, base, off)?:
@@ -667,8 +641,8 @@ pub fn write(em: &mut Em, i: u32, members: &List[u32]) -> Result[void, string]:
     em.homes.written[i] = true
     .Ok(())
 
-## Copies literal `r` from the static data, when it is all constants of a
-## type kept by address (`Em::write_constant`). Whether it did.
+## Copies literal `r` from the static data, when it is all constants of a type
+## kept by address. Whether it did.
 fn write_constant(em: &mut Em, r: u32, base: u32, off: u32) -> Result[bool, string]:
     if !is_inst(r):
         return .Ok(false)
@@ -685,9 +659,9 @@ fn write_constant(em: &mut Em, r: u32, base: u32, off: u32) -> Result[bool, stri
     em.homes.written[r] = true
     .Ok(true)
 
-## The static data that holds `root`'s bits, when it is a literal of
-## constants only; a part that is itself kept by address makes it none
-## (`constant::allocation`). Cost: the literal's nodes and bytes.
+## The static data that holds `root`'s bits, when it is a literal of constants
+## only; a part that is itself kept by address makes it none. Cost: the
+## literal's nodes and bytes.
 fn constant(em: &mut Em, root: u32) -> Result[DataAddr?, string]:
     b := em.b
     let mut work = [(root, 0u32, true)]
@@ -713,7 +687,7 @@ fn constant(em: &mut Em, root: u32) -> Result[DataAddr?, string]:
         else if g == tag.BLOCK && b.b[at] != NONE:
             work.push((b.b[at], off, whole))
         else if g == tag.NEW_STRUCT && em.link.cx.newtype(t).is_some():
-            work.push((b.record(b.b[at])[0], off, whole))
+            work.push((b.record_at(b.b[at], 0), off, whole))
         else if g == tag.NEW_STRUCT || g == tag.NEW_TUPLE && b.a[at] == NONE:
             ms := em.link.cx.members(t)
             values := b.record(b.b[at])
@@ -743,9 +717,9 @@ fn constant(em: &mut Em, root: u32) -> Result[DataAddr?, string]:
         place.write_constant(em, r, off, &mut bytes, &mut relocs)?
     .Ok(.Some(em.code.record(bytes, m.align, relocs)))
 
-## Stores `r` as this function's result, in the block at `base`
-## (`Em::store_result`): the tail moves out to the root, `user`, and a
-## `return` at its only use, unless it is borrowed.
+## Stores `r` as this function's result, in the block at `base`: the tail
+## moves out to the root, `user`, and a `return` at its only use, unless it is
+## borrowed.
 pub fn give(em: &mut Em, r: u32, base: u32, t: u32, user: u32?) -> Result[void, string]:
     if em.homes.written.contains_key(&r) || write_constant(em, r, base, 0)?:
         return .Ok(())
@@ -771,9 +745,9 @@ struct Dest:
     off: u32
     block: u32?
 
-## Emits call `i` through its callee's worker (`Em::call_instance`).
-## `.None` when it has none, else whether the result is written in memory,
-## so that no value is on the stack, and the context made for the call.
+## Emits call `i` through its callee's worker. `.None` when it has none, else
+## whether the result is written in memory, so that no value is on the stack,
+## and the context made for the call.
 pub fn call(em: &mut Em, i: u32) -> Result[(bool, u32?)?, string]:
     let .Some(w) = worker(em, i) else:
         return .Ok(.None)
@@ -819,8 +793,8 @@ pub fn call(em: &mut Em, i: u32) -> Result[(bool, u32?)?, string]:
             frame.give(&mut em.code, base, size)
     .Ok(.Some((written, made)))
 
-## After call `i` wrote its result: whether it stays in memory
-## (`Em::dest_written`), else its leaves are on the stack.
+## After call `i` wrote its result: whether it stays in memory, else its
+## leaves are on the stack.
 fn finish(em: &mut Em, i: u32, d: &Dest, t: u32) -> Result[bool, string]:
     let .Some(size) = d.block else:
         em.homes.written[i] = true
@@ -835,9 +809,9 @@ fn finish(em: &mut Em, i: u32, d: &Dest, t: u32) -> Result[bool, string]:
     frame.give(&mut em.code, d.base, size)
     .Ok(false)
 
-## Pushes the arguments of call `i` to a worker that takes `ways` by
-## address: an address, or one of a block that the leaves are stored in
-## (`Em::push_worker_args`). The block, to give back after the call.
+## Pushes the arguments of call `i` to a worker that takes `ways` by address:
+## an address, or one of a block that the leaves are stored in. The block, to
+## give back after the call.
 fn push_args(
     em: &mut Em,
     i: u32,
@@ -889,9 +863,9 @@ fn push_args(
 # The leaf ABI.
 
 ## Ends the unit of an instance whose worker is written: its own function
-## stores its parameters' leaves in one block, calls the worker, and loads
-## the result (`indirect::wrapper`). `params` and `ret` are its types, and
-## `ways` what the worker takes and gives by address.
+## stores its parameters' leaves in one block, calls the worker, and loads the
+## result. `params` and `ret` are its types, and `ways` what the worker takes
+## and gives by address.
 pub fn wrap(
     em: &mut Em,
     key: Hash128,
@@ -927,7 +901,7 @@ pub fn wrap(
     outer := Func {
         name: "${em.code.f.name}#leaves",
         params: own_params,
-        results,
+        results: (*results).clone(),
         memory64: em.code.f.memory64,
     }
     inner := replace(&mut em.code.f, outer)

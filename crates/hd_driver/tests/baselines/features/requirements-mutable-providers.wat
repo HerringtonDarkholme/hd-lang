@@ -2,8 +2,8 @@
 (module
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -17,8 +17,9 @@
     local.get $provider0.vtable
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32)
-    ;; 25 |     rec.total()
+    ;; 23 |     rec := $.use(Recorder)
     local.get $provider0
+    ;; 25 |     rec.total()
     local.get $provider0.vtable
     i32.load $heap offset=4
     call_indirect $table0 (param i32) (result i32)
@@ -107,7 +108,7 @@
     i32.ge_u
     if
       local.get $alignment
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 32 |     tally.lines.len()
     local.get $t0
@@ -122,7 +123,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $a.0

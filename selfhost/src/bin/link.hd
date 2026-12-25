@@ -1,0 +1,33 @@
+# The link of a recorded request, a test tool (#3384).
+#
+#     link FILE OUT
+#
+# FILE is what a link asks of its stage (`crates/hd_wasm/src/module/request.rs`),
+# and OUT gets the module. `tests/link/run.ts` runs it.
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
+use std.path.Path
+use std.process.ExitCode
+use pkg.link.answer.answer
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
+    values := args()
+    if values.len() != 2:
+        eprintln("usage: link FILE OUT")
+        return ExitCode(2)
+    request := match read_bytes!(Path(values[0])):
+        .Ok(bytes) => bytes
+        .Err(error) =>
+            eprintln("${values[0]}: $error")
+            return ExitCode(1)
+    given := answer(request)
+    module := given.slice(1, given.len())
+    if given[0] == 0:
+        eprintln("${values[0]}: ${string::from_utf8_lossy(module)}")
+        return ExitCode(1)
+    match write_bytes!(Path(values[1]), module):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("${values[1]}: $error")
+            ExitCode(1)

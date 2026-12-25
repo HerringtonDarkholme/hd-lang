@@ -18,16 +18,16 @@
 //! cargo test -p hd_driver --test selfhost
 //! cargo test -p hd_driver --features wasmtime --test selfhost -- --report
 //! HD_STAGE_ONLY=lib/std/,examples/ cargo test -p hd_driver --test selfhost
-//! HD_SELFHOST_STAGE=emit cargo test -p hd_driver --test selfhost
-//! HD_SELFHOST_EMIT=all cargo test -p hd_driver --test selfhost
+//! HD_SELFHOST_STAGE=layout cargo test -p hd_driver --test selfhost
+//! HD_SELFHOST_LINKS=all cargo test -p hd_driver --test selfhost
 //! ```
 //!
-//! The emit stage links its corpus files, which takes about 1 s per batch
-//! per target. By default it links every [`EMIT_STRIDE`]th file, a fixed
-//! sample across every corpus area. `HD_SELFHOST_EMIT=all`, or an
-//! `HD_STAGE_ONLY` filter, links every file it names. The run counts the
-//! functions the port makes, refuses and gets wrong per corpus folder, and
-//! the files it leaves out.
+//! The layout stage links its corpus files, which takes about 1 s per batch
+//! per target. By default it links every [`LINK_STRIDE`]th file, a fixed
+//! sample across every corpus area. `HD_SELFHOST_LINKS=all`, or an
+//! `HD_STAGE_ONLY` filter, links every file it names. The hd emitter makes
+//! the functions of those links, so a file whose functions it cannot make
+//! fails the run. The run counts the files it leaves out.
 //! `HD_SELFHOST_STAGE=resolve` runs that stage alone.
 //! `HD_SELFHOST_KEEP=1` keeps the inputs of the files that passed too, to
 //! run a port on them without this test.
@@ -111,9 +111,7 @@ enum Input {
     /// self-hosted resolve stage writes them (#3384).
     Interfaces,
     /// What a fixture link of a batch of corpus files laid out, with
-    /// what it read of the program ([`emit_inputs`]), on each target:
-    /// the emit stage's input until the self-hosted front end writes its
-    /// lowered TIR (#3384).
+    /// what it read of the program ([`link_inputs`]), on each target.
     Links,
     /// The unit bundles of a corpus file built as a program
     /// ([`program_inputs`]): each unit's modules and the world's answers
@@ -151,9 +149,9 @@ const STAGES: &[Stage] = &[
         input: Input::Bodies,
     },
     Stage {
-        name: "emit",
-        entry: "bin.emit",
-        views: &["layout", "codec", "unit"],
+        name: "layout",
+        entry: "bin.layout",
+        views: &["layout"],
         input: Input::Links,
     },
 ];
@@ -532,8 +530,6 @@ struct Counts {
     mismatched: usize,
     known: usize,
     todo: usize,
-    /// What an `unit` view found of each function.
-    units: UnitTally,
     rust: Duration,
 }
 
@@ -574,7 +570,7 @@ fn run_stage(
             inputs
         }),
         Input::Bodies => on_worker_stack(&|| body_inputs(root, files)),
-        Input::Links => on_worker_stack(&|| emit_inputs(root, files)),
+        Input::Links => on_worker_stack(&|| link_inputs(root, files)),
     };
     let program_views = views.into_inner().expect("the program views");
     let prepared = started.elapsed();
@@ -631,9 +627,7 @@ fn run_stage(
                     Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
                     Input::Interfaces => Some(check_view(view, &bytes)),
                     Input::Programs => program_views.get(at).map(|v| v[place].clone()),
-                    Input::Links => {
-                        link_view(view, file, &bytes, &hd_text, files, &mut count.units)
-                    }
+                    Input::Links => hd_layout::replay::view(&bytes),
                     // The stage compares each body with the recorded one, and
                     // the tally leaves the lines that fail the run.
                     Input::Bodies => Some(String::new()),
@@ -743,16 +737,6 @@ fn run_stage(
             c.todo,
             c.rust.as_millis()
         );
-        for (folder, u) in &c.units.folders {
-            let _ = writeln!(
-                report,
-                "    {folder}: identical {}, declined {}, different {}",
-                u.identical, u.declined, u.different
-            );
-        }
-        for unit in c.units.different.iter().take(40) {
-            let _ = writeln!(report, "    different: {unit}");
-        }
     }
     if stage.input == Input::Bodies {
         tally.report(&mut report);
@@ -768,81 +752,6 @@ fn run_stage(
     }
 }
 
-/// The Rust text of view `view` of one link's recording
-/// (`hd_driver::selfhost`: its layouts, its request and its units).
-///
-/// - `layout`: `hd_layout::replay::view`.
-/// - `codec`: per unit the hash of its stored bytes, which the port gives
-///   by reading the unit and writing it again.
-/// - `unit`: the same hash, which the port gives by emitting the unit from
-///   the request. A line `uK todo REASON` is a function it refuses: that
-///   line stands for the Rust one. `tally` counts each function under the
-///   corpus folder that declares it.
-fn link_view(
-    view: &str,
-    batch: &str,
-    bytes: &[u8],
-    hd: &[u8],
-    files: &[String],
-    tally: &mut UnitTally,
-) -> Option<String> {
-    let mut r = hd_base::wire::Reader::new(bytes);
-    let layouts = r.blob();
-    let _request = r.blob();
-    let units = r.blob();
-    let names = r.str();
-    if !r.ok() {
-        return None;
-    }
-    if view == "layout" {
-        return hd_layout::replay::view(layouts);
-    }
-    let hd = std::str::from_utf8(hd).ok()?;
-    let mut hd = hd.lines();
-    let mut names = names.lines();
-    let r = &mut hd_base::wire::Reader::new(units);
-    hd_layout::replay::skip_tables(r)?;
-    let mut out = String::new();
-    for k in 0..r.count() {
-        let line = hd.next().unwrap_or_default();
-        let name = names.next().unwrap_or_default();
-        if r.u8() == 0 {
-            let _why = r.str();
-            let _ = writeln!(out, "u{k} unstored");
-            continue;
-        }
-        for _ in 0..r.count() {
-            r.u32();
-        }
-        let hash = format!("u{k} {:032x}", hd_base::hash128(r.blob()).0);
-        if view == "unit" {
-            let folder = tally.folders.entry(unit_folder(name, files)).or_default();
-            if line.starts_with(&format!("u{k} todo ")) {
-                folder.declined += 1;
-                let _ = writeln!(out, "{line}");
-                continue;
-            }
-            if line == hash {
-                folder.identical += 1;
-            } else {
-                folder.different += 1;
-                tally.different.push(format!("{batch}\t{k}\t{name}"));
-            }
-        }
-        let _ = writeln!(out, "{hash}");
-    }
-    r.ok().then_some(out)
-}
-
-/// The top-level corpus folder of the file that declares unit `name`: a
-/// batch's file `f<k>` is `files[k]`, and any other unit is std's.
-fn unit_folder(name: &str, files: &[String]) -> String {
-    let file = (name.split('/').take(3))
-        .find_map(|part| part.strip_prefix('f')?.parse::<usize>().ok())
-        .and_then(|k| files.get(k));
-    file.map_or_else(|| "lib/std".to_owned(), |f| top_folder(f).to_owned())
-}
-
 /// The corpus folder `file` is in: a [`CORPUS`] entry, or its crate's
 /// stage cases.
 fn top_folder(file: &str) -> &str {
@@ -854,23 +763,6 @@ fn top_folder(file: &str) -> &str {
         .find(|d| file.starts_with(*d))
         .copied()
         .unwrap_or(file)
-}
-
-/// What the `unit` view found over a run.
-#[derive(Default)]
-struct UnitTally {
-    folders: BTreeMap<String, Folder>,
-    /// Each unit that differs: its batch, its number and its name.
-    different: Vec<String>,
-}
-
-/// The units of one corpus folder's functions.
-#[derive(Default)]
-struct Folder {
-    identical: usize,
-    /// The ones the port refused.
-    declined: usize,
-    different: usize,
 }
 
 /// What the hd checker did with the bodies of a run: how many came out as
@@ -1431,7 +1323,7 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
 
 /// The conformance cases the suite links, by path under
 /// `spec/conformance/`: the `runtime` phase of `cases.tsv`. A `parse` or
-/// `type` case is only checked there, so the emit stage leaves it out too.
+/// `type` case is only checked there, so the layout stage leaves it out too.
 /// gap: #3394, a by-value type of N bytes costs O(N) compile memory, so
 /// the `type accept` case at `types.limit.value-size` cannot be linked.
 fn linked_conformance(root: &Path) -> BTreeSet<String> {
@@ -1446,7 +1338,7 @@ fn linked_conformance(root: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// The emit stage's inputs: per batch of [`BATCH`] corpus files, the
+/// The layout stage's inputs: per batch of [`BATCH`] corpus files, the
 /// layouts one fixture link of the batch laid out, with the program's
 /// answers it read (`hd_layout::replay`), on Wasm32 and on Wasm64. Each
 /// file is one module of the batch's package, `app.f<k>`, and every
@@ -1464,13 +1356,13 @@ fn linked_conformance(root: &Path) -> BTreeSet<String> {
 /// costs O(log batch) builds.
 ///
 /// [`Reuse`]: hd_driver::Reuse
-fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
-    let dir = scratch(root).join("selfhost-emit");
-    std::fs::create_dir_all(&dir).expect("the emit input directory");
+fn link_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
+    let dir = scratch(root).join("selfhost-layout");
+    std::fs::create_dir_all(&dir).expect("the layout input directory");
     let linked = linked_conformance(root);
-    let whole = std::env::var("HD_SELFHOST_EMIT").is_ok_and(|v| v == "all")
+    let whole = std::env::var("HD_SELFHOST_LINKS").is_ok_and(|v| v == "all")
         || std::env::var_os("HD_STAGE_ONLY").is_some();
-    let stride = if whole { 1 } else { EMIT_STRIDE };
+    let stride = if whole { 1 } else { LINK_STRIDE };
     let own: Vec<(usize, String)> = files
         .iter()
         .enumerate()
@@ -1480,7 +1372,7 @@ fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
                 .is_none_or(|c| linked.contains(c))
         })
         .enumerate()
-        .filter(|(n, (_, f))| n % stride == 0 || EMIT_ALWAYS.contains(&f.as_str()))
+        .filter(|(n, (_, f))| n % stride == 0 || LINK_ALWAYS.contains(&f.as_str()))
         .map(|(_, kf)| kf)
         .filter_map(|(k, f)| Some((k, std::fs::read_to_string(root.join(f)).ok()?)))
         .collect();
@@ -1498,8 +1390,8 @@ fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
         let store = hd_cache::MemoryStore::default();
         let reuse = hd_driver::Reuse::default();
         // The last is built first.
-        let mut pending: Vec<Vec<&(usize, String)>> = (std.chunks(emit_batch()))
-            .chain(app.chunks(emit_batch()))
+        let mut pending: Vec<Vec<&(usize, String)>> = (std.chunks(link_batch()))
+            .chain(app.chunks(link_batch()))
             .map(|c| c.iter().collect())
             .collect();
         let mut batch = 0;
@@ -1507,8 +1399,8 @@ fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
             match fixture_link(&store, &reuse, target, &chunk) {
                 Linked::Recorded(bytes) => {
                     let path = dir.join(format!("{name}-{batch}.bin"));
-                    std::fs::write(&path, &bytes).expect("write an emit input");
-                    inputs.push((format!("emit batch {batch} {name}"), path));
+                    std::fs::write(&path, &bytes).expect("write a layout input");
+                    inputs.push((format!("layout batch {batch} {name}"), path));
                     batch += 1;
                 }
                 Linked::Drop(bad) => {
@@ -1548,7 +1440,7 @@ fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     }
     std::fs::write(dir.join("left-out.txt"), list).expect("write the files left out");
     eprintln!(
-        "selfhost emit: {} files on 2 targets, {} left out of a link",
+        "selfhost layout: {} files on 2 targets, {} left out of a link",
         std.len() + app.len(),
         left_out.len(),
     );
@@ -1874,18 +1766,18 @@ type Unit = (String, std::sync::Arc<[u8]>);
 /// file's impls rarely meet another's.
 const BATCH: usize = 64;
 
-/// The emit stage's default sample: every 32nd file it would link, so
+/// The layout stage's default sample: every 32nd file it would link, so
 /// a default run links about 5 batches per target in place of 138.
-const EMIT_STRIDE: usize = 32;
+const LINK_STRIDE: usize = 32;
 
-/// The files the default sample links beside every [`EMIT_STRIDE`]th: one
-/// for each unit a run over every file found wrong.
-const EMIT_ALWAYS: [&str; 1] =
+/// The files the default sample links beside every [`LINK_STRIDE`]th: one
+/// for each function a run over every file found wrong.
+const LINK_ALWAYS: [&str; 1] =
     ["crates/hd_driver/tests/cases/scope/inlined-dispose-copied-per-exit.hd"];
 
-/// The emit stage's batch size: [`BATCH`], or `HD_SELFHOST_BATCH` to
+/// The layout stage's batch size: [`BATCH`], or `HD_SELFHOST_BATCH` to
 /// measure a smaller one.
-fn emit_batch() -> usize {
+fn link_batch() -> usize {
     std::env::var("HD_SELFHOST_BATCH")
         .ok()
         .and_then(|n| n.parse().ok())
@@ -2371,9 +2263,7 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
         package: 0,
         identity: "selfhost".to_owned(),
         versioned_source: None,
-        declarations: hd_project::parse_manifest(&manifest)
-            .expect("selfhost/hd.toml parses")
-            .host,
+        declarations: hd_testkit::manifest(&manifest).host,
         manifest: "hd.toml".to_owned(),
     }];
     let packages = hd_driver::Packages {

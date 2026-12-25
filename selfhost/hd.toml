@@ -24,11 +24,26 @@ module = "bin.syntax_stage"
 name = "page-syntax-stage"
 module = "bin.page_syntax_stage"
 
-# The emit stage `hd` runs before its Rust emitter when `HD_SELFHOST=emit`
-# names it (#3384), through the same trait.
+# The emitter and the linker in one program, which makes the functions and
+# the module of every link (#3384), through the same trait, and the linker on
+# a recorded request.
 [[executable]]
-name = "emit-stage"
-module = "bin.emit_stage"
+name = "code-stage"
+module = "bin.code_stage"
+
+[[executable]]
+name = "link"
+module = "bin.link"
+
+# Links a program of a shape and size, for `tests/link/steps.test.ts`.
+[[executable]]
+name = "link-steps"
+module = "bin.link_steps"
+
+# Emits a body of a shape and size, for the same test.
+[[executable]]
+name = "emit-steps"
+module = "bin.emit_steps"
 
 # The parser and the resolver in one program, which `hd` runs in place of
 # `hd_resolve::build_unit` when `HD_SELFHOST` names `resolve`, and of the
@@ -41,6 +56,12 @@ module = "bin.front_stage"
 [[executable]]
 name = "fmt-stage"
 module = "bin.fmt_stage"
+
+# `hd.toml`, `hd.sum`, the version cache and git, which `hd` runs for its
+# commands (`crates/hd_deps`).
+[[executable]]
+name = "packages-stage"
+module = "bin.packages_stage"
 
 # The lexer for texts outside a file's parse, an instance per process.
 [[executable]]
@@ -90,8 +111,8 @@ name = "check-stage"
 module = "bin.check_stage"
 
 [[executable]]
-name = "emit"
-module = "bin.emit"
+name = "layout"
+module = "bin.layout"
 
 # Not a stage: replays recorded passes through their ports.
 [[executable]]
@@ -125,6 +146,10 @@ module = "bin.rt_tasks"
 [[executable]]
 name = "rt-link"
 module = "bin.rt_link"
+
+[[executable]]
+name = "wasm-opt"
+module = "bin.wasm_opt"
 
 # Checks the repository's formatting with this checkout's formatter.
 [[executable]]

@@ -1,0 +1,178 @@
+## Count shims as units. A shim is an instance of its lang item at its type:
+## a function of one lent parameter whose body states each count
+## (`layout/shims.hd`), lowered as any other body is. A link collects the
+## shims its units ask for and asks this stage for them once, as rustc's
+## collector finds the drop glue of a crate before its codegen.
+##
+## A shim may ask for its parts' shims. The answer holds those too, so a
+## chain of types costs a link one question and not one a level.
+##
+## Cost: each shim once, and the types under it once per portion.
+use pkg.emit.count.{CELL_DROP, RETAIN}
+use pkg.emit.emitter.Em
+use pkg.emit.facts.facts
+use pkg.emit.request.{Boundary, Call, Entry, Inst, SubBoundary, Target}
+use pkg.emit.unit.{ShimRequest, Unit}
+use pkg.hash.xxh3.Hash128
+use pkg.layout.shims.{Request, Way, shim}
+use pkg.tir.body.{Body, READ_BORROW}
+use pkg.tir.tag.{CALL, READ}
+use pkg.types.pool.VOID
+
+## The units of the shims `asked` names, in order, then of each one they
+## reach, in the order the units before it ask.
+pub fn units(em: &mut Em, asked: List[ShimRequest]) -> List[Result[Unit, string]]:
+    let mut seen: Map[Hash128, bool] = {}
+    let mut queue: List[ShimRequest] = []
+    let mut out: List[Result[Unit, string]] = []
+    let mut next = asked
+    let mut k: usize = 0
+    while true:
+        for ask in next:
+            if seen.insert(ask.key, true).is_none():
+                queue.push(ask)
+        let .Some(ask) = queue.get_ref(k) else:
+            break
+        made := unit(em, ask)
+        next = match &made:
+            .Ok(u) => u.shims.clone()
+            .Err(_) => []
+        out.push(made)
+        k += 1
+    out
+
+fn unit(em: &mut Em, ask: &ShimRequest) -> Result[Unit, string]:
+    let .Some(b) = body(em, ask)? else:
+        return .Err("a count shim of a type that counts one address or none")
+    name := "${em.link.paths.display(b.item)}#0"
+    let mut calls: Map[u32, Target] = {}
+    let mut loans: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] == READ && b.b[i] == READ_BORROW:
+            loans.push(u32(i))
+        if b.tags[i] != CALL:
+            continue
+        # A shim calls only its type's `Drop` hooks.
+        let .Some(.Item(def, targs)) = b.callee(i) else:
+            return .Err("a count shim's call of no function")
+        let .Some((at, lends)) = em.link.hook_at.get(&(def, targs)).copied() else:
+            return .Err("a count shim's call of no `Drop` hook")
+        calls[u32(i)] = .Call(Call { ret: u32(VOID), lends, kind: .Instance(at) })
+    # Nothing reads a shim's body after its unit, so all of them take the
+    # one place past the link's.
+    at := em.link.body_count()
+    param := u64(facts(&b).params[0])
+    rows := SubBoundary {
+        borrowed: [],
+        loans,
+        promoted: [],
+        short: [],
+        entry: [(param, Entry.Lent)],
+    }
+    em.link.boundaries.push(box(Boundary { consumers: [], subs: [rows] }))
+    em.lend_body(at, b)
+    let mut inst = Inst.of_body(name, at, u32(VOID))
+    inst.key = ask.key
+    inst.lends = 1
+    inst.args = [ask.ty]
+    match em.link.shown.get(&ask.ty):
+        .Some(shown) => inst.shown_args = [shown.name]
+        .None => pass
+    inst.boundary = .Some(u32(em.link.boundaries.len() - 1))
+    inst.calls = calls
+    made := em.instance(inst, .None)
+    em.drop_body(at)
+    _ := em.link.boundaries.pop()
+    made
+
+## The body of shim `ask`.
+fn body(em: &mut Em, ask: &ShimRequest) -> Result[Body?, string]:
+    portion := ask.portion
+    of := Request {
+        item: em.link.shim_items[usize(if ask.kind == RETAIN: 0 else: 1)],
+        ty: ask.ty,
+        release: ask.kind != RETAIN,
+        portion: u32(portion),
+        by_value: ask.by_value,
+        cell: ask.kind == CELL_DROP,
+    }
+    counts := &mut em.counts
+    hooks := &em.link.hooks
+    shim(
+        &mut em.link.cx,
+        &of,
+        fn(cx, t):
+            match counts.of(cx, t, portion):
+                .None => Way.Nothing
+                .Address(_, _) => Way.Address
+                .Parts => Way.Parts
+                .Call => Way.Call
+        , fn(t): hooks.get(&t).copied()
+    )
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.count.{ALL, RELEASE}
+    use pkg.emit.emitter.new_em
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.emit.request.Link
+    use pkg.hash.xxh3.xxh3_128
+    use pkg.layout.shim_cases.{dropped, enum_of, tuple}
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{STRING, new_pool}
+
+    ## A link's emitter over no program.
+    fn emitter(wasm64: bool) -> Em:
+        let mut paths = Paths::new()
+        items := [
+            paths.item("std", "rt.alloc", "retain_value"),
+            paths.item("std", "rt.alloc", "release_value"),
+        ]
+        let mut link = Link::empty(new_cx(new_pool(), new_env(), wasm64), paths)
+        link.shim_items = items
+        new_em(link)
+
+    ## The release of a `t` where it lies.
+    fn release(t: u32) -> ShimRequest:
+        key := xxh3_128(&"t$t".to_utf8())
+        ShimRequest { at: key, ty: t, kind: RELEASE, portion: ALL, by_value: false, key }
+
+    it("makes the shims a shim asks for, each once, level by level"):
+        for wasm64 in [false, true]:
+            for depth in [100u32, 200, 400]:
+                let mut em = emitter(wasm64)
+                s := u32(STRING)
+                let t = enum_of(&mut em.link.cx, 20, [[], [s], [s, s]])
+                for k in 1..depth:
+                    t = enum_of(&mut em.link.cx, 20 + k, [[], [t], [t, s]])
+                made := units(&mut em, [release(t)])
+                # A level's release asks for the next one's and no other.
+                assert_equal(made.len(), usize(depth))
+                let ops: usize = 0
+                for u in &made:
+                    match u:
+                        .Ok(unit) => ops += unit.main.body.len()
+                        .Err(why) => assert_equal(why.clone(), "")
+                assert_equal(ops / usize(depth) < 200, true)
+                # Nothing of a shim's body outlives its unit.
+                assert_equal(em.link.boundaries.len(), 0)
+
+    it("opens a nested tuple in locals in steps linear in its levels"):
+        let mut each: List[u64] = []
+        for depth in [50u32, 200]:
+            let mut em = emitter(false)
+            s := u32(STRING)
+            let t = s
+            for _ in 0..depth:
+                t = tuple(&mut em.link.cx, &[s, t])
+            ask := release(t)
+            before := em.steps
+            made := units(&mut em, [ShimRequest { ...ask, by_value: true }])
+            # Every string is counted here: no level asks for a shim.
+            assert_equal([for u in &made => u.is_ok()], [true])
+            each.push((em.steps - before) / u64(depth))
+        assert_equal(each[1] <= each[0], true)
+
+    it("refuses a shim of a type that counts one address"):
+        let mut em = emitter(false)
+        assert_equal(units(&mut em, [release(u32(STRING))])[0].is_err(), true)

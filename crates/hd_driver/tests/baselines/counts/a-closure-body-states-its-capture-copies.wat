@@ -6,9 +6,9 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
@@ -122,7 +122,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     local.get $block
@@ -134,7 +134,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     ;; 24 |     println(keep(+7)())
     i32.const 7
@@ -155,7 +155,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     local.get $provider0
@@ -188,7 +188,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     local.get $provider0
@@ -245,7 +245,7 @@
       i32.or
       if
         local.get $block
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     local.tee $block
@@ -270,7 +270,7 @@
       i32.or
       if
         local.get $t2
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     local.get $t3
@@ -283,7 +283,7 @@
     i32.ge_u
     if
       local.get $t3
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     ;; 28 |     items := box([original])
     i32.const 16
@@ -392,7 +392,7 @@
       i32.or
       if
         local.get $block
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     local.get $t2
@@ -408,7 +408,7 @@
       i32.or
       if
         local.get $t2
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     local.get $block
@@ -453,7 +453,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t4
     if
@@ -465,7 +465,7 @@
       i32.or
       if
         local.get $t4
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     ;; 31 |     println(shared.text)
@@ -491,7 +491,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t1
     if
@@ -503,7 +503,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     ;; 32 |     println(original)
@@ -518,7 +518,7 @@
     i32.ge_u
     if
       local.get $original.0
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t0
     i32.const 24

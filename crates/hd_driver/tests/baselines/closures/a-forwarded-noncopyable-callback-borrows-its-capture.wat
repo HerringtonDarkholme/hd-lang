@@ -6,7 +6,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "apply[forward#closure1]" (func $"apply[forward#closure1]" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -121,7 +121,7 @@
         i32.load $heap
         local.set $predicate
         local.get $predicate
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $predicate
@@ -134,7 +134,7 @@
         i32.load $heap
         local.set $t2
         local.get $t2
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t1
@@ -151,7 +151,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "apply[forward#closure1]" (func $"apply[forward#closure1]" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -266,7 +266,7 @@
         i32.load $heap
         local.set $predicate
         local.get $predicate
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $predicate
@@ -279,7 +279,7 @@
         i32.load $heap
         local.set $t2
         local.get $t2
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t1
@@ -295,7 +295,7 @@
   (import "fixture" "main#1" (func $main#1 (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -423,7 +423,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t0
@@ -438,7 +438,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t2

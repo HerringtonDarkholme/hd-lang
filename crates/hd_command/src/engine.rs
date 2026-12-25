@@ -1015,32 +1015,28 @@ pub(crate) const STAGE_ENGINE: EngineKind = if STAGES_ON_NODE {
     EngineKind::Wasmtime
 };
 
-/// The runner of the ported stages' programs, each its image's path. `dir`
-/// is where the Node host's modules may be written, and `unusable` hears why
-/// there is no Node to run them on.
+/// The runner of the ported stages' programs. The Node host's modules go
+/// where images go, and `unusable` hears why there is no Node to run
+/// them on, or no image of one.
 pub(crate) fn stage_runner(
-    stages: &[(hd_stages::Program, &Path)],
-    dir: &Path,
+    images: Vec<(hd_stages::Program, crate::selfhost::Image)>,
     unusable: fn(&str),
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     if STAGES_ON_NODE {
+        let mut files = Vec::new();
+        for (program, image) in &images {
+            files.push((*program, image.file()?));
+        }
+        let stages: Vec<_> = files.iter().map(|(p, file)| (*p, &**file)).collect();
+        let host = crate::selfhost::keep(hd_stages::node::keep_host)?;
         return Ok(std::sync::Arc::new(hd_stages::node::NodeStages::new(
-            stages,
-            dir,
+            &stages,
+            &host,
             crate::node::node_program(),
             unusable,
         )));
     }
-    wasmtime::stage_runner(stages)
-}
-
-/// Writes under `dir` the files, besides images, that running a stage reads:
-/// Node's host.
-pub(crate) fn keep_stage_host(dir: &Path) -> Result<(), String> {
-    if STAGES_ON_NODE {
-        return hd_stages::node::keep_host(dir);
-    }
-    Ok(())
+    Ok(wasmtime::stage_runner(images, unusable))
 }
 
 /// The key of what makes a stage's image from its Wasm.

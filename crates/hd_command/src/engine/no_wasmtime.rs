@@ -103,7 +103,8 @@ pub(crate) fn precompile_reusing(
 }
 
 pub(crate) fn stage_runner(
-    _stages: &[(hd_stages::Program, &std::path::Path)],
-) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
-    missing()
+    _images: Vec<(hd_stages::Program, crate::selfhost::Image)>,
+    _unusable: fn(&str),
+) -> std::sync::Arc<dyn hd_driver::selfhost::StageRunner> {
+    unreachable!("ruled out: without Wasmtime the stages run on Node")
 }

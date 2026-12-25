@@ -4,7 +4,7 @@
   (import "fixture" "println[bool]" (func $"println[bool]" (param i32 i32 i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "Marked.structure handle 0 0" (func $"Marked.structure handle 0 0" (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:to_buf" (func $rt:to_buf (param i32 i32) (result i32)))
   (import "fixture" "hd:rt/fact" (func $hd:rt/fact (param i32)))
@@ -411,7 +411,7 @@
             i32.or
             if
               local.get $t0
-              call $rt:release_ref
+              call $rt:release_known
             end
           end
           block
@@ -534,7 +534,7 @@
     ;; 37 |     @stamp()
     local.get $t1
     ;; 35 | @derive(Eq)
-    i32.const 624 ;; &vtable[rt:type_id]
+    i32.const 600 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8

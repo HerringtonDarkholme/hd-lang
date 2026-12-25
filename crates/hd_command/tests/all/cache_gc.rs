@@ -655,8 +655,9 @@ fn cache_shape_skips_only_the_stores_folded_directories() {
 }
 
 /// Eight `hd check`s of one package at once, twice, leave the files one
-/// check leaves alone (#2842): one pack, each shard's log and lock, and
-/// the run files. Each entry is published once; the runs that met share
+/// check leaves alone (#2842): each shard's log and lock, the run files
+/// and the package stage's image, with every entry in one pack, where one
+/// check has a pack for each answer of that stage and one for its build. Each entry is published once; the runs that met share
 /// one pack each, which the last to leave merges, and it removes the
 /// claim files, `waits` and `group`. A stall, which a loaded machine may
 /// cause, adds its log and nothing else. Runs that meet append more index
@@ -702,7 +703,9 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
     if stalls(&cache).is_some() {
         files.retain(|name| !name.ends_with("stalls"));
     }
-    assert_eq!(files, shape(&alone));
+    let mut want = shape(&alone);
+    want.dedup_by(|a, b| a == b && a.starts_with("obj/pack-v3/*."));
+    assert_eq!(files, want);
 }
 
 /// A hundred edits keep the cache under its cap (#2842). Each edit
@@ -754,7 +757,7 @@ fn clean_takes_a_cache_that_commands_filled() {
     let cache = pkg.cache();
     let checked = hd(&pkg, &cache, None, &["check"]);
     assert_eq!(checked.code, Some(0), "{}", checked.err);
-    assert!(cache.join("selfhost").is_dir());
+    assert!(cache.join("native/stages").is_dir());
     std::fs::create_dir(cache.join("doc")).expect("pages");
     let cleaned = hd(&pkg, &cache, None, &["clean", "--cache"]);
     assert_eq!(cleaned.code, Some(0), "{}", cleaned.err);

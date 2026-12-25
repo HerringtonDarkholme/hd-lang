@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
@@ -166,15 +166,11 @@
               i32.eq
               local.set $t2
               local.get $t5
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $t3
-              local.get $t3
-              i32.load8_u $heap
-              local.set $t4
-              local.get $t3
+              local.get $t5
               local.get $t2
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t5
               i32.load8_u $heap offset=9
               local.set $t2
@@ -250,7 +246,7 @@
       i32.const 0
       local.set $t5
       local.get $t8
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 40
@@ -392,7 +388,7 @@
           local.get $env
           i32.store $heap
           local.get $previous
-          call $rt:release_ref
+          call $rt:release_known
           i32.const 0
           local.set $previous
           br 0
@@ -546,15 +542,11 @@
               i32.eq
               local.set $t2
               local.get $t5
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $t3
-              local.get $t3
-              i32.load8_u $heap
-              local.set $t4
-              local.get $t3
+              local.get $t5
               local.get $t2
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t5
               i32.load8_u $heap offset=9
               local.set $t2
@@ -673,7 +665,7 @@
       end
       local.get $env
       i32.load $heap
-      call $rt:release_ref
+      call $rt:release_known
       local.get $env
       local.get $ctx
       i32.store $heap
@@ -911,11 +903,11 @@
       i32.const 0
       local.set $d
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t2
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $change.0
     local.get $change.1
@@ -1121,7 +1113,7 @@
         i32.load $heap
         local.set $h
         local.get $h
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $h
@@ -1131,7 +1123,7 @@
         i32.load $heap
         local.set $t6
         local.get $t6
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $change.0

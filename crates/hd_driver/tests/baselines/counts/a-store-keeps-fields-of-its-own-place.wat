@@ -17,7 +17,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -91,7 +91,7 @@
     ;; 38 |     previous := items[i]
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $shared.buffer.capacity i32) (local $shared.buffer.ptr i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $shared.buffer.capacity i32) (local $shared.buffer.ptr i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $o.item.r i32)
     ;; 50 |     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
     global.get $stack
     global.get $stack_limit
@@ -543,10 +543,11 @@
     local.get $t8
     i32.const 1
     i32.store $heap offset=60
-    local.get $t5
-    i32.const 1
     ;; 55 |     field(&mut o)
-    local.set $t1
+    local.get $o.item.r
+    i32.const 1
+    i32.add
+    local.set $o.item.r
     ;; 56 |     replaced(&mut items[0])
     i32.const 0
     local.get $t0
@@ -576,20 +577,19 @@
     i32.add
     i32.const 0
     call $used_after
-    local.set $t3
     local.get $t0
     i32.const 96
     i32.add
     call $"release_value[List[Item]]"
     ;; 54 |     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
+    local.get $t5
     local.get $t8
     ;; 58 |     println(used_after(&mut items, 0) + o.item.r + shared[0].r + local_part())
-    local.get $t1
+    local.get $o.item.r
     i32.const 669 ;; &"t"
     i32.const 1
     call $"release_value[Outer]"
-    local.get $t3
-    local.get $t1
+    local.get $o.item.r
     i32.add
     i32.const 0
     local.get $block
@@ -1149,7 +1149,7 @@
       i32.load $heap
       if
         local.get $items
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     i32.const 7

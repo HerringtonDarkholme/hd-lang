@@ -35,7 +35,6 @@ bash scripts/hd-tools.sh check-sloppy
 bash scripts/hd-tools.sh check-sloppy --update
 bash scripts/hd-tools.sh check-rule-citations
 bash scripts/hd-tools.sh check-removed-forms
-bash scripts/hd-tools.sh ledger --hd /absolute/path/to/instrumented/hd
 ```
 
 The launcher selects `HD` when set, then `target/release/hd`,
@@ -81,14 +80,6 @@ Chapter prefix metadata lives in `tools/chapter-prefixes.json`.
 Removed-forms uses `std.url.Url.path`, as the owner chose: escapes are decoded,
 queries are excluded, and a literal `+` is preserved. It does not contain its
 own URI decoder.
-
-Ledger's `--hd` selects the compiler being measured, separately from the
-compiler running the task. Supply an absolute path to a compiler built with
-`hd_driver/ledger` to avoid its default instrumented compiler build. The task
-runs on Wasmtime. Its `hd build --engine node` calls compile modules for the V8
-target without executing Node.
-Each measured build owns a fresh temporary directory and removes it on every
-exit, with at most two builds and their workspaces active at once.
 
 Budget wraps one child with inherited standard streams. The launcher preserves
 the caller's working directory before entering `tools/`, so relative commands

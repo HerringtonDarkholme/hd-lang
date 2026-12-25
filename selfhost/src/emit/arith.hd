@@ -1,11 +1,9 @@
-## Scalar operators: the port of `Em::prim` and what it lowers to
-## (`crates/hd_wasm/src/emit.rs`): checked, wrapping and proven integer
-## arithmetic, comparisons, shifts and casts (`types.arith.*`,
-## `types.cast.*`).
+## Scalar operators: checked, wrapping and proven integer arithmetic,
+## comparisons, shifts and casts (`types.arith.*`, `types.cast.*`).
 ##
 ## A bound is a 64-bit word read as the type's own signedness, and range
-## arithmetic saturates there, where the Rust emitter uses `i128`. Both give
-## the same bounds: see `operand_range`.
+## arithmetic saturates there. That gives the bounds that exact arithmetic
+## does: see `operand_range`.
 ##
 ## Cost: O(1) an operator.
 use pkg.emit.code.{F32, I32, I64}
@@ -25,6 +23,9 @@ let ZERO: string = "integer-division-by-zero: division by zero"
 ## and a result exact in its type.
 let NONNEG: u32 = 0x8000_0000
 let EXACT: u32 = 0x4000_0000
+
+## The operator of an operator word, without its proofs.
+pub let OPERATOR: u32 = 0x3FFF_FFFF
 
 ## The type `bool`, whose number is its primitive's.
 let BOOL_TY: u32 = 11
@@ -62,7 +63,7 @@ pub fn num(em: &Em, t: u32) -> Num:
 
 ## Pushes operator word `word` of `ops`, for instruction `i`'s value.
 pub fn operate(em: &mut Em, i: u32, word: u32, ops: &List[u32]) -> Result[void, string]:
-    p := word & ~(NONNEG | EXACT)
+    p := word & OPERATOR
     if p == tag.P_SELECT:
         return select(em, i, ops)
     n := num(em, em.ty_of(ops[0]))
@@ -163,7 +164,8 @@ fn select(em: &mut Em, i: u32, ops: &List[u32]) -> Result[void, string]:
     if ops.len() != 3:
         return .Err("a select without three operands")
     let (c, x, y) = (ops[0], ops[1], ops[2])
-    wide := em.classes_of(em.ty_of(x))? == [I64]
+    classes := em.classes_of(em.ty_of(x))?
+    wide := *classes == [I64]
     a := const_word(em, x, wide)?
     b := const_word(em, y, wide)?
     plain := a == .Some(1) && b == .Some(0)
@@ -181,11 +183,12 @@ fn select(em: &mut Em, i: u32, ops: &List[u32]) -> Result[void, string]:
     .Ok(())
 
 ## The bits of `r` when it is a constant of one integer word of the class
-## `wide` names (`Em::const_i64`, `Em::const_u32`).
+## `wide` names.
 fn const_word(em: &mut Em, r: u32, wide: bool) -> Result[u64?, string]:
     let .Some((t, bits)) = em.b.const_of(r) else:
         return .Ok(.None)
-    if em.classes_of(t)? != [if wide: I64 else: I32]:
+    classes := em.classes_of(t)?
+    if *classes != [if wide: I64 else: I32]:
         return .Ok(.None)
     .Ok(.Some(if wide: bits else: bits & 0xFFFF_FFFF))
 
@@ -414,8 +417,7 @@ fn unsigned_divide(
     .Ok(())
 
 ## The multiplier `m` and shift `s` with `x / c == (x * m) >> s` for every
-## `x` below 2^31 (`magic31` of the Rust emitter, which cites Granlund and
-## Montgomery). `m * c` stays below `2^s + c`, so 64 bits hold it.
+## `x` below 2^31 (Granlund and Montgomery). `m * c` stays below `2^s + c`, so 64 bits hold it.
 fn magic31(c: u64) -> (u64, u64)?:
     for s in u64(32)..64:
         power := u64(1) << s
@@ -524,8 +526,7 @@ fn checked_by_constant(em: &mut Em, p: u32, ops: &List[u32], n: &Num) -> Result[
     em.code.op(arithmetic(p, wide))
     .Ok(true)
 
-## Pushes whether the computed `r = x p y` exceeds its declared width
-## (`Em::int_overflow`).
+## Pushes whether the computed `r = x p y` exceeds its declared width.
 fn overflowed(em: &mut Em, p: u32, n: &Num, x: u32, y: u32, r: u32) -> void:
     if n.wide():
         wide_overflow(em, p, n.signed, x, y, r)
@@ -617,7 +618,8 @@ fn power(em: &mut Em, ops: &List[u32], n: &Num) -> Result[void, string]:
         extend(em, n.signed)
     em.code.set(base)
     em.comp(ops[1], 0)?
-    if em.classes_of(em.ty_of(ops[1]))? == [I32]:
+    classes := em.classes_of(em.ty_of(ops[1]))?
+    if *classes == [I32]:
         em.code.op(op.I64_EXTEND_I32_U)
     em.code.set(exponent)
     em.code.int(exact == I64, 1)

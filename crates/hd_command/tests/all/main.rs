@@ -5,6 +5,8 @@
 
 #[path = "../support/std_lines.rs"]
 mod std_lines;
+#[path = "../support/tree_sum.rs"]
+mod tree_sum;
 use std_lines::normalize_std_lines;
 
 /// Gives a test's cache the object store and the images of the compiler's own
@@ -25,7 +27,7 @@ fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
 fn shared_images(cache: &std::path::Path) {
     static IMAGES: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     let images = IMAGES.get_or_init(|| shared_folder("hd-shared-images"));
-    link(cache, "selfhost", images);
+    link(cache, "native/stages", images);
 }
 
 /// An empty folder `name` for this run of the tests.
@@ -40,7 +42,7 @@ fn shared_folder(name: &str) -> std::path::PathBuf {
 fn link(cache: &std::path::Path, name: &str, shared: &std::path::Path) {
     let link = cache.join(name);
     if std::fs::symlink_metadata(&link).is_err() {
-        let _ = std::fs::create_dir_all(cache);
+        let _ = std::fs::create_dir_all(link.parent().expect("a cache's entry"));
         #[cfg(unix)]
         let _ = std::os::unix::fs::symlink(shared, link);
         // A Windows account without the right to make links keeps its own.

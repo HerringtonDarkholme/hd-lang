@@ -1,0 +1,407 @@
+## Rules 12 and 13, from one liveness pass ([`Live.dead_accesses`]).
+##
+## Rule 12 deletes a `local.set` or `local.tee` of a local that no path reads
+## before its next write; a set's value is dropped. A zero left in a
+## moved-from local stays exactly when some path still releases it.
+##
+## Rule 13 keeps a value on the stack. In `local.set t; R; local.get t`,
+## where that get is the first access of `t` after the set and `R` is a
+## straight-line run (panic guards included):
+##
+## - when `t` is dead after the get and the set takes a pure push's value,
+##   the push moves to the get, if nothing between writes what it reads; a
+##   `local.tee t` of a pure push goes the same way, the get pushing that
+##   push again;
+## - otherwise, when `R` leaves the stack as it found it without reaching
+##   below, the get goes and the value stays under `R`; the set goes too when
+##   `t` is dead after the get, and becomes a tee when it is not.
+##
+## One walk forward decides every pair on the body as rewritten so far. LLVM's
+## `WebAssemblyRegStackify` gets there by walking each block backward and
+## moving a definition to its use; here the walk holds the operand stack, so
+## `R` keeps the level exactly when the height at the get is the one after the
+## set and has not been lower since. A value left under `R` raises every
+## height after its set by one, and with it the sets that still wait for a
+## get: so in `set 1; b; set 2; c; set 3; get 1; get 2; get 3` each pair opens
+## the next, and all go in this walk.
+##
+## Why the liveness of the body as it came still holds: a removed pair's local
+## is dead between its set and its get, and is read nowhere else in between. A
+## push of local `m` that moves later meets no write of `m` on its way, and it
+## was itself an access of `m`, so no pair of `m` spans it; nothing here asks
+## whether `m` is dead after a read that the push passes.
+##
+## Cost: the liveness pass, then a constant number of steps per instruction
+## and per value it takes or gives, all in arrays of the body's length.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.cfg.Cfg
+use pkg.wasm_opt.facts.{Env, facts, stack}
+use pkg.wasm_opt.ins.{
+    GLOBAL_GET,
+    GLOBAL_SET,
+    NONE,
+    arg,
+    block_results,
+    code,
+    code_at,
+    ins,
+    opens,
+    remap,
+    take_body,
+    tee,
+    writes_local,
+}
+use pkg.wasm_opt.live.live
+use pkg.wasm_opt.operands.guard_end
+
+pub fn run(f: &mut Func, env: &Env, blocks: Cfg?) -> bool:
+    let .Some(l) = live(f, blocks) else:
+        return false
+    dead := l.dead_accesses(f)
+    walk := decide(f, env, &dead)
+    if !walk.changed:
+        return false
+    rewrite(f, &dead, &walk)
+    true
+
+# The last write of a local that no access has followed yet, in this run.
+struct Held:
+    at: u32 = NONE
+    # The run it is in.
+    run: u32 = 0
+    # Its place among the sets that wait.
+    index: usize = 0
+    tee: bool = false
+    # The pure push whose value it wrote, or [`NONE`].
+    push: u32 = NONE
+
+# The sets from `start` of [`Walk.waiting`] up to the next level's, after
+# each of which the stack stood at `height`.
+struct Level:
+    height: usize
+    start: usize
+
+# What the walk decided and what it holds, by position of the old body.
+struct Walk:
+    gone: List[bool]
+    teed: List[bool]
+    # The instruction that takes this one's place, or [`NONE`].
+    moved: List[u32]
+    changed: bool = false
+    # The operand stack: each value's pure push, or [`NONE`].
+    slots: List[u32] = []
+    # Where the innermost block's values start.
+    base: usize = 0
+    # The sets that may still leave their value under what follows, by rising
+    # height, and their levels.
+    waiting: List[u32] = []
+    levels: List[Level] = []
+    held: List[Held]
+    # The straight-line run the walk is in.
+    run: u32 = 0
+    # One past the last write of each local and of each global, and the last
+    # call.
+    local_write: List[u32]
+    global_write: List[u32] = []
+    call: u32 = 0
+    # The steps taken, for the tests.
+    steps: usize = 0
+
+impl Walk:
+    # Ends the run: what waits does so no more.
+    fn cut(&mut self) -> void:
+        self.run += 1
+        self.waiting.clear()
+        self.levels.clear()
+
+    # Takes `n` values.
+    fn take(&mut self, n: usize) -> void:
+        have := self.slots.len() - self.base
+        self.steps += 1 + (if n < have: n else: have)
+        if n > have:
+            # It reaches values the walk does not know.
+            self.slots.truncate(self.base)
+            self.waiting.clear()
+            self.levels.clear()
+            return
+        self.slots.truncate(self.slots.len() - n)
+        self.settle()
+
+    # Drops the sets whose value would now be reached.
+    fn settle(&mut self) -> void:
+        while true:
+            let .Some(top) = self.levels.last() else:
+                return
+            if top.height <= self.slots.len():
+                return
+            self.steps += 1
+            self.waiting.truncate(top.start)
+            _ := self.levels.pop()
+
+    fn give(&mut self, n: usize) -> void:
+        self.steps += n
+        for _ in 0..n:
+            self.slots.push(NONE)
+
+    # A set at `k` waits for its get from this height.
+    fn wait(&mut self, k: u32) -> usize:
+        h := self.slots.len()
+        if self.levels.last().map_or(true, fn(top): top.height < h):
+            self.levels.push(Level { height: h, start: self.waiting.len() })
+        self.waiting.push(k)
+        self.waiting.len() - 1
+
+    # Whether the stack is as the set `held` left it, and was never lower.
+    fn level(&self, held: &Held) -> bool:
+        i := held.index
+        if i >= self.waiting.len() || self.waiting[i] != held.at:
+            return false
+        match self.levels.last():
+            .Some(top) => top.height == self.slots.len() && i >= top.start
+            .None => false
+
+    # Puts the value of the waiting set `i` under everything since: the sets
+    # after it stand one higher.
+    fn raise(&mut self, i: usize) -> void:
+        self.steps += 1
+        self.waiting[i] = NONE
+        if i + 1 < self.waiting.len():
+            self.levels.push(Level { height: self.slots.len() + 1, start: i + 1 })
+
+    # Whether pure push `p` still pushes the same value here.
+    fn unwritten(&self, b: &List[Ins], p: u32) -> bool:
+        i := &b[self.source(p)]
+        c := code(i)
+        let last: u32 = if c == op.LOCAL_GET:
+            self.local_write[arg(i)]
+        else if c == GLOBAL_GET:
+            g := usize(arg(i))
+            let written: u32 = if g < self.global_write.len(): self.global_write[g] else: 0
+            if written > self.call: written else: self.call
+        else:
+            0
+        last <= p
+
+    # Where the instruction that stands at `p` comes from.
+    fn source(&self, p: u32) -> u32:
+        if self.moved[p] == NONE: p else: self.moved[p]
+
+    # The write at `k` of its local.
+    fn write(&mut self, b: &List[Ins], k: u32, dead: bool) -> void:
+        t := arg(&b[k])
+        kept := code(&b[k]) == op.LOCAL_TEE
+        top := self.slots.len()
+        let push: u32 = if top > self.base: self.slots[top - 1] else: NONE
+        self.take(1)
+        if dead:
+            self.changed = true
+            self.held[t] = Held {}
+            if kept:
+                self.slots.push(push)
+        else:
+            # A push whose value the tee keeps has to stay.
+            index := if kept: 0 else: self.wait(k)
+            self.held[t] = Held { at: k, run: self.run, index, tee: kept, push }
+            if kept:
+                self.slots.push(NONE)
+        self.local_write[t] = k + 1
+
+    # The read at `j` of its local, dead after it when `last`.
+    fn read(&mut self, b: &List[Ins], j: u32, last: bool) -> void:
+        self.steps += 1
+        t := arg(&b[j])
+        held := self.held[t]
+        self.held[t] = Held {}
+        k := held.at
+        if k == NONE || held.run != self.run:
+            self.slots.push(j)
+            return
+        if last && held.push != NONE && self.unwritten(b, held.push):
+            self.moved[j] = self.source(held.push)
+            # A tee's push stays where it is, and the get reads it again.
+            if !held.tee:
+                self.gone[held.push] = true
+            self.gone[k] = true
+            self.changed = true
+            self.slots.push(j)
+        # A get that feeds a copy moves instead.
+        else if (
+            !held.tee
+            && (last || code_at(b, usize(j) + 1) != op.LOCAL_SET)
+            && self.level(&held)
+        ):
+            self.raise(held.index)
+            self.gone[j] = true
+            self.changed = true
+            if last:
+                self.gone[k] = true
+                self.slots.push(held.push)
+            else:
+                self.teed[k] = true
+                self.slots.push(NONE)
+        else:
+            self.slots.push(j)
+
+# Decides the rewrites of `f`, whose dead accesses are `dead`.
+fn decide(f: &Func, env: &Env, dead: &List[bool]) -> Walk:
+    b := &f.body
+    n := b.len()
+    locals := f.params.len() + f.locals.len()
+    let mut w = Walk {
+        gone: List::filled(n, false),
+        teed: List::filled(n, false),
+        moved: List::filled(n, NONE),
+        held: [for _ in 0..locals => Held {}],
+        local_write: List::filled(locals, 0),
+    }
+    # The open blocks: where the values around each start, and its opener.
+    let mut open: List[(usize, usize)] = []
+    let at: usize = 0
+    while at < n:
+        k := at
+        at += 1
+        c := code(&b[k])
+        if opens(c):
+            if c == op.IF:
+                w.take(1)
+                # A panic guard's arm never comes back to the run.
+                match guard_end(b, k):
+                    .Some(end) =>
+                        at = end + 1
+                        continue
+                    .None => pass
+            open.push((w.base, k))
+            w.base = w.slots.len()
+            w.cut()
+        else if c == op.ELSE:
+            w.slots.truncate(w.base)
+            w.cut()
+        else if c == op.END:
+            w.slots.truncate(w.base)
+            w.cut()
+            let .Some((base, opener)) = open.pop() else:
+                continue
+            w.base = base
+            match block_results(&b[opener]):
+                .Some(results) => w.give(results)
+                .None => w.slots.truncate(base)
+        else if c == op.LOCAL_GET:
+            w.read(b, u32(k), dead[k])
+        else if writes_local(c):
+            w.write(b, u32(k), dead[k])
+        else:
+            w.straight(&b[k], u32(k), env)
+    w
+
+impl Walk:
+    # Any other instruction, at `k`.
+    fn straight(&mut self, i: &Ins, k: u32, env: &Env) -> void:
+        what := facts(i)
+        if what.calls():
+            self.call = k + 1
+        else if code(i) == GLOBAL_SET:
+            put(&mut self.global_write, usize(arg(i)), k + 1)
+        let effect: (usize, usize)? = if what.ends_run(): .None else: stack(i, env)
+        match effect:
+            .Some((pops, pushes)) =>
+                self.take(pops)
+                if what.pure_push(): self.slots.push(k) else: self.give(pushes)
+            .None =>
+                self.slots.truncate(self.base)
+                self.cut()
+
+fn put(of: &mut List[u32], at: usize, value: u32) -> void:
+    while of.len() <= at:
+        of.push(0)
+    of[at] = value
+
+# Writes the body again as `w` decided.
+fn rewrite(f: &mut Func, dead: &List[bool], w: &Walk) -> void:
+    let mut origins = remap(f)
+    b := take_body(f)
+    let mut out: List[Ins] = List::with_capacity(b.len())
+    for k in 0..b.len():
+        if w.gone[k]:
+            continue
+        c := code(&b[k])
+        if w.moved[k] != NONE:
+            p := usize(w.moved[k])
+            out.push(b[p])
+            origins.repeat(origins.first(p, p + 1).or(origins.first(k, k + 1)), 1)
+            continue
+        if writes_local(c) && dead[k]:
+            # A dead tee leaves its value; a dead set drops it, and rule 15
+            # takes back a pure push just before it.
+            if c == op.LOCAL_SET:
+                out.push(ins(op.DROP))
+                origins.copy(k, k + 1)
+            continue
+        out.push(if w.teed[k]: tee(arg(&b[k])) else: b[k])
+        origins.copy(k, k + 1)
+    f.body = out
+    origins.finish(f)
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        _ := run(&mut f, &Env { arity: [.Some((0, 1))] }, .None)
+        text(&f)
+
+    it("a write no path reads goes"):
+        assert_equal(ran(1, 1, "i32 5; set 1; get 0; set 1; get 1"), "i32 5; Drop; get 0")
+
+    it("a write the next trip reads stays"):
+        assert_equal(
+            ran(1, 1, "Loop; get 1; Drop; get 0; set 1; get 0; BrIf 0; End"),
+            "Loop; get 1; Drop; get 0; set 1; get 0; BrIf 0; End",
+        )
+
+    it("a value read once stays on the stack, but not when the code between takes one below"):
+        assert_equal(ran(1, 1, "call 0; set 1; i32 1; Drop; get 1"), "call 0; i32 1; Drop")
+        assert_equal(
+            ran(1, 1, "get 0; get 0; I32Eqz; set 1; Drop; get 1"),
+            "get 0; get 0; I32Eqz; set 1; Drop; get 1",
+        )
+
+    it("a push goes past a call or another write only when neither changes it"):
+        assert_equal(ran(1, 1, "get 0; set 1; call 0; Drop; get 1"), "call 0; Drop; get 0")
+        # The value stays under the run instead.
+        assert_equal(
+            ran(1, 1, "get 0; set 1; call 0; set 0; get 1; get 0; I32Add"),
+            "get 0; call 0; I32Add",
+        )
+        assert_equal(
+            ran(1, 1, "global.get 2; set 1; call 0; Drop; get 1"),
+            "global.get 2; call 0; Drop",
+        )
+        assert_equal(
+            ran(1, 1, "global.get 2; set 1; i32 1; global.set 3; get 1"),
+            "i32 1; global.set 3; global.get 2",
+        )
+
+    it("pairs that open one another all go in one walk, in linear steps"):
+        # `v1; set 1; ..; vn; set n; get 1; ..; get n`: each pair keeps the
+        # level only once the one before it is gone.
+        let mut before: usize = 0
+        for n in [1000, 2000, 4000]:
+            sets := [for i in 0..n => "call 0; set ${i + 1}"].join("; ")
+            gets := [for i in 0..n => "get ${i + 1}"].join("; ")
+            let mut f = case(1, n, "$sets; $gets")
+            env := Env { arity: [.Some((0, 1))] }
+            let .Some(l) = live(&f, .None) else:
+                panic("no liveness")
+            steps := decide(&f, &env, &l.dead_accesses(&f)).steps
+            assert(before == 0 || steps <= 2 * before + 8)
+            before = steps
+            assert(run(&mut f, &env, .None))
+            assert_equal(f.body.len(), n)
+
+    it("a row of copies takes its pushes back, however long"):
+        n := 3000
+        pushes := [for i in 0..n => "get 0"].join("; ")
+        sets := [for i in 0..n => "set ${n - i}"].join("; ")
+        gets := [for i in 0..n => "get ${n - i}"].join("; ")
+        assert_equal(ran(1, n, "$pushes; $sets; call 0; Drop; $gets"), "call 0; Drop; $pushes")

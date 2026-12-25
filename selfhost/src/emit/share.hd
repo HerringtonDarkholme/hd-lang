@@ -1,0 +1,30 @@
+## Shared locals in a dev unit (`crates/hd_wasm/DESIGN.md` §23.44), so the
+## store keeps the shared form, as rustc keeps a codegen unit's machine code
+## and not its input. The link's later rewrites (statics, cold calls, constant
+## reads) replace instructions, never a local's reads or writes. An optimized
+## build shares them after its passes instead.
+use pkg.emit.sym.{Part, Sym}
+use pkg.emit.unit.{LOCAL, Unit}
+use pkg.wasm_opt.coalesce
+
+## Shares the locals of each function of `unit` that direct calls reach: its
+## own, and a suspending instance's parts. When it has a worker, its own is
+## the wrapper that only tables call, which the link drops when no table does:
+## the link shares the locals of those it keeps. Gives the steps it took
+## ([`coalesce.counted`]).
+pub fn locals(unit: &mut Unit) -> u64:
+    let steps: usize = 0
+    let worker = false
+    for (id, f) in &mut unit.defines:
+        match &unit.names[id & ~LOCAL]:
+            .Part(_, part) =>
+                steps += coalesce.counted(f)
+                f.coalesced = true
+                match part:
+                    .Indirect => worker = true
+                    _ => pass
+            _ => pass
+    if !worker:
+        steps += coalesce.counted(&mut unit.main)
+        unit.main.coalesced = true
+    u64(steps)

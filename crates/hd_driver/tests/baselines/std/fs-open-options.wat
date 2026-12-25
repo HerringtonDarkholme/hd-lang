@@ -5,9 +5,9 @@
   (import "fixture" "impl OpenOptions.read" (func $"impl OpenOptions.read" (param i32 i32) (result i32)))
   (import "fixture" "impl OpenOptions.write" (func $"impl OpenOptions.write" (param i32 i32) (result i32)))
   (import "fixture" "impl OpenOptions.create" (func $"impl OpenOptions.create" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl OpenOptions.open" (func $"impl OpenOptions.open" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
@@ -157,7 +157,7 @@
             local.get $t6
             i32.store $heap offset=16
             local.get $path.1
-            call $rt:release_ref'1
+            call $rt:release_known
             i32.const 0
             local.set $path.1
             local.get $t1
@@ -280,7 +280,7 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $path.0
-                call $rt:release_ref'2
+                call $rt:release_ref
               end
               i32.const 0
               local.set $t3
@@ -304,7 +304,7 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $path.1
-              call $rt:release_ref'2
+              call $rt:release_ref
             end
             i32.const 0
             local.set $t3
@@ -575,7 +575,7 @@
       i32.load $heap offset=28
       local.set $t2
       local.get $t1
-      call $rt:release_ref'2
+      call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
@@ -583,13 +583,13 @@
     end
     local.get $t0
     i32.load $heap offset=32
-    call $rt:release_ref'2
+    call $rt:release_ref
     local.get $t0
     i32.load $heap offset=16
     if
       local.get $t0
       i32.load $heap offset=16
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
   )
   (func $open_read_write'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)

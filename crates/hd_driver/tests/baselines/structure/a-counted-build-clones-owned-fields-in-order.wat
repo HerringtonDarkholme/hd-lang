@@ -38,7 +38,9 @@
           i64.load $heap offset=16
           local.set $t6
           local.get $t0
-          i64.load $heap offset=24
+          i32.const 24
+          i32.add
+          i64.load $heap
           local.set $t7
           br 1
         end
@@ -248,6 +250,7 @@
     i64.add
     local.get $other.c
     i64.add
+    local.get $other.d
     local.get $other.a
     local.get $other.b
     local.get $other.items.buffer.ptr
@@ -256,7 +259,6 @@
     local.get $other.c
     local.get $other.d
     call $rt:release_spilled
-    local.get $other.d
     i64.add
     local.get $provider0
     local.get $provider0.vtable

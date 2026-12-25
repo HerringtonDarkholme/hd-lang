@@ -1,0 +1,344 @@
+## `hd.sum` (`cli.sum.*` of `spec/cli.md`): a tree line
+## `HOST_PATH@VERSION h1:HASH` for each selected version, a manifest line
+## `HOST_PATH@VERSION/hd.toml h1:HASH` for each version whose manifest
+## selection reads, and a pin for each release asset
+## (`module.sum.asset-line`); and the hashes those lines hold.
+##
+## Prior art: Go's `go.sum` and its `h1:` directory hash
+## (`golang.org/x/mod/sumdb/dirhash`).
+##
+## Cost: reading is one pass; writing sorts the entries. A tree is hashed
+## in one pass over its bytes.
+use pkg.deps.tags.lower_hex
+use pkg.project.version.{Version, host_path}
+use std.cmp.{Eq, Ord, Ordering, PartialOrd}
+use std.crypto.sha256.{Sha256, sha256}
+use std.encoding.Serialize
+use std.encoding.base64.Base64
+use std.encoding.hex.hex_encode
+use std.fs.{EntryKind, FsError, FsRead, list_dir, lstat, read_bytes}
+use std.path.Path
+
+## The key of a version's tree line, as `github.com/acme/json@2.1.0`.
+pub fn tree_key(host: string, version: &Version) -> string:
+    "$host@${*version}"
+
+## The key of a version's manifest line, as
+## `github.com/acme/json@2.1.0/hd.toml`.
+pub fn manifest_key(host: string, version: &Version) -> string:
+    "$host@${*version}/hd.toml"
+
+## The key of a release asset's pin (`module.sum.asset-line`).
+pub fn asset_key(source: string, asset: string) -> string:
+    "$source/native/$asset"
+
+## The selected version that an asset's pin belongs to.
+pub fn asset_source(key: string) -> string?:
+    if split_key(key)?.kind != 2:
+        return .None
+    .Some(key.rsplit_once("/native/")?._0)
+
+## A key in `cli.sum.record-order`: host path, version, then the tree, the
+## manifest and each asset by its name.
+struct Key:
+    text: string
+    host: string
+    version: Version
+    # 0 for a tree, 1 for a manifest, 2 for an asset.
+    kind: u8
+    asset: string
+
+impl Eq for Key:
+    fn eq(&self, other: &Self) -> bool:
+        self.cmp(other) == .Equal
+
+impl PartialOrd for Key:
+    fn partial_cmp(&self, other: &Self) -> Ordering?:
+        .Some(self.cmp(other))
+
+impl Ord for Key:
+    fn cmp(&self, other: &Self) -> Ordering:
+        host := self.host.cmp(&other.host)
+        if host != .Equal:
+            return host
+        version := self.version.cmp(&other.version)
+        if version != .Equal:
+            return version
+        (self.kind, self.asset).cmp(&(other.kind, other.asset))
+
+fn split_key(text: string) -> Key?:
+    let (host, tail) = text.rsplit_once("@")?
+    host_path(host).ok()?
+    match (tail.split_once("/native/"), tail.strip_suffix("/hd.toml")):
+        (.Some((version, asset)), _) =>
+            named := asset != "" && asset != "." && asset != ".."
+            if (
+                !named
+                || !asset.chars()
+                    .all(fn(c): c.is_ascii_alphanumeric() || "._-".contains(c.to_string()))
+            ):
+                return .None
+            .Some(Key { text, host, version: Version::parse(version)?, kind: 2, asset })
+        (_, .Some(version)) =>
+            .Some(Key { text, host, version: Version::parse(version)?, kind: 1, asset: "" })
+        _ => .Some(Key { text, host, version: Version::parse(tail)?, kind: 0, asset: "" })
+
+## Why `hd.sum` cannot be read, and the 1-based line it says so at.
+@derive(Serialize, Eq, Debug)
+pub struct SumError:
+    pub line: usize
+    pub message: string
+
+## The entries of `hd.sum`, each hash by its key
+## (`cli.sum.record-kinds`).
+@derive(Eq, Debug)
+pub struct Sum:
+    pub entries: Map[string, string] = {}
+
+let REPAIR: string = "restore hd.sum from version control, or delete the line and run `hd fetch`"
+
+impl Sum:
+    ## Reads `hd.sum`. A line that is no tree, manifest or asset line, a
+    ## line out of `cli.sum.record-order`, a repeated key, or a last line
+    ## without a newline is an error, since no command writes one. A line
+    ## may end with CRLF as well as LF, as lines of source and `hd.toml`
+    ## may, so a Windows checkout that converts line endings still reads.
+    pub fn parse(text: string) -> Result[Sum, SumError]:
+        let mut entries: Map[string, string] = {}
+        let previous: Key? = .None
+        let line: usize = 0
+        for written in text.split_inclusive("\n"):
+            line += 1
+            if !written.ends_with("\n"):
+                return .Err(
+                    SumError {
+                        line,
+                        message: "hd.sum line $line does not end with a newline; $REPAIR",
+                    },
+                )
+            bare := written.strip_suffix("\r\n").unwrap_or(written.trim_end_matches("\n"))
+            let .Some((key, hash)) = entry(bare) else:
+                return .Err(
+                    SumError {
+                        line,
+                        message: "hd.sum line $line is not a source entry (`HOST_PATH@VERSION[/hd.toml] h1:HASH`) or asset entry (`HOST_PATH@VERSION/native/ASSET sha256:HASH`); $REPAIR",
+                    },
+                )
+            if entries.insert(key.text, hash).is_some():
+                return .Err(
+                    SumError {
+                        line,
+                        message: "hd.sum line $line repeats the entry ${key.text}; $REPAIR",
+                    },
+                )
+            match &previous:
+                .Some(before) if *before >= key =>
+                    return .Err(
+                        SumError {
+                            line,
+                            message: "hd.sum line $line is out of order: ${key.text} sorts before ${before.text}, by host path, then version; $REPAIR",
+                        },
+                    )
+                _ => ()
+            previous = .Some(key)
+        .Ok(Sum { entries })
+
+    ## The text of `hd.sum`, in `cli.sum.record-order`, each line ending
+    ## with a newline.
+    pub fn text(&self) -> string:
+        let mut keys: List[Key] = []
+        for key in self.entries.keys():
+            keys.push(split_key(*key).expect("every key of hd.sum has its form"))
+        keys.sort()
+        keys.map(fn(k): "${k.text} ${self.entries[&k.text]}\n").join("")
+
+## The key and hash of one line, without its line ending.
+fn entry(line: string) -> (Key, string)?:
+    let (text, hash) = line.split_once(" ")?
+    key := split_key(text)?
+    formed := if key.kind == 2: is_asset_hash(hash) else: is_tree_hash(hash)
+    if formed: .Some((key, hash)) else: .None
+
+## `sha256:` and 64 lowercase hexadecimal digits.
+fn is_asset_hash(text: string) -> bool:
+    hash := text.strip_prefix("sha256:").unwrap_or("")
+    hash.len() == 64 && lower_hex(hash)
+
+## `h1:` and the padded Base64 of 32 bytes.
+fn is_tree_hash(text: string) -> bool:
+    hash := text.strip_prefix("h1:").unwrap_or("")
+    if hash.len() != 44 || !hash.ends_with("="):
+        return false
+    hash.slice(0, 43).chars().all(fn(c): c.is_ascii_alphanumeric() || *c == '+' || *c == '/')
+
+## One file of a package's tree: its path with `/`, and its bytes.
+pub struct TreeFile:
+    pub path: string
+    pub bytes: List[u8]
+
+## The tree hash of files (`cli.sum.summary`, `cli.sum.hash`): `h1:` and
+## the Base64 SHA-256 of the summary, which has one line for each file in
+## path order: its SHA-256 in lowercase hexadecimal, two spaces, and its
+## path.
+pub fn summary_hash(files: &List[TreeFile]) -> string:
+    let mut lines: List[(string, string)] = []
+    for f in files:
+        lines.push((f.path, hex_encode(&sha256(&f.bytes).bytes)))
+    summary_of(lines)
+
+fn summary_of(lines: List[(string, string)]) -> string:
+    summary := Sha256::new()
+    for (path, hash) in lines.sorted_by_key(fn(l): l._0):
+        summary.update(&"$hash  $path\n".to_utf8())
+    "h1:${Base64.Standard.encode(&summary.finish().bytes)}"
+
+## The files of a version's tree in `dir` (`cli.sum.tree`): every regular
+## file under it, by its path with `/`, sorted, except the files of a
+## subdirectory that holds its own `hd.toml`, which is another package.
+## Symbolic links are no part of it.
+##
+## Cost: each directory is listed once. A version's tree is walked when it
+## is fetched, or when its hash's record is missing.
+pub fn tree_files!(dir: Path) -> Result[List[string], FsError] $ FsRead:
+    let mut out: List[string] = []
+    let mut open: List[string] = [""]
+    while true:
+        let .Some(below) = open.pop() else:
+            break
+        entries := list_dir!(if below == "": dir else: dir.join(below))?
+        if below != "" && entries.any(fn(e): e.name == "hd.toml"):
+            continue
+        for e in &entries:
+            path := if below == "": e.name else: "$below/${e.name}"
+            match e.kind:
+                .Directory => open.push(path)
+                .File => out.push(path)
+                _ => ()
+    out.sort()
+    .Ok(out)
+
+## The tree hash of the package in `dir` (`cli.sum.hash`). It holds one
+## file's bytes at a time.
+pub fn tree_hash!(dir: Path) -> Result[string, FsError] $ FsRead:
+    let mut lines: List[(string, string)] = []
+    for path in tree_files!(dir)?:
+        lines.push((path, hex_encode(&sha256(&read_bytes!(dir.join(path))?).bytes)))
+    .Ok(summary_of(lines))
+
+## The manifest hash of the package in `dir`: the tree hash of a tree that
+## holds only its `hd.toml` (`cli.sum.manifest-hash`).
+pub fn manifest_hash!(dir: Path) -> Result[string, FsError] $ FsRead:
+    .Ok(manifest_hash_of(read_bytes!(dir.join("hd.toml"))?))
+
+pub fn manifest_hash_of(bytes: List[u8]) -> string:
+    summary_hash(&[TreeFile { path: "hd.toml", bytes }])
+
+fn letters(c: string) -> string:
+    "h1:${c.repeat(43)}="
+
+fn sample() -> string:
+    """github.com/acme/json@2.1.0 ${letters("a")}
+github.com/acme/json@2.1.0/hd.toml ${letters("b")}
+github.com/acme/json@2.1.0/native/a-libjson.so sha256:${"a".repeat(64)}
+github.com/acme/json@2.1.0/native/z-json.dll sha256:${"b".repeat(64)}
+github.com/acme/json@10.0.0 ${letters("c")}
+"""
+
+fn why(text: string) -> string:
+    match Sum::parse(text):
+        .Ok(_) => "no error"
+        .Err(e) => e.message.split(";").next().unwrap_or("")
+
+let LIB: string = "pub fn shout(word: string) -> string:\n    word + \"!\"\n"
+let MANIFEST: string = "[package]\nname = \"text\"\n"
+
+## The hashes the TypeScript prototype computed for a directory that holds
+## the two files above, which every `hd.sum` since has kept.
+let TREE_HASH: string = "h1:TyJx+TVqURAOufHLOr28+vlhwtSCOk3GaYbc/BTNvP4="
+let MANIFEST_HASH: string = "h1:AYWneQ5gp+9vtuntpg3Riha67aXxgxxLKUd2ak+pNNk="
+
+tests:
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, symlink, write_text}
+    use std.testing.it_each
+
+    it("a tree's hash is the one every hd.sum has"):
+        lib := TreeFile { path: "src/lib.hd", bytes: LIB.to_utf8() }
+        manifest := TreeFile { path: "hd.toml", bytes: MANIFEST.to_utf8() }
+        assert_equal(summary_hash(&[lib, manifest]), TREE_HASH)
+        assert_equal(manifest_hash_of(MANIFEST.to_utf8()), MANIFEST_HASH)
+
+    it("a tree leaves out links and packages inside it"):
+        fs := MemoryFs::new()
+        dir := Path("/pkg")
+        $.with(FsRead=fs, FsWrite=fs):
+            create_dir_all!(dir.join("src")).unwrap()
+            create_dir_all!(dir.join("inner/deep")).unwrap()
+            write_text!(dir.join("hd.toml"), MANIFEST).unwrap()
+            write_text!(dir.join("src/lib.hd"), LIB).unwrap()
+            write_text!(dir.join("inner/hd.toml"), MANIFEST).unwrap()
+            write_text!(dir.join("inner/deep/x.hd"), LIB).unwrap()
+            symlink!(Path("hd.toml"), dir.join("link.toml")).unwrap()
+            assert_equal(tree_files!(dir).unwrap(), ["hd.toml", "src/lib.hd"])
+            assert_equal(tree_hash!(dir).unwrap(), TREE_HASH)
+            assert_equal(manifest_hash!(dir).unwrap(), MANIFEST_HASH)
+
+    it("reads its own order back"):
+        text := sample()
+        sum := Sum::parse(text).unwrap()
+        assert_equal(sum.entries.len(), 5)
+        assert_equal(sum.text(), text)
+        # Lines that a Windows checkout ended with CRLF read the same.
+        assert_equal(Sum::parse(text.replace("\n", "\r\n")), .Ok(sum))
+        nested := text.replace("acme/json", "acme/json/native/nested")
+        assert_equal(Sum::parse(nested).unwrap().text(), nested)
+
+    it_each(
+        "a line no command writes is an error",
+        [
+            (
+                "10.0.0",
+                "2.0.0",
+                "hd.sum line 5 is out of order: github.com/acme/json@2.0.0 sorts before github.com/acme/json@2.1.0/native/z-json.dll, by host path, then version",
+            ),
+            (
+                "a-libjson.so",
+                "zz-libjson.so",
+                "hd.sum line 4 is out of order: github.com/acme/json@2.1.0/native/z-json.dll sorts before github.com/acme/json@2.1.0/native/zz-libjson.so, by host path, then version",
+            ),
+            (
+                "z-json.dll",
+                "a-libjson.so",
+                "hd.sum line 4 repeats the entry github.com/acme/json@2.1.0/native/a-libjson.so",
+            ),
+            (
+                "@10.0.0",
+                "@10.0",
+                "hd.sum line 5 is not a source entry (`HOST_PATH@VERSION[/hd.toml] h1:HASH`) or asset entry (`HOST_PATH@VERSION/native/ASSET sha256:HASH`)",
+            ),
+        ],
+        body=fn!(row: (string, string, string)):
+            assert_equal(why(sample().replace(row._0, row._1)), row._2)
+    )
+
+    it("the last line ends with a newline"):
+        assert_equal(why(sample().trim_end()), "hd.sum line 5 does not end with a newline")
+        assert_equal(Sum::parse("").unwrap().entries.len(), 0)
+
+    it_each("an asset is one file name with its SHA-256", [
+        "/native/ sha256:",
+        "/native/. sha256:",
+        "/native/../x sha256:",
+        "/native/x y sha256:",
+        "/native/a.so h1:",
+        "/native/a.so sha256:A",
+    ], body=fn!(tail: string):
+        text := "github.com/acme/json@2.1.0$tail${"a".repeat(64)}\n"
+        assert(Sum::parse(text).is_err(), text)
+    )
+
+    it("an asset's pin belongs to its version"):
+        assert_equal(
+            asset_source("github.com/acme/json@2.1.0/native/a.so"),
+            .Some("github.com/acme/json@2.1.0"),
+        )
+        assert_equal(asset_source("github.com/acme/json@2.1.0/hd.toml"), .None)
