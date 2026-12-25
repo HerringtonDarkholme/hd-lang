@@ -163,6 +163,39 @@ tests:
             )
             assert_equal(result_holds_local(&pool, &b), returned)
 
+    it("finds no reference in a return of nothing, or a closure's return"):
+        let mut pool = new_pool()
+        t := reference(&mut pool, false, false)
+        b := reader(t, NEVER, fn(b, _p):
+            _ := b.emit(RETURN, NONE, NONE, NEVER, NONE)
+            NONE
+        )
+        assert(!result_holds_local(&pool, &b))
+        list := pool.list(&[t])
+        code := pool.fn_ty(list, t, 0)
+        nested := reader(t, NEVER, fn(b, _p):
+            q := b.local(t, NONE, L_PARAM, NONE)
+            sub := b.open_sub(&[q])
+            block := b.open_block()
+            v := b.get(q, READ_COPY, t, NONE)
+            _ := b.emit(RETURN, v, NONE, NEVER, NONE)
+            child := b.close_block(block, NONE, NEVER, NONE)
+            _ := b.close_sub(&sub, child, code, NONE)
+            seven := b.const_value(u32(I32), 7)
+            _ := b.emit(RETURN, seven, NONE, NEVER, NONE)
+            NONE
+        )
+        assert(!result_holds_local(&pool, &nested))
+
+    it("reads a wide type's repeated parts once a layer"):
+        let mut pool = new_pool()
+        let t = reference(&mut pool, false, true)
+        for _ in 0..20:
+            wide := pool.list(&List::filled(1000, t))
+            t = pool.intern_ty(&.Adt(.Product(false), wide))
+        assert(!holds_local(&pool, &[t]))
+        assert(!holds_local(&pool, &List::filled(1000, t)))
+
     it("finds a reference by a value's shape, not a function's signature"):
         let mut pool = new_pool()
         local := reference(&mut pool, true, false)

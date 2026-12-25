@@ -20,6 +20,7 @@ use pkg.tir.body.{
     READ_COPY,
     READ_MOVE,
     KIND_FN,
+    ROOT_VALUE,
 }
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.facts.{is_value, local_in_place, local_read, shares, use_counts}
@@ -42,6 +43,7 @@ use pkg.tir.tag.{
     READ,
     REF,
     STORE,
+    PRIM,
 }
 use pkg.tir.topo.{is_await, view}
 use pkg.types.intern.NONE
@@ -580,3 +582,26 @@ tests:
         let mut b = body
         drop_dead_reads(&mut b, &[])
         assert_equal([for t in &b.tags if *t == COERCE => 1].len(), 2)
+
+    it("gives a constant no origin, and counts no cleanup as a use"):
+        let mut t = builder(1, KIND_FN)
+        block := t.open_block()
+        seven := t.const_value(INT, 7)
+        operands := t.record(&[seven, seven])
+        sum := t.emit(PRIM, 0, operands, INT, N)
+        call := usize(t.call(&.Item(2, 0), &[sum, seven], &.None, VOID, N))
+        let mut b = finished(&mut t, block)
+        origins := List::filled(b.len(), .Some(Origin.Local(0)))
+        assert(writer_arguments(&b, call, 1, &origins))
+        assert(!writer_arguments(&b, call, 2, &origins))
+        before := writer_uses(&b)
+        at := push_record(&mut b, &[ROOT_VALUE, sum])
+        for tag in [DROP, LOAN_END]:
+            b.tags.push(tag)
+            b.a.push(at)
+            b.b.push(0)
+            b.ty.push(VOID)
+            b.syn.push(N)
+        after := writer_uses(&b)
+        assert_equal(after.slice(0, before.len()), before)
+        assert_equal(after[usize(sum)], 1)
