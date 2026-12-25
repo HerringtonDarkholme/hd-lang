@@ -12,7 +12,7 @@
 ## to the Rust checker (`Carried`).
 ##
 ## Cost: each distinct part that holds a projection once per depth it is
-## reached at, and one solve for each projection of a type that is no
+## reached at, or once for all the bodies where none changes it, and one solve for each projection of a type that is no
 ## parameter, which the solver remembers.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
@@ -81,6 +81,11 @@ pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32
             break
         match step:
             .Enter(t, depth) =>
+                match b.normal_of(t):
+                    .Some(n) if depth == 0 =>
+                        done.push(n)
+                        continue
+                    _ => pass
                 pool := &mut b.u.names.pool
                 if !pool.has_assoc(t):
                     done.push(t)
@@ -137,6 +142,8 @@ pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32
                         r := pool.map_children(t, &mut Back { items, at: 0 })
                         known[(t, depth)] = r
                         done.push(r)
+                        if depth == 0 && b.unsettled.is_none():
+                            b.keep_normal(t, r)
             .Keep(t, depth) =>
                 _ := active.pop()
                 known[(t, depth)] = done[done.len() - 1]

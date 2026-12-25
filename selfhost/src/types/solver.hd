@@ -693,6 +693,9 @@ impl Solver:
                 yes += 1
                 if first.is_none():
                     first = found
+                if yes > 1 && open_goal:
+                    # It stalls, whatever the other rows are.
+                    break
         self.read(&key, &r)
         if !self.charge(key, heads, root):
             return (leaf_outcome(.OutOfFuel), heads)
@@ -772,6 +775,10 @@ impl Solver:
     ) -> (u8, Head?):
         i := c.r()
         t := c.table
+        # Most rows of a trait that one type has for many arguments end here.
+        for k in 0..min(pool.list_len(t.head_args[i]), goal_args.len()):
+            if pool.are_apart(pool.list_at(t.head_args[i], k), goal_args[k]):
+                return (NO, .None)
         if family_excludes(pool, self.view, t, i, self_ty, r):
             return (NO, .None)
         owner := t.def[i]

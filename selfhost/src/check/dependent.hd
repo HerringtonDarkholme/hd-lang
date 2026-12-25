@@ -8,7 +8,7 @@
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.closing.Marker
-use pkg.check.deps.asked.{Asked, Stands, asks, of_bound, of_method, of_value, slot_origins}
+use pkg.check.deps.asked.{Asked, Stands, all_ask, asks, of_bound, of_method, of_value}
 use pkg.check.deps.bound.Lives
 use pkg.check.deps.call.{CallSig, Calls, WrittenCalls}
 use pkg.check.deps.defaults.{borrowed_twice, default_map, field_map, omitted_map}
@@ -38,7 +38,6 @@ use pkg.check.deps.verdict.{holds_static, misplaced, unscoped}
 use pkg.check.escapes.not_kept
 use pkg.check.moves.Moved
 use pkg.check.report.{REFUSED, meet_declared, report}
-use pkg.check.written.TOO_MANY
 use pkg.check.static_names.written_static
 use pkg.check.written.TOO_MANY
 use pkg.resolve.fresh.makes_own
@@ -52,6 +51,7 @@ use pkg.tir.body.{
     L_NOT_YET,
     L_PARAM,
     LoanSlot,
+    READ_MOVE,
     is_const,
     calls_signature,
     word,
@@ -64,6 +64,7 @@ use pkg.tir.tag.{
     CALL,
     CALL_VALUE,
     CLOSURE,
+    COERCE,
     DEFAULT_CALL,
     INTRINSIC,
     LOOP,
@@ -77,7 +78,7 @@ use pkg.tir.tag.{
 use pkg.types.answer.NO_PROOF
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
-use pkg.tir.topo.{Topology, view}
+use pkg.tir.topo.{Root, Topology, view}
 use pkg.types.pool.{Pool, VOID}
 
 # Whether a call checks an argument at `'static` (`CallSig::passes_static`).
@@ -111,14 +112,159 @@ fn returned(b: &Body, sub: &List[u32], root: u32) -> List[List[u32]]:
 # The calls' maps, and whether an instruction keeps a reference past the call
 # that takes it, so that the regions must be solved.
 struct Scan:
-    calls: Map[u32, CallSig] = {}
+    calls: Map[u32, *CallSig] = {}
     keeps: bool = false
     # Each closure whose result may hold a reference: its sub-body and the
     # map of its type.
     closures: List[(u32, DepSig)] = []
+    # The body's places, if the calls' arguments needed them.
+    places: Places? = .None
+
+# What lies between a call's arguments and the call, for one that neither
+# keeps nor returns what it takes: only then may its own arguments conflict
+# (`ref.excl.args`).
+struct Between:
+    places: Places? = .None
+    # The instructions looked at.
+    walked: usize = 0
+    # The closures and changes among the instructions before `noted`.
+    changes: List[u32] = []
+    noted: u32 = 0
+
+impl Between:
+    # Whether an instruction after an argument may use the place that the
+    # argument lends to call `at` in a way that conflicts, or another argument
+    # may. No other value holds such a loan: the body stores none, and no call
+    # gives one back. An error's exact place is for the solved regions.
+    #
+    # Cost: the instructions between the arguments and the call, and the
+    # changes alone for arguments that are all shared. Calls that
+    # nest in one another's arguments may meet one often: past a few visits
+    # for each instruction of the body, the answer is that they may.
+    fn may_conflict(&mut self, ls: &mut Layouts, b: &Body, args: &List[u32], at: u32) -> bool:
+        most := 8 * b.len()
+        let mut lent: List[(u32, bool)] = []
+        let mut others: List[u32] = []
+        let from = at
+        let shared = true
+        for a in args:
+            let v = usize(*a)
+            while b.tags[v] == COERCE && !is_const(b.a[v]):
+                v = usize(b.a[v])
+            if b.tags[v] != READ && b.tags[v] != REF:
+                # A value of no place, which a loan would have to be kept in.
+                if ls.holds(b.ty[usize(*a)]):
+                    return true
+                continue
+            match ls.u.names.pool.ref_kind(b.ty[v]):
+                .Some((excl, _)) =>
+                    lent.push((word(v), excl))
+                    shared = shared && !excl
+                    if word(v) < from:
+                        from = word(v)
+                .None => others.push(word(v))
+        if !shared:
+            for k in 0..lent.len():
+                let (v, excl) = lent[k]
+                for n in k + 1..lent.len():
+                    let (w, too) = lent[n]
+                    self.walked += 1
+                    if (excl || too) && self.meet(ls, b, v, w):
+                        return true
+                if !excl:
+                    continue
+                for w in &others:
+                    self.walked += 1
+                    if self.meet(ls, b, v, *w):
+                        return true
+                if self.walked > most:
+                    return true
+        # A shared loan conflicts with a change alone.
+        self.note(ls, b, at)
+        if shared:
+            for k in 0..self.changes.len():
+                j := self.changes[self.changes.len() - 1 - k]
+                if j <= from:
+                    break
+                if self.clashes(ls, b, &lent, j):
+                    return true
+                if self.walked > most:
+                    return true
+            return false
+        # The arguments were compared above.
+        let next: usize = 1
+        for j in from + 1..at:
+            self.walked += 1
+            if next < lent.len() && lent[next]._0 == j:
+                next += 1
+            else if self.clashes(ls, b, &lent, j):
+                return true
+            if self.walked > most:
+                return true
+        false
+
+    # Collects the instructions before `at` that may change a place.
+    fn note(&mut self, ls: &Layouts, b: &Body, at: u32) -> void:
+        for j in self.noted..at:
+            if b.tags[usize(j)] == CLOSURE || changes(&ls.u.names.pool, b, usize(j)):
+                self.changes.push(j)
+        self.noted = at
+
+    # Whether instruction `j` may use what an argument before it lends in a
+    # way that conflicts.
+    fn clashes(&mut self, ls: &Layouts, b: &Body, lent: &List[(u32, bool)], j: u32) -> bool:
+        i := usize(j)
+        tag := b.tags[i]
+        if tag == CLOSURE:
+            # What it captures may be any argument's.
+            return !b.captures(i).is_empty()
+        if tag != READ && tag != REF && tag != STORE:
+            return false
+        changed := changes(&ls.u.names.pool, b, i)
+        for (v, excl) in lent:
+            self.walked += 1
+            if v < j && (excl || changed) && self.meet(ls, b, v, j):
+                return true
+        false
+
+    # Whether the places that instructions `v` and `w` name may share storage.
+    fn meet(&mut self, ls: &Layouts, b: &Body, v: u32, w: u32) -> bool:
+        x := root_of(b, v)
+        if x == .Other || x != root_of(b, w):
+            return false
+        if self.places.is_none():
+            self.places = .Some(Places::new(b, &ls.u.names.pool))
+        match &self.places:
+            .Some(p) => p.overlap(p.at[usize(v)], p.at[usize(w)])
+            .None => true
+
+# Whether instruction `i` writes, moves or lends mutably a place.
+fn changes(pool: &Pool, b: &Body, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == READ && b.b[i] == READ_MOVE:
+        return true
+    tag == STORE || (tag == READ || tag == REF) && is_mut(pool, b.ty[i])
+
+# Where the storage of the place that `i` names starts: a local, a top-level
+# binding, or `.Other` for no binding's.
+fn root_of(b: &Body, i: u32) -> Root:
+    let v = i
+    while true:
+        match view(b, b.a[usize(v)]).root:
+            .Value(w) =>
+                v = w
+                while b.tags[usize(v)] == COERCE && !is_const(b.a[usize(v)]):
+                    v = b.a[usize(v)]
+                if b.tags[usize(v)] != READ:
+                    break
+            .Local(l) => return .Local(l)
+            .Global(d, _) => return .Global(d, 0)
+            _ => break
+    .Other
 
 fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[Scan, Declined]:
     let mut out = Scan {}
+    let mut between = Between {}
     let first_held = NONE
     b := &ck.b.body
     for i in 0..b.len():
@@ -137,7 +283,7 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
                         (sig.result && lay.slots.any(fn(s): s.hold))
                         || (sig.guard && lay.slots.any(fn(s): s.top && !s.fun))
                     )
-                    if sig.store || held || sig.passes_own() || passes_static(&sig):
+                    if sig.store || held || sig.passes_own() || passes_static(&*sig):
                         out.keeps = true
                     out.calls[at] = sig
                 .None => pass
@@ -146,7 +292,7 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
             if !out.keeps:
                 args := taken(b, i)
                 refs := args.any(fn(v): is_ref(&ls.u.names.pool, b.ty[usize(*v)]))
-                out.keeps = refs && args.len() > 1
+                out.keeps = refs && args.len() > 1 && between.may_conflict(ls, b, &args, at)
                 if refs && first_held == NONE && ls.count(b.ty[i]) != 0:
                     first_held = at
         if tag == CLOSURE && !b.is_instantiation(i):
@@ -191,6 +337,8 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
                 match ls.field(b.ty[i], if tag == NEW_VARIANT: b.a[i] else: NONE, word(j)):
                     .Some(f) if f.statik => out.keeps = true
                     _ => pass
+    ls.u.work += between.walked
+    out.places = between.places
     .Ok(out)
 
 # Reports the types that the finished body inferred and that keep a local
@@ -449,11 +597,9 @@ fn proved(
                         _ => pass
             by.lives = u32(ls.count(made))
             let mut slots: Set[usize] = Set::new()
-            for x in &mine:
-                held := slot_origins(ls, x, &by)
-                for k in asks(ls, &mut calls.prover, x, held).ok_or(why)?:
-                    if k < by.lives:
-                        _ := slots.insert(usize(k))
+            for k in all_ask(ls, &mut calls.prover, &mine, &by).ok_or(why)?:
+                if k < by.lives:
+                    _ := slots.insert(usize(k))
             if !slots.is_empty():
                 out.push(Static { value: word(i), slots: [for k in slots => k], cat: STATIC_PROOF })
         else if calls_signature(tag) && tag != CALL_VALUE:
@@ -536,9 +682,11 @@ pub fn dependent(
     let mut held: List[(u32, u32)] = []
     let mut rows: List[LoanSlot] = []
     for (call, sig) in &found.calls:
-        for a in &sig.held:
-            held.push((*call, *a))
-        rows.extend(sig.loan_slots.clone())
+        args := ck.b.body.call_args(usize(*call))
+        for p in &sig.held:
+            held.push((*call, args[*p]))
+        for row in &sig.loan_slots:
+            rows.push(LoanSlot { ...row.clone(), call: *call })
     held.sort()
     held.dedup()
     rows.sort_by_key(fn(r: &LoanSlot): (r.call, r.arg, r.origin))
@@ -587,15 +735,17 @@ pub fn dependent(
     for (l, places) in &ck.static_locals:
         at := ls.of(b.local_ty[usize(l)]).written_slots()
         static_locals.push((l, [for k in places if *k < at.len() => at[*k]]))
-    if (
+    # Whether no reference outlives the instruction that uses it: the body has
+    # no error of its regions, and at most run-time loans.
+    brief := (
         !returns
         && !found.keeps
-        && !lends
         && found.closures.is_empty()
         && omitted.is_empty()
         && statics.is_empty()
         && ck.keeps.is_empty()
-    ):
+    )
+    if brief && !lends:
         return .Ok(no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
     let base = ck.node
@@ -653,7 +803,7 @@ pub fn dependent(
                 errors.push((word(ck.node), code, words))
             else:
                 stated = true
-    let mut places = Places::new(b, &ck.names.pool)
+    let mut places = found.places.unwrap_or_else(fn(): Places::new(b, &ck.names.pool))
     let mut paths: List[Path] = []
     let mut spelled: List[string] = []
     match header:
@@ -680,7 +830,9 @@ pub fn dependent(
         _ => pass
     let mut parts: Map[u32, (u32, Path)] = {}
     for (call, sig) in &found.calls:
-        for (a, steps) in &sig.parts:
+        args := b.call_args(usize(*call))
+        for (p, steps) in &sig.parts:
+            a := args[p]
             first := match parts.get(&a):
                 .Some((c, _)) => *call < c
                 .None => true
@@ -756,6 +908,8 @@ pub fn dependent(
         )
     let mut g = Gen::new(facts, ls)
     sol := g.run(&results)
+    if brief && errors.is_empty():
+        return .Ok(run_loans(&g, &sol))
     words := Words::new(b, ck.names, &g.f.own, ck.src, fun, spelled)
     out := misplaced(&g, &sol, &results, &words)
     errors.extend(out.rows)
@@ -2021,6 +2175,33 @@ tests:
             ),
         ]
         judge([for (source, says) in cases => ("ref.dep.return", source, says)])
+
+    it("holds an argument to what the proof of each bound of its parameter asks"):
+        head := "struct Wrap[T]:\n    value: T\n\ntrait One:\n    pass\n\ntrait Two:\n    pass\n\nimpl[T] One for Wrap[T]:\n    pass\n\nimpl[T < 'static] Two for Wrap[T]:\n    pass\n\nfn one[T < One](value: T) -> void: pass\n\nfn each[T < One & Two](value: T) -> void: pass\n\nfn turned[A < Two, B < One & Two](a: A, b: B) -> void: pass\n\n"
+        rule := "ref.generic.static.impl"
+        escapes := "local-reference-escapes"
+        judge(
+            [
+                (rule, "${head}fn f(x: Wrap[(&i32, i32)]) -> void:\n    one(x)\n", "taken"),
+                (rule, "${head}fn f(x: Wrap[(&i32, i32)]) -> void:\n    each(x)\n", escapes),
+                (
+                    rule,
+                    "${head}fn f(x: Wrap[(&'static i32, i32)]) -> void:\n    each(x)\n",
+                    "taken",
+                ),
+                # The same goal of two parameters: each has its own values.
+                (
+                    rule,
+                    "${head}fn f(x: Wrap[&'static i32], y: Wrap[&i32]) -> void:\n    turned(x, y)\n",
+                    escapes,
+                ),
+                (
+                    rule,
+                    "${head}fn f(x: Wrap[&'static i32], y: Wrap[&'static i32]) -> void:\n    turned(x, y)\n",
+                    "taken",
+                ),
+            ],
+        )
 
     it("holds a type parameter bounded by `'static` to it"):
         judge(

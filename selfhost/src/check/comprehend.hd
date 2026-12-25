@@ -184,13 +184,13 @@ fn builds(
                 # and an item has to be of that one (`fn.opaque.occurrence`).
                 heads := ck.m.bounds.heads(goal).ok_or("literal builder of a trait value")?
                 own := [for _ in &targs => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
-                for h in &heads:
+                for h in &*heads:
                     if h.def == choice._1 && matched(ck, h, t, &own).is_some():
                         return .Ok(.Some((own, choice)))
             return .Ok(.Some((targs, choice)))
     heads := ck.m.bounds.heads(goal).ok_or("literal builder of a trait value")?
     let mut met: List[(u32, List[u32])] = []
-    for h in &heads:
+    for h in &*heads:
         match matched(ck, h, t, &targs):
             .Some(vars) => met.push((h.def, vars))
             .None => pass

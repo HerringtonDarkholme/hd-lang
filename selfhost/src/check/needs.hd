@@ -53,10 +53,9 @@ use pkg.check.report.{
     wrong_value,
     REPORTED,
 }
-use pkg.check.collide.can_coincide
 use pkg.check.misuse.no_method
 use pkg.check.providers.give_providers
-use pkg.check.rows.keys.RowKeys
+use pkg.check.rows.keys.{Listed, RowKeys}
 use pkg.check.rows.pending.{
     argument,
     found as pending_rows,
@@ -1327,6 +1326,7 @@ fn provider_entries(
     lexical: bool,
 ) -> Result[(List[u32], List[u32]?), Declined]:
     seen := if lexical: visible_keys(ck) else: []
+    let mut earlier = Listed::new()
     let mut pairs: List[u32] = []
     let mut keys: List[u32] = []
     let known = true
@@ -1342,7 +1342,11 @@ fn provider_entries(
             .None
         match added:
             .Some(new) =>
-                _ := collision(ck, entry, &new, &keys) || collision(ck, entry, &new, &seen)
+                let told = collision(ck, entry, &new, &earlier)
+                for scope in &seen:
+                    told = told || collision(ck, entry, &new, *scope)
+                for key in &new:
+                    earlier.push(&ck.names.pool, *key)
                 keys.extend(new)
             .None => known = false
     .Ok((pairs, if known: .Some(keys) else: .None))
@@ -1394,32 +1398,32 @@ fn context_spread(
 
 # Reports the first of the `new` keys of an entry that can become the same
 # one as an `earlier` key (`req.with.collision`), if there is one.
-fn collision(ck: &mut Ck, entry: usize, new: &List[u32], earlier: &List[u32]) -> bool:
+fn collision(ck: &mut Ck, entry: usize, new: &List[u32], earlier: &Listed) -> bool:
     for key in new:
-        for other in earlier:
-            if key != other && can_coincide(&ck.names.pool, *key, *other):
-                one := shown(ck, *key)
-                two := shown(ck, *other)
-                report(
-                    ck,
-                    "generic-requirement-key-collision",
-                    entry,
-                    "the keys `$one` and `$two` can become the same key for some type arguments",
-                )
-                return true
+        let .Some(other) = earlier.meets(&ck.names.pool, *key) else:
+            continue
+        one := shown(ck, *key)
+        two := shown(ck, other)
+        report(
+            ck,
+            "generic-requirement-key-collision",
+            entry,
+            "the keys `$one` and `$two` can become the same key for some type arguments",
+        )
+        return true
     false
 
-# The keys that a lookup here can select from the scopes around it
-# (`req.with.collision.compared`).
-fn visible_keys(ck: &Ck) -> List[u32]:
-    let mut out: List[u32] = []
+# The keys of each scope that a lookup here can select from, the nearest
+# first (`req.with.collision.compared`).
+fn visible_keys(ck: &mut Ck) -> List[*Listed]:
+    let mut out: List[*Listed] = []
     let k = ck.rows.len()
     while k > 0:
         k -= 1
         f := &ck.rows[k]
         if f.kind == ANY || f.kind == INFERRED:
             break
-        out.extend(ck.names.pool.row_data(f.row).keys)
+        out.push(ck.m.keys.listed(&ck.names.pool, f.row))
         if f.kind == DECLARED:
             break
     out

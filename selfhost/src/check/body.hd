@@ -135,6 +135,7 @@ use pkg.check.consts.{
 }
 use pkg.check.opaque.{Opened, close_result, constrain, is_hidden, open_result}
 use pkg.check.converts.converts
+use pkg.check.crowd.{Crowd, is_crowded, narrowed as fewer}
 use pkg.check.crossing.{
     Crossings,
     crossing_modes,
@@ -821,6 +822,8 @@ pub struct Module:
     # The methods of the traits in the module's scope, by name: each trait
     # and its method (`ScopeTraits`).
     pub by_method: Map[u32, List[(u32, u32)]]
+    # Those of a name that many traits have (check/crowd.hd).
+    pub crowds: *mut Map[u32, *Crowd]
     # Whether every name in the scope could be read, so that `by_method`
     # misses no trait.
     pub knows_traits: bool
@@ -1313,6 +1316,7 @@ fn opened(
         symbols: box(List::filled(src.parse.tokens.kind.len(), NONE)),
         bounds: solver,
         by_method,
+        crowds: box({}),
         knows_traits,
         builders: box({}),
         literal_defaults: box({}),
@@ -1344,6 +1348,7 @@ fn opened(
             let (by_method, knows_traits) = trait_methods(u, inner)
             tested.scope = inner
             tested.by_method = by_method
+            tested.crowds = box({})
             tested.knows_traits = knows_traits
             m.tested = .Some(box(tested))
         .None => pass
@@ -2800,7 +2805,8 @@ impl Ck:
 
     # Whether `t` is a variable.
     pub fn is_open(&self, t: u32) -> bool:
-        self.names.pool.infer_var(self.shallow(t)).is_some()
+        at := self.shallow(t)
+        self.names.pool.infer_var(at).is_some()
 
     pub fn numeric(&self, t0: u32) -> bool:
         t := self.shallow(t0)
@@ -3970,7 +3976,9 @@ impl Ck:
 
     # The type `t` refers to, if it is a reference.
     pub fn ref_inner(&mut self, t: u32) -> u32?:
-        inner := self.names.pool.referent(self.shallow(t))?
+        # As in [`Ck.shape`].
+        at := self.shallow(t)
+        inner := self.names.pool.referent(at)?
         .Some(self.infer.resolve(&mut self.names.pool, inner))
 
     # Reads through the reference `r` of type `t`: `Read [*%r]`. A field step
@@ -5192,8 +5200,9 @@ impl Ck:
         match self.names.pool.get(t):
             .Opaque(_, _, _, _, bound) => return .Err(opaque_method(self, t, bound, name)?)
             _ => pass
-        found := self.traits_with(name)
-        if found.is_empty():
+        crowded := is_crowded(self.m, name)
+        found := if crowded: fewer(self, t, name) else: self.traits_with(name)
+        if found.is_empty() && !crowded:
             if spoiled(self, t):
                 return .Err(REPORTED)
             if is_templated(self, t):
@@ -5201,7 +5210,10 @@ impl Ck:
             if self.m.bounds.is_broken(t):
                 return .Err("method of an error's value")
             return .Err(ABSENT)
-        let (trait_, def) = if found.len() > 1: sole_trait(self, t, &found, name, n)? else: found[0]
+        let (trait_, def) = if crowded || found.len() > 1:
+            sole_trait(self, t, &found, name, n)?
+        else:
+            found[0]
         let .Some(vars) = trait_vars(self, trait_) else:
             return .Err("trait in scope that cannot be read")
         # The one implementation that fits fixes the trait's arguments and
@@ -5240,6 +5252,16 @@ impl Ck:
     ## (`trait.avail.scope`): the ones that this body declares before this
     ## place, then the module's. Cost: the traits of the name.
     pub fn traits_with(&self, name: u32) -> List[(u32, u32)]:
+        let mut out = self.local_traits_with(name)
+        match self.m.by_method.get(&name):
+            .Some(bound) =>
+                for (trait_, method) in bound:
+                    out.push((trait_, method))
+            .None => pass
+        out
+
+    ## Those of [`traits_with`] that this body declares before this place.
+    pub fn local_traits_with(&self, name: u32) -> List[(u32, u32)]:
         let mut out: List[(u32, u32)] = []
         match self.m.local_methods.get(&name):
             .Some(declared) =>
@@ -5247,11 +5269,6 @@ impl Ck:
                 for l in declared:
                     if l.lo <= at && at < l.hi:
                         out.push((l.trait_, l.method))
-            .None => pass
-        match self.m.by_method.get(&name):
-            .Some(bound) =>
-                for (trait_, method) in bound:
-                    out.push((trait_, method))
             .None => pass
         out
 
@@ -7941,10 +7958,10 @@ tests:
             lets := [for k in 0..n => "    let mut x$k: i32 = 1\n"].join("")
             source := "fn g($params) -> void:\n    pass\n\nfn f() -> void:\n$lets    g($args)\n"
             work := work_of(source)
-            # The windows between each argument and the call, whose accesses
-            # are the arguments after it, the types `i32` and `&mut i32` for
-            # whether each copies, and each function's row.
-            assert_equal(work, n + n * (n - 1) / 2 + 4)
+            # Each two arguments once, the instructions between the first one
+            # and the call, the types `i32` and `&mut i32` for whether each
+            # copies, and each function's row.
+            assert_equal(work, n * (n - 1) / 2 + (n - 1) + 4)
 
     it("compares an access only with the loans live there"):
         linear(fn(n: usize) -> string:

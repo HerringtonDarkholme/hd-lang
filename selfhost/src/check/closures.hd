@@ -855,10 +855,10 @@ fn blanket_fn(ck: &mut Ck, bounds: &List[u32]) -> Result[FnWant?, Declined]:
         if trait_ == ck.names.known.copy:
             continue
         ck.assume()
-        heads := ck.m.bounds.heads(TraitRef { trait_, self_ty: probe, args }).unwrap_or([])
+        heads := ck.m.bounds.heads(TraitRef { trait_, self_ty: probe, args }).unwrap_or(box([]))
         let found: FnWant? = .None
         let mut several = false
-        for h in heads:
+        for h in &*heads:
             match ck.names.pool.get(h.self_ty):
                 .Param(owner, index) if owner == h.def =>
                     let .Some(item) = ck.m.u.item(owner) else:

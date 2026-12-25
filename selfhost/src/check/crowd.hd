@@ -1,0 +1,103 @@
+## The traits in scope that may give a type a method of a name that many of
+## them declare. `Ck::trait_part` asks the name index of the implementation
+## tables (`ImplTable::traits_named`) for this; here the traits that the type's
+## head has a row of are met with those of the name.
+##
+## Cost: once for each name, its traits; once for each head, the units read;
+## then for each call, the traits that the head has a row of.
+use pkg.check.body.{Ck, Module}
+use pkg.types.impls.{HeadKey, head_key}
+use pkg.types.pool.TyData
+
+# With no more traits of a name than this, each is asked.
+let FEW: usize = 8
+
+## The module's traits of one name.
+pub struct Crowd:
+    # By trait, its place among them, and its method.
+    of: Map[u32, (usize, u32)] = {}
+    # Those that may hold for a type without a row of an implementation.
+    always: List[u32] = []
+
+## Whether so many traits in scope declare a method `name` that a call asks
+## [`narrowed`] for those that matter.
+pub fn is_crowded(m: &Module, name: u32) -> bool:
+    m.by_method.get(&name).is_some_and(fn(all: &List[(u32, u32)]): all.len() > FEW)
+
+## The traits in scope with a method `name`, and that method, without those of
+## the module's own scope that surely give the type `t` nothing: in the order
+## of `Ck.traits_with`, which gives them all.
+pub fn narrowed(ck: &mut Ck, t: u32, name: u32) -> List[(u32, u32)]:
+    # A row of any head may be that of an open type or a bound's, and what an
+    # error broke may hold for any.
+    nominal := match ck.names.pool.get(t):
+        .Adt(_, _) => true
+        .Ref(_, _, _) => true
+        .Prim(_) => true
+        _ => false
+    ck.assume()
+    if !nominal || ck.names.pool.has_infer(t) || ck.names.pool.has_poison(t):
+        return ck.traits_with(name)
+    if ck.m.bounds.may_be_broken(t):
+        return ck.traits_with(name)
+    crowd := crowd_of(ck, name)
+    let mut found: List[(usize, u32, u32)] = []
+    for trait_ in &*ck.m.bounds.head_traits(t):
+        match crowd.of.get(trait_):
+            .Some((at, method)) => found.push((at, *trait_, method))
+            .None => pass
+    for trait_ in crowd.always.iter().copied().chain(ck.m.bounds.clause_traits(t)):
+        match crowd.of.get(&trait_):
+            .Some((at, method)) => found.push((at, trait_, method))
+            .None => pass
+    found.sort()
+    found.dedup()
+    let mut out = ck.local_traits_with(name)
+    for (_, trait_, method) in found:
+        out.push((trait_, method))
+    out
+
+fn crowd_of(ck: &mut Ck, name: u32) -> *Crowd:
+    match ck.m.crowds.get(&name):
+        .Some(known) => return *known
+        .None => pass
+    let mut out = Crowd {}
+    for (trait_, method) in ck.m.by_method.get(&name).map(fn(l): l.clone()).unwrap_or([]):
+        if out.of.contains_key(&trait_):
+            continue
+        out.of[trait_] = (out.of.len(), method)
+        if ck.m.bounds.reads_trait(trait_):
+            out.always.push(trait_)
+    made := box(out)
+    ck.m.crowds[name] = made
+    made
+
+tests:
+    use pkg.check.alone.verdict
+
+    # Twelve traits with a method `mix`, of which `P` has the listed ones.
+    fn mixes(given: &List[usize], body: string) -> string:
+        let mut out = "struct P:\n    a: i32\n\n"
+        for k in 0..12:
+            out += "trait Mix$k:\n    fn mix(self) -> i32\n\n"
+            if given.contains(&k):
+                out += "impl Mix$k for P:\n    fn mix(self) -> i32: self.a\n\n"
+        out + body
+
+    it("finds the one trait of many with a method of the name"):
+        call := "fn f(p: &P) -> i32:\n    p.mix()\n"
+        assert_equal(verdict(mixes(&[7], call)), "taken")
+        assert_equal(verdict(mixes(&[], call)), "unknown-method")
+        assert_equal(verdict(mixes(&[2, 7], call)), "ambiguous-method")
+
+    it("finds a bound's trait, and one that a reference has, among many"):
+        assert_equal(verdict(mixes(&[7], "fn f[T < Mix3](t: T) -> i32:\n    t.mix()\n")), "taken")
+        assert_equal(
+            verdict(
+                mixes(
+                    &[],
+                    "impl[T] Mix5 for &T:\n    fn mix(self) -> i32: 1\n\nfn f(p: &P) -> i32:\n    p.mix()\n",
+                ),
+            ),
+            "taken",
+        )

@@ -1122,6 +1122,16 @@ impl Pool:
             return .None
         .Some((tag == T_REF_MUT || tag == T_CREF_MUT, tag >= T_CREF))
 
+    ## Whether `a` and `b` are types of two declared constructors, or one is of
+    ## such a one and the other a primitive: whatever is open in them, they are
+    ## not one. Cost: a lookup of each.
+    pub fn are_apart(&self, a: u32, b: u32) -> bool:
+        let (x, y) = (self.tag_of(a), self.tag_of(b))
+        if x == T_DECLARED && y == T_DECLARED:
+            let (c, d) = (self.rec(a, 0), self.rec(b, 0))
+            return c != d && c != NONE && d != NONE
+        x == T_DECLARED && y == T_PRIM || x == T_PRIM && y == T_DECLARED
+
     ## What `t` refers to, when it is a reference.
     pub fn referent(&self, t: u32) -> u32?:
         tag := self.tag_of(t)

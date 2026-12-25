@@ -224,7 +224,7 @@ fn default_impl(ck: &mut Ck, trait_: u32, t: u32) -> u32?:
     ck.assume()
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) }
     let found: u32? = .None
-    for h in ck.m.bounds.heads(goal).unwrap_or([]):
+    for h in &*ck.m.bounds.heads(goal).unwrap_or(box([])):
         for item in ck.m.u.item(h.def):
             match &item.data:
                 .Impl(data) if data.literal_default => found = .Some(h.def)
@@ -310,7 +310,17 @@ pub fn fitting(ck: &mut Ck, trait_: u32, t: u32, args: &List[u32]) -> List[u32]:
     ck.assume()
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(args) }
     let mut out: List[u32] = []
-    for h in ck.m.bounds.heads(goal).unwrap_or([]):
+    let mut free: Set[u32] = Set::new()
+    # Whether nothing is known of the arguments, which then fit any.
+    any := args.iter()
+        .all(fn(a):
+            at := ck.shallow(*(*a))
+            ck.is_open(at) && ck.class(at) == GENERAL && free.insert(at)
+        )
+    for h in &*ck.m.bounds.heads(goal).unwrap_or(box([])):
+        if any && h.params == 0 && h.self_ty == t && ck.names.pool.list_len(h.args) == args.len():
+            out.push(h.args)
+            continue
         vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         its := [for a in ck.names.pool.list_items(h.args) => ck.names.pool.subst_owner(
             a,
