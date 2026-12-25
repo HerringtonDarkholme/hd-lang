@@ -2,6 +2,7 @@
 ## `hd_tir::ir::slots`. One schema serves the wire form's readers, the
 ## verifier and the passes, as LLVM's `TableGen` operand tables do, so
 ## they agree on what a use is.
+use std.mem.{replace, swap}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -16,6 +17,7 @@ use pkg.tir.body.{
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
+    COERCE,
     CONTEXT_NEW,
     COPY_STRUCT,
     DEFER,
@@ -54,132 +56,241 @@ pub struct Operand:
     pub value: u32
     pub slot: Slot
 
-# The slots of one data word (`Layout`).
+# What takes the operands of an instruction, one by one.
+trait Sink:
+    # Whether it takes blocks and statements too, or values alone.
+    fn takes_code(&self) -> bool
+
+    fn take(&mut self, b: &Body, at: Loc, value: u32, slot: Slot) -> void
+
+# How a data word names its operands.
 enum Layout:
-    # A word that names no operand, or a record of ids.
+    # Nothing, or a record of ids.
     Opaque
-    # The word itself.
-    One(Slot)
+    # The word itself is one, by its slot.
+    OneLend
+    OneConsume
+    OneTail
+    OneBlock
+    OneInst
     # A place word's value root.
-    Place(Slot)
-    # A record, each word the same.
-    Each(Slot)
-    # A call's arguments, then its three provider words.
-    Call
+    PlaceLend
+    PlaceDropped
+    # A record, each word one.
+    EachLend
+    EachConsume
+    EachBlock
+    EachInst
     # A record of `(key, value)` pairs.
-    Pairs(Slot)
+    PairsConsume
+    PairsProvider
+    # A call's arguments, then its three provider words.
+    CallArgs
     # A switch's `(key, Block)` cases, then a default or `NONE`.
     Cases
+    # One value, which a `Return` consumes unless it returns a borrow, and which
+    # a `Coerce` consumes when it keeps the value's count.
+    Returned
+    Coerced
 
 fn plain(op: u8) -> Layout:
     if op == OP_INST:
-        return .One(.Inst)
+        return .OneInst
     if op == OP_VALUE:
-        return .One(.Lend)
+        return .OneLend
     if op == OP_BLOCK:
-        return .One(.Block)
+        return .OneBlock
     if op == OP_PLACE:
-        return .Place(.Lend)
+        return .PlaceLend
     if op == OP_VALUES:
-        return .Each(.Lend)
+        return .EachLend
     if op == OP_BLOCKS:
-        return .Each(.Block)
+        return .EachBlock
     .Opaque
 
-fn layout_a(b: &Body, i: usize) -> Layout:
-    tag := b.tags[i]
+fn layout_a(tag: u8) -> Layout:
     if tag == BLOCK:
-        return .Each(.Inst)
+        return .EachInst
     if tag == DROP || tag == LOAN_END:
-        return .Place(.Dropped)
+        return .PlaceDropped
     # A drop flag writes its flag local, not its path's root.
     if tag == FLAG_SET || tag == FLAG_CLEAR:
         return .Opaque
     if tag == RETURN:
-        return if b.b[i] == RETURN_BORROWED: .One(.Lend) else: .One(.Consume)
+        return .Returned
+    if tag == COERCE:
+        return .Coerced
     if tag == NEW_TUPLE:
-        return .One(.Consume)
+        return .OneConsume
     if tag == WITH || tag == CONTEXT_NEW:
-        return .Pairs(.Provider)
+        return .PairsProvider
     # A defer suite sits in a metadata word.
     if tag == DEFER:
-        return .One(.Block)
-    # A same-value coercion and `.Some(v)` take the operand's count; a row
-    # adapter and a closure's function value own what they wrap.
+        return .OneBlock
+    plain(OPS_A[usize(tag)])
+
+fn layout_b(tag: u8) -> Layout:
+    if tag == BLOCK:
+        return .OneTail
+    if tag == STORE || tag == BREAK:
+        return .OneConsume
+    if has_footer(tag):
+        return .CallArgs
+    if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE:
+        return .EachConsume
+    if tag == COPY_STRUCT:
+        return .PairsConsume
+    if tag == SWITCH_TAG || tag == SWITCH_INT:
+        return .Cases
+    # An intrinsic lends its operands.
+    if tag == INTRINSIC:
+        return .EachLend
+    plain(OPS_B[usize(tag)])
+
+# The layouts by tag, found once: every pass asks for each instruction's.
+let LAYOUT_A: List[Layout] = [for tag in 0..OPS_A.len() => layout_a(u8(tag))]
+let LAYOUT_B: List[Layout] = [for tag in 0..OPS_B.len() => layout_b(u8(tag))]
+
+fn names(layout: &Layout) -> bool:
+    match layout:
+        .Opaque => false
+        _ => true
+
+fn names_blocks(layout: &Layout) -> bool:
+    match layout:
+        .OneBlock => true
+        .EachBlock => true
+        .Cases => true
+        _ => false
+
+# Whether a tag's data words may name a block it runs.
+let RUNS: List[bool] = [for tag in 0..OPS_A.len() => names_blocks(&LAYOUT_A[tag]) || names_blocks(
+    &LAYOUT_B[tag],
+)]
+
+# What a data word gives [`operands`]: nothing, itself, a place's root, or
+# what only [`walk`] finds.
+let W_NONE: u8 = 0
+let W_LEND: u8 = 1
+let W_CONSUME: u8 = 2
+let W_PLACE: u8 = 3
+let W_OTHER: u8 = 4
+
+fn value_word(layout: &Layout) -> u8:
+    match layout:
+        .Opaque => W_NONE
+        .OneLend => W_LEND
+        .OneConsume => W_CONSUME
+        .PlaceLend => W_PLACE
+        .OneBlock => W_NONE
+        .OneInst => W_NONE
+        .EachBlock => W_NONE
+        .EachInst => W_NONE
+        .Cases => W_NONE
+        _ => W_OTHER
+
+let WORD_A: List[u8] = [for layout in &LAYOUT_A => value_word(layout)]
+let WORD_B: List[u8] = [for layout in &LAYOUT_B => value_word(layout)]
+
+# Whether a tag's data word may name an operand.
+let NAMES_A: List[bool] = [for layout in &LAYOUT_A => names(layout)]
+let NAMES_B: List[bool] = [for layout in &LAYOUT_B => names(layout)]
+
+# A same-value coercion and `.Some(v)` take the operand's count; a row
+# adapter and a closure's function value own what they wrap.
+fn coerced(b: &Body, i: usize) -> Slot:
     if (
         b.same_value_coercion(i)
         || b.row_adaptation(i).is_some()
         || b.closure_to_fn(i)
         || b.wraps_some(i)
     ):
-        return .One(.Consume)
-    plain(OPS_A[usize(tag)])
+        .Consume
+    else:
+        .Lend
 
-fn layout_b(tag: u8) -> Layout:
-    if tag == BLOCK:
-        return .One(.Tail)
-    if tag == STORE || tag == BREAK:
-        return .One(.Consume)
-    if has_footer(tag):
-        return .Call
-    if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE:
-        return .Each(.Consume)
-    if tag == COPY_STRUCT:
-        return .Pairs(.Consume)
-    if tag == SWITCH_TAG || tag == SWITCH_INT:
-        return .Cases
-    # An intrinsic lends its operands.
-    if tag == INTRINSIC:
-        return .Each(.Lend)
-    plain(OPS_B[usize(tag)])
+# The words of `extra` from `from` to `to`, every `step`th, that it holds.
+fn words[S < Sink](b: &Body, from: usize, to: usize, step: usize, slot: Slot, s: &mut S) -> void:
+    end := if to < b.extra.len(): to else: b.extra.len()
+    let at = from
+    while at < end:
+        s.take(b, .Extra(at), b.extra[at], slot)
+        at += step
 
-fn put(b: &Body, at: usize, slot: Slot, out: &mut List[Operand]) -> void:
-    match b.at(at):
-        .Some(value) => out.push(Operand { at: .Extra(at), value, slot })
-        .None => pass
+fn each[S < Sink](b: &Body, w: u32, slot: Slot, s: &mut S) -> void:
+    rec := usize(w) + 1
+    words(b, rec, rec + usize(b.at(usize(w)).unwrap_or(0)), 1, slot, s)
 
-fn walk(b: &Body, i: usize, k: u8, layout: Layout, out: &mut List[Operand]) -> void:
-    w := if k == 0: b.a[i] else: b.b[i]
-    if w == NONE:
+fn pairs[S < Sink](b: &Body, w: u32, slot: Slot, s: &mut S) -> void:
+    rec := usize(w) + 1
+    words(b, rec + 1, rec + usize(b.at(usize(w)).unwrap_or(0)), 2, slot, s)
+
+fn place[S < Sink](b: &Body, w: u32, slot: Slot, s: &mut S) -> void:
+    if w & BARE_LOCAL == 0:
+        rec := usize(w) + 1
+        root := b.at(rec)
+        if root == .Some(ROOT_VALUE) || root == .Some(ROOT_PTR):
+            words(b, rec + 1, rec + 2, 1, slot, s)
+
+fn call[S < Sink](b: &Body, i: usize, w: u32, s: &mut S) -> void:
+    let .Some(footer) = b.call_footer(i) else:
         return
     rec := usize(w) + 1
+    for x in rec..footer:
+        s.take(b, .Extra(x), b.extra[x], .Arg(word(x - rec)))
+    match b.call_providers(i):
+        .Pairs(start, len) =>
+            words(b, usize(start) + 1, usize(start) + usize(len), 2, .ProviderRef, s)
+        .Context(_) => words(b, footer + 1, footer + 2, 1, .Provider, s)
+        .None => pass
+
+fn walk[S < Sink](b: &Body, i: usize, k: u8, w: u32, layout: Layout, s: &mut S) -> void:
     match layout:
         .Opaque => pass
-        .One(slot) => out.push(Operand { at: .Data(k), value: w, slot })
-        .Place(slot) =>
-            if w & BARE_LOCAL == 0:
-                root := b.at(rec)
-                if root == .Some(ROOT_VALUE) || root == .Some(ROOT_PTR):
-                    put(b, rec + 1, slot, out)
-        .Each(slot) =>
-            for x in 0..usize(b.at(usize(w)).unwrap_or(0)):
-                put(b, rec + x, slot, out)
-        .Pairs(slot) =>
-            let x: usize = 1
-            while x < usize(b.at(usize(w)).unwrap_or(0)):
-                put(b, rec + x, slot, out)
-                x += 2
+        .OneLend => s.take(b, .Data(k), w, .Lend)
+        .OneConsume => s.take(b, .Data(k), w, .Consume)
+        .OneTail => s.take(b, .Data(k), w, .Tail)
+        .OneBlock => s.take(b, .Data(k), w, .Block)
+        .OneInst => s.take(b, .Data(k), w, .Inst)
+        .PlaceLend => place(b, w, .Lend, s)
+        .PlaceDropped => place(b, w, .Dropped, s)
+        .EachLend => each(b, w, .Lend, s)
+        .EachConsume => each(b, w, .Consume, s)
+        .EachBlock =>
+            if s.takes_code():
+                each(b, w, .Block, s)
+        .EachInst =>
+            if s.takes_code():
+                each(b, w, .Inst, s)
+        .PairsConsume => pairs(b, w, .Consume, s)
+        .PairsProvider => pairs(b, w, .Provider, s)
+        .CallArgs => call(b, i, w, s)
         .Cases =>
-            n := usize(b.at(usize(w)).unwrap_or(0))
-            let x: usize = 1
-            while x < n:
-                put(b, rec + x, .Block, out)
-                x += 2
-            if n % 2 == 1:
-                put(b, rec + n - 1, .Block, out)
-        .Call =>
-            let .Some(footer) = b.call_footer(i) else:
-                return
-            for x in 0..footer - rec:
-                put(b, rec + x, .Arg(word(x)), out)
-            match b.call_providers(i):
-                .Pairs(start, len) =>
-                    let y: u32 = 1
-                    while y < len:
-                        put(b, usize(start) + usize(y), .ProviderRef, out)
-                        y += 2
-                .Context(_) => put(b, footer + 1, .Provider, out)
-                .None => pass
+            if s.takes_code():
+                pairs(b, w, .Block, s)
+                n := usize(b.at(usize(w)).unwrap_or(0))
+                if n % 2 == 1:
+                    words(b, usize(w) + n, usize(w) + n + 1, 1, .Block, s)
+        .Returned =>
+            s.take(b, .Data(k), w, if b.b[i] == RETURN_BORROWED: .Lend else: .Consume)
+        .Coerced => s.take(b, .Data(k), w, coerced(b, i))
+
+# Gives `s` the operands of instruction `i` in emission order: data word
+# `a`'s before `b`'s, but a tuple's elements before its first operand.
+fn visit[S < Sink](b: &Body, i: usize, s: &mut S) -> void:
+    tag := usize(b.tags[i])
+    first := b.a[i]
+    second := b.b[i]
+    # Most data words name nothing, and take no call to say so.
+    has_first := first != NONE && NAMES_A[tag]
+    if second != NONE && NAMES_B[tag]:
+        if has_first && tag != usize(NEW_TUPLE):
+            walk(b, i, 0, first, LAYOUT_A[tag], s)
+        walk(b, i, 1, second, LAYOUT_B[tag], s)
+        if has_first && tag == usize(NEW_TUPLE):
+            walk(b, i, 0, first, LAYOUT_A[tag], s)
+    else if has_first:
+        walk(b, i, 0, first, LAYOUT_A[tag], s)
 
 ## The operand slots of instruction `i` in emission order, onto `out`,
 ## which is emptied first: data word `a`'s before `b`'s, but a tuple's
@@ -187,16 +298,20 @@ fn walk(b: &Body, i: usize, k: u8, layout: Layout, out: &mut List[Operand]) -> v
 ## Cost: its operands.
 pub fn slots(b: &Body, i: usize, out: &mut List[Operand]) -> void:
     out.clear()
-    tag := b.tags[i]
-    if tag == NEW_TUPLE:
-        walk(b, i, 1, layout_b(tag), out)
-        walk(b, i, 0, layout_a(b, i), out)
-    else:
-        walk(b, i, 0, layout_a(b, i), out)
-        walk(b, i, 1, layout_b(tag), out)
+    visit(b, i, out)
+
+impl Sink for List[Operand]:
+    fn takes_code(&self) -> bool:
+        true
+
+    fn take(&mut self, b: &Body, at: Loc, value: u32, slot: Slot) -> void:
+        self.push(Operand { at, value, slot })
 
 ## The blocks instruction `i` runs, in slot order, onto `out`.
 pub fn for_blocks(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[u32]) -> void:
+    # A block names its statements and its tail, and runs none by itself.
+    if !RUNS[usize(b.tags[i])]:
+        return
     slots(b, i, scratch)
     for s in scratch:
         if s.slot.is_block() && b.tags.get(usize(s.value)) == .Some(BLOCK):
@@ -232,27 +347,71 @@ pub fn taken(b: &Body, i: usize) -> List[u32]:
 ## The value operands instruction `i` reads, in emission order, onto `out`,
 ## which is emptied first: its value and provider slots, but no constant
 ## and no `NONE`. One definition serves the passes and their verifier, so
-## they agree on what a use is. Cost: its operands.
+## they agree on what a use is. Cost: its operands, not the statements of a
+## block.
 pub fn operands(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[Use]) -> void:
     out.clear()
-    slots(b, i, scratch)
-    let provider: u32 = 0
-    for s in scratch:
-        let role: Role = match s.slot:
+    tag := usize(b.tags[i])
+    first := WORD_A[tag]
+    second := WORD_B[tag]
+    # Most instructions name at most two values, each by a data word.
+    if first != W_OTHER && second != W_OTHER:
+        if first != W_NONE:
+            value_of(b, b.a[i], 0, first, out)
+        if second != W_NONE:
+            value_of(b, b.b[i], 1, second, out)
+        return
+    let mut found = Uses { out: replace(out, []), context: b.tags[i] == CONTEXT_NEW }
+    visit(b, i, &mut found)
+    swap(out, &mut found.out)
+
+# The value data word `w` gives, if any, by its `kind`.
+fn value_of(b: &Body, w: u32, k: u8, kind: u8, out: &mut List[Use]) -> void:
+    if w == NONE:
+        return
+    if kind != W_PLACE:
+        if w & CONST_BIT == 0 && usize(w) < b.len():
+            let role: Role = if kind == W_CONSUME: .Consume else: .Lend
+            out.push(Use { value: w, role, at: .Data(k) })
+        return
+    if w & BARE_LOCAL != 0:
+        return
+    rec := usize(w) + 1
+    if rec + 1 >= b.extra.len():
+        return
+    root := b.extra[rec]
+    if root == ROOT_VALUE || root == ROOT_PTR:
+        v := b.extra[rec + 1]
+        if v & CONST_BIT == 0 && usize(v) < b.len():
+            out.push(Use { value: v, role: .Lend, at: .Extra(rec + 1) })
+
+# The uses found of one instruction.
+struct Uses:
+    out: List[Use]
+    # Whether it is a context, which takes its providers as arguments; a
+    # call and a `With` lend them.
+    context: bool
+    provider: u32 = 0
+
+impl Sink for Uses:
+    fn takes_code(&self) -> bool:
+        false
+
+    fn take(&mut self, b: &Body, at: Loc, value: u32, slot: Slot) -> void:
+        let role: Role = match slot:
             .Lend => .Lend
             .Consume => .Consume
             .Arg(k) => .Arg(k)
             .Tail => .Tail
             .Dropped => .Dropped
             .Provider =>
-                # A context takes its providers; a call and a `With` lend them.
-                if b.tags[i] == CONTEXT_NEW:
-                    provider += 1
-                    .Arg(provider - 1)
+                if self.context:
+                    self.provider += 1
+                    .Arg(self.provider - 1)
                 else:
                     .Lend
             .ProviderRef => .Lend
-            .Block => continue
-            .Inst => continue
-        if s.value & CONST_BIT == 0 && usize(s.value) < b.len():
-            out.push(Use { value: s.value, role, at: s.at })
+            .Block => return
+            .Inst => return
+        if value & CONST_BIT == 0 && usize(value) < b.len():
+            self.out.push(Use { value, role, at })
