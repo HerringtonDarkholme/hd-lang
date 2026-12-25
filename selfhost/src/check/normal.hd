@@ -6,8 +6,9 @@
 ## trait value or the implementation of its trait gives it, and that binding
 ## is normalized again, at most [`PROJECTION_DEPTH`] times. One of a type
 ## parameter that no bound binds stays, as rustc's placeholder projections
-## do. One whose own type is still open stays too: writeback asks again, and
-## what is left then is left to the Rust checker (`Carried`).
+## do, and so does one whose bindings need it again. One whose own type is
+## still open stays too: writeback asks again, and what is left then is left
+## to the Rust checker (`Carried`).
 ##
 ## Cost: each distinct part that holds a projection once per depth it is
 ## reached at, and one solve for each projection of a type that is no
@@ -51,12 +52,17 @@ pub fn rigid(pool: &Pool, t: u32) -> bool:
 
 ## The resolved type `t0` with its projections normalized as far as they are
 ## known; `learned` gets what a proof fixes of the open types. The bounds'
-## environment is the body's.
+## environment is the body's. [`Bounds.unsettled`] tells whether a projection
+## stays because its bindings do not end.
 pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32:
     let mut steps: List[Step] = [.Enter(t0, 0)]
     let mut done: List[u32] = []
     let mut known: Map[(u32, u32), u32] = {}
     let mut parts = Parts { out: [] }
+    # The projections whose bindings are being normalized, each inside the
+    # one before it: at most [`PROJECTION_DEPTH`].
+    let mut active: List[u32] = []
+    b.unsettled = .None
     while true:
         let .Some(step) = steps.pop() else:
             break
@@ -99,7 +105,14 @@ pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32
                         args := pool.list(&items.slice(1, n))
                         head := pool.intern_ty(&.Assoc(assoc, trait_def, items[0], args))
                         let (at, follow) = b.project(head, learned)
-                        if follow && depth < PROJECTION_DEPTH:
+                        cycle := follow && active.contains(&head)
+                        if follow && b.unsettled.is_none():
+                            if cycle:
+                                b.unsettled = .Some((head, true))
+                            else if depth >= PROJECTION_DEPTH:
+                                b.unsettled = .Some((active[0], false))
+                        if follow && !cycle && depth < PROJECTION_DEPTH:
+                            active.push(head)
                             steps.push(.Keep(t, depth))
                             steps.push(.Enter(at, depth + 1))
                         else:
@@ -109,7 +122,9 @@ pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32
                         r := pool.map_children(t, &mut Back { items, at: 0 })
                         known[(t, depth)] = r
                         done.push(r)
-            .Keep(t, depth) => known[(t, depth)] = done[done.len() - 1]
+            .Keep(t, depth) =>
+                _ := active.pop()
+                known[(t, depth)] = done[done.len() - 1]
     done[0]
 
 ## The type `t0` with its projections normalized as far as inference

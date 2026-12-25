@@ -49,10 +49,8 @@ pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List
         if files[&m.path] > 1:
             errors.blob(&encode_rows(&[]))
             continue
-        # gap: what `module_errors` finds is not sent until the Rust half of
-        # those checks (`hd_check::header`, run by the driver for every
-        # module) is off for a module this stage answers for: the user would
-        # see each error twice.
+        # gap: what `unit_errors` (`check/header.hd`) finds waits for the Rust
+        # half of these checks to be turned off, or each error shows twice.
         errors.blob(&encode_rows(&[]))
         checked := check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
         for c in &checked:

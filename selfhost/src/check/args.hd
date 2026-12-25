@@ -21,6 +21,7 @@ use pkg.check.report.{
 }
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{bounded, wanted}
+use pkg.check.crossing.{crossing_argument, crossing_of, passed}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
 use pkg.check.misuse.{no_trailing, takes}
@@ -326,10 +327,16 @@ fn argument(
     match &takes:
         .Some(w) if w.scoped && literal => ck.lending = .Some(e)
         _ => pass
+    let crosses: u32? = match crossing_of(&f.sig, k):
+        .Some(x) => .Some(crossing_argument(ck, &x, e)?)
+        .None => .None
     let (r, t) = ck.expr(e, .Some(hint))?
     ck.lending = around
     if spoiled(ck, t):
         return .Ok((stand_in(ck, r, formal, e)?, true))
+    match crosses:
+        .Some(marker) => r = passed(ck, marker, (r, t), e)?
+        .None => pass
     if valueless(ck, t, .Some(formal)):
         return .Err("argument without a value")
     match &takes:

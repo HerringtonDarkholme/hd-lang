@@ -1,0 +1,320 @@
+## Written types that keep a local reference where none may stand
+## (`ref.local.escape.field`, `.top-level`, `.trait-argument`), and function
+## types whose result has no one source (`fn.type.lifetime.elide`). A port of
+## `declarations` of `crates/hd_check/src/local_refs.rs`, over the source
+## alone: an error stands for each `&`, wherever the type is written.
+##
+## A parameter, a local binding, an implementation's target, a result, and a
+## function type's inputs and result may hold a local reference. So may an
+## implementation's trait arguments, where an unnamed `&` has a fresh lifetime
+## (`ref.lifetime.trait.impl-unnamed`), and a bound's, with a named one
+## (`ref.lifetime.trait.bound-argument`). rustc asks for a lifetime at the same
+## places (E0106); hd names the position.
+##
+## Cost: one visit of each node of the module, with a stack of its own, since
+## a chain of calls nests as deep as it is long. A result's references are read
+## by its nearest function type alone.
+use pkg.check.deps.escape.{
+    IN_BOUND_ARGUMENT,
+    IN_FIELD,
+    IN_TOP_LEVEL,
+    IN_TYPE_ARGUMENT,
+    NOWHERE,
+    message,
+}
+use pkg.resolve.diag.Diag
+use pkg.resolve.src.{Src, is_type}
+use pkg.syntax.kind.{
+    BLOCK,
+    BOUND_LIST,
+    DATA_FIELD,
+    DYN_TYPE,
+    ENUM_VARIANT,
+    FN_DECL,
+    FUNCTION_TYPE,
+    IMPL_DECL,
+    IMPL_TYPE,
+    LET_STMT,
+    NAMED_TYPE,
+    OPTIONAL_TYPE,
+    PARAMETER_LIST,
+    PAREN_TYPE,
+    REF_TYPE,
+    REQUIREMENT_ROW,
+    TRAIT_DECL,
+    TUPLE_TYPE,
+    TYPE_ARGUMENT_LIST,
+    TYPE_DECL,
+}
+use pkg.syntax.token.{AMP, ARROW, EQ, LIFETIME}
+
+# What a node on the stack is: any node, or a type at a position that keeps
+# what it holds (`IN_FIELD` and so on), or at one that does not (`NOWHERE`).
+enum Role:
+    Any
+    Type(at: u8)
+
+struct Walk:
+    src: *Src
+    # Each node with its role, and whether it is in a function's body, where a
+    # function is a closure.
+    todo: List[(usize, Role, bool)] = []
+    out: List[Diag] = []
+
+## The errors of the module `src`, in no order.
+pub fn stored_references(src: *Src) -> List[Diag]:
+    let mut w = Walk { src }
+    for item in &src.items:
+        if src.kind(*item) != LET_STMT:
+            w.todo.push((*item, .Any, false))
+            continue
+        # A top-level binding's annotation.
+        for c in src.children(*item):
+            role := if is_type(src.kind(c)): Role.Type(IN_TOP_LEVEL) else: .Any
+            w.todo.push((c, role, false))
+    while true:
+        let .Some((n, role, inner)) = w.todo.pop() else:
+            break
+        match role:
+            .Any => w.node(n, inner)
+            .Type(at) => w.written(n, at, inner)
+    w.out
+
+impl Walk:
+    fn error(&mut self, code: string, node: usize, message: string) -> void:
+        self.out.push(Diag { code, span: self.src.span(node), message, fixes: [] })
+
+    # The children of `n`, where a type is at `at`.
+    fn children(&mut self, n: usize, at: u8, inner: bool) -> void:
+        for c in self.src.children(n):
+            role := if is_type(self.src.kind(c)): Role.Type(at) else: .Any
+            self.todo.push((c, role, inner))
+
+    # A node that is no type. A type in it, as a parameter's, a closure's or an
+    # expression's type argument (`ref.generic.local`), may hold a local
+    # reference where the node says nothing else.
+    fn node(&mut self, n: usize, inner: bool) -> void:
+        src := self.src
+        kind := src.kind(n)
+        if kind == DATA_FIELD:
+            self.children(n, IN_FIELD, inner)
+        else if kind == ENUM_VARIANT:
+            for c in src.children(n):
+                if src.kind(c) == PARAMETER_LIST:
+                    for p in src.children(c):
+                        self.children(p, IN_FIELD, inner)
+                else:
+                    self.todo.push((c, .Any, inner))
+        else if kind == BOUND_LIST:
+            self.children(n, IN_BOUND_ARGUMENT, inner)
+        else if kind == FN_DECL:
+            if inner:
+                self.local_fn(n)
+            for c in src.children(n):
+                role := if is_type(src.kind(c)): Role.Type(NOWHERE) else: .Any
+                self.todo.push((c, role, src.kind(c) == BLOCK))
+        else if kind == TYPE_DECL && src.direct_token(n, EQ).is_some():
+            # An alias holds what its type holds, so its uses report.
+            pass
+        else if kind == TYPE_DECL:
+            # A newtype's value is its one field.
+            for c in src.type_children(n):
+                self.todo.push((c, .Type(IN_FIELD), inner))
+        else:
+            # An implementation's and a trait's methods are no closures.
+            own := kind != IMPL_DECL && kind != TRAIT_DECL && inner
+            self.children(n, NOWHERE, own)
+
+    # The type `n` at `at`. What holds a local reference stands where its
+    # parts do (`ref.local.holding`): a generic type's arguments, a list's and
+    # a map's included (`ref.lifetime.store.argument`), a tuple's elements and
+    # an optional's value.
+    fn written(&mut self, n: usize, at: u8, inner: bool) -> void:
+        src := self.src
+        kind := src.kind(n)
+        if kind == REF_TYPE:
+            local := src.direct_token(n, AMP).is_some()
+            if local && at != NOWHERE && !self.named(n, at):
+                self.error("local-reference-escapes", n, message(at))
+            # A local reference may refer to one (`ref.type.group`); a
+            # counted one holds what its referent holds.
+            self.parts(n, if local: NOWHERE else: at, inner)
+        else if kind == TUPLE_TYPE || kind == PAREN_TYPE || kind == OPTIONAL_TYPE:
+            self.parts(n, at, inner)
+        else if kind == NAMED_TYPE:
+            for c in src.children(n):
+                if src.kind(c) == TYPE_ARGUMENT_LIST:
+                    self.parts(c, at, inner)
+                else:
+                    self.todo.push((c, .Type(NOWHERE), inner))
+        else if kind == IMPL_TYPE:
+            # An anonymous parameter's is an ordinary bound
+            # (`types.impl-parameter.anonymous`).
+            self.parts(n, IN_BOUND_ARGUMENT, inner)
+        else if kind == DYN_TYPE:
+            # A trait value's one child is its trait, whose arguments are a
+            # trait's wherever the type stands. `Fn(A) -> O` writes none.
+            for c in src.children(n):
+                self.parts(c, NOWHERE, inner)
+        else if kind == TYPE_ARGUMENT_LIST:
+            self.parts(n, IN_TYPE_ARGUMENT, inner)
+        else:
+            if kind == FUNCTION_TYPE:
+                self.function_type(n)
+            for c in src.children(n):
+                part := is_type(src.kind(c)) || src.kind(c) == TYPE_ARGUMENT_LIST
+                self.todo.push(
+                    (c, if part || kind == FUNCTION_TYPE: .Type(NOWHERE) else: .Any, inner)
+                )
+
+    fn parts(&mut self, n: usize, at: u8, inner: bool) -> void:
+        for c in self.src.children(n):
+            self.todo.push((c, .Type(at), inner))
+
+    # Whether the `&` type `n` writes a lifetime that may be kept at `at`: a
+    # static reference anywhere (`ref.static.not-local`), and one of the
+    # declaration's in a field or a bound (`ref.lifetime.struct.field`), which
+    # the resolver looks up.
+    fn named(&self, n: usize, at: u8) -> bool:
+        match self.src.direct_token(n, LIFETIME):
+            .Some(t) => at == IN_FIELD || at == IN_BOUND_ARGUMENT || self.src.text(t) == "'static"
+            .None => false
+
+    # A local function is a closure, so a result that holds a local reference
+    # has one source, as a function type's does (`fn.closure.lifetime`).
+    fn local_fn(&mut self, f: usize) -> void:
+        let .Some(ret) = self.src.type_child(f) else:
+            return
+        let mut ins: List[string] = []
+        for p in self.src.children_of(f, PARAMETER_LIST):
+            self.references(p, &mut ins)
+        self.source(ret, &ins)
+
+    fn function_type(&mut self, n: usize) -> void:
+        src := self.src
+        let .Some(arrow) = src.direct_token(n, ARROW) else:
+            return
+        after := src.token_span(arrow).lo
+        let mut ins: List[string] = []
+        let ret: usize? = .None
+        for c in src.type_children(n):
+            if src.kind(c) == REQUIREMENT_ROW:
+                continue
+            if src.span(c).lo > after:
+                ret = .Some(c)
+            else:
+                self.references(c, &mut ins)
+        match ret:
+            .Some(r) => self.source(r, &ins)
+            .None => pass
+
+    # The local references of the written type `n` outside a function type in
+    # it (`ref.dep.position`), each by the lifetime it writes, or "".
+    fn references(&self, n: usize, out: &mut List[string]) -> void:
+        src := self.src
+        let c = n
+        while c < src.end(n):
+            kind := src.kind(c)
+            if kind == FUNCTION_TYPE:
+                c = src.end(c)
+                continue
+            if kind == REF_TYPE && src.direct_token(c, AMP).is_some():
+                out.push(src.direct_token(c, LIFETIME).map(fn(t: u32): src.text(t)).unwrap_or(""))
+            c += 1
+
+    # A reference of the result `ret` with no lifetime takes the one that the
+    # inputs `ins` have (`fn.type.lifetime.elide`).
+    fn source(&mut self, ret: usize, ins: &List[string]) -> void:
+        let mut outs: List[string] = []
+        self.references(ret, &mut outs)
+        if !outs.contains(&""):
+            return
+        if ins.is_empty():
+            self.error(
+                "reference-result-without-source",
+                ret,
+                "a reference result needs a reference parameter to borrow from",
+            )
+        else if ins.len() > 1 && (ins[0] == "" || ins.iter().any(fn(l): *(*l) != ins[0])):
+            self.error(
+                "ambiguous-reference-source",
+                ret,
+                "the result may borrow from more than one reference parameter; write a lifetime to name its source",
+            )
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{declarations, judge_declarations as judge}
+
+    it("a type that is kept holds no local reference (ref.local.escape)"):
+        head := "trait G[X]\n\nstruct B[T]:\n    pub it: T\n\n"
+        escapes := fn(what: string) -> string:
+            "local-reference-escapes 6 a local reference never escapes to $what"
+        bound := "a bound's type argument; name its lifetime, as in `&'a T`"
+        for (line, what) in [
+            ("struct S:\n    pub x: i32", ""),
+            ("struct S['a]: pass", ""),
+            ("type N(&i32)", "a field"),
+            ("type N((i32, &i32))", "a field"),
+            ("type A = &i32", ""),
+            ("let x: &i32 = f()", "a top-level binding"),
+            ("let x: &'static i32 = f()", ""),
+            ("let x: B[&i32] = f()", "a top-level binding"),
+            ("fn f(x: &i32, y: (&i32)?, z: B[&i32]) -> void: pass", ""),
+            ("fn f(x: *dyn G[&i32]) -> void: pass", "a type argument"),
+            ("fn f[T < G[&i32]](x: T) -> void: pass", bound),
+            ("fn f['a, T < G[&'a i32]](x: T) -> void: pass", ""),
+            ("fn f[T < G[B[&i32]]](x: T) -> void: pass", bound),
+            ("fn f(x: impl G[&i32]) -> void: pass", bound),
+            ("trait T < G[&i32]", bound),
+            ("impl G[&i32] for i32", ""),
+        ]:
+            let (got, _) = declarations("$head$line\n")
+            found := [for g in got if g.starts_with("local-reference") => g]
+            assert_equal(found, if what == "": [] else: [escapes(what)], reason=line)
+
+    it("each field that keeps a local reference is one error (ref.local.escape.field)"):
+        field := "a local reference never escapes to a field"
+        judge(
+            [
+                (
+                    "struct S:\n    pub a: &i32\n    pub b: *(&i32, i32)\n    pub c: (&i32, &i32)?\n",
+                    [
+                        "local-reference-escapes 2 $field",
+                        "local-reference-escapes 3 $field",
+                        "local-reference-escapes 4 $field",
+                        "local-reference-escapes 4 $field",
+                    ],
+                ),
+                (
+                    "enum E:\n    A\n    B(x: i32, y: &mut i32)\n",
+                    ["local-reference-escapes 3 $field"],
+                ),
+                ("struct S['a]:\n    pub a: &'a i32\n    pub f: fn(&i32) -> &i32\n", []),
+            ],
+        )
+
+    it("a function type's result has one source (fn.type.lifetime.elide)"):
+        many := "ambiguous-reference-source 1 the result may borrow from more than one reference parameter; write a lifetime to name its source"
+        none := "reference-result-without-source 1 a reference result needs a reference parameter to borrow from"
+        for (f, want) in [
+            ("fn(&i32) -> &i32", ""),
+            ("fn(&i32, i32) -> (&i32)?", ""),
+            ("fn(&i32, &i32) -> i32", ""),
+            ("fn(&i32, &i32) -> &i32", many),
+            ("fn(&'a i32, &'a i32) -> &i32", ""),
+            ("fn(&'a i32, &i32) -> &i32", many),
+            ("fn(&'a i32, &i32) -> &'a i32", ""),
+            ("fn(i32) -> &i32", none),
+            ("fn(fn(&i32) -> i32) -> &i32", none),
+            ("fn(i32) -> &'static i32", ""),
+        ]:
+            source := "fn g['a](f: $f, by: &'a i32) -> void: pass\n"
+            judge([(source, if want == "": [] else: [want])])
+
+    it("reads a long chain of calls without recursion"):
+        chain := "x" + ".f()".repeat(20_000)
+        assert_equal(
+            stored_references(box(Src::new(0, "let x = $chain\n".bytes().collect()))).len(),
+            0,
+        )

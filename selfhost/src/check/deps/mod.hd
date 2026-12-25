@@ -12,6 +12,7 @@ pub use self.{
     layout,
     opaque,
     origin,
+    outlives,
     path,
     place,
     regions,

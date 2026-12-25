@@ -1,0 +1,188 @@
+## Constant arguments that an expression writes, a port of
+## `Ck::explicit_slot_arg` and `Ck::unsolvable_consts`
+## (`crates/hd_check/src/ty.rs`, `call.rs`). An argument list is read before
+## its declaration is known, and the declaration says which slot is a
+## constant of which type (`types.generic.const.argument`), so a constant
+## argument stands as an open type until [`settle`] evaluates it.
+##
+## Cost: each written argument once; a call of a function with constant
+## parameters visits each distinct type of its parameters once.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined}
+use pkg.resolve.item.{FnSig, Generic}
+use pkg.resolve.lower.{const_arg, lane_count}
+use pkg.resolve.state.Lower
+use pkg.syntax.kind.{CONST_ARGUMENT, NAMED_TYPE, PAREN_TYPE, UNION_TYPE}
+use pkg.types.unify.GENERAL
+
+## Whether the written argument `n` is a constant: an expression, or a name
+## of a constant parameter or a top-level binding. `LEFT | RIGHT` reads as a
+## union, whose first member tells what it is.
+pub fn is_constant(ck: &mut Ck, n0: usize) -> bool:
+    let n = n0
+    let kind = ck.src.kind(n)
+    while kind == UNION_TYPE || kind == PAREN_TYPE:
+        let .Some(first) = ck.src.children(n).get(0) else:
+            return false
+        n = first
+        kind = ck.src.kind(n)
+    if kind == CONST_ARGUMENT:
+        return true
+    tokens := ck.src.tokens(n)
+    if kind != NAMED_TYPE || tokens.len() != 1:
+        return false
+    text := ck.src.text(tokens[0])
+    name := ck.names.sym(text)
+    if ck.gn.ty_named(name).is_some():
+        return false
+    if ck.gn.consts.first_index(name).is_some() || ck.m.tops.contains_key(&text):
+        return true
+    let .Some(b) = ck.scope.lookup(text) else:
+        return false
+    let .Some(item) = ck.m.u.item(b.value) else:
+        return false
+    match &item.data:
+        .Binding(_) => true
+        _ => false
+
+## The open type that stands for the constant argument `n`.
+pub fn open(ck: &mut Ck, n: usize) -> u32:
+    v := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    ck.const_args[v] = n
+    v
+
+## Gives each written argument its slot of `gs`, the parameters of `def`: a constant its value, of the
+## slot's type (`types.generic.const.evaluate`).
+pub fn settle(
+    ck: &mut Ck,
+    gs: &List[Generic],
+    def: u32,
+    written: &List[u32],
+) -> Result[void, Declined]:
+    for k in 0..written.len():
+        if k >= gs.len():
+            break
+        node := ck.const_args.get(&written[k]).copied()
+        match (node, gs[k].const_type):
+            (.None, .None) => pass
+            (.Some(n), .Some(prim)) =>
+                _ := ck.const_args.remove(&written[k])
+                v := ck.lowered(n, fn(l: &mut Lower, at: usize) -> u32:
+                    value := const_arg(l, at, .Some(prim))
+                    # `Simd::[u8, 3]` names a vector type as `Simd[u8, 3]`
+                    # does (`types.simd.lane-count.type`).
+                    if k == 1:
+                        lane_count(l, def, value, at, at)
+                    value
+                )?
+                ck.expect_ty(written[k], v)?
+            _ =>
+                # A constant slot also takes its default's value.
+                if node.is_some() || names_type(ck, written[k]):
+                    return .Err("generic-kind-mismatch: argument of another kind")
+    .Ok(())
+
+fn names_type(ck: &mut Ck, t: u32) -> bool:
+    solved := ck.infer.resolve(&mut ck.names.pool, t)
+    match ck.names.pool.get(solved):
+        .Const(_) => false
+        .Param(owner, index) =>
+            !ck.gn.consts.items.any(fn(c): c.owner == owner && c.index == index)
+        .Infer(_) => false
+        _ => true
+
+## A constant parameter that a call neither writes nor names in a parameter's
+## type has no solution (`types.generic.const.infer-unsolved`).
+pub fn solvable(ck: &Ck, sig: &FnSig, def: u32, written: usize) -> Result[void, Declined]:
+    let mut left: Set[usize] = Set::new()
+    for k in written..sig.generics.len():
+        if sig.generics[k].const_type.is_some():
+            _ := left.insert(k)
+    if left.is_empty():
+        return .Ok(())
+    let mut work = [for (_, t) in &sig.params => t]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(t) = work.pop() else:
+            break
+        if !ck.names.pool.has_param(t) || !seen.insert(t):
+            continue
+        match ck.names.pool.get(t):
+            .Param(owner, index) if owner == def => _ := left.remove(&usize(index))
+            _ => ck.names.pool.children(t, &mut work)
+    if left.is_empty():
+        .Ok(())
+    else:
+        .Err("cannot-infer-type: constant argument that no parameter names")
+
+tests:
+    use pkg.check.alone.judge
+
+    it("gives a written constant its slot's type and value"):
+        head := "SIZE := 4\n\nstruct Fixed[T, N < const usize]:\n    value: T\n\nfn make[T, N < const usize](value: T) -> Fixed[T, N]:\n    Fixed { value }\n\nfn keep[T, N < const usize](value: Fixed[T, N]) -> Fixed[T, N]:\n    value\n\n"
+        judge(
+            [
+                (
+                    "types.generic.const.argument",
+                    "${head}fn f() -> Fixed[i32, 4]:\n    make::[i32, 4](1)\n",
+                    "taken",
+                ),
+                (
+                    "types.generic.const.named",
+                    "${head}fn f() -> Fixed[i32, 4]:\n    make::[i32, SIZE](1)\n",
+                    "taken",
+                ),
+                (
+                    "types.generic.const.evaluate",
+                    "${head}fn f() -> Fixed[i32, 9]:\n    make::[i32, 2 * SIZE + 1](1)\n",
+                    "taken",
+                ),
+                (
+                    "types.generic.const.evaluate",
+                    "${head}LEFT := 1\nRIGHT := 8\n\nfn f() -> Fixed[i32, 13]:\n    make::[i32, ((LEFT | RIGHT) | SIZE)](1)\n",
+                    "taken",
+                ),
+                (
+                    "types.generic.const.type-position",
+                    "${head}fn f[N < const usize]() -> Fixed[i32, N]:\n    make::[i32, N](1)\n",
+                    "taken",
+                ),
+                (
+                    "types.generic.const.infer-argument-type",
+                    "${head}fn f(x: Fixed[i32, 3]) -> Fixed[i32, 3]:\n    keep(x)\n",
+                    "taken",
+                ),
+                (
+                    "types.generic.const.identity",
+                    "${head}fn f() -> Fixed[i32, 5]:\n    make::[i32, 4](1)\n",
+                    "refused",
+                ),
+            ],
+        )
+
+    it("refuses an argument of the other kind and a constant nothing gives"):
+        head := "struct Fixed[T, N < const usize]:\n    value: T\n\nfn make[T, N < const usize](value: T) -> Fixed[T, N]:\n    Fixed { value }\n\nfn same[T](value: T) -> T:\n    value\n\n"
+        judge(
+            [
+                (
+                    "types.generic.const.argument.kind",
+                    "${head}fn f() -> Fixed[i32, 4]:\n    make::[i32, bool](1)\n",
+                    "generic-kind-mismatch: argument of another kind",
+                ),
+                (
+                    "types.generic.const.argument.kind",
+                    "${head}fn f[U](x: U) -> void:\n    _ := make::[i32, U](1)\n",
+                    "generic-kind-mismatch: argument of another kind",
+                ),
+                (
+                    "types.generic.const.argument.kind",
+                    "${head}fn f() -> i32:\n    same::[4](1)\n",
+                    "generic-kind-mismatch: argument of another kind",
+                ),
+                (
+                    "types.generic.const.infer-unsolved",
+                    "${head}fn f() -> void:\n    _ := make(1)\n",
+                    "cannot-infer-type: constant argument that no parameter names",
+                ),
+            ],
+        )

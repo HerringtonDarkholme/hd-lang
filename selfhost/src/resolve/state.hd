@@ -23,7 +23,7 @@ use pkg.resolve.resolver.{Res, Resolver, Written}
 use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.variance.Variances
-use pkg.resolve.world.{Store, templates_by_trait}
+use pkg.resolve.world.{Iface, Store, templates_by_trait}
 use pkg.structure.selfref.{Mutual, mutual}
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
 use pkg.types.impls.HeadKey
@@ -337,11 +337,12 @@ impl Unit:
             .None => []
 
     ## The derive template of `trait_def` for declared types
-    ## (`annot.template.form`), among the unit's own implementations and
-    ## those of the unit that declares the trait. A template in a third unit
-    ## of the trait's package, which re-exports the trait
-    ## (`annot.template.module`), is not found. Cost: the first ask of a unit
-    ## reads its items once, and the first of a trait's unit its templates.
+    ## (`annot.template.form`). It is in the trait's module or one of its
+    ## package that re-exports the trait (`annot.template.module`): the unit's
+    ## own, else that of the unit that declares the trait, else that of an
+    ## open unit of its package, through which a derivation names the trait.
+    ## Cost: the first ask of a unit reads its items once, and the first of
+    ## another unit its templates; each later one is a probe.
     pub fn template_of(&mut self, trait_def: u32) -> u32?:
         if self.templates.is_none():
             own := [for (_, it) in &self.own if it.is_template() => *it]
@@ -349,10 +350,8 @@ impl Unit:
         match self.templates.as_ref()?.get(&trait_def).copied():
             .Some(own) => return .Some(own)
             .None => pass
-        match self.unit_of(self.names.module_node(trait_def)):
-            .Some(unit) if unit != self.r.unit && self.store.open(&mut self.r.world, unit) =>
-                self.store.units.get_mut(&unit)?.template_of(trait_def)
-            _ => .None
+        self.template_beyond(trait_def)
+
     ## Whether an implementation of the types `head` is broken, so that it may
     ## hold any member (`grammar.recovery.item`); its error is reported where
     ## it stands. Cost: the candidates, when an error asks.
@@ -361,6 +360,25 @@ impl Unit:
         all.extend(self.inherent_of(.Param))
         all.extend(self.inherent_of(.Prim(u8(POISONED))))
         all.iter().any(fn(it): is_poisoned(*(*it)))
+
+    # The template of `trait_def` in another unit.
+    fn template_beyond(&mut self, trait_def: u32) -> u32?:
+        home := self.unit_of(self.names.module_node(trait_def))?
+        if home != self.r.unit:
+            _ := self.store.open(&mut self.r.world, home)
+        package := home.split(".").next()
+        let mut asked = [home]
+        for (path, _) in &self.store.units:
+            if *path != home && path.split(".").next() == package:
+                asked.push(*path)
+        for path in &asked:
+            match self.store.units.get_mut(path):
+                .Some(i) =>
+                    match i.template_of(trait_def):
+                        .Some(found) => return .Some(found)
+                        .None => pass
+                .None => pass
+        .None
 
     ## Whether the unit that declares `d` can be read.
     pub fn reads(&mut self, d: u32) -> bool:

@@ -1,0 +1,340 @@
+## Implementations of one trait that overlap (`trait.overlap.*`):
+## `overlapping-impl`, as `Universe::trait_overlaps` of
+## `crates/hd_resolve/src/header.rs`. As in rustc's `coherent_trait`, two
+## heads overlap when they unify, and no bound tells them apart
+## (`trait.overlap.no-bounds`).
+##
+## A unit is checked against the units it can name: an overlap is an error of
+## the later implementation, one of this unit, where each implementation of
+## another unit counts as earlier. The placement rules (`trait.own.*`) put
+## the implementations of a trait in the trait's module or in the module of
+## a type its head names, so those units are read, and std's core, which
+## owns the language's types.
+##
+## Cost: the heads of the traits the unit implements, once; a head is unified
+## only with the earlier ones whose target and first trait argument have its
+## constructors.
+use std.collections.Set
+use pkg.check.header.Fault
+use pkg.resolve.anchor.AnchorRow
+use pkg.resolve.item.{
+    DERIVATION,
+    DERIVED,
+    ERROR_IMPL,
+    ImplData,
+    Item,
+    ItemData,
+    TUPLE_TEMPLATE,
+    UNION_TEMPLATE,
+}
+use pkg.resolve.names.Names
+use pkg.resolve.show.show_ty
+use pkg.resolve.state.Unit
+use pkg.resolve.unify.{Head, HeadKey, common, head_key}
+use pkg.types.pool.{NO_DEPS, TUPLE, TyData}
+
+# An implementation of the unit: the module that holds it, and its place in
+# the order that errors go by.
+struct Own:
+    module: usize
+    item: *Item
+    order: (u8, string, u32, u32, u32)
+
+# The implementations read, by trait.
+struct Read:
+    u: *mut Unit
+    names: *mut Names
+    units: Set[string] = Set::new()
+    asked: Set[u32] = Set::new()
+    by_trait: Map[u32, List[*Item]] = {}
+
+impl Read:
+    # Reads the implementations of the unit that declares `d`.
+    fn unit_of(&mut self, d: u32) -> void:
+        if self.asked.insert(d):
+            self.note(self.u.trait_impls(d))
+
+    fn note(&mut self, found: (string, List[u32], List[*Item])?) -> void:
+        let .Some((unit, _, impls)) = found else:
+            return
+        # This unit's own are given apart, in their order.
+        if unit == self.u.r.unit || !self.units.insert(unit):
+            return
+        for it in impls:
+            let .Impl(data) = &it.data else:
+                continue
+            self.by_trait.get_or_insert(data.trait_def, []).push(it)
+
+    # The units that may implement a trait for the type `t`: those of each
+    # constructor from the outside in through references
+    # (`trait.own.fundamental`).
+    fn owners(&mut self, t: u32) -> void:
+        let at = t
+        while true:
+            match self.names.pool.get(at):
+                .Adt(.Declared(def), _) => return self.unit_of(def)
+                .TraitValue(def, _, _) => return self.unit_of(def)
+                .Ref(inner, _, _) => at = inner
+                _ => return
+
+    fn of(&self, trait_: u32) -> List[*Item]:
+        self.by_trait.get(&trait_).map(fn(l: &List[*Item]): l.clone()).unwrap_or([])
+
+# How the implementations of one place in a file are ordered: those that
+# `@error` writes, the written ones, those that `@derive` asks for, and the
+# derivation blocks.
+fn rank(kind: u8) -> u8:
+    if kind == ERROR_IMPL:
+        return 0
+    if kind == DERIVED:
+        return 2
+    if kind == DERIVATION: 3 else: 1
+
+## The overlaps that the implementations of a unit's modules are to blame
+## for, each with the index of its module, one for each implementation.
+pub fn overlaps(
+    u: *mut Unit,
+    modules: &List[List[*Item]],
+    anchors: &List[List[AnchorRow]],
+) -> List[(usize, Fault)]:
+    let mut own: Map[u32, List[Own]] = {}
+    for k in 0..modules.len():
+        let mut at: Map[u32, (u32, u32, u32)]? = .None
+        for it in &modules[k]:
+            if !it.of_trait():
+                continue
+            let .Impl(data) = &it.data else:
+                continue
+            if at.is_none():
+                let mut rows: Map[u32, (u32, u32, u32)] = {}
+                for a in &anchors[k]:
+                    if a.slot == 0:
+                        _ := rows.get_or_insert(a.def, (a.at.decl, a.at.member, a.at.tok))
+                at = .Some(rows)
+            let place = (0u32, 0u32, 0u32)
+            match &at:
+                .Some(rows) => place = rows.get(&it.def).copied().unwrap_or(place)
+                .None => pass
+            let (decl, member, tok) = place
+            order := (rank(data.kind), u.names.module_of(it.def), decl, member, tok)
+            own.get_or_insert(data.trait_def, []).push(Own { module: k, item: *it, order })
+    let mut out: List[(usize, Fault)] = []
+    if own.is_empty():
+        return out
+    let mut read = Read { u, names: u.names }
+    # gap: two units, neither of which can name the other, may each implement a
+    # third one's trait for its type with an argument of its own and a parameter
+    # for the other's. Only a check of the whole program sees both.
+    read.unit_of(u.names.known.copy)
+    for unit in u.universe():
+        read.note(u.impls_in(unit))
+    for (trait_, list) in &mut own:
+        list.sort_by_key(fn(o: &Own): o.order)
+        one_trait(&mut read, *trait_, list, &mut out)
+    out
+
+# The overlaps of the implementations of `trait_` in `own`, in order.
+fn one_trait(read: &mut Read, trait_: u32, own: &List[Own], out: &mut List[(usize, Fault)]) -> void:
+    names := read.names
+    read.unit_of(trait_)
+    for o in own:
+        let .Impl(data) = &o.item.data else:
+            continue
+        read.owners(data.self_ty)
+        for t in names.pool.list_items(data.trait_args):
+            read.owners(t)
+    others := read.of(trait_)
+    if own.len() + others.len() < 2:
+        return
+    let mut all: List[(*Item, usize?)] = [for it in others => (it, .None)]
+    for o in own:
+        all.push((o.item, .Some(o.module)))
+    let mut reported: Set[u32] = Set::new()
+    # Whether an implementation for every tuple, or every union, is there
+    # (`annot.template.tuple.overlap`).
+    templated(names, trait_, &all, TUPLE_TEMPLATE, &mut reported, out)
+    templated(names, trait_, &all, UNION_TEMPLATE, &mut reported, out)
+    let mut heads: List[(Head, usize?, usize)] = []
+    for (it, module) in &all:
+        let .Impl(data) = &it.data else:
+            continue
+        if data.kind == TUPLE_TEMPLATE || data.kind == UNION_TEMPLATE:
+            continue
+        arity := it.generics.len()
+        match family(read, it, data, own):
+            .Some((index, members)) =>
+                # The implementation for one member has it for the parameter
+                # in the whole head.
+                for m in members:
+                    args := with(names, it, data.trait_args, index, m)
+                    heads.push((Head { def: it.def, target: m, args }, module, arity))
+            .None =>
+                heads.push(
+                    (
+                        Head { def: it.def, target: data.self_ty, args: data.trait_args },
+                        module,
+                        arity,
+                    ),
+                )
+    let mut index = HeadIndex {}
+    for j in 0..heads.len():
+        b := &heads[j]._0
+        arity := heads[j]._2
+        let args = names.pool.list_items(b.args)
+        key := (head_key(names, b.target), args.first().and_then(fn(t): head_key(names, t)))
+        match heads[j]._1:
+            .Some(k) if !reported.contains(&b.def) =>
+                for i in index.fitting(key):
+                    a := &heads[i]._0
+                    if a.def == b.def:
+                        continue
+                    let .Some(shared) = common(names, a, b, arity) else:
+                        continue
+                    out.push((k, conflict(names, trait_, b.def, shared)))
+                    _ := reported.insert(b.def)
+                    break
+            _ => pass
+        index.add(key, j)
+
+fn conflict(names: *mut Names, trait_: u32, item: u32, shared: u32) -> Fault:
+    message := "conflicting `${names.display_name(trait_)}` implementations for ${show_ty(names, shared)}; remove one implementation"
+    Fault { item, slot: 0, code: "overlapping-impl", message }
+
+# The implementations for one tuple, or union, beside the template of `kind`
+# for all of them.
+fn templated(
+    names: *mut Names,
+    trait_: u32,
+    all: &List[(*Item, usize?)],
+    kind: u8,
+    reported: &mut Set[u32],
+    out: &mut List[(usize, Fault)],
+) -> void:
+    let there = false
+    for (it, _) in all:
+        match &it.data:
+            .Impl(data) if data.kind == kind => there = true
+            _ => pass
+    if !there:
+        return
+    for (it, module) in all:
+        let .Impl(data) = &it.data else:
+            continue
+        covered := match names.pool.get(data.self_ty):
+            .Adt(.Product(_), _) => kind == TUPLE_TEMPLATE
+            .Adt(.Sum, _) => kind == UNION_TEMPLATE
+            _ => false
+        match module:
+            .Some(k) if covered && data.kind != kind =>
+                _ := reported.insert(it.def)
+                out.push((k, conflict(names, trait_, it.def, data.self_ty)))
+            _ => pass
+
+# The list `args` with `m` for the parameter `index` of the implementation.
+fn with(names: *mut Names, it: &Item, args: u32, index: usize, m: u32) -> u32:
+    let mut own: List[u32] = []
+    for k in 0..it.generics.len():
+        own.push(
+            if k == index: m else: names.pool.generic_param(it.def, u16(k), it.generics[k].row)
+        )
+    items := [for t in names.pool.list_items(args) => names.pool.subst_owner(t, it.def, &own)]
+    names.pool.list(&items)
+
+# What the parameter of a sealed blanket, `impl[N < B] Tr for N`, stands for
+# (`trait.target.sealed-blanket`), and the parameter's index: each ground
+# target of `B`'s implementations, or for a function trait its function type
+# and the suspending one. No other type implements a sealed trait, so
+# comparing these heads decides overlap.
+fn family(read: &mut Read, it: &Item, data: &ImplData, own: &List[Own]) -> (usize, List[u32])?:
+    names := read.names
+    let .Param(owner, index) = names.pool.get(data.self_ty) else:
+        return .None
+    k := usize(index)
+    if owner != it.def || k >= it.generics.len():
+        return .None
+    for b in &it.generics[k].bounds:
+        let .Some((bound, args)) = names.pool.trait_value(*b) else:
+            continue
+        if !names.known.is_blanket(bound):
+            continue
+        if bound == names.known.fn_trait || bound == names.known.fn_mut_trait:
+            return functions(names, it.def, args).map(fn(l: List[u32]): (k, l))
+        read.unit_of(bound)
+        let mut members: List[u32] = []
+        # The sealed trait's own unit may be the one that is checked.
+        let mut from = read.of(bound)
+        for (_, i) in &read.u.own:
+            if i.of_trait():
+                from.push(*i)
+        for i in &from:
+            match &i.data:
+                .Impl(d) if d.trait_def == bound && !names.pool.has_param(d.self_ty) =>
+                    members.push(d.self_ty)
+                _ => pass
+        if members.is_empty():
+            return .None
+        return .Some((k, members))
+    .None
+
+# The function types that meet `Fn[I, O, $R]` or `FnMut[I, O, $R]`: one that
+# returns `O`, and where `O` may be a `Suspend[X]`, the suspending one.
+fn functions(names: *mut Names, owner: u32, args: u32) -> List[u32]?:
+    items := names.pool.list_items(args)
+    if items.len() != 3:
+        return .None
+    let .Row(row) = names.pool.get(items[2]) else:
+        return .None
+    params := names.pool.list(&[items[0]])
+    head := fn(result: u32, suspends: bool):
+        names.pool.intern_ty(&.Fn(params, result, row, suspends, TUPLE, NO_DEPS))
+    let mut out = [head(items[1], false)]
+    match names.pool.get(items[1]):
+        .Param(o, _) if o == owner => out.push(head(items[1], true))
+        .Adt(.Declared(d), xs) if d == names.known.suspend && names.pool.list_len(xs) > 0 =>
+            out.push(head(names.pool.list_at(xs, 0), true))
+        _ => pass
+    .Some(out)
+
+type Key = (HeadKey?, HeadKey?)
+
+# The heads seen so far by the constructor of the target, and of the first
+# trait argument. One without a constructor fits every key.
+struct HeadIndex:
+    by_self: Map[HeadKey, List[(usize, HeadKey?)]] = {}
+    self_wild: List[(usize, HeadKey?)] = []
+    by_arg: Map[HeadKey, List[usize]] = {}
+    arg_wild: List[usize] = []
+    len: usize = 0
+
+impl HeadIndex:
+    fn add(&mut self, key: Key, j: usize) -> void:
+        self.len = j + 1
+        match key._0:
+            .Some(s) => self.by_self.get_or_insert(s, []).push((j, key._1))
+            .None => self.self_wild.push((j, key._1))
+        match key._1:
+            .Some(a) => self.by_arg.get_or_insert(a, []).push(j)
+            .None => self.arg_wild.push(j)
+
+    # The earlier heads that a head of these constructors may unify with, in
+    # order.
+    fn fitting(&self, key: Key) -> List[usize]:
+        let mut out: List[usize] = []
+        match key:
+            (.Some(s), arg) =>
+                let mut lists = [&self.self_wild]
+                match self.by_self.get(&s):
+                    .Some(l) => lists.push(l)
+                    .None => pass
+                for l in lists:
+                    for (i, other) in l:
+                        if arg.is_none() || other.is_none() || arg == other:
+                            out.push(i)
+            (.None, .Some(a)) =>
+                match self.by_arg.get(&a):
+                    .Some(l) => out.extend(l.clone())
+                    .None => pass
+                out.extend(self.arg_wild.clone())
+            (.None, .None) => out = [for i in 0..self.len => i]
+        out.sort()
+        out

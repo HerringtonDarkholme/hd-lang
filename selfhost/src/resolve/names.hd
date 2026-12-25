@@ -79,6 +79,21 @@ pub struct Known:
     pub send: u32
     pub sync: u32
     pub wire: u32
+    ## What the facts of `std.encoding` that the checker reads are.
+    pub serialize: u32
+    pub deserialize: u32
+    pub serde_skip: u32
+    pub skip_none: u32
+    pub serde_flatten: u32
+    pub serde_rest: u32
+    pub enum_tagging: u32
+    pub tag: u32
+    pub untagged: u32
+    pub rename_type: u32
+    pub rename: u32
+    pub rename_all_type: u32
+    pub rename_all: u32
+    pub rename_case: u32
     pub remote: u32
     ## What a list and a map literal build through.
     pub index: u32
@@ -93,6 +108,7 @@ pub struct Known:
     pub from_list_literal: u32
     pub from_map_literal: u32
     pub suspend: u32
+    pub template: u32
     pub annotate: u32
     pub inline: u32
     pub cold: u32
@@ -129,6 +145,7 @@ impl Known:
         error := module_in(paths, "std.error")
         task := module_in(paths, "std.task")
         durable := module_in(paths, "std.durable")
+        serde := module_in(paths, "std.encoding.serde")
         facts := paths.intern(meta, IMPL_PATH, "impl Facts")
         let mut sealed_by_path: List[u32] = []
         for name in ["AtomicValue", "AtomicInt"]:
@@ -190,6 +207,20 @@ impl Known:
             send: paths.intern(meta, ITEM, "Send"),
             sync: paths.intern(meta, ITEM, "Sync"),
             wire: paths.intern(meta, ITEM, "Wire"),
+            serialize: paths.intern(serde, ITEM, "Serialize"),
+            deserialize: paths.intern(serde, ITEM, "Deserialize"),
+            serde_skip: paths.intern(serde, ITEM, "Skip"),
+            skip_none: paths.intern(serde, ITEM, "SkipNone"),
+            serde_flatten: paths.intern(serde, ITEM, "Flatten"),
+            serde_rest: paths.intern(serde, ITEM, "Rest"),
+            enum_tagging: paths.intern(serde, ITEM, "EnumTagging"),
+            tag: paths.intern(serde, ITEM, "tag"),
+            untagged: paths.intern(serde, ITEM, "untagged"),
+            rename_type: paths.intern(serde, ITEM, "Rename"),
+            rename: paths.intern(serde, ITEM, "rename"),
+            rename_all_type: paths.intern(serde, ITEM, "RenameAll"),
+            rename_all: paths.intern(serde, ITEM, "rename_all"),
+            rename_case: paths.intern(serde, ITEM, "RenameCase"),
             remote: paths.intern(remote, ITEM, "Remote"),
             index: paths.intern(ops, ITEM, "Index"),
             index_mut: paths.intern(ops, ITEM, "IndexMut"),
@@ -203,6 +234,7 @@ impl Known:
             from_list_literal: paths.intern(iter, ITEM, "FromListLiteral"),
             from_map_literal: paths.intern(iter, ITEM, "FromMapLiteral"),
             suspend: paths.intern(task, ITEM, "Suspend"),
+            template: paths.intern(ops, ITEM, "Template"),
             annotate: paths.intern(meta, ITEM, "annotate"),
             inline: paths.intern(hint, ITEM, "inline"),
             cold: paths.intern(hint, ITEM, "cold"),

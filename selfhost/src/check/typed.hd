@@ -1,0 +1,404 @@
+## Typed facts (`annot.typed-fact.*`, `crates/hd_check/src/facts.rs`): a fact
+## type whose `@annotate` line writes a pattern says what its values attach
+## to. The type of the field or function that holds one infers the parameters
+## that the pattern names, and the value checks at the fact type with them,
+## as `let f: D[A] = v` does.
+##
+## The errors of the inference and of the check are at the fact
+## (`annot.typed-fact.check.reported`).
+##
+## Cost: one match a fact. A fact that calls no function by its name, and one
+## on an optional field, is checked once more, on its own, for its type.
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.facts.{Attached, checker, fact_value}
+use pkg.check.fnref.own_fn_type
+use pkg.check.needs.{fit_row, key_among}
+use pkg.check.report.{report, shown}
+use pkg.resolve.decorators.named_def
+use pkg.resolve.item.{Generic, Item}
+use pkg.resolve.state.Lower
+use pkg.types.canon.TraitRef
+use pkg.types.intern.HIDDEN
+use pkg.types.pool.{VOID, is_float}
+use pkg.types.unify.GENERAL
+use std.collections.Set
+use std.mem.replace
+
+## What a fact expression is.
+pub enum Typed:
+    ## A value of a type with no pattern, which checks as it is.
+    Untyped
+    ## A value of a typed fact type where none may stand, which the resolver
+    ## reports (`annot.typed-fact.targets`).
+    Misplaced
+    ## One with an error, reported.
+    Erring
+    ## The value, at the type its target gives it.
+    Is(v: Value)
+
+## Checks the fact `e` on the target of `to` when its type is a typed fact
+## type. `single` marks a decorator's value.
+pub fn typed_fact(
+    ck: &mut Ck,
+    to: &Attached,
+    generics: &List[Generic],
+    e: usize,
+    single: bool,
+) -> Result[Typed, Declined]:
+    let .Some(fact) = fact_of(ck, to, generics, e, single)? else:
+        return .Ok(.Untyped)
+    target := match to.target:
+        .Other => return .Ok(.Misplaced)
+        .Function => own_fn_type(ck, to.owner)?
+        .Member(t) => t
+    target_ty := ck.normal(target)
+    let .Some(vars) = matched(ck, to, generics, fact, target_ty, e, single)? else:
+        return .Ok(.Erring)
+    want := ck.names.pool.intern_ty(&.Adt(.Declared(fact), ck.names.pool.list(&vars)))
+    before := ck.m.reports.len()
+    let (r, t) = fact_value(ck, e, single, .Some(want))?
+    if ck.m.reports.len() != before:
+        return .Ok(.Erring)
+    mark := ck.infer.snapshot()
+    fits := ck.infer.unify(&mut ck.names.pool, t, want).is_none()
+    if fits:
+        return .Ok(.Is((ck.coerce(r, t, want, e)?, want)))
+    ck.infer.rollback(mark)
+    # A parameter of a declared variance takes a value of another argument.
+    if varies(ck, fact):
+        return .Err("typed fact of a type with a declared variance")
+    for x in [t, want]:
+        solved := ck.infer.resolve(&mut ck.names.pool, x)
+        pool := &ck.names.pool
+        if pool.has_assoc(solved) || pool.has_opaque(solved):
+            return .Err("typed fact of a projection or an opaque type")
+        if !ck.is_open(solved) && has_literal(ck, solved):
+            return .Err("typed fact with a literal of no type yet")
+    to_shown := shown(ck, want)
+    report(ck, "type-mismatch", e, "in fact: expected $to_shown, found ${shown(ck, t)}")
+    .Ok(.Erring)
+
+# Whether `t` holds a literal's variable.
+fn has_literal(ck: &mut Ck, t: u32) -> bool:
+    let mut work = [t]
+    let mut met: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !ck.names.pool.has_infer(at) || !met.insert(at):
+            continue
+        if ck.is_open(at):
+            if ck.class(at) != GENERAL:
+                return true
+            continue
+        ck.names.pool.children(at, &mut work)
+    false
+
+fn varies(ck: &Ck, def: u32) -> bool:
+    match ck.m.u.generics_of(def):
+        .Some(gs) =>
+            gs.iter().any(fn(g): g.variance != 0)
+        .None => false
+
+# The typed fact type of the value that `e` writes: that of the function it
+# calls by name, or else the type it has with nothing expected, so that a
+# method chain then checks at its fact type (`annot.typed-fact.check.inferred`).
+fn fact_of(
+    ck: &mut Ck,
+    to: &Attached,
+    generics: &List[Generic],
+    e: usize,
+    single: bool,
+) -> Result[u32?, Declined]:
+    let mut l = Lower::new(ck.m.u, ck.m.src, ck.m.path, ck.m.scope, ck.m.locals)
+    for def in named_def(&mut l, e):
+        for item in ck.m.u.item(def):
+            match &item.data:
+                .Fn(sig, _) =>
+                    for (ret, _) in ck.names.pool.adt(sig.ret):
+                        return .Ok(if pattern_of(ck, ret).is_some(): .Some(ret) else: .None)
+                _ => pass
+    match alone(ck, to, generics, e, single):
+        .Some((def, _)) if pattern_of(ck, def).is_some() => .Ok(.Some(def))
+        _ => .Ok(.None)
+
+# The declared type of the fact `e` with nothing expected, and its whole type
+# when that is settled without an error. The check is one of its own, whose
+# errors are dropped.
+fn alone(
+    ck: &mut Ck,
+    to: &Attached,
+    generics: &List[Generic],
+    e: usize,
+    single: bool,
+) -> (u32, u32?)?:
+    m := ck.m
+    rows := replace(&mut m.reports.rows, [])
+    met := *m.met
+    *m.met = .None
+    let found: (u32, u32?)? = .None
+    match checker(m, to, ck.names.child(to.owner, HIDDEN, "fact type"), generics, u32(VOID)):
+        .Ok(made) =>
+            let mut own = made
+            own.node = e
+            _ := own.b.open_block()
+            match fact_value(&mut own, e, single, .None):
+                .Ok((_, t)) =>
+                    clean := m.reports.len() == 0 && m.met.is_none()
+                    let whole: u32? = match own.zonk(t):
+                        .Ok(z) if clean && !ck.names.pool.has_poison(z) => .Some(z)
+                        _ => .None
+                    found = own.nominal(t).map(fn(a): (a._0, whole))
+                .Err(_) => pass
+        .Err(_) => pass
+    m.reports.rows = rows
+    *m.met = met
+    # The bounds are this body's again.
+    ck.m.bounds.assume(ck.env)
+    found
+
+## The pattern of the declared type `def`, when it is a typed fact type
+## (`annot.typed-fact.declare`).
+pub fn pattern_of(ck: &Ck, def: u32) -> u32?:
+    item := ck.m.u.item(def)?
+    match &item.data:
+        .Struct(_, attrs) => attrs.fact_pattern
+        .Enum(_, _, attrs) => attrs.fact_pattern
+        .Newtype(_, attrs) => attrs.fact_pattern
+        _ => .None
+
+# The arguments of `fact` that the target infers. A field `T?` offers its `T`
+# when the value already has the type that `T` gives
+# (`annot.typed-fact.check.optional-payload`).
+fn matched(
+    ck: &mut Ck,
+    to: &Attached,
+    generics: &List[Generic],
+    fact: u32,
+    target: u32,
+    e: usize,
+    single: bool,
+) -> Result[List[u32]?, Declined]:
+    is_member := match to.target:
+        .Member(_) => true
+        _ => false
+    payload := if is_member: ck.option_arg(target) else: .None
+    for inner in payload:
+        let .Some((_, .Some(written))) = alone(ck, to, generics, e, single) else:
+            continue
+        mark := ck.infer.snapshot()
+        before := ck.m.reports.len()
+        owed := ck.owed.len()
+        found := infer(ck, fact, inner, e)?
+        let fits = false
+        for vars in found.as_ref():
+            made := ck.names.pool.intern_ty(&.Adt(.Declared(fact), ck.names.pool.list(vars)))
+            fits = ck.infer.unify(&mut ck.names.pool, written, made).is_none()
+        ck.infer.rollback(mark)
+        ck.m.reports.rows.truncate(before)
+        ck.owed.truncate(owed)
+        if fits:
+            return infer(ck, fact, inner, e)
+    infer(ck, fact, target, e)
+
+# Matches the pattern of `fact` with `target`: its arguments, a fresh variable
+# for each parameter the pattern does not name, or none once an error is
+# reported at `e` (`annot.typed-fact.infer`).
+fn infer(ck: &mut Ck, fact: u32, target: u32, e: usize) -> Result[List[u32]?, Declined]:
+    let (.Some(item), .Some(pattern)) = (ck.m.u.item(fact), pattern_of(ck, fact)) else:
+        return .Err("typed fact without its pattern")
+    vars := [for _ in &item.generics => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+    want := ck.names.pool.subst_owner(pattern, fact, &vars)
+    if ck.names.pool.has_poison(want) || ck.names.pool.has_poison(target):
+        return .Err("typed fact of an erroneous type")
+    mark := ck.infer.snapshot()
+    if ck.infer.unify(&mut ck.names.pool, target, want).is_some():
+        ck.infer.rollback(mark)
+        if ck.names.pool.has_assoc(target) || ck.names.pool.has_opaque(target):
+            return .Err("typed fact on a projection or an opaque type")
+        name := ck.names.text(item.name)
+        why := "the type ${shown(ck, target)} does not fit the pattern of the typed fact type `$name`"
+        report(ck, "type-mismatch", e, why)
+        return .Ok(.None)
+    match (ck.shape(target), ck.shape(want)):
+        (.Fn(_, _, got, _, _, _), .Fn(_, _, row, _, _, _)) =>
+            # `annot.typed-fact.infer.row`
+            if !fit_row(ck, got, row, e, place=.Some("a typed fact's target"))?:
+                return .Ok(.None)
+        _ => pass
+    if bounds_met(ck, &*item, pattern, &vars, e)?: .Ok(.Some(vars)) else: .Ok(.None)
+
+# Whether the arguments `vars` meet the bounds of the parameters that the
+# pattern names (`annot.typed-fact.check.bounds`). Those that do not are
+# reported.
+fn bounds_met(
+    ck: &mut Ck,
+    item: &Item,
+    pattern: u32,
+    vars: &List[u32],
+    e: usize,
+) -> Result[bool, Declined]:
+    let mut named: Set[usize] = Set::new()
+    let mut work = [pattern]
+    let mut met: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !met.insert(at):
+            continue
+        match ck.names.pool.get(at):
+            .Param(owner, index) if owner == item.def => _ := named.insert(usize(index))
+            _ => pass
+        ck.names.pool.children(at, &mut work)
+    let good = true
+    for k in 0..vars.len():
+        if !named.contains(&k):
+            continue
+        for b in &item.generics[k].bounds:
+            t := ck.infer.resolve(&mut ck.names.pool, vars[k])
+            instance := ck.names.pool.subst_owner(*b, item.def, vars)
+            bound := ck.infer.resolve(&mut ck.names.pool, instance)
+            let .Some((trait_, args)) = ck.names.pool.trait_value(bound) else:
+                continue
+            # What the value is to fix is proved once it has.
+            if ck.names.pool.has_infer(t) || ck.names.pool.has_infer(bound):
+                ck.owe_one(t, bound, .Used, e)
+                continue
+            ck.assume()
+            match ck.m.bounds.judge(TraitRef { trait_, self_ty: t, args }):
+                .Proves(_) => pass
+                .Fails(_, _) =>
+                    float := match ck.names.pool.get(t):
+                        .Prim(p) => is_float(p)
+                        _ => false
+                    if float && trait_ == ck.names.known.ord:
+                        return .Err("typed fact with an unordered float")
+                    good = false
+                    why := "${shown(ck, t)} does not implement ${shown(ck, bound)}"
+                    report(ck, "unsatisfied-trait-bound", e, why)
+                _ => return .Err("unproved bound")
+    .Ok(good)
+
+tests:
+    use pkg.check.alone.{judge_fact_bodies as judge, judge_facts}
+
+    # `lines`, after typed fact types of each pattern and what makes them.
+    fn with_facts(lines: string) -> string:
+        "use std.meta.{Structure, annotate}\n\ntrait Whole\n\nimpl Whole for i32\n\nimpl Whole for i64\n\n@annotate::[F](.Field)\nstruct Same[F]:\n    v: F\n\nfn same[F](v: F) -> Same[F]: Same { v }\n\nfn whole() -> Same[i32]: Same { v: 1 }\n\nimpl[F] Same[F]:\n    fn again(self) -> Same[F]: self\n\n@annotate::[F](.Field, .Fn)\nstruct Bound[F < Whole]: pass\n\nfn bound[F < Whole]() -> Bound[F]: Bound::[F] {}\n\n@annotate::[i32](.Field)\nstruct Port: pass\n\nfn port() -> Port: Port {}\n\n@annotate::[fn(T) -> R](.Fn, .Field)\nstruct Shape[T < Whole, R]: pass\n\nfn shape[T < Whole, R]() -> Shape[T, R]: Shape::[T, R] {}\n\n@annotate::[F](.Field)\nstruct Beside[F, G]:\n    v: G\n\nfn beside[F, G](v: G) -> Beside[F, G]: Beside::[F, G] { v }\n\ntrait Log:\n    fn line(&self) -> void\n\n$lines"
+
+    fn unfit(line: i32, t: string, fact: string) -> string:
+        "type-mismatch $line the type $t does not fit the pattern of the typed fact type `$fact`"
+
+    it("the target's type infers what the pattern names (annot.typed-fact.infer)"):
+        judge(
+            [
+                (with_facts("struct S:\n    @port\n    a: i32\n"), []),
+                (with_facts("struct S:\n    @port\n    a: i64\n"), [unfit(45, "i64", "Port")]),
+                (with_facts("enum E:\n    A(@port i64)\n"), [unfit(45, "i64", "Port")]),
+                (with_facts("struct S:\n    @shape\n    a: fn(i32) -> string\n"), []),
+                (with_facts("struct S:\n    @shape\n    a: i32\n"), [unfit(45, "i32", "Shape")]),
+                # A parameter that the pattern does not name comes from the
+                # value (`annot.typed-fact.check.other-params`).
+                (with_facts("struct S:\n    @beside(\"\")\n    a: i32\n"), []),
+            ],
+        )
+
+    it("a function's type is its signature (annot.typed-fact.declared-type)"):
+        judge(
+            [
+                (with_facts("@shape\nfn f(n: i32) -> string: \"\"\n"), []),
+                (
+                    with_facts("@shape\nfn f(n: i32, m: i32) -> string: \"\"\n"),
+                    [unfit(44, "fn(i32, i32) -> string", "Shape")],
+                ),
+                # `annot.typed-fact.infer.suspending`
+                (
+                    with_facts("@shape\nfn f!(n: i32) -> string: \"\"\n"),
+                    [unfit(44, "fn!(i32) -> string", "Shape")],
+                ),
+                # `annot.typed-fact.infer.row`
+                (
+                    with_facts("@shape\nfn f(n: i32) -> string \$ Log: \"\"\n"),
+                    [
+                        "type-mismatch 44 in a typed fact's target: the function's row lists `Log`, which the expected row does not",
+                    ],
+                ),
+            ],
+        )
+
+    it("an inferred argument meets its bound (annot.typed-fact.check.bounds)"):
+        lacks := "unsatisfied-trait-bound"
+        judge(
+            [
+                (with_facts("struct S:\n    @bound\n    a: i64\n"), []),
+                (
+                    with_facts("struct S:\n    @bound\n    a: string\n"),
+                    ["$lacks 45 string does not implement Whole"],
+                ),
+                (
+                    with_facts("@shape\nfn f(n: string) -> i32: 1\n"),
+                    ["$lacks 44 string does not implement Whole"],
+                ),
+                # The parameter of the field's owner stands for its bound
+                # (`annot.typed-fact.monomorphic.bound`).
+                (with_facts("struct S[T < Whole]:\n    @bound\n    a: T\n"), []),
+                (
+                    with_facts("struct S[T]:\n    @bound\n    a: T\n"),
+                    ["$lacks 45 T does not implement Whole"],
+                ),
+            ],
+        )
+
+    it("the value checks at the type its target gives it (annot.typed-fact.check)"):
+        differs := fn(line: i32, want: string, got: string) -> string:
+            "type-mismatch $line in fact: expected $want, found $got"
+        judge(
+            [
+                (with_facts("struct S:\n    @whole\n    a: i32\n"), []),
+                (
+                    with_facts("struct S:\n    @whole\n    a: i64\n"),
+                    [differs(45, "Same[i64]", "Same[i32]")],
+                ),
+                # A method chain (`annot.typed-fact.check.inferred`).
+                (with_facts("struct S:\n    @whole().again()\n    a: i32\n"), []),
+                (
+                    with_facts("struct S:\n    @same::[i32](1).again()\n    a: i64\n"),
+                    [differs(45, "Same[i64]", "Same[i32]")],
+                ),
+                # An element of a member line.
+                (
+                    with_facts(
+                        "struct S:\n    a: i64\n\nimpl S by Structure:\n    a = [whole()]\n",
+                    ),
+                    [differs(48, "Same[i64]", "Same[i32]")],
+                ),
+                # Each fact has its own error.
+                (
+                    with_facts("struct S:\n    @whole\n    @port\n    a: i64\n"),
+                    [differs(45, "Same[i64]", "Same[i32]"), unfit(46, "i64", "Port")],
+                ),
+            ],
+        )
+
+    it("a fact may match an optional field's payload (annot.typed-fact.check.optional-payload)"):
+        judge(
+            [
+                (with_facts("struct S:\n    @whole\n    a: i32?\n"), []),
+                (
+                    with_facts("struct S:\n    @whole\n    a: string?\n"),
+                    ["type-mismatch 45 in fact: expected Same[string?], found Same[i32]"],
+                ),
+            ],
+        )
+
+    it("two typed facts of one type repeat once their target is known"):
+        judge_facts(
+            [
+                (
+                    with_facts("struct S:\n    @bound\n    @bound\n    a: i64\n"),
+                    [
+                        "duplicate-fact 46 this place already holds a fact of the type Bound[i64]; a second one is a duplicate",
+                    ],
+                ),
+            ],
+        )

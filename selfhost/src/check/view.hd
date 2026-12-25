@@ -10,7 +10,11 @@
 ##
 ## Cost: the units' resolution, one check and one write of each body.
 use std.collections.Set
-use pkg.check.body.check_module
+use pkg.check.always.always_errors
+use pkg.check.body.{Checked, Module, checked_module}
+use pkg.check.header.unit_errors
+use pkg.check.held.fact_errors
+use pkg.check.members.no_asks
 use pkg.check.report.{REFUSED, Refusal}
 use pkg.resolve.src.Src
 use pkg.resolve.iface.{unit_iface, write_iface}
@@ -78,7 +82,14 @@ pub fn from_store(store: *mut Store) -> *mut dyn Questions:
 # recorded as the default it is checked as.
 let KINDS: List[string] = ["Fn", "Init", "TestCase", "Default", "Default"]
 
-# The errors of the body `path`, each with its code, its module, its line and
+# The line and the column, in characters, of the byte `lo`, from 1 each.
+fn place(src: &Src, lo: u32) -> string:
+    before := src.text.slice(0, usize(lo))
+    start := before.rfind("\n").map(fn(k: usize): k + 1).unwrap_or(0)
+    column := before.slice(start, before.len()).chars().count() + 1
+    "${before.split("\n").count()}:$column"
+
+# The errors of the body `path`, each with its code, its module, its place and
 # its message; `refuses` first when the Rust checker accepts the body.
 fn refusal(
     names: *mut Names,
@@ -94,14 +105,25 @@ fn refusal(
     if !agreed:
         out.push("refuses $path\n")
     for d in &found.rows:
-        line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
-        out.push("report ${d.code} $module:$line ${d.message}\n")
+        out.push("report ${d.code} $module:${place(src, d.span.lo)} ${d.message}\n")
     match found.partial:
         .Some(why) => out.push("partial $path $why\n")
         .None => pass
     match found.cause:
         .Some(def) => out.push("caused $path ${names.path(def)}\n")
         .None => pass
+
+# The errors of the unit's declarations, which belong to no body: those its
+# resolution found, one `header CODE MODULE:LINE:COLUMN MESSAGE` each.
+fn declared(u: &UnitIn, built: &UnitOut, out: &mut List[string]) -> void:
+    let mut lists = [&built.diags, &built.use_diags]
+    for list in &built.test_diags:
+        lists.push(list)
+    for list in lists:
+        for d in &list.rows:
+            m := &u.mods[d.span.file]
+            message := d.message.replace("\n", " ")
+            out.push("header ${d.code} ${m.path}:${place(m.src, d.span.lo)} $message\n")
 
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
@@ -140,16 +162,45 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
         store.add(u.path, unit_iface(&u, &built, &iface))
         if !is_std_unit(u.path):
             added.push(u.path)
+            declared(&u, &built, &mut out)
         resolved.push((u, built))
     world := from_store(store)
+    # What the templates checked so far ask, whichever unit has them.
+    let mut asks = no_asks()
     for (u, built) in &resolved:
         built.unit.r.world.live = .Some(world)
+        errors := unit_errors(built, &u.mods)
+        let mut checked: List[(*Module, List[Checked])] = []
         for k in 0..u.mods.len():
-            src := u.mods[k].src
-            scope := built.scopes[k].scope
-            module := names.module(u.mods[k].path)
+            at := &u.mods[k]
+            module := names.module(at.path)
             _ := modules.insert(names.path(module))
-            for c in check_module(built.unit, src, scope, u.mods[k].path, &built.heads[k]):
+            let (m, bodies) = checked_module(
+                built.unit,
+                at.src,
+                built.scopes[k].scope,
+                at.path,
+                &built.heads[k],
+            )
+            asks.read(m, &bodies)
+            checked.push((m, bodies))
+        let (always, kept) = always_errors(built.unit, &[for (_, b) in &checked => b])
+        for d in &always.rows:
+            m := &u.mods[d.span.file]
+            at := place(m.src, d.span.lo)
+            out.push("report ${d.code} ${m.path}:$at ${d.message}\n")
+        for why in &kept:
+            out.push("left ${u.path} $why\n")
+        for (k, (m, bodies)) in checked.into_iter().enumerate():
+            src := u.mods[k].src
+            held := fact_errors(m, built, k, &asks)
+            for own in [&errors[k], &held]:
+                for d in &own.rows:
+                    at := place(src, d.span.lo)
+                    out.push("report ${d.code} ${u.mods[k].path}:$at ${d.message}\n")
+                for why in &own.left:
+                    out.push("left ${u.mods[k].path} $why\n")
+            for c in bodies:
                 path := names.path(c.def)
                 name := "$path ${KINDS[usize(c.kind)]}"
                 want := match wanted.get_mut(&name):

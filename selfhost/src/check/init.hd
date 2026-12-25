@@ -13,8 +13,9 @@
 ##
 ## Cost: one check of each statement, and one visit of each call and read
 ## of the module's bodies.
-use std.cmp.max
+use std.cmp.{max, min}
 use std.collections.Set
+use pkg.check.args.spread
 use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL}
 use pkg.check.binding.let_pattern
 use pkg.check.misuse.takes
@@ -58,7 +59,7 @@ use pkg.syntax.kind.{
     USING_STMT,
     VARIANT_SHARED_DATA,
 }
-use pkg.syntax.token.{EQ, IDENT, KW_MUT}
+use pkg.syntax.token.{EQ, IDENT, KW_MUT, RAW_IDENT}
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{CALL, DEFAULT_CALL, ITEM_REF, READ, REF, REF_DYN, STORE, WITH}
@@ -107,10 +108,19 @@ pub fn init_statements(src: &Src) -> List[usize]:
             || k == USING_STMT
             || k == BREAK_STMT
             || k == CONTINUE_STMT
-            || (k == ENUM_DECL && holds(src, *s, VARIANT_SHARED_DATA))
+            || (k == ENUM_DECL && shares(src, *s))
         ):
             out.push(*s)
     out
+
+# Whether the enum at `s` has shared constructor data: a parameter, which each
+# variant owes a value (`data.shared.constructor`), or a variant that gives
+# some.
+fn shares(src: &Src, s: usize) -> bool:
+    for list in src.child(s, PARAMETER_LIST):
+        if src.first_child(list).is_some():
+            return true
+    holds(src, s, VARIANT_SHARED_DATA)
 
 fn holds(src: &Src, n: usize, kind: u16) -> bool:
     for k in n..src.end(n):
@@ -366,64 +376,92 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
             return .Err("shared constructor data")
         let .Some(call) = ck.src.child(v, VARIANT_SHARED_DATA) else:
             # `data.shared.constructor`
-            says := "variant `${ck.src.text(named)}` gives no shared data of `$enum_name`"
-            report(ck, "missing-required-field", v, says)
+            name := ck.src.text(named)
+            why := "variant `$name` gives no shared data of `$enum_name`"
+            report(ck, "missing-required-field", v, why)
             continue
-        if ck.src.text(ck.first(call)) != enum_name:
-            return .Err("shared data of another enum")
-        values := shared_args(ck, enum_name, shared, &defaults, call)?
+        owner := ck.src.text(ck.first(call))
+        if owner != enum_name:
+            # `data.shared.owner`
+            why := "`$owner` is not the enclosing enum `$enum_name`"
+            report(ck, "variant-result-owner", call, why)
+            continue
+        let .Some(values) = shared_args(ck, enum_name, shared, &defaults, call)? else:
+            continue
         for k in 0..shared.len():
             f := &shared[k]
             def := ck.names.child(variant, HIDDEN, ck.names.text(f.name))
             store_global(ck, def, f.ty, values[k], call)
     .Ok(())
 
-# The value of each shared parameter that the constructor call `call` gives
-# (`Ck::shared_args`): its arguments in order, then each omitted default,
-# checked in place with the parameters before it in scope
-# (`data.shared.default.eval-order`).
+# The value of each shared parameter that the constructor call `call` of the
+# enum `name` gives (`Ck::shared_args`): its arguments in order, then each
+# omitted default, checked in place with the parameters before it in scope
+# (`data.shared.default.eval-order`). None once a parameter is without a value
+# (`data.shared.arguments`).
 fn shared_args(
     ck: &mut Ck,
-    enum_name: string,
+    name: string,
     shared: &List[Field],
     defaults: &List[usize?],
     call: usize,
-) -> Result[List[u32], Declined]:
+) -> Result[List[u32]?, Declined]:
     let mut given: List[u32?] = [for _ in shared => .None]
-    let next: usize = 0
+    let mut plain: List[usize] = []
+    let mut named: List[usize] = []
+    let spread_at: usize? = .None
+    # Whether another follows it, so that no one knows what it fills.
+    let late = false
     args := match ck.src.child(call, ARGUMENT_LIST):
         .Some(list) => ck.src.children(list)
         .None => []
-    for i in 0..args.len():
-        let .Some(e) = ck.src.first_child(args[i]) else:
+    for a in args:
+        let .Some(e) = ck.src.first_child(a) else:
             return .Err("named argument")
-        if ck.src.kind(e) == SPREAD_EXPR:
-            if i + 1 < args.len() && ck.src.kind(args[i + 1]) != NAMED_ARGUMENT:
-                # `expr.call.spread.position`
-                late := ck.src.first_child(args[i + 1]).unwrap_or(args[i + 1])
-                says := "a positional spread must be the final positional argument"
-                report(ck, "nonfinal-positional-spread", late, says)
-            return .Err("spread argument")
-        let at = next
-        if ck.src.kind(args[i]) == NAMED_ARGUMENT:
-            called := ck.src.text(ck.first(args[i]))
-            name := ck.sym(ck.first(args[i]))
-            let .Some(k) = shared.iter().position(fn(f): (*f).name == name) else:
-                says := "`$enum_name` has no parameter `$called`"
-                report(ck, "unknown-named-argument", e, says)
-                continue
-            if given[k].is_some():
-                report(ck, "duplicate-argument", e, "`$called` is given twice")
-                continue
-            at = k
+        if ck.src.kind(a) == NAMED_ARGUMENT:
+            named.push(a)
+        else if spread_at.is_some():
+            why := "a positional spread must be the final positional argument"
+            report(ck, "nonfinal-positional-spread", e, why)
+            late = true
+        else if ck.src.kind(e) == SPREAD_EXPR:
+            spread_at = .Some(e)
         else:
-            next += 1
-        if at >= shared.len():
-            if at == shared.len():
-                report(ck, "argument-count", call, takes(enum_name, shared.len()))
-            _ := ck.expr(e, .None)?
+            plain.push(e)
+    if plain.len() > shared.len():
+        # `fn.arg.count`
+        report(ck, "argument-count", call, takes(name, shared.len()))
+    for k in 0..plain.len():
+        match shared.get(k):
+            .Some(f) => given[k] = .Some(shared_value(ck, plain[k], f.ty)?)
+            .None => _ := ck.expr(plain[k], .None)?
+    # A tuple fills the parameters left, one element each
+    # (`expr.call.spread.inputs`).
+    for e in spread_at:
+        if late:
+            _ := ck.expr(ck.parts(e)[0], .None)?
+            continue
+        from := min(plain.len(), shared.len())
+        values := spread(ck, e, &[for f in &shared.slice(from, shared.len()) => f.ty], false)?
+        for k in 0..values.len():
+            given[from + k] = .Some(values[k])
+    for a in named:
+        let .Some(e) = ck.src.first_child(a) else:
+            continue
+        token := ck.first(a)
+        sym := ck.sym(token)
+        let .Some(at) = shared.iter().position(fn(f): (*f).name == sym) else:
+            # `fn.arg.unknown-name`
+            why := "`$name` has no parameter `${ck.src.text(token)}`"
+            report(ck, "unknown-named-argument", e, why)
+            continue
+        if given[at].is_some():
+            # `fn.arg.duplicate`
+            report(ck, "duplicate-argument", e, "`${ck.src.text(token)}` is given twice")
             continue
         given[at] = .Some(shared_value(ck, e, shared[at].ty)?)
+    if late:
+        return .Ok(.None)
     let mut out: List[u32] = []
     for k in 0..shared.len():
         match given[k]:
@@ -432,20 +470,21 @@ fn shared_args(
                 continue
             .None => pass
         let .Some(e) = defaults[k] else:
-            says := "`$enum_name` needs `${ck.names.text(shared[k].name)}`"
-            report(ck, "missing-required-field", call, says)
-            return .Ok([for _ in shared => error_value(ck, call)._0])
+            why := "`$name` needs `${ck.names.text(shared[k].name)}`"
+            report(ck, "missing-required-field", call, why)
+            return .Ok(.None)
         ck.scopes.push({})
         for i in 0..k:
             l := ck.b.local(shared[i].ty, shared[i].name, L_ASSIGNED, word(e))
             ck.scopes[ck.scopes.len() - 1][shared[i].name] = l
             ck.b.set(l, out[i], word(e))
+        # `data.shared.default.empty-row`
         ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true })
         v := shared_value(ck, e, shared[k].ty)?
         _ := ck.rows.pop()
         _ := ck.scopes.pop()
         out.push(v)
-    .Ok(out)
+    .Ok(.Some(out))
 
 fn shared_value(ck: &mut Ck, e: usize, want: u32) -> Result[u32, Declined]:
     let (v, t) = ck.expr(e, .Some(want))?
@@ -523,13 +562,14 @@ fn top_binding(
     let (r, t) = match annot:
         .Some(a) => (ck.coerce(v, found, a, rhs)?, a)
         .None => (v, found)
-    if ck.src.direct_token(pat, KW_MUT).is_some() && ck.numeric(t):
-        return .Err("`let mut` of a primitive")
     held := ck.shallow(t)
-    match ck.names.pool.get(held):
-        .Prim(_) if ck.src.direct_token(pat, KW_MUT).is_some() =>
-            return .Err("`let mut` of a primitive")
-        _ => pass
+    primitive := match ck.names.pool.get(held):
+        .Prim(_) => true
+        _ => ck.numeric(t)
+    if primitive && ck.src.direct_token(pat, KW_MUT).is_some():
+        # `types.bind.let-mut-primitive-top`
+        why := "`let mut` on a primitive top-level binding; a plain `let` is already reassignable"
+        report(ck, "mut-on-primitive", pat, why)
     def := declare(ck, name, t)
     if const_init(ck, def, t, rhs, start)?:
         ck.b.rollback(&mark)
@@ -675,26 +715,38 @@ fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
 ## their calls, that the statements may call before the module's bindings
 ## have types: none that names a binding, itself or through another. Cost:
 ## one pass over their tokens.
-pub fn before_init(m: &Module, first: &List[(u32, usize)]) -> Set[u32]:
-    let mut names: Map[string, u32] = {}
-    for (def, node) in first:
-        match m.src.name(node):
-            .Some(t) => names[m.src.text(t)] = def
-            .None => pass
+pub fn before_init(m: &Module, first: &List[List[(u32, usize)]]) -> Set[u32]:
+    # How many functions of each name are not known to be free.
+    let mut names: Map[string, usize] = {}
+    for group in first:
+        for (_, node) in group:
+            for t in m.src.name(node):
+                *names.get_or_insert(m.src.text(t), 0) += 1
     let mut out: Set[u32] = Set::new()
-    for (def, node) in first:
-        let free = true
-        for t in m.src.tokens(node):
-            if m.src.tkind(t) != .Some(IDENT):
+    for group in first:
+        # The members of a cycle are free together.
+        for (_, node) in group:
+            for t in m.src.name(node):
+                *names.get_or_insert(m.src.text(t), 0) -= 1
+        free := group.iter().all(fn(x): names_only(m, x._1, &names))
+        for (def, node) in group:
+            if free:
+                _ := out.insert(def)
                 continue
-            text := m.src.text(t)
-            other := names.get(&text).copied().unwrap_or(def)
-            if m.tops.contains_key(&text) || (other != def && !out.contains(&other)):
-                free = false
-                break
-        if free:
-            _ := out.insert(def)
+            for t in m.src.name(node):
+                *names.get_or_insert(m.src.text(t), 0) += 1
     out
+
+# Whether the function at `node` names no binding of the module and none of
+# the functions that `names` counts.
+fn names_only(m: &Module, node: usize, names: &Map[string, usize]) -> bool:
+    for t in m.src.tokens(node):
+        if m.src.tkind(t) != .Some(IDENT) && m.src.tkind(t) != .Some(RAW_IDENT):
+            continue
+        text := m.src.text(t)
+        if m.tops.contains_key(&text) || names.get(&text).copied().unwrap_or(0) != 0:
+            return false
+    true
 
 # What a body reads and calls, as far as the module's bindings go.
 struct Facts:
@@ -922,8 +974,60 @@ tests:
         # `X` stores `a` in a local, reads it for the default and makes two
         # stores; `Y` makes two; then the block.
         assert_equal(v[&"init"], "c0 s7")
-        late := verdicts("enum E(a: i32):\n    X -> E()\n")
-        assert_equal(late[&"init"], "refused")
+        whole := verdicts(
+            "enum E(a: i32, b: i32):\n    X -> E((1, 2)...)\n    Y -> E(1, (2,)...)\n",
+        )
+        # The two tuples, the elements read of each, four stores and the block.
+        assert_equal(whole[&"init"], "c0 s10")
+
+    it("a constructor call that does not give the shared data is an error (data.shared.*)"):
+        for (variants, want) in [
+            # `data.shared.constructor`
+            (
+                "X\n    Y(i32)",
+                [
+                    "missing-required-field `X`: variant `X` gives no shared data of `E`",
+                    "missing-required-field `Y(i32)`: variant `Y` gives no shared data of `E`",
+                ],
+            ),
+            # `data.shared.owner`
+            (
+                "X -> F(1)\n    Y -> E(1)",
+                ["variant-result-owner `F(1)`: `F` is not the enclosing enum `E`"],
+            ),
+            # `data.shared.arguments`
+            ("X -> E()", ["missing-required-field `E()`: `E` needs `a`"]),
+            ("X -> E(b=1)", ["missing-required-field `E(b=1)`: `E` needs `a`"]),
+            ("X -> E(1, 2, 3)", ["argument-count `E(1, 2, 3)`: `E` takes 2 arguments"]),
+            ("X -> E(1, a=2)", ["duplicate-argument `2`: `a` is given twice"]),
+            ("X -> E(a=1, a=2)", ["duplicate-argument `2`: `a` is given twice"]),
+            ("X -> E((1, 2)..., b=2)", ["duplicate-argument `2`: `b` is given twice"]),
+            ("X -> E(1, c=2)", ["unknown-named-argument `2`: `E` has no parameter `c`"]),
+            (
+                "X -> E((1,)..., 2)",
+                [
+                    "nonfinal-positional-spread `2`: a positional spread must be the final positional argument",
+                ],
+            ),
+            # Each error of a call, and those of the next.
+            (
+                "X -> E(c=2)\n    Y -> E(1, a=2)",
+                [
+                    "missing-required-field `E(c=2)`: `E` needs `a`",
+                    "unknown-named-argument `2`: `E` has no parameter `c`",
+                    "duplicate-argument `2`: `a` is given twice",
+                ],
+            ),
+        ]:
+            source := "enum E(a: i32, b: i32 = 0):\n    $variants\n"
+            let mut got: List[string] = []
+            for (name, c) in bodies_of(source):
+                if name != "init":
+                    continue
+                for d in &c.refusal.rows:
+                    at := source.slice(usize(d.span.lo), usize(d.span.hi))
+                    got.push("${d.code} `$at`: ${d.message}")
+            assert_equal(got, want, reason=source)
 
     it("types a binding from its initializer for the bodies after it"):
         v := verdicts("a := g()\n\nfn g() -> u8:\n    1\n\nfn f() -> u8:\n    a\n")

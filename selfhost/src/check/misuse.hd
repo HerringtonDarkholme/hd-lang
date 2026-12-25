@@ -462,7 +462,7 @@ tests:
             ("fn a(n: i32):\n    b(n)\n\nfn b(n: i32):\n    n\n", ""),
             (
                 "pub fn d(n: i32):\n    n\n",
-                "1 missing-result-type: this declaration must state its result type: write `-> T`",
+                "1 missing-result-type: this declaration must state its result type: write `-> i32`",
             ),
         ]:
             assert_equal(first(source), says, reason=source)

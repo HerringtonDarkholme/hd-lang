@@ -13,7 +13,7 @@
 ## place, and the members of the target once.
 use std.collections.Set
 use pkg.check.body.{Checked, Declined, ImplUse, Module}
-use pkg.check.facts.{Attached, FACT, Source, facts_body}
+use pkg.check.facts.{Attached, FACT, FactTarget, Source, facts_body}
 use pkg.check.part.DERIVED
 use pkg.check.report.outcome
 use pkg.check.rows.solve.Uses
@@ -86,6 +86,8 @@ pub struct Place:
     pub sources: List[Source] = []
     ## Whether a member line of the derivation edits it.
     pub edited: bool = false
+    ## What a typed fact here is matched with.
+    pub target: FactTarget = FactTarget.Other
 
 ## The places of a type: its own, each variant's, and each member's by
 ## variant.
@@ -147,7 +149,8 @@ fn every_place(
         names.pool.begin_body()
         let mut uses = Uses {}
         let mut taken: List[ImplUse] = []
-        to := Attached { owner: def, node, label: place.label.clone() }
+        target := place.target.clone()
+        to := Attached { owner: def, node, label: place.label.clone(), target }
         checked := facts_body(m, &to, at, &item.generics, &place.sources, &mut uses, &mut taken)
         names.pool.end_body()
         # The check of the declaration reports the errors of its facts
@@ -361,7 +364,7 @@ pub fn check_derivations(m: *Module, heads: &List[Head], out: &mut List[Checked]
             _ => []
         if lines.is_empty():
             continue
-        let mut own = places.clone()
+        let mut own = at_target(names, places, def, data.self_ty)
         edit(m, &*item, &mut own, &lines, true)
         # gap: what the bodies are for, the target and the template's
         # methods, waits for the projections in a template's calls.
@@ -376,6 +379,20 @@ fn member_nodes(src: &Src, decl: usize) -> List[usize]:
         &src.kind(c),
     ) => c]
 
+## The nodes of the members of the struct or enum declared at `decl`, by
+## variant: the variant's own node, none for a struct's one, and its members'.
+pub fn member_sites(src: &Src, item: &Item, decl: usize) -> List[(usize?, List[usize])]:
+    nodes := member_nodes(src, decl)
+    match &item.data:
+        .Enum(_, _, _) =>
+            [for v in nodes => (
+                .Some(v),
+                match src.child(v, PARAMETER_LIST):
+                    .Some(list) => src.children_of(list, PARAMETER)
+                    .None => []
+            )]
+        _ => [(.None, nodes)]
+
 ## The facts that the declaration `decl` of the struct or enum `item` attaches
 ## by decorators (`annot.fact.type-level-decorator`,
 ## `annot.fact.member-metadata`, `annot.fact.payload`), edited by the block
@@ -386,7 +403,7 @@ pub fn declared_places(m: *Module, item: &Item, decl: usize, traitless: usize?) 
     src := m.src
     let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
     ty := names.text(item.name)
-    nodes := member_nodes(src, decl)
+    sites := member_sites(src, item, decl)
     of_type := Place { name: "type facts", label: ty, sources: written(&mut l, decl) }
     let mut out = Places { of_type }
     match &item.data:
@@ -394,18 +411,14 @@ pub fn declared_places(m: *Module, item: &Item, decl: usize, traitless: usize?) 
             # The one variant of a struct has no facts of its own
             # (`annot.variant.data-facts`).
             out.variants.push(Place { name: "variant facts 0", label: ty })
-            out.members.push(member_places(&mut l, 0, ty, fields, &nodes))
+            out.members.push(member_places(&mut l, 0, ty, fields, &sites[0]._1))
         .Enum(_, variants, _) =>
             for k in 0..variants.len():
                 label := "$ty.${names.text(variants[k].name)}"
-                node := nodes[k]
-                out.variants.push(
-                    Place { name: "variant facts $k", label, sources: written(&mut l, node) },
-                )
-                payloads := match src.child(node, PARAMETER_LIST):
-                    .Some(list) => [for c in src.children(list) if src.kind(c) == PARAMETER => c]
-                    .None => []
-                out.members.push(member_places(&mut l, k, label, &variants[k].fields, &payloads))
+                let (node, payloads) = &sites[k]
+                sources := node.map(fn(n: usize): written(&mut l, n)).unwrap_or([])
+                out.variants.push(Place { name: "variant facts $k", label, sources })
+                out.members.push(member_places(&mut l, k, label, &variants[k].fields, payloads))
         _ => return .None
     match traitless:
         .Some(block) => edit(m, item, &mut out, &member_lines(src, block), false)
@@ -418,16 +431,23 @@ pub fn declared_places(m: *Module, item: &Item, decl: usize, traitless: usize?) 
 ## struct or enum.
 pub fn line_places(m: *Module, target: u32, block: usize) -> Places?:
     names := m.u.names
-    let (data, _) = names.pool.adt(target)?
+    let (data, args) = names.pool.adt(target)?
     item := m.u.item(data)?
-    sizes := match &item.data:
-        .Struct(fields, _) => [fields.len()]
-        .Enum(_, variants, _) => [for v in variants => v.fields.len()]
+    variants := match &item.data:
+        .Struct(fields, _) => [fields]
+        .Enum(_, variants, _) => [for v in variants => &v.fields]
         _ => return .None
+    given := names.pool.list_items(args)
     let mut out = Places { of_type: Place { name: "", label: "" } }
-    for n in sizes:
+    for fields in variants:
         out.variants.push(Place { name: "", label: "" })
-        out.members.push([for _ in 0..n => Place { name: "", label: "" }])
+        out.members.push(
+            [for f in fields => Place {
+                name: "",
+                label: "",
+                target: .Member(names.pool.subst_owner(f.ty, data, &given)),
+            }],
+        )
     let mut lines: List[MemberLine] = []
     for line in member_lines(m.src, block):
         if line.list.is_some_and(fn(e): never_a_list(m.src.kind(e))):
@@ -437,6 +457,20 @@ pub fn line_places(m: *Module, target: u32, block: usize) -> Places?:
         lines.push(kept)
     edit(m, &*item, &mut out, &lines, true)
     .Some(out)
+
+## The places of the type `data` as a derivation for `target` sees them, over
+## its own parameters.
+pub fn at_target(names: *mut Names, places: &Places, data: u32, target: u32) -> Places:
+    let mut out = places.clone()
+    let .Some((_, args)) = names.pool.adt(target) else:
+        return out
+    given := names.pool.list_items(args)
+    for members in out.members.iter_mut():
+        for p in members.iter_mut():
+            match p.target:
+                .Member(t) => p.target = .Member(names.pool.subst_owner(t, data, &given))
+                _ => pass
+    out
 
 fn written(l: &mut Lower, node: usize) -> List[Source]:
     [for e in fact_lines(l, node) => .Value(e)]
@@ -457,6 +491,7 @@ fn member_places(
                 name: "member facts $variant $i",
                 label: "$parent.${l.names.text(fields[i].name)}",
                 sources: written(l, nodes[i]),
+                target: .Member(fields[i].ty),
             },
         )
     out
@@ -498,6 +533,50 @@ pub fn edit(
             place.sources = []
         place.sources.push(.Facts(list))
         place.edited = place.edited || own
+
+## One member that a derivation of a struct or enum covers
+## (`data.derive.members`; an enum's shared data is none,
+## `data.derive.shared`): how a message names it, its type, the slot of that
+## type in the declaration, and its variant and place there.
+@derive(Clone)
+pub struct Covered:
+    pub label: string
+    pub ty: u32
+    pub slot: u32
+    pub place: (usize, usize)
+    pub positional: bool
+    pub has_default: bool
+
+## The members of the struct or enum `item` at the arguments `args`.
+pub fn members_covered(names: *mut Names, item: &Item, args: &List[u32]) -> List[Covered]:
+    let mut found: List[(string, (usize, usize), &Field)] = []
+    let slot: u32 = 0
+    match &item.data:
+        .Struct(fields, _) =>
+            for i in 0..fields.len():
+                found.push(("", (0, i), &fields[i]))
+        .Enum(shared, variants, _) =>
+            slot = u32(shared.len())
+            for k in 0..variants.len():
+                v := &variants[k]
+                for i in 0..v.fields.len():
+                    found.push(("${names.text(v.name)}.", (k, i), &v.fields[i]))
+        _ => pass
+    let mut out: List[Covered] = []
+    for (variant, place, f) in found:
+        slot += 1
+        name := names.text(f.name)
+        out.push(
+            Covered {
+                label: "$variant${shown(name)}",
+                ty: names.pool.subst_owner(f.ty, item.def, args),
+                slot,
+                place,
+                positional: is_positional(name),
+                has_default: f.has_default,
+            },
+        )
+    out
 
 ## How a handle names the member declared as `name`: an unnamed payload
 ## parameter is `_0`, `_1`... (`annot.member.positional`).

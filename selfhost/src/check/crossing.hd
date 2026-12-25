@@ -1,0 +1,705 @@
+## Crossing closures: a port of `Ck::crossing_arg` and
+## `Ck::crossing_captures` (`crates/hd_check/src/call.rs`) and of
+## `wire_crossing.rs`.
+##
+## A closure written for a `Send` crossing parameter takes the captures that
+## may hold a counted buffer unique as it is passed
+## (`fn.crossing.mode.unique`). One written for a `Wire` parameter is lifted
+## to a function of its captures, as Swift lifts a closure's captures to
+## parameters. The caller passes its code, a closure of the moved captures:
+## for `false` it runs the lifted function here, and for `true` it gives the
+## literal's number and encoded captures (`fn.crossing.lift`). So a call here
+## encodes nothing. In the callee, a call of the parameter gives `false`.
+##
+## Cost: for a crossing literal its instructions once and one call a capture;
+## for a body with a crossing parameter one pass over its instructions.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.closures.OpenSub
+use pkg.resolve.item.{Crossing, FnSig}
+use pkg.resolve.state.Unit
+use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, NAME_EXPR}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    CAP_COPY,
+    CAP_MOVE,
+    L_CAPTURED,
+    L_PARAM,
+    Providers,
+    READ_MOVE,
+    READ_USE,
+    REF_LOCAL,
+    REF_MUT,
+    S_ONCE,
+    is_const,
+    word,
+}
+use pkg.tir.builder.SubMark
+use pkg.tir.tag.{
+    AWAIT,
+    CALL,
+    CALL_VALUE,
+    DEFAULT_CALL,
+    CLOSURE,
+    IF,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    READ,
+    REF,
+    STORE,
+}
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, STRING, Pool, U64, U8, VOID}
+
+let REMOTE: string = "std.remote"
+
+## What a body's crossings are, besides its instructions.
+pub struct Crossings:
+    ## The function's crossing parameters and their markers.
+    pub params: List[(u32, u32)] = []
+    ## The nodes that call a crossing parameter or pass it on, its only uses
+    ## (`fn.crossing.parameter.uses`).
+    pub uses: Set[u32] = Set::new()
+    ## The literals being written for a crossing parameter, innermost last.
+    pub literals: List[(usize, u32)] = []
+    ## The crossing closures as they are passed.
+    pub closures: List[u32] = []
+    pub lifted: Lifted? = .None
+
+## A `Wire` literal whose captures were lifted: the local that holds them in
+## one tuple, and their types.
+pub struct Lifted:
+    pub held: u32
+    pub types: List[u32]
+
+## The crossing parameter `k` of `sig`.
+pub fn crossing_of(sig: &FnSig, k: usize) -> Crossing?:
+    for c in &sig.crossing:
+        if usize(c.param) == k:
+            return .Some(c.clone())
+    .None
+
+## Whether the crossings of `sig` can be checked here. Each marker names
+## `Marker` among its supertraits (`fn.crossing.parameter.marker`).
+pub fn declarable(u: *mut Unit, sig: &FnSig) -> Result[void, Declined]:
+    for c in &sig.crossing:
+        if c.marker == NONE || !is_marker(u, c.marker):
+            return .Err("invalid-marker-trait: crossing parameter of no marker")
+    .Ok(())
+
+fn is_marker(u: *mut Unit, trait_: u32) -> bool:
+    let .Some(item) = u.item(trait_) else:
+        return false
+    marker := u.names.known.marker
+    match &item.data:
+        .Trait(t) =>
+            t.supers.any(fn(s):
+                u.names.pool.trait_value(*s).is_some_and(fn(v): v._0 == marker)
+            )
+        _ => false
+
+## The marker of the crossing parameter that the argument `e` is for: a
+## closure written at the call, or the caller's own crossing parameter of
+## that marker, passed on whole (`fn.crossing.literal`). The closure captures
+## local references only for a lifetime that the marker's bound names
+## (`ref.frozen.lifetime`, `ref.frozen.no-lifetime`).
+pub fn crossing_argument(ck: &mut Ck, c: &Crossing, e: usize) -> Result[u32, Declined]:
+    kind := ck.src.kind(e)
+    if kind == CLOSURE_EXPR || kind == BLOCK:
+        ck.crossings.literals.push((e, c.marker))
+        if c.lifetime != 0:
+            ck.lending = .Some(e)
+        return .Ok(c.marker)
+    if kind == NAME_EXPR:
+        match ck.find_local(ck.sym(ck.first(e))):
+            .Some(l) if ck.crossings.params.contains(&(l, c.marker)) =>
+                _ := ck.crossings.uses.insert(ck.syn(e))
+                return .Ok(c.marker)
+            _ => pass
+    .Err("crossing-closure-not-literal: crossing argument that is no closure")
+
+## Notes the call at `n` of local `l`, whose name is at `path`.
+pub fn note_call(ck: &mut Ck, l: u32, path: usize, n: usize) -> void:
+    if ck.crossings.params.iter().any(fn(p): p._0 == l):
+        _ := ck.crossings.uses.insert(ck.syn(path))
+        _ := ck.crossings.uses.insert(ck.syn(n))
+
+# Whether the open literal `n` is written for a crossing parameter, and its
+# marker: the innermost one closes first.
+fn literal_marker(ck: &mut Ck, n: usize) -> u32?:
+    match ck.crossings.literals.last():
+        .Some(at) if at._0 == n => .Some(at._1)
+        _ => .None
+
+## Before the sub-body `m` of the literal `n` closes, whose instructions
+## start at `from` and whose signature is `sig`: its captures as its marker
+## has them. Returns its type.
+pub fn close_literal(
+    ck: &mut Ck,
+    m: &SubMark,
+    from: usize,
+    sig: u32,
+    n: usize,
+) -> Result[u32, Declined]:
+    let .Some(marker) = literal_marker(ck, n) else:
+        return .Ok(sig)
+    _ := ck.crossings.literals.pop()
+    if marker == ck.names.known.send:
+        make_unique(ck, m, from, ck.syn(n))
+    if marker == ck.names.known.wire:
+        return .Ok(lift(ck, m, from, sig, ck.syn(n)))
+    .Ok(sig)
+
+# Reads each capture that may hold a counted buffer into a local, which
+# `std.rt.unique` makes unique in place, and moves it to the one that `m`
+# captures instead (`Ck::send_unique`). The read moves at the capture's last
+# use, so a buffer nothing else holds crosses as it is. Both locals keep the
+# source's name.
+fn make_unique(ck: &mut Ck, m: &SubMark, from: usize, syn: u32) -> void:
+    let mut to: List[(u32, u32)] = []
+    for l in ck.b.open_captures(m):
+        t := ck.b.body.local_ty[usize(l)]
+        z := ck.infer.resolve(&mut ck.names.pool, t)
+        plain := match ck.names.pool.get(z):
+            .Ref(_, _, _) => true
+            .Never => true
+            .Prim(_) => z != u32(STRING)
+            _ => false
+        if !plain:
+            to.push((l, ck.b.local(t, ck.b.body.local_name[usize(l)], L_CAPTURED, syn)))
+    # The literal's own places only: the reads below stay the source's.
+    ck.b.rename_captures(m, from, &to)
+    let none: Providers = .None
+    for (l, own) in &to:
+        t := ck.b.body.local_ty[usize(l)]
+        v := ck.b.get(l, READ_USE, t, syn)
+        # Not `own`: an address taken of it would make it a cell.
+        held := ck.b.local(t, ck.b.body.local_name[usize(l)], 0, syn)
+        ck.b.set(held, v, syn)
+        at := BARE_LOCAL | held
+        r := ck.b.emit(REF, at, REF_MUT | REF_LOCAL, ck.names.pool.reference(t, true, false), syn)
+        list := ck.names.pool.list(&[t])
+        _ := ck.b.call(&.Item(ck.names.item("std.rt", "unique"), list), &[r], &none, VOID, syn)
+        moved := ck.b.get(held, READ_USE, t, syn)
+        ck.b.set(own, moved, syn)
+
+# Moves the captures into one tuple and makes that tuple `m`'s leading
+# parameter, so that `m` captures nothing (`Ck::wire_lift`).
+fn lift(ck: &mut Ck, m: &SubMark, from: usize, sig: u32, syn: u32) -> u32:
+    caps := ck.b.open_captures(m)
+    types := [for l in &caps => ck.b.body.local_ty[usize(*l)]]
+    list := ck.names.pool.list(&types)
+    tuple := ck.names.pool.product(list, NONE)
+    p := hidden(ck, tuple, "\$captures", L_PARAM, syn)
+    ck.b.lift_captures(m, from, &caps, p)
+    reads := [for k in 0..caps.len() => ck.b.get(caps[k], READ_USE, types[k], syn)]
+    record := ck.b.record(&reads)
+    made := ck.b.emit(NEW_TUPLE, NONE, record, tuple, syn)
+    held := hidden(ck, tuple, "\$held", L_CAPTURED, syn)
+    ck.b.set(held, made, syn)
+    ck.crossings.lifted = .Some(Lifted { held, types })
+    led(&mut ck.names.pool, sig, tuple, .None)
+
+## The argument `v` at `e`, for a crossing parameter of `marker`: as it is
+## passed. Each capture of a closure has the marker
+## (`fn.crossing.captures`), which its bound owes.
+pub fn passed(ck: &mut Ck, marker: u32, v: Value, e: usize) -> Result[u32, Declined]:
+    let (r, t) = v
+    if is_const(r) || ck.b.body.tags[usize(r)] != CLOSURE:
+        return .Ok(r)
+    if ck.writing.contains(&r):
+        return .Err("crossing-capture-written: crossing closure that changes a capture")
+    ck.crossings.closures.push(r)
+    let mut types: List[u32] = []
+    let out = r
+    match ck.crossings.lifted.take():
+        .Some(l) =>
+            types = l.types.clone()
+            out = code_of(ck, r, t, &l, ck.syn(e))?
+            ck.crossings.closures.push(out)
+        .None =>
+            for l in captures(ck, r):
+                types.push(ck.b.body.local_ty[usize(l)])
+    bound := ck.names.pool.bare_trait(marker)
+    for c in &types:
+        ck.owe_one(*c, bound, .Used, e)
+    .Ok(out)
+
+# The locals that closure `r` captures.
+fn captures(ck: &Ck, r: u32) -> List[u32]:
+    at := usize(ck.b.body.b[usize(r)])
+    start := usize(ck.b.body.extra[at + 1])
+    ck.b.body.cap_local.slice(start, start + usize(ck.b.body.extra[at + 2]))
+
+# The code that the callee takes for the lifted literal `lifted` of type
+# `sig`, `fn(send: bool, ..)`: for `false` it returns `Ok` of a call of the
+# literal, and for `true` `Err` of its frame (`Ck::wire_pass`). Two scalars
+# and the held captures are all it captures.
+fn code_of(ck: &mut Ck, lifted: u32, sig: u32, l: &Lifted, syn: u32) -> Result[u32, Declined]:
+    known := &ck.names.known
+    let (list_def, u64_) = (known.list, u32(U64))
+    code_ty := ck.b.body.ty[usize(lifted)]
+    code := hidden(ck, code_ty, "\$lifted", L_CAPTURED, syn)
+    ck.b.set(code, lifted, syn)
+    # Collection supplies the number from the lifted code's full instance
+    # key, after its enclosing arguments are known.
+    unresolved := ck.b.const_value(u64_, 0)
+    f := ck.b.get(code, READ_USE, code_ty, syn)
+    number := remote(ck, "crossing_number", code_ty, &[unresolved, f], u64_, syn)
+    num := hidden(ck, u64_, "\$number", L_CAPTURED, syn)
+    ck.b.set(num, number, syn)
+    solved := ck.infer.resolve(&mut ck.names.pool, sig)
+    g := crossing_code(ck, solved)
+    let .Fn(params, ret, _, _, _, _) = ck.names.pool.get(g) else:
+        return .Err("crossing closure of no function type")
+    value := ck.names.pool.list_items(ck.names.pool.adt_parts(ret)._1)[0]
+    args := [for t in ck.names.pool.list_items(params) => hidden(ck, t, "\$arg", L_PARAM, syn)]
+    m := ck.b.open_sub(&args)
+    block := ck.b.open_block()
+    for c in [code, l.held, num]:
+        ck.b.capture(&m, c)
+    tuple := ck.b.body.local_ty[usize(l.held)]
+    flag := ck.b.get(args[0], READ_USE, u32(BOOL), syn)
+    sending := ck.b.open_block()
+    at := ck.b.get(num, READ_USE, u64_, syn)
+    held := ck.b.get(l.held, READ_USE, tuple, syn)
+    bytes := ck.names.pool.applied(list_def, u32(U8))
+    frame := remote(ck, "crossing_frame", tuple, &[at, held], bytes, syn)
+    err := ck.b.emit(NEW_VARIANT, 1, ck.b.record(&[frame]), ret, syn)
+    sent := ck.b.close_block(sending, err, ret, syn)
+    running := ck.b.open_block()
+    callee := ck.b.get(code, READ_USE, code_ty, syn)
+    let mut inputs = [ck.b.get(l.held, READ_USE, tuple, syn)]
+    for k in 1..args.len():
+        a := args[k]
+        inputs.push(ck.b.get(a, READ_USE, ck.b.body.local_ty[usize(a)], syn))
+    # A literal that suspends is called cold; the callee awaits it.
+    ran := ck.b.emit(CALL_VALUE, callee, ck.b.call_args_record(&inputs, &.None), value, syn)
+    ok := ck.b.emit(NEW_VARIANT, 0, ck.b.record(&[ran]), ret, syn)
+    here := ck.b.close_block(running, ok, ret, syn)
+    chosen := ck.b.emit(IF, flag, ck.b.record(&[sent, here]), ret, syn)
+    root := ck.b.close_block(block, chosen, ret, syn)
+    .Ok(ck.b.close_sub(&m, root, g, syn))
+
+## The call at `n` of the function value `f` with `args`, of type `ret`. A
+## `Wire` crossing parameter holds its literal's code, which is asked to run
+## here, and the call is the `Ok` that returns.
+pub fn value_call(ck: &mut Ck, f: u32, args: &List[u32], ret: u32, syn: u32) -> u32:
+    match wire_param(ck, f):
+        .Some(l) =>
+            sig := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
+            code := crossing_code(ck, sig)
+            let .Fn(_, result, _, _, _, _) = ck.names.pool.get(code) else:
+                panic("a crossing parameter of no function type")
+            let mut led_args = [ck.b.const_value(u32(BOOL), 0)]
+            led_args.extend(args.clone())
+            record := ck.b.call_args_record(&led_args, &.None)
+            ran := ck.b.emit(CALL_VALUE, f, record, result, syn)
+            ck.b.payload(ran, 0, 0, READ_USE, ret, syn)
+        .None =>
+            record := ck.b.call_args_record(args, &.None)
+            ck.b.emit(CALL_VALUE, f, record, ret, syn)
+
+# The `Wire` crossing parameter that the value `f` reads.
+fn wire_param(ck: &Ck, f: u32) -> u32?:
+    if is_const(f) || ck.b.body.tags[usize(f)] != READ:
+        return .None
+    at := ck.b.body.a[usize(f)]
+    if at & BARE_LOCAL == 0:
+        return .None
+    l := at & ~BARE_LOCAL
+    if ck.crossings.params.contains(&(l, ck.names.known.wire)): .Some(l) else: .None
+
+# A `Wire` crossing parameter of the type `f`, `fn(..) -> T`, as its callee
+# holds it: `fn(bool, ..) -> Result[C, List[u8]]`, where `C` is the call's
+# value, `T` or its cold `Suspend[T]` (`KnownItems::crossing_code`).
+fn crossing_code(ck: &mut Ck, f: u32) -> u32:
+    let .Fn(_, result, _, suspends, _, _) = ck.names.pool.get(f) else:
+        return f
+    known := &ck.names.known
+    let (suspend, list_def, result_def) = (known.suspend, known.list, known.result)
+    pool := &mut ck.names.pool
+    value := if suspends: pool.applied(suspend, result) else: result
+    bytes := pool.applied(list_def, u32(U8))
+    parts := pool.list(&[value, bytes])
+    ret := pool.intern_ty(&.Adt(.Declared(result_def), parts))
+    led(pool, f, u32(BOOL), .Some(ret))
+
+# The function type `f` with `lead` before its parameters and, with `to`,
+# another result and no suspension (`Types::fn_led`).
+fn led(pool: &mut Pool, f: u32, lead: u32, to: u32?) -> u32:
+    let .Fn(params, result, row, suspends, inputs, deps) = pool.get(f) else:
+        return f
+    let mut all = [lead]
+    all.extend(pool.list_items(params))
+    list := pool.list(&all)
+    ret := to.unwrap_or(result)
+    pool.intern_ty(&.Fn(list, ret, row, suspends && to.is_none(), inputs, deps))
+
+# A hidden local of a literal's.
+fn hidden(ck: &mut Ck, ty: u32, name: string, flags: u16, syn: u32) -> u32:
+    ck.b.local(ty, ck.names.sym(name), flags, syn)
+
+# A call of `std.remote`'s `name` at the type argument `targ`.
+fn remote(ck: &mut Ck, name: string, targ: u32, args: &List[u32], ty: u32, syn: u32) -> u32:
+    list := ck.names.pool.list(&[targ])
+    ck.b.call(&.Item(ck.names.item(REMOTE, name), list), args, &.None, ty, syn)
+
+## At the body's end, once its types are solved: each crossing parameter is
+## used only as `uses` says, each `Wire` one holds its literal's code, and
+## each crossing closure runs once (`fn.crossing.once`).
+pub fn finish_crossings(ck: &mut Ck) -> Result[void, Declined]:
+    x := &ck.crossings
+    for c in &x.closures:
+        sub := usize(ck.b.body.a[usize(*c)])
+        ck.b.body.sub_flags[sub] |= S_ONCE
+    if !x.closures.is_empty() && reaches_package(ck):
+        # gap: the driver joins what each crossing closure reaches
+        # (`fn.crossing.global`), and the stage does not say yet which
+        # closures cross.
+        return .Err("crossing closure that reaches its own package")
+    if x.params.is_empty():
+        return .Ok(())
+    let mut codes: Map[u32, u32] = {}
+    for (l, marker) in &x.params.clone():
+        if ck.b.body.local_flags[usize(l)] & L_CAPTURED != 0:
+            return .Err("crossing-closure-not-literal: capture of a crossing parameter")
+        f := ck.b.body.local_ty[usize(l)]
+        codes[l] = if marker == ck.names.known.wire: crossing_code(ck, f) else: f
+    for i in 0..ck.b.body.len():
+        tag := ck.b.body.tags[i]
+        if tag != READ && tag != REF && tag != STORE:
+            continue
+        p := view(&ck.b.body, ck.b.body.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        let .Some(code) = codes.get(&l).copied() else:
+            continue
+        if tag != READ || !p.whole() || !ck.crossings.uses.contains(&ck.b.body.syn[i]):
+            return .Err("crossing-closure-not-literal: another use of a crossing parameter")
+        ck.b.body.ty[i] = code
+    for (l, code) in &codes:
+        ck.b.body.local_ty[usize(*l)] = *code
+    .Ok(())
+
+# Whether a crossing closure's own code names a top-level binding or a
+# function of the package.
+fn reaches_package(ck: &Ck) -> bool:
+    b := &ck.b.body
+    own := ck.names.package_node(b.item)
+    topo := topology(b)
+    # Whether each sub-body is a crossing closure's or inside one: a closure
+    # is made after its sub-body is, and one inside it is made before.
+    let mut inside: List[bool] = List::filled(b.sub_root.len(), false)
+    for c in &ck.crossings.closures:
+        inside[usize(b.a[usize(*c)])] = true
+    let i = b.len()
+    while i > 0:
+        i -= 1
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i) && inside[usize(topo.sub[i])]:
+            inside[usize(b.a[i])] = true
+    for k in 0..b.len():
+        if !inside[usize(topo.sub[k])]:
+            continue
+        called := if [CALL, AWAIT, DEFAULT_CALL].contains(&b.tags[k]): b.callee(k) else: .None
+        match called:
+            .Some(.Item(def, _)) if ck.names.package_node(def) == own => return true
+            .Some(.TraitMethod(_, method, _, _, _, _)) if ck.names.package_node(method) == own =>
+                return true
+            _ => pass
+        if b.tags[k] == READ || b.tags[k] == REF || b.tags[k] == STORE:
+            match view(b, b.a[k]).root:
+                .Global(def, _) if ck.names.package_node(def) == own => return true
+                _ => pass
+    false
+
+## Marks each read of a crossing parameter `move`, whatever its type, while
+## the moves are checked: its one call, or its passing on, ends it
+## (`fn.crossing.once`). Returns the marks to put back with [`unmark`].
+pub fn mark_once(ck: &mut Ck) -> List[(usize, u32)]:
+    let mut was: List[(usize, u32)] = []
+    if ck.crossings.params.is_empty():
+        return was
+    for i in 0..ck.b.body.len():
+        at := ck.b.body.a[i]
+        if (
+            ck.b.body.tags[i] == READ
+            && ck.crossings.params.iter().any(fn(p): at == p._0 | BARE_LOCAL)
+        ):
+            was.push((i, ck.b.body.b[i]))
+            ck.b.body.b[i] = READ_MOVE
+    was
+
+## Puts the marks `was` back.
+pub fn unmark(ck: &mut Ck, was: &List[(usize, u32)]) -> void:
+    for (i, mark) in was:
+        ck.b.body.b[i] = mark
+
+## How the crossing closures take their captures: copied, or moved where the
+## type does not copy (`fn.crossing.mode`), by index among the body's
+## captures; `.None` for one of another closure.
+pub fn crossing_modes(ck: &mut Ck) -> Result[List[u8?], Declined]:
+    let mut modes: List[u8?] = List::filled(ck.b.body.cap_local.len(), .None)
+    for c in &ck.crossings.closures.clone():
+        at := usize(ck.b.body.b[usize(*c)])
+        start := usize(ck.b.body.extra[at + 1])
+        for k in start..start + usize(ck.b.body.extra[at + 2]):
+            t := ck.b.body.local_ty[usize(ck.b.body.cap_local[k])]
+            modes[k] = .Some(if ck.carry(t)?: CAP_COPY else: CAP_MOVE)
+    .Ok(modes)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.with_std
+
+    fn head() -> string:
+        """use std.collections.list.List
+use std.meta.{Send, Wire}
+
+struct Image[T]:
+    width: i32
+    pixels: T
+
+fn wire[T < Wire](code: fn() -> T + Wire) -> T:
+    code()
+
+fn send[T < Send](code: fn() -> T + Send) -> T:
+    code()
+
+fn plain(code: fn() -> i32) -> i32:
+    code()
+
+"""
+
+    # What the check says of the function `f` of `source`, and its text when
+    # it is taken.
+    fn check_f(source: string) -> string:
+        with_std("${head()}$source").get(&"app/f 0").copied().unwrap_or("no function f")
+
+    fn all_say(cases: List[(string, string, string)]) -> void:
+        let mut wrong: List[string] = []
+        for (rule, source, says) in cases:
+            text := check_f(source)
+            found := if text.starts_with("reencode"): "taken" else: text
+            if found != says:
+                wrong.push("$rule: $found, not $says:\n$source")
+        assert_equal(wrong.join("\n"), "")
+
+    fn not_literal(what: string) -> string:
+        "crossing-closure-not-literal: $what"
+
+    it("takes only a literal, or the callee's own parameter of that marker"):
+        all_say(
+            [
+                (
+                    "fn.crossing.call",
+                    "fn f(n: i32) -> i32:\n    wire(fn() -> i32: n + 1)\n",
+                    "taken",
+                ),
+                (
+                    "fn.crossing.call",
+                    "fn f(n: i32) -> i32:\n    send(fn() -> i32: n + 1)\n",
+                    "taken",
+                ),
+                (
+                    "fn.crossing.literal",
+                    "fn f(n: i32) -> i32:\n    read := fn() -> i32: n\n    wire(read)\n",
+                    not_literal("crossing argument that is no closure"),
+                ),
+                (
+                    "fn.crossing.literal",
+                    "fn f(code: fn() -> i32 + Wire) -> i32:\n    wire(code)\n",
+                    "taken",
+                ),
+                (
+                    "fn.crossing.literal",
+                    "fn f(code: fn() -> i32 + Send) -> i32:\n    wire(code)\n",
+                    not_literal("crossing argument that is no closure"),
+                ),
+                (
+                    "fn.crossing.literal",
+                    "fn f(code: fn() -> i32) -> i32:\n    wire(code)\n",
+                    not_literal("crossing argument that is no closure"),
+                ),
+            ],
+        )
+
+    it("calls a crossing parameter once, and uses it no other way"):
+        stored := not_literal("another use of a crossing parameter")
+        all_say(
+            [
+                (
+                    "fn.crossing.once",
+                    "fn f(code: fn() -> i32 + Send) -> i32:\n    code()\n",
+                    "taken",
+                ),
+                (
+                    "fn.crossing.once",
+                    "fn f(code: fn() -> i32 + Wire) -> i32:\n    a := code()\n    a + code()\n",
+                    "use-of-moved-value: use of a moved value",
+                ),
+                (
+                    "fn.crossing.once",
+                    "fn f(code: fn() -> i32 + Send, c: bool) -> i32:\n    if c: code() else: code() + 1\n",
+                    "taken",
+                ),
+                (
+                    "fn.crossing.once",
+                    "fn f(code: fn() -> void + Send, c: bool) -> void:\n    while c:\n        code()\n",
+                    "use-of-moved-value: use of a moved value",
+                ),
+                (
+                    "fn.crossing.once",
+                    "fn f(code: fn() -> i32 + Wire) -> i32:\n    a := code()\n    a + wire(code)\n",
+                    "use-of-moved-value: use of a moved value",
+                ),
+                (
+                    "fn.crossing.parameter.uses",
+                    "fn f(code: fn() -> i32 + Wire) -> i32:\n    kept := code\n    kept()\n",
+                    stored,
+                ),
+                (
+                    "fn.crossing.parameter.uses",
+                    "fn f(code: fn() -> i32 + Send) -> fn() -> i32:\n    code\n",
+                    stored,
+                ),
+                (
+                    "fn.crossing.parameter.uses",
+                    "fn f(code: fn() -> i32 + Send) -> i32:\n    plain(code)\n",
+                    stored,
+                ),
+                (
+                    "fn.crossing.parameter.uses",
+                    "fn f(code: fn() -> i32 + Send) -> i32:\n    plain(fn() -> i32: code())\n",
+                    not_literal("capture of a crossing parameter"),
+                ),
+            ],
+        )
+
+    it("owes each capture's marker, and moves what does not copy"):
+        all_say(
+            [
+                (
+                    "fn.crossing.mode.move",
+                    "fn f[T < Send & Wire & 'static](p: Image[T]) -> i32:\n    n := send(fn() -> i32: p.width)\n    n + p.width\n",
+                    "use-of-moved-value: use of a moved value",
+                ),
+                (
+                    "fn.crossing.mode.move",
+                    "fn f[T < Send & Wire & 'static](p: Image[T]) -> i32:\n    n := wire(fn() -> i32: p.width)\n    n + p.width\n",
+                    "use-of-moved-value: use of a moved value",
+                ),
+                (
+                    "fn.crossing.mode.copy",
+                    "fn f(n: i32) -> i32:\n    a := wire(fn() -> i32: n)\n    a + n\n",
+                    "taken",
+                ),
+                (
+                    "fn.crossing.move-out",
+                    "fn f[T < Send & Wire & 'static](p: Image[T]) -> Image[T]:\n    send(fn() -> Image[T]: p)\n",
+                    "taken",
+                ),
+                (
+                    "fn.crossing.move-out",
+                    "fn f[T < Send & Wire & 'static](p: Image[T]) -> Image[T]:\n    wire(fn() -> Image[T]: p)\n",
+                    "taken",
+                ),
+                (
+                    "fn.crossing.move-out",
+                    "fn f[T < Send & Wire & 'static](p: Image[T]) -> (Image[T], Image[T]):\n    send(fn() -> (Image[T], Image[T]): (p, p))\n",
+                    "use-of-moved-value: use of a moved value",
+                ),
+            ],
+        )
+
+    it("refuses a capture without the marker, or a changed one"):
+        for (rule, source) in [
+            ("fn.crossing.captures", "fn f(n: *mut i32) -> i32:\n    wire(fn() -> i32: *n)\n"),
+            ("fn.crossing.captures", "fn f(n: *mut i32) -> i32:\n    send(fn() -> i32: *n)\n"),
+            (
+                "fn.crossing.fn-value",
+                "fn f(n: i32) -> i32:\n    g := fn() -> i32: n\n    send(fn() -> i32: g())\n",
+            ),
+            ("fn.crossing.mode.lend", "fn f(n: &i32) -> i32:\n    wire(fn() -> i32: *n)\n"),
+            (
+                "fn.crossing.no-write",
+                "fn f() -> i32:\n    let n = +0\n    send(fn() -> void: n += 1)\n    n\n",
+            ),
+            (
+                "fn.crossing.no-write",
+                "fn f[T < Send & Wire & 'static](q: Image[T]) -> i32:\n    let mut p = q\n    send(fn() -> void: p.width = 2)\n    1\n",
+            ),
+            (
+                "fn.crossing.parameter.marker",
+                "trait Odd\n\nfn f(code: fn() -> i32 + Odd) -> i32:\n    code()\n",
+            ),
+        ]:
+            text := check_f(source)
+            assert(!text.starts_with("reencode"), reason="$rule: $source")
+
+    it("lends a captured reference for the lifetime its bound names"):
+        head := "fn total['s](players: &'s Image[i32], code: fn() -> i32 + Send & 's) -> i32:\n    code()\n\nstruct Scope['s]:\n    first: &'s i32\n\nimpl['s] Scope['s]:\n    fn spawn(&mut self, code: fn() -> i32 + Send & 's) -> void:\n        _ := code()\n\n"
+        all_say(
+            [
+                (
+                    "ref.frozen.definition",
+                    "${head}fn f(p: Image[i32]) -> i32:\n    at := &p.width\n    total(&p, fn() -> i32: *at)\n",
+                    "taken",
+                ),
+                (
+                    "ref.frozen.lifetime",
+                    "${head}fn f(q: Image[i32]) -> i32:\n    let mut p = q\n    let mut s = Scope { first: &q.width }\n    at := &p.width\n    s.spawn(fn() -> i32: *at)\n    p.width = 9\n    p.width\n",
+                    "taken",
+                ),
+                (
+                    "ref.frozen.write",
+                    "${head}fn f(q: Image[i32]) -> i32:\n    let mut p = q\n    let mut s = Scope { first: &q.width }\n    at := &p.width\n    s.spawn(fn() -> i32: *at)\n    p.width = 9\n    s.spawn(fn() -> i32: 0)\n    p.width\n",
+                    "conflicting-access: conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.frozen.no-lifetime",
+                    "fn f(p: Image[i32]) -> i32:\n    at := &p.width\n    send(fn() -> i32: *at)\n",
+                    "local-reference-escapes: capture of a local reference",
+                ),
+            ],
+        )
+
+    it("lifts a `Wire` literal to a function of its captures"):
+        text := check_f("fn f(n: i32) -> i32:\n    wire(fn() -> i32: n + 1)\n")
+        assert(text.contains("std/remote/crossing_number"), reason=text)
+        assert(text.contains("std/remote/crossing_frame"), reason=text)
+        kept := check_f("fn f(n: i32) -> i32:\n    send(fn() -> i32: n + 1)\n")
+        assert(!kept.contains("std/remote/"), reason=kept)
+
+    it("makes each capture that may hold a counted buffer unique for `Send`"):
+        uniques := fn(params: string, code: string) -> usize:
+            text := check_f(
+                "fn f[T < Send & 'static]($params) -> i32:\n    send(fn() -> i32: $code)\n",
+            )
+            text.split("std/rt/unique").count() - 1
+        assert_equal(uniques("n: i32", "n"), 0)
+        assert_equal(uniques("p: Image[T]", "p.width"), 1)
+        assert_equal(uniques("p: Image[T], q: Image[T], n: i32", "p.width + q.width + n"), 2)
+
+    it("leaves a closure that reaches its own package"):
+        says := "crossing closure that reaches its own package"
+        all_say(
+            [
+                (
+                    "fn.crossing.global",
+                    "let count = +0\n\nfn f() -> i32:\n    send(fn() -> i32: count)\n",
+                    says,
+                ),
+                (
+                    "fn.crossing.global",
+                    "fn g() -> i32:\n    1\n\nfn f() -> i32:\n    wire(fn() -> i32: g())\n",
+                    says,
+                ),
+                (
+                    "fn.crossing.global",
+                    "fn g() -> i32:\n    1\n\nfn f() -> i32:\n    send(fn() -> i32: (fn() -> i32: g())())\n",
+                    says,
+                ),
+            ],
+        )

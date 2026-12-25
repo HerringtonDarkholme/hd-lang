@@ -17,8 +17,9 @@ use pkg.resolve.item.FnSig
 use pkg.tir.body.{Callee, Providers}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{MEMBER, NONE}
-use pkg.types.pool.{EMPTY_ROW, NEVER}
-use pkg.types.unify.GENERAL
+use pkg.types.pool.{CHAR, EMPTY_ROW, NEVER, is_unsigned}
+use pkg.types.solver.variables
+use pkg.types.unify.{GENERAL, SIGNED_INT_LIT}
 
 ## Proves `goal` and takes what it teaches.
 pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
@@ -28,6 +29,77 @@ pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
                 return .Err("goal with no one proof")
             .Ok(p)
         _ => .Err("goal with no one proof")
+
+## Takes the types of the one implementation that alone can satisfy `goal`
+## (`Ck::single_impl_fixes`, `types.literal.local.obligation.one-impl`): an
+## open literal class, or the unknown parts of a known type, take the types
+## its head gives them, as rustc confirms a lone candidate. Nothing is decided
+## while several heads fit. No bound of the body can satisfy the goal another
+## way: one is of a parameter or a projection, which neither a number nor a
+## declared type may be. Whether a type was solved.
+##
+## Cost: a trial for each head that may fit, up to the second that does.
+pub fn one_impl(ck: &mut Ck, goal: TraitRef) -> bool:
+    if ck.m.local_traits:
+        return false
+    self_ty := ck.infer.resolve(&mut ck.names.pool, goal.self_ty)
+    given := ck.names.pool.list_items(goal.args)
+    args := [for a in given => ck.infer.resolve(&mut ck.names.pool, a)]
+    match ck.names.pool.get(self_ty):
+        .Infer(_) => pass
+        .Adt(_, _) => pass
+        _ => return false
+    if ck.names.pool.has_assoc(self_ty) || args.iter().any(fn(a): ck.names.pool.has_assoc(*(*a))):
+        return false
+    literals := [for t in open_parts(ck, &[self_ty, args.clone()...]) if ck.class(
+        t,
+    ) != GENERAL => t]
+    if literals.is_empty() && !ck.names.pool.has_infer(self_ty):
+        return false
+    if ck.is_open(self_ty) && ck.class(self_ty) == GENERAL:
+        return false
+    ck.assume()
+    asked := TraitRef { trait_: goal.trait_, self_ty, args: ck.names.pool.list(&args) }
+    let .Some(heads) = ck.m.bounds.heads(asked) else:
+        return false
+    signed := [for t in &literals if ck.class(*t) == SIGNED_INT_LIT => *t]
+    let fit: List[(u32, u32)]? = .None
+    for h in &heads:
+        items := ck.names.pool.list_items(h.args)
+        if items.len() != args.len():
+            continue
+        vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        let mut pairs = [(ck.names.pool.subst_owner(h.self_ty, h.def, &vars), self_ty)]
+        for k in 0..items.len():
+            pairs.push((ck.names.pool.subst_owner(items[k], h.def, &vars), args[k]))
+        if pairs.iter().any(fn(p): ck.names.pool.has_assoc(p._0)):
+            return false
+        mark := ck.infer.snapshot()
+        fits := meet_all(ck, &pairs) && !signed.iter().any(fn(t): takes_unsigned(ck, *(*t)))
+        ck.infer.rollback(mark)
+        if fits:
+            if fit.is_some():
+                return false
+            fit = .Some(pairs)
+    let .Some(pairs) = fit else:
+        return false
+    _ := meet_all(ck, &pairs)
+    true
+
+fn meet_all(ck: &mut Ck, pairs: &List[(u32, u32)]) -> bool:
+    for (a, b) in pairs:
+        if ck.infer.unify(&mut ck.names.pool, a, b).is_some():
+            return false
+    true
+
+## The types that are open in the solved `parts`, each once.
+pub fn open_parts(ck: &mut Ck, parts: &List[u32]) -> List[u32]:
+    [for v in variables(&ck.names.pool, parts) => ck.names.pool.intern_ty(&.Infer(v))]
+
+# A signed literal takes no unsigned type from a bound.
+fn takes_unsigned(ck: &Ck, t: u32) -> bool:
+    at := ck.shallow(t)
+    at < u32(CHAR) && is_unsigned(u8(at))
 
 # The choice of a call whose goal waits (`PENDING_CHOICE`).
 let PENDING: u32 = 0xFFFF_FFFE
@@ -218,7 +290,7 @@ pub fn trait_call(
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_after, functions}
+    use pkg.check.alone.{checked_after, functions, work_of}
     use pkg.check.report.REFUSED
     use pkg.tir.verify.verify_checked
 
@@ -248,3 +320,36 @@ tests:
         ]:
             assert_equal(verdict(source), REFUSED, reason=source)
             assert_equal(verdict(source), "refused", reason=source)
+
+    # A bound with one implementation, and a function whose argument it types.
+    fn one(impls: string, body: string) -> string:
+        head := "pub trait Like[T]:\n    fn like(&self) -> T\n\npub struct Box[T]:\n    value: T\n\n"
+        generic := "fn generic[L < Like[i32]](x: L) -> void:\n    pass\n\n"
+        "$head$impls\n${generic}fn f() -> void:\n    $body\n"
+
+    it("types an open number by the one implementation that a bound may have"):
+        of_box := "impl[T < Copy] Like[T] for Box[T]:\n    fn like(&self) -> T: self.value\n"
+        of_i64 := "impl Like[i32] for i64:\n    fn like(&self) -> i32: 1\n"
+        of_u8 := "impl Like[i32] for u8:\n    fn like(&self) -> i32: 1\n"
+        for (impls, body, says) in [
+            # `types.literal.local.obligation.one-impl`
+            (of_box, "generic(Box { value: 1 })", "taken"),
+            (of_i64, "generic(5000000000)", "taken"),
+            (of_i64, "x := 5000000000\n    generic(x)", "taken"),
+            # The class meets a type of its own.
+            (of_i64, "x := 1\n    let y: i32 = x\n    generic(x)", REFUSED),
+            # A signed literal takes no unsigned type.
+            (of_u8, "generic(1)", "taken"),
+            (of_u8, "generic(-1)", REFUSED),
+            ("$of_u8\n$of_i64", "generic(-1)", "taken"),
+            # Two fit, so the number has its default type.
+            ("$of_u8\n$of_i64", "generic(1)", REFUSED),
+        ]:
+            assert_equal(verdict(one(impls, body)), says, reason="$impls$body")
+
+    it("asks a waiting bound again only when another decided a part of it"):
+        source := fn(n: usize) -> string:
+            lines := [for k in 0..n => "    x$k := 1\n    generic(x$k)\n"].join("")
+            one("impl Like[i32] for i64:\n    fn like(&self) -> i32: 1\n", "pass\n$lines")
+        few := work_of(source(20))
+        assert(work_of(source(40)) <= 2 * few + 100)

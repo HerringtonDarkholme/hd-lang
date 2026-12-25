@@ -11,15 +11,17 @@
 use pkg.check.normal.rigid
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT, UNCLEAR}
 use pkg.check.bounds.{CHOICE_BOUND, CHOICE_TRAIT_VALUE}
+use pkg.check.consts.solvable
 use pkg.check.closures.captures_nothing_lent
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.lends.Lent
 use pkg.check.needs.{row_at, unavailable}
 use pkg.check.unknown.item_as_value
+use pkg.check.report.{erring, REPORTED, error_value, report, shown, spoiled}
+use pkg.check.results.result_of
 use pkg.resolve.item.{FnSig, is_template}
 use pkg.check.misuse.no_method
-use pkg.check.report.{REPORTED, error_value, report, shown, spoiled}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.STATIC_LIFETIME
 use pkg.syntax.kind.{CALL_EXPR, FIELD_EXPR, NAME_EXPR, PATH_EXPR, TYPE_ARGS_EXPR}
@@ -27,7 +29,7 @@ use pkg.tir.body.{Callee, L_ASSIGNED, L_CAPTURED, L_PARAM, L_READ, READ_USE, wor
 use pkg.tir.tag.{AWAIT, ITEM_REF, NEW_STRUCT}
 use pkg.types.intern.NONE
 use pkg.types.unify.GENERAL
-use pkg.types.pool.{FIXED, NO_DEPS, REST, TUPLE}
+use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, REST, TUPLE}
 
 ## A trait's member whose `Self` the arguments still solve.
 pub let CHOICE_OPEN: u32 = NONE
@@ -247,16 +249,15 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
     ck.assume()
     bounded := match ck.names.pool.get(t):
         .Param(_, _) => true
+        .Opaque(_, _, _, _, _) => true
         .Assoc(_, _, _, _) => rigid(&ck.names.pool, t)
         _ => false
-    match bounded:
-        true =>
-            # The call names the trait, so another bound of `t` may declare
-            # the same method.
-            let .Some(clause) = ck.m.bounds.clause_of(t, c.owner) else:
-                return .Err("method of a parameter no bound declares")
-            return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: word(clause) }))
-        _ => pass
+    if bounded:
+        # The call names the trait, so another bound of `t` may declare the
+        # same method.
+        let .Some(clause) = ck.m.bounds.clause_of(t, c.owner) else:
+            return .Err("method of a parameter no bound declares")
+        return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: word(clause) }))
     let .Some((choice, value)) = ck.m.bounds.choice(t, c.owner) else:
         return .Err("method of an unproved trait")
     .Ok(.Some(Through { self_ty: t, choice, value }))
@@ -295,15 +296,10 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         return .Err("value of a function with a crossing parameter or a condition")
     if declared.lifetimes.contains(&STATIC_LIFETIME):
         return .Err("value of a function with a static lifetime")
-    if ck.m.open_methods.contains(&c.def):
-        return .Err("value of a method with an omitted result")
-    let ret = declared.ret
-    if ck.m.open_results.contains(&c.def):
-        match ck.m.results.get(&c.def):
-            .Some(t) => ret = *t
-            .None => return .Err("value of a function whose result is not known yet")
+    ret := result_of(ck, c.def, declared.ret)?
     sig := FnSig { ...declared.clone(), ret }
     owed := ck.owed.len()
+    solvable(ck, &sig, c.def, c.written.len())?
     vars := ck.fresh_vars(&sig.generics, c.def, &c.written)?
     ck.owed_by_call(owed)
     if c.owner != NONE:
@@ -314,7 +310,9 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     for k in skip..sig.params.len():
         params.push(ck.instance(c, sig.params[k]._1, &vars))
     result := ck.instance(c, ret, &vars)
-    let .Some(row) = row_at(ck, c, &vars, sig.row) else:
+    # A refused body has no type that needs the row.
+    let unread: u32? = if erring(ck): .Some(EMPTY_ROW) else: .None
+    let .Some(row) = row_at(ck, c, &vars, sig.row).or(unread) else:
         return .Err("value of a function whose row is not known yet")
     deps := if ck.names.pool.ref_slots(ret) == 0:
         NO_DEPS
@@ -330,6 +328,19 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     list := ck.names.pool.list(&params)
     ty := ck.names.pool.intern_ty(&.Fn(list, result, row, sig.suspends, inputs, deps))
     .Ok(MemberFn { ty, params, result, suspends: sig.suspends, vars, receiver: sig.receiver })
+
+## The type of the function `def` over its own parameters, as a value of it
+## has it (`Ck::own_fn_ty`).
+pub fn own_fn_type(ck: &mut Ck, def: u32) -> Result[u32, Declined]:
+    let .Some(item) = ck.m.u.item(def) else:
+        return .Err("callee")
+    gs := item.own_generics()
+    let mut written: List[u32] = []
+    for k in 0..gs.len():
+        if gs[k].row || gs[k].lifetime:
+            return .Err("function value with a row or lifetime parameter")
+        written.push(ck.names.pool.intern_ty(&.Param(def, u16(k))))
+    .Ok(member_fn(ck, &Member { def, written }, 0)?.ty)
 
 # Solves what the expected function type determines (`Ck::fit_expected`).
 fn fit_expected(ck: &mut Ck, ft: u32, want: u32?) -> void:

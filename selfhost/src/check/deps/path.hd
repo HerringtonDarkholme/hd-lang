@@ -11,9 +11,35 @@ use pkg.resolve.item.FnSig
 use pkg.resolve.state.Unit
 use pkg.tir.body.{PROJ_DEREF, PROJ_FIELD, word}
 
-## A field that a path names: the struct that declares it, and whether other
-## modules see it.
-pub type Named = (u32, bool)
+## A field that a path names: the struct that declares it, whether other
+## modules see it, its name and the struct's type.
+pub struct Named:
+    pub def: u32
+    pub open: bool
+    pub name: u32
+    pub of: u32
+
+## Why a path has no such step.
+pub enum Broken:
+    ## The type, a local reference, which no path goes through yet.
+    Through(t: u32)
+    ## The type has no field of the name.
+    Unknown(t: u32, name: u32)
+    ## The slot of the result is inside another reference.
+    Inner
+
+impl Broken:
+    pub fn code(&self) -> string:
+        match self:
+            .Unknown(_, _) => "unknown-field"
+            _ => "references-not-yet-checked"
+
+    ## Why a body with the path is not checked.
+    pub fn why(&self) -> string:
+        match self:
+            .Unknown(_, _) => "unknown-field: step of a result path"
+            .Through(_) => "references-not-yet-checked: result path through a local reference"
+            .Inner => "references-not-yet-checked: result path on an inner reference"
 
 # The index of the tuple element that `name` writes, as `_1`.
 fn element(name: string) -> usize?:
@@ -31,8 +57,7 @@ pub fn steps(
     t0: u32,
     fields: &List[u32],
     seen: &mut List[Named],
-) -> Result[List[u32], string]:
-    unknown := "unknown-field: step of a result path"
+) -> Result[List[u32], Broken]:
     let mut out: List[u32] = []
     let t = referent(&u.names.pool, t0)
     for name in fields:
@@ -40,9 +65,10 @@ pub fn steps(
             let .Ref(inner, _, counted) = u.names.pool.get(t) else:
                 break
             if !counted:
-                return .Err("references-not-yet-checked: result path through a local reference")
+                return .Err(.Through(t))
             out.push(PROJ_DEREF)
             t = inner
+        unknown := Broken.Unknown(t, *name)
         match u.names.pool.get(t):
             .Adt(.Product(false), args) =>
                 let .Some(k) = element(u.names.text(*name)) else:
@@ -58,7 +84,8 @@ pub fn steps(
                     return .Err(unknown)
                 let .Some(k) = declared.position(fn(f): f.name == *name) else:
                     return .Err(unknown)
-                seen.push((def, declared[k].public || declared[k].embedded))
+                open := declared[k].public || declared[k].embedded
+                seen.push(Named { def, open, name: *name, of: t })
                 out.push(PROJ_FIELD | u32(k))
                 types := u.names.pool.list_items(args)
                 t = u.names.pool.subst_owner(declared[k].ty, def, &types)
@@ -125,7 +152,7 @@ pub fn own_paths(
     sig: &FnSig,
     ids: &mut List[List[u32]],
     seen: &mut List[Named],
-) -> Result[List[OwnPath], string]:
+) -> Result[List[OwnPath], Broken]:
     let mut out: List[OwnPath] = []
     tops := ls.of(sig.ret).tops.clone()
     slots := path_slots(ls, sig.ret, &sig.paths)
@@ -134,7 +161,7 @@ pub fn own_paths(
         let mut path: List[u32] = [PROJ_DEREF]
         path.extend(steps(ls.u, sig.params[usize(p)]._1, &sig.paths[k].fields, seen)?)
         if !tops.contains(&slot):
-            return .Err("references-not-yet-checked: result path on an inner reference")
+            return .Err(.Inner)
         for x in 0..ids.len():
             if !ids[x].is_empty() && (tops.len() != ids.len() || tops[x] == slot):
                 ids[x].push(PATH + word(k))

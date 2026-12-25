@@ -1,0 +1,245 @@
+## The rules of one callable's signature that its types alone decide: the
+## result of an `@auto_closing` function, the methods of a remote trait (R1
+## and R2, `module.remote.r1.*`, `module.remote.r2.result`), and the marker of
+## a crossing parameter (`fn.crossing.parameter.marker`).
+##
+## [`result_paths`] checks the fields that a result's paths name
+## (`ref.result.path.fields`), a rule of the body in Rust hd.
+##
+## [`row_patterns`] checks that a call can solve the rows of the parameters.
+##
+## Cost: a goal for an `@auto_closing` result and for each type of a remote
+## method, and one read of each crossing parameter's marker.
+use pkg.check.conform.{is_remote, remote_result}
+use pkg.check.deps.layout.layouts
+use pkg.check.deps.path.{Named, steps}
+use pkg.check.deps.sig.path_slots
+use pkg.check.header.Heads
+use pkg.check.needs.ambiguous_patterns
+use pkg.check.written.fails
+use pkg.resolve.item.{FnSig, Item, ItemData}
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{PARAMETER, PARAMETER_LIST, REF_TYPE}
+use pkg.syntax.token.{AMP, DOT, KW_MUT}
+use pkg.types.intern.NONE
+use pkg.types.pool.EMPTY_LIST
+
+## Checks the signature of the item `it`, when it is a callable.
+pub fn check_signature(h: &mut Heads, it: &Item) -> void:
+    let .Some(sig) = it.sig() else:
+        return
+    result := u32(sig.params.len() + 1)
+    match &it.data:
+        .Fn(_, attrs) if attrs.auto_closing =>
+            bound := bare(h, h.names.known.auto_closing)
+            if fails(h, sig.ret, bound, result):
+                message := "an `@auto_closing` function must return an AutoClosing value, but ${h.show(sig.ret)} does not implement AutoClosing"
+                h.report(result, "unsatisfied-trait-bound", message)
+        .Method(owner, _, _, _) if h.u.item(owner).is_some_and(fn(o: *Item): o.is_trait()) =>
+            match is_remote(h.u, owner):
+                .Some(true) => remote_method(h, sig)
+                .Some(false) => pass
+                .None => h.leave("invalid-remote-method: a supertrait that cannot be read")
+        _ => pass
+    markers(h, sig)
+
+fn bare(h: &mut Heads, trait_: u32) -> u32:
+    h.names.pool.intern_ty(&.TraitValue(trait_, EMPTY_LIST, []))
+
+# A crossing parameter's bound names a trait that extends `Marker`.
+fn markers(h: &mut Heads, sig: &FnSig) -> void:
+    marker := h.names.known.marker
+    for c in &sig.crossing:
+        if c.marker == NONE:
+            continue
+        let supers = match h.u.item(c.marker):
+            .Some(item) =>
+                match &item.data:
+                    .Trait(data) => data.supers.clone()
+                    _ => []
+            .None => []
+        let extends = false
+        for s in &supers:
+            if h.names.pool.trait_value(*s).is_some_and(fn(v): v._0 == marker):
+                extends = true
+        if !extends:
+            h.report(
+                u32(c.param) + 1,
+                "invalid-marker-trait",
+                "a crossing parameter's bound names a marker, a trait that extends `Marker`, such as `Send` or `Wire`",
+            )
+
+# The first rule that a method of a remote trait breaks: it suspends, has no
+# parameter of its own and no row, gives `Result[V, E | CrossError]`, and its
+# parameters, `V` and `E` are `Wire`.
+fn remote_method(h: &mut Heads, sig: &FnSig) -> void:
+    match broken(h, sig):
+        .Some(why) => h.report(0, "invalid-remote-method", "a remote trait's method $why (R1, R2)")
+        .None => pass
+
+fn broken(h: &mut Heads, sig: &FnSig) -> string?:
+    if !sig.suspends:
+        return .Some("is not a bang method")
+    if !sig.generics.is_empty():
+        return .Some("declares a generic parameter")
+    row := h.names.pool.row_data(sig.row)
+    if !row.keys.is_empty() || !row.params.is_empty():
+        return .Some("has a requirement row")
+    let .Some((value, error)) = remote_result(h.u, sig.ret) else:
+        return .Some("does not return `Result[V, E | CrossError]`")
+    let mut parts: List[u32] = []
+    for k in 0..sig.params.len():
+        if k != 0 || !sig.receiver:
+            parts.push(sig.params[k]._1)
+    parts.push(value)
+    parts.push(error)
+    wire := bare(h, h.names.known.wire)
+    for t in &parts:
+        if fails(h, *t, wire, 0):
+            return .Some("takes or returns `${h.show(*t)}`, which is not Wire")
+    .None
+
+## Checks the row patterns in the parameters of the callable at `node`, whose
+## signature is `sig` (`req.row.least.ambiguous`). The error is on the
+## parameter (`req.row.least.ambiguous.reported`).
+pub fn row_patterns(h: &mut Heads, src: &Src, node: usize, sig: &FnSig) -> void:
+    found := ambiguous_patterns(&h.names.pool, sig, true)
+    # Rust hd reads no part of a type, so it rejects a pattern that such a
+    # part fixes.
+    if ambiguous_patterns(&h.names.pool, sig, false).any(fn(k): !found.contains(k)):
+        h.leave("ambiguous-row-pattern: a parameter fixed inside another's type")
+    let .Some(list) = src.child(node, PARAMETER_LIST) else:
+        return
+    params := src.children_of(list, PARAMETER)
+    for k in found:
+        why := "this row pattern lists two row parameters that no other parameter fixes"
+        h.report_at(src.span(params.get(k).unwrap_or(node)), "ambiguous-row-pattern", why)
+
+## Checks the paths `&'p.f T` of the result of the function `node`, whose
+## signature is `sig`: each step a field that this module sees, and that every
+## module sees when the function is `public`. A path is on an outer reference
+## of the result. Cost: the function's header nodes, and its paths' steps.
+pub fn result_paths(h: &mut Heads, src: &Src, node: usize, sig: &FnSig, public: bool) -> void:
+    if sig.paths.is_empty():
+        return
+    let mut ls = layouts(h.u, h.names.known.suspend)
+    tops := ls.of(sig.ret).tops.clone()
+    slots := path_slots(&mut ls, sig.ret, &sig.paths)
+    # Each `&` of the header that writes a path, by the path.
+    let mut written: Map[string, usize] = {}
+    for n in node..src.end(node):
+        if src.kind(n) == REF_TYPE && src.direct_token(n, DOT).is_some():
+            let mut text = ""
+            for t in src.direct_tokens(n):
+                if src.tkind(t) != .Some(AMP) && src.tkind(t) != .Some(KW_MUT):
+                    text += src.text(t)
+            _ := written.get_or_insert(text, n)
+    module := h.names.module_of(h.item.def)
+    for k in 0..slots.len():
+        let (slot, p) = slots[k]
+        let .Some((name, t)) = sig.params.get(usize(p)) else:
+            continue
+        fields := &sig.paths[k].fields
+        let mut parts = [h.names.text(name)]
+        parts.extend([for f in fields => h.names.text(*f)])
+        path := parts.join(".")
+        let .Some(at) = written.get(&"'$path").copied() else:
+            continue
+        let mut seen: List[Named] = []
+        found := steps(h.u, t, fields, &mut seen)
+        # The first step that is wrong.
+        let error: (string, string)? = .None
+        for s in &seen:
+            if error.is_some() || s.open:
+                continue
+            what := "the field `${h.names.text(s.name)}` of `${h.show(s.of)}` is private"
+            if h.names.module_of(s.def) != module:
+                error = .Some(("private-member", "$what to its module"))
+            else if public:
+                error = .Some(("private-type-leak", "$what, so a public signature cannot name it"))
+        match found:
+            .Err(e) if error.is_none() =>
+                message := match &e:
+                    .Through(of) =>
+                        "a field path through the reference `${h.show(of)}` is not checked yet"
+                    .Unknown(of, f) => "`${h.show(of)}` has no field `${h.names.text(f)}`"
+                    .Inner => ""
+                error = .Some((e.code(), message))
+            .Ok(_) if error.is_none() && !tops.contains(&slot) =>
+                error = .Some(
+                    (
+                        "references-not-yet-checked",
+                        "a field path is checked only on an outer reference of the result so far",
+                    ),
+                )
+            _ => pass
+        match error:
+            .Some((code, message)) => h.report_at(src.span(at), code, message)
+            .None => pass
+
+tests:
+    use pkg.check.alone.judge_declarations as judge
+
+    it("a result path names fields that its readers see (ref.result.path.fields)"):
+        head := "pub struct User:\n    pub name: string\n    age: i32\n\npub struct Pair[T]:\n    pub a: T\n\n"
+        for (signature, want) in [
+            ("fn f(u: &User) -> &'u.name string: &u.name", ""),
+            ("fn f(u: &User) -> &'u.age i32: &u.age", ""),
+            (
+                "pub fn f(u: &User) -> &'u.age i32: &u.age",
+                "private-type-leak 8 the field `age` of `User` is private, so a public signature cannot name it",
+            ),
+            (
+                "fn f(u: &User) -> &'u.nick i32: &u.age",
+                "unknown-field 8 `User` has no field `nick`",
+            ),
+            ("fn f(u: &(User, i32)) -> &'u._0.age i32: &u._0.age", ""),
+            (
+                "fn f(u: &(User, i32)) -> &'u._2 i32: &u._1",
+                "unknown-field 8 `(User, i32)` has no field `_2`",
+            ),
+            ("fn f(p: &Pair[*User]) -> &'p.a.age i32: &p.a.age", ""),
+            (
+                "fn f(p: &Pair[&User]) -> &'p.a.age i32: &p.a.age",
+                "references-not-yet-checked 8 a field path through the reference `&User` is not checked yet",
+            ),
+        ]:
+            judge([("$head$signature\n", if want == "": [] else: [want])])
+
+    it("a row pattern lists one row parameter that no other fixes (req.row.least.ambiguous)"):
+        head := "trait Db\n\nstruct Of[$ R]:\n    f: fn() -> void \$ R\n\nstruct S:\n    a: i32\n\n"
+        code := "ambiguous-row-pattern"
+        why := "this row pattern lists two row parameters that no other parameter fixes"
+        two := "f: fn() -> void \$ A + B"
+        judge(
+            [for (item, line, rest) in [
+                ("fn f[\$ A, \$ B]($two) -> void: pass", 9, ""),
+                ("fn f[\$ A](f: fn() -> void \$ A + Db) -> void: pass", 0, ""),
+                # `req.row.least.ambiguous.reported`: the parameter itself.
+                ("fn f[\$ A, \$ B](\n    n: i32,\n    $two,\n) -> void: pass", 11, ""),
+                # Another parameter fixes one (`req.row.least.fixed`), before
+                # it or after it, or through a third.
+                ("fn f[\$ A, \$ B](a: fn() -> void \$ A, $two) -> void: pass", 0, ""),
+                ("fn f[\$ A, \$ B]($two, b: fn() -> void \$ B) -> void: pass", 0, ""),
+                (
+                    "fn f[\$ A, \$ B, \$ C]($two, g: fn() -> void \$ B + C, h: fn() -> void \$ C) -> void: pass",
+                    0,
+                    "",
+                ),
+                # The pattern of a part of a parameter's type.
+                ("fn f[\$ A, \$ B](f: (i32, fn() -> void \$ A + B)) -> void: pass", 9, ""),
+                ("fn f[\$ A, \$ B](f: Of[\$ A + B]) -> void: pass", 9, ""),
+                # One that such a part fixes is rejected by Rust hd alone.
+                (
+                    "fn f[\$ A, \$ B](a: Of[\$ A], $two) -> void: pass",
+                    0,
+                    "left $code: a parameter fixed inside another's type",
+                ),
+                # A method, and one without a body.
+                ("impl S:\n    fn f[\$ A, \$ B](&self, $two) -> void: pass", 10, ""),
+                ("trait T:\n    fn f[\$ A, \$ B](&self, $two) -> void", 10, ""),
+            ] => (
+                "$head$item\n",
+                if line != 0: ["$code $line $why"] else if rest != "": [rest] else: []
+            )]
+        )

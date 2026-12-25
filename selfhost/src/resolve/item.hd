@@ -244,6 +244,13 @@ impl Item:
             .Trait(_) => true
             _ => false
 
+    ## A callable's signature.
+    pub fn sig(&self) -> (&FnSig)?:
+        match &self.data:
+            .Fn(sig, _) => .Some(sig)
+            .Method(_, sig, _, _) => .Some(sig)
+            _ => .None
+
     ## The generic parameters the item's own path owns: a callable's are
     ## its signature's (`param_names`).
     pub fn own_generics(&self) -> &List[Generic]:

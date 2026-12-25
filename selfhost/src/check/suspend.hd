@@ -10,9 +10,10 @@
 ##
 ## Cost: each form adds a constant number of instructions an argument.
 use std.collections.Set
+use pkg.check.default.DEFAULT
+use pkg.check.report.{report, error_value, settled_type, shown, spoiled}
 use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.check.report.{error_value, report, settled_type, shown, spoiled}
 use pkg.syntax.kind.{
     CALL_EXPR,
     SPREAD_EXPR,

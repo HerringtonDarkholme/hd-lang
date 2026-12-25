@@ -30,6 +30,7 @@ use pkg.resolve.item.{
     TUPLE_TEMPLATE,
     UNION_TEMPLATE,
     WRITTEN,
+    record_params,
 }
 use pkg.resolve.lower.{
     all_zero,
@@ -905,7 +906,9 @@ pub fn derived(
             self_ty := declared_at(names, h.def, &params)
             trait_args := l.u.fill_trait_args(tr, EMPTY_LIST, .Some(self_ty))
             name := names.sym(seg)
-            out.push(impl_head_item(def, name, own, tr, trait_args, self_ty, DERIVED, []))
+            made := impl_head_item(def, name, own, tr, trait_args, self_ty, DERIVED, [])
+            record_params(names, &made)
+            out.push(made)
 
 # The parameters of `def` that a type of `members` names.
 fn member_params(names: &Names, def: u32, members: &List[u32]) -> Map[u16, bool]:
