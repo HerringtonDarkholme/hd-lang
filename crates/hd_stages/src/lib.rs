@@ -34,6 +34,8 @@ pub enum Program {
     /// The formatter, an instance per command. No
     /// stage of a build, so `HD_SELFHOST` does not name it.
     Format,
+    /// The linter, an instance per command, as the formatter.
+    Lint,
 }
 
 impl Program {
@@ -47,6 +49,7 @@ impl Program {
             Program::Opt => "opt",
             Program::Emit => "emit",
             Program::Format => "fmt",
+            Program::Lint => "lint",
         }
     }
 }

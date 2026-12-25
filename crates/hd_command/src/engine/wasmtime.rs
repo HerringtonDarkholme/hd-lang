@@ -299,7 +299,8 @@ struct Stages {
     front: Option<stage::front::FrontStage>,
     check: Option<stage::front::FrontStage>,
     opt: Option<stage::front::FrontStage>,
-    format: Option<stage::front::FrontStage>,
+    /// The one program of a tool, when it runs one.
+    tool: Option<(hd_stages::Program, stage::front::FrontStage)>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -341,9 +342,12 @@ impl hd_driver::selfhost::StageRunner for Stages {
         Ok(Box::new(loaded.start_with(settings)?))
     }
 
-    fn format(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-        let Some(loaded) = &self.format else {
-            return Err("the formatter is not loaded".to_owned());
+    fn tool(
+        &self,
+        program: hd_stages::Program,
+    ) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some((_, loaded)) = self.tool.as_ref().filter(|(held, _)| *held == program) else {
+            return Err(format!("the `{}` program is not loaded", program.name()));
         };
         Ok(Box::new(loaded.start()?))
     }
@@ -359,7 +363,7 @@ pub(crate) fn stage_runner(
         front: None,
         check: None,
         opt: None,
-        format: None,
+        tool: None,
     };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
@@ -383,8 +387,9 @@ pub(crate) fn stage_runner(
             hd_stages::Program::Opt => {
                 loaded.opt = Some(stage::front::FrontStage::new("opt", image)?);
             }
-            hd_stages::Program::Format => {
-                loaded.format = Some(stage::front::FrontStage::new("fmt", image)?);
+            hd_stages::Program::Format | hd_stages::Program::Lint => {
+                let tool = stage::front::FrontStage::new(stage.name(), image)?;
+                loaded.tool = Some((*stage, tool));
             }
         }
     }

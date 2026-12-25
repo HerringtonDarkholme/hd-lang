@@ -8,6 +8,7 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Instant;
 
 use hd_cache::{CacheStore, DeferredStore};
@@ -16,6 +17,7 @@ use hd_driver::{Goal, Host, Output};
 
 use hd_project::{ModuleTable, Role, SourceSet, role_of};
 
+use crate::linter::{Linter, Policy, Refused};
 use crate::report::{self, Diag, Summary};
 use crate::{Flag, Flags, HD_FAILURE, Wall, disk, executor, fail, package_of_cwd};
 
@@ -32,7 +34,7 @@ struct Options {
     all: bool,
     /// The members `-p NAME` selects (`cli.workspace.select.anywhere`).
     packages: Vec<String>,
-    lint: Option<hd_lint::Policy>,
+    lint: Option<Arc<Linter>>,
     /// Apply the safe fix-its of this command before reporting what remains.
     fix: bool,
 }
@@ -183,7 +185,7 @@ type Checked = (Vec<Diag>, usize);
 struct Work {
     t: Target,
     tests: bool,
-    lint: Option<hd_lint::Policy>,
+    lint: Option<Arc<Linter>>,
     left_out: Vec<Diag>,
     stored: Option<(hd_driver::ResultKey, hd_base::Hash128)>,
     found: Option<hd_driver::Discovered>,
@@ -193,24 +195,13 @@ fn probe(mut t: Target, o: &Options, store: &dyn CacheStore) -> Result<Work, Che
     if t.program.problems.iter().any(Diag::is_error) {
         return Err((t.program.problems, 0));
     }
-    let lint = match o.lint {
-        None => None,
-        Some(explicit) => match hd_lint::Policy::from_manifest(t.program.lint.as_ref()) {
-            Ok(manifest) => Some(manifest.overlay(explicit)),
-            Err(error) => {
-                t.program.problems.push(
-                    Diag::error(None, &error.message).at("hd.toml", Some(error.line as usize)),
-                );
-                return Err((t.program.problems, 0));
-            }
-        },
-    };
+    let lint = o.lint.clone();
     let (tests, left_out) = scope(&mut t, o);
     // A warm run whose inputs are unchanged replays the report a run over
     // them stored (#1510), before the doc tests' skims or any build. A
     // plain check's build takes the table its key discovered.
     let found = hd_driver::Discovered::default();
-    let stored = stored_report(&t, tests, lint, store, &found);
+    let stored = stored_report(&t, tests, lint.as_deref(), store, &found);
     if let Some(mut shown) =
         stored.and_then(|(key, client)| hd_driver::diagnostics::decode(&key.read(store, client)?))
     {
@@ -244,6 +235,22 @@ fn compile(
         stored,
         found,
     } = work;
+    // The levels, once no stored report answers: an invalid table stores
+    // none, and its text is part of a report's key.
+    let policy = match lint.as_deref().map(|l| l.policy(t.program.lint.as_ref())) {
+        None => None,
+        Some(Ok(policy)) => Some(policy),
+        Some(Err(error)) => {
+            let mut diag = Diag::error(None, &error.message);
+            if error.line.is_some() {
+                diag = diag.at("hd.toml", error.line);
+            }
+            t.program.problems.push(diag);
+            library_ready();
+            return (t.program.problems, 0);
+        }
+    };
+    let lint = lint.as_deref().zip(policy.as_ref());
     // `cli.check.tests.doc`: the doc tests too, but for compile-fail ones.
     let docs: Vec<crate::test_cmd::Doc> = if tests && t.program.as_written.is_none() {
         crate::test_cmd::doc_tests(
@@ -378,7 +385,7 @@ fn merge_role(shown: &mut Vec<Diag>, more: Vec<Diag>) {
 fn stored_report(
     t: &Target,
     tests: bool,
-    lint: Option<hd_lint::Policy>,
+    lint: Option<&Linter>,
     store: &dyn CacheStore,
     found: &hd_driver::Discovered,
 ) -> Option<(hd_driver::ResultKey, hd_base::Hash128)> {
@@ -396,7 +403,7 @@ fn stored_report(
         ..t.program.packages()
     };
     let key = hd_driver::result_key(&host, &t.program.package, &packages, &Goal::Analyze)?;
-    let mut client = hd_base::StableHasher::new("cli-check-report-v3");
+    let mut client = hd_base::StableHasher::new("cli-check-report-v4");
     if tests || lint.is_some() {
         let only = if lint.is_some() {
             None
@@ -416,7 +423,10 @@ fn stored_report(
         }
         None => client.u8(0),
     }
-    client.str(&format!("{lint:?}"));
+    client.u8(u8::from(lint.is_some()));
+    if let Some(linter) = lint {
+        linter.tag(&mut client);
+    }
     client.str(&t.program.entry);
     match crate::manifest_text(&t.program) {
         Some(text) => client.hash(hd_base::hash128(&text)),
@@ -433,7 +443,7 @@ fn check_role(
     sources: &disk::DiskSources,
     goal: &Goal,
     docs: &[crate::test_cmd::Doc],
-    lint: Option<hd_lint::Policy>,
+    lint: Option<(&Linter, &Policy)>,
     discovered: Option<&hd_driver::Discovered>,
 ) -> (Vec<Diag>, Vec<String>) {
     let clock = Wall(Instant::now());
@@ -452,15 +462,15 @@ fn check_role(
     packages.discovered = discovered;
     packages.reuse = reuse;
     packages.check_output = hd_driver::CheckOutput::Diagnostics;
-    packages.doc_scopes = matches!(goal, Goal::Analyze)
-        && lint.is_some_and(|policy| !policy.allows(Code::BrokenDocLink));
+    packages.doc_scopes =
+        matches!(goal, Goal::Analyze) && lint.is_some_and(|(_, policy)| !policy.allows_links);
     packages.check_roots = t.only.as_ref().map(|only| {
         std::iter::once(only.clone())
             .chain(docs.iter().map(|d| d.path.clone()))
             .collect()
     });
     let mut out = hd_driver::build_packages(&host, &t.program.package, &packages, goal);
-    let Some(policy) = lint else {
+    let Some((linter, policy)) = lint else {
         let mut shown = shown(&out, t, docs);
         relocate_docs(&mut shown, docs);
         return (shown, out.counters.modules_checked);
@@ -484,34 +494,36 @@ fn check_role(
                     .is_none_or(|reached| reached.get(file).copied().unwrap_or(false))
         })
         .collect();
-    let source_policy =
-        match hd_lint::SourcePolicy::from_output(&out, &selected) {
-            Ok(policy) => policy,
-            Err(errors) => {
-                let mut shown = shown(&out, t, docs);
-                shown.extend(errors.into_iter().map(|error| {
-                    Diag::error(None, &error.message).at(&error.file, Some(error.line))
-                }));
-                relocate_docs(&mut shown, docs);
-                return (shown, out.counters.modules_checked);
-            }
-        };
     let mut command_findings = Vec::new();
-    if !policy.all_allow() {
+    if !policy.all_allow {
         out = hd_driver::build_packages_with_analysis(
             &host,
             &t.program.package,
             &packages,
             goal,
-            Some(&hd_lint::ANALYZER),
+            Some(linter),
         );
-        if !shown(&out, t, docs).iter().any(Diag::is_error) {
-            let findings = policy.apply_with_source(&out.analysis_diags, &source_policy);
-            out.diags.append(&findings);
-            if matches!(goal, Goal::Analyze) && !policy.allows(Code::BrokenDocLink) {
-                command_findings =
-                    crate::doc_cmd::lint_broken_links(&t.program, &out, policy, reached.as_deref());
+    }
+    if !shown(&out, t, docs).iter().any(Diag::is_error) {
+        // Every lint may be allowed, and the comments are still checked.
+        match linter.select(policy, &out, &selected) {
+            Ok(findings) => {
+                out.diags.append(&findings);
+                if matches!(goal, Goal::Analyze) && !policy.allows_links {
+                    command_findings = crate::doc_cmd::lint_broken_links(
+                        &t.program,
+                        &out,
+                        (linter, policy),
+                        reached.as_deref(),
+                    );
+                }
             }
+            Err(Refused::Allows(errors)) => {
+                command_findings.extend(errors.into_iter().map(|(file, line, message)| {
+                    Diag::error(None, &message).at(&out.files[file], Some(line))
+                }));
+            }
+            Err(Refused::Stage(why)) => command_findings.push(Diag::error(None, &why)),
         }
     }
     let mut shown = shown(&out, t, docs);
@@ -534,7 +546,7 @@ fn relocate_docs(shown: &mut [Diag], docs: &[crate::test_cmd::Doc]) {
 /// Whole-package diagnostics including tests and tasks, as `hd check --all`
 /// reports them. The fixing pass uses this so every package entry is
 /// considered, as the former standalone command did.
-pub(crate) fn fix_package(program: disk::Program, lint: Option<hd_lint::Policy>) -> Vec<Diag> {
+pub(crate) fn fix_package(program: disk::Program, lint: Option<Arc<Linter>>) -> Vec<Diag> {
     let t = Target {
         program,
         only: None,
@@ -557,8 +569,8 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
     command_with(args, None)
 }
 
-pub(crate) fn lint_command(args: &[OsString], policy: hd_lint::Policy) -> ExitCode {
-    command_with(args, Some(policy))
+pub(crate) fn lint_command(args: &[OsString], linter: Linter) -> ExitCode {
+    command_with(args, Some(&Arc::new(linter)))
 }
 
 /// One snapshot for the command. The first miss fills it. Subsequent
@@ -702,13 +714,13 @@ fn schedule_members(
     }
 }
 
-fn command_with(args: &[OsString], lint: Option<hd_lint::Policy>) -> ExitCode {
+fn command_with(args: &[OsString], lint: Option<&Arc<Linter>>) -> ExitCode {
     let command = if lint.is_some() { "lint" } else { "check" };
     let mut o = match options(args, command) {
         Ok(o) => o,
         Err(e) => return fail(&e),
     };
-    o.lint = lint;
+    o.lint = lint.cloned();
     if o.fix {
         if o.file.is_some()
             || !o.packages.is_empty()
@@ -1201,7 +1213,7 @@ mod stored_report_tests {
             );
         }
         settle();
-        let lint = Some(hd_lint::Policy::default());
+        let lint = Some(Arc::new(Linter::new(Vec::new())));
         let runs = [
             Options::default(),
             Options {
@@ -1209,7 +1221,7 @@ mod stored_report_tests {
                 ..Options::default()
             },
             Options {
-                lint,
+                lint: lint.clone(),
                 ..Options::default()
             },
             Options {
@@ -1326,7 +1338,7 @@ mod stored_report_tests {
             (diags, store.gets())
         };
         let lint = Options {
-            lint: Some(hd_lint::Policy::default()),
+            lint: Some(Arc::new(Linter::new(Vec::new()))),
             ..Options::default()
         };
         for o in [&Options::default(), &lint] {

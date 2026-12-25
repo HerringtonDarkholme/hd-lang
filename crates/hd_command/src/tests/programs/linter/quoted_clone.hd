@@ -1,0 +1,6 @@
+@derive("Clone", Debug)
+struct A:
+    x: i32
+
+pub fn main() -> void:
+    pass

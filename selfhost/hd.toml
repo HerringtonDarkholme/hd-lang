@@ -43,6 +43,11 @@ module = "bin.front_stage"
 name = "fmt-stage"
 module = "bin.fmt_stage"
 
+# The linter, which `hd lint` runs.
+[[executable]]
+name = "lint-stage"
+module = "bin.lint_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"

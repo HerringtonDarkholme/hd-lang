@@ -3,10 +3,10 @@
 use std::ffi::OsString;
 use std::process::ExitCode;
 
-use hd_lint::{Level, Policy};
+use crate::linter::{Level, Linter};
 
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
-    let mut policy = Policy::default();
+    let mut levels = Vec::new();
     let mut rest = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -30,13 +30,18 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
                 };
                 name.to_string_lossy().into_owned()
             };
-            if let Err(error) = policy.set(&name, level) {
-                return crate::fail(&error);
-            }
+            levels.push((name, level));
         } else {
             rest.push(args[i].clone());
         }
         i += 1;
     }
-    crate::check_cmd::lint_command(&rest, policy)
+    let named = !levels.is_empty();
+    let linter = Linter::new(levels);
+    // A wrong name is an error before any package is read. A package's own
+    // levels are read with it.
+    if named && let Err(error) = linter.policy(None) {
+        return crate::fail(&error.message);
+    }
+    crate::check_cmd::lint_command(&rest, linter)
 }

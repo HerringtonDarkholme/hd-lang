@@ -1,4 +1,4 @@
-## The registry of lints, in the stable order of `hd_lint::RULES`: each
+## The registry of lints, in their stable order: each
 ## rule's code and default level. The codes are those of
 ## `pkg.syntax.codes`; the checks live in the modules named below.
 ##

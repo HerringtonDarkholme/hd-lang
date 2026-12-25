@@ -1,3 +1,0 @@
-use pkg.helper.value
-fn main() -> void:
-    _ := value()

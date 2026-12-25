@@ -1,4 +1,4 @@
-## The linter's entry points (`hd_lint::Analyzer`): the findings of one
+## The linter's entry points: the findings of one
 ## verified module, and of one fetched package's `dbg`. Both are
 ## policy-free; [`pkg.lint.policy.Policy.apply`] then selects.
 use pkg.lint.event.Event

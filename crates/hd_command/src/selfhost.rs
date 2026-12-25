@@ -98,13 +98,23 @@ fn program_of(stage: Ported, selected: &[Ported]) -> Program {
     }
 }
 
-/// Starts the formatter, whose module is in the binary (`hd_stages`).
+/// Starts the formatter.
+pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Format, hd_stages::FMT)
+}
+
+/// Starts the linter.
+pub(crate) fn start_linter() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Lint, hd_stages::LINT)
+}
+
+/// Starts a tool's `program`, whose module is in the binary (`hd_stages`).
 ///
 /// cost: one hash of the module, and its image, made once per module.
-pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
+fn start_tool(program: Program, module: hd_stages::Stage) -> Result<Box<dyn Front>, String> {
     crate::cache_cap()?;
-    let (_, path) = module_image(Program::Format, hd_stages::FMT?)?;
-    crate::engine::stage_runner(&[(Program::Format, &path)], &images_dir())?.format()
+    let (_, path) = module_image(program, module?)?;
+    crate::engine::stage_runner(&[(program, &path)], &images_dir())?.tool(program)
 }
 
 /// Where the `selfhost` package is.

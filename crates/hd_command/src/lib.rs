@@ -25,6 +25,7 @@ mod formatter;
 mod help;
 mod install_cmd;
 mod lint_cmd;
+mod linter;
 #[cfg(any(unix, windows))]
 mod lsp_cmd;
 mod native_assets;
@@ -33,6 +34,7 @@ mod node;
 #[cfg(test)]
 mod pipeline_tests;
 mod selfhost;
+mod stage_jobs;
 #[cfg(test)]
 mod jobs_tests {
     /// `cli.jobs.default`: the cores less the load, rounded, in 1..=8.

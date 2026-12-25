@@ -91,10 +91,11 @@ Tools and front ends:
   over `hd_command` with the `dist` feature, and a build script that puts
   std's sources in `~/.hd/std/<hash>/`. Release binaries are built directly
   from `hd_command` with `dist`.
-- `hd_lint`: read-only advice over checked source facts, behind `hd lint`.
 - `hd_deps`: version selection, fetching with `git`, tree hashes, `hd.sum`,
   and lazy native std source loading from its generated manifest.
-- `selfhost/src/fmt`: the formatter, an hd program that `hd_stages` holds.
+- `selfhost/src/fmt` and `selfhost/src/lint`: the formatter and the linter,
+  hd programs that `hd_stages` holds. `hd_driver` gives the linter each
+  checked module with its facts.
 - `hd_doc`: documentation pages for `hd doc`.
 - `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.
   [DESIGN.md](../../crates/hd_lsp/DESIGN.md)

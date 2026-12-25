@@ -309,6 +309,13 @@ impl<'v> DeclView<'v> {
         self.blocks.contains(&n)
     }
 
+    /// The module's derivation blocks, by their nodes, as its lowering
+    /// resolved them (`annot.no-trait.form`).
+    #[must_use]
+    pub const fn derivation_blocks(&self) -> &'v [NodeIdx] {
+        self.blocks
+    }
+
     /// The item a single written name binds in the module's scope, as a
     /// one-segment type name resolves.
     #[must_use]

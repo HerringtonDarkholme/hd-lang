@@ -1,6 +1,5 @@
-## The level of each lint and how a policy applies to findings
-## (`Policy` of `hd_lint`): the package's `[lint]` table of `hd.toml`
-## (`allow`, `warn` and `deny`, each a list of lint names), then explicit
+## The level of each lint and how a policy applies to findings:
+## the package's `[lint]` table of `hd.toml` (`allow`, `warn` and `deny`, each a list of lint names), then explicit
 ## command-line levels over it, then `# lint-allow:` comments.
 use pkg.lint.finding.{Finding, Severity}
 use pkg.lint.rules.{Level, index_of, rules}
@@ -114,6 +113,22 @@ impl Policy:
         at := index_of(name).expect("lint finding is absent from the registry")
         self.level_at(at)
 
+    ## What a finding of `code` at `lo..hi` of file `file` becomes under the
+    ## levels and then the source-site allows; `.None` drops it.
+    pub fn verdict(
+        &self,
+        source: &SourcePolicy,
+        code: string,
+        file: usize,
+        lo: u32,
+        hi: u32,
+    ) -> Severity?:
+        match self.level(code):
+            .Allow => .None
+            _ if source.suppresses(code, file, lo, hi) => .None
+            .Warn => .Some(.Warning)
+            .Deny => .Some(.Error)
+
     ## Applies level policy to policy-free findings, then source-site
     ## allows. Compiler errors never enter this path. `file` is the index
     ## of the module the findings belong to in `source`.
@@ -125,11 +140,10 @@ impl Policy:
     ) -> List[Finding]:
         let mut selected: List[Finding] = []
         for f in findings:
-            level := self.level(f.code)
-            if level == Level.Allow || source.suppresses(f.code, file, f.lo, f.hi):
+            let .Some(severity) = self.verdict(source, f.code, file, f.lo, f.hi) else:
                 continue
             let mut kept = f.clone()
-            kept.severity = if level == Level.Deny: Severity.Error else: Severity.Warning
+            kept.severity = severity
             selected.push(kept)
         selected
 
@@ -309,7 +323,7 @@ tests:
     it("drops a finding a source allow covers, after level policy"):
         source := "fn f():\n    # lint-allow: unused-debug-text\n    debug(+1)\n"
         let files = [Src::new(0, source.to_utf8())]
-        let .Ok(site) = SourcePolicy::from_files(&files, &[true]) else:
+        let .Ok(site) = SourcePolicy::from_files(&files) else:
             panic("valid")
         lo := u32(source.find("debug").expect("a call"))
         let mut raw: List[Finding] = []
