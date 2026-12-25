@@ -1,8 +1,11 @@
 //! A link's units: each from the store while its key and its reads are
 //! unchanged, else from the emitter written in hd ([`crate::ported`],
-//! #3384), which answers one request for the instances and one for the
-//! count shims, so what crosses to it is what an edit reaches, not the
+//! #3384), which answers a few requests at once for the instances and one for
+//! the count shims, so what crosses to it is what an edit reaches, not the
 //! program.
+
+use std::ops::Range;
+use std::sync::Arc;
 
 use hd_base::{Hash128, HashMap, HashSet, InstId, NotImplemented, Stage, StageResult};
 use hd_tir::ir::Body;
@@ -31,20 +34,25 @@ struct Part {
     /// The stored form of a unit from the store, where the store's units are
     /// checked: it is asked for again and compared.
     checked: Option<StoredUnit>,
-    /// The emitter's answer, and its place in the request.
-    answer: Option<(usize, Unit)>,
+    /// The emitter's answer, and its request's place among the link's and
+    /// its own in it.
+    answer: Option<(usize, usize, Unit)>,
 }
 
 /// The units of `input`'s instances, in the link's order.
 ///
 /// Cost: one lookup for each instance, and one emission of each that the
-/// store does not hold; a part's reading and its locals run on the task's
-/// threads.
+/// store does not hold; the emission ([`batches`]) and a part's reading and
+/// its locals run on the task's threads. Each request asks the cycle facts of
+/// the types that it names: `targets` are the link's mutation targets, and
+/// `layouts` its key for a thread's layout cache.
 pub(crate) fn instances<'a>(
     input: &Input<'a>,
     m: &Module,
     groups: &emit::BodyGroups<'a>,
     keys: Option<&Keys<'_, '_>>,
+    targets: Option<&Arc<HashSet<Ty>>>,
+    layouts: u64,
 ) -> StageResult<Vec<Made>> {
     let facts = &*m.shared_facts();
     let table = &input.collected.table;
@@ -78,21 +86,37 @@ pub(crate) fn instances<'a>(
         .map(|(at, _)| at)
         .collect();
     let ids: Vec<InstId> = asked.iter().map(|&at| parts[at].id).collect();
-    let link = Link::new(input, m, groups, &ids);
-    if !ids.is_empty() {
+    let weights = ids
+        .iter()
+        .map(|&id| 1 + (input.body)(id).map_or(0, Body::len));
+    let batches = batches(weights, hd_sched::map_width());
+    let answered = hd_sched::par_map(&batches, |ids_of| {
+        let _span =
+            hd_base::trace::span("phase", || format!("link: emit batch of {}", ids_of.len()));
+        // The link's own thread has these in place, and a map's thread not.
+        let _cycles = crate::cycle::mutation_targets(targets.cloned());
+        let link = hd_layout::cached_for_run(layouts, || {
+            Link::new(input, m, groups, &ids[ids_of.clone()])
+        });
         let answers = input.ported.emit(&link)?;
-        for (n, (at, answer)) in asked.into_iter().zip(answers).enumerate() {
+        Ok((link, answers))
+    });
+    let mut links = Vec::with_capacity(batches.len());
+    for (ids_of, answered) in batches.iter().zip(answered) {
+        let (link, answers) = answered?;
+        for (n, (&at, answer)) in asked[ids_of.clone()].iter().zip(answers).enumerate() {
             match answer {
-                Ok(unit) => parts[at].answer = Some((n, unit)),
+                Ok(unit) => parts[at].answer = Some((links.len(), n, unit)),
                 Err(why) => {
                     let named = link.call_types(input.pool, n);
                     return Err(refused(input, parts[at].id, &named, &why));
                 }
             }
         }
+        links.push(link);
     }
     hd_sched::par_each_mut(&mut parts, |_, part| {
-        let Some((n, (bytes, tys))) = part.answer.take() else {
+        let Some((of, n, (bytes, tys))) = part.answer.take() else {
             return;
         };
         let own = table.key[part.id.idx()];
@@ -105,7 +129,7 @@ pub(crate) fn instances<'a>(
             return;
         }
         // What the unit read of other bodies and of other instances.
-        let read = link.reads_of(n);
+        let read = links[of].reads_of(n);
         if let (Some(keys), Some(key)) = (keys, part.key)
             && let Some(unit) = to_store(facts, keys, own, &unit, read)
         {
@@ -122,6 +146,42 @@ pub(crate) fn instances<'a>(
             })
         })
         .collect()
+}
+
+/// The fewest instructions of the bodies of one request, when there are more
+/// than one: an instance of the stage and the tables that two requests both
+/// name cost about what emitting a few thousand instructions does.
+pub const BATCH: usize = 1 << 14;
+
+/// The parts of a link's instances, whose bodies hold `weights` instructions,
+/// that each go to the emitter in a request of their own, on `threads`
+/// threads: runs of neighbours of about equal weight. A unit does not depend
+/// on what is asked with it, so the parts change no byte of the link.
+///
+/// LLVM's `ParallelCodeGen` and rustc's codegen units split a module the same
+/// way; here nothing is lost by it, since inlining is done.
+///
+/// Cost: one walk. Two parts a thread, so that a slow one leaves no thread
+/// idle for long.
+#[must_use]
+pub fn batches(weights: impl Iterator<Item = usize>, threads: usize) -> Vec<Range<usize>> {
+    let weights: Vec<usize> = weights.collect();
+    let total: usize = weights.iter().sum();
+    let most = if threads == 1 { 1 } else { 2 * threads };
+    let size = total.div_ceil(most).max(BATCH);
+    let mut out = Vec::new();
+    let (mut from, mut held) = (0, 0);
+    for (at, weight) in weights.iter().enumerate() {
+        held += weight;
+        if held >= size {
+            out.push(from..at + 1);
+            (from, held) = (at + 1, 0);
+        }
+    }
+    if from < weights.len() {
+        out.push(from..weights.len());
+    }
+    out
 }
 
 /// The symbol of count shim `request`, whose function takes `width` values.

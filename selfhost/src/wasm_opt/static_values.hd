@@ -15,6 +15,7 @@
 ## sources, a parameter for its unproved call sites. So proving a chain of
 ## `n` locals or `n` calls reads each once, not `n` rounds of all of them.
 ## Cost: linear in the bodies, then in the facts' uses.
+use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.Env
@@ -199,6 +200,71 @@ impl Values:
                     waiting := self.on_join.remove(&end).unwrap_or([])
                     self.satisfy(&waiting)
                 _ => out.push(goal)
+
+impl Coded for Values:
+    fn put(&self, o: &mut Out) -> void:
+        u32(self.params).put(o)
+        u32(self.results).put(o)
+        self.writes.put(o)
+        self.free.put(o)
+        o.w.len(self.rules.len())
+        for rule in &self.rules:
+            let (tag, a, b) = match rule.goal:
+                .Local(l) => (0u8, l, 0u32)
+                .End(at) => (1, at, 0)
+                .Argument(sym, at) => (2, sym, at)
+                .Count(at) => (3, u32(at), 0)
+                .Joined(end) => (4, end, 0)
+            o.w.u8(tag)
+            o.w.u32(a)
+            o.w.u32(b)
+            o.w.u32(rule.waits)
+        self.on_local.put(o)
+        o.w.len(self.on_result.len())
+        for (key, rules) in &self.on_result:
+            key.put(o)
+            rules.put(o)
+        o.w.len(self.on_join.len())
+        for (end, rules) in &self.on_join:
+            end.put(o)
+            rules.put(o)
+        self.open.put(o)
+        self.ready.put(o)
+
+    fn get(i: &mut In) -> Values?:
+        params := usize(i.r.u32())
+        results := usize(i.r.u32())
+        let mut v = Values {
+            params,
+            results,
+            writes: read(i)?,
+            free: read(i)?,
+            rules: [],
+            on_local: [],
+            on_result: {},
+            on_join: {},
+            open: [],
+            ready: [],
+        }
+        for _ in 0..i.r.count():
+            let (tag, a, b) = (i.r.u8(), i.r.u32(), i.r.u32())
+            let goal: Goal = match tag:
+                0 => .Local(a)
+                1 => .End(a)
+                2 => .Argument(a, b)
+                3 => .Count(usize(a))
+                _ => .Joined(a)
+            v.rules.push(Rule { goal, waits: i.r.u32() })
+        v.on_local = read(i)?
+        for _ in 0..i.r.count():
+            let key: (u32, u32) = read(i)?
+            v.on_result[key] = read(i)?
+        for _ in 0..i.r.count():
+            let end: u32 = read(i)?
+            v.on_join[end] = read(i)?
+        v.open = read(i)?
+        v.ready = read(i)?
+        .Some(v)
 
 ## The summary of `f`, whose own parameters nothing proves yet. With
 ## `counts`, it also asks of each count whether its operands are constant.

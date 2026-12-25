@@ -2973,11 +2973,14 @@ program holds the linker too: the two share the stored form of a unit, the
 optimizer and the standard library, so one module is a sixth smaller than
 two. A request's last byte says what it asks.
 `emission.rs` first takes each unit the store holds, with the checks of
-§23.41, then asks the stage once for the others, in one request with one
-answer, each through the stage frame of `crates/hd_syntax/DESIGN.md` §4.7.
-Once the units ask for count shims, it asks for those the same way. So a
-link makes at most two calls and no host call per function, a rebuild sends
-what the edit reaches, and one whose units are all stored makes no call.
+§23.41, then asks the stage for the others, each request and answer through
+the stage frame of `crates/hd_syntax/DESIGN.md` §4.7. A small link or one
+thread makes one request. A larger one makes two a thread, each to an
+instance of its own, for runs of neighbours of about equal length: a unit
+does not depend on what is asked with it. Once the units ask for count
+shims, it asks for those in one request. So a link makes no host call per
+function, a rebuild sends what the edit reaches, and one whose units are all
+stored makes no call.
 
 - **The request** (`ported::Link`) holds the asked instances alone, and
   what emission reads outside their
@@ -3073,14 +3076,16 @@ REPL input also get each function's map and the session's new tables.
    descriptor's mask (§23.43), cold calls through the table, and which inits
    only store a constant.
 3. **Optimize** (`wasm_opt/module.hd`) in an optimized build. A dev build
-   only shares locals.
+   only shares locals. The passes that read one function run in parts, on
+   several instances at once (below).
 4. **Lower**: counts become calls, bulk operations helpers or loops
    (`bulk.hd`), signatures and frames past the engines' limits go through
    the shadow stack (`wide.hd`, §23.29), and a call that costs more than
    what it runs becomes that (`leaves.hd`, §23.30).
 5. **Write** (`object.hd`, `fold.hd`, `write.hd`). Each function is encoded
    once, with a relocation for each number that is not settled. Identical
-   ones fold after their callees, as with lld's `--icf=safe`. Functions,
+   ones fold after their callees, as with lld's `--icf=safe`; only functions
+   that share a signature and a length are hashed. Functions,
    data and the name section are laid out, and every relocation written.
 
 - **Same input, same bytes.** Symbols are numbered in the order of the
@@ -3088,6 +3093,22 @@ REPL input also get each function's map and the session's new tables.
   data is ordered by rank, alignment and first request. A test links each
   program twice, and `selfhost/tests/link/run.ts` does for whole programs on
   both targets.
+- **Parts** (`wasm_opt/parts.hd`). The passes that read one function are four
+  steps, and between them the instance that links does what needs the whole
+  program, on a summary that each step gives: what a function passes to its
+  callees, what it calls, what it names. The first step sends each other
+  instance of the stage a part of the functions, about equal in length, and
+  the last brings them back. This is ThinLTO's shape: a short serial step on
+  summaries between backends that run at once. The driver starts the
+  instances (`hd_driver::selfhost::Crew`), two a thread, so that a slow core
+  leaves no thread idle for long. Tables that a rule makes are numbered in
+  the order of their functions, so the bytes are the same with any number of
+  parts. On one thread, in a small program and on the page, the instance
+  that links does the passes itself. An instance shares no memory with
+  another, so what crosses is written out; it holds nothing that no pass
+  reads, such as the names of inlined calls. Threads on one heap would share
+  the functions, but hd 0.0.14 lets no thread's closure reach a top-level
+  `let`, which every constant of the optimizer is.
 - **Addresses** are an address-class value of the target throughout, and
   `memory64` is a field of the request, so nothing here holds an address in
   32 bits.

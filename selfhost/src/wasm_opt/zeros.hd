@@ -8,6 +8,8 @@
 ## Cost: a few set operations per block and edge, whatever the loops, and one
 ## walk of the body; for `n` blocks at most `2 + log n` times that, once more only
 ## where a copy was proved a zero.
+use std.cmp.min
+
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.cfg.{Cfg, cfg}
@@ -49,10 +51,10 @@ pub fn run(f: &mut Func, blocks: &mut (Cfg?)) -> bool:
         *blocks = cfg(f)
     gone := match &*blocks:
         .Some(g) =>
-            locals := f.params.len() + f.locals.len()
             p := paths(g)
             slots := p.slots() + 1
-            let mut w = writes(f, g)
+            let (place, locals) = asked(f)
+            let mut w = writes(f, g, place)
             match row_words(slots, locals, n):
                 .Some(words) =>
                     let mut s = rows(slots, words)
@@ -67,23 +69,59 @@ pub fn run(f: &mut Func, blocks: &mut (Cfg?)) -> bool:
     drop_rows(f, &gone)
     true
 
+# The locals whose facts [`settle`] may ask for, each one's place among them or
+# [`NONE`], and how many there are: those that a release takes or an `if`
+# tests, those that are given a zero, and both locals of each copy. The sets
+# hold only these, and most locals of emitted code are none.
+fn asked(f: &Func) -> (List[u32], usize):
+    body := &f.body
+    let mut place: List[u32] = List::filled(f.params.len() + f.locals.len(), NONE)
+    for at in 0..body.len():
+        c := code(&body[at])
+        match release_width(&body[at]):
+            .Some(width) =>
+                for k in 1..=min(width, at):
+                    taken := &body[at - k]
+                    if code(taken) == op.LOCAL_GET:
+                        place[arg(taken)] = 0
+                    else if !zero_constant(taken):
+                        break
+                continue
+            .None => pass
+        if at == 0:
+            continue
+        before := &body[at - 1]
+        copies := code(before) == op.LOCAL_GET || code(before) == op.LOCAL_TEE
+        if copies && (writes_local(c) || c == op.IF):
+            place[arg(before)] = 0
+        if writes_local(c) && (copies || zero_constant(before)):
+            place[arg(&body[at])] = 0
+    let n: u32 = 0
+    for l in 0..place.len():
+        if place[l] != NONE:
+            place[l] = n
+            n += 1
+    (place, usize(n))
+
 # Whether `i` is a push without effect of a value that is zero, where slot
 # `now` holds the locals that may not be zero.
-fn pushes_zero[S < Slots](s: &S, now: usize, i: &Ins) -> bool:
-    if code(i) == op.LOCAL_GET: !s.has(now, arg(i)) else: zero_constant(i)
+fn pushes_zero[S < Slots](s: &S, now: usize, place: &List[u32], i: &Ins) -> bool:
+    if code(i) == op.LOCAL_GET: !s.has(now, place[arg(i)]) else: zero_constant(i)
 
 # Carries the facts over instruction `at`. What a write stores is what the
 # instruction just before it pushes, also where a branch may land between.
-fn after[S < Slots](s: &mut S, now: usize, body: &List[Ins], at: usize) -> void:
+fn after[S < Slots](s: &mut S, now: usize, place: &List[u32], body: &List[Ins], at: usize) -> void:
     if !writes_local(code(&body[at])):
         return
-    l := arg(&body[at])
+    l := place[arg(&body[at])]
+    if l == NONE:
+        return
     let zero = false
     if at > 0:
         before := &body[at - 1]
         zero = (
-            pushes_zero(s, now, before)
-            || (code(before) == op.LOCAL_TEE && !s.has(now, arg(before)))
+            pushes_zero(s, now, place, before)
+            || (code(before) == op.LOCAL_TEE && !s.has(now, place[arg(before)]))
         )
     if zero:
         s.remove(now, l)
@@ -98,19 +136,22 @@ enum Left:
     Copy(u32)
     Other
 
-# The last write of each local in each block, in
+# The last write of each asked local in each block, in
 # `last[at[b]..at[b + 1]]`. The sets hold the locals that may not be zero, so
 # a set of facts only grows along more paths.
 struct Writes:
+    # Each local's place in the sets ([`asked`]).
+    place: List[u32]
     at: List[usize]
     last: List[(u32, Left)]
     # Whether a path from the entry leads to each block.
     reached: List[bool]
 
-fn writes(f: &Func, g: &Cfg) -> Writes:
+fn writes(f: &Func, g: &Cfg, place: List[u32]) -> Writes:
     body := &f.body
     blocks := g.blocks()
     let mut w = Writes {
+        place,
         at: List::with_capacity(blocks + 1),
         last: [],
         reached: List::filled(blocks, false),
@@ -124,6 +165,9 @@ fn writes(f: &Func, g: &Cfg) -> Writes:
         for at in g.starts[b]..g.end(b):
             if !writes_local(code(&body[at])):
                 continue
+            l := w.place[arg(&body[at])]
+            if l == NONE:
+                continue
             let left: Left = .Other
             if at > 0:
                 before := &body[at - 1]
@@ -131,9 +175,9 @@ fn writes(f: &Func, g: &Cfg) -> Writes:
                 if zero_constant(before):
                     left = .Zero
                 else if c == op.LOCAL_GET || c == op.LOCAL_TEE:
-                    m := met[arg(before)]
-                    left = if m != NONE && usize(m) >= begin: w.last[m]._1 else: .Copy(arg(before))
-            l := arg(&body[at])
+                    from := w.place[arg(before)]
+                    m := met[from]
+                    left = if m != NONE && usize(m) >= begin: w.last[m]._1 else: .Copy(from)
             if met[l] != NONE && usize(met[l]) >= begin:
                 w.last[met[l]]._1 = left
             else:
@@ -193,7 +237,8 @@ fn decide[S < Slots](f: &Func, g: &Cfg, p: &Paths, w: &mut Writes, s: &mut S) ->
             s.clear(slot)
         # Every local but a parameter starts zero.
         for l in 0..f.params.len():
-            s.insert(0, u32(l))
+            if w.place[l] != NONE:
+                s.insert(0, w.place[l])
         p.forward(s, w)
         if !w.prove(s):
             break
@@ -203,10 +248,10 @@ fn decide[S < Slots](f: &Func, g: &Cfg, p: &Paths, w: &mut Writes, s: &mut S) ->
             continue
         s.assign(now, b)
         for at in g.starts[b]..g.end(b):
-            settle(f, g, s, now, at, &mut gone)
+            settle(f, g, s, now, &w.place, at, &mut gone)
             # Later decisions read the body as it was: a removal changes no
             # value.
-            after(s, now, body, at)
+            after(s, now, &w.place, body, at)
     gone
 
 # Marks what goes at instruction `at`, by the facts before it.
@@ -215,6 +260,7 @@ fn settle[S < Slots](
     g: &Cfg,
     s: &S,
     now: usize,
+    place: &List[u32],
     at: usize,
     gone: &mut List[bool],
 ) -> void:
@@ -222,16 +268,21 @@ fn settle[S < Slots](
     match release_width(&body[at]):
         .Some(width) =>
             let taken: usize = 0
-            while taken < width && at > taken && pushes_zero(s, now, &body[at - 1 - taken]):
+            while taken < width && at > taken && pushes_zero(s, now, place, &body[at - 1 - taken]):
                 taken += 1
             if taken == width:
                 for k in at - width..=at:
                     gone[k] = true
             return
         .None => pass
-    if at == 0 || !pushes_zero(s, now, &body[at - 1]):
+    guards := void_if(body, at)
+    if (
+        at == 0
+        || !guards && !writes_local(code(&body[at]))
+        || !pushes_zero(s, now, place, &body[at - 1])
+    ):
         return
-    if void_if(body, at):
+    if guards:
         # A guard on a local proved zero never runs its arm: a frame slot's
         # release where the slot holds nothing.
         if code(&body[at - 1]) == op.LOCAL_GET:
@@ -240,7 +291,7 @@ fn settle[S < Slots](
                     for k in at - 1..=end:
                         gone[k] = true
                 .None => pass
-    else if writes_local(code(&body[at])) && !s.has(now, arg(&body[at])):
+    else if !s.has(now, place[arg(&body[at])]):
         gone[at] = true
         if code_at(body, at) == op.LOCAL_SET:
             gone[at - 1] = true

@@ -3,30 +3,55 @@
 # program because they share the stored form of a unit, the optimizer and the
 # standard library, so a compiler holds and starts one module, not two.
 #
-# It reads one request through the compiler's host trait, as a stage reads
-# its source, and its last byte says what is asked. The answer is column 1:
-# each instance's unit in the linker's stored form, or why it makes none
-# (`hd_wasm::ported::read_units`); or a 1 and the module, or a 0 and why
-# there is none.
+# It takes jobs until it gets an empty one, and a job's last byte says what is
+# asked. The answer is column 1: each instance's unit in the linker's stored
+# form, or why it makes none (`hd_wasm::ported::read_units`); a 1 and the
+# module, or a 0 and why there is none; or what a step of a part of a module's
+# functions gives (`pkg.wasm_opt.parts`).
+#
+# While it links, it gives parts to other instances of this stage: its one
+# request besides the next job holds a job for each, a list of blobs, and the
+# answer is theirs, one after another. The compiler starts an instance when it first has a job.
 #
 # Cost: the emission or the link, and one copy each way.
 use pkg.emit.emitter
 use pkg.host.Compiler
 use pkg.link.answer
+use pkg.wasm_opt.parts.{Crew, new_worker}
 
-## What a request asks for (`hd_driver::selfhost`).
+## What a job asks for (`hd_driver::selfhost`).
 let UNITS: u8 = 1
 let MODULE: u8 = 2
+let PART: u8 = 3
+
+fn ask(compiler: *mut dyn Compiler, request: &List[u8]) -> List[u8]:
+    let mut into = List::filled(compiler.ask(request), u8(0))
+    compiler.answer(&mut into)
+    into
+
+struct Hired:
+    compiler: *mut dyn Compiler
+
+impl Crew for Hired:
+    fn run(&mut self, jobs: List[u8]) -> List[u8]:
+        ask(self.compiler, &jobs)
 
 pub fn main() -> void $ Compiler:
-    compiler := $.use(Compiler)
-    let mut request = List::filled(compiler.source_len(), u8(0))
-    compiler.source(&mut request)
-    match request.pop():
-        .Some(asked) if asked == UNITS =>
-            match emitter.answer(request):
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    next := "next".to_utf8()
+    let mut worker = new_worker()
+    while true:
+        let mut job = ask(compiler, &next)
+        let .Some(asked) = job.pop() else:
+            return
+        if asked == UNITS:
+            match emitter.answer(job):
                 .Some(units) => compiler.bytes(1, &units)
                 # No answer: the compiler reports the stage's failure.
                 .None => pass
-        .Some(asked) if asked == MODULE => compiler.bytes(1, &answer.answer(request))
-        _ => pass
+        else if asked == MODULE:
+            workers := usize(job.pop().unwrap_or(1))
+            crew := box(Hired { compiler })
+            compiler.bytes(1, &answer.answer(job, .Some(crew), workers))
+        else if asked == PART:
+            compiler.bytes(1, &worker.run(job))

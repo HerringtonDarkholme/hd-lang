@@ -200,6 +200,52 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
     }
 }
 
+/// A link runs in as many instances of the code stage as the build has
+/// threads for, and its module is the same with one: a program this long is
+/// emitted in more than one request, and its functions are optimized in parts.
+#[test]
+fn a_link_gives_the_same_module_on_any_number_of_threads() {
+    let dir = empty_package("threads");
+    let step = include_str!("programs/selfhost/long_step.hd");
+    let steps = 600;
+    let mut main: String = (0..steps)
+        .map(|k| step.replace("NUMBER", &k.to_string()))
+        .collect();
+    main.push_str("\npub fn main() -> void $ Console:\n    let mut all: List[i64] = [1, 2, 3]\n");
+    for k in 0..steps {
+        main.push_str(&format!("    step{k}(&mut all)\n"));
+    }
+    main.push_str("    println(\"${all.len()} ${all[0usize]}\")\n");
+    std::fs::write(dir.join("src/main.hd"), main).unwrap();
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"long\"\n\n[capabilities]\nConsole = true\n",
+    )
+    .unwrap();
+    let [alone, shared] = ["1", "4"].map(|threads| {
+        let cache = dir.join(format!("cache-{threads}"));
+        crate::own_objects(&cache);
+        let trace = dir.join("trace.json");
+        let built = crate::hd_cmd(&dir, &cache)
+            .env("HD_JOBS", threads)
+            .env("HD_TRACE", &trace)
+            .args(["build", "--release", "--engine=node", "--format=wasm"])
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "{built:?}");
+        let trace = std::fs::read_to_string(&trace).unwrap();
+        let spans = |name: &str| trace.matches(name).count();
+        (
+            std::fs::read(dir.join("build/release/long.wasm")).unwrap(),
+            spans("link: emit batch"),
+            spans("link: a part"),
+        )
+    });
+    assert_eq!((alone.1, alone.2), (1, 0));
+    assert!(shared.1 > 1 && shared.2 > 1, "{} {}", shared.1, shared.2);
+    assert!(alone.0 == shared.0, "the module depends on the threads");
+}
+
 /// A rebuild asks the code stage for the units an edit reaches, not for the
 /// program's: the store keeps the ones it made, with what they read. A
 /// rebuild with no change makes no stage call, and one that adds a function

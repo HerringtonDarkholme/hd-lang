@@ -6,6 +6,7 @@
 ## number (`pkg.emit.op`), or one past them for what the link numbers. A
 ## code is one byte, so a window of instructions is a few byte compares.
 use std.mem.replace
+use std.meta.inline
 use std.num.Integer
 use std.ops.FnMut
 use pkg.emit.op
@@ -42,7 +43,15 @@ pub let PENDING: u32 = 0x4000_0000
 pub let ABSOLUTE: u32 = 0x3FFF_FFFF
 
 ## What an instruction is, as one number.
+@inline(.Always)
 pub fn code(i: &Ins) -> u8:
+    match i:
+        .Op(o) => o.code
+        _ => link_code(i)
+
+# The code of an instruction that names what the link numbers: each is a
+# constant of its variant.
+fn link_code(i: &Ins) -> u8:
     match i:
         .Op(o) => o.code
         .Static(_) => STATIC

@@ -310,7 +310,7 @@ struct Stages {
     /// Held while a program loads, so two threads do not both make its image.
     loading: std::sync::Mutex<()>,
     syntax: OnceLock<stage::SyntaxStage>,
-    code: OnceLock<stage::AnswerStage>,
+    code: OnceLock<stage::front::FrontStage>,
     front: OnceLock<stage::front::FrontStage>,
     check: OnceLock<stage::front::FrontStage>,
     opt: OnceLock<stage::front::FrontStage>,
@@ -368,10 +368,10 @@ impl hd_driver::selfhost::StageRunner for Stages {
             .syntax(source)
     }
 
-    fn code(&self, request: &std::sync::Arc<[u8]>) -> Result<Vec<u8>, String> {
-        let make = stage::AnswerStage::new;
-        self.loaded(&self.code, hd_stages::Program::Code, make)?
-            .answer(request)
+    fn code(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let make = stage::front::FrontStage::new;
+        let loaded = self.loaded(&self.code, hd_stages::Program::Code, make)?;
+        Ok(Box::new(loaded.start()?))
     }
 
     fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
