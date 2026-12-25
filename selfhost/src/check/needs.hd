@@ -1303,10 +1303,11 @@ pub fn as_dyn(
         r = ck.b.coerce(C_WEAKEN, NONE, r, got, ck.syn(n))
     if ck.names.pool.trait_value(inner).is_none():
         ck.owed.push(Owed { t: inner, bound: tv, at: n, why, value: r })
-        # What a trait value holds must outlive the object that a counted
-        # reference shares (`ref.dep.trait`).
+        # A trait value's type names nothing that it holds, so what a counted
+        # reference shares holds only static references
+        # (`ref.local.escape.counted`).
         if counted && ck.names.pool.ref_slots(inner) != 0:
-            return .Err("trait value that holds a reference")
+            ck.erased.push(r)
         return .Ok(dyn_ref(ck, r, got, tv, to, C_REF_TO_TRAIT_VALUE, n))
     if !reaches(ck, inner, tv)?:
         mismatch(ck, got0, to, n)?

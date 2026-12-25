@@ -1479,6 +1479,9 @@ pub struct Ck:
     pub soft: usize = 0
     # The values stored in the top-level bindings that write no type.
     pub global_values: List[u32] = []
+    ## The counted references to values that hold a reference, each of which
+    ## becomes one to a trait value, whose type no longer names it.
+    pub erased: List[u32] = []
     # The functions of cold joins, which capture nothing.
     pub cold_joins: Set[u32] = Set::new()
     # The instructions made for interpolated values of an open type.
@@ -4193,6 +4196,19 @@ impl Ck:
         _ := self.expr(e, .Some(VOID))?
         .Ok(self.parts(e)[0])
 
+    # The trait value at the place `base` as the receiver of its method
+    # `method`, called `name`, which may change it.
+    fn own_trait_value(&mut self, base: usize, method: u32, name: u32) -> Result[u32, Declined]:
+        excl := match self.receiver_kind(method)?:
+            .Some((mutable, _)) => mutable
+            .None => false
+        if excl:
+            let .Place(p) = self.place_for(base, .None, .Mut)? else:
+                return .Err("receiver place")
+            if !place_writable(self, &p, .Receiver(self.src.text(name)), base):
+                return .Ok(error_value(self, base)._0)
+        .Ok(self.expr(base, .None)?._0)
+
     # The method `name` of the value that `base` names, its receiver, and
     # the type of `base`: for a call of it, or for a reference to it when
     # `bound`. The method is `NONE` where an error left no receiver.
@@ -4225,11 +4241,18 @@ impl Ck:
         if self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none():
             # The reference is read through, and the trait value passes what
             # it holds to the method itself (`trait.dyn.ref.member`).
-            c := match dyn_method(self, vt, outer, self.sym(name), n):
+            # A method of the trait value itself has it by value
+            # (`trait.own.dyn-inherent.receiver`), as a place.
+            by_ref := vt != outer
+            through := if by_ref: outer else: self.names.pool.reference(vt, true, false)
+            c := match dyn_method(self, vt, through, self.sym(name), n):
                 .Err(why) if why == ABSENT => return .Err(no_method(self, vt, name, n, true))
                 other => other?
             if !written.is_empty():
                 return .Err("type arguments of a trait value's method")
+            if !by_ref:
+                held := self.own_trait_value(base, c.def, name)?
+                return .Ok((c, held, outer))
             let (v, t) = match op:
                 .Some(v) => v
                 .None => self.expr(base, .None)?
@@ -7245,6 +7268,12 @@ tests:
         assert_equal(world.fetched.clone(), ["lib", "base"])
         assert(bodies[0].body.is_ok(), reason=bodies[0].body.clone().err().unwrap_or(""))
         assert_equal(bodies[1].body.clone().err(), .Some("refused"))
+
+    it("calls a method of a trait value on what `self` holds"):
+        shape := "trait Shape:\n    fn area(&self) -> i32\n    fn grow(&mut self) -> void\n\nimpl dyn Shape:\n"
+        assert_equal(verdict("${shape}    fn double(self) -> i32: self.area() * 2\n"), "taken")
+        assert_equal(verdict("${shape}    fn grown(mut self) -> void: self.grow()\n"), "taken")
+        assert_equal(verdict("${shape}    fn grown(self) -> void: self.grow()\n"), "not-writable")
 
     it("chooses among every trait in scope that declares a method, read or not"):
         world := box(Packages {})

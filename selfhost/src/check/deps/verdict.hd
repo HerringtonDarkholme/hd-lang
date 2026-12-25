@@ -17,6 +17,7 @@ use pkg.check.deps.regions.{
     MARKED,
     BOUND,
     CALLER_PLACE,
+    ERASED,
     Edge,
     RESULT,
     SCOPED_STATIC,
@@ -166,6 +167,7 @@ impl['a] Rules['a]:
             || cat == TOP_LEVEL
             || cat == STATIC_PARAM
             || cat == STATIC_PROOF
+            || cat == ERASED
             || cat == MARKED
             || cat == SCOPED_STATIC
         ):

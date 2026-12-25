@@ -20,7 +20,7 @@ use pkg.check.deps.gen.{Facts, Gen, Results, Static, direct}
 use pkg.check.deps.layout.{SlotCounts, Layouts, layouts, referent}
 use pkg.check.deps.path.{Named, own_paths}
 use pkg.check.deps.place.{Path, Places, is_mut}
-use pkg.check.deps.regions.{MARKED, STATIC_PARAM, STATIC_PROOF, TOP_LEVEL}
+use pkg.check.deps.regions.{ERASED, MARKED, STATIC_PARAM, STATIC_PROOF, TOP_LEVEL}
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
 use pkg.check.deps.sig.{ANY, DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
 use pkg.check.deps.words.{Row, Words, lifetime_names}
@@ -462,6 +462,10 @@ pub fn dependent(
             lay := ls.of(b.ty[usize(v)])
             slots := [for k in &lay.tops if !lay.slots[*k].fun => *k]
             statics.push(Static { value: v, slots, cat: TOP_LEVEL })
+    for v in ck.erased.clone():
+        if !is_const(v):
+            slots := [for k in 0..ls.count(b.ty[usize(v)]) => k]
+            statics.push(Static { value: v, slots, cat: ERASED })
     if !returns && !found.keeps && !lends && found.closures.is_empty() && statics.is_empty():
         return .Ok(no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
@@ -715,6 +719,9 @@ struct Own['a]:
     at: &'a User = &User { name: +1, age: 2 }
 
 """
+
+# A trait of a struct that may hold a reference.
+let SAVED: string = "trait Saved:\n    fn number(&self) -> i32\n\nstruct Held[T]:\n    value: T\n\nimpl[T] Saved for Held[T]:\n    fn number(&self) -> i32: 7\n\n"
 
 # What the tests of a closure literal's own call use besides `HEAD`.
 let FILLS: string = """fn fill['s, F < FnMut(&mut View['s]) -> i32](s: &'s i32, mut g: F) -> i32:
@@ -1269,6 +1276,42 @@ tests:
                 (
                     "ref.dep.return",
                     "trait Face:\n    fn say(&self) -> i32\n\nimpl Face for User:\n    fn say(&self) -> i32: self.name\n\nstruct Two:\n    u: User\n\nfn f(t: &Two) -> (&dyn Face)?: .Some(&t.u)\n",
+                    "taken",
+                ),
+            ],
+        )
+
+    it("keeps only static references behind a counted reference to a trait value"):
+        judge(
+            [
+                (
+                    "ref.local.escape.counted",
+                    "${SAVED}fn f(u: &User) -> void:\n    let held: *dyn Saved = box(Held { value: u })\n    pass\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.local.escape.counted",
+                    "${SAVED}fn f(u: &User) -> void:\n    held := box(Held { value: u })\n    let view: *dyn Saved = held\n    pass\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.local.escape.counted",
+                    "${SAVED}fn f() -> *dyn Saved:\n    x := 3\n    box(Held { value: &x })\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.static.literal",
+                    "${SAVED}fn f() -> *dyn Saved: box(Held { value: &3 })\n",
+                    "taken",
+                ),
+                (
+                    "ref.lifetime.static",
+                    "${SAVED}fn f(x: &'static i32) -> *dyn Saved: box(Held { value: x })\n",
+                    "taken",
+                ),
+                (
+                    "ref.dep.return",
+                    "${SAVED}fn f(u: &User) -> i32:\n    let view: &dyn Saved = &Held { value: u }\n    view.number()\n",
                     "taken",
                 ),
             ],
