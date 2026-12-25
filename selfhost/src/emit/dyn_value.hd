@@ -74,7 +74,7 @@ fn walk(code: &mut Code, steps: &List[u32]) -> void:
 ## Call `i` of a trait method through the trait value `args[0]`
 ## (`Em::call_dyn`).
 pub fn call(em: &mut Em, i: u32, to: &DynCall, args: &List[u32]) -> Result[void, string]:
-    t := em.b.ty[usize(i)]
+    t := em.ty_of(i)
     results := em.classes_of(t)?
     through(em, i, to, args, results, .None, to.slot)?
     em.results(i, t)?
@@ -183,7 +183,7 @@ pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
 ## Notes that `i`, a `&dyn` made from value `made` that it or `user`
 ## consumes, owns the trait value it is (`Em::own_dyn_value`).
 pub fn own_made(em: &mut Em, i: u32, made: u32, user: u32) -> void:
-    if !em.link.cx.local_ref(em.b.ty[usize(i)], true) || made == NONE || is_const(made):
+    if !em.link.cx.local_ref(em.ty_of(i), true) || made == NONE || is_const(made):
         return
     by := em.consumer(made)
     if by != user && by != i || em.loans.contains_key(&made):
@@ -227,7 +227,7 @@ pub fn type_id_of(em: &mut Em, i: u32, t: u32) -> Result[void, string]:
 ## reference trait value `r` was made from, after a test of its type unless
 ## it is `proven`.
 pub fn downcast(em: &mut Em, i: u32, t: u32, r: u32, proven: bool) -> Result[void, string]:
-    let .Some(vs) = em.link.cx.variants(em.b.ty[usize(i)]) else:
+    let .Some(vs) = em.link.cx.variants(em.ty_of(i)) else:
         return .Err("a downcast to no option")
     let .Some(target) = vs.get(1).and_then(fn(v): v.first()) else:
         return .Err("a downcast to no option")

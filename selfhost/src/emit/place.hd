@@ -20,7 +20,7 @@ use pkg.emit.own.{consume, count_locals, count_value, release_local, store_relea
 use pkg.emit.request.CHECKED
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Address, StoredBinding}
-use pkg.tir.body.{BARE_LOCAL, Place, PlaceRoot, Proj, is_const}
+use pkg.tir.body.{BARE_LOCAL, Place, PlaceRoot, Proj, REF_PROMOTED, is_const}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -587,7 +587,7 @@ pub fn constants(em: &mut Em, consts: &List[(Hash128, u32, u64)]) -> Result[void
 pub fn pointed(em: &mut Em, i: u32, p: u32) -> Result[void, string]:
     store := em.b.tags[usize(i)] == tag.STORE
     v := em.b.b[usize(i)]
-    m := memory(em, if store: em.ty_of(v) else: em.b.ty[usize(i)])?
+    m := memory(em, if store: em.ty_of(v) else: em.ty_of(i))?
     at := em.code.local(em.code.ptr())
     em.comp(p, 0)?
     em.code.set(at)
@@ -602,6 +602,10 @@ pub fn pointed(em: &mut Em, i: u32, p: u32) -> Result[void, string]:
 pub fn refer(em: &mut Em, i: u32, w: u32, word: u32) -> Result[void, string]:
     let .Some(p) = em.b.decode_place(w) else:
         return .Err("a malformed place")
+    if word & REF_PROMOTED != 0:
+        # A promoted argument lends its place's value, which its caller's
+        # frame keeps through the call.
+        return if indirect.read(em, i)?: .Ok(()) else: read(em, i, &p)
     if word & TAKES == 0:
         return address_of(em, i, &p)
     # A reference that is no cell's address took a count of its own, and

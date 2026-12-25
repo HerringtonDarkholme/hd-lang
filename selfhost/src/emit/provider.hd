@@ -77,7 +77,7 @@ pub fn open(em: &mut Em, made_by: u32, context: u32?) -> Result[Row, string]:
     if em.sub == 0:
         em.scope.context = context
         return .Ok(Row::empty())
-    row := row_of(em, em.b.ty[usize(made_by)])?
+    row := row_of(em, em.ty_of(made_by))?
     if row.open:
         em.scope.context = context
     .Ok(row)
@@ -355,7 +355,7 @@ pub fn is_taken(em: &Em, v: u32) -> bool:
 ## `ContextNew` `i` (`Em::context_new`): an entry for each key of its type's
 ## row, from the last pair that binds it.
 pub fn new_context(em: &mut Em, i: u32, pairs: &List[u32]) -> Result[void, string]:
-    let .Some(keys) = spread(em, em.b.ty[usize(i)]) else:
+    let .Some(keys) = spread(em, em.ty_of(i)) else:
         return .Err("a context of no row")
     # The pair that gives each key, and its place in a spread context.
     let mut from: Map[u32, (usize, u32?)] = {}

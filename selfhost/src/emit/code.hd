@@ -370,6 +370,10 @@ impl Code:
         )
         at
 
+    ## The address `off` bytes into the static data asked for last.
+    pub fn last_static(&self, off: u32) -> DataAddr:
+        DataAddr { data: LOCAL | u32(self.unit.statics.len() - 1), offset: off }
+
     ## Pushes static address `at`.
     pub fn static_addr(&mut self, at: DataAddr) -> void:
         self.f.data_refs.push(at)
