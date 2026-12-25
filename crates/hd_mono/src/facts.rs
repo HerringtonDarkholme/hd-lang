@@ -116,6 +116,18 @@ pub fn forwarded_call(body: &Body) -> Option<(hd_base::DefId, TyList)> {
     .then_some((def, targs))
 }
 
+impl hd_tir::replay::Put for Builder {
+    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
+        (self.start, self.push, &self.forwards).put(s);
+    }
+}
+
+impl hd_tir::replay::Put for Shapes {
+    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
+        (self.items, self.facts, self.factory, &self.builder).put(s);
+    }
+}
+
 impl Builder {
     /// The anchors of `body`'s calls that were copies of one of
     /// [`Self::forwards`]: each copy's frame names its callee and the

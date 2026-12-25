@@ -20,6 +20,15 @@ pub struct Shape {
     pub mask: bool,
 }
 
+/// The lane's primitive, by its number, the count, and whether it is a mask.
+impl hd_tir::replay::Put for Shape {
+    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
+        s.word(self.lane as u32);
+        s.word(self.lanes);
+        s.word(u32::from(self.mask));
+    }
+}
+
 /// The target a lane's width is read at. ruled out: `usize` is no lane
 /// type (`std.simd`'s `Lane` implementations), so no lane's width depends
 /// on the Wasm target.
