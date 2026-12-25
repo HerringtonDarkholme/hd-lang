@@ -1,6 +1,8 @@
 ## The nesting depth of a type, which the instantiation limits read: a
 ## port of `hd_mono::type_depth`. Each new type and edge is visited a
 ## constant number of times, on an explicit stack.
+use std.collections.Set
+use pkg.tir.body.Body
 use pkg.types.pool.Pool
 
 pub struct Depths:
@@ -38,6 +40,16 @@ impl Depths:
                     depth = d
             self.done[ty] = depth.saturating_add(1)
         self.done[&root]
+
+## The distinct types without a parameter that `b` writes.
+pub fn closed_types(pool: &Pool, b: &Body) -> List[u32]:
+    let mut seen: Set[u32] = Set::new()
+    let mut out: List[u32] = []
+    for column in [&b.ty, &b.local_ty]:
+        for t in column:
+            if seen.insert(*t) && !pool.has_param(*t):
+                out.push(*t)
+    out
 
 tests:
     use pkg.types.intern.NONE

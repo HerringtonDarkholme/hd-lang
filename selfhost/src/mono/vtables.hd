@@ -313,8 +313,11 @@ pub fn exclusive_slots(cx: &mut Cx) -> Outcome[bool]:
             .None => false
         if !exclusively || cx.dyn_shared.contains(&at.method) || !cx.plain_instance(&target):
             continue
+        relies := cx.env.exclusive_relies(cx.pool, target.item, target.args)
+        if relies.is_none() || relies.unwrap_or(0) > 1:
+            continue
         match cx.env.exclusive_body(cx.pool, target.item, target.args):
-            .Some((relies, copy)) if relies <= 1 =>
+            .Some(copy) =>
                 parent := cx.out.table.find(target.item, .Body(0), target.args, &[], &[])
                     .unwrap_or(NONE)
                 key := cx.push_copy(target.item, target.args, &[exclusive()], copy, parent)?
@@ -322,5 +325,5 @@ pub fn exclusive_slots(cx: &mut Cx) -> Outcome[bool]:
                 to.key = key
                 cx.out.vtables[usize(at.table)].slots[at.slot] = .Some(to)
                 cx.exclusive_slotted.push((at, target))
-            _ => pass
+            .None => pass
     .Ok(cx.work.len() > before)

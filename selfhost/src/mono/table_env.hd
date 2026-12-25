@@ -4,6 +4,7 @@
 use pkg.hash.xxh3.Hash128
 use pkg.mono.declarations.{Declarations, StdKind}
 use pkg.mono.env.{
+    Held,
     CrossingItems,
     FactFold,
     HostBoundary,
@@ -21,6 +22,7 @@ use pkg.mono.instance.instantiate
 use pkg.mono.instances.SourceAt
 use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.BodyPlan
+use pkg.mono.type_depth.closed_types
 use pkg.mono.value.Defaults
 use pkg.tir.body.Body
 use pkg.tir.builder.builder
@@ -286,10 +288,21 @@ impl ProgramEnv for TableEnv:
     fn shape_body(&self, def: u32) -> *Body?:
         self.body(def)
 
-    fn instance_body(&self, pool: *mut Pool, def: u32, args: u32) -> Outcome[(*Body)?]:
+    fn instance_body(&self, pool: *mut Pool, def: u32, args: u32) -> Outcome[Held?]:
         .Ok(.None)
 
-    fn exclusive_body(&self, pool: *mut Pool, def: u32, args: u32) -> (u64, *Body)?:
+    fn closed_types(&self, pool: *mut Pool, def: u32) -> List[u32]:
+        match self.body(def):
+            .Some(b) => closed_types(pool, b)
+            .None => []
+
+    fn copies(&self) -> bool:
+        false
+
+    fn exclusive_relies(&self, pool: *mut Pool, def: u32, args: u32) -> u64?:
+        .None
+
+    fn exclusive_body(&self, pool: *mut Pool, def: u32, args: u32) -> Held?:
         .None
 
     fn promoted_body(
@@ -300,10 +313,10 @@ impl ProgramEnv for TableEnv:
         exclusive: bool,
         want: u64,
         held: u64,
-    ) -> (u64, *Body)?:
+    ) -> (u64, Held)?:
         .None
 
-    fn supplied_body(&self, pool: *mut Pool, method: u32, self_ty: u32) -> Outcome[List[Body]?]:
+    fn supplied_body(&self, pool: *mut Pool, method: u32, self_ty: u32) -> Outcome[List[Held]?]:
         .Ok(.None)
 
     fn dbg_body(
@@ -313,31 +326,22 @@ impl ProgramEnv for TableEnv:
         key: string,
         ty: u32,
         holds: bool,
-    ) -> Outcome[Body]:
+    ) -> Outcome[Held]:
         bug("no generated body in a table")
 
-    fn own_generated(&self, pool: *mut Pool, b: Body) -> Outcome[Body]:
-        .Ok(b)
+    fn own_generated(&self, pool: *mut Pool, b: Body) -> Outcome[Held]:
+        .Ok(Held { body: box(b) })
 
-    fn crossing_run_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
-        arm_calls(item, arms)
+    fn crossing_run_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
+        .Ok(Held { body: box(arm_calls(item, arms)?) })
 
-    fn step_pick_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+    fn step_pick_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
         bug("no generated body in a table")
 
     fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
         match self.tables.bodies.get(&def):
             .Some(b) => [for _ in &b.sub_root => []]
             .None => []
-
-    fn exclusive_loans(&self, b: &Body) -> List[u32]:
-        []
-
-    fn exclusive_call(&self, b: &Body, at: u32, relies: u64, own: u64, loaned: &List[u32]) -> bool:
-        false
-
-    fn promotable(&self, b: &Body, at: u32) -> (u64, u64):
-        (0, 0)
 
     fn proves_facts(&self) -> bool:
         false

@@ -9,7 +9,7 @@
 ## once.
 use pkg.hash.xxh3.Hash128
 use pkg.mono.cx.Cx
-use pkg.mono.env.{BodyRef, FactFold, Outcome}
+use pkg.mono.env.{BodyRef, FactFold, Held, Outcome}
 use pkg.mono.facts_of.fact_proof
 use pkg.mono.origins.{Item, Origin, UNKNOWN}
 use pkg.mono.program.{CallTarget, Target}
@@ -216,7 +216,7 @@ fn plan_candidates(cx: &mut Cx, adm: &mut Admission) -> Outcome[void]:
             continue
         match fold(cx, base, context, original)?:
             .Some(made) =>
-                body := cx.adopt(made.body)
+                body := cx.adopt(Held { body: made.body })
                 if !made.concrete.is_empty():
                     _ := fact_proof(cx, body, context, &made.concrete)
                 adm.nodes[id].folded = .Some(body)

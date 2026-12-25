@@ -202,16 +202,10 @@ fn closed_depth(cx: &mut Cx, item: u32) -> u32:
         .Some(d) => return *d
         .None => pass
     let deepest: u32 = 0
-    match cx.env.shape_body(item):
-        .Some(b) =>
-            let mut seen: Set[u32] = Set::new()
-            for k in 0..b.ty.len() + b.local_ty.len():
-                t := if k < b.ty.len(): b.ty[k] else: b.local_ty[k - b.ty.len()]
-                if seen.insert(t) && !cx.pool.has_param(t):
-                    d := cx.depths.of(cx.pool, t)
-                    if d > deepest:
-                        deepest = d
-        .None => pass
+    for t in cx.env.closed_types(cx.pool, item):
+        d := cx.depths.of(cx.pool, t)
+        if d > deepest:
+            deepest = d
     cx.closed[item] = deepest
     deepest
 
@@ -410,7 +404,7 @@ fn chosen(cx: &mut Cx, s: &Scan, to: &Method, choice: u32) -> Outcome[CallTarget
 # call, behind a `*mut`.
 fn holds_receiver(cx: &mut Cx, s: &Scan, i: usize) -> bool:
     args := s.body.body.call_args(i)
-    if args.is_empty() || cx.loaned(s.body).binary_search(&args[0]).is_err():
+    if args.is_empty() || cx.loaned(s.body).values.binary_search(&args[0]).is_err():
         return false
     behind_mut_pointer(cx.pool, cx.env, s.body.body, args[0], s.item, s.args)
 
@@ -645,7 +639,7 @@ fn scan_adapter(cx: &mut Cx, id: u32) -> Outcome[void]:
     if lowered:
         made := adapter_call_body(cx.pool, cx.env, item, args, &target)?
         body := cx.env.own_generated(cx.pool, made)?
-        cx.out.bodies[id] = cx.adopt(box(body))
+        cx.out.bodies[id] = cx.adopt(body)
     let kind: Sub = .Adapter
     kind.hash_into(&mut reps)
     let mut calls: Map[u32, Target] = {}

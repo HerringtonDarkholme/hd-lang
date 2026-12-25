@@ -158,7 +158,7 @@ fn dispatcher(cx: &mut Cx, def: u32, args: u32, suspends: bool) -> Outcome[void]
         cx.crossing_arms = keys
         cx.env.crossing_run_body(cx.pool, def, &arms)?
     ty := if cx.pool.list_len(args) > 0: cx.pool.list_at(args, 0) else: VOID
-    cx.out.supplied[(def, ty)] = cx.adopt(box(made))
+    cx.out.supplied[(def, ty)] = cx.adopt(made)
     _ := cx.push(def, .Body(0), args, NONE)?
     drain(cx)?
     left := if suspends: cx.step_arms.len() else: cx.crossing_arms.len()
