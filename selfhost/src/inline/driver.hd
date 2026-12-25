@@ -76,6 +76,7 @@ use pkg.tir.retype.substitute_body
 use pkg.tir.splice.push_record
 use pkg.tir.stores.local_stores
 use pkg.tir.tag.{AWAIT, CALL, CALL_VALUE, CLOSURE, DEFAULT_CALL, ITEM_REF, LOOP, REF}
+use pkg.tir.wire.{compacted}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, NEVER, Pool}
 
@@ -737,7 +738,10 @@ impl[C < RowCost] Inliner[C]:
                 !awaits(&copy.body)
                 && (*hint != .Default || metadata_fits(&copy.body))
             ) =>
-                copy := box(copy)
+                let mut copy = box(copy)
+                match compacted(&copy.body):
+                    .Some(b) => copy.body = b
+                    .None => pass
                 self.keep(key, .Ready(copy))
                 .Some(copy)
             _ =>
