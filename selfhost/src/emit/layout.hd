@@ -21,6 +21,9 @@
 ## first, on explicit stacks, so a long chain of types held by value takes
 ## no native stack depth and costs its length.
 use std.collections.Set
+use pkg.emit.dense.{Dense, new_dense}
+use pkg.types.intern.NONE
+use pkg.types.vectors.{VectorShape, vector_shape}
 use pkg.types.pool.{
     BOOL,
     CHAR,
@@ -61,9 +64,6 @@ pub let VALUE_SIZE: u32 = 0x7FFF_FFFF
 ## The most scalar values a struct, tuple or enum passes as values; a
 ## larger one lives by address (rustc's `PassMode::Indirect`).
 pub let INDIRECT: u32 = 16
-
-## The most lanes a `std.simd` vector has (`types.simd.lane-count`).
-let SIMD_LANES: u64 = 64
 
 ## What a laid-out type's view shows beside its layout and facts
 ## (`hd_layout::replay::shown`).
@@ -219,39 +219,15 @@ pub struct Part:
     pub count: usize
     pub offset: u32
 
-## A `std.simd` vector's lanes: `lanes` lanes of primitive `lane`.
-@derive(Eq, Debug)
-pub struct VectorShape:
-    pub lane: u8
-    pub lanes: u32
-    pub mask: bool
-
-impl VectorShape:
-    pub fn lane_bytes(&self) -> u32:
-        l := self.lane
-        if l == I8 || l == U8:
-            1
-        else if l == I16 || l == U16:
-            2
-        else if l == I64 || l == U64 || l == F64:
-            8
-        else:
-            4
-
-    ## The pieces of the register form, and the lanes each holds.
-    pub fn pieces(&self) -> (u32, u32):
-        per := 16 / self.lane_bytes()
-        ((self.lanes + per - 1) / per, per)
-
-    ## The memory form: the lanes packed, aligned to the smaller of the
-    ## size and 16, one `v128` leaf per 16 bytes.
-    pub fn mem(&self) -> Mem:
-        size := self.lane_bytes() * self.lanes
-        piece := if size < 16: size else: 16
-        let mut leaves: List[Leaf] = []
-        for k in 0..size / piece:
-            leaves.push(Leaf { offset: k * piece, val: VAL_V128, bytes: u8(piece), signed: false })
-        Mem { size, align: piece, leaves, niche: .None, uninhabited: false }
+## The memory form: the lanes packed, aligned to the smaller of the
+## size and 16, one `v128` leaf per 16 bytes.
+pub fn vector_mem(v: &VectorShape) -> Mem:
+    size := v.lane_bytes() * v.lanes
+    piece := if size < 16: size else: 16
+    let mut leaves: List[Leaf] = []
+    for k in 0..size / piece:
+        leaves.push(Leaf { offset: k * piece, val: VAL_V128, bytes: u8(piece), signed: false })
+    Mem { size, align: piece, leaves, niche: .None, uninhabited: false }
 
 ## Whether `t`'s layout failed: past the value size, or a vector a rule
 ## refuses. The link's error names what failed; the view prints only that it
@@ -388,7 +364,7 @@ impl Layout:
         leaves := match &self.repr:
             .Scalars => self.leaves.clone()
             .Vector(shape) =>
-                if self.by_address(): [] else: shape.mem().leaves
+                if self.by_address(): [] else: vector_mem(&shape).leaves
             .Memory => []
         Mem {
             size: self.size,
@@ -423,13 +399,13 @@ pub struct RefLeaf:
 
 ## The program's answers about types, as a link recorded them.
 pub struct Env:
-    strip: Map[u32, u32]
-    flags: Map[u32, u32]
+    strip: Dense[u32]
+    flags: Dense[u32]
     variants: Map[u32, *List[List[u32]]]
-    fields: Map[u32, List[u32]]
+    fields: Dense[List[u32]]
 
 pub fn new_env() -> Env:
-    Env { strip: Map::new(), flags: Map::new(), variants: Map::new(), fields: Map::new() }
+    Env { strip: new_dense(), flags: new_dense(), variants: Map::new(), fields: new_dense() }
 
 impl Env:
     ## Adds one type's answers; a later row of a type replaces an earlier.
@@ -441,28 +417,28 @@ impl Env:
         variants: List[List[u32]],
         fields: List[u32],
     ) -> void:
-        _ := self.strip.insert(t, strip)
-        _ := self.flags.insert(t, flags)
+        self.strip.put(t, strip)
+        self.flags.put(t, flags)
         if flags & ENUM != 0:
             _ := self.variants.insert(t, box(variants))
         else:
             _ := self.variants.remove(&t)
-        _ := self.fields.insert(t, fields)
+        self.fields.put(t, fields)
 
 ## The layouts of one link, over its pool and answers, each type's once.
 pub struct Cx:
     pub pool: Pool
     pub env: Env
     pub wasm64: bool
-    mems: Map[u32, (*Mem)?]
-    layouts: Map[u32, (*Layout)?]
-    flats: Map[u32, (*Flat)?]
-    tracks: Map[u32, bool]
-    counts: Map[u32, bool]
-    local_refs: Map[u32, bool]
-    thin_refs: Map[u32, bool]
-    drops: Map[u32, bool]
-    members: Map[u32, *Members]
+    mems: Dense[(*Mem)?]
+    layouts: Dense[(*Layout)?]
+    flats: Dense[(*Flat)?]
+    tracks: Dense[bool]
+    counts: Dense[bool]
+    local_refs: Dense[bool]
+    thin_refs: Dense[bool]
+    drops: Dense[bool]
+    members: Dense[*Members]
 
 ## The members of a struct or a tuple, and where each lies in it.
 pub struct Members:
@@ -474,15 +450,15 @@ pub fn new_cx(pool: Pool, env: Env, wasm64: bool) -> Cx:
         pool,
         env,
         wasm64,
-        mems: Map::new(),
-        layouts: Map::new(),
-        flats: Map::new(),
-        tracks: Map::new(),
-        counts: Map::new(),
-        local_refs: Map::new(),
-        thin_refs: Map::new(),
-        drops: Map::new(),
-        members: Map::new(),
+        mems: new_dense(),
+        layouts: new_dense(),
+        flats: new_dense(),
+        tracks: new_dense(),
+        counts: new_dense(),
+        local_refs: new_dense(),
+        thin_refs: new_dense(),
+        drops: new_dense(),
+        members: new_dense(),
     }
 
 ## What a type is to the backend (`hd_layout::Kind`): its values, or a
@@ -733,24 +709,15 @@ impl Cx:
 
     ## The lanes of `std.simd.Simd` (`Mask`) with type arguments `args`.
     pub fn vector_of(&self, mask: bool, args: u32) -> Result[VectorShape, Failed]:
-        items := self.pool.list_items(args)
-        if items.len() < 2:
-            return .Err(Failed { what: "a vector type without its two arguments" })
-        let .Prim(lane) = self.pool.get(self.strip(items[0])) else:
-            return .Err(Failed { what: "a vector lane that is no `Lane`" })
-        if !(is_integer(lane) && lane != USIZE || lane == F32 || lane == F64):
-            return .Err(Failed { what: "a vector lane that is no `Lane`" })
-        let .Const(.Int(_, bits)) = self.pool.get(items[1]) else:
-            return .Err(Failed { what: "a vector lane count that is no `usize`" })
-        if bits == 0 || bits & (bits - 1) != 0 || bits > SIMD_LANES:
-            return .Err(Failed { what: "simd-lane-count" })
-        kept := if mask: mask_lane(lane) else: lane
-        .Ok(VectorShape { lane: kept, lanes: u32(bits), mask })
+        lane := if self.pool.list_len(args) == 0: NONE else: self.strip(self.pool.list_at(args, 0))
+        match vector_shape(&self.pool, mask, lane, args):
+            .Ok(shape) => .Ok(shape)
+            .Err(what) => .Err(Failed { what })
 
     ## `t` and every type it holds by value that `done` lacks, parts
     ## first (`hd_layout::by_parts`), each stripped: the order to compute
     ## them in. A stack of its own: no native depth per level.
-    fn parts_order[X](&self, t: u32, done: &Map[u32, X]) -> List[u32]:
+    fn parts_order[X](&self, t: u32, done: &Dense[X]) -> List[u32]:
         let mut order: List[u32] = []
         let mut placed: Set[u32] = Set::new()
         let mut stack: List[(u32, bool)] = [(self.strip(t), false)]
@@ -779,11 +746,11 @@ impl Cx:
             .Some(got) => return *got
             _ => pass
         if self.layout(u).is_none():
-            _ := self.mems.insert(u, .None)
+            self.mems.put(u, .None)
             return .None
         for v in &self.parts_order(u, &self.mems):
             got := self.mem_one(*v, true).map(fn(m) -> *Mem: box(m))
-            _ := self.mems.insert(*v, got)
+            self.mems.put(*v, got)
         *self.mems.get(&u).unwrap()
 
     ## A part's layout read during [`Cx.mem`]: its memo entry, or `full`
@@ -814,7 +781,7 @@ impl Cx:
                 match self.vector_shape(t):
                     .Some(shape) =>
                         return match shape:
-                            .Ok(s) => .Some(s.mem())
+                            .Ok(s) => .Some(vector_mem(&s))
                             .Err(_) => .None
                     _ => pass
                 declared := match id:
@@ -827,7 +794,7 @@ impl Cx:
                         got := self.enum_by(vs, full)
                         if full:
                             kept := got.map(fn(f) -> *Flat: box(f))
-                            _ := self.flats.insert(t, kept)
+                            self.flats.put(t, kept)
                             return kept.map(fn(f): f.mem.clone())
                         got.map(fn(f): f.mem)
                     .None =>
@@ -921,7 +888,7 @@ impl Cx:
             _ => pass
         for v in &self.parts_order(u, &self.layouts):
             got := self.build_layout(*v).map(fn(l) -> *Layout: box(l))
-            _ := self.layouts.insert(*v, got)
+            self.layouts.put(*v, got)
         *self.layouts.get(&u).unwrap()
 
     ## A part's layout read while building another's.
@@ -956,7 +923,7 @@ impl Cx:
             .Some(shape) =>
                 let .Ok(s) = shape else:
                     return .None
-                m := s.mem()
+                m := vector_mem(&s)
                 n := u32(m.leaves.len())
                 let mut l = new_layout(m, n, .None)
                 l.repr = .Vector(s)
@@ -1007,7 +974,7 @@ impl Cx:
             .Some(_) =>
                 self.enum_by(vs, true).map(fn(f) -> *Flat: box(f))
             .None => .None
-        _ := self.flats.insert(u, got)
+        self.flats.put(u, got)
         match got:
             .Some(f) => .Some(.Some(f))
             .None => .None
@@ -1022,10 +989,10 @@ impl Cx:
             _ => pass
         for v in &self.parts_order(u, self.fact_memo(which)):
             got := self.holds_one(*v, which)
-            _ := self.fact_memo_mut(which).insert(*v, got)
+            self.fact_memo_mut(which).put(*v, got)
         *self.fact_memo(which).get(&u).unwrap()
 
-    fn fact_memo(&self, which: u8) -> &Map[u32, bool]:
+    fn fact_memo(&self, which: u8) -> &Dense[bool]:
         if which == TRACKED:
             &self.tracks
         else if which == COUNTED:
@@ -1035,7 +1002,7 @@ impl Cx:
         else:
             &self.thin_refs
 
-    fn fact_memo_mut(&mut self, which: u8) -> &mut Map[u32, bool]:
+    fn fact_memo_mut(&mut self, which: u8) -> &mut Dense[bool]:
         if which == TRACKED:
             &mut self.tracks
         else if which == COUNTED:
@@ -1126,7 +1093,7 @@ impl Cx:
                 if flag_of(&self.drops, *p):
                     got = true
             _ := open.remove(&u)
-            _ := self.drops.insert(u, got)
+            self.drops.put(u, got)
         flag_of(&self.drops, t)
 
     ## The references among a value of `t`'s values, with the variant
@@ -1220,7 +1187,7 @@ impl Cx:
             ks := [for i in p.first..p.first + p.count => at[i]]
             work.push((tys[k], ks, guards.clone()))
 
-fn flag_of(m: &Map[u32, bool], k: u32) -> bool:
+fn flag_of(m: &Dense[bool], k: u32) -> bool:
     match m.get(&k):
         .Some(b) => *b
         .None => false
@@ -1234,16 +1201,6 @@ fn push_leaf(
 ) -> void:
     if k < at.len():
         out.push(RefLeaf { value: at[k], counted, guards: guards.clone() })
-
-## A mask's lane: the signed integer of the lane's width.
-fn mask_lane(lane: u8) -> u8:
-    if lane == I8 || lane == U8:
-        return I8
-    if lane == I16 || lane == U16:
-        return I16
-    if lane == I64 || lane == U64 || lane == F64:
-        return I64
-    I32
 
 ## A reference's layout: its place's address, never null, or a trait
 ## value's two words.

@@ -98,7 +98,8 @@ pub fn engine_wasm() -> &'static [u8] {
         let store = hd_cache::MemoryStore::default();
         let none = MemorySources::default();
         let host = crate::serial_host(&none, &store);
-        hd_driver::engine_wasm(&host).expect("the property engine builds")
+        hd_driver::engine_wasm(&host, hd_driver::OptLevel::Optimized)
+            .expect("the property engine builds")
     })
 }
 

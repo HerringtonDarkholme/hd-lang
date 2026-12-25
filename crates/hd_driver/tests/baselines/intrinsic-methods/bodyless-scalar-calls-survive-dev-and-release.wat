@@ -581,7 +581,7 @@
   (func $scalar_sort (param $values i32) (local $t0 i32)
     block
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
-      i32.const 3
+      i32.const 4
       local.set $t0
     ;; (no span)
       local.get $values
@@ -625,7 +625,6 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "check_equal[i64]" (func $"check_equal[i64]" (param i64 i64 i32 i32)))
   (import "fixture" "check_equal[f64?]" (func $"check_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
@@ -633,7 +632,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $integer_min (param $left i64) (param $right i64) (result i64)
     ;; 24 |     min(left, right)
     local.get $left
@@ -665,7 +664,7 @@
     end
     i64.const 0
   )
-  (func $main (local $t0 i32) (local $nan f64) (local $block i32)
+  (func $main (local $t0 i32) (local $actual i64) (local $nan f64) (local $block i32)
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
     global.get $stack
     global.get $stack_limit
@@ -693,10 +692,19 @@
     i64.const -4
     i64.const 3
     call $"min[i64]"
+    local.tee $actual
     i64.const -4
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[i64]"
+    i64.eq
+    i32.eqz
+    if
+      local.get $actual
+      i64.const -4
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 3
+      call_indirect $table0 (param i64 i64 i32 i32)
+      unreachable
+    end
     ;; 34 |     assert_equal(float_min(4.0, -3.0), .Some(-3.0))
     f64.const 0x1p+2
     f64.const -0x1.8p+1
@@ -808,9 +816,9 @@
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 201 ;; &"index-out-of-bounds"
+      i32.const 165 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 220 ;; &"list index out of bounds"
+      i32.const 184 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -819,19 +827,28 @@
     local.get $t0
     i32.load $heap offset=8
     i64.load $heap
+    local.tee $actual
     i64.const -4
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[i64]"
+    i64.eq
+    i32.eqz
+    if
+      local.get $actual
+      i64.const -4
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 3
+      call_indirect $table0 (param i64 i64 i32 i32)
+      unreachable
+    end
     ;; 43 |     assert_equal(values[1], 1i64)
     i32.const 1
     local.get $t0
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 201 ;; &"index-out-of-bounds"
+      i32.const 165 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 220 ;; &"list index out of bounds"
+      i32.const 184 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -840,19 +857,28 @@
     local.get $t0
     i32.load $heap offset=8
     i64.load $heap offset=8
+    local.tee $actual
     i64.const 1
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[i64]"
+    i64.eq
+    i32.eqz
+    if
+      local.get $actual
+      i64.const 1
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 3
+      call_indirect $table0 (param i64 i64 i32 i32)
+      unreachable
+    end
     ;; 44 |     assert_equal(values[2], 3i64)
     i32.const 2
     local.get $t0
     i32.load $heap offset=16
     i32.ge_u
     if
-      i32.const 201 ;; &"index-out-of-bounds"
+      i32.const 165 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 220 ;; &"list index out of bounds"
+      i32.const 184 ;; &"list index out of bounds"
       i32.const 24
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -861,10 +887,19 @@
     local.get $t0
     i32.load $heap offset=8
     i64.load $heap offset=16
+    local.tee $actual
     i64.const 3
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[i64]"
+    i64.eq
+    i32.eqz
+    if
+      local.get $actual
+      i64.const 3
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 3
+      call_indirect $table0 (param i64 i64 i32 i32)
+      unreachable
+    end
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
     local.get $t0
     i32.const 8
@@ -931,7 +966,7 @@
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
     local.get $values
     ;; (no span)
-    i32.const 3
+    i32.const 5
     return_call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
   )
   (func $float_min (param $left f64) (param $right f64) (result i32 f64)

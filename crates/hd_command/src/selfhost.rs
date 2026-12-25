@@ -59,12 +59,13 @@ pub(crate) fn install() -> Result<(), String> {
             named.push(stage);
         }
     }
-    let first = load(&[Ported::Code], given_image)?;
+    let embedded = [Ported::Opt, Ported::Code];
+    let first = load(&embedded, given_image)?;
     hd_driver::selfhost::install_first(first.runner, first.front, &first.keys)?;
     if named.is_empty() {
         return Ok(());
     }
-    let mut stages = vec![Ported::Code];
+    let mut stages = embedded.to_vec();
     for stage in &named {
         if !stages.contains(stage) {
             stages.push(*stage);

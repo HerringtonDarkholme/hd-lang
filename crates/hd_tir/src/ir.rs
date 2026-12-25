@@ -37,9 +37,7 @@ pub mod guard;
 mod lift;
 pub mod marks;
 mod nest;
-mod owned;
 pub mod paths;
-mod repeat;
 mod root;
 mod slots;
 mod stores;
@@ -51,16 +49,15 @@ pub(crate) use copy::{
 };
 pub use lift::{Lifting, function_template, item_template, scopes as local_function_scopes};
 pub use nest::{Nest, buckets, csr};
-pub use owned::verify_owned;
-pub(crate) use owned::{owned_guard, param_flag_starts};
-pub use repeat::Regions;
 pub use root::{RootTables, root_places};
-pub use slots::{Loc, Operand, Role, Word, operands, slot_words, slots, use_counts};
+pub(crate) use slots::slot_words;
+pub use slots::{Loc, Operand, Role, Word, operands, slots, use_counts};
 pub use stores::{FieldStores, LocalStores};
-pub use tag_map::{TagMap, TagTest};
+pub use tag_map::TagMap;
 pub use topo::Topology;
 pub(crate) use topo::{for_blocks, inside};
-pub use view::{DEREF, PlaceView, Root, Steps, VARIANT};
+pub(crate) use view::PlaceView;
+pub use view::{Root, Steps, VARIANT};
 
 pub const NONE: u32 = u32::MAX;
 /// The bit of an anchor that names an inlined copy's instruction
@@ -461,12 +458,6 @@ pub mod loan_word {
     /// loans through the site's pointer, where a closure shares that
     /// pointer (`own::loans::share_counters`); 0 for none.
     pub const COUNTER_SHIFT: u32 = 8;
-
-    /// The own-loan counter local `word` names.
-    #[must_use]
-    pub fn counter(word: u32) -> Option<u32> {
-        (word >> COUNTER_SHIFT).checked_sub(1)
-    }
 }
 
 pub mod count;
@@ -504,7 +495,7 @@ pub enum PrimOp {
     /// Lane-wise, on `std.simd` vectors: the lesser and the greater by
     /// the lane type, `+` and `-` held at the lane type's bounds, and
     /// `(mask, if_true, if_false)` lane by lane. `Select` is also scalar,
-    /// `(bool, if_true, if_false)`, which `hd_opt::select` writes.
+    /// `(bool, if_true, if_false)`, which `pkg.opt.select` writes.
     Min,
     Max,
     SatAdd,
@@ -630,11 +621,11 @@ pub enum IntrinsicOp {
     /// `(place) -> bool`, the place word a constant: whether the drop
     /// slot of the place's node holds, the node and all under it whole,
     /// in the cell its root local lives in or the memory a `Deref` at its
-    /// start reaches (the backend's slot layout, `own::elaborate`).
+    /// start reaches (the backend's slot layout, `pkg.own.elaborate`).
     CellFlag,
     /// `()`: the place the `Read move` right before it (past its counts)
     /// took, left empty: zeros where its values were, its enums still
-    /// reading their variants (`own::elaborate`).
+    /// reading their variants (`pkg.own.elaborate`).
     Empty,
     /// Internal pure mapping from an enum's logical variant to an integer.
     /// Its value record is encoded by [`TagMap`], not a language intrinsic.
@@ -654,7 +645,7 @@ impl IntrinsicOp {
     ];
 
     /// The bit of a `StrIndex` operation word that says a proof showed
-    /// the index below the string's length (`hd_opt::known_variant`): a
+    /// the index below the string's length (`selfhost/src/opt/known_variant`): a
     /// backend writes no bounds check. [`IntrinsicOp::from_u32`] reads the
     /// operation past it.
     pub const IN_RANGE: u32 = 1 << 31;
@@ -662,12 +653,6 @@ impl IntrinsicOp {
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
         Self::ALL.get((v & !Self::IN_RANGE) as usize).copied()
-    }
-
-    /// Whether operation word `v` is a string index a proof kept in range.
-    #[must_use]
-    pub fn in_range(v: u32) -> bool {
-        v & Self::IN_RANGE != 0 && Self::from_u32(v) == Some(Self::StrIndex)
     }
 }
 
@@ -829,7 +814,7 @@ pub enum CaptureMode {
     Move,
     Shared,
     /// A `Shared` capture whose cell may live in a slot of the maker's
-    /// frame (`own::frame::plan_cells`): the closure never outlives the frame,
+    /// frame (`pkg.own.frame.plan_cells`): the closure never outlives the frame,
     /// and the ownership passes keep the local alive over every use of
     /// the closure.
     Frame,
@@ -857,14 +842,6 @@ pub enum Storage {
 }
 
 impl Storage {
-    /// The kind a [`box_word`] names, `None` for no cell.
-    #[must_use]
-    pub fn from_word(w: u32) -> Option<Self> {
-        [Self::Slot, Self::Cell, Self::Static]
-            .get((w & box_word::KIND) as usize)
-            .copied()
-    }
-
     /// Its name in the text form.
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -1132,7 +1109,7 @@ pub mod ref_word {
     // Bit 32 was the builtin list's pinned element reference; unused.
     /// Set by insertion: a `LOCAL` argument of a suspending call made cold
     /// whose frame only awaits in the caller's root
-    /// (`own::lent`, #1355). The passes keep its local alive over those
+    /// (`pkg.own.lent`, #1355). The passes keep its local alive over those
     /// awaits, so the backend builds that frame with no count of the
     /// local's object (`Part::Lent`). The checker never sets it
     /// (invariant 22).
@@ -1213,10 +1190,8 @@ pub mod local_flags {
     /// A captured local the checker shares only because its type may not
     /// copy: nothing assigns or changes it after the capture, so an
     /// instance whose type copies captures it by copy
-    /// ([`crate::own::copy_captures`]).
+    /// (`selfhost/src/own/copy_modes.hd`).
     pub const COPY_CAPTURE: u16 = 512;
-    /// Ownership found no cleanup or capture that reads this slot's state.
-    pub const UNREAD_SLOT: u16 = 1024;
 }
 
 /// Sub-body flags (u8).
@@ -1242,13 +1217,6 @@ pub mod sub_flags {
     /// its closure, and the environment it leaves owns none of them. A
     /// copy of it inlined at its call keeps no environment alive after it.
     pub const ONCE: u8 = 8;
-    /// The one `Closure` that makes this sub-body's function value never
-    /// lets it outlive the maker's frame (`own::frame`, rule 8): its
-    /// environment lives in a slot of that frame, with a zero count word
-    /// as a static object's, and holds its captures with no count of its
-    /// own. The ownership passes keep each captured local alive over every
-    /// use of the value, as a frame cell's (`CaptureMode::Frame`).
-    pub const FRAME_ENV: u8 = 16;
 }
 
 /// Ownership mode in a `Return`'s second word. `NONE` keeps the ordinary
@@ -1256,7 +1224,7 @@ pub mod sub_flags {
 pub mod return_word {
     pub const BORROWED: u32 = 1;
     /// Out of a suspending body by its cancellation: no value (a point's
-    /// cancel block ends with it, `own::scopes`).
+    /// cancel block ends with it, `pkg.own.scopes`).
     pub const CANCELLED: u32 = 2;
 }
 
@@ -1275,9 +1243,9 @@ pub enum Phase {
     /// does not apply, and a backend lowers each count statement as
     /// written, on a borrowed value too.
     Lowered,
-    /// A body after its last lowering (`own::elaborate`): what a
+    /// A body after its last lowering (`pkg.own.elaborate`): what a
     /// backend emits, checked by the lowered-TIR contract
-    /// (`verify_owned`, [`owned::lowered`]).
+    /// (`pkg.tir.owned.verify`).
     Elaborated,
 }
 
@@ -1369,7 +1337,7 @@ pub struct Body {
     pub phase: Phase,
     /// One instance's body, whose types are concrete and whose trait
     /// calls are chosen (`docs/future-work/INSTANCE_TIR.md` at 421bcec83,
-    /// "Phase mark"; invariant 24, [`verify_owned`]), set before the
+    /// "Phase mark"; invariant 24, `pkg.tir.owned.verify`), set before the
     /// ownership passes; otherwise the checker's generic form. A
     /// non-generic item's checked body becomes its one instance's by
     /// setting the mark, with no copy. Hashed, so an instance body's TIR
@@ -1455,7 +1423,7 @@ pub struct Body {
     /// read modes remain authoritative for whether the identity is borrowed.
     pub forwarded_reads: Vec<(u32, u32)>,
     /// The calls a release build may lower as tail calls
-    /// ([`crate::own::tail`]): each a `Call` or `CallValue` whose value its
+    /// (`pkg.own.tail`): each a `Call` or `CallValue` whose value its
     /// sub-body returns with nothing run after it, none of whose arguments
     /// may point into the caller's frame, in a sub-body that never
     /// suspends. A backend lowers one only where its own exit adds
@@ -1463,7 +1431,7 @@ pub struct Body {
     /// A pass output of release builds: empty in the checker's TIR
     /// (invariant 22) and in every dev body; the wire's owned section.
     pub tail_calls: Vec<u32>,
-    /// The exit chains (`own::elaborate`), rustc's `DropTree` for the
+    /// The exit chains (`pkg.own.elaborate`), rustc's `DropTree` for the
     /// exit set (`rustc_mir_build/src/builder/scope.rs`): per node, its
     /// sub-body, a `Block` no list holds that releases one member of the
     /// sub-body's exit set, and the node that runs next, an earlier node
@@ -1478,8 +1446,8 @@ pub struct Body {
     pub exits: Vec<(u32, u32)>,
     /// Per way out (a `Return`, or a sub-body's root `Block` for its end),
     /// each exit-set local ([`Body::exit_drops`]) that known-null finds
-    /// empty there (`own::known`, rule 3), which it neither releases nor
-    /// tests. Sorted. An ownership pass's note to `own::elaborate`, which
+    /// empty there (`pkg.own.known`, rule 3), which it neither releases nor
+    /// tests. Sorted. An ownership pass's note to `pkg.own.elaborate`, which
     /// empties it: empty in the checker's TIR (invariant 22) and in an
     /// elaborated body; the wire's owned section.
     pub exit_empty: Vec<(u32, LocalId)>,
@@ -1603,33 +1571,6 @@ impl Body {
         }
     }
 
-    /// Lowering provenance of a provider-free direct call. The call
-    /// still executes normally. If a transform rebuilds its argument
-    /// record without the provenance, later passes infer nothing.
-    #[must_use]
-    pub fn piece(&self, i: usize) -> crate::own::full_copy::Piece {
-        use crate::own::full_copy::Piece;
-        if self.tags.get(i) == Some(&Tag::Call)
-            && let Some(at) = self.call_footer(i)
-            && let [0, role, 0] = self.extra[at..at + 3]
-        {
-            return generated_piece(role);
-        }
-        Piece::Other
-    }
-
-    /// Whether a proof showed that call `i`'s arguments pass the check
-    /// its intrinsic callee makes of them (`bytes_at`'s index below the
-    /// length, `bytes_slice`'s range; `hd_opt::known_variant`), so a
-    /// backend writes no check: the last footer word of a call with no
-    /// providers is 1 ([`Body::clear_call_check`]). A record rebuilt
-    /// without it keeps the check, which costs time, never soundness.
-    #[must_use]
-    pub fn call_check_cleared(&self, i: usize) -> bool {
-        self.call_footer(i)
-            .is_some_and(|at| self.extra[at..at + 3] == [0, 0, 1])
-    }
-
     /// The arguments `CallValue` `i` lends, bit `k` for argument `k`: a
     /// local function's default call lends the earlier arguments its
     /// closure's parameters view (`local_flags::VIEW`,
@@ -1660,23 +1601,6 @@ impl Body {
         self.call_lends(i)
             .checked_shr(k)
             .is_some_and(|m| m & 1 != 0)
-    }
-
-    /// Marks call `i`, which takes no providers, as one whose argument
-    /// check a proof cleared ([`Body::call_check_cleared`]). The record
-    /// may be shared, so `i` gets a copy: the record's length in new words.
-    pub fn clear_call_check(&mut self, i: usize) {
-        let Some(at) = self.call_footer(i) else {
-            return;
-        };
-        if self.extra[at..at + 3] != [0, 0, 0] {
-            return;
-        }
-        let word = self.data[i][1] as usize;
-        let copy = self.extra.len();
-        self.extra.extend_from_within(word..at + 3);
-        self.extra[copy + (at + 2 - word)] = 1;
-        self.data[i][1] = u32_of(copy);
     }
 
     /// Replaces an existing call footer without changing argument records.
@@ -1722,22 +1646,13 @@ impl Body {
     }
 
     /// Whether [`Body::closure_to_fn`] `i` makes its object in the maker's
-    /// frame (`own::frame`, rule 8): its evidence word is
+    /// frame (`pkg.own.frame`, rule 8): its evidence word is
     /// [`CLOSURE_IN_FRAME`]. It lends the value, whose counts the object's
     /// image borrows, rather than taking them.
     #[must_use]
     pub fn closure_to_frame_fn(&self, i: usize) -> bool {
         self.closure_to_fn(i)
             && self.extra.get(self.data[i][1] as usize + 2) == Some(&CLOSURE_IN_FRAME)
-    }
-
-    /// Makes [`Body::closure_to_fn`] `i` one of
-    /// [`Body::closure_to_frame_fn`], in a record of its own.
-    pub fn set_closure_in_frame(&mut self, i: usize) {
-        let at = u32_of(self.extra.len());
-        self.extra
-            .extend([2, Coercion::ClosureToFn as u32, CLOSURE_IN_FRAME]);
-        self.data[i][1] = at;
     }
 
     /// The checked `(required key K, whole supplier H)` recipe of a row
@@ -1808,60 +1723,6 @@ impl Body {
             .binary_search_by_key(&v, |&(value, _)| value)
             .ok()
             .map(|at| self.forwarded_reads[at].1)
-    }
-
-    /// Canonical Read sources of unary forwarding instructions. SSA operands
-    /// precede their users, so each edge is visited once, without recursion.
-    pub(crate) fn forwarding_reads(
-        &self,
-        constructors: &[u32],
-        mut visit: impl FnMut(),
-    ) -> Vec<u32> {
-        let mut roots = vec![NONE; self.len()];
-        for i in 0..self.len() {
-            visit();
-            if self.tags[i] == Tag::Read {
-                roots[i] = u32_of(i);
-                continue;
-            }
-            let value = constructors
-                .get(i)
-                .copied()
-                .filter(|&v| v != NONE)
-                .or_else(|| {
-                    if self.same_value_coercion(i) {
-                        Some(self.data[i][0])
-                    } else {
-                        self.wrapper_value(i)
-                    }
-                });
-            if let Some(source) = value
-                .and_then(|v| Ref(v).as_inst())
-                .map(|v| v.0 as usize)
-                .filter(|&source| source < i)
-            {
-                roots[i] = roots[source];
-            }
-        }
-        roots
-    }
-
-    pub(crate) fn index_forwarded_reads(&mut self, constructors: &[u32]) {
-        let roots = self.forwarding_reads(constructors, || {});
-        self.forwarded_reads.clear();
-        for (i, &root) in roots.iter().enumerate() {
-            if root == NONE || root as usize == i {
-                continue;
-            }
-            let direct = if self.same_value_coercion(i) {
-                Some(self.data[i][0])
-            } else {
-                self.wrapper_value(i)
-            };
-            if constructors.get(i).is_some_and(|&v| v != NONE) || direct != Some(root) {
-                self.forwarded_reads.push((u32_of(i), root));
-            }
-        }
     }
 
     /// The value a wrapper `Scope` `s` takes from its block's last
@@ -2078,7 +1939,7 @@ impl Body {
     /// The exit chain `Return` `at` runs before it leaves
     /// ([`Body::exits`]): each node's block, in the order they run. One
     /// probe, then one step per node; a malformed chain ends at its first
-    /// node out of range (`verify_owned` reports it).
+    /// node out of range (`pkg.tir.owned.verify` reports it).
     pub fn exit_chain(&self, at: u32) -> impl Iterator<Item = u32> + '_ {
         let k = self.exits.binary_search_by_key(&at, |r| r.0).ok();
         let first = k.and_then(|k| self.exit_tree.get(self.exits[k].1 as usize));
@@ -2090,25 +1951,13 @@ impl Body {
     /// What cancelling at each point releases, as (point, value): the
     /// `Release` statements of each cancel block, in row and list order,
     /// and the value `Drop`s its elaborated guards hold, once per part
-    /// (`own::elaborate`).
+    /// (`pkg.own.elaborate`).
     pub fn cancel_releases(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         self.cancel.iter().flat_map(move |&(at, blk)| {
             let mut out = Vec::new();
             self.released_by(blk, &mut out);
             out.into_iter().map(move |v| (at, v))
         })
-    }
-
-    /// The values cancelling at point `at` releases ([`Body::cancel_releases`]
-    /// of its one cancel block). Cost: the block's statements and those of
-    /// the guards in it.
-    #[must_use]
-    pub fn released_at(&self, at: u32) -> Vec<u32> {
-        let mut out = Vec::new();
-        if let Some(blk) = self.cancel_block(at) {
-            self.released_by(blk, &mut out);
-        }
-        out
     }
 
     /// The values cancel block `blk` releases, onto `out`.
@@ -2801,9 +2650,6 @@ impl TirBuilder {
 
 /// What the checker calls (§4.13.11 "The Builder API").
 impl TirBuilder {
-    pub fn konst(&mut self, index: u32) -> Ref {
-        Ref::konst(index)
-    }
     pub fn local(&mut self, ty: Ty, name: Symbol, flags: u16, syn: NodeIdx) -> LocalId {
         let l = LocalId::from_raw(u32::try_from(self.body.local_ty.len()).expect("locals"));
         self.body.local_ty.push(ty);
@@ -3027,16 +2873,6 @@ impl VerifyError {
     }
 }
 
-/// Invariants this verifier checks, some in part (`crates/hd_tir/DESIGN.md`
-/// §4.13.11, "Implementation differs"). Unit tests supply independent
-/// facts for 8, 11 and 13; the checker constructs those relationships.
-/// 3's `Hole` and `Poison` half needs the module's errors ([`poison_sites`]),
-/// and 23 holds after ownership ([`verify_owned`]) where 22 holds before;
-/// 24 holds on an instance body, which [`verify_owned`] checks too.
-pub const CHECKED_INVARIANTS: &[u8] = &[
-    1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24,
-];
-
 /// Verifies a checked body, including record rules that need no external facts.
 /// The checker constructs switch defaults, provider contexts and selected trait
 /// evidence; raw contextual corruption checks live in the unit tests.
@@ -3258,7 +3094,7 @@ impl CleanupSuites {
 
 /// Verifies the checker's TIR of a body (§4.13.11 "Invariants"): the
 /// structural invariants, and 22, that it has no ownership yet. A body
-/// after the ownership passes is verified with [`verify_owned`]. A
+/// after the ownership passes is verified with `pkg.tir.owned.verify`. A
 /// [`Phase::Lowered`] body is built with its counts stated, so 22 is not
 /// its invariant.
 #[must_use]
@@ -3883,44 +3719,6 @@ mod tests {
     }
 
     #[test]
-    fn borrowed_parameter_rows_check_bindings_and_argument_indices() {
-        let mut body = sample();
-        let parameter = LocalId::from_raw(0);
-        let direct = LocalId::from_raw(super::NONE);
-        body.inlined.borrowed = vec![(parameter, 0), (direct, super::Ref::CONST_BIT)];
-        let rejected = |body: &super::Body| {
-            super::verify_structure(body)
-                .iter()
-                .any(|error| error.invariant == 10)
-        };
-        assert!(!rejected(&body));
-        let missing_local = LocalId::from_raw(super::u32_of(body.local_ty.len()));
-        let missing_argument = super::u32_of(body.len());
-        let missing_constant = super::Ref::CONST_BIT | super::u32_of(body.consts.len());
-        for rows in [
-            vec![(missing_local, 0)],
-            vec![(parameter, missing_argument)],
-            vec![(parameter, missing_constant)],
-            vec![(parameter, 0), (parameter, 1)],
-            vec![(direct, super::NONE)],
-        ] {
-            body.inlined.borrowed = rows;
-            assert!(rejected(&body));
-        }
-        body.inlined.borrowed = vec![(parameter, super::NONE)];
-        assert!(!rejected(&body));
-        body.phase = super::Phase::Elaborated;
-        assert!(rejected(&body));
-        let mut pending = owned_body(|_, _| {});
-        pending.inlined.borrowed = vec![(parameter, super::NONE)];
-        assert!(
-            super::verify_owned(&pending, &Counts)
-                .iter()
-                .any(|error| error.invariant == 10)
-        );
-    }
-
-    #[test]
     fn verifier_rejects_use_before_def_and_double_ownership() {
         let mut b = sample();
         assert!(verify(&b).is_empty());
@@ -4100,11 +3898,11 @@ mod tests {
         let i = call.as_inst().unwrap().0 as usize;
         let root = b.close_block(block, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).expect("valid generated call");
-        assert_eq!(body.piece(i), Piece::Scalar);
+        let at = body.call_footer(i).expect("a footer");
+        assert_eq!(super::generated_piece(body.extra[at + 1]), Piece::Scalar);
         assert!(matches!(body.call_providers(i), Providers::None));
         assert_eq!(body.call_args(i), &[arg.0]);
         assert!(body.set_call_providers(i, Providers::Context(arg)));
-        assert_eq!(body.piece(i), Piece::Other);
         assert!(matches!(body.call_providers(i), Providers::Context(value) if value == arg));
     }
 
@@ -4646,38 +4444,6 @@ mod tests {
         errs.iter().map(|e| (e.invariant, e.inst)).collect()
     }
 
-    /// The passes' facts for the tests: `string` is counted, nothing else
-    /// is, and every parameter is a value parameter.
-    pub(crate) struct Counts;
-
-    crate::own::test_cx::own_cx!(
-        Counts,
-        [temporary_owner_name, may_write],
-        lent = [holds_coll],
-        {
-            fn suspending(&self, _: DefId) -> bool {
-                false
-            }
-            fn counted(&self, ty: Ty) -> bool {
-                ty == Ty::STRING
-            }
-            fn pass(&self, _: &Callee, _: usize, _: usize) -> crate::own::Pass {
-                crate::own::Pass::Owned
-            }
-            fn pass_value(&self, _: Ty, _: usize, _: usize) -> crate::own::Pass {
-                crate::own::Pass::Owned
-            }
-
-            fn parts(&self, _: Ty, _: Option<u32>, out: &mut Vec<Ty>) -> bool {
-                out.clear();
-                false
-            }
-            fn received(&self, _: hd_base::DefId, _: usize, _: usize) -> crate::own::Pass {
-                crate::own::Pass::Owned
-            }
-        }
-    );
-
     /// Invariant 22: the checker's TIR has no ownership: a read has the
     /// checker's mark, and there is no ownership statement, exit
     /// set, cancel block or region row.
@@ -4788,220 +4554,6 @@ mod tests {
             super::Storage::Static,
         ));
         body.cancel.push((2, 0));
-    }
-
-    /// Invariant 23: no read of a place after its move or drop on any
-    /// path without a store that refills it, a loop's next round
-    /// included.
-    #[test]
-    fn verifier_rejects_reads_after_a_move() {
-        use super::{ReadMode, verify_owned};
-        let moved = owned_body(|b, n| {
-            read(b, "[$0]", ReadMode::Move, n);
-            read(b, "[$0]", ReadMode::Copy, n);
-        });
-        assert_eq!(findings(&verify_owned(&moved, &Counts)), [(23, 1)]);
-        let refilled = owned_body(|b, n| {
-            let v = read(b, "[$0]", ReadMode::Move, n);
-            let at = b.place(&"[$0]".parse().expect("place"));
-            b.emit(Tag::Store, at, v.0, Ty::VOID, n);
-            read(b, "[$0]", ReadMode::Copy, n);
-            statement(b, Tag::Drop, "[$0]", n);
-            statement(b, Tag::Drop, "[$0]", n);
-        });
-        assert!(verify_owned(&refilled, &Counts).is_empty());
-        let in_a_loop = owned_body(|b, n| {
-            let lp = b.open_loop();
-            let body = b.open_block();
-            read(b, "[$0]", ReadMode::Copy, n);
-            read(b, "[$0]", ReadMode::Move, n);
-            let yes = b.const_value(Ty::BOOL, 1);
-            let tb = b.open_block();
-            b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, n);
-            let then = b.close_block(tb, None, Ty::VOID, n);
-            let eb = b.open_block();
-            let els = b.close_block(eb, None, Ty::VOID, n);
-            let arms = b.refs_record(&[then, els]);
-            b.emit(Tag::If, yes.0, arms, Ty::VOID, n);
-            let body = b.close_block(body, None, Ty::VOID, n);
-            b.close_loop(lp, body, Ty::VOID, n);
-        });
-        // The next round copies, then moves again, what this one moved.
-        assert_eq!(
-            findings(&verify_owned(&in_a_loop, &Counts)),
-            [(23, 0), (23, 1)]
-        );
-    }
-
-    /// Moving an owner out of a local empties the handle slot, not heap
-    /// storage a raw pointer reaches. The new owner keeps that storage alive.
-    #[test]
-    fn verifier_allows_a_pointer_read_after_moving_an_addressed_owner() {
-        use super::{ReadMode, verify_owned};
-        let body = owned_body(|b, n| {
-            let owner = b.place(&"[$0]".parse().expect("place"));
-            b.emit(Tag::Ref, owner, 0, Ty::I32, n);
-            let pointer = read(b, "[$1]", ReadMode::Copy, n);
-            read(b, "[$0]", ReadMode::Move, n);
-            read(b, &format!("[ptr %{}]", pointer.0), ReadMode::Copy, n);
-        });
-        assert!(verify_owned(&body, &Counts).is_empty());
-    }
-
-    /// A known reference into another field stays usable after a partial
-    /// move. An overlapping reference, including one reassigned later,
-    /// must still report the read of moved storage.
-    #[test]
-    fn verifier_distinguishes_known_local_reference_fields() {
-        use super::{ReadMode, ref_word, verify_owned};
-        for (field, reassign, allowed) in [(1, false, true), (0, false, false), (1, true, false)] {
-            let body = owned_body(|b, n| {
-                let at = b.place(&format!("[$0 .{field}]").parse().expect("place"));
-                let reference = b.emit(Tag::Ref, at, ref_word::LOCAL, Ty::I32, n);
-                let slot = b.place(&"[$1]".parse().expect("place"));
-                b.emit(Tag::Store, slot, reference.0, Ty::VOID, n);
-                if reassign {
-                    let at = b.place(&"[$0 .0]".parse().expect("place"));
-                    let reference = b.emit(Tag::Ref, at, ref_word::LOCAL, Ty::I32, n);
-                    b.emit(Tag::Store, slot, reference.0, Ty::VOID, n);
-                }
-                read(b, "[$0 .0]", ReadMode::Move, n);
-                read(b, "[*$1 .0]", ReadMode::Copy, n);
-            });
-            let errors = verify_owned(&body, &Counts);
-            assert_eq!(errors.is_empty(), allowed, "{field} {reassign}: {errors:?}");
-        }
-    }
-
-    #[test]
-    fn verifier_resolves_long_local_reference_alias_chains() {
-        use super::{ReadMode, ref_word, verify_owned};
-        let body = owned_body(|b, n| {
-            let at = b.place(&"[$0 .1]".parse().expect("place"));
-            let reference = b.emit(Tag::Ref, at, ref_word::LOCAL, Ty::I32, n);
-            let slot = b.place(&"[$1]".parse().expect("place"));
-            b.emit(Tag::Store, slot, reference.0, Ty::VOID, n);
-            let mut previous = 1;
-            for k in 0..24 {
-                let local = b.local(Ty::I32, Symbol::from_raw(k + 2), 0, n);
-                let value = read(b, &format!("[${previous}]"), ReadMode::Copy, n);
-                b.set(local, value, n);
-                previous = local.raw();
-            }
-            read(b, "[$0 .0]", ReadMode::Move, n);
-            read(b, &format!("[*${previous} .0]"), ReadMode::Copy, n);
-        });
-        let errors = verify_owned(&body, &Counts);
-        assert!(errors.is_empty(), "{errors:?}");
-    }
-
-    /// Invariant 23: no value a loop's body computes is still owned where
-    /// the loop goes round again.
-    #[test]
-    fn verifier_rejects_a_value_owned_across_a_back_edge() {
-        use super::local_flags::PARAM;
-        use super::{ReadMode, verify_owned};
-        let body = owned_body(|b, n| {
-            b.local(Ty::STRING, Symbol::from_raw(2), PARAM, n);
-            let lp = b.open_loop();
-            let body = b.open_block();
-            let word = b.place(&"[$2]".parse().expect("place"));
-            b.emit(Tag::Read, word, ReadMode::Copy as u32, Ty::STRING, n);
-            let body = b.close_block(body, None, Ty::VOID, n);
-            b.close_loop(lp, body, Ty::VOID, n);
-        });
-        let errs = verify_owned(&body, &Counts);
-        assert_eq!(findings(&errs), [(23, 2)]);
-        assert!(
-            errs[0]
-                .what
-                .contains("%0 is still owned where loop %2 goes round")
-        );
-    }
-
-    /// Invariant 23: a borrow lives across no write to an overlapping place
-    /// before its value's last use.
-    #[test]
-    fn verifier_rejects_a_borrow_across_a_write() {
-        use super::{PrimOp, ReadMode, verify_owned};
-        let across = |at: &'static str| {
-            owned_body(move |b, n| {
-                let v = read(b, "[$0]", ReadMode::Borrow, n);
-                let one = b.const_value(Ty::I32, 1);
-                let place = b.place(&at.parse().expect("place"));
-                b.emit(Tag::Store, place, one.0, Ty::VOID, n);
-                b.prim(PrimOp::Add as u32, &[v, one], Ty::I32, n);
-            })
-        };
-        assert_eq!(findings(&verify_owned(&across("[$0]"), &Counts)), [(23, 0)]);
-        assert!(verify_owned(&across("[$1]"), &Counts).is_empty());
-        let after = owned_body(|b, n| {
-            let v = read(b, "[$0]", ReadMode::Borrow, n);
-            let one = b.const_value(Ty::I32, 1);
-            b.prim(PrimOp::Add as u32, &[v, one], Ty::I32, n);
-            statement(b, Tag::Drop, "[$0]", n);
-        });
-        assert!(verify_owned(&after, &Counts).is_empty());
-    }
-
-    /// Invariant 23: a write through a pointer reaches no shared cell that
-    /// nothing replaces, as the derivation reads it; a cell something
-    /// assigns stays reachable.
-    #[test]
-    fn a_write_through_a_pointer_keeps_an_unchanged_shared_cell() {
-        use super::{CaptureMode, PrimOp, ReadMode, local_flags, verify_owned};
-        let shared = |flags: u16| {
-            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-            let n = NodeIdx::from_raw(1);
-            let blk = b.open_block();
-            let cell = b.local(Ty::I32, Symbol::from_raw(0), local_flags::PARAM, n);
-            let _pointer = b.local(Ty::I32, Symbol::from_raw(1), local_flags::PARAM, n);
-            let sub = b.open_sub(&[]);
-            let inner = b.open_block();
-            let root = b.close_block(inner, None, Ty::VOID, n);
-            b.capture(sub, cell);
-            b.close_sub(sub, root, Ty(43), n);
-            let v = read(&mut b, "[$0]", ReadMode::Borrow, n);
-            let one = b.const_value(Ty::I32, 1);
-            let place = b.place(&"[*$1]".parse().expect("place"));
-            b.emit(Tag::Store, place, one.0, Ty::VOID, n);
-            b.prim(PrimOp::Add as u32, &[v, one], Ty::I32, n);
-            let root = b.close_block(blk, None, Ty::VOID, n);
-            let mut body = b
-                .finish_tolerating(root, &[CaptureMode::Shared], &[22])
-                .expect("structurally valid");
-            body.local_flags[0] |= flags;
-            body
-        };
-        // The test body has no closure entry counts: only the borrow's
-        // finding matters here.
-        let across = |flags| {
-            verify_owned(&shared(flags), &Counts)
-                .iter()
-                .filter(|e| e.invariant == 23 && e.what.contains("lives across"))
-                .map(|e| e.inst)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(across(0), []);
-        assert_eq!(across(local_flags::CAPTURED_ASSIGNED).len(), 1);
-    }
-
-    /// Invariant 23: a decided mode for every read and an exit set in
-    /// order.
-    #[test]
-    fn verifier_rejects_undecided_ownership() {
-        use super::{ReadMode, verify_owned};
-        let mut body = owned_body(|b, n| {
-            read(b, "[$0]", ReadMode::Use, n);
-        });
-        body.exit_drops = vec![
-            (SubId::from_raw(0), LocalId::from_raw(1)),
-            (SubId::from_raw(0), LocalId::from_raw(0)),
-        ];
-        assert_eq!(
-            findings(&verify_owned(&body, &Counts)),
-            [(23, 0), (23, NONE)]
-        );
     }
 
     #[test]

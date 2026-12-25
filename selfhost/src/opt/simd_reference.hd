@@ -94,7 +94,7 @@ fn vector_call(pool: &Pool, b: &Body, i: usize) -> (u32, u64, u32)?:
     items := pool.list_items(args)
     if items.len() != 2:
         return .None
-    arg := b.record(b.b[i]).get(0)?
+    arg := b.record_get(b.b[i], 0)?
     match pool.get(items[1]):
         .Const(.Int(_, n)) => .Some((items[0], n, arg))
         _ => .None
@@ -106,7 +106,7 @@ fn from_fn_lanes(b: &Body, lane: u32, n: u64, c: u32, wasm64: bool) -> List[u64]
         !is_integer(primitive(lane)?)
         || is_const(c)
         || b.tags[usize(c)] != CLOSURE
-        || b.record(b.b[usize(c)]).get(1) != .Some(0)
+        || b.record_get(b.b[usize(c)], 1) != .Some(0)
     ):
         return .None
     # The closure alone, whose only effects are its operators' panics.

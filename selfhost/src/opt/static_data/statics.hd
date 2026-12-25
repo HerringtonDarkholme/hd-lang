@@ -458,7 +458,7 @@ impl Statics:
         if (
             tag == CLOSURE
             && !s.body.is_instantiation(i)
-            && s.body.record(s.body.b[i]).get(1) == .Some(0)
+            && s.body.record_get(s.body.b[i], 1) == .Some(0)
         ):
             return .Some(.Code(at, s.body.a[i]))
         .None

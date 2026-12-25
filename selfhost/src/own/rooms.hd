@@ -1,13 +1,27 @@
-## Which instructions may change a buffer room a local owns: a port of
-## `hd_tir::own::derive::rooms`, whose module doc gives the rules. A room's
-## memory is reached only through an address made from a read of its
-## buffer's room pointer, so the walk follows such addresses forward.
+## Which instructions may change a buffer room a local owns.
 ##
 ## A value's taint only grows (clean, an address, a holder of one; its
 ## owner, or many), as in sparse conditional constant propagation. A local
 ## holds one record per field path, and past `PATHS` one record of all of
 ## it. Cost: the instructions and operand uses, each value revisited at
 ## most four times, and each local's reads at most `4 * (PATHS + 1)` times.
+##
+## A room has one owner, the storage holding its buffer
+## (`module.rt.buffer.not-copyable`), and its memory is reached only
+## through an address made from a read of that buffer's room pointer
+## (`OwnCx.room_pointer`). So the derivation reads a room a local owns
+## as part of the local's storage, as rustc's borrow checker reads
+## `&v[i]` as a borrow of `v`, once three more ways to change it are
+## known:
+##
+## - a raw memory write anywhere: a call the intrinsic table gives a raw
+##   address (`OwnCx.raw_addresses`) that may write, whatever its address;
+## - a call that may write and is given a value an address into a room may
+##   be made from, or a reference to a place holding one;
+## - nothing else, unless such an address goes where this walk cannot
+##   follow it: stored through a reference or into a local others reach,
+##   kept by a call, captured, or put in a context. Its owner is then
+##   **exposed**, and the derivation reads its room as any heap memory.
 use pkg.own.cx.{CallMemory, OwnCx}
 use pkg.tir.body.{Body, PROJ_DEREF, is_const, word}
 use pkg.tir.facts.{Rows, buckets}

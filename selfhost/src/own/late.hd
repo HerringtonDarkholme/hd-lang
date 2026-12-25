@@ -1,14 +1,13 @@
-## Late operand reads: a port of `hd_tir::own::late`. A call's or a
-## construction's operand that reads a local's place, or takes a reference
-## to it, moves to just before its consumer when a later operand reads the
-## same local and nothing between can change it, so
-## `m.at(m.infos[i].position)` moves `m` instead of copying it. A shared
-## reference between them is a read, as in Swift's
+## Late operand reads. A call's or a construction's operand that reads a
+## local's place, or takes a reference to it, moves to just before its
+## consumer when a later operand reads the same local and nothing between
+## can change it, so `m.at(m.infos[i].position)` moves `m` instead of
+## copying it. A shared reference between them is a read, as in Swift's
 ## `CanonicalizeOSSALifetime`. A place behind a dereference stays: a call
 ## may change it.
 ##
 ## Cost: one pass, and for each operand that reads a local the instructions
-## between it and its consumer, as in the Rust pass.
+## between it and its consumer.
 use pkg.own.cx.OwnCx
 use pkg.own.places.{may_alias_storage, read_roots, root_local}
 use pkg.own.shape.tracked

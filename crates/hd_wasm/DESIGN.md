@@ -193,7 +193,7 @@ Generated task frames own their children and retain the results they need.
 ### 14.6 Cancellation And `defer`
 
 Cancellation runs each point's cancel block, which the ownership passes
-write in TIR (`hd_tir/src/own/scopes.rs`): the releases the point needs,
+write in TIR (`selfhost/src/own/scopes.hd`): the releases the point needs,
 the cleanup suites around it, then a cancelled return.
 
 ### 14.7 Hook Points
@@ -329,7 +329,7 @@ explicit references; no enum value is boxed implicitly (`data.enum.recursive`,
   enum's payload whose zeros would read as another variant writes its
   niche cell back to a value of the variant it left: the static empty
   buffer's address for a counted cell, which no count changes, else the
-  last value of the valid range (`hd_layout::PlacePart::empty_pattern`).
+  last value of the valid range (`selfhost/src/emit/value.hd`).
 - **Type-only.** Every rule reads the type's definition and the
   definitions its fields name, never a use, so a laid-out instance is
   valid in every program that reaches it.
@@ -491,7 +491,7 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   literal's object layout has its own descriptor, whose
   release and trace know the captures. A closure whose value never
   outlives its maker's frame (`sub_flags::FRAME_ENV`, or a
-  `ClosureToFn` with `CLOSURE_IN_FRAME` evidence; `own::frame` rule 8)
+  `ClosureToFn` with `CLOSURE_IN_FRAME` evidence; `pkg.own.frame` rule 8)
   is the same object in a slot of that frame, with count and descriptor
   words zero, so every retain and release of it skips it as a static
   object's; its captures are stored with no count, and the ownership
@@ -822,7 +822,7 @@ shims of the parts that have their own. A heap object's release glue
   when the body owns it (its sub-body's exit set lists it), while one the
   borrow pass left unowned takes none, and an instance that receives it
   owned (a type parameter's) releases it by its stated exit `Release`
-  (`hd_tir::own::abi`); and a cancelled suspension point, an edge the
+  (`pkg.own.counts`); and a cancelled suspension point, an edge the
   TIR does not have, runs its cancel block (`Body::cancel`: the
   `Release` of each value it holds, then the cleanup suites around the
   point and a cancelled `Return`) in its cancellation branch.
@@ -1082,10 +1082,10 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   new object (`ref.expr.allocate`, a lent counted reference) releases
   that object at its end (`Em::owned_refs`). The ownership
   passes still track a reference as counted, so its `Drop`s stay, and keep
-  what it points into alive until its last use (`hd_tir/src/own/frame.rs`,
+  what it points into alive until its last use (`selfhost/src/own/frame.hd`,
   rules 4 and 5). Its end is a `Drop` where the reference may own an
   object, and a `LoanEnd`, which only ends its loans, where its origin
-  rules that out (`hd_tir/src/own/plain.rs`). A `&dyn` reference counts
+  rules that out (`selfhost/src/own/loan_ends.hd`). A `&dyn` reference counts
   nothing either: the trait value it is made of borrows its
   source, whether a local reference converts (`RefToTraitValue`), a
   `&dyn` widens (`Supertrait`, whose read through the source borrows) or
@@ -1100,7 +1100,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   keeps the collection live; no buffer pin or owner word participates.
   A reference into a slot needs none because a slot is static (§23.38); one
   into a cell because the passes keep a cell local alive over every use of
-  what may point into it (`hd_tir/src/own/frame.rs`, the origin rule, and
+  what may point into it (`selfhost/src/own/frame.hd`, the origin rule, and
   in a suspending body the frame holding the cell). Such a reference is a
   local reference (`&T`), which counts nothing; a count of a slot's
   address does nothing, as its count word
@@ -1145,7 +1145,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   its node with no count change (`allocation/new-reference`);
   `hd_driver/tests/cases/counts/reference-*` hold the boundaries.
 - **Cleanup scopes** reach the emitter already lowered: the first
-  ownership pass (`hd_tir/src/own/scopes.rs`) turns a `Scope` with
+  ownership pass (`selfhost/src/own/scopes.hd`) turns a `Scope` with
   suites into blocks. Its body's end runs a copy of each suite registered
   so far, last in, first out, and each way out breaks to a chain shared
   per target and registered count, whose end runs the suites and takes
@@ -1388,7 +1388,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   the same code without those counts. A cold call whose frame only an
   `AwaitValue` or `AwaitAll` of the caller's root takes, and whose every
   reference-holding argument is a `Ref` of a root local, calls it
-  (`own::lent`, `ref_word::LENT`). Insertion counts each such await as an
+  (`pkg.own.lent`, `ref_word::LENT`). Insertion counts each such await as an
   access of the local, so the local drops after it. A cancellation at the
   await cancels and drops the child in the point's unwind, before the
   exit drops the local. A frame dropped unawaited never ran, and its glue
@@ -1421,7 +1421,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   (`rt:cancel_child`), waits while the child unwinds, then runs the
   point's cancel block (`Body::cancel`: its releases, the cleanup suites
   around it and a cancelled `Return`, written in TIR by
-  `hd_tir::own::scopes`). A cancelled body leaves by one shared exit. The frame's cancel marks a cold frame,
+  `pkg.own.scopes`). A cancelled body leaves by one shared exit. The frame's cancel marks a cold frame,
   or steps a started one with `UNWINDING` set. `CancelEnter` and
   `CancelLeave` bracket a cancel for `req.abandon.carry`.
   `task_cleanup_frame`, `task_pending_frame` and `task_abandon` are
@@ -1687,7 +1687,7 @@ is unchanged.
 - **Counts audited.** `retain` and `release` fail on a block whose count
   word is poison, a freed object, or 0 or fresh, a block with no count.
 - **No copied buffers.** A `std.rt.memory.Buffer` is not copyable and
-  has no count; the copy verifier (`hd_tir::own::uncopied`) keeps the
+  has no count; the copy verifier (`pkg.own.uncopied`) keeps the
   ownership passes from copying one in every build.
 - **Leaks at the end.** `std.rt.checked` counts the blocks given and not
   freed. The entry's poll (`Helper::CheckedPoll`) audits once it answers
@@ -2523,7 +2523,7 @@ frame on the **local stack** instead.
   receiver takes. Nothing reads a callee's body: the bit comes from the
   declarations alone.
 - **Which locals.** The ownership passes mark the **frame locals**
-  (`hd_tir/src/own/frame.rs`): a local of the function's root sub-body,
+  (`selfhost/src/own/frame.hd`): a local of the function's root sub-body,
   a parameter too but not a capture, every `Ref` of whose storage is a
   local reference there, in a root with no suspension point. A parameter
   moves into its slot at entry, as it would into its cell,
@@ -2736,7 +2736,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   once, at the `Ref`, where the callee would read through the reference at each use, so a
   place behind a reference needs the copy, and the caller from the `Ref`
   to the call, to write nothing the body does not own
-  (`hd_tir::own::writes_in`, an intrinsic's declaration for a call: the
+  (`selfhost/src/own/writes.hd`, an intrinsic's declaration for a call: the
   inliner may run before the callees' summaries). A temporary such a
   copy binds (`Text(*self).size()`) forwards the borrow of the place it
   was read from to the copy's `self` (`hd_tir::own::borrow`'s forwarding
@@ -2859,7 +2859,7 @@ guarantee. A call of the function itself becomes a loop instead, also
 when only wrapping adds take its result. Dev keeps every
 frame, so a panic's backtrace stays whole.
 
-- **The IR marks** (`hd_tir::own::tail`, `Body::tail_calls`): a `Call`
+- **The IR marks** (`pkg.own.tail`, `Body::tail_calls`): a `Call`
   or `CallValue` whose value is its sub-body's result with nothing run
   after it, no argument of which may point into a frame slot or frame
   cell, of its sub-body's result type, in a sub-body that never

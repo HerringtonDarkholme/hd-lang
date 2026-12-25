@@ -83,13 +83,13 @@ pub fn shown(b: &Body) -> List[string]:
         line := if tag == READ || tag == REF:
             "${(if tag == READ: "read" else: "ref")} ${place(b, x)}"
         else if tag == RETAIN || tag == RELEASE:
-            "count %$x for ${b.record(y)[3]}"
+            "count %$x for ${b.record_at(y, 3)}"
         else if tag == CALL:
-            "hook ${b.record(x)[1]}(%${b.record(y)[0]})"
+            "hook ${b.record_at(x, 1)}(%${b.record_at(y, 0)})"
         else if tag == SWITCH_TAG:
             "switch %$x ${words(&b.record(y))}"
         else if tag == INTRINSIC:
-            "whole ${place(b, u32(b.consts[usize(b.record(y)[0] & 0x7FFFFFFF)]._1))}"
+            "whole ${place(b, u32(b.consts[usize(b.record_at(y, 0) & 0x7FFFFFFF)]._1))}"
         else if tag == TAKE:
             "drop ${place(b, x)}"
         else if tag == IF:

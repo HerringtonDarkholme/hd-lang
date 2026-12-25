@@ -59,8 +59,8 @@ pub enum Ported {
     /// `hd_check::check_fn`, a job of the front stage: the finished TIR of
     /// the function bodies it checked.
     Check,
-    /// `hd_opt::cleanup`: an instance's body, or an inlined copy, in; the
-    /// body its passes make out.
+    /// The optimizer and the ownership passes, which have no Rust
+    /// implementation: an instance's body in; the body its passes make out.
     Opt,
     /// `hd_wasm`'s emission and link, which have no Rust implementation:
     /// a link's instances in (`hd_wasm::ported`), their stored units out;
@@ -164,7 +164,8 @@ fn installed() -> Option<&'static Installed> {
         hd_stages::testing::install_parser();
         let embedded = hd_stages::testing::embedded();
         let runner = Arc::clone(&embedded.runner);
-        installs(runner, embedded.front, &[(Ported::Code, embedded.code)])
+        let stages = [(Ported::Opt, embedded.opt), (Ported::Code, embedded.code)];
+        installs(runner, embedded.front, &stages)
     });
     FIRST.get()
 }
@@ -175,9 +176,13 @@ pub fn identity() -> Option<&'static str> {
     installed().map(|i| i.identity.as_str())
 }
 
-/// What runs the ported optimizer's stage, when it is selected.
-pub(crate) fn opt() -> Option<&'static dyn StageRunner> {
-    (installed().filter(|i| i.opt)).map(|i| &*i.runner)
+/// What runs the optimizer's stage.
+///
+/// # Errors
+/// A client installed no stage, or none that optimizes.
+pub(crate) fn opt() -> Result<&'static dyn StageRunner, String> {
+    let installed = installed().filter(|i| i.opt);
+    Ok(&*installed.ok_or(NOT_INSTALLED)?.runner)
 }
 
 /// What the ported stages hold for one run of the driver: the front
@@ -275,7 +280,7 @@ impl Held<'_> {
                 .and_then(|installed| installed.runner.front())
                 .and_then(|front| none.insert(front).run(job, given, serve)),
         };
-        hd_base::work::add(Counter::StageJobs, u64::from(ran.is_ok()));
+        hd_base::work::add(Counter::FrontJobs, u64::from(ran.is_ok()));
         ran.map_err(|why| {
             let bug = bug(&why);
             self.session.lock().failed.get_or_insert(bug).clone()
@@ -283,7 +288,7 @@ impl Held<'_> {
     }
 
     /// The syntax of module text `text`, of file `path`, whose parse this
-    /// instance keeps for the unit's resolution. `HD_WORK`'s `stage_jobs`
+    /// instance keeps for the unit's resolution. `HD_WORK`'s `front_jobs`
     /// counts the stage's jobs, and `stage_parses` the files parsed.
     ///
     /// # Errors

@@ -361,7 +361,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $t1
-    i32.const 8
+    i32.const 9
     i32.store $heap
     local.get $t1
     local.get $t0

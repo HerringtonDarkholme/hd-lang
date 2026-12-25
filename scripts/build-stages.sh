@@ -21,6 +21,17 @@ mkdir -p "$out"
 cd "$root/selfhost"
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
+# record UNDER FILE...: each file after a line with its name, read below
+# UNDER. One process for all of them: one a file took ten seconds of an
+# unchanged checkout.
+record() {
+  perl -e 'my $under = shift; binmode STDOUT; undef $/;
+    for my $file (@ARGV) {
+      open(my $in, "<:raw", "$under$file") or die "$under$file: $!\n";
+      print "== $file\n", scalar(<$in>) // "";
+    }' -- "$@"
+}
+
 hd=
 while read -r name inputs; do
   [[ "$name" == *: ]] || continue
@@ -33,16 +44,15 @@ while read -r name inputs; do
     inputs="${inputs%% of *}"
   fi
   # shellcheck disable=SC2086 # the inputs are words
-  files="$(find $inputs -type f | LC_ALL=C sort)"
+  found="$(printf '%s\n' $inputs | grep -v =)" swaps="$(printf '%s\n' $inputs | grep = || true)"
+  # shellcheck disable=SC2086
+  files="$(find $found -type f | LC_ALL=C sort)"
   record="$(mktemp "$out/.$name-XXXXXX")"
-  for file in STAGE0 $files; do
-    printf '== %s\n' "$file"
-    cat "$file"
-  done > "$record"
-  for text in $texts; do
-    printf '== %s\n' "$text"
-    cat "$root/$text"
-  done >> "$record"
+  # shellcheck disable=SC2086 # the files are words
+  record "" STAGE0 $files > "$record"
+  # shellcheck disable=SC2086
+  [[ -z "$texts" ]] || record "$root/" $texts >> "$record"
+  for swap in $swaps; do printf '== %s\n' "$swap"; done >> "$record"
   if [[ -f "$out/$made" ]] && cmp -s "$record" "$out/$name.inputs"; then
     # Kept as it was, so its time does not change and cargo rebuilds nothing.
     mv "$record" "$out/.$name-last"
@@ -52,10 +62,10 @@ while read -r name inputs; do
   # missing here, so none can change without the record changing. Its folder
   # is named by them, so it never holds a file of an earlier build.
   package="$out/build/$name-$(sha256 "$record")"
-  for file in $files; do
-    mkdir -p "$package/$(dirname "$file")"
-    cp "$file" "$package/$file"
-  done
+  mkdir -p "$package"
+  # shellcheck disable=SC2086 # the files are words
+  tar -cf - $files | tar -xf - -C "$package"
+  for swap in $swaps; do cp "${swap#*=}" "$package/${swap%%=*}"; done
   # Its manifest names no executable, since most of their modules are absent.
   awk '/^\[/ { skip = /^\[\[executable\]\]/ } !skip' hd.toml > "$package/hd.toml"
   [[ -n "$hd" ]] || hd="$(bash "$root/scripts/stage0.sh")"

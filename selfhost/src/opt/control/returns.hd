@@ -1,8 +1,7 @@
-## Closed constant-return trees become value trees, without speculation: a
-## port of `hd_opt::control::values`. As LLVM `SimplifyCFG`'s return
-## merging and `FoldTwoEntryPHINode`; unlike a speculative select, the
-## same `If` and `Match` arms and their effects still run. Each region is
-## committed only at the scope owning its common exit.
+## Closed constant-return trees become value trees, without speculation. As
+## LLVM `SimplifyCFG`'s return merging and `FoldTwoEntryPHINode`; unlike a
+## speculative select, the same `If` and `Match` arms and their effects still
+## run. Each region is committed only at the scope owning its common exit.
 use pkg.opt.control.contexts.{Contexts, compute, declaration}
 use pkg.mono.value.Value
 use pkg.tir.body.{Body, CHECKED, is_const, word}
@@ -220,16 +219,9 @@ pub fn merge(
     let mut eligible = joins(b, &topo)
     if !eligible.contains(&true):
         return .Ok(false)
-    nst := nest(b, &topo)
-    # One constant lattice: no per-edge value query.
-    known := values(b)
+    # The exits rule out most joins before any value is asked for.
     let mut exits: List[u32] = List::filled(b.label_inst.len(), 0)
-    for l in 0..b.label_inst.len():
-        *work += 1
-        if eligible[l]:
-            tail := b.b[usize(b.label_inst[l])]
-            if tail != NONE && !has_value(&known, tail):
-                eligible[l] = false
+    let mut breaks: List[u32] = []
     for i in 0..n:
         *work += 1
         tag := b.tags[i]
@@ -238,13 +230,26 @@ pub fn merge(
         l := usize(b.a[i])
         exits[l] += 1
         target := b.label_inst[l]
-        if (
-            tag == CONTINUE
-            || target == NONE
-            || b.value_ty(b.b[i]) != .Some(b.ty[usize(target)])
-            || !has_value(&known, b.b[i])
-        ):
+        if tag == CONTINUE || target == NONE || b.value_ty(b.b[i]) != .Some(b.ty[usize(target)]):
             eligible[l] = false
+        breaks.push(word(i))
+    if !eligible.contains(&true):
+        return .Ok(false)
+    # One constant lattice: no per-edge value query.
+    known := values(b)
+    for l in 0..b.label_inst.len():
+        *work += 1
+        if eligible[l]:
+            tail := b.b[usize(b.label_inst[l])]
+            if tail != NONE && !has_value(&known, tail):
+                eligible[l] = false
+    for i in &breaks:
+        *work += 1
+        if !has_value(&known, b.b[usize(*i)]):
+            eligible[usize(b.a[usize(*i)])] = false
+    if !eligible.contains(&true):
+        return .Ok(false)
+    nst := nest(b, &topo)
     cx := compute(b, &topo, &nst, &known, &eligible)
     let mut paired: List[bool] = List::filled(b.label_inst.len(), false)
     escape := escapes(b, &topo, &nst, &mut paired)

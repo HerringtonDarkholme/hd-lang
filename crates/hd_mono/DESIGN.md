@@ -157,7 +157,7 @@ The lowering of each TIR form to linear-memory Wasm is
 with the layouts and the runtime in crates/hd_wasm/DESIGN.md §23.
 
 **Cleanup scopes** are lowered in TIR before the backend sees them, by
-the first ownership pass (`hd_tir/src/own/scopes.rs`). A `Scope` with
+the first ownership pass (`selfhost/src/own/scopes.hd`). A `Scope` with
 suites becomes a plain wrapper: its body's end runs a copy of each suite
 registered so far, last in, first out, and each way out of it (`Break`,
 `Continue`, `Return`, a failing `?` leaf) breaks to a chain shared per
@@ -423,7 +423,7 @@ pipeline runs the passes (§12.6).
    10x) guards how slow dev code may get.
 
 **Budgets.** `hd_opt::inline` prices each site's copy by the Wasm it
-lowers to (`hd_wasm::cost`) against LLVM's thresholds scaled to Wasm
+lowers to (`selfhost/src/program/cost.hd`) against LLVM's thresholds scaled to Wasm
 (`INLINE_THRESHOLD`, `HINT_THRESHOLD`, `LOCALLY_HOT_THRESHOLD`,
 `COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy
 rounds; a wasmtime build's derived methods take `.Auto`, the hinted

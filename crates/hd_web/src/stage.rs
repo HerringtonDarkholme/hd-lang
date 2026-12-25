@@ -39,9 +39,13 @@ pub fn install(page: Page) -> Result<(), String> {
         let job = [b"doc ", &*job].concat();
         answered("doc", page.front()?.run(job, none, &mut |_| Vec::new())?)
     });
-    // One key for both: the frame holds them.
+    // One key for all: the frame holds them.
     let key = hd_base::hash128(packed::FRAME);
-    selfhost::install(Arc::new(page), key, &[(Ported::Code, key)])
+    selfhost::install(
+        Arc::new(page),
+        key,
+        &[(Ported::Opt, key), (Ported::Code, key)],
+    )
 }
 
 type Documentation = dyn Fn(Vec<u8>) -> Result<Vec<u8>, String> + Send + Sync;
@@ -78,8 +82,17 @@ impl StageRunner for Page {
         Ok(Box::new(Code(self.once)))
     }
 
-    fn opt(&self, _: Vec<u8>) -> Result<Box<dyn Front>, String> {
-        Err(absent("opt"))
+    /// The optimizer of the development pipeline alone, which is the only
+    /// one the page builds.
+    fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        let mut stage = Resident {
+            page: *self,
+            instance: (self.start)(packed::PAGE_OPT),
+            failed: None,
+        };
+        let none = Given::Unit(Box::default());
+        stage.run(settings, none, &mut |_| Vec::new())?;
+        Ok(Box::new(stage))
     }
 
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {

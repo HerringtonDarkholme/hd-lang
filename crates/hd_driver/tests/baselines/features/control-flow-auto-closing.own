@@ -163,7 +163,7 @@ fn work(log: *mut List[string], label: string) -> void:
 >   %24 = Scope %23 [] : usize
 >   %25 = Read copy [$5] : usize
 >   %26 = Prim Le [%24 %25] : bool
->   %27 = Read borrow [$3] : *mut List[string]
+>   %27 = Read borrow [$3] : &mut List[string]
 >   %28 = Read copy [$5] : usize
 >   %29 = Store [$8] %28 : ()
 >   %30 = Block - : ()

@@ -178,17 +178,6 @@ impl DataAddr {
             offset: at,
         }
     }
-    /// Whether the address is not 0 wherever the layout puts its symbol:
-    /// static data starts at `STATIC_BASE` and stays below [`PENDING`],
-    /// so an offset below [`PENDING`] into it cannot wrap to 0.
-    #[must_use]
-    pub const fn nonzero(self) -> bool {
-        if self.data.0 == DataId::ABS.0 {
-            self.offset != 0
-        } else {
-            self.offset < PENDING
-        }
-    }
 }
 
 /// An `i32` word of a constant: a number, or a static address that the
@@ -379,18 +368,6 @@ pub struct Import {
     pub name: String,
     pub params: Vec<Val>,
     pub results: Vec<Val>,
-}
-
-impl Import {
-    #[must_use]
-    pub fn new(module: &str, name: &str, params: &[Val], results: &[Val]) -> Self {
-        Import {
-            module: module.to_owned(),
-            name: name.to_owned(),
-            params: params.to_vec(),
-            results: results.to_vec(),
-        }
-    }
 }
 
 pub use hd_layout::Val;
@@ -626,9 +603,10 @@ pub struct Func {
     /// source position: it anchors the calls written now.
     pub at: Option<u32>,
     /// The inlined frames an anchor `INLINED | k` names: entry `k` is the
-    /// callee's stable path, its instruction and the call's anchor
-    /// (`hd_tir::ir::Body::inlined`).
-    pub inlined: Vec<(String, u32, u32)>,
+    /// place of its callee's stable path in `frame_paths`, its instruction and
+    /// the call's anchor (`hd_tir::ir::Body::inlined`).
+    pub inlined: Vec<(u32, u32, u32)>,
+    pub frame_paths: Vec<String>,
     /// Its locals are shared already (`selfhost/src/emit/share.hd`): a dev
     /// unit shares its functions' locals as it is made, so a stored
     /// unit brings them shared and the link does not share them again.

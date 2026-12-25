@@ -64,19 +64,6 @@ pub struct Mark {
     pub ends: Vec<u32>,
 }
 
-/// Decide every short loan, in origin order, from the owned TIR and the
-/// already resolved layout facts. This changes no read mode or drop.
-#[must_use]
-pub fn mark(b: &Body, topo: &Topology, cx: &Facts<'_>) -> Vec<Mark> {
-    Pass {
-        b,
-        topo,
-        cx,
-        loans: HashSet::default(),
-    }
-    .run(0..b.len(), None)
-}
-
 /// Decide origins belonging to one emitted sub-body. The immutable use
 /// census is shared by all its sibling instances; layout queries remain
 /// specific to `cx`. Instruction indices retain original body order.
@@ -779,9 +766,6 @@ mod tests {
             fn holds_drop(&self, _: Ty) -> crate::own::Tri {
                 crate::own::Tri::No
             }
-            fn list_element(&self, ty: Ty) -> Option<Ty> {
-                (ty == LIST).then_some(Ty::I32)
-            }
             fn may_write(&self, callee: &Callee) -> bool {
                 matches!(callee, Callee::Item { def, .. } if *def == DefId::from_raw(8))
             }
@@ -840,10 +824,17 @@ mod tests {
         )
     }
 
+    /// The marks of every row of `body`.
+    fn mark(body: &Body) -> Vec<Mark> {
+        let rows: Vec<_> = (0..body.len()).collect();
+        let uses = std::sync::OnceLock::new();
+        mark_indexed(body, &Topology::new(body), &facts(), &rows, &uses)
+    }
+
     #[test]
     fn a_pointer_reference_with_a_quiet_lifetime_gets_a_mark() {
         let (body, origin, end) = pointer_loan(0);
-        let marks = mark(&body, &Topology::new(&body), &facts());
+        let marks = mark(&body);
         assert_eq!(
             marks,
             vec![Mark {
@@ -859,7 +850,7 @@ mod tests {
     fn a_possible_write_or_an_escaping_holder_prevents_a_mark() {
         for intervenes in [1, 2] {
             let (body, _, _) = pointer_loan(intervenes);
-            assert!(mark(&body, &Topology::new(&body), &facts()).is_empty());
+            assert!(mark(&body).is_empty());
         }
     }
 

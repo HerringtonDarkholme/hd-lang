@@ -5,7 +5,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "needs_base" (func $needs_base (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 30 |     needs_base()
     block
       local.get $provider0
@@ -19,46 +19,46 @@
       local.set $provider0
       i32.const 0
       local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0
-      i32.const 0
-      local.set $provider0.vtable
       local.get $t1
       call $retain
       local.get $t1
       local.get $t0
-      local.set $provider0
-      local.set $provider0.vtable
+      local.set $t2
+      local.set $t3
       local.get $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
       local.set $t0
+      i32.const 0
+      local.set $provider0
+      i32.const 0
+      local.set $provider0.vtable
+      local.get $t3
+      local.get $t2
+      local.set $provider0
+      local.set $provider0.vtable
+      local.get $provider0.vtable
+      call $retain
+      local.get $t3
+      call $rt:release_ref
+      i32.const 0
+      local.set $t3
+      i32.const 0
+      local.set $t2
       local.get $provider0.vtable
       local.get $provider0
+      call $needs_base
       local.set $t0
-      local.set $t1
-      local.get $t1
-      call $retain
       local.get $provider0.vtable
       call $rt:release_ref
       i32.const 0
       local.set $provider0.vtable
       i32.const 0
       local.set $provider0
-      local.get $t1
-      local.get $t0
-      call $needs_base
-      local.set $provider0
-      local.get $t1
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
     end
-    local.get $provider0
+    local.get $t0
   )
 )
 == @build: checked
@@ -67,7 +67,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "needs_base" (func $needs_base (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $projected (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 30 |     needs_base()
     block
       local.get $provider0
@@ -81,46 +81,46 @@
       local.set $provider0
       i32.const 0
       local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0
-      i32.const 0
-      local.set $provider0.vtable
       local.get $t1
       call $retain
       local.get $t1
       local.get $t0
-      local.set $provider0
-      local.set $provider0.vtable
+      local.set $t2
+      local.set $t3
       local.get $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
       local.set $t0
+      i32.const 0
+      local.set $provider0
+      i32.const 0
+      local.set $provider0.vtable
+      local.get $t3
+      local.get $t2
+      local.set $provider0
+      local.set $provider0.vtable
+      local.get $provider0.vtable
+      call $retain
+      local.get $t3
+      call $rt:release_ref
+      i32.const 0
+      local.set $t3
+      i32.const 0
+      local.set $t2
       local.get $provider0.vtable
       local.get $provider0
+      call $needs_base
       local.set $t0
-      local.set $t1
-      local.get $t1
-      call $retain
       local.get $provider0.vtable
       call $rt:release_ref
       i32.const 0
       local.set $provider0.vtable
       i32.const 0
       local.set $provider0
-      local.get $t1
-      local.get $t0
-      call $needs_base
-      local.set $provider0
-      local.get $t1
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
     end
-    local.get $provider0
+    local.get $t0
   )
 )
 == @build: release

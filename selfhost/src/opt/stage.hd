@@ -7,6 +7,7 @@
 ## a structure walk or the inliner copied code in: no fixpoint.
 use std.testing.{assert, assert_equal}
 
+use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.mono.origins.Sources
 use pkg.mono.stable.ZERO
@@ -56,7 +57,7 @@ impl[S < Sources] Stage[S]:
         let hash = first
         let copied = false
         gates := self.cleaner.gates
-        if gates.runs(STREAM_PIECES):
+        if optimizes() && gates.runs(STREAM_PIECES):
             match self.cleaner.stream_pieces(pool, b, hash)?:
                 .Some(next) =>
                     hash = next
@@ -98,8 +99,8 @@ impl[S < Sources] Stage[S]:
 ## last: the proofs read a conditional step as written.
 pub fn after_own(b: &mut Body, cx: *dyn Cx, gates: &Gates) -> Result[void, string]:
     bits := cx.usize_bits()
-    prove.run(b, cx, gates.reads(PROVE, .Flag(F_RELEASE_PROOFS)))?
-    if gates.runs(SELECT):
+    prove.run(b, cx, optimizes() && gates.reads(PROVE, .Flag(F_RELEASE_PROOFS)))?
+    if optimizes() && gates.runs(SELECT):
         _ := select.run(b, gates.reads(SELECT, .Release), bits)?
     .Ok(())
 

@@ -1,7 +1,7 @@
-## Full unrolling of proven counted loops, before ownership elaboration: a
-## port of `hd_opt::unroll`. As LLVM's `LoopUnrollPass`
-## (`analyzeLoopUnrollCost`), only the feasible successor of a switch on
-## the counter is copied; the ordinary folder sees the straight-line code.
+## Full unrolling of proven counted loops, before ownership elaboration. As
+## LLVM's `LoopUnrollPass` (`analyzeLoopUnrollCost`), only the feasible
+## successor of a switch on the counter is copied; the ordinary folder sees the
+## straight-line code.
 ##
 ## Cost: the budget is the body's own size, shared by every loop, and an
 ## attempted copy spends its cost even on failure. One pass over the

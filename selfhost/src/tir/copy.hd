@@ -53,6 +53,7 @@ use pkg.tir.tag.{
     PROVIDER_GET,
 }
 use pkg.types.intern.NONE
+use pkg.types.room.make_room
 use pkg.types.pool.VOID
 
 ## A copy's tables: what each kind of word becomes. `.None` is a word the
@@ -90,11 +91,18 @@ pub fn next_frame(b: &Body) -> u32:
 
 ## Grows `out`'s instruction columns to `len` rows, for a copy to fill.
 pub fn grow(out: &mut Body, len: usize) -> void:
+    more := if len > out.len(): len - out.len() else: 0
+    make_room(&mut out.tags, more)
     out.tags.resize(len, POISON)
+    make_room(&mut out.a, more)
     out.a.resize(len, NONE)
+    make_room(&mut out.b, more)
     out.b.resize(len, NONE)
+    make_room(&mut out.ty, more)
     out.ty.resize(len, VOID)
+    make_room(&mut out.syn, more)
     out.syn.resize(len, NONE)
+    make_room(&mut out.anchors, more)
     out.anchors.resize(len, NONE)
 
 # The `extra` words a copy has mapped, from where its records start.
@@ -107,6 +115,8 @@ impl Done:
     fn first(&mut self, at: usize) -> bool:
         k := at - self.base
         if self.seen.len() <= k:
+            more := k + 1 - self.seen.len()
+            make_room(&mut self.seen, more)
             self.seen.resize(k + 1, false)
         if self.seen[k]:
             return false

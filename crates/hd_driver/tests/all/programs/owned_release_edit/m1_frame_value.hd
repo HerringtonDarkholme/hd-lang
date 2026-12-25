@@ -1,0 +1,13 @@
+use std.meta.inline
+
+@inline(.Never)
+fn call_twice(f: fn() -> void) -> void:
+    f()
+    f()
+
+@inline(.Never)
+pub fn fill(start: usize) -> usize:
+    let mut values = [start]
+    push := fn() -> void: values.push(3)
+    call_twice(push)
+    values.len() + values[0]

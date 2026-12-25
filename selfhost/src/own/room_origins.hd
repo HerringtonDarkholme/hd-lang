@@ -1,7 +1,7 @@
 ## Where the references a body holds point, by the room pointer reads and
 ## the `Ref`s they are made from, and which ends of such references change
-## nothing: the parts of `hd_tir::own::derive` that the derivation and the
-## verifier share. Each doc there gives the proof behind its rule.
+## nothing. The derivation and the verifier share it. Each doc there gives
+## the proof behind its rule.
 ##
 ## Cost: every row settles once along its one parent, linear in the
 ## instructions and locals.

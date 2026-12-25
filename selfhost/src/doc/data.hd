@@ -12,6 +12,7 @@ use pkg.doc.prose.inline
 use pkg.doc.site.DocFile
 use pkg.doc.text.summary
 use pkg.resolve.src.Src
+use pkg.syntax.highlight.spans
 use pkg.syntax.kind.{
     BOUND_LIST,
     FN_DECL,

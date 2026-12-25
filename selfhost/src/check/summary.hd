@@ -260,20 +260,23 @@ fn roots_of(m: *Module, package: u32, c: &Checked, out: &mut List[Root]) -> void
     let .Ok(b) = &c.body else:
         return
     topo := topology(b)
-    # The sub-body around each, and the closure that makes each.
-    let mut around: List[u32] = List::filled(b.sub_root.len(), NONE)
-    let mut made: List[u32] = List::filled(b.sub_root.len(), NONE)
+    n := b.sub_root.len()
+    # The sub-bodies right inside each, the closure that makes each, and its
+    # instructions.
+    let mut inside: List[List[usize]] = [for _ in 0..n => []]
+    let mut made: List[u32] = List::filled(n, NONE)
+    let mut code: List[List[usize]] = [for _ in 0..n => []]
     for i in 0..b.len():
+        code[usize(topo.sub[i])].push(i)
         if b.tags[i] == CLOSURE && !b.is_instantiation(i):
-            around[usize(b.a[i])] = topo.sub[i]
+            inside[usize(topo.sub[i])].push(usize(b.a[i]))
             made[usize(b.a[i])] = b.syn[i]
     let none: Set[u32] = Set::new()
     for (sub, send) in &c.taken.crossing:
-        within := below(&around, sub)
         let mut f = Facts {}
-        for i in 0..b.len():
-            if within[usize(topo.sub[i])]:
-                add_facts(&*m, b, i, &mut f)
+        for k in below(&inside, usize(sub)):
+            for i in &code[k]:
+                add_facts(&*m, b, *i, &mut f)
         out.push(
             Root {
                 at: m.src.span(usize(made[usize(sub)])),
@@ -282,21 +285,15 @@ fn roots_of(m: *Module, package: u32, c: &Checked, out: &mut List[Root]) -> void
             },
         )
 
-# Whether each sub-body is `sub` or in it, where `around` is the one around
-# each. Cost: one step for each.
-fn below(around: &List[u32], sub: u32) -> List[bool]:
-    let mut known: List[bool?] = List::filled(around.len(), .None)
-    known[usize(sub)] = .Some(true)
-    for k in 0..around.len():
-        let mut path = [k]
-        let at = k
-        while known[at].is_none() && around[at] != NONE:
-            at = usize(around[at])
-            path.push(at)
-        found := known[at].unwrap_or(false)
-        for x in &path:
-            known[*x] = .Some(found)
-    [for x in &known => x.unwrap_or(false)]
+# The sub-body `sub` and those in it, where `inside` holds the ones right
+# inside each. Cost: one step for each that it answers.
+fn below(inside: &List[List[usize]], sub: usize) -> List[usize]:
+    let mut out = [sub]
+    let mut k = 0
+    while k < out.len():
+        out.extend(inside[out[k]].clone())
+        k += 1
+    out
 
 # The callables whose items take the result or the row that their bodies give,
 # each once, and the methods of remote implementations with the result that

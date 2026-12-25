@@ -85,6 +85,7 @@ impl Program {
         match self {
             Program::Syntax => Some(SYNTAX),
             Program::Front => Some(FRONT),
+            Program::Opt => Some(OPT),
             Program::Code => Some(CODE),
             Program::Format => Some(FMT),
             Program::Packages => Some(PACKAGES),
@@ -93,7 +94,7 @@ impl Program {
             Program::Diag => Some(DIAG),
             Program::Doc => Some(DOC),
             Program::HostAbi => Some(HOST_ABI),
-            Program::Opt | Program::AbiModel => None,
+            Program::AbiModel => None,
         }
     }
 }

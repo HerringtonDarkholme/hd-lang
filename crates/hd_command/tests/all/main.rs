@@ -5,6 +5,7 @@
 
 #[path = "../support/std_lines.rs"]
 mod std_lines;
+#[cfg(unix)]
 #[path = "../support/tree_sum.rs"]
 mod tree_sum;
 use std_lines::normalize_std_lines;
@@ -137,6 +138,8 @@ mod selfhost;
 #[cfg(unix)]
 mod signals;
 mod spread_position;
+#[cfg(feature = "wasmtime")]
+mod stage_work;
 mod stat_manifest;
 mod test_bodies;
 mod test_cmd;

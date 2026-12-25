@@ -1,6 +1,5 @@
-## The builtin `clone` of a `Copy` type as the copy it is
-## (`ref.clone.copy`), before the ownership passes: a port of
-## `hd_opt::clone_copy`. A shared `Ref P` receiver reads `P`, any other
+## The builtin `clone` of a `Copy` type as the copy it is (`ref.clone.copy`),
+## before the ownership passes. A shared `Ref P` receiver reads `P`, any other
 ## reference `[*%r]`, as rustc's `CloneShimBuilder::copy_shim` body once
 ## inlined.
 ##

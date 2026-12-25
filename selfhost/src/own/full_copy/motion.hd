@@ -1,11 +1,10 @@
-## Sinks a closed region of private stores to the original full copy: a port
-## of `hd_tir::own::full_copy::motion`. The destination's calculation
-## (growth included), all loans, branches and later commits keep their
-## places. No pointer is speculated across growth: only scalars already
-## evaluated and disjoint immutable bytes may enter the producer, whose
-## private scratch nothing outside sees. The source API requires full
-## initialization before another use, so the full copy supplies room for
-## every producer write.
+## Sinks a closed region of private stores to the original full copy. The
+## destination's calculation (growth included), all loans, branches and later
+## commits keep their places. No pointer is speculated across growth: only
+## scalars already evaluated and disjoint immutable bytes may enter the
+## producer, whose private scratch nothing outside sees. The source API
+## requires full initialization before another use, so the full copy supplies
+## room for every producer write.
 ##
 ## Cost: candidate intervals are disjoint, so all region walks together are
 ## bounded by the body, and the body is renumbered once.
@@ -397,7 +396,7 @@ fn terminating(b: &Body, s: &Scan, i: usize) -> bool:
         let .Some(taken) = constant(b, b.a[at]) else:
             break
         side := if taken == 0: 1usize else: 0
-        next := b.record(b.b[at]).get(side).unwrap_or(NONE)
+        next := b.record_get(b.b[at], side).unwrap_or(NONE)
         if next == NONE || next >= block:
             return false
         block = next
@@ -441,7 +440,7 @@ fn terminating(b: &Body, s: &Scan, i: usize) -> bool:
                 continue
             if constant(b, y) != .Some(0) || !reads_here(b, s, x, l, store, j, block):
                 continue
-            yes := b.record(b.b[j]).get(0).unwrap_or(NONE)
+            yes := b.record_get(b.b[j], 0).unwrap_or(NONE)
             if yes == NONE:
                 continue
             rows := b.record(b.a[usize(yes)])

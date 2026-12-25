@@ -4,12 +4,11 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "release_value[List[(i64, i64, i64, i64)]]" (func $"release_value[List[(i64, i64, i64, i64)]]" (param i32)))
-  (import "fixture" "check_equal[usize]" (func $"check_equal[usize]" (param i32 i32 i32 i32)))
   (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
-  (import "fixture" "check_equal[i64]" (func $"check_equal[i64]" (param i64 i64 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $widened (param $xs i32) (result i64) (local $h i64) (local $t0 i32) (local $value i32)
     ;; 23 |     for i in 0..xs.len():
     i32.const 0
@@ -75,7 +74,7 @@
     ;; 12 |     h
     local.get $h
   )
-  (func $$test0 (local $t0 i32) (local $block i32) (local $t1 i32)
+  (func $$test0 (local $t0 i32) (local $block i32) (local $t1 i32) (local $actual i64)
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
     global.get $stack
     global.get $stack_limit
@@ -206,10 +205,19 @@
     i32.const 8
     i32.add
     call $"release_value[List[(i64, i64, i64, i64)]]"
+    local.tee $block
     i32.const 31
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[usize]"
+    i32.eq
+    i32.eqz
+    if
+      local.get $block
+      i32.const 31
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
     ;; 36 |         assert_equal(pairs(&[1, 2]), 0 ^ 1 ^ 1 ^ 2)
     i32.const 24
     call $alloc
@@ -281,10 +289,19 @@
     i32.const 48
     i32.add
     call $"release_value[List[i64]]"
+    local.tee $block
     i32.const 2
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[usize]"
+    i32.eq
+    i32.eqz
+    if
+      local.get $block
+      i32.const 2
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 2
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
     ;; 37 |         assert_equal(widened(&[1, 2]), 31)
     i32.const 24
     call $alloc
@@ -356,10 +373,19 @@
     i32.const 88
     i32.add
     call $"release_value[List[i64]]"
+    local.tee $actual
     i64.const 31
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[i64]"
+    i64.eq
+    i32.eqz
+    if
+      local.get $actual
+      i64.const 31
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 3
+      call_indirect $table0 (param i64 i64 i32 i32)
+      unreachable
+    end
     ;; 38 |         assert_equal(total(&[1, 2, 3]), 6)
     i32.const 32
     call $alloc
@@ -434,10 +460,19 @@
     i32.const 128
     i32.add
     call $"release_value[List[i64]]"
+    local.tee $actual
     i64.const 6
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[i64]"
+    i64.eq
+    i32.eqz
+    if
+      local.get $actual
+      i64.const 6
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 3
+      call_indirect $table0 (param i64 i64 i32 i32)
+      unreachable
+    end
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
     local.get $t0
     i32.const 376

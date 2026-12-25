@@ -1,0 +1,96 @@
+## Bodies that break one rule each, for the whole verifier's tests.
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{Draft, TEXT, draft, table}
+use pkg.own.test_cx.TestCx
+use pkg.tir.body.{BARE_LOCAL, Body, Place, READ_BORROW, READ_COPY, READ_MOVE}
+use pkg.tir.owned.verify.verify_owned
+use pkg.tir.tag.{BREAK, LOAN_END, MATCH, READ, UNREACHABLE}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, VOID, new_pool}
+
+let NOTHING: u32 = u32(VOID)
+
+# A callee whose result is its argument's own count.
+let LOAN: u32 = 20
+
+pub fn with_loans() -> TestCx:
+    let mut cx = table()
+    cx.returns_loan = { LOAN: 0 }
+    cx.takes = [9]
+    cx
+
+pub fn judged(b: &Body, cx: *dyn OwnCx) -> List[string]:
+    [for e in verify_owned(b, cx, box(new_pool())) => e.what]
+
+## How a borrowed result ends.
+@derive(Eq)
+pub enum End:
+    Result
+    Twice
+    ## By the local whose value it lends.
+    Holder
+    ## By an empty local, and by the value the local took.
+    Other
+    Moved
+
+fn end(d: &mut Draft, place: u32) -> void:
+    _ := d.b.emit(LOAN_END, place, NONE, NOTHING, 1)
+
+fn end_value(d: &mut Draft, v: u32) -> void:
+    at := d.b.place(&Place { root: .Value(v), proj: [] })
+    end(d, at)
+
+## `l := make(); loan(l)`, whose argument moves out of `l` if `moves`.
+pub fn ends_loan(moves: bool, how: End) -> Body:
+    let mut d = draft()
+    l := d.binding(TEXT)
+    v := d.make(TEXT)
+    d.b.set(l, v, 1)
+    let at = BARE_LOCAL | l
+    if how == .Moved:
+        at = d.b.place(&Place { root: .Value(v), proj: [] })
+    lent := d.b.emit(READ, at, if moves: READ_MOVE else: READ_BORROW, TEXT, 1)
+    out := d.call(LOAN, [lent], TEXT)
+    d.eat(out)
+    match how:
+        .Result => end_value(&mut d, lent)
+        .Twice =>
+            end_value(&mut d, lent)
+            end_value(&mut d, lent)
+        .Holder => end(&mut d, BARE_LOCAL | l)
+        .Other =>
+            other := d.binding(TEXT)
+            end(&mut d, BARE_LOCAL | other)
+        .Moved => end(&mut d, at)
+    d.body()
+
+## A loan of a parameter stored in a binding, ended by its value if `again`.
+pub fn stores_loan(again: bool) -> Body:
+    let mut d = draft()
+    p := d.param(TEXT)
+    l := d.binding(TEXT)
+    lent := d.b.get(p, READ_BORROW, TEXT, 1)
+    out := d.call(LOAN, [lent], TEXT)
+    d.b.set(l, out, 1)
+    end(&mut d, BARE_LOCAL | l)
+    if again:
+        end_value(&mut d, out)
+    d.body()
+
+## `while true: match make(): _ if (never) => ...; ` before the passes: the
+## decision ends in `Unreachable`, as every guard traps.
+pub fn traps() -> Body:
+    let mut d = draft()
+    c := d.param(u32(BOOL))
+    d.repeat(c, fn(d):
+        v := d.make(TEXT)
+        chooses := d.b.open_block()
+        _ := d.b.emit(UNREACHABLE, NONE, NONE, u32(NEVER), 1)
+        decision := d.b.close_block(chooses, NONE, u32(NEVER), 1)
+        body := d.b.open_block()
+        d.look(v)
+        arm := d.b.close_block(body, NONE, NOTHING, 1)
+        list := d.b.record(&[decision, arm])
+        _ := d.b.emit(MATCH, v, list, NOTHING, 1)
+    )
+    d.body()

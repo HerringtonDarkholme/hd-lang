@@ -69,13 +69,13 @@ pub fn reserve(code: &mut Code, base: u32, size: u32) -> void:
         .Op(plain(if wide: op.I64_ADD else: op.I32_ADD)),
         .GlobalSet(top),
     ]
+    # The ways out, each with what gives the frame back before it. The code
+    # between two moves whole.
+    let mut ways: List[(usize, List[Ins])] = []
     let depth: u64 = 0
-    for at in 0..code.f.body.len():
-        ins := &code.f.body[at]
-        before := out.len()
-        let .Op(o) = ins else:
-            out.push(ins.clone())
-            origins.copy(at, at + 1)
+    size_before := code.f.body.len()
+    for at in 0..size_before:
+        let .Op(o) = &code.f.body[at] else:
             continue
         c := o.code
         if c == op.BLOCK || c == op.LOOP || c == op.IF:
@@ -83,17 +83,39 @@ pub fn reserve(code: &mut Code, base: u32, size: u32) -> void:
         else if c == op.END:
             depth -= 1
         else if c == op.RETURN || c == op.BR && o.a == depth:
-            out.extend(restore.clone())
+            ways.push((at, restore.clone()))
         else if c == op.BR_IF && o.a == depth:
             # The branch's own values stay under the condition.
-            out.push(one(op.LOCAL_TEE, selector))
-            out.push(one(op.LOCAL_TEE, selector))
-            give_back(&mut out, &restore)
-            out.push(one(op.LOCAL_GET, selector))
+            let mut way = [one(op.LOCAL_TEE, selector), one(op.LOCAL_TEE, selector)]
+            give_back(&mut way, &restore)
+            way.push(one(op.LOCAL_GET, selector))
+            ways.push((at, way))
         else if c == op.BR_TABLE:
-            leaving(&mut out, &code.f.labels[usize(o.a)], &o, depth, selector, &restore)
-        out.push(ins.clone())
-        origins.merged(at, at + 1, out.len() - before)
+            let mut way: List[Ins] = []
+            leaving(&mut way, &code.f.labels[usize(o.a)], &o, depth, selector, &restore)
+            if !way.is_empty():
+                ways.push((at, way))
+    let added = restore.len()
+    for (_, way) in &ways:
+        added += way.len()
+    out.reserve(size_before + added)
+    # Cut from the end, so that each part is copied once.
+    let mut parts: List[List[Ins]] = []
+    for (at, _) in &ways.reversed():
+        parts.push(code.f.body.split_off(at))
+    let from: usize = 0
+    out.append(&mut code.f.body)
+    for (at, way) in &mut ways:
+        origins.copy(from, at)
+        origins.merged(at, at + 1, way.len())
+        from = at
+        out.append(way)
+        match parts.pop():
+            .Some(part) =>
+                let mut rest = part
+                out.append(&mut rest)
+            .None => pass
+    origins.copy(from, size_before)
     origins.repeat(code.f.origin_root, restore.len())
     out.extend(restore)
     code.f.body = out

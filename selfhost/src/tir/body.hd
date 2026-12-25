@@ -161,13 +161,6 @@ pub enum Callee:
     Item(def: u32, targs: u32)
     TraitMethod(trait_: u32, method: u32, self_ty: u32, targs: u32, choice: u32, value: u32)
 
-pub fn callee_of(w: &List[u32]) -> Callee?:
-    if w.len() == 3 && w[0] == 0:
-        return .Some(.Item(w[1], w[2]))
-    if w.len() == 7 && w[0] == 1 && w[5] <= CHOICE_BUILTIN:
-        return .Some(.TraitMethod(w[1], w[2], w[3], w[4], w[5], w[6]))
-    .None
-
 impl Callee:
     pub fn words(&self) -> List[u32]:
         match self:
@@ -408,6 +401,10 @@ impl Body:
         assert(k < self.record_len(at), "a word past its record")
         self.extra[usize(at) + 1 + k]
 
+    ## Word `k` of the record at `at`, if it has one there.
+    pub fn record_get(&self, at: u32, k: usize) -> u32?:
+        if k < self.record_len(at): .Some(self.record_at(at, k)) else: .None
+
     ## The first word of the record at `at`.
     pub fn record_first(&self, at: u32) -> u32?:
         if self.record_len(at) == 0: .None else: .Some(self.record_at(at, 0))
@@ -459,13 +456,24 @@ impl Body:
 
     ## The callee of `Call` or `Await` `i`.
     pub fn callee(&self, i: usize) -> Callee?:
-        callee_of(&self.record(self.a[i]))
+        at := usize(self.a[i])
+        if self.a[i] == NONE:
+            return .None
+        w := &self.extra
+        if w[at] == 3 && w[at + 1] == 0:
+            return .Some(.Item(w[at + 2], w[at + 3]))
+        if w[at] == 7 && w[at + 1] == 1 && w[at + 6] <= CHOICE_BUILTIN:
+            return .Some(
+                .TraitMethod(w[at + 2], w[at + 3], w[at + 4], w[at + 5], w[at + 6], w[at + 7]),
+            )
+        .None
 
     ## The kind word of `Coerce` `i`'s record, `NONE` for another tag.
     pub fn coercion(&self, i: usize) -> u32:
-        if self.tags.get(i) != .Some(COERCE):
+        if i >= self.tags.len() || self.tags[i] != COERCE:
             return NONE
-        self.at(usize(self.b[i]) + 1).unwrap_or(NONE)
+        at := usize(self.b[i]) + 1
+        if at < self.extra.len(): self.extra[at] else: NONE
 
     ## Whether `i` is a `Coerce` that keeps its operand's values.
     pub fn same_value_coercion(&self, i: usize) -> bool:

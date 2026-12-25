@@ -1,10 +1,64 @@
 ## Invariant loads read once before their loop, and bounds guards that a
-## dominating loop test decides, in release: a port of
-## `hd_opt::prove::loop_loads`, whose module comment gives the soundness of
-## each rule. As LLVM's `LICM` and `ConstraintElimination` with a scoped
+## dominating loop test decides, in release. As LLVM's `LICM` and `ConstraintElimination` with a scoped
 ## alias model: a loop that writes no memory gives up every load of a
 ## place nothing changes; one whose writers are scoped to other parameters,
 ## or write only one header's room, gives up the loads those cannot reach.
+##
+## A load through a reference, `[*$xs .buffer .ptr]`, gives the same value
+## on every iteration of a loop that writes no memory: the loop's stores go
+## only to unaddressed locals, and it calls nothing but pure intrinsics,
+## panics, which leave the loop, and functions whose whole-program write
+## summary says they write nothing their caller reaches
+## (`pkg.own.Cx.call_writes`, #2374). Writes from elsewhere are what alias
+## analysis must rule out in LLVM's LICM (`promoteLoopAccessesToScalars`)
+## and Cranelift's alias-analysis load elimination. The complete loop's
+## writer census includes inlined code and reachable callbacks. Raw writes
+## (`Ptr.write`, a `mem_store_*`, a `Store` into a `ptr` place), any other
+## call (a `dyn` or function value call included), any count or drop that
+## may free, and any suspension point make the loop not read-only.
+##
+## A loop with only typed pointer writes or plain stores through mutable
+## borrowed parameters may still give up loads through a shared formal. The
+## pairwise parameter guarantee (`ref.excl.params.disjoint`) separates
+## the parameter accesses. A typed `Ptr` write cannot change bytes of a
+## live shared referent (`module.rt.ptr.write.shared`). This says nothing
+## about offsets relative to a mutable header, or about global, counted or
+## captured writes: such writers, opaque calls and possible finalizers
+## invalidate the read. This is LLVM `ScopedNoAliasAA`'s scoped model,
+## rather than a whole-call no-write promise for every shared reference.
+##
+## A loop whose only writers write the room of one header object `*$p`
+## (a direct store, a store through `ptr_mut`, or a `ptr_write`, offset
+## from a room pointer read out of `*$p`) keeps the loads of `*$p`
+## itself, `&mut` included: std offsets a room pointer only within its
+## allocation (`module.rt.ptr.offset.in-room`), and a room never holds the
+## header that owns it (`module.rt.buffer.not-copyable`). These are
+## distinct identified objects, as in LLVM `BasicAA`. A pointer offset from
+## any other room, such as a row's room inside `*$p`'s room, may write
+## another header and keeps every load.
+## Bounds loaded before the loop also require no intervening unknown
+## writer. An induction must still be unreachable by a reference.
+##
+## A load's key names its place from a local that keeps its value: the
+## root its definitions reach (`pkg.own.places`) is not stored, nor
+## emptied by a move or drop of a place overlapping the key, from where
+## the chain read it to the loop's end, nor is memory the chain read
+## through a reference written there. A copy `k = r` of a reference
+## followed by `r = ys` keeps `k`'s loads in the loop.
+##
+## The load is read once before the loop into a new local. That read runs
+## even when the loop runs no iteration, which is safe: each step of its
+## place is a field or a dereference of a live reference, never an
+## element or a payload, so it reads valid memory, right before the loop.
+##
+## A guard `if i >= n: panic(..)` in such a loop whose test is `i < m`,
+## with `i` the exact induction from 0 by 1 (`Lists.induction`), is
+## decided when `n` and `m` are the same value or loads of one place that
+## nothing writes between `m`'s load and the loop's end, as LLVM's
+## `ConstraintElimination` and Go's `prove` drop a check that a dominating
+## condition implies. Its condition becomes the constant `false`, which the
+## backend folds as any literal condition. `i <= m` and any other test keep
+## the guard.
 ##
 ## Cost: one census marks, by preorder number, the writers, the loads
 ## through a reference and the guards; a loop asks by a binary search per
@@ -250,7 +304,7 @@ fn by_entry(marks: &mut List[(u32, u32)]) -> void:
 
 ## Reads the body's invariant loads before their loops and decides its
 ## guards. An error is a malformed body, whose splice fails.
-pub fn run(p: &mut Facts) -> Result[void, string]:
+pub fn run(p: &mut Facts) -> Result[bool, string]:
     n := p.b.len()
     let mut c = Census {
         defs: defs(&p.b),
@@ -381,9 +435,10 @@ pub fn run(p: &mut Facts) -> Result[void, string]:
             p.b.a[usize(*g)] = no
     for h in &hoists:
         c.hoist(p, h, &mut ed)
+    changed := !decided.is_empty() || !ed.is_empty()
     if !ed.is_empty():
         _ := ed.apply(&mut p.b, &p.topo)?
-    .Ok(())
+    .Ok(changed)
 
 # The first instruction of the outermost loop around `at` that loop `l` is
 # outside of, or `at`: where a value read at `at` may last have been read

@@ -46,7 +46,7 @@ use hd_base::{DefId, Hash128, Symbol};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_types::{InternPool, Ty, TyList};
 
-use crate::ir::{Body, Callee, ChoiceKind, Proj, Root};
+use crate::ir::{Body, Callee, ChoiceKind};
 
 /// The run's tables, which name a recording's ids.
 pub type Names<'p> = (&'p InternPool, &'p PathTable, &'p ShardedInterner);
@@ -295,6 +295,22 @@ impl Put for crate::inline::Chosen {
     }
 }
 
+/// The relation's index and its argument, 0 where it has none.
+impl Put for crate::own::CallMemory {
+    fn put(&self, s: &mut Sink<'_>) {
+        let (kind, k) = match *self {
+            Self::None => (0, 0),
+            Self::Allocate => (1, 0),
+            Self::Derive(k) => (2, k),
+            Self::Write(k) => (3, k),
+            Self::Load(k) => (4, k),
+            Self::Address(k) => (5, k),
+        };
+        s.word(kind);
+        s.word(u32::from(k));
+    }
+}
+
 /// A row of the recording's bodies, each in the wire form.
 impl Put for Body {
     fn put(&self, s: &mut Sink<'_>) {
@@ -389,43 +405,6 @@ impl Put for Callee {
                     s.word(at);
                 }
             }
-        }
-    }
-}
-
-/// Place word `.1` of body `.0`, by what a fact of a place may read: the
-/// root's kind (0 a local, 1 a value, 2 a constant, 3 a global, 4 a
-/// pointer's target, 5 other) and its type, then the count of projections
-/// and each as two words (0 and the field, 1 and 0 for a dereference, 2
-/// and the variant). A pass makes and renumbers places as it runs, so
-/// neither the word nor the root's number names one.
-#[derive(Clone, Copy, Debug)]
-pub struct PlaceAt<'b>(pub &'b Body, pub u32);
-
-impl Put for PlaceAt<'_> {
-    fn put(&self, s: &mut Sink<'_>) {
-        let PlaceAt(b, word) = *self;
-        let view = b.view(word);
-        let (kind, ty) = match view.root {
-            Root::Local(l) => (0, b.local_ty.get(l as usize).copied()),
-            Root::Value(v) => (1, b.value_ty(v)),
-            Root::Const(c) => (2, b.value_ty(c)),
-            Root::Global(_, t) => (3, Some(t)),
-            Root::Ptr(v) => (4, b.value_ty(v)),
-            Root::Other => (5, None),
-        };
-        s.word(kind);
-        ty.put(s);
-        let steps: Vec<Proj> = view.steps(b).collect();
-        s.word(crate::ir::u32_of(steps.len()));
-        for step in steps {
-            let (kind, at) = match step {
-                Proj::Field(k) => (0, k),
-                Proj::Deref => (1, 0),
-                Proj::Variant(v) => (2, v),
-            };
-            s.word(kind);
-            s.word(at);
         }
     }
 }
