@@ -1,0 +1,343 @@
+## Rules 12 and 13, from one liveness pass ([`Live.dead_accesses`]):
+## `live_rules` and `live_once` of `crates/hd_wasm/src/opt.rs`.
+##
+## Rule 12 deletes a `local.set` or `local.tee` of a local that no path reads
+## before its next write; a set's value is dropped. A zero left in a
+## moved-from local stays exactly when some path still releases it.
+##
+## Rule 13 keeps a value on the stack. In `local.set t; R; local.get t`,
+## where that get is the first access of `t` after the set and `R` is a
+## straight-line run (panic guards included):
+##
+## - when `t` is dead after the get, the pure push the set takes (the one
+##   just before it, or its partner in a multi-value copy) moves to the get,
+##   if `R` writes nothing it reads; a `local.tee t` after a pure push goes
+##   the same way, the get pushing that push again;
+## - otherwise, when `R` leaves the stack as it found it without reaching
+##   below, the get goes and the value stays under `R`; the set goes too when
+##   `t` is dead after the get, and becomes a tee when it is not.
+##
+## Rounds repeat until none rewrites. The liveness pass runs once: a round
+## changes liveness only inside its rewrites' straight-line spans, so
+## [`round`] hands the next one its dead accesses for the new body, as LLVM's
+## `LiveIntervals::handleMove` keeps liveness across a local rewrite.
+##
+## Cost: the liveness pass, then a few array passes per round and
+## `O(M log M)` for its `M` moves. A round after the first walks only the
+## candidates whose window the round before touched, so a nest of `N` pairs,
+## peeled one per round, costs `N` rounds of array passes and not `N` rounds
+## of every candidate's walks.
+use std.mem.swap
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.cfg.Cfg
+use pkg.wasm_opt.facts.{Env, clobbers, facts}
+use pkg.wasm_opt.ins.{NONE, NOWHERE, arg, code, code_at, ins, names_local, remap, tee, writes_local}
+use pkg.wasm_opt.live.live
+use pkg.wasm_opt.operands.{Lazy, lazy}
+
+# How far a write's one read may stand from it for rule 13.
+let SINGLE_USE_REACH: usize = 128
+
+pub fn run(f: &mut Func, env: &Env, blocks: Cfg?) -> bool:
+    let .Some(l) = live(f, blocks) else:
+        return false
+    let mut dead = l.dead_accesses(f)
+    let mut touched: List[usize] = []
+    let any = false
+    while round(f, env, &mut dead, &mut touched, !any):
+        any = true
+    any
+
+# The pure push that the `local.set` at `k`, of the row of sets from `row`,
+# takes its value from, when a row of pure pushes ends at `row`: the sets
+# take the pushes back in reverse, as a multi-value copy does.
+fn matching_push(b: &List[Ins], env: &Env, ops: &mut Lazy, row: usize, k: usize) -> usize?:
+    p := ops.start(b, env, k, NOWHERE)?
+    if p > row || row - p != k - row + 1:
+        return .None
+    for at in p..row:
+        if !facts(&b[at]).pure_push():
+            return .None
+    .Some(p)
+
+# What a round decides, by position.
+struct Edits:
+    gone: List[bool]
+    # The push a get takes the place of, or [`NONE`].
+    moved: List[u32]
+    teed: List[bool]
+    # The positions the rewrite edits, and the gets that take a push.
+    at: List[usize] = []
+    takers: List[usize] = []
+
+# One round of rules 12 and 13 on the body whose dead accesses are `dead`.
+# When it rewrites the body, `dead` becomes the new body's, and `touched` the
+# positions the next round reads again, in order: a new or rewritten
+# instruction, the first one after a removed run (the body's length for its
+# end), and one whose dead flag moved. `whole` looks at every position and
+# not only at those `touched` names.
+#
+# A rewrite moves liveness only inside its span: a removed pair's local is
+# dead between its set and its get. A moved push's local `m` is read later,
+# at the get, with no write of `m` between, so in each maximal union of one
+# local's move spans every read of `m` but the last is live after, and the
+# last, a moved get, is dead exactly when `m`'s last old access in the union
+# was.
+fn round(
+    f: &mut Func,
+    env: &Env,
+    dead: &mut List[bool],
+    touched: &mut List[usize],
+    whole: bool,
+) -> bool:
+    n := f.body.len()
+    # The next access of the local that each access names.
+    let mut next: List[u32] = List::filled(n, NONE)
+    let mut seen: List[u32] = List::filled(f.params.len() + f.locals.len(), NONE)
+    let at = n
+    while at > 0:
+        at -= 1
+        if names_local(code(&f.body[at])):
+            l := arg(&f.body[at])
+            next[at] = seen[l]
+            seen[l] = u32(at)
+    let mut e = decide(f, env, dead, touched, &next, whole)
+    # A dead write of the round before's body sits where that round touched.
+    if whole:
+        for k in 0..n:
+            if dead[k] && writes_local(code(&f.body[k])):
+                e.at.push(k)
+    else:
+        for k in &*touched:
+            if *k < n && dead[*k] && writes_local(code(&f.body[*k])):
+                e.at.push(*k)
+    if e.at.is_empty():
+        return false
+    e.at.sort()
+    e.at.dedup()
+    let mut after = dead.clone()
+    flipped := carry(f, dead, &mut after, &next, &e)
+    rewrite(f, &e, dead, &mut after, &flipped, touched)
+    true
+
+# Chooses the round's rewrites.
+fn decide(
+    f: &Func,
+    env: &Env,
+    dead: &List[bool],
+    touched: &List[usize],
+    next: &List[u32],
+    whole: bool,
+) -> Edits:
+    body := &f.body
+    n := body.len()
+    let mut e = Edits {
+        gone: List::filled(n, false),
+        moved: List::filled(n, NONE),
+        teed: List::filled(n, false),
+    }
+    let mut ops = lazy()
+    # The spans of the pairs that leave their value under their run, and the
+    # pushes and sets between a moved push and its set in a multi-value copy:
+    # a pair that keeps the stack level must not hold only one end of one.
+    let mut open: List[(usize, usize)] = []
+    let mut in_copy: List[bool] = List::filled(n, false)
+    # The start of the row of sets that ends at `k`.
+    let row: usize = 0
+    for k in 0..n:
+        c := code(&body[k])
+        if !writes_local(c):
+            continue
+        kept := c == op.LOCAL_TEE
+        if kept || k == 0 || code(&body[k - 1]) != op.LOCAL_SET:
+            row = k
+        if dead[k]:
+            continue
+        while true:
+            let .Some((_, end)) = open.last() else:
+                break
+            if end >= k:
+                break
+            _ := open.pop()
+        if next[k] == NONE:
+            continue
+        j := usize(next[k])
+        if code(&body[j]) != op.LOCAL_GET:
+            continue
+        if !whole:
+            # The window's first position: the push a tee keeps, or the first
+            # instruction `matching_push` reads.
+            let low: usize = 0
+            if kept:
+                low = if k > 0: k - 1 else: 0
+            else if row >= 1 + (k - row):
+                low = row - 1 - (k - row)
+            else if row > 0:
+                low = row - 1
+            t := touched.partition_point(fn(x): *x < low)
+            if t >= touched.len() || touched[t] > j + 1:
+                continue
+        last := dead[j]
+        let .Some(level) = ops.level(body, env, k, j, SINGLE_USE_REACH) else:
+            continue
+        let push = NOWHERE
+        if last:
+            if !kept:
+                push = matching_push(body, env, &mut ops, row, k).unwrap_or(NOWHERE)
+            else if k > 0:
+                push = k - 1
+        inside := open.last()
+        if push != NOWHERE && may_move(body, &e, inside, push, j):
+            # A tee's push stays where it is, and the get reads it again.
+            if !kept:
+                e.gone[push] = true
+                e.at.push(push)
+            e.moved[j] = u32(push)
+            e.at.push(j)
+            e.takers.push(j)
+            for x in push + 1..k:
+                in_copy[x] = true
+        else if level && !kept && !in_copy[k] && inside.map_or(true, fn(span): j <= span._1):
+            # The value stays under the run; a set read again later becomes a
+            # tee, unless the get feeds a copy, which moves instead.
+            if !last && code_at(body, j + 1) == op.LOCAL_SET:
+                continue
+            e.gone[j] = true
+            e.at.push(j)
+            open.push((k, j))
+            if !last:
+                e.teed[k] = true
+                e.at.push(k)
+                continue
+        else:
+            continue
+        e.gone[k] = true
+        e.at.push(k)
+    e
+
+# Whether the push at `p` may move to the get at `j`: it is pure, no other
+# rewrite takes it, no open span holds only one of the two, and nothing
+# between writes what it reads.
+fn may_move(body: &List[Ins], e: &Edits, inside: (usize, usize)?, p: usize, j: usize) -> bool:
+    what := facts(&body[p])
+    if !what.pure_push() || e.gone[p] || e.moved[p] != NONE:
+        return false
+    match inside:
+        .Some((start, _)) =>
+            if start > p:
+                return false
+        .None => pass
+    for at in p + 1..j:
+        if clobbers(what, facts(&body[at])):
+            return false
+    true
+
+# Makes `after`, by old position, what the rewrites leave dead; gives the
+# positions where it differs from `dead`, in order.
+fn carry(
+    f: &Func,
+    dead: &List[bool],
+    after: &mut List[bool],
+    next: &List[u32],
+    e: &Edits,
+) -> List[usize]:
+    let mut flipped: List[usize] = []
+    # The read of local `m` at `p` moves to `j`.
+    let mut moves: List[(u32, u32, usize)] = []
+    for j in &e.takers:
+        p := e.moved[*j]
+        after[*j] = false
+        flipped.push(*j)
+        if code(&f.body[p]) == op.LOCAL_GET:
+            moves.push((arg(&f.body[p]), p, *j))
+    moves.sort()
+    let i: usize = 0
+    while i < moves.len():
+        let (m, low, first) = moves[i]
+        let high = first
+        i += 1
+        while i < moves.len() && moves[i]._0 == m && usize(moves[i]._1) < high:
+            if moves[i]._2 > high:
+                high = moves[i]._2
+            i += 1
+        # `m`'s old accesses in the union are reads, as no move's span writes
+        # its local.
+        let last = dead[low]
+        let r = low
+        while r != NONE && usize(r) < high:
+            last = dead[r]
+            after[r] = false
+            flipped.push(usize(r))
+            r = next[r]
+        after[high] = last
+        flipped.push(high)
+    flipped.sort()
+    flipped.dedup()
+    flipped.retain(fn(at): after[*at] != dead[*at])
+    flipped
+
+# Writes the body again, copying the runs between the edits whole.
+fn rewrite(
+    f: &mut Func,
+    e: &Edits,
+    dead: &mut List[bool],
+    after: &mut List[bool],
+    flipped: &List[usize],
+    touched: &mut List[usize],
+) -> void:
+    n := f.body.len()
+    let mut origins = remap(f)
+    let mut out: List[Ins] = List::with_capacity(n)
+    let mut dead_after: List[bool] = List::with_capacity(n)
+    touched.clear()
+    let flip: usize = 0
+    let gap = false
+    let start: usize = 0
+    for k in 0..=e.at.len():
+        at := if k < e.at.len(): e.at[k] else: n
+        base := out.len()
+        for x in start..at:
+            out.push(f.body[x])
+            dead_after.push(after[x])
+        origins.copy(start, at)
+        if gap && at > start:
+            touched.push(base)
+            gap = false
+        while flip < flipped.len() && flipped[flip] < at:
+            if flipped[flip] >= start:
+                touched.push(base + flipped[flip] - start)
+            flip += 1
+        start = at + 1
+        if at == n:
+            break
+        if e.gone[at]:
+            gap = true
+            continue
+        i := f.body[at]
+        c := code(&i)
+        unread := writes_local(c) && dead[at]
+        if e.teed[at]:
+            out.push(tee(arg(&i)))
+            origins.copy(at, at + 1)
+        else if e.moved[at] != NONE:
+            p := usize(e.moved[at])
+            out.push(f.body[p])
+            origins.repeat(origins.first(p, p + 1).or(origins.first(at, at + 1)), 1)
+        else if c == op.LOCAL_TEE:
+            # A dead tee leaves its value; a dead set drops it, and rule 15
+            # takes back a pure push just before it.
+            gap = true
+            continue
+        else:
+            out.push(ins(op.DROP))
+            origins.copy(at, at + 1)
+        dead_after.push(after[at] && !unread)
+        touched.push(out.len() - 1)
+        gap = false
+    if gap:
+        touched.push(out.len())
+    touched.dedup()
+    swap(&mut f.body, &mut out)
+    origins.finish(f)
+    swap(dead, &mut dead_after)

@@ -1,1 +1,1 @@
-pub use self.{facts, ins, operands, structure}
+pub use self.{cfg, coalesce, facts, ins, live, live_rules, operands, structure, zeros}
