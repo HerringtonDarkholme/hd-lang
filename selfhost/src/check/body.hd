@@ -5851,7 +5851,10 @@ impl Ck:
     ) -> Result[Value, Declined]:
         v := self.item_call(c, args, n, want)?
         match self.m.u.kind_of(c.def):
-            .Some(kind) if kind != FN_HEAD => self.named_by(v._0, self.parts(n)[0], false)
+            .Some(kind) if kind != FN_HEAD =>
+                # A pipe step may be the name alone.
+                path := if self.src.kind(n) == NAME_EXPR: n else: self.parts(n)[0]
+                self.named_by(v._0, path, false)
             _ => pass
         .Ok(v)
 
