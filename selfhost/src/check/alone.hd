@@ -4,7 +4,6 @@ use pkg.check.body.{Checked, check_module}
 use pkg.check.view.from_store
 use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
 use pkg.resolve.names.Names
-use pkg.types.wire.writer
 use pkg.resolve.src.Src
 use pkg.resolve.unit.build_unit
 use pkg.resolve.uses.UseRoots

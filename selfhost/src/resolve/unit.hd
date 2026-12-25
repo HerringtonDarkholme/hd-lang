@@ -427,7 +427,6 @@ tests:
     use pkg.resolve.item.encode_items
     use pkg.resolve.names.Names
     use pkg.resolve.world.{Iface, decode_iface, new_store, read_bundle}
-    use pkg.types.wire.writer
 
     fn keys(rows: &Map[(string, string), bool]) -> List[(string, string)]:
         let mut out = [for (k, _) in rows => *k]
