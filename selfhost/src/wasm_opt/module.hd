@@ -206,8 +206,7 @@ pub fn jumps(m: &mut Module) -> void:
         )
     for k in 0..m.funcs.len():
         match &mut m.funcs[k]:
-            .Some(f) if f.raw.is_none() =>
-                _ := tail.run(f, u32(k), &results, &env)
+            .Some(f) if f.raw.is_none() => _ := tail.run(f, u32(k), &results, &env)
             _ => pass
 
 # The rules of one function, once its counts are final.

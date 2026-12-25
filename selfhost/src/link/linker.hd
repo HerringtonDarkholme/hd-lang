@@ -112,10 +112,7 @@ impl Remap:
                 .DrainGlue(to) => .DrainGlue(self.name(to))
                 .Descriptor(to, kind) => .Descriptor(self.name(to), kind)
                 .CallIndirect(sig, site) =>
-                    .CallIndirect(
-                        if local(sig): self.signatures[sig & ~LOCAL] else: sig,
-                        site,
-                    )
+                    .CallIndirect(if local(sig): self.signatures[sig & ~LOCAL] else: sig, site)
                 .VTable(k) =>
                     .VTable(if k & u64(LOCAL) != 0: self.objects[k & ~u64(LOCAL)] else: k)
         for k in 0..f.data_refs.len():
@@ -172,7 +169,8 @@ impl Linker:
     pub fn action(&self, id: u32) -> Action?:
         match &self.m.names[id]:
             .Inst(key) => self.counting.get(&key).copied()
-            .Shim(_, retain, _, _) => .Some(if retain: .Retain else: .Release)
+            .Shim(_, retain, _, _) =>
+                .Some(if retain: .Retain else: .Release)
             .Helper(h) =>
                 match h:
                     .RetainKnown => .Some(.Retain)
@@ -379,11 +377,10 @@ impl Linker:
 
     ## Drops the helpers, which are written again for what the program is now.
     pub fn drop_helpers(&mut self) -> void:
-        self.keep(
-            fn(_id, s):
-                match s:
-                    .Helper(_) => false
-                    _ => true
+        self.keep(fn(_id, s):
+            match s:
+                .Helper(_) => false
+                _ => true
         )
 
 ## Makes each count of `f` a plain call.

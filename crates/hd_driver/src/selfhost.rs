@@ -69,15 +69,19 @@ pub enum Ported {
     /// `hd_wasm`'s emission: a link's request in (`hd_wasm::ported`),
     /// stored units out, one per instance it does not refuse.
     Emit,
+    /// `hd_wasm`'s link: every unit and what the link knows of the program
+    /// in (`hd_wasm::module::request`), the module out.
+    Link,
 }
 
 impl Ported {
-    pub const ALL: [Ported; 5] = [
+    pub const ALL: [Ported; 6] = [
         Ported::Syntax,
         Ported::Resolve,
         Ported::Check,
         Ported::Opt,
         Ported::Emit,
+        Ported::Link,
     ];
 
     /// Whether this build leaves the stage's Rust implementation out: the
@@ -91,6 +95,9 @@ impl Ported {
             Ported::Check | Ported::Opt => false,
             // The Rust emitter takes the instances the stage refuses.
             Ported::Emit => false,
+            // The Rust linker takes a REPL session, and a build that maps
+            // its code to its source.
+            Ported::Link => false,
         }
     }
 
@@ -103,6 +110,7 @@ impl Ported {
             Ported::Check => "check",
             Ported::Opt => "opt",
             Ported::Emit => "emit",
+            Ported::Link => "link",
         }
     }
 
@@ -119,6 +127,7 @@ struct Installed {
     check: bool,
     opt: bool,
     emit: bool,
+    link: bool,
     identity: String,
 }
 
@@ -150,6 +159,7 @@ fn installs(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Insta
         check: stages.iter().any(|(s, _)| *s == Ported::Check),
         opt: stages.iter().any(|(s, _)| *s == Ported::Opt),
         emit: stages.iter().any(|(s, _)| *s == Ported::Emit),
+        link: stages.iter().any(|(s, _)| *s == Ported::Link),
         identity,
     }
 }
@@ -474,6 +484,33 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
             text
         }));
         Ok(units)
+    }
+
+    fn links(&self) -> bool {
+        installed().is_some_and(|i| i.link)
+    }
+
+    fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {
+        let bug = |why: &str| {
+            NotImplemented::bug(
+                Stage::Link,
+                format!("the ported `link` stage failed: {why}"),
+            )
+        };
+        let Some(installed) = installed() else {
+            return Err(bug(NOT_INSTALLED));
+        };
+        let mut answer = installed
+            .runner
+            .link(&request.into())
+            .map_err(|e| bug(&e))?;
+        hd_base::work::add(Counter::StageCalls, 1);
+        // The module after a 1, or why there is none after a 0.
+        match answer.first() {
+            Some(1) => Ok(answer.split_off(1)),
+            Some(_) => Err(bug(&String::from_utf8_lossy(&answer[1..]))),
+            None => Err(bug("its answer is empty")),
+        }
     }
 
     #[cfg(feature = "testing")]

@@ -231,6 +231,14 @@ pub struct Named {
 }
 
 impl Named {
+    /// Writes each type's definition for this link's linker, by number.
+    pub(crate) fn put(&self, o: &mut crate::module::wire::Out) {
+        use crate::module::wire::Wire as _;
+        o.w.len_of(&self.defs);
+        for id in 0..self.defs.len() {
+            self.def(id).put(o);
+        }
+    }
     /// Type `id`'s definition.
     fn def(&self, id: usize) -> &LTy {
         // ruled out: `data_of` fills a definition before it returns any

@@ -37,6 +37,10 @@ impl StageRunner for Page {
         Err(absent("emit"))
     }
 
+    fn link(&self, _: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        Err(absent("link"))
+    }
+
     fn front(&self) -> Result<Box<dyn Front>, String> {
         Err(absent("front"))
     }

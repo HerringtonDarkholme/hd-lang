@@ -38,6 +38,7 @@ mod fold;
 mod memo;
 mod object;
 mod objects;
+pub(crate) mod request;
 
 /// The exchange buffer `hd.x`, the host contract's memory
 /// (`crates/hd_run_wasmtime/DESIGN.md` §17.3).
@@ -3630,6 +3631,39 @@ impl Module {
         self.finish_stored(None)
     }
 
+    /// Whether a host call lends the host a value in the heap.
+    fn lends(&self) -> bool {
+        !self.c_tables.is_empty()
+            || self.package_contract.interfaces.iter().any(|i| {
+                i.methods.iter().any(|m| {
+                    m.params
+                        .iter()
+                        .any(|p| matches!(p.value, hd_host_abi::schema::Value::Lent(_)))
+                })
+            })
+    }
+
+    /// The custom sections that say what the packages' hosts give: the
+    /// interfaces' contract and the C providers' tables.
+    fn package_sections(&mut self) -> StageResult<Vec<(&'static str, Vec<u8>)>> {
+        let mut sections = Vec::new();
+        if !self.package_contract.interfaces.is_empty() {
+            self.package_contract
+                .interfaces
+                .sort_stable_by(|a, b| (&a.identity, a.handle).cmp(&(&b.identity, b.handle)));
+            self.package_contract
+                .validate()
+                .map_err(|why| NotImplemented::bug(Stage::Link, why))?;
+            let contract = self.package_contract.encode();
+            sections.push((hd_host_abi::schema::SECTION, contract));
+        }
+        if !self.c_tables.is_empty() {
+            let tables: Vec<_> = self.c_tables.values().cloned().collect();
+            sections.push((hd_host_abi::c::SECTION, hd_host_abi::c::encode(&tables)));
+        }
+        Ok(sections)
+    }
+
     /// [`Module::finish_with_origins`], reusing each function's finish
     /// from `store` while what it read is unchanged ([`memo`]).
     pub(crate) fn finish_stored(
@@ -5670,14 +5704,7 @@ impl Module {
         let property = imports.iter().any(|im| im.module == "hd:TestExecution");
         // A native provider reads the references a call lends it there
         // too (`module.host.package.native-references`).
-        let lends = self.package_contract.interfaces.iter().any(|i| {
-            i.methods.iter().any(|m| {
-                m.params
-                    .iter()
-                    .any(|p| matches!(p.value, hd_host_abi::schema::Value::Lent(_)))
-            })
-        });
-        if report || property || lends || !self.c_tables.is_empty() {
+        if report || property || self.lends() {
             exports.export("hd.heap", ExportKind::Memory, HEAP);
         }
         let mut manifest = previous.cloned().unwrap_or_default();
@@ -5779,23 +5806,10 @@ impl Module {
                 data: std::borrow::Cow::Borrowed(&[]),
             });
         }
-        if !self.package_contract.interfaces.is_empty() {
-            self.package_contract
-                .interfaces
-                .sort_stable_by(|a, b| (&a.identity, a.handle).cmp(&(&b.identity, b.handle)));
-            self.package_contract
-                .validate()
-                .map_err(|why| NotImplemented::bug(Stage::Link, why))?;
+        for (name, data) in self.package_sections()? {
             module.section(&wasm_encoder::CustomSection {
-                name: hd_host_abi::schema::SECTION.into(),
-                data: self.package_contract.encode().into(),
-            });
-        }
-        if !self.c_tables.is_empty() {
-            let tables: Vec<_> = self.c_tables.values().cloned().collect();
-            module.section(&wasm_encoder::CustomSection {
-                name: hd_host_abi::c::SECTION.into(),
-                data: hd_host_abi::c::encode(&tables).into(),
+                name: name.into(),
+                data: data.into(),
             });
         }
         if session {

@@ -149,7 +149,12 @@ pub fn run(l: &mut Linker) -> Result[void, string]:
         done?
     .Ok(())
 
-fn function(l: &mut Linker, f: &mut Func, types: &List[Type?], known: &Names) -> Result[void, string]:
+fn function(
+    l: &mut Linker,
+    f: &mut Func,
+    types: &List[Type?],
+    known: &Names,
+) -> Result[void, string]:
     if f.raw.is_some():
         if wide(&f.params, &f.results) || f.locals.len() > MAX_LOCALS:
             return .Err("ruled out: a finished body of a wide signature, `${f.name}`")

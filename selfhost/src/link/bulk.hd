@@ -481,7 +481,11 @@ tests:
     it("bytes that never change are stored as constants, address words whole"):
         let mut data = no_data()
         target := data.bytes([9, 9], 1)
-        a := data.record([1, 2, 3, 4, 0, 0, 0, 0, 5, 6], 4, [(4, DataAddr { data: target, offset: 1 })])
+        a := data.record(
+            [1, 2, 3, 4, 0, 0, 0, 0, 5, 6],
+            4,
+            [(4, DataAddr { data: target, offset: 1 })],
+        )
         let mut f = func("get 0; static $a 0; i32 10; MemoryCopy 0 0", false)
         assert(run(&mut f, &data, &mut Numbers {}))
         t := f.params.len() + 1
@@ -504,6 +508,9 @@ tests:
         assert_equal(case.text(&f), case.text(&func(long, false)))
 
     it("a length known only when it runs calls the helper of its memories"):
-        let mut f = func("get 0; get 1; get 2; MemoryCopy 1 0; get 0; get 2; get 2; MemoryFill 0", false)
+        let mut f = func(
+            "get 0; get 1; get 2; MemoryCopy 1 0; get 0; get 2; get 2; MemoryFill 0",
+            false,
+        )
         assert(run(&mut f, &no_data(), &mut Numbers {}))
         assert_equal(case.text(&f), "get 0; get 1; get 2; call 110; get 0; get 2; get 2; call 200")

@@ -5,7 +5,8 @@
 //! executable `syntax-stage` of the one `selfhost` package. `resolve` runs
 //! `front-stage`, which holds the parser too, so `syntax,resolve` runs
 //! that one program; it does `check` too. `check` alone runs `check-stage`,
-//! `opt` runs `opt-stage` and `emit` runs `emit-stage`. The package's other
+//! `opt` runs `opt-stage`, `emit` runs `emit-stage` and `link` runs
+//! `link-stage`. The package's other
 //! executables print the views the equivalence harness compares or replay
 //! recorded inputs. The package ships beside `hd` as std does:
 //! `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped executable, else
@@ -95,6 +96,7 @@ fn program_of(stage: Ported, selected: &[Ported]) -> Program {
         Ported::Check => Program::Check,
         Ported::Syntax => Program::Syntax,
         Ported::Emit => Program::Emit,
+        Ported::Link => Program::Link,
     }
 }
 

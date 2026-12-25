@@ -486,6 +486,23 @@ pub trait Emitter: Sync {
     /// Keeps `link` and the Rust emitter's units, before the dev build's
     /// local sharing, for a comparison.
     fn record(&self, _link: &Link<'_>, _units: &[Option<Unit>]) {}
+    /// Whether this link's module comes from [`Emitter::link`].
+    fn links(&self) -> bool {
+        false
+    }
+    /// The module of the link that `request` asks for
+    /// (`crate::module::request`). Not called unless [`Emitter::links`].
+    fn link(&self, _request: Vec<u8>) -> StageResult<Vec<u8>> {
+        Err(NotImplemented::bug(Stage::Link, "no linker is installed"))
+    }
+}
+
+/// What links `input`'s module in place of the Rust linker. A checked build's
+/// count audit needs the origins, which only that one keeps.
+pub(crate) fn linker<'a>(input: &Input<'a>) -> Option<&'a dyn Emitter> {
+    input
+        .ported
+        .filter(|p| p.links() && input.runtime.report().is_none())
 }
 
 impl<'a> Link<'a> {

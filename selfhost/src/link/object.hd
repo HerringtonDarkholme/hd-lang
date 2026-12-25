@@ -114,7 +114,11 @@ tests:
         out.push(u8(r.plus))
 
     it("writes locals as runs, and relocations where they stood"):
-        let mut f = case.case(1, 0, "get 0; call 2; get 0; slot 1; i32 5; I32Add; Drop; global.get 0")
+        let mut f = case.case(
+            1,
+            0,
+            "get 0; call 2; get 0; slot 1; i32 5; I32Add; Drop; global.get 0",
+        )
         f.locals = [I32, I32, I64]
         o := encode(&f)
         assert_equal(o.relocs.len(), 3)
@@ -122,9 +126,7 @@ tests:
         _ := o.link(&mut out, number)
         assert_equal(
             out,
-            [
-                9, 2, 2, 0x7F, 1, 0x7E, 0x20, 0, 0xEE, 0xEE, 0, 0x20, 0, 0xEE, 5, 0x1A, 0, 0x0B,
-            ],
+            [9, 2, 2, 0x7F, 1, 0x7E, 0x20, 0, 0xEE, 0xEE, 0, 0x20, 0, 0xEE, 5, 0x1A, 0, 0x0B],
         )
 
     it("a row begins at each new anchor, at its call's final place"):

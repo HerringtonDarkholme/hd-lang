@@ -67,6 +67,10 @@ impl Datum {
             seq: u32::MAX,
         }
     }
+    /// A slot's size and alignment.
+    pub(crate) fn as_slot(&self) -> Option<(u32, u32)> {
+        self.slot.map(|size| (size, self.align))
+    }
     /// Request number `seq` of the module's, from code of rank `rank`.
     /// The symbol keeps its first request at its lowest rank, so the
     /// order of one rank's data depends on that rank's requests alone.

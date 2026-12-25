@@ -128,7 +128,12 @@ impl Data:
                 id
             .None =>
                 id := self.add(
-                    Datum { bytes: bytes.clone(), pointers: [], slot: .None, align: at_least_one(align) },
+                    Datum {
+                        bytes: bytes.clone(),
+                        pointers: [],
+                        slot: .None,
+                        align: at_least_one(align),
+                    },
                 )
                 self.bytes_at[bytes] = id
                 id
@@ -149,8 +154,8 @@ impl Data:
                         bytes: key._0.clone(),
                         pointers: key._1.clone(),
                         slot: .None,
-                        align: if align > 4: align else: 4,
-                    },
+                        align: if align > 4: align else: 4
+                    }
                 )
                 self.record_at[key] = id
                 id
@@ -235,10 +240,9 @@ impl Data:
     pub fn lay_out(&self, gap: u32) -> Layout:
         let mut out = Layout { at: List::filled(self.data.len(), 0) }
         let mut order: List[usize] = [for k in 0..self.data.len() => k]
-        order.sort_by_key(
-            fn(k):
-                d := &self.data[*k]
-                (d.rank, NONE - d.align, d.seq)
+        order.sort_by_key(fn(k):
+            d := &self.data[*k]
+            (d.rank, NONE - d.align, d.seq)
         )
         let gone = gap == 0
         for k in &order:

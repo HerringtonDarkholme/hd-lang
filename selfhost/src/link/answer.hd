@@ -1,0 +1,30 @@
+## The link as the compiler asks for it (`crates/hd_wasm/src/module/request.rs`
+## writes the request): bytes in, bytes out.
+use pkg.link.input.decode_input
+use pkg.link.link.link
+
+## The answer to `request`, which is how many types it names, then its
+## `Input`: a 1 and the module, or a 0 and why there is none. The link gives
+## a type only its number, so its form names each by it.
+pub fn answer(request: List[u8]) -> List[u8]:
+    let types: u32 = 0
+    if request.len() < 4:
+        return refused("the request is empty")
+    for k in 0..4:
+        types |= u32(request[k]) << (8 * u32(k))
+    tys := [for t in 0..types => t]
+    let .Some(input) = decode_input(request.slice(4, request.len()), tys) else:
+        return refused("its request is of another form")
+    match link(input):
+        .Ok(wasm) =>
+            let mut out: List[u8] = List::with_capacity(wasm.len() + 1)
+            out.push(1)
+            out.extend(wasm)
+            out
+        .Err(why) => refused(why)
+
+fn refused(why: string) -> List[u8]:
+    let mut out: List[u8] = [0]
+    for b in why.bytes():
+        out.push(b)
+    out

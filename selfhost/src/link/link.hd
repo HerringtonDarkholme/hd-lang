@@ -84,6 +84,7 @@ fn linker(input: &Input) -> Linker:
         counts_polls: input.counts_polls,
         inits: input.inits.clone(),
         const_inits: input.const_inits.clone(),
+        named: input.named.clone(),
         step_keys: asked.names.clone(),
     }
     for key in &input.ready:
@@ -117,9 +118,6 @@ fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
     let mut cold: Set[Hash128] = Set::new()
     # The bindings' slots are the first data, which every unit names.
     _ := l.place([for (size, align) in &input.slots => .Slot(size, align)], TOOLCHAIN)
-    # The entry's tables, whose methods are written once the frames are known.
-    for _ in 0..input.asked.tables.len():
-        l.m.vtables.push(VTable {})
     for t in &input.tables:
         table := l.table(t)
         l.m.vtables.push(table)
@@ -150,14 +148,6 @@ fn entry(l: &mut Linker, input: &Input) -> Result[void, string]:
         match l.find(&.Inst(*key)):
             .Some(id) => l.retained.push(id)
             .None => return .Err("ruled out: the entry keeps an instance that has no code")
-    for k in 0..made.vtables.len():
-        v := &made.vtables[k]
-        table := Table {
-            slots: v.slots.clone(),
-            parents: v.parents.clone(),
-            drives: v.drives.clone(),
-        }
-        l.m.vtables[k] = l.table(&table)
     l.m.roots = [for (_, id) in &l.exports => id]
     .Ok(())
 
@@ -201,7 +191,10 @@ fn renumber(l: &mut Linker, next: u32, placed: &List[u32]) -> void:
         for k in 0..f.body.len():
             match f.body[k]:
                 .Static(a) => f.body[k] = .Static(made_at(a, next, placed))
-                .Static64(a) => f.body[k] = .Static64((made_at(a._0, next, placed), made_at(a._1, next, placed)))
+                .Static64(a) =>
+                    f.body[k] = .Static64(
+                        (made_at(a._0, next, placed), made_at(a._1, next, placed)),
+                    )
                 _ => pass
         for k in 0..f.data_refs.len():
             f.data_refs[k] = made_at(f.data_refs[k], next, placed)

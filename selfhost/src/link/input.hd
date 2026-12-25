@@ -9,7 +9,7 @@
 use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
 use pkg.emit.rt.program.ConstInit
 use pkg.emit.rt.start.Asked
-use pkg.emit.sym.Sym
+use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.unit.{Unit, decode}
 use pkg.hash.xxh3.Hash128
 
@@ -73,9 +73,11 @@ pub struct Input:
     pub ready: List[Hash128] = []
     ## The bindings whose globals start with their value.
     pub const_inits: List[ConstInit] = []
-    ## The program's trait tables. The entry's host tables have the numbers
-    ## before them.
+    ## The program's vtables, of its trait values and of its host's
+    ## providers.
     pub tables: List[Table] = []
+    ## The recursive types that cross a boundary (`Program.named`).
+    pub named: List[LTy] = []
     pub asked: Asked
     ## A checked build's function that a skipped count calls.
     pub skipped_test: Hash128? = .None
@@ -152,6 +154,7 @@ impl Input:
         self.ready.put(&mut o)
         self.const_inits.put(&mut o)
         self.tables.put(&mut o)
+        self.named.put(&mut o)
         self.asked.put(&mut o)
         self.skipped_test.put(&mut o)
         self.sections.put(&mut o)
@@ -178,6 +181,7 @@ pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
         ready: read(&mut i)?,
         const_inits: read(&mut i)?,
         tables: read(&mut i)?,
+        named: read(&mut i)?,
         asked: read(&mut i)?,
         skipped_test: read(&mut i)?,
         sections: read(&mut i)?,

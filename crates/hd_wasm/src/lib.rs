@@ -1081,6 +1081,23 @@ fn report_units(input: &Input<'_>, keys: Option<&units::Keys<'_, '_>>, units: &[
     );
 }
 
+/// `error`, which instance `id`'s unit met, at its source.
+fn locate_unit_error(
+    input: &Input<'_>,
+    id: InstId,
+    error: hd_base::NotImplemented,
+) -> hd_base::NotImplemented {
+    let table = &input.collected.table;
+    locate_instance_layout_error(
+        error,
+        || input.env.source_span(table.origin[id.idx()]),
+        || {
+            let item = table.item[id.idx()];
+            (input.env).source_span(hd_tir::ir::SourceAt::decl(item))
+        },
+    )
+}
+
 fn link_prepared(
     input: &Input<'_>,
     track_origins: bool,
@@ -1325,6 +1342,24 @@ fn link_prepared(
     }
     report_units(input, keys.as_ref(), &units);
     drop(facts);
+    let linker = ported::linker(input).filter(|_| session.is_none() && !track_origins);
+    if let Some(linker) = linker.filter(|_| previous.is_none()) {
+        drop(span);
+        let units = (units.into_iter())
+            // ruled out: `par_each_mut` ran every unit.
+            .map(|made| (made.id, emit::required(made.unit, "an emitted unit")))
+            .collect();
+        let span = hd_base::trace::span("phase", || "link: request".to_owned());
+        let failed = |id, error| locate_unit_error(input, id, error);
+        let request = module::request::encode(input, &mut m, keys.as_ref(), units, failed)?;
+        drop(span);
+        let _span = hd_base::trace::span("phase", || "link: finish".to_owned());
+        let wasm = linker.link(request)?;
+        return Ok(MappedModule {
+            wasm,
+            functions: Vec::new(),
+        });
+    }
     for made in units {
         let id = made.id;
         // ruled out: `par_each_mut` runs every unit.
@@ -1339,21 +1374,7 @@ fn link_prepared(
                 |m| emit::instance(input, m, id),
                 |m, ask| emit::dyn_value::trait_table(input, m, id, ask),
             )
-            .map_err(|error| {
-                locate_instance_layout_error(
-                    error,
-                    || {
-                        input
-                            .env
-                            .source_span(input.collected.table.origin[id.idx()])
-                    },
-                    || {
-                        input.env.source_span(hd_tir::ir::SourceAt::decl(
-                            input.collected.table.item[id.idx()],
-                        ))
-                    },
-                )
-            })?;
+            .map_err(|error| locate_unit_error(input, id, error))?;
         let inst = input.collected.table.key[id.idx()];
         if let Some(key) = emission {
             m.unit_emissions.insert(inst, key);

@@ -132,7 +132,8 @@ impl Writer:
     # The slot that a descriptor's relocation names, or `.None` for another.
     fn glue_slot(&mut self, i: &Ins, kinds: bool) -> u32?:
         match i:
-            .Glue(id) => .Some(if kinds: self.kind_slot(id, 0) else: self.slot_of(id))
+            .Glue(id) =>
+                .Some(if kinds: self.kind_slot(id, 0) else: self.slot_of(id))
             .Descriptor(id, kind) => .Some(self.kind_slot(id, kind))
             _ => .None
 
@@ -178,11 +179,10 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
                                 .Import(_) => imports.push(to)
                                 _ => pass
                         _ => pass
-    imports.sort_by_key(
-        fn(id):
-            match &l.m.names[*id]:
-                .Import(i) => (i.module.clone(), i.name.clone(), i.params.clone(), i.results.clone())
-                _ => ("", "", [], [])
+    imports.sort_by_key(fn(id):
+        match &l.m.names[*id]:
+            .Import(i) => (i.module.clone(), i.name.clone(), i.params.clone(), i.results.clone())
+            _ => ("", "", [], [])
     )
     let next: u32 = 0
     for id in &imports:
@@ -197,7 +197,7 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
     for k in 0..order.len():
         w.index[order[k]] = w.index[same[k]]
     heap_init := next
-    missing(l, &w, &order, &objects)?
+    missing(l, &w, &order, &objects, &objects_named)?
 
     # The release glues take the first slots, so a descriptor's field bounds
     # only how many there are; then the vtables' functions, and the rest.
@@ -208,7 +208,9 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
                 .Some(slot) => glue_top = max(glue_top, slot + 1)
                 .None => pass
     if glue_top > GLUE:
-        return .Err("$glue_top kinds of object to release are more than a descriptor can name, $GLUE")
+        return .Err(
+            "$glue_top kinds of object to release are more than a descriptor can name, $GLUE",
+        )
     layout := lay_out(l, &mut w, &objects_named, &defined)
     for id in &defined:
         for r in &objects[*id].relocs:
@@ -332,11 +334,18 @@ fn name_global(w: &mut Writer, globals: &mut List[u32], g: u32) -> void:
         globals.push(g)
 
 # Every function that something names has an index, or the link lost one.
-fn missing(l: &Linker, w: &Writer, order: &List[u32], objects: &List[Object]) -> Result[void, string]:
+fn missing(
+    l: &Linker,
+    w: &Writer,
+    order: &List[u32],
+    objects: &List[Object],
+    live: &List[bool],
+) -> Result[void, string]:
     let mut wanted: List[u32] = [for (_, id) in &l.exports => id]
-    for v in &l.m.vtables:
-        wanted.extend(v.slots.clone())
-        wanted.extend(v.drives.clone())
+    for k in 0..live.len():
+        if live[k]:
+            wanted.extend(l.m.vtables[k].slots.clone())
+            wanted.extend(l.m.vtables[k].drives.clone())
     for id in order:
         for r in &objects[*id].relocs:
             match symbol(&r.ins):
@@ -344,7 +353,9 @@ fn missing(l: &Linker, w: &Writer, order: &List[u32], objects: &List[Object]) ->
                 .None => pass
     for id in wanted:
         if w.index[id] == NONE:
-            return .Err("ruled out: the program names an undefined function, ${l.m.names[id].text()}")
+            return .Err(
+                "ruled out: the program names an undefined function, ${l.m.names[id].text()}",
+            )
     .Ok(())
 
 # The static data in place, with the vtables among it.
@@ -558,8 +569,7 @@ fn global_entry(
         .HeapEnd => bits = u64(m.pages) << 16
         .Stack => bits = u64(m.heap_base)
         .StackLimit => bits = u64(m.stack_base)
-        .Storage(key, 0, _) =>
-            bits = starts.get(&key).copied().unwrap_or(0)
+        .Storage(key, 0, _) => bits = starts.get(&key).copied().unwrap_or(0)
         .Binding(_) => return .Err("a session's binding has no place in a program")
         .SessionData => return .Err("a session's data has no place in a program")
         _ => pass

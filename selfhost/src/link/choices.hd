@@ -250,7 +250,8 @@ pub fn settle(l: &mut Linker, cold: &Set[Hash128]) -> void:
                     .TableSlot(u32(id)),
                     .CallIndirect(sig, Site { at: .None, tail: false }),
                 ]
-            .Helper(.CanCancel) => ways[u32(id)] = [i32c(if l.p.cancellable: 1 else: 0)]
+            .Helper(.CanCancel) =>
+                ways[u32(id)] = [i32c(if l.p.cancellable: 1 else: 0)]
             .Helper(.CancellationRoot) => ways[u32(id)] = []
             _ => pass
     if !ways.is_empty():

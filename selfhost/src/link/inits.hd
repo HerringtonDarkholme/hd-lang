@@ -47,8 +47,7 @@ fn place_literals(l: &mut Linker, all: bool) -> void:
             .Some(f) =>
                 for i in &f.body:
                     match i:
-                        .Static(at) if is_pending(&at) =>
-                            live[at.data & 0x3FFF_FFFF] = true
+                        .Static(at) if is_pending(&at) => live[at.data & 0x3FFF_FFFF] = true
                         _ => pass
             .None => pass
     l.data_roots.extend(l.data.place_literals(&live))
@@ -57,8 +56,7 @@ fn place_literals(l: &mut Linker, all: bool) -> void:
             .Some(f) =>
                 for at in 0..f.body.len():
                     match f.body[at]:
-                        .Static(x) if is_pending(&x) =>
-                            f.body[at] = Ins.Static(l.data.settled(x))
+                        .Static(x) if is_pending(&x) => f.body[at] = Ins.Static(l.data.settled(x))
                         _ => pass
                 # One that no function pushes now is dead data.
                 let mut refs: List[DataAddr] = []
@@ -123,10 +121,19 @@ fn calls_any(s: &Sym, keys: &Set[Hash128]) -> bool:
     let .Helper(h) = s else:
         return false
     match h:
-        .EntryInit(inits) => inits.any(fn(i): keys.contains(&i._0))
-        .TestInit(units) => units.any(fn(inits): inits.any(fn(i): keys.contains(&i._0)))
-        .TestInitPart(units) => units.any(fn(inits): inits.any(fn(i): keys.contains(&i._0)))
+        .EntryInit(inits) =>
+            inits.any(fn(i): keys.contains(&i._0))
+        .TestInit(units) =>
+            units.any(fn(inits):
+                inits.any(fn(i): keys.contains(&i._0))
+            )
+        .TestInitPart(units) =>
+            units.any(fn(inits):
+                inits.any(fn(i): keys.contains(&i._0))
+            )
         # A suspending root's poll calls no later init.
-        .EntryPoll(_, _, _, _, then, .None, _) => then.any(fn(i): keys.contains(&i._0))
-        .TestPoll(_, again) => again.any(fn(k): keys.contains(k))
+        .EntryPoll(_, _, _, _, then, .None, _) =>
+            then.any(fn(i): keys.contains(&i._0))
+        .TestPoll(_, again) =>
+            again.any(fn(k): keys.contains(k))
         _ => false

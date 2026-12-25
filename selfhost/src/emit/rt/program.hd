@@ -5,7 +5,7 @@ use std.collections.Set
 
 use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.rt.write.{Asm, new_asm}
-use pkg.emit.sym.Sym
+use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.unit.{FrameSpill, StoredBinding}
 use pkg.hash.xxh3.Hash128
 
@@ -125,6 +125,9 @@ pub struct Program:
     ## back, in key order.
     pub stored: List[(Hash128, StoredBinding)] = []
     pub const_inits: List[ConstInit] = []
+    ## The recursive types that cross a boundary, by number, in each of which
+    ## the type's own occurrences are `LTy.Named`.
+    pub named: List[LTy] = []
     ## In a program that runs steps, each key a context can hold and its
     ## trait's name.
     pub step_keys: List[(u64, string)]? = .None

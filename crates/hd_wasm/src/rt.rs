@@ -19,6 +19,7 @@ use crate::module::{
 };
 use crate::{Entry, Input};
 
+pub(crate) mod asked;
 pub(crate) mod row;
 pub use row::{RowAdapter, RowEntry};
 /// A test program's unit graph in static memory ([`test_graph`]), read

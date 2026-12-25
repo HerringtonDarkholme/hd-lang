@@ -2,6 +2,7 @@
 ## (`link.link`). It is the compiler's last stage, and the only caller of the
 ## optimizer (`pkg.wasm_opt`).
 pub use self.{
+    answer,
     bulk,
     choices,
     data,

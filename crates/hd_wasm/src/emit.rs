@@ -173,9 +173,7 @@ pub(crate) fn shims(
     m: &mut Module,
     keys: Option<&crate::units::Keys<'_, '_>>,
 ) -> StageResult<()> {
-    use hd_layout::shims::Shim;
     while let Some(request) = m.shim_queue.pop() {
-        let (t, kind, portion, _, key) = request;
         let f = match keys {
             Some(keys) => {
                 let emitted = stored_shim(input, m, keys, &request);
@@ -189,17 +187,39 @@ pub(crate) fn shims(
             }
             None => shim(input, m, &request)?,
         };
-        let width = u32::try_from(f.params.len()).unwrap_or(u32::MAX);
-        let hooked = kind == Shim::Release
-            && portion != hd_layout::shims::Portion::Thin
-            && hd_layout::holds_drop(input.pool, input.env, t);
-        let sym = match kind {
-            Shim::CellDrop => Sym::CellDrop(key),
-            _ => Sym::Shim(key, kind == Shim::Retain, width, hooked),
-        };
-        m.define(sym, f);
+        m.define(shim_sym(input, &request, f.params.len()), f);
     }
     Ok(())
+}
+
+/// The symbol of count shim `request`, whose function takes `width` values.
+pub(crate) fn shim_sym(
+    input: &Input<'_>,
+    &(t, kind, portion, _, key): &crate::module::ShimRequest,
+    width: usize,
+) -> Sym {
+    use hd_layout::shims::{Portion, Shim};
+    let width = u32::try_from(width).unwrap_or(u32::MAX);
+    let hooked = kind == Shim::Release
+        && portion != Portion::Thin
+        && hd_layout::holds_drop(input.pool, input.env, t);
+    match kind {
+        Shim::CellDrop => Sym::CellDrop(key),
+        _ => Sym::Shim(key, kind == Shim::Retain, width, hooked),
+    }
+}
+
+/// Shim `request`'s unit, from the store when the link has its `keys`.
+pub(crate) fn shim_unit(
+    input: &Input<'_>,
+    m: &Module,
+    keys: Option<&crate::units::Keys<'_, '_>>,
+    request: &crate::module::ShimRequest,
+) -> crate::module::Emitted<hd_base::NotImplemented> {
+    match keys {
+        Some(keys) => stored_shim(input, m, keys, request),
+        None => Module::emit_unit(&m.shared_facts(), None, false, |u| shim(input, u, request)),
+    }
 }
 
 /// Shim `request`'s unit: the stored one while its reads are unchanged,
@@ -255,7 +275,7 @@ fn stored_shim(
 }
 
 /// The function of count shim `request`, emitted on `m`.
-fn shim(
+pub(crate) fn shim(
     input: &Input<'_>,
     m: &mut Module,
     &(t, kind, portion, by_value, key): &crate::module::ShimRequest,

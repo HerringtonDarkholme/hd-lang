@@ -36,9 +36,20 @@ pub(crate) struct Out {
     ty_at: hd_base::HashMap<Ty, u32>,
     /// The unit names something the module numbers: it is not stored.
     pub(super) unstorable: bool,
+    /// The bytes are for this link's linker ([`super::request`]), which has
+    /// the module's numbers, so such a name has a form.
+    linked: bool,
 }
 
 impl Out {
+    /// A writer for this link's own linker.
+    pub(super) fn linked() -> Self {
+        Self {
+            linked: true,
+            ..Self::default()
+        }
+    }
+
     /// The bytes put so far: link hashes a function's as its fold key
     /// (`super::fold`).
     pub(crate) fn bytes(&self) -> &[u8] {
@@ -839,23 +850,28 @@ wire_struct!(LObject {
 });
 /// A handle's vtable and a recursive type's codec are numbered by the
 /// module ([`super::Module::in_order`]): a unit that names one is emitted
-/// again each link, never stored.
-impl Wire for LHandle {
-    fn put(&self, o: &mut Out) {
-        o.unstorable = true;
-    }
-    fn get(_: &mut In<'_>) -> Option<Self> {
-        None
-    }
+/// again each link, never stored. The link's own linker has the numbers.
+macro_rules! numbered {
+    ($t:ident { $($f:ident),* }) => {
+        impl Wire for $t {
+            fn put(&self, o: &mut Out) {
+                let Self { $($f),* } = self;
+                o.unstorable |= !o.linked;
+                $( $f.put(o); )*
+            }
+            fn get(_: &mut In<'_>) -> Option<Self> {
+                None
+            }
+        }
+    };
 }
-impl Wire for LNamed {
-    fn put(&self, o: &mut Out) {
-        o.unstorable = true;
-    }
-    fn get(_: &mut In<'_>) -> Option<Self> {
-        None
-    }
-}
+numbered!(LHandle {
+    ptr,
+    vtable,
+    wrap,
+    release
+});
+numbered!(LNamed { id, vals });
 
 wire_enum!(Counted {
     0 => None,
@@ -1072,7 +1088,7 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
         // Another vtable's number is the module's
         // ([`super::Module::in_order`]); a static object's of the unit's
         // own ([`super::Object`]) is the unit's.
-        o.unstorable = true;
+        o.unstorable |= !o.linked;
     }
     target.memory64().put(o);
     labels.put(o);
@@ -1163,17 +1179,26 @@ const VERSION: u32 = 31;
 /// emission failed, or one that names something the module numbers (a
 /// handle's vtable, a recursive boundary codec, a package host interface).
 pub(crate) fn encode<E>(e: &Emitted<E>) -> Option<(Vec<u8>, Vec<Ty>)> {
-    let Ok(f) = &e.f else { return None };
     if e.unit.serial {
         return None;
     }
     let mut o = Out::default();
+    put(e, &mut o);
+    (!o.unstorable).then_some((o.w.bytes, o.tys))
+}
+
+/// Writes unit `e`, whose emission did not fail.
+pub(super) fn put<E>(e: &Emitted<E>, o: &mut Out) {
+    let Ok(f) = &e.f else {
+        o.unstorable = true;
+        return;
+    };
     o.w.u32(VERSION);
     {
         let data = e.symbols.live();
-        data.names.put(&mut o);
-        data.globals.put(&mut o);
-        data.signatures.put(&mut o);
+        data.names.put(o);
+        data.globals.put(o);
+        data.signatures.put(o);
     }
     let Unit {
         defines,
@@ -1189,16 +1214,15 @@ pub(crate) fn encode<E>(e: &Emitted<E>) -> Option<(Vec<u8>, Vec<Ty>)> {
     } = &e.unit;
     o.w.len_of(defines);
     for (id, g) in defines {
-        id.put(&mut o);
-        put_func(g, &mut o);
+        id.put(o);
+        put_func(g, o);
     }
-    put_func(f, &mut o);
-    shim_queue.put(&mut o);
-    edits.put(&mut o);
-    statics.put(&mut o);
-    labels.put(&mut o);
-    objects.put(&mut o);
-    (!o.unstorable).then_some((o.w.bytes, o.tys))
+    put_func(f, o);
+    shim_queue.put(o);
+    edits.put(o);
+    statics.put(o);
+    labels.put(o);
+    objects.put(o);
 }
 
 /// The unit stored as `bytes`, whose types are `tys`, ready to merge;
