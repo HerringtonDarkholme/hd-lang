@@ -3,7 +3,7 @@
 #     passes [--judge] [show=ITEM] PATH...
 #
 # `show=ITEM` prints the input, the recorded output and the port's of each
-# recording of that item that differs.
+# recording of that item that differs or is declined.
 #
 # Each PATH is a recording file, or a directory whose `.rec` files are read
 # in order. `cargo test -p hd_driver --test selfhost` with
@@ -279,6 +279,7 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
                         found := replay(&mut recording)
                         match &found:
                             .Differs(_) if recording.item == shown => show(&mut recording)
+                            .Declined(_) if recording.item == shown => show(&mut recording)
                             _ => pass
                         add(&mut tallies, &recording, found)
                     .None => malformed += 1
