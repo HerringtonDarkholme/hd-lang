@@ -129,12 +129,12 @@ pub(crate) fn hide_guards(run: &Run<'_>) -> bool {
     run.armed.hide_guards.load(Ordering::Relaxed)
 }
 
-/// Leaves read kind `kind` out of every record the next builds on this
-/// thread store, or none with `None`: as if each read of it went
+/// Leaves the read kinds `kinds` out of every record the next builds on
+/// this thread store: as if each read of them went
 /// unrecorded. A build that rechecks its cache hits then finds the
 /// stale reuse an edit to such a read's answer leaves (#3303).
-pub fn forget_reads(kind: Option<ReadKind>) {
-    let bits = kind.map_or(0, |k| 1u16 << (k as u8));
+pub fn forget_reads(kinds: &[ReadKind]) {
+    let bits = kinds.iter().fold(0, |bits, &k| bits | 1u16 << (k as u8));
     ARMED.with(|a| a.forget.store(bits, Ordering::Relaxed));
 }
 

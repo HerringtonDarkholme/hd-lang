@@ -2,21 +2,21 @@
 ## owned body (`crates/hd_driver/src/opt_answers.rs` gives them).
 ##
 ## What a type's layout or a declaration decides is asked once in the
-## stage's life, one record for all of a type's facts. What a callee's
-## summary decides may change until its component is built, so a build that
-## has summaries asks it once in a job and keeps it no longer, and only the
-## arguments a pass reads are asked for: a caller's first reading of one
-## settles it for every later caller.
+## stage's life, one record for all of a type's facts, and one for all of a
+## callee's and its arguments. What a callee's summary decides may change
+## until its component is built: the driver says when it is settled. Before,
+## its record is kept for the job only and names no argument, and a pass asks
+## for each one it reads, as a caller's first reading of one settles it for
+## every later caller.
 ##
-## Cost: a question per distinct type and item of the stage's life, and per
-## distinct callee and argument of the stage's life, or with summaries of a
-## job.
+## Cost: a question per distinct type, item and settled callee of the stage's
+## life, and per unsettled callee and argument of a job.
 use std.testing.{assert, assert_equal}
 
 use pkg.opt.prove.cx.Cx as Proof
 use pkg.own.cx.{CallMemory, OwnCx, ParameterMode, Pass, Tri, Writes}
 use pkg.program.asker.Asker
-use pkg.program.build.{Build, Kept, callee_key, new_build}
+use pkg.program.build.{Build, ByType, by_type, Kept, callee_key, new_build}
 use pkg.program.cleaning.{Cleaning, Folder}
 use pkg.opt.cleanup.Questions
 use pkg.tir.body.{Body, Callee, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT}
@@ -81,6 +81,11 @@ struct OwnCall:
     shared: u32? = .None
     raw: u32 = 0
     writes: Writes = Writes { external: true }
+    # Of each argument of a call that passes as many, bit `which` for each
+    # question but `STORES`, and the arguments it may store; empty for a
+    # callee whose arguments are asked one by one.
+    args: List[u32] = []
+    stores: List[u64] = []
 
 let SUSPENDING: u32 = 1
 let ITEM_ROW: u32 = 2
@@ -109,7 +114,7 @@ fn callees() -> Callees:
 
 ## What the stage keeps of types and declarations from one job to the next.
 pub struct OwnTypes:
-    types: *mut Map[u32, Kept[*OwnType]]
+    types: *mut ByType[*OwnType]
     # The parts and the parts of a drop, by type and variant or `NONE`.
     parts: *mut Map[(u32, u32), Kept[(List[u32]?, List[u32]?)]]
     pairs: *mut Map[(u32, u32), Kept[u32]]
@@ -121,12 +126,12 @@ pub struct OwnTypes:
     colds: *mut Map[(u32, u32), Kept[bool]]
     bindings: *mut Map[(u32, u32), Kept[bool]]
     receivers: *mut Map[(CallKey, u32), Kept[bool]]
-    # The callees of a build without summaries, whose declarations decide.
-    declared: Callees
+    # The callees whose answers no later job changes.
+    settled: Callees
 
 pub fn own_types() -> OwnTypes:
     OwnTypes {
-        types: box({}),
+        types: box(by_type()),
         parts: box({}),
         pairs: box({}),
         values: box({}),
@@ -136,7 +141,7 @@ pub fn own_types() -> OwnTypes:
         colds: box({}),
         bindings: box({}),
         receivers: box({}),
-        declared: callees(),
+        settled: callees(),
     }
 
 ## The answers one job of the ownership passes has.
@@ -145,6 +150,7 @@ pub struct Owning:
     kept: OwnTypes
     # The build's places, whose walks ask the same parts.
     places: Cleaning
+    # The callees that are not settled, or all of them in a recheck.
     callees: Callees
     pub job: Job
 
@@ -156,6 +162,9 @@ pub struct Job:
     pub checked: bool = false
     ## Whether its item is an entry of the program.
     pub entry: bool = false
+    ## Whether it compares a stored result with what the passes make, which
+    ## reads what the first run read: no callee is settled for it.
+    pub rechecks: bool = false
 
 pub fn owning(build: &Build, kept: &OwnTypes, job: Job) -> Owning:
     let nothing: Folder = box(.None)
@@ -163,7 +172,7 @@ pub fn owning(build: &Build, kept: &OwnTypes, job: Job) -> Owning:
         build: build.clone(),
         kept: kept.clone(),
         places: Cleaning { build: build.clone(), inliner: nothing },
-        callees: if job.summarizes: callees() else: kept.declared.clone(),
+        callees: callees(),
         job,
     }
 
@@ -189,7 +198,7 @@ impl Owning:
                 },
             )
         build := &self.build
-        match build.kept(self.kept.types, &t):
+        match build.kept_type(self.kept.types, t):
             .Some(known) => return known
             .None => pass
         let mut tables = build.tables()
@@ -215,7 +224,7 @@ impl Owning:
                 if r.u8() != 0:
                     out.empty = .Some([for _ in 0..r.count() => r.u8() != 0])
             .None => build.decline("a type the driver does not know")
-        build.keep(self.kept.types, t, box(out), &r, note, "a type the driver does not know")
+        build.keep_type(self.kept.types, t, box(out), &r, note, "a type the driver does not know")
 
     fn has(&self, t: u32, flag: u32) -> bool:
         self.ty(t).flags & flag != 0
@@ -310,6 +319,10 @@ impl Owning:
     fn callee(&self, c: &Callee) -> *OwnCall:
         build := &self.build
         key := callee_key(c)
+        if !self.job.rechecks:
+            match build.kept(self.kept.settled.calls, &key):
+                .Some(known) => return known
+                .None => pass
         match build.kept(self.callees.calls, &key):
             .Some(known) => return known
             .None => pass
@@ -318,6 +331,7 @@ impl Owning:
             build.decline("a callee with no wire form")
             return box(OwnCall {})
         let (mut r, note) = build.ask("own_call", &tables, &words)
+        settled := r.u8() != 0
         let mut out = OwnCall { flags: r.u32() }
         if r.u8() != 0:
             out.loan = .Some(u32(r.u8()))
@@ -327,10 +341,20 @@ impl Owning:
         external := r.u8() != 0
         parameters := r.u64()
         out.writes = Writes { external, parameters, handles: r.u64() }
-        build.keep(self.callees.calls, key, box(out), &r, note, "a callee the driver does not know")
+        for _ in 0..r.count():
+            out.args.push(r.u32())
+            out.stores.push(r.u64())
+        memo := if settled: self.kept.settled.calls else: self.callees.calls
+        build.keep(memo, key, box(out), &r, note, "a callee the driver does not know")
 
     # The word a question of one argument of `c` gives.
     fn argument(&self, c: &Callee, which: u32, k: usize, n: usize) -> u32:
+        known := self.callee(c)
+        if which == STORES:
+            if k < known.stores.len() && n < known.stores.len():
+                return u32(known.stores[k] >> u64(n) & 1)
+        else if k < known.args.len() && n == known.args.len():
+            return known.args[k] >> which & 1
         build := &self.build
         key := (callee_key(c), (which, u32(k), u32(n)))
         match build.kept(self.callees.args, &key):
@@ -616,6 +640,10 @@ impl OwnCx for Owning:
     fn param_fields(&self, callee: &Callee, k: usize) -> List[u32]?:
         build := &self.build
         key := (callee_key(callee), u32(k))
+        if !self.job.rechecks:
+            match build.kept(self.kept.settled.reached, &key):
+                .Some(known) => return known
+                .None => pass
         match build.kept(self.callees.reached, &key):
             .Some(known) => return known
             .None => pass
@@ -626,8 +654,10 @@ impl OwnCx for Owning:
         let mut asked = [u32(k)]
         asked.extend(found)
         let (mut r, note) = build.ask("own_fields", &tables, &asked)
+        settled := r.u8() != 0
         fields := words(&mut r)
-        build.keep(self.callees.reached, key, fields, &r, note, "a callee the driver does not know")
+        memo := if settled: self.kept.settled.reached else: self.callees.reached
+        build.keep(memo, key, fields, &r, note, "a callee the driver does not know")
 
     fn struct_fields(&self, ty: u32) -> List[u32]?:
         self.ty(ty).fields.clone()
@@ -737,16 +767,38 @@ impl Proof for Owning:
     fn field_max(&self, t: u32, k: u32) -> u64?:
         self.laid(t, k)._1
 
-# A driver that answers "own_argument" with 1 and counts what it is asked.
+# A driver that answers 1, or a callee's record, and counts what it is asked.
 struct Counting:
     asked: usize = 0
+    # Whether its callees are settled, and so tell of two arguments, the first
+    # of which is lent and may store the second.
+    settled: bool = false
 
 impl Asker for Counting:
-    fn ask(&mut self, _kind: string, _request: &List[u8]) -> List[u8]:
+    fn ask(&mut self, kind: string, _request: &List[u8]) -> List[u8]:
         self.asked += 1
         let mut w = writer()
         w.u32(NONE)
-        w.u32(1)
+        if kind != "own_call":
+            w.u32(1)
+            return w.bytes
+        w.u8(if self.settled: 1 else: 0)
+        # Its flags, two absent arguments, its addresses and its writes.
+        w.u32(0)
+        w.u8(0)
+        w.u8(0)
+        w.u32(0)
+        w.u8(0)
+        w.u64(0)
+        w.u64(0)
+        if self.settled:
+            w.u32(2)
+            w.u32(1)
+            w.u64(2)
+            w.u32(0)
+            w.u64(0)
+        else:
+            w.u32(0)
         w.bytes
 
 tests:
@@ -766,20 +818,50 @@ tests:
         assert_equal(driver.asked, 0)
         assert_equal(build.take_declined(), "")
 
-    it("asks for each argument again in the next job only where summaries decide"):
-        for summarizes in [true, false]:
-            driver := box(Counting {})
-            build := new_build(driver, true, false)
-            kept := own_types()
-            callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
-            first := owning(&build, &kept, Job { summarizes })
-            for _ in 0..3:
-                assert(first.passes(&callee, 0, 2) == .Lent)
-            assert(first.passes(&callee, 1, 2) == .Lent)
-            assert_equal(driver.asked, 2)
-            second := owning(&build, &kept, Job { summarizes })
-            assert(second.passes(&callee, 0, 2) == .Lent)
-            assert_equal(driver.asked, if summarizes: 3 else: 2)
+    it("asks for each argument again in the next job until its callee is settled"):
+        driver := box(Counting {})
+        build := new_build(driver, true, false)
+        kept := own_types()
+        callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
+        first := owning(&build, &kept, Job { summarizes: true })
+        for _ in 0..3:
+            assert(first.passes(&callee, 0, 2) == .Lent)
+        # The callee, and one argument.
+        assert_equal(driver.asked, 2)
+        assert(first.passes(&callee, 1, 2) == .Lent)
+        assert_equal(driver.asked, 3)
+        second := owning(&build, &kept, Job { summarizes: true })
+        assert(second.passes(&callee, 0, 2) == .Lent)
+        assert_equal(driver.asked, 5)
+
+    it("asks once in the stage's life about a settled callee and all its arguments"):
+        driver := box(Counting { settled: true })
+        build := new_build(driver, true, false)
+        kept := own_types()
+        callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
+        for _ in 0..2:
+            job := owning(&build, &kept, Job { summarizes: true })
+            assert(job.passes(&callee, 0, 2) == .Lent && job.passes(&callee, 1, 2) == .Owned)
+            assert(job.stores_arg(&callee, 0, 1) && !job.stores_arg(&callee, 1, 0))
+            assert(!job.stores_arg(&callee, 0, 0) && !job.keeps(&callee, 0, 2))
+            assert_equal(driver.asked, 1)
+        # A call of another arity is a question of its own.
+        job := owning(&build, &kept, Job { summarizes: true })
+        assert(job.passes(&callee, 0, 3) == .Lent)
+        assert_equal(driver.asked, 2)
+        assert_equal(build.take_declined(), "")
+
+    it("reads no settled callee in a recheck"):
+        driver := box(Counting { settled: true })
+        build := new_build(driver, true, false)
+        kept := own_types()
+        callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
+        first := owning(&build, &kept, Job { summarizes: true })
+        assert(first.passes(&callee, 0, 2) == .Lent)
+        driver.settled = false
+        again := owning(&build, &kept, Job { summarizes: true, rechecks: true })
+        assert(again.passes(&callee, 0, 2) == .Lent)
+        assert_equal(driver.asked, 3)
 
     it("asks once in the stage's life however often a declaration is used"):
         driver := box(Counting {})
