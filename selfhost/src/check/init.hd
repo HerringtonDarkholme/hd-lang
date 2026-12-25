@@ -108,6 +108,8 @@ pub struct TopLevel:
     pub stmt: usize = 0
     ## The current statement's node.
     pub at: usize = 0
+    ## The first instruction of each statement, which `Ck.close` renumbers.
+    pub first: List[usize] = []
     pub globals: Map[string, Global] = {}
     ## The statement whose value a REPL input shows, or `NONE`, and that
     ## value once it is checked.
@@ -289,14 +291,13 @@ fn init_steps(
 
     let failed: Declined? = .None
     root := ck.b.open_block()
-    let mut first: List[usize] = []
     let .Some(top) = ck.top else:
         return .Err("no top level")
     top.shown = shown_statement(m, stmts)
     for i in 0..stmts.len():
         top.stmt = i
         top.at = stmts[i]
-        first.push(ck.b.body.len())
+        top.first.push(ck.b.body.len())
         start := ck.infer.var_count()
         match top_level(&mut ck, stmts[i], start):
             .Ok(_) => pass
@@ -340,7 +341,8 @@ fn init_steps(
         last.push((*name, g.def, g.ty))
     for (name, def, ty) in last:
         m.globals[name] = .Some((def, ck.zonk(ty)?))
-    .Ok((ck.close(end, uses, taken)?, first))
+    body := ck.close(end, uses, taken)?
+    .Ok((body, top.first.clone()))
 
 # The statement of a REPL input that is one expression, whose value the REPL
 # shows (`cli.repl.value`): its only item, an expression that binds nothing.

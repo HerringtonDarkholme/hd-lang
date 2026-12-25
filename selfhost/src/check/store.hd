@@ -13,7 +13,7 @@
 use pkg.check.body.{Ck, Declined, PlaceUse, Value, compound_op}
 use pkg.check.goals.{UNPROVED, choose, lacking, projected, trait_call}
 use pkg.check.index.{key_of, literal_key, place_receiver, writable}
-use pkg.check.operate.untaken
+use pkg.check.operate.no_key
 use pkg.check.peek.keep_link
 use pkg.check.report.{REPORTED, no_deref, report, shown, spoiled}
 use pkg.syntax.kind.{
@@ -77,7 +77,7 @@ fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]
     compound := ck.assign_op(lhs) != EQ
     known := &ck.names.known
     wanted := if compound: known.index_mut else: known.index_set
-    if t == u32(STRING) || untaken(ck, wanted, t, kt):
+    if t == u32(STRING) || no_key(ck, wanted, t, kt):
         no_element(ck, lhs, t, compound)
         return no_place(ck, rhs)
     if compound:
@@ -225,7 +225,7 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
             found = t
             continue
         k := key_at(ck, t, key)?
-        if t == u32(STRING) || untaken(ck, ck.names.known.index, t, k._1):
+        if t == u32(STRING) || no_key(ck, ck.names.known.index, t, k._1):
             if use_ == .Write:
                 no_element(ck, link, t, true)
             return .Ok(.Nothing)

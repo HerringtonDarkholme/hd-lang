@@ -16,7 +16,7 @@
 ## a body with a crossing parameter one pass over its instructions, with one
 ## lookup for each place.
 use std.collections.Set
-use pkg.check.report.report
+use pkg.check.report.{report, soften}
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.closures.OpenSub
 use pkg.resolve.item.{Crossing, FnSig}
@@ -123,6 +123,7 @@ pub fn crossing_argument(ck: &mut Ck, c: &Crossing, e: usize) -> Result[u32, Dec
             _ => _ := ck.crossings.uses.insert(ck.syn(e))
     says := "a crossing parameter takes a closure written at the call; a function value hides its captures"
     report(ck, "crossing-closure-not-literal", e, says)
+    soften(ck)
     .Ok(c.marker)
 
 ## Whether the use of local `l` at `n` is refused, which is reported: a crossing
@@ -136,6 +137,7 @@ pub fn misused(ck: &mut Ck, l: u32, n: usize) -> bool:
         return false
     says := "a crossing parameter may only be called, or passed on whole to another crossing parameter"
     report(ck, "crossing-closure-not-literal", n, says)
+    soften(ck)
     true
 
 ## Notes the call at `n` of local `l`, whose name is at `path`.
@@ -234,6 +236,7 @@ pub fn passed(ck: &mut Ck, marker: u32, v: Value, e: usize) -> Result[u32, Decli
         name := ck.names.text(ck.b.body.local_name[usize(l)])
         says := "this crossing closure changes its capture `$name`, which changes only its own copy; return the new value instead"
         report(ck, "crossing-capture-written", e, says)
+        soften(ck)
     send := marker == ck.names.known.send
     ck.crossings.closures.push((r, send))
     let mut types: List[u32] = []

@@ -551,11 +551,12 @@ fn a_projection_past_the_binding_limit_is_reported_once_where_each_type_is_used(
         "fn h(x: *W[$S]) -> void:\n    y := x\n    pass\n",
     ));
     assert_eq!(body, [(19, proof(&s70))]);
-    // A body value of a type another item's header holds: one per item.
+    // A body value of a type another item's header holds: that header
+    // reported it.
     let call = errors_of(&projection_chain(
         "fn mk() -> *W[$S]:\n    panic(\"\")\n\nfn h() -> void:\n    y := mk()\n    pass\n",
     ));
-    assert_eq!(call, [(19, proof(&s70)), (23, proof(&s70))]);
+    assert_eq!(call, [(19, proof(&s70))]);
     // A supertrait's binding that the implementation must match, after
     // the supertrait's proof.
     let sup = errors_of(&projection_chain(
@@ -956,9 +957,6 @@ fn a_proof_past_the_depth_limit_prints_a_short_type() {
         );
     }
 }
-
-/// A generated program of a size.
-type Generator = fn(usize) -> String;
 
 /// A local function inside a function of 1,024 type parameters, whose
 /// parameter names an unknown type, and whose body names `n` unknown const

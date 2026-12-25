@@ -606,6 +606,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.finish.finish_places
+use pkg.tir.loans.Loans
 use pkg.tir.loans.local_read
 use pkg.tir.topo.{topology, view}
 use pkg.tir.wire.erase_deps
@@ -905,6 +906,9 @@ pub struct Taken:
     pub crossing: List[(u32, bool)] = []
     ## What the linter reads of it, when the module's are asked for.
     pub facts: SourceFacts = SourceFacts {}
+    ## The body, where it has an error that leaves its types and instructions
+    ## whole: the checks of several bodies together read it.
+    pub draft: Body? = .None
 
 ## One body the module holds: its declaration, its node, and the finished
 ## body or why the port leaves it to the Rust checker.
@@ -924,6 +928,13 @@ pub struct Checked:
     # The least row of a function that writes none.
     pub row: u32 = EMPTY_ROW
     pub taken: Taken = Taken {}
+
+impl Checked:
+    ## The body, or what is whole of one that has an error.
+    pub fn whole(&self) -> &Body?:
+        match &self.body:
+            .Ok(b) => .Some(b)
+            .Err(_) => self.taken.draft.as_ref()
 
 ## What each of the arguments `given` of a call writes. A spread stays the node
 ## it is, and only a vararg takes one.
@@ -2353,6 +2364,15 @@ impl Ck:
             report(self, code, self.at, says)
         .Ok(true)
 
+    # Whether the local reference type `t` copies, whose referent is checked in
+    # its place.
+    fn lent_copies(&mut self, t: u32) -> Result[bool, Declined]:
+        match self.names.pool.get(t):
+            .Ref(inner, excl, false) =>
+                _ := self.carry(inner)?
+                .Ok(!excl)
+            _ => self.carry(t)
+
     # `found` of a type, and `other` when a type it holds has an error.
     fn excused_part[T](&mut self, found: Result[T, Declined], other: T) -> Result[T, Declined]:
         match found:
@@ -3509,7 +3529,11 @@ impl Ck:
                         else:
                             _ := local.insert(goal)
                     .None if x.why == .Chosen => late.push((goal, x.at))
-                    .None => failed.unmet(self, goal, (x.at, x.why, x.stmt))?
+                    .None =>
+                        let (soft, said) = (self.soft, self.m.reports.len())
+                        failed.unmet(self, goal, (x.at, x.why, x.stmt))?
+                        # The types are settled, and stay what they are.
+                        self.soft = soft + self.m.reports.len() - said
             match found.get(&goal):
                 .Some((_, proof)) if proof != NO_PROOF =>
                     self.ask_regions(&x, goal, proof, asked.unwrap_or(x.at))
@@ -7745,6 +7769,10 @@ impl Ck:
                 ck.move_to(ck.at)
             if ck.closers.contains(&word(i)):
                 copied.push(false)
+            else if tag == REF && ck.b.body.b[i] & REF_LOCAL != 0:
+                # The address a call takes is no type that the program has: it
+                # is measured at the place it addresses.
+                copied.push(ck.lent_copies(z)?)
             else:
                 copied.push(ck.names.pool.trait_value(z).is_some() || ck.carry(z)?)
             if tag == DEFAULT_CALL || tag == CALL || tag == AWAIT:
@@ -7817,8 +7845,11 @@ impl Ck:
         loans := dependent(&mut ck, topo, root, ret, moved, markers)?
         settle_notes(&mut ck)
         if erring(&ck):
+            taken.draft = .Some(ck.b.body)
             return .Err(REFUSED)
-        finish_places(&mut ck.b.body, &loans)?
+        match ck.top:
+            .Some(top) => finish_statements(&mut ck.b.body, &loans, &mut top.first)?
+            .None => finish_places(&mut ck.b.body, &loans)?
         end := ck.b.body.sub_root[0]
         modes := capture_modes(&mut ck, &crossing)?
         match ck.b.finish(end, &modes, &[]):
@@ -7827,6 +7858,27 @@ impl Ck:
                 erase_deps(&mut done, &mut ck.names.pool)
                 .Ok(done)
             .Err(errs) => .Err("verifier: ${errs[0].what}")
+
+# [`finish_places`] of a module's initialization, which adds and folds
+# instructions: `first`, the first one of each statement, is kept to their
+# numbers. Each instruction names itself in place of its syntax meanwhile, and
+# an added one takes the name of the one that it is for.
+fn finish_statements(b: &mut Body, loans: &Loans, first: &mut List[usize]) -> Result[void, string]:
+    names := [for i in 0..b.len() => word(i)]
+    syn := replace(&mut b.syn, names)
+    finish_places(b, loans)?
+    let next: usize = 0
+    for i in 0..b.len():
+        if b.syn[i] == NONE:
+            continue
+        was := usize(b.syn[i])
+        while next < first.len() && first[next] <= was:
+            first[next] = i
+            next += 1
+        b.syn[i] = syn[was]
+    for k in next..first.len():
+        first[k] = b.len()
+    .Ok(())
 
 # The value bits of the signed primitives, then of the unsigned ones but
 # `usize`.
