@@ -106,7 +106,8 @@ fn form_fix(ck: &mut Ck, form: string, name: u32, n: usize) -> void:
     ck.m.reports.add_fix("write `$form(..)`", false, cut, "")
 
 # The traits that have a method `sym`, that the type `t` implements and that
-# are not available here.
+# are not available here. Its module may name neither the trait nor its unit,
+# so every unit of the closure is read, once.
 fn unavailable(ck: &mut Ck, t: u32, sym: u32) -> List[u32]:
     match ck.names.pool.get(t):
         .Param(_, _) => return []
@@ -114,7 +115,7 @@ fn unavailable(ck: &mut Ck, t: u32, sym: u32) -> List[u32]:
         _ => pass
     seen := [for (trait_, _) in ck.traits_with(sym) => trait_]
     let mut out: List[u32] = []
-    for trait_ in ck.m.bounds.traits_of(t, false):
+    for trait_ in ck.m.bounds.traits_of(t, true):
         if !seen.contains(&trait_) && declares(ck, trait_, sym) && has(ck, t, trait_):
             out.push(trait_)
     out

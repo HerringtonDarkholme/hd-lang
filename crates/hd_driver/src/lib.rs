@@ -6222,6 +6222,7 @@ impl Run<'_> {
             job.extend(format!("fuel {steps}\n").into_bytes());
         }
         if goal == unit_stage::UnitGoal::Bodies {
+            job.extend(format!("modules {}\n", unit.modules.len()).into_bytes());
             job.extend(self.bound_rows.of(mods.iter().map(|m| m.0)).into_bytes());
         }
         job.extend_from_slice(b"end\n");
