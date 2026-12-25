@@ -1,0 +1,176 @@
+## `let p = e`, with or without an `else`, for a pattern that is more than a
+## name: a port of `Ck::let_pattern` and `Ck::top_pattern`
+## (`crates/hd_check/src/pat.rs`, `init.rs`).
+##
+## It is a `match` with one arm or two (`flow.let.match`), whose decision
+## `decide.hd` builds: the first arm is empty, and the names it binds stay in
+## scope after it; the second is the `else` block, which never completes. So
+## a name is set on each path that reads it, and rustc lowers its `let else`
+## in the same way.
+##
+## Cost: that of the pattern's `match`, and one move of each name into the
+## scope around it.
+use pkg.check.body.{Ck, Declined, Patterns}
+use pkg.check.decide.{Arm, Pattern}
+use pkg.tir.body.word
+use pkg.tir.tag.MATCH
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+
+## Binds the names of the pattern `pat` to the parts of the value of `rhs`,
+## of the type `annot` if one is written, in the innermost scope. `els` is
+## the `else` clause, and `at` the statement.
+pub fn let_pattern(
+    ck: &mut Ck,
+    pat: usize,
+    annot: u32?,
+    rhs: usize,
+    els: usize?,
+    at: usize,
+) -> Result[void, Declined]:
+    let (v0, found) = ck.expr(rhs, annot)?
+    shown := ck.shallow(found)
+    if v0 == NONE || shown == NEVER || shown == VOID:
+        return .Err("binding of no value")
+    let (v, t) = match annot:
+        .Some(a) => (ck.coerce(v0, found, a, rhs)?, a)
+        .None => (v0, found)
+    subject := ck.infer.resolve(&mut ck.names.pool, t)
+    let mut seen = Patterns {}
+    # The names have a scope of their own until the statement ends: `else`
+    # does not see them (`names.let-else.not-in-else`).
+    ck.scopes.push({})
+    first := ck.pattern(pat, t, .None, &mut seen)?
+    names := ck.scopes.pop().unwrap_or({})
+    empty := ck.b.open_block()
+    let mut suites = [ck.b.close_block(empty, NONE, VOID, ck.syn(pat))]
+    let mut arms = [Arm { pattern: first, guard: NONE }]
+    match els:
+        .Some(clause) =>
+            entry := ck.paths.here()
+            block := ck.b.open_block()
+            let (_, ty) = ck.block_value(ck.parts(clause)[0], .Some(VOID))?
+            # `flow.let.else.falls-through`.
+            if ty != NEVER:
+                return .Err("`else` that may complete")
+            suites.push(ck.b.close_block(block, NONE, NEVER, ck.syn(clause)))
+            # The names are read only where the pattern matched.
+            ck.paths.rejoin(entry)
+            seen.list.push(Pattern { at: word(clause), what: .Wild })
+            arms.push(Arm { pattern: word(seen.list.len() - 1), guard: NONE })
+        .None => pass
+    # Alone, a pattern takes every value (`flow.let.refutable.else`); before
+    # an `else`, it does not (`flow.let.else.unreachable`).
+    ck.covered(&seen.list, &arms)?
+    let mut record = [ck.decided(seen, arms, (v, subject, false), at)?]
+    record.extend(suites)
+    made := ck.b.record(&record)
+    _ := ck.b.emit(MATCH, v, made, VOID, ck.syn(at))
+    top := ck.scopes.len() - 1
+    for (name, l) in names:
+        ck.scopes[top][name] = l
+    .Ok(())
+
+tests:
+    use pkg.check.alone.judge
+
+    it("takes a pattern that covers its value, or one with an else that leaves"):
+        head := "enum Shape:\n    Dot\n    Line(n: i32)\n\nenum Only:\n    One(n: i32)\n\nstruct P:\n    x: i32\n    y: i32\n\n"
+        misses := "arms that miss a value or are never reached"
+        f := fn(lines: string) -> string:
+            "${head}fn f(s: Shape, o: Only, p: P, b: bool, n: i32) -> i32:\n$lines"
+        judge(
+            [
+                (
+                    "flow.let.irrefutable.no-else",
+                    f("    let (a, c) = (n, b)\n    if c: a else: 0\n"),
+                    "taken",
+                ),
+                (
+                    "flow.let.irrefutable.no-else",
+                    f("    let P { x, y: z } = p\n    x + z\n"),
+                    "taken",
+                ),
+                ("flow.let.irrefutable", f("    let .One(k) = o\n    k\n"), "taken"),
+                ("flow.let.refutable.else", f("    let .Line(k) = s\n    k\n"), misses),
+                ("flow.let.refutable.else", f("    let (1, k) = (n, n)\n    k\n"), misses),
+                (
+                    "flow.let.else.unreachable",
+                    f("    let (a, _) = (n, b) else:\n        return 0\n    a\n"),
+                    misses,
+                ),
+                (
+                    "flow.let.else.unreachable",
+                    f("    let a = n else:\n        return 0\n    a\n"),
+                    misses,
+                ),
+                (
+                    "flow.let.else.diverge",
+                    f("    let .Line(k) = s else:\n        return 0\n    k\n"),
+                    "taken",
+                ),
+                (
+                    "flow.let.else.diverge.forms",
+                    f("    let .Line(k) = s else:\n        if b: return 1 else: return 2\n    k\n"),
+                    "taken",
+                ),
+                (
+                    "flow.let.else.diverge.forms",
+                    f(
+                        "    while b:\n        let .Line(k) = s else:\n            break\n        return k\n    0\n",
+                    ),
+                    "taken",
+                ),
+                (
+                    "flow.let.else.falls-through",
+                    f("    let .Line(k) = s else:\n        pass\n    k\n"),
+                    "`else` that may complete",
+                ),
+                (
+                    "flow.let.else.falls-through",
+                    f("    let .Line(k) = s else:\n        if b: return 1\n    k\n"),
+                    "`else` that may complete",
+                ),
+                (
+                    "names.let-else.not-in-else",
+                    f("    let .Line(k) = s else:\n        return k\n    k\n"),
+                    "name of an item",
+                ),
+                (
+                    "names.let-else.not-in-else",
+                    f(
+                        "    k := b\n    if k:\n        let .Line(k) = s else:\n            return if k: 1 else: 2\n        return k\n    0\n",
+                    ),
+                    "taken",
+                ),
+                (
+                    "names.let-else.after",
+                    f("    if b:\n        let .Line(k) = s else:\n            return 0\n    k\n"),
+                    "name of an item",
+                ),
+                (
+                    "names.definite.skipped",
+                    f(
+                        "    c := b && (x := n) > 0\n    let .Line(k) = s else:\n        if b: return 1 else: return 2\n    x\n",
+                    ),
+                    "binding a path may skip",
+                ),
+                ("pattern names", f("    let (a, a) = (n, n)\n    a\n"), "name bound twice"),
+            ],
+        )
+
+    it("sets a global for each name of a top-level pattern"):
+        judge(
+            [
+                (
+                    "names.exec.visible",
+                    "let (a, b) = (1i32, true)\n\nfn f() -> i32:\n    if b: a else: 0\n",
+                    "taken",
+                ),
+                (
+                    "names.exec.visible",
+                    "let User { name: n, age } = User { name: 1, age: 2 }\n\nfn f() -> i32:\n    n + age\n",
+                    "taken",
+                ),
+            ],
+        )

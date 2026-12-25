@@ -132,6 +132,20 @@ impl Paths:
             .Some(exit) => self.current = self.union(self.current, exit)
             .None => pass
 
+    ## The set here, for [`Paths.rejoin`].
+    pub fn here(&self) -> u32:
+        self.current
+
+    ## To a point that only `set`'s paths reach: an arm of a `match` starts
+    ## where the first does, and what follows the arms, a loop or a closure
+    ## has the set before it. A binding within them ends with its scope, and
+    ## one before them is not made there, so no set grows or shrinks; but a
+    ## branch that never completes leaves the empty set of a point that no
+    ## path reaches.
+    pub fn rejoin(&mut self, set: u32) -> void:
+        self.current = set
+        self.condition = .None
+
 tests:
     it("keeps one set for each result of a condition"):
         # `a && (x := ..)`: x is local 1.

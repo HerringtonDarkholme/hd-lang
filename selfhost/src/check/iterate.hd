@@ -173,7 +173,9 @@ pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     # `flow.for.pattern.irrefutable`: it matches every item.
     ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
     block := ck.b.open_block()
+    entry := ck.paths.here()
     _ := ck.block_value(body, .Some(VOID))?
+    ck.paths.rejoin(entry)
     first := ck.b.close_block(block, NONE, VOID, at)
     _ := ck.scopes.pop()
     _ := ck.loops.pop()

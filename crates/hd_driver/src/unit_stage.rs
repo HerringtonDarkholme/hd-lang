@@ -13,12 +13,13 @@
 
 use std::fmt::Write as _;
 
-use hd_base::DefId;
 use hd_base::wire::{Reader, Writer};
-use hd_check::ported::Ported;
+use hd_base::{DefId, NodeIdx};
+use hd_check::ported::{Key, Part, Ported};
 use hd_project::UseRoots;
 use hd_resolve::iface::Names;
 use hd_resolve::{BindingKind, SessionScope, UnitIface, World};
+use hd_types::wire::Tables;
 
 /// How many columns the stage gives.
 pub const COLUMNS: usize = 13;
@@ -263,23 +264,32 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
     w.bytes
 }
 
-/// The bodies a check stage gave of a unit of `modules` modules: for each,
-/// its module's index in the unit, its node, and the wire forms of its TIR
-/// and of what it has beside it (`hd_types::wire::read_beside`)
-/// (`selfhost/src/bin/check_stage.hd`). `None` when they do not read.
-pub(crate) fn bodies(bytes: &[u8], modules: usize) -> Option<Vec<Ported>> {
+/// The bodies a check stage gave of a unit of `modules` modules: the tables
+/// of their definitions' paths, then for each its module's index in the
+/// unit, its key ([`Key`]), and the wire forms of its TIR and of what it has
+/// beside it (`hd_types::wire::read_beside`)
+/// (`selfhost/src/bin/check_stage.hd`). `None` when they do not read, or
+/// when two have one key.
+pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: usize) -> Option<Vec<Ported>> {
     let mut out: Vec<Ported> = std::iter::repeat_with(Ported::default)
         .take(modules)
         .collect();
     let mut r = Reader::new(bytes);
+    let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
     while !r.at_end() {
-        let (module, node) = (r.u32(), r.u32());
+        let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());
         let (tir, beside) = (r.blob().to_vec(), r.blob().to_vec());
         if !r.ok() {
             return None;
         }
-        out.get_mut(module as usize)?
-            .add(hd_base::NodeIdx::from_raw(node), tir, beside);
+        let key = Key {
+            def: tables.def(def)?,
+            part: Part::from_u8(part)?,
+            node: NodeIdx::from_raw(node),
+        };
+        if !out.get_mut(module as usize)?.add(key, tir, beside) {
+            return None;
+        }
     }
     Some(out)
 }
@@ -296,14 +306,41 @@ mod tests {
 
     #[test]
     fn a_unit_has_a_table_per_module_and_a_torn_one_does_not_read() {
-        let mut w = Writer::default();
-        w.u32(1);
-        w.u32(7);
-        w.blob(b"tir");
-        w.blob(b"beside");
-        assert_eq!(bodies(&w.bytes, 2).unwrap().len(), 2);
-        assert!(bodies(&w.bytes, 1).is_none());
-        assert!(bodies(&w.bytes[..w.bytes.len() - 1], 2).is_none());
+        let pool = hd_types::InternPool::new();
+        let paths = hd_intern::PathTable::new();
+        let syms = hd_intern::ShardedInterner::default();
+        let known = hd_resolve::KnownItems::new(&paths);
+        let names = Names {
+            pool: &pool,
+            paths: &paths,
+            syms: &syms,
+            known: &known,
+        };
+        let def = names.item("app", "f");
+        // The bodies of `parts`, each at one node of the second module.
+        let frame = |parts: &[u8]| {
+            let mut t = hd_types::wire::TableWriter::new(&pool, &paths, &syms);
+            let row = t.def(def);
+            let mut w = Writer::default();
+            t.write(&mut w);
+            for &part in parts {
+                w.u32(1);
+                w.u32(row);
+                w.u8(part);
+                w.u32(7);
+                w.blob(b"tir");
+                w.blob(b"beside");
+            }
+            w.bytes
+        };
+        let one = frame(&[0]);
+        assert_eq!(bodies(&names, &one, 2).unwrap().len(), 2);
+        assert!(bodies(&names, &one, 1).is_none());
+        assert!(bodies(&names, &one[..one.len() - 1], 2).is_none());
+        // A definition has a body of each part, and one of each.
+        assert!(bodies(&names, &frame(&[0, 7]), 2).is_some());
+        assert!(bodies(&names, &frame(&[0, 0]), 2).is_none());
+        assert!(bodies(&names, &frame(&[8]), 2).is_none());
     }
 
     #[test]
