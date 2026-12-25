@@ -155,8 +155,8 @@ package with an error is not linted. Then:
 3. The program judges all findings at once: the levels, then the
    `# lint-allow:` comments of the selected files.
 
-A module's job costs its text and its facts, and one lookup per name it
-asks about. The driver's threads take turns in the one instance.
+A module's job costs its text, its facts and its own items, and one lookup
+per name it asks about; the unit's derives are indexed once per unit. The driver's threads take turns in the one instance.
 
 **Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). `hd check
 --fix` and `hd lint --fix` are package mode only; they take

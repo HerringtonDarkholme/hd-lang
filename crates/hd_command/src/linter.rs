@@ -409,10 +409,12 @@ fn asked_names<'s>(src: &Src<'s>) -> Vec<&'s str> {
 
 /// The declarations, in the order `read_tables` reads them: the deprecated
 /// `uses` of this file and the names their messages write, the derivation
-/// blocks, the items of the [`asked_names`], and the derives of those.
+/// blocks, the items of the [`asked_names`], and the derives of the types
+/// among those.
 ///
-/// cost: one mark lookup per use; one lookup per asked name; and one pass
-/// over the unit's implementations when a name is an item.
+/// cost: one mark lookup per use; one lookup per asked name; and, when a
+/// name is a type, one pass over the module's own items. The unit's derives
+/// are found through an index made once per unit.
 fn write_decls<'u>(
     w: &mut Writer,
     src: &Src<'_>,
@@ -465,15 +467,13 @@ fn write_decls<'u>(
         });
         w.u8(u8::from(decls.names_clone(name)));
     }
-    let mut targets: Vec<_> = items.values().map(|(def, _)| def.raw()).collect();
-    targets.sort_stable();
-    let derived: Vec<_> = if targets.is_empty() {
-        Vec::new()
-    } else {
-        (decls.derived())
-            .filter(|(target, _)| targets.binary_search(&target.raw()).is_ok())
-            .collect()
-    };
+    let mut targets: Vec<_> = (items.values())
+        .filter(|(_, item)| matches!(item.data, ItemData::Struct { .. } | ItemData::Enum { .. }))
+        .map(|(def, _)| *def)
+        .collect();
+    targets.sort_stable_by_key(|def| def.raw());
+    targets.dedup();
+    let derived: Vec<_> = decls.derived_of(&targets).collect();
     w.len_of(&derived);
     for (target, trait_) in derived {
         w.u32(target.raw());

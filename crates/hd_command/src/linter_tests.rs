@@ -140,6 +140,44 @@ fn a_derivation_block_is_held_against_a_sibling_modules_derives() {
     }
 }
 
+/// The derives of a unit are indexed once for all its modules: twice the
+/// modules, each with a derive, are twice the lookups.
+#[test]
+fn a_units_derives_are_indexed_once_for_its_modules() {
+    let ring = include_str!("tests/programs/linter/ring.hd");
+    let work = |modules: usize| {
+        let mut sources = MemorySources::default();
+        for i in 0..modules {
+            let next = format!("_{}", (i + 1) % modules);
+            let text = ring.replace("_next", &next);
+            sources.insert(
+                &format!("src/m_{i}.hd"),
+                &text.replace("_this", &format!("_{i}")),
+            );
+        }
+        // Less the work of checking alone, which derives too.
+        let store = MemoryStore::default();
+        let host = hd_testkit::serial_host(&sources, &store);
+        let packages = Packages::default();
+        let count = |run: &dyn Fn() -> Output| {
+            let (out, work) = hd_resolve::work::count_derive_work(run);
+            assert!(!out.diags.has_errors(), "{}", out.render());
+            work
+        };
+        let linter = linter();
+        let linted = count(&|| lint(&linter, &host, &packages));
+        let plain = MemoryStore::default();
+        let host = hd_testkit::serial_host(&sources, &plain);
+        let checked = count(&|| build_packages(&host, "app", &packages, &Goal::Analyze));
+        linted - checked
+    };
+    let counts = [20, 40, 80].map(work);
+    assert!(counts[0] > 0, "{counts:?}");
+    for pair in counts.windows(2) {
+        assert!(pair[1] <= pair[0] * 21 / 10, "{counts:?}");
+    }
+}
+
 /// The derive list's quoted form names the trait too.
 #[test]
 fn a_quoted_clone_is_the_deprecated_derive() {
