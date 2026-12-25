@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $until_missing (param $values i32) (result i32) (local $total i32) (local $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $gmask i32) (local $entry i32) (local $base i32) (local $x i64) (local $y i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t4 i32) (local $found_hash i32) (local $found i32) (local $t5 i32)
+  (func $until_missing (param $values i32) (result i32) (local $total i32) (local $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $gmask i32) (local $entry i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t4 i32) (local $found_hash i32) (local $found i32) (local $t5 i32)
     ;; 19 |     while true:
     local.get $values
     i32.load $heap offset=20
@@ -41,57 +41,47 @@
           i32.mul
           i32.add
           local.set $base
-          i64.const -4563226453097033507
           i64.const 0
           local.get $i
           i64.extend_i32_u
           i64.or
           local.get $t3
           i64.xor
-          local.set $x
-          local.set $y
-          local.get $x
+          local.tee $x
           i64.const 4294967295
           i64.and
           local.tee $lx
-          local.get $y
-          i64.const 4294967295
-          i64.and
-          local.tee $ly
+          i64.const 3380367581
           local.get $x
           i64.const 32
           i64.shr_u
           local.set $x
-          local.get $y
-          i64.const 32
-          i64.shr_u
-          local.set $y
           i64.mul
           local.set $ll
           local.get $lx
-          local.get $y
+          i64.const 3232508343
           i64.mul
           local.set $lx
           local.get $x
-          local.get $ly
+          i64.const 3380367581
           i64.mul
           local.get $x
-          local.get $y
+          i64.const 3232508343
           i64.mul
           local.set $x
           local.get $lx
           i64.xor
-          local.tee $y
+          local.tee $lx
           local.get $x
           local.get $ll
           i64.xor
           local.set $x
           i64.const 32
           i64.shr_u
-          local.set $lx
+          local.set $ll
           local.get $x
+          local.get $ll
           local.get $lx
-          local.get $y
           i64.const 32
           i64.shl
           i64.or
@@ -118,19 +108,19 @@
             i32.add
             local.tee $at
             i64.load $heap
-            local.tee $y
+            local.tee $lx
             local.get $x
             i64.xor
-            local.tee $lx
+            local.tee $ll
             i64.const 72340172838076673
             i64.sub
-            local.get $lx
+            local.get $ll
             i64.const -1
             i64.xor
             i64.and
             i64.const -9187201950435737472
             i64.and
-            local.set $lx
+            local.set $ll
             local.get $values
             i32.load $heap
             local.set $t4
@@ -140,14 +130,14 @@
               i32.add
               local.set $t5
               loop
-                local.get $lx
+                local.get $ll
                 i64.const 0
                 i64.ne
                 i32.eqz
                 br_if 1
                 local.get $t4
                 local.get $t5
-                local.get $lx
+                local.get $ll
                 i64.ctz
                 i32.wrap_i64
                 i32.const 3
@@ -188,16 +178,16 @@
                     end
                   end
                 end
-                local.get $lx
-                local.get $lx
+                local.get $ll
+                local.get $ll
                 i64.const 1
                 i64.sub
                 i64.and
-                local.set $lx
+                local.set $ll
                 br 0
               end
             end
-            local.get $y
+            local.get $lx
             i64.const -9187201950435737472
             i64.and
             i64.const 0
@@ -298,7 +288,7 @@
     ;; 24 |     total
     local.get $total
   )
-  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $value i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $y i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t5 i32) (local $found_hash i32) (local $found i32) (local $t6 i32)
+  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $value i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t5 i32) (local $found_hash i32) (local $found i32) (local $t6 i32)
     ;; 12 |     for i in 0..n:
     i32.const 0
     local.set $t0
@@ -348,57 +338,47 @@
           i32.mul
           i32.add
           local.set $base
-          i64.const -4563226453097033507
           i64.const 0
           local.get $value
           i64.extend_i32_u
           i64.or
           local.get $t4
           i64.xor
-          local.set $x
-          local.set $y
-          local.get $x
+          local.tee $x
           i64.const 4294967295
           i64.and
           local.tee $lx
-          local.get $y
-          i64.const 4294967295
-          i64.and
-          local.tee $ly
+          i64.const 3380367581
           local.get $x
           i64.const 32
           i64.shr_u
           local.set $x
-          local.get $y
-          i64.const 32
-          i64.shr_u
-          local.set $y
           i64.mul
           local.set $ll
           local.get $lx
-          local.get $y
+          i64.const 3232508343
           i64.mul
           local.set $lx
           local.get $x
-          local.get $ly
+          i64.const 3380367581
           i64.mul
           local.get $x
-          local.get $y
+          i64.const 3232508343
           i64.mul
           local.set $x
           local.get $lx
           i64.xor
-          local.tee $y
+          local.tee $lx
           local.get $x
           local.get $ll
           i64.xor
           local.set $x
           i64.const 32
           i64.shr_u
-          local.set $lx
+          local.set $ll
           local.get $x
+          local.get $ll
           local.get $lx
-          local.get $y
           i64.const 32
           i64.shl
           i64.or
@@ -425,19 +405,19 @@
             i32.add
             local.tee $at
             i64.load $heap
-            local.tee $y
+            local.tee $lx
             local.get $x
             i64.xor
-            local.tee $lx
+            local.tee $ll
             i64.const 72340172838076673
             i64.sub
-            local.get $lx
+            local.get $ll
             i64.const -1
             i64.xor
             i64.and
             i64.const -9187201950435737472
             i64.and
-            local.set $lx
+            local.set $ll
             local.get $values
             i32.load $heap
             local.set $t5
@@ -447,14 +427,14 @@
               i32.add
               local.set $t6
               loop
-                local.get $lx
+                local.get $ll
                 i64.const 0
                 i64.ne
                 i32.eqz
                 br_if 1
                 local.get $t5
                 local.get $t6
-                local.get $lx
+                local.get $ll
                 i64.ctz
                 i32.wrap_i64
                 i32.const 3
@@ -495,16 +475,16 @@
                     end
                   end
                 end
-                local.get $lx
-                local.get $lx
+                local.get $ll
+                local.get $ll
                 i64.const 1
                 i64.sub
                 i64.and
-                local.set $lx
+                local.set $ll
                 br 0
               end
             end
-            local.get $y
+            local.get $lx
             i64.const -9187201950435737472
             i64.and
             i64.const 0

@@ -16,7 +16,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $"impl Fast for Tree.regular" (result i32) (local $t0 i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.seed i64) (local $t1 i32) (local $gmask i32) (local $base i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $self.bits i32) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t4 i32) (local $index i32) (local $value'1 i32) (local $t6 i32) (local $t5 i32) (local $value'2 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Fast for Tree.regular" (result i32) (local $t0 i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.seed i64) (local $t1 i32) (local $gmask i32) (local $base i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t5 i32) (local $t4 i32) (local $t6 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t2 i32) (local $t3 i32)
     ;; 40 |         let mut seen: Map[Key, i32] = {}
     global.get $stack
     global.get $stack_limit
@@ -157,11 +157,11 @@
       i64.load $heap offset=96
       local.get $t0
       i32.load $heap offset=104
-      local.set $self.bits
+      local.set $hash
       local.set $self.high
       local.set $self.low
       local.set $self.accumulator
-      local.get $self.bits
+      local.get $hash
       i32.eqz
       if (result i64)
         local.get $self.accumulator
@@ -169,12 +169,11 @@
         local.get $self.low
         local.get $self.accumulator
         i64.xor
-        local.set $self.low
         local.get $self.high
         i64.const -4563226453097033507
         i64.xor
         local.set $self.high
-        local.get $self.low
+        local.tee $self.low
         i64.const 4294967295
         i64.and
         local.tee $self.accumulator
@@ -222,14 +221,14 @@
         i64.xor
       end
       i32.wrap_i64
-      local.tee $self.bits
+      local.tee $hash
       i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
       i64.mul
       local.set $self.high
-      local.get $self.bits
+      local.get $hash
       i32.const 7
       i32.shr_u
       local.get $gmask
@@ -299,7 +298,7 @@
               local.set $found_hash
               local.set $found
               local.get $found_hash
-              local.get $self.bits
+              local.get $hash
               i32.eq
               if
                 local.get $found
@@ -350,7 +349,7 @@
           i32.const 1
           i32.store $heap
           local.get $g
-          local.get $self.bits
+          local.get $hash
           i32.store $heap offset=4
           local.get $g
           local.get $seen.used
@@ -365,7 +364,7 @@
           local.get $at
           local.get $gmask
           i32.add
-          local.get $self.bits
+          local.get $hash
           i32.const 127
           i32.and
           i32.store8 $heap
@@ -458,11 +457,11 @@
       i64.load $heap offset=40
       local.get $t0
       i32.load $heap offset=48
-      local.set $self.bits
+      local.set $hash
       local.set $self.high
       local.set $self.low
       local.set $self.accumulator
-      local.get $self.bits
+      local.get $hash
       i32.eqz
       if (result i64)
         local.get $self.accumulator
@@ -470,12 +469,11 @@
         local.get $self.low
         local.get $self.accumulator
         i64.xor
-        local.set $self.low
         local.get $self.high
         i64.const -4563226453097033507
         i64.xor
         local.set $self.high
-        local.get $self.low
+        local.tee $self.low
         i64.const 4294967295
         i64.and
         local.tee $self.accumulator
@@ -523,14 +521,14 @@
         i64.xor
       end
       i32.wrap_i64
-      local.tee $self.bits
+      local.tee $hash
       i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
       i64.mul
       local.set $self.high
-      local.get $self.bits
+      local.get $hash
       i32.const 7
       i32.shr_u
       local.get $gmask
@@ -597,7 +595,7 @@
               local.set $current
               local.set $found
               local.get $current
-              local.get $self.bits
+              local.get $hash
               i32.eq
               if
                 local.get $found
@@ -608,8 +606,8 @@
                 if
                   i32.const 1
                   local.get $found_hash
-                  local.set $index
                   local.set $t4
+                  local.set $t5
                   br 6
                 end
               end
@@ -640,25 +638,25 @@
     end
     block
       block
-        local.get $t4
+        local.get $t5
         i32.eqz
         br_if 0
         local.get $seen.slots.ptr
-        local.get $index
+        local.get $t4
         i32.const 16
         i32.mul
         i32.add
-        local.set $value'1
+        local.set $t6
         block
           block
-            local.get $value'1
+            local.get $t6
             i32.load $heap
             i32.eqz
             br_if 0
-            local.get $value'1
+            local.get $t6
             i32.const 12
             i32.add
-            local.set $value'1
+            local.set $t6
             br 1
           end
           i32.const 440 ;; &"map found a deleted entry"
@@ -672,14 +670,14 @@
     end
     block
       block
-        local.get $value'1
+        local.get $t6
         i32.eqz
         br_if 0
         i32.const 1
-        local.get $value'1
+        local.get $t6
         i32.load $heap
-        local.set $t5
-        local.set $t6
+        local.set $t7
+        local.set $t8
         br 1
       end
     end
@@ -697,23 +695,22 @@
     ;; 52 |         apply(bump, seen.get(&Key { id: +1 }).copied().unwrap_or(0)) + sized().size() > 0 && Tree::regular()
     block
       block
-        local.get $t6
+        local.get $t8
         i32.eqz
         br_if 0
-        local.get $t5
-        local.set $value'2
+        local.get $t7
+        local.set $t9
         br 1
       end
     end
     local.get $t0
     i32.const 160
     i32.add
-    local.get $value'2
+    local.get $t9
     i32.const 0
     local.get $t0
     i32.load $heap offset=160
     call_indirect $table0 (param i32 i32 i32) (result i32)
-    local.set $t4
     local.get $t0
     i32.const 160
     i32.add
@@ -730,22 +727,19 @@
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.tee $index
+    local.tee $t5
     i32.const 1
     i32.store $heap
-    local.get $index
+    local.get $t5
     i32.const 0
     call_indirect $table0 (param i32) (result i32)
-    local.set $value'1
-    local.get $index
+    local.get $t5
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $index
+      local.get $t5
       call $rt:release_ref
     end
-    local.get $t4
-    local.get $value'1
     i32.add
     i32.const 0
     i32.gt_s

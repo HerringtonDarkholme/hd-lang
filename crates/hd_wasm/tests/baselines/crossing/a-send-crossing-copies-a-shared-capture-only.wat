@@ -68,9 +68,7 @@
     ;; 24 |     run(fn() -> usize: items.len())
     i32.store $heap offset=12
     local.get $t0
-    ;; 23 |     items := [size, size]
     i32.const 2
-    ;; 24 |     run(fn() -> usize: items.len())
     i32.store $heap offset=16
     local.get $t0
     i32.const 8
@@ -148,9 +146,6 @@
     local.get $items.buffer.ptr
     i32.le_u
     if
-      local.get $t0
-      i32.const 8
-      i32.add
       i32.const 1
       i32.const -1
       local.get $items.buffer.ptr
@@ -165,6 +160,9 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
+      local.get $t0
+      i32.const 8
+      i32.add
       local.get $items.buffer.ptr
       i32.const 1
       i32.add
@@ -212,19 +210,19 @@
     local.get $t0
     i32.load $heap offset=56
     local.tee $items.buffer.ptr
-    local.set $items.buffer.capacity
     ;; 20 |     n + kept.len()
-    local.get $items.buffer.ptr
     call $rt:release_spilled
     local.get $t0
     i32.load $heap offset=16
-    local.set $items.buffer.ptr
+    local.set $items.buffer.capacity
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[i32]]"
-    local.get $items.buffer.capacity
+    ;; 19 |     n := run(fn() -> usize: copy.len())
     local.get $items.buffer.ptr
+    ;; 20 |     n + kept.len()
+    local.get $items.buffer.capacity
     i32.add
     ;; 16 |     let mut kept = items
     local.get $t0

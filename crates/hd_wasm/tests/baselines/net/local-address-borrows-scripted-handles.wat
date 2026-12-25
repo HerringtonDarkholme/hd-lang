@@ -5,138 +5,102 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $udp_address (param $socket i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $address.0.0 i32) (local $address.0.1 i32) (local $address.1 i32)
+  (func $udp_address (param $socket i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 12 |     socket.local_address()
-    block
-      local.get $socket
-      i32.load8_u $heap offset=68
-      if
-        i32.const 1
-        i32.const 5
-        local.set $socket
-        local.set $t0
-        br 1
-      end
-      local.get $socket
-      i32.load $heap offset=56
-      local.get $socket
-      i32.load $heap offset=60
-      local.get $socket
-      i32.load16_u $heap offset=64
-      local.set $address.1
-      local.set $address.0.1
-      local.set $address.0.0
-      block
-        block
-          local.get $address.0.0
-          i32.eqz
-          br_if 0
-          local.get $address.0.0
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $address.0.0
-            call $retain
-          end
-          i32.const 0
-          local.get $address.0.0
-          local.get $address.0.1
-          local.get $address.1
-          local.get $address.1
-          i64.extend_i32_u
-          i64.const 4294967295
-          i64.and
-          i32.wrap_i64
-          local.set $address.1
-          local.set $address.0.1
-          local.set $address.0.0
-          local.set $socket
-          local.set $t0
-          br 1
-        end
-        i32.const 1
-        i32.const 6
-        i32.const 201 ;; &"ScriptedUdp has no local address"
-        i32.const 32
-        i32.const 32
-        local.set $address.1
-        local.set $address.0.1
-        local.set $address.0.0
-        local.set $socket
-        local.set $t0
-      end
-    end
-    local.get $t0
     local.get $socket
-    local.get $address.0.0
-    local.get $address.0.1
-    local.get $address.1
-  )
-  (func $listener_address (param $listener i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $address.0.0 i32) (local $address.0.1 i32) (local $address.1 i32)
-    ;; 9 |     listener.local_address()
-    block
-      local.get $listener
-      i32.load8_u $heap offset=56
-      if
-        i32.const 1
-        i32.const 5
-        local.set $listener
-        local.set $t0
-        br 1
-      end
-      local.get $listener
-      i32.load $heap offset=44
-      local.get $listener
-      i32.load $heap offset=48
-      local.get $listener
-      i32.load16_u $heap offset=52
-      local.set $address.1
-      local.set $address.0.1
-      local.set $address.0.0
-      block
-        block
-          local.get $address.0.0
-          i32.eqz
-          br_if 0
-          local.get $address.0.0
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $address.0.0
-            call $retain
-          end
-          i32.const 0
-          local.get $address.0.0
-          local.get $address.0.1
-          local.get $address.1
-          local.get $address.1
-          i64.extend_i32_u
-          i64.const 4294967295
-          i64.and
-          i32.wrap_i64
-          local.set $address.1
-          local.set $address.0.1
-          local.set $address.0.0
-          local.set $listener
-          local.set $t0
-          br 1
-        end
-        i32.const 1
-        i32.const 6
-        i32.const 233 ;; &"ScriptedListener has no local address"
-        i32.const 37
-        i32.const 37
-        local.set $address.1
-        local.set $address.0.1
-        local.set $address.0.0
-        local.set $listener
-        local.set $t0
-      end
+    i32.load8_u $heap offset=68
+    if
+      i32.const 1
+      i32.const 5
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      return
     end
-    local.get $t0
+    local.get $socket
+    i32.load $heap offset=56
+    local.get $socket
+    i32.load $heap offset=60
+    local.get $socket
+    i32.load16_u $heap offset=64
+    local.set $socket
+    local.set $t0
+    local.set $t1
+    block
+      local.get $t1
+      i32.eqz
+      br_if 0
+      local.get $t1
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t1
+        call $retain
+      end
+      i32.const 0
+      local.get $t1
+      local.get $t0
+      local.get $socket
+      local.get $socket
+      i64.extend_i32_u
+      i64.const 4294967295
+      i64.and
+      i32.wrap_i64
+      return
+    end
+    i32.const 1
+    i32.const 6
+    i32.const 201 ;; &"ScriptedUdp has no local address"
+    i32.const 32
+    i32.const 32
+  )
+  (func $listener_address (param $listener i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
+    ;; 9 |     listener.local_address()
     local.get $listener
-    local.get $address.0.0
-    local.get $address.0.1
-    local.get $address.1
+    i32.load8_u $heap offset=56
+    if
+      i32.const 1
+      i32.const 5
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      return
+    end
+    local.get $listener
+    i32.load $heap offset=44
+    local.get $listener
+    i32.load $heap offset=48
+    local.get $listener
+    i32.load16_u $heap offset=52
+    local.set $listener
+    local.set $t0
+    local.set $t1
+    block
+      local.get $t1
+      i32.eqz
+      br_if 0
+      local.get $t1
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $t1
+        call $retain
+      end
+      i32.const 0
+      local.get $t1
+      local.get $t0
+      local.get $listener
+      local.get $listener
+      i64.extend_i32_u
+      i64.const 4294967295
+      i64.and
+      i32.wrap_i64
+      return
+    end
+    i32.const 1
+    i32.const 6
+    i32.const 233 ;; &"ScriptedListener has no local address"
+    i32.const 37
+    i32.const 37
   )
 )

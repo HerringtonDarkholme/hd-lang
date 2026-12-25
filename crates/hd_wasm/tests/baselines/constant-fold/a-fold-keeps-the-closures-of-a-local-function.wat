@@ -48,7 +48,7 @@
     i32.const 0
     call $"impl[T < Display & 'static & Copy] Shelf[T].show#1[i32, string, string]"
   )
-  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#4[i32, string, string]" (param $env i32) (param $ctx i32) (result i32 i32) (local $v.0 i32) (local $capacity i32) (local $t i32) (local $block i32) (local $u i32) (local $result i32) (local $both i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $offset.0 i32)
+  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#4[i32, string, string]" (param $env i32) (param $ctx i32) (result i32 i32) (local $v.0 i32) (local $capacity i32) (local $t i32) (local $block i32) (local $u i32) (local $result i32) (local $both i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $offset.0 i32)
     ;; 24 |             c := identity(fn(): "[$v $t $u]")
     local.get $env
     i32.load $heap offset=4
@@ -295,10 +295,9 @@
       local.set $t5
     end
     local.get $t5
-    local.tee $t6
     i32.const 91
     i32.store8 $heap
-    local.get $t6
+    local.get $t5
     i32.const 1
     i32.add
     local.get $offset.0
@@ -311,12 +310,12 @@
       local.get $offset.0
       call $rt:release_ref
     end
-    local.get $t6
+    local.get $t5
     local.get $result
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t6
+    local.get $t5
     local.get $t0
     i32.add
     local.get $block
@@ -329,12 +328,12 @@
       local.get $block
       call $rt:release_ref
     end
-    local.get $t6
+    local.get $t5
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t6
+    local.get $t5
     local.get $t2
     i32.add
     local.get $v.0
@@ -347,7 +346,7 @@
       local.get $v.0
       call $rt:release_ref
     end
-    local.get $t6
+    local.get $t5
     local.get $t3
     i32.add
     i32.const 93
@@ -441,7 +440,9 @@
     call $"impl[T < Display & 'static & Copy] Shelf[T].show#4[i32, string, string]"
     local.set $t
     local.set $u.0
+    ;; 24 |             c := identity(fn(): "[$v $t $u]")
     local.get $env
+    ;; 25 |             apply(c) + deep(+9, v)
     if
       local.get $env
       i32.const 8
@@ -546,10 +547,9 @@
     ;; 23 |                 apply(c)
     i32.const 0
     call $"impl[T < Display & 'static & Copy] Shelf[T].show#3[i32, string, string, i32]"
-    local.set $w
-    local.set $v.0
-    ;; 21 |             fn deep[W < Display & 'static & Copy](w: W, v: V) -> string:
+    ;; 22 |                 c := identity(fn(): "<$w $v>")
     local.get $env
+    ;; 21 |             fn deep[W < Display & 'static & Copy](w: W, v: V) -> string:
     if
       local.get $env
       i32.const 8
@@ -560,10 +560,8 @@
         call $rt:release_known
       end
     end
-    local.get $v.0
-    local.get $w
   )
-  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#3[i32, string, string, i32]" (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $text i32) (local $v i32) (local $offset i32) (local $t i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $"impl[T < Display & 'static & Copy] Shelf[T].show#3[i32, string, string, i32]" (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $text i32) (local $v i32) (local $offset i32) (local $t i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 22 |                 c := identity(fn(): "<$w $v>")
     local.get $env
     i32.load $heap offset=8
@@ -718,10 +716,9 @@
       local.set $t4
     end
     local.get $t4
-    local.tee $t5
     i32.const 60
     i32.store8 $heap
-    local.get $t5
+    local.get $t4
     i32.const 1
     i32.add
     local.get $text
@@ -734,12 +731,12 @@
       local.get $text
       call $rt:release_ref
     end
-    local.get $t5
+    local.get $t4
     local.get $offset
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
+    local.get $t4
     local.get $t1
     i32.add
     local.get $ctx
@@ -752,7 +749,7 @@
       local.get $ctx
       call $rt:release_ref
     end
-    local.get $t5
+    local.get $t4
     local.get $t2
     i32.add
     i32.const 62

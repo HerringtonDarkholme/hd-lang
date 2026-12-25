@@ -71,12 +71,11 @@
       local.get $self.low
       local.get $self.accumulator
       i64.xor
-      local.set $self.low
       local.get $a.y
       i64.const -4563226453097033507
       i64.xor
       local.set $a.y
-      local.get $self.low
+      local.tee $self.low
       i64.const 4294967295
       i64.and
       local.tee $self.accumulator
@@ -215,30 +214,30 @@
       local.set $t4
       i64.const -4563226453097033507
       i64.xor
-      local.set $t3
+      local.tee $t3
       local.get $t4
       i64.const 4294967295
       i64.and
-      local.tee $t2
-      local.get $t3
+      local.set $t2
       i64.const 4294967295
       i64.and
-      local.tee $t7
+      local.set $t7
       local.get $t4
       i64.const 32
       i64.shr_u
-      local.set $t4
+      local.tee $t4
       local.get $t3
       i64.const 32
       i64.shr_u
       local.set $t3
+      local.get $t2
+      local.get $t7
       i64.mul
       local.set $t8
       local.get $t2
       local.get $t3
       i64.mul
       local.set $t2
-      local.get $t4
       local.get $t7
       i64.mul
       local.get $t4
@@ -370,30 +369,30 @@
         local.set $t4
         i64.const -4563226453097033507
         i64.xor
-        local.set $t3
+        local.tee $t3
         local.get $t4
         i64.const 4294967295
         i64.and
-        local.tee $t2
-        local.get $t3
+        local.set $t2
         i64.const 4294967295
         i64.and
-        local.tee $t7
+        local.set $t7
         local.get $t4
         i64.const 32
         i64.shr_u
-        local.set $t4
+        local.tee $t4
         local.get $t3
         i64.const 32
         i64.shr_u
         local.set $t3
+        local.get $t2
+        local.get $t7
         i64.mul
         local.set $t8
         local.get $t2
         local.get $t3
         i64.mul
         local.set $t2
-        local.get $t4
         local.get $t7
         i64.mul
         local.get $t4

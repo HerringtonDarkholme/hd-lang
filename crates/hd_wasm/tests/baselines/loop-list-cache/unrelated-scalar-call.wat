@@ -3,7 +3,7 @@
   (import "fixture" "ten" (func $ten (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $write (param $n i32) (result i32 i32 i32) (local $xs.buffer.ptr i32) (local $t0 i32) (local $value'1 i32) (local $value'2 i32)
+  (func $write (param $n i32) (result i32 i32 i32) (local $block i32) (local $t0 i32) (local $value'1 i32) (local $value'2 i32)
     ;; ...
     ;; 14 |     for i in 0..n:
     i32.const 0
@@ -37,7 +37,7 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $xs.buffer.ptr
+        local.get $block
         local.get $value'1
         i32.const 4
         i32.mul

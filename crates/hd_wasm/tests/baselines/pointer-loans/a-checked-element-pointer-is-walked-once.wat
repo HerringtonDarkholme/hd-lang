@@ -166,7 +166,9 @@
     local.get $t0
     i32.const 32
     i32.add
+    ;; 31 |     b := box(Cell { alive: false, name: "z" })
     local.get $t2
+    ;; 34 |     cells := [[a, b]]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Cell]"
     local.get $t0
     i32.load $heap offset=32

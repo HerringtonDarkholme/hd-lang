@@ -101,6 +101,8 @@
         local.get $value
         i32.const 251
         i32.rem_u
+        i32.const 255
+        i32.and
         local.set $value
         local.get $t0
         i32.load $heap offset=48
@@ -110,9 +112,6 @@
         local.get $block
         i32.le_u
         if
-          local.get $t0
-          i32.const 40
-          i32.add
           i32.const 1
           i32.const -1
           local.get $block
@@ -127,6 +126,9 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
+          local.get $t0
+          i32.const 40
+          i32.add
           local.get $block
           i32.const 1
           i32.add
@@ -161,9 +163,6 @@
         local.get $size
         i32.le_u
         if
-          local.get $t0
-          i32.const 8
-          i32.add
           i32.const 1
           i32.const -1
           local.get $size
@@ -178,6 +177,9 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
+          local.get $t0
+          i32.const 8
+          i32.add
           local.get $size
           i32.const 1
           i32.add

@@ -255,7 +255,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $tape.cells.buffer.ptr i32) (local $tape.cells.buffer.capacity i32) (local $tape.cells.len i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $tape.cells.buffer.ptr i32) (local $tape.cells.buffer.capacity i32) (local $tape.cells.len i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |     let mut tape = Tape {}
     global.get $forbid
     i32.const 1
@@ -283,10 +283,17 @@
       unreachable
     end
     local.get $tape.cells.buffer.ptr
-    local.get $tape.cells.buffer.ptr
+    ;; 15 |     let mut tape = Tape {}
+    i32.const 0
+    ;; 16 |     add(&mut tape, 3)
+    i32.add
+    local.tee $t0
     i32.load $heap
     i32.const 3
     i32.add
+    local.set $t1
+    local.get $t0
+    local.get $t1
     i32.store $heap
     ;; 17 |     println(tape.cells[0])
     i32.const 0
@@ -391,10 +398,12 @@
     i32.mul
     i32.add
     local.tee $tape
-    local.get $tape
     i32.load $heap
     local.get $amount
     i32.add
+    local.set $amount
+    local.get $tape
+    local.get $amount
     i32.store $heap
   )
 )

@@ -28,7 +28,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 16 funcref))
-  (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t8 i32) (result i32 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t16 i32) (local $t15 i32) (local $t17 i32) (local $t13 i32) (local $t14 i32)
+  (func $"impl Regex.replacing[std.rt_tests.stage_case.callback#closure1]" (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t1 i32) (param $t8 i32) (result i32 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t16 i32) (local $t15 i32) (local $t17 i32) (local $t14 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -70,11 +70,14 @@
         i32.const 0
         i32.const 0
         local.set $t1
-        local.tee $t6
-        if
-          i32.const 2
-          local.set $t7
-        else
+        local.set $t6
+        block
+          local.get $t6
+          if
+            i32.const 2
+            local.set $t7
+            br 1
+          end
           i32.const 2
           local.get $t2
           i32.load $heap offset=64
@@ -266,9 +269,13 @@
               local.get $t12
               i32.eqz
               br_if 0
-              local.get $t12
               local.get $t11
+              local.get $t12
+              local.set $t10
               i32.load $heap offset=4
+              local.set $t13
+              local.get $t10
+              local.get $t13
               local.get $t11
               i32.load $heap offset=8
               i32.sub
@@ -311,9 +318,13 @@
                   local.get $t1
                   i32.eqz
                   br_if 0
-                  local.get $t1
                   local.get $t11
+                  local.get $t1
+                  local.set $t12
                   i32.load $heap offset=4
+                  local.set $t9
+                  local.get $t12
+                  local.get $t9
                   local.get $t11
                   i32.load $heap offset=8
                   i32.sub
@@ -420,14 +431,12 @@
                     call_indirect $table0 (param i32 i32 i32 i32)
                     unreachable
                   end
-                  local.get $t12
-                  i32.const 1
-                  i32.add
-                  local.set $t9
                   local.get $t0
                   i32.const 88
                   i32.add
-                  local.get $t9
+                  local.get $t12
+                  i32.const 1
+                  i32.add
                   call $"impl[T] List[T].reserve_for[u64]"
                 end
                 local.get $t0
@@ -843,7 +852,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Regex.replacing[string]" (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t1 i32) (param $t2 i32) (param $t8 i32) (result i32 i32) (local $t0 i32) (local $t6 i64) (local $t7 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t16 i32) (local $t15 i32) (local $t13 i32) (local $t14 i32)
+  (func $"impl Regex.replacing[string]" (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t1 i32) (param $t2 i32) (param $t8 i32) (result i32 i32) (local $t0 i32) (local $t6 i64) (local $t7 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -887,11 +896,14 @@
           i32.add
           call $"impl Replacer for string.no_expansion"
           local.set $t1
-          local.tee $t2
-          if
-            i32.const 2
-            local.set $t7
-          else
+          local.set $t2
+          block
+            local.get $t2
+            if
+              i32.const 2
+              local.set $t7
+              br 1
+            end
             i32.const 2
             local.get $t3
             i32.load $heap offset=64
@@ -1083,9 +1095,13 @@
                 local.get $t12
                 i32.eqz
                 br_if 0
-                local.get $t12
                 local.get $t11
+                local.get $t12
+                local.set $t10
                 i32.load $heap offset=4
+                local.set $t13
+                local.get $t10
+                local.get $t13
                 local.get $t11
                 i32.load $heap offset=8
                 i32.sub
@@ -1128,9 +1144,13 @@
                     local.get $t1
                     i32.eqz
                     br_if 0
-                    local.get $t1
                     local.get $t11
+                    local.get $t1
+                    local.set $t12
                     i32.load $heap offset=4
+                    local.set $t9
+                    local.get $t12
+                    local.get $t9
                     local.get $t11
                     i32.load $heap offset=8
                     i32.sub
@@ -1163,7 +1183,7 @@
                 i32.load $heap offset=92
                 i32.const 2
                 i32.gt_u
-                if (result i32)
+                if
                   local.get $t3
                   i32.load $heap offset=64
                   local.tee $t12
@@ -1195,6 +1215,7 @@
                   local.set $t13
                   local.set $t14
                   local.set $t15
+                  local.set $t16
                 else
                   i32.const 16 ;; &""
                   call $alloc
@@ -1237,14 +1258,12 @@
                       call_indirect $table0 (param i32 i32 i32 i32)
                       unreachable
                     end
-                    local.get $t12
-                    i32.const 1
-                    i32.add
-                    local.set $t9
                     local.get $t0
                     i32.const 88
                     i32.add
-                    local.get $t9
+                    local.get $t12
+                    i32.const 1
+                    i32.add
                     call $"impl[T] List[T].reserve_for[u64]"
                   end
                   local.get $t0
@@ -1309,8 +1328,8 @@
                   local.set $t13
                   local.set $t14
                   local.set $t15
+                  local.set $t16
                 end
-                local.set $t16
                 local.get $t0
                 i64.const 0
                 i64.store $heap offset=16
@@ -1691,7 +1710,7 @@
     i32.const 0
     return_call $"impl Regex.replacing[string]"
   )
-  (func $callback#1 (param $env i32) (param $c i32) (param $ctx i32) (result i32 i32) (local $value.text.0 i32) (local $t0 i32)
+  (func $callback#1 (param $env i32) (param $c i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 13 |     regex.replace_all(text, fn(c): c.get(0).expect("whole").text + "!")
     local.get $c
     i32.const 0
@@ -1699,10 +1718,10 @@
     drop
     drop
     local.set $ctx
-    local.set $value.text.0
+    local.set $t0
     block
       block
-        local.get $value.text.0
+        local.get $t0
         i32.eqz
         br_if 0
         br 1
@@ -1719,20 +1738,20 @@
     local.tee $env
     call $rt:str
     local.tee $c
-    local.tee $t0
-    local.get $value.text.0
+    local.tee $t1
+    local.get $t0
     local.get $ctx
     call $rt:memory_copy/0/0
-    local.get $t0
+    local.get $t1
     local.get $ctx
     i32.add
     i32.const 33
     i32.store8 $heap
-    local.get $value.text.0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.text.0
+      local.get $t0
       call $rt:release_ref
     end
     local.get $c

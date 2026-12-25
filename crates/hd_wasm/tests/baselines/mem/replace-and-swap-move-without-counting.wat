@@ -250,8 +250,12 @@
     call $rebuild
     local.tee $block'1
     ;; 25 |     if old.len() + table.rows.len() + table.spare.len() != 3:
-    call $rt:release_spilled
+    local.set $t1
+    ;; 24 |     old := rebuild(&mut table, [3])
     local.get $block'1
+    ;; 25 |     if old.len() + table.rows.len() + table.spare.len() != 3:
+    call $rt:release_spilled
+    local.get $t1
     local.get $t0
     i32.load $heap offset=64
     i32.add

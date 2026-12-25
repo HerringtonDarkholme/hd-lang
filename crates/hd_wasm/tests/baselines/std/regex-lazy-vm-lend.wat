@@ -20,10 +20,13 @@
       i32.const 0
       return
     end
-    local.get $t0
-    i32.load $heap offset=84
-    i32.eqz
-    if
+    block
+      local.get $t0
+      i32.load $heap offset=84
+      if
+        i32.const 1
+        br_if 1
+      end
       local.get $t0
       local.get $t0
       i32.load $heap offset=72
@@ -395,10 +398,11 @@
       local.get $t2
       i32.eqz
       br_if 0
-      i32.const 0
       local.get $t2
       i32.load $heap
-      local.tee $t0
+      local.set $t0
+      i32.const 0
+      local.get $t0
       i32.load $heap offset=260
       i32.ge_u
       if

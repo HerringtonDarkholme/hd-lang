@@ -250,9 +250,10 @@
     local.get $n
     call $spec_digits_len
     local.tee $n
-    local.set $chars
+    local.tee $chars
+    local.set $offset
     i32.const 8
-    local.get $chars
+    local.get $offset
     i32.gt_u
     if (result i32)
       i32.const 8
@@ -297,7 +298,7 @@
     local.get $value'1
     i64.const 0
     i64.lt_s
-    if (result i64)
+    if
       i64.const 0
       local.get $value'1
       i64.const 1
@@ -305,10 +306,8 @@
       i64.sub
       i64.const 1
       i64.add
-    else
-      local.get $value'1
+      local.set $value'1
     end
-    local.set $value'1
     local.get $offset
     local.get $value'1
     i32.const 10

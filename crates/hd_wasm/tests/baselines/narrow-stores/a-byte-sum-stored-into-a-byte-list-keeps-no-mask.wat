@@ -63,7 +63,7 @@
     ;; 12 |     c
     local.get $c
   )
-  (func $bump_wide (param $counts i32) (param $i i32) (local $value i32)
+  (func $bump_wide (param $counts i32) (param $i i32) (local $t0 i32)
     ;; 18 |     counts[i] = counts[i].wrapping_add(1)
     local.get $i
     local.get $counts
@@ -87,17 +87,17 @@
     i32.load16_u $heap
     i32.const 1
     i32.add
-    local.set $value
+    local.set $t0
     local.get $counts
     i32.load $heap
     local.get $i
     i32.const 2
     i32.mul
     i32.add
-    local.get $value
+    local.get $t0
     i32.store16 $heap
   )
-  (func $bump (param $counts i32) (param $i i32) (local $value i32)
+  (func $bump (param $counts i32) (param $i i32) (local $t0 i32)
     ;; 7 |     counts[i] = counts[i].wrapping_add(1)
     local.get $i
     local.get $counts
@@ -119,12 +119,12 @@
     i32.load8_u $heap
     i32.const 1
     i32.add
-    local.set $value
+    local.set $t0
     local.get $counts
     i32.load $heap
     local.get $i
     i32.add
-    local.get $value
+    local.get $t0
     i32.store8 $heap
   )
 )

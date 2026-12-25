@@ -5,21 +5,17 @@
   (func $noisy (param $c i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 22 |     match c:
     block
-      block
     ;; 23 |         .Red =>
-        local.get $c
-        br_if 0
+      local.get $c
+      br_if 0
     ;; 24 |             println("red")
-        i32.const 372 ;; &"red"
-        i32.const 3
-        local.get $provider0
-        local.get $provider0.vtable
-        call $"println[string]"
+      i32.const 372 ;; &"red"
+      i32.const 3
+      local.get $provider0
+      local.get $provider0.vtable
+      call $"println[string]"
     ;; 22 |     match c:
-        i32.const 1
-        return
-      end
-      i32.const 0
+      i32.const 1
       return
     end
     i32.const 0
@@ -27,15 +23,11 @@
   (func $pick (param $c i32) (param $k i32) (result i32)
     ;; 29 |     match c:
     block
-      block
     ;; 30 |         .Red => k
-        local.get $c
-        br_if 0
-        local.get $k
+      local.get $c
+      br_if 0
+      local.get $k
     ;; 29 |     match c:
-        return
-      end
-      i32.const 0
       return
     end
     i32.const 0
@@ -55,40 +47,38 @@
     block
       block
         block
-          block
     ;; 35 |         .Dot => 0
+          block
             block
               block
-                block
-                  local.get $s.0
-                  i32.eqz
-                  br_if 3
-                  local.get $s.0
-                  i32.const 1
-                  i32.eq
-                  br_if 0
-                  br 1
-                end
-                br 3
+                local.get $s.0
+                i32.eqz
+                br_if 3
+                local.get $s.0
+                i32.const 1
+                i32.eq
+                br_if 0
+                br 1
               end
               br 3
             end
-    ;; 34 |     match s:
-            unreachable
+    ;; 37 |         .Box(w, _) => w
+            local.get $s.1
+    ;; 35 |         .Dot => 0
+            return
           end
-          i32.const 0
-          return
-        end
-    ;; 36 |         .Line(n) => n
-        local.get $s.1
     ;; 34 |     match s:
+          unreachable
+        end
+        i32.const 0
         return
       end
-    ;; 37 |         .Box(w, _) => w
+    ;; 36 |         .Line(n) => n
       local.get $s.1
     ;; 34 |     match s:
       return
     end
+    ;; 37 |         .Box(w, _) => w
     i32.const 0
   )
 )

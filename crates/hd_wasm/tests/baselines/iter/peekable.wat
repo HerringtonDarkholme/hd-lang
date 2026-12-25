@@ -335,18 +335,16 @@
     i32.add
     i32.const 0
     call $"impl[I < Iterator[T], T] Peekable[I, T].next_if[std.text.Chars, char, next_non_space#closure1]"
-    local.set $text.0
     ;; 10 |     let mut cursor = text.chars().peekable()
     local.get $t0
     i32.load $heap offset=12
-    local.tee $text.1
+    local.tee $text.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $text.1
+      local.get $text.0
       call $rt:release_ref
     end
-    local.get $text.0
     local.get $t0
     i32.const 32
     i32.add
@@ -424,7 +422,9 @@
       local.get $text.1
       call $rt:release_ref
     end
+    ;; 7 |     cursor.next()
     local.get $text.0
+    ;; 5 |     let mut cursor = text.chars().peekable()
     local.get $t0
     i32.const 32
     i32.add
