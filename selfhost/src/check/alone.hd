@@ -2,11 +2,13 @@
 use std.testing.{assert, assert_equal}
 use pkg.check.body.{Checked, check_module}
 use pkg.check.view.from_store
-use pkg.resolve.iface.{unit_iface, write_iface}
+use pkg.resolve.iface.{IfaceOut, write_iface}
+use pkg.resolve.names.Names
+use pkg.types.wire.writer
 use pkg.resolve.src.Src
 use pkg.resolve.unit.build_unit
 use pkg.resolve.uses.UseRoots
-use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
+use pkg.resolve.world.{Answers, Iface, ModIn, UnitIn, decode_iface, new_store}
 use pkg.tir.view as tir_view
 use pkg.tir.wire.write_body
 
@@ -15,7 +17,7 @@ use pkg.tir.wire.write_body
 let STD: List[(string, string)] = [
     (
         "std.core",
-        "pub trait Copy: pass\n\npub trait Clone: pass\n\npub trait Eq: pass\n\npub trait Hash: pass\n",
+        "use std.meta.Structure\n\npub trait Copy: pass\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq: pass\n\npub trait Hash: pass\n",
     ),
     ("std.num", "pub trait Num: pass\n"),
     ("std.option", "pub struct Home: pass\n"),
@@ -44,6 +46,21 @@ let STD: List[(string, string)] = [
     ),
 ]
 
+# The interface `out` of std as the compiler's other units have it: read
+# from its bytes, not from the items that this process holds.
+fn read_back(names: *mut Names, out: IfaceOut?) -> Iface:
+    let .Some(iface) = out else:
+        panic("std has no interface")
+    let mut w = writer()
+    w.blob(&iface.blob)
+    for _ in 0..3:
+        w.len(0)
+    w.len(STD.len())
+    for (at, _) in &STD:
+        w.str(at)
+    w.hash(iface.deep)
+    decode_iface(names, w.bytes).expect("the interface of std is malformed")
+
 ## Every body of the module `source` over the few declarations of [`STD`],
 ## by its path and kind: its text (`tir.view`), or why it was declined.
 pub fn with_std(source: string) -> Map[string, string]:
@@ -71,7 +88,7 @@ pub fn with_std(source: string) -> Map[string, string]:
         if path == "std":
             r := built.unit.r
             iface := write_iface(&unit, &built, &mut r.world, store)
-            store.add(path, unit_iface(&unit, &built, &iface))
+            store.add(path, read_back(store.names, iface))
             continue
         built.unit.r.world.live = .Some(from_store(store))
         names := store.names
@@ -137,3 +154,12 @@ pub fn verdict(source: string) -> string:
     match &bodies[bodies.len() - 1].body:
         .Ok(_) => "taken"
         .Err(why) => why
+
+tests:
+    it("does not take a derive template for an implementation"):
+        # `P` moves, and clones member by member with no implementation.
+        bodies := with_std(
+            "use std.collections.list.List\nuse std.core.Clone\n\nstruct P:\n    l: List[i32]\n\nfn f(p: &P) -> P:\n    p.clone()\n",
+        )
+        # gap: the port has no form for that proof yet.
+        assert_equal(bodies[&"app/f 0"], "method of an unproved trait")
