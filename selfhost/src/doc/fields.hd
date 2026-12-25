@@ -1,0 +1,69 @@
+## The form of the jobs of the documentation's stages and of their
+## answers: a list of fields. A field is its length in decimal, a newline
+## and its bytes; a list is its length as a field, then its elements.
+## `crates/hd_stages/src/fields.rs` is the other side.
+use std.ops.Fn
+
+## Reads a job's fields in order. Each read costs its own bytes.
+pub struct Fields:
+    bytes: List[u8]
+    at: usize = 0
+
+impl Fields:
+    pub fn new(bytes: List[u8]) -> Fields:
+        Fields { bytes }
+
+    pub fn field(&mut self) -> List[u8]:
+        let len: usize = 0
+        while self.at < self.bytes.len() && self.bytes[self.at] != 0x0A:
+            len = len * 10 + usize(self.bytes[self.at] - 0x30)
+            self.at += 1
+        from := self.at + 1
+        self.at = from + len
+        if self.at > self.bytes.len():
+            panic("a field of the job is cut short")
+        self.bytes.slice(from, self.at)
+
+    pub fn text(&mut self) -> string:
+        match string.from_utf8(self.field()):
+            .Ok(text) => text
+            .Err(_) => panic("a field of the job is not UTF-8")
+
+    pub fn number(&mut self) -> usize:
+        let n: usize = 0
+        for b in self.field():
+            n = n * 10 + usize(b - 0x30)
+        n
+
+    pub fn flag(&mut self) -> bool:
+        self.number() != 0
+
+    pub fn list[T](&mut self, read: impl Fn(&mut Fields) -> T) -> List[T]:
+        [for _ in 0..self.number() => read(self)]
+
+    pub fn texts(&mut self) -> List[string]:
+        self.list(fn(f): f.text())
+
+    # A value that may be missing: a list of none or one.
+    pub fn maybe(&mut self) -> string?:
+        self.texts().pop()
+
+    pub fn pairs(&mut self) -> List[(string, string)]:
+        self.list(fn(f):
+            key := f.text()
+            (key, f.text())
+        )
+
+## Writes an answer's fields.
+pub struct Answer:
+    pub bytes: List[u8] = []
+
+impl Answer:
+    pub fn text(&mut self, text: string) -> void:
+        self.bytes.extend("${text.len()}\n".to_utf8())
+        self.bytes.extend(text.to_utf8())
+
+    pub fn texts(&mut self, texts: &List[string]) -> void:
+        self.text("${texts.len()}")
+        for t in texts:
+            self.text(t.clone())

@@ -1,0 +1,838 @@
+## The data files of the HTML pages: for each page `data/PAGE.json`, what
+## the names in its code blocks mean, and the search index
+## (`data/search/`). `ui/src/data.ts` reads them; `DESIGN.md` "Shared
+## semantic data" has the format.
+use std.collections.Set
+use pkg.doc.exports.get_of
+use pkg.doc.html.{Site, example_lines, spans}
+use pkg.doc.items.{Item, Lifecycle, MarkKind, Reader, reader}
+use pkg.doc.json.Json
+use pkg.doc.links.Links
+use pkg.doc.prose.inline
+use pkg.doc.site.DocFile
+use pkg.doc.text.summary
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{
+    BOUND_LIST,
+    FN_DECL,
+    GENERIC_PARAMETER_LIST,
+    PARAMETER,
+    PARAMETER_LIST,
+    REQUIREMENT_ROW,
+}
+use pkg.syntax.lexer.lex
+use pkg.syntax.token.{BANG, DOT, IDENT, KW_FN, KW_SELF_TYPE, LIFETIME}
+
+## A place in an example: a line of it, counted from 0, and a byte range of
+## that line as the documentation writes it, a hidden line's `\` included.
+@derive(Eq, Hash, Debug)
+pub struct Spot:
+    pub line: usize
+    pub lo: usize
+    pub hi: usize
+
+## What one identifier of an example names, as the checker says.
+@derive(Eq, Debug)
+pub enum Fact:
+    ## An item or a member: its module, and its name there, `List.push`.
+    Item(module: string, path: string)
+    ## A local: where it is declared, its type, and the place it borrows
+    ## from when there is exactly one.
+    Local(binding: Spot, ty: string?, borrows: Spot?)
+
+## What the checker says about one example.
+pub struct Example:
+    pub facts: List[(Spot, Fact)] = []
+    ## The text that runs it in the page, and the capabilities it needs.
+    pub repl: (string, List[string])? = .None
+
+## One symbol of the search index: a module, an item or a member.
+struct Symbol:
+    # The module whose page shows it.
+    shard: string
+    id: string
+    kind: string
+    qualified: string
+    # The declaration as the page writes it, with the parameters in scope.
+    decl: (string, List[string])? = .None
+    summary: string
+    # The module its names resolve in.
+    source: string
+    url: string
+    # The type `self` stands for, for a member, and the head of its block.
+    owner: string? = .None
+    block: string? = .None
+    marks: List[Lifecycle] = []
+
+struct Page:
+    stem: string
+    id: string
+    self_ty: string?
+    # Each code block's text, its module and the parameters in scope.
+    blocks: List[(string, string, List[string])] = []
+    # The parameters in scope of each member, by its text: those of its
+    # block or its item too, which its own list does not hold.
+    outer: Map[string, List[string]] = {}
+    marks: List[(string, string, List[Lifecycle])] = []
+    examples: List[string] = []
+
+## What the pages show, in order.
+pub struct Shown:
+    pages: List[Page] = []
+    symbols: List[Symbol] = []
+
+impl Shown:
+    pub fn new() -> Shown:
+        Shown {}
+
+    ## Starts the page at `stem`, whose symbol is `id`.
+    pub fn page(&mut self, stem: string, id: string, self_ty: string?) -> void:
+        self.pages.push(Page { stem, id, self_ty })
+
+    ## An `hd` example on the page.
+    pub fn example(&mut self, code: string) -> void:
+        let .Some(page) = self.pages.last_mut() else:
+            return
+        page.examples.push(code)
+
+    ## A declaration of `module` on the page.
+    pub fn block(&mut self, text: string, module: string, generics: List[string]) -> void:
+        let .Some(page) = self.pages.last_mut() else:
+            return
+        page.blocks.push((text, module, generics))
+
+    fn symbol(&mut self, symbol: Symbol) -> void:
+        match self.pages.last_mut():
+            .Some(page) if !symbol.marks.is_empty() =>
+                page.marks.push((symbol.id.clone(), symbol.source.clone(), symbol.marks.clone()))
+            _ => pass
+        self.symbols.push(symbol)
+
+    ## A module, on its own page.
+    pub fn module(
+        &mut self,
+        full: string,
+        stem: string,
+        sum: string,
+        marks: List[Lifecycle],
+    ) -> void:
+        self.symbol(
+            Symbol {
+                shard: full,
+                id: full,
+                kind: "module",
+                qualified: full,
+                summary: sum,
+                source: full,
+                url: "$stem.html",
+                marks,
+            },
+        )
+
+    ## An item that the page of module `full` lists, declared in `source`,
+    ## and its members, on the item's own page `stem`.
+    pub fn item(
+        &mut self,
+        full: string,
+        source: string,
+        stem: string,
+        kind: string,
+        it: &Item,
+    ) -> void:
+        s := &it.section
+        id := "$full.${s.anchor}"
+        url := "$stem.html"
+        text := s.signature.text
+        self.symbol(
+            Symbol {
+                shard: full,
+                id: id.clone(),
+                kind: kind_word(kind),
+                qualified: id,
+                decl: .Some((text.clone(), s.signature.generic_names.clone())),
+                summary: summary(s.doc.clone()),
+                source,
+                url: url.clone(),
+                marks: s.marks.clone(),
+            },
+        )
+        owner := self_type(kind, s.anchor.clone(), text.clone())
+        own := parameters(text.clone())
+        blocks := [for b in &it.blocks => parameters(b.text.clone())]
+        for m in &it.members:
+            # A method sees its block's parameters, another member the
+            # item's.
+            let mut generics = own.clone()
+            let head: string? = .None
+            match m.block:
+                .Some(b) if b < blocks.len() =>
+                    generics = blocks[b].clone()
+                    head = .Some(it.blocks[b].text.clone())
+                _ => pass
+            generics.extend(m.signature.generic_names.clone())
+            match self.pages.last_mut():
+                .Some(page) => page.outer[m.signature.text.clone()] = generics.clone()
+                .None => pass
+            name := m.anchor.rsplit(".").next().unwrap_or("")
+            self.symbol(
+                Symbol {
+                    shard: full,
+                    id: "$full.${m.anchor}",
+                    kind: member_kind(m.method, m.signature.text.clone(), kind),
+                    qualified: "${s.anchor}.$name",
+                    decl: .Some((m.signature.text.clone(), generics)),
+                    summary: summary(m.doc.clone()),
+                    source,
+                    url: "$url#${m.anchor}",
+                    owner: owner.clone(),
+                    block: head,
+                    marks: m.marks.clone(),
+                },
+            )
+        # A member that the declaration shows has its anchor there, and its
+        # text is those lines without their indentation.
+        for ((lo, hi), name) in &s.signature.inline:
+            lines := text.slice(lo, hi).trim_start_matches("\n").split("\n")
+            decl := [for l in lines => l.strip_prefix("    ").unwrap_or(l)].join("\n")
+            self.symbol(
+                Symbol {
+                    shard: full,
+                    id: "$full.${s.anchor}.$name",
+                    kind: member_kind(false, decl, kind),
+                    qualified: "${s.anchor}.$name",
+                    decl: .Some((decl, own.clone())),
+                    summary: "",
+                    source,
+                    url: "$url#${s.anchor}.$name",
+                    owner: owner.clone(),
+                },
+            )
+
+fn member_kind(method: bool, text: string, kind: string) -> string:
+    if method:
+        "method"
+    else if text.trim_start().starts_with("type "):
+        "associated type"
+    else if kind == "enum":
+        "variant"
+    else:
+        "field"
+
+# The kind of an item as previews name it.
+fn kind_word(kind: string) -> string:
+    match kind:
+        "type" => "type alias"
+        "fn" => "function"
+        "let" => "constant"
+        "builtin" => "built-in type"
+        _ => kind
+
+## The type `self` stands for on an item's page: the type with its
+## parameters, `List[T]`, or `Self` in a trait.
+pub fn self_type(kind: string, name: string, signature: string) -> string?:
+    if kind == "trait":
+        return .Some("Self")
+    if kind != "struct" && kind != "enum" && kind != "builtin":
+        return .None
+    names := parameters(signature)
+    if names.is_empty(): .Some(name) else: .Some("$name[${names.join(", ")}]")
+
+# The UTF-16 offset of each byte of a text, as a page's script counts.
+fn units(text: string) -> List[u32]:
+    let mut out: List[u32] = []
+    let n: u32 = 0
+    for b in text.bytes():
+        out.push(n)
+        # A character's units are counted at its first byte.
+        if b >= 0xF0:
+            n += 2
+        else if b & 0xC0 != 0x80:
+            n += 1
+    out.push(n)
+    out
+
+# A parameter or a lifetime that a code block names, or a local of an
+# example.
+struct Binding:
+    name: string
+    local: bool = false
+    # Where the block declares it, in units.
+    decl: (u32, u32)? = .None
+    # Its bound as written: `Ord` in `T < Ord`.
+    bound: string? = .None
+    ty: string? = .None
+    borrows: (u32, u32)? = .None
+
+impl Binding:
+    fn is_lifetime(&self) -> bool:
+        self.name.starts_with("'")
+
+    fn json(&self) -> Json:
+        let mut out: Map[string, Json] = {}
+        out["n"] = .Text(self.name.clone())
+        kind := if self.local: "local" else if self.is_lifetime(): "lifetime" else: "generic"
+        out["k"] = .Text(kind)
+        for (key, span) in [("d", self.decl), ("f", self.borrows)]:
+            match span:
+                .Some((lo, hi)) => out[key] = .Array([.Number(lo), .Number(hi)])
+                .None => pass
+        for (key, text) in [("w", self.bound.clone()), ("t", self.ty.clone())]:
+            match text:
+                .Some(text) => out[key] = .Text(text)
+                .None => pass
+        .Object(out)
+
+# What a token of a code block means: a symbol's id, or a binding.
+enum Means:
+    Symbol(id: string)
+    Binding(index: usize)
+
+struct Block:
+    tokens: List[(u32, u32, Means)] = []
+    bindings: List[Binding] = []
+
+impl Block:
+    fn json(self) -> Json:
+        let mut tokens = self.tokens
+        tokens.sort_by_key(fn(t): (t._0, t._1))
+        shown := [for (lo, hi, means) in &tokens => Json.Array(
+            [
+                .Number(lo),
+                .Number(hi),
+                match means:
+                    .Symbol(id) => Json.Text(id.clone())
+                    .Binding(index) => Json.Number(u32(index))
+            ]
+        )]
+        let mut out: Map[string, Json] = {}
+        out["t"] = .Array(shown)
+        if !self.bindings.is_empty():
+            out["b"] = .Array([for b in &self.bindings => b.json()])
+        .Object(out)
+
+fn read(text: string) -> Reader:
+    reader(Src.new(0, text.to_utf8()), false)
+
+# The parameters and lifetimes a declaration's own brackets declare: the
+# name, its bound as written, and the name's bytes.
+fn declared_generics(text: string) -> List[(string, string?, (usize, usize))]:
+    let mut out: List[(string, string?, (usize, usize))] = []
+    # Most declarations have none, which their text says.
+    if !text.contains("["):
+        return out
+    r := read(text)
+    let .Some(decl) = r.src.first_child(0) else:
+        return out
+    let .Some(list) = r.src.child(decl, GENERIC_PARAMETER_LIST) else:
+        return out
+    for param in r.src.children(list):
+        for t in r.src.direct_tokens(param):
+            kind := r.src.parse.tokens.kind[usize(t)]
+            if kind != IDENT && kind != LIFETIME:
+                continue
+            bound := r.src.child(param, BOUND_LIST)
+                .map(fn(b): r.src.node_text(b).trim().trim_start_matches("<").trim())
+            out.push((r.token(t), bound, (r.start(t), r.end(t))))
+            break
+    out
+
+fn parameters(text: string) -> List[string]:
+    [for g in declared_generics(text) => g._0]
+
+# What the names of a declaration of `module` mean: each type path that
+# leads to a page, by its symbol, and each parameter in scope, its own and
+# the owner's `outer`, by its binding.
+fn signature_block(text: string, module: string, outer: &List[string], links: *mut Links) -> Block:
+    at := units(text)
+    let mut block = Block {}
+    let mut index: Map[string, usize] = {}
+    for (name, bound, (lo, hi)) in declared_generics(text):
+        index[name.clone()] = block.bindings.len()
+        block.bindings.push(Binding { name, bound, decl: .Some((at[lo], at[hi])) })
+    let around: Set[string] = outer.clone().into_iter().collect()
+    toks := lex(text.to_utf8()).tokens
+    let i: usize = 0
+    while i < toks.len():
+        let (lo, hi) = (usize(toks.start[i]), usize(toks.end[i]))
+        kind := toks.kind[i]
+        if (kind != IDENT && kind != LIFETIME) || (i > 0 && toks.kind[i - 1] == DOT):
+            i += 1
+            continue
+        word := text.slice(lo, hi)
+        if !index.contains_key(&word) && around.contains(&word):
+            index[word.clone()] = block.bindings.len()
+            block.bindings.push(Binding { name: word.clone() })
+        match get_of(&index, &word):
+            .Some(b) =>
+                block.tokens.push((at[lo], at[hi], .Binding(b)))
+                i += 1
+                continue
+            .None => pass
+        # A type path, `List` or `std.io.Write`: its last name shows it.
+        let end = i
+        while end + 2 < toks.len() && toks.kind[end + 1] == DOT && toks.kind[end + 2] == IDENT:
+            end += 2
+        let (from, to) = (usize(toks.start[end]), usize(toks.end[end]))
+        if kind == IDENT && starts_upper(text.slice(from, to)):
+            match links.symbol(module, text.slice(lo, to)):
+                .Some(id) => block.tokens.push((at[from], at[to], .Symbol(id)))
+                .None => pass
+        i = end + 1
+    block
+
+fn starts_upper(name: string) -> bool:
+    first := name.bytes().next().unwrap_or(0)
+    first >= 0x41 && first <= 0x5A
+
+## The data file of each page, and the search index: a file of symbols for
+## each module, and `index.json`, which lists those and the public
+## implementations.
+pub fn data_files(
+    shown: *mut Shown,
+    links: *mut Links,
+    examples: &Map[string, Example],
+) -> List[DocFile]:
+    let mut out: List[DocFile] = []
+    for page in &shown.pages:
+        out.push(page_file(page, links, examples))
+    # A built-in type has no `use` to resolve: these are their pages.
+    let mut builtins: Map[string, string] = {}
+    # A capital alone can be a real type, also one of another module.
+    let mut letters: Set[string] = Set.new()
+    for s in &shown.symbols:
+        name := s.id.rsplit(".").next().unwrap_or("")
+        if s.kind == "built-in type":
+            builtins[name.clone()] = s.id.clone()
+        types := ["struct", "enum", "trait", "type alias", "built-in type"]
+        if types.contains(&s.kind) && name.len() == 1 && starts_upper(name):
+            letters.insert(name)
+    let builtins: *Map[string, string] = box(builtins)
+    let mut shards: Map[string, Map[string, Json]] = {}
+    for s in &shown.symbols:
+        shards.get_or_insert(s.shard.clone(), {})[s.id.clone()] = symbol(s, links, builtins)
+    let mut modules: List[string] = shards.keys().cloned().collect()
+    modules.sort()
+    let mut singles: List[string] = letters.into_iter().collect()
+    singles.sort()
+    index := Json.Object(
+        {
+            "v": .Number(1),
+            "shards": .Array([for m in &modules => Json.Text(m.clone())]),
+            "impls": .Array(implementors(links, builtins)),
+            "letters": .Array([for l in &singles => Json.Text(l.clone())]),
+        },
+    )
+    out.push(DocFile { path: "data/search/index.json", text: index.text() })
+    for m in &modules:
+        symbols := Json.Object(shards.remove(m).unwrap_or({}))
+        out.push(DocFile { path: "data/search/$m.json", text: symbols.text() })
+    out
+
+# A symbol as its search file holds it (`Sym` in `ui/src/data.ts`): kind,
+# qualified name, declaration and its colors, summary, address, and for a
+# callable whether it suspends, its inputs and its result, `Self` written
+# as the owner.
+fn symbol(s: &Symbol, links: *mut Links, builtins: *Map[string, string]) -> Json:
+    let mut out: Map[string, Json] = {}
+    out["k"] = .Text(s.kind.clone())
+    out["q"] = .Text(s.qualified.clone())
+    out["u"] = .Text(s.url.clone())
+    match &s.decl:
+        .Some((decl, generics)) =>
+            block := signature_block(decl.clone(), s.source.clone(), generics, links)
+            out["d"] = .Text(decl.clone())
+            out["h"] = .Array(colors(decl.clone(), &block))
+            match callable(decl.clone()):
+                .Some((suspends, inputs, result)) =>
+                    let owner: string? = .None
+                    match &s.owner:
+                        .Some(ty) =>
+                            args := match ty.split_once("["):
+                                .Some((_, args)) => "[$args"
+                                .None => ""
+                            head := s.qualified.split(".").next().unwrap_or(ty.clone())
+                            owner = .Some("${s.shard}.$head$args")
+                        .None => pass
+                    names := TypeNames {
+                        links,
+                        builtins,
+                        module: s.source.clone(),
+                        vars: [for b in &block.bindings => b.name.clone()].into_iter().collect(),
+                        owner,
+                    }
+                    let mut params: Map[string, Json] = {}
+                    for b in &block.bindings:
+                        if b.decl.is_some() && !b.is_lifetime():
+                            params[b.name.clone()] = Json.of(
+                                b.bound.clone().map(fn(t): names.shown(t))
+                            )
+                    if !params.is_empty():
+                        out["g"] = .Object(params)
+                    if suspends:
+                        out["x"] = .Number(1)
+                    out["i"] = .Array([for i in inputs => Json.Text(names.shown(i))])
+                    out["r"] = .Text(names.shown(result))
+                .None => pass
+        .None => pass
+    if s.summary != "":
+        out["s"] = .Text(line(links, s.summary.clone(), s.source.clone()))
+    match &s.owner:
+        .Some(owner) => out["o"] = .Text(owner.clone())
+        .None => pass
+    match &s.block:
+        .Some(head) => out["b"] = .Text(head.clone())
+        .None => pass
+    for (key, message) in marks_json(&s.marks, s.source.clone(), links):
+        out[key] = message
+    .Object(out)
+
+# A text of `module` as one line of HTML that is inside a link.
+fn line(links: *mut Links, text: string, module: string) -> string:
+    inline(links.resolve(text, &Site { module, dir: "", here: .None, ext: "html" }), false)
+
+# A symbol's lifecycle marks (`cli.doc.lifecycle`), each with its message,
+# empty for none.
+fn marks_json(marks: &List[Lifecycle], module: string, links: *mut Links) -> Map[string, Json]:
+    let mut out: Map[string, Json] = {}
+    for m in marks:
+        key := if m.kind == MarkKind.Deprecated: "dep" else: "exp"
+        out[key] = .Text(line(links, m.message.clone().unwrap_or(""), module))
+    out
+
+# The public implementations, as the trait pages list them: the trait's
+# id, the head as written, the type's id or null, and 1 when derived. An
+# implementation of a trait with arguments has them last.
+fn implementors(links: *mut Links, builtins: *Map[string, string]) -> List[Json]:
+    let mut out: List[Json] = []
+    let mut traits: List[(string, string)] = links.implementations.implementors.keys()
+        .cloned()
+        .collect()
+    traits.sort()
+    for tr in traits:
+        id := links.symbol(tr._0, tr._1).unwrap_or("${tr._0}.${tr._1}")
+        for ((module, ty), h) in links.implementations.implementors[&tr].clone():
+            head := match links.implementations.written(&h):
+                .Some(w) => w.head.text.clone()
+                .None => h.head()
+            let mut row: List[Json] = [
+                .Text(id.clone()),
+                .Text(head.clone()),
+                Json.of(links.symbol(module, ty)),
+            ]
+            if h.derived:
+                row.push(.Number(1))
+            if h.args != "":
+                if !h.derived:
+                    row.push(.Null)
+                names := TypeNames {
+                    links,
+                    builtins,
+                    module: h.module.clone(),
+                    vars: parameters(head).into_iter().collect(),
+                }
+                row.push(.Text(names.shown(h.args.clone())))
+            out.push(.Array(row))
+    out
+
+# What the paths of a type mean in one declaration.
+struct TypeNames:
+    links: *mut Links
+    builtins: *Map[string, string]
+    module: string
+    # The parameters in scope, which stay as written.
+    vars: Set[string]
+    # What `Self` is.
+    owner: string? = .None
+
+impl TypeNames:
+    # A path's symbol, none for a parameter and for a name with no page.
+    fn symbol(&self, path: string) -> string?:
+        if path == "Self" && self.owner.is_some():
+            return self.owner.clone()
+        if self.vars.contains(&path):
+            return .None
+        match self.builtins.get(&path):
+            .Some(id) => .Some(id.clone())
+            .None => self.links.symbol(self.module.clone(), path)
+
+    # A type with each path in it replaced by its symbol. The rest stays as
+    # written. Cost: one look at each token.
+    fn shown(&self, text: string) -> string:
+        toks := lex(text.to_utf8()).tokens
+        let mut out = ""
+        let from: usize = 0
+        let i: usize = 0
+        while i < toks.len():
+            if toks.kind[i] == IDENT || toks.kind[i] == KW_SELF_TYPE:
+                lo := usize(toks.start[i])
+                while i + 2 < toks.len() && toks.kind[i + 1] == DOT && toks.kind[i + 2] == IDENT:
+                    i += 2
+                hi := usize(toks.end[i])
+                match self.symbol(text.slice(lo, hi)):
+                    .Some(id) =>
+                        out += text.slice(from, lo)
+                        out += id
+                        from = hi
+                    .None => pass
+            i += 1
+        out + text.slice(from, text.len())
+
+# What a function's declaration says for a search: whether it suspends, by
+# the `!` after its name, its input types with `self` as `Self`, and its
+# result.
+fn callable(signature: string) -> (bool, List[string], string)?:
+    if !signature.contains("("):
+        return .None
+    r := read(signature)
+    decl := r.src.children_of(0, FN_DECL).first()?
+    params := r.src.child(decl, PARAMETER_LIST)?
+    let mut inputs: List[string] = []
+    for p in r.src.children_of(params, PARAMETER):
+        inputs.push(
+            match r.src.type_child(p):
+                .Some(ty) => r.src.node_text(ty)
+                # A receiver: `self`, `&self`, `&'a mut self`.
+                .None => "${r.src.node_text(p).trim_end_matches("self")}Self"
+        )
+    let mut result = "void"
+    for ty in r.src.type_children(decl):
+        if r.src.kind(ty) != REQUIREMENT_ROW:
+            result = r.src.node_text(ty)
+    .Some((r.src.direct_token(decl, BANG).is_some(), inputs, result))
+
+# A declaration's colored runs, `[from, to, class]` in units, with the
+# pages' `tok` classes: the highlighter's, each parameter the block binds,
+# and the `!` of a function that suspends.
+fn colors(text: string, block: &Block) -> List[Json]:
+    at := units(text)
+    # By where each starts: a later one takes the place of an earlier.
+    let mut runs: Map[u32, (u32, string)] = {}
+    let start: usize = 0
+    for l in text.split("\n"):
+        for s in spans(l, &mut []):
+            class := match s.class:
+                .Literal if l.slice(s.lo, s.hi) == "self" => "self"
+                .Keyword => "kw"
+                .Literal => "kw"
+                .Type => "ty"
+                .Function => "call"
+                .Number => "num"
+                .Str => "str"
+                .Interpolation => "str"
+                .Comment => "comment"
+            runs[at[start + s.lo]] = (at[start + s.hi], class)
+        start += l.len() + 1
+    for (lo, hi, means) in &block.tokens:
+        match means:
+            .Binding(index) =>
+                class := if block.bindings[index].is_lifetime(): "life" else: "generic"
+                runs[lo] = (hi, class)
+            .Symbol(_) => pass
+    toks := lex(text.to_utf8()).tokens
+    for i in 2..toks.len():
+        if toks.kind[i] == BANG && toks.kind[i - 1] == IDENT && toks.kind[i - 2] == KW_FN:
+            lo := at[usize(toks.start[i])]
+            runs[lo] = (lo + 1, "async")
+    let mut starts: List[u32] = runs.keys().copied().collect()
+    starts.sort()
+    [for lo in starts => Json.Array(
+        [.Number(lo), .Number(runs[&lo]._0), .Text(runs[&lo]._1.clone())],
+    )]
+
+# The key of a code block: FNV-1a over its text's UTF-16 units, as 8 hex
+# digits (`blockKey` in `ui/src/data.ts`).
+fn block_key(text: string) -> string:
+    let hash: u32 = 0x811C9DC5
+    for unit in text.encode_utf16():
+        hash = (hash ^ u32(unit)).wrapping_mul(0x01000193)
+    "${hash:08x}"
+
+fn page_file(page: &Page, links: *mut Links, examples: &Map[string, Example]) -> DocFile:
+    let mut code: Map[string, Json] = {}
+    for (text, module, generics) in &page.blocks:
+        key := block_key(text.clone())
+        if code.contains_key(&key):
+            continue
+        around := page.outer.get(&text).unwrap_or(generics)
+        block := signature_block(text.clone(), module.clone(), around, links)
+        if !block.tokens.is_empty():
+            code[key] = block.json()
+    let mut inputs: List[Json] = []
+    none := Example {}
+    for example in &page.examples:
+        known := examples.get(example).unwrap_or(&none)
+        let (source, block) = example_block(example.clone(), &known.facts, links)
+        key := block_key(source.clone())
+        if !block.tokens.is_empty() && !code.contains_key(&key):
+            code[key] = block.json()
+        let mut entry: Map[string, Json] = { "source": .Text(source.clone()) }
+        match &known.repl:
+            .Some((input, needs)) =>
+                entry["repl"] = .Object(
+                    {
+                        "capabilities": .Array([for n in needs => Json.Text(n.clone())]),
+                        "input": .Array(
+                            example_input(
+                                input.strip_suffix("\n").unwrap_or(input.clone()),
+                                source,
+                            ),
+                        ),
+                    },
+                )
+            .None => pass
+        inputs.push(.Object(entry))
+    let mut out: Map[string, Json] = { "v": .Number(1), "page": .Text(page.id.clone()) }
+    match &page.self_ty:
+        .Some(ty) => out["self"] = .Text(ty.clone())
+        .None => pass
+    if !page.marks.is_empty():
+        let mut marks: Map[string, Json] = {}
+        for (id, module, found) in &page.marks:
+            marks[id.clone()] = .Object(marks_json(found, module.clone(), links))
+        out["marks"] = .Object(marks)
+    out["code"] = .Object(code)
+    if !inputs.is_empty():
+        out["examples"] = .Array(inputs)
+    DocFile { path: "data/${page.stem}.json", text: Json.Object(out).text() }
+
+# The text that runs an example, as segments over the lines the page
+# shows, so the page holds its code once: a string is lines of its own, and
+# `[from, to, pad]` is the shown lines `from..to`, each that is not empty
+# after `pad` spaces. The page joins the segments with line ends
+# (`ui/src/examples.ts`). Cost: one look at each line of both.
+fn example_input(input: string, source: string) -> List[Json]:
+    let shown: List[string] = source.split("\n").collect()
+    # Each shown text without its leading spaces: the lines that have it
+    # and are less indented than all before them, and their spaces.
+    let mut index: Map[string, List[(usize, usize)]] = {}
+    for (i, l) in shown.iter().enumerate():
+        text := l.trim_start_matches(" ")
+        spaces := l.len() - text.len()
+        rows := index.get_or_insert(text, [])
+        if rows.is_empty() || rows[rows.len() - 1]._1 > spaces:
+            rows.push((i, spaces))
+    let mut out: List[Json] = []
+    let mut own: List[string] = []
+    let run: (usize, usize, usize)? = .None
+    for l in input.split("\n"):
+        match run:
+            .Some((from, to, pad)) =>
+                same := if to >= shown.len():
+                    false
+                else if shown[to] == "":
+                    l == ""
+                else:
+                    l == " ".repeat(pad) + shown[to]
+                if same:
+                    run = .Some((from, to + 1, pad))
+                    continue
+                out.push(run_json(from, to, pad))
+                run = .None
+            .None => pass
+        text := l.trim_start_matches(" ")
+        spaces := l.len() - text.len()
+        let first: (usize, usize)? = .None
+        if l.trim() != "":
+            for row in index.get(&text).unwrap_or(&[]):
+                if row._1 <= spaces:
+                    first = .Some((row._0, spaces - row._1))
+                    break
+        match first:
+            .Some((i, pad)) =>
+                if !own.is_empty():
+                    out.push(.Text(own.join("\n")))
+                    own = []
+                run = .Some((i, i + 1, pad))
+            .None => own.push(l)
+    match run:
+        .Some((from, to, pad)) => out.push(run_json(from, to, pad))
+        .None => pass
+    if !own.is_empty():
+        out.push(.Text(own.join("\n")))
+    out
+
+fn run_json(from: usize, to: usize, pad: usize) -> Json:
+    .Array([.Number(u32(from)), .Number(u32(to)), .Number(u32(pad))])
+
+# An example's code without its hidden-line markers, which is the text the
+# page shows, and what its names mean. Cost: one pass over the text and one
+# over the facts.
+fn example_block(code: string, facts: &List[(Spot, Fact)], links: *mut Links) -> (string, Block):
+    lines := example_lines(code)
+    text := [for l in &lines => l._1.clone()].join("\n")
+    at := units(text)
+    # Where each line starts, its length, and the marker it lost.
+    let mut starts: List[(usize, usize, usize)] = []
+    let start: usize = 0
+    for (i, raw) in code.split("\n").enumerate():
+        l := &lines[i]
+        starts.push((start, l._1.len(), raw.len() - l._1.len()))
+        start += l._1.len() + 1
+    place := fn(s: Spot) -> (usize, usize)?:
+        if s.line >= starts.len():
+            return .None
+        let (from, len, marker) = starts[s.line]
+        if s.lo < marker || s.lo >= s.hi || s.hi - marker > len:
+            return .None
+        .Some((from + s.lo - marker, from + s.hi - marker))
+    let mut block = Block {}
+    let mut locals: Map[Spot, usize] = {}
+    for (spot, fact) in facts:
+        let .Some((lo, hi)) = place(spot) else:
+            continue
+        match fact:
+            .Item(module, path) =>
+                match links.symbol(module.clone(), path.clone()):
+                    .Some(id) => block.tokens.push((at[lo], at[hi], .Symbol(id)))
+                    .None => pass
+            .Local(binding, ty, borrows) =>
+                index := match get_of(&locals, &binding):
+                    .Some(index) => index
+                    .None =>
+                        locals[binding.clone()] = block.bindings.len()
+                        block.bindings.push(Binding { name: text.slice(lo, hi), local: true })
+                        block.bindings.len() - 1
+                b := &mut block.bindings[index]
+                if spot == binding:
+                    b.decl = .Some((at[lo], at[hi]))
+                    b.borrows = match borrows:
+                        .Some(from) =>
+                            place(from).map(fn(p): (at[p._0], at[p._1]))
+                        .None => .None
+                if b.ty.is_none():
+                    b.ty = ty.clone()
+                block.tokens.push((at[lo], at[hi], .Binding(index)))
+    (text, block)
+
+tests:
+    it("keys a block by its UTF-16 units"):
+        # `blockKey("")` and `blockKey("a")` in ui/src/data.ts.
+        assert_equal(block_key(""), "811c9dc5")
+        assert_equal(block_key("a"), "e40c292c")
+        assert_equal(units("aé😀b"), [0, 1, 2, 2, 4, 4, 4, 4, 5])
+
+    it("reuses the shown lines that an example's input moves and pads"):
+        source := "x := min(1, 2)\n\ny := total()\nfn total() -> i32:\n    1"
+        input := "use std.cmp.min\nfn total() -> i32:\n    1\nfn example!():\n    x := min(1, 2)\n\n    y := total()\nexample!()"
+        assert_equal(
+            Json.Array(example_input(input, source)).text(),
+            "[\"use std.cmp.min\",[3,5,0],\"fn example!():\",[0,3,4],\"example!()\"]",
+        )
+
+    it("reads a callable's inputs and its result"):
+        let (suspends, inputs, result) = callable(
+            "pub fn get!['a](&'a self, index: i32) -> (&'a T)? $ Clock",
+        )
+            .unwrap()
+        assert(suspends)
+        assert_equal(inputs, ["&'a Self", "i32"])
+        assert_equal(result, "(&'a T)?")
+
+    it("reads the declared parameters with their bounds"):
+        assert_equal(
+            [for g in declared_generics("pub fn sort['a, T < Ord & Copy](x: &'a T)") => (
+                g._0,
+                g._1,
+            )],
+            [("'a", .None), ("T", .Some("Ord & Copy"))],
+        )

@@ -70,7 +70,7 @@ function assetVersion(name: string, base = "../assets/"): string {
   return createHash("sha256").update(bytes).digest("hex").slice(0, 10);
 }
 
-const DOC_ASSETS = "../../crates/hd_doc/src/assets/";
+const DOC_ASSETS = "../../crates/hd_command/doc-ui/static/";
 const THEME_VERSION = assetVersion("theme.css", DOC_ASSETS);
 const OUTLINE_VERSION = assetVersion("doc.js", DOC_ASSETS);
 const REPL_STYLE_VERSION = assetVersion("repl.css");

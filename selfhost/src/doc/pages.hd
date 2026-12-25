@@ -1,0 +1,538 @@
+## An item's HTML page (`cli.doc.item-page`): its declaration, its text,
+## and its members by group, each with an anchor.
+use std.collections.Set
+use pkg.doc.html.{escape, highlight}
+use pkg.doc.items.{ImplHead, Item, Lifecycle, Section, Signature, TraitMember, fact_note}
+use pkg.doc.prose.inline
+use pkg.doc.shell.{heading, labels, link, outline}
+use pkg.doc.signature.{View, generics, render, width}
+use pkg.doc.text.{summary, with_examples}
+
+## One item's page before its shell.
+pub struct ItemPage:
+    pub name: string
+    pub kind: string
+    pub html: string
+    pub outline: string
+    ## The labels of its lifecycle marks, beside its title.
+    pub marks: string
+
+# The groups of members of a page: their rows, the links to them above, and
+# their entries in the outline.
+struct Members:
+    groups: string = ""
+    jumps: string = ""
+    rail: string = ""
+
+# One paragraph for each lifecycle mark with a message
+# (`cli.doc.lifecycle`).
+pub fn notices(marks: &List[Lifecycle], module: string, view: *View) -> string:
+    let mut out = ""
+    for m in marks:
+        match &m.message:
+            .Some(message) =>
+                shown := inline(view.resolve(message.clone(), module))
+                out += "<p class=\"notice ${m.label()}\"><b>${m.title()}:</b> $shown</p>"
+            .None => pass
+    out
+
+# The end of the opening paragraph of a text's HTML, which has its summary;
+# 0 when it opens with something else.
+fn opening(docs: string) -> usize:
+    if !docs.starts_with("<p>"):
+        return 0
+    match docs.find("</p>"):
+        .Some(at) => at + 4
+        .None => 0
+
+## `docs` with `notices` after its summary.
+pub fn under_summary(docs: string, notices: string) -> string:
+    at := opening(docs)
+    docs.slice(0, at) + notices + docs.slice(at, docs.len())
+
+# The keys of a function's requirement row (`fn f() -> T $ A, B[X = Y]`),
+# without their bindings and without the function's own row parameters.
+# Cost: one pass over the signature.
+fn requirement_keys(sig: &Signature) -> List[string]:
+    text := sig.text
+    bytes := text.to_utf8()
+    let depth: usize = 0
+    let row: usize? = .None
+    for (i, b) in bytes.iter().enumerate():
+        if *b == 0x28 || *b == 0x5B:
+            depth += 1
+        else if *b == 0x29 || *b == 0x5D:
+            depth -= if depth > 0: 1 else: 0
+        else if *b == 0x24 && depth == 0 && i > 0 && bytes[i - 1] == 0x20:
+            row = .Some(i + 1)
+    let mut keys: List[string] = []
+    let .Some(from) = row else:
+        return keys
+    let start = from
+    depth = 0
+    for i in from..bytes.len() + 1:
+        b := if i < bytes.len(): bytes[i] else: 0x2C
+        if b == 0x28 || b == 0x5B:
+            depth += 1
+        else if (b == 0x29 || b == 0x5D) && depth > 0:
+            depth -= 1
+        else if b == 0x2C && (depth == 0 || i == bytes.len()):
+            key := text.slice(start, i).split("[").next().unwrap_or("")
+            name := key.split_whitespace().next().unwrap_or("")
+            if name != "" && !sig.generic_names.contains(&name):
+                keys.push(name)
+            start = i + 1
+    keys
+
+# A function's documentation with a section of its requirements before its
+# first section: each key of its row, linked, with the trait's summary
+# (owner, 2026-12-20).
+fn with_requirements(doc: string, sig: &Signature, module: string, view: *View) -> string:
+    let mut section = ""
+    for key in requirement_keys(sig):
+        # A key that names no declaration is a parameter of the function or
+        # of its trait, which nobody provides.
+        let .Some(id) = view.links.symbol(module, key) else:
+            continue
+        let mut about = ""
+        match id.rsplit_once("."):
+            .Some((home, name)) =>
+                match view.links.ex.summary_of(home, name):
+                    .Some((_, text)) if text != "" => about = ": $text"
+                    _ => pass
+            .None => pass
+        section += "- [`$key`]$about\n"
+    if section == "":
+        return doc
+    at := match doc.find("\n# "):
+        .Some(i) => i + 1
+        .None => doc.len()
+    before := doc.slice(0, at).trim_end()
+    after := doc.slice(at, doc.len())
+    (
+        before
+        + (if before == "": "" else: "\n\n")
+        + "# Requirements\n\n$section"
+        + (if after == "": "" else: "\n")
+        + after
+    )
+
+# The annotation lines of a section above its declaration, each a code
+# element of its own.
+fn annotations(s: &Section, module: string, view: *View, indent: string) -> string:
+    let mut out = ""
+    for note in &s.annotations:
+        out += "$indent<code class=\"annot\">${render(note, module, view)}</code>\n"
+    out
+
+fn last_name(anchor: string) -> string:
+    anchor.rsplit(".").next().unwrap_or(anchor)
+
+# A member's row. In a trait's implementation `contract` is the address of
+# the trait's method, whose text the row only sums up.
+fn member(
+    s: &Section,
+    id: string,
+    module: string,
+    view: *View,
+    outer: &Set[string],
+    contract: string? = .None,
+    provided: bool = false,
+) -> string:
+    text := if contract.is_some():
+        summary(s.doc.clone())
+    else if s.method:
+        with_requirements(with_examples(s.doc.clone()), &s.signature, module, view)
+    else:
+        with_examples(s.doc.clone())
+    signature := render(&s.signature, module, view, .None, outer.clone())
+    let mut docs = view.prose(text, module, 3, "$id.")
+    match &contract:
+        .Some(url) => docs += "<a class=\"read-more\" href=\"${escape(url.clone())}\">Read more</a>"
+        .None => pass
+    let mut notes = annotations(s, module, view, "")
+    if notes != "":
+        notes = "<pre class=\"annots\">${notes.trim_end()}</pre>"
+    let mut tag = labels(&s.marks)
+    if provided:
+        tag += "<small class=\"tag\">provided</small>"
+    row(
+        id,
+        last_name(s.anchor.clone()),
+        notes,
+        signature,
+        tag,
+        width(s.signature.text.clone()),
+        under_summary(docs, notices(&s.marks, module, view)),
+        view,
+    )
+
+fn row(
+    id: string,
+    name: string,
+    annotations: string,
+    signature: string,
+    tag: string,
+    width: string,
+    docs: string,
+    view: *View,
+) -> string:
+    view.templates.view(
+        "member",
+        [
+            ("id", escape(id)),
+            ("name", escape(name)),
+            ("annotations", annotations),
+            ("signature", signature),
+            ("tag", tag),
+            ("width", width),
+            ("docs", docs),
+        ],
+    )
+
+# An `impl` block with its rows. `docs` is its text, not yet nested.
+fn block(
+    id: string,
+    head: string,
+    docs: string,
+    derived: bool,
+    rows: string,
+    view: *View,
+) -> string:
+    view.templates.view(
+        "block",
+        [
+            ("id", id),
+            ("head", head),
+            ("docs", if docs == "": "" else: "<div class=\"implDocs\">$docs</div>"),
+            ("tag", if derived: " <small class=\"tag\">derived</small>" else: ""),
+            ("rows", rows),
+        ]
+    )
+
+# A text's bytes as an anchor, each text its own: letters and digits stand
+# as they are, and any other byte is `-` and two hex digits.
+fn identity(text: string) -> string:
+    let mut out = ""
+    for (i, b) in text.bytes().enumerate():
+        letter := (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+        if letter || (b >= 0x30 && b <= 0x39):
+            out += text.slice(i, i + 1)
+        else:
+            out += "-${b:02x}"
+    out
+
+impl Members:
+    fn group(
+        &mut self,
+        id: string,
+        title: string,
+        count: usize,
+        rows: string,
+        rail: string,
+        view: *View,
+    ) -> void:
+        if rows == "":
+            return
+        t := &*view.templates
+        self.jumps += "<a href=\"#$id\">$title <small>$count</small> ↓</a>"
+        self.groups += t.view(
+            "group",
+            [("id", id), ("heading", heading(id, title, count, t)), ("rows", rows)],
+        )
+        self.rail += if rail == "": "<a class=\"cap\" href=\"#$id\">$title</a>" else: rail
+
+    # The methods of the type's own blocks, block by block.
+    fn inherent(&mut self, it: &Item, view: *View) -> void:
+        module := view.module
+        let mut rows = ""
+        let mut rail = ""
+        let count: usize = 0
+        let mut seen: Set[string] = Set.new()
+        let k: usize = 0
+        while k < it.members.len():
+            index := it.members[k].block
+            first := k
+            while k < it.members.len() && it.members[k].block == index:
+                k += 1
+            let .Some(b) = index else:
+                continue
+            head := &it.blocks[b]
+            # The first method names the block, whatever else has the same
+            # head and wherever the block stands.
+            id := "impl-${it.members[first].anchor}-${identity(head.text.clone())}"
+            outer := generics(head)
+            let mut links = ""
+            let mut body = ""
+            for s in it.members.slice(first, k):
+                anchor := if seen.insert(s.anchor.clone()):
+                    s.anchor.clone()
+                else:
+                    "${s.anchor}.${identity(head.text.clone())}"
+                body += member(&s, anchor, module, view, &outer)
+                links += link("#$anchor", last_name(s.anchor.clone()))
+            # A built-in type's text is its first block's.
+            docs := if head.doc == it.section.doc:
+                ""
+            else:
+                view.prose(head.doc.clone(), module, 2, "$id.")
+            let mut label = head.text.clone()
+            for l in head.doc.lines():
+                match l.strip_prefix("# "):
+                    .Some(title) =>
+                        label = title
+                        break
+                    .None => pass
+            rail += outline(link("#$id", label), k - first, links, count == 0, &*view.templates)
+            rows += block(id, render(head, module, view), docs, false, body, view)
+            count += k - first
+        if count > 0:
+            rail = "<a class=\"cap\" href=\"#inherent\">Inherent methods</a>$rail"
+        self.group("inherent", "Inherent methods", count, rows, rail, view)
+
+    # The implementations of traits, each with the methods that the trait
+    # documents.
+    fn traits(
+        &mut self,
+        heads: &List[(ImplHead, List[Section])],
+        owner: string,
+        view: *View,
+    ) -> void:
+        let mut rows = ""
+        let mut rail = ""
+        let count: usize = 0
+        for (h, methods) in heads:
+            source := view.links.implementations.written(&h)
+            address := view.href(view.module.clone(), h.trait_path.clone())
+            label := "${h.trait_name}${h.args}"
+            id := "$owner.impl-${h.trait_module}-${identity("$label for ${h.self_ty}")}"
+            let mut outer: Set[string] = Set.new()
+            let mut body = ""
+            let mut links = ""
+            let shown: usize = 0
+            let mut head = ""
+            let mut docs = ""
+            match source:
+                .Some(w) =>
+                    outer = generics(&w.head)
+                    # An associated type is a member like a method: a row with
+                    # its anchor, listed in the outline (owner, 2026-12-20).
+                    for binding in &w.bindings:
+                        words := binding.text.trim_start().trim_start_matches("type ")
+                        name := words.split_whitespace().next().unwrap_or("").trim_end_matches(":")
+                        signature := render(binding, w.module.clone(), view, .None, outer.clone())
+                        body += row(
+                            "$id.$name",
+                            name,
+                            "",
+                            signature,
+                            "",
+                            width(binding.text.clone()),
+                            "",
+                            view,
+                        )
+                        links += link("#$id.$name", name)
+                        shown += 1
+                    head = render(&w.head, w.module.clone(), view)
+                    if w.head.doc != "":
+                        docs = view.prose(w.head.doc.clone(), w.module.clone(), 2, "$id.")
+                .None =>
+                    view.shown.block(h.head(), view.module.clone(), [])
+                    name := match &address:
+                        .Some(url) => link(url.clone(), h.trait_name.clone())
+                        .None => highlight(h.trait_name.clone())
+                    head = (
+                        highlight("impl ")
+                        + name
+                        + highlight(h.args.clone())
+                        + highlight(" for ")
+                        + link("#$owner", h.self_ty.clone())
+                    )
+            for m in methods:
+                name := last_name(m.anchor.clone())
+                url := view.href(view.module.clone(), "${h.trait_path}.$name").or(address.clone())
+                provided := match source:
+                    .Some(w) => m.signature.provided && !w.methods.contains(&name)
+                    .None => false
+                body += member(m, "$id.$name", h.trait_module.clone(), view, &outer, url, provided)
+                links += link("#$id.$name", name)
+            shown += methods.len()
+            rail += outline(link("#$id", label), shown, links, false, &*view.templates)
+            rows += block(id, head, docs, h.derived, body, view)
+            count += shown
+        if rows != "":
+            rail = "<a class=\"cap\" href=\"#traits\">Trait methods</a>$rail"
+        self.group("traits", "Trait methods", count, rows, rail, view)
+
+    # The types of this package that implement the trait.
+    fn implementors(&mut self, name: string, view: *View) -> void:
+        let mut rows = ""
+        let count: usize = 0
+        let found: List[((string, string), ImplHead)] = []
+        match view.links.implementations.implementors.get(&(view.module.clone(), name)):
+            .Some(all) => found = all.clone()
+            .None => pass
+        for ((module, ty), h) in found:
+            let .Some(target) = view.links.local_item(module, ty, &view.site(module)) else:
+                continue
+            code := match view.links.implementations.written(&h):
+                .Some(w) => render(&w.head, w.module.clone(), view)
+                .None =>
+                    view.shown.block(h.head(), view.module.clone(), [])
+                    (
+                        highlight("impl ${h.trait_name}${h.args} for ")
+                        + link(target, h.self_ty.clone())
+                    )
+            rows += "<div class=\"implementor\"><code>$code</code></div>"
+            count += 1
+        if count > 0:
+            rows = "<p class=\"scope\">Public implementations in this package.</p>$rows"
+        self.group("implementors", "Implementors", count, rows, "", view)
+
+# A trait's declaration is one block: its head and associated types, then
+# the required and the provided methods under a comment each (owner,
+# 2026-12-20). Each signature is a code element of its own, which the
+# page's data file has the names of. A long trait folds its methods, with
+# no script.
+fn trait_methods(it: &Item, view: *View) -> string:
+    outer := generics(&it.section.signature)
+    let mut out = ""
+    let count: usize = 0
+    for (provided, title) in [(false, "Required methods"), (true, "Provided methods")]:
+        let mut lines = ""
+        for m in &it.members:
+            if !m.method || m.signature.provided != provided:
+                continue
+            code := render(&m.signature, view.module.clone(), view, .None, outer.clone())
+            lines += "\n${annotations(m, view.module.clone(), view, "    ")}    <code>$code</code>"
+            count += 1
+        if lines != "":
+            out += "\n\n    <span class=\"tok comment\"># $title</span>$lines"
+    if it.section.signature.members.len() <= 5:
+        return out
+    shown := out.trim_start_matches("\n")
+    "\n<details class=\"fold\"><summary><span class=\"show\">Show</span><span class=\"hide\">Hide</span> $count methods</summary>$shown</details>"
+
+## The page of `it`, an item of kind `kind`, with its trait
+## implementations. Cost: one visit to each member, to each method shown
+## of each trait, and to each type that implements the trait.
+pub fn item_page(
+    it: &Item,
+    kind: string,
+    heads: &List[(ImplHead, List[Section])],
+    view: *View,
+) -> ItemPage:
+    module := view.module
+    name := it.section.anchor
+    sig := &it.section.signature
+    outer := generics(sig)
+    t := &*view.templates
+    let mut text = with_examples(it.section.doc.clone())
+    if kind == "fn":
+        text = with_requirements(text, sig, module, view)
+    let (docs, titles) = view.outlined(text, module, 1)
+    let mut out = Members {}
+    # A field and a method may have one name: the method keeps the anchor.
+    let mut taken: Set[string] = Set.new()
+    for s in &it.members:
+        if s.method:
+            taken.insert(s.anchor.clone())
+    fields := match kind:
+        "struct" => "Fields"
+        "enum" => "Variants"
+        # A trait's associated type has no default
+        # (`grammar.trait.associated-type`).
+        _ => "Required associated types"
+    for (id, title, method, provided) in [
+        ("fields", fields, false, false),
+        ("required", "Required methods", true, false),
+        ("provided", "Provided methods", true, true),
+    ]:
+        let mut rows = ""
+        let mut links = ""
+        let count: usize = 0
+        for s in &it.members:
+            if s.block.is_some() || s.method != method || s.signature.provided != provided:
+                continue
+            anchor := if !method && taken.contains(&s.anchor):
+                "field-${s.anchor}"
+            else:
+                s.anchor.clone()
+            rows += member(s, anchor, module, view, &outer)
+            links += link("#$anchor", last_name(s.anchor.clone()))
+            count += 1
+        out.group(id, title, count, rows, outline(title, count, links, true, t), view)
+    # A fact type's `@annotate` line is a group of its own, so the
+    # declaration shows only the type (`cli.doc.annotations.fact`).
+    match &it.section.fact:
+        .Some(fact) =>
+            shown := row(
+                "annotate",
+                "annotate",
+                "",
+                render(fact, module, view),
+                "",
+                width(fact.text.clone()),
+                view.prose(fact_note(fact, sig), module, 0, "fact."),
+                view,
+            )
+            rail := outline("Fact type", 1, link("#annotate", "annotate"), true, t)
+            out.group("fact", "Fact type", 1, shown, rail, view)
+        .None => pass
+    out.inherent(it, view)
+    out.traits(heads, name.clone(), view)
+    if kind == "trait":
+        out.implementors(name.clone(), view)
+    # The declaration, but for a trait's methods.
+    let end = sig.text.len()
+    for (at, part) in &sig.members:
+        if part != TraitMember.Type:
+            end = at
+            break
+    head := annotations(&it.section, module, view, "")
+    let mut decl = "$head<code>${render(sig, module, view, .Some(end))}</code>"
+    if kind == "trait":
+        decl += trait_methods(it, view)
+    let mut members = ""
+    if out.groups != "":
+        members = t.view(
+            "methods",
+            [
+                ("name", escape(name.clone())),
+                ("ty", if kind == "trait": "Self" else: escape(name.clone())),
+                ("links", out.jumps),
+                ("groups", out.groups),
+            ]
+        )
+    at := opening(docs)
+    body := t.view(
+        "declaration",
+        [
+            ("width", if kind == "fn": " signature ${width(sig.text.clone())}" else: ""),
+            ("decl", decl),
+            ("docs", docs.slice(at, docs.len())),
+            ("members", members),
+        ]
+    )
+    rail := "<a class=\"totop\" href=\"#top\">↑ ${escape(name.clone())} overview</a>$titles${out.rail}"
+    alone := titles == "" && it.members.is_empty() && heads.is_empty()
+    ItemPage {
+        name: name.clone(),
+        kind,
+        html: docs.slice(0, at) + notices(&it.section.marks, module, view) + body,
+        outline: if alone: out.rail else: rail,
+        marks: labels(&it.section.marks),
+    }
+
+tests:
+    it("gives each text its own anchor"):
+        assert_equal(identity("impl[T] A-b"), "impl-5bT-5d-20A-2db")
+
+    it("reads the keys of a requirement row"):
+        keys := fn(text: string) -> List[string]:
+            requirement_keys(&Signature { text, generic_names: ["R"] })
+        assert_equal(
+            keys("fn f(a: fn() -> T $ X) -> T $ Clock, Log[A = (B, C)], R"),
+            ["Clock", "Log"],
+        )
+        assert_equal(keys("fn f(a: fn() -> T $ X) -> T"), [])

@@ -164,10 +164,10 @@ impl DiskSources {
             .expand(&self.root, path, text)
     }
 
-    pub(crate) fn documentation(&self, text: &str) -> String {
-        self.docs
-            .lock()
-            .map_or_else(|_| text.to_owned(), |docs| docs.documentation(text))
+    /// A file that a documentation text of this package includes, by its
+    /// path as written, after [`Self::doc_text`] read it.
+    pub(crate) fn included(&self, path: &str) -> Option<Arc<str>> {
+        self.docs.lock().ok()?.included(path)
     }
 
     pub(crate) fn with_doc_cache<R>(

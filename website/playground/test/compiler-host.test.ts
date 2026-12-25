@@ -46,8 +46,8 @@ test("a lent text's syntax is taken whole, and a stage that fails says why", (co
     return;
   }
   const memory = new WebAssembly.Memory({ initial: 64 });
-  const { syntax, take_answer: take } = compilerImports(() => memory).hd_web as {
-    syntax(module: number, moduleLength: number, source: number, length: number): number;
+  const { run_stage: syntax, take_answer: take } = compilerImports(() => memory).hd_web as {
+    run_stage(module: number, moduleLength: number, source: number, length: number): number;
     take_answer(output: number): void;
   };
   const module = readFileSync(stage);
@@ -76,11 +76,11 @@ test("a lent text's syntax is taken whole, and a stage that fails says why", (co
 
   // Not a stage: an empty module has no `hd.init` to call.
   const empty = compilerImports(() => memory).hd_web as {
-    syntax: typeof syntax;
+    run_stage: typeof syntax;
     take_answer: typeof take;
   };
   new Uint8Array(memory.buffer).set([0, 97, 115, 109, 1, 0, 0, 0], 0);
-  const failed = empty.syntax(0, 8, module.length, source.length);
+  const failed = empty.run_stage(0, 8, module.length, source.length);
   empty.take_answer(out);
   assert.equal(new Uint8Array(memory.buffer)[out], 1);
   assert.ok(failed > 1);

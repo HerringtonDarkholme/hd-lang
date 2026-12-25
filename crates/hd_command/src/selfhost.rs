@@ -162,6 +162,11 @@ fn start_packages() -> Result<Box<dyn Front>, String> {
         .tool(Program::Packages)
 }
 
+/// Starts the documentation's stage.
+pub(crate) fn start_doc() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Doc, hd_stages::DOC)
+}
+
 /// Where the `selfhost` package is.
 fn package_dir() -> PathBuf {
     std::env::var_os("HD_SELFHOST_PATH")

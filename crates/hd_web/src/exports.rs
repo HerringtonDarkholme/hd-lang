@@ -40,14 +40,15 @@ struct State {
 unsafe extern "C" {
     safe fn nfc_utf8(input: *const u8, input_len: usize, output: *mut u8, capacity: usize)
     -> usize;
-    safe fn syntax(module: *const u8, module_len: usize, source: *const u8, len: usize) -> usize;
+    safe fn run_stage(module: *const u8, module_len: usize, source: *const u8, len: usize)
+    -> usize;
     safe fn take_answer(output: *mut u8);
 }
 
 /// Has the page run the stage `module` on `source` (`stage.rs`). The page
 /// reads both and writes the answer into a buffer of the length it gave.
-fn run_stage(module: &[u8], source: &[u8]) -> Vec<u8> {
-    let len = syntax(module.as_ptr(), module.len(), source.as_ptr(), source.len());
+fn answer_of(module: &[u8], source: &[u8]) -> Vec<u8> {
+    let len = run_stage(module.as_ptr(), module.len(), source.as_ptr(), source.len());
     let mut answer = vec![0; len];
     take_answer(answer.as_mut_ptr());
     answer
@@ -68,7 +69,7 @@ impl Default for State {
     fn default() -> Self {
         hd_syntax::set_nfc_normalizer(normalize_nfc);
         // The state is made once, so no stage is installed before.
-        crate::stage::install(run_stage).unwrap_or_else(|why| panic!("{why}"));
+        crate::stage::install(answer_of).unwrap_or_else(|why| panic!("{why}"));
         Self {
             session: None,
             input: Vec::new(),

@@ -36,7 +36,6 @@ in each crate's `Cargo.toml`.
 | `hd_sched` | Serial, stepping, and threaded task executors; leaf crate | [Scheduler](hd_sched/DESIGN.md) |
 | `hd_driver` | The task graph of a run; assembles compiler outputs | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview) |
 | `hd_lint` | Read-only advice over checked source facts; normal compiler clients do not depend on it | [`hd lint`](../spec/cli/command-line.md) |
-| `hd_doc` | Documentation extraction and rendering | [`hd doc`](hd_command/DESIGN.md#77-hd-doc) |
 | `hd_lsp` | The language server's core: LSP requests to responses over a source overlay and the driver's analysis; no I/O | [hd_lsp design](hd_lsp/DESIGN.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |

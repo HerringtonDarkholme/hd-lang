@@ -159,6 +159,6 @@ crates, and the back half (`hd_mono`, `hd_opt`, `hd_wasm`) depends on
 4. **No `serde` in the compiler.** Blob and entry formats are
    hand-written over `hd_base::wire`. `hd_project`'s manifest types
    derive `serde` just for the package stage's messages;
-   `serde_json` is used only by tools and runtimes: `hd_command`, `hd_deps`, `hd_doc`, `hd_run`, `hd_run_wasmtime` and `hd_lsp`, whose protocol types are `ls-types`'s serde structs; no compiler crate depends on `hd_lsp`.
+   `serde_json` is used only by tools and runtimes: `hd_command`, `hd_deps`, `hd_run`, `hd_run_wasmtime` and `hd_lsp`, whose protocol types are `ls-types`'s serde structs; no compiler crate depends on `hd_lsp`.
 5. **The browser build compiles in CI:**
    `cargo build -p hd_syntax -p hd_web --target wasm32-unknown-unknown`.

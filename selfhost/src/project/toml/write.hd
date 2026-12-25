@@ -74,12 +74,13 @@ fn escaped(text: string, lines: bool) -> string:
         match b:
             8 => with = "\\b"
             9 => with = "\\t"
-            10 if !lines => with = "\\n"
+            10 =>
+                with = if lines: "" else: "\\n"
             12 => with = "\\f"
             13 => with = "\\r"
             34 if quotes > (if lines: 2 else: 0) => with = "\\\""
             92 => with = "\\\\"
-            _ if (b < 32 && b != 10) || b == 127 => with = "\\u${b:04X}"
+            _ if b < 32 || b == 127 => with = "\\u${b:04X}"
             _ => ()
         if with != "":
             out.push(text.slice(plain, i))

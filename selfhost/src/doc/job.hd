@@ -1,0 +1,174 @@
+## The jobs of the documentation's stage (`src/bin/doc_stage.hd`).
+## `crates/hd_command/src/doc_stage.rs` is the other side.
+use pkg.doc.data.{Example, Fact, Spot}
+use pkg.doc.directory.{browse, module_summary}
+use pkg.doc.entry.answer_entry
+use pkg.doc.exports.{Module, Named, Package}
+use pkg.doc.fields.{Answer, Fields}
+use pkg.doc.html.Templates
+use pkg.doc.impls.read_units
+use pkg.doc.lookup.Found
+use pkg.doc.shell.Bar
+use pkg.doc.site.render
+use pkg.doc.text.expand_includes
+
+## Asks the compiler for a file: `include PATH` of the package, `std PATH`
+## of std, or `page STEM`, a Markdown page of std. None when there is none.
+pub type Ask = fn(string) -> string?
+
+fn modules(f: &mut Fields) -> List[Module]:
+    [for (path, text) in f.pairs() => Module { path, text }]
+
+fn named(f: &mut Fields) -> (string, Named):
+    name := f.text()
+    module := f.text()
+    (
+        name,
+        match f.maybe():
+            .Some(item) => Named.Item(module, item)
+            .None => Named.Module(module)
+    )
+
+fn spot(f: &mut Fields) -> Spot:
+    line := f.number()
+    lo := f.number()
+    Spot { line, lo, hi: f.number() }
+
+fn fact(f: &mut Fields) -> (Spot, Fact):
+    at := spot(f)
+    if f.flag():
+        module := f.text()
+        return (at, Fact.Item(module, f.text()))
+    binding := spot(f)
+    ty := f.maybe()
+    (at, Fact.Local(binding, ty, f.list(fn(f): spot(f)).pop()))
+
+fn example(f: &mut Fields) -> (string, Example):
+    code := f.text()
+    facts := f.list(fn(f): fact(f))
+    repl := f.list(fn(f):
+        input := f.text()
+        (input, f.texts())
+    )
+        .pop()
+    (code, Example { facts, repl })
+
+# What the command documents. The interfaces say what a text does not,
+# so only a page needs them.
+fn package(f: &mut Fields, ask: Ask, pages: bool) -> Package:
+    let mut p = Package {
+        name: f.text(),
+        root: f.text(),
+        private: f.flag(),
+        modules: modules(f),
+        doc_pages: f.texts(),
+        deps: f.pairs(),
+        std: modules(f),
+        include: fn(path): ask("include $path"),
+        std_include: fn(path): ask("std $path")
+    }
+    p.scopes = f.list(fn(f):
+        module := f.text()
+        (module, f.list(fn(f): named(f)))
+    )
+    units := f.list(fn(f):
+        unit := f.text()
+        (unit, f.field())
+    )
+    if pages:
+        let (impls, outside) = read_units(p.root.clone(), &units)
+        p.impls = impls
+        p.outside = outside
+    p
+
+## The answer to `job`, whose first field says what it asks.
+pub fn answer(job: List[u8], ask: Ask) -> List[u8]:
+    let mut f = Fields.new(job)
+    let mut out = Answer {}
+    match f.text():
+        "pages" => pages(&mut f, ask, &mut out)
+        "name" => name(&mut f, ask, &mut out)
+        "summary" =>
+            summary := module_summary(f.text(), fn(doc):
+                expand_includes(doc, fn(path): ask("include $path"))
+            )
+            out.text(summary)
+        other =>
+            if !answer_entry(other, &mut f, &mut out):
+                panic("the job asks for `$other`")
+    out.bytes
+
+# Every output file, each re-export without one full entry, and each link
+# that leads to nothing.
+fn pages(f: &mut Fields, ask: Ask, out: &mut Answer) -> void:
+    p := box(package(f, ask, true))
+    bar := Bar { site_nav: f.maybe(), version: f.maybe(), repository: f.maybe(), links: f.pairs() }
+    templates := Templates { sources: f.pairs().into_iter().collect() }
+    let examples: Map[string, Example] = f.list(fn(f): example(f)).into_iter().collect()
+    made := render(p, box(bar), box(templates), &examples)
+    out.text("${made.files.len()}")
+    for file in &made.files:
+        out.text(file.path.clone())
+        out.text(file.text.clone())
+    out.texts(&made.export_errors)
+    out.text("${made.broken.len()}")
+    for b in &made.broken:
+        out.text(b.module.clone())
+        out.text(b.name.clone())
+        out.text(if b.private: "1" else: "0")
+
+# What `hd doc NAME` prints: whether it found NAME, and then its text, or
+# the names to suggest.
+fn name(f: &mut Fields, ask: Ask, out: &mut Answer) -> void:
+    name := f.text()
+    all := f.flag()
+    p := package(f, ask, all)
+    match browse(&p, name, all, fn(stem): ask("page $stem")):
+        .Text(text) =>
+            out.text("1")
+            out.texts(&[text])
+        .Missing(names) =>
+            out.text("0")
+            out.texts(&names)
+
+tests:
+    fn job(texts: &List[string]) -> List[u8]:
+        let mut out = Answer {}
+        for t in texts:
+            out.text(t.clone())
+        out.bytes
+
+    fn none(_path: string) -> string?:
+        .None
+
+    it("answers a name with its text or with what to suggest"):
+        asked := fn(name: string) -> List[string]:
+            text := "## Größe.\npub fn size() -> i32: +1\n"
+            fields := [
+                "name",
+                name,
+                "0",
+                "shop",
+                "shop",
+                "0",
+                "1",
+                "",
+                text,
+                "1",
+                "shop",
+                "0",
+                "0",
+                "0",
+                "0",
+            ]
+            let mut f = Fields.new(answer(job(&fields), none))
+            _ := f.flag()
+            f.texts()
+        assert(asked("pkg.size")[0].contains("Größe."), reason=debug(&asked("pkg.size")))
+        assert_equal(asked("sise"), ["pkg.size"])
+
+    it("asks for the files that a summary includes"):
+        read := fn(what: string) -> string?:
+            if what == "include a.md": .Some("Inside.") else: .None
+        got := answer(job(&["summary", "## @include(\"a.md\")\n\nlet a = 1\n"]), read)
+        assert_equal(got, job(&["Inside."]))

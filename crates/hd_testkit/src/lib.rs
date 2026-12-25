@@ -27,7 +27,7 @@ pub mod known_failures;
 pub mod pipe_race;
 pub use hd_node as node;
 pub mod stages;
-pub use hd_stages::testing::{install_parser, parse};
+pub use hd_stages::testing::{documentation, install_parser, parse};
 
 /// Gives `hd_deps` the embedded package stage, on Node, in a test that calls
 /// it. No answer is kept.

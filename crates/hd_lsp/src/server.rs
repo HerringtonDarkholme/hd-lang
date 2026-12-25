@@ -17,6 +17,7 @@ use ls_types::{
 
 use crate::analysis::{self, Found, Location, Projects, Session};
 use crate::capabilities;
+use crate::documentation::Stage;
 use crate::handlers::completion::{self, ItemKey, Offered};
 use crate::handlers::{definition, formatting, hover, references};
 use crate::text::{Encoding, Lines, apply_change};
@@ -27,6 +28,14 @@ pub struct ResponseError {
     /// A JSON-RPC or LSP error code (`ls_types::error_codes`).
     pub code: i64,
     pub message: String,
+}
+
+/// The error of a request whose work failed.
+fn failed(message: String) -> ResponseError {
+    ResponseError {
+        code: ls_types::error_codes::REQUEST_FAILED,
+        message,
+    }
 }
 
 /// JSON-RPC 2.0's code for a request the server cannot take now.
@@ -53,6 +62,7 @@ pub struct Server {
     /// and its run's texts, where those keys find their declarations.
     completed: (u32, Option<hd_driver::Texts<'static>>),
     formatter: Option<formatting::Formatter>,
+    documentation: Option<Stage>,
 }
 
 impl Server {
@@ -68,6 +78,7 @@ impl Server {
             sessions: BTreeMap::new(),
             completed: (0, None),
             formatter: None,
+            documentation: None,
         }
     }
 
@@ -75,6 +86,14 @@ impl Server {
     #[must_use]
     pub fn with_formatter(mut self, formatter: formatting::Formatter) -> Self {
         self.formatter = Some(formatter);
+        self
+    }
+
+    /// Gives the server the documentation's stage. Without it a hover
+    /// shows types only.
+    #[must_use]
+    pub fn with_documentation(mut self, stage: Stage) -> Self {
+        self.documentation = Some(stage);
         self
     }
 
@@ -173,10 +192,7 @@ impl Server {
         };
         formatting::format(formatter, &document.text, self.encoding)
             .map(Some)
-            .map_err(|message| ResponseError {
-                code: ls_types::error_codes::REQUEST_FAILED,
-                message,
-            })
+            .map_err(failed)
     }
 
     /// `textDocument/hover` (`cli.lsp.hover`).
@@ -189,7 +205,10 @@ impl Server {
         let encoding = self.encoding;
         let found = self.resolve(projects, at)?;
         let text = &self.docs[&at.text_document.uri].text;
-        Ok(found.map(|found| hover::hover(&found, text, encoding)))
+        found
+            .map(|found| hover::hover(&found, &mut self.documentation, text, encoding))
+            .transpose()
+            .map_err(failed)
     }
 
     /// `textDocument/definition` (`cli.lsp.definition`).
@@ -236,10 +255,7 @@ impl Server {
             result = project
                 .and_then(|p| analysis::references(session, p, &open, &location.file, offset));
         });
-        let uses = result.map_err(|message| ResponseError {
-            code: ls_types::error_codes::REQUEST_FAILED,
-            message,
-        })?;
+        let uses = result.map_err(failed)?;
         let Some(uses) = uses else {
             return Ok(None);
         };
@@ -294,10 +310,7 @@ impl Server {
             result =
                 project.and_then(|p| analysis::complete(session, p, &open, &location.file, offset));
         });
-        let found = result.map_err(|message| ResponseError {
-            code: ls_types::error_codes::REQUEST_FAILED,
-            message,
-        })?;
+        let found = result.map_err(failed)?;
         let list = self.completed.0.wrapping_add(1);
         self.completed = (list, Some(found.texts));
         Ok(Some(completion::items(&found.candidates, list)))
@@ -308,20 +321,21 @@ impl Server {
     /// names in the last completion's texts. Unchanged without a key, or
     /// with one from an earlier list. Cost: two parses of the
     /// declaration's file; no analysis.
-    #[must_use]
     pub fn completion_resolve(
-        &self,
+        &mut self,
         item: CompletionItem,
         key: Option<&ItemKey>,
-    ) -> CompletionItem {
+    ) -> Result<CompletionItem, ResponseError> {
         let (list, texts) = &self.completed;
         let text = key
             .filter(|k| k.list == *list)
             .zip(texts.as_ref())
             .and_then(|(k, texts)| Some((k, texts.get(k.file as usize)?)));
-        match text {
-            Some((key, text)) => completion::resolve(item, key, text),
-            None => item,
+        match (text, &mut self.documentation) {
+            (Some((key, text)), Some(docs)) => {
+                completion::resolve(item, key, docs, text).map_err(failed)
+            }
+            _ => Ok(item),
         }
     }
 
@@ -366,9 +380,6 @@ impl Server {
             result =
                 project.and_then(|p| analysis::resolve(session, p, &open, &location.file, offset));
         });
-        result.map_err(|message| ResponseError {
-            code: ls_types::error_codes::REQUEST_FAILED,
-            message,
-        })
+        result.map_err(failed)
     }
 }

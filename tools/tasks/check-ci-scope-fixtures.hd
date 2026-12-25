@@ -26,7 +26,7 @@ fn manifest(name: string, rest: string = "") -> string:
 
 # hd_driver -> hd_base (normal), hd_testkit (dev); hd_testkit ->
 # hd_node (a [dependencies.NAME] table); hd_base -> hd_sched (a target
-# table) and hd_lsp (dev, so not followed past the root); hd_doc depends
+# table) and hd_lsp (dev, so not followed past the root); hd_web depends
 # on hd_driver and is outside the closure.
 GRAPH := [
     (
@@ -51,8 +51,8 @@ GRAPH := [
     ("crates/hd_sched/Cargo.toml", manifest("hd_sched")),
     ("crates/hd_lsp/Cargo.toml", manifest("hd_lsp")),
     (
-        "crates/hd_doc/Cargo.toml",
-        manifest("hd_doc", "[dependencies]\nhd_driver = { workspace = true }\n"),
+        "crates/hd_web/Cargo.toml",
+        manifest("hd_web", "[dependencies]\nhd_driver = { workspace = true }\n"),
     ),
     ("crates/README.md", "not a crate\n"),
 ]
@@ -116,8 +116,8 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
     _ := git!(root, ["add", "-A"])
     _ := git!(root, ["commit", "-qm", "base"])
     _ := git!(root, ["tag", "base"])
-    # A doc-only change and an hd_doc-only change skip both driver scopes.
-    for path in ["docs/notes.md", "crates/hd_doc/src/lib.rs"]:
+    # A doc-only change and an hd_web-only change skip both driver scopes.
+    for path in ["docs/notes.md", "crates/hd_web/src/lib.rs"]:
         found := change!(script, root, path)
         assert_equal((found.conformance, found.driver_tests), ("false", "false"), reason=path)
     # A std, lockfile or workflow change runs every driver shard.
@@ -140,7 +140,7 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
             "crates/hd_node/src/lib.rs",
             "crates/hd_sched/src/lib.rs",
             "crates/hd_lsp/src/lib.rs",
-            "crates/hd_doc/src/lib.rs",
+            "crates/hd_web/src/lib.rs",
             "spec/lang/01-lexical.md",
             "spec/conformance/lang/a.hd",
             "spec/conformance/cli/doc-layout/cmd",
@@ -159,7 +159,7 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
         ("crates/hd_node/src/lib.rs", ("true", "true")),
         ("crates/hd_sched/src/lib.rs", ("true", "true")),
         ("crates/hd_lsp/src/lib.rs", ("false", "false")),
-        ("crates/hd_doc/src/lib.rs", ("false", "false")),
+        ("crates/hd_web/src/lib.rs", ("false", "false")),
         # Spec chapters and CLI cases feed only the driver tests: the
         # examples inventory, and the CLI files driver tests include.
         ("spec/lang/01-lexical.md", ("false", "true")),
