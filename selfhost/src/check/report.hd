@@ -22,6 +22,7 @@
 ## errors.
 use pkg.check.alone.checked_after
 use pkg.check.body.{Ck, Declined, Module}
+use pkg.check.goals.judge
 use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.show.{show_as, show_ty}
 use pkg.syntax.kind.{
@@ -43,6 +44,10 @@ use pkg.syntax.kind.{
     DATA_EXPR,
     DATA_FIELD_INIT,
     DEFAULT_VALUE,
+    DEREF_EXPR,
+    FIELD_EXPR,
+    NAME_EXPR,
+    PATH_EXPR,
     ELSE_IF_CLAUSE,
     IF_EXPR,
     INDEX_EXPR,
@@ -64,6 +69,9 @@ use pkg.syntax.lexer.{Edit, Fix}
 use pkg.tir.body.is_const
 use pkg.tir.tag.{CALL, C_IDENTITY, POISON as ERROR_TAG}
 use pkg.tir.body.word
+use pkg.types.canon.TraitRef
+use pkg.types.solver.variables
+use pkg.types.unify.literal_default
 use pkg.types.intern.NONE
 use pkg.types.pool.{
     F32,
@@ -127,7 +135,16 @@ pub fn shown(ck: &mut Ck, t: u32) -> string:
         if class != GENERAL:
             literal := if class == FLOAT_LIT: "a floating-point literal" else: "an integer literal"
             return literal
-    show_ty(ck.names, solved)
+    # An open number inside another type has its default there.
+    mark := ck.infer.snapshot()
+    for v in variables(&ck.names.pool, &[solved]):
+        part := ck.names.pool.intern_ty(&.Infer(v))
+        match literal_default(ck.class(part)):
+            .Some(as_) => _ := ck.infer.unify(&mut ck.names.pool, part, as_)
+            .None => pass
+    whole := ck.infer.resolve(&mut ck.names.pool, solved)
+    ck.infer.rollback(mark)
+    show_ty(ck.names, whole)
 
 ## Two types that differ, in a message: with their rows, and then with the
 ## paths of their items, where the short forms are alike.
@@ -300,8 +317,6 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
         (.TraitValue(_, _, _), _) => return .Err("type-mismatch: trait value")
         (_, .TraitValue(_, _, _)) => return .Err("type-mismatch: trait value")
         (.Ref(_, _, _), .Ref(_, _, _)) => return .Err("type-mismatch: two references")
-        # What mends these is offered with the error: a borrow or a `push`.
-        (_, .Ref(_, _, _)) => return .Err("type-mismatch: a value for a reference")
         # Arguments that a variance step would convert are an error of their
         # own (`types.variance.no-insertion`).
         (.Adt(a, _), .Adt(b, _)) if (
@@ -319,6 +334,10 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
             _ => pass
     if g == VOID || w == VOID:
         return .Err("type-mismatch: `void`")
+    match ck.names.pool.get(w):
+        .Ref(inner, mutable, counted) =>
+            return no_reference(ck, (g, w), (inner, mutable, counted), n)
+        _ => pass
     plain_mismatch(ck, g, w, n)
     .Ok(())
 
@@ -333,13 +352,16 @@ pub fn spoiled(ck: &Ck, t: u32) -> bool:
     erring(ck) && ck.shallow(t) == POISON
 
 # Whether the known type `t` may be named in an error of its own.
-fn settled_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
+pub fn settled_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
     found := ck.infer.resolve(&mut ck.names.pool, t)
     pool := &ck.names.pool
     if pool.has_poison(found) || pool.has_assoc(found) || pool.has_opaque(found):
         return .Err("type-mismatch: projection or opaque type")
-    if pool.has_infer(found) && !(ck.is_open(found) && ck.class(found) != GENERAL):
-        return .Err("type-mismatch: type still open")
+    # An open number has a name (`shown`).
+    for v in variables(pool, &[found]):
+        part := ck.names.pool.intern_ty(&.Infer(v))
+        if ck.class(part) == GENERAL:
+            return .Err("type-mismatch: type still open")
     .Ok(found)
 
 ## The value at `n`, `what` in the words of the message, has the type `t`,
@@ -496,6 +518,69 @@ pub fn no_common_type(ck: &mut Ck, got: u32, var: u32, n: usize) -> Result[void,
         "in $what: $first and $second have no common type; write the type you mean, as in `let x: T = ...`",
     )
     .Ok(())
+
+# A place or a new value: what `&` goes before as it stands.
+let REFERABLE: List[u16] = [NAME_EXPR, FIELD_EXPR, INDEX_EXPR, PATH_EXPR, DEREF_EXPR, DATA_EXPR]
+
+# The value at `n` of the type `types._0`, no reference, stands where a
+# reference `types._1` to `to` does. None is made for it
+# (`trait.dyn.ref.written`): the program writes `&`, `&mut` or `box`.
+fn no_reference(
+    ck: &mut Ck,
+    types: (u32, u32),
+    to: (u32, bool, bool),
+    n: usize,
+) -> Result[void, Declined]:
+    let (g, w) = types
+    let (inner, mutable, counted) = to
+    target := ck.infer.resolve(&mut ck.names.pool, inner)
+    fits := match ck.names.pool.get(target):
+        .TraitValue(trait_, args, _) if !ck.names.pool.has_infer(g) =>
+            match judge(ck, TraitRef { trait_, self_ty: g, args })?:
+                .Proves(_) => true
+                _ => false
+        _ => target == g
+    if !fits:
+        plain_mismatch(ck, g, w, n)
+        return .Ok(())
+    mark := if mutable: "&mut " else: "&"
+    advice := if counted: "box it, as `box(value)`" else: "write `${mark.trim()}` before it"
+    what := position(ck, n)
+    let (wanted, found) = shown_pair(ck, w, g)
+    report(
+        ck,
+        "type-mismatch",
+        n,
+        "in $what: expected $wanted, found $found; a value never becomes a reference by itself, so $advice",
+    )
+    kind := ck.src.kind(n)
+    value := if [DATA_FIELD_INIT, NAMED_ARGUMENT, ARGUMENT].contains(&kind):
+        ck.src.first_child(n)
+    else:
+        .Some(n)
+    let .Some(at) = value else:
+        return .Ok(())
+    span := ck.src.span(at)
+    if ck.src.kind(at) == DATA_EXPR && counted:
+        fix(
+            ck,
+            Fix {
+                message: "box the new value",
+                exact: false,
+                edits: [
+                    Edit { lo: span.lo, hi: span.lo, text: "box(" },
+                    Edit { lo: span.hi, hi: span.hi, text: ")" },
+                ],
+            },
+        )
+    else if !counted && REFERABLE.contains(&ck.src.kind(at)):
+        edits := [Edit { lo: span.lo, hi: span.lo, text: mark }]
+        fix(ck, Fix { message: "write `${mark.trim()}`", exact: true, edits })
+    .Ok(())
+
+# Offers `made` with the last error.
+fn fix(ck: &mut Ck, made: Fix) -> void:
+    ck.m.reports.rows.last_mut().unwrap().fixes.push(made)
 
 fn plain_mismatch(ck: &mut Ck, g: u32, w: u32, n: usize) -> void:
     what := position(ck, n)
@@ -780,6 +865,30 @@ tests:
         assert_equal(
             errors("$generic$bad"),
             "7 type-mismatch: in argument: expected i32, found bool",
+        )
+
+    it("reports a tuple pattern of another shape, and nothing of its names"):
+        source := "fn a(t: (i32, i32)) -> i32:\n    match t:\n        (x, y, z) => x + z\n\nfn b() -> i32:\n    let (x, y) = 1\n    x + y\n\nfn d(t: (i32, i32)) -> i32:\n    let (x, y...) = t\n    x\n\nfn e(t: ((i32, i32), i32)) -> bool:\n    match t:\n        ((x, ()), y) => false\n\nfn add(a: i32, b: i32) -> i32: a\n\nfn g() -> i32: add((1, 2, 3)...) + add(true...)\n"
+        assert_equal(
+            errors(source),
+            """3 type-mismatch: (i32, i32) has 2 elements, but the pattern has 3
+6 type-mismatch: in pattern: an integer literal is not a tuple
+10 type-mismatch: (i32, i32) has no rest element to spread
+15 type-mismatch: in pattern: expected (), found i32
+19 type-mismatch: in spread: the remaining inputs are 2 values, found (usize, usize, usize)
+19 type-mismatch: in spread: expected a tuple, found bool""",
+        )
+
+    it("reports a value where a reference stands"):
+        source := "trait Shape:\n    fn area(&self) -> i32\n\nstruct S:\n    n: i32\n\nimpl Shape for S:\n    fn area(&self) -> i32: self.n\n\nfn show(x: &dyn Shape) -> i32: 1\n\nfn own(x: S) -> *dyn Shape: x\n\nfn f(s: S, n: i32) -> i32:\n    show(s) + show(n)\n\nfn g(x: &mut S) -> void: pass\n\nfn h(s: S) -> void: g(s)\n"
+        assert_equal(
+            errors(source),
+            """12 type-mismatch: in result: expected *dyn Shape, found S; a value never becomes a reference by itself, so box it, as `box(value)`
+15 type-mismatch: in argument: expected &dyn Shape, found S; a value never becomes a reference by itself, so write `&` before it
+  fix: show(&s) + show(n)
+15 type-mismatch: in argument: expected &dyn Shape, found i32
+19 type-mismatch: in argument: expected &mut S, found S; a value never becomes a reference by itself, so write `&mut` before it
+  fix: fn h(s: S) -> void: g(&mut s)""",
         )
 
     it("refuses a body that reads a refused result, for that body"):
