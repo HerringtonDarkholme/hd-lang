@@ -70,9 +70,9 @@ fn pair_up(pool: &Pool, xs: u32, ys: u32, stack: &mut List[(u32, u32)]) -> bool:
         stack.push((pool.list_at(xs, k), pool.list_at(ys, k)))
     true
 
-# Whether a trait above `trait_def` is `Remote` (`is_remote_trait`).
-# `.None` when a trait cannot be read.
-fn is_remote(u: &mut Unit, trait_def: u32) -> bool?:
+## Whether a trait above `trait_def` is `Remote` (`is_remote_trait`).
+## `.None` when a trait cannot be read.
+pub fn is_remote(u: &mut Unit, trait_def: u32) -> bool?:
     remote := u.names.known.remote
     let mut stack = [trait_def]
     let mut seen: Set[u32] = Set::new()

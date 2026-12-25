@@ -96,7 +96,7 @@ pub fn header_parts(pool: &Pool, it: &Item, defs: &mut List[u32], tys: &mut List
 
 ## The items the type `t` names itself, onto `defs`, and the types it is
 ## made of, onto `tys` (`ty_parts`).
-fn ty_parts(pool: &Pool, t: u32, defs: &mut List[u32], tys: &mut List[u32]) -> void:
+pub fn ty_parts(pool: &Pool, t: u32, defs: &mut List[u32], tys: &mut List[u32]) -> void:
     match pool.get(t):
         .Adt(_, _) =>
             match pool.adt(t):
@@ -105,7 +105,7 @@ fn ty_parts(pool: &Pool, t: u32, defs: &mut List[u32], tys: &mut List[u32]) -> v
         .TraitValue(def, _, _) => defs.push(def)
         # The closure's item is its owner's, which names it.
         .Closure(item, _, _, _, _, _) => defs.push(item)
-        .Assoc(trait_def, _, _, _) => defs.push(trait_def)
+        .Assoc(_, trait_def, _, _) => defs.push(trait_def)
         _ => pass
     pool.children(t, tys)
 

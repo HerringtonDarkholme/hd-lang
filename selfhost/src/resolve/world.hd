@@ -286,6 +286,8 @@ pub struct Iface:
     ## The implementations without a trait, by the type they are of, once
     ## [`Iface.inherent_of`] was asked.
     pub inherent: Map[HeadKey, List[*Item]]? = .None
+    ## The traits whose template the unit declares, once asked for.
+    pub templated: Set[u32]? = .None
 
 impl Iface:
     ## The unit's item `def`.
@@ -323,6 +325,25 @@ impl Iface:
         found := box(heads)
         self.heads_of[trait_def] = found
         found
+
+    ## Whether the unit declares the template of the trait `trait_def`. Cost:
+    ## the first ask reads each template of the unit once.
+    pub fn has_template(&mut self, trait_def: u32) -> bool:
+        if self.templated.is_none():
+            let mut found: Set[u32] = Set::new()
+            match &self.records:
+                .Some(records) =>
+                    for d in records.templates.clone():
+                        match self.item(d).and_then(fn(it: *Item): it.template_of()):
+                            .Some(t) => _ := found.insert(t)
+                            .None => pass
+                .None =>
+                    for (_, it) in &self.items:
+                        match it.template_of():
+                            .Some(t) => _ := found.insert(t)
+                            .None => pass
+            self.templated = .Some(found)
+        self.templated.as_ref().is_some_and(fn(s: &Set[u32]): s.contains(&trait_def))
 
     ## The implementations of a trait. Cost: the first ask reads each once.
     pub fn trait_impls(&mut self) -> List[*Item]:

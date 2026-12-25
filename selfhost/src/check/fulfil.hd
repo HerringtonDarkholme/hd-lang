@@ -1,0 +1,243 @@
+## What an implementation owes its trait beside its methods: the supertraits
+## (`trait.super.impl-bounds`), the bounds on its associated types
+## (`trait.assoc.bound-impl`), the field it delegates to (`trait.by.*`), and
+## what `Drop`, `AutoClosing`, a marker and a derived newtype ask of it. The
+## end of `ItemCheck::item` in `crates/hd_check/src/header.rs`.
+##
+## Cost: a goal for each supertrait and each bound of an associated type, and
+## one walk of a type's members for a `Drop`.
+use pkg.check.header.Heads
+use pkg.check.written.{ask, binding_misses, check_type, fails, normal, trait_args}
+use pkg.resolve.item.{
+    DELEGATED,
+    DERIVED,
+    ImplData,
+    Item,
+    ItemData,
+    TUPLE_TEMPLATE,
+    UNION_TEMPLATE,
+    WRITTEN,
+    is_impl,
+}
+use pkg.types.answer.{Answer, NO_PROOF}
+use pkg.types.intern.NONE
+use pkg.types.pool.is_float
+
+## Checks the implementation `it`.
+pub fn check_impl(h: &mut Heads, it: &Item) -> void:
+    let .Impl(data) = &it.data else:
+        return
+    template := data.kind == TUPLE_TEMPLATE || data.kind == UNION_TEMPLATE
+    if data.trait_def == NONE || !is_impl(data.kind) || template:
+        return
+    known := &h.names.known
+    let (drop_, closing) = (known.drop_trait, known.auto_closing)
+    bound := h.names.pool.intern_ty(&.TraitValue(data.trait_def, data.trait_args, []))
+    trait_args(h, data.self_ty, bound, 0)
+    if data.trait_def == drop_:
+        drop_on_copy(h, data.self_ty)
+    if data.trait_def == closing:
+        closes(h, data.self_ty)
+    # A local implementation's supertraits are those implemented where it is
+    # declared, which the check of its body asks (`names.member.known-impl`).
+    if !h.names.is_local(it.def):
+        supertraits(h, data)
+    if data.kind == WRITTEN:
+        assoc_bounds(h, data)
+    if data.kind == DELEGATED:
+        for by in data.by:
+            delegation(h, data, bound, by)
+    if data.kind == DERIVED:
+        newtype_base(h, data, bound)
+
+# `module.rt.drop.not-copy`: a declaration with a `Drop` is not `Copy` for any
+# arguments, or a copy would run the hook again.
+fn drop_on_copy(h: &mut Heads, self_ty: u32) -> void:
+    let .Some((def, _)) = h.names.pool.adt(self_ty) else:
+        return
+    if !h.bounds.may_copy(def):
+        return
+    name := h.names.display_name(def)
+    message := "`$name` implements `Drop` but can be `Copy`, and a copy would run the hook again; declare `impl !Copy for $name`"
+    h.report(0, "drop-on-copy-type", message)
+
+# An `AutoClosing` value has a disposal to call.
+fn closes(h: &mut Heads, self_ty: u32) -> void:
+    let some = false
+    for name in ["Disposable", "AsyncDisposable"]:
+        def := h.names.item("std.ops", name)
+        match protocol(h, self_ty, def):
+            .Some(.Fails(_)) => pass
+            # What the port cannot tell, or a proof past the limit, is no
+            # second error.
+            _ => some = true
+    if !some:
+        message := "${h.show(self_ty)} implements AutoClosing but neither Disposable nor AsyncDisposable"
+        h.report(0, "missing-supertrait-implementation", message)
+
+# Whether `t` implements the disposal trait `trait_` at some requirement row.
+fn protocol(h: &mut Heads, t: u32, trait_: u32) -> Answer?:
+    row := h.names.pool.intern_ty(&.Infer(0))
+    args := h.names.pool.list(&[row])
+    bound := h.names.pool.intern_ty(&.TraitValue(trait_, args, []))
+    ask(h, t, bound, 0)
+
+# Whether the declared type `t` is a newtype, which derives through its base
+# with no template (`trait.derive.newtype.*`).
+fn is_newtype(h: &mut Heads, t: u32) -> bool:
+    let .Some((def, _)) = h.names.pool.adt(t) else:
+        return false
+    match h.u.item(def).map(fn(i: *Item): i):
+        .Some(item) =>
+            match &item.data:
+                .Newtype(_, _) => true
+                _ => false
+        .None => false
+
+fn supertraits(h: &mut Heads, data: &ImplData) -> void:
+    let .Some(declared) = h.u.item(data.trait_def) else:
+        return
+    let .Trait(of) = &declared.data else:
+        return
+    # A derived implementation of a trait with no template derives nothing,
+    # which `@derive` reports (`annot.derive.other`).
+    if data.kind == DERIVED && !is_newtype(h, data.self_ty) && !h.u.has_template(data.trait_def):
+        return
+    args := h.names.pool.list_items(data.trait_args)
+    for s in &of.supers:
+        bound := h.names.pool.subst_trait_params(*s, data.trait_def, .Some(data.self_ty), &args)
+        match ask(h, data.self_ty, bound, 0):
+            .Some(.Fails(_)) =>
+                message := "${h.show(data.self_ty)} implements ${h.names.display_name(data.trait_def)} but not ${h.show(bound)}"
+                h.report(0, "missing-supertrait-implementation", message)
+            .Some(.Holds(p, _, _)) =>
+                if p != NO_PROOF && h.names.pool.has_ref(data.self_ty):
+                    h.leave("local-reference-escapes: a supertrait proved for a lifetime")
+                super_bindings(h, data, bound)
+            _ => pass
+
+# The type each supertrait binds is the one its implementation has
+# (`trait.binding.super.mismatch`). One that depends on a parameter stays.
+fn super_bindings(h: &mut Heads, data: &ImplData, bound: u32) -> void:
+    let .TraitValue(def, args, bindings) = h.names.pool.get(bound) else:
+        return
+    for (assoc, want0) in &bindings:
+        at := h.names.pool.intern_ty(&.Assoc(assoc, def, data.self_ty, args))
+        let .Some(got) = normal(h, at) else:
+            continue
+        let .Some(want) = normal(h, want0) else:
+            continue
+        if got == want || open(h, got) || open(h, want):
+            continue
+        names := h.names
+        message := "${h.show(data.self_ty)} implements ${names.display_name(def)} with `${names.display_name(assoc)}` as ${h.show(got)}, but ${names.display_name(data.trait_def)} requires ${h.show(want)}"
+        h.report(0, "missing-supertrait-implementation", message)
+
+# Whether `t` still depends on a parameter or an unread projection.
+fn open(h: &Heads, t: u32) -> bool:
+    pool := &h.names.pool
+    pool.has_assoc(t) || pool.has_param(t) || pool.has_poison(t)
+
+# Each associated type a written implementation binds has the bounds its trait
+# declares on it.
+fn assoc_bounds(h: &mut Heads, data: &ImplData) -> void:
+    args := h.names.pool.list_items(data.trait_args)
+    for (a, to) in &data.assoc:
+        check_type(h, to, 0)
+        if h.names.pool.has_poison(to):
+            continue
+        let .Some(declared) = h.u.item(a) else:
+            continue
+        let .AssocType(_, bounds, _) = &declared.data else:
+            continue
+        for b in bounds:
+            bound := h.names.pool.subst_trait_params(*b, data.trait_def, .Some(data.self_ty), &args)
+            match ask(h, to, bound, 0):
+                .Some(.Fails(_)) =>
+                    ord := h.names.pool.trait_value(bound).is_some_and(
+                        fn(v): v._0 == h.names.known.ord,
+                    )
+                    float := match h.names.pool.get(to):
+                        .Prim(p) => is_float(p)
+                        _ => false
+                    note := if ord && float:
+                        "; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`"
+                    else:
+                        ""
+                    message := "${h.show(data.self_ty)} binds `${h.names.display_name(a)}` to ${h.show(to)}, which does not implement ${h.show(bound)}$note"
+                    h.report(0, "unsatisfied-trait-bound", message)
+                .Some(.Holds(p, _, _)) =>
+                    if p != NO_PROOF && h.names.pool.has_ref(to):
+                        h.leave("local-reference-escapes: an associated type proved for a lifetime")
+                    for (assoc, got, want) in binding_misses(h, to, bound):
+                        names := h.names
+                        message := "${h.show(data.self_ty)} binds `${names.display_name(a)}` to ${h.show(to)}, whose `${names.display_name(assoc)}` is ${h.show(got)}, but the bound on `${names.display_name(a)}` requires `${names.display_name(assoc)} = ${h.show(want)}`"
+                        h.report(0, "unsatisfied-trait-bound", message)
+                _ => pass
+
+# `impl Tr for S by f`: the embedded field `f` implements the trait, and no
+# method takes a counted receiver, which a forwarding method cannot pass on
+# (`trait.by.counted-receiver`).
+fn delegation(h: &mut Heads, data: &ImplData, bound: u32, by: u32) -> void:
+    match counted_method(h, data.trait_def):
+        .Some((name, writes)) =>
+            takes := if writes: "*mut " else: "*"
+            message := "${h.show(bound)} cannot be delegated: its method `${h.names.text(name)}` takes `${takes}self`, which a forwarding method cannot pass to the field"
+            h.report(0, "invalid-delegation", message)
+        .None => pass
+    let .Some((def, args)) = h.names.pool.adt(data.self_ty) else:
+        return
+    let .Some(item) = h.u.item(def) else:
+        return
+    let .Struct(fields, _) = &item.data else:
+        return
+    let ty: u32? = .None
+    for f in fields:
+        if f.embedded && f.name == by && ty.is_none():
+            ty = .Some(f.ty)
+    let .Some(field) = ty else:
+        message := "`${h.show(data.self_ty)}` has no embedded field `${h.names.text(by)}`"
+        h.report(0, "invalid-delegation", message)
+        return
+    of := h.names.pool.subst_owner(field, def, &h.names.pool.list_items(args))
+    match ask(h, of, bound, 0):
+        .Some(.Fails(_)) =>
+            message := "the field `${h.names.text(by)}` does not implement ${h.show(bound)}"
+            h.report(0, "invalid-delegation", message)
+        .Some(.Holds(p, _, _)) if p != NO_PROOF && h.names.pool.has_ref(of) =>
+            h.leave("local-reference-escapes: a delegated field proved for a lifetime")
+        _ => pass
+
+# The first method of a trait whose receiver is a counted reference, and
+# whether it is a `*mut`.
+fn counted_method(h: &mut Heads, trait_: u32) -> (u32, bool)?:
+    item := h.u.item(trait_)?
+    let .Trait(of) = &item.data else:
+        return .None
+    for (name, m) in &of.methods:
+        let .Some(method) = h.u.item(m) else:
+            continue
+        let .Method(_, sig, _, _) = &method.data else:
+            continue
+        if !sig.receiver || sig.params.is_empty():
+            continue
+        match h.names.pool.get(sig.params[0]._1):
+            .Ref(_, writes, true) => return .Some((name, writes))
+            _ => pass
+    .None
+
+# A derived newtype's base implements the trait
+# (`trait.derive.newtype.requires`), an error at the base type.
+fn newtype_base(h: &mut Heads, data: &ImplData, bound: u32) -> void:
+    let .Some((def, args)) = h.names.pool.adt(data.self_ty) else:
+        return
+    let .Some(item) = h.u.item(def) else:
+        return
+    let .Newtype(inner, _) = &item.data else:
+        return
+    base := h.names.pool.subst_owner(inner, def, &h.names.pool.list_items(args))
+    if !fails(h, base, bound, 1):
+        return
+    shown := h.show(data.self_ty)
+    message := "the base type ${h.show(base)} of $shown does not implement ${h.names.display_name(data.trait_def)}, so $shown cannot derive it"
+    h.report(1, "derive-field-missing-trait", message)

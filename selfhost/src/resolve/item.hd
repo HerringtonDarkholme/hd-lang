@@ -232,6 +232,13 @@ impl Item:
             .Trait(_) => true
             _ => false
 
+    ## A callable's signature.
+    pub fn sig(&self) -> (&FnSig)?:
+        match &self.data:
+            .Fn(sig, _) => .Some(sig)
+            .Method(_, sig, _, _) => .Some(sig)
+            _ => .None
+
     ## The generic parameters the item's own path owns: a callable's are
     ## its signature's (`param_names`).
     pub fn own_generics(&self) -> &List[Generic]:
@@ -298,6 +305,12 @@ impl Item:
         match &self.data:
             .Impl(data) => data.trait_def != NONE && is_impl(data.kind)
             _ => false
+
+    ## The trait whose derivation template the item is.
+    pub fn template_of(&self) -> u32?:
+        match &self.data:
+            .Impl(data) if data.kind == TEMPLATE => .Some(data.trait_def)
+            _ => .None
 
     ## The index tag (`impl_tag`): an impl's kind, with 0x80 for an
     ## inherent block; 0xFE for a trait; else 0xFF.
@@ -678,6 +691,8 @@ pub struct Records:
     pub inherent: List[u32]
     ## The implementations of a trait, in order ([`Item.of_trait`]).
     pub of_traits: List[u32]
+    ## The derivation templates (`annot.template.form`), in order.
+    pub templates: List[u32]
 
 impl Records:
     ## The item `def`, read from its record; `.None` when the unit has no
@@ -702,6 +717,7 @@ pub fn decode_items(names: *mut Names, bytes: List[u8]) -> (Records, List[Export
     let mut offsets: Map[u32, u32] = {}
     let mut inherent: List[u32] = []
     let mut of_traits: List[u32] = []
+    let mut templates: List[u32] = []
     for _ in 0..r.count():
         def := tables.def(r.u32())?
         at := r.u32()
@@ -712,6 +728,8 @@ pub fn decode_items(names: *mut Names, bytes: List[u8]) -> (Records, List[Export
             inherent.push(def)
         else if tag < 0x80 && is_impl(tag):
             of_traits.push(def)
+        else if tag == TEMPLATE:
+            templates.push(def)
         let index: u16 = 0
         if r.u8() & 1 != 0:
             names.paths.set_param_name(def, 0, "Self")
@@ -733,7 +751,7 @@ pub fn decode_items(names: *mut Names, bytes: List[u8]) -> (Records, List[Export
         exports.push(Export { module, name, def, kind: r.u8() })
     if !r.ok():
         return .None
-    .Some((Records { blob: r, tables, base, offsets, inherent, of_traits }, exports))
+    .Some((Records { blob: r, tables, base, offsets, inherent, of_traits, templates }, exports))
 
 fn count_u16(r: &mut Reader) -> u16?:
     v := r.u32()

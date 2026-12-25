@@ -19,7 +19,6 @@
 # Cost: the unit's resolution, one check of each function body, and one
 # write of each body the port accepts.
 use pkg.check.body.{Checked, Declined, check_module}
-use pkg.check.header.module_errors
 use pkg.check.report.encode_rows
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
@@ -68,8 +67,9 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
         if files[&m.path] > 1:
             errors.blob(&encode_rows(&[]))
             continue
-        own := module_errors(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
-        errors.blob(&encode_rows(&own))
+        # gap: what `module_errors` finds waits for the Rust half of these
+        # checks to be turned off, or each error shows twice.
+        errors.blob(&encode_rows(&[]))
         checked := check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
         for c in &checked:
             rows.u32(word(k))

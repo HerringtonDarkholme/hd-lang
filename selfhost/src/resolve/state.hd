@@ -23,7 +23,7 @@ use pkg.resolve.resolver.{Res, Resolver, Written}
 use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.variance.Variances
-use pkg.resolve.world.Store
+use pkg.resolve.world.{Iface, Store}
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
 use pkg.types.impls.HeadKey
 use pkg.types.intern.NONE
@@ -115,6 +115,8 @@ pub struct Unit:
     own_heads: Map[u32, *Set[u32]] = {}
     # The unit's own implementations without a trait, by their type.
     own_inherent: Map[HeadKey, List[*Item]]? = .None
+    # The traits whose template the unit declares, once asked for.
+    templated: Set[u32]? = .None
     # The answers of [`Unit.inherent_of`], by the methods' names.
     methods: Map[HeadKey, Map[u32, List[(*Item, u32)]]] = {}
     ## The methods and the literals that name lookups and negations looked
@@ -219,6 +221,30 @@ impl Unit:
     ## trait nor its type leads to (`Metadata::universe`).
     pub fn universe(&mut self) -> List[string]:
         self.r.world.universe(self.r.unit)
+
+    ## Whether the trait `trait_def` has a derivation template. It is in the
+    ## trait's module or one of its package (`annot.template.module`), so of
+    ## the units open those of that package are asked. Cost: a unit's first ask
+    ## reads its templates once.
+    pub fn has_template(&mut self, trait_def: u32) -> bool:
+        if self.templated.is_none():
+            let mut found: Set[u32] = Set::new()
+            for (_, it) in &self.own:
+                match it.template_of():
+                    .Some(t) => _ := found.insert(t)
+                    .None => pass
+            self.templated = .Some(found)
+        if self.templated.as_ref().is_some_and(fn(s: &Set[u32]): s.contains(&trait_def)):
+            return true
+        let .Some(unit) = self.iface_unit(trait_def) else:
+            return false
+        if self.store.units.get_mut(&unit).is_some_and(fn(i: &mut Iface): i.has_template(trait_def)):
+            return true
+        package := unit.split(".").next().unwrap_or(unit)
+        for (path, i) in &mut self.store.units:
+            if path.split(".").next() == .Some(package) && i.has_template(trait_def):
+                return true
+        false
 
     ## [`Unit.trait_impls`] of the unit `unit`.
     pub fn impls_in(&mut self, unit: string) -> (string, List[u32], List[*Item])?:

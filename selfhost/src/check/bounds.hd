@@ -41,8 +41,8 @@ use pkg.types.impls.{
 }
 use pkg.types.intern.NONE
 use pkg.types.param_env.{ParamEnv, param_env}
-use pkg.types.pool.{EMPTY_LIST, Pool}
-use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl}
+use pkg.types.pool.{EMPTY_LIST, POISON, Pool}
+use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl, may_copy}
 use pkg.types.solver.{GlobalMemo, global_memo, solver}
 
 # The declarations a solve reads. None goes through the names' pool, which
@@ -388,6 +388,55 @@ impl Bounds:
         for (t, bound) in &wheres:
             self.add_bound(t, bound)
 
+    ## Assumes what the declaration `def` may of its own parameters, for the
+    ## check of its header (`header::environment`). An alias's body names them
+    ## by position.
+    pub fn assume_header(&mut self, def: u32) -> void:
+        self.assume(def)
+        let .Some(item) = self.u.item(def) else:
+            return
+        match &item.data:
+            .Alias(_, _) =>
+                owner := self.u.names.known.alias_params
+                for k in 0..item.generics.len():
+                    if item.generics[k].row:
+                        continue
+                    t := self.u.names.pool.intern_ty(&.Param(owner, u16(k)))
+                    for b in &item.generics[k].bounds:
+                        self.add_bound(t, *b)
+            _ => pass
+
+    ## The key of what is assumed now: equal keys, equal clauses.
+    pub fn env_key(&mut self) -> u32:
+        self.global.env_key(&mut *self.env)
+
+    ## The solver's own answer to `goal`, once every unit it asks for is
+    ## read; `.None` when the port cannot tell.
+    pub fn answer(&mut self, goal: TraitRef) -> Answer?:
+        for a in self.u.names.pool.list_items(goal.args):
+            self.assume_projections(a)
+        self.assume_projections(goal.self_ty)
+        self.settle(IMPLEMENTS, goal)
+
+    ## Whether some instance of the declaration `def` may be `Copy`
+    ## (`module.rt.drop.not-copy.declaration`). Cost: one walk of its members.
+    pub fn may_copy(&mut self, def: u32) -> bool:
+        let .Some(item) = self.u.item(def) else:
+            return false
+        let mut own: List[u32] = []
+        for k in 0..item.generics.len():
+            own.push(self.u.names.pool.generic_param(def, u16(k), item.generics[k].row))
+        args := self.u.names.pool.list(&own)
+        identity := self.u.names.pool.intern_ty(&.Adt(.Declared(def), args))
+        while true:
+            self.decls.missing.clear()
+            let mut pool = self.u.names.pool.take()
+            answer := may_copy(&mut pool, self.decls, self.view, identity)
+            self.u.names.pool = pool
+            if !self.read_asked():
+                return answer
+        false
+
     # The bounds of `owner`'s parameters. A trait's `Self`, its parameter 0,
     # is bound by the trait over its own parameters, which come after it.
     fn assume_params(&mut self, owner: u32) -> void:
@@ -478,6 +527,11 @@ impl Bounds:
         while true:
             let .Some(at) = work.pop() else:
                 break
+            # A bound that names no trait is an error already: the type meets
+            # every trait.
+            if at == POISON:
+                _ := self.env.push(t, NONE, EMPTY_LIST, [])
+                continue
             pool := &mut self.u.names.pool
             let .TraitValue(def, args, bindings) = pool.get(at) else:
                 continue
@@ -687,9 +741,9 @@ impl Bounds:
             .Some(item) => item.generics.len()
             .None => 0
 
-    # The arguments at which `self_ty: trait_[args]` gives the trait `wanted`,
-    # which is `trait_` or above it. Cost: each trait it reaches once.
-    fn above(&mut self, self_ty: u32, trait_: u32, args: u32, wanted: u32) -> u32?:
+    ## The arguments at which `self_ty: trait_[args]` gives the trait `wanted`,
+    ## which is `trait_` or above it. Cost: each trait it reaches once.
+    pub fn above(&mut self, self_ty: u32, trait_: u32, args: u32, wanted: u32) -> u32?:
         let mut work = [(trait_, args)]
         let mut seen: Set[u32] = Set::new()
         while true:

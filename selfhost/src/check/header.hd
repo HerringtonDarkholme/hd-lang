@@ -1,27 +1,316 @@
 ## The errors of a module that belong to no body (#3384): what its
-## declarations break among themselves (`hd_check::header`, `value`,
-## `conform`, `conflicts`).
+## declarations break among themselves. The walk of `hd_check::header`'s
+## `stage_b` and `private_items`, over every item of the module at once: the
+## written types ([`pkg.check.written`]), private names in public signatures
+## ([`pkg.check.expose`]), declarations that hold themselves by value
+## ([`pkg.check.contain`]), what an implementation owes its trait
+## ([`pkg.check.fulfil`]), and the rules of single signatures
+## ([`pkg.check.signature`]).
+##
+## rustc's `wfcheck` is the same pass: one item at a time under that item's
+## own parameter environment, and only what certainly fails is reported.
+##
+## A goal that the port cannot answer is noted in `left` with the code it
+## may stand for. A module with one is not checked in full, and its reader
+## must not take the lack of an error for an acceptance.
 ##
 ## A module with one is refused even when each of its bodies is fine. The
 ## driver reports these next to what the Rust checker finds in the same
 ## module and compares neither, so an error that both give shows twice: a
 ## check that moves here turns its Rust half off in the same commit.
+##
+## Cost: each item once, and what the modules above say.
+use std.collections.Set
+use pkg.check.bounds.{Bounds, bounds}
+use pkg.check.contain.{Contained, contained}
+use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
+use pkg.check.fulfil.check_impl
 use pkg.check.report.in_order
+use pkg.check.signature.check_signature
+use pkg.check.written.{
+    alias_uses,
+    check_bound,
+    check_containment,
+    check_defaults,
+    check_key,
+    check_type,
+}
+use pkg.resolve.anchor.{AnchorRow, NEGATIVE_CLONE_SLOT, Places, places}
 use pkg.resolve.diag.Diag
-use pkg.resolve.heads.Head
-use pkg.resolve.scope.ModuleScope
+use pkg.resolve.item.{Generic, Item, ItemData}
+use pkg.resolve.names.Names
+use pkg.resolve.show.show_ty
 use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
+use pkg.syntax.lexer.{Edit, Fix}
+use pkg.types.intern.NONE
 
-## The module's own errors, in source order.
+## An error of the declaration `item` at its written type `slot`, 0 for its
+## header.
+pub struct Fault:
+    pub item: u32
+    pub slot: u32
+    pub code: string
+    pub message: string
+    ## Declarations to make public, or private, instead.
+    pub shows: List[(u32, bool)] = []
+    ## The slots to write `*` before.
+    pub refs: List[u32] = []
+
+## The check of one module's declarations, and of the one it is at.
+pub struct Heads:
+    pub u: *mut Unit
+    pub names: *mut Names
+    pub bounds: *mut Bounds
+    pub item: *Item
+    pub found: List[Fault] = []
+    ## What could not be told, each once.
+    pub left: Set[string] = Set::new()
+    ## The types without an error, by the environment they were checked in.
+    pub clean: Set[(u32, u32)] = Set::new()
+    pub inline: Contained
+    pub private: Private
+    ## The closed instances whose members were walked, and those that hold
+    ## themselves.
+    pub instances: Set[u32] = Set::new()
+    pub cycles: Set[u32] = Set::new()
+    ## Whether the item has its one `type-too-large`, and its one
+    ## `item-too-complex`, after which no goal is asked.
+    pub too_deep: bool = false
+    pub too_complex: bool = false
+    # The slots of the item with a `trait-resolution-depth`.
+    deep: Set[u32] = Set::new()
+    ## The types walked so far, for cost tests.
+    pub work: usize = 0
+
+impl Heads:
+    ## The type `t` in a message about the item.
+    pub fn show(&mut self, t: u32) -> string:
+        alias := match &self.item.data:
+            .Alias(_, _) => true
+            _ => false
+        if !alias:
+            return show_ty(self.names, t)
+        self.names.shown_alias = self.item.def
+        text := show_ty(self.names, t)
+        self.names.shown_alias = NONE
+        text
+
+    pub fn report(&mut self, slot: u32, code: string, message: string) -> void:
+        self.found.push(Fault { item: self.item.def, slot, code, message })
+
+    ## `trait-resolution-depth` once a slot: the first proof past the limit
+    ## tells the cause of the others.
+    pub fn report_depth(&mut self, slot: u32, message: string) -> void:
+        if self.deep.insert(slot):
+            self.report(slot, "trait-resolution-depth", message)
+
+    ## Ends the goals of an item that needs too many steps.
+    pub fn exhausted(&mut self) -> void:
+        if self.too_complex:
+            return
+        self.too_complex = true
+        self.report(
+            0,
+            "item-too-complex",
+            "checking this item needs more steps than the compiler allows; split it into smaller items",
+        )
+
+    ## Notes that the port cannot tell whether an error is there.
+    pub fn leave(&mut self, why: string) -> void:
+        _ := self.left.insert(why)
+
+    fn enter(&mut self, it: *Item) -> void:
+        self.item = it
+        self.too_deep = false
+        self.too_complex = false
+        self.deep = Set::new()
+        self.bounds.assume_header(it.def)
+
+## What the check of a module's declarations found.
+pub struct Declared:
+    ## Its errors, in source order.
+    pub rows: List[Diag]
+    ## Why it is not checked in full, when it is not.
+    pub left: List[string]
+    ## The types walked, for cost tests.
+    pub work: usize
+
+## Checks the declarations `items` of the module `src`, whose positions
+## `anchors` has.
 pub fn module_errors(
-    _u: *mut Unit,
-    _src: *Src,
-    _scope: *ModuleScope,
-    _path: string,
-    _heads: &List[Head],
-) -> List[Diag]:
-    # gap: no check of a header is ported yet (E32).
+    u: *mut Unit,
+    src: *Src,
+    items: &List[*Item],
+    anchors: &List[AnchorRow],
+) -> Declared:
+    if items.is_empty():
+        return Declared { rows: [], left: [], work: 0 }
+    let mut h = Heads {
+        u,
+        names: u.names,
+        bounds: box(bounds(u)),
+        item: items[0],
+        inline: contained(),
+        private: Private::new(),
+    }
+    let mut seen: Set[u32] = Set::new()
+    for it in items:
+        # A name declared twice is an error already, and one definition.
+        if !seen.insert(it.def):
+            continue
+        h.enter(*it)
+        check_item(&mut h, *it)
+    let mut at = places(src, anchors)
     let mut rows: List[Diag] = []
+    for f in &h.found:
+        rows.push(placed(&mut at, src, f))
     in_order(&mut rows)
-    rows
+    let mut left = [for why in &h.left => *why]
+    left.sort()
+    Declared { rows, left, work: h.work + h.inline.work }
+
+# The diagnostic of a fault, with its fix-its.
+fn placed(at: &mut Places, src: &Src, f: &Fault) -> Diag:
+    let mut fixes: List[Fix] = []
+    for (def, show) in &f.shows:
+        # A declaration of another module is not this one's to change.
+        let .Some(span) = at.visibility(def) else:
+            continue
+        fixes.push(
+            if show:
+                Fix {
+                    message: "make the signature's private type public",
+                    exact: false,
+                    edits: [Edit { lo: span.lo, hi: span.lo, text: "pub " }],
+                }
+            else:
+                Fix {
+                    message: "make the public declaration private",
+                    exact: false,
+                    edits: [Edit { lo: span.lo, hi: span.hi, text: "" }],
+                }
+        )
+    let mut stars: List[Edit] = []
+    for slot in &f.refs:
+        match at.at(f.item, *slot):
+            .Some(span) => stars.push(Edit { lo: span.lo, hi: span.lo, text: "*" })
+            .None => pass
+    if !stars.is_empty():
+        fixes.push(Fix { message: "hold it through a reference", exact: false, edits: stars })
+    span := at.at(f.item, f.slot).unwrap_or(src.root_span())
+    Diag { code: f.code, span, message: f.message, fixes }
+
+# The written types of an item, each with its slot, whether it is a key of the
+# row, and whether other modules see it when they see the item
+# (`module.vis.signature.coverage`).
+struct WrittenType:
+    ty: u32
+    slot: u32
+    key: bool = false
+    open: bool = true
+
+fn written_types(h: &Heads, it: &Item) -> List[WrittenType]:
+    let mut out: List[WrittenType] = []
+    match &it.data:
+        .Struct(fields, _) =>
+            for k in 0..fields.len():
+                f := &fields[k]
+                open := f.public || f.embedded
+                out.push(WrittenType { ty: f.ty, slot: u32(k + 1), open })
+        .Enum(shared, variants, _) =>
+            for f in shared:
+                out.push(WrittenType { ty: f.ty, slot: u32(out.len() + 1) })
+            for v in variants:
+                for f in &v.fields:
+                    out.push(WrittenType { ty: f.ty, slot: u32(out.len() + 1) })
+        .Impl(data) => out.push(WrittenType { ty: data.self_ty, slot: 0 })
+        .Alias(body, _) => out.push(WrittenType { ty: body, slot: 1 })
+        .Newtype(base, _) => out.push(WrittenType { ty: base, slot: 1 })
+        .Binding(ty) => out.push(WrittenType { ty, slot: 0 })
+        _ =>
+            let .Some(sig) = it.sig() else:
+                return out
+            for k in 0..sig.params.len():
+                # A method's `self` is its owner's own target, checked at the
+                # header.
+                if k == 0 && sig.receiver:
+                    continue
+                out.push(WrittenType { ty: sig.params[k]._1, slot: u32(k + 1) })
+            let slot = u32(sig.params.len() + 1)
+            out.push(WrittenType { ty: sig.ret, slot })
+            for key in h.names.pool.row_data(sig.row).keys:
+                slot += 1
+                out.push(WrittenType { ty: key, slot, key: true })
+    out
+
+fn check_item(h: &mut Heads, it: &Item) -> void:
+    open := exposed(h, it)
+    if open:
+        header_leaks(h, it)
+    binding_leaks(h, it)
+    negative_clone(h, it)
+    for w in &written_types(h, it):
+        if open && w.open:
+            leak(h, w.ty, w.slot)
+        if w.key:
+            check_key(h, w.ty, w.slot)
+        else:
+            check_type(h, w.ty, w.slot)
+    alias_uses(h, &it.alias_uses)
+    check_signature(h, it)
+    check_containment(h, it)
+    generics := it.own_generics()
+    parameter_bounds(h, it, generics)
+    check_defaults(h, generics)
+    match &it.data:
+        .Trait(data) =>
+            # `Self`, and what the trait's associated types are of it.
+            this := h.names.pool.intern_ty(&.Param(it.def, 0))
+            for s in &data.supers:
+                check_bound(h, this, *s)
+            let mut own: List[u32] = []
+            for k in 0..it.generics.len():
+                own.push(h.names.pool.generic_param(it.def, u16(k + 1), it.generics[k].row))
+            args := h.names.pool.list(&own)
+            for (_, a) in &data.assoc:
+                let .Some(declared) = h.u.item(a) else:
+                    continue
+                let .AssocType(_, bounds, _) = &declared.data else:
+                    continue
+                projection := h.names.pool.intern_ty(&.Assoc(a, it.def, this, args))
+                for b in bounds:
+                    check_bound(h, projection, *b)
+        .Impl(data) =>
+            for a in h.names.pool.list_items(data.trait_args):
+                check_type(h, a, 0)
+            check_impl(h, it)
+        _ => pass
+
+# The bounds a parameter is written with are written types too
+# (`trait.bound.no-implied.positions`), errors at the header.
+fn parameter_bounds(h: &mut Heads, it: &Item, generics: &List[Generic]) -> void:
+    let (owner, first) = match &it.data:
+        .Trait(_) => (it.def, 1usize)
+        .Alias(_, _) => (h.names.known.alias_params, 0usize)
+        _ => (it.def, 0usize)
+    for k in 0..generics.len():
+        if generics[k].row:
+            continue
+        param := h.names.pool.intern_ty(&.Param(owner, u16(first + k)))
+        for b in &generics[k].bounds:
+            check_bound(h, param, *b)
+
+# `impl !Clone for T` where a `T` may be `Copy`, which needs `Clone`
+# (`trait.copy.supertrait`).
+fn negative_clone(h: &mut Heads, it: &Item) -> void:
+    let (not_copy, not_clone) = match &it.data:
+        .Struct(_, a) => (a.not_copy, a.not_clone)
+        .Enum(_, _, a) => (a.not_copy, a.not_clone)
+        .Newtype(_, a) => (a.not_copy, a.not_clone)
+        _ => (false, false)
+    if !not_clone || not_copy || !h.bounds.may_copy(it.def):
+        return
+    name := h.names.display_name(it.def)
+    message := "`$name` can be `Copy` and must implement `Clone`; declare `impl !Copy for $name` to opt out of both"
+    h.report(NEGATIVE_CLONE_SLOT, "invalid-negative-impl", message)
