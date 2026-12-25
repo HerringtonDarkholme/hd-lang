@@ -357,7 +357,11 @@ pub fn takes_counts(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use, owner: u32) ->
 ## For a block's tail, `owner` is the block's owner, `NONE` for a
 ## sub-body's root.
 pub fn moves_value(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use, owner: u32) -> bool:
-    match op.role:
+    role_moves(b, cx, i, op.role, owner)
+
+# [`moves_value`] of a use whose role is `role`.
+fn role_moves(b: &Body, cx: *dyn OwnCx, i: usize, role: Role, owner: u32) -> bool:
+    match role:
         .Consume => !lending_coercion(b, cx, i)
         .Lend => false
         .Dropped => false
@@ -382,7 +386,7 @@ pub fn moves_value(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use, owner: u32) -> 
             if tag == CALL_VALUE:
                 ty := b.value_ty(b.a[i]).unwrap_or(POISON)
                 owned := cx.pass_value(ty, usize(k), arg_count(b, i)) == .Owned
-                return owned && !lent_arg(b, i, op)
+                return owned && !lends_arg(b, i, k)
             false
 
 ## Whether `op` is an argument a local function's default call lends.
@@ -393,11 +397,12 @@ pub fn lent_arg(b: &Body, i: usize, op: &Use) -> bool:
 
 ## Each value's consumer in a body after the passes, or `NONE`: the one use
 ## of a tracked value that takes it, as a statement of its own block or as
-## that block's tail (`own::consumers`). Cost: the operands, twice.
+## that block's tail (`own::consumers`). Cost: the operands.
 pub fn consumers(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> List[u32]:
     n := b.len()
     let mut count: List[u32] = List::filled(n, 0)
-    let mut last: List[(u32, usize)] = List::filled(n, (NONE, 0))
+    # The last use of each value: its instruction and role.
+    let mut last: List[(u32, Role)] = List::filled(n, (NONE, Role.Lend))
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
     for i in 0..n:
@@ -409,17 +414,15 @@ pub fn consumers(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> List[u32]:
                 continue
             v := usize(ops[k].value)
             count[v] += 1
-            last[v] = (word(i), k)
+            last[v] = (word(i), ops[k].role)
     let mut out: List[u32] = List::filled(n, NONE)
     for v in 0..n:
-        let (u, k) = last[v]
+        let (u, role) = last[v]
         if count[v] != 1 || topo.blk[v] == NONE || !tracked(b, cx, v):
             continue
-        operands(b, usize(u), &mut scratch, &mut ops)
-        op := &ops[k]
-        tail := op.role == .Tail
+        tail := role == .Tail
         direct := if tail: u == topo.blk[v] else: topo.blk[usize(u)] == topo.blk[v]
         owner := if tail && !topo.is_root[usize(u)]: topo.owner[usize(u)] else: NONE
-        if direct && moves_value(b, cx, usize(u), op, owner):
+        if direct && role_moves(b, cx, usize(u), role, owner):
             out[v] = u
     out

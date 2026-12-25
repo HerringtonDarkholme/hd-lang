@@ -215,6 +215,11 @@ impl Build:
 
     ## [`Build.kept`] of type `t`.
     pub fn kept_type[T < Clone](&self, memo: *mut ByType[T], t: u32) -> T?:
+        match memo.known(t):
+            .Some(known) =>
+                self.used(known.note)
+                return .Some(known.value.clone())
+            .None => pass
         match memo.get(t):
             .Some(known) =>
                 self.used(known.note)
@@ -276,12 +281,10 @@ impl Build:
     pub fn ty(&self, t: u32) -> *TypeFacts:
         if t == POISON:
             return box(no_value())
-        let mut types = self.types
-        match types.get(t):
-            .Some(known) =>
-                self.used(known.note)
-                return known.value
+        match self.kept_type(self.types, t):
+            .Some(known) => return known
             .None => pass
+        let mut types = self.types
         let mut tables = self.tables()
         let .Some(row) = tables.ty(&*self.pool, &*self.paths, t) else:
             self.decline("a type with no wire form")
