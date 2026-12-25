@@ -30,7 +30,7 @@ pub struct Carried:
     refused_here: Map[u32, Refused] = {}
     body: usize = 0
 
-# Whether `t` is solved, no deeper than the language takes, and names no function or opaque type.
+# Whether `t` is solved and no deeper than the language takes.
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
     if !rigid(pool, t):
         return .Err("projection type")
@@ -38,8 +38,6 @@ fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
         return .Err("type in error")
     if pool.has_infer(t):
         return .Err("open type")
-    if pool.has_opaque(t):
-        return .Err("opaque type")
     if pool.depth(t) > TYPE_DEPTH:
         return .Err("deep type")
     .Ok(())
@@ -185,6 +183,13 @@ impl Carried:
             .Closure(_, _, _, _, captures, _) =>
                 work.extend(pool.list_items(captures))
                 .Ok(true)
+            # The hidden type's copies do not leak (`ref.copy.opaque`).
+            .Opaque(_, _, borrows, _, bound) =>
+                if borrows:
+                    return .Err("opaque type that borrows")
+                match pool.trait_value(bound):
+                    .Some((trait_, _)) => .Ok(u.trait_implies(trait_, names.known.copy))
+                    .None => .Err("opaque type of no trait")
             _ => .Err("type")
 
     fn declared(

@@ -16,6 +16,7 @@
 ## Ids are the pool's `u32`s; a variable is its number, and `NONE` stands
 ## for no binding. Every walk is an explicit stack: the native stack stays
 ## flat at any type depth.
+use std.collections.Set
 use std.mem.take
 use pkg.types.intern.NONE
 use pkg.types.pool.{
@@ -95,6 +96,7 @@ enum Undo:
     Parent(v: u32, old: u32)
     Rank(v: u32, old: u8)
     Kind(v: u32, old: u8)
+    Marked(v: u32)
     ## A replaced binding (`NONE` for none), with the flags the old one held.
     Rebind(v: u32, old: u32, held: u8)
 
@@ -246,6 +248,8 @@ pub struct InferTable:
     binding: List[u32]
     kind: List[u8]
     trail: List[Undo]
+    # The variables whose class is marked, each class's root among them.
+    marked: Set[u32]
     ## Per variable, the holds flags its binding's type holds itself.
     held: List[u8]
     ## The live bindings holding each holds flag, by bit.
@@ -264,6 +268,7 @@ pub fn infer_table() -> InferTable:
         binding: [],
         kind: [],
         trail: [],
+        marked: Set::new(),
         held: [],
         held_count: [0, 0, 0],
         closed: closed(),
@@ -392,6 +397,7 @@ impl InferTable:
                 .Parent(v, old) => self.parent[usize(v)] = old
                 .Rank(v, old) => self.rank[usize(v)] = old
                 .Kind(v, k) => self.kind[usize(v)] = k
+                .Marked(v) => _ := self.marked.remove(&v)
                 .Rebind(v, old, h) =>
                     self.binding[usize(v)] = old
                     self.hold(v, h)
@@ -452,6 +458,21 @@ impl InferTable:
         match pool.get(t):
             .Infer(v) => .Some(self.root(v))
             _ => .None
+
+    ## Marks the class of the variable `v`, and each class it joins.
+    pub fn mark(&mut self, v: u32) -> void:
+        root := self.root(v)
+        if self.marked.insert(root):
+            self.trail.push(.Marked(root))
+
+    ## Whether `t` itself names a variable of a marked class. Cost: one
+    ## lookup.
+    pub fn is_marked(&self, pool: &Pool, t: u32) -> bool:
+        if self.marked.is_empty():
+            return false
+        match pool.get(t):
+            .Infer(v) => self.marked.contains(&self.root(v))
+            _ => false
 
     ## The kind of an unbound variable, if `t` is one.
     pub fn kind_of(&self, pool: &mut Pool, t: u32) -> u8?:
@@ -875,6 +896,8 @@ impl InferTable:
                 let (child, root) = if rx > ry: (y, x) else: (x, y)
                 self.trail.push(.Parent(child, self.parent[usize(child)]))
                 self.parent[usize(child)] = root
+                if self.marked.contains(&child):
+                    self.mark(root)
                 if rx == ry:
                     self.trail.push(.Rank(root, ry))
                     self.rank[usize(root)] = ry + 1
@@ -1280,6 +1303,22 @@ tests:
         lit := t.fresh(&mut p, INT_LIT)
         assert_equal(t.unify(&mut p, lit, u32(STRING)), .Some(.Kind(var_of(&p, lit), u32(STRING))))
         assert_equal(t.unify(&mut p, lit, POISON), .None)
+
+    it("marks a class and what joins it, along the trail"):
+        pool := &mut new_pool()
+        pool.begin_body()
+        let mut table = infer_table()
+        vars := [for _ in 0..4 => table.fresh(pool, GENERAL)]
+        let .Infer(first) = pool.get(vars[0]) else:
+            panic("no variable")
+        table.mark(first)
+        mark := table.snapshot()
+        _ := table.unify(pool, vars[1], vars[2])
+        _ := table.unify(pool, vars[2], vars[0])
+        _ := table.unify(pool, vars[1], u32(I32))
+        assert_equal([for v in &vars => table.is_marked(pool, *v)], [true, true, true, false])
+        table.rollback(mark)
+        assert_equal([for v in &vars => table.is_marked(pool, *v)], [true, false, false, false])
 
     it("keeps closed resolutions and held flags along the trail"):
         let mut p = new_pool()

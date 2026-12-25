@@ -10,7 +10,8 @@
 ## Cost: a lookup for each name and the parameters of its signature.
 use pkg.check.normal.rigid
 use pkg.check.body.{Ck, Declined, Member, Through, Value}
-use pkg.check.bounds.{CHOICE_BOUND, CHOICE_TRAIT_VALUE}
+use pkg.check.bounds.{BY_BOUND, CHOICE_BOUND, CHOICE_TRAIT_VALUE}
+use pkg.check.consts.solvable
 use pkg.check.closures.captures_nothing_lent
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
@@ -164,17 +165,16 @@ pub fn chosen(ck: &mut Ck, c: &Member) -> Result[Through?, Declined]:
     bounded := match ck.names.pool.get(t):
         .Param(_, _) => true
         .Assoc(_, _, _, _) => rigid(&ck.names.pool, t)
+        .Opaque(_, _, _, _, _) => true
         _ => false
-    match bounded:
-        true =>
-            let .Some(item) = ck.m.u.item(c.def) else:
-                return .Err("callee")
-            let .Some((clause, trait_, _, def)) = ck.m.bounds.bound_method(t, item.name) else:
-                return .Err("method of a parameter no bound declares")
-            if trait_ != c.owner || def != c.def:
-                return .Err("method several traits declare")
-            return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: word(clause) }))
-        _ => pass
+    if bounded:
+        let .Some(item) = ck.m.u.item(c.def) else:
+            return .Err("callee")
+        let .Some((_, trait_, _, def)) = ck.m.bounds.bound_method(t, item.name) else:
+            return .Err("method of a parameter no bound declares")
+        if trait_ != c.owner || def != c.def:
+            return .Err("method several traits declare")
+        return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: BY_BOUND }))
     let .Some((choice, value)) = ck.m.bounds.choice(t, c.owner) else:
         return .Err("method of an unproved trait")
     .Ok(.Some(Through { self_ty: t, choice, value }))
@@ -222,6 +222,7 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
             .None => return .Err("value of a function whose result is not known yet")
     sig := FnSig { ...declared.clone(), ret }
     owed := ck.owed.len()
+    solvable(ck, &sig, c.def, c.written.len())?
     vars := ck.fresh_vars(&sig.generics, c.def, &c.written)?
     ck.owed_by_call(owed)
     if c.owner != NONE:

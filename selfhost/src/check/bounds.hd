@@ -242,13 +242,19 @@ fn table_of(u: &Unit, items: &List[*Item]) -> ImplTable:
     table
 
 ## How a call reaches a trait's method (`ChoiceKind`): an implementation,
-## by its definition; a clause of the environment, by its index; or one the
-## compiler supplies, by its number (`Builtin`) plus one.
+## by its definition; a clause of the environment, by [`BY_BOUND`]; a trait
+## value, by the trait of the callee; or one the compiler supplies, by its
+## number (`Builtin`) plus one.
 pub let CHOICE_IMPL: u32 = 0
 pub let CHOICE_BOUND: u32 = 1
 pub let CHOICE_TRAIT_VALUE: u32 = 2
 pub let CHOICE_BUILTIN: u32 = 3
 let BUILTIN_COPY: u32 = 14
+## The value word of a call through a bound. No stage reads which clause it
+## was, and the clauses' order is the check's own: a word that told them apart
+## would make two equal bodies differ. The word of a call through a trait
+## value is the callee's own trait for the same reason.
+pub let BY_BOUND: u32 = 0
 
 ## What proves a closed bound: an implementation, the compiler, or a bound
 ## or trait value of the body, which stands for any implementation.
@@ -297,6 +303,8 @@ pub struct Bounds:
     methods: Map[(u32, u32), (usize, u32)] = {}
     unclear: Set[(u32, u32)] = Set::new()
     indexed: Set[u32] = Set::new()
+    # The types whose opaque parts have their bounds as clauses.
+    opaques: Set[u32] = Set::new()
     # The tuple and union templates whose steps for each member a solve asked
     # for (`TuplePlans`), which the port does not make: an answer that went
     # through one is not known to hold.
@@ -383,6 +391,7 @@ impl Bounds:
         self.methods = {}
         self.unclear = Set::new()
         self.indexed = Set::new()
+        self.opaques = Set::new()
         let .Some(item) = self.u.item(def) else:
             return
         match &item.data:
@@ -434,6 +443,7 @@ impl Bounds:
     ## each method of its clauses' traits, and each ask is one probe.
     pub fn bound_method(&mut self, t: u32, name: u32) -> (usize, u32, u32, u32)?:
         self.assume_projections(t)
+        self.assume_opaque(t)
         if self.indexed.insert(t):
             clauses := match self.env.clauses_of(t):
                 .Some(list) => list.clone()
@@ -456,6 +466,33 @@ impl Bounds:
         let (i, method) = self.methods.get(&(t, name)).copied()?
         .Some((i, self.env.clause_trait[i], self.env.clause_args[i], method))
 
+    ## Assumes the bounds of the opaque types in `t`
+    ## (`Ck::add_opaque_bounds`). An opaque type's arguments, not its bound,
+    ## may hold another. Cost: each distinct part of the body's types that
+    ## holds one, once.
+    pub fn assume_opaque(&mut self, t: u32) -> void:
+        if !self.u.names.pool.has_opaque(t):
+            return
+        let mut work = [t]
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if !self.u.names.pool.has_opaque(at) || !self.opaques.insert(at):
+                continue
+            match self.u.names.pool.get(at):
+                .Opaque(_, _, _, args, bound) =>
+                    match self.u.names.pool.trait_value(bound):
+                        .Some((def, given)) =>
+                            filled := self.u.fill_trait_args(def, given, .Some(at))
+                            bindings := self.u.names.pool.trait_value_bindings(bound).unwrap_or([])
+                            self.add_bound(
+                                at,
+                                self.u.names.pool.intern_ty(&.TraitValue(def, filled, bindings)),
+                            )
+                        .None => pass
+                    work.extend(self.u.names.pool.list_items(args))
+                _ => self.u.names.pool.children(at, &mut work)
+
     # The clause of a declared bound, then those of its supertraits, depth
     # first in declared order (`add_bound`). A header's bounds carry their
     # default arguments. Cost: a clause for each trait the bound reaches.
@@ -469,6 +506,7 @@ impl Bounds:
                 continue
             if !self.env.push(t, def, args, bindings):
                 continue
+            self.u.work += 1
             let .Some(item) = self.u.item(def) else:
                 continue
             let .Trait(data) = &item.data else:
@@ -481,6 +519,13 @@ impl Bounds:
     ## also when the port cannot tell.
     pub fn holds(&mut self, t: u32, bound: u32) -> bool:
         self.evidence(t, bound).is_some()
+
+    ## Whether the solved type `t`, which holds no local reference, is
+    ## `'static`: each parameter in it is bounded so. The proof of a compound
+    ## type leaves its loans to the caller, and `t` has none.
+    pub fn is_static(&mut self, t: u32) -> bool:
+        bound := self.u.names.pool.bare_trait(self.u.names.known.static_bound)
+        self.evidence(t, bound, lent=true).is_some()
 
     ## [`Bounds.holds`], with what proves it.
     pub fn taken(&mut self, t: u32, bound: u32) -> Proof?:
@@ -502,8 +547,10 @@ impl Bounds:
             .Impl(row, _) =>
                 table := self.view.units.get(&row.module)?.table
                 .Some((CHOICE_IMPL, table.def[usize(row.row)]))
-            .Bound(_, _, index) => .Some((CHOICE_BOUND, u32(index)))
-            .TraitValue(def) => .Some((CHOICE_TRAIT_VALUE, def))
+            .Bound(_, _, _) => .Some((CHOICE_BOUND, BY_BOUND))
+            .TraitValue(_) =>
+                asked := self.u.names.pool.trait_value(bound)?
+                .Some((CHOICE_TRAIT_VALUE, asked._0))
             # A type that copies clones by copying.
             .Builtin(.Copy) => .Some((CHOICE_BUILTIN, 1 + BUILTIN_COPY))
             _ => .None
@@ -549,6 +596,9 @@ impl Bounds:
 
     # The solver's answer to `goal` once every unit it asks for is read.
     fn settle(&mut self, kind: u8, goal: TraitRef) -> Answer?:
+        self.assume_opaque(goal.self_ty)
+        for a in self.u.names.pool.list_items(goal.args):
+            self.assume_opaque(a)
         let grew = self.read_goal(goal)
         if !self.universe:
             self.universe = true
@@ -586,8 +636,8 @@ impl Bounds:
                     return .Unsure
                 choice := (CHOICE_IMPL, unit.table.def[usize(row.row)])
                 .Proves(Proved { choice, learned, by: .Some((row, args)) })
-            .Bound(_, _, index) =>
-                .Proves(Proved { choice: (CHOICE_BOUND, u32(index)), learned, by: .None })
+            .Bound(_, _, _) =>
+                .Proves(Proved { choice: (CHOICE_BOUND, BY_BOUND), learned, by: .None })
             .Builtin(.Copy) =>
                 .Proves(Proved { choice: (CHOICE_BUILTIN, 1 + BUILTIN_COPY), learned, by: .None })
             _ => .Unsure
@@ -808,7 +858,7 @@ impl Bounds:
 
     # What proves that the solved type `t` implements `bound`, if it is
     # known to.
-    fn evidence(&mut self, t: u32, bound: u32) -> Evidence?:
+    fn evidence(&mut self, t: u32, bound: u32, lent: bool = false) -> Evidence?:
         pool := &self.u.names.pool
         let .TraitValue(trait_, args, bindings) = pool.get(bound) else:
             return .None
@@ -820,6 +870,9 @@ impl Bounds:
         for a in self.u.names.pool.list_items(args):
             self.assume_projections(a)
         goal := TraitRef { trait_, self_ty: t, args }
+        self.assume_opaque(t)
+        for a in self.u.names.pool.list_items(args):
+            self.assume_opaque(a)
         _ := self.read_goal(goal)
         while true:
             answer := self.ask(IMPLEMENTS, goal)
@@ -837,7 +890,7 @@ impl Bounds:
                 .Holds(obligations, evidence, learned) if missing.is_empty() =>
                     if !learned.is_empty() || evidence == .Poison:
                         return .None
-                    if obligations != NO_PROOF && self.has_origins(goal):
+                    if obligations != NO_PROOF && !lent && self.has_origins(goal):
                         return .None
                     return .Some(evidence)
                 .Fails(info) =>
@@ -898,11 +951,14 @@ impl Bounds:
         grew
 
     # Reads the implementations of the unit that declares `d`; whether they
-    # are new.
+    # are new, or a solve can tell `d` only now: its unit may have been read
+    # for another module.
     fn read_unit(&mut self, d: u32) -> bool:
         if d == NONE || !self.named.insert(d):
             return false
-        self.read_impls(self.u.trait_impls(d))
+        let (known, _) = self.u.held_item(d)
+        grew := self.read_impls(self.u.trait_impls(d))
+        grew || (!known && self.u.held_item(d)._0)
 
     # Reads the implementations of one unit; whether they are new.
     fn read_impls(&mut self, found: (string, List[u32], List[*Item])?) -> bool:

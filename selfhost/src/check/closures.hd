@@ -14,6 +14,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.args.spread
 use pkg.check.body.{Ck, Declined, Member, Value}
+use pkg.check.crossing.{close_literal, value_call}
 use pkg.check.callable.apply_call
 use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.check.deps.fn_flows.scoped_generic
@@ -276,6 +277,7 @@ pub fn closure_value(
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
         ck.scopes[around_params][p.name] = own
     mark := ck.b.open_sub(&locals)
+    first := ck.b.body.len()
     ck.subs.push(OpenSub { mark, base, own })
     match &p.generic:
         .Some((gs, first)) =>
@@ -338,7 +340,8 @@ pub fn closure_value(
         ck.add_flags(own, L_CAPTURED_ASSIGNED)
     if !lends:
         captures_nothing_lent(ck, &sub.mark)?
-    r := ck.b.close_sub(&sub.mark, root, sig, ck.syn(n))
+    ty := close_literal(ck, &sub.mark, first, sig, n)?
+    r := ck.b.close_sub(&sub.mark, root, ty, ck.syn(n))
     if sub.writes:
         _ := ck.writing.insert(r)
     _ := ck.scopes.pop()
@@ -461,8 +464,7 @@ pub fn captures_nothing_lent(ck: &mut Ck, mark: &SubMark) -> Result[void, Declin
             return .Err("local-reference-escapes: capture of a local reference")
         if ck.names.pool.has_param(t):
             ck.assume()
-            bound := ck.names.pool.bare_trait(ck.names.known.static_bound)
-            if !ck.m.bounds.holds(t, bound):
+            if !ck.m.bounds.is_static(t):
                 return .Err("capture of a parameter's value")
     .Ok(())
 
@@ -754,11 +756,10 @@ pub fn call_with(
         if !ck.carry(whole)?:
             i := usize(f)
             callee = ck.b.emit(READ, ck.b.body.a[i], ck.b.body.b[i], ck.b.body.ty[i], ck.syn(n))
-    record := ck.b.call_args_record(&refs, &.None)
     # A plain call of a suspending function value is cold; a bang call
     # awaits it.
     ret := if suspends: cold(ck, result) else: result
-    v := ck.b.emit(CALL_VALUE, callee, record, ret, ck.syn(n))
+    v := value_call(ck, callee, &refs, ret, ck.syn(n))
     if !own && inputs != TUPLE:
         for k in 0..formals.len():
             match ck.names.pool.get(formals[k]):
@@ -920,9 +921,10 @@ fn changed_callee(ck: &mut Ck, f: u32) -> Result[void, Declined]:
 
 ## How each closure takes each of its captures, once the body's types are
 ## solved and its reads are marked: by copy when it copies or holds a local
-## reference and nothing changes it, else shared. A read that moves a captured value out is left
-## to Rust hd.
-pub fn capture_modes(ck: &mut Ck) -> Result[List[u8], Declined]:
+## reference and nothing changes it, else shared. A read that moves a captured
+## value out is left to Rust hd. `crossing` holds the modes of the crossing
+## closures' own captures, which their bodies may move out.
+pub fn capture_modes(ck: &mut Ck, crossing: &List[u8?]) -> Result[List[u8], Declined]:
     let mut modes: List[u8] = []
     if ck.b.body.cap_local.is_empty():
         return .Ok(modes)
@@ -930,6 +932,11 @@ pub fn capture_modes(ck: &mut Ck) -> Result[List[u8], Declined]:
     let mut memo: Escapes = {}
     for k in 0..ck.b.body.cap_local.len():
         l := ck.b.body.cap_local[k]
+        match crossing[k]:
+            .Some(mode) =>
+                modes.push(mode)
+                continue
+            .None => pass
         _ := captured.insert(l)
         flags := ck.b.body.local_flags[usize(l)]
         if flags & (L_CAPTURED_ASSIGNED | L_MUTATED) != 0 || ck.changed.contains(&l):

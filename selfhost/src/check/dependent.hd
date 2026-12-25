@@ -293,8 +293,6 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     let base = ck.node
     match signature(ck, ck.b.body.item):
         .Some(declared) =>
-            if !declared.crossing.is_empty():
-                return .Err("function with a crossing parameter")
             # gap: the lifetimes that a returned function's type writes are
             # not compared (`fn.type.lifetime.input`).
             for l in &declared.fn_lifetimes:
