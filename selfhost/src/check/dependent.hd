@@ -37,7 +37,8 @@ use pkg.check.default.DEFAULT
 use pkg.check.deps.verdict.{holds_static, misplaced, unscoped}
 use pkg.check.escapes.not_kept
 use pkg.check.moves.Moved
-use pkg.check.report.{REPORTED, meet_declared, meet_in, report}
+use pkg.check.report.{REFUSED, meet_declared, report}
+use pkg.check.written.TOO_MANY
 use pkg.check.static_names.written_static
 use pkg.check.written.TOO_MANY
 use pkg.resolve.fresh.makes_own
@@ -196,11 +197,11 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
 # `ref.local.escape.trait-argument`): one error for a type, at the first
 # value or local of it, and one for a place in the source. A type that the
 # body or its signature writes, and each part of one, is reported where it
-# is written, so whether one of those escapes is the result.
+# is written, so whether one of those escapes comes with the errors.
 #
 # Cost: each distinct part of a written type that holds a reference, then
 # one lookup for a value or a local.
-fn escaping_types(ck: &mut Ck) -> bool:
+fn escaping_types(ck: &mut Ck) -> (List[Row], bool):
     let mut written: Set[u32] = Set::new()
     let mut parts = ck.written.clone()
     match signature(ck, ck.b.body.item):
@@ -234,11 +235,12 @@ fn escaping_types(ck: &mut Ck) -> bool:
             declared = true
         else:
             found.push((at, where_))
-    let mut starts = ck.kept_receivers.clone()
+    let mut starts: Set[u32] = Set::new()
+    let mut out: List[Row] = []
     for (at, where_) in found:
         if starts.insert(ck.src.span(usize(at)).lo):
-            report(ck, "local-reference-escapes", usize(at), message(where_))
-    declared
+            out.push((at, "local-reference-escapes", message(where_)))
+    (out, declared)
 
 # The `let mut` top-level bindings that the body names: a static reference is
 # made from no other (`ref.static.place`). Another module's is one that only
@@ -297,6 +299,7 @@ fn fn_values(
         _ := closures.insert(*at, written.clone())
     let mut out = FnValues::new(b, sig, mine, closures)
     out.items = names.items.clone()
+    out.bounds = ck.fn_bounds.clone()
     out.read(ls, b, fn(): returned(b, &topology(b).sub, root)[0].clone())
     match &out.left:
         .Some(why) => return .Err(why.clone())
@@ -486,10 +489,13 @@ pub fn dependent(
     for i in 0..ck.b.body.ty.len():
         t := ck.b.body.ty[i]
         if ck.names.pool.has_ref(t) && slots.over(&ck.names.pool, t):
-            report(ck, "type-too-large", usize(ck.b.body.syn[i]), TOO_MANY)
-            return .Err(REPORTED)
+            # `types.limit.references.error`: the first value of such a type.
+            at := ck.b.body.syn[i]
+            report(ck, "type-too-large", if at == NONE: ck.node else: usize(at), TOO_MANY)
+            return .Err(REFUSED)
     # The check of the written types has the error (`check.stored`).
-    if escaping_types(ck):
+    let (escaping, declared) = escaping_types(ck)
+    if declared:
         meet_declared(ck)
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
     let names = WrittenCalls {}
@@ -500,7 +506,6 @@ pub fn dependent(
         named = values
     let mut calls = Calls::new(fn_values(ck, &mut *ls, root, &names)?, ck.m.bounds.prover())
     calls.written = names
-    calls.bounds = ck.fn_bounds.clone()
     # The map of each default of a local function, by its sub-body: that of
     # the function says what a caller may do with the value.
     let mut omitted: Map[u32, (DepSig, bool)] = {}
@@ -612,7 +617,7 @@ pub fn dependent(
         own = map
         makes = fresh
     let mut shared: List[u32] = []
-    let mut errors: List[Row] = []
+    let mut errors = escaping
     let mut ids: List[List[u32]] = []
     # Whether the resolver has an error of the result.
     let stated = false
@@ -653,11 +658,11 @@ pub fn dependent(
                 .Some(item) => item.public
                 .None => false
             let mut seen: List[Named] = []
-            # The declaration's check reports each step that is none
-            # (`result_paths`).
+            # The declaration's own check reports a wrong path
+            # (`check.signature.result_paths`).
             let .Ok(own) = own_paths(&mut *ls, &sig, &mut ids, &mut seen) else:
-                meet_in(ck.m)
-                return .Err(REPORTED)
+                meet_declared(ck)
+                return .Err(REFUSED)
             for (p, steps) in own:
                 paths.push(places.below((p, 0), &steps))
             for p in &sig.paths:
@@ -665,7 +670,8 @@ pub fn dependent(
                 spelled.push("${ck.names.text(sig.params[usize(p.param)]._0)}.${names.join(".")}")
             for s in &seen:
                 if !s.open && (public || !ck.declared_here(s.def)):
-                    meet_in(ck.m)
+                    meet_declared(ck)
+                    return .Err(REFUSED)
         _ => pass
     let mut parts: Map[u32, (u32, Path)] = {}
     for (call, sig) in &found.calls:
@@ -892,6 +898,7 @@ fn give['s, R, F < Fn(&'s i32) -> R](s: &'s i32, g: F) -> R:
 tests:
     use std.testing.assert_equal
     use pkg.check.alone.{judge, judge_with_fns, linear, told, with_std}
+    use pkg.check.report.placed_errors
 
     it("a call without an argument holds what the default borrows"):
         rule := "fn.default.earlier-borrows"
@@ -1877,6 +1884,20 @@ tests:
         ]:
             text := with_std("$head$body").get(&"app/f 0").copied().unwrap_or("")
             assert_equal(text.contains("result"), says, reason="$body$text")
+
+    it("holds 1,024 references in a type, and no more (types.limit.references.error)"):
+        doubled := fn(n: usize) -> string:
+            lines := [for k in 1..n + 1 => "    x$k := (x${k - 1}, x${k - 1})\n"].join("")
+            placed_errors(
+                [],
+                "",
+                "struct P:\n    x: i32\n\nfn f(p: P) -> void:\n    x0 := &p\n$lines",
+            )
+        assert_equal(doubled(10), "")
+        assert_equal(
+            doubled(12),
+            "16:12 type-too-large: this type holds more references than the compiler allows, counting each use of a part; keep them in a list",
+        )
 
     it("follows a chain of defaults once"):
         # Each function's default calls the function before it.

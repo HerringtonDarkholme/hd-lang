@@ -125,6 +125,9 @@ pub struct Reuse:
     pub local: u32
     ## What moved: the local, a field in it, or a payload a pattern took.
     pub part: Part
+    ## The first field on the path to what moved, and what moved of that
+    ## field: a tuple may stand for the bindings that its fields hold.
+    pub within: (u32, Part)?
     ## The reads, and the closures by their captures, that move that part.
     pub sites: List[u32]
     ## Whether a closure takes the local here, rather than an access of it.
@@ -146,6 +149,18 @@ fn part_of(table: &Paths, path: u32) -> Part:
             return .Payload
         at = up
     .Field
+
+# The first field on `path`, and what the rest of the path is in it.
+fn within(table: &Paths, path: u32) -> (u32, Part)?:
+    let at = path
+    let rest: Part = .Whole
+    while at != ROOT_PATH:
+        let (up, step) = table.link(at)
+        if up == ROOT_PATH:
+            return if step & PROJ_KIND == PROJ_FIELD: .Some((step & ~PROJ_KIND, rest)) else: .None
+        rest = if rest == .Payload || step & PROJ_KIND == PROJ_VARIANT: .Payload else: .Field
+        at = up
+    .None
 
 # What a walk finds of a local: a use after the move of a path, or of a
 # borrowed value after a change of its place; the path or the read.
@@ -345,11 +360,15 @@ pub fn reuses(b: &Body, closure_uses: Map[u32, List[u32]]) -> List[Reuse]?:
     for (local, inst, what) in &seen.found:
         let .Moved(k) = what else:
             return .None
-        part := part_of(&walk.table, walk.moves[usize(k)]._1)
+        path := walk.moves[usize(k)]._1
+        part := part_of(&walk.table, path)
+        inner := within(&walk.table, path)
         by_closure := match walk.acc[usize(inst)]:
             .Some(a) => a.local != local
             .None => true
-        out.push(Reuse { inst, local, part, sites: sites[usize(k)].clone(), by_closure })
+        out.push(
+            Reuse { inst, local, part, within: inner, sites: sites[usize(k)].clone(), by_closure },
+        )
     .Some(out)
 
 ## The findings of invariant 26 on `b`, by instruction; `copies` says

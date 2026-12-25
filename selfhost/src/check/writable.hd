@@ -7,7 +7,7 @@
 use pkg.check.noted.note_write
 use pkg.check.body.{Ck, Spot}
 use pkg.check.naming.mut_fix
-use pkg.check.report.{position, report, shown}
+use pkg.check.report.{position, report, shown, spoiled}
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.resolve.src.Src
 use pkg.syntax.kind.{BINDING_PATTERN, LET_STMT, USING_STMT}
@@ -43,6 +43,13 @@ pub fn place_writable(ck: &mut Ck, p: &Spot, change: Change, at: usize) -> bool:
             (.Local(l), .Receiver(_)) => note_write(ck, l, at)
             _ => pass
         return true
+    of := match p.root:
+        .Local(l) => ck.b.body.local_ty[usize(l)]
+        .Global(_, t) => t
+        .Deref(_, t) => t
+    # The error that left the place without a type says why.
+    if spoiled(ck, of):
+        return false
     match p.root:
         .Local(l) =>
             name := ck.names.text(ck.b.body.local_name[usize(l)])
@@ -270,4 +277,28 @@ tests:
             ),
         ]:
             source := "fn f($params) -> void:\n    $body\n"
+            assert_equal(placed_errors([], head, source), says, reason=source)
+
+    it("says once why a change may not write its place"):
+        head := "struct P:\n    x: i32\n\nimpl P:\n    fn set(&mut self) -> void: pass\n\n"
+        for (source, says) in [
+            # The closure's one write is an error, so a call of it is none.
+            (
+                "fn f(k: i32) -> void:\n    g := fn(): k += 1\n    g()\n",
+                "2:16 non-reassignable-parameter-binding: parameter `k` cannot be reassigned",
+            ),
+            (
+                "fn f() -> void:\n    k := 1\n    g := fn(): k = 2\n    g()\n",
+                "3:16 non-reassignable-binding: `k` is bound with `:=`; use `let` to reassign it",
+            ),
+            (
+                "fn f() -> void:\n    let k = 1\n    g := fn(): k = 2\n    g()\n",
+                "4:5 not-writable: calling `g` may change it, since its value may change a capture, but `g` is not writable; bind it with `let mut g`",
+            ),
+            # `q` has no type but the error's.
+            (
+                "fn f(p: P) -> void:\n    q := &mut p\n    q.x = 2\n    q.set()\n",
+                "2:15 non-reassignable-parameter-binding: `&mut` needs a writable place, but parameter `p` is the function's own copy, which never changes; write `mut p` to change the copy",
+            ),
+        ]:
             assert_equal(placed_errors([], head, source), says, reason=source)

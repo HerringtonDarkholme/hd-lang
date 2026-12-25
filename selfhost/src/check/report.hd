@@ -1621,6 +1621,32 @@ fn closure(c: bool) -> void:
             source := "trait K\n\nfn f[T$bound](a: T, b: T) -> bool: a is b\n"
             assert_equal(told([], source), says, reason=bound)
 
+    it("reads no trait value whole (trait.dyn.reference-no-bare-read)"):
+        head := "trait Shape:\n    fn area(&self) -> i32\n\n"
+        for (line, says) in [
+            (
+                "_ := *s",
+                "2:10 trait-used-as-type: a trait value referent cannot be read as a bare value",
+            ),
+            (
+                "_ := (*s).area()",
+                "2:11 trait-used-as-type: a trait value referent cannot be read as a bare value",
+            ),
+            ("_ := &*s", ""),
+        ]:
+            source := "fn f(s: &dyn Shape) -> void:\n    $line\n"
+            assert_equal(placed_errors([], head, source), says, reason=line)
+
+    it("reports a local reference that escapes once a place"):
+        head := "struct Point:\n    x: i32\n\nimpl Point:\n    fn x_ref(&self) -> &i32: &self.x\n\n"
+        # ref.local.escape.fn-value-result, ref.local.escape.fn-capture
+        assert_equal(
+            placed_errors([], head, "fn f(p: Point) -> i32:\n    f := p::x_ref\n    *f()\n")
+                .split("\n")
+                .count(),
+            1,
+        )
+
     it("says of two counted references how to compare them"):
         source := "struct P:\n    n: i32\n\nfn f(a: *P, b: *P) -> bool: a == b\n"
         assert_equal(

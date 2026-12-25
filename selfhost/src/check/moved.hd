@@ -35,7 +35,7 @@ use pkg.tir.body.{
     READ_MOVE,
 }
 use pkg.tir.body.{Body, is_const, word}
-use pkg.tir.marks.{Reuse, reuses}
+use pkg.tir.marks.{Part, Reuse, reuses}
 use pkg.tir.tag.{CLOSURE, READ, REF, STORE}
 use pkg.tir.topo.{PlaceView, topology, view}
 use pkg.types.intern.NONE
@@ -253,19 +253,16 @@ pub fn moved_uses(ck: &mut Ck, life: CaptureLife) -> Result[void, Declined]:
     let .Some(found) = reuses(&ck.b.body, life.uses) else:
         return .Err("use-of-moved-value: a borrowed value whose place changed")
     for r in &found:
-        let name = ck.names.text(ck.b.body.local_name[usize(r.local)])
-        let t = ck.b.body.local_ty[usize(r.local)]
+        # A lifted literal's captures stand for what it captured
+        # (`fn.crossing.lift`).
+        let (local, part) = match (ck.crossings.captured.get(&r.local), r.within):
+            (.Some(caps), .Some((k, rest))) => (caps[usize(k)], rest)
+            _ => (r.local, r.part)
+        name := ck.names.text(ck.b.body.local_name[usize(local)])
         syn := ck.b.body.syn[usize(r.inst)]
         if syn == NONE:
             return .Err("use-of-moved-value: a value with no name in the source")
-        if name.starts_with("\$"):
-            # The captures of a lifted function are read as the bindings that
-            # they hold (`fn.crossing.lift`).
-            if ck.src.kind(usize(syn)) != NAME_EXPR:
-                return .Err("use-of-moved-value: a value with no name in the source")
-            name = ck.src.text(ck.first(usize(syn)))
-            t = ck.b.body.ty[usize(r.inst)]
-        reused(ck, r, (name, t), usize(syn))?
+        reused(ck, r, (local, part), name, usize(syn))?
     .Ok(())
 
 ## Reports that a guard mutably borrows, with instruction `i`, the value that
@@ -321,15 +318,21 @@ pub fn viewed_in_guards(ck: &mut Ck, matched: &List[u32]) -> void:
             "closure captures guard binding `$name` by value; capture `(r := &$name)`, or create the closure in the arm",
         )
 
-# Reports the use `r` of a binding, its name and type, after a move of it.
-fn reused(ck: &mut Ck, r: &Reuse, of: (string, u32), n: usize) -> Result[void, Declined]:
-    let (name, t) = of
+fn reused(
+    ck: &mut Ck,
+    r: &Reuse,
+    of: (u32, Part),
+    name: string,
+    n: usize,
+) -> Result[void, Declined]:
+    let (local, part) = of
+    t := ck.b.body.local_ty[usize(local)]
     mutable := match ck.names.pool.get(t):
         .Ref(_, mutable, counted) => mutable && !counted
         _ => false
     # `fn.crossing.once`
-    once := ck.crossings.params.contains_key(&r.local)
-    message := match r.part:
+    once := ck.crossings.params.contains_key(&local)
+    message := match part:
         .Payload =>
             "a payload of `$name` was moved out by a pattern before this use; assign the matched value again to use `$name` whole"
         .Field =>
@@ -342,7 +345,7 @@ fn reused(ck: &mut Ck, r: &Reuse, of: (string, u32), n: usize) -> Result[void, D
             "`$name` was moved before this use; pass `&mut *$name` where it moves to keep using it"
         .Whole => "`$name` was moved before this use; ${why_not_copied(ck, t)?}"
     report(ck, "use-of-moved-value", n, message)
-    if r.part != .Whole || once:
+    if part != .Whole || once:
         return .Ok(())
     # `ref.move.use.clone-fix`: the one site that moves the binding clones it
     # instead. The use itself is the earlier move only in a loop.

@@ -90,6 +90,7 @@ use pkg.check.closures.{
     closure,
     fitted,
     held,
+    only_reads,
     note_store_through,
     takes_closure,
     union_rows,
@@ -243,6 +244,7 @@ use pkg.check.delegate.check_forwarders
 use pkg.check.dependent.dependent
 use pkg.check.deps.asked.RegionUse
 use pkg.check.deps.escape.IN_COUNTED_SELF
+use pkg.check.deps.fn_inputs.BoundFn
 use pkg.check.deps.kept.capturing
 use pkg.check.deps.words.lifetime_names
 use pkg.check.escapes.{
@@ -1626,7 +1628,7 @@ pub struct Ck:
     pub local_defaults: List[LocalDefault] = []
     # What each type parameter whose value is called takes and gives, by its
     # `Fn` or `FnMut` bound.
-    pub fn_bounds: Map[u32, u32] = {}
+    pub fn_bounds: Map[u32, BoundFn] = {}
     ## By a closure's node, the lifetime that the annotations of its
     ## parameters write at each reference slot, or 0.
     pub closure_lifetimes: Map[u32, List[u16]] = {}
@@ -3354,7 +3356,8 @@ impl Ck:
         flags := self.b.body.local_flags[usize(l)]
         if flags & L_NOT_YET != 0:
             return .Err("assignment to a later parameter")
-        if flags & L_SHORT != 0 || (flags & L_PARAM != 0 && !self.writable.contains(&l)):
+        fixed := flags & L_SHORT != 0 || (flags & L_PARAM != 0 && !self.writable.contains(&l))
+        if fixed:
             report_constant(self, l, flags & L_PARAM != 0, lhs)
         lt := self.b.body.local_ty[usize(l)]
         v := if self.assign_op(lhs) == EQ:
@@ -3363,6 +3366,10 @@ impl Ck:
         else:
             let (cur, _) = self.read_local(l, lhs)
             self.compound(cur, lt, lhs, rhs, s)?
+        # A closure that may not change its capture is called as one that does
+        # not, so the error above is the only one.
+        if fixed:
+            return .Ok(VOID)
         self.add_flags(l, L_MUTATED | L_ASSIGNED)
         note_write(self, l, s)
         self.b.set(l, v, self.syn(s))
@@ -3406,7 +3413,14 @@ impl Ck:
         if kind == TUPLE_EXPR && self.assign_op(lhs) == EQ:
             return tuple_store(self, s, lhs, rhs)
         if kind != FIELD_EXPR && kind != DEREF_EXPR:
-            return .Err("assignment to a value")
+            # `grammar.stmt.assign-place`, `expr.assign.tuple.no-compound`
+            says := if kind == TUPLE_EXPR:
+                "a compound assignment changes one place, not a tuple of places"
+            else:
+                "this expression is not a place that can be assigned"
+            report(self, "invalid-assignment-target", lhs, says)
+            _ := self.expr(rhs, .None)?
+            return .Ok(error_value(self, s)._0)
         base := self.parts(lhs)[0]
         target := if kind == FIELD_EXPR && self.named_type(base)?.is_none():
             b := self.place_for(base, .None, .Write)?
@@ -3432,10 +3446,12 @@ impl Ck:
         let p = match target:
             .Place(p) => p
             .Value(_, t) =>
-                if kind != FIELD_EXPR || self.named_type(base)?.is_some():
-                    return .Err("assignment to a value")
                 if !spoiled(self, t):
-                    no_variable(self, lhs)
+                    if kind == FIELD_EXPR && self.named_type(base)?.is_none():
+                        no_variable(self, lhs)
+                    else:
+                        says := "this expression is not a place that can be assigned"
+                        report(self, "invalid-assignment-target", lhs, says)
                 return .Ok(error_value(self, s)._0)
         match p.root:
             .Local(l) => self.add_flags(l, L_READ)
@@ -5296,6 +5312,7 @@ impl Ck:
                                 _ := self.infer.unify(&mut self.names.pool, types[k], of)
                         _ => pass
                 .None => pass
+        of := Built { def, generics: item.generics.clone(), args: types.clone() }
         let mut values: List[u32] = [for _ in fields => NONE]
         let mut seen: List[bool] = [for _ in fields => false]
         inits := kids.slice(1, kids.len())
@@ -5329,11 +5346,13 @@ impl Ck:
                 # own as anywhere else, and is no return of a hidden one.
                 ft = self.infer.resolve(&mut self.names.pool, ft)
             inits := self.src.children(a)
+            takes := held(self, &of, fields[k].ty)?
             values[k] = if inits.is_empty():
                 # A name in scope (`data.literal.shorthand.unknown`).
                 let (r, t) = match self.bound_local(sym, a)?:
                     .Some(l) => self.read_local(l, a)
                     .None => self.item_name(a, .Some(ft))?
+                let (r, t) = only_reads(self, (r, t), &takes, a)
                 self.coerce(r, t, ft, a)?
             else:
                 around := self.lending
@@ -5344,6 +5363,7 @@ impl Ck:
                     self.lending = .Some((inits[0], false))
                 let (r, t) = self.expr(inits[0], .Some(ft))?
                 self.lending = around
+                let (r, t) = only_reads(self, (r, t), &takes, a)
                 self.coerce(r, t, ft, a)?
             seen[k] = true
         args := self.names.pool.list(&types)
@@ -5984,6 +6004,7 @@ impl Ck:
         match self.unwrapped_newtype((r, from), t, args[0])?:
             .Some(v) => return .Ok(v)
             .None => pass
+        let (r, from) = only_reads(self, (r, from), &takes, args[0])
         held := self.coerce(r, from, kept, args[0])?
         record := self.b.record(&[held])
         .Ok((self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n)), t))

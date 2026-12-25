@@ -8,11 +8,11 @@
 ## Cost: one or two goals and a constant number of instructions a
 ## registration.
 use pkg.check.noted.note_using
-use pkg.check.body.{ABSENT, Ck, Declined, Member, Spot, Through}
+use pkg.check.body.{Ck, Declined, Member, Spot, Through}
 use pkg.check.bounds.Found
-use pkg.check.goals.{judge, prove, refuted}
+use pkg.check.goals.{judge, prove, unmet}
 use pkg.check.needs.{call_needs, dyn_method}
-use pkg.check.report.{report, shown}
+use pkg.check.report.{report, shown, spoiled}
 use pkg.check.suspend.bang_context
 use pkg.check.writable.read_only_receiver
 use pkg.syntax.kind.{BINDING_PATTERN, CALL_EXPR, PAREN_EXPR, TRAILING_CALL_EXPR}
@@ -27,11 +27,12 @@ use pkg.types.unify.GENERAL
 ## `using[!] name [: T] = e`: a binding that no later statement assigns
 ## (`flow.using.binding.v2`), and the suite that disposes it.
 pub fn using_stmt(ck: &mut Ck, s: usize) -> Result[void, Declined]:
-    if ck.cleanups.is_empty():
-        return .Err("cleanup outside a scope")
     awaits := ck.src.direct_token(s, BANG).is_some()
     parts := ck.parts(s)
     l := ck.let_parts(s, &parts)?
+    if ck.cleanups.is_empty():
+        no_scope(ck, s)
+        return .Ok(())
     ck.add_flags(l, L_SHORT | L_READ)
     note_using(ck, l)
     dispose_suite(ck, l, ck.b.body.local_ty[usize(l)], awaits, s)
@@ -51,9 +52,7 @@ pub fn direct_call(ck: &Ck, e0: usize) -> usize?:
 ## has it, else by the suspending one (`Ck::register_auto_closing`).
 pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Declined]:
     if ck.cleanups.is_empty():
-        # `flow.auto-closing.scope`
-        says := "a module's top level is not a cleanup scope"
-        report(ck, "cleanup-outside-scope", at, says)
+        no_scope(ck, at)
         return .Ok(())
     let .Local(l) = ck.hold(v, t0, ck.syn(at)).root else:
         return .Err("cleanup of no local")
@@ -64,6 +63,9 @@ pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Decline
     # The synchronous protocol is taken where the type has both.
     awaits := match judge(ck, goal(ck, t, "Disposable"))?:
         .Proves(_) => false
+        # `flow.auto-closing.protocol`: its declaration reports one of neither.
+        .Fails(_, _) if unmet(ck, ck.names.item("std.ops", "AsyncDisposable"), t, []) =>
+            return .Ok(())
         .Fails(_, _) => true
         _ => return .Err("protocol of an auto-closing value")
     dispose_suite(ck, l, t, awaits, at)?
@@ -71,15 +73,20 @@ pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Decline
     ck.cleanups[last] = true
     .Ok(())
 
+# Reports that the cleanup at `n` is in no scope (`flow.cleanup.outside`).
+fn no_scope(ck: &mut Ck, n: usize) -> void:
+    report(ck, "cleanup-outside-scope", n, "a module's top level is not a cleanup scope")
+
 # That `t` has the std trait `name`, for a row that its implementation fixes.
 fn goal(ck: &mut Ck, t: u32, name: string) -> TraitRef:
     row := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     args := ck.names.pool.list(&[row])
     TraitRef { trait_: ck.names.item("std.ops", name), self_ty: t, args }
 
-# The method `dispose` of the goal `asked`, a std trait of the solved type
-# `t`. The trait's row argument is what its implementation fixes.
-fn disposal(ck: &mut Ck, t: u32, asked: TraitRef) -> Result[Member, Declined]:
+# The method `dispose` of the std trait `name` for a value of the solved
+# type `t`. The trait's row argument is what its implementation fixes.
+fn disposal(ck: &mut Ck, t: u32, name: string) -> Result[Member, Declined]:
+    asked := goal(ck, t, name)
     let (trait_, args) = (asked.trait_, asked.args)
     p := prove(ck, asked)?
     row := ck.names.pool.list_at(args, 0)
@@ -91,14 +98,6 @@ fn disposal(ck: &mut Ck, t: u32, asked: TraitRef) -> Result[Member, Declined]:
             through: .Some(Through { self_ty: t, choice: p.choice._0, value: p.choice._1 }),
         },
     )
-
-# Reports that a value of type `t` lacks the protocol `name` of the binding at
-# `s` (`flow.using.protocol.required-row`).
-fn undisposed(ck: &mut Ck, t: u32, name: string, s: usize) -> Result[void, Declined]:
-    form := if name == "Disposable": "using" else: "using!"
-    says := "${shown(ck, t)} does not implement $name, so `$form` cannot dispose it"
-    report(ck, "unsatisfied-trait-bound", s, says)
-    .Ok(())
 
 # Registers the suite that disposes local `l` of type `t0` at `s`: one call
 # of `dispose` on the local's own place, or on the reference that it holds
@@ -113,23 +112,26 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
             of = ck.infer.resolve(&mut ck.names.pool, inner)
             held = .Some((mutable, counted))
         _ => pass
+    if spoiled(ck, of):
+        return .Ok(())
+    at := ck.src.child(s, BINDING_PATTERN).unwrap_or(s)
+    if unmet(ck, ck.names.item("std.ops", name), of, []):
+        # `flow.using.protocol.required-row`
+        by := if awaits: "using!" else: "using"
+        says := "${shown(ck, of)} does not implement $name, so `$by` cannot dispose it"
+        report(ck, "unsatisfied-trait-bound", s, says)
+        return .Ok(())
+    if held.is_some_and(fn(h): !h._0):
+        # `flow.using.reference.read-only.v2`
+        read_only_receiver(ck, "dispose", t, at)
+        return .Ok(())
     by_value := ck.names.pool.trait_value(of).is_some()
     m := if by_value:
         # Of the trait value's traits, only the protocol's method is meant.
-        trait_ := ck.names.item("std.ops", name)
-        match dyn_method(ck, of, t, ck.names.sym("dispose"), s, of=.Some(trait_)):
-            .Err(why) if why == ABSENT => return undisposed(ck, of, name, s)
-            found => found?
+        protocol := ck.names.item("std.ops", name)
+        dyn_method(ck, of, t, ck.names.sym("dispose"), s, of=.Some(protocol))?
     else:
-        asked := goal(ck, of, name)
-        if refuted(ck, asked)?.is_some():
-            return undisposed(ck, of, name, s)
-        disposal(ck, of, asked)?
-    if held.is_some_and(fn(h): !h._0):
-        # `flow.using.reference.read-only.v2`
-        read_only_receiver(ck, "dispose", t, ck.src.child(s, BINDING_PATTERN).unwrap_or(s))
-        return .Ok(())
-    at := ck.src.child(s, BINDING_PATTERN).unwrap_or(s)
+        disposal(ck, of, name)?
     block := ck.b.open_block()
     recv := match held:
         .Some((_, counted)) =>
@@ -170,6 +172,7 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.check.alone.{checked_after, functions}
+    use pkg.check.report.placed_errors
     use pkg.tir.tag.{CALL, DEFER, SCOPE}
     use pkg.tir.verify.verify_checked
 
@@ -262,6 +265,48 @@ tests:
                 ("fn f() -> void:\n    using! a = Conn { n: 1 }\n", "refused"),
             ],
         )
+
+    it("says why nothing disposes a value"):
+        lacks := "does not implement"
+        for (source, says) in [
+            # flow.using.protocol.required-row
+            (
+                "fn f(x: Plain) -> void:\n    using a = x\n",
+                "2:5 unsatisfied-trait-bound: Plain $lacks Disposable, so `using` cannot dispose it",
+            ),
+            (
+                "fn f(x: &mut Conn) -> void:\n    using a = x\n",
+                "2:5 unsatisfied-trait-bound: Conn $lacks Disposable, so `using` cannot dispose it",
+            ),
+            (
+                "fn f!() -> void:\n    using! a = open()\n",
+                "2:5 unsatisfied-trait-bound: File $lacks AsyncDisposable, so `using!` cannot dispose it",
+            ),
+            (
+                "trait Odd\n\nfn f(x: &mut dyn Odd) -> void:\n    using a = x\n",
+                "4:5 unsatisfied-trait-bound: Odd $lacks Disposable, so `using` cannot dispose it",
+            ),
+            # flow.using.reference.read-only.v2
+            (
+                "fn f(x: &File) -> void:\n    using a = x\n",
+                "2:11 not-writable: `dispose` takes `&mut self`, but the receiver is a read-only reference &File; take it with `&mut` to change what it refers to",
+            ),
+            (
+                "fn f(x: &dyn Disposable) -> void:\n    using a = x\n",
+                "2:11 not-writable: `dispose` takes `&mut self`, but the receiver is a read-only reference &dyn Disposable[\$()]; take it with `&mut` to change what it refers to",
+            ),
+            ("fn f(x: &mut dyn Disposable) -> void:\n    using a = x\n", ""),
+            # flow.cleanup.outside, flow.auto-closing.scope
+            (
+                "using a = open()\n",
+                "1:1 cleanup-outside-scope: `using` needs a function's scope to end in",
+            ),
+            (
+                "guard(1)\n",
+                "1:1 cleanup-outside-scope: a module's top level is not a cleanup scope",
+            ),
+        ]:
+            assert_equal(placed_errors([("std.ops", ops())], head(), source), says, reason=source)
 
     it("keeps a `using` binding as it is"):
         refused(

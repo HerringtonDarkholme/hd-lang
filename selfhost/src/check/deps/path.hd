@@ -223,7 +223,8 @@ tests:
         )
 
     it("refuses a step that names no field it may"):
-        declared := "refused"
+        # The declaration's check reports it.
+        unknown := "refused"
         judge(
             [
                 (
@@ -239,12 +240,12 @@ tests:
                 (
                     "ref.result.path.not-yet",
                     "fn f(p: &Pair[&User, i32]) -> &'p.a.name i32:\n    &p.a.name\n",
-                    declared,
+                    "refused",
                 ),
                 (
                     "ref.result.path.public",
                     "pub fn f(u: &User) -> &'u.name i32:\n    &u.name\n",
-                    declared,
+                    "refused",
                 ),
             ],
         )
