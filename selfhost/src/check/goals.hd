@@ -174,10 +174,42 @@ pub fn trait_call(
         )
         refs.push(ck.coerce(r, at, want, node)?)
     open := ck.names.pool.subst_trait_params(sig.ret, trait_, .Some(self_ty), &targs)
-    ret := projected(ck, open)?
     list := ck.names.pool.list(&targs)
+    # `Self::Out` leaves the trait's arguments to the call.
+    ret := projected(ck, ck.names.pool.with_assoc_args(open, trait_, list))?
     callee := Callee.TraitMethod(trait_, method, self_ty, list, choice._0, choice._1)
     let none: Providers = .None
     v := ck.b.call(&callee, &refs, &none, ret, ck.syn(n))
     ck.lend(sig, &refs, v)
     .Ok(Called { value: v, ty: ret, args: targs })
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{checked_after, functions}
+    use pkg.tir.verify.verify_checked
+
+    # The verdict of the last function of `source`, after a type that has an
+    # element of another type for each type of key.
+    fn verdict(source: string) -> string:
+        ops := "pub trait Index[K]:\n    type Out\n    fn index(&self, key: K) -> &Self::Out\n"
+        head := "use std.ops.Index\n\npub struct Two:\n    n: i32\n    b: bool\n\nimpl Index[i32] for Two:\n    type Out = i32\n    fn index(&self, key: i32) -> &i32: &self.n\n\nimpl Index[bool] for Two:\n    type Out = bool\n    fn index(&self, key: bool) -> &bool: &self.b\n\n"
+        let (all, _) = checked_after([("std.ops", ops)], "$head$source")
+        bodies := functions(all)
+        match &bodies[bodies.len() - 1].body:
+            .Ok(b) =>
+                broken := [for e in &verify_checked(b) => (*e).what]
+                assert_equal(broken, [], reason=source)
+                "taken"
+            .Err(why) => why
+
+    it("takes an associated type from the implementation the call chooses"):
+        for t in ["i32", "bool"]:
+            line := "fn f(a: &Two, k: $t) -> $t:\n    a[k]\n"
+            assert_equal(verdict(line), "taken", reason=line)
+
+    it("never takes it from another implementation of the trait"):
+        for source in [
+            "fn f(a: &Two, k: bool) -> i32:\n    a[k]\n",
+            "fn f(a: &Two, k: i32) -> bool:\n    a[k]\n",
+        ]:
+            assert_equal(verdict(source), "type mismatch", reason=source)

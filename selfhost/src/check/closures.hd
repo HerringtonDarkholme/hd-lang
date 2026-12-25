@@ -458,10 +458,11 @@ fn own_type(ck: &mut Ck, r: u32, sig: u32) -> u32:
     ck.b.body.ty[i] = own
     own
 
-# The function's own parameters as arguments, its implementation's first
-# (`Ck::closure_args`).
+# The type parameters in scope as arguments, an implementation's first
+# (`Ck::closure_args`). A default's body is an item of its own, with none: its
+# parameters are those of the declaration that writes it.
 fn own_args(ck: &mut Ck) -> u32:
-    owner := ck.b.body.item
+    owner := ck.env
     let mut out: List[u32] = []
     let .Some(item) = ck.m.u.item(owner) else:
         return EMPTY_LIST
