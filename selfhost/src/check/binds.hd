@@ -322,3 +322,16 @@ tests:
         ]:
             source := "${head}pub fn f(base: i32) -> void:\n    $line\n"
             assert_equal(told([("std.ops", ops)], source), says, reason=line)
+
+    it("holds a call to the bounds on its owner's parameters"):
+        head := "trait Low:\n    fn low(&self) -> i32\n\nimpl Low for i32:\n    fn low(&self) -> i32: 1\n\ntrait Item[U]:\n    fn item(self) -> U\n\nimpl Item[bool] for i32:\n    fn item(self) -> bool: true\n\ntrait Many[T]:\n    fn one(&self) -> T\n    fn least(&self) -> i32 where T < Low: self.one().low()\n    fn items[U](&self) -> U where T < Item[U]: self.one().item()\n    fn both(&self) -> i32 where T < Low: self.least()\n\nstruct Of[T]:\n    v: T\n\nimpl[T] Many[T] for Of[T]:\n    fn one(&self) -> T: panic(\"\")\n\n"
+        for (body, says) in [
+            # trait.where.call
+            ("_ := Of { v: 1i32 }.least()", ""),
+            ("_ := Of { v: true }.least()", "26 unsatisfied-trait-bound"),
+            # types.generic.infer.bound.one
+            ("let _b: bool = Of { v: 1i32 }.items()", ""),
+            ("b := Of { v: 1i32 }.items()\n    let _c: bool = b", ""),
+        ]:
+            source := "${head}fn f() -> void:\n    $body\n"
+            assert_equal(told([], source), says, reason=body)

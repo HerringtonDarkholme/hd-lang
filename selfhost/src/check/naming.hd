@@ -171,9 +171,9 @@ pub fn report_short(ck: &mut Ck, name: string, lhs: usize) -> void:
         "`$name` is bound with `:=`; use `let` to reassign it",
     )
 
-# The fix that lets the parameter `name` of the function or the parameter
-# node `decl` be assigned: a `mut` before it.
-fn mut_fix(ck: &mut Ck, name: string, decl: usize) -> void:
+## The fix that lets the parameter `name` of the function or the parameter
+## node `decl` be assigned: a `mut` before it.
+pub fn mut_fix(ck: &mut Ck, name: string, decl: usize) -> void:
     let mut at = decl
     if ck.src.kind(decl) != PARAMETER:
         # The list is read once for all the assignments to its names.

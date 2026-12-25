@@ -27,6 +27,7 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
         match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
             .Fails(_, _) => continue
             .Proves(_) => pass
+            _ if !may_apply(ck, trait_, t)? => continue
             _ => return .Err("method of a reference no one proof gives")
         if arity != 0:
             return .Err("method of a generic trait")
@@ -38,6 +39,39 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
             Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) },
         )
     .Ok(found)
+
+# Whether an implementation of `trait_` may be the one of the reference type
+# `t`: its head fits, and none of its bounds fails (`Ck::candidate_may_apply`).
+# Cost: a goal for each bound of each implementation whose head fits.
+fn may_apply(ck: &mut Ck, trait_: u32, t: u32) -> Result[bool, Declined]:
+    arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
+    open := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+    goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&open) }
+    let .Some(heads) = ck.m.bounds.heads(goal) else:
+        return .Ok(true)
+    for h in heads:
+        let .Some(item) = ck.m.u.item(h.def) else:
+            return .Ok(true)
+        vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        own := ck.names.pool.subst_owner(h.self_ty, h.def, &vars)
+        mark := ck.infer.snapshot()
+        let fits = ck.infer.unify(&mut ck.names.pool, own, t).is_none()
+        for k in 0..item.generics.len():
+            for b in &item.generics[k].bounds:
+                bound := ck.names.pool.subst_owner(*b, h.def, &vars)
+                let .Some((needs, args)) = ck.names.pool.trait_value(bound) else:
+                    continue
+                if !fits:
+                    break
+                self_ty := ck.infer.resolve(&mut ck.names.pool, vars[k])
+                found := judge(ck, TraitRef { trait_: needs, self_ty, args })
+                fits = match found:
+                    .Ok(.Fails(_, _)) => false
+                    _ => true
+        ck.infer.rollback(mark)
+        if fits:
+            return .Ok(true)
+    .Ok(false)
 
 ## Reads `op`, the receiver `base` of type `t0`, through its outer reference
 ## levels down to the last reference (`ref.read.auto.levels`), and gives the
@@ -136,3 +170,39 @@ fn f(t: &Tag) -> i64:
             ),
             "reference's own method beside its referent's",
         )
+
+    it("leaves out an implementation for a reference whose bounds fail"):
+        for (small, says) in [
+            ("i64", "taken"),
+            # Either of the two may hold the method, which the key tells.
+            ("Bag", "method of a reference no one proof gives"),
+        ]:
+            source := """trait Small:
+    fn small(&self) -> i64
+
+struct Bag:
+    n: i64
+
+impl Bag:
+    fn tell(self, k: i64) -> i64:
+        k
+
+trait Tell[K]:
+    fn tell(self, k: K) -> K
+
+impl[T < Small] Tell[i64] for &T:
+    fn tell(self, k: i64) -> i64:
+        k
+
+impl[T < Small] Tell[bool] for &T:
+    fn tell(self, k: bool) -> bool:
+        k
+
+impl Small for $small:
+    fn small(&self) -> i64:
+        0
+
+fn f(b: &Bag) -> i64:
+    b.tell(1)
+"""
+            assert_equal(verdict(source), says, reason=small)

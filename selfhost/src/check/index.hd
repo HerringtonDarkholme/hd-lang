@@ -7,12 +7,13 @@
 use pkg.check.body.{Ck, Declined, PlaceUse, Spot, Value}
 use pkg.check.goals.{judge, keys, trait_call}
 use pkg.check.operate.{narrow, untaken}
-use pkg.check.report.{error_value, report, shown, spoiled}
+use pkg.check.report.{REPORTED, error_value, report, shown, spoiled}
 use pkg.check.store.operands
+use pkg.check.writable.{no_receiver_place, place_writable, read_only_receiver}
 use pkg.syntax.kind.{FIELD_EXPR, INDEX_EXPR, PAREN_EXPR, RANGE_EXPR}
 use pkg.tir.tag.{INTRINSIC, I_STR_INDEX, P_CONV}
 use pkg.types.canon.TraitRef
-use pkg.types.pool.{I32, STRING, U64, U8, USIZE, is_unsigned}
+use pkg.types.pool.{NEVER, I32, STRING, U64, U8, USIZE, is_unsigned}
 use pkg.types.unify.{GENERAL, INT_LIT, SIGNED_INT_LIT}
 
 pub fn index_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
@@ -27,12 +28,13 @@ pub fn index_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     match ck.receiver_place_ty(base)?:
         .Some(found) if ck.ref_inner(found).is_none() =>
             t := ck.infer.resolve(&mut ck.names.pool, found)
+            if spoiled(ck, t):
+                return .Ok(error_value(ck, n))
             if t != u32(STRING) || sliced:
-                r := place_receiver(ck, base, false)?
+                r := place_receiver(ck, base, .None)?
                 k := key_of(ck, t, key)?
                 let (r, rt) = element(ck, r, t, k, n, false)?
                 return .Ok(ck.deref(r, rt, syn))
-        .None if through_index(ck, base) => return .Err("index of an element of no std collection")
         _ => pass
     let (r, found) = ck.expr(base, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, found)
@@ -69,18 +71,20 @@ pub fn index_place(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Spot, Declin
             match ck.names.pool.get(whole):
                 .Ref(_, m, _) => !m
                 _ => true
+    let by: string? = if mutable: .Some("index_mut") else: .None
     let t: u32 = 0
     let lent = match ck.receiver_place_ty(base)?:
         .Some(found) if ck.ref_inner(found).is_none() =>
             t = ck.infer.resolve(&mut ck.names.pool, found)
-            place_receiver(ck, base, mutable)?
-        .None if through_index(ck, base) => return .Err("index of an element of no std collection")
+            if spoiled(ck, t):
+                return .Err(REPORTED)
+            place_receiver(ck, base, by)?
         _ =>
             let (r, found) = ck.expr(base, .None)?
             whole := ck.infer.resolve(&mut ck.names.pool, found)
             t = ck.ref_inner(whole).unwrap_or(whole)
             if mutable:
-                writable(ck, r, whole, ck.syn(base))?
+                writable(ck, (r, whole), "index_mut", base)?
             else:
                 shared(ck, r, whole, ck.syn(base))
     if t == u32(STRING):
@@ -94,20 +98,28 @@ pub fn index_place(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Spot, Declin
         ty = inner
     .Ok(Spot { root: .Deref(r, rt), path: [], ty })
 
-## The address of the place `base`, which an index of it borrows.
-pub fn place_receiver(ck: &mut Ck, base: usize, mutable: bool) -> Result[u32, Declined]:
+## The address of the place `base`, which an index of it borrows: a writable
+## one for the method `by`.
+pub fn place_receiver(ck: &mut Ck, base: usize, by: string?) -> Result[u32, Declined]:
+    mutable := by.is_some()
     let .Place(p) = ck.place_for(base, .None, if mutable: .Mut else: .Read)? else:
         return .Err("receiver place")
-    if mutable && !ck.writable(&p):
-        return .Err("place not writable")
+    for name in by:
+        if !place_writable(ck, &p, .Receiver(name), base):
+            return .Err(REPORTED)
     .Ok(ck.make_ref(&p, mutable, false, ck.syn(base)))
 
-## The value `r` of type `t` as the `&mut self` of an index or a store: only a
-## writable reference is one (`Ck::stored_through`).
-pub fn writable(ck: &mut Ck, r: u32, t: u32, syn: u32) -> Result[u32, Declined]:
+## The value `v` of `base` as the `&mut self` of the index or store method
+## `name`: only a writable reference is one (`Ck::stored_through`).
+pub fn writable(ck: &mut Ck, v: Value, name: string, base: usize) -> Result[u32, Declined]:
+    let (r, t) = v
+    if t == NEVER || spoiled(ck, t):
+        return .Err(REPORTED)
     match ck.names.pool.get(t):
-        .Ref(_, true, _) => .Ok(ck.retype(r, t, syn))
-        _ => .Err("place not writable")
+        .Ref(_, true, _) => return .Ok(ck.retype(r, t, ck.syn(base)))
+        .Ref(_, false, _) => read_only_receiver(ck, name, t, base)
+        _ => no_receiver_place(ck, name, base)
+    .Err(REPORTED)
 
 # The value `r` of type `t` as the `&self` of an index: a reference as a
 # shared one, any other value held in a local (`Ck::index_receiver`).

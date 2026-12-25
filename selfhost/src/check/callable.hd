@@ -9,6 +9,7 @@ use pkg.check.closures.call_value
 use pkg.check.goals.{judge, trait_call}
 use pkg.check.misuse.is_function
 use pkg.check.unknown.type_as_value
+use pkg.check.writable.place_writable
 use pkg.check.report.{error_value, is_unknown, report, shown, spoiled}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.Span
@@ -132,8 +133,8 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
         return .Err("assignment to a call of a value")
     if t != held:
         return .Err("assignment to a call through a reference")
-    if !ck.writable(&p):
-        return .Err("place not writable")
+    if !place_writable(ck, &p, .Receiver("update"), callee):
+        return .Ok(VOID)
     at := ck.make_ref(&p, true, false, ck.syn(callee))
     compound := ck.assign_op(lhs) != EQ
     if compound && !callable(ck, t, "Apply")?:
@@ -247,7 +248,7 @@ tests:
             # expr.call.apply.write-ref
             ("fn f(mut c: Cell[i32]) -> void:\n    c() = 1\n", "taken"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c() += 1\n", "taken"),
-            ("fn f(c: Cell[i32]) -> void:\n    c() = 1\n", "place not writable"),
+            ("fn f(c: Cell[i32]) -> void:\n    c() = 1\n", "not-writable"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c() = true\n", "goal with no one proof"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c(1) = 1\n", "argument-count"),
         ]:

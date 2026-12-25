@@ -167,7 +167,7 @@ tests:
                 (
                     "names.promoted.readonly",
                     "${PARTS}fn f(o: &Outer) -> void:\n    o.inner.xs.a.age = 2\n",
-                    "place not writable",
+                    "not-writable",
                 ),
                 (
                     "names.promote.member",

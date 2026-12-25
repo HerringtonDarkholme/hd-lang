@@ -1387,7 +1387,13 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32, n: usize) -> Result
         pool.get(outer),
     ) else:
         return .Err("move-out-of-place: receiver of a trait value")
-    if (excl && !writable) || (counted && !held):
+    if excl && !writable:
+        # `trait.dyn.ref.member.mut`
+        name := ck.names.text(sym)
+        says := "`$name` changes its receiver, but this receiver is a read-only `&dyn` reference; take it as `&mut dyn` to call `$name`"
+        report(ck, "not-writable", n, says)
+        return .Err(REPORTED)
+    if counted && !held:
         return .Err("receiver of another reference kind")
     .Ok(
         Member {

@@ -252,7 +252,7 @@ tests:
             [
                 # `flow.using.binding.v2`, `flow.using.place.v2`.
                 ("fn f() -> void:\n    using a = open()\n    a = open()\n", "refused"),
-                ("fn f() -> void:\n    using a = open()\n    a.touch()\n", "receiver not writable"),
+                ("fn f() -> void:\n    using a = open()\n    a.touch()\n", "refused"),
                 # `flow.using.scopes.v2`: only its own suite holds the name.
                 ("fn f() -> i32:\n    if true:\n        using a = open()\n    a.n\n", "refused"),
             ],

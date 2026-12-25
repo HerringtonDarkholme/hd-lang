@@ -159,6 +159,7 @@ use pkg.check.report.{
     Failed,
     Owing,
 }
+use pkg.check.writable.{place_writable, read_only_receiver, read_only_upgrade}
 use pkg.check.unsolved.{
     ambiguous_calls,
     Opens,
@@ -256,7 +257,7 @@ use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
 use pkg.check.promote.{Step, promoted_field, beside_promoted, promoted_method}
-use pkg.check.store.{element_store, tuple_places}
+use pkg.check.store.{element_store, tuple_store}
 use pkg.check.step.step_body
 use pkg.check.suspend.{
     await_value,
@@ -429,6 +430,8 @@ use pkg.syntax.token.{
     BANG,
     CARET,
     CARET_EQ,
+    COMMA,
+    R_PAREN,
     CHAR as CHAR_TOKEN,
     DOT,
     DOT_DOT,
@@ -2258,7 +2261,8 @@ impl Ck:
                     return .Ok(v)
                 same := self.infer.resolve(pool, from) == self.infer.resolve(pool, to)
                 if to_mut && !from_mut:
-                    return .Err("reference conversion")
+                    read_only_upgrade(self, g, w, n)
+                    return .Ok(error_value(self, n)._0)
                 tv := self.infer.resolve(pool, to)
                 if !same && !one_trait && pool.trait_value(tv).is_some():
                     return as_dyn(self, (v, g), tv, w, .Dyn, n)
@@ -3101,25 +3105,11 @@ impl Ck:
         self.b.set(l, v, self.syn(s))
         .Ok(VOID)
 
-    # Whether the place `lhs` starts from a top-level binding, which a write
-    # does not read (`PlaceUse::Write`).
-    pub fn writes_global(&mut self, lhs: usize) -> Result[bool, Declined]:
-        let at = lhs
-        while true:
-            kind := self.src.kind(at)
-            if kind == NAME_EXPR:
-                name := self.first(at)
-                if self.find_local(self.sym(name)).is_some():
-                    return .Ok(false)
-                return .Ok(self.global(self.src.text(name))?.is_some())
-            if kind != FIELD_EXPR && kind != PAREN_EXPR:
-                return .Ok(false)
-            at = self.parts(at)[0]
-        .Ok(false)
-
-    # The operator token of the assignment to `lhs`.
+    # The operator token of the assignment to `lhs`: `=` for a place of a tuple
+    # that is assigned.
     pub fn assign_op(&self, lhs: usize) -> u8:
-        self.src.parse.tokens.kind[usize(self.src.span_tokens(lhs)._1) + 1]
+        next := self.src.parse.tokens.kind[usize(self.src.span_tokens(lhs)._1) + 1]
+        if next == COMMA || next == R_PAREN: EQ else: next
 
     # The value `x op= rhs` stores, `cur` of type `t` being that of `x`.
     pub fn compound(
@@ -3154,11 +3144,9 @@ impl Ck:
         if kind == CALL_EXPR:
             return call_place(self, s, lhs, rhs)
         if kind == TUPLE_EXPR && self.assign_op(lhs) == EQ:
-            return tuple_places(self, s, lhs, rhs)
+            return tuple_store(self, s, lhs, rhs)
         if kind != FIELD_EXPR && kind != DEREF_EXPR:
             return .Err("assignment to a value")
-        if self.writes_global(lhs)?:
-            return .Err("assignment to a global")
         base := self.parts(lhs)[0]
         target := if kind == FIELD_EXPR && self.named_type(base)?.is_none():
             b := self.place_for(base, .None, .Write)?
@@ -3191,10 +3179,9 @@ impl Ck:
                 return .Ok(error_value(self, s)._0)
         match p.root:
             .Local(l) => self.add_flags(l, L_READ)
-            .Global(_, _) => return .Err("assignment to a global")
-            .Deref(_, _) => pass
-        if !self.writable(&p):
-            return .Err("place not writable")
+            _ => pass
+        if !place_writable(self, &p, .Field, lhs):
+            return .Ok(error_value(self, s)._0)
         let v = if self.assign_op(lhs) == EQ:
             self.stored(rhs, p.ty)?
         else:
@@ -3967,8 +3954,8 @@ impl Ck:
         e := self.parts(n)[0]
         let spot = match of:
             .Place(p) =>
-                if mutable && !self.writable(&p):
-                    return .Err("reference to a place not writable")
+                if mutable && !place_writable(self, &p, .Lend, e):
+                    return .Ok(error_value(self, n))
                 p
             .Value(v, t) =>
                 found := self.shallow(t)
@@ -4181,8 +4168,6 @@ impl Ck:
         peeked := self.receiver_place_ty(base)?
         if self.src.kind(self.unwrapped(base)) == BINDING_EXPR:
             return .Err("place of a binding expression")
-        if peeked.is_none() && through_index(self, base):
-            return .Err("method of an element of no std collection")
         let op: Value? = if peeked.is_none():
             let (v, t) = self.expr(base, .None)?
             .Some((v, t))
@@ -4229,7 +4214,9 @@ impl Ck:
         recv := match (self.names.pool.get(outer), takes):
             (.Ref(_, writable, counted), .Some((mutable, wants_counted))) =>
                 if mutable && !writable:
-                    return .Err("receiver of another reference kind")
+                    read_only_receiver(self, self.src.text(name), outer, base)
+                    let (v, t) = error_value(self, base)
+                    return .Ok((Member { def: NONE, written: [] }, v, t))
                 let (v, _) = match op:
                     .Some(v) => v
                     .None => self.expr(base, .None)?
@@ -4268,8 +4255,12 @@ impl Ck:
                         use_ := if mutable: PlaceUse.Mut else: .Read
                         let .Place(p) = self.place_for(base, .None, use_)? else:
                             return .Err("receiver place")
-                        if mutable && !self.writable(&p):
-                            return .Err("receiver not writable")
+                        if (
+                            mutable
+                            && !place_writable(self, &p, .Receiver(self.src.text(name)), base)
+                        ):
+                            let (v, t) = error_value(self, base)
+                            return .Ok((Member { def: NONE, written: [] }, v, t))
                         self.make_ref(&p, mutable, false, self.syn(base))
                 r
         .Ok((c, recv, outer))
@@ -5623,8 +5614,6 @@ impl Ck:
                     return .Err("call of an intrinsic")
                 key == "box"
             .None => false
-        if !sig.wheres.is_empty():
-            return .Err("call with a condition")
         let ret = result_of(self, c.def, sig.ret)?
         # `fn.generic.explicit.too-long-count`
         named := sig.generics.iter().filter(fn(g): !g.anonymous).count()
@@ -5639,10 +5628,16 @@ impl Ck:
             handle_fact(self, c.owner_args[1], &fits, n)?
         else:
             self.fresh_vars(&sig.generics, c.def, &fits)?
+        own := self.owed.len()
+        # The bounds on the parameters of the method's owner (`trait.where.call`).
+        for (t, bound) in &sig.wheres:
+            of := self.instance(c, t, &vars)
+            needs := self.instance(c, bound, &vars)
+            self.owe_one(of, needs, .Used, self.at)
         self.owed_by_call(owed, .Some(n))
         # A method's bound may name its implementation's parameters.
         if c.owner != NONE:
-            for k in owed..self.owed.len():
+            for k in owed..own:
                 self.owed[k].bound = self.at_owner(c, self.owed[k].bound)
         ret = self.instance(c, ret, &vars)
         formals := [for (_, t) in &sig.params => self.instance(c, t, &vars)]
@@ -6209,10 +6204,11 @@ impl Ck:
             .Wild
         else if kind == BINDING_PATTERN:
             bare := self.stripped(t)
+            # `mut` marks a binding, never a variant.
+            binds := self.src.direct_token(p, KW_MUT).is_some()
             match self.src.direct_token(p, IDENT):
-                .Some(_) if self.src.direct_token(p, KW_MUT).is_some() =>
-                    return .Err("binding pattern")
-                .Some(name) if self.has_variant(bare, name) => bare_variant(self, p, name, seen)?
+                .Some(name) if !binds && self.has_variant(bare, name) =>
+                    bare_variant(self, p, name, seen)?
                 .Some(name) => .Bind(self.bind_part(name, p, t0, below, seen)?)
                 .None => self_pattern(self, p, seen)
         else if kind == LITERAL_PATTERN:
@@ -6270,6 +6266,9 @@ impl Ck:
         once(self, sym, p, seen)
         check_bindable(self, sym, p)
         l := self.b.local(t, sym, L_ASSIGNED, self.syn(p))
+        # `types.bind.let-pattern-mut`
+        if self.src.direct_token(p, KW_MUT).is_some():
+            _ := self.writable.insert(l)
         if borrows:
             seen.borrowed[l] = (t, below == .Some(true))
         else if moves:
@@ -7021,7 +7020,7 @@ tests:
             ("(e: &E[T]) -> i32", "s.x", "0", "taken"),
             ("(e: &E[T], o: &S[T]) -> i32", "o.x", "0", "taken"),
             ("(e: &mut E[T]) -> void", "s.x = 1", "pass", "taken"),
-            ("(e: &E[T]) -> void", "s.x = 1", "pass", "place not writable"),
+            ("(e: &E[T]) -> void", "s.x = 1", "pass", "not-writable"),
             ("['a](e: &'a E[T], o: &'a S[T]) -> &'a S[T]", "s", "o", "taken"),
             ("['a](e: &E[T], o: &'a S[T]) -> &'a S[T]", "s", "o", "local-reference-escapes"),
         ]:
