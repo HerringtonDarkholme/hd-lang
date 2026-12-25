@@ -1,10 +1,9 @@
 ## The region table, the constraint graph and the one location-insensitive
-## solver of the lifetime check (`crates/hd_check/DESIGN.md` §15.2). Each
-## value and local has one region variable per slot of its type, each
-## instruction adds outlives edges between them, and [`Constraints.solve`]
-## computes every region's loan set at once: an iterative Tarjan pass
-## collapses strongly connected components, then one pass builds each
-## component's set once, in topological order (`ref.dep.origin.set`), as
+## solver of the lifetime check. Each value and local has one region variable
+## per slot of its type, each instruction adds outlives edges between them, and
+## [`Constraints.solve`] computes every region's loan set at once: an iterative
+## Tarjan pass collapses strongly connected components, then one pass builds
+## each component's set once, in topological order (`ref.dep.origin.set`), as
 ## rustc's NLL region inference does.
 use std.mem.replace
 use pkg.check.deps.loan_set.{Builder, LoanSet}

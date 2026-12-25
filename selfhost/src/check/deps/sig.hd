@@ -1,6 +1,6 @@
 ## A signature's dependency map (`ref.dep.position`): the lifetime of each
 ## origin slot of its parameters and its result, in layout order over the
-## declared types. A port of `dep_results.rs`'s `DepSig`.
+## declared types.
 ##
 ## Cost: one step a slot of the signature's types.
 use pkg.check.deps.layout.{Key, Layouts, Slot, is_param, local_ref, proj_holds}

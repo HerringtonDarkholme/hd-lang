@@ -1,7 +1,4 @@
-## Closures, the values of function types, and their calls: a port of
-## `closure_body` and its callers (`crates/hd_check/src/expr.rs`) and of
-## `call_value_form`, `fn_bound_want`, `bounded_closure` and `closure_type`
-## (`call.rs`).
+## Closures, the values of function types, and their calls.
 ##
 ## A closure is a sub-body: a local declared before it that it reads or
 ## writes is a capture of each open sub-body it crosses ([`note_use`]). Only
@@ -176,9 +173,9 @@ pub struct Built:
     pub generics: List[Generic]
     pub args: List[u32]
 
-## Notes a use of local `l`, whose flags `flags` say how: it is captured
-## into each open closure it crosses, and a write there is a write of a
-## capture (`Ck::note_read`, `Ck::note_write`). Returns the flags to add.
+## Notes a use of local `l`, whose flags `flags` say how: it is captured into
+## each open closure it crosses, and a write there is a write of a capture.
+## Returns the flags to add.
 pub fn note_use(ck: &mut Ck, l: u32, flags: u16) -> u16:
     if flags & (L_READ | L_MUTATED | L_CAPTURED_ASSIGNED) == 0:
         return flags
@@ -198,7 +195,7 @@ pub fn note_use(ck: &mut Ck, l: u32, flags: u16) -> u16:
 
 ## Notes a store through the reference `r`: where it reads a local `&mut`
 ## reference, each open closure that captures the local changes a capture
-## (`Ck::note_ref_write`, `fn.trait.read-only.through`).
+## (`fn.trait.read-only.through`).
 pub fn note_store_through(ck: &mut Ck, r: u32) -> void:
     let v = r
     while !is_const(v) && ck.b.body.tags[usize(v)] == COERCE:
@@ -216,8 +213,8 @@ pub fn note_store_through(ck: &mut Ck, r: u32) -> void:
         if l < ck.subs[k].base:
             ck.subs[k].writes = .Some(ck.subs[k].writes.unwrap_or(l))
 
-## The closure expression at `n` (`Ck::closure`). It has a type of its own
-## unless a function type is expected (`fn.closure.own-type`).
+## The closure expression at `n`. It has a type of its own unless a function
+## type is expected (`fn.closure.own-type`).
 pub fn closure(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     let (r, sig) = closure_value(ck, n, want, &parts_of(ck, n, NONE)?)?._0
     typed(ck, r, sig, want)
@@ -272,7 +269,7 @@ fn parts_of(ck: &Ck, n: usize, name: u32) -> Result[Parts, Declined]:
     )
 
 ## The closure with the type of its signature, and the local of the name it is
-## bound to (`Ck::closure_with`).
+## bound to.
 pub fn closure_value(
     ck: &mut Ck,
     n: usize,
@@ -686,8 +683,7 @@ struct Wanted:
     deps: u32
     lends: bool
 
-# The expected type's dependency map when it lines up, else the elided one
-# (`Ck::closure_deps`).
+# The expected type's dependency map when it lines up, else the elided one.
 fn dependency_map(
     ck: &mut Ck,
     types: &List[u32],
@@ -727,8 +723,7 @@ fn dependency_map(
         _ => pass
     .Ok(deps)
 
-# The own type of the closure literal `r` of signature `sig`
-# (`Ck::closure_type`).
+# The own type of the closure literal `r` of signature `sig`.
 fn own_type(ck: &mut Ck, r: u32, sig: u32) -> u32:
     i := usize(r)
     if is_const(r) || ck.b.body.tags[i] != CLOSURE:
@@ -749,9 +744,9 @@ fn own_type(ck: &mut Ck, r: u32, sig: u32) -> u32:
     ck.b.body.ty[i] = own
     own
 
-# The type parameters in scope as arguments, an implementation's first
-# (`Ck::closure_args`). A default's body is an item of its own, with none: its
-# parameters are those of the declaration that writes it.
+# The type parameters in scope as arguments, an implementation's first. A
+# default's body is an item of its own, with none: its parameters are those of
+# the declaration that writes it.
 fn own_args(ck: &mut Ck) -> u32:
     owner := ck.env
     let mut out: List[u32] = []
@@ -948,8 +943,8 @@ fn normal(ck: &mut Ck, ty: u32) -> u32:
         _ => ty
 
 ## The argument `v`, a closure literal or a function value, for a parameter
-## whose bound gives `f` (`Ck::bounded_closure`). `open` when nothing has
-## solved the parameter: a literal then solves it with its own type.
+## whose bound gives `f`. `open` when nothing has solved the parameter: a
+## literal then solves it with its own type.
 pub fn bounded(
     ck: &mut Ck,
     v: Value,
@@ -993,7 +988,7 @@ pub fn bounded(
     .Ok((out, want))
 
 # The spread `e` of the tuple `input` that a function takes as its inputs,
-# whose arity may be open (`Ck::tuple_inputs_args`).
+# whose arity may be open.
 fn spread_inputs(ck: &mut Ck, whole: usize, input: u32) -> Result[List[u32], Declined]:
     e := ck.parts(whole)[0]
     let (r, t0) = ck.expr(e, .None)?
@@ -1042,7 +1037,7 @@ fn changes(ck: &mut Ck, v: Value, e: usize) -> bool:
     report(ck, "unsatisfied-trait-bound", e, says)
     true
 
-## A call of the function value `f` (`Ck::call_value_form`).
+## A call of the function value `f`.
 pub fn call_value(ck: &mut Ck, f0: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
     call_with(ck, f0, .None, args, n)
 
@@ -1094,7 +1089,7 @@ pub fn call_with(
         # The lifetimes of the function that made it are not the body's own.
         .Opaque(_, _, _, _, exposed) => bound = bound_fn(ck, &[exposed], &[])?
         _ => pass
-    # What its `Fn` or `FnMut` bound exposes (`Ck::fn_bound_type`).
+    # What its `Fn` or `FnMut` bound exposes.
     match &bound:
         .Some((found, at)) =>
             if !found.read_only:
@@ -1150,8 +1145,7 @@ pub fn call_with(
         .Fn(_, _, now, _, _, _) => check_row(ck, now, n)?
         _ => check_row(ck, row, n)?
     let callee = f
-    # A value that does not copy is read where it is called
-    # (`Ck::late_callee`).
+    # A value that does not copy is read where it is called.
     if held && !is_const(f) && ck.b.body.tags[usize(f)] == READ && usize(f) + 1 != ck.b.body.len():
         whole := ck.infer.resolve(&mut ck.names.pool, t)
         if !ck.carry(whole)?:
@@ -1175,7 +1169,7 @@ pub fn call_with(
 
 ## The type `fn(A) -> Suspend[T] $ R` of the suspending function type `got`,
 ## `fn!(A) -> T $ R`, where `want` is an ordinary function type
-## (`fn.type.suspend.weaken`, `Ck::suspend_ctor`).
+## (`fn.type.suspend.weaken`).
 pub fn lowered(ck: &mut Ck, got: u32, want: u32) -> u32?:
     match (ck.shape(got), ck.shape(want)):
         (.Fn(params, result, row, true, inputs, deps), .Fn(_, _, _, false, _, _)) =>
@@ -1184,8 +1178,7 @@ pub fn lowered(ck: &mut Ck, got: u32, want: u32) -> u32?:
         _ => .None
 
 ## The function value `v`, whose type `got` has met `want`, as a value of
-## `want` (`Ck::coerce`): a row it does not need widens its own
-## (`req.row.subsume`).
+## `want`: a row it does not need widens its own (`req.row.subsume`).
 pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32, Declined]:
     let g = ck.infer.resolve(&mut ck.names.pool, got)
     let w = ck.infer.resolve(&mut ck.names.pool, want)
@@ -1206,7 +1199,7 @@ pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32,
 
 ## Whether the map `got` of a function value is at least as general as `want`:
 ## each result may borrow from a subset of the inputs that the expected result
-## may (`Ck::fn_deps_fit`).
+## may.
 pub fn deps_fit(pool: &Pool, got: u32, want: u32) -> bool:
     if got == want:
         return true
@@ -1236,11 +1229,10 @@ pub fn deps_fit(pool: &Pool, got: u32, want: u32) -> bool:
             return false
     true
 
-## The adapter of each widened function row, once the body's types are
-## solved: where a key of the value's row comes from another key, as a
-## supertrait's from its subtrait's, the conversion names each key and what
-## supplies it (`Ck::finalize_row_adaptations`). Cost: one pass over the
-## instructions, and each pair of rows once.
+## The adapter of each widened function row, once the body's types are solved:
+## where a key of the value's row comes from another key, as a supertrait's
+## from its subtrait's, the conversion names each key and what supplies it.
+## Cost: one pass over the instructions, and each pair of rows once.
 pub fn adapt_rows(ck: &mut Ck) -> Result[void, Declined]:
     adapt_body(&mut *ck.m.u, &mut *ck.m.keys, &mut ck.b.body)
 
@@ -1308,9 +1300,8 @@ pub fn fits_option(ck: &mut Ck, types: (u32, u32)) -> bool:
 
 ## Two function values that meet at a site without a written type, where the
 ## earlier ones have the type `types._1` and the new one `types._0`: the site
-## takes the union of their rows (`req.row.union.literal.type`,
-## `Ck::lct_meet`). Types that differ in more than their own rows have no
-## common type.
+## takes the union of their rows (`req.row.union.literal.type`). Types that
+## differ in more than their own rows have no common type.
 pub fn union_rows(ck: &mut Ck, var: u32, types: (u32, u32)) -> bool:
     let (got, cur) = types
     pool := &mut ck.names.pool
@@ -1331,9 +1322,9 @@ pub fn union_rows(ck: &mut Ck, var: u32, types: (u32, u32)) -> bool:
         _ => false
 
 # A call of the value `f`, whose bound is `FnMut` alone, changes it: `f` is
-# read from a place that may change, or is a new value (`fn.trait.mut.call`,
-# `Ck::fn_mut_callee`). The local it changes counts as changed, and each open
-# closure that captures the local changes a capture. Reports any other callee.
+# read from a place that may change, or is a new value (`fn.trait.mut.call`).
+# The local it changes counts as changed, and each open closure that captures
+# the local changes a capture. Reports any other callee.
 fn changed_callee(ck: &mut Ck, f: u32, n: usize) -> void:
     let v = f
     let whole = true
@@ -1375,7 +1366,7 @@ fn changed_callee(ck: &mut Ck, f: u32, n: usize) -> void:
 ## How each closure takes each of its captures, once the body's types are
 ## solved and its reads are marked: by copy when it copies or holds a local
 ## reference and nothing changes it, else shared. A read that moves a captured
-## value out is left to Rust hd. `crossing` holds the modes of the crossing
+## value out is an error (`moves`). `crossing` holds the modes of the crossing
 ## closures' own captures, which their bodies may move out.
 pub fn capture_modes(ck: &mut Ck, crossing: &List[u8?]) -> Result[List[u8], Declined]:
     let mut modes: List[u8] = []
@@ -1427,7 +1418,7 @@ tests:
         ]:
             assert_equal(captures("$head$body"), says, reason=body)
 
-    it("leaves what breaks a closure's rules to Rust hd"):
+    it("judges what breaks a closure's rules"):
         for (source, says) in [
             ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1)\n", "taken"),
             ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1, 2)\n", "argument-count"),

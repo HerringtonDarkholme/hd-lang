@@ -1,7 +1,6 @@
-## The operators whose operand is no primitive (`Ck::binary_step`,
-## `Ck::operator_trait_call`): a call of the trait's method. `Eq.eq` and
-## `PartialOrd.partial_cmp` take both operands by reference, so an operand
-## that is a place passes its address, as in rustc's lowering of an
+## The operators whose operand is no primitive: a call of the trait's method.
+## `Eq.eq` and `PartialOrd.partial_cmp` take both operands by reference, so an
+## operand that is a place passes its address, as in rustc's lowering of an
 ## overloaded comparison.
 ##
 ## Cost: one check of each operand, one lookup of the left type's
@@ -71,7 +70,7 @@ fn by_ref(op: u8) -> bool:
     is_equality(op) || op == LT || op == LT_EQ || op == GT || op == GT_EQ
 
 # Whether the comparison `op` of a value of type `t0` calls a trait: no
-# built-in operator covers it, and its type is known (`Ck::op_by_trait`).
+# built-in operator covers it, and its type is known.
 fn by_trait(ck: &mut Ck, op: u8, t0: u32) -> Result[bool, Declined]:
     if !by_ref(op):
         return .Ok(false)
@@ -151,7 +150,7 @@ fn vector(ck: &Ck, t: u32) -> bool:
 
 # The operand written at `n`, checked against `want`: its address when `op`
 # calls a trait that takes one and `n` is a place, whose type is that of the
-# left operand, `left` (`Ck::operand_place`).
+# left operand, `left`.
 fn operand(ck: &mut Ck, op: u8, n: usize, left: u32?, want: u32?) -> Result[Side, Declined]:
     if by_ref(op):
         match ck.peek(n)?:
@@ -521,9 +520,9 @@ fn incompatible(ck: &mut Ck, a: u32, c: u32, n: usize) -> void:
         "`is` compares two references to one type, and $first and $second refer to two",
     )
 
-# `left is right`: whether two references refer to one place (`Ck::ref_is`).
-# A reference converts to a trait value's of a trait that its referent
-# implements, and keeps its place (`expr.is.compatible.trait-value`).
+# `left is right`: whether two references refer to one place. A reference
+# converts to a trait value's of a trait that its referent implements, and
+# keeps its place (`expr.is.compatible.trait-value`).
 fn same_place(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value, Declined]:
     let (.Some(a), .Some(c)) = (ck.ref_inner(left.t), ck.ref_inner(right.t)) else:
         return no_identity(ck, left, right, n)
@@ -632,7 +631,7 @@ fn near_function(ck: &mut Ck, trait_: u32, t: u32, right: u32) -> string:
     ""
 
 # The operand `s` as the reference a comparison takes: a value is held in a
-# local (`Ck::eq_operand_ref`).
+# local.
 fn address(ck: &mut Ck, s: &Side, n: usize) -> u32:
     if s.held:
         return s.v
@@ -696,8 +695,8 @@ fn is_none(ck: &Ck, s: &Side) -> bool:
     at := usize(s.v)
     ck.b.body.tags[at] == NEW_VARIANT && ck.b.body.a[at] == 0
 
-# Whether the `Option` `s` has no value, or has one when `equal` is not set,
-# as a match on its place (`Ck::option_none_test`).
+# Whether the `Option` `s` has no value, or has one when `equal` is not set, as
+# a match on its place.
 fn none_test(ck: &mut Ck, s: &Side, equal: bool, n: usize) -> u32:
     syn := ck.syn(n)
     decision := ck.b.open_block()
@@ -725,7 +724,7 @@ fn bool_block(ck: &mut Ck, value: bool, syn: u32) -> u32:
     ck.b.close_block(block, v, u32(BOOL), syn)
 
 # `<`, `<=`, `>` and `>=` through `PartialOrd.partial_cmp` and a test of its
-# answer: with no order all four are false (`Ck::ordering`).
+# answer: with no order all four are false.
 fn ordered(ck: &mut Ck, op: u8, left: &Side, right0: &Side, n: usize) -> Result[Value, Declined]:
     # The left operand is held before the right one is converted.
     a := Side { v: address(ck, left, n), t: left.t, held: true, n: left.n }

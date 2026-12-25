@@ -1,10 +1,9 @@
-## Step functions (`annot.step.*`): the body of a function with an `@step`
-## line is checked as the call `step_do!(NAME): BODY` of `std.durable`
-## (`Ck::step_body`, `crates/hd_check/src/step.rs`), so the body is a
-## trailing block for that function's `Wire` parameter. The function's
-## parameters are the block's captures and its result the block's, so the
-## rules of a crossing closure are those of a step, and a call of a step
-## function is a call like any other: the definition changed, not its calls.
+## Step functions (`annot.step.*`): the body of a function with an `@step` line
+## is checked as the call `step_do!(NAME): BODY` of `std.durable`, so the body
+## is a trailing block for that function's `Wire` parameter. The function's
+## parameters are the block's captures and its result the block's, so the rules
+## of a crossing closure are those of a step, and a call of a step function is
+## a call like any other: the definition changed, not its calls.
 ##
 ## Cost: the check of one call, and a bound a parameter.
 use pkg.check.body.{Ck, Declined, Member}

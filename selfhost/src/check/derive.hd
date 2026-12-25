@@ -1,6 +1,5 @@
 ## The derivations of a module, `@derive(X)` on a type and `impl X for D by
-## Structure:` blocks (`crates/hd_check/src/{derive,opt_ins,structure}.rs`,
-## annotations, "Derivation Blocks").
+## Structure:` blocks (annotations, "Derivation Blocks").
 ##
 ## A derivation sees one `Structure` of its type: the type's members and the
 ## facts on each place, which the block with no trait edits for every
@@ -121,7 +120,7 @@ pub struct FactBodies:
 ## The bodies of the facts of `places`, hidden methods of `owner`, whose
 ## parameters are its item's, each with a `prefix` before its place's name.
 ## They join `out`. With `base`, a place that no line edits keeps the body it
-## has there. A fact that the port leaves declines them all: only its place's
+## has there. A fact that the checker leaves declines them all: only its place's
 ## body joins `out` then, with the reason.
 pub fn place_bodies(
     m: *Module,

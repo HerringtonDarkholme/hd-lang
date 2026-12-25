@@ -1,12 +1,10 @@
-## Whether a type meets a bound: the trait solver (`pkg.types.solver`) over
-## the implementations and declarations the checker reads, a port of
-## `impl_table` and `LookupDecls` (`crates/hd_iface/src/iface.rs`).
+## Whether a type meets a bound: the trait solver (`pkg.types.solver`) over the
+## implementations and declarations the checker reads.
 ##
-## Rust hd gives the solver every unit of the closure. Here a unit is read
-## once a goal needs it: those that declare the goal's trait and types, then
-## those that declare what a failed goal ended at. More units only add
-## implementations, so an answer that holds stands, and any other leaves the
-## body to Rust hd.
+## A unit of the closure is read once a goal needs it: those that declare the
+## goal's trait and types, then those that declare what a failed goal ended at.
+## More units only add implementations, so an answer that holds stands, and any
+## other waits for the units not read.
 ##
 ## The solver changes the type pool while the declarations it reads are
 ## reached through the names that hold the pool. [`Bounds.ask`] takes the
@@ -209,9 +207,9 @@ fn head_of(pool: &Pool, t: u32) -> u32:
             pool.adt(t).map(fn(a): a._0).unwrap_or(POISON)
         _ => POISON
 
-# The implementations `items` as a table (`impl_table`). Rows of one trait
-# come together; within one, Rust hd orders them by path, which decides
-# only between heads that overlap, and no two of a closure do.
+# The implementations `items` as a table (`impl_table`). Rows of one trait come
+# together; their order within one would decide only between heads that
+# overlap, and no two of a closure do.
 fn table_of(u: &Unit, items: &List[*Item]) -> ImplTable:
     pool := &u.names.pool
     known := &u.names.known
@@ -310,7 +308,7 @@ pub enum Found:
     Waits(learned: List[(u32, u32)])
     ## Its proof needs more than 64 nested bounds (`trait.bound.depth.limit`).
     Deep
-    ## Several heads fit an open type, or the port cannot tell.
+    ## Several heads fit an open type, or the checker cannot tell.
     Unsure
 
 ## What the error of a goal whose proof is [`Found.Deep`] says.
@@ -597,7 +595,7 @@ impl Bounds:
         self.global.env_key(&mut *self.env)
 
     ## The solver's own answer to `goal`, once every unit it asks for is
-    ## read; `.None` when the port cannot tell.
+    ## read; `.None` when the checker cannot tell.
     pub fn answer(&mut self, goal: TraitRef) -> Answer?:
         for a in self.u.names.pool.list_items(goal.args):
             self.assume_projections(a)
@@ -681,9 +679,9 @@ impl Bounds:
         [for i in all if self.env.clause_trait[*i] == trait_ => self.env.clause_args[*i]]
 
     ## The method `name` that the assumed bounds of `t` give it: the first
-    ## clause whose trait declares it, that trait with its arguments, and
-    ## the method (`Ck::bound_clause`). Cost: a type's first ask visits
-    ## each method of its clauses' traits, and each ask is one probe.
+    ## clause whose trait declares it, that trait with its arguments, and the
+    ## method. Cost: a type's first ask visits each method of its clauses'
+    ## traits, and each ask is one probe.
     pub fn bound_method(&mut self, t: u32, name: u32) -> (usize, u32, u32, u32)?:
         self.assume_opaque(t)
         self.assume_projections(t)
@@ -716,10 +714,9 @@ impl Bounds:
         _ := self.bound_method(t, NONE)
         [for (of, sym) in self.methods.keys() if of == t => sym]
 
-    ## Assumes the bounds of the opaque types in `t`
-    ## (`Ck::add_opaque_bounds`). An opaque type's arguments, not its bound,
-    ## may hold another. Cost: each distinct part of the body's types that
-    ## holds one, once.
+    ## Assumes the bounds of the opaque types in `t`. An opaque type's
+    ## arguments, not its bound, may hold another. Cost: each distinct part of
+    ## the body's types that holds one, once.
     pub fn assume_opaque(&mut self, t: u32) -> void:
         if !self.u.names.pool.has_opaque(t):
             return
@@ -830,7 +827,7 @@ impl Bounds:
                 work.push(self.u.names.pool.subst_trait_params(*s, def, .Some(t), &known))
 
     ## Whether the solved type `t` implements `bound`, a trait value. False
-    ## also when the port cannot tell.
+    ## also when the checker cannot tell.
     pub fn holds(&mut self, t: u32, bound: u32) -> bool:
         self.evidence(t, bound).is_some_and(fn(e): e.regions == NO_PROOF)
 
@@ -888,7 +885,7 @@ impl Bounds:
         .Some((by, held.regions))
 
     ## The implementation that gives the solved type `t` the trait `trait_`,
-    ## which has no parameters, as a call names it (`Ck::choice_of`).
+    ## which has no parameters, as a call names it.
     pub fn choice(&mut self, t: u32, trait_: u32) -> (u32, u32)?:
         self.chosen(t, self.u.names.pool.bare_trait(trait_))
 
@@ -919,11 +916,11 @@ impl Bounds:
         self.regional = before
         found
 
-    ## What the solver says of a goal that may hold open types, as Rust hd's
-    ## solver says it with every unit of the closure: a goal with one proof
-    ## in the units read may have a second in another. So the units that a
-    ## lookup asks for are read, and those that hold an implementation no
-    ## lookup's trait or type leads to, before an answer stands.
+    ## What the solver says of a goal that may hold open types, as the solver
+    ## would say it with every unit of the closure: a goal with one proof in
+    ## the units read may have a second in another. So the units that a lookup
+    ## asks for are read, and those that hold an implementation no lookup's
+    ## trait or type leads to, before an answer stands.
     pub fn judge(&mut self, goal: TraitRef) -> Found:
         self.assume_projected(goal)
         let .Some(answer) = self.settle(IMPLEMENTS, goal) else:
@@ -987,12 +984,11 @@ impl Bounds:
             self.u.names.pool.children(t, &mut work)
         false
 
-    ## Each implementation of `trait_` that a declared type `self_ty` may
-    ## have: its definition, what the type makes of each of its parameters,
-    ## and the first argument it gives the trait over them
-    ## (`Ck::instantiations`). `.None` when the port cannot tell. A parameter
-    ## that the type does not fix is `.None`: the type may name the same
-    ## parameter, in the implementation's own body.
+    ## Each implementation of `trait_` that a declared type `self_ty` may have:
+    ## its definition, what the type makes of each of its parameters, and the
+    ## first argument it gives the trait over them. `.None` when the checker
+    ## cannot tell. A parameter that the type does not fix is `.None`: the type
+    ## may name the same parameter, in the implementation's own body.
     pub fn keys(&mut self, self_ty: u32, trait_: u32) -> List[(u32, List[u32?], u32)]?:
         goal := TraitRef { trait_, self_ty, args: EMPTY_LIST }
         found := match self.settle(INSTANTIATIONS, goal)?:
@@ -1018,7 +1014,7 @@ impl Bounds:
 
     ## The arguments that the implementations of `trait_` for `self_ty` fix from
     ## the type alone (`module.boundary.sequence`), a list, and `.None` in it
-    ## when they fix none. `.None` when the port cannot tell.
+    ## when they fix none. `.None` when the checker cannot tell.
     pub fn fixed_args(&mut self, trait_: u32, self_ty: u32) -> (u32?)?:
         _ := self.settle(INSTANTIATIONS, TraitRef { trait_, self_ty, args: EMPTY_LIST })?
         let mut pool = self.u.names.pool.take()
@@ -1030,7 +1026,7 @@ impl Bounds:
     ## have: those of the units its answer reads, by the solver's own index.
     ## `.None` when an implementation is no head to take types from: a
     ## compiler-supplied one, a marker's or a structural template's; or when
-    ## the port cannot tell.
+    ## the checker cannot tell.
     pub fn heads(&mut self, goal: TraitRef) -> (*List[Head])?:
         sealed := self.decls.traits
         if sealed.answers_without_rows(goal.trait_) || self.breaks():
@@ -1324,8 +1320,8 @@ impl Bounds:
             self.normals[t] = of
 
     ## What the projection `t`, whose parts are normalized, stands for, and
-    ## whether that is another type to normalize (`Ck::normalize`); `learned`
-    ## gets what a proof fixes of its open types.
+    ## whether that is another type to normalize; `learned` gets what a proof
+    ## fixes of its open types.
     pub fn project(&mut self, t: u32, learned: &mut List[(u32, u32)]) -> (u32, bool):
         let .Assoc(assoc, named, self_ty, args0) = self.u.names.pool.get(t) else:
             return (t, false)

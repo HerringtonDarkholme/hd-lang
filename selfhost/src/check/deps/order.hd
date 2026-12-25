@@ -1,9 +1,7 @@
-## Which instructions of a body may run after which: a port of `Order` in
-## `dep_results/constraints/exclusive.rs`.
+## Which instructions of a body may run after which.
 ##
-## Rust hd compares two lists of ancestors a question. Here each instruction
-## has its depth, and what follows it in its block is known from one pass, so
-## a question costs the depth of its two instructions.
+## Each instruction has its depth, and what follows it in its block is known
+## from one pass, so a question costs the depth of its two instructions.
 use pkg.resolve.src.Src
 use pkg.tir.body.{Body, L_PARAM, word}
 use pkg.tir.tag.{BLOCK, BREAK, CALL, CONTINUE, IF, LOOP, MATCH, RETURN, SWITCH_INT, SWITCH_TAG}

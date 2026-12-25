@@ -2,9 +2,9 @@
 ## that writes no row has its row in its type, and a closure's row holds those
 ## of what it calls, but a function's least row is found once each function of
 ## its cycle is checked (`req.row.omitted.cycle`). Until then such a row stands
-## as a row parameter of an owner that no declaration has, one for each call
-## or value ([`stand`]), as Rust hd's proxy rows do. Once the rows are found
-## ([`found`]), each type of each body takes them (`needs.fill`).
+## as a row parameter of an owner that no declaration has, one for each call or
+## value ([`stand`]). Once the rows are found ([`found`]), each type of each
+## body takes them (`needs.fill`).
 ##
 ## The row of a local function or closure that its own body names stands in
 ## the same way, as that of a callee past every definition

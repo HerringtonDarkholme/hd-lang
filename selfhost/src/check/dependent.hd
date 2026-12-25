@@ -1,7 +1,6 @@
-## What the references of a finished body may point into: a port of
-## `Ck::check_dependent_results`. It gives the body the arguments that its
-## calls' results hold and its run-time loans, and reports each reference
-## that breaks a rule of chapter 13.
+## What the references of a finished body may point into. It gives the body the
+## arguments that its calls' results hold and its run-time loans, and reports
+## each reference that breaks a rule of chapter 13.
 ##
 ## Cost: the body's instructions and the slots of their types, then for a
 ## body that keeps or lends a reference the constraints' solve (`deps/`).
@@ -342,11 +341,11 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
     .Ok(out)
 
 # Reports the types that the finished body inferred and that keep a local
-# reference where none may stand (`Ck::check_local_ref_types`,
-# `ref.local.escape.trait-argument`): one error for a type, at the first
-# value or local of it, and one for a place in the source. A type that the
-# body or its signature writes, and each part of one, is reported where it
-# is written, so whether one of those escapes comes with the errors.
+# reference where none may stand (`ref.local.escape.trait-argument`): one error
+# for a type, at the first value or local of it, and one for a place in the
+# source. A type that the body or its signature writes, and each part of one,
+# is reported where it is written, so whether one of those escapes comes with
+# the errors.
 #
 # Cost: each distinct part of a written type that holds a reference, then
 # one lookup for a value or a local.

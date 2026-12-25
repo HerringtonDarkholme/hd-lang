@@ -1,7 +1,5 @@
 ## Suspension in a body: bang calls, cold calls, the await of a stored
-## suspension and `join!`. A port of `check_bang`, `await_join`,
-## `cold_join` and the suspending parts of `emit_call` and
-## `call_value_form` in `crates/hd_check/src/call.rs`.
+## suspension and `join!`.
 ##
 ## A bang call is one `AWAIT`, a stored suspension's `s!()` one
 ## `AWAIT_VALUE`, and `join!(..)` one `AWAIT_ALL`; the frames and their
@@ -169,9 +167,8 @@ fn no_task(ck: &mut Ck, t: u32, e: usize, says: string) -> Result[void, Declined
     report(ck, "type-mismatch", e, "$says, found ${shown(ck, found)}")
     .Ok(())
 
-# `join!(tasks...)`: a call of std's `all_list!` engine, which the task
-# list goes to. Without a bang its frame is kept
-# (`Ck::await_join_list`).
+# `join!(tasks...)`: a call of std's `all_list!` engine, which the task list
+# goes to. Without a bang its frame is kept.
 fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
     syn := ck.syn(n)
     let (v, t) = ck.expr(ck.parts(args[0])[0], .None)?
@@ -200,9 +197,8 @@ fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Decline
     list := ck.b.call_args_record(&[v], &none)
     .Ok((ck.b.emit(CALL_VALUE, function, list, suspension, syn), suspension))
 
-# The tasks `children`, already evaluated, are the arguments of a
-# suspending function of the compiler's that joins its parameters
-# (`Ck::cold_join`).
+# The tasks `children`, already evaluated, are the arguments of a suspending
+# function of the compiler's that joins its parameters.
 fn cold_join(
     ck: &mut Ck,
     children: &List[u32],

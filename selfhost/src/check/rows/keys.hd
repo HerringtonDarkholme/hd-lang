@@ -1,6 +1,4 @@
-## Which key of a requirement row supplies a needed one: a port of
-## `KeyCandidates`, `KeyIndex` and `supertrait_keys`
-## (`crates/hd_check/src/rows.rs`).
+## Which key of a requirement row supplies a needed one.
 ##
 ## A row's keys are indexed by trait and arguments, each key with the
 ## supertrait keys it supplies, so a question compares keys of one trait

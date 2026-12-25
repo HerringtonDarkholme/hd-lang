@@ -1,5 +1,4 @@
-## What a decorator that the compiler reads asks of its declaration
-## (`crates/hd_check/src/step.rs`, `literals.rs`, `error.rs`): an `@step`
+## What a decorator that the compiler reads asks of its declaration: an `@step`
 ## function's parameters and result are `Wire` (`annot.step.wire`), an
 ## `@num_suffix` or `@str_prefix` function has its marker's signature
 ## (`annot.typed-fact.check`), and of an `@error` type the causes and the
@@ -7,9 +6,8 @@
 ## `annot.error.transparent.source`) and the members that a message shows
 ## implement `Display` (`annot.error.message.checked`).
 ##
-## Rust hd finds these while it writes the function's body, or the bodies that
-## `@error` generates. They depend on the declaration alone, so they are its
-## errors here. A message's other expressions are checked as a body's are.
+## They depend on the declaration alone, so they are its errors here. A
+## message's other expressions are checked as a body's are.
 ##
 ## Cost: a goal a parameter, a member and a name that a message shows.
 use pkg.check.header.Heads

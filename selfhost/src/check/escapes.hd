@@ -1,9 +1,8 @@
-## The local references that a body's expressions put where none may stay:
-## a value converted to a counted reference (`ref.local.escape.counted`), the
+## The local references that a body's expressions put where none may stay: a
+## value converted to a counted reference (`ref.local.escape.counted`), the
 ## receiver of a `*self` method (`fn.method.counted-self.*`), and what a
 ## closure captures (`ref.local.escape.fn-capture`,
-## `ref.generic.static.capture`). A port of the reports of `local_refs.rs`;
-## what a value holds is followed by `check.dependent`.
+## `ref.generic.static.capture`).
 ##
 ## Cost: nothing for a closure that captures no reference but one look at
 ## each capture's type. An error costs one descent to its node.
@@ -158,8 +157,8 @@ pub struct Kept:
 
 ## Reports what the closure `n`, no scoped argument, captures that is not
 ## static: each value of a type parameter that may hold a local reference, a
-## capture each, and a local once in a body (`Ck::local_ref_captures`). A
-## local whose type holds a reference is left to the region check.
+## capture each, and a local once in a body. A local whose type holds a
+## reference is left to the region check.
 pub fn check_captures(ck: &mut Ck, mark: &SubMark, n: usize) -> Result[void, Declined]:
     let mut memo: Escapes = {}
     for l in ck.b.open_captures(mark):
@@ -234,8 +233,8 @@ pub fn sourceless(ck: &mut Ck, n: usize, several: bool) -> void:
     soften(ck)
 
 ## A method reference `n` keeps its receiver in the local `l`, as a closure
-## keeps what it captures: the receiver `base` is no local reference unless
-## `n` is a scoped argument (`Ck::bound_receiver_kept`).
+## keeps what it captures: the receiver `base` is no local reference unless `n`
+## is a scoped argument.
 pub fn receiver_kept(ck: &mut Ck, base: usize, l: u32, n: usize) -> Result[void, Declined]:
     if ck.lending == .Some((n, true)):
         return .Ok(())

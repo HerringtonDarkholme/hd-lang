@@ -1,4 +1,4 @@
-## `for` and ranges (`Ck::for_expr`, `Ck::iterate` and `Ck::range_expr`).
+## `for` and ranges.
 ##
 ## `for p in e:` runs over the iterator protocol: `into_iter`, unless `e` is
 ## an iterator already, then a loop around `next` and a match on its option,
@@ -97,8 +97,7 @@ enum Cursor:
     # The answer waits on an open type.
     Waits
 
-# Whether `t` is an iterator, and then its item type, learned
-# (`Ck::iterator_item`).
+# Whether `t` is an iterator, and then its item type, learned.
 fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     goal := TraitRef {
@@ -138,8 +137,7 @@ pub fn default_literals(ck: &mut Ck, lits: &List[(u32, u32)]) -> void:
 
 # [`iterator_item`] of `t`, whose open literals take their defaults when the
 # probe waits on them, or when with them `t` is a cursor. A source that is no
-# cursor either way keeps them open for the loop's uses to fix
-# (`Ck::cursor_item`).
+# cursor either way keeps them open for the loop's uses to fix.
 fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
     found := iterator_item(ck, t)?
     let known = false
@@ -165,8 +163,7 @@ fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
         _ => .Ok(.None)
 
 # Gives the open literals of `t` their defaults when its `Iterable`
-# implementation waits on them, as the bounded key of a map's does
-# (`Ck::iterable_waits`).
+# implementation waits on them, as the bounded key of a map's does.
 fn settle_source(ck: &mut Ck, t: u32) -> Result[void, Declined]:
     lits := open_literals(ck, t)
     if lits.is_empty():
@@ -198,9 +195,9 @@ fn no_items(ck: &mut Ck, t: u32, n: usize) -> Result[Value, Declined]:
 ## join.
 type Els = (usize, u32)
 
-## The loop `n` that `run` checks, of the type `want` if that is known. With
-## an `else` it is a value, whose type is a least common type as an `if`'s is
-## (`flow.loop.else.type`, `Ck::loop_site`).
+## The loop `n` that `run` checks, of the type `want` if that is known. With an
+## `else` it is a value, whose type is a least common type as an `if`'s is
+## (`flow.loop.else.type`).
 pub fn loop_site(
     ck: &mut Ck,
     n: usize,
@@ -217,7 +214,7 @@ pub fn loop_site(
     .Ok(out)
 
 # The loop's normal exit: its `else` suite, whose value the `break` carries
-# when `valued` (`Ck::loop_exit`).
+# when `valued`.
 fn loop_exit(ck: &mut Ck, label: u32, els: Els?, valued: bool, at: u32) -> Result[void, Declined]:
     let v = NONE
     match els:
@@ -247,7 +244,7 @@ pub fn for_loop(ck: &mut Ck, n: usize, els: Els?) -> Result[Value, Declined]:
         .Ok(())
     iterate(ck, (kids[0], kids[1]), n, .None, els, run)
 
-## `while c: body` (`Ck::while_loop`).
+## `while c: body`.
 pub fn while_loop(ck: &mut Ck, e: usize, els: Els?) -> Result[Value, Declined]:
     kids := ck.parts(e)
     let (cond, body) = (kids[0], kids[1])

@@ -1,6 +1,6 @@
-## `e[k]` read (`Ck::index_expr`): a byte of a string, and otherwise the place
-## that the implementation of `Index` lends, read through the reference its
-## method returns, as in rustc's lowering of an overloaded index.
+## `e[k]` read: a byte of a string, and otherwise the place that the
+## implementation of `Index` lends, read through the reference its method
+## returns, as in rustc's lowering of an overloaded index.
 ##
 ## Cost: one check of the base and the key, and at most four solves, which
 ## the solver remembers.
@@ -21,9 +21,8 @@ let LAST: u64 = 0xffff_ffff
 
 ## The base of the place `e[k]` at `n`, the type of the place that the base is,
 ## `.None` for a value, and whether `IndexMut` lends the element, where the
-## place is for `use_` (`Ck::elem_operand`). A write to a part of an element
-## that is a writable reference changes what it refers to, so `Index` lends it
-## (`Ck::written_element`).
+## place is for `use_`. A write to a part of an element that is a writable
+## reference changes what it refers to, so `Index` lends it.
 pub fn indexed(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[(usize, u32?, bool), Declined]:
     kids := ck.parts(n)
     if kids.len() != 2:
@@ -111,7 +110,7 @@ pub fn place_receiver(ck: &mut Ck, base: usize, by: string?) -> Result[u32, Decl
     .Ok(ck.make_ref(&p, mutable, false, ck.syn(base)))
 
 ## The value `v` of `base` as the `&mut self` of the index or store method
-## `name`: only a writable reference is one (`Ck::stored_through`).
+## `name`: only a writable reference is one.
 pub fn writable(ck: &mut Ck, v: Value, name: string, base: usize) -> Result[u32, Declined]:
     let (r, t) = v
     if t == NEVER || spoiled(ck, t):
@@ -122,8 +121,8 @@ pub fn writable(ck: &mut Ck, v: Value, name: string, base: usize) -> Result[u32,
         _ => no_receiver_place(ck, name, base)
     .Err(REPORTED)
 
-# The value `r` of type `t` as the `&self` of an index: a reference as a
-# shared one, any other value held in a local (`Ck::index_receiver`).
+# The value `r` of type `t` as the `&self` of an index: a reference as a shared
+# one, any other value held in a local.
 fn shared(ck: &mut Ck, r: u32, t: u32, syn: u32) -> u32:
     match ck.names.pool.get(t):
         .Ref(to, _, counted) =>
@@ -134,16 +133,16 @@ fn shared(ck: &mut Ck, r: u32, t: u32, syn: u32) -> u32:
             ck.make_ref(&spot, false, false, syn)
 
 ## Whether the place `n` goes through an element, whose type only a trial of
-## the index tells (`Ck::indexed_place_ty`).
+## the index tells.
 pub fn through_index(ck: &Ck, n: usize) -> bool:
     let at = n
     while ck.src.kind(at) == FIELD_EXPR || ck.src.kind(at) == PAREN_EXPR:
         at = ck.parts(at)[0]
     ck.src.kind(at) == INDEX_EXPR
 
-# The key of a string's byte, a `usize`: a narrower unsigned one widens
-# (`Ck::index_key`), and a `u64` past the last `usize` becomes that one, which
-# no string's length exceeds (`expr.index.string.range`).
+# The key of a string's byte, a `usize`: a narrower unsigned one widens, and a
+# `u64` past the last `usize` becomes that one, which no string's length
+# exceeds (`expr.index.string.range`).
 fn key_value(ck: &mut Ck, key: usize) -> Result[u32, Declined]:
     let (k, kt) = ck.expr(key, .Some(u32(USIZE)))?
     t := ck.shallow(kt)
@@ -207,10 +206,9 @@ pub fn no_element(ck: &mut Ck, t: u32, mutable: bool, n: usize) -> void:
     let (code, trait_) = if mutable: ("not-writable", "IndexMut") else: ("type-mismatch", "Index")
     report(ck, code, n, "${shown(ck, t)} has no `$trait_` implementation for this key")
 
-# The types of the literals in a key that nothing else fixes
-# (`Ck::open_key_choice`): those of the one implementation that takes it, and
-# for an integer literal, when that one takes any key its bound allows, its
-# default (`Ck::literal_key_default`).
+# The types of the literals in a key that nothing else fixes: those of the one
+# implementation that takes it, and for an integer literal, when that one takes
+# any key its bound allows, its default.
 pub fn literal_key(ck: &mut Ck, index: u32, t: u32, key: u32) -> Result[void, Declined]:
     if !ck.open_within(key):
         return .Ok(())

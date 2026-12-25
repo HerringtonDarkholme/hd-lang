@@ -1,6 +1,5 @@
 ## What the bounds that a body takes ask of its values to be `'static`
-## (`ref.generic.static.impl`): a port of `call_proof_statics`,
-## `bound_origins` and the uses that `check_dependent_results` reads.
+## (`ref.generic.static.impl`).
 ##
 ## A bound is a goal over the parameters that the callee, or the type of a
 ## constructor, declares. Each slot of the goal the body proved lines up with

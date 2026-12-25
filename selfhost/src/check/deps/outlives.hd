@@ -1,7 +1,5 @@
 ## Which origins a proof's `'static` requirements reach
-## (`ref.generic.static.impl`): a port of `proof_statics`,
-## `written_escapes` and `line_up_goal` in `dep_results.rs`, for a goal that a
-## header writes, whose origins are the lifetimes its slots name.
+## (`ref.generic.static.impl`).
 ##
 ## A goal is one tuple, its subject and then its trait arguments, so that one
 ## line-up pairs a head's or a bound's slots with the goal's. A static leaf
@@ -99,7 +97,7 @@ pub struct Written:
 
 ## Whether the proof `proof` of the goal `goal`, which `declared` writes,
 ## asks a lifetime of `w` to be `'static` that is not (`written_escapes`).
-## `.None` when the port cannot tell.
+## `.None` when the checker cannot tell.
 pub fn escapes(
     ls: &mut Layouts,
     view: &ImplView,

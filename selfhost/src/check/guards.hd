@@ -1,8 +1,8 @@
 ## A guard and the bindings of its arm whose values move. While it runs, each
 ## is a view that reads its payload in place (`flow.match.guard.borrow`): the
 ## guard may not change, borrow with `&mut` or move what a view reads, or
-## capture the view in a closure (`moves/out_of_place.rs`,
-## `Ck::check_guard_views`; rustc's fake borrows).
+## capture the view in a closure (`Ck::check_guard_views`; rustc's fake
+## borrows).
 
 use std.collections.Set
 use std.mem.replace

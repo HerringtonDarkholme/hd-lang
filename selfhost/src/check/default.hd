@@ -1,10 +1,9 @@
-## The bodies of default values: a struct field's, which sees no other
-## field, and a parameter's, which sees the parameters before it
-## (`check_default` in `crates/hd_check/src/body.rs`,
-## `data.default.requirement-free`, `fn.default.requirement-free`).
+## The bodies of default values: a struct field's, which sees no other field,
+## and a parameter's, which sees the parameters before it
+## (`data.default.requirement-free`, `fn.default.requirement-free`).
 ##
 ## Cost: each default expression once, and a local for each parameter of its
-## function, as in Rust hd.
+## function.
 use pkg.check.report.{REFUSED, outcome}
 use pkg.check.body.{
     Checked,

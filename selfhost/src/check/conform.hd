@@ -1,7 +1,6 @@
-## Whether a method of a trait's implementation is the trait's method: a port
-## of `Ck::check_impl_method` (`crates/hd_check/src/conform.rs`). The check of
-## a module's declarations reports what differs ([`check_method`]); a body is
-## checked by its own signature, whatever the trait's is.
+## Whether a method of a trait's implementation is the trait's method. The
+## check of a module's declarations reports what differs ([`check_method`]); a
+## body is checked by its own signature, whatever the trait's is.
 ##
 ## Cost: the two signatures' types, one walk of the supertraits, and a goal for
 ## each `impl Trait` in the trait's result.
@@ -31,7 +30,7 @@ pub enum Fit:
     ## Its result borrows from a parameter that the trait's does not
     ## (`trait.impl.lifetime.subtype`).
     Borrows
-    ## The port cannot tell.
+    ## The checker cannot tell.
     Unsure(why: string)
 
 # The implementation's own binding of the projection `t`, when it has one.
@@ -411,8 +410,8 @@ fn hidden_types(h: &mut Heads, declared: u32, ret: u32) -> void:
                     message := "${h.show(t)} does not satisfy ${h.names.display_name(def)}: its `${h.names.display_name(assoc)}` is ${h.show(found)}, not ${h.show(wanted)}"
                     h.report(0, "unsatisfied-trait-bound", message)
 
-# Whether a sealed trait above `trait_def` declares the method `name`
-# (`Ck::sealed_super_declares`). Cost: each trait above once.
+# Whether a sealed trait above `trait_def` declares the method `name`. Cost:
+# each trait above once.
 fn sealed_declares(u: *mut Unit, trait_def: u32, name: u32) -> bool:
     let mut stack = [trait_def]
     let mut seen: Set[u32] = Set::new()

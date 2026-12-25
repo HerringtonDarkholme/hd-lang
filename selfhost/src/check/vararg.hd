@@ -1,7 +1,5 @@
 ## The value of a call's vararg: the list of the separate arguments, or the
-## list that one spread passes on. A port of `Ck::pack_vararg` and the
-## vararg part of `Ck::spread_arg` (`crates/hd_check/src/call.rs`), and of
-## `Ck::list_of` (`crates/hd_check/src/literal_builder.rs`).
+## list that one spread passes on.
 ##
 ## Cost: one check and one call an argument.
 use pkg.check.args.First
@@ -121,7 +119,7 @@ pub fn vararg(
 
 ## The value of the rest tuple type `t`: `items` fill its fixed elements, and
 ## the others go into a new list, or `tail` is the rest
-## (`expr.tuple.rest.collect`, `Ck::rest_tuple_value`).
+## (`expr.tuple.rest.collect`).
 pub fn rest_tuple(
     ck: &mut Ck,
     t: u32,

@@ -1,8 +1,7 @@
 ## What an implementation owes its trait beside its methods: the supertraits
 ## (`trait.super.impl-bounds`), the bounds on its associated types
 ## (`trait.assoc.bound-impl`), the field it delegates to (`trait.by.*`), and
-## what `Drop`, `AutoClosing`, a marker and a derived newtype ask of it. The
-## end of `ItemCheck::item` in `crates/hd_check/src/header.rs`.
+## what `Drop`, `AutoClosing`, a marker and a derived newtype ask of it.
 ##
 ## Cost: a goal for each supertrait and each bound of an associated type, and
 ## one walk of a type's members for a `Drop`.
@@ -162,7 +161,7 @@ fn closes(h: &mut Heads, self_ty: u32) -> void:
         def := h.names.item("std.ops", name)
         match protocol(h, self_ty, def):
             .Some(.Fails(_)) => pass
-            # What the port cannot tell, or a proof past the limit, is no
+            # What the checker cannot tell, or a proof past the limit, is no
             # second error.
             _ => some = true
     if !some:

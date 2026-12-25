@@ -1,7 +1,6 @@
 ## What a function marked `@inline(.Always)` must be so that each call of it
-## can be copied (`annot.inline.always-copyable.v3`,
-## `hd_check::package::check_inline_always`): it does not suspend, has no
-## requirement row, and its body registers no cleanup, makes no closure and
+## can be copied (`annot.inline.always-copyable.v3`): it does not suspend, has
+## no requirement row, and its body registers no cleanup, makes no closure and
 ## provides nothing. No cycle of calls runs through such functions alone.
 ##
 ## A call within a cycle is within one unit, and each call from a module into
@@ -36,7 +35,7 @@ pub struct Marked:
 
 ## The marked functions `sites`, each with its decorator, by module of the unit
 ## `u`, whose modules have the bodies `modules`, each with its source; the
-## errors of each function alone, in source order; and why the port leaves one.
+## errors of each function alone, in source order; and why the checker leaves one.
 pub fn marked_in(
     u: *mut Unit,
     sites: List[(u32, Span)],

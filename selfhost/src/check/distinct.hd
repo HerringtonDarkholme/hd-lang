@@ -1,7 +1,6 @@
 ## A value where a closure of another literal is expected: each literal has a
-## type of its own (`fn.closure.type.distinct`,
-## `crates/hd_check/src/closure_sources.rs`). The error says where both are and
-## what to write, which is the function type that both go to.
+## type of its own (`fn.closure.type.distinct`). The error says where both are
+## and what to write, which is the function type that both go to.
 ##
 ## Cost: one entry of a map for each closure of a module, and for an error the
 ## nodes around its two closures.

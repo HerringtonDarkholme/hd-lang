@@ -1,10 +1,9 @@
-## A name that has no value: one that nothing declares (`unknown-name`,
-## `Ck::unknown_name`), with the std module to import it from or the name in
-## scope that it misspells, and one of a type or a trait
-## (`type-used-as-value`).
+## A name that has no value: one that nothing declares (`unknown-name`), with
+## the std module to import it from or the name in scope that it misspells, and
+## one of a type or a trait (`type-used-as-value`).
 ##
 ## The use goes on as a value of the type `POISON`, of which nothing more is
-## reported (`check.report`). A name that may be declared in a way this port
+## reported (`check.report`). A name that may be declared in a way the checker
 ## does not follow is declined instead.
 ##
 ## Cost: nothing for a name that is found. An error costs one pass over the
@@ -142,8 +141,7 @@ pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[V
         _ => pass
     .Ok(error_value(ck, n))
 
-## The declaration `def`, which the node `n` uses as a value
-## (`Ck::type_as_value`).
+## The declaration `def`, which the node `n` uses as a value.
 pub fn item_as_value(ck: &mut Ck, def: u32, n: usize) -> Result[Value, Declined]:
     let .Some(item) = ck.m.u.item(def) else:
         return .Err("ruled out: name of an item (name resolution gives each one it names)")
@@ -174,9 +172,8 @@ fn named_by(ck: &mut Ck, n: usize) -> string:
         at = ck.parts(at)[0]
     [for t in ck.src.tokens(at) => ck.src.text(t)].join("")
 
-## The value in scope at `n` that `name` most likely means for `role`: a
-## local, a top-level binding, or an item that is read as a value, or called
-## (`Ck::value_typo`).
+## The value in scope at `n` that `name` most likely means for `role`: a local,
+## a top-level binding, or an item that is read as a value, or called.
 pub fn misspelt(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
     call := role == .Call
     let mut candidates: List[string] = []

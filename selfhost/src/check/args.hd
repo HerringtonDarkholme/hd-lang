@@ -1,5 +1,4 @@
-## The arguments of a call: a port of `Ck::check_args` and `Ck::spread_arg`
-## (`crates/hd_check/src/call.rs`).
+## The arguments of a call.
 ##
 ## Positional arguments fill the parameters in order, a named one its own, a
 ## trailing block the last, and a spread those left. A parameter still empty
@@ -256,8 +255,8 @@ fn alone(ck: &mut Ck, e: usize) -> Result[void, Declined]:
 ##
 ## A closure whose parameters' types are not known yet waits for the arguments
 ## after it, which may solve them (`fn.closure.annotations-omitted`), and still
-## runs in its place. Rust hd checks those arguments twice, which is
-## exponential in a nest of such calls.
+## runs in its place. To check those arguments twice would be exponential in a
+## nest of such calls.
 pub fn arguments(
     ck: &mut Ck,
     c: &Member,
@@ -600,7 +599,7 @@ fn is_callback(ck: &mut Ck, formal: u32) -> bool:
         .Fn(params, _, _, _, inputs, _) => inputs != TUPLE && ck.names.pool.list_len(params) == 0
         _ => t == POISON
 
-# Whether `e` is `x::name` for a local `x` (`Ck::bound_local_ref`).
+# Whether `e` is `x::name` for a local `x`.
 fn bound_local(ck: &Ck, e: usize) -> bool:
     if ck.src.kind(e) != PATH_EXPR:
         return false
@@ -715,10 +714,10 @@ fn fitted(ck: &mut Ck, v: Value, formal: u32, e: usize) -> Result[u32, Declined]
         report(ck, "cannot-infer-type", e, says)
     .Ok(r)
 
-# The types that are open in `formal` and stand directly behind a reference,
-# as `T` in `&T`: the only place where an argument can solve one to a trait
-# value (`Ck::open_referents`). Cost: each part that holds both a reference and
-# an open type once, and nothing for a type without a reference.
+# The types that are open in `formal` and stand directly behind a reference, as
+# `T` in `&T`: the only place where an argument can solve one to a trait value.
+# Cost: each part that holds both a reference and an open type once, and
+# nothing for a type without a reference.
 fn open_referents(ck: &mut Ck, formal: u32) -> List[u32]:
     let mut out: List[u32] = []
     let mut stack = [ck.infer.resolve(&mut ck.names.pool, formal)]
@@ -841,8 +840,7 @@ fn spread_parts(
     .Ok(.Some(out))
 
 ## The values of a variant's payload `fields`, of the types `wants`, that the
-## arguments of its constructor `name` give (`Ck::constructor_args`); `.None`
-## when one is given none.
+## arguments of its constructor `name` give; `.None` when one is given none.
 pub fn payload(
     ck: &mut Ck,
     name: string,

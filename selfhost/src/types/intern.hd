@@ -1,5 +1,4 @@
-## Interned strings and stable paths: a port of `hd_intern`
-## (`crates/hd_intern/src/paths.rs`).
+## Interned strings and stable paths.
 ##
 ## Every package, module segment and item segment is one trie node, and a
 ## definition is a path whose node is an item. Equal paths are the same

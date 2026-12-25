@@ -1,5 +1,5 @@
-## A write through an element: `e[k] = v`, `e[k] op= v`, and a store to a
-## field of an element (`Ck::index_store`, `Ck::written_element`).
+## A write through an element: `e[k] = v`, `e[k] op= v`, and a store to a field
+## of an element.
 ##
 ## The place's operands come first, in source order: a computed root, then
 ## each key. Then comes the value, and only then the references that the calls
@@ -115,8 +115,8 @@ fn value(ck: &mut Ck, lhs: usize, rhs: usize, t: u32) -> Result[void, Declined]:
     ck.parked[rhs] = v
     .Ok(())
 
-# The type `V` that the implementation of `IndexSet[kt, V]` for `t` stores
-# (`Ck::index_set_value`), or would where a bound of it does not hold.
+# The type `V` that the implementation of `IndexSet[kt, V]` for `t` stores, or
+# would where a bound of it does not hold.
 enum Element:
     Set(u32)
     Unset(u32)
@@ -135,7 +135,7 @@ fn set_value(ck: &mut Ck, set: u32, t: u32, kt: u32, lhs: usize) -> Result[Eleme
     .Ok(.Set(ck.infer.resolve(&mut ck.names.pool, v)))
 
 # The type of the element that `Index` of the type `t` lends at a key of type
-# `kt` (`Ck::index_out`).
+# `kt`.
 fn element_ty(ck: &mut Ck, t: u32, kt: u32) -> Result[u32, Declined]:
     index := ck.names.known.index
     literal_key(ck, index, t, kt)?
@@ -181,10 +181,10 @@ enum Reached:
     Nothing
 
 ## Checks the operands of the place `n` in source order, keeps each by its
-## node, and gives the type of what the place holds (`Ck::place_operands`).
-## Checked again, a place takes what was kept, and the type of each element on
-## its path is known, so a check of it link by link looks each up once. `.None`
-## where a type on the path lends no element, which that check reports.
+## node, and gives the type of what the place holds. Checked again, a place
+## takes what was kept, and the type of each element on its path is known, so a
+## check of it link by link looks each up once. `.None` where a type on the
+## path lends no element, which that check reports.
 pub fn operands(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
     match reach(ck, n, .Read)?:
         .At(t, _) => .Ok(.Some(t))
@@ -261,9 +261,8 @@ struct Part:
     value: Value
 
 ## `(p, q) = value`, statement `s` (`expr.assign.tuple.order`): the value
-## first, then each of its elements to its place, as an assignment of its own
-## (`Ck::tuple_assign`). The elements of a tuple literal are those values, so
-## no tuple is built.
+## first, then each of its elements to its place, as an assignment of its own.
+## The elements of a tuple literal are those values, so no tuple is built.
 pub fn tuple_store(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
     let mut parts: List[Part] = []
     split(ck, lhs, rhs, .None, &mut parts)?
@@ -279,7 +278,7 @@ pub fn tuple_store(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32,
 
 # The values that the places of the tuple `lhs` store, in order: the elements
 # of the literal `rhs`, each checked against its place's type, or else the
-# elements of `value`, which `rhs` is (`Ck::assigned_parts`).
+# elements of `value`, which `rhs` is.
 fn split(
     ck: &mut Ck,
     lhs: usize,
@@ -333,7 +332,7 @@ fn split(
     .Ok(())
 
 # The tuple of the types of the places of `lhs`, when each is known without a
-# check of it (`Ck::tuple_target_ty`).
+# check of it.
 fn places_ty(ck: &mut Ck, lhs: usize) -> Result[u32?, Declined]:
     let mut tys: List[u32] = []
     for e in ck.parts(lhs):
@@ -344,7 +343,7 @@ fn places_ty(ck: &mut Ck, lhs: usize) -> Result[u32?, Declined]:
     .Ok(.Some(ck.names.pool.product(ck.names.pool.list(&tys), NONE)))
 
 ## The `&mut self` of `IndexMut` or `IndexSet` for `base`: the address of a
-## place, or the writable reference it gives (`Ck::store_receiver`).
+## place, or the writable reference it gives.
 pub fn receiver(ck: &mut Ck, base: usize, name: string) -> Result[u32, Declined]:
     match ck.receiver_place_ty(base)?:
         .Some(found) if ck.ref_inner(found).is_none() =>

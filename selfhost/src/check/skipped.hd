@@ -1,11 +1,9 @@
-## Which `name := value` bindings a path may have skipped: a port of
-## `crates/hd_check/src/binding_effects.rs`. The right operand of `&&` and
-## `||` runs on one of its left operand's two paths, so a binding in it is
-## not made on the other (`names.definite.skipped`). An expression that is a
-## condition keeps the two sets apart, one for each result, for the branch
-## that follows it. Rust hd records its source edges, as a trial may drop
-## some, and reads them at the end; the port checks a body once, so each step
-## acts as the check makes it.
+## Which `name := value` bindings a path may have skipped. The right operand of
+## `&&` and `||` runs on one of its left operand's two paths, so a binding in
+## it is not made on the other (`names.definite.skipped`). An expression that
+## is a condition keeps the two sets apart, one for each result, for the branch
+## that follows it. The checker checks a body once, so each step acts as the
+## check makes it.
 ##
 ## A set of locals is a bitmap in a binary tree over their numbers, whose
 ## equal halves are one leaf, so sets share what they have in common. Cost:

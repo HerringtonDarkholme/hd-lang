@@ -1,15 +1,13 @@
 ## A body's types with their projections replaced by what these stand for
-## (`trait.assoc.projection`): a port of `Ck::normalize` and
-## `Ck::normalize_deep` of `crates/hd_check/src/call.rs`.
+## (`trait.assoc.projection`).
 ##
-## A projection becomes the binding that a clause of the body's bounds, a
-## trait value or the implementation of its trait gives it, and that binding
-## is normalized again, at most [`PROJECTION_DEPTH`] times. One of a type
-## parameter that no bound binds stays, as rustc's placeholder projections
-## do. One whose bindings need it again, or are too many, is an error and has
-## no type ([`Bounds.unsettled`]). One whose own type is
-## still open stays too: writeback asks again, and what is left then is left
-## to the Rust checker (`Carried`).
+## A projection becomes the binding that a clause of the body's bounds, a trait
+## value or the implementation of its trait gives it, and that binding is
+## normalized again, at most [`PROJECTION_DEPTH`] times. One of a type
+## parameter that no bound binds stays, as rustc's placeholder projections do.
+## One whose bindings need it again, or are too many, is an error and has no
+## type ([`Bounds.unsettled`]). One whose own type is still open stays too:
+## writeback asks again (`Carried`).
 ##
 ## Cost: each distinct part that holds a projection once per depth it is
 ## reached at, or once for all the bodies where none changes it, and one solve for each projection of a type that is no

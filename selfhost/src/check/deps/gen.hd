@@ -1,5 +1,4 @@
-## The region constraints of one body (`docs/compiler/checker`, `hd_check`'s
-## DESIGN.md, "Dependent results"): a port of `dep_results/constraints.rs`.
+## The region constraints of one body (`docs/compiler/checker`).
 ##
 ## Each value and each local has a region variable per slot of its type.
 ## Each instruction adds the outlives constraints of what it does, once, in

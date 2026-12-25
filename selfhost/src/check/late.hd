@@ -1,6 +1,5 @@
 ## Whether each top-level statement reads only bindings that an earlier one
-## initialized (`module.init.definite`), a port of
-## `hd_check::init::definite_init`.
+## initialized (`module.init.definite`).
 ##
 ## A statement reads what its instructions read and what each function or
 ## closure it names reads, through any number of calls. A call that a bound
@@ -214,10 +213,10 @@ fn note(m: &Module, taken: &ImplUse, f: &mut Facts) -> void:
         take(m, taken.impl_, taken.trait_, .None, f)
 
 ## Refuses the `Init` body among the module's `bodies` for each of its
-## statements `stmts` that reads a binding before its initialization.
-## `first` is each statement's first instruction. A body that is left out
-## adds nothing, so one that the port declines is judged with the rest by
-## Rust hd. Gives what each statement and body reads and runs.
+## statements `stmts` that reads a binding before its initialization. `first`
+## is each statement's first instruction. A body that is left out adds nothing,
+## so one that the checker declines does not change them. Gives what each
+## statement and body reads and runs.
 pub fn refuse_late(
     m: *Module,
     bodies: &mut List[Checked],

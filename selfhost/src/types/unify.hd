@@ -1,5 +1,5 @@
-## The unifier: a port of `hd_types::unify` (`crates/hd_types/src/unify.rs`,
-## `crates/hd_check/DESIGN.md` (type checking) §3).
+## The unifier: a port of `hd_types::unify` (`crates/hd_check/DESIGN.md` (type
+## checking) §3).
 ##
 ## Union-find over inference variables with union by rank and a trail for
 ## rollback (§3.5), an occurs check (§3.3) and literal kinds (§3.6). Poison
@@ -254,8 +254,7 @@ pub struct InferTable:
     ## The live bindings holding each holds flag, by bit.
     held_count: List[u32]
     closed: Closed
-    ## Type nodes walked, one per node no memo answered
-    ## (`hd_types::work::type_node`).
+    ## Type nodes walked, one per node no memo answered.
     pub work: u64
     ## The share of `work` that resolving takes (`resolve_node`).
     pub resolve_work: u64
@@ -427,7 +426,7 @@ impl InferTable:
         self.closed = closed()
 
     ## Binds the unbound variable `var` to `t`, a type outside its class,
-    ## without joining their classes (`crates/hd_check/DESIGN.md` §4.3).
+    ## without joining their classes.
     pub fn alias(&mut self, pool: &mut Pool, var: u32, t: u32) -> void:
         r := self.root(var)
         self.trail.push(.Rebind(r, NONE, 0))

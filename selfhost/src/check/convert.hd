@@ -1,5 +1,4 @@
-## Casts to a type parameter of a family of numbers (`types.cast.family`): a
-## port of `Ck::family_integer_literal` of `crates/hd_check/src/call.rs`.
+## Casts to a type parameter of a family of numbers (`types.cast.family`).
 ##
 ## Cost: a cast costs its argument; one of a literal the signs and
 ## parentheses around it and its digits.

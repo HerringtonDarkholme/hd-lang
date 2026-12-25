@@ -1,6 +1,5 @@
 ## The run-time loans of a body's references into counted objects, and each
-## value and local that holds one (`ref.excl.alias.loan`): a port of
-## `runtime_sites` and `Gen::run_loans`.
+## value and local that holds one (`ref.excl.alias.loan`).
 ##
 ## Cost: the instructions, the slots of values and locals, and the loans of
 ## each distinct component, read once.

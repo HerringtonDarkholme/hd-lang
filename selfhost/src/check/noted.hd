@@ -1,6 +1,6 @@
-## What the linter reads of a body, recorded while it is checked
-## (`crates/hd_check/src/comparison.rs`): the value [`SourceFacts`], which
-## `pkg.lint.run` takes as it is and `check.give` writes for the driver.
+## What the linter reads of a body, recorded while it is checked: the value
+## [`SourceFacts`], which `pkg.lint.run` takes as it is and `check.give` writes
+## for the driver.
 ##
 ## A build asks for none ([`ModIn.facts`]), and each recorder then returns at
 ## its first line. The facts of a body are its own until it ends: one with an
@@ -651,7 +651,7 @@ fn disposable(ck: &mut Ck, t: u32, n: usize, known: &mut Map[(u32, usize), bool]
             # A body without an error has no open type by now, so the rest are
             # proofs, that of a reference to a trait value included.
             .Ok(_) => true
-            # A type that the port does not normalize.
+            # A type that the checker does not normalize.
             .Err(_) => false
     see_from(ck.m, before)
     known[(t, seen)] = found

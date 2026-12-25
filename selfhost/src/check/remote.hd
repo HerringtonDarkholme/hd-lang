@@ -1,7 +1,6 @@
-## A method that implements a remote trait's (`module.remote.r2`): it is written
-## `-> Result[V, E]`, and its callers see `Result[V, E | CrossError]`, as the
-## trait declares it, since the call itself may fail. A port of
-## `crates/hd_check/src/remote.rs`.
+## A method that implements a remote trait's (`module.remote.r2`): it is
+## written `-> Result[V, E]`, and its callers see `Result[V, E | CrossError]`,
+## as the trait declares it, since the call itself may fail.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.report.{report, shown}

@@ -1,10 +1,8 @@
 ## A value of an `AutoClosing` type exists only to be registered for cleanup
 ## (`flow.auto-closing.only-registration`): it is bound to no name, stored in
-## nothing and returned by no function but an `@auto_closing` one. A port of
-## `Ck::check_auto_closing` and `Ck::check_stored_value`
-## (`crates/hd_check/src/using.rs`), which ask at each expression that may do
-## so. Here one pass over the finished body asks, as rustc's MIR checks do,
-## so no form of a store is left out.
+## nothing and returned by no function but an `@auto_closing` one. Here one
+## pass over the finished body asks, as rustc's MIR checks do, so no form of a
+## store is left out.
 ##
 ## A marker whose proof needs a lifetime to be `'static` holds only for a value
 ## that borrows from nothing local, which the region check answers.

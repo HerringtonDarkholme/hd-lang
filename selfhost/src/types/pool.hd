@@ -1,6 +1,5 @@
-## The type pool: a port of `hd_types::pool` (`crates/hd_types/src/pool.rs`),
-## the `InternPool` and the body-local `LocalPool`
-## (`docs/compiler/data-structures.md` §3.4, §3.9.2).
+## The type pool: a port of `hd_types::pool`, the `InternPool` and the
+## body-local `LocalPool` (`docs/compiler/data-structures.md` §3.4, §3.9.2).
 ##
 ## Every type, type list, row and dependency map is one hash-consed item,
 ## so type equality is one integer compare. An item is a row of fixed
@@ -153,7 +152,7 @@ pub struct RowData:
     pub keys: List[u32]
     pub params: List[RowParam]
 
-## The decoded view of one type (`hd_types::TyData`).
+## The decoded view of one type.
 @derive(Eq, Debug)
 pub enum TyData:
     ## A primitive (`types.prim.set`).
@@ -506,9 +505,8 @@ pub struct Pool:
     in_body: bool
     # The pool left where [`Pool.take`] took one from.
     taken: bool
-    ## Type nodes the walks have rebuilt or visited, one per node not
-    ## answered by a memo (`hd_types::work::type_node`): what the
-    ## generated cost tests count.
+    ## Type nodes the walks have rebuilt or visited, one per node not answered
+    ## by a memo: what the generated cost tests count.
     pub work: u64
 
 ## A pool with the pre-seeded items (§3.3 item 5): the primitives first,
@@ -764,7 +762,7 @@ impl Pool:
 
     ## The function type of a join that takes `params`, tasks or a list of
     ## them, and gives `result`: each reference of the result is the one that
-    ## the task in its place gives (`Ck::join_fn_ty`).
+    ## the task in its place gives.
     pub fn joining(&mut self, params: u32, result: u32, suspends: bool) -> u32:
         let slots: usize = 0
         for t in self.list_items(params):
@@ -1082,10 +1080,6 @@ impl Pool:
             return .None
         .Some((self.rec(t, 0), self.rec(t, 1)))
 
-    ## The trait and arguments of a type its producer made a trait value.
-    pub fn trait_value_parts(&self, t: u32) -> (u32, u32):
-        (self.rec(t, 0), self.rec(t, 1))
-
     ## A trait value's associated bindings, sorted by definition id.
     pub fn trait_value_bindings(&self, t: u32) -> List[(u32, u32)]?:
         if self.tag_of(t) != T_TRAIT_VALUE:
@@ -1095,24 +1089,6 @@ impl Pool:
         for k in 0..n:
             out.push((self.rec(t, 3 + 2 * k), self.rec(t, 4 + 2 * k)))
         .Some(out)
-
-    ## One associated binding of a trait value, by binary search over its
-    ## sorted bindings: O(log bindings).
-    pub fn trait_value_binding(&self, t: u32, name: u32) -> u32?:
-        if self.tag_of(t) != T_TRAIT_VALUE:
-            return .None
-        let lo: u32 = 0
-        let hi = self.rec(t, 2)
-        while lo < hi:
-            mid := lo + (hi - lo) / 2
-            d := self.rec(t, 3 + 2 * mid)
-            if d < name:
-                lo = mid + 1
-            else if d > name:
-                hi = mid
-            else:
-                return .Some(self.rec(t, 4 + 2 * mid))
-        .None
 
     ## Whether `t` is a reference, and then whether it writes and whether it is
     ## counted. Cost: one lookup, where [`Pool.get`] builds the whole type.
@@ -1342,18 +1318,6 @@ impl Pool:
             r := self.row(&RowData { keys: [], params: [RowParam { owner, index }] })
             return self.intern_ty(&.Row(r))
         self.intern_ty(&.Param(owner, index))
-
-    ## The function type `f` with `lead` before its parameters and, with
-    ## `to`, another result and suspension; `.None` when `f` is no function.
-    pub fn fn_led(&mut self, f: u32, lead: u32, to: (u32, bool)?) -> u32?:
-        let .Fn(params, result, row, suspends, inputs, deps) = self.get(f) else:
-            return .None
-        let (r, s) = to.unwrap_or((result, suspends))
-        let mut ps: List[u32] = [lead]
-        for k in 0..self.list_len(params):
-            ps.push(self.list_at(params, k))
-        led := self.list(&ps)
-        .Some(self.intern_ty(&.Fn(led, r, row, s, inputs, deps)))
 
     ## The sum of the reference slots of `ts`.
     fn slots_sum(&self, ts: &List[u32]) -> usize:
@@ -1709,13 +1673,6 @@ impl Pool:
         match self.get(t):
             .Param(owner, index) => owner == trait_def && index == 0
             _ => false
-
-    ## [`Pool.names_trait_self`] over a row's keys.
-    pub fn row_names_trait_self(&mut self, r: u32, trait_def: u32) -> bool:
-        for k in &self.row_data(r).keys:
-            if self.names_trait_self(*k, trait_def):
-                return true
-        false
 
     ## `t` with its function types' dependency maps erased
     ## (`Types::erase_fn_deps`): only a type that holds both a function type

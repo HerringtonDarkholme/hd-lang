@@ -1,8 +1,7 @@
 ## The fix-its of a closure that captures a local reference and is no scoped
 ## argument (`ref.local.escape.fn-capture.fix`): the callee's `fn(...)`
 ## parameter as `impl Fn(...)`, and a copy of the referent bound before the
-## closure's statement. A port of `fn_capture_fixes` (`local_refs.rs`) and of
-## `capture_fixes.rs`.
+## closure's statement.
 ##
 ## Cost: nothing without an error. The names of a module are gathered once,
 ## at its first such error, in its tokens, bindings and declared parameters.

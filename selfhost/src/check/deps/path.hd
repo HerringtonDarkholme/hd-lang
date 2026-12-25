@@ -1,7 +1,6 @@
 ## Result paths, `&'p.f T` (`ref.result.path.*`): the steps that one names,
 ## what part of an argument a call's result then holds, and what of its
-## parameter a body returns there. A port of `path_steps`, `call_paths` and
-## `path_ref` of `dep_results.rs` and `dep_results/constraints.rs`.
+## parameter a body returns there.
 ##
 ## Cost: the steps written, and for a call each path against each parameter
 ## that has the path's lifetime.

@@ -1,6 +1,5 @@
 ## Whether a type of a body holds itself by value through a projection
-## (`data.enum.no-recursion`, `trait.assoc.projection`): a port of
-## `ProjectionCycles` of `crates/hd_check/src/value.rs`.
+## (`data.enum.no-recursion`, `trait.assoc.projection`).
 ##
 ## `Holder[S]` with a payload `S::Item` holds itself where `S::Item` is
 ## `Holder[S]`, which only its instance shows. A cycle that the declarations

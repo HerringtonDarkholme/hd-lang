@@ -1,7 +1,6 @@
-## Projections on concrete types, and the impl parameters a bound plan
-## fixes: a port of `hd_types::solver`'s `apply_binds_in`,
-## `family_excludes`, `norm_concrete` and `project_concrete` (§3.4, §3.6
-## and §4.3 of `crates/hd_check/DESIGN.md`), with the goals of an impl's
+## Projections on concrete types, and the impl parameters a bound plan fixes: a
+## port of `hd_types::solver`'s `apply_binds_in`, `family_excludes`,
+## `norm_concrete` and `project_concrete` (§3.4), with the goals of an impl's
 ## plan (`plan_goals`, `row_goals`).
 ##
 ## A projection whose base is concrete becomes the binding of the impl

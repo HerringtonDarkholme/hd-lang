@@ -1,7 +1,6 @@
 ## The results of the functions and inherent methods that write none
 ## (`fn.decl.result-inferred`): the order in which their bodies are checked,
-## and the errors of the declarations that must write one
-## (`crates/hd_check/src/results.rs`).
+## and the errors of the declarations that must write one.
 ##
 ## A body that reads the result of one not checked yet waits: its check is
 ## dropped and runs again after that one's ([`drive`]). They wait on a list,
@@ -58,7 +57,7 @@ pub struct Reads:
     guessed: Set[u32] = Set::new()
     # Whose results each read.
     read: Map[u32, List[u32]] = {}
-    # Those with a part that the port did not check, or that read such a one.
+    # Those with a part that the checker did not check, or that read such a one.
     partial: Set[u32] = Set::new()
     # Those with an error of their own.
     erring: Set[u32] = Set::new()
@@ -342,7 +341,7 @@ fn cyclic(src: &Src, c: &mut Checked) -> void:
     c.body = .Err(REFUSED)
 
 ## `fn.decl.result-required-pub`: the function at `node` must write its
-## result. Its body gives `ret`, if the port can tell; `resolve.sig` reports
+## result. Its body gives `ret`, if the checker can tell; `resolve.sig` reports
 ## one without a body.
 pub fn unstated(m: *Module, node: usize, ret: u32?) -> void:
     code := "missing-result-type"

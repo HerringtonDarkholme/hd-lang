@@ -1,8 +1,7 @@
-## Typed facts (`annot.typed-fact.*`, `crates/hd_check/src/facts.rs`): a fact
-## type whose `@annotate` line writes a pattern says what its values attach
-## to. The type of the field or function that holds one infers the parameters
-## that the pattern names, and the value checks at the fact type with them,
-## as `let f: D[A] = v` does.
+## Typed facts (`annot.typed-fact.*`): a fact type whose `@annotate` line
+## writes a pattern says what its values attach to. The type of the field or
+## function that holds one infers the parameters that the pattern names, and
+## the value checks at the fact type with them, as `let f: D[A] = v` does.
 ##
 ## The errors of the inference and of the check are at the fact
 ## (`annot.typed-fact.check.reported`).

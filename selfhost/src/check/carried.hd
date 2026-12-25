@@ -1,10 +1,9 @@
-## The types whose values the port carries: ones that hold no function or
+## The types whose values the checker carries: ones that hold no function or
 ## trait value, and whether a value of each copies (`ref.copy.structure`).
 ##
-## The Copy rule is `Ck::copies` (`crates/hd_check/src/moves.rs`): a value
-## copies when each type it holds by value does. Every one it holds must be
-## carried too, so the walk is a reachability search rather than Rust's
-## post-order: a type that holds itself is met twice and adds nothing.
+## The Copy rule is `Ck::copies`: a value copies when each type it holds by
+## value does. Every one it holds must be carried too, so the walk is a
+## reachability search: a type that holds itself is met twice and adds nothing.
 ##
 ## Cost: one visit a distinct type a module's bodies mention and the types
 ## it holds, and one more for each body whose method has `where` bounds. A
@@ -17,7 +16,7 @@ use pkg.check.normal.{Normals, normal_with, rigid_past}
 use pkg.resolve.state.Unit
 use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
 
-## Why the port leaves a type to the Rust checker.
+## Why the checker does not carry a type.
 pub type Refused = string
 
 ## Why a type is refused with a projection that nothing gives.

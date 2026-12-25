@@ -1,8 +1,6 @@
 ## Written types that keep a local reference where none may stand
 ## (`ref.local.escape.field`, `.top-level`, `.trait-argument`), and function
-## types whose result has no one source (`fn.type.lifetime.elide`). A port of
-## `declarations` of `crates/hd_check/src/local_refs.rs`, over the source
-## alone: an error stands for each `&`, wherever the type is written.
+## types whose result has no one source (`fn.type.lifetime.elide`).
 ##
 ## A parameter, a local binding, an implementation's target, a result, and a
 ## function type's inputs and result may hold a local reference. So may an

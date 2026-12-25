@@ -1,8 +1,7 @@
-## The types a header writes, against the bounds their declarations put on
-## them (`trait.bound.unsatisfied`, `trait.bound.no-implied.positions`,
-## `types.generic.default.bound`): `ItemCheck::check_ty`, `arg_bounds` and
-## the rest of that walk in `crates/hd_check/src/header.rs`, with the goals of
-## `written_bounds.rs`.
+## The types a header writes, against the bounds their declarations put on them
+## (`trait.bound.unsatisfied`, `trait.bound.no-implied.positions`,
+## `types.generic.default.bound`): each written type of a declaration, with the
+## goals that it owes.
 ##
 ## Only a goal that certainly fails is an error, as in rustc's `wfcheck`,
 ## whose obligations these are.

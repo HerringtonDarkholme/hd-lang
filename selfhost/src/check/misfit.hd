@@ -1,7 +1,6 @@
-## The errors of a pattern that does not fit the value it is matched with
-## (`Ck::declare_pattern_subject`): a variant written without its dot, one
-## that the enum lacks, a number of parts that the value has not, and a name
-## or a field written twice.
+## The errors of a pattern that does not fit the value it is matched with: a
+## variant written without its dot, one that the enum lacks, a number of parts
+## that the value has not, and a name or a field written twice.
 ##
 ## Its names are bound to values that are lost (`check.unknown`), so no use
 ## of one is an error too, and its arm is rejected: it neither takes a value

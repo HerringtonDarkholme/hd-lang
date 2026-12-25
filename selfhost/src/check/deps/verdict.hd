@@ -1,6 +1,5 @@
-## Whether a solved body keeps its references where they may go, and the
-## error of each that does not: a port of `Gen::verdicts`, `verdict_list`
-## and `scoped_uses`.
+## Whether a solved body keeps its references where they may go, and the error
+## of each that does not.
 ##
 ## Cost: the checked edges, and once for each source component and target
 ## with one rule, the source's loans; for the scope check a constant for

@@ -1,8 +1,7 @@
-## Conversions inside a type that leave the value as it is
-## (`types.variance`, `ref.convert.readonly-covariant`): a part of the value's
-## type may be another part of the expected one where the declared variance, or
-## a read-only reference above it, lets it. A port of `Ck::fits` and
-## `Ck::repr_change` of `crates/hd_check/src/refs.rs` and `body.rs`.
+## Conversions inside a type that leave the value as it is (`types.variance`,
+## `ref.convert.readonly-covariant`): a part of the value's type may be another
+## part of the expected one where the declared variance, or a read-only
+## reference above it, lets it.
 use std.collections.Set
 use pkg.check.apart.variance
 use pkg.check.body.{Ck, Declined}
@@ -177,8 +176,7 @@ fn one_row(ck: &mut Ck, a: u32, b: u32, later: &mut List[(u32, u32)]) -> Result[
 
 # Makes the rows `a0` and `b0` one by solving the variables in them: keys of
 # one trait meet, one row variable takes what the other row has beyond this
-# one, and a second is empty
-# (`Ck::solve_exact_row`).
+# one, and a second is empty.
 fn solve_row(ck: &mut Ck, a0: u32, b0: u32) -> Result[void, Declined]:
     let mut rows: List[(List[u32], RowData)] = []
     for r in [a0, b0]:

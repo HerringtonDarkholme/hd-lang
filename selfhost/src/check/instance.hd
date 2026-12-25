@@ -1,15 +1,13 @@
 ## The bodies that the derivations of a module add to it
-## (`crates/hd_check/src/{opt_ins,derive}.rs`, `crates/hd_tir/DESIGN.md`
-## §4.13.9): the instances of the template methods, and the methods of the
-## `Structure` that they call.
+## (`crates/hd_tir/DESIGN.md` §4.13.9): the instances of the template methods,
+## and the methods of the `Structure` that they call.
 ##
 ## A template's method is checked once, for every `T` with a `Structure`
-## (`annot.template.checked`; what a target owes it is
-## `pkg.check.members`'). An instance is that body with the target in the
-## place of `T`, as the method of the derived implementation, and each call of
-## `Structure` is a call of the method that is generated for the target. Rust
-## hd checks the template again for each derivation; Swift and rustc generate
-## text or a tree for each and check that.
+## (`annot.template.checked`; what a target owes it is `pkg.check.members`').
+## An instance is that body with the target in the place of `T`, as the method
+## of the derived implementation, and each call of `Structure` is a call of the
+## method that is generated for the target. Swift and rustc generate text or a
+## tree for each and check that.
 ##
 ## A `Structure` belongs to its owner: the struct or enum, for the derivations
 ## that see it as it is declared, or the derivation that edits it
@@ -44,7 +42,7 @@ pub struct Derivations:
     ## the reason.
     pub facts: Map[u32, Result[FactBodies, Declined]] = {}
     ## What each derivation leaves out of its `Structure`, by its
-    ## implementation: `.Err` when the port cannot tell. A comparison leaves
+    ## implementation: `.Err` when the checker cannot tell. A comparison leaves
     ## out nothing (`trait.derive.cmp-every-member`), and is not here, nor is
     ## a derivation with an error.
     pub settled: Map[u32, Result[Settled, Declined]] = {}
@@ -55,13 +53,13 @@ pub struct Settled:
     pub fills_defaults: bool = false
     pub skipped: Map[(usize, usize), (u32, u32)?] = {}
 
-## What a module's derivations add to it (`hd_check::opt_ins::Derived`)
-## besides the bodies of their facts, which are among the module's own as
-## [`pkg.check.part.DERIVED`]: a method for each body.
+## What a module's derivations add to it besides the bodies of their facts,
+## which are among the module's own as [`pkg.check.part.DERIVED`]: a method for
+## each body.
 pub struct Derived:
     pub items: List[Item] = []
     pub bodies: List[Body] = []
-    ## Why the Rust checker makes them all instead.
+    ## Why none are made.
     pub left: Declined? = .None
 
 ## The bodies that the derivations of the module `m`, whose declarations are

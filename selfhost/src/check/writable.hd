@@ -1,9 +1,8 @@
 ## Why a change may not write a place: the one report behind `not-writable`,
 ## `non-reassignable-binding` and `non-reassignable-parameter-binding` of
 ## `&mut`, a call of a `&mut self` method, a store to a field and a call of an
-## `FnMut` value (`crates/hd_check/src/writable.rs`). The change picks the
-## sentence; what blocks it, and how its binding was declared, pick the
-## clause, the code and the fix.
+## `FnMut` value. The change picks the sentence; what blocks it, and how its
+## binding was declared, pick the clause, the code and the fix.
 use pkg.check.noted.note_write
 use pkg.check.body.{Ck, Spot}
 use pkg.check.naming.mut_fix

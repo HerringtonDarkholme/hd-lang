@@ -1,10 +1,10 @@
 ## Which instantiation of a generic trait a call takes
-## (`trait.resolve.instantiation`), as `trial.rs` of `crates/hd_check` does.
-## A type may have the trait for several arguments, each with the method. Each
-## argument of the call is checked once, as one of a parameter whose trait
-## arguments are not known. Then the instantiations that its type can go into
-## are counted, and the call is checked at the one there is. So a nest of such
-## calls costs what its parts do, and not a trial for each combination.
+## (`trait.resolve.instantiation`). A type may have the trait for several
+## arguments, each with the method. Each argument of the call is checked once,
+## as one of a parameter whose trait arguments are not known. Then the
+## instantiations that its type can go into are counted, and the call is
+## checked at the one there is. So a nest of such calls costs what its parts
+## do, and not a trial for each combination.
 ##
 ## Cost of a call: one lookup of the implementations that its receiver's type
 ## may have, and one trial of the arguments' types for each of them.
