@@ -436,7 +436,7 @@ impl Bounds:
     # The clause of a declared bound, then those of its supertraits, depth
     # first in declared order (`add_bound`). A header's bounds carry their
     # default arguments. Cost: a clause for each trait the bound reaches.
-    fn add_bound(&mut self, t: u32, bound: u32) -> void:
+    pub fn add_bound(&mut self, t: u32, bound: u32) -> void:
         let mut work = [bound]
         while true:
             let .Some(at) = work.pop() else:

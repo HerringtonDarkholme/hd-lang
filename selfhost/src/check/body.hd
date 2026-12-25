@@ -75,7 +75,7 @@ use pkg.check.init.{
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
-use pkg.check.localfn.{Form, local_fn}
+use pkg.check.localfn.{Form, Template, call_instance, instance_value, local_fn, settle_instances}
 use pkg.check.needs.{
     DECLARED,
     Frame,
@@ -869,6 +869,12 @@ pub struct Ck:
     pub changed: Set[u32] = Set::new()
     # The parameters of each local function, by the local of its name.
     pub forms: Map[u32, Form] = {}
+    # The generic local functions, by the locals of their names.
+    pub templates: Map[u32, Template] = {}
+    # The type parameters that local functions add after the item's own,
+    # and the ranges of those in scope (`Ck::generic_sources`).
+    pub added: List[Generic] = []
+    pub ranges: List[(usize, usize)] = []
     # The expression statement being checked, which may be a binding.
     pub stmt_binding: usize = 0
     # The open places where values join into their least common type, by
@@ -1201,6 +1207,14 @@ impl Ck:
     # The local that `name` names where it is used, which every path to here
     # has bound (`names.definite.reject`).
     pub fn bound_local(&self, name: u32) -> Result[u32?, Declined]:
+        found := self.visible_local(name)?
+        match found:
+            .Some(l) if self.templates.contains_key(&l) => .Err("place of a generic local function")
+            _ => .Ok(found)
+
+    # [`bound_local`], which may be a generic local function's name: it holds
+    # no value.
+    fn visible_local(&self, name: u32) -> Result[u32?, Declined]:
         found := self.find_local(name)
         match found:
             .Some(l) if self.b.body.local_flags[usize(l)] & L_NOT_YET != 0 =>
@@ -1575,6 +1589,17 @@ impl Ck:
         n: usize,
         form: fn(&mut Lower, usize) -> u32,
     ) -> Result[u32, Declined]:
+        scope := self.gn.mark()
+        t := self.lowering(n, form)?
+        self.gn.restore(scope)
+        .Ok(t)
+
+    # [`lowered`], which leaves what `form` declares in the body's scope.
+    pub fn lowering(
+        &mut self,
+        n: usize,
+        form: fn(&mut Lower, usize) -> u32,
+    ) -> Result[u32, Declined]:
         # A `_` is an argument that the uses solve
         # (`types.generic.placeholder.local`).
         if self.src.tokens(n).iter().any(fn(t): self.src.text(*(*t)) == "_"):
@@ -1590,11 +1615,10 @@ impl Ck:
         m := self.m
         let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
         l.at = self.src.span(n).lo
-        # The body's scope is lent and comes back as it was. What the type's
+        # The body's scope is lent, and comes back after. What the type's
         # aliases require of their arguments is recorded under an item of
         # its own, and proved with the body's other bounds
         # (`trait.bound.unsatisfied`).
-        scope := self.gn.mark()
         around := (l.u.use_item, l.u.use_slot)
         l.gn = replace(&mut self.gn, Gen::new())
         l.u.use_item = BODY_TYPE
@@ -1602,7 +1626,6 @@ impl Ck:
         l.u.use_item = around._0
         l.u.use_slot = around._1
         self.gn = replace(&mut l.gn, Gen::new())
-        self.gn.restore(scope)
         for used in l.u.alias_uses.remove(&BODY_TYPE).unwrap_or([]):
             for (_, arg, bound) in &used.goals:
                 self.owed.push((arg, bound))
@@ -1884,7 +1907,8 @@ impl Ck:
             self.paths.wrap(inner, n, false)
             return .Ok(v)
         if kind == NAME_EXPR:
-            match self.bound_local(self.sym(self.first(n)))?:
+            match self.visible_local(self.sym(self.first(n)))?:
+                .Some(l) if self.templates.contains_key(&l) => return instance_value(self, l, n)
                 .Some(l) => return .Ok(self.read_local(l, n))
                 .None => return self.item_name(n, want)
         if kind == PATH_EXPR:
@@ -2093,6 +2117,8 @@ impl Ck:
         for t in self.src.children(n):
             if !is_type(self.src.kind(t)):
                 return .Err("constant type argument")
+            if self.src.kind(t) == REQUIREMENT_ROW:
+                return .Err("row or constant parameter")
             # `_` is for the call to solve.
             tokens := self.src.tokens(t)
             if tokens.iter().any(fn(x): self.src.text(*(*x)) == "_"):
@@ -2251,7 +2277,7 @@ impl Ck:
     # Unifies a call's open result with the expected type where it can, a
     # variable that values join included. An expected trait value reference
     # leaves the parameter to its argument (`ref.box.weaken`).
-    fn result_hint(&mut self, ret: u32, want: u32?, vars: &List[u32]) -> void:
+    pub fn result_hint(&mut self, ret: u32, want: u32?, vars: &List[u32]) -> void:
         let .Some(w) = want else:
             return
         if w == VOID || !self.names.pool.has_infer(ret):
@@ -3333,7 +3359,9 @@ impl Ck:
             return call_value(self, f, &args, n)
         name := self.first(path)
         text := self.src.text(name)
-        match self.bound_local(self.sym(name))?:
+        match self.visible_local(self.sym(name))?:
+            .Some(l) if self.templates.contains_key(&l) =>
+                return call_instance(self, (l, path), written, &args, n, want)
             .Some(l) =>
                 if !written.is_empty():
                     return .Err("type arguments of a function value")
@@ -4330,6 +4358,7 @@ impl Ck:
                 ck.b.body.extra[at] = ck.names.pool.list(&closed)
                 if through && ck.b.body.extra[from + 5] == CHOICE_BUILTIN:
                     settle_choice(&mut ck, from)?
+        settle_instances(&mut ck)?
         for l in 0..ck.b.body.local_ty.len():
             t := ck.b.body.local_ty[l]
             z := ck.zonk(t)?

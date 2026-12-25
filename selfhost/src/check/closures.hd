@@ -15,7 +15,7 @@ use std.mem.replace
 use pkg.check.args.spread
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.lends.Lent
-use pkg.check.localfn.Form
+use pkg.check.localfn.{Form, Template}
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.resolve.item.{FnSig, Generic, Item}
@@ -80,6 +80,9 @@ pub struct Parts:
     pub upto: usize? = .None
     ## A local function's name is never assigned.
     pub fixed: bool = false
+    ## The type parameters of a generic local function, and the number of
+    ## the first.
+    pub generic: (List[Generic], usize)? = .None
 
 # How a closure's body sees a parameter: as its own, or as a default sees
 # the ones before its own, lent unless copied
@@ -242,6 +245,16 @@ pub fn closure_value(
         ck.scopes[around_params][p.name] = own
     mark := ck.b.open_sub(&locals)
     ck.subs.push(OpenSub { mark, base, own })
+    match &p.generic:
+        .Some((gs, first)) =>
+            # What a call in its own body instantiates.
+            ck.templates[own] = Template {
+                sub: mark.sub,
+                gs: gs.clone(),
+                first,
+                ty: ck.b.body.local_ty[usize(own)],
+            }
+        .None => pass
     outer := replace(&mut ck.ret, ret)
     around := replace(&mut ck.loops, [])
     let mut decides = Frame { kind: INFERRED }
@@ -270,6 +283,14 @@ pub fn closure_value(
         return .Err("closure form")
     row := if frame.kind == INFERRED: ck.names.pool.row(&frame.used) else: written
     sig := signature(ck, &types, ret, row, suspends, expected_deps)?
+    recurs := match ck.templates.get(&own):
+        .Some(made) => made.used
+        .None => false
+    if recurs:
+        if p.ret.is_none():
+            return .Err("recursive closure without a result type")
+        if ck.b.body.local_ty[usize(own)] != sig:
+            return .Err("recursive closure whose row is inferred")
     if own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0:
         # It calls itself, by the type its name had
         # (`fn.closure.recursive-result`).
@@ -417,8 +438,14 @@ fn own_args(ck: &mut Ck) -> u32:
             sig.generics.len()
         .Fn(sig, _) => sig.generics.len()
         _ => item.generics.len()
-    for i in 0..declared:
-        out.push(ck.names.pool.intern_ty(&.Param(owner, u16(i))))
+    # Those of the generic local functions around it come after, and a gap
+    # holds the place of the others'.
+    last := match ck.ranges.last():
+        .Some((_, to)) => to
+        .None => 0
+    for i in 0..(if last > declared: last else: declared):
+        seen := i < declared || ck.ranges.iter().any(fn(r): i >= r._0 && i < r._1)
+        out.push(if seen: ck.names.pool.intern_ty(&.Param(owner, u16(i))) else: VOID)
     ck.names.pool.list(&out)
 
 ## Whether an argument of a call of `c` takes the function type of its
@@ -462,6 +489,9 @@ fn bounds_of(ck: &Ck, owner: u32, index: usize) -> List[u32]:
         .Fn(sig, _) => sig.generics.clone()
         .Method(_, sig, _, _) => sig.generics.clone()
         _ => item.generics.clone()
+    if owner == ck.b.body.item && index >= gs.len():
+        k := index - gs.len()
+        return if k < ck.added.len(): ck.added[k].bounds.clone() else: []
     if index < gs.len(): gs[index].bounds.clone() else: []
 
 # The function type that the `Fn` or `FnMut` bound among `bounds` gives.
@@ -602,7 +632,7 @@ pub fn call_with(
     let mut refs: List[u32] = []
     whole := args.len() == 1 && ck.src.kind(args[0]) == SPREAD_EXPR
     if form.is_some():
-        refs = form.unwrap().placed(ck, &formals, args, n)?
+        refs = form.unwrap().placed(ck, &formals, result, args, n)?
     else if inputs == TUPLE:
         if !whole:
             return .Err("inputs of an unknown arity")
@@ -617,7 +647,11 @@ pub fn call_with(
             if ck.shallow(at) == NEVER || ck.shallow(at) == VOID:
                 return .Err("argument without a value")
             refs.push(ck.coerce(r, at, formals[k], args[k])?)
-    check_row(ck, row)?
+    # Its arguments may have solved what its row names.
+    solved := ck.infer.resolve(&mut ck.names.pool, sig)
+    match ck.names.pool.get(solved):
+        .Fn(_, _, now, _, _, _) => check_row(ck, now)?
+        _ => check_row(ck, row)?
     let callee = f
     # A value that does not copy is read where it is called
     # (`Ck::late_callee`).
