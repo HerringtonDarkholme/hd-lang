@@ -9,6 +9,8 @@ pub use self.{
     driver_cases,
     extract,
     fake,
+    flag_fields,
+    flag_fields_cases,
     flags,
     flow,
     memo,
@@ -21,4 +23,5 @@ pub use self.{
     stack,
     substitute,
     unused,
+    whole,
 }
