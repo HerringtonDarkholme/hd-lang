@@ -30,7 +30,8 @@ use pkg.check.body.{
 use pkg.check.comprehend.{Builder, Spread}
 use pkg.check.default.DEFAULT
 use pkg.check.part.FACTS
-use pkg.check.goals.unmet
+use pkg.check.goals.{trait_call, unmet}
+use pkg.check.layers.Earlier
 use pkg.check.needs.{DECLARED, Frame, as_dyn, dyn_ref, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.check.typed.typed_fact
@@ -41,9 +42,19 @@ use pkg.resolve.scope.{ITEM, POISON as UNUSABLE}
 use pkg.resolve.state.Lower
 use pkg.check.unknown.{Role, unknown_name}
 use pkg.syntax.kind.{FIELD_EXPR, LIST_EXPR, NAME_EXPR, PATH_EXPR, SPREAD_EXPR, TYPE_ARGS_EXPR}
-use pkg.tir.body.{Body, L_ASSIGNED, Providers, READ_USE, word}
+use pkg.tir.body.{
+    Body,
+    L_ASSIGNED,
+    Place as TirPlace,
+    PlaceRoot,
+    Proj,
+    Providers,
+    READ_USE,
+    REF_LOCAL,
+    word,
+}
 use pkg.tir.builder.builder
-use pkg.tir.tag.{C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, NEW_STRUCT}
+use pkg.tir.tag.{C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, NEW_STRUCT, REF}
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.unify.GENERAL
@@ -86,6 +97,8 @@ pub enum Source:
     ## A member line's right side: a list of facts
     ## (`annot.line.right-typed`).
     Facts(node: usize)
+    ## The facts that an earlier module of a REPL session attaches here.
+    Earlier(of: *Earlier)
 
 ## What a typed fact may be attached to (`annot.typed-fact.targets`).
 @derive(Clone)
@@ -164,6 +177,7 @@ pub fn facts_body(
                         values.push(.Whole(operand, "type-mismatch"))
             # `annot.line.right.not-list`
             .Facts(e) => values.push(.Whole(e, "invalid-member-line"))
+            .Earlier(of) => values.push(.Made(of.body, of.args))
     facts := names.known.facts
     # `Facts` shares its list, its first field.
     let .Some(items) = shared_items(m, facts) else:
@@ -181,6 +195,10 @@ pub fn facts_body(
                 one_fact(&mut ck, to, generics, e, single, tv, erased).map(fn(v): (v, false, e))
             .Whole(e, code) =>
                 fact_list(&mut ck, e, items, code).map(fn(v): (v, true, e))
+            .Made(body, args) =>
+                match made_facts(&mut ck, body, args, (ty, items), to.node):
+                    .Ok(v) => .Ok((.Some(v), true, to.node))
+                    .Err(why) => .Err(why)
         match found:
             .Ok((.Some(value), whole, node)) => made.push(Made { value, whole, node })
             .Ok(_) => pass
@@ -196,12 +214,14 @@ pub fn facts_body(
     .Ok(body)
 
 # A part of a list of facts: a fact, which is a decorator's value or an
-# element, where a bare name calls no function; or an expression whose value
-# is a whole list, and the error of one that is none.
+# element, where a bare name calls no function; an expression whose value is a
+# whole list, and the error of one that is none; or the facts that another
+# body makes at the arguments `args`.
 @derive(Clone)
 enum Part:
     One(e: usize, single: bool)
     Whole(e: usize, code: string)
+    Made(body: u32, args: u32)
 
 # A checked part: a reference to a fact, or a `whole` list of them.
 @derive(Clone)
@@ -227,6 +247,31 @@ fn fact_list(ck: &mut Ck, e: usize, items: u32, code: string) -> Result[u32?, De
     before := ck.m.reports.len()
     v := ck.coerce(r, t, items, e)?
     .Ok(if ck.m.reports.len() == before && !spoiled(ck, found): .Some(v) else: .None)
+
+# The list of the facts that the body `body` makes, as a value of its own: a
+# clone of the one that its `Facts`, of the first of `types`, shares
+# (`Ck::shared_facts_list`).
+fn made_facts(
+    ck: &mut Ck,
+    body: u32,
+    args: u32,
+    types: (u32, u32),
+    n: usize,
+) -> Result[u32, Declined]:
+    let (facts, items) = types
+    call := facts_call(ck, body, args, facts, word(n))
+    of := ck.b.place(&TirPlace { root: .Value(call), proj: [.Field(0), .Deref] })
+    shared := ck.names.pool.reference(items, false, false)
+    list := ck.b.emit(REF, of, REF_LOCAL, shared, word(n))
+    .Ok(trait_call(ck, ck.names.known.clone, "clone", (list, items), &[], n)?.value)
+
+# A call of the facts body `body` at the arguments `args`, a `Facts` of the
+# type `ty`.
+fn facts_call(ck: &mut Ck, body: u32, args: u32, ty: u32, at: u32) -> u32:
+    callee := ck.b.record(&[body, args])
+    let none: Providers = .None
+    earlier := ck.b.call_args_record(&[], &none)
+    ck.b.emit(DEFAULT_CALL, callee, earlier, ty, at)
 
 # The fact `e` as a reference to an inspectable value; none for one that
 # another error rejects.
@@ -268,6 +313,7 @@ fn rest(
     for part in values:
         match part:
             .One(e, single) => _ := typed(m, to, generics, e, single)
+            .Made(_, _) => pass
             .Whole(e, code) =>
                 def := m.u.names.child(to.owner, HIDDEN, "fact type")
                 match checker(m, to, def, generics, u32(VOID)):
@@ -340,10 +386,7 @@ pub fn facts_of_call(ck: &mut Ck, args: &List[usize], n: usize) -> Result[(u32, 
     at := word(n)
     if has_facts(ck, def):
         body := ck.names.child(def, HIDDEN, "facts")
-        callee := ck.b.record(&[body, EMPTY_LIST])
-        let none: Providers = .None
-        earlier := ck.b.call_args_record(&[], &none)
-        return .Ok((ck.b.emit(DEFAULT_CALL, callee, earlier, ty, at), ty))
+        return .Ok((facts_call(ck, body, EMPTY_LIST, ty, at), ty))
     let .Some(items) = shared_items(ck.m, facts) else:
         return .Err("`Facts` without its items")
     list := listed(ck, &[], items, at)?
@@ -609,7 +652,6 @@ tests:
 
     it("a member line's right side is a list of facts (annot.line.right.not-list)"):
         head := "use std.core.Listed\nuse std.meta.{Inspectable, Structure}\n\nstruct Tag:\n    n: i32\n\nfn tag(n: i32) -> Tag: Tag { n }\n\nfn one() -> string: \"\"\n\nfn many() -> List[*dyn Inspectable]: []\n\nfn words() -> List[string]: []\n\nstruct S:\n    a: i32\n\nimpl Listed for S by Structure:\n"
-        spread := "unsatisfied-trait-bound 19 List[*dyn Inspectable] does not implement Iterable[*dyn Inspectable]"
         judge_fact_bodies(
             [
                 (
@@ -630,8 +672,7 @@ tests:
                         "type-mismatch 19 in member line list: expected List[*dyn Inspectable], found List[string]",
                     ],
                 ),
-                # This std has no iterable list for the spread.
-                ("$head    a = many()\n", [spread]),
-                ("$head    a = [many()..., tag(1)]\n", [spread]),
+                ("$head    a = many()\n", []),
+                ("$head    a = [many()..., tag(1)]\n", []),
             ],
         )

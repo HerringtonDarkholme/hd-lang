@@ -76,6 +76,7 @@ fn emit(m: *Module, h: &Head, work: Work, out: &mut List[Checked]) -> void:
             first := match &sources[0]:
                 .Value(e) => e
                 .Facts(e) => e
+                .Earlier(_) => h.node
             ("facts", first, DECLARATION_FACTS)
     def := names.child(h.def, HIDDEN, name)
     at := Attached { owner: h.def, node: h.node, label: "", target }
@@ -141,7 +142,7 @@ fn groups(m: *Module, h: &Head, places: &List[usize]) -> List[(List[Source], Fac
                 for source in &p.sources:
                     match source:
                         .Value(e) => _ := held.insert(e)
-                        .Facts(_) => pass
+                        _ => pass
                 if !p.sources.is_empty():
                     out.push((p.sources.clone(), p.target.clone()))
         .None => pass

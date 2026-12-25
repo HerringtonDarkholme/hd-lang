@@ -82,12 +82,12 @@ let STD: List[(string, string)] = [
     ("std.collections", "pub use std.collections.list.{List}\n"),
     (
         "std.collections.list",
-        "use std.core.Copy\nuse std.rt.memory.Buffer\n\npub struct List[T]:\n    buffer: Buffer[T]\n    len: usize\n\nimpl[T] !Copy for List[T]\n",
+        "use std.core.{Clone, Copy}\nuse std.rt.memory.Buffer\n\npub struct List[T]:\n    buffer: Buffer[T]\n    len: usize\n\nimpl[T] !Copy for List[T]\n\nimpl[T < Clone] Clone for List[T]:\n    fn clone(&self) -> List[T]: panic(\"\")\n",
     ),
     ("std.rt.memory", "pub struct Buffer[T]:\n    first: T\n"),
     (
         "std.iter",
-        "use std.collections.list.List\n\npub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, value: T) -> void\n\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]: panic(\"\")\n    fn literal_push(&mut self, value: T) -> void: pass\n",
+        "use std.collections.list.List\n\npub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, value: T) -> void\n\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]: panic(\"\")\n    fn literal_push(&mut self, value: T) -> void: pass\n\npub trait Iterator[T]:\n    fn next(&mut self) -> T?\n\npub trait Iterable[T]:\n    type IntoIter < Iterator[T]\n    fn into_iter(self) -> Self::IntoIter\n\npub struct ListIter[T]:\n    items: List[T]\n\nimpl[T] Iterator[T] for ListIter[T]:\n    fn next(&mut self) -> T?: .None\n\nimpl[T] Iterable[T] for List[T]:\n    type IntoIter = ListIter[T]\n    fn into_iter(self) -> ListIter[T]: panic(\"\")\n",
     ),
 ]
 
@@ -110,8 +110,8 @@ fn whole(src: &Src) -> void:
 fn over_std(source: string, home: string) -> (UnitIn, UnitOut):
     beside_std(source, home)._1
 
-# [`over_std`], after std's own unit.
-fn beside_std(
+## [`over_std`], after std's own unit.
+pub fn beside_std(
     source: string,
     home: string,
     store: *mut Store = new_store(),
