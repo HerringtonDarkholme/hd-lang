@@ -17,7 +17,15 @@
 ## Cost: each unit's implementations once, the solver's work, and one more
 ## solve for each time a goal needs a unit not read yet.
 use std.collections.Set
-use pkg.resolve.item.{DELEGATED, DERIVATION, DERIVED, Item, TUPLE_TEMPLATE, UNION_TEMPLATE}
+use pkg.resolve.item.{
+    DELEGATED,
+    DERIVATION,
+    DERIVED,
+    is_template,
+    Item,
+    TUPLE_TEMPLATE,
+    UNION_TEMPLATE,
+}
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, INSTANTIATIONS, TraitRef}
@@ -398,6 +406,14 @@ impl Bounds:
                 bound := pool.intern_ty(&.TraitValue(owner, args, []))
                 self_ty := pool.intern_ty(&.Param(owner, 0))
                 self.add_bound(self_ty, bound)
+            # A template's `T` has the structure protocol, and the derived
+            # trait through the instance (`annot.template.qualified-self`).
+            .Impl(data) if is_template(data.kind) =>
+                pool := &mut self.u.names.pool
+                structure := pool.bare_trait(self.u.names.known.structure)
+                derived := pool.intern_ty(&.TraitValue(data.trait_def, data.trait_args, []))
+                self.add_bound(data.self_ty, structure)
+                self.add_bound(data.self_ty, derived)
             _ => pass
         for k in 0..gs.len():
             if gs[k].row || gs[k].lifetime || gs[k].const_type.is_some():
@@ -448,6 +464,15 @@ impl Bounds:
             return .None
         let (i, method) = self.methods.get(&(t, name)).copied()?
         .Some((i, self.env.clause_trait[i], self.env.clause_args[i], method))
+
+    ## The assumed bound of `t` by the trait `trait_`: `.None` without one,
+    ## and with two, whose arguments differ. Cost: the bounds of `t`.
+    pub fn clause_of(&mut self, t: u32, trait_: u32) -> usize?:
+        clauses := self.env.clauses_of(t)?
+        found := [for i in clauses if self.env.clause_trait[*i] == trait_ => *i]
+        if found.len() != 1:
+            return .None
+        .Some(found[0])
 
     # The clause of a declared bound, then those of its supertraits, depth
     # first in declared order (`add_bound`). A header's bounds carry their

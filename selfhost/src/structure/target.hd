@@ -1,0 +1,127 @@
+## What the `Structure` generator traverses: a type, its name, and its
+## variants with their members (`hd_structure::Target`). A derivation builds
+## one from the struct or enum it covers; a tuple's and a union's follow from
+## the type alone.
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+## How a variant's members are read and the variant is built.
+@derive(Eq)
+pub enum Shape:
+    ## A struct's one variant: fields.
+    Data
+    ## An enum's variant: payloads under a tag.
+    Enum
+    ## A tuple's one variant (`annot.tuple.variant`): elements.
+    Tuple
+
+## `SelfRef`'s variants: how a member's type refers to the target.
+pub let SELF_ABSENT: u32 = 0
+pub let SELF_OPTIONAL: u32 = 1
+pub let SELF_REQUIRED: u32 = 2
+
+## One member of a variant, as a handle describes it.
+@derive(Clone)
+pub struct Mem:
+    ## `name`, or `_0`, `_1`... for an unnamed payload parameter or a
+    ## tuple element.
+    pub name: string
+    ## The declared name, which names its default body.
+    pub declared: string
+    ## Its place among the variant's members, and so among its fields,
+    ## payloads or elements.
+    pub position: usize
+    ## The declared type, over the target's parameters.
+    pub ty: u32
+    pub embedded: bool = false
+    pub positional: bool = false
+    pub has_default: bool = false
+    ## Whether the derivation leaves the member out (`annot.omit.skip`).
+    pub omitted: bool = false
+    ## The call choice of `Default::default` for an omitted positional
+    ## member, whose value is its type's and not a declared default.
+    pub type_default: (u32, u32)? = .None
+    ## Whether it is a tuple's rest member (`annot.tuple.rest`).
+    pub rest: bool = false
+    pub self_ref: u32 = SELF_ABSENT
+    ## The body that builds the member's `Facts` (`annot.fact.read`), if the
+    ## derivation sees a fact on it.
+    pub facts: u32? = .None
+
+## A variant's shared constructor field (`annot.variant.shared-pairs`): its
+## name, the global that holds the variant's value of it, and its type.
+@derive(Clone)
+pub struct Shared:
+    pub name: string
+    pub global: u32
+    pub ty: u32
+
+## One variant; a struct or a tuple is one variant (`annot.variant.data`).
+@derive(Clone)
+pub struct Var:
+    pub name: string
+    ## Its place among the target's variants.
+    pub index: usize
+    ## The variant's item, whose hidden members are its payload defaults;
+    ## a struct's own; `NONE` in a tuple or a union.
+    pub def: u32 = NONE
+    pub shape: Shape
+    pub members: List[Mem]
+    pub self_ref: u32 = SELF_ABSENT
+    ## The body that builds the variant's `Facts`; none for a struct's
+    ## variant (`annot.variant.data-facts`).
+    pub facts: u32? = .None
+    ## Its shared constructor data, in declaration order.
+    pub shared: List[Shared] = []
+
+impl Var:
+    pub fn of_data(&self) -> bool:
+        self.shape != .Enum
+
+@derive(Clone)
+pub struct Target:
+    pub ty: u32
+    pub name: string
+    pub vars: List[Var]
+    ## The body that builds the type-level `Facts`, if there is a fact.
+    pub facts: u32? = .None
+
+## The target of a tuple type (`annot.tuple.*`): one variant named `""`,
+## whose members are the elements `_0`, `_1`..., and last a rest element
+## `List[T]...`, of type `List[T]`. None for another type.
+pub fn tuple_target(pool: &Pool, ty: u32) -> Target?:
+    let (elems, rest) = pool.product_parts(ty)?
+    let mut members = [for k in 0..elems.len() => Mem {
+        name: "_$k",
+        declared: "$k",
+        position: k,
+        ty: elems[k],
+        positional: true,
+    }]
+    if rest != NONE:
+        k := members.len()
+        members.push(
+            Mem {
+                name: "_$k",
+                declared: "$k",
+                position: k,
+                ty: rest,
+                positional: true,
+                rest: true,
+            },
+        )
+    .Some(Target { ty, name: "", vars: [Var { name: "", index: 0, shape: .Tuple, members }] })
+
+## The target of a union: one variant `_k` a member, with that member as its
+## one positional payload. None for another type.
+pub fn union_target(pool: &Pool, ty: u32) -> Target?:
+    let .Adt(.Sum, held) = pool.get(ty) else:
+        return .None
+    cases := pool.list_items(held)
+    let vars = [for k in 0..cases.len() => Var {
+        name: "_$k",
+        index: k,
+        shape: .Enum,
+        members: [Mem { name: "0", declared: "0", position: 0, ty: cases[k], positional: true }],
+    }]
+    .Some(Target { ty, name: "Union", vars })
