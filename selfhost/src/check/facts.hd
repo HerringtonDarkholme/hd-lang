@@ -575,7 +575,7 @@ tests:
             assert_equal(placed_errors(library(), head, source), says, reason=source)
 
     it("reports an argument that is no function of a module (annot.facts-of.target.error)"):
-        head := "use std.meta.facts_of\n\nstruct Box[T]:\n    item: T\n\nimpl Box[T]:\n    fn get(&self) -> i32: 1\n\ntrait Shape:\n    fn area(&self) -> i32\n\nlet count: usize = 1\n\nfn tag() -> void: pass\n\nfn f[T](b: Box[i32], g: fn() -> void) -> void:\n"
+        head := "use std.meta\nuse std.meta.facts_of\n\nstruct Box[T]:\n    item: T\n\nimpl Box[T]:\n    fn get(&self) -> i32: 1\n\ntrait Shape:\n    fn area(&self) -> i32\n\nlet count: usize = 1\n\nfn tag() -> void: pass\n\nfn f[T](b: Box[i32], g: fn() -> void) -> void:\n"
         local := "a local binding is not a declaration"
         other := "this name is not a function"
         for (argument, why) in [
@@ -589,6 +589,7 @@ tests:
             ("Shape", other),
             ("T", other),
             ("i32", other),
+            ("meta", other),
             ("count", other),
             ("count::abs", other),
             ("Box::get", "a method is not a module-level function"),

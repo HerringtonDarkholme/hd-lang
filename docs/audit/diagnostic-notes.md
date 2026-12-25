@@ -34,6 +34,7 @@ it does until the owner picks items from this list.
 | Rust checker: a `*mut self` method through a local reference (`fn.method.counted-self.local-receiver`, `#3384`) | `x.e()` checks for `x: &mut dyn S` and a method `e(*mut self)`. hd reports `local-reference-escapes`. | A counted method needs a counted receiver. |
 | Rust checker: `join!(tasks...)` of tasks that borrow (`ref.dep.suspension.result`, `#3384`) | `got := join!([pick(&b)]...)`, then `b.n = 2`, then `*got[0]` checks and reads 2. The engine `all_list` is in no interface, so the call has no dependency map. hd reports `conflicting-access`. | The awaited list form carries the map that the cold form has. |
 | Rust checker: a crossing parameter that is captured or lent (`fn.crossing.parameter.uses`, `#3384`) | `plain(fn() -> i32: code())` and `r := &code` check for `code: fn() -> i32 + Send`. hd reports `crossing-closure-not-literal`. | Any use but a call or passing it on is an error. |
+| Rust checker: a module's name as the argument of `facts_of` (`annot.facts-of.target.error`, `#3384`) | `use std.meta` and `facts_of(meta)` stops the compiler: "index out of bounds" in `unresolved_facts_target` (`crates/hd_check/src/facts.rs`), which reads the path's second segment. hd reports `invalid-facts-of-target`. | An argument that names no function of a module is an error. |
 
 ## Deferred diagnostics
 
