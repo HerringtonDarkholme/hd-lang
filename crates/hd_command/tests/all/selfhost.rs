@@ -69,12 +69,12 @@ fn prime(dir: &Path, stage: &str, package: &Path) {
     std::fs::create_dir_all(primer.join("src")).unwrap();
     std::fs::write(primer.join("hd.toml"), "[package]\nname = \"primer\"\n").unwrap();
     std::fs::write(primer.join("src/main.hd"), "").unwrap();
-    // Its result is the test's to judge: a broken stage fails here too.
+    // Its result is the test's to judge: a broken stage fails here too. A run
+    // that counts its work has stage images of its own.
     crate::hd_cmd(&primer, &dir.join("cache-primer"))
+        .env("HD_WORK", primer.join("work.json"))
         .env("HD_SELFHOST", stage)
         .env("HD_SELFHOST_PATH", package)
-        // A counted run takes an image whose code counts what it runs.
-        .env("HD_WORK", primer.join("work.json"))
         .arg("check")
         .output()
         .unwrap();

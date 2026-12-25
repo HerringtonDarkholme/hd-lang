@@ -114,10 +114,7 @@ fn two_runs_from_copies_of_one_warm_cache_count_the_same_work() {
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        let report = std::fs::read_to_string(&work).expect("report");
-        let fuel = format!("\"stage_fuel\":{},", counter(&report, "stage_fuel"));
-        assert!(report.contains(&fuel), "{report}");
-        report.replace(&fuel, "")
+        std::fs::read_to_string(&work).expect("report")
     };
     // Without the fix one run in three or four differed: four runs.
     let first = run("work-repeat-0");

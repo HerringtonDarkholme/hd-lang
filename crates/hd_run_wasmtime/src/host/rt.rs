@@ -69,6 +69,9 @@ pub(super) fn rt(
         // The run's map hash key: 64 random bits. The instance asks once
         // and keeps it in a runtime global; a session's journal records
         // the call, so a rebuild hashes with the same key.
+        // A stage whose work is counted (`EngineConfig::metered`) always gets the
+        // same one: the probes of its maps are part of the count.
+        Rt::HashSeed if caller.get_fuel().is_ok() => Ret::int(0x5EED),
         Rt::HashSeed => {
             let bytes = crate::sys::random(8)?;
             let mut seed = [0u8; 8];
