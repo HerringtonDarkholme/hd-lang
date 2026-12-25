@@ -64,6 +64,7 @@ use pkg.tir.tag.{
     CONTEXT_NEW,
     COPY_STRUCT,
     C_PROVIDER_AS_REF,
+    DEFAULT_CALL,
     INTRINSIC,
     NEW_STRUCT,
     NEW_TUPLE,
@@ -200,6 +201,12 @@ pub struct Results:
     pub scoped: (u32, List[Spot])?
     ## The lifetimes each top slot of the result may depend on.
     pub ids: List[List[u32]]
+    ## Whether those are of every slot, as for a default's value, which a
+    ## signature gives a type and no more.
+    pub deep: bool = false
+    ## Whether they may refer to a temporary, which lives in the caller
+    ## (resolve/fresh.hd).
+    pub fresh: bool = false
     pub values: List[u32]
 
 pub struct Gen['a]:
@@ -841,6 +848,13 @@ impl['a] Gen['a]:
         let .Some(sig) = self.f.calls.remove(&word(i)) else:
             return
         self.call_with(&sig, i, me)
+        # What a default makes lives in its caller, as `&e` written there
+        # would (`ref.dep.scope.temporary`).
+        if self.f.b.tags[i] == DEFAULT_CALL:
+            lay := self.ls.of(me.ty)
+            for k in 0..lay.slots.len():
+                if (sig.fresh || sig.outs[k].is_empty()) && !lay.slots[k].fun:
+                    self.seed(me.r[k], .Hidden(word(i)))
         self.f.calls[word(i)] = sig
 
     # What the function values in the argument at `node`, whose regions are
@@ -1306,7 +1320,7 @@ impl['a] Gen['a]:
                             for r in &me.r:
                                 self.lies_in(&found, *r)
                 .None => pass
-        else if calls_signature(tag):
+        else if calls_signature(tag) || tag == DEFAULT_CALL:
             self.call(i, &me)
         else if tag == CLOSURE && !b.is_instantiation(i):
             # What each captured local holds
@@ -1430,7 +1444,7 @@ impl['a] Gen['a]:
         let .Some(view) = self.val(v) else:
             return
         self.at = v
-        let mut from = self.tops(&view)
+        let mut from = if of.deep: view.r.clone() else: self.tops(&view)
         n := into.len()
         if from.len() != n:
             h := self.t.fresh(1)

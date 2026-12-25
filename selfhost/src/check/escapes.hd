@@ -25,6 +25,7 @@ use pkg.check.report.{position, report, shown, soften}
 use pkg.syntax.kind.{
     ARGUMENT,
     DATA_FIELD_INIT,
+    FN_DECL,
     NAMED_ARGUMENT,
     NAME_EXPR,
     PARAMETER,
@@ -166,21 +167,23 @@ pub fn check_captures(ck: &mut Ck, mark: &SubMark, n: usize) -> Result[void, Dec
             soften(ck)
     .Ok(())
 
-## Reports that the reference in the result of the closure `n` borrows from
-## no parameter, or from one of several (`fn.closure.lifetime.return`).
+## Reports that the reference in the result of the closure or local function
+## `n` borrows from no parameter, or from one of several
+## (`fn.closure.lifetime.return`, `ref.dep.elide`).
 pub fn sourceless(ck: &mut Ck, n: usize, several: bool) -> void:
+    local := ck.src.kind(n) == FN_DECL
+    at := if local: ck.src.type_child(n).unwrap_or(n) else: n
     if several:
-        report(
-            ck,
-            "ambiguous-reference-source",
-            n,
-            "the closure's result may borrow from more than one reference parameter; give it an expected function type that writes a lifetime",
-        )
+        names := if local:
+            "the result may borrow from more than one reference parameter, and a local function writes no lifetime to name one; declare it outside this body"
+        else:
+            "the closure's result may borrow from more than one reference parameter; give it an expected function type that writes a lifetime"
+        report(ck, "ambiguous-reference-source", at, names)
     else:
         report(
             ck,
             "reference-result-without-source",
-            n,
+            at,
             "a reference result needs a reference parameter to borrow from",
         )
     soften(ck)

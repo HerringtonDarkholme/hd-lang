@@ -8,6 +8,7 @@
 ## declaration's nodes; a parameter list is bounded by the limit of
 ## `fn.limit.parameters`, and names are compared by symbol.
 use pkg.resolve.assoc.TraitView
+use pkg.resolve.fresh.{fresh_default, fresh_defaults}
 use pkg.resolve.item.{Crossing, Field, FnSig, Generic}
 use pkg.resolve.lower.{
     all_zero,
@@ -390,7 +391,7 @@ fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
         out.fn_lifetimes = []
     row := row_of(l, l.src.child(f, REQUIREMENT_ROW))
     wheres := where_bounds(l, f)
-    FnSig {
+    let mut sig = FnSig {
         generics: out.generics,
         params: out.list,
         defaults: out.defaults,
@@ -406,6 +407,8 @@ fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
         wheres,
         crossing: out.crossing,
     }
+    sig.fresh = fresh_defaults(l, &nodes, &sig)
+    sig
 
 # A crossing parameter's `+ M & 's` (`fn.crossing.parameter`): its marker,
 # and the lifetime its captured references are lent for.
@@ -569,6 +572,7 @@ pub fn fields(l: &mut Lower, holder: usize?, lifetimes: bool) -> List[Field]:
                 public: l.src.is_pub(f),
                 has_default: !embedded && l.src.child(f, DEFAULT_VALUE).is_some(),
                 embedded,
+                fresh: l.names.pool.ref_slots(t) != 0 && fresh_default(l.src, f),
                 lifetimes: slots,
                 fn_lifetimes,
             },

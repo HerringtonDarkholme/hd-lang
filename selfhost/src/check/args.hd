@@ -419,9 +419,6 @@ fn default(
     n: usize,
 ) -> Result[u32, Declined]:
     k := earlier.len()
-    # What the result may hold a loan of is not followed.
-    if ck.names.pool.ref_slots(f.types[k]) != 0:
-        return .Err("default argument that is a reference")
     v := if f.hidden.is_empty():
         declared_default(ck, c, f, earlier, n)
     else:

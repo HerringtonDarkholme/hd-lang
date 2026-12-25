@@ -614,8 +614,6 @@ fn dependency_map(
         .Some((_, outs)) if outs.contains(&0) =>
             let mut memo: Escapes = {}
             if holds_local_ref(pool, result, &mut memo):
-                if ck.src.kind(n) == FN_DECL:
-                    return .Err("reference result of a local function with no source")
                 sourceless(ck, n, inputs != 0)
         _ => pass
     .Ok(deps)

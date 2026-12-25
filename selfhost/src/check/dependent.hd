@@ -11,6 +11,7 @@ use pkg.check.closing.Marker
 use pkg.check.deps.asked.{Asked, Stands, asks, of_bound, of_method, of_value, slot_origins}
 use pkg.check.deps.bound.Lives
 use pkg.check.deps.call.{CallSig, Calls}
+use pkg.check.deps.defaults.{borrowed_twice, default_map, field_map}
 use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in, message}
 use pkg.check.deps.exclusive.conflicts
 use pkg.check.deps.fn_flows.Spot
@@ -21,13 +22,14 @@ use pkg.check.deps.path.{Named, own_paths}
 use pkg.check.deps.place.{Path, Places, is_mut}
 use pkg.check.deps.regions.{MARKED, STATIC_PARAM, STATIC_PROOF, TOP_LEVEL}
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
-use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
+use pkg.check.deps.sig.{ANY, DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
 use pkg.check.deps.words.{Row, Words, lifetime_names}
 use pkg.check.deps.var.Var
 use pkg.check.default.DEFAULT
 use pkg.check.deps.verdict.{misplaced, unscoped}
 use pkg.check.moves.Moved
 use pkg.check.report.{meet_declared, report}
+use pkg.resolve.fresh.makes_own
 use pkg.resolve.item.FnSig
 use pkg.syntax.kind.DECORATOR
 use pkg.syntax.token.{IDENT, KW_MUT}
@@ -48,6 +50,7 @@ use pkg.tir.tag.{
     BLOCK,
     CALL_VALUE,
     CLOSURE,
+    DEFAULT_CALL,
     INTRINSIC,
     LOOP,
     NEW_STRUCT,
@@ -107,9 +110,9 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
     for i in 0..b.len():
         tag := b.tags[i]
         at := word(i)
-        if calls_signature(tag):
+        if calls_signature(tag) || tag == DEFAULT_CALL:
             let omitted: u32? = .None
-            if tag != CALL_VALUE:
+            if tag != CALL_VALUE && tag != DEFAULT_CALL:
                 match b.callee(i):
                     .Some(.Item(def, _)) => omitted = ck.m.results.get(&def).copied()
                     _ => pass
@@ -248,14 +251,15 @@ fn signature(ck: &Ck, of: u32) -> FnSig?:
         .Method(_, sig, _, _) => .Some(sig.clone())
         _ => .None
 
-# Whether the body declares a named local that is no parameter.
-fn binds(ck: &Ck) -> bool:
+# The map of the default that the body is: a parameter's, after those it
+# sees, or a field's; and whether its value may be a temporary at any slot.
+fn own_default(ck: &Ck, ls: &mut Layouts, ret: u32) -> (DepSig, bool):
     b := &ck.b.body
-    for l in 0..b.local_ty.len():
-        if b.local_flags[l] & (L_PARAM | L_NOT_YET) == 0:
-            if !ck.names.text(b.local_name[l]).starts_with("\$"):
-                return true
-    false
+    match signature(ck, ck.env):
+        .Some(sig) =>
+            k := b.local_flags.position(fn(f): *f & L_NOT_YET != 0).unwrap_or(0)
+            (default_map(ls, &mut Lives::new(), &sig, k), sig.fresh.contains(&u16(k)))
+        .None => (field_map(ls, ret), makes_own(ck.src, ck.node))
 
 # The lifetimes at which the body's function values take their inputs. It
 # reports each value whose declared type lets a caller pass a reference that
@@ -413,9 +417,6 @@ pub fn dependent(
     # The check of the written types has the error (`check.stored`).
     if escaping_types(ck):
         meet_declared(ck)
-    # What this check leaves to the Rust checker, once it has reported the
-    # rest.
-    let undone: Declined? = .None
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
     let mut calls = Calls::new(fn_values(ck, &mut *ls, root)?, ck.m.bounds.prover())
     calls.bounds = ck.fn_bounds.clone()
@@ -437,6 +438,11 @@ pub fn dependent(
     rows.sort_by_key(fn(r: &LoanSlot): (r.call, r.arg, r.origin))
     ck.b.body.held_args = held
     ck.b.body.loan_slots = rows
+    # Whether each parameter that a default sees copies.
+    let mut copies: List[bool] = []
+    if ck.b.body.kind == DEFAULT && ls.holds(ret):
+        for t in ck.b.body.local_ty.clone():
+            copies.push(ck.not_copied(t)?.is_none())
     b := &ck.b.body
     runtime := runtime_sites(b, &ck.names.pool)
     let mut lent: List[(u32, bool, u32)] = []
@@ -446,12 +452,8 @@ pub fn dependent(
     let lends = !lent.is_empty()
     for i in 0..b.len():
         lends = lends || (runtime[i] && b.tags[i] == REF)
-    # A default's value is its caller's: a reference to what the default makes
-    # lives there, and one to an earlier parameter is the argument's.
     default := b.kind == DEFAULT
-    if default && ls.holds(ret) && binds(ck):
-        return .Err("default that binds a local and holds references")
-    returns := !default && ls.holds(ret)
+    returns := ls.holds(ret)
     # What a top-level binding takes is static: a binding holds only static
     # references (`ref.static.top-level`).
     for v in ck.global_values.clone():
@@ -461,22 +463,38 @@ pub fn dependent(
             slots := [for k in &lay.tops if !lay.slots[*k].fun => *k]
             statics.push(Static { value: v, slots, cat: TOP_LEVEL })
     if !returns && !found.keeps && !lends && found.closures.is_empty() && statics.is_empty():
-        return ended(undone, no_loans())
+        return .Ok(no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
     let base = ck.node
     let fun: usize? = .None
+    # Whether the result's references are all behind an opaque type.
+    let hides = false
     match signature(ck, ck.b.body.item):
         .Some(declared) =>
             fun = .Some(ck.node)
             let mut sig = declared
-            sig.ret = ret
+            opaque := ck.names.pool.has_opaque(sig.ret)
+            hides = opaque && ck.names.pool.ref_slots(sig.ret) == 0
+            if !opaque:
+                sig.ret = ret
             own = dep_of(&mut *ls, &sig)
+            if opaque:
+                own.open(&mut *ls, ret)
             let mut lives = Lives::new()
             lives.with_wholes(&mut *ls, &mut own)
         .None => base = 0
+    let makes = false
+    if default && returns:
+        let (map, fresh) = own_default(ck, &mut *ls, ret)
+        own = map
+        makes = fresh
     let mut errors: List[Row] = []
     let mut ids: List[List[u32]] = []
-    if returns:
+    # Whether the resolver has an error of the result.
+    let stated = false
+    if default:
+        ids = [for l in &own.outs => [*l]]
+    else if returns:
         ids = own.result_ids(&mut *ls, ret)
         # A function value or a suspension with no source is checked to hold
         # nothing (`ref.local.fn-static`, `ref.dep.suspension.local`).
@@ -485,7 +503,11 @@ pub fn dependent(
         for k in 0..ids.len():
             keeps := k < lay.tops.len() && lay.slots[lay.tops[k]].fun
             ids[k].retain(fn(l): *l != NO_SOURCE)
-            if ids[k].is_empty() && !keeps:
+            # An opaque type without a source borrows from no parameter
+            # (`types.opaque.borrows.body`).
+            if ids[k].is_empty() && !keeps && hides:
+                ids[k].push(ANY)
+            else if ids[k].is_empty() && !keeps:
                 sourced = false
                 # Nothing is asked of what such a slot holds.
                 ids[k].push(NO_SOURCE)
@@ -497,7 +519,7 @@ pub fn dependent(
             if omitted && ck.names.pool.ref_slots(ret) != 0 && !own.elided.is_one():
                 errors.push((word(ck.node), code, words))
             else:
-                undone = .Some("$code: result with no source for its reference")
+                stated = true
     let mut places = Places::new(b, &ck.names.pool)
     let mut paths: List[Path] = []
     let mut spelled: List[string] = []
@@ -552,7 +574,9 @@ pub fn dependent(
     }
     let mut results: List[Results] = []
     let mut skip: Set[u32] = Set::new()
-    _ := skip.insert(root)
+    # The value of a default is used where the default is written.
+    if !default:
+        _ := skip.insert(root)
     let mut asked: List[(u32, DepSig?, List[List[u32]])] = []
     if returns:
         asked.push((0, .None, ids))
@@ -564,13 +588,16 @@ pub fn dependent(
     values := returned(b, &topology(b).sub, root)
     for (sub, dep, of) in asked:
         for v in &values[usize(sub)]:
-            _ := skip.insert(*v)
+            if !default || sub != 0:
+                _ := skip.insert(*v)
         results.push(
             Results {
                 sub,
                 dep,
                 scoped: scoped.remove(&sub),
                 ids: of,
+                deep: default && sub == 0,
+                fresh: default && sub == 0 && makes,
                 values: values[usize(sub)].clone(),
             },
         )
@@ -584,20 +611,17 @@ pub fn dependent(
             errors.push((x.node, "unregistered-auto-closing", x.says))
     errors.extend(unscoped(&g, &sol, &skip, base, &out.returned, &words))
     errors.extend(conflicts(&g, &sol, &words))
-    if errors.is_empty():
-        return ended(undone, run_loans(&g, &sol))
+    if default && returns:
+        errors.extend(borrowed_twice(&g, &sol, &results[0], &copies))
+    loans := if errors.is_empty(): run_loans(&g, &sol) else: no_loans()
+    if stated:
+        meet_declared(ck)
     for (node, code, text) in errors:
         # A receiver that may not be kept has its error.
         kept := ck.kept_receivers.contains(&ck.src.span(usize(node)).lo)
         if !kept || code != "local-reference-escapes":
             report(ck, code, usize(node), text)
-    ended(undone, no_loans())
-
-# The end of the check, which may have left something `undone`.
-fn ended(undone: Declined?, loans: Loans) -> Result[Loans, Declined]:
-    match undone:
-        .Some(why) => .Err(why)
-        .None => .Ok(loans)
+    .Ok(loans)
 
 # The error of a result slot that depends on no parameter
 # (`ref.dep.elide.none`, `ref.dep.elide.ambiguous`): its code and message.
@@ -663,6 +687,35 @@ fn all[T < 'static](x: &Pair[T, i32]) -> void:
 
 """
 
+# What the tests of calls that omit a reference use besides `HEAD`.
+let DEFAULTS: string = """fn given['a](a: &'a User, b: &'a User = a) -> &'a User:
+    b
+
+fn made['a](a: &'a User, b: &'a User = &User { name: a.name + 1, age: 2 }) -> &'a User:
+    b
+
+fn sole(a: i32, b: &User = &User { name: a, age: 2 }) -> &User:
+    b
+
+fn apart(a: i32, b: &User = &User { name: a, age: 2 }) -> i32:
+    a + b.name
+
+fn wait!(a: i32, b: &User = &User { name: a, age: 2 }) -> i32:
+    a + b.name
+
+fn two(a: &User, b: &User = a) -> i32:
+    a.name + b.name
+
+let NONE_: i32 = 0
+
+struct Seen['a]:
+    at: &'a i32 = &NONE_
+
+struct Own['a]:
+    at: &'a User = &User { name: +1, age: 2 }
+
+"""
+
 # What the tests of a closure literal's own call use besides `HEAD`.
 let FILLS: string = """fn fill['s, F < FnMut(&mut View['s]) -> i32](s: &'s i32, mut g: F) -> i32:
     let mut w = View { at: s }
@@ -684,7 +737,103 @@ fn give['s, R, F < Fn(&'s i32) -> R](s: &'s i32, g: F) -> R:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{judge, judge_with_fns, linear, told}
+    use pkg.check.alone.{judge, judge_with_fns, linear, told, with_std}
+
+    it("a call without an argument holds what the default borrows"):
+        rule := "fn.default.earlier-borrows"
+        temporary := "ref.dep.scope.temporary"
+        judge(
+            [
+                (rule, "${DEFAULTS}fn f(u: &User) -> &User:\n    given(u)\n", "taken"),
+                (
+                    rule,
+                    "${DEFAULTS}fn f(u: &User) -> &User:\n    v := User { name: 1, age: 2 }\n    given(&v)\n",
+                    "local-reference-escapes",
+                ),
+                # The callee may return the default's own temporary, which
+                # lives in the suite of the call.
+                (
+                    temporary,
+                    "${DEFAULTS}fn f(u: &User) -> &User:\n    made(u)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    temporary,
+                    "${DEFAULTS}fn f(u: &User) -> i32:\n    v := made(u)\n    v.name\n",
+                    "taken",
+                ),
+                (
+                    temporary,
+                    "${DEFAULTS}fn f(u: &User) -> &User:\n    sole(1)\n",
+                    "local-reference-escapes",
+                ),
+                (temporary, "${DEFAULTS}fn f(u: &User) -> i32:\n    sole(1).name\n", "taken"),
+                (
+                    temporary,
+                    "${DEFAULTS}fn f(u: &User, c: bool) -> i32:\n    let mut v = u\n    if c:\n        v = sole(1)\n    v.name\n",
+                    "local-reference-outlives-local",
+                ),
+                (temporary, "${DEFAULTS}fn f() -> i32:\n    apart(1)\n", "taken"),
+                (rule, "${DEFAULTS}fn f(u: &User) -> i32:\n    two(u)\n", "taken"),
+                (rule, "${DEFAULTS}fn f(u: &User) -> Seen:\n    Seen {}\n", "taken"),
+                (
+                    temporary,
+                    "${DEFAULTS}fn f(u: &User) -> Own:\n    Own {}\n",
+                    "local-reference-escapes",
+                ),
+                (temporary, "${DEFAULTS}fn f() -> i32:\n    o := Own {}\n    o.at.name\n", "taken"),
+            ],
+        )
+
+    it("reads the defaults of a struct once"):
+        linear(
+            fn(n: usize) -> string: "struct Many['a]:\n${[for k in 0..100 => "    a$k: &'a i32 = &3\n"].join("")}\nfn f() -> void:\n${"    _ := Many {}\n".repeat(n)}",
+            0,
+        )
+
+    it("an opaque result depends on every parameter, or on none"):
+        head := "trait Shown:\n    fn shown(&self) -> i32\n\nstruct At['a]:\n    to: &'a i32\n\nimpl['a] Shown for At['a]:\n    fn shown(&self) -> i32: *self.to\n\nstruct User:\n    name: i32\n\n"
+        for (rule, source, want) in [
+            (
+                "types.opaque.borrows.source",
+                "fn f(a: &User, b: &User, c: bool) -> impl Shown:\n    At { to: if c: &a.name else: &b.name }\n",
+                "",
+            ),
+            (
+                "types.opaque.borrows.source",
+                "fn f(a: &User, b: User, c: bool) -> impl Shown:\n    At { to: if c: &a.name else: &b.name }\n",
+                "14 local-reference-escapes",
+            ),
+            (
+                "types.opaque.borrows.body",
+                "fn f(a: User) -> impl Shown:\n    At { to: &a.name }\n",
+                "14 local-reference-escapes",
+            ),
+        ]:
+            assert_equal(told([], "$head$source"), want, reason="$rule: $source")
+
+    it("names a source for the result of a local function (ref.dep.elide)"):
+        for (source, want) in [
+            ("    fn v(x: &i32) -> &i32:\n        x\n    _ := v(&1)\n", ""),
+            (
+                "    fn v(x: &i32, y: &i32) -> &i32:\n        panic(\"\")\n    pass\n",
+                "2 ambiguous-reference-source",
+            ),
+            (
+                "    fn v(x: i32) -> &i32:\n        panic(\"\")\n    pass\n",
+                "2 reference-result-without-source",
+            ),
+        ]:
+            assert_equal(told([], "fn f() -> void:\n$source"), want, reason=source)
+
+    it("a suspension holds what a default made for it"):
+        head := "fn wait!(a: i32, b: &i32 = &a) -> i32:\n    a + *b\n\n"
+        for (source, want) in [
+            ("fn f!() -> i32:\n    s := wait(1)\n    s!()\n", false),
+            ("fn f() -> Suspend[i32]:\n    wait(1)\n", true),
+        ]:
+            found := with_std("$head$source").get(&"app/f 0").copied().unwrap_or("")
+            assert_equal(found == "local-reference-escapes", want, reason=found)
 
     it("returns only what its source lends"):
         judge(
@@ -705,15 +854,11 @@ tests:
                     "fn f(u: &User, c: bool) -> &i32:\n    let mut v = User { name: 1, age: 2 }\n    if c:\n        return &v.name\n    &u.name\n",
                     "local-reference-escapes",
                 ),
-                (
-                    "ref.dep.elide.none",
-                    "fn f(v: User) -> &i32:\n    &v.name\n",
-                    "reference-result-without-source: result with no source for its reference",
-                ),
+                ("ref.dep.elide.none", "fn f(v: User) -> &i32:\n    &v.name\n", "refused"),
                 (
                     "ref.dep.elide.ambiguous",
                     "fn f(a: &User, b: &User) -> &User:\n    a\n",
-                    "ambiguous-reference-source: result with no source for its reference",
+                    "refused",
                 ),
                 (
                     "ref.lifetime.shared",
@@ -1259,11 +1404,7 @@ tests:
                     "${STATICS}fn f(u: &User) -> &i32:\n    u.with_(&LIT)\n",
                     "taken",
                 ),
-                (
-                    "ref.static.source",
-                    "${STATICS}fn f() -> i32:\n    dflt()\n",
-                    "default argument that is a reference",
-                ),
+                ("ref.static.source", "${STATICS}fn f() -> i32:\n    dflt()\n", "taken"),
                 (
                     "ref.static.source.error",
                     "${STATICS}fn f(c: bool, y: &i32) -> i32:\n    need(if c: &LIT else: y)\n",
