@@ -8,8 +8,10 @@
 ## read and write through their references, branch, loop, return early, call
 ## each other, cycles too, and call `900`, which notes its argument.
 ##
-## Not covered: counted pointers, globals and closures. So no program here
-## tells false write facts (`Passes.writes`) from true ones.
+## Not covered yet: counted pointers, globals and closures. A write through
+## another pointer to a lent object panics (`ref.excl.alias.conflict`), so
+## false write facts (`Passes.writes`) can lose a panic, which no program
+## here has.
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.Hash128
 use pkg.inline.driver.inliner
