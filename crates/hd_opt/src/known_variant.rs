@@ -65,12 +65,16 @@
 //! kills nothing in another; after a statement with alternatives, the
 //! generation is new only when an alternative that finishes, or the
 //! decision, may kill; a loop that may kill starts a new generation for
-//! its body, for its back edge. A fact keeps the generations of the first
-//! read it rests on, and holds where they are still current. A pair's
-//! fact rests on a read per generation ([`Since`]): the earliest read of
-//! an operand that depends on it, so an operand no write changes rests on
-//! none, and a length read through a reference before a loop needs only
-//! memory to be unchanged when the loop stores its index (#3015).
+//! its body, for its back edge. The guard of a `match` row that several
+//! paths of the decision reach is one block ([`Topology::shared`]), under
+//! the test those paths split at: no fact of one path holds in it, and it
+//! starts after whatever any of them may write. A fact keeps the
+//! generations of the first read it rests on, and holds where they are
+//! still current. A pair's fact rests on a read per generation
+//! ([`Since`]): the earliest read of an operand that depends on it, so an
+//! operand no write changes rests on none, and a length read through a
+//! reference before a loop needs only memory to be unchanged when the
+//! loop stores its index (#3015).
 //!
 //! A test decided to one target keeps only that target, as its default.
 //! An arm of a `match` no decision reaches any more holds an
@@ -293,6 +297,8 @@ impl Keys {
 /// reach each read along it.
 struct Tree {
     nest: Nest,
+    /// The blocks several instructions run ([`Topology::shared`]).
+    shared: Vec<u32>,
     fields: hd_tir::ir::FieldStores,
 }
 
@@ -302,7 +308,11 @@ impl Tree {
         charge(b.len() + b.extra.len());
         let nest = Nest::in_operand_order(b, topo);
         let fields = hd_tir::ir::FieldStores::with_preorder(b, topo, nest.entries());
-        Self { nest, fields }
+        Self {
+            nest,
+            shared: topo.shared.clone(),
+            fields,
+        }
     }
 }
 
@@ -1005,8 +1015,20 @@ impl<'a> Walk<'a> {
                 kill(b, i, &self.keys.watched, writes)
             };
         }
-        // Children before parents: the kills of each subtree.
+        // Children before parents: the kills of each subtree. A shared
+        // guard's condition ([`Tree::shared`]) is no child of the `Guard`s
+        // that run it, so each changes what the condition may; its owner
+        // is around them and names it nowhere, so it comes after them.
         for &x in tree.nest.preorder().iter().rev() {
+            let cond = b.data[x as usize][0];
+            if b.tags[x as usize] == Tag::Guard && tree.shared.binary_search(&cond).is_ok() {
+                charge(1);
+                self.kill[x as usize] |= if tree.nest.entry(cond) > tree.nest.entry(x) {
+                    self.kill[cond as usize] | self.inner_kill[cond as usize]
+                } else {
+                    MEM | LOC
+                };
+            }
             let p = tree.nest.parents()[x as usize];
             if (p as usize) < n {
                 self.inner_kill[p as usize] |= self.kill[x as usize] | self.inner_kill[x as usize];
@@ -1456,7 +1478,11 @@ impl<'a> Walk<'a> {
         }
         let (start, before, truths) = (top.start, top.before, top.truths);
         let tag = b.tags[o];
-        if tag == Tag::SwitchTag {
+        if self.tree.shared.binary_search(&x).is_ok() {
+            // Run from several of its alternatives, after anything they
+            // did: what holds before `owner` holds in it, no more.
+            self.now = self.after(before, self.inner_kill[o]);
+        } else if tag == Tag::SwitchTag {
             self.now = before;
             if let Some(&key) = self.tested.get(&b.data[o][0])
                 && let Some(&Some(set)) = self.cases.get(&x)
