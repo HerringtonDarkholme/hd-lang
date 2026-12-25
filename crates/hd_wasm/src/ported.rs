@@ -161,7 +161,7 @@ impl BodyCalls {
         let cx = input.own_cx;
         let mut out = Self::default();
         let mut refers = named;
-        let mut called = Vec::new();
+        let mut direct = Vec::new();
         for (i, tag) in (0..=u32::MAX).zip(&b.tags) {
             let at = i as usize;
             if !matches!(tag, Tag::Call | Tag::Await | Tag::CallValue) {
@@ -184,11 +184,11 @@ impl BodyCalls {
             }
             if *tag == Tag::Call {
                 refers |= cx.pointer_ref(&callee);
-                called.push((i, callee));
+                direct.push((i, callee));
             }
         }
         if refers {
-            out.quiet = (called.iter())
+            out.quiet = (direct.iter())
                 .filter(|(_, callee)| !cx.may_write(callee))
                 .map(|(i, _)| *i)
                 .collect();

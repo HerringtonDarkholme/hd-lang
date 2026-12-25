@@ -10,7 +10,7 @@ use std.ops.FnMut
 use pkg.emit.layout.{CLASS_REF, Cx, DROP, ENUM, MASK, NEWTYPE, SHALLOW, SIMD, SUSPEND}
 use pkg.opt.simd_legalize.Vectors
 use pkg.mono.keys.is_class_ref
-use pkg.mono.env.{ProgramEnv, StdKind}
+use pkg.mono.declarations.Declarations
 use pkg.mono.subst.{enum_variants, product_fields, strip_newtype}
 
 ## A declared struct, whose fields are known: [`pkg.layout.facts`] asks. A
@@ -35,7 +35,7 @@ impl Answered:
     pub fn note[F < FnMut(u32) -> u32](
         &mut self,
         cx: &mut Cx,
-        env: *dyn ProgramEnv,
+        env: *dyn Declarations,
         t: u32,
         mut input: F,
     ) -> void:
@@ -99,7 +99,7 @@ tests:
     use pkg.types.intern.{NONE, Paths}
     use pkg.types.pool.{BOOL, EMPTY_LIST, I32, I64, U8, new_pool}
 
-    fn laid(cx: &mut Cx, env: *dyn ProgramEnv, t: u32) -> *Layout:
+    fn laid(cx: &mut Cx, env: *dyn Declarations, t: u32) -> *Layout:
         let mut a = answered(Vectors { simd: NONE, mask: NONE })
         a.note(cx, env, t, fn(_t: u32) -> u32: 0)
         match cx.layout(t):

@@ -198,7 +198,7 @@ impl Env<'_> {
             return [DefId::NONE; 4];
         }
         let owner = names.member(
-            DefId::from_raw(names.module(hd_resolve::known::SIMD_MODULE).raw()),
+            DefId::from_raw(names.module(hd_iface::known::SIMD_MODULE).raw()),
             PathKind::Impl,
             "impl[T < Lane, N < const usize] Simd[T, N]",
         );
