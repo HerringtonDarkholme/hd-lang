@@ -14,16 +14,15 @@
               br_if 0
               block
                 block
-                  local.get $other
-                  i32.load $heap
-                  i32.eqz
-                  if (result i32)
-                    i32.const 1
-                    br 2
-                  else
-                    i32.const 0
+                  block
+                    local.get $other
+                    i32.load $heap
+                    i32.eqz
+                    br_if 2
+                    br 1
                   end
-                  drop
+                end
+                block
                   br 6
                 end
               end
@@ -123,15 +122,14 @@
             end
             block
               block
-                local.get $other
-                i32.load $heap
-                if (result i32)
-                  i32.const 1
-                  br 2
-                else
-                  i32.const 0
+                block
+                  local.get $other
+                  i32.load $heap
+                  br_if 2
+                  br 1
                 end
-                drop
+              end
+              block
                 br 5
               end
             end

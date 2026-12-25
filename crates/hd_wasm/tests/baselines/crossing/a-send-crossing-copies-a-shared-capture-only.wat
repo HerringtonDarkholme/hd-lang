@@ -68,7 +68,9 @@
     ;; 24 |     run(fn() -> usize: items.len())
     i32.store $heap offset=12
     local.get $t0
+    ;; 23 |     items := [size, size]
     i32.const 2
+    ;; 24 |     run(fn() -> usize: items.len())
     i32.store $heap offset=16
     local.get $t0
     i32.const 8

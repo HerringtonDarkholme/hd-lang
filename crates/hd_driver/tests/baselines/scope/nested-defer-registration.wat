@@ -296,8 +296,6 @@
           call $rt:release_known
         end
       end
-      i32.const 4
-      local.set $early
       local.get $log
       if
         local.get $log
@@ -309,6 +307,8 @@
           call $rt:release_known
         end
       end
+      i32.const 4
+      local.set $early
     end
     local.get $early
     local.get $t0

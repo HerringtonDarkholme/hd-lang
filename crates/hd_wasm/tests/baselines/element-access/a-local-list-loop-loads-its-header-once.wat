@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $multiply (param $n i32) (result f64) (local $alignment'2 i32) (local $b.len i32) (local $alignment'1 i32) (local $c.len i32) (local $t0 i32) (local $value'2 i32) (local $key'1 i32) (local $aik f64) (local $value'1 i32) (local $idx i32) (local $key'2 i32) (local $t1 f64)
+  (func $multiply (param $n i32) (result f64) (local $alignment'2 i32) (local $b.len i32) (local $alignment'1 i32) (local $c.len i32) (local $t0 i32) (local $value'2 i32) (local $key'1 i32) (local $aik f64) (local $value'1 i32) (local $idx i32) (local $key'2 i32) (local $value'3 f64)
     ;; ...
     block
       loop
@@ -82,13 +82,13 @@
                         f64.mul
     ;; 29 |                 c[idx] = prev + add
                         f64.add
-                        local.set $t1
+                        local.set $value'3
                         local.get $alignment'1
                         local.get $idx
                         i32.const 8
                         i32.mul
                         i32.add
-                        local.get $t1
+                        local.get $value'3
                         f64.store $heap
     ;; 25 |             for j in 0..n:
                         br 0

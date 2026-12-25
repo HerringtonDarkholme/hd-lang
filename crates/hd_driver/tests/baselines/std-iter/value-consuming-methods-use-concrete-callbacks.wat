@@ -122,8 +122,10 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    local.get $env
     i32.load $heap
+    local.set $ctx
+    local.get $env
+    local.get $ctx
     local.get $value
     i32.add
     i32.store $heap
@@ -306,8 +308,10 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    local.get $env
     i32.load $heap
+    local.set $ctx
+    local.get $env
+    local.get $ctx
     local.get $value
     i32.add
     i32.store $heap

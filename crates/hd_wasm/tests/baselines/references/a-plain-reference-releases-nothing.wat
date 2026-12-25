@@ -20,7 +20,9 @@
       i32.const 4
       i32.mul
       i32.add
+      local.set $xs
     ;; 8 |         .Some(r) => *r = v
+      local.get $xs
       local.get $v
       i32.store $heap
     ;; 7 |     match xs.get_mut(i):

@@ -1325,11 +1325,12 @@
     ;; 22 |     run_wire():
     i32.const 0
     call $wire#1
-    local.tee $base
+    local.set $base
     i32.const 0
     local.get $base
     i32.const 0
     i32.const 0
     call $rt:release_spilled'2
+    local.get $base
   )
 )

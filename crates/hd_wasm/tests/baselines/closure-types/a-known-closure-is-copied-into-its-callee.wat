@@ -136,18 +136,16 @@
     i32.add
     global.set $stack
   )
-  (func $tally#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64) (local $t0 i64)
+  (func $tally#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
     ;; 56 |     let sum = each(xs, fn(x):
     local.get $env
     i32.load $heap offset=4
     local.tee $env
     ;; 57 |         seen += 1
+    local.get $env
     i64.load $heap
     i64.const 1
     i64.add
-    local.set $t0
-    local.get $env
-    local.get $t0
     i64.store $heap
     ;; 58 |         x + seen
     local.get $x

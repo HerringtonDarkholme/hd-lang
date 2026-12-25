@@ -421,7 +421,9 @@
     ;; 52 |     println(unique(items).len())
     local.get $items.buffer.ptr
     local.get $t1
+    ;; 51 |     items.push(7)
     i32.const 1
+    ;; 52 |     println(unique(items).len())
     i32.const 18
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
     local.tee $t1

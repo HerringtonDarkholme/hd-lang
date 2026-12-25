@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"derive Eq for P.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $t0 i32) (local $t1 i32)
+  (func $"derive Eq for P.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $t0 i32)
     block
       block
         block
@@ -83,10 +83,8 @@
                 local.get $self
                 i32.load $heap offset=4
                 i32.eq
-                local.set $t1
+                br_if 4
               end
-              local.get $t1
-              br_if 3
               br 1
             end
           end

@@ -172,8 +172,6 @@
       return
     end
     i32.const 438 ;; &"no answer"
-    local.set $answer.0
-    local.get $answer.0
     i32.const 9
   )
   (func $target (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
@@ -191,8 +189,8 @@
     i32.const 447 ;; &"x"
     i32.const 1
     call $rt:str_append
-    ;; 12 |     t.len() + a.len() + b.len()
     local.set $a.0
+    ;; 12 |     t.len() + a.len() + b.len()
     local.tee $b.0
     global.get $heap_floor
     i32.ge_u
@@ -200,7 +198,9 @@
       local.get $b.0
       call $rt:release_ref
     end
+    ;; 11 |     t += "x"
     local.get $a.0
+    ;; 12 |     t.len() + a.len() + b.len()
     local.get $a.1
     i32.add
     local.get $b.1
@@ -344,40 +344,28 @@
     i32.add
     global.set $stack
   )
-  (func $early_copy (param $a.0 i32) (param $a.1 i32) (result i32) (local $self.0 i32)
+  (func $early_copy (param $a.0 i32) (param $a.1 i32) (result i32) (local $t0 i32)
     ;; 28 |     let t = a
     local.get $a.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $a.0
-      call $retain
-    end
-    ;; 29 |     n := a.len()
-    local.get $a.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $a.0
-      call $rt:release_ref
-    end
-    ;; 30 |     t += "x"
-    local.get $a.0
     local.get $a.1
+    ;; 30 |     t += "x"
     i32.const 447 ;; &"x"
     i32.const 1
     call $rt:str_append
-    ;; 31 |     n + t.len()
     local.set $a.0
-    local.tee $self.0
+    ;; 31 |     n + t.len()
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $self.0
+      local.get $t0
       call $rt:release_ref
     end
+    ;; 29 |     n := a.len()
     local.get $a.1
+    ;; 30 |     t += "x"
     local.get $a.0
+    ;; 31 |     n + t.len()
     i32.add
   )
   (func $only_copy (param $a.0 i32) (param $a.1 i32) (result i32)
@@ -388,16 +376,16 @@
     i32.const 447 ;; &"x"
     i32.const 1
     call $rt:str_append
-    ;; 18 |     t.len()
     local.set $a.0
-    local.tee $a.1
     ;; 16 |     let t = a
+    local.tee $a.1
     global.get $heap_floor
     i32.ge_u
     if
       local.get $a.1
       call $rt:release_ref
     end
+    ;; 17 |     t += "x"
     local.get $a.0
   )
 )

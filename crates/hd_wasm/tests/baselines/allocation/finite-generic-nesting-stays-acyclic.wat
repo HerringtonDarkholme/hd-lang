@@ -102,12 +102,12 @@
     call $"impl[T] List[T].push[List[i32]]"
     local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
     local.get $t0
     i32.load $heap offset=16
+    local.set $block
+    local.set $t1
     local.set $t2
     local.get $t0
     i32.const 1
@@ -218,13 +218,13 @@
     i32.const 1
     call $rt:new/class-7
     local.tee $t9
-    local.get $block
+    local.get $t2
     i32.store $heap offset=32
     local.get $t9
     local.get $t1
     i32.store $heap offset=36
     local.get $t9
-    local.get $t2
+    local.get $block
     i32.store $heap offset=40
     local.get $t9
     local.get $t4

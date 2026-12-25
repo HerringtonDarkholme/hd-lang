@@ -425,7 +425,9 @@
         br_if 1
     ;; 11 |         n += p.len()
         local.get $n
+    ;; 10 |     for p in parts:
         local.get $parts.buffer.ptr
+    ;; 11 |         n += p.len()
         i32.add
         local.set $n
     ;; 10 |     for p in parts:

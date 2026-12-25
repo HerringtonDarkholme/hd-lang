@@ -58,17 +58,15 @@
     i32.add
     i32.const 312 ;; &vtable[rt:dyn_slot]
     call $read
-    local.set $t1
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t2
+    local.tee $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $t1
       call $rt:release_ref
     end
-    local.get $t1
     local.get $t0
     i32.const 16
     i32.add

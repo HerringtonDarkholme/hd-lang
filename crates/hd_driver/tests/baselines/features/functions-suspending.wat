@@ -1828,31 +1828,30 @@
             end
             local.get $t1
             i32.load $heap offset=4
-            local.tee $t7
+            local.tee $body
             if
-              local.get $t7
+              local.get $body
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t7
+                local.get $body
                 call $rt:release_known
               end
             end
             local.get $t1
             i32.const 0
             i32.store $heap offset=4
-            local.get $t6
-            local.tee $t7
             local.get $t1
             local.get $t5
             i32.store $heap offset=8
+            local.get $t6
             global.get $heap_floor
             i32.ge_u
             if
-              local.get $t7
+              local.get $t6
               call $rt:release_ref
             end
             local.get $t1
@@ -1996,16 +1995,16 @@
             end
             local.get $t1
             i32.load $heap offset=12
-            local.tee $t7
+            local.tee $t8
             if
-              local.get $t7
+              local.get $t8
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t7
+                local.get $t8
                 call $rt:release_known
               end
             end
@@ -2014,40 +2013,38 @@
             i32.store $heap offset=12
             local.get $t1
             i32.load $heap offset=16
-            local.tee $t7
+            local.tee $t8
             if
-              local.get $t7
+              local.get $t8
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t7
+                local.get $t8
                 call $rt:release_known
               end
             end
             local.get $t1
             i32.const 0
             i32.store $heap offset=16
-            i32.const 0
-            local.set $t7
             i32.const 1
             local.set $t8
             br 1
           end
           local.get $t1
           i32.load $heap offset=16
-          local.tee $body
+          local.tee $t7
           if
-            local.get $body
+            local.get $t7
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $body
+              local.get $t7
               call $rt:release_known
             end
           end
@@ -2056,16 +2053,16 @@
           i32.store $heap offset=16
           local.get $t1
           i32.load $heap offset=12
-          local.tee $body
+          local.tee $t7
           if
-            local.get $body
+            local.get $t7
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $body
+              local.get $t7
               call $rt:release_known
             end
           end
@@ -2073,18 +2070,15 @@
           i32.const 0
           i32.store $heap offset=12
           local.get $t6
-          local.tee $body
-          local.get $t5
-          local.set $t4
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $body
+            local.get $t6
             call $rt:release_ref
           end
           local.get $t1
           i32.load $heap offset=8
-          local.get $t4
+          local.get $t5
           i32.add
           local.set $t7
         end
@@ -2621,15 +2615,14 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=8
-          local.get $t6
-          local.tee $t1
           local.get $t5
           local.set $key.0
+          local.get $t6
     ;; 23 |     loader := fn!(k: string) -> string: fetch!(k)
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t1
+            local.get $t6
             call $rt:release_ref
           end
         end

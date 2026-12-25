@@ -20,7 +20,7 @@
     else
     ;; 9 |         else:
       local.get $n
-    ;; 6 |     sum := fn(n: i32) -> i32:
+    ;; 10 |             next := fn() -> i32: sum(n - 1)
       local.get $env
     ;; 11 |             n + next()
       local.get $n
@@ -28,7 +28,9 @@
       i32.const 1
       i32.sub
       i32.const 0
+    ;; 10 |             next := fn() -> i32: sum(n - 1)
       local.get $env
+    ;; 6 |     sum := fn(n: i32) -> i32:
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
       i32.add

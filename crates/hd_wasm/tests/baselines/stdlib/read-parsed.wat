@@ -360,11 +360,11 @@
         local.get $t5
         i32.eqz
         br_if 0
-        i32.const 11
         local.get $t6
         i32.const 0
         local.set $t6
         local.set $t3
+        i32.const 11
         local.set $t4
         br 1
       end

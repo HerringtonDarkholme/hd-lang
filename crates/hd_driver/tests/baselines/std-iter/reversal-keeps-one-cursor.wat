@@ -84,17 +84,15 @@
     i32.const 8
     i32.add
     call $"impl DoubleEndedIterator[char] for Chars.next_back"
-    local.set $text.0
     local.get $t0
     i32.load $heap offset=8
-    local.tee $text.1
+    local.tee $text.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $text.1
+      local.get $text.0
       call $rt:release_ref
     end
-    local.get $text.0
     local.get $t0
     i32.const 24
     i32.add

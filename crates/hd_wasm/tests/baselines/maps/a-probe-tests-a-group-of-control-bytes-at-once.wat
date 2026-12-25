@@ -3,7 +3,7 @@
   ;; @helper std/collections.map/impl[K, V] Map[K, V] #2.index_entry: inlined or removed by this build
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, u32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, u32]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $put (param $m i32) (param $k i32) (param $v i32) (local $gmask i32) (local $index'1 i32) (local $self.accumulator i64) (local $self.low i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $index'2 i32) (local $current i32) (local $found i32) (local $t0 i32)
+  (func $put (param $m i32) (param $k i32) (param $v i32) (local $gmask i32) (local $index'1 i32) (local $self.accumulator i64) (local $self.low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $index'2 i32) (local $current i32) (local $found i32) (local $t0 i32)
     ;; 11 |     m[k] = v
     local.get $m
     i32.load $heap offset=24
@@ -39,32 +39,42 @@
     i64.or
     local.set $self.low
     local.set $self.accumulator
+    i64.const -4563226453097033507
     local.get $self.low
     local.get $self.accumulator
     i64.xor
-    local.tee $self.low
-    i64.const 4294967295
-    i64.and
-    local.tee $self.accumulator
-    i64.const 3380367581
-    local.get $self.low
-    i64.const 32
-    i64.shr_u
     local.set $self.low
-    i64.mul
-    local.set $ll
-    local.get $self.accumulator
-    i64.const 3232508343
-    i64.mul
     local.set $self.accumulator
     local.get $self.low
-    i64.const 3380367581
-    i64.mul
+    i64.const 4294967295
+    i64.and
+    local.tee $lx
+    local.get $self.accumulator
+    i64.const 4294967295
+    i64.and
+    local.tee $ly
     local.get $self.low
-    i64.const 3232508343
-    i64.mul
+    i64.const 32
+    i64.shr_u
     local.set $self.low
     local.get $self.accumulator
+    i64.const 32
+    i64.shr_u
+    local.set $self.accumulator
+    i64.mul
+    local.set $ll
+    local.get $lx
+    local.get $self.accumulator
+    i64.mul
+    local.set $lx
+    local.get $self.low
+    local.get $ly
+    i64.mul
+    local.get $self.low
+    local.get $self.accumulator
+    i64.mul
+    local.set $self.low
+    local.get $lx
     i64.xor
     local.tee $self.accumulator
     local.get $self.low
@@ -73,9 +83,9 @@
     local.set $self.low
     i64.const 32
     i64.shr_u
-    local.set $ll
+    local.set $lx
     local.get $self.low
-    local.get $ll
+    local.get $lx
     local.get $self.accumulator
     i64.const 32
     i64.shl
@@ -106,29 +116,29 @@
       local.tee $self.accumulator
       local.get $self.low
       i64.xor
-      local.tee $ll
+      local.tee $lx
       i64.const 72340172838076673
       i64.sub
-      local.get $ll
+      local.get $lx
       i64.const -1
       i64.xor
       i64.and
       i64.const -9187201950435737472
       i64.and
-      local.set $ll
+      local.set $lx
       block
         local.get $at
         i32.const 8
         i32.add
         local.set $t0
         loop
-          local.get $ll
+          local.get $lx
           i64.const 0
           i64.ne
           i32.eqz
           br_if 1
           local.get $t0
-          local.get $ll
+          local.get $lx
           i64.ctz
           i32.wrap_i64
           i32.const 3
@@ -177,12 +187,12 @@
               end
             end
           end
-          local.get $ll
-          local.get $ll
+          local.get $lx
+          local.get $lx
           i64.const 1
           i64.sub
           i64.and
-          local.set $ll
+          local.set $lx
           br 0
         end
       end

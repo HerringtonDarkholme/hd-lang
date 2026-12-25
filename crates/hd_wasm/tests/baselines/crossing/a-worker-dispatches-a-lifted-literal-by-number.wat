@@ -1301,13 +1301,6 @@
               i32.add
               i32.const 32
               i32.store8 $heap
-              i32.const 4677 ;; &" "
-              global.get $heap_floor
-              i32.ge_u
-              if
-                i32.const 4677 ;; &" "
-                call $rt:release_ref
-              end
               local.get $t5
               local.get $text.0
               local.set $self.0

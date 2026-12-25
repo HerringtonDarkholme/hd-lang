@@ -498,81 +498,85 @@
                                     block
                                       block
                                         block
+                                          block
     ;; (no span)
-                                          local.get $t0
-                                          i32.const 92
-                                          i32.eq
-                                          br_if 0
-                                          local.get $t0
-                                          i32.const 46
-                                          i32.eq
-                                          br_if 1
-                                          local.get $t0
-                                          i32.const 43
-                                          i32.eq
-                                          br_if 2
-                                          local.get $t0
-                                          i32.const 42
-                                          i32.eq
-                                          br_if 3
-                                          local.get $t0
-                                          i32.const 63
-                                          i32.eq
-                                          br_if 4
-                                          local.get $t0
-                                          i32.const 40
-                                          i32.eq
-                                          br_if 5
-                                          local.get $t0
-                                          i32.const 41
-                                          i32.eq
-                                          br_if 6
-                                          local.get $t0
-                                          i32.const 124
-                                          i32.eq
-                                          br_if 7
-                                          local.get $t0
-                                          i32.const 91
-                                          i32.eq
-                                          br_if 8
-                                          local.get $t0
-                                          i32.const 93
-                                          i32.eq
-                                          br_if 9
-                                          local.get $t0
-                                          i32.const 123
-                                          i32.eq
-                                          br_if 10
-                                          local.get $t0
-                                          i32.const 125
-                                          i32.eq
-                                          br_if 11
-                                          local.get $t0
-                                          i32.const 94
-                                          i32.eq
-                                          br_if 12
-                                          local.get $t0
-                                          i32.const 36
-                                          i32.eq
-                                          br_if 13
-                                          local.get $t0
-                                          i32.const 35
-                                          i32.eq
-                                          br_if 14
-                                          local.get $t0
-                                          i32.const 38
-                                          i32.eq
-                                          br_if 15
-                                          local.get $t0
-                                          i32.const 45
-                                          i32.eq
-                                          br_if 16
-                                          local.get $t0
-                                          i32.const 126
-                                          i32.eq
-                                          i32.eqz
-                                          br_if 18
-                                          br 17
+                                            local.get $t0
+                                            i32.const 92
+                                            i32.eq
+                                            br_if 0
+                                            local.get $t0
+                                            i32.const 46
+                                            i32.eq
+                                            br_if 1
+                                            local.get $t0
+                                            i32.const 43
+                                            i32.eq
+                                            br_if 2
+                                            local.get $t0
+                                            i32.const 42
+                                            i32.eq
+                                            br_if 3
+                                            local.get $t0
+                                            i32.const 63
+                                            i32.eq
+                                            br_if 4
+                                            local.get $t0
+                                            i32.const 40
+                                            i32.eq
+                                            br_if 5
+                                            local.get $t0
+                                            i32.const 41
+                                            i32.eq
+                                            br_if 6
+                                            local.get $t0
+                                            i32.const 124
+                                            i32.eq
+                                            br_if 7
+                                            local.get $t0
+                                            i32.const 91
+                                            i32.eq
+                                            br_if 8
+                                            local.get $t0
+                                            i32.const 93
+                                            i32.eq
+                                            br_if 9
+                                            local.get $t0
+                                            i32.const 123
+                                            i32.eq
+                                            br_if 10
+                                            local.get $t0
+                                            i32.const 125
+                                            i32.eq
+                                            br_if 11
+                                            local.get $t0
+                                            i32.const 94
+                                            i32.eq
+                                            br_if 12
+                                            local.get $t0
+                                            i32.const 36
+                                            i32.eq
+                                            br_if 13
+                                            local.get $t0
+                                            i32.const 35
+                                            i32.eq
+                                            br_if 14
+                                            local.get $t0
+                                            i32.const 38
+                                            i32.eq
+                                            br_if 15
+                                            local.get $t0
+                                            i32.const 45
+                                            i32.eq
+                                            br_if 16
+                                            local.get $t0
+                                            i32.const 126
+                                            i32.eq
+                                            i32.eqz
+                                            br_if 18
+                                            br 17
+                                          end
+                                          i32.const 1
+                                          return
                                         end
                                         i32.const 1
                                         return
@@ -625,7 +629,7 @@
         i32.const 1
         return
       end
-      i32.const 1
+      i32.const 0
       return
     end
     i32.const 0

@@ -2971,7 +2971,7 @@
             local.get $alignment
             i32.const 8
             i32.add
-            local.set $alignment
+            local.set $provider1
     ;; 35 |     p := box(Slots { items: ["held"] })
             local.get $frame
             local.get $t1
@@ -2991,7 +2991,7 @@
             i32.add
             local.tee $provider0
     ;; 36 |     println(race!(held(p, p), quick()))
-            local.get $alignment
+            local.get $provider1
             i32.store $heap
             local.get $provider0
             i32.const 2
@@ -2999,9 +2999,9 @@
             local.get $provider0
             i32.const 0
             i32.store $heap offset=8
-            local.set $alignment
+            local.set $provider1
             local.get $provider0
-            local.get $alignment
+            local.get $provider1
             call $"impl[T] List[T].push[Suspend[string]]"
             local.get $provider0
             local.get $provider0.vtable
@@ -3263,7 +3263,6 @@
           local.get $t1
           i32.load $heap offset=16
           i32.load $heap offset=8
-          local.set $value.1
           local.get $t1
           i32.load $heap offset=16
           local.tee $provider1
@@ -3282,7 +3281,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=16
-          local.get $value.1
           local.get $t1
           i32.load $heap
           local.get $t1

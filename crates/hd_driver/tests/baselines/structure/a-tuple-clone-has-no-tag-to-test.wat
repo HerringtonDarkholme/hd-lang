@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $other.0.len i32) (local $other.0.buffer.capacity i32) (local $other.0.buffer.ptr i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $other.0.len i32) (local $other.0.buffer.capacity i32) (local $other.0.buffer.ptr i32) (local $t1 i32) (local $t2 i32)
     ;; 6 |     pair := ([3, 4], 5)
     global.get $stack
     global.get $stack_limit
@@ -127,10 +127,12 @@
       unreachable
     end
     local.tee $t1
-    local.get $t1
     i32.load $heap
     local.get $block
     i32.add
+    local.set $t2
+    local.get $t1
+    local.get $t2
     i32.store $heap
     ;; 9 |     println(pair._0[0])
     i32.const 0

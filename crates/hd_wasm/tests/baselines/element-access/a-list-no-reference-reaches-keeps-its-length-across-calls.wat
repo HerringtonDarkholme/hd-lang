@@ -477,7 +477,7 @@
     global.set $stack
     return_call $"println[i64]"
   )
-  (func $captured (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32)
+  (func $captured (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32)
     ;; 65 |     f := fn() -> i64:
     global.get $stack
     global.get $stack_limit
@@ -526,7 +526,7 @@
         i64.extend_i32_u
         i64.add
         local.set $value'2
-        local.get $capacity
+        local.get $out.buffer.capacity
         local.get $out.len
         i32.le_u
         if
@@ -552,7 +552,7 @@
           local.get $alignment
           i32.store $heap
           local.get $out
-          local.get $capacity
+          local.get $out.buffer.capacity
           i32.store $heap offset=4
           local.get $out
           local.get $out.len
@@ -564,7 +564,7 @@
           i32.load $heap
           local.get $out
           i32.load $heap offset=4
-          local.set $capacity
+          local.set $out.buffer.capacity
           local.set $alignment
           i32.const 1
           local.set $t0
@@ -588,7 +588,7 @@
     local.get $t0
     if
       local.get $alignment
-      local.get $capacity
+      local.get $out.buffer.capacity
       local.get $out.len
       call $rt:release_spilled
     end
@@ -741,7 +741,7 @@
     i32.add
     global.set $stack
   )
-  (func $copy_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
+  (func $copy_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
     ;; 27 |     n := xs.len()
     global.get $stack
     global.get $stack_limit
@@ -787,7 +787,7 @@
         i32.add
         i64.load $heap
         local.set $value'2
-        local.get $capacity
+        local.get $out.buffer.capacity
         local.get $out.len
         i32.le_u
         if
@@ -813,7 +813,7 @@
           local.get $alignment
           i32.store $heap
           local.get $out
-          local.get $capacity
+          local.get $out.buffer.capacity
           i32.store $heap offset=4
           local.get $out
           local.get $out.len
@@ -825,7 +825,7 @@
           i32.load $heap
           local.get $out
           i32.load $heap offset=4
-          local.set $capacity
+          local.set $out.buffer.capacity
           local.set $alignment
           i32.const 1
           local.set $t0
@@ -877,7 +877,7 @@
     local.get $t0
     if
       local.get $alignment
-      local.get $capacity
+      local.get $out.buffer.capacity
       local.get $out.len
       call $rt:release_spilled
     end
@@ -896,7 +896,7 @@
     i32.add
     global.set $stack
   )
-  (func $lent_between (param $n i32) (param $alignment i32) (param $t1 i32) (result i64) (local $t0 i32) (local $capacity i32) (local $out.len i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i64) (local $s i64) (local $front i32)
+  (func $lent_between (param $n i32) (param $alignment i32) (param $t1 i32) (result i64) (local $t0 i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i64) (local $s i64) (local $front i32)
     ;; 43 |     n := xs.len()
     global.get $stack
     global.get $stack_limit
@@ -986,7 +986,7 @@
         i32.add
         i64.load $heap
         local.set $value'2
-        local.get $capacity
+        local.get $out.buffer.capacity
         local.get $out.len
         i32.le_u
         if
@@ -1012,7 +1012,7 @@
           local.get $alignment
           i32.store $heap offset=40
           local.get $t0
-          local.get $capacity
+          local.get $out.buffer.capacity
           i32.store $heap offset=44
           local.get $t0
           local.get $out.len
@@ -1026,7 +1026,7 @@
           i32.load $heap offset=40
           local.get $t0
           i32.load $heap offset=44
-          local.set $capacity
+          local.set $out.buffer.capacity
           local.set $alignment
           i32.const 1
           local.set $t1
@@ -1049,24 +1049,24 @@
     ;; 47 |     let s = sum(&xs)
     local.get $t0
     i32.load $heap offset=8
-    local.set $t2
     local.get $t0
     i32.load $heap offset=16
+    local.set $t2
     local.set $value'1
     block
       loop
-        local.get $value'1
+        local.get $t2
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $value'1
         local.tee $front
         i32.const 8
         i32.add
-        local.set $t2
-        local.get $value'1
+        local.set $value'1
+        local.get $t2
         i32.const 1
         i32.sub
-        local.set $value'1
+        local.set $t2
         local.get $s
         local.get $front
         i64.load $heap
@@ -1172,7 +1172,7 @@
     local.get $t1
     if
       local.get $alignment
-      local.get $capacity
+      local.get $out.buffer.capacity
       local.get $out.len
       call $rt:release_spilled
     end
@@ -1187,7 +1187,7 @@
     i32.add
     global.set $stack
   )
-  (func $shrunk_between (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $n i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
+  (func $shrunk_between (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $n i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
     ;; 53 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -1240,7 +1240,7 @@
           i32.add
           i64.load $heap
           local.set $value'2
-          local.get $capacity
+          local.get $out.buffer.capacity
           local.get $out.len
           i32.le_u
           if
@@ -1266,7 +1266,7 @@
             local.get $alignment
             i32.store $heap
             local.get $out
-            local.get $capacity
+            local.get $out.buffer.capacity
             i32.store $heap offset=4
             local.get $out
             local.get $out.len
@@ -1278,7 +1278,7 @@
             i32.load $heap
             local.get $out
             i32.load $heap offset=4
-            local.set $capacity
+            local.set $out.buffer.capacity
             local.set $alignment
             i32.const 1
             local.set $t0
@@ -1330,7 +1330,7 @@
           i32.add
           i64.load $heap
           local.set $value'2
-          local.get $capacity
+          local.get $out.buffer.capacity
           local.get $out.len
           i32.le_u
           if
@@ -1356,7 +1356,7 @@
             local.get $alignment
             i32.store $heap
             local.get $out
-            local.get $capacity
+            local.get $out.buffer.capacity
             i32.store $heap offset=4
             local.get $out
             local.get $out.len
@@ -1368,7 +1368,7 @@
             i32.load $heap
             local.get $out
             i32.load $heap offset=4
-            local.set $capacity
+            local.set $out.buffer.capacity
             local.set $alignment
             i32.const 1
             local.set $t0
@@ -1479,7 +1479,7 @@
     local.get $t0
     if
       local.get $alignment
-      local.get $capacity
+      local.get $out.buffer.capacity
       local.get $out.len
       call $rt:release_spilled
     end

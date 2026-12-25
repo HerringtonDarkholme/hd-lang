@@ -17,7 +17,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $word (param $b i32) (param $i i32) (local $remaining i64) (local $text i32) (local $index i32) (local $t0 i32)
+  (func $word (param $b i32) (param $i i32) (local $remaining i64) (local $text i32) (local $index i32)
     ;; 9 |     b.push("w${u64(i) * 7919 % 50_021}")
     local.get $i
     i64.extend_i32_u
@@ -38,13 +38,9 @@
       if
         return
       end
-      local.get $b
       local.get $text
-      local.set $index
+      local.get $b
       i32.load $heap offset=4
-      local.set $t0
-      local.get $index
-      local.get $t0
       local.get $b
       i32.load $heap offset=8
       i32.sub
@@ -383,11 +379,9 @@
                 local.get $text.1
                 i32.eqz
                 br_if 1
+                local.get $text.1
                 local.get $t2
                 i32.load $heap offset=4
-                local.set $at
-                local.get $text.1
-                local.get $at
                 local.get $t2
                 i32.load $heap offset=8
                 i32.sub

@@ -83,6 +83,7 @@
         i32.add
         i64.load $heap
         local.set $t3
+        local.get $n
         i32.const 1
         local.get $t3
         local.get $t2
@@ -93,15 +94,6 @@
         i64.lt_s
         i32.sub
         i32.eqz
-        if
-          i32.const 1
-          local.set $pivot
-        else
-          i32.const 0
-          local.set $pivot
-        end
-        local.get $n
-        local.get $pivot
         i32.add
         local.set $n
     ;; 15 |     for i in 0..xs.len():

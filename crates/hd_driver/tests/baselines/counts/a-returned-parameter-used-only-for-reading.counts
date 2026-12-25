@@ -76,6 +76,4 @@ fn reads_heap_field_after(value: *Named, action: fn() -> void) -> usize:
 fn reads_element(value: List[string], index: usize) -> usize:
     ident(value[index]).len()
 > app/main/reads_element
->   retain string (stored)
->   release string (last use)
 >   release List[string] (last use)

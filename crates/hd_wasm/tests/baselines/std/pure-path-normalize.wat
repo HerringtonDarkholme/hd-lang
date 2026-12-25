@@ -37,7 +37,7 @@
     local.get $path.1
     return_call $std/path_posix_internal/normalize
   )
-  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32)
+  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -102,24 +102,24 @@
       call $append_clean
       local.get $t0
       i32.load $heap offset=48
-      local.set $t3
       local.get $t0
       i32.load $heap offset=52
-      local.set $t7
       local.get $t0
       i32.load $heap offset=56
+      local.set $t3
+      local.set $t7
       local.set $t8
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
-      local.get $t3
+      local.get $t8
       i32.store $heap offset=8
       local.get $t0
       local.get $t7
       i32.store $heap offset=12
       local.get $t0
-      local.get $t8
+      local.get $t3
       i32.store $heap offset=16
       local.get $t0
       i32.const 1
@@ -325,35 +325,34 @@
         i32.eqz
         if
           local.get $t2
-          local.tee $t12
           local.get $t1
           i32.const 222 ;; &"\\"
           i32.const 1
           call $"impl string.find"
-          local.get $t12
+          local.get $t2
           local.get $t1
           call $"impl string.len"
           call $"impl[T] T?.unwrap_or[usize]"
-          local.set $t2
-          local.get $t12
+          local.set $t9
+          local.get $t2
           local.get $t1
           i32.const 0
-          local.get $t2
+          local.get $t9
           call $"impl string.slice"
-          local.set $t2
-          local.tee $t9
-          local.get $t2
+          local.set $t9
+          local.tee $t3
+          local.get $t9
           i32.const 225 ;; &":"
           i32.const 1
           call $"impl string.contains"
-          local.get $t9
+          local.get $t3
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t9
+            local.get $t3
             call $rt:release_ref
           end
-          if
+          if (result i32)
             local.get $t1
             local.set $t9
             i32.const 2
@@ -361,29 +360,30 @@
             i32.add
             local.tee $t1
             call $rt:str
-            local.tee $t2
             local.tee $t3
+            local.tee $t4
             i32.const 23598
             i32.store16 $heap align=1
-            local.get $t3
+            local.get $t4
             i32.const 2
             i32.add
-            local.get $t12
+            local.get $t2
             local.get $t9
             call $rt:memory_copy/0/0
+            local.get $t3
           else
-            local.get $t12
+            local.get $t2
             i32.const 0
-            local.set $t12
             local.set $t2
           end
-          local.get $t12
+          local.get $t2
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t12
+            local.get $t2
             call $rt:release_known
           end
+          local.set $t2
           br 2
         end
         i32.const 4
@@ -409,37 +409,35 @@
           call $rt:bytes_mismatch
           i32.const 4
           i32.eq
-          local.set $t12
-        end
-        local.get $t12
-        if
-          local.get $t1
-          local.set $t9
-          i32.const 2
-          local.get $t9
-          i32.add
-          local.tee $t1
-          call $rt:str
-          local.tee $t12
-          local.tee $t3
-          i32.const 11868
-          i32.store16 $heap align=1
-          local.get $t3
-          i32.const 2
-          i32.add
-          local.get $t2
-          local.get $t9
-          call $rt:memory_copy/0/0
-          local.get $t2
-          global.get $heap_floor
-          i32.ge_u
           if
+            local.get $t1
+            local.set $t9
+            i32.const 2
+            local.get $t9
+            i32.add
+            local.tee $t1
+            call $rt:str
+            local.tee $t3
+            local.tee $t4
+            i32.const 11868
+            i32.store16 $heap align=1
+            local.get $t4
+            i32.const 2
+            i32.add
             local.get $t2
-            call $rt:release_known
+            local.get $t9
+            call $rt:memory_copy/0/0
+            local.get $t2
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $t2
+              call $rt:release_known
+            end
+            local.get $t3
+            local.set $t2
+            br 3
           end
-          local.get $t12
-          local.set $t2
-          br 2
         end
       end
     end
@@ -707,7 +705,7 @@
     i32.const 1
     local.get $t1
     i32.le_u
-    if
+    if (result i32)
       i32.const 0
       i32.const 1
       local.get $t1
@@ -727,8 +725,10 @@
       call $rt:bytes_mismatch
       i32.const 1
       i32.eq
-      local.set $t3
+    else
+      i32.const 0
     end
+    local.set $t3
     i32.const 4
     local.set $t4
     block
@@ -1112,7 +1112,7 @@
     local.get $path.1
     return_call $std/path_posix_internal/normalize
   )
-  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32)
+  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1177,24 +1177,24 @@
       call $append_clean
       local.get $t0
       i32.load $heap offset=48
-      local.set $t3
       local.get $t0
       i32.load $heap offset=52
-      local.set $t7
       local.get $t0
       i32.load $heap offset=56
+      local.set $t3
+      local.set $t7
       local.set $t8
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
-      local.get $t3
+      local.get $t8
       i32.store $heap offset=8
       local.get $t0
       local.get $t7
       i32.store $heap offset=12
       local.get $t0
-      local.get $t8
+      local.get $t3
       i32.store $heap offset=16
       local.get $t0
       i32.const 1
@@ -1400,35 +1400,34 @@
         i32.eqz
         if
           local.get $t2
-          local.tee $t12
           local.get $t1
           i32.const 222 ;; &"\\"
           i32.const 1
           call $"impl string.find"
-          local.get $t12
+          local.get $t2
           local.get $t1
           call $"impl string.len"
           call $"impl[T] T?.unwrap_or[usize]"
-          local.set $t2
-          local.get $t12
+          local.set $t9
+          local.get $t2
           local.get $t1
           i32.const 0
-          local.get $t2
+          local.get $t9
           call $"impl string.slice"
-          local.set $t2
-          local.tee $t9
-          local.get $t2
+          local.set $t9
+          local.tee $t3
+          local.get $t9
           i32.const 225 ;; &":"
           i32.const 1
           call $"impl string.contains"
-          local.get $t9
+          local.get $t3
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t9
+            local.get $t3
             call $rt:release_ref
           end
-          if
+          if (result i32)
             local.get $t1
             local.set $t9
             i32.const 2
@@ -1436,29 +1435,30 @@
             i32.add
             local.tee $t1
             call $rt:str
-            local.tee $t2
             local.tee $t3
+            local.tee $t4
             i32.const 23598
             i32.store16 $heap align=1
-            local.get $t3
+            local.get $t4
             i32.const 2
             i32.add
-            local.get $t12
+            local.get $t2
             local.get $t9
             call $rt:memory_copy/0/0
+            local.get $t3
           else
-            local.get $t12
+            local.get $t2
             i32.const 0
-            local.set $t12
             local.set $t2
           end
-          local.get $t12
+          local.get $t2
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t12
+            local.get $t2
             call $rt:release_known
           end
+          local.set $t2
           br 2
         end
         i32.const 4
@@ -1484,37 +1484,35 @@
           call $rt:bytes_mismatch
           i32.const 4
           i32.eq
-          local.set $t12
-        end
-        local.get $t12
-        if
-          local.get $t1
-          local.set $t9
-          i32.const 2
-          local.get $t9
-          i32.add
-          local.tee $t1
-          call $rt:str
-          local.tee $t12
-          local.tee $t3
-          i32.const 11868
-          i32.store16 $heap align=1
-          local.get $t3
-          i32.const 2
-          i32.add
-          local.get $t2
-          local.get $t9
-          call $rt:memory_copy/0/0
-          local.get $t2
-          global.get $heap_floor
-          i32.ge_u
           if
+            local.get $t1
+            local.set $t9
+            i32.const 2
+            local.get $t9
+            i32.add
+            local.tee $t1
+            call $rt:str
+            local.tee $t3
+            local.tee $t4
+            i32.const 11868
+            i32.store16 $heap align=1
+            local.get $t4
+            i32.const 2
+            i32.add
             local.get $t2
-            call $rt:release_known
+            local.get $t9
+            call $rt:memory_copy/0/0
+            local.get $t2
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $t2
+              call $rt:release_known
+            end
+            local.get $t3
+            local.set $t2
+            br 3
           end
-          local.get $t12
-          local.set $t2
-          br 2
         end
       end
     end
@@ -1782,7 +1780,7 @@
     i32.const 1
     local.get $t1
     i32.le_u
-    if
+    if (result i32)
       i32.const 0
       i32.const 1
       local.get $t1
@@ -1802,8 +1800,10 @@
       call $rt:bytes_mismatch
       i32.const 1
       i32.eq
-      local.set $t3
+    else
+      i32.const 0
     end
+    local.set $t3
     i32.const 4
     local.set $t4
     block

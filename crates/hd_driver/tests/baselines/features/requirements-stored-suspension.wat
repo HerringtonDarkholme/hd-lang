@@ -29,7 +29,7 @@
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 23 funcref))
-  (func $bound'1 (param $frame i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $pending i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $bound'1 (param $frame i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
     global.get $stack
     global.get $stack_limit
@@ -103,25 +103,22 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=4
-            local.set $s.0
             local.set $s.1
-            local.get $s.0
-            local.set $pending
+            local.set $t5
             i32.const 8
             i32.const 1
             call $rt:new/class-1
             local.tee $s.0
-            local.get $s.1
+            local.get $t5
             i32.store $heap
             local.get $s.0
-            local.get $pending
+            local.get $s.1
             i32.store $heap offset=4
             local.get $s.0
     ;; 45 |         tagged()
             i32.const 556 ;; &vtable[rt:dyn_slot]
             call $tagged'1
     ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
-            local.set $s.1
             local.get $s.0
             global.get $heap_floor
             i32.ge_u
@@ -129,11 +126,10 @@
               local.get $s.0
               call $rt:release_ref
             end
+            local.set $s.1
     ;; 46 |     pending!()
             local.get $t1
-    ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
             local.get $s.1
-    ;; 46 |     pending!()
             i32.store $heap offset=8
     ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
           end
@@ -211,7 +207,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $pending
+                local.set $t5
                 br 5
               end
               local.get $t4
@@ -239,7 +235,7 @@
             local.set $s.0
             if
               i32.const 1
-              local.set $pending
+              local.set $t5
               br 4
             end
             local.get $s.0
@@ -276,7 +272,7 @@
             i32.const 0
             local.set $s.1
             i32.const 1
-            local.set $t5
+            local.set $t6
             br 1
           end
     ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
@@ -309,7 +305,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t5
+        local.get $t6
         if (result i32)
           local.get $frame
           local.get $frame
@@ -379,7 +375,7 @@
     local.get $s.0
     i32.store $heap offset=16
     local.get $frame
-    local.get $pending
+    local.get $t5
     i32.store $heap offset=8
     i32.const 0
     local.get $frame
@@ -946,7 +942,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $later'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $pending i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $later'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 31 |     let mut pending = fetch(key)
     global.get $stack
     global.get $stack_limit
@@ -1021,10 +1017,10 @@
             i32.const 0
             i32.store $heap offset=4
             call $fetch'2
-            local.set $pending
+            local.set $key.1
     ;; 32 |     pending!().len()
             local.get $t1
-            local.get $pending
+            local.get $key.1
             i32.store $heap offset=8
     ;; 31 |     let mut pending = fetch(key)
           end
@@ -1103,7 +1099,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $pending
+                local.set $key.1
                 br 5
               end
               local.get $t4
@@ -1131,7 +1127,7 @@
             local.set $key.0
             if
               i32.const 1
-              local.set $pending
+              local.set $key.1
               br 4
             end
             local.get $key.0
@@ -1173,31 +1169,30 @@
           end
           local.get $t1
           i32.load $heap offset=8
-          local.tee $pending
+          local.tee $key.0
           if
-            local.get $pending
+            local.get $key.0
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $pending
+              local.get $key.0
               call $rt:release_known
             end
           end
           local.get $t1
           i32.const 0
           i32.store $heap offset=8
-          local.get $t5
-          local.tee $pending
           local.get $key.1
           local.set $key.0
+          local.get $t5
     ;; 31 |     let mut pending = fetch(key)
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $pending
+            local.get $t5
             call $rt:release_ref
           end
         end
@@ -1281,7 +1276,7 @@
     local.get $key.0
     i32.store $heap offset=16
     local.get $frame
-    local.get $pending
+    local.get $key.1
     i32.store $heap offset=8
     i32.const 0
     local.get $frame
@@ -1561,15 +1556,13 @@
           i32.load $heap offset=4
           i32.load $heap
           call_indirect $table0 (param i32) (result i32 i32)
-          local.set $t1
-          local.tee $provider0
-          local.get $t1
           local.set $provider0.vtable
     ;; 27 |     pause!()
+          local.tee $t1
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $provider0
+            local.get $t1
             call $rt:release_ref
           end
         end
@@ -2418,7 +2411,7 @@
     end
     i32.const 0
   )
-  (func $blocking (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $v.1 i32)
+  (func $blocking (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 35 |     match block_on(fetch(key)):
     call $rt:forbid_check
     i32.const 0
@@ -2481,8 +2474,8 @@
         local.get $t3
         br_if 0
         local.get $key.1
-        local.set $v.1
     ;; 35 |     match block_on(fetch(key)):
+        local.set $t4
         br 1
       end
     end
@@ -2495,7 +2488,7 @@
       local.get $key.1
       call $"release_value[std.task.BlockOn[string]]"
     end
-    local.get $v.1
+    local.get $t4
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64)
     ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):

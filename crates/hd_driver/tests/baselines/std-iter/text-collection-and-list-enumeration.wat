@@ -253,8 +253,8 @@
     call $"release_value[List[i32]]"
     ;; 10 |     match cursor.next():
     local.get $t3
-    ;; 9 |     let mut cursor = values.enumerate()
     i32.const 0
+    ;; 9 |     let mut cursor = values.enumerate()
     local.get $t0
     i32.const 40
     i32.add
@@ -514,8 +514,8 @@
     call $"release_value[List[i32]]"
     ;; 10 |     match cursor.next():
     local.get $t3
-    ;; 9 |     let mut cursor = values.enumerate()
     i32.const 0
+    ;; 9 |     let mut cursor = values.enumerate()
     local.get $t0
     i32.const 40
     i32.add

@@ -41,7 +41,7 @@
     ;; 12 |     total
     local.get $total
   )
-  (func $halve (param $xs i32) (local $i i32) (local $t0 i32) (local $t1 i32)
+  (func $halve (param $xs i32) (local $i i32) (local $t0 i32) (local $value i32)
     ;; 16 |     while i < xs.len():
     local.get $xs
     i32.load $heap offset=8
@@ -65,13 +65,13 @@
         i32.load $heap
         i32.const 1
         i32.shr_u
-        local.set $t1
+        local.set $value
         local.get $xs
         local.get $i
         i32.const 4
         i32.mul
         i32.add
-        local.get $t1
+        local.get $value
         i32.store $heap
     ;; 18 |         i += 1
         local.get $i

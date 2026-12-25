@@ -4,7 +4,7 @@
   (import "fixture" "release_value[Item]" (func $"release_value[Item]" (param i32 i64 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $bump (param $items i32) (param $index i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value.quantity i64) (local $t3 i32)
+  (func $bump (param $items i32) (param $index i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value.sku i32) (local $value.quantity i64) (local $t3 i32)
     ;; 17 |     previous := items[index]
     local.get $index
     local.get $items
@@ -69,6 +69,7 @@
     i32.add
     local.set $t0
     local.set $value.quantity
+    local.set $value.sku
     local.get $items
     i32.load $heap
     local.get $index
@@ -92,10 +93,8 @@
     i32.const 24
     i32.mul
     i32.add
-    local.set $items
-    local.set $index
-    local.get $items
-    local.get $index
+    local.tee $items
+    local.get $value.sku
     i32.store $heap offset=8
     local.get $items
     local.get $value.quantity

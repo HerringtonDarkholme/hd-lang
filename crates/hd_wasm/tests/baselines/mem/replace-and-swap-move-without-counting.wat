@@ -204,6 +204,9 @@
     i32.add
     call $rotate
     ;; 24 |     old := rebuild(&mut table, [3])
+    local.get $t0
+    i32.const 56
+    i32.add
     i32.const 12
     call $alloc
     local.tee $block'1
@@ -234,28 +237,15 @@
     call $"impl[T] List[T].push[i32]"
     local.get $t0
     i32.load $heap offset=136
-    local.set $block'1
     local.get $t0
     i32.load $heap offset=140
-    local.set $t1
     local.get $t0
     i32.load $heap offset=144
-    local.set $t2
-    local.get $t0
-    i32.const 56
-    i32.add
-    local.get $block'1
-    local.get $t1
-    local.get $t2
     call $rebuild
     local.tee $block'1
     ;; 25 |     if old.len() + table.rows.len() + table.spare.len() != 3:
-    local.set $t1
-    ;; 24 |     old := rebuild(&mut table, [3])
-    local.get $block'1
-    ;; 25 |     if old.len() + table.rows.len() + table.spare.len() != 3:
     call $rt:release_spilled
-    local.get $t1
+    local.get $block'1
     local.get $t0
     i32.load $heap offset=64
     i32.add

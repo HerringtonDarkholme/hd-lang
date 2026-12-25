@@ -55,22 +55,26 @@
         i32.const 8
         i32.add
         local.set $left
+        local.get $t0
+        i32.const 24
+        i32.add
+        local.set $t1
         block
           block
             local.get $left
             i32.load $heap offset=4
-            local.get $t0
-            i32.load $heap offset=28
+            local.get $t1
+            i32.load $heap offset=4
             i32.eq
             if (result i32)
               local.get $left
               i32.load $heap
               local.get $left
               i32.load $heap offset=4
-              local.get $t0
-              i32.load $heap offset=24
-              local.get $t0
-              i32.load $heap offset=28
+              local.get $t1
+              i32.load $heap
+              local.get $t1
+              i32.load $heap offset=4
               call $rt:bytes_mismatch
               local.get $left
               i32.load $heap offset=4

@@ -147,11 +147,11 @@
     i32.const 0
     call $add#1
     local.set $n
-    i32.const 32
     global.get $held_locks
     i32.const -1
     i32.add
     global.set $held_locks
+    i32.const 32
     i32.const 0
     i32.atomic.rmw.xchg
     i32.const 2

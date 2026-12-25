@@ -213,8 +213,10 @@
         i32.load $heap offset=4
         local.set $front
         local.get $t0
-        local.get $t0
         i32.load $heap offset=48
+        local.set $t3
+        local.get $t0
+        local.get $t3
         local.get $front
         i32.add
         i32.store $heap offset=48

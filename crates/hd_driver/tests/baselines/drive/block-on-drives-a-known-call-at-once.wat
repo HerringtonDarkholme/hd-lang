@@ -148,7 +148,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $direct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $value.1 i32)
+  (func $direct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 14 |     match block_on(fetch(key)):
     call $rt:forbid_check
     i32.const 0
@@ -164,8 +164,8 @@
         local.get $t0
         br_if 0
         local.get $key.0
-        local.set $value.1
     ;; 14 |     match block_on(fetch(key)):
+        local.set $t1
         br 1
       end
     end
@@ -178,9 +178,9 @@
       local.get $key.0
       call $"release_value[std.task.BlockOn[string]]"
     end
-    local.get $value.1
+    local.get $t1
   )
-  (func $deferred (param $key.0 i32) (param $key.1 i32) (param $log i32) (result i32) (local $t0 i32) (local $t1 i32) (local $value.1 i32)
+  (func $deferred (param $key.0 i32) (param $key.1 i32) (param $log i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 25 |     let pending: Suspend[string] = fetch(key)
     local.get $key.0
     local.get $key.1
@@ -283,8 +283,8 @@
         local.get $t1
         br_if 0
         local.get $key.1
-        local.set $value.1
     ;; 27 |     match block_on(pending):
+        local.set $t2
         br 1
       end
     end
@@ -298,9 +298,9 @@
       local.get $key.1
       call $"release_value[std.task.BlockOn[string]]"
     end
-    local.get $value.1
+    local.get $t2
   )
-  (func $stored (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $value.1 i32)
+  (func $stored (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 20 |     match block_on(pending):
     call $rt:forbid_check
     ;; 19 |     let pending: Suspend[string] = fetch(key)
@@ -318,8 +318,8 @@
         local.get $t0
         br_if 0
         local.get $key.0
-        local.set $value.1
     ;; 20 |     match block_on(pending):
+        local.set $t1
         br 1
       end
     end
@@ -333,6 +333,6 @@
       local.get $key.0
       call $"release_value[std.task.BlockOn[string]]"
     end
-    local.get $value.1
+    local.get $t1
   )
 )

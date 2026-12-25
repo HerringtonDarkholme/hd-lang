@@ -449,7 +449,7 @@
     i32.add
     call $"impl TextRoom.take_text"
     local.set $t1
-    local.set $t2
+    local.tee $t2
     local.get $t0
     i32.load $heap offset=8
     local.tee $t3
@@ -461,7 +461,6 @@
     else
       call $skipped_test
     end
-    local.get $t2
     local.get $t1
     local.get $provider0
     local.get $provider0.vtable
@@ -481,7 +480,7 @@
     i32.add
     call $"impl TextRoom.take_text"
     local.set $t1
-    local.set $t2
+    local.tee $t2
     local.get $t0
     i32.load $heap offset=32
     local.tee $t3
@@ -493,7 +492,6 @@
     else
       call $skipped_test
     end
-    local.get $t2
     local.get $t1
     local.get $provider0
     local.get $provider0.vtable

@@ -1,10 +1,11 @@
 ## The local rules of a function body, in their order, until they settle: at
 ## most three sweeps of the ten rule groups, independent of body width and
 ## nesting depth. The third is for what the literals of the second leave: a
-## set and a read that nothing needs, at most allocations. Zero and liveness cleanup run in each sweep, exposing their
-## results to the next one without waiting for a global fixpoint. The rewrites
-## are optional: any remaining pattern is valid input code. A group that has
-## already seen the current body is skipped.
+## set and a read that nothing needs, at most allocations. Zero and liveness
+## cleanup run in each sweep, exposing their results to the next one without
+## waiting for a global fixpoint. The rewrites are optional: any remaining
+## pattern is valid input code. A group that has already seen the current body
+## is skipped.
 
 use std.ops.Fn
 use pkg.emit.unit.Func
@@ -42,9 +43,9 @@ impl Settled:
 pub fn run(f: &mut Func, env: &Env) -> void:
     sweeps(f, env, fn(_f): false)
 
-## [`run`], with `between` run on the body once, in the second sweep after the
-## frame's rules: these show the literals that the first sweep brought to the
-## tests of a slot's header.
+## [`run`], with `between` run on the body in each sweep after the first, once
+## the frame's rules have run: these show the literals that the sweep before
+## brought to the tests of a slot's header.
 pub fn sweeps(f: &mut Func, env: &Env, between: impl Fn(&mut Func) -> bool) -> void:
     let mut settled = Settled { clean: List::filled(10, NONE) }
     for sweep in 0..3:
@@ -53,7 +54,7 @@ pub fn sweeps(f: &mut Func, env: &Env, between: impl Fn(&mut Func) -> bool) -> v
         let mut blocks: Solver? = .None
         let mut uses: Uses? = .None
         for k in 0..10:
-            if sweep == 1 && k == 1 && between(f):
+            if sweep > 0 && k == 1 && between(f):
                 settled.edits += 1
             if !settled.open(k):
                 continue

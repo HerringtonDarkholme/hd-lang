@@ -209,7 +209,7 @@
     i32.add
     global.set $stack
   )
-  (func $filtered (param $n i32) (result i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t1 i32) (local $value i32) (local $t4 i32) (local $t0 i32) (local $s i32)
+  (func $filtered (param $n i32) (result i32) (local $t2 i32) (local $alignment i32) (local $t3 i32) (local $t1 i32) (local $value i32) (local $t4 i32) (local $t0 i32) (local $s i32)
     ;; 9 |     xs := [for k in 0..n if k % 2 == 0 => k]
     global.get $stack
     global.get $stack_limit
@@ -392,7 +392,7 @@
     i32.add
     global.set $stack
   )
-  (func $left_early (param $n i32) (param $stop i32) (result i32) (local $alignment i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $xs i32) (local $s i32)
+  (func $left_early (param $n i32) (param $stop i32) (result i32) (local $xs.buffer.capacity i32) (local $alignment i32) (local $xs.len i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $xs i32) (local $s i32)
     ;; 31 |     let mut xs: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -823,7 +823,7 @@
     i32.add
     global.set $stack
   )
-  (func $popped (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $value'1 i32) (local $value'2 i32)
+  (func $popped (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $value i32) (local $s i32)
     ;; 24 |     let mut xs = [for k in 0..n => k]
     global.get $stack
     global.get $stack_limit
@@ -988,7 +988,7 @@
       i32.mul
       i32.add
       i32.load $heap
-      local.set $value'1
+      local.set $value
       local.get $t2
       i32.const 1
       i32.sub
@@ -1001,8 +1001,8 @@
         local.get $t4
         i32.eqz
         br_if 0
-        local.get $value'1
-        local.set $value'2
+        local.get $value
+        local.set $s
         br 1
       end
     end
@@ -1020,20 +1020,20 @@
           i32.ge_u
           br_if 1
           local.get $t4
-          local.tee $value'1
+          local.tee $value
           i32.const 1
           i32.add
           local.set $t4
     ;; 27 |         s += xs[j]
-          local.get $value'2
+          local.get $s
           local.get $alignment
-          local.get $value'1
+          local.get $value
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
           i32.add
-          local.set $value'2
+          local.set $s
     ;; 26 |     for j in 0..n:
           br 0
         end
@@ -1046,12 +1046,12 @@
           i32.ge_u
           br_if 1
           local.get $t4
-          local.tee $value'1
+          local.tee $value
           i32.const 1
           i32.add
           local.set $t4
     ;; 27 |         s += xs[j]
-          local.get $value'1
+          local.get $value
           local.get $t2
           i32.ge_u
           if
@@ -1063,15 +1063,15 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $value'2
+          local.get $s
           local.get $alignment
-          local.get $value'1
+          local.get $value
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
           i32.add
-          local.set $value'2
+          local.set $s
     ;; 26 |     for j in 0..n:
           br 0
         end
@@ -1082,7 +1082,7 @@
     local.get $t2
     call $rt:release_spilled
     ;; 28 |     s
-    local.get $value'2
+    local.get $s
     ;; 24 |     let mut xs = [for k in 0..n => k]
     local.get $t0
     i32.const 16 ;; &"heap-exhausted"

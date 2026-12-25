@@ -21,25 +21,29 @@
     block
       block
         block
+          block
     ;; 23 |     match a.cmp(&b):
-          local.get $a
-          i32.const 1
-          i32.and
-          br_if 0
-          local.get $a
-          i32.const 2
-          i32.and
-          i32.eqz
-          br_if 2
-          br 1
-        end
+            local.get $a
+            i32.const 1
+            i32.and
+            br_if 0
+            local.get $a
+            i32.const 2
+            i32.and
+            i32.eqz
+            br_if 2
+            br 1
+          end
     ;; (no span)
-        i32.const 1
+          i32.const 1
+          return
+        end
+    ;; 26 |         .Greater => false
+        local.get $equal
+    ;; (no span)
         return
       end
-    ;; 26 |         .Greater => false
-      local.get $equal
-    ;; (no span)
+      i32.const 0
       return
     end
     i32.const 0
@@ -195,25 +199,29 @@
     block
       block
         block
+          block
     ;; 23 |     match a.cmp(&b):
-          local.get $a
-          i32.const 1
-          i32.and
-          br_if 0
-          local.get $a
-          i32.const 2
-          i32.and
-          i32.eqz
-          br_if 2
-          br 1
-        end
+            local.get $a
+            i32.const 1
+            i32.and
+            br_if 0
+            local.get $a
+            i32.const 2
+            i32.and
+            i32.eqz
+            br_if 2
+            br 1
+          end
     ;; (no span)
-        i32.const 1
+          i32.const 1
+          return
+        end
+    ;; 26 |         .Greater => false
+        local.get $equal
+    ;; (no span)
         return
       end
-    ;; 26 |         .Greater => false
-      local.get $equal
-    ;; (no span)
+      i32.const 0
       return
     end
     i32.const 0

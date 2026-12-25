@@ -38,7 +38,6 @@
       local.get $s.3
       call $retain
     end
-    ;; 21 |     match s:
     local.get $s.3
     local.get $s.4
   )
@@ -72,8 +71,5 @@
     local.get $s.1
     local.get $s.4
     i32.add
-    ;; 15 |     match s:
-    local.set $s.2
-    local.get $s.2
   )
 )

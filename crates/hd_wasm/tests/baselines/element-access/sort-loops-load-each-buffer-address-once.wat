@@ -200,13 +200,7 @@
         i32.lt_u
         i32.sub
         i32.eqz
-        if
-          i32.const 1
-          local.set $t9
-        else
-          i32.const 0
-          local.set $t9
-        end
+        local.set $t9
         local.get $t7
         local.get $t8
         local.get $t9

@@ -118,7 +118,7 @@
     local.get $t2
     local.get $t1
   )
-  (func $direct (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
+  (func $direct (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 24 |     tag(clean(raw), 2)
     i32.const 1
     local.get $raw.1
@@ -164,7 +164,7 @@
     ;; 27 |     raw |> _.len()
     local.get $raw.1
   )
-  (func $chain (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
+  (func $chain (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 21 |     raw |> clean |> tag(_, 2)
     i32.const 1
     local.get $raw.1
