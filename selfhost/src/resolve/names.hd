@@ -68,6 +68,7 @@ pub struct Known:
     pub ord: u32
     pub hash: u32
     pub display: u32
+    pub string_builder: u32
     pub debug: u32
     pub iterator: u32
     pub iterable: u32
@@ -107,6 +108,7 @@ impl Known:
         simd := module_in(paths, "std.simd")
         cmp := module_in(paths, "std.cmp")
         format := module_in(paths, "std.format")
+        text := module_in(paths, "std.text")
         iter := module_in(paths, "std.iter")
         remote := module_in(paths, "std.remote")
         sync := module_in(paths, "std.sync")
@@ -167,6 +169,7 @@ impl Known:
             ord: paths.intern(cmp, ITEM, "Ord"),
             hash: paths.intern(core, ITEM, "Hash"),
             display: paths.intern(format, ITEM, "Display"),
+            string_builder: paths.intern(text, ITEM, "StringBuilder"),
             debug: paths.intern(format, ITEM, "Debug"),
             iterator: paths.intern(iter, ITEM, "Iterator"),
             iterable: paths.intern(iter, ITEM, "Iterable"),
