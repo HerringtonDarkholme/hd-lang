@@ -28,7 +28,7 @@
 
 use std::path::{Path, PathBuf};
 
-use hd_driver::selfhost::Ported;
+use hd_driver::selfhost::{Front, Ported};
 
 use crate::disk;
 use crate::report::Reporter;
@@ -97,6 +97,9 @@ pub(crate) enum Program {
     Opt,
     /// The emit stage, an instance per link.
     Emit,
+    /// The formatter, an instance per command ([`crate::formatter`]). No
+    /// stage of a build, so `HD_SELFHOST` does not name it.
+    Format,
 }
 
 impl Program {
@@ -120,8 +123,18 @@ impl Program {
             Program::Check => "check",
             Program::Opt => "opt",
             Program::Emit => "emit",
+            Program::Format => "fmt",
         }
     }
+}
+
+/// Starts the formatter, whose module is in the binary (`hd_stages`).
+///
+/// cost: one hash of the module, and its image, made once per module.
+pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
+    crate::cache_cap()?;
+    let (_, path) = module_image(Program::Format, hd_stages::FMT?)?;
+    crate::engine::stage_runner(&[(Program::Format, &path)], &images_dir())?.format()
 }
 
 /// Where the `selfhost` package is.

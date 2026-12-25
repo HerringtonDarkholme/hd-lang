@@ -170,6 +170,10 @@ impl StageRunner for NodeStages {
         running.run(settings, none, &mut |_| Vec::new())?;
         Ok(running)
     }
+
+    fn format(&self) -> Result<Box<dyn Front>, String> {
+        self.jobs(Program::Format)
+    }
 }
 
 /// An instance that takes jobs: between them it waits for the answer to
