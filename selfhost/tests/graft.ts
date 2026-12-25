@@ -1,9 +1,9 @@
 // Compiled programs that run on the runtime functions hd wrote: each one's
-// `rt:` functions, but those made for a type, are replaced (`link.mjs`).
+// `rt:` functions, but those made for a type, are replaced (`link.ts`).
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Linking, parse, write } from "./link.mjs";
+import { Linking, parse, write } from "./link.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PAGE = 65536;

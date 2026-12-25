@@ -1219,6 +1219,7 @@ dependencies = [
  "hd_lsp",
  "hd_project",
  "hd_run",
+ "hd_stages",
  "hd_syntax",
  "wasmprinter 0.261.0",
 ]

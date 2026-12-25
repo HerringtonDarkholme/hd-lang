@@ -1,5 +1,5 @@
 ## A module of runtime functions alone, for an engine to validate and run
-## (`selfhost/rt.test.mjs`): the functions asked for and every one they call.
+## (`selfhost/rt.test.ts`): the functions asked for and every one they call.
 ## std's functions, a program's instances and its shims are imports, which
 ## the test provides. The compiler's own link does not come through here.
 use std.console.{Console, eprintln, print}

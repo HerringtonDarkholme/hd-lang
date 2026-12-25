@@ -122,7 +122,8 @@ pub fn function(mut f: impl FnMut(&mut Draft, u32, u32) -> void) -> Body:
 ## The decisions for a program of one instance a body, each its own source.
 pub fn decided(bodies: &List[Body], facts: Facts) -> Decisions:
     rows := [for k in 0..bodies.len() => Instance { body: u32(k), sub: 0, source: u32(k) }]
-    decide(bodies, &rows, box(facts))
+    let boxed: List[*Body] = [for b in bodies => box(b.clone())]
+    decide(&boxed, &rows, box(facts))
 
 ## `f`'s instructions inside `depth` loops, each left when `c` holds.
 pub fn nest(d: &mut Draft, c: u32, depth: usize, mut f: impl FnMut(&mut Draft) -> void) -> void:

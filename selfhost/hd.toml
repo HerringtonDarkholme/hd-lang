@@ -20,6 +20,11 @@ module = "bin.resolve"
 name = "syntax-stage"
 module = "bin.syntax_stage"
 
+# The same for the playground, whose limits are a browser's.
+[[executable]]
+name = "page-syntax-stage"
+module = "bin.page_syntax_stage"
+
 # The emit stage `hd` runs before its Rust emitter when `HD_SELFHOST=emit`
 # names it (#3384), through the same trait.
 [[executable]]
@@ -67,7 +72,7 @@ module = "bin.passes"
 name = "opt-stage"
 module = "bin.opt_stage"
 
-# Writes modules of the runtime's functions, which `tests/rt.test.mjs` runs.
+# Writes modules of the runtime's functions, which `tests/rt.test.ts` runs.
 [[executable]]
 name = "rt"
 module = "bin.rt"

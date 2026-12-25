@@ -1,8 +1,19 @@
 ## A parsed file as the compiler takes it from a stage: the token and tree
 ## columns, each lent for one call (`crates/hd_syntax/DESIGN.md` §4.7).
 use pkg.host.Compiler
-use pkg.syntax.lexer.Diagnostic
-use pkg.syntax.parser.Parse
+use pkg.syntax.lexer.{Diagnostic, lex}
+use pkg.syntax.parser.{Parse, parse_within}
+
+## A syntax stage's whole run: the compiler's source in, its columns out.
+## An expression chains at most `chain_limit` links.
+##
+## Cost: the parse, O(the file's bytes), and [`give`]'s.
+pub fn run(compiler: *mut dyn Compiler, chain_limit: u32) -> void:
+    let mut source = List::filled(compiler.source_len(), u8(0))
+    compiler.source(&mut source)
+    lexed := lex(source)
+    diagnostics := encode(&lexed.diagnostics)
+    give(compiler, &parse_within(lexed, chain_limit), &diagnostics)
 
 ## Gives `parsed`, whose lexer reported `diagnostics` (what [`encode`]
 ## gives). Cost: one call per column, and the encoding of the
