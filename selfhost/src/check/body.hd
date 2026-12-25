@@ -118,7 +118,6 @@ use pkg.check.crossing.{
     crossing_modes,
     crossing_subs,
     crossings_of,
-    declarable,
     finish_crossings,
     misused,
     mark_once,
@@ -258,7 +257,8 @@ use pkg.check.init.{
     INIT,
     TopLevel,
     assign_global,
-    before_init,
+    First,
+    ahead,
     check_init,
     global_read,
     init_statements,
@@ -913,16 +913,17 @@ pub fn checked_module(
     # The top-level statements come before each body that reads what they
     # bind (`module.init`).
     stmts := init_statements(src)
-    early := before_init(&*m, &first)
+    early := ahead(&*m, &first, &stmts)
     let mut open = Bodies::new(src, &first)
     for group in &first:
         for (def, _) in group:
-            if early.contains(&def):
+            if early.free(def):
                 drive(m, def, &mut open, &mut out)
     let mut starts: List[usize] = []
     let mut uses = Uses {}
     let mut taken = Taken {}
-    let (init_def, found) = check_init(m, &stmts, &mut uses, &mut taken)
+    let mut waits = First { ahead: &early, open: &mut open, out: &mut out }
+    let (init_def, found) = check_init(m, &stmts, &mut waits, &mut uses, &mut taken)
     let (checked, init_refusal) = outcome(m, init_def, found, &mut taken)
     init_body := match checked:
         .Ok((body, first)) =>
@@ -931,7 +932,7 @@ pub fn checked_module(
         .Err(why) => .Err(why)
     for group in &first:
         for (def, _) in group:
-            if !early.contains(&def):
+            if !early.free(def):
                 drive(m, def, &mut open, &mut out)
     # Those that write no row come before the bodies that name them, for the
     # type of a function's value holds its row.
@@ -1934,7 +1935,6 @@ pub fn fn_body(
     public := omitted && m.reads.unstated.contains(&def)
     if omitted && !public && !m.open_results.contains(&def):
         return .Err("omitted result")
-    declarable(m.u, sig)?
     if !one_solution(&m.u.names.pool, sig):
         return .Err("row patterns with two solutions")
     move_to(m, node)
@@ -1986,7 +1986,9 @@ pub fn fn_body(
                         .Some(t) => _ := changeable.insert(ck.sym(t))
                         .None => return .Err("mutable parameter")
         .None => pass
-    crossing := crossings_of(sig)
+    crossing := crossings_of(m.u, sig)
+    if crossing.len() < sig.crossing.len():
+        meet_declared(&mut ck)
     for k in 0..sig.params.len():
         let (name, declared) = sig.params[k]
         # `trait.binding.interchangeable`
@@ -6054,7 +6056,7 @@ impl Ck:
             types: formals,
             open,
             name: self.names.text(item.name),
-            crossing: crossings_of(sig),
+            crossing: crossings_of(self.m.u, sig),
             soft,
         }
         around := enter_step(self, c.def, n)

@@ -10,7 +10,7 @@
 ##
 ## Cost: one solve a goal, which the solver remembers by its canonical form.
 use pkg.check.body.{Ck, Declined}
-use pkg.check.report.{Failed, Owing, REFUSED, settled_type}
+use pkg.check.report.{Failed, Owing, REFUSED, REPORTED, meet_declared, settled_type}
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Proved}
 use pkg.check.normal.rigid
 use pkg.resolve.item.FnSig
@@ -158,10 +158,18 @@ pub fn choose(ck: &mut Ck, goal: TraitRef) -> Result[(u32, u32), Declined]:
             learned = p.learned.clone()
             choice = p.choice
         .Waits(some) => learned = some
+        # A bound in error may be the one that proves it.
+        _ if ck.m.bounds.breaks() && in_param(ck, goal) =>
+            meet_declared(ck)
+            return .Err(REPORTED)
         _ => return .Err("goal with no one proof")
     if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
         return .Err("goal with no one proof")
     .Ok(choice)
+
+fn in_param(ck: &Ck, goal: TraitRef) -> bool:
+    pool := &ck.names.pool
+    pool.has_param(goal.self_ty) || pool.has_param(goal.args)
 
 ## What the solver says of `goal`, whose types are solved as far as they
 ## are known. Nothing is learned.

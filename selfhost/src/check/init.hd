@@ -15,7 +15,8 @@
 ## of the module's bodies.
 use std.cmp.{max, min}
 use std.collections.Set
-use pkg.check.noted.{bindings_noted, forget_bindings, name_used}
+use std.mem.replace
+use pkg.check.noted.{Notes, begin_again, bindings_noted, forget_bindings, name_used}
 use pkg.check.args.spread
 use pkg.check.body.{Checked, Ck, Declined, Module, NODE_FUEL, PAST_FUEL, SCRIPT, move_to, Taken}
 use pkg.check.binding.let_pattern
@@ -24,7 +25,10 @@ use pkg.check.misuse.takes
 use pkg.check.naming.{check_bindable, is_unseen, report_short, report_unseen}
 use pkg.check.needs.{ANY, DECLARED, Frame, taken_uses}
 use pkg.check.report.{error_value, meet_declared, report}
+use pkg.check.results.{Bodies, drive}
 use pkg.check.rows.solve.Uses
+use pkg.resolve.diag.Diag
+use pkg.types.pool.OpenBody
 use pkg.check.unknown.{Role, unknown_name}
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
@@ -209,19 +213,27 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
     store_global(ck, def, ty, v, s, true)
     .Ok(VOID)
 
+## The functions without a result type that the statements may wait for, those
+## not checked yet, and where the checked ones go.
+pub struct First['a]:
+    pub ahead: &'a Ahead
+    pub open: &'a mut Bodies
+    pub out: &'a mut List[Checked]
+
 ## Checks the statements `stmts` of the module as its `Init` body, and
 ## records the type of each binding they make. With the body come its
 ## statements' first instructions.
 pub fn check_init(
     m: *Module,
     stmts: &List[usize],
+    first: &mut First,
     uses: &mut Uses,
     taken: &mut Taken,
 ) -> (u32, Result[(Body, List[usize]), Declined]):
     names := m.u.names
     item := names.child(names.item(m.path, "init"), HIDDEN, "init")
     names.pool.begin_body()
-    out := init_steps(m, item, stmts, uses, taken)
+    out := init_steps(m, item, stmts, first, uses, taken)
     names.pool.end_body()
     (item, out)
 
@@ -229,6 +241,7 @@ fn init_steps(
     m: *Module,
     item: u32,
     stmts: &List[usize],
+    waits: &mut First,
     uses: &mut Uses,
     taken: &mut Taken,
 ) -> Result[(Body, List[usize]), Declined]:
@@ -265,6 +278,14 @@ fn init_steps(
     let .Some(top) = ck.top else:
         return .Err("no top level")
     for i in 0..stmts.len():
+        due := waits.ahead.of(m.src, stmts[i], i)
+        if !due.is_empty():
+            held := set_aside(m)
+            for def in due:
+                drive(m, def, waits.open, waits.out)
+            take_back(m, held)
+            move_to(m, 0)
+            ck.assumes = false
         top.stmt = i
         top.at = stmts[i]
         first.push(ck.b.body.len())
@@ -786,42 +807,112 @@ fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
         .Ok(bits) => .Ok(bits)
         .Err(_) => .Err("constant that fails")
 
-## The functions of `first`, those without a result type in the order of
-## their calls, that the statements may call before the module's bindings
-## have types: none that names a binding, itself or through another. Cost:
-## one pass over their tokens.
-pub fn before_init(m: &Module, first: &List[List[(u32, usize)]]) -> Set[u32]:
-    # How many functions of each name are not known to be free.
-    let mut names: Map[string, usize] = {}
-    for group in first:
-        for (_, node) in group:
-            for t in m.src.name(node):
-                *names.get_or_insert(m.src.text(t), 0) += 1
-    let mut out: Set[u32] = Set::new()
-    for group in first:
-        # The members of a cycle are free together.
-        for (_, node) in group:
-            for t in m.src.name(node):
-                *names.get_or_insert(m.src.text(t), 0) -= 1
-        free := group.iter().all(fn(x): names_only(m, x._1, &names))
-        for (def, node) in group:
-            if free:
-                _ := out.insert(def)
+## The functions without a result type that top-level statements may read the
+## results of.
+pub struct Ahead:
+    ## For each, how many statements come before it: the bindings that it
+    ## names, itself or through another, are of those. `NEVER_AHEAD` for one
+    ## that is checked after the initialization.
+    needs: Map[u32, usize] = {}
+    # Those of each name.
+    named: Map[string, List[u32]] = {}
+
+let NEVER_AHEAD: usize = 0xFFFF_FFFF
+
+impl Ahead:
+    ## The functions that the module's initialization waits for before its
+    ## first statement: those that name no binding.
+    pub fn free(&self, def: u32) -> bool:
+        self.needs.get(&def).copied() == .Some(0)
+
+    # Those that the statement `s`, after `i` others, names and that name only
+    # bindings before it.
+    fn of(&self, src: &Src, s: usize, i: usize) -> List[u32]:
+        let mut out: List[u32] = []
+        if self.named.is_empty():
+            return out
+        for t in src.tokens(s):
+            if !src.is_ident(t):
                 continue
+            for defs in self.named.get(&src.text(t)):
+                out.extend([for d in defs if self.needs[d] <= i => *d])
+        out
+
+## [`Ahead`] of the functions `first`, those without a result type in the
+## order of their calls, and the statements `stmts`. Cost: one pass over their
+## tokens.
+pub fn ahead(m: &Module, first: &List[List[(u32, usize)]], stmts: &List[usize]) -> Ahead:
+    let mut out = Ahead {}
+    if first.is_empty():
+        return out
+    let mut number: Map[usize, usize] = {}
+    for i in 0..stmts.len():
+        number[stmts[i]] = i + 1
+    # How many functions of each name have no known need, and the most that
+    # the others have.
+    let mut names: Map[string, (usize, usize)] = {}
+    for group in first:
+        for (def, node) in group:
             for t in m.src.name(node):
-                *names.get_or_insert(m.src.text(t), 0) += 1
+                names.get_or_insert(m.src.text(t), (0, 0))._0 += 1
+                out.named.get_or_insert(m.src.text(t), []).push(def)
+    for group in first:
+        # The members of a cycle need the same.
+        for (_, node) in group:
+            for t in m.src.name(node):
+                names.get_or_insert(m.src.text(t), (0, 0))._0 -= 1
+        let need: usize = 0
+        for (_, node) in group:
+            for t in m.src.tokens(node):
+                if !m.src.is_ident(t):
+                    continue
+                text := m.src.text(t)
+                for at in m.tops.get(&text):
+                    need = max(need, number.get(at).copied().unwrap_or(NEVER_AHEAD))
+                for (unknown, most) in names.get(&text).copied():
+                    need = max(need, if unknown != 0: NEVER_AHEAD else: most)
+        for (def, node) in group:
+            out.needs[def] = need
+            for t in m.src.name(node):
+                of := names.get_or_insert(m.src.text(t), (0, 0))
+                of._1 = max(of._1, need)
     out
 
-# Whether the function at `node` names no binding of the module and none of
-# the functions that `names` counts.
-fn names_only(m: &Module, node: usize, names: &Map[string, usize]) -> bool:
-    for t in m.src.tokens(node):
-        if !m.src.is_ident(t):
-            continue
-        text := m.src.text(t)
-        if m.tops.contains_key(&text) || names.get(&text).copied().unwrap_or(0) != 0:
-            return false
-    true
+# What the module holds of a body whose check stops for that of another.
+struct Aside:
+    body: OpenBody
+    reports: List[Diag]
+    met: u32?
+    notes: Notes
+    open: List[usize]
+    fresh: List[usize]
+    named: bool
+    excused: bool
+    regional: bool
+
+fn set_aside(m: *Module) -> Aside:
+    Aside {
+        body: m.u.names.pool.suspend_body(),
+        reports: replace(&mut m.reports.rows, []),
+        met: replace(&mut *m.met, .None),
+        notes: begin_again(m),
+        open: replace(&mut m.pending.open, []),
+        fresh: replace(&mut m.pending.fresh, []),
+        named: replace(&mut m.pending.named, false),
+        excused: replace(&mut m.bounds.excused, false),
+        regional: replace(&mut m.bounds.regional, false),
+    }
+
+fn take_back(m: *Module, held: Aside) -> void:
+    m.u.names.pool.resume_body(held.body)
+    m.reports.rows = held.reports
+    *m.met = held.met
+    *m.notes = held.notes
+    m.pending.open = held.open
+    m.pending.fresh = held.fresh
+    m.pending.named = held.named
+    m.bounds.excused = held.excused
+    m.bounds.regional = held.regional
 
 tests:
     use std.testing.assert_equal
@@ -981,3 +1072,19 @@ tests:
             ),
         ]:
             assert_equal(placed_errors(library(), "", source), says, reason=source)
+
+    it("checks a function whose result a statement reads after the bindings it names"):
+        # fn.decl.result-inferred
+        for (source, says) in [
+            (
+                "base := +40\ntotal := add(2)\n\nfn add(n: i32):\n    base + n\n\nfn f() -> i32: total\n",
+                "",
+            ),
+            (
+                "a := one()\nb := twice()\n\nfn one(): +1\n\nfn twice(): once() + once()\n\nfn once(): a\n\nfn f() -> i32: b\n",
+                "",
+            ),
+            ("a := +1\nb := at() + true\n\nfn at(): a\n", "2 type-mismatch"),
+            ("a := +1\nb := at()\n\nfn at(): a + true\n", "4 type-mismatch"),
+        ]:
+            assert_equal(told([], source), says, reason=source)
