@@ -22,6 +22,7 @@
 use std.mem.replace
 use std.collections.Set
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_TRAIT_VALUE, bounds}
+use pkg.check.caller.{caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.Carried
 use pkg.check.conform.nonconforming
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
@@ -913,14 +914,7 @@ pub fn fn_body(
     omitted := src.type_child(node).is_none()
     if omitted && !m.open_results.contains(&def):
         return .Err("omitted result")
-    if (
-        attrs.call.configured
-        || attrs.call.step
-        || attrs.reads_site
-        || attrs.reads_args
-        || attrs.auto_closing
-        || attrs.literal_fn != 0
-    ):
+    if attrs.call.step || attrs.literal_fn != 0:
         return .Err("function attribute")
     if !sig.crossing.is_empty():
         return .Err("crossing parameter")
@@ -989,6 +983,8 @@ pub fn fn_body(
         ck.scopes[0][name] = l
         if changeable.contains(&name):
             _ := ck.writable.insert(l)
+    if takes_site(attrs):
+        site_param(&mut ck, word(node))
     if omitted:
         ck.ret = ck.open_join()
     let (tail, _) = ck.block_value(body, .Some(ck.ret))?
@@ -3164,17 +3160,21 @@ impl Ck:
         let .Some(item) = self.m.u.item(c.def) else:
             return .Err("callee")
         let must_use = false
+        let tracked = false
         let (sig, call) = match &item.data:
             .Fn(sig, attrs) =>
-                if attrs.auto_closing || attrs.track_caller || attrs.reads_site || attrs.reads_args:
-                    return .Err("call of an attributed function")
+                if attrs.auto_closing:
+                    return .Err("call of an auto-closing function")
+                tracked = takes_site(&attrs)
                 must_use = attrs.must_use.is_some()
                 (sig, attrs.call.clone())
             .Method(_, sig, _, call) => (sig, call.clone())
             _ => return .Err("call of another item")
         # A handle's calls relate its member's type to what they write
         # (`annot.handle.*`).
-        if self.names.module_of(c.def) == "std.meta":
+        accessor := call.intrinsic.map(fn(k): self.names.text(k))
+            .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
+        if self.names.module_of(c.def) == "std.meta" && accessor.is_none():
             return .Err("call of a structure's handle")
         if args.is_empty() && c.def == self.names.item("std.task", "race"):
             return .Err("race of no tasks")
@@ -3184,8 +3184,8 @@ impl Ck:
             && self.names.text(item.name) == "handle_call"
         ):
             return .Err("call that serves a remote root")
-        if call.step || call.configured || call.builtin.is_some():
-            return .Err("call of an attributed function")
+        if call.step:
+            return .Err("call of a step function")
         boxes := match call.intrinsic:
             .Some(k) =>
                 key := self.names.text(k)
@@ -3193,7 +3193,7 @@ impl Ck:
                     if !c.written.is_empty():
                         return .Err("type arguments of a join")
                     return join_tasks(self, args, n)
-                if key != "box" && !self.plain_intrinsic(c.def, key):
+                if key != "box" && accessor.is_none() && !self.plain_intrinsic(c.def, key):
                     return .Err("call of an intrinsic")
                 key == "box"
             .None => false
@@ -3284,10 +3284,18 @@ impl Ck:
             bang_context(self)?
         else if sig.suspends:
             ret = cold(self, ret)
+        match &accessor:
+            .Some(key) => return caller_access(self, key.clone(), ret, n)
+            .None => pass
+        # The record of the call site follows the written arguments
+        # (`fn.caller.site-argument`).
+        written := refs.len()
+        if tracked:
+            refs.push(site_arg(self, n)?)
         v := self.b.call(&callee, &refs, &none, ret, self.syn(n))
         if bang:
             self.b.body.tags[usize(v)] = AWAIT
-        for k in 0..refs.len():
+        for k in 0..written:
             match self.names.pool.get(sig.params[k]._1):
                 .Ref(_, excl, false) =>
                     receiver := sig.receiver && k == 0
