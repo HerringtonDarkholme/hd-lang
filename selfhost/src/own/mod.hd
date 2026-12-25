@@ -17,6 +17,8 @@ pub use self.{
     lent_moves,
     local_refs,
     match_reads,
+    moves,
+    moves_cases,
     origins,
     parts,
     place_moves,
@@ -31,6 +33,7 @@ pub use self.{
     share_counters,
     storage,
     temporaries,
+    test_cx,
     uses,
     values,
 }
