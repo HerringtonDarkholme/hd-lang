@@ -168,9 +168,17 @@ fn dispatcher(cx: &mut Cx, def: u32, args: u32, suspends: bool) -> Outcome[void]
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.mono.collect_cases.{calls_of, growing, identity, program, trait_calls}
+    use pkg.mono.collect_cases.{
+        calls_of,
+        code_values,
+        default_value,
+        growing,
+        identity,
+        program,
+        trait_calls,
+    }
     use pkg.mono.table_env.Sig
-    use pkg.types.pool.{I32, STRING}
+    use pkg.types.pool.{EMPTY_ROW, FIXED, I32, NO_DEPS, STRING}
 
     it("a generic function is one instance per distinct argument"):
         let mut p = program()
@@ -325,4 +333,34 @@ tests:
                 )
                 assert_equal([for t in &c.vtables => t.parents.clone()], [[], [0], [0], [1, 2]])
                 assert_equal(c.vtables[0].slots[0].map(fn(call): call.item), .Some(own))
+            .Err(e) => panic("${debug(&e)}")
+
+    it("a closure, a function reference and a default are instances, a constant none"):
+        let mut p = program()
+        main := p.def("main")
+        named := p.def("named")
+        constant := p.def("constant")
+        computed := p.def("computed")
+        make := p.def("make")
+        i := u32(I32)
+        one := p.pool.list(&[i])
+        code := p.pool.intern_ty(&.Fn(one, i, EMPTY_ROW, false, FIXED, NO_DEPS))
+        p.function(named, [i], i, identity(named, i))
+        p.function(constant, [], i, default_value(constant, 7, .None))
+        p.function(make, [], i, default_value(make, 9, .None))
+        p.function(computed, [], i, default_value(computed, 0, .Some(make)))
+        p.function(main, [], VOID, code_values(main, code, named, &[constant, computed]))
+        let (out, _, _) = p.run(main)
+        match out:
+            .Ok(c) =>
+                # Breadth-first: what `main` names in order, then its parts'.
+                assert_equal(c.table.item, [main, main, named, computed, named, make])
+                assert_equal(
+                    [for s in &c.table.sub => s == .Adapter],
+                    [false, false, true, false, false, false],
+                )
+                targets := [for (_, t) in &c.calls[0] => *t]
+                assert(targets.contains(&.ConstDefault(7)))
+                assert(targets.contains(&.Closure(c.table.key[1])))
+                assert(targets.contains(&.Closure(c.table.key[2])))
             .Err(e) => panic("${debug(&e)}")
