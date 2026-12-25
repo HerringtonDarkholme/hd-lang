@@ -20,10 +20,10 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[i32]" (func $"impl[T] AsSpan[T] for List[T].span_base[i32]" (param i32) (result i32)))
-  (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/fill" (func $hd:pkg:4a5136287679f55232773dc2d414152a/fill (param i32 i32) (result i32)))
   (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[u8]" (func $"impl[T] AsSpan[T] for List[T].span_base[u8]" (param i32) (result i32)))
   (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/write" (func $hd:pkg:4a5136287679f55232773dc2d414152a/write (param i32 i32) (result i32)))
+  (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[i32]" (func $"impl[T] AsSpan[T] for List[T].span_base[i32]" (param i32) (result i32)))
+  (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/fill" (func $hd:pkg:4a5136287679f55232773dc2d414152a/fill (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -416,14 +416,6 @@
     i32.add
     global.set $stack
   )
-  (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/fill (param $t1 i32) (param $t0 i32) (result i32)
-    ;; (no span)
-    local.get $t0
-    call $"impl[T] AsSpan[T] for List[T].span_base[i32]"
-    local.get $t0
-    call $"impl[T] List[T].len[u8]"
-    call $hd:pkg:4a5136287679f55232773dc2d414152a/fill
-  )
   (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/write (param $t1 i32) (param $t0 i32) (result i32)
     ;; (no span)
     local.get $t0
@@ -431,5 +423,13 @@
     local.get $t0
     call $"impl[T] List[T].len[u8]"
     call $hd:pkg:4a5136287679f55232773dc2d414152a/write
+  )
+  (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/fill (param $t1 i32) (param $t0 i32) (result i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl[T] AsSpan[T] for List[T].span_base[i32]"
+    local.get $t0
+    call $"impl[T] List[T].len[u8]"
+    call $hd:pkg:4a5136287679f55232773dc2d414152a/fill
   )
 )

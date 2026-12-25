@@ -1,0 +1,71 @@
+## The link as the compiler asks for it (`crates/hd_wasm/src/module/request.rs`
+## writes the request): bytes in, bytes out.
+use pkg.emit.codec.{Coded, new_out}
+use pkg.link.input.decode_input
+use pkg.link.link.link
+
+## The answer to `request`, which is how many types it names, then its
+## `Input`: a 1 and the module, or a 0 and why there is none. For a tool or a
+## session, the module's length is before it, and after it what each function
+## holds and what the module adds to the session. The link gives
+## a type only its number, so its form names each by it.
+pub fn answer(request: List[u8]) -> List[u8]:
+    let types: u32 = 0
+    if request.len() < 4:
+        return refused("the request is empty")
+    for k in 0..4:
+        types |= u32(request[k]) << (8 * u32(k))
+    tys := [for t in 0..types => t]
+    let .Some(input) = decode_input(request.slice(4, request.len()), tys) else:
+        return refused("its request is of another form")
+    more := input.tools || input.session.is_some()
+    match link(input):
+        .Ok(linked) =>
+            let mut out: List[u8] = List::with_capacity(linked.wasm.len() + 1)
+            out.push(1)
+            if !more:
+                out.extend(linked.wasm)
+                return out
+            for k in 0u32..4:
+                out.push(u8(linked.wasm.len() >> (8 * k) & 0xFF))
+            out.extend(linked.wasm)
+            let mut rest = new_out()
+            linked.functions.put(&mut rest)
+            linked.session.put(&mut rest)
+            out.extend(rest.w.bytes)
+            out
+        .Err(why) => refused(why)
+
+fn refused(why: string) -> List[u8]:
+    let mut out: List[u8] = [0]
+    for b in why.bytes():
+        out.push(b)
+    out
+
+tests:
+    use pkg.hash.xxh3.Hash128
+    use pkg.link.input.Input
+    use pkg.link.probe.{host, request, unit}
+    use std.testing.{assert, assert_equal}
+
+    fn asked(input: &Input) -> List[u8]:
+        let (bytes, tys) = input.encode()
+        let mut out: List[u8] = [u8(tys.len()), 0, 0, 0]
+        out.extend(bytes)
+        out
+
+    fn why(answered: List[u8]) -> string:
+        assert_equal(answered[0], 0)
+        string::from_utf8(answered.slice(1, answered.len())).unwrap()
+
+    it("a request is answered with its module"):
+        program := request([unit("a", [host("seen")], [], "i32 7; call #0")], 1, false)
+        answered := answer(asked(&program))
+        assert_equal(answered[0], 1)
+        assert(answered.slice(1, answered.len()) == link(program).unwrap().wasm)
+
+    it("a request with no module is answered with the reason"):
+        assert_equal(why(answer([1, 0])), "the request is empty")
+        assert_equal(why(answer([0, 0, 0, 0, 1])), "its request is of another form")
+        lost := request([unit("a", [.Inst(Hash128 { lo: 9, hi: 0 })], [], "call #0")], 1, false)
+        assert(why(answer(asked(&lost))).contains("names an undefined function"))

@@ -3,9 +3,14 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -32,7 +37,7 @@
     i32.store $heap offset=12
     local.get $t0
   )
-  (func $through_ptr#1 (param $env i32) (param $ctx i32) (local $s.0 i32) (local $t0 i32) (local $size i32)
+  (func $through_ptr#1 (param $env i32) (param $ctx i32) (local $t2 i32) (local $s.0 i32) (local $t1 i32) (local $size i32) (local $t3 i32) (local $t0 i32)
     ;; 31 |     fn() -> void: items.push(s)
     local.get $env
     i32.load $heap offset=4
@@ -43,14 +48,14 @@
     local.get $env
     i32.load $heap offset=12
     local.set $env
-    local.tee $size
+    local.tee $t0
     if
-      local.get $size
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $size
+        local.get $t0
         call $retain_known
       end
     end
@@ -62,8 +67,106 @@
       call $retain
     end
     local.get $ctx
+    i32.const 4
+    i32.sub
+    local.tee $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap
+    local.tee $t1
+    i32.const 2031616
+    i32.and
+    i32.const 2031616
+    i32.eq
+    if
+      local.get $t0
+      call $loan_share
+    else
+      local.get $t0
+      local.get $t1
+      i32.const 65536
+      i32.add
+      i32.store $heap
+    end
+    i32.const 65536
+    local.set $t1
+    local.get $t0
+    if
+      local.get $t0
+      i32.load $heap
+      i32.const 4128768
+      i32.and
+      i32.const 65536
+      i32.ne
+      if
+        call $rt:panic'2
+        unreachable
+      end
+      local.get $t0
+      i32.load $heap
+      local.tee $t1
+      i32.const 2031616
+      i32.and
+      i32.const 2031616
+      i32.eq
+      if
+        local.get $t0
+        call $loan_unshare
+      else
+        local.get $t0
+        local.get $t1
+        i32.const 65536
+        i32.sub
+        i32.store $heap
+      end
+      local.get $t0
+      local.get $t0
+      i32.load $heap
+      i32.const 2097152
+      i32.add
+      i32.store $heap
+      i32.const 2097152
+      local.set $t1
+      i32.const 1
+      local.set $t2
+    end
+    local.get $ctx
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    local.get $t1
+    i32.const 2097152
+    i32.and
+    i32.ne
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $ctx
     i32.load $heap offset=8
     local.set $size
+    local.get $ctx
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    local.get $t1
+    i32.const 2097152
+    i32.and
+    i32.ne
+    if
+      call $rt:panic'1
+      unreachable
+    end
     local.get $ctx
     i32.load $heap offset=4
     local.get $size
@@ -77,7 +180,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 380 ;; &"collection capacity does not fit the address space"
+        i32.const 632 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 5
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -90,22 +193,80 @@
       call $"impl[T] List[T].reserve_for[string]"
     end
     local.get $ctx
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    local.get $t1
+    i32.const 2097152
+    i32.and
+    i32.ne
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $ctx
     i32.load $heap
     local.get $size
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t0
+    local.tee $t3
     local.get $s.0
     i32.store $heap
-    local.get $t0
+    local.get $t3
     local.get $env
     i32.store $heap offset=4
-    local.get $ctx
     local.get $size
     i32.const 1
     i32.add
+    local.set $env
+    local.get $ctx
+    i32.const 4
+    i32.sub
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    local.get $t1
+    i32.ne
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $ctx
+    local.get $env
     i32.store $heap offset=8
+    local.get $t0
+    if
+      local.get $t2
+      if
+        local.get $t0
+        local.get $t0
+        i32.load $heap
+        i32.const 2097152
+        i32.sub
+        i32.store $heap
+      else
+        local.get $t0
+        i32.load $heap
+        local.tee $env
+        i32.const 2031616
+        i32.and
+        i32.const 2031616
+        i32.eq
+        if
+          local.get $t0
+          call $loan_unshare
+        else
+          local.get $t0
+          local.get $env
+          i32.const 65536
+          i32.sub
+          i32.store $heap
+        end
+      end
+    end
     local.get $ctx
     if
       local.get $ctx
@@ -116,7 +277,7 @@
       i32.or
       if
         local.get $ctx
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -135,7 +296,7 @@
     i32.const 48
     i32.lt_u
     if
-      call $rt:panic
+      call $rt:panic'4
       unreachable
     end
     global.get $stack

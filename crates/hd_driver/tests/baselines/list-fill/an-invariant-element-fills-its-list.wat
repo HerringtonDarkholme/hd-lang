@@ -14,12 +14,12 @@
   (import "fixture" "rt:release_spilled'4" (func $rt:release_spilled'4 (param i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_spilled'5" (func $rt:release_spilled'5 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_spilled'6" (func $rt:release_spilled'6 (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[Point]" (func $"impl[T] List[T].reserve_for[Point]" (param i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
@@ -62,8 +62,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -88,8 +86,7 @@
       i64.const 8
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -283,8 +280,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -306,11 +301,8 @@
     block
       local.get $capacity'2
       i64.extend_i32_u
-      i64.const 1
-      i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -733,7 +725,7 @@
     i32.ge_u
     if
       local.get $s.0
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.tee $s.0
     call $rt:release_spilled'4
@@ -788,8 +780,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -814,8 +804,7 @@
       i64.const 8
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -966,8 +955,7 @@
       i64.const 8
       i64.mul
       local.tee $bytes
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $bytes
       i64.const 4294836224
@@ -1109,8 +1097,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -1135,8 +1121,7 @@
       i64.const 8
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -1287,8 +1272,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -1313,8 +1296,7 @@
       i64.const 8
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -1453,8 +1435,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -1479,8 +1459,7 @@
       i64.const 8
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -1625,8 +1604,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -1648,11 +1625,8 @@
     block
       local.get $capacity'2
       i64.extend_i32_u
-      i64.const 1
-      i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -1845,8 +1819,7 @@
       i64.const 16
       i64.mul
       local.tee $bytes
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $bytes
       i64.const 4294836224
@@ -1967,7 +1940,7 @@
     i32.ge_u
     if
       local.get $s.0
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $alignment
     local.get $capacity'1
@@ -2041,8 +2014,7 @@
       i64.const 4
       i64.mul
       local.tee $bytes
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -2152,7 +2124,7 @@
         i32.ge_u
         if
           local.get $xs.buffer.capacity
-          call $rt:release_ref'2
+          call $rt:release_ref
         end
         br 0
       end
@@ -2203,8 +2175,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -2229,8 +2199,7 @@
       i64.const 4
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end

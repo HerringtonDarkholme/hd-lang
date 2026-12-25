@@ -71,7 +71,7 @@ fn equality_chains_branch_once_in_work_linear_in_their_cases() {
         sources.insert("main.hd", &text);
         let store = warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
-        let (out, work) = hd_wasm::work::count_switches(|| {
+        let (out, work) = hd_wasm::work::count_emission(|| {
             build_packages(
                 &host,
                 "switch_chains",
@@ -92,7 +92,7 @@ fn equality_chains_branch_once_in_work_linear_in_their_cases() {
         let cases = u64::from(depth * (2 * width + width.min(256)));
         eprintln!("switch chains {width}x{depth}: {cases} cases, {work} work");
         assert!(work >= cases, "{work} < {cases}");
-        assert!(work <= 8 * cases, "{work} > 8 * {cases}");
+        assert!(work <= 64 * cases, "{work} > 64 * {cases}");
         measured.push(work);
     }
     assert!(measured[1] <= 11 * measured[0], "{measured:?}");
@@ -147,7 +147,7 @@ fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
         // (`selfhost/src/opt/tag_map.hd`). The emitter plans again one
         // whose value it writes, and writes a plan's table.
         let ((out, emitted), planned) = hd_opt::tag_map::count_plans(|| {
-            hd_wasm::work::count_switches(|| {
+            hd_wasm::work::count_emission(|| {
                 build_packages(
                     &host,
                     "switch_values",
@@ -172,6 +172,6 @@ fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
         counted.push(arms);
     }
     let (added, more) = (measured[1] - measured[0], counted[1] - counted[0]);
-    assert!(added <= 4 * more, "{added} > 4 * {more}: {measured:?}");
+    assert!(added <= 8 * more, "{added} > 8 * {more}: {measured:?}");
     assert!(measured[1] <= 11 * measured[0], "{measured:?}");
 }

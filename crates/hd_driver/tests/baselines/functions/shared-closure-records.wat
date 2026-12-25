@@ -4,8 +4,8 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 28 funcref))
-  (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
+  (import "fixture" "table0" (table $table0 27 funcref))
+  (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 31 |     needs_base(value)
     block
       local.get $provider0
@@ -19,46 +19,46 @@
       local.set $provider0
       i32.const 0
       local.set $provider0.vtable
+      i32.const 0
+      local.set $provider0
+      i32.const 0
+      local.set $provider0.vtable
       local.get $t1
       call $retain
       local.get $t1
       local.get $t0
-      local.set $t2
-      local.set $t3
+      local.set $provider0
+      local.set $provider0.vtable
       local.get $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 0
-      local.set $provider0
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $t3
-      local.get $t2
-      local.set $provider0
-      local.set $provider0.vtable
-      local.get $provider0.vtable
-      call $retain
-      local.get $t3
-      call $rt:release_ref
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      local.get $value
       local.get $provider0.vtable
       local.get $provider0
-      i32.const 24
-      call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.set $value
+      local.set $t0
+      local.set $t1
+      local.get $t1
+      call $retain
       local.get $provider0.vtable
       call $rt:release_ref
       i32.const 0
       local.set $provider0.vtable
       i32.const 0
       local.set $provider0
+      local.get $value
+      local.get $t1
+      local.get $t0
+      i32.const 23
+      call_indirect $table0 (param i32 i32 i32) (result i32)
+      local.set $value
+      local.get $t1
+      call $rt:release_ref
+      i32.const 0
+      local.set $t1
+      i32.const 0
+      local.set $t0
     end
     local.get $value
   )
@@ -70,7 +70,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
+  (import "fixture" "table0" (table $table0 25 funcref))
   (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 31 |     needs_base(value)
     local.get $provider0
@@ -82,21 +82,19 @@
     else
       call $skipped_test
     end
-    local.get $provider0
     local.get $provider0.vtable
     i32.load $heap
-    local.set $provider0
     local.set $provider0.vtable
     local.get $value
-    local.get $provider0.vtable
     local.get $provider0
-    i32.const 13
-    call_indirect $table0 (param i32 i32 i32) (result i32)
     local.get $provider0.vtable
+    i32.const 12
+    call_indirect $table0 (param i32 i32 i32) (result i32)
+    local.get $provider0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $provider0.vtable
+      local.get $provider0
       call $rt:release_ref
     else
       call $skipped_test

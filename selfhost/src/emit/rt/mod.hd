@@ -1,6 +1,5 @@
-## The functions the runtime needs in a module, written on demand
-## (`crates/hd_wasm/src/rt.rs`, `helper`): each as a unit of its own, which
-## the link merges like an instance's.
+## The functions the runtime needs in a module, written on demand: each as a
+## unit of its own, which the link merges like an instance's.
 pub use self.{
     boundary,
     bulk,
@@ -14,6 +13,7 @@ pub use self.{
     program,
     scan,
     slot,
+    start,
     task,
     text,
     wake,

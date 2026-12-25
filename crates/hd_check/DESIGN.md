@@ -483,8 +483,8 @@ After inferring both operands, the checker:
 4. Every statement after an unconditional `return`, `break`, `continue`,
    or a `while true` loop with no targeting `break` is still checked
    ([`flow.unreachable.checked`](../../spec/lang/06-control-flow.md#r-flow.unreachable.checked)).
-   Optional source facts retain each statement's reachability; `hd_lint`
-   owns the `unreachable-code` advice and policy. Discarded-expression
+   Optional source facts retain each statement's reachability; the
+   linter (`selfhost/src/lint`) owns the `unreachable-code` advice and policy. Discarded-expression
    facts likewise retain resolved debug identity and source call shape;
    the checker keeps must-use errors and the debug void-tail exception.
 

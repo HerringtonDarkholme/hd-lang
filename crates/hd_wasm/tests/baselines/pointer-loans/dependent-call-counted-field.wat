@@ -3,7 +3,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
@@ -101,7 +101,7 @@
       local.get $t0
       i32.store $heap
       local.get $next
-      call $rt:release_ref
+      call $rt:release_known
     ;; 15 |     *d
       local.get $d
       i32.load $heap
@@ -169,9 +169,9 @@
       i32.const 0
       local.set $d
       local.get $h
-      call $rt:release_ref
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $next
     local.get $t0
@@ -264,7 +264,7 @@
       local.get $t0
       i32.store $heap
       local.get $next
-      call $rt:release_ref
+      call $rt:release_known
     ;; 26 |     *d
       local.get $d
       i32.load $heap
@@ -320,9 +320,9 @@
       i32.const 0
       local.set $d
       local.get $h
-      call $rt:release_ref
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $next
     local.get $t0

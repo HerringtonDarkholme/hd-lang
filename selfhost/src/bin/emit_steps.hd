@@ -1,0 +1,24 @@
+# Emits a body of one shape and size, for the test that counts what the
+# emitter does (#3384).
+#
+#     emit-steps SHAPE N LEVEL
+#
+# prints how many instructions it wrote or found. LEVEL is `debug`, or `none`,
+# which makes the body and emits nothing. `tests/link/steps.test.ts` runs it.
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.process.ExitCode
+use pkg.emit.probe.run
+
+pub fn main() -> ExitCode $ Args + Console:
+    given := args()
+    if given.len() != 3:
+        eprintln("usage: emit-steps SHAPE N LEVEL")
+        return ExitCode(2)
+    match run(given[0], given[1].parse::[usize]().unwrap_or(1), given[2] != "none"):
+        .Ok(made) =>
+            println("$made")
+            ExitCode(0)
+        .Err(why) =>
+            eprintln(why)
+            ExitCode(1)

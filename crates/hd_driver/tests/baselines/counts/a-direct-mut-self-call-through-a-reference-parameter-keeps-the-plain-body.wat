@@ -4,7 +4,7 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl Node.walk'1" (param $self i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $left i32) (local $right i32) (local $t1 i32) (local $t4 i64)
@@ -404,7 +404,7 @@
           i32.or
           if
             local.get $right
-            call $rt:release_ref
+            call $rt:release_known
           end
         end
       end
@@ -699,7 +699,7 @@
         i32.or
         if
           local.get $right
-          call $rt:release_ref
+          call $rt:release_known
         end
       end
     end
@@ -737,7 +737,7 @@
         i32.or
         if
           local.get $right
-          call $rt:release_ref
+          call $rt:release_known
         end
       end
     end

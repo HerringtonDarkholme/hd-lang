@@ -9,11 +9,11 @@
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl Duration.milliseconds" (func $"impl Duration.milliseconds" (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
@@ -140,15 +140,11 @@
             i32.add
             local.set $value.1
             local.get $change
-            i32.const 8
-            i32.add
-            local.set $change
-            local.get $change
-            i32.load $heap
+            i32.load $heap offset=8
             local.set $value.0
             local.get $change
             local.get $value.1
-            i32.store $heap
+            i32.store $heap offset=8
             br 0
           end
         end
@@ -157,7 +153,7 @@
         local.set $change
       end
       local.get $alias
-      call $rt:release_ref'1
+      call $rt:release_known
     end
   )
   (func $quick'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32) (local $t4 i32) (local $t6 i32) (local $t0 i32) (local $t5 i64) (local $t2 i32) (local $t1 i32) (local $t3 i32)
@@ -305,7 +301,7 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $provider0
-                call $rt:release_ref'2
+                call $rt:release_ref
               end
               i32.const 0
               local.set $t4
@@ -329,7 +325,7 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $provider0.vtable
-              call $rt:release_ref'2
+              call $rt:release_ref
             end
             i32.const 0
             local.set $t4
@@ -554,7 +550,7 @@
         i32.and
         i32.store $heap offset=12
         local.get $t3
-        call $rt:release_ref'2
+        call $rt:release_ref
       end
     end
     local.get $t1
@@ -572,13 +568,13 @@
     end
     local.get $t0
     i32.load $heap offset=24
-    call $rt:release_ref'2
+    call $rt:release_ref
     local.get $t0
     i32.load $heap offset=16
     if
       local.get $t0
       i32.load $heap offset=16
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
   )
   (func $quick'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
@@ -775,7 +771,7 @@
             local.get $provider0.vtable
             call $retain_known
             local.get $provider0
-            call $rt:release_ref'1
+            call $rt:release_known
             i32.const 0
             local.set $provider0
             local.get $t1
@@ -982,7 +978,7 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $provider0
-                call $rt:release_ref'2
+                call $rt:release_ref
               end
               i32.const 0
               local.set $t3
@@ -1006,13 +1002,13 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $provider1
-              call $rt:release_ref'2
+              call $rt:release_ref
             end
             i32.const 0
             local.set $t3
             local.get $t1
             i32.load $heap offset=16
-            call $rt:release_ref'1
+            call $rt:release_known
             i32.const 1
             local.set $t7
             br 1
@@ -1136,15 +1132,11 @@
               i32.add
               local.set $t6
               local.get $provider0.vtable
-              i32.const 8
-              i32.add
-              local.set $provider0.vtable
-              local.get $provider0.vtable
-              i32.load $heap
+              i32.load $heap offset=8
               local.set $provider1
               local.get $provider0.vtable
               local.get $t6
-              i32.store $heap
+              i32.store $heap offset=8
               br 0
             end
           end
@@ -1161,7 +1153,7 @@
           local.set $provider0.vtable
           local.get $t1
           i32.load $heap offset=16
-          call $rt:release_ref'1
+          call $rt:release_known
           i32.const 0
           local.set $provider0.vtable
           local.get $t1
@@ -1394,16 +1386,16 @@
     end
     local.get $t0
     i32.load $heap offset=72
-    call $rt:release_ref'2
+    call $rt:release_ref
     local.get $t0
     i32.load $heap offset=80
-    call $rt:release_ref'2
+    call $rt:release_ref
     local.get $t0
     i32.load $heap offset=16
     if
       local.get $t0
       i32.load $heap offset=16
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
   )
   (func $main'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
@@ -1689,7 +1681,7 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $provider0
-                call $rt:release_ref'2
+                call $rt:release_ref
               end
               i32.const 0
               local.set $t3
@@ -1713,7 +1705,7 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $p
-              call $rt:release_ref'2
+              call $rt:release_ref
             end
             i32.const 0
             local.set $t3
@@ -1757,7 +1749,7 @@
             end
             local.get $t1
             i32.load $heap
-            call $rt:release_ref'1
+            call $rt:release_known
             i32.const 0
             local.set $p
             i32.const 0
@@ -1824,7 +1816,7 @@
           i32.store $heap offset=24
           local.get $t1
           i32.load $heap
-          call $rt:release_ref'1
+          call $rt:release_known
           i32.const 0
           local.set $provider0
           local.get $t1
@@ -2051,7 +2043,7 @@
         i32.and
         i32.store $heap offset=12
         local.get $t3
-        call $rt:release_ref'2
+        call $rt:release_ref
       end
     end
     local.get $t1
@@ -2073,23 +2065,23 @@
       i32.load $heap offset=28
       local.set $t2
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_known
       i32.const 0
       local.set $t1
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_known
       i32.const 0
       local.set $t2
     end
     local.get $t0
     i32.load $heap offset=32
-    call $rt:release_ref'2
+    call $rt:release_ref
     local.get $t0
     i32.load $heap offset=16
     if
       local.get $t0
       i32.load $heap offset=16
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
   )
   (func $held'1 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
@@ -2253,7 +2245,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
@@ -2267,7 +2259,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].push[Suspend[string]]" (func $"impl[T] List[T].push[Suspend[string]]" (param i32 i32)))
   (import "fixture" "race[string]" (func $"race[string]" (param i32 i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "rt:free_frame" (func $rt:free_frame (param i32)))
@@ -2496,7 +2488,7 @@
                 i32.ge_u
                 if
                   local.get $provider0
-                  call $rt:release_ref'1
+                  call $rt:release_ref
                 end
               end
               br 1
@@ -2521,7 +2513,7 @@
               i32.ge_u
               if
                 local.get $provider0.vtable
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             i32.const 0
@@ -2728,7 +2720,7 @@
         i32.ge_u
         if
           local.get $t3
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
       end
     end
@@ -2745,7 +2737,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.load $heap offset=16
@@ -2757,7 +2749,7 @@
       i32.ge_u
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )
@@ -3119,7 +3111,7 @@
                 i32.ge_u
                 if
                   local.get $provider0
-                  call $rt:release_ref'1
+                  call $rt:release_ref
                 end
               end
               br 1
@@ -3144,7 +3136,7 @@
               i32.ge_u
               if
                 local.get $provider1
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             local.get $t1
@@ -3159,7 +3151,7 @@
               i32.or
               if
                 local.get $alignment
-                call $rt:release_ref'2
+                call $rt:release_known
               end
             end
             i32.const 1
@@ -3178,7 +3170,7 @@
           i32.ge_u
           if
             local.get $alignment
-            call $rt:release_ref'1
+            call $rt:release_ref
           end
     ;; 37 |     p.items.push("after")
           local.get $t1
@@ -3284,7 +3276,7 @@
             i32.or
             if
               local.get $provider1
-              call $rt:release_ref'2
+              call $rt:release_known
             end
           end
           local.get $t1
@@ -3491,7 +3483,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.load $heap offset=80
@@ -3500,7 +3492,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.load $heap offset=16
@@ -3512,7 +3504,7 @@
       i32.ge_u
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )
@@ -3722,7 +3714,7 @@
               i32.or
               if
                 local.get $p
-                call $rt:release_ref'2
+                call $rt:release_known
               end
             end
     ;; 27 |     sleep!(Duration::milliseconds(500))
@@ -3804,7 +3796,7 @@
                 i32.ge_u
                 if
                   local.get $provider0
-                  call $rt:release_ref'1
+                  call $rt:release_ref
                 end
               end
               br 1
@@ -3829,7 +3821,7 @@
               i32.ge_u
               if
                 local.get $p
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             local.get $t1
@@ -3879,7 +3871,7 @@
               i32.or
               if
                 local.get $p
-                call $rt:release_ref'2
+                call $rt:release_known
               end
             end
             i32.const 0
@@ -3956,7 +3948,7 @@
             i32.or
             if
               local.get $alias
-              call $rt:release_ref'2
+              call $rt:release_known
             end
           end
           local.get $t1
@@ -4163,7 +4155,7 @@
         i32.ge_u
         if
           local.get $t3
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
       end
     end
@@ -4194,7 +4186,7 @@
         i32.or
         if
           local.get $t2
-          call $rt:release_ref'2
+          call $rt:release_known
         end
       end
       local.get $t1
@@ -4207,7 +4199,7 @@
         i32.or
         if
           local.get $t1
-          call $rt:release_ref'2
+          call $rt:release_known
         end
       end
     end
@@ -4218,7 +4210,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.load $heap offset=16
@@ -4230,7 +4222,7 @@
       i32.ge_u
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )

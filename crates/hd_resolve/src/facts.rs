@@ -5,10 +5,9 @@ use hd_base::{DefId, NodeIdx, PathId, Span, Symbol, UnitId};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::AdtId;
 
+use crate::iface::derived_target;
 use crate::view::Src;
-use crate::{
-    Binding, BindingKind, ImplKind, Item, ItemData, Lookup, Mark, MarkKind, ModuleScope, Names,
-};
+use crate::{Binding, BindingKind, Item, ItemData, Lookup, Mark, MarkKind, ModuleScope, Names};
 use hd_intern::PathKind;
 use hd_types::TyData;
 
@@ -309,6 +308,13 @@ impl<'v> DeclView<'v> {
         self.blocks.contains(&n)
     }
 
+    /// The module's derivation blocks, by their nodes, as its lowering
+    /// resolved them (`annot.no-trait.form`).
+    #[must_use]
+    pub const fn derivation_blocks(&self) -> &'v [NodeIdx] {
+        self.blocks
+    }
+
     /// The item a single written name binds in the module's scope, as a
     /// one-segment type name resolves.
     #[must_use]
@@ -404,27 +410,30 @@ impl<'v> DeclView<'v> {
         self.names.display_name(def)
     }
 
-    /// The `@derive` implementations of nominal types that the module's
-    /// unit declares, as (target, trait) pairs: the module's own items,
-    /// then its unit's interface, which may repeat them. Cost: one pass
-    /// over the module's items and the unit's implementations.
-    pub fn derived(&self) -> impl Iterator<Item = (DefId, DefId)> + '_ {
-        let unit = self.lookup.unit(self.unit);
-        self.lookup
-            .own
-            .iter()
-            .chain(unit.into_iter().flat_map(|f| f.items.impls()))
-            .filter_map(|item| match &item.data {
-                ItemData::Impl {
-                    trait_,
-                    self_ty,
-                    kind: ImplKind::Derived,
-                    ..
-                } => match self.names.pool.get(*self_ty) {
-                    TyData::Adt(AdtId::Declared(def), _) => Some((def, *trait_)),
-                    _ => None,
-                },
-                _ => None,
+    /// The `@derive` implementations of `targets`, which are in the order
+    /// of their numbers, that the module's unit declares, as (target,
+    /// trait) pairs: the module's own items, then its unit's interface,
+    /// which may repeat them. Cost: one pass over the module's items, one
+    /// lookup per target, and one index per unit ([`crate::iface::Items::derived_of`]).
+    pub fn derived_of<'t>(
+        &self,
+        targets: &'t [DefId],
+    ) -> impl Iterator<Item = (DefId, DefId)> + use<'_, 'v, 't> {
+        let pool = self.names.pool;
+        let own = (!targets.is_empty()).then_some(self.lookup.own);
+        let own = own.into_iter().flatten().filter_map(move |item| {
+            crate::work::derive_work(1);
+            derived_target(item, pool).filter(|(target, _)| {
+                targets
+                    .binary_search_by_key(&target.raw(), |t| t.raw())
+                    .is_ok()
             })
+        });
+        let unit = self.lookup.unit(self.unit);
+        let unit = unit.into_iter().flat_map(move |unit| {
+            let of = move |&target: &'t DefId| unit.items.derived_of(target, pool);
+            targets.iter().flat_map(of)
+        });
+        own.chain(unit.filter_map(move |item| derived_target(item, pool)))
     }
 }

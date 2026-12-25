@@ -1062,7 +1062,7 @@ impl OwnCx for Env<'_> {
         // A call through a trait value lends its receiver to its slot, which
         // takes any count its concrete target owns. It lends an argument
         // too, unless the call takes
-        // it (`Em::push_dyn`): an open value, whose type is
+        // it (`emit/dyn_value.hd`): an open value, whose type is
         // open in a generic method's slot or at the caller's instance, or a
         // value holding a `Drop` hook, which moves.
         // A cold method's explicit arguments use the selected mode above.
@@ -1894,7 +1894,7 @@ impl Env<'_> {
         // selected owned convention. An open parameter may become a
         // Drop value. A call of an
         // `@intrinsic` function, which the backend lowers in place and
-        // which counts whatever it keeps itself (`Em::intrinsic`), unless
+        // which counts whatever it keeps itself (`emit/kernel.hd`), unless
         // it takes over its argument ([`OWNING_INTRINSICS`]). An intrinsic
         // whose code the compiler supplies as an ordinary body
         // (`hd_resolve::intrinsics::supplies_body`) is called as that body:
@@ -4542,7 +4542,7 @@ impl Env<'_> {
     /// passes read). A summary drops each parameter a first reader read as
     /// owned, and `own_program` only clears bits. A call compiled to lend
     /// an argument the decision passes owned gives it a count of its own
-    /// at emission (`Em::arg_src`). The inliner's answers end the same way:
+    /// at emission. The inliner's answers end the same way:
     /// a copy it admitted replaces the call, and a call it keeps is such a
     /// call. The reverse would move a value the callee only borrows. A
     /// checked build asserts the rule.

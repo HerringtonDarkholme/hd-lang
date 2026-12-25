@@ -135,12 +135,12 @@ impl SourceSet for StandardLibrary {
     }
     fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_project::file_skim::FileSkim>> {
         if path == crate::ENTRY_PATH {
-            static ENTRY: OnceLock<Arc<hd_project::file_skim::FileSkim>> = OnceLock::new();
-            Some(Arc::clone(ENTRY.get_or_init(|| {
-                let skim = include_bytes!(concat!(env!("OUT_DIR"), "/rt_entry.skim"));
-                // ruled out: bytes that do not decode; build.rs decoded them.
-                Arc::new(hd_project::std_bundle::decode_skim(skim).expect("the entry's skim"))
-            })))
+            static ENTRY: OnceLock<Option<Arc<hd_project::file_skim::FileSkim>>> = OnceLock::new();
+            // build.rs decoded these bytes. Without a skim the syntax stage
+            // reads the text, as it does any other file's.
+            let skim = include_bytes!(concat!(env!("OUT_DIR"), "/rt_entry.skim"));
+            let decoded = || hd_project::std_bundle::decode_skim(skim).ok().map(Arc::new);
+            ENTRY.get_or_init(decoded).clone()
         } else {
             self.source.precomputed_skim(path)
         }

@@ -10,9 +10,9 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32)))
   (import "fixture" "ms" (func $ms (param i64) (result i64)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
@@ -219,15 +219,11 @@
                     i32.add
                     local.set $early
                     local.get $kept.name.1
-                    i32.const 8
-                    i32.add
-                    local.set $kept.name.1
-                    local.get $kept.name.1
-                    i32.load $heap
+                    i32.load $heap offset=8
                     local.set $provider0
                     local.get $kept.name.1
                     local.get $early
-                    i32.store $heap
+                    i32.store $heap offset=8
                     br 0
                   end
                 end
@@ -327,7 +323,7 @@
                 i32.const 0
                 i32.store $heap offset=16
                 local.get $kept.name.0
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
               i32.const 0
               local.set $t3
@@ -351,7 +347,7 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $kept.name.1
-              call $rt:release_ref'1
+              call $rt:release_ref
             end
             i32.const 0
             local.set $t3
@@ -368,7 +364,7 @@
             end
             local.get $t1
             i32.load $heap offset=8
-            call $rt:release_ref'2
+            call $rt:release_known
             i32.const 1
             local.set $t7
             br 1
@@ -476,15 +472,11 @@
                 i32.add
                 local.set $kept.name.0
                 local.get $kept.name.1
-                i32.const 8
-                i32.add
-                local.set $kept.name.1
-                local.get $kept.name.1
-                i32.load $heap
+                i32.load $heap offset=8
                 local.set $bag
                 local.get $kept.name.1
                 local.get $kept.name.0
-                i32.store $heap
+                i32.store $heap offset=8
                 br 0
               end
             end
@@ -521,7 +513,7 @@
     ;; 24 |     if ready:
           local.get $t1
           i32.load $heap offset=8
-          call $rt:release_ref'2
+          call $rt:release_known
           i32.const 0
           local.set $kept.name.0
           local.get $t1
@@ -766,19 +758,19 @@
         local.set $t2
       end
       local.get $t3
-      call $rt:release_ref'2
+      call $rt:release_known
       i32.const 0
       local.set $t3
     end
     local.get $t0
     i32.load $heap offset=44
-    call $rt:release_ref'1
+    call $rt:release_ref
     local.get $t0
     i32.load $heap offset=16
     if
       local.get $t0
       i32.load $heap offset=16
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
   )
   (func $wait'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (result i32) (local $t0 i32)

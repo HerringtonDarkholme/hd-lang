@@ -3,9 +3,9 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
@@ -93,7 +93,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 33 |     first.n + second.n
     local.get $t0
@@ -134,7 +134,7 @@
       i32.load $heap
       if
         local.get $t1
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $t0
@@ -145,7 +145,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
   )
@@ -189,8 +189,9 @@
     local.get $provider0.vtable
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32)
-    ;; 19 |     sink.put("!")
+    ;; 17 |     let sink: &mut dyn Sink = $.use(Sink)
     local.get $provider0
+    ;; 19 |     sink.put("!")
     i32.const 426 ;; &"!"
     i32.const 1
     local.get $provider0.vtable

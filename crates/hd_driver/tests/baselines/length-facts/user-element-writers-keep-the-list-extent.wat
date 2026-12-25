@@ -5,7 +5,7 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $self.start'2 i32) (local $self.end'2 i32) (local $self.inclusive i32) (local $count i32) (local $t3 i32) (local $distance i64) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $e i32) (local $self.start'1 i32) (local $self.end'1 i32) (local $t0 i32) (local $t1 i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $e i32) (local $self.start'2 i32) (local $self.end'2 i32) (local $self.inclusive i32) (local $count i32) (local $t3 i32) (local $distance i64) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $self.start'1 i32) (local $self.end'1 i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     block
       ;; ...
@@ -131,15 +131,11 @@
               i32.eq
               local.set $self.end'1
               local.get $t1
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start'1
-              local.get $self.start'1
-              i32.load8_u $heap
-              local.set $t0
-              local.get $self.start'1
+              local.get $t1
               local.get $self.end'1
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t1
               i32.load8_u $heap offset=9
               local.set $self.end'1
@@ -421,7 +417,7 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[usize, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $self.start'2 i32) (local $self.end'2 i32) (local $self.inclusive i32) (local $count i32) (local $t3 i32) (local $distance i64) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $e i32) (local $self.start'1 i32) (local $self.end'1 i32) (local $t0 i32) (local $t1 i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $e i32) (local $self.start'2 i32) (local $self.end'2 i32) (local $self.inclusive i32) (local $count i32) (local $t3 i32) (local $distance i64) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $self.start'1 i32) (local $self.end'1 i32) (local $t0 i32) (local $t1 i32)
     ;; ...
     block
       ;; ...
@@ -547,15 +543,11 @@
               i32.eq
               local.set $self.end'1
               local.get $t1
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start'1
-              local.get $self.start'1
-              i32.load8_u $heap
-              local.set $t0
-              local.get $self.start'1
+              local.get $t1
               local.get $self.end'1
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t1
               i32.load8_u $heap offset=9
               local.set $self.end'1

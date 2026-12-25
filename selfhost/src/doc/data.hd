@@ -21,6 +21,7 @@ use pkg.syntax.kind.{
     PARAMETER_LIST,
     REQUIREMENT_ROW,
 }
+use pkg.syntax.highlight.spans
 use pkg.syntax.lexer.lex
 use pkg.syntax.token.{BANG, DOT, IDENT, KW_FN, KW_SELF_TYPE, LIFETIME}
 

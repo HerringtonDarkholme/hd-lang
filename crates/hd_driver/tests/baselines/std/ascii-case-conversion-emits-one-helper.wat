@@ -97,7 +97,9 @@
             local.get $t1
             local.get $t2
             i32.add
-            i64.load $heap offset=24
+            i32.const 24
+            i32.add
+            i64.load $heap
             i64.or
             i64.const -9187201950435737472
             i64.and

@@ -1,7 +1,6 @@
-## The one pass over a module's tree and tokens that every lint shares
-## (`hd_lint::walk`'s walk): the facts about the file that more than one
-## rule asks of syntax, collected once so that no rule walks the file
-## itself.
+## The one pass over a module's tree and tokens that every lint shares:
+## the facts about the file that more than one rule asks of syntax,
+## collected once so that no rule walks the file itself.
 ##
 ## Cost: one pass over the nodes and one over the tokens, O(N + T). The
 ## call counts, the parents, the closures and the name index are built only

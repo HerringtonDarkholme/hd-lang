@@ -4,6 +4,7 @@ mod tests {
 
     use hd_run_wasmtime::internals::code_cache::{
         Function, MAX_IDLE, Packs, compile_with, configure_with, decode, encode, salt,
+        with_compiler_pool,
     };
 
     /// A fresh engine with the code cache on, so the in-process module
@@ -377,6 +378,30 @@ mod tests {
             stats.compiled, 0,
             "the release pack left the dev pack alone"
         );
+    }
+
+    /// The one worker of a pool compiles under a lock while another task
+    /// waits in its queue: running that one before the lock is free would
+    /// hang, if it took the lock.
+    #[test]
+    fn a_worker_that_compiles_runs_no_other_task_meanwhile() {
+        let lock = std::sync::Mutex::new(());
+        let free = std::sync::OnceLock::new();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build();
+        pool.expect("a pool").scope(|scope| {
+            let _held = lock.lock().expect("the lock");
+            scope.spawn(|_| {
+                free.set(lock.try_lock().is_ok()).expect("one task");
+            });
+            // Long enough that a worker which looks for work finds some.
+            let wait = std::time::Duration::from_millis(100);
+            with_compiler_pool(2, || {
+                std::thread::sleep(wait);
+                Ok(())
+            })
+            .expect("no compile fails");
+        });
+        assert_eq!(free.get(), Some(&true));
     }
 }
 

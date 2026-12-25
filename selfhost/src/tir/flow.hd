@@ -930,8 +930,8 @@ fn inst[A < Forward](
         for _ in 1..n:
             _ := s.arena.alloc()
         hit := s.hit.len()
-        make_room(&mut s.hit, n - 1)
-        s.hit.resize(hit + n - 1, false)
+        for _ in 1..n:
+            s.hit.push(false)
         s.arms.push((arms, n - 1))
         tasks.push(.MatchStart(Arms { x, st, first, saved, arms, hit, next: 0, falls: false }))
         tasks.push(.Block(b.extra[usize(w) + 1], st, false))

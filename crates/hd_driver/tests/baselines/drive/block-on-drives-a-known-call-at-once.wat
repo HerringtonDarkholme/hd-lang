@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "rt:forbid_check" (func $rt:forbid_check))
@@ -10,7 +10,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:idle_block" (func $rt:idle_block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -38,7 +38,7 @@
     i32.ge_u
     if
       local.get $key.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t1
     local.get $t0
@@ -133,7 +133,7 @@
       i32.ge_u
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )
@@ -274,7 +274,7 @@
       i32.or
       if
         local.get $key.0
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     block

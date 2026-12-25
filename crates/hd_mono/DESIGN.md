@@ -799,7 +799,7 @@ There are no variadic generics. Tuples are ordinary types:
 
 `Link` folds two functions whose bodies would encode to
 the same bytes, as a linker's safe identical-code folding does
-(`crates/hd_wasm/src/module/fold.rs`). Every reference to the other then
+(`selfhost/src/link/fold.hd`). Every reference to the other then
 names the representative.
 
 **Where equal bodies come from.** Each instance is emitted with exact

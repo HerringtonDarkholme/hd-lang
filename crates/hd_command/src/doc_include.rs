@@ -315,18 +315,20 @@ mod tests {
     #[test]
     fn a_std_include_resolves_in_an_installed_std() -> Result<(), Box<dyn std::error::Error>> {
         use hd_project::SourceSet as _;
-        use hd_project::std_bundle::{Kind, decode_manifest, encode_manifest};
+        use hd_project::std_bundle::{decode_manifest, encode_manifest};
 
+        hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-std",
         );
         let source = include_str!("doc_include_std_time.hd");
         let guide = include_str!("doc_include_std_time.md");
+        let skim = hd_testkit::file_skim(source);
         let manifest = encode_manifest(
             &[
-                ("guides/time.md", guide, Kind::Document),
-                ("time.hd", source, Kind::Source),
+                ("guides/time.md", guide, None),
+                ("time.hd", source, Some(&skim)),
             ],
             "0.0.0",
         )?;
@@ -395,6 +397,7 @@ mod tests {
     #[test]
     fn shared_includes_read_once_and_expansion_is_not_recursive()
     -> Result<(), Box<dyn std::error::Error>> {
+        hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-work",
@@ -432,6 +435,7 @@ mod tests {
     #[test]
     fn include_markers_in_string_contents_are_not_documentation()
     -> Result<(), Box<dyn std::error::Error>> {
+        hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-string",
@@ -450,6 +454,7 @@ mod tests {
     #[test]
     fn settled_include_validation_reads_no_unchanged_content()
     -> Result<(), Box<dyn std::error::Error>> {
+        hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-settled",
@@ -485,6 +490,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_symbolic_link_cannot_read_outside_the_package() -> Result<(), Box<dyn std::error::Error>> {
+        hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             "doc-includes-symlink",

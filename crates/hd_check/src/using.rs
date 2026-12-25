@@ -317,7 +317,7 @@ impl Ck<'_, '_> {
 
     /// Whether a value type implements either protocol which requires an
     /// explicit cleanup binding. Analysis records only this neutral answer;
-    /// `hd_lint` owns the `unbound-disposable` policy.
+    /// the linter owns the `unbound-disposable` policy.
     /// An open literal class answers as its default type would: every
     /// type the class may still take is a number, and no number
     /// implements either protocol (`types.literal.local.class.open`).

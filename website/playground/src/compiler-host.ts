@@ -1,3 +1,4 @@
+import { decompress } from "fzstd";
 import { runStage, startStage } from "../../../host/stage.ts";
 import type { CompilerExports } from "./compiler-wire.ts";
 
@@ -85,8 +86,10 @@ export function startJobs(module: WebAssembly.Module): RunJob {
 // call fills that buffer.
 //
 // The stages, which are written in hd: Rust lends a stage's module, which its
-// own data holds, and a source. The module's first call compiles it.
-// The answer waits here until Rust takes it into a buffer of its length.
+// own data holds packed (`scripts/pack-stage.ts`), and the stage's input. The
+// first call with a module unpacks and compiles it, about 0.1 s for the
+// largest. The answer waits here until Rust takes it into a buffer of its
+// length.
 //
 // The optimizer's stage takes jobs, so an instance of it lives here from its
 // first job until Rust closes it. A question it asks during a job goes to
@@ -98,13 +101,15 @@ export function compilerImports(getExports: () => CompilerExports): WebAssembly.
   const lent = (at: number, bytes: number): Uint8Array<ArrayBuffer> =>
     // A copy: the compiler's memory may grow while a stage runs.
     new Uint8Array(getMemory().buffer, at >>> 0, bytes >>> 0).slice();
-  // Each stage's module, by its address in the compiler's data.
-  const modules = new Map<number, WebAssembly.Module>();
+  // By address: a module never moves in the compiler's data.
+  const stages = new Map<number, WebAssembly.Module>();
   const stageAt = (at: number, bytes: number): WebAssembly.Module => {
-    let module = modules.get(at);
-    if (!module) {
-      module = new WebAssembly.Module(lent(at, bytes));
-      modules.set(at, module);
+    let module = stages.get(at);
+    if (module === undefined) {
+      // It allocates what it returns, which its type does not say.
+      const unpacked = decompress(lent(at, bytes)) as Uint8Array<ArrayBuffer>;
+      module = new WebAssembly.Module(unpacked);
+      stages.set(at, module);
     }
     return module;
   };
@@ -121,11 +126,11 @@ export function compilerImports(getExports: () => CompilerExports): WebAssembly.
         }
         return bytes.length;
       },
-      run_stage(module: number, moduleLength: number, source: number, length: number): number {
+      stage(module: number, moduleLength: number, input: number, length: number): number {
         const given = new Answer();
         answer = given.of(() =>
           runStage(stageAt(module, moduleLength), {
-            source: lent(source, length),
+            source: lent(input, length),
             column: (tag, width, bytes) => given.column(tag, width, bytes),
             hashSeed,
           }),

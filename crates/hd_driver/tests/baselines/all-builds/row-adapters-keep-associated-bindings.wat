@@ -142,15 +142,12 @@
     local.get $provider0
     local.get $provider0.vtable
     i32.load $heap
-    local.set $provider0
-    local.tee $provider0.vtable
-    local.get $provider0
     call $read
-    local.get $provider0.vtable
+    local.get $provider0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $provider0.vtable
+      local.get $provider0
       call $rt:release_ref
     end
   )
@@ -177,15 +174,12 @@
     local.get $provider0
     local.get $provider0.vtable
     i32.load $heap
-    local.set $provider0
-    local.tee $provider0.vtable
-    local.get $provider0
     call $read
-    local.get $provider0.vtable
+    local.get $provider0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $provider0.vtable
+      local.get $provider0
       call $rt:release_ref
     else
       call $skipped_test

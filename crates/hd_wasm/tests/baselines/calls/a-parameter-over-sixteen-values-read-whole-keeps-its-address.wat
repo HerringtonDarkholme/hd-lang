@@ -280,15 +280,11 @@
       i32.const 0
       local.set $t0
       local.get $self
-      i32.const 68
-      i32.add
-      local.set $self
-      local.get $self
-      i32.load $heap
+      i32.load $heap offset=68
       local.set $t1
       local.get $self
       local.get $t0
-      i32.store $heap
+      i32.store $heap offset=68
     end
   )
   (func $loud_on (param $t1 i32) (param $go i32) (result i32) (local $t0 i32)

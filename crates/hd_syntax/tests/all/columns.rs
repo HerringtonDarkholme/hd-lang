@@ -1,7 +1,7 @@
 //! A stage's columns make the parse they were taken from, with one copy
 //! each, and columns that make none are refused (`hd_syntax::columns`).
 
-use hd_syntax::columns::{ALL_TAGS, ColumnError, Columns, Owned, Syntax, Tag, export};
+use hd_syntax::columns::{ALL_TAGS, ColumnError, Columns, Owned, Syntax, Tag, export, read_files};
 use hd_testkit::{lex, parse};
 
 const SOURCES: &[&str] = &[
@@ -42,8 +42,7 @@ fn a_parse_round_trips_column_for_column() {
     }
 }
 
-/// The stage lexes too: its tokens are the Rust lexer's, which the skims
-/// and std's bundle read.
+/// The syntax stage lexes too: its tokens are those of the lexing stage.
 #[test]
 fn the_parsers_tokens_are_the_lexers() {
     for text in SOURCES {
@@ -67,6 +66,69 @@ fn taking_columns_copies_each_once() {
         assert_eq!(copies, ALL_TAGS.len() as u64);
         assert_eq!(bytes, payload as u64);
     }
+}
+
+/// The file `selfhost/src/bin/columns.hd` writes of `texts`, each at the
+/// path of its number.
+fn columns_file(texts: &[&str]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let blob = |out: &mut Vec<u8>, bytes: &[u8]| {
+        out.extend(u32::try_from(bytes.len()).unwrap().to_le_bytes());
+        out.extend(bytes);
+    };
+    out.extend(u32::try_from(texts.len()).unwrap().to_le_bytes());
+    for (at, text) in texts.iter().enumerate() {
+        blob(&mut out, at.to_string().as_bytes());
+        out.extend(u32::try_from(text.len()).unwrap().to_le_bytes());
+        for (tag, column) in columns_of(text) {
+            if tag as u32 > Tag::LexDiagnostics as u32 && tag != Tag::Skeleton {
+                continue;
+            }
+            match column {
+                Owned::Bytes(v) => blob(&mut out, &v),
+                Owned::Halves(v) => blob(&mut out, &halves(&v)),
+                Owned::Words(v) => blob(&mut out, &words(&v)),
+            }
+        }
+    }
+    out
+}
+
+fn halves(values: &[u16]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+fn words(values: &[u32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// A build script reads the tokens and the skeletons the stages would give
+/// it, and no file that was cut or runs on.
+#[test]
+fn a_file_of_columns_gives_each_files_tokens_and_skeleton() {
+    let bytes = columns_file(SOURCES);
+    let files = read_files(&bytes).unwrap();
+    assert_eq!(files.len(), SOURCES.len());
+    for (at, (file, text)) in files.iter().zip(SOURCES).enumerate() {
+        let syntax = hd_testkit::syntax(text);
+        assert_eq!(file.path, at.to_string());
+        assert_eq!(file.lexed.diagnostics, syntax.lexed.diagnostics);
+        assert_eq!(
+            format!("{:?}", file.lexed.tokens),
+            format!("{:?}", syntax.lexed.tokens)
+        );
+        assert_eq!(
+            format!("{:?}", file.skeleton),
+            format!("{:?}", syntax.skeleton)
+        );
+    }
+    let small = columns_file(&SOURCES[..3]);
+    for end in 0..small.len() {
+        assert!(read_files(&small[..end]).is_err(), "cut at {end}");
+    }
+    let mut long = small;
+    long.push(0);
+    assert!(read_files(&long).is_err());
 }
 
 #[test]

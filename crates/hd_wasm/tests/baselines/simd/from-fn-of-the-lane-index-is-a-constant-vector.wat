@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T < Lane, N < const usize] Simd[T, N].from_fn[u8, 4]" (func $"impl[T < Lane, N < const usize] Simd[T, N].from_fn[u8, 4]" (param i32) (result v128)))
   (func $overflowing#1 (param $env i32) (param $i i32) (param $ctx i32) (result i32)
     ;; 19 |     Simd::[u8, 4]::from_fn(fn(i): u8(i) * 100)
@@ -31,7 +31,7 @@
       i32.const 368 ;; &vtable[ramp#1]
       local.set $t0
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t0
       v128.const i32x4 0x0a070401 0x1613100d 0x221f1c19 0x2e2b2825
@@ -110,7 +110,7 @@
       i32.const 392 ;; &vtable[signs#1]
       local.set $t0
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t0
       v128.const i32x4 0xffffffff 0x00000001 0xffffffff 0x00000003

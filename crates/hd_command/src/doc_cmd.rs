@@ -10,12 +10,14 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use hd_diag::Code;
 use hd_driver::{BuildProfile, Goal, Output};
 use hd_project::{Role, SourceSet as _, module_below, role_of};
 
 use crate::doc_stage::{
     ASSETS, Bar, BrokenLink, Documentation, Examples, Module, Package, Rendered,
 };
+use crate::linter::{Linter, Policy};
 use crate::report::{Diag, Reporter};
 use crate::{Flag, Flags, build_goal_with, disk, fail, package_of_cwd};
 
@@ -466,12 +468,12 @@ fn with_package<R>(
 }
 
 /// Documentation-link findings for `hd lint`. The stage owns link
-/// resolution and returns neutral broken-link facts; `hd_lint` owns their
+/// resolution and returns neutral broken-link facts; the linter owns their
 /// diagnostic message and selected level.
 pub(crate) fn lint_broken_links(
     program: &disk::Program,
     out: &Output,
-    policy: hd_lint::Policy,
+    (linter, policy): (&Linter, &Policy),
     reached: Option<&[bool]>,
 ) -> Vec<Diag> {
     let rendered = match with_package(program, out, false, |p| {
@@ -481,7 +483,8 @@ pub(crate) fn lint_broken_links(
         Ok(Err(why)) => return vec![Diag::error(None, &why)],
         Err(errors) => return errors,
     };
-    let mut findings = Vec::new();
+    let mut links = Vec::new();
+    let mut sources = Vec::new();
     for broken in &rendered.broken {
         let Some(source) = broken_link_source(program, broken) else {
             continue;
@@ -494,11 +497,19 @@ pub(crate) fn lint_broken_links(
         }) {
             continue;
         }
-        if let Some(diag) = hd_lint::broken_doc_link(policy, &broken.name, broken.private) {
-            findings.push(diag.at(&program.sources.display(&source), None));
-        }
+        links.push((broken.name.as_str(), broken.private));
+        sources.push(source);
     }
-    findings
+    match linter.links(policy, &links) {
+        Ok(found) => (found.into_iter().zip(sources))
+            .filter_map(|(found, source)| {
+                let (severity, message) = found?;
+                let diag = Diag::new(Some(Code::BrokenDocLink), severity, &message);
+                Some(diag.at(&program.sources.display(&source), None))
+            })
+            .collect(),
+        Err(why) => vec![Diag::error(None, &why)],
+    }
 }
 
 /// The dependencies' keys with the root module of each package.

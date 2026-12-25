@@ -6,8 +6,8 @@
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "main#1" (func $main#1 (param i32 i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "std/remote/step_ran'1" (func $std/remote/step_ran'1 (param i32) (result i32)))
   (import "fixture" "WireIn.transport" (func $WireIn.transport (result i32 i32)))
   (import "fixture" "wire_decode[()]" (func $"wire_decode[()]" (param i32 i32 i32) (result i32)))
@@ -97,7 +97,7 @@
             local.set $t3
             local.get $t3
             if
-              i32.const 4456 ;; &vtable[std/remote/crossing_absent#adapter]
+              i32.const 4476 ;; &vtable[std/remote/crossing_absent#adapter]
               local.set $t3
               local.get $t3
               local.get $t2
@@ -130,9 +130,9 @@
               call $main#1
               local.set $t2
               local.get $t0
-              call $rt:release_ref'1
+              call $rt:release_ref
               local.get $t3
-              call $rt:release_ref'2
+              call $rt:release_known
               i32.const 0
               local.set $t3
               local.get $t2
@@ -168,14 +168,14 @@
           local.set $t1
           local.get $t1
           if
-            i32.const 4468 ;; &vtable[std/remote/crossing_absent#adapter]
+            i32.const 4488 ;; &vtable[std/remote/crossing_absent#adapter]
             local.set $t1
             local.get $t1
             i32.const 0
             call $main#3
             local.set $ctx
             local.get $t1
-            call $rt:release_ref'2
+            call $rt:release_known
             i32.const 0
             local.set $t1
             local.get $ctx
@@ -225,7 +225,7 @@
       i32.const 2
       i32.store $heap
       i32.const 0
-      i32.const 4660 ;; &vtable[rt:hd:Console/write_sync]
+      i32.const 4208 ;; &vtable[rt:hd:Console/write_sync]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
@@ -241,7 +241,7 @@
       local.get $t1
       local.get $t0
       i32.const 0
-      i32.const 4664 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
+      i32.const 4212 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
@@ -337,7 +337,7 @@
         i32.ne
         i32.sub
         global.get $root
-        call $rt:release_ref'1
+        call $rt:release_ref
         i32.const 0
         global.set $root
         i32.const 0
@@ -352,7 +352,7 @@
       return
     end
     global.get $root
-    call $rt:release_ref'1
+    call $rt:release_ref
     i32.const 0
     global.set $root
     i32.const 0
@@ -370,7 +370,7 @@
       i32.const 3
       i32.store $heap
       i32.const 0
-      i32.const 4652 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
+      i32.const 4220 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
       local.set $t0
       local.set $t1
       i32.const 2632
@@ -389,7 +389,7 @@
       call $rt:ctx_new
       local.set $t2
       i32.const 0
-      i32.const 4660 ;; &vtable[rt:hd:Console/write_sync]
+      i32.const 4208 ;; &vtable[rt:hd:Console/write_sync]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
@@ -412,7 +412,7 @@
       local.get $t0
       i32.store $heap offset=28
       i32.const 0
-      i32.const 4664 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
+      i32.const 4212 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
       call $"host_provider[std.time.Clock]"
       local.set $t0
       local.set $t1
@@ -438,7 +438,7 @@
       call $step_serve
       global.set $root
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
       local.get $t3
       i32.const 1
       i32.add
@@ -518,7 +518,7 @@
         i32.ne
         i32.sub
         global.get $root
-        call $rt:release_ref'1
+        call $rt:release_ref
         i32.const 0
         global.set $root
         i32.const 0
@@ -533,7 +533,7 @@
       return
     end
     global.get $root
-    call $rt:release_ref'1
+    call $rt:release_ref
     i32.const 0
     global.set $root
     i32.const 0

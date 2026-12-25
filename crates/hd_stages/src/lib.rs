@@ -33,17 +33,19 @@ pub enum Program {
     Check,
     /// The optimizer's stage, an instance per thread that cleans bodies.
     Opt,
-    /// The emit stage, an instance per link.
-    Emit,
+    /// The emitter and the linker, an instance per request of a link.
+    Code,
     /// The formatter, an instance per command. No
     /// stage of a build, so `HD_SELFHOST` does not name it.
     Format,
-    /// The lexer for texts outside a file's parse, an instance per process
-    /// ([`Texts`]). No stage of a build either.
-    Lex,
     /// What `hd` does with `hd.toml`, `hd.sum` and the version cache, an
     /// instance per command that needs one. No stage of a build either.
     Packages,
+    /// The lexer for texts outside a file's parse, an instance per process
+    /// ([`Texts`]). No stage of a build either.
+    Lex,
+    /// The linter, an instance per command, as the formatter.
+    Lint,
     /// The words of a command's report, and its fixes, an instance per
     /// command, as the formatter.
     Diag,
@@ -66,23 +68,39 @@ impl Program {
             Program::Front => "front",
             Program::Check => "check",
             Program::Opt => "opt",
-            Program::Emit => "emit",
+            Program::Code => "code",
             Program::Format => "fmt",
-            Program::Lex => "lex",
             Program::Packages => "packages",
+            Program::Lex => "lex",
+            Program::Lint => "lint",
             Program::Diag => "diag",
             Program::Doc => "doc",
             Program::HostAbi => "host_abi",
             Program::AbiModel => "abi_model",
         }
     }
+
+    /// The program's module where every build of `hd` holds it
+    /// (`selfhost/STAGES`).
+    #[must_use]
+    pub fn embedded(self) -> Option<&'static [u8]> {
+        match self {
+            Program::Syntax => Some(SYNTAX),
+            Program::Opt => Some(OPT),
+            Program::Code => Some(CODE),
+            Program::Format => Some(FMT),
+            Program::Packages => Some(PACKAGES),
+            Program::Lex => Some(LEX),
+            Program::Lint => Some(LINT),
+            Program::Diag => Some(DIAG),
+            Program::Doc => Some(DOC),
+            Program::HostAbi => Some(HOST_ABI),
+            Program::Front | Program::Check | Program::AbiModel => None,
+        }
+    }
 }
 
 include!(concat!(env!("OUT_DIR"), "/stages.rs"));
-
-/// The stages that every build of a program runs, since no Rust does their
-/// work, each with its module.
-pub const ALONE: &[(Program, &[u8])] = &[(Program::Syntax, SYNTAX), (Program::Opt, OPT)];
 
 #[cfg(test)]
 mod tests {

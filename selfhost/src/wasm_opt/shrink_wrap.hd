@@ -1,0 +1,609 @@
+## Rule 26: shrink-wraps the local-stack frame.
+##
+## A function's frame is reserved at entry, its address in one local, the
+## frame base, and given back at every way out (`pkg.emit.frame`). When every
+## use of the base stands in one part of the body that some path skips, as an
+## inlined callee's closure environment under an `if`, that reservation and
+## its stack check run on every call for nothing. The frame is then reserved
+## at the start of the smallest region that holds every use and given back at
+## its end; the restores outside it go.
+##
+## This is LLVM's shrink-wrapping (`ShrinkWrap.cpp`): the save point is the
+## nearest common dominator of the frame's uses and the restore point their
+## nearest common post-dominator, both moved out of every loop. In structured
+## code that is a run of whole instructions of one construct's arm:
+##
+## - the arm is the innermost one holding every use, or the one around the
+##   outermost loop around that, so the region runs at most once per call;
+## - it starts and ends where the arm's operand stack is empty, widening to
+##   the arm's whole construct when the arm ends with a value;
+## - a `br` that leaves it gives the frame back first; a return, or a branch
+##   to the function's label, has its restore already; no other branch leaves;
+## - no frame address outlives it: what the base flows to, through locals,
+##   arithmetic, loads and call results, is not read after it, stored outside
+##   the frame, written to a global or returned. A callee may not keep a frame
+##   address it is lent (`ref.local`), so an argument flows only to a result of
+##   an address's class (`ref.dep`);
+## - some path skips it, or moving the reservation gains nothing.
+##
+## A restore writes one absolute address, so a second one on a path does
+## nothing.
+##
+## Cost: O(instructions + locals + branch-table entries): one pass each for the
+## frame, the constructs and the uses; the arms the region widens through are
+## nested, so their items are read once in all; one flow pass over the region
+## with one search of its edges; one rebuild.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.{Env, facts, stack}
+use pkg.wasm_opt.ins.{
+    CALL,
+    CALL_INDIRECT,
+    COUNT,
+    DRAIN_GLUE,
+    GLOBAL_GET,
+    GLOBAL_SET,
+    NONE,
+    arg,
+    block_results,
+    code,
+    code_at,
+    edit,
+    get,
+    i32c,
+    i64c,
+    ins,
+    is_void,
+    names_local,
+    opens,
+    with_offset,
+    word,
+    word2,
+    writes_local,
+}
+use pkg.wasm_opt.structure.{FUNC, Structure, structure}
+
+# The prologue's length: the stack check, then the reservation.
+let ENTER: usize = 14
+
+struct Frame:
+    base: u32
+    size: u64
+    wide: bool
+    top: u32
+    # The prologue's start, at the body's own level.
+    enter: usize
+    # Where each `local.get base; const size; add; global.set top` starts.
+    restores: List[bool]
+    # The first and last other read of the base.
+    uses: (usize, usize)
+
+impl Frame:
+    fn restore(&self) -> List[Ins]:
+        [
+            get(self.base),
+            if self.wide: i64c(self.size) else: i32c(u32(self.size)),
+            ins(if self.wide: op.I64_ADD else: op.I32_ADD),
+            .GlobalSet(self.top),
+        ]
+
+fn on_global(b: &List[Ins], at: usize, c: u8, global: u32) -> bool:
+    code_at(b, at) == c && arg(&b[at]) == global
+
+# `f`'s frame, when its prologue is as the emitter writes it and nothing else
+# touches the base or the stack's top.
+fn frame(f: &Func, env: &Env) -> Frame?:
+    if env.stack == NONE || env.limit == NONE:
+        return .None
+    b := &f.body
+    top := env.stack
+    wide := f.memory64
+    constant := if wide: op.I64_CONST else: op.I32_CONST
+    minus := if wide: op.I64_SUB else: op.I32_SUB
+    # The prologue's last two instructions, at the body's level.
+    let depth: usize = 0
+    let found: usize? = .None
+    for k in 0..b.len():
+        c := code(&b[k])
+        if opens(c):
+            depth += 1
+        else if c == op.END:
+            depth = depth.saturating_sub(1)
+        else if c == op.LOCAL_TEE && depth == 0 && on_global(b, k + 1, GLOBAL_SET, top):
+            found = .Some(k)
+            break
+    k := found?
+    base := arg(&b[k])
+    if usize(base) < f.params.len() || k + 2 < ENTER:
+        return .None
+    enter := k + 2 - ENTER
+    shape := [
+        GLOBAL_GET,
+        GLOBAL_GET,
+        minus,
+        constant,
+        if wide: op.I64_LT_U else: op.I32_LT_U,
+        op.IF,
+        CALL,
+        op.UNREACHABLE,
+        op.END,
+        GLOBAL_GET,
+        constant,
+        minus,
+    ]
+    for j in 0..shape.len():
+        if code(&b[enter + j]) != shape[j]:
+            return .None
+    size := word(&b[enter + 3])
+    if (
+        arg(&b[enter]) != top
+        || arg(&b[enter + 1]) != env.limit
+        || !is_void(&b[enter + 5])
+        || arg(&b[enter + 9]) != top
+        || word(&b[enter + 10]) != size
+    ):
+        return .None
+    for j in 0..enter:
+        if names_local(code(&b[j])) && arg(&b[j]) == base:
+            return .None
+    let mut restores: List[bool] = List::filled(b.len(), false)
+    let uses: (usize, usize)? = .None
+    let at = enter + ENTER
+    while at < b.len():
+        c := code(&b[at])
+        if c == op.LOCAL_GET && arg(&b[at]) == base:
+            gives_back := (
+                code_at(b, at + 1) == constant
+                && word(&b[at + 1]) == size
+                && code_at(b, at + 2) == (if wide: op.I64_ADD else: op.I32_ADD)
+                && on_global(b, at + 3, GLOBAL_SET, top)
+            )
+            if gives_back:
+                restores[at] = true
+                at += 4
+                continue
+            uses = .Some((uses.map(fn(u): u._0).unwrap_or(at), at))
+        else if writes_local(c) && arg(&b[at]) == base:
+            return .None
+        else if (c == GLOBAL_GET || c == GLOBAL_SET) && arg(&b[at]) == top:
+            return .None
+        at += 1
+    .Some(Frame { base, size, wide, top, enter, restores, uses: uses? })
+
+fn parent(s: &Structure, arm: u32) -> u32:
+    s.arm[s.opener[arm]]
+
+fn arm_depth(s: &Structure, arm: u32) -> u32:
+    if arm == FUNC: 0 else: s.depth[s.opener[arm]] + 1
+
+# The innermost arm holding both arms.
+fn common(s: &Structure, one: u32, other: u32) -> u32:
+    let a = one
+    let b = other
+    while a != b:
+        if arm_depth(s, a) >= arm_depth(s, b):
+            a = parent(s, a)
+        else:
+            b = parent(s, b)
+    a
+
+# The instruction of arm `arm` that holds position `from`.
+fn item(s: &Structure, from: usize, arm: u32) -> usize:
+    let at = from
+    while s.arm[at] != arm:
+        at = usize(s.opener[s.arm[at]])
+    at
+
+# The position after the item that starts at `at`.
+fn after(s: &Structure, b: &List[Ins], at: usize) -> usize:
+    if opens(code(&b[at])): s.end[at] + 1 else: at + 1
+
+# The region `s..e`: whole instructions of one arm, outside every loop,
+# holding every use of the base, with an empty operand stack at both ends.
+fn region(b: &List[Ins], env: &Env, frame: &Frame, s: &Structure) -> (usize, usize)?:
+    let (first, last) = frame.uses
+    let arm = common(s, s.arm[first], s.arm[last])
+    let from = item(s, first, arm)
+    let to = after(s, b, item(s, last, arm))
+    # Out of the outermost loop around the arm.
+    let up = arm
+    while up != FUNC:
+        o := usize(s.opener[up])
+        if code(&b[o]) == op.LOOP:
+            arm = s.arm[o]
+            from = o
+            to = s.end[o] + 1
+        up = s.arm[o]
+    while true:
+        lo := if arm == FUNC: 0 else: usize(arm) + 1
+        hi := if arm == FUNC: b.len() else: s.close(usize(arm))
+        # The arm's empty-stack points: the last at or before `from`, and the
+        # first at or after `to`.
+        let start: usize? = .None
+        let height: usize = 0
+        let at = lo
+        while true:
+            if height == 0:
+                if at <= from:
+                    start = .Some(at)
+                if at >= to:
+                    match start:
+                        .Some(start) =>
+                            outside := start >= frame.enter + ENTER
+                            return if outside: .Some((start, at)) else: .None
+                        .None => break
+            if at >= hi:
+                break
+            let (pops, pushes) = effect(&b[at], env, height)?
+            height = height.saturating_sub(pops) + pushes
+            at = after(s, b, at)
+        if arm == FUNC:
+            break
+        o := usize(s.opener[arm])
+        from = o
+        to = s.end[o] + 1
+        arm = s.arm[o]
+    .None
+
+# What the item that `i` starts takes and gives, on a stack of `height`.
+fn effect(i: &Ins, env: &Env, height: usize) -> (usize, usize)?:
+    c := code(i)
+    if opens(c):
+        .Some((if c == op.IF: 1 else: 0, block_results(i)?))
+    else if c == op.BR || c == op.BR_TABLE || c == op.RETURN || c == op.UNREACHABLE:
+        .Some((height, 0))
+    else if c == op.BR_IF:
+        .Some((1, 0))
+    else:
+        stack(i, env)
+
+# Whether a branch to `name` lands at `to` or later.
+fn past(b: &List[Ins], s: &Structure, name: u32, to: usize) -> bool:
+    name == FUNC || (code(&b[name]) != op.LOOP && s.end[name] >= to)
+
+# Whether some path from the entry skips `from..to`: it stands in an arm of
+# an `if`, or a branch before it leaves to past its end.
+fn skipped(b: &List[Ins], frame: &Frame, s: &Structure, from: usize, to: usize) -> bool:
+    let up = s.arm[from]
+    while up != FUNC:
+        o := usize(s.opener[up])
+        if code(&b[o]) == op.IF:
+            return true
+        up = s.arm[o]
+    for at in frame.enter + ENTER..from:
+        c := code(&b[at])
+        if c == op.RETURN:
+            return true
+        if (c == op.BR || c == op.BR_IF) && past(b, s, s.of[at], to):
+            return true
+        if c == op.BR_TABLE:
+            let (list, default) = &s.tables[s.of[at]]
+            if past(b, s, default, to):
+                return true
+            for name in list:
+                if past(b, s, *name, to):
+                    return true
+    false
+
+# One open construct of the flow pass: the stack under it, and the node of
+# the value it gives.
+struct Open:
+    height: usize
+    value: u32?
+    loops: bool
+
+# A value that leaves the region's locals and stack: the address it is
+# stored at, `.None` for a global or a result, and whether it leaves as an
+# address's class.
+struct Leave:
+    value: u32
+    address: u32?
+    word: bool
+
+# The region's value flow: nodes are locals and stack values, and an edge
+# says its second node may hold what its first does.
+struct Flow:
+    nodes: u32
+    edges: List[(u32, u32)] = []
+    # From a call's arguments to its results: a frame address only in a result
+    # of an address's class.
+    through: List[(u32, u32)] = []
+    leave: List[Leave] = []
+    stack: List[u32] = []
+    open: List[Open] = []
+    results: List[bool]
+
+impl Flow:
+    fn fresh(&mut self) -> u32:
+        self.nodes += 1
+        self.nodes - 1
+
+    fn floor(&self) -> usize:
+        self.open[self.open.len() - 1].height
+
+    fn pop(&mut self) -> u32:
+        if self.stack.len() > self.floor(): self.stack.pop().unwrap_or(NONE) else: self.fresh()
+
+    # The function returns the values on top of the stack.
+    fn returns(&mut self) -> void:
+        for k in 0..self.results.len():
+            if k == self.stack.len():
+                break
+            self.leave.push(
+                Leave {
+                    value: self.stack[self.stack.len() - 1 - k],
+                    address: .None,
+                    word: self.results[self.results.len() - 1 - k],
+                },
+            )
+
+    # A branch to label `depth`, its values on top of the stack. `around` is
+    # the constructs around the region, innermost first, that a branch may
+    # leave to only when `out`; gives whether it may, and whether it does.
+    fn branch(&mut self, b: &List[Ins], around: &List[usize], depth: u32, out: bool) -> bool?:
+        inner := self.open.len() - 1
+        d := usize(depth)
+        if d < inner:
+            target := &self.open[inner - d]
+            if !target.loops && !self.stack.is_empty():
+                match target.value:
+                    .Some(v) => self.edges.push((self.stack[self.stack.len() - 1], v))
+                    .None => pass
+            return .Some(false)
+        if d - inner >= around.len():
+            # The function's own label.
+            self.returns()
+            return .Some(false)
+        if !out:
+            return .None
+        opener := &b[around[d - inner]]
+        gives := if code(opener) == op.LOOP: 0 else: block_results(opener)?
+        for k in 0..gives:
+            if k == self.stack.len():
+                break
+            value := self.stack[self.stack.len() - 1 - k]
+            self.leave.push(Leave { value, address: .None, word: true })
+        .Some(true)
+
+# What `from..to` does with frame addresses. `.Some` when none outlives the
+# region and nothing leaves it but a return, a branch to the function's label
+# or a `br`: the positions of those `br`s, in order.
+fn flows(f: &Func, env: &Env, frame: &Frame, s: &Structure, from: usize, to: usize) -> List[usize]?:
+    b := &f.body
+    let pointer: u8 = if frame.wide: 1 else: 0
+    locals := f.params.len() + f.locals.len()
+    let mut w = Flow {
+        nodes: u32(locals),
+        results: [for v in &f.results => *v == pointer],
+        open: [Open { height: 0, value: .None, loops: false }],
+    }
+    let mut around: List[usize] = []
+    let up = s.arm[from]
+    while up != FUNC:
+        around.push(usize(s.opener[up]))
+        up = s.arm[s.opener[up]]
+    let mut exits: List[usize] = []
+    let dead = false
+    for at in from..to:
+        i := &b[at]
+        c := code(i)
+        if opens(c):
+            if c == op.IF:
+                _ := w.pop()
+            let value: u32? = if block_results(i)? == 1: .Some(w.fresh()) else: .None
+            w.open.push(Open { height: w.stack.len(), value, loops: c == op.LOOP })
+            dead = false
+        else if c == op.ELSE || c == op.END:
+            value := w.open[w.open.len() - 1].value
+            match value:
+                .Some(v) if !dead =>
+                    top := w.pop()
+                    w.edges.push((top, v))
+                _ => pass
+            w.stack.truncate(w.floor())
+            dead = false
+            if c == op.END:
+                _ := w.open.pop()
+                if w.open.is_empty():
+                    return .None
+                match value:
+                    .Some(v) => w.stack.push(v)
+                    .None => pass
+        else if c == op.BR:
+            if w.branch(b, &around, arg(i), true)?:
+                exits.push(at)
+            dead = true
+        else if c == op.BR_IF:
+            _ := w.pop()
+            _ := w.branch(b, &around, arg(i), false)?
+        else if c == op.BR_TABLE:
+            _ := w.pop()
+            for depth in &f.labels[arg(i)]:
+                _ := w.branch(b, &around, *depth, false)?
+            _ := w.branch(b, &around, u32(word2(i)), false)?
+            dead = true
+        else if c == op.RETURN:
+            w.returns()
+            dead = true
+        else if c == op.UNREACHABLE:
+            dead = true
+        else if c == op.LOCAL_GET:
+            w.stack.push(arg(i))
+        else if writes_local(c):
+            v := w.pop()
+            w.edges.push((v, arg(i)))
+            if c == op.LOCAL_TEE:
+                w.stack.push(arg(i))
+        else if c == GLOBAL_SET:
+            value := w.pop()
+            if arg(i) != frame.top:
+                w.leave.push(Leave { value, address: .None, word: true })
+        else if c == DRAIN_GLUE:
+            pass
+        else if c == op.MEMORY_COPY:
+            _ := w.pop()
+            value := w.pop()
+            address := w.pop()
+            w.leave.push(Leave { value, address: .Some(address), word: true })
+        else if facts(i).loads():
+            address := w.pop()
+            v := w.fresh()
+            w.edges.push((address, v))
+            w.stack.push(v)
+        else if with_offset(i, 0).is_some():
+            value := w.pop()
+            address := w.pop()
+            floats := c == op.F32_STORE || c == op.F64_STORE
+            other := if frame.wide: c != op.I64_STORE else: c == op.I64_STORE || floats
+            w.leave.push(Leave { value, address: .Some(address), word: !other })
+        else:
+            let (takes, gives) = stack(i, env)?
+            calls := c == CALL || c == CALL_INDIRECT
+            # An atomic write may keep any of its operands.
+            keeps := !calls && c != COUNT && c != op.MEMORY_FILL && facts(i).writes_memory()
+            # Operands flow to results through one node.
+            middle := w.fresh()
+            for _ in 0..takes:
+                v := w.pop()
+                w.edges.push((v, middle))
+            if keeps:
+                w.leave.push(Leave { value: middle, address: .None, word: true })
+            for _ in 0..gives:
+                v := w.fresh()
+                if calls:
+                    w.through.push((middle, v))
+                else:
+                    w.edges.push((middle, v))
+                w.stack.push(v)
+        if dead:
+            w.stack.truncate(w.floor())
+    n := usize(w.nodes)
+    # What the base reaches without calls, then with them.
+    direct := reach(n, &w.edges, &[frame.base])
+    starts := [for v in 0..n if direct[v] => u32(v)]
+    w.edges.extend(w.through.clone())
+    any := reach(n, &w.edges, &starts)
+    for l in &w.leave:
+        kept := direct[l.value] || (l.word && any[l.value])
+        framed := match l.address:
+            .Some(a) => any[a]
+            .None => false
+        if kept && !framed:
+            return .None
+    # A local that holds a frame address is accessed nowhere else.
+    for at in 0..b.len():
+        if (at >= from && at < to) || !names_local(code(&b[at])):
+            continue
+        l := arg(&b[at])
+        np := f.params.len()
+        class := if usize(l) < np: f.params[l] else: f.locals[usize(l) - np]
+        if l != frame.base && (direct[l] || (class == pointer && any[l])):
+            return .None
+    .Some(exits)
+
+# The nodes of `n` that `from` reaches along `edges`.
+fn reach(n: usize, edges: &List[(u32, u32)], from: &List[u32]) -> List[bool]:
+    # Each node's last edge, and the one before each edge.
+    let mut last: List[u32] = List::filled(n, NONE)
+    let mut before: List[u32] = List::with_capacity(edges.len())
+    for k in 0..edges.len():
+        before.push(last[edges[k]._0])
+        last[edges[k]._0] = u32(k)
+    let mut reached: List[bool] = List::filled(n, false)
+    let mut work: List[u32] = []
+    for v in from:
+        reached[*v] = true
+        work.push(*v)
+    while true:
+        let .Some(a) = work.pop() else:
+            break
+        let k = last[a]
+        while k != NONE:
+            to := edges[k]._1
+            if !reached[to]:
+                reached[to] = true
+                work.push(to)
+            k = before[k]
+    reached
+
+pub fn run(f: &mut Func, env: &Env) -> bool:
+    let .Some(frame) = frame(f, env) else:
+        return false
+    s := structure(f)
+    if !s.valid:
+        return false
+    let .Some((from, to)) = region(&f.body, env, &frame, &s) else:
+        return false
+    if !skipped(&f.body, &frame, &s, from, to):
+        return false
+    let .Some(exits) = flows(f, env, &frame, &s, from, to) else:
+        return false
+    # The prologue moves to `from`, a restore stands at `to` and before each
+    # exit, and those outside the region go.
+    restore := frame.restore()
+    root := f.origin_root
+    let mut e = edit(f, 4 * exits.len() + 4)
+    e.upto(frame.enter)
+    e.skip(frame.enter + ENTER)
+    for at in frame.enter + ENTER..from:
+        if frame.restores[at]:
+            e.upto(at)
+            e.skip(at + 4)
+    e.upto(from)
+    e.range(frame.enter, frame.enter + ENTER)
+    for at in &exits:
+        e.upto(*at)
+        e.put(&restore, *at, *at + 1)
+    e.upto(to)
+    if to < from + 4 || !frame.restores[to - 4]:
+        e.place(&restore, root)
+    for at in to..e.body.len():
+        if frame.restores[at]:
+            e.upto(at)
+            e.skip(at + 4)
+    e.finish(f)
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn enter() -> string:
+        "global.get 0; global.get 1; I32Sub; i32 16; I32LtU; If; call 0; Unreachable; End; global.get 0; i32 16; I32Sub; tee 1; global.set 0"
+
+    fn leave() -> string:
+        "get 1; i32 16; I32Add; global.set 0"
+
+    # The body after the prologue and before the last restore, wrapped, where
+    # call 1 takes an address, call 2 gives one for one, and local 1 is the
+    # base.
+    fn ran(body: string) -> string:
+        let mut f = case(1, 2, "${enter()}; $body; ${leave()}")
+        env := Env { arity: [.Some((0, 0)), .Some((1, 0)), .Some((1, 1))], stack: 0, limit: 1 }
+        if run(&mut f, &env): text(&f) else: "stays"
+
+    it("a frame that only an arm uses is reserved in that arm"):
+        assert_equal(
+            ran("get 0; If; get 1; call 1; End"),
+            "get 0; If; ${enter()}; get 1; call 1; ${leave()}; End",
+        )
+
+    it("the region holds the whole of a loop, and an exit gives the frame back"):
+        assert_equal(
+            ran("Block; get 0; BrIf 0; Loop; get 1; call 1; get 0; If; Br 2; End; Br 0; End; End"),
+            "Block; get 0; BrIf 0; ${enter()}; Loop; get 1; call 1; get 0; If; ${leave()}; Br 2; End; Br 0; End; ${leave()}; End",
+        )
+
+    it("a frame every path uses, or whose address outlives the region, stays"):
+        for body in [
+            "get 1; call 1",
+            "get 0; call 1; get 1; call 1",
+            "get 0; If; get 1; set 2; End; get 2; call 1",
+            "get 0; If; get 1; global.set 2; End",
+            "get 0; If; get 0; get 1; I32Store 0 2 0; End",
+            "get 0; If; get 0; get 1; call 2; I32Store 0 2 0; End",
+            "Block; get 0; If; get 1; call 1; get 0; BrIf 1; get 1; call 1; End; End",
+        ]:
+            assert_equal(ran(body), "stays")
+
+    it("an address the frame itself holds may move with it"):
+        assert(ran("get 0; If; get 1; get 1; I32Store 0 2 0; get 1; call 1; End") != "stays")

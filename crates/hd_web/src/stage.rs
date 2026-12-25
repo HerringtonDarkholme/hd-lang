@@ -1,18 +1,19 @@
-//! The stages of the page's compiler, for the syntax, the optimizer and the
-//! editor's documentation: modules that `hd_stages` holds, which the page
-//! runs beside this one (`compiler-host.ts`), since a Wasm module cannot run
+//! The stages of the page's compiler, for a build and for the editor's
+//! documentation: modules that `hd_stages` holds packed, which the page runs
+//! beside this one (`compiler-host.ts`), since a Wasm module cannot run
 //! another.
 
 use std::sync::{Arc, OnceLock};
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
-use hd_stages::{Given, Program};
+use hd_stages::{Given, Program, packed};
 use hd_syntax::columns::{Columns, Syntax};
 
-/// Runs a fresh instance of `module` on a source.
-pub type Run = fn(module: &[u8], source: &[u8]) -> Vec<u8>;
+/// Runs a fresh instance of the stage `module` on an input: the page's
+/// answer, in `Answer`'s form.
+pub type Run = fn(module: &'static [u8], input: &[u8]) -> Vec<u8>;
 
-/// What the page does for a stage. An answer is in `Answer`'s form.
+/// What the page does for a stage.
 #[derive(Clone, Copy)]
 pub struct Host {
     pub text: Run,
@@ -36,13 +37,15 @@ struct Page {
 /// # Errors
 /// Some are selected already.
 pub fn install(host: Host) -> Result<(), String> {
-    let keys = [
-        (Ported::Syntax, hd_base::hash128(hd_stages::PAGE_SYNTAX)),
-        (Ported::Opt, hd_base::hash128(hd_stages::PAGE_OPT)),
+    let stages = [
+        (Ported::Syntax, packed::PAGE_SYNTAX),
+        (Ported::Opt, packed::PAGE_OPT),
+        (Ported::Code, packed::CODE),
     ];
     if !select(host.text) {
         return Err("a page is selected already".to_owned());
     }
+    let keys = stages.map(|(stage, module)| (stage, hd_base::hash128(module)));
     selfhost::install(Arc::new(Page { host }), &keys)
 }
 
@@ -86,17 +89,12 @@ pub fn select(run: Run) -> bool {
 /// No page is selected, or the stage failed.
 pub fn documentation(job: &[u8]) -> Result<Vec<u8>, String> {
     let run = RUN.get().ok_or_else(|| absent("doc"))?;
-    let answer = run(hd_stages::PAGE_DOC, job);
-    let mut found = None;
-    parts(&answer, |_, _, bytes| {
-        found = Some(bytes.to_vec());
-    })?;
-    found.ok_or_else(|| "the documentation's stage gave no answer".to_owned())
+    answered("doc", &run(packed::PAGE_DOC, job))
 }
 
 impl StageRunner for Page {
     fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String> {
-        let answer = (self.host.text)(hd_stages::PAGE_SYNTAX, source.as_bytes());
+        let answer = (self.host.text)(packed::PAGE_SYNTAX, source.as_bytes());
         let given = Given::Syntax(Box::new(Columns::new(source.as_bytes())));
         match columns(given, &answer)? {
             Given::Syntax(columns) => columns.finish().map_err(|e| e.0),
@@ -105,8 +103,8 @@ impl StageRunner for Page {
         }
     }
 
-    fn emit(&self, _: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        Err(absent("emit"))
+    fn code(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        answered("code", &(self.host.text)(packed::CODE, request))
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {
@@ -120,7 +118,7 @@ impl StageRunner for Page {
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
         let mut running = Running {
             host: self.host,
-            instance: (self.host.start)(hd_stages::PAGE_OPT),
+            instance: (self.host.start)(packed::PAGE_OPT),
         };
         let none = Given::Unit(Box::default());
         running.run(settings, none, &mut |_| Vec::new())?;
@@ -136,34 +134,46 @@ fn absent(stage: &str) -> String {
     format!("the page's compiler has no `{stage}` stage")
 }
 
-/// Gives `each` the tag, the element width and the bytes of each column of
-/// an answer (the page's `Answer`), or says why the stage failed.
-fn parts(answer: &[u8], mut each: impl FnMut(u32, u32, &[u8])) -> Result<(), String> {
+/// A column of an answer: its tag, its element width and its bytes.
+type Part<'a> = (u32, u32, &'a [u8]);
+
+/// The columns of an answer (the page's `Answer`), or why the stage failed.
+/// cost: O(the answer's columns).
+fn parts(answer: &[u8]) -> Result<Vec<Part<'_>>, String> {
     let cut = || "the page cut a stage's answer short".to_owned();
     let (&status, mut rest) = answer.split_first().ok_or_else(cut)?;
     if status != 0 {
         return Err(String::from_utf8_lossy(rest).into_owned());
     }
+    let mut parts = Vec::new();
     while !rest.is_empty() {
         let (head, after) = rest.split_first_chunk::<12>().ok_or_else(cut)?;
         let (words, _) = head.as_chunks::<4>();
         let [tag, width, len] = [0, 1, 2].map(|k| u32::from_le_bytes(words[k]));
         let (bytes, after) = after.split_at_checked(len as usize).ok_or_else(cut)?;
         rest = after;
-        each(tag, width, bytes);
+        parts.push((tag, width, bytes));
     }
-    Ok(())
+    Ok(parts)
+}
+
+/// The one column of the answer of `stage`, which gives no other.
+fn answered(stage: &str, answer: &[u8]) -> Result<Vec<u8>, String> {
+    match parts(answer)?[..] {
+        [(1, 1, given)] => Ok(given.to_vec()),
+        _ => Err(format!("the {stage} stage gave no answer")),
+    }
 }
 
 /// `given` with the columns of an answer, or why the stage failed.
 /// cost: one pass over the answer and one copy of each column.
 fn columns(given: Given, answer: &[u8]) -> Result<Given, String> {
     let mut given = Ok(given);
-    parts(answer, |tag, width, bytes| {
+    for (tag, width, bytes) in parts(answer)? {
         // No column is 255 bytes wide, so `take` refuses it.
         let width = u8::try_from(width).unwrap_or(u8::MAX);
         hd_stages::columns::take(&mut given, tag, width, bytes);
-    })?;
+    }
     given
 }
 
@@ -171,6 +181,8 @@ fn columns(given: Given, answer: &[u8]) -> Result<Given, String> {
 mod tests {
     use hd_stages::Given;
     use hd_syntax::columns::Columns;
+
+    use super::answered;
 
     fn columns(answer: &[u8]) -> Result<Given, String> {
         super::columns(Given::Syntax(Box::new(Columns::new(b""))), answer)
@@ -191,5 +203,8 @@ mod tests {
         assert!(why(&head([99, 1, 0])).contains("tag 99"));
         assert!(why(&head([1, 3, 0])).contains("width 3"));
         assert!(columns(&[0]).is_ok());
+        let answer = [head([1, 1, 2]), vec![7, 8]].concat();
+        assert_eq!(answered("code", &answer), Ok(vec![7, 8]));
+        assert!(answered("code", &[0]).is_err());
     }
 }

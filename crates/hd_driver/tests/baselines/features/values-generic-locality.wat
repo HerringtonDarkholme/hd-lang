@@ -3,7 +3,7 @@
   (import "fixture" "impl[T] T?.unwrap_or[&User]" (func $"impl[T] T?.unwrap_or[&User]" (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
@@ -67,7 +67,7 @@
       i32.or
       if
         local.get $u.name.0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.tee $u.name.0
@@ -84,7 +84,7 @@
       i32.or
       if
         local.get $u.name.0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $u.name.1

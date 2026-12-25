@@ -161,11 +161,12 @@ fn build_emits_native_manifest_without_source_payload() -> Result<(), String> {
 
 #[test]
 fn manifest_rejects_truncations_extra_bytes_and_bundle_data() -> Result<(), &'static str> {
+    let [a, b] = ["some source", "é"].map(hd_testkit::file_skim);
     let bytes = encode_manifest(
         &[
-            ("a.hd", "some source", Kind::Source),
-            ("b.hd", "é", Kind::Source),
-            ("c.md", "A guide.", Kind::Document),
+            ("a.hd", "some source", Some(&a)),
+            ("b.hd", "é", Some(&b)),
+            ("c.md", "A guide.", None),
         ],
         "1.2.3",
     )?;
@@ -184,8 +185,10 @@ fn manifest_rejects_truncations_extra_bytes_and_bundle_data() -> Result<(), &'st
 /// changes the manifest's identity as a source does.
 #[test]
 fn manifest_documents_carry_no_skim_and_count_in_its_identity() -> Result<(), &'static str> {
-    let source = ("a.hd", "## @include(\"a.md\")\n", Kind::Source);
-    let bytes = encode_manifest(&[source, ("a.md", "Guide.", Kind::Document)], "1.2.3")?;
+    let text = "## @include(\"a.md\")\n";
+    let skim = hd_testkit::file_skim(text);
+    let source = ("a.hd", text, Some(&skim));
+    let bytes = encode_manifest(&[source, ("a.md", "Guide.", None)], "1.2.3")?;
     let manifest = decode_manifest(&bytes)?;
     let kinds: Vec<_> = manifest
         .files
@@ -194,7 +197,7 @@ fn manifest_documents_carry_no_skim_and_count_in_its_identity() -> Result<(), &'
         .collect();
     assert_eq!(kinds, [("a.hd", Kind::Source), ("a.md", Kind::Document)]);
     assert!(decode_skim(&bytes[manifest.files[0].metadata.clone()])?.doc_includes);
-    let edited = encode_manifest(&[source, ("a.md", "Guide!", Kind::Document)], "1.2.3")?;
+    let edited = encode_manifest(&[source, ("a.md", "Guide!", None)], "1.2.3")?;
     assert_ne!(decode_manifest(&edited)?.hash, manifest.hash);
     Ok(())
 }
@@ -203,7 +206,8 @@ fn manifest_documents_carry_no_skim_and_count_in_its_identity() -> Result<(), &'
 /// alone; the first format, with no version, still gives its identity.
 #[test]
 fn manifest_identity_names_the_building_version() -> Result<(), &'static str> {
-    let bytes = encode_manifest(&[("a.hd", "some source", Kind::Source)], "1.2.3")?;
+    let skim = hd_testkit::file_skim("some source");
+    let bytes = encode_manifest(&[("a.hd", "some source", Some(&skim))], "1.2.3")?;
     let hash = decode_manifest(&bytes)?.hash;
     assert_eq!(manifest_identity(&bytes), Some((hash, Some("1.2.3"))));
     // The first format: its own magic, and the directory right after the identity.

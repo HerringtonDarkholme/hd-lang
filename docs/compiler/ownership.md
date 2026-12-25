@@ -48,9 +48,9 @@ passes write every retain, release and loan as a TIR statement with a
 reason, and a checked build verifies each reason. The emitter lowers
 those statements as written. It still reads each read's `ReadMode` and
 decides two things: whether a consumed value's count moves into its one
-consumer (`take_from` in `crates/hd_wasm/src/emit/count.rs`), and
+consumer (`take` in `selfhost/src/emit/own.hd`), and
 whether an exit's `Drop` of a local releases anything
-(`release_exit` in `count.rs`).
+(`open_exit` there).
 
 The reasons are `hd_tir/src/own/reason.rs`, and the checked build's
 verifier is `selfhost/src/tir/owned/verify.hd`. Pointer loans are `LoanBegin` and `LoanClose`

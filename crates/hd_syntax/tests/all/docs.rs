@@ -23,7 +23,7 @@ fn documentation_keeps_markdown_hard_break_spaces() -> Result<(), &'static str> 
 #[test]
 fn a_distant_doc_does_not_attach_across_many_declarations() {
     use std::fmt::Write;
-    let mut src = String::from("## First declaration.\nfn first() -> i32: 1\n");
+    let mut src = String::from(include_str!("docs_first_of_many.hd"));
     for index in 0..10_000 {
         writeln!(src, "fn item_{index}() -> i32: 1").unwrap();
     }

@@ -3,7 +3,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining i64) (local $destination i32) (local $value'1 i64) (local $value'2 i64) (local $width i32) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $at i32)
@@ -77,8 +77,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -130,8 +129,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -155,7 +153,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
   (func $main#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)

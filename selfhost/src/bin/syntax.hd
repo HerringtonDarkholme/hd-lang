@@ -13,8 +13,7 @@
 #
 # `--time` prints a line `FILE BYTES TOKENS NANOS` per file, NANOS the
 # fastest of the N lexes; each lex gets its own copy of the bytes, made
-# before its clock starts. The harness's `--report` compares it with the
-# Rust lexer.
+# before its clock starts. The harness's `--report` prints them.
 use std.cli.{Args, args}
 use std.console.{eprintln, print}
 use std.fs.{FsRead, read_bytes}

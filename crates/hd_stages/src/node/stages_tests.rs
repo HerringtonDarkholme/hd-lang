@@ -107,9 +107,9 @@ const send = (kind, bytes) => {
 };
 ";
 
-/// The emit stage gives one column, its answer; another is an error.
+/// The code stage gives one column, its answer; another is an error.
 #[test]
-fn the_emit_stage_gives_its_one_column() {
+fn the_code_stage_gives_its_one_column() {
     for (name, tag, given) in [
         ("answer", 1, Ok(b"units of link".to_vec())),
         ("other", 2, Err("a column that is not its answer")),
@@ -121,8 +121,8 @@ send(3, Buffer.alloc(0));
 while (read());"
         );
         let mut stages = running(name, &script);
-        stages.modules = vec![(Program::Emit, PathBuf::from("none.wasm"))];
-        match (stages.emit(&Arc::from(&b"link"[..])), given) {
+        stages.modules = vec![(Program::Code, PathBuf::from("none.wasm"))];
+        match (stages.code(&Arc::from(&b"link"[..])), given) {
             (Ok(units), Ok(want)) => assert_eq!(units, want),
             (Err(why), Err(want)) => assert!(why.contains(want), "{why}"),
             (got, _) => panic!("{got:?}"),

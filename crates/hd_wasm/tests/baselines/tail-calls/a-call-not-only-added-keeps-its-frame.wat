@@ -3,14 +3,13 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $noisy (param $n i64) (param $provider0 i32) (param $provider0.vtable i32) (result i64)
     ;; 22 |     if n == 0:
     local.get $n
-    i64.const 0
-    i64.eq
+    i64.eqz
     if
     ;; 23 |         return 0
       i64.const 0
@@ -115,8 +114,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -139,7 +137,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_known
     end
     ;; 28 |     n
     local.get $n
@@ -147,8 +145,7 @@
   (func $halves (param $n i64) (result f64) (local $t0 f64)
     ;; 13 |     if n == 0: 0.0 else: 0.5 + halves(n - 1)
     local.get $n
-    i64.const 0
-    i64.eq
+    i64.eqz
     if (result f64)
       f64.const 0x0p+0
     else
@@ -182,8 +179,7 @@
   (func $less (param $n i64) (result i64)
     ;; 19 |     if n == 0: 0 else: less(n - 1) - 1
     local.get $n
-    i64.const 0
-    i64.eq
+    i64.eqz
     if (result i64)
       i64.const 0
     else
@@ -198,8 +194,7 @@
   (func $powers (param $n i64) (result i64)
     ;; 16 |     if n == 0: 1 else: 2 * powers(n - 1)
     local.get $n
-    i64.const 0
-    i64.eq
+    i64.eqz
     if (result i64)
       i64.const 1
     else

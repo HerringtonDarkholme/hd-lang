@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hd_diag::Code;
-use hd_syntax::{HeaderKind, SyntaxKind, skim};
+use hd_syntax::{HeaderKind, SyntaxKind};
 use hd_testkit::lex;
 use hd_testkit::parse;
 
@@ -400,7 +400,8 @@ fn skim_and_full_parse_agree_on_skeletons() {
     files.push(root.join("crates/hd_syntax/tests/corpus/suspension.hd"));
     for path in files {
         let source = fs::read_to_string(&path).expect("read");
-        let skimmed: Vec<(HeaderKind, u32, u32)> = skim(source.as_bytes())
+        let skimmed: Vec<(HeaderKind, u32, u32)> = hd_testkit::syntax(&source)
+            .skeleton
             .bodies
             .iter()
             .filter(|body| {

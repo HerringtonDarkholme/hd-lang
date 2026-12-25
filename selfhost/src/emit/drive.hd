@@ -1,0 +1,462 @@
+## `block_on`, and the cold calls it drives, which
+## `crates/hd_wasm/src/drive.rs` finds. A cold call that one `block_on`
+## alone reads starts where it stands, on the body's fresh path, and a frame
+## is made only if it waits. The drive then polls that frame and waits in
+## the host in turn, as a single-threaded executor's loop does.
+##
+## Cost: the statements between the call and its `block_on`, and O(1) code.
+use pkg.emit.code.{HEAP, I32}
+use pkg.emit.count.ALL
+use pkg.emit.dyn_value
+use pkg.emit.emitter.Em
+use pkg.emit.layout.{CYCLE_VALUE, Leaf}
+use pkg.emit.loan
+use pkg.emit.op
+use pkg.emit.op.mem
+use pkg.emit.own.{consume, counted}
+use pkg.emit.place.memory
+use pkg.emit.provider
+use pkg.emit.request.{DynCall, READY}
+use pkg.emit.rt.frame.{ABANDONED, CANCELLED, F_CANCEL, UNWINDING, abandon_by, flags}
+use pkg.emit.susp
+use pkg.emit.susp.Driven
+use pkg.emit.sym.{Elem, Helper, HostCounts}
+use pkg.emit.value.{From, HEADER, variant_from}
+use pkg.tir.body.{BARE_LOCAL, Body, READ_MOVE}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool
+
+## A host leaf's bytes before its arguments, and the most each argument's
+## value takes.
+let LEAF_ARGS: u32 = 32
+let LEAF_WORD: u32 = 8
+
+## The variants of a drive's answer.
+let COMPLETED: u32 = 0
+let WAS_CANCELLED: u32 = 1
+let WAS_ABANDONED: u32 = 2
+
+fn is_block_on(em: &Em, x: u32) -> bool:
+    match em.calls.get(&x):
+        .Some(.Call(c)) =>
+            match &c.kind:
+                .Intrinsic(key, _) => key == "block_on"
+                _ => false
+        _ => false
+
+## The local that `Store` `i` writes whole.
+fn stored_whole(b: &Body, i: usize) -> u32?:
+    p := b.decode_place(b.a[i])?
+    match p.root:
+        .Local(l) if p.proj.is_empty() => .Some(l)
+        _ => .None
+
+## The `block_on` that drives cold call `c` where it stands
+## (`drive::block_on_of`): nothing between the two runs program code, and
+## it alone reads the call, itself or by one local it was moved through.
+pub fn block_on_of(em: &Em, c: u32) -> u32?:
+    b := em.b
+    let local: u32? = .None
+    let moved: u32? = .None
+    let blk = em.facts.blk[usize(c)]
+    let pos = usize(em.facts.pos[usize(c)]) + 1
+    while blk != NONE && b.tags[usize(blk)] == tag.BLOCK:
+        items := b.a[usize(blk)]
+        for k in pos..b.record_len(items):
+            x := b.record_at(items, k)
+            i := usize(x)
+            t := b.tags[i]
+            # A block runs where the instruction that owns it runs, and a
+            # loan's statements run no program code.
+            if (
+                t == tag.BLOCK
+                || t == tag.RELEASE
+                || t == tag.FLAG_SET
+                || t == tag.FLAG_CLEAR
+                || t == tag.LOAN_BEGIN
+                || t == tag.LOAN_CLOSE
+                || t == tag.OWN_LOANS
+            ):
+                continue
+            if t == tag.DROP || t == tag.LOAN_END:
+                match b.decode_place(b.a[i])?.root:
+                    .Value(v) if v != c && moved != .Some(v) => continue
+                    .Local(l) if local != .Some(l) => continue
+                    _ => return .None
+            if t == tag.STORE && local.is_none() && b.b[i] == c:
+                local = .Some(stored_whole(&*b, i)?)
+                continue
+            if t == tag.READ && moved.is_none() && local.is_some() && b.b[i] == READ_MOVE:
+                word := b.a[i]
+                if word & BARE_LOCAL != 0 && local == .Some(word & ~BARE_LOCAL):
+                    moved = .Some(x)
+                    continue
+            if t == tag.CALL && is_block_on(em, x):
+                s := b.call_args(i).first()?
+                let read: u32? = if local.is_none(): .Some(c) else: moved
+                return if read == .Some(s): .Some(x) else: .None
+            return .None
+        blk = b.b[usize(blk)]
+        pos = 0
+    .None
+
+## The `T` of `Suspend[T]` `t`, or of `Ptr[T]`.
+pub fn inner(em: &Em, t: u32) -> Result[u32, string]:
+    match em.link.cx.pool.get(t):
+        .Adt(_, args) => em.link.cx.pool.list_items(args).first().ok_or("a suspension of no result")
+        _ => .Err("a suspension of no result")
+
+## The result locals of driven call `i`.
+fn result_locals(em: &mut Em, i: u32) -> Result[(List[u32], List[u8]), string]:
+    vs := em.classes_of(inner(em, em.ty_of(i))?)?
+    .Ok(([for v in &*vs => em.code.local(*v)], (*vs).clone()))
+
+## Cold dynamic call `i` through drive slot `slot`, which `block_on` `on`
+## drives: the check `on` would make, then the first poll. The call's value is
+## the frame, 0 once it is done.
+pub fn call_dyn(em: &mut Em, i: u32, to: *DynCall, slot: u32, on: u32) -> Result[void, string]:
+    let (values, vs) = result_locals(em, i)?
+    em.code.helper(Helper.ForbidCheck)
+    args := em.b.call_args(usize(i))
+    buffer := host_buffer(em, &args)?
+    let mut results = [em.code.ptr()]
+    results.extend(vs)
+    dyn_value.through(em, i, to, &args, results, .Some(buffer), slot)?
+    em.set_all(&values)
+    em.susp.driven[on] = Driven { values, buffer: .Some(buffer), complete: false }
+    em.store(i)
+
+## The loans that close after `i` in its block, before `on`.
+pub fn closed_before(em: &Em, i: u32, on: u32) -> List[u32]:
+    b := em.b
+    let mut out: List[u32] = []
+    blk := em.facts.blk[usize(i)]
+    if blk != NONE:
+        members := b.a[usize(blk)]
+        for k in usize(em.facts.pos[usize(i)]) + 1..b.record_len(members):
+            x := b.record_at(members, k)
+            if x == on:
+                break
+            if b.tags[usize(x)] == tag.LOAN_CLOSE:
+                out.push(x)
+    out
+
+## Cold call `i` of known callee `at`, which `block_on` `on` drives.
+pub fn call_known(em: &mut Em, i: u32, at: u32, on: u32) -> Result[void, string]:
+    let (values, _) = result_locals(em, i)?
+    frame := em.code.local(em.code.ptr())
+    # A cold call's argument loans end before `block_on` polls: what it
+    # drives may take loans of its own.
+    for x in closed_before(em, i, on):
+        loan.close(em, em.b.a[usize(x)], em.b.b[usize(x)])?
+    # The check is `block_on`'s, by its place in the source.
+    place := em.here()
+    em.anchor_at(on)
+    em.code.helper(Helper.ForbidCheck)
+    em.back_to(place)
+    c := &em.link.callees[usize(at)]
+    key := c.key
+    complete := c.flags & READY != 0
+    if !complete:
+        em.code.addr(0)
+    made := susp.cold_args(em, i, at, .None)?
+    em.code.call(.Part(key, .Body))
+    if complete:
+        em.code.addr(0)
+    em.code.set(frame)
+    em.set_all(&values)
+    provider.release(em, i, made)?
+    em.susp.driven[on] = Driven { values, buffer: .None, complete }
+    em.code.get(frame)
+    em.store(i)
+
+## The local of the frame's area for a host leaf of `args`: a drive ends
+## before the next one starts, so the function has one, of the largest size.
+fn host_buffer(em: &mut Em, args: &List[u32]) -> Result[u32, string]:
+    let n: usize = 0
+    for a in &args.slice(1, args.len()):
+        n += em.classes_of(em.ty_of(*a))?.len()
+    let size = (HEADER + LEAF_ARGS + LEAF_WORD * u32(n) + 7) & ~7
+    let (held, end) = em.frame.unwrap_or((NONE, 0))
+    let (off, was) = em.susp.drive_buffer.unwrap_or((end, 0))
+    if was > size:
+        size = was
+    base := if held == NONE: em.code.local(em.code.ptr()) else: held
+    em.frame = .Some((base, off + size))
+    em.susp.drive_buffer = .Some((off, size))
+    buffer := em.code.local(em.code.ptr())
+    em.code.get(base)
+    em.code.addr_add(off + HEADER)
+    em.code.set(buffer)
+    .Ok(buffer)
+
+## `block_on(s)`, call `i`: polls until the suspension completes or its
+## cleanup ends, waiting in the host in between.
+pub fn block_on(em: &mut Em, i: u32, s: u32) -> Result[void, string]:
+    classes := em.classes_of(inner(em, em.ty_of(s))?)?
+    driven := em.susp.driven.remove(&i)
+    let buffer: u32? = .None
+    let first: List[u32]? = .None
+    match driven:
+        .Some(d) =>
+            if d.complete:
+                _ := em.slot(i)?
+                return variant_from(em, i, COMPLETED, &From.Locals(d.values))
+            buffer = d.buffer
+            first = .Some(d.values)
+        .None => em.code.helper(Helper.ForbidCheck)
+    fused := first.is_some()
+    frame := em.code.local(em.code.ptr())
+    ready := em.code.local(I32)
+    seen_flags := em.code.local(I32)
+    waited := em.code.local(I32)
+    values := match first:
+        .Some(ls) => ls
+        .None => [for v in &*classes => em.code.local(*v)]
+    em.comp(s, 0)?
+    em.code.set(frame)
+    em.code.i32(0)
+    em.code.set(waited)
+    if fused:
+        susp.no_frame(em, frame, ready)
+    em.code.block(op.BLOCK)
+    em.code.block(op.LOOP)
+    if !fused:
+        susp.poll(em, frame, &values, classes, ready)
+    em.code.get(ready)
+    em.code.op1(op.BR_IF, 1)
+    em.code.helper(Helper.CanCancel)
+    em.code.block(op.IF)
+    flags(&mut em.code, frame)
+    em.code.set(seen_flags)
+    em.code.get(seen_flags)
+    em.code.i32(CANCELLED | UNWINDING)
+    em.code.op(op.I32_AND)
+    em.code.i32(CANCELLED)
+    em.code.op(op.I32_EQ)
+    em.code.op1(op.BR_IF, 2)
+    em.code.op(op.END)
+    # An abandon may have ended a cleanup that a party waits on with no
+    # wake, and a host wait may hand over an outer drive's completions,
+    # which no later one repeats: poll again.
+    em.code.global_get(.Rewake)
+    em.code.block(op.IF)
+    em.code.i32(0)
+    em.code.global_set(.Rewake)
+    if fused:
+        em.code.op(op.ELSE)
+    else:
+        em.code.i32(1)
+        em.code.set(waited)
+        em.code.op1(op.BR, 1)
+        em.code.op(op.END)
+    em.code.helper(Helper.IdleBlock)
+    em.code.helper(Helper.WakeMark)
+    if fused:
+        em.code.op(op.END)
+    em.code.i32(1)
+    em.code.set(waited)
+    if fused:
+        susp.poll(em, frame, &values, classes, ready)
+    em.code.op1(op.BR, 0)
+    em.code.op(op.END)
+    em.code.op(op.END)
+    # The outer drive polls again too.
+    em.code.get(waited)
+    em.code.global_get(.Rewake)
+    em.code.op(op.I32_OR)
+    em.code.global_set(.Rewake)
+    _ := em.slot(i)?
+    em.code.helper(Helper.CanCancel)
+    em.open_if()
+    em.code.get(ready)
+    em.open_if()
+    variant_from(em, i, COMPLETED, &From.Locals(values.clone()))?
+    em.code.op(op.ELSE)
+    em.code.get(seen_flags)
+    em.code.i32(ABANDONED)
+    em.code.op(op.I32_AND)
+    em.open_if()
+    variant_from(em, i, WAS_ABANDONED, &From.Locals([]))?
+    em.code.op(op.ELSE)
+    variant_from(em, i, WAS_CANCELLED, &From.Locals([]))?
+    em.close()
+    em.close()
+    em.code.op(op.ELSE)
+    variant_from(em, i, COMPLETED, &From.Locals(values))?
+    em.close()
+    match buffer:
+        .Some(at) => drop_leaf(em, frame, at)
+        .None => pass
+    .Ok(())
+
+## Runs the drop of a host leaf that the drive kept in the frame's area
+## `buffer`, once: nothing else releases it.
+fn drop_leaf(em: &mut Em, frame: u32, buffer: u32) -> void:
+    let at: u64 = if em.link.cx.wasm64: 28 else: 20
+    em.code.get(frame)
+    em.code.get(buffer)
+    em.code.addr_op(op.I32_EQ, op.I64_EQ)
+    em.code.block(op.IF)
+    drop := em.code.local(I32)
+    em.code.get(frame)
+    em.code.put(mem(op.I32_LOAD, at, 2, HEAP))
+    em.code.op1(op.LOCAL_TEE, drop)
+    em.code.i32(0)
+    em.code.op(op.I32_GE_S)
+    em.code.block(op.IF)
+    em.code.get(frame)
+    em.code.i32(0xFFFF_FFFF)
+    em.code.put(mem(op.I32_STORE, at, 2, HEAP))
+    em.code.get(frame)
+    em.code.get(drop)
+    em.code.call_indirect([em.code.ptr()], [])
+    em.code.op(op.END)
+    em.code.op(op.END)
+
+# Tasks.
+
+## Whether a `t` counts one address whose block holds nothing to release.
+fn leaf_object(em: &mut Em, t: u32) -> bool:
+    let t = t
+    while true:
+        let .Address(_, known) = em.counts.of(&mut em.link.cx, t, ALL) else:
+            return false
+        match em.link.cx.variants(t):
+            .Some(vs) =>
+                let mut counting: List[u32] = []
+                for fields in &*vs:
+                    for p in fields:
+                        if em.counts.of(&mut em.link.cx, *p, ALL) != .None:
+                            counting.push(*p)
+                if counting.len() != 1:
+                    return false
+                t = counting[0]
+            .None =>
+                return match em.link.cx.pool.get(em.link.cx.strip(t)):
+                    .Prim(p) => p == u8(pool.STRING)
+                    .Ref(target, _, _) =>
+                        plain := em.counts.of(&mut em.link.cx, target, ALL) == .None
+                        known && plain && !em.link.cx.holds_drop(target)
+                    _ => false
+
+## A list element of type `t`.
+fn element(em: &mut Em, t: u32) -> Result[Elem, string]:
+    m := memory(em, t)?
+    way := counted(em, t)?
+    .Ok(
+        Elem {
+            size: m.size,
+            leaves: m.leaves.clone(),
+            counted: way,
+            parts: [],
+            cyclic: em.link.cx.flag(t, CYCLE_VALUE),
+            leaf: leaf_object(em, t),
+        },
+    )
+
+## Pushes a list frame's tasks, `(&mut tasks, base, len)`, as its base and
+## length: the reference only lends the list for the frame's life.
+fn tasks(em: &mut Em, args: &List[u32]) -> Result[void, string]:
+    em.comp(args[0], 0)?
+    em.code.op(op.DROP)
+    em.comp(args[1], 0)?
+    em.comp(args[2], 0)
+
+## Lowers call `i` of task intrinsic `key`; false for another key.
+pub fn task(em: &mut Em, i: u32, key: &string, args: &List[u32]) -> Result[bool, string]:
+    if key == "block_on":
+        block_on(em, i, args[0])?
+        return .Ok(true)
+    if key == "task_cleanup_frame" || key == "task_wait_frame":
+        em.comp(args[0], 0)?
+        em.code.helper(if key == "task_wait_frame": .WaitCold else: .CleanupCold)
+    else if key == "task_pending_frame":
+        em.code.helper(.PendingCold((*em.classes_of(inner(em, em.ty_of(i))?)?).clone()))
+    else if key == "task_wait_cell":
+        em.code.helper(.WaitCell)
+    else if key == "task_idle_hook" || key == "task_wait_signal":
+        em.comp(args[0], 0)?
+        em.code.helper(if key == "task_idle_hook": .IdleHook else: .WaitSignal)
+        return .Ok(true)
+    else if key == "task_thread_frame":
+        em.code.addr(0)
+        em.push(args[0])?
+        em.push(args[1])?
+        em.code.helper(thread_watch(em))
+    else if key == "task_step_frame":
+        let .Some(leaf) = em.leaves.get(&i).and_then(fn(u): u.names.first()) else:
+            return .Err("a step of no host leaf")
+        em.code.addr(0)
+        if em.link.cx.holds_drop(em.ty_of(args[0])):
+            consume(em, args[0], i)?
+        em.push(args[0])?
+        em.code.call(leaf.clone())
+    else if key == "task_race_frame":
+        t := inner(em, em.ty_of(i))?
+        results := em.classes_of(t)?
+        way := counted(em, t)?
+        tasks(em, args)?
+        em.code.helper(.Race(0, (*results).clone(), way))
+    else if key == "task_all_frame":
+        elem := element(em, inner(em, inner(em, em.ty_of(args[1]))?)?)?
+        tasks(em, args)?
+        em.code.helper(.All(0, elem))
+    else if key == "task_abandon":
+        abandon(em, args[0])?
+        return .Ok(true)
+    else:
+        return .Ok(false)
+    em.store(i)?
+    .Ok(true)
+
+## The host leaf that waits for the word at an address to change.
+fn thread_watch(em: &Em) -> Helper:
+    ptr := em.code.ptr()
+    let wide: u8 = if em.link.cx.wasm64: 8 else: 4
+    let seen = u32(wide)
+    .HostCold(
+        "hd:rt",
+        "thread_watch",
+        [.Scalar(ptr), .Scalar(I32)],
+        Elem {
+            size: seen + 4,
+            leaves: [
+                Leaf { offset: 0, val: ptr, bytes: wide, signed: false },
+                Leaf { offset: seen, val: I32, bytes: 4, signed: false },
+            ],
+            counted: .None,
+            parts: [],
+            cyclic: false,
+            leaf: false,
+        },
+        box(HostCounts { borrowed: [], owned: [] }),
+        .Void,
+    )
+
+## `Suspend[T].abandon`: the task's own cancel with the depth of
+## `abandon()` raised. One that did something may have ended a cleanup that
+## parties wait on with no wake, so the driver polls again.
+fn abandon(em: &mut Em, r: u32) -> Result[void, string]:
+    em.code.helper(.CancellationRoot)
+    s := em.code.local(em.code.ptr())
+    before := em.code.local(I32)
+    em.comp(r, 0)?
+    em.code.set(s)
+    flags(&mut em.code, s)
+    em.code.set(before)
+    abandon_by(&mut em.code, 1)
+    em.code.get(s)
+    em.code.get(s)
+    em.code.put(mem(op.I32_LOAD, u64(F_CANCEL), 2, HEAP))
+    em.code.call_indirect([em.code.ptr()], [])
+    abandon_by(&mut em.code, 0xFFFF_FFFF)
+    flags(&mut em.code, s)
+    em.code.get(before)
+    em.code.op(op.I32_NE)
+    em.code.block(op.IF)
+    em.code.i32(1)
+    em.code.global_set(.Rewake)
+    em.code.op(op.END)
+    .Ok(())

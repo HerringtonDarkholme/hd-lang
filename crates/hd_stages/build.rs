@@ -3,12 +3,15 @@
 //! inputs are not the checkout's is not used: a missing or old one fails the
 //! build, since `hd` has no other parser.
 //!
-//! It embeds the Node host that runs them too (`host/*.ts`).
+//! It embeds the Node host that runs them too (`host/*.ts`), and gives
+//! `crates/hd_driver/build.rs` the path of std's tokens and skeletons, as
+//! `DEP_HD_STAGES_STD_COLUMNS`: that script lexes nothing.
 //!
 //! It never builds a stage: that takes the last release, and a build script
 //! that used the network would fail offline.
 //!
-//! cost: one read of each input, about 40 files, when one changed.
+//! cost: one read of each input, about 140 files, std's among them, when one
+//! changed.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -33,132 +36,149 @@ fn main() {
     watch(&listed);
     let list =
         std::fs::read_to_string(&listed).unwrap_or_else(|e| panic!("{}: {e}", listed.display()));
-    let (mut code, mut all) = (String::new(), String::new());
+    let page = std::env::var_os("CARGO_FEATURE_PAGE").is_some();
+    let (mut code, mut all, mut packed) = (String::new(), String::new(), String::new());
     for line in list.lines().filter(|l| !l.starts_with('#')) {
         let Some((name, inputs)) = line.split_once(':') else {
             continue;
         };
-        let path = if published {
-            staged.join(format!("{name}.wasm"))
+        // The files after `of`, whose columns are no stage.
+        let (inputs, texts) = inputs.split_once(" of ").unwrap_or((inputs, ""));
+        let made = if texts.is_empty() {
+            format!("{name}.wasm")
         } else {
-            built(&root, name, inputs).unwrap_or_else(|why| {
+            format!("{name}.columns")
+        };
+        let path = if published {
+            staged.join(&made)
+        } else {
+            built(&root, name, &made, [inputs, texts]).unwrap_or_else(|why| {
                 panic!(
-                    "hd's `{name}` stage: {why}\n\
+                    "hd's {made}: {why}\n\
                      in a checkout, run this and build again: bash scripts/build-stages.sh\n\
                      to install hd, run: cargo install --locked hd-lang"
                 )
             })
         };
-        let item = name.to_uppercase();
         // A copy, so a later build of the stage cannot change what this
         // crate's unchanged source embeds.
-        let kept = out.join(format!("{name}.wasm"));
-        let mut module = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        if name.starts_with("page_") {
-            module = without_positions(&module)
-                .unwrap_or_else(|| panic!("{}: not a Wasm module", path.display()));
+        let kept = out.join(&made);
+        std::fs::copy(&path, &kept).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        if !texts.is_empty() {
+            println!("cargo::metadata={name}_columns={}", kept.display());
+            continue;
         }
-        std::fs::write(&kept, module).unwrap_or_else(|e| panic!("{}: {e}", kept.display()));
+        let item = name.to_uppercase();
         let value = format!("include_bytes!({:?})", kept.display().to_string());
         let _ = writeln!(
             code,
             "/// The `{name}` stage (`selfhost/src/bin/{name}_stage.hd`).\npub const {item}: &[u8] = {value};"
         );
+        if page && PAGE.contains(&name) {
+            let _ = writeln!(
+                packed,
+                "pub const {item}: &[u8] = include_bytes!({:?});",
+                pack(&root, &kept).display().to_string()
+            );
+        }
         let _ = write!(all, "({name:?}, {item}), ");
     }
     let _ = writeln!(
         code,
         "/// Every stage by its name.\npub const ALL: &[(&str, &[u8])] = &[{all}];"
     );
+    if page {
+        let _ = writeln!(
+            code,
+            "/// The page's stages as `scripts/pack-stage.ts` stores them.\npub mod packed {{\n{packed}}}"
+        );
+    }
     std::fs::write(out.join("stages.rs"), code).expect("write stages.rs");
 }
 
-/// `module` without the sections that place a panic in its source, which
-/// the page has no use for and would download: it reports the panic's words.
+/// The stages that the page's compiler holds.
+const PAGE: [&str; 4] = ["page_syntax", "page_doc", "page_opt", "code"];
+
+/// Writes the packed form of `module` beside it, with Node.
 ///
-/// cost: one walk of the sections' headers and one copy.
-fn without_positions(module: &[u8]) -> Option<Vec<u8>> {
-    // LEB128, as every length in a module.
-    fn length(module: &[u8], at: &mut usize) -> Option<usize> {
-        let (mut value, mut shift) = (0u64, 0);
-        loop {
-            let byte = *module.get(*at)?;
-            *at += 1;
-            value |= u64::from(byte & 0x7f).checked_shl(shift)?;
-            shift += 7;
-            if byte < 0x80 {
-                return usize::try_from(value).ok();
-            }
-        }
-    }
-    let mut out = module.get(..8)?.to_vec();
-    let mut at = 8;
-    while at < module.len() {
-        let start = at;
-        let custom = module[at] == 0;
-        at += 1;
-        let size = length(module, &mut at)?;
-        let end = at.checked_add(size)?;
-        let named = custom.then(|| {
-            let mut name = at;
-            let size = length(module, &mut name)?;
-            module.get(name..name.checked_add(size)?)
-        });
-        if !matches!(
-            named.flatten(),
-            Some(b"hd.lines" | b"hd.positions" | b"name")
-        ) {
-            out.extend_from_slice(module.get(start..end)?);
-        }
-        at = end;
-    }
-    Some(out)
+/// cost: about 3 s for the 6 MB of the code stage, once per module.
+fn pack(root: &Path, module: &Path) -> PathBuf {
+    let script = root.join("scripts/pack-stage.ts");
+    watch(&script);
+    let packed = module.with_extension("wasm.zst");
+    let output = Command::new("node")
+        .arg("--no-warnings")
+        .args([&script, module, &packed])
+        .output()
+        .unwrap_or_else(|e| panic!("packing a stage for the page runs `node` on PATH: {e}"));
+    assert!(
+        output.status.success(),
+        "{} failed: {}",
+        script.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    packed
 }
 
 fn watch(path: &Path) {
     println!("cargo::rerun-if-changed={}", path.display());
 }
 
-/// The module built from the checkout's `inputs`, or why there is none.
-fn built(root: &Path, name: &str, inputs: &str) -> Result<PathBuf, String> {
-    let selfhost = root.join("selfhost");
-    let module = root.join(format!("target/stages/{name}.wasm"));
+/// The file `made` from the checkout's `inputs`, those of `selfhost/` and
+/// those of the checkout's root, or why there is none.
+fn built(root: &Path, name: &str, made: &str, inputs: [&str; 2]) -> Result<PathBuf, String> {
+    let made = root.join("target/stages").join(made);
     let recorded = root.join(format!("target/stages/{name}.inputs"));
     watch(&recorded);
-    // The script's order: `LC_ALL=C sort`, by bytes.
+    let selfhost = root.join("selfhost");
+    let pin = "STAGE0".to_owned();
+    watch(&selfhost.join(&pin));
+    let mut files = vec![(selfhost.join(&pin), pin)];
+    let [sources, texts] = inputs;
+    files.extend(listed(&selfhost, sources, |_| true)?);
+    files.extend(listed(root, texts, |file| {
+        file.extension().is_some_and(|e| e == "hd")
+    })?);
+    let mut now = Vec::new();
+    for (path, file) in files {
+        now.extend_from_slice(format!("== {file}\n").as_bytes());
+        now.extend(std::fs::read(path).map_err(|e| format!("{file}: {e}"))?);
+    }
+    // The file each takes is among those above, as its folder is an input.
+    for swap in sources.split_whitespace().filter(|i| i.contains('=')) {
+        now.extend_from_slice(format!("== {swap}\n").as_bytes());
+    }
+    match std::fs::read(&recorded) {
+        Ok(then) if then == now && made.is_file() => Ok(made),
+        Ok(_) => Err("its sources changed since it was built".to_owned()),
+        Err(_) => Err("it has not been built".to_owned()),
+    }
+}
+
+/// The files of `inputs`, each a file or a folder below `from`, that `keep`
+/// takes, in the script's order: `LC_ALL=C sort`, by bytes.
+fn listed(
+    from: &Path,
+    inputs: &str,
+    keep: fn(&Path) -> bool,
+) -> Result<Vec<(PathBuf, String)>, String> {
     let mut files = BTreeSet::new();
-    let (swaps, inputs): (Vec<&str>, Vec<&str>) =
-        inputs.split_whitespace().partition(|i| i.contains('='));
-    let mut pending: Vec<String> = inputs.into_iter().map(str::to_owned).collect();
+    let inputs = inputs.split_whitespace().filter(|i| !i.contains('='));
+    let mut pending: Vec<String> = inputs.map(str::to_owned).collect();
     while let Some(input) = pending.pop() {
-        let path = selfhost.join(&input);
+        let path = from.join(&input);
         watch(&path);
         if path.is_dir() {
-            // cost: each folder of the stage's inputs once.
+            // cost: each folder of the inputs once.
             for entry in std::fs::read_dir(&path).map_err(|e| format!("{input}: {e}"))? {
                 let entry = entry.map_err(|e| format!("{input}: {e}"))?;
                 pending.push(format!("{input}/{}", entry.file_name().to_string_lossy()));
             }
-        } else {
+        } else if keep(&path) {
             files.insert(input);
         }
     }
-    let pin = "STAGE0".to_owned();
-    watch(&selfhost.join(&pin));
-    let mut now = Vec::new();
-    for file in std::iter::once(&pin).chain(&files) {
-        now.extend_from_slice(format!("== {file}\n").as_bytes());
-        now.extend(std::fs::read(selfhost.join(file)).map_err(|e| format!("{file}: {e}"))?);
-    }
-    // The file each takes is among those above, as its folder is an input.
-    for swap in swaps {
-        now.extend_from_slice(format!("== {swap}\n").as_bytes());
-    }
-    match std::fs::read(&recorded) {
-        Ok(then) if then == now && module.is_file() => Ok(module),
-        Ok(_) => Err("its sources changed since it was built".to_owned()),
-        Err(_) => Err("it has not been built".to_owned()),
-    }
+    Ok(files.into_iter().map(|f| (from.join(&f), f)).collect())
 }
 
 /// The listing `scripts/ship-host.ts` prints, kept beside a staged host.

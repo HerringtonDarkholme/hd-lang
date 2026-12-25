@@ -175,27 +175,27 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $consume (param $n i32) (result i32) (local $value.0 i32)
+  (func $consume (param $n i32) (result i32) (local $t0 i32)
     ;; 19 |     value := make(n)
     local.get $n
     i32.const 0
     call_indirect $table0 (param i32) (result i32 i32)
+    ;; 21 |     invoke(callback)
     local.set $n
-    local.set $value.0
+    local.set $t0
     ;; 20 |     callback := fn() -> usize: value.len()
     i32.const 1
-    local.get $value.0
-    local.get $n
     ;; 21 |     invoke(callback)
+    local.get $t0
+    local.get $n
     i32.const 2
     call_indirect $table0 (param i32 i32 i32) (result i32)
-    ;; 20 |     callback := fn() -> usize: value.len()
-    local.get $value.0
     ;; 19 |     value := make(n)
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.0
+      local.get $t0
       call $rt:release_ref
     end
   )

@@ -2,14 +2,14 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -103,7 +103,7 @@
         i32.ge_u
         if
           local.get $line.1
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
         br 0
       end
@@ -255,11 +255,9 @@
             i32.ge_u
             if
               local.get $text.0
-              call $rt:release_ref'1
+              call $rt:release_ref
             end
     ;; 14 |         sb.push(",")
-            i32.const 485 ;; &","
-            local.set $parts
             i32.const 1
             local.get $t0
             i32.load $heap offset=4
@@ -274,13 +272,12 @@
             end
             local.get $t0
             i32.load $heap offset=8
-            local.set $text.0
+            local.set $parts
             local.get $t0
             i32.load $heap
-            local.get $text.0
-            i32.add
             local.get $parts
-            i32.load8_u $heap
+            i32.add
+            i32.const 44
             i32.store8 $heap
             local.get $t0
             local.get $t0
@@ -307,7 +304,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
   )

@@ -5,9 +5,9 @@
   (import "fixture" "unique[string]" (func $"unique[string]" (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].len[i32]" (func $"impl[T] List[T].len[i32]" (param i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
@@ -143,7 +143,7 @@
       i32.const 0
       local.set $t1
       local.get $word.1
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $word.1
       i32.const 0
@@ -174,7 +174,7 @@
         call $rt:release_spilled
       end
       local.get $word.1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $word.0
     local.get $t0
@@ -192,7 +192,7 @@
       call_indirect $table0 (param i32 i32) (result i32)
       local.set $t0
       local.get $code
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -259,7 +259,7 @@
       i32.const 0
       local.set $word.1
       local.get $word.0
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $word.0
       i32.const 0

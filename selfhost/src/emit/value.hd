@@ -1,22 +1,23 @@
-## Structs, tuples and enums as values in locals, and their parts: a port
-## of `crates/hd_wasm/src/emit/value.rs`, of the places of `emit/refs.rs`
-## that stay in locals, and of `place_part` in `hd_layout::facts`. A
-## construction pushes its parts' values, a field read picks some, and a
-## value read only by parts names the locals of what it was read from, as
-## rustc's scalar replacement does.
+## Structs, tuples and enums as values in locals, their parts, and the
+## places that stay in locals. A construction pushes its parts' values, a
+## field read picks some, and a value read only by parts names the locals of
+## what it was read from, as rustc's scalar replacement does.
 ##
 ## Cost: O(steps) a place, and O(values) a construction or a read. A type
 ## kept in locals has at most [`INDIRECT`] values.
 use pkg.emit.cell
-use pkg.emit.code.{Code, EMPTY_STRING, F32, F64, I32, V128}
+use pkg.emit.code.{Code, EMPTY_STRING, F32, F64, I32, I64, V128, vector_half}
 use pkg.emit.discr.{Making, from_bits, making, meets, to_bits}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
-use pkg.emit.layout.{COUNTED, Disc, Enc, Flat, Leaf}
+use pkg.emit.layout.{COUNTED, Cx, Disc, Enc, Flat, Leaf}
 use pkg.emit.op
+use pkg.emit.count.Lies
 use pkg.emit.own
 use pkg.emit.place
+use pkg.emit.susp
 use pkg.emit.own.{consume, count_locals, take}
+use pkg.own.shape.borrowed_alias
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -40,36 +41,105 @@ pub struct PlacePart:
     pub slots: List[u32]
     niches: List[Broken]
 
-## The part at `proj` of a `t` value in locals, `.None` where a step
-## leaves them (`facts::place_part`).
-pub fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
-    cx := &mut em.link.cx
-    let mut part = PlacePart { ty: t, slots: [for k in 0..u32(cx.vals(t).len()) => k], niches: [] }
-    let k: usize = 0
-    while k < proj.len():
+## The locals that hold a value: a run of a list. A part that names its own
+## locals in its owner's shares their list, so a nest opened level by level
+## costs its steps and not each level's width.
+pub struct Held:
+    of: *List[u32]
+    first: usize
+    count: usize
+
+## A value held in the whole of `of`.
+pub fn held_in(of: *List[u32]) -> Held:
+    Held { of, first: 0, count: of.len() }
+
+impl Held:
+    ## The local of its value `k`.
+    pub fn at(&self, k: usize) -> u32:
+        self.of[self.first + k]
+
+    ## Its locals, in order: the list itself when it is all of it.
+    pub fn all(&self) -> *List[u32]:
+        if self.count == self.of.len():
+            self.of
+        else:
+            box(self.of.slice(self.first, self.first + self.count))
+
+    ## The values that `path` reaches in it.
+    fn part(&self, path: &Path) -> Held:
+        match path.run():
+            .Some(first) => Held { of: self.of, first: self.first + first, count: path.width }
+            .None => held_in(box([for v in 0..path.width => self.at(usize(path.slot(v)))]))
+
+## A step of a path: which of the values before it are those after it.
+enum Narrow:
+    ## A run of them, from this one on.
+    Run(first: usize)
+    ## A payload's field.
+    Pick(flat: *Flat, variant: usize, field: usize)
+
+## A path into a value in locals, resolved step by step: the type it
+## reaches and how many values that has. Each step only notes how it
+## narrows, so a path costs its steps, whatever the width of the types on
+## its way.
+pub struct Path:
+    pub ty: u32
+    pub width: usize
+    steps: List[Narrow]
+    niches: List[Broken]
+
+impl Path:
+    pub fn new(cx: &mut Cx, t: u32) -> Path:
+        width := match cx.mem(t):
+            .Some(m) => m.leaves.len()
+            .None => 0
+        Path { ty: t, width, steps: [], niches: [] }
+
+    ## Which of the root's values is value `k` of what the path reaches.
+    pub fn slot(&self, k: usize) -> u32:
+        let at = k
+        for n in 0..self.steps.len():
+            match &self.steps[self.steps.len() - 1 - n]:
+                .Run(first) => at += first
+                .Pick(flat, v, f) => at = usize(flat.positions[v][f][at])
+        u32(at)
+
+    ## Where what the path reaches starts among the root's values, when those
+    ## lie in a row.
+    fn run(&self) -> usize?:
+        let first: usize = 0
+        for s in &self.steps:
+            match s:
+                .Run(at) => first += at
+                .Pick(_, _, _) => return .None
+        .Some(first)
+
+    ## Takes step `k` of `proj`, and gives the next one's place; `.None`
+    ## where the step leaves the value's locals.
+    pub fn step(&mut self, cx: &mut Cx, proj: &List[Proj], k: usize) -> usize?:
         match proj[k]:
             .Field(f) =>
-                k += 1
-                match cx.newtype(part.ty):
+                match cx.newtype(self.ty):
                     .Some(base) =>
-                        part.ty = base
-                        continue
+                        self.ty = base
+                        return .Some(k + 1)
                     .None => pass
-                if !cx.is_value(part.ty):
+                if !cx.is_value(self.ty):
                     return .None
-                m := cx.members(part.ty)
+                m := cx.members(self.ty)
                 at := m.parts.get_ref(usize(f))?
-                part.slots = part.slots.slice(at.first, at.first + at.count)
-                part.ty = m.tys[usize(f)]
+                self.steps.push(.Run(at.first))
+                self.width = at.count
+                self.ty = m.tys[usize(f)]
+                .Some(k + 1)
             .Variant(v) =>
                 let .Some(.Field(f)) = proj.get(k + 1) else:
                     return .None
-                k += 2
-                if !cx.is_value(part.ty):
+                if !cx.is_value(self.ty):
                     return .None
-                let .Some(vs) = cx.variants(part.ty) else:
+                let .Some(vs) = cx.variants(self.ty) else:
                     return .None
-                flat := cx.flat(part.ty)??
+                flat := cx.flat(self.ty)??
                 match &flat.disc:
                     .Cell(d) =>
                         match &d.enc:
@@ -79,10 +149,10 @@ pub fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
                                         0xFFFF_FFFF
                                         >> (32 - 8 * u32(if bytes < 4: bytes else: 4))
                                     )
-                                    part.niches.push(
+                                    self.niches.push(
                                         Broken {
-                                            slot: part.slots[usize(d.value)],
-                                            ty: part.ty,
+                                            slot: self.slot(usize(d.value)),
+                                            ty: self.ty,
                                             variant: v,
                                             cell: d.value,
                                             last: start.wrapping_sub(1) & mask,
@@ -90,14 +160,39 @@ pub fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
                                     )
                             .Direct => pass
                     .One(_) => pass
-                part.slots = [for s in &flat.positions[usize(v)][usize(f)] => part.slots[usize(*s)]]
-                part.ty = vs[usize(v)][usize(f)]
-            .Deref => return .None
-    .Some(part)
+                self.width = flat.positions[usize(v)][usize(f)].len()
+                self.steps.push(.Pick(flat, usize(v), usize(f)))
+                self.ty = vs[usize(v)][usize(f)]
+                .Some(k + 2)
+            .Deref => .None
+
+## The part at `proj` of a `t` value in locals, `.None` where a step leaves
+## them.
+##
+## Cost: the steps, and the part's own values at each.
+pub fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
+    path := path_to(em, t, proj)?
+    .Some(slots_of(em, path))
+
+## The path `proj` into a `t` value in locals, `.None` where a step leaves
+## them. O(steps).
+fn path_to(em: &mut Em, t: u32, proj: &List[Proj]) -> Path?:
+    cx := &mut em.link.cx
+    let mut path = Path::new(cx, t)
+    let k: usize = 0
+    while k < proj.len():
+        k = path.step(cx, proj, k)?
+    em.steps += u64(proj.len())
+    .Some(path)
+
+## What `path` reaches, each of its values looked up: O(values).
+fn slots_of(em: &mut Em, path: Path) -> PlacePart:
+    em.steps += u64(path.width)
+    PlacePart { ty: path.ty, slots: [for v in 0..path.width => path.slot(v)], niches: path.niches }
 
 ## The type and locals of place `p`'s root, when they hold its value: a
 ## cell's hold its address.
-fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, List[u32])?, string]:
+fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, *List[u32])?, string]:
     match p.root:
         .Local(l) =>
             if em.is_cell(l) || em.homes.locals.contains_key(&l):
@@ -109,10 +204,10 @@ fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, List[u32])?, string]:
         _ => .Ok(.None)
 
 ## Whether read `i` of a part of value `whole` may name that part's own
-## locals (`Em::names_part`): a borrow outlives no part of its value, and
-## one that counts nothing is never released.
+## locals: a borrow outlives no part of its value, and one that counts nothing
+## is never released.
 fn names_part(em: &mut Em, i: u32, whole: u32) -> bool:
-    if em.ended.contains_key(&i):
+    if em.susp.on || em.ended.contains_key(&i):
         return false
     em.b.b[usize(i)] == READ_BORROW || !em.needs_drop(em.ty_of(whole))
 
@@ -138,16 +233,16 @@ pub fn read_part(em: &mut Em, i: u32, p: &Place, mode: u32) -> Result[void, stri
             if em.lazies.contains_key(&v):
                 return place.read(em, i, p)
             t := em.ty_of(v)
-            let .Some(part) = place_part(em, t, &p.proj) else:
+            let .Some(path) = path_to(em, t, &p.proj) else:
                 return .Err("a part out of its value's locals")
             fields := fields_only(&p.proj)
             if fields && !newtype_step(em, t, &p.proj) && !is_const(v) && names_part(em, i, v):
-                match em.vals.get(&v).map(fn(x): x.clone()):
-                    .Some(ls) =>
-                        em.vals[i] = [for s in &part.slots => ls[usize(*s)]]
+                match em.vals.get(&v).map(fn(h): h.part(&path)):
+                    .Some(part) =>
+                        em.vals[i] = part
                         return .Ok(())
                     .None => pass
-            for s in &part.slots:
+            for s in &slots_of(em, path).slots:
                 em.comp(v, usize(*s))?
             em.store(i)
         .Local(l) =>
@@ -166,14 +261,12 @@ fn fields_only(proj: &List[Proj]) -> bool:
             _ => return false
     true
 
-## Whether `proj` is the one step into newtype `t`, which is read as a
-## copy (`Em::field`).
+## Whether `proj` is the one step into newtype `t`, which is read as a copy.
 fn newtype_step(em: &Em, t: u32, proj: &List[Proj]) -> bool:
     proj.len() == 1 && em.link.cx.newtype(t).is_some()
 
-## `Store` of `v` in a local or a part of one, `l` at `proj`
-## (`Em::place_store`, `Em::replace`): the new value's count is taken
-## before the old one's is given up.
+## `Store` of `v` in a local or a part of one, `l` at `proj`: the new value's
+## count is taken before the old one's is given up.
 pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Result[void, string]:
     if em.is_cell(l):
         if em.diverges(v):
@@ -191,7 +284,7 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
         if em.loan_locals.contains_key(&l):
             _ := take(em, v, i)
             em.push(v)?
-            em.set_all(&ls)
+            em.set_all(ls)
             return .Ok(())
         if v == NONE:
             return .Ok(())
@@ -204,21 +297,22 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
     if em.needs_drop(part.ty):
         consume(em, v, i)?
         if own.store_releases(em, i):
-            count_locals(em, &to, part.ty, false)?
+            own.release_old(em, &Lies.Locals(to.clone()), part.ty)?
     em.push(v)?
     em.set_all(&to)
     .Ok(())
 
-## `Empty` of place word `w` (`Em::empty_place`): what a move left there,
-## zeros, with the niches of the enums on its way still saying their
-## variants.
+## `Empty` of place word `w`: what a move left there, zeros, with the niches
+## of the enums on its way still saying their variants.
 pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
     let .Some(p) = em.b.decode_place(w) else:
         return .Err("a malformed place")
-    # A moved value's locals are read again by no one.
+    # A moved value's locals are read again by a cancel alone.
     match p.root:
-        .Value(_) =>
+        .Value(v) =>
             if p.proj.is_empty():
+                if em.needs_drop(em.ty_of(v)):
+                    susp.settle_value(em, v)
                 return .Ok(())
         .Local(l) =>
             if p.proj.is_empty() && em.is_cell(l):
@@ -256,42 +350,50 @@ pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
     .Ok(())
 
 ## The values of a `t` that share a byte with `part`'s, in order.
+##
+## Cost: the values it gives. Which values meet is found once a type.
 pub fn overlapped(em: &mut Em, t: u32, part: &PlacePart) -> List[u32]:
-    let .Some(m) = em.link.cx.mem(t) else:
-        return []
+    met := meeting(em, t)
     let mut out: List[u32] = []
-    for k in 0..m.leaves.len():
-        a := &m.leaves[k]
-        for s in &part.slots:
-            if meets(a, &m.leaves[usize(*s)]):
-                out.push(u32(k))
-                break
+    for s in &part.slots:
+        out.extend(met[usize(*s)].clone())
+    out.sort()
+    out.dedup()
+    em.steps += u64(out.len())
     out
+
+## The values of a `t` that share a byte with each of its values, itself
+## among them. No value is wider than a vector, so in order of offset the
+## ones that may meet a value start less than 16 bytes before it.
+fn meeting(em: &mut Em, t: u32) -> *List[List[u32]]:
+    match em.meets.get(&t):
+        .Some(got) => return *got
+        .None => pass
+    let mut met: List[List[u32]] = []
+    match em.link.cx.mem(t):
+        .Some(m) =>
+            met = [for k in 0..u32(m.leaves.len()) => [k]]
+            let mut order = [for k in 0..m.leaves.len() => k]
+            order.sort_by_key(fn(k): m.leaves[*k].offset)
+            for n in 0..order.len():
+                a := order[n]
+                let at = n
+                while at > 0:
+                    at -= 1
+                    b := order[at]
+                    if m.leaves[b].offset + 16 <= m.leaves[a].offset:
+                        break
+                    if meets(&m.leaves[a], &m.leaves[b]):
+                        met[a].push(u32(b))
+                        met[b].push(u32(a))
+        .None => pass
+    made := box(met)
+    em.meets[t] = made
+    made
 
 # Constructions.
 
-## Whether value `v`, a construction or a coercion, only forwards one
-## borrowed read, and so takes no count (`Body::borrowed_alias`).
-pub fn borrowed_alias(b: &Body, v: u32) -> u32?:
-    let x: u32? = if b.same_value_coercion(usize(v)):
-        .Some(b.a[usize(v)])
-    else:
-        b.wrapper_value(usize(v))
-    match x:
-        .Some(r) =>
-            if is_borrow(b, r):
-                return .Some(r)
-        .None => pass
-    match b.forwarded_reads.binary_search_by_key(&v, fn(r): r._0):
-        .Ok(k) =>
-            root := b.forwarded_reads[k]._1
-            if is_borrow(b, root): .Some(root) else: .None
-        .Err(_) => .None
-
-fn is_borrow(b: &Body, v: u32) -> bool:
-    v != NONE && !is_const(v) && b.tags[usize(v)] == tag.READ && b.b[usize(v)] == READ_BORROW
-
-## `NewStruct` `i` of `fields` (`Em::new_data`).
+## `NewStruct` `i` of `fields`.
 pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, string]:
     if em.homes.placed.contains_key(&i):
         return indirect.write(em, i, fields)
@@ -301,12 +403,12 @@ pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, strin
         return em.store(i)
     new_in_locals(em, i, fields)
 
-## Value `i`, a struct or a tuple, made of `parts` (`Em::new_in_locals`):
-## a part moved in keeps its locals as that part of `i`'s, with nothing
-## written, so a nest of literals copies each value once.
+## Value `i`, a struct or a tuple, made of `parts`: a part moved in keeps its
+## locals as that part of `i`'s, with nothing written, so a nest of literals
+## copies each value once.
 pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     borrowed := borrowed_alias(&*(em.b), i).is_some()
-    fresh := !borrowed && !em.vals.contains_key(&i) && !em.ended.contains_key(&i)
+    fresh := !borrowed && !em.susp.on && !em.vals.contains_key(&i) && !em.ended.contains_key(&i)
     m := em.link.cx.members(em.ty_of(i))
     let mut kept: List[bool] = []
     let any = false
@@ -325,7 +427,8 @@ pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, str
     let mut made: List[u32] = []
     for k in 0..parts.len():
         if kept[k]:
-            ls.extend(em.computed(parts[k]))
+            for l in &*em.computed(parts[k]):
+                ls.push(*l)
             continue
         vs := em.classes_of(m.tys[k])?
         for c in 0..vs.len():
@@ -334,12 +437,11 @@ pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, str
             ls.push(l)
             made.push(l)
     em.set_all(&made)
-    em.vals[i] = ls
+    em.vals[i] = held_in(box(ls))
     .Ok(())
 
-## Value `i`, variant `v` of its enum with payload `fields`
-## (`Em::variant`): each of the enum's values, zero where the variant puts
-## nothing.
+## Value `i`, variant `v` of its enum with payload `fields`: each of the
+## enum's values, zero where the variant puts nothing.
 pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[void, string]:
     if !em.short_origins.contains_key(&i) && borrowed_alias(&*(em.b), i).is_none():
         for r in fields:
@@ -350,9 +452,9 @@ pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[vo
 pub fn variant_from(em: &mut Em, i: u32, v: u32, from: &From) -> Result[void, string]:
     let .Some(.Some(flat)) = em.link.cx.flat(em.ty_of(i)) else:
         return .Err("a variant of no enum")
-    m := making(&flat, usize(v))
+    m := making(flat, usize(v))
     for c in 0..flat.mem.leaves.len():
-        push_value(em, &flat, &m, c, from)?
+        push_value(em, flat, &m, c, from)?
     em.store(i)
 
 ## What a payload's leaves are pushed from: the values of its fields, or the
@@ -385,19 +487,38 @@ pub fn push_value(
         .Raw(raw) => em.code.i32(raw)
         .Leaf(p) => return from.push(em, m.own[p].f, m.own[p].k)
         .Bits(pieces) =>
-            if s.val == V128:
-                return .Err("a vector")
-            for n in 0..pieces.len():
-                p := &m.own[pieces[n]]
-                from.push(em, p.f, p.k)?
-                to_bits(&mut em.code, s, &p.leaf)
-                if n > 0:
-                    em.code.op(op.I64_OR)
-            from_bits(&mut em.code, s)
+            if s.val != V128:
+                return push_bits(em, s, m, &pieces, from)
+            # A vector's bytes: its two halves, each from the parts in it.
+            for half in 0..2u32:
+                h := Leaf { offset: s.offset + 8 * half, val: I64, bytes: 8, signed: false }
+                inside := [for p in &pieces if meets(&m.own[*p].leaf, &h) => *p]
+                if inside.is_empty():
+                    em.code.i64(0)
+                else:
+                    push_bits(em, &h, m, &inside, from)?
+                em.code.put(vector_half(half))
     .Ok(())
 
-## `RefIdentity` `i` of reference `r`: the `RefId` of the place it names
-## (`Em::ref_identity`), two empty collections around the address.
+## Pushes scalar value `s` from the bits that the parts `pieces` put in it.
+fn push_bits(
+    em: &mut Em,
+    s: &Leaf,
+    m: &Making,
+    pieces: &List[usize],
+    from: &From,
+) -> Result[void, string]:
+    for n in 0..pieces.len():
+        p := &m.own[pieces[n]]
+        from.push(em, p.f, p.k)?
+        to_bits(&mut em.code, s, &p.leaf)
+        if n > 0:
+            em.code.op(op.I64_OR)
+    from_bits(&mut em.code, s)
+    .Ok(())
+
+## `RefIdentity` `i` of reference `r`: the `RefId` of the place it names, two
+## empty collections around the address.
 pub fn identity(em: &mut Em, i: u32, r: u32) -> Result[void, string]:
     em.code.addr(0)
     em.code.addr(0)

@@ -3,7 +3,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -62,7 +62,7 @@
       i32.load $heap
       if
         local.get $held.run.1
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -81,7 +81,7 @@
       i32.load $heap
       if
         local.get $count
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -241,8 +241,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'4
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -302,8 +301,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -363,8 +361,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -387,7 +384,7 @@
     i32.ge_u
     if
       local.get $t4
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end
@@ -591,8 +588,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'5
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -635,8 +631,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'3
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -688,8 +683,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -732,8 +726,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'4
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -749,7 +742,7 @@
     i32.ge_u
     if
       local.get $at'1
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end
@@ -881,7 +874,7 @@
     i64.mul
     i64.store $heap
   )
-  (func $"total_of[sum_bumped#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $self.end i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $index i32)
+  (func $"total_of[sum_bumped#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $self.start i32) (local $self.end i32) (local $t0 i32) (local $t1 i32) (local $index i32)
     ;; 59 |     let total: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -898,23 +891,23 @@
     local.tee $f.0
     global.set $stack
     ;; 60 |     for v in xs.span().iter():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $self.end
-    local.get $xs
-    i32.const 0
-    local.set $xs
+    local.set $self.start
     local.get $self.end
-    local.get $xs
+    local.get $self.start
     i32.sub
     local.set $t0
     local.get $xs
+    local.get $self.start
     local.get $self.end
     i32.const 0
     local.set $xs
     local.set $self.end
+    local.set $self.start
     local.set $t1
-    local.set $t2
     block
       loop
         local.get $xs
@@ -929,15 +922,15 @@
         local.set $index
         local.get $index
         local.get $self.end
-        local.get $t1
+        local.get $self.start
         i32.sub
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $self.start
         local.get $index
         i32.add
         local.tee $index
-        local.get $t2
+        local.get $t1
         i32.load $heap offset=8
         i32.ge_u
         if
@@ -949,7 +942,7 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t2
+        local.get $t1
         i32.load $heap
         local.get $index
         i32.const 8
@@ -981,29 +974,29 @@
     i32.add
     global.set $stack
   )
-  (func $"total_of[sum_counted#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $self i32)
+  (func $"total_of[sum_counted#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $self i32)
     ;; 60 |     for v in xs.span().iter():
+    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $f.0
-    local.get $xs
-    i32.const 0
-    local.set $xs
-    local.get $f.0
-    local.get $xs
-    i32.sub
     local.set $t0
+    local.get $f.0
+    local.get $t0
+    i32.sub
+    local.set $t1
     local.get $xs
+    local.get $t0
     local.get $f.0
     i32.const 0
     local.set $xs
     local.set $f.0
-    local.set $t1
+    local.set $t0
     local.set $t2
     block
       loop
         local.get $xs
-        local.get $t0
+        local.get $t1
         i32.ge_u
         br_if 1
         local.get $xs
@@ -1014,11 +1007,11 @@
         local.set $self
         local.get $self
         local.get $f.0
-        local.get $t1
+        local.get $t0
         i32.sub
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         local.get $self
         i32.add
         local.tee $self
@@ -1331,7 +1324,7 @@
       i32.load $heap
       if
         local.get $seen
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -1354,7 +1347,7 @@
       i32.load $heap
       if
         local.get $seen
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end

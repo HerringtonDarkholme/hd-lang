@@ -4,8 +4,8 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $in_struct (param $t i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 13 |     held := Held { name: &t.lead.name }
@@ -98,7 +98,7 @@
       local.get $t0
       i32.store $heap offset=4
       local.get $t4
-      call $rt:release_ref'1
+      call $rt:release_ref
     ;; 15 |     *held.name
       local.get $t
       i32.load $heap
@@ -139,7 +139,7 @@
       i32.const 0
       local.set $t
       local.get $alias
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
     local.get $t2
@@ -235,7 +235,7 @@
       local.get $t0
       i32.store $heap offset=4
       local.get $t4
-      call $rt:release_ref'1
+      call $rt:release_ref
     ;; 25 |     match held:
       local.get $t
       local.set $t0
@@ -390,7 +390,7 @@
       i32.const 0
       local.set $t
       local.get $alias
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
     local.get $t2
@@ -488,7 +488,7 @@
       local.get $held.1
       i32.store $heap offset=4
       local.get $t3
-      call $rt:release_ref'1
+      call $rt:release_ref
     ;; 20 |     *held._0
       local.get $t
       i32.load $heap
@@ -531,7 +531,7 @@
       i32.const 0
       local.set $held.1
       local.get $alias
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t1
     local.get $t3

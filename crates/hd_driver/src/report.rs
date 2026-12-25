@@ -157,18 +157,6 @@ pub struct Counters {
     /// (#2826): the walk reads a stored body's callees and memory
     /// equation from the store beside it.
     pub inlined_decoded: Vec<String>,
-    /// The functions whose per-function work a link's finish ran, by
-    /// name, sorted, rather than taking it from the store (#2826): a
-    /// release link's optimization, a dev link's sharing of locals,
-    /// which a dev unit does as it is emitted.
-    pub finish_ran: Vec<String>,
-    /// How many functions' finish work the link took from the store.
-    pub finish_reused: usize,
-    /// The functions whose objects a dev link made, by name, sorted,
-    /// rather than taking them from its object cache (#3342).
-    pub objects_made: Vec<String>,
-    /// How many functions' objects a dev link took from its object cache.
-    pub objects_reused: usize,
     /// The instances whose loan facts a link derived, by item path,
     /// sorted, rather than taking them from the store (#3342).
     pub loans_derived: Vec<String>,
@@ -241,12 +229,7 @@ impl Counters {
         self.inlined_decoded.sort_stable();
         // A split test link appends these lists one chunk at a time.
         // Sort the complete lists once, after all chunks have joined.
-        for names in [
-            &mut self.units_emitted,
-            &mut self.finish_ran,
-            &mut self.objects_made,
-            &mut self.loans_derived,
-        ] {
+        for names in [&mut self.units_emitted, &mut self.loans_derived] {
             names.sort_stable();
             #[cfg(feature = "testing")]
             {

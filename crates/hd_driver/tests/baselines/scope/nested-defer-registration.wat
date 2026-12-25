@@ -2,7 +2,7 @@
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -73,7 +73,7 @@
       i32.load $heap
       if
         local.get $env
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -141,7 +141,7 @@
       i32.load $heap
       if
         local.get $env
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -221,7 +221,7 @@
             i32.load $heap
             if
               local.get $log
-              call $rt:release_ref
+              call $rt:release_known
             end
           end
           global.get $forbid
@@ -250,7 +250,7 @@
             i32.load $heap
             if
               local.get $log
-              call $rt:release_ref
+              call $rt:release_known
             end
           end
           local.get $log
@@ -261,7 +261,7 @@
             i32.load $heap
             if
               local.get $log
-              call $rt:release_ref
+              call $rt:release_known
             end
           end
           br 2
@@ -293,7 +293,7 @@
         i32.load $heap
         if
           local.get $log
-          call $rt:release_ref
+          call $rt:release_known
         end
       end
       i32.const 4
@@ -306,7 +306,7 @@
         i32.load $heap
         if
           local.get $log
-          call $rt:release_ref
+          call $rt:release_known
         end
       end
     end

@@ -5,7 +5,6 @@
     local.get $n
     i64.const 2
     i64.rem_s
-    i64.const 0
-    i64.eq
+    i64.eqz
   )
 )

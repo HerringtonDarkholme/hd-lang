@@ -4,14 +4,14 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "copy_clone[string]" (func $"copy_clone[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "parse_integer" (func $parse_integer (param i32 i32 i64 i64) (result i32 i32 i32 i64)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[fn(i64) -> i64]" (func $"impl[T] List[T].reserve_for[fn(i64) -> i64]" (param i32 i32)))
   (import "fixture" "release_value[List[fn(i64) -> i64]]" (func $"release_value[List[fn(i64) -> i64]]" (param i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
@@ -89,7 +89,7 @@
             i32.or
             if
               local.get $stepper
-              call $rt:release_ref'1
+              call $rt:release_known
             end
           end
         end
@@ -139,7 +139,7 @@
           i32.or
           if
             local.get $t2
-            call $rt:release_ref'1
+            call $rt:release_known
           end
         end
         i64.add
@@ -185,7 +185,7 @@
       i32.or
       if
         local.get $seen
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     call $unsigned_width
@@ -245,8 +245,7 @@
         i64.const 10
         i64.div_u
         local.tee $t1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -289,8 +288,7 @@
         i64.const 10
         i64.div_u
         local.tee $rounds
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -306,7 +304,7 @@
     i32.ge_u
     if
       local.get $t4
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $t0
     i32.const 16
@@ -330,7 +328,7 @@
       i32.or
       if
         local.get $stepper
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
   )
@@ -391,7 +389,7 @@
     i32.ge_u
     if
       local.get $value.0
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     i64.const 10
     local.set $fallback
@@ -727,8 +725,7 @@
         i64.const 10
         i64.div_u
         local.tee $t1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -771,8 +768,7 @@
         i64.const 10
         i64.div_u
         local.tee $rounds
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -788,7 +784,7 @@
     i32.ge_u
     if
       local.get $index
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $t0
     i32.const 56
@@ -1107,8 +1103,7 @@
         i64.const 10
         i64.div_u
         local.tee $t1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -1151,8 +1146,7 @@
         i64.const 10
         i64.div_u
         local.tee $rounds
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -1168,7 +1162,7 @@
     i32.ge_u
     if
       local.get $cursor.source.span.start
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $t0
     i32.const 80

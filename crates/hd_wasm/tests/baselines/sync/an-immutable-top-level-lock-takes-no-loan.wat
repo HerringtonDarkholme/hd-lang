@@ -11,7 +11,7 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T < Send & Sync] Mutex[T].new[u64]" (func $"impl[T < Send & Sync] Mutex[T].new[u64]" (param i64) (result i32 i64)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl['s] Scope['s].spawn[u64]" (func $"impl['s] Scope['s].spawn[u64]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Send] Handle[T].join[u64]" (func $"impl[T < Send] Handle[T].join[u64]" (param i32) (result i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -286,7 +286,7 @@
         end
       end
       local.get $body
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $body
       i32.const 0
@@ -340,7 +340,7 @@
       local.set $env
       i32.const 0
       local.set $s
-      i32.const 748 ;; &vtable[main#2]
+      i32.const 752 ;; &vtable[main#2]
       local.set $s
       local.get $env
       local.get $s

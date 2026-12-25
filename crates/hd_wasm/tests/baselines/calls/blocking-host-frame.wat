@@ -4,7 +4,7 @@
   (import "fixture" "rt:forbid_check" (func $rt:forbid_check))
   (import "fixture" "rt:idle_block" (func $rt:idle_block (result i32)))
   (import "fixture" "rt:wake_mark" (func $rt:wake_mark (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "release_value[std.task.BlockOn[Result[string, std.fs.FsError]]]" (func $"release_value[std.task.BlockOn[Result[string, std.fs.FsError]]]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -152,7 +152,7 @@
         end
       end
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t1
       block

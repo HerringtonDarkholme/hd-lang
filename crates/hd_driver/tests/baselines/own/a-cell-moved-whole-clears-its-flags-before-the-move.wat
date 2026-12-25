@@ -4,10 +4,10 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32)))
   (import "fixture" "relayed" (func $relayed (param i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "take" (func $take (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
@@ -197,7 +197,7 @@
                     i32.const 0
                     i32.store $heap offset=16
                     local.get $early
-                    call $rt:release_ref'1
+                    call $rt:release_ref
                   end
                   i32.const 0
                   local.set $t4
@@ -221,7 +221,7 @@
                   i32.const 0
                   i32.store $heap offset=16
                   local.get $t4
-                  call $rt:release_ref'1
+                  call $rt:release_ref
                 end
                 i32.const 0
                 local.set $t4
@@ -280,7 +280,7 @@
               end
               local.get $t1
               i32.load $heap offset=4
-              call $rt:release_ref'2
+              call $rt:release_known
               i32.const 0
               local.set $t5
               local.get $t1
@@ -309,7 +309,7 @@
           end
           local.get $t1
           i32.load $heap offset=4
-          call $rt:release_ref'2
+          call $rt:release_known
         end
         local.get $t4
         local.get $frame

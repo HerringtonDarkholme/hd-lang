@@ -1,0 +1,95 @@
+## The operations of both integer classes, by one name: a pass that knows an
+## operation by its `i32` form reads and writes it on `i64` words too. A heap
+## address is an `i32` on wasm32 and an `i64` on wasm64, so a rule about
+## addresses, lengths or indices takes its class from the code it reads or
+## from [`Func.memory64`], and writes the operation of that class
+## (`module::addr_op` of the Rust backend).
+use pkg.emit.op
+use pkg.emit.unit.Ins
+use pkg.wasm_opt.ins.{ABSENT, i32c, i64c, ins, word}
+
+# Each integer operation on words, `i32` form then `i64` form.
+let PAIRS: List[(u8, u8)] = [
+    (op.I32_CONST, op.I64_CONST),
+    (op.I32_ADD, op.I64_ADD),
+    (op.I32_SUB, op.I64_SUB),
+    (op.I32_MUL, op.I64_MUL),
+    (op.I32_AND, op.I64_AND),
+    (op.I32_OR, op.I64_OR),
+    (op.I32_XOR, op.I64_XOR),
+    (op.I32_SHL, op.I64_SHL),
+    (op.I32_SHR_S, op.I64_SHR_S),
+    (op.I32_SHR_U, op.I64_SHR_U),
+    (op.I32_DIV_S, op.I64_DIV_S),
+    (op.I32_DIV_U, op.I64_DIV_U),
+    (op.I32_REM_S, op.I64_REM_S),
+    (op.I32_REM_U, op.I64_REM_U),
+    (op.I32_EQZ, op.I64_EQZ),
+    (op.I32_EQ, op.I64_EQ),
+    (op.I32_NE, op.I64_NE),
+    (op.I32_LT_S, op.I64_LT_S),
+    (op.I32_LT_U, op.I64_LT_U),
+    (op.I32_GT_S, op.I64_GT_S),
+    (op.I32_GT_U, op.I64_GT_U),
+    (op.I32_LE_S, op.I64_LE_S),
+    (op.I32_LE_U, op.I64_LE_U),
+    (op.I32_GE_S, op.I64_GE_S),
+    (op.I32_GE_U, op.I64_GE_U),
+    (op.I32_LOAD, op.I64_LOAD),
+    (op.I32_STORE, op.I64_STORE),
+]
+
+let TO_WIDE: List[u8] = table(true)
+let TO_NARROW: List[u8] = table(false)
+
+fn table(wide: bool) -> List[u8]:
+    let mut out: List[u8] = List::filled(256, ABSENT)
+    for (narrow, long) in &PAIRS:
+        if wide:
+            out[narrow] = long
+        else:
+            out[long] = narrow
+    out
+
+## The operation of `i32` form `c`, on `i64` words with `wide`.
+pub fn sized(c: u8, wide: bool) -> u8:
+    if wide: TO_WIDE[c] else: c
+
+## The `i32` form of an operation on `i64` words, else [`ABSENT`].
+pub fn narrow_form(c: u8) -> u8:
+    TO_NARROW[c]
+
+## The `i32` form of `c` and whether `c` is the `i64` one; `c` itself for an
+## operation with no other form.
+pub fn form(c: u8) -> (u8, bool):
+    n := TO_NARROW[c]
+    if n == ABSENT: (c, false) else: (n, true)
+
+pub fn sized_ins(c: u8, wide: bool) -> Ins:
+    ins(sized(c, wide))
+
+## The constant `v` as a word of the class, its high half dropped for `i32`.
+pub fn number(v: u64, wide: bool) -> Ins:
+    if wide: i64c(v) else: i32c(u32(v & 0xFFFF_FFFF))
+
+## The bits of a word of the class: all ones.
+pub fn ones(wide: bool) -> u64:
+    if wide: 0xFFFF_FFFF_FFFF_FFFF else: 0xFFFF_FFFF
+
+## The word of a constant of the class as a signed number.
+pub fn signed(v: u64, wide: bool) -> i64:
+    if wide || v >> 31 == 0: i64(v) else: i64(v | 0xFFFF_FFFF_0000_0000)
+
+tests:
+    it("each form names the other"):
+        for (narrow, long) in &PAIRS:
+            assert_equal(sized(narrow, true), long)
+            assert_equal(sized(narrow, false), narrow)
+            assert_equal(form(long), (narrow, true))
+            assert_equal(form(narrow), (narrow, false))
+
+    it("a constant keeps its class and its sign"):
+        assert_equal(word(&number(ones(true), false)), ones(false))
+        assert_equal(word(&number(ones(true), true)), ones(true))
+        assert_equal(signed(ones(false), false), -1)
+        assert_equal(signed(ones(false), true), 0xFFFF_FFFF)

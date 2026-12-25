@@ -486,15 +486,11 @@
                         i32.add
                         local.set $bounds.len
                         local.get $inst.3
-                        i32.const 8
-                        i32.add
+                        i32.load $heap offset=8
                         local.set $inst.4
-                        local.get $inst.4
-                        i32.load $heap
-                        local.set $inst.3
-                        local.get $inst.4
+                        local.get $inst.3
                         local.get $bounds.len
-                        i32.store $heap
+                        i32.store $heap offset=8
                         br 0
                       end
                     end
@@ -637,15 +633,11 @@
                               i32.add
                               local.set $program.len
                               local.get $value
-                              i32.const 8
-                              i32.add
-                              local.set $value
-                              local.get $value
-                              i32.load $heap
+                              i32.load $heap offset=8
                               local.set $negated
                               local.get $value
                               local.get $program.len
-                              i32.store $heap
+                              i32.store $heap offset=8
                               br 0
                             end
                           end
@@ -726,15 +718,11 @@
                     i32.add
                     local.set $program.len
                     local.get $program.buffer.capacity
-                    i32.const 8
-                    i32.add
-                    local.set $program.buffer.capacity
-                    local.get $program.buffer.capacity
-                    i32.load $heap
+                    i32.load $heap offset=8
                     local.set $value
                     local.get $program.buffer.capacity
                     local.get $program.len
-                    i32.store $heap
+                    i32.store $heap offset=8
                     br 0
                   end
                 end

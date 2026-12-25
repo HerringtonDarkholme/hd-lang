@@ -3,8 +3,8 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[fn() -> i64]" (func $"impl[T] List[T].reserve_for[fn() -> i64]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -129,7 +129,7 @@
       i32.load $heap
       if
         local.get $label.1
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     local.get $label.0
@@ -137,7 +137,7 @@
     i32.ge_u
     if
       local.get $label.0
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t0
     i32.const 24

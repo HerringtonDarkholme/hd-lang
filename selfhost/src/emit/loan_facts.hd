@@ -187,7 +187,7 @@ impl Program:
 
     fn payload(&self, ty: u32, variant: u32, k: u32) -> u32?:
         if !self.variants.contains_key(&ty):
-            self.variants[ty] = box(self.cx.variants(ty).unwrap_or([]))
+            self.variants[ty] = self.cx.variants(ty).unwrap_or(box([]))
         self.variants[&ty].get(usize(variant))?.get(usize(k))
 
 impl PointerCx for Program:

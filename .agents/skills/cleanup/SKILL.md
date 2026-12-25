@@ -113,7 +113,8 @@ For each doc:
 A doc sweep never finds a keyword or form that is still live in code. For
 every keyword, syntax form or feature removed (now or still lingering),
 check every copy of the language's word lists and rules:
-- the lexer's `fn keyword` table (`crates/hd_syntax/src/lexer.rs`) against
+- the lexer's `fn keyword` table (`selfhost/src/syntax/token.hd`) and the
+  Rust copy (`crates/hd_syntax/src/tokens.rs`) against
   `lex.keyword.reserved-words.*`: a reserved word must start some construct;
 - the website highlighter (`website/src/highlight.ts`) and code-block sniffer
   (`website/src/markdown.ts`), and the editor syntax files (`editors/`);

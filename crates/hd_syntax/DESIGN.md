@@ -7,7 +7,9 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 ### 4.1 Lexer
 
 **Job.** `lex` turns a whole file into significant tokens, comments and
-line facts in one pass (`src/lexer.rs`). Lexing the whole file up front
+line facts in one pass. It is an hd program
+(`selfhost/src/syntax/lexer.hd`), which the installed stage runs (§4.7);
+`src/tokens.rs` holds what it gives. Lexing the whole file up front
 costs one file's tokens and lets the parser look ahead freely.
 
 ```rust
@@ -38,15 +40,14 @@ its identifiers (`TokenBuf::intern_symbols`).
   corpus and fuzz tests check.
 - **Strings.** A string with interpolation lexes as `StrHead`, `StrMid`
   and `StrTail` tokens around the code tokens of each `${...}`. The lexer
-  recurses into an interpolation, bounded by the nesting limit
-  (`nesting-too-deep`). A line inside a multiline string is flagged
-  `CONTINUES_STRING`, so it starts no layout line. Skim reuses `lex`, so
-  the two cannot disagree on where a string ends.
+  keeps a stack of open strings and interpolations, bounded by the nesting
+  limit (`nesting-too-deep`). A line inside a multiline string is flagged
+  `CONTINUES_STRING`, so it starts no layout line. Skim reads the same
+  tokens, so the two cannot disagree on where a string ends.
 - **Identifiers.** ASCII identifiers take the byte path. A non-ASCII
   identifier is checked for XID and NFC
   ([`lex.encoding.scalars`](../../spec/lang/01-lexical-structure.md#r-lex.encoding.scalars)),
-  and for mixed confusable scripts. Keywords are one `match` on the text,
-  which the Rust compiler lowers to a length switch and short compares.
+  and for mixed confusable scripts. Keywords are one lookup of the text.
 - **Errors rarely stop it.** A bare CR, a tab, an unterminated
   single-line string (which ends at its line end) and other bad input
   each produce one diagnostic and, where a token stands, an `Error`
@@ -57,7 +58,7 @@ its identifiers (`TokenBuf::intern_symbols`).
 - **No early decoding.** Identifier and literal tokens are spans. Escapes
   and numeric values are decoded later, when a value is needed.
 - **Complexity.** O(n) time, 9 bytes per significant token (13 with
-  symbols) plus 11 per line. `examples/throughput.rs` times lexing, parsing and skimming
+  symbols) plus 11 per line. `examples/throughput.rs` times lexing and parsing
   separately, so a regression points at its phase.
 
 ### 4.2 Layout
@@ -106,13 +107,18 @@ open same-line suites.
 
 ### 4.3 Skim Mode And The Header Pass
 
-`skim` (`src/skim.rs`) lexes the whole file into a `TokenBuf`, then
-scans logical lines for body ranges and use lines without building a tree.
-`skim_lexed` accepts tokens already retained by the caller. The driver's
-skeletons come from the syntax stage (`selfhost/src/syntax/skim.hd`, §4.7),
-which skims the tokens it parses; this one serves `hd_driver`'s build script.
+The skim (`selfhost/src/syntax/skim.hd`) scans the logical lines of a
+file's tokens for body ranges and use lines without building a tree. The
+syntax stage skims the tokens it parses, and gives the skeleton as one of its
+columns (§4.7).
 
-It returns a `HeaderSkeleton`: source, api-text, template-text and code-line
+A build script runs no stage, and `hd_driver`'s needs the tokens and the
+skeletons of std's files: for the skims in std's manifest, for the documents
+its doc comments include, and for the browser's bundle. `scripts/build-stages.sh`
+writes both with the last release's build of `selfhost/src/bin/columns.hd`,
+and `columns::read_files` reads them.
+
+A skeleton is a `HeaderSkeleton` (`src/skim.rs`): source, api-text, template-text and code-line
 hashes; code-line starts; body ranges; ordinary and test-only use ranges;
 and a `broken` flag for lexical diagnostics. The full parse reports syntax
 errors when the module is checked.
@@ -242,7 +248,7 @@ can change its unit's interface:
 Left out: other function bodies, `tests:` blocks, top-level statements,
 comments, doc comments and whitespace.
 
-**Layout is hashed.** `api_hash` (`src/skim.rs`) walks the raw
+**Layout is hashed.** `api_hash` (`selfhost/src/syntax/skim.hd`) walks the raw
 `TokenBuf` and logical lines.
 
 - **What it cuts.** It cuts function bodies, `tests:` blocks and

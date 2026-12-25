@@ -43,8 +43,8 @@ Shared base:
 
 Front half:
 
-- `hd_syntax`: lexer, skim, green tree and the frame of the parser, which is
-  written in hd (`selfhost/src/syntax/`).
+- `hd_syntax`: the tokens, skeletons and green tree that the lexer, the skim
+  and the parser give, which are written in hd (`selfhost/src/syntax/`).
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
 - `hd_project`: a manifest's data, source discovery, modules, units and
   the package graph. `selfhost/src/project` reads and edits the `hd.toml`
@@ -95,14 +95,15 @@ Tools and front ends:
   over `hd_command` with the `dist` feature, and a build script that puts
   std's sources in `~/.hd/std/<hash>/`. Release binaries are built directly
   from `hd_command` with `dist`.
-- `hd_lint`: read-only advice over checked source facts, behind `hd lint`.
 - `selfhost/src/deps`: version selection, fetching with `git`, tree
   hashes, `hd.sum` and the version cache, an hd program that `hd_stages`
   holds. `hd_deps` runs it, does the file and process work it asks for,
   and keeps its answers in the compiled cache beside the reads that prove
   them; it also loads native std sources lazily from their generated
   manifest.
-- `selfhost/src/fmt`: the formatter, an hd program that `hd_stages` holds.
+- `selfhost/src/fmt` and `selfhost/src/lint`: the formatter and the linter,
+  hd programs that `hd_stages` holds. `hd_driver` gives the linter each
+  checked module with its facts.
 - `selfhost/src/diag`: the words of what `hd` reports and the rounds of
   `--fix`, another such program.
 - `selfhost/src/doc`: the pages of `hd doc` and the editor's hover text, an
