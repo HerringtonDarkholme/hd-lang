@@ -8,15 +8,16 @@
 //! the provider puts it here ([`Columns::put`]). The tags and element
 //! types are in `crates/hd_syntax/DESIGN.md` §4.7.
 //!
-//! The stage gives the token columns and the lexer's diagnostics, which
-//! the Rust parser then reads, or those and the tree columns, which make
-//! the whole [`Parse`], or none, which declines the file to the Rust
-//! stage.
+//! The stage gives every column, and they make the whole [`Parse`], or
+//! none, which declines the file.
 
 use hd_base::{FileId, NodeIdx, Span, TokenIdx};
 use hd_diag::{Code, Diagnostic, DiagnosticFix, FixSafety, Severity};
 
-use crate::{CommentKind, GreenTree, Lexed, LineFlags, Parse, SyntaxKind, TokenBuf, TokenKind};
+use crate::{
+    CommentKind, GreenTree, HeaderSkeleton, Lexed, LineFlags, Parse, SyntaxKind, TokenBuf,
+    TokenKind,
+};
 
 /// A column's tag: the number a stage gives it by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,9 +51,11 @@ pub enum Tag {
     ParseDiagnostics,
     Broken,
     Whole,
+    /// The file's skeleton (`HeaderSkeleton::of_column`).
+    Skeleton,
 }
 
-const TAGS: usize = Tag::Whole as usize + 1;
+const TAGS: usize = Tag::Skeleton as usize + 1;
 
 /// Every tag, at its number less one.
 pub const ALL_TAGS: [Tag; TAGS - 1] = [
@@ -76,6 +79,7 @@ pub const ALL_TAGS: [Tag; TAGS - 1] = [
     Tag::ParseDiagnostics,
     Tag::Broken,
     Tag::Whole,
+    Tag::Skeleton,
 ];
 
 const _: () = {
@@ -107,34 +111,6 @@ impl Tag {
         }
     }
 }
-
-/// The token columns.
-const TOKEN_TAGS: [Tag; 13] = [
-    Tag::TokKind,
-    Tag::TokStart,
-    Tag::TokEnd,
-    Tag::LineFirst,
-    Tag::LineStart,
-    Tag::LineTok,
-    Tag::LineIndent,
-    Tag::LineFlags,
-    Tag::ComStart,
-    Tag::ComEnd,
-    Tag::ComKind,
-    Tag::Resync,
-    Tag::LexDiagnostics,
-];
-
-/// The tree columns.
-const TREE_TAGS: [Tag; 7] = [
-    Tag::NodeKind,
-    Tag::NodeFirst,
-    Tag::NodeLast,
-    Tag::NodeLen,
-    Tag::ParseDiagnostics,
-    Tag::Broken,
-    Tag::Whole,
-];
 
 /// One column as a stage lends it: a list of `u8`, `u16` or `u32`, by
 /// its tag's [`Tag::width`].
@@ -189,16 +165,11 @@ impl Owned {
     }
 }
 
-/// What the syntax stage gave back: the lexer's output, and the parser's
-/// when the stage parsed too.
+/// What the syntax stage gave back: the lexer's output and the parser's.
 #[derive(Clone, Debug)]
 pub struct Syntax {
     pub lexed: Lexed,
-    tree: Option<Tree>,
-}
-
-#[derive(Clone, Debug)]
-struct Tree {
+    pub skeleton: HeaderSkeleton,
     green: GreenTree,
     diagnostics: Vec<Diagnostic>,
     broken: Vec<NodeIdx>,
@@ -206,34 +177,16 @@ struct Tree {
 }
 
 impl Syntax {
-    /// The Rust lexer's output alone, which the Rust parser completes.
+    /// The parse these columns describe.
     #[must_use]
-    pub fn lexed(lexed: Lexed) -> Syntax {
-        Syntax { lexed, tree: None }
-    }
-
-    /// Whether the stage parsed, so [`Self::into_parse`] runs no parser.
-    #[must_use]
-    pub fn has_tree(&self) -> bool {
-        self.tree.is_some()
-    }
-
-    /// The parse of `source`, the text these columns describe: the
-    /// stage's when it parsed, else the Rust parser's over its tokens.
-    #[must_use]
-    pub fn into_parse(self, source: &[u8]) -> Parse {
-        match self.tree {
-            Some(t) => {
-                Parse::from_parts(self.lexed.tokens, t.green, t.diagnostics, t.broken, t.whole)
-            }
-            #[cfg(feature = "rust-syntax")]
-            None => crate::parse_lexed(source, self.lexed),
-            #[cfg(not(feature = "rust-syntax"))]
-            None => Parse::failed(&format!(
-                "the ported stage gave the tokens of {} bytes and no tree",
-                source.len()
-            )),
-        }
+    pub fn into_parse(self) -> Parse {
+        Parse::from_parts(
+            self.lexed.tokens,
+            self.green,
+            self.diagnostics,
+            self.broken,
+            self.whole,
+        )
     }
 }
 
@@ -270,6 +223,7 @@ pub struct Columns {
     parse_diagnostics: Vec<Diagnostic>,
     broken: Vec<NodeIdx>,
     whole: Vec<NodeIdx>,
+    skeleton: HeaderSkeleton,
 }
 
 impl Columns {
@@ -288,6 +242,7 @@ impl Columns {
             parse_diagnostics: Vec::new(),
             broken: Vec::new(),
             whole: Vec::new(),
+            skeleton: HeaderSkeleton::default(),
         }
     }
 
@@ -341,39 +296,41 @@ impl Columns {
             Tag::ParseDiagnostics => self.parse_diagnostics = records(tag, values, len)?,
             Tag::Broken => self.broken = column(tag, values, node)?,
             Tag::Whole => self.whole = column(tag, values, node)?,
+            Tag::Skeleton => {
+                let words = column(tag, values, raw)?;
+                self.skeleton = HeaderSkeleton::of_column(&words, len)
+                    .ok_or_else(|| ColumnError("a skeleton that is no text's".to_owned()))?;
+            }
         }
         Ok(())
     }
 
-    /// The stage's syntax from its columns, or `None` when it gave none,
-    /// which declines the file. cost: one read of each column that
-    /// indexes another; nothing is copied.
+    /// The tokens alone, from a stage that lexes a text and parses nothing.
+    /// cost: as [`Self::finish`].
     ///
     /// # Errors
-    /// A missing column, columns of different lengths, or an index past
-    /// the column it indexes.
-    pub fn finish(self) -> Result<Option<Syntax>, ColumnError> {
-        if self.put.iter().all(|p| !p) {
-            return Ok(None);
-        }
+    /// As [`Self::finish`], and a column past the tokens'.
+    pub fn finish_tokens(self) -> Result<Lexed, ColumnError> {
         crate::work::lexed_bytes(self.len as usize);
-        if let Some(tag) = TOKEN_TAGS.iter().find(|t| !self.put[**t as usize]) {
-            return bad(format!("the stage gave no {tag:?} column"));
+        for (tag, put) in ALL_TAGS.iter().zip(&self.put[1..]) {
+            let token = (*tag as usize) <= Tag::LexDiagnostics as usize;
+            if token != *put {
+                let gave = if token { "no" } else { "an extra" };
+                return bad(format!("the stage gave {gave} {tag:?} column"));
+            }
         }
-        let tree_present = TREE_TAGS.iter().filter(|t| self.put[**t as usize]).count();
-        if tree_present != 0 && tree_present != TREE_TAGS.len() {
-            return bad("the stage gave some tree columns but not all");
-        }
+        self.check_tokens()?;
+        Ok(Lexed {
+            tokens: self.tokens,
+            diagnostics: self.lex_diagnostics,
+        })
+    }
+
+    /// Checks what one token column says of another.
+    fn check_tokens(&self) -> Result<(), ColumnError> {
         let t = &self.tokens;
         let n = t.kind.len();
-        let tokens = |v: &[TokenIdx], what: &str| match v
-            .iter()
-            .position(|v| token_or_none(v.raw(), n).is_none())
-        {
-            Some(i) => bad(format!("stage column {what} element {i} out of range")),
-            None => Ok(()),
-        };
-        tokens(&t.line_tok, "LineTok")?;
+        token_indices(&t.line_tok, n, "LineTok")?;
         if let Some(i) = t.resync.iter().position(|r| (*r as usize) >= n.max(1)) {
             return bad(format!("stage column Resync element {i} out of range"));
         }
@@ -391,14 +348,32 @@ impl Columns {
         if t.com_end.len() != t.com_start.len() || t.com_kind.len() != t.com_start.len() {
             return bad("stage comment columns of different lengths");
         }
+        Ok(())
+    }
+
+    /// The stage's syntax from its columns, or `None` when it gave none,
+    /// which declines the file. cost: one read of each column that
+    /// indexes another; nothing is copied.
+    ///
+    /// # Errors
+    /// A missing column, columns of different lengths, or an index past
+    /// the column it indexes.
+    pub fn finish(self) -> Result<Option<Syntax>, ColumnError> {
+        if self.put.iter().all(|p| !p) {
+            return Ok(None);
+        }
+        crate::work::lexed_bytes(self.len as usize);
+        if let Some(tag) = ALL_TAGS.iter().find(|t| !self.put[**t as usize]) {
+            return bad(format!("the stage gave no {tag:?} column"));
+        }
+        self.check_tokens()?;
         let lexed = Lexed {
             tokens: self.tokens,
             diagnostics: self.lex_diagnostics,
         };
-        if tree_present == 0 {
-            return Ok(Some(Syntax { lexed, tree: None }));
-        }
         let nodes = self.node_kind.len();
+        let n = lexed.tokens.len();
+        let tokens = |v: &[TokenIdx], what: &str| token_indices(v, n, what);
         tokens(&self.node_first, "NodeFirst")?;
         tokens(&self.node_last, "NodeLast")?;
         if self.node_first.len() != nodes
@@ -426,7 +401,11 @@ impl Columns {
             };
         nodes_of(&self.broken, "Broken")?;
         nodes_of(&self.whole, "Whole")?;
-        let tree = Tree {
+        let mut skeleton = self.skeleton;
+        skeleton.broken = !lexed.diagnostics.is_empty();
+        Ok(Some(Syntax {
+            lexed,
+            skeleton,
             green: GreenTree::from_columns(
                 self.node_kind,
                 self.node_first,
@@ -436,10 +415,6 @@ impl Columns {
             diagnostics: self.parse_diagnostics,
             broken: self.broken,
             whole: self.whole,
-        };
-        Ok(Some(Syntax {
-            lexed,
-            tree: Some(tree),
         }))
     }
 }
@@ -480,6 +455,14 @@ fn column<T>(
         Column::Words(v) => v.iter().enumerate().try_for_each(|(i, w)| push(i, *w))?,
     }
     Ok(out)
+}
+
+/// Refuses column `what` unless each element is a token of `n`, or none.
+fn token_indices(v: &[TokenIdx], n: usize, what: &str) -> Result<(), ColumnError> {
+    match v.iter().position(|v| token_or_none(v.raw(), n).is_none()) {
+        Some(i) => bad(format!("stage column {what} element {i} out of range")),
+        None => Ok(()),
+    }
 }
 
 /// A token index below `n`, or the `NONE` sentinel (`u32::MAX`).
@@ -618,9 +601,13 @@ impl Reader<'_> {
 }
 
 /// Every column of `parse`, and `lexed_diagnostics`, the lexer's: what a
-/// stage that lexed and parsed gives, for tests and measurements.
+/// stage gives with `skeleton`, for tests and measurements.
 #[must_use]
-pub fn export(lexed_diagnostics: &[Diagnostic], parse: &Parse) -> Vec<(Tag, Owned)> {
+pub fn export(
+    lexed_diagnostics: &[Diagnostic],
+    parse: &Parse,
+    skeleton: &HeaderSkeleton,
+) -> Vec<(Tag, Owned)> {
     let mut out = export_tokens(&parse.tokens, lexed_diagnostics);
     let (kind, first, last, len) = parse.tree.columns();
     let ids = |v: &[TokenIdx]| Owned::Words(v.iter().map(|t| t.raw()).collect());
@@ -639,14 +626,9 @@ pub fn export(lexed_diagnostics: &[Diagnostic], parse: &Parse) -> Vec<(Tag, Owne
         ),
         (Tag::Broken, nodes(&parse.broken)),
         (Tag::Whole, nodes(&parse.whole)),
+        (Tag::Skeleton, Owned::Words(skeleton.column())),
     ]);
     out
-}
-
-/// The token columns of `lexed`: what a stage that only lexed gives.
-#[must_use]
-pub fn export_lexed(lexed: &Lexed) -> Vec<(Tag, Owned)> {
-    export_tokens(&lexed.tokens, &lexed.diagnostics)
 }
 
 fn export_tokens(t: &TokenBuf, diagnostics: &[Diagnostic]) -> Vec<(Tag, Owned)> {
@@ -843,143 +825,3 @@ const _: () = {
         i += 1;
     }
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SOURCES: &[&str] = &[
-        "",
-        "fn main() -> void:\n    println(\"hi ${1 + 2:>4}\")\n",
-        "## Module doc.\n\n# plain\nstruct P:\n    x: i32 # tail\n\n\tfn broken(:\n",
-        "fn f(\nfn g() -> i32: 1\n'unterminated \"string\n",
-    ];
-
-    fn columns_of(text: &str) -> Vec<(Tag, Owned)> {
-        let lexed = crate::lex(text.as_bytes());
-        let diagnostics = lexed.diagnostics.clone();
-        let parse = crate::parse_lexed(text.as_bytes(), lexed);
-        export(&diagnostics, &parse)
-    }
-
-    fn take(text: &str, columns: &[(Tag, Owned)]) -> Result<Option<Syntax>, ColumnError> {
-        let mut c = Columns::new(text.as_bytes());
-        for (tag, values) in columns {
-            c.put(*tag, values.column())?;
-        }
-        c.finish()
-    }
-
-    #[test]
-    fn a_parse_round_trips_column_for_column() {
-        let corpus = include_str!("parser/mod.rs");
-        for text in SOURCES.iter().copied().chain([corpus]) {
-            let columns = columns_of(text);
-            let syntax = take(text, &columns).unwrap().unwrap();
-            assert!(syntax.has_tree());
-            let lexed_diagnostics = syntax.lexed.diagnostics.clone();
-            let parse = syntax.into_parse(text.as_bytes());
-            assert_eq!(export(&lexed_diagnostics, &parse), columns);
-            let rust = crate::parse(text.as_bytes());
-            assert_eq!(parse.items, rust.items);
-            assert_eq!(parse.diagnostics, rust.diagnostics);
-        }
-    }
-
-    #[test]
-    fn token_columns_are_parsed_by_the_rust_parser() {
-        for text in SOURCES {
-            let lexed = crate::lex(text.as_bytes());
-            let columns = export_lexed(&lexed);
-            let syntax = take(text, &columns).unwrap().unwrap();
-            assert!(!syntax.has_tree());
-            assert_eq!(export_lexed(&syntax.lexed), columns);
-            let parse = syntax.into_parse(text.as_bytes());
-            let rust = crate::parse(text.as_bytes());
-            assert_eq!(parse.diagnostics, rust.diagnostics);
-            assert_eq!(parse.tree.len(), rust.tree.len());
-        }
-    }
-
-    /// One copy per column (#3389): each put copies its column once, so
-    /// the columns count one copy each and their bytes once.
-    #[test]
-    fn taking_columns_copies_each_once() {
-        let corpus = include_str!("parser/mod.rs");
-        for text in [SOURCES[1], corpus] {
-            let columns = columns_of(text);
-            let payload: usize = columns
-                .iter()
-                .map(|(_, v)| v.column().len() * v.column().width())
-                .sum();
-            let (syntax, copies, bytes) =
-                crate::work::count_column_copies(|| take(text, &columns).unwrap().unwrap());
-            assert!(syntax.has_tree());
-            assert_eq!(copies, (TOKEN_TAGS.len() + TREE_TAGS.len()) as u64);
-            assert_eq!(bytes, payload as u64);
-        }
-    }
-
-    #[test]
-    fn bad_columns_are_refused_with_their_reason() {
-        let text = SOURCES[1];
-        let good = columns_of(text);
-        let refuse = |columns: &[(Tag, Owned)], why: &str| {
-            let error = take(text, columns).unwrap_err();
-            assert!(error.0.contains(why), "{error} lacks {why}");
-        };
-        let with = |tag: Tag, values: Owned| {
-            let mut c = good.clone();
-            c.iter_mut().find(|(t, _)| *t == tag).unwrap().1 = values;
-            c
-        };
-        refuse(
-            &with(Tag::TokKind, Owned::Bytes(vec![250])),
-            "TokKind element 0 out of range",
-        );
-        refuse(
-            &with(Tag::TokStart, Owned::Bytes(vec![0])),
-            "of 1-byte elements",
-        );
-        // A subtree past the tree's end.
-        let Owned::Words(mut lens) = good
-            .iter()
-            .find(|(t, _)| *t == Tag::NodeLen)
-            .unwrap()
-            .1
-            .clone()
-        else {
-            unreachable!("ruled out: NodeLen is a `u32` column");
-        };
-        lens[1] = u32::MAX;
-        refuse(
-            &with(Tag::NodeLen, Owned::Words(lens)),
-            "NodeLen element 1 out of range",
-        );
-        refuse(
-            &with(Tag::TokEnd, Owned::Words(vec![0])),
-            "different lengths",
-        );
-        refuse(&good[..3], "no LineFirst column");
-        let twice: Vec<_> = good.iter().chain(&good[..1]).cloned().collect();
-        refuse(&twice, "TokKind twice");
-        let offset = u32::try_from(text.len() + 1).unwrap();
-        refuse(
-            &with(Tag::TokStart, Owned::Words(vec![offset; 1])),
-            "out of range",
-        );
-    }
-
-    #[test]
-    fn no_column_declines() {
-        assert!(take("abc", &[]).unwrap().is_none());
-    }
-
-    #[test]
-    fn tags_are_numbered_from_one() {
-        assert_eq!(Tag::of(1), Some(Tag::TokKind));
-        assert_eq!(Tag::of(20), Some(Tag::Whole));
-        assert_eq!(Tag::of(0), None);
-        assert_eq!(Tag::of(21), None);
-    }
-}

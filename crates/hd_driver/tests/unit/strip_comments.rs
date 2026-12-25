@@ -5,7 +5,7 @@ mod tests {
     use hd_project::SourceSet;
 
     fn line_count(source: &str) -> usize {
-        hd_syntax::lex(source.as_bytes()).tokens.line_start.len()
+        hd_testkit::lex(source.as_bytes()).tokens.line_start.len()
     }
 
     type NormalToken = (u8, String, (usize, usize));
@@ -39,6 +39,7 @@ mod tests {
     #[test]
     fn browser_omits_only_real_test_blocks_and_preserves_normal_token_positions()
     -> Result<(), String> {
+        hd_testkit::install_parser();
         let source = include_str!("strip_comments.hd");
         for newline in ["\n", "\r\n"] {
             let source = source.replace('\n', newline);
@@ -55,6 +56,7 @@ mod tests {
 
     #[test]
     fn browser_std_retains_every_normal_token_in_every_file() -> Result<(), String> {
+        hd_testkit::install_parser();
         let mut removed = 0;
         let sources = hd_testkit::std_library();
         for file in sources.list() {
@@ -86,6 +88,7 @@ mod tests {
 
     #[test]
     fn browser_reports_bad_source_without_stripping_a_recovered_tree() {
+        hd_testkit::install_parser();
         assert!(strip_browser_source("pub fn broken(\n").is_err());
     }
 }

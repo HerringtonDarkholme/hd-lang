@@ -22,7 +22,7 @@ pub fn module_summary(text: &str, expand: Option<&dyn Fn(&str) -> String>) -> St
         }
     }
     let text = &text[..end];
-    let doc = hd_syntax::module_doc_text(text, &hd_syntax::lex(text.as_bytes()).tokens);
+    let doc = hd_syntax::module_doc_text(text, &crate::lex(text.as_bytes()).tokens);
     summary(&expand.map_or_else(|| doc.clone(), |f| f(&doc)))
 }
 

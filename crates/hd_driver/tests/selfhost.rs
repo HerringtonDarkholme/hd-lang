@@ -123,7 +123,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "syntax",
         entry: "bin.syntax",
-        views: &["tokens", "tree", "lexed", "skim"],
+        views: &["tokens", "lexed", "skim"],
         input: Input::Source,
     },
     Stage {

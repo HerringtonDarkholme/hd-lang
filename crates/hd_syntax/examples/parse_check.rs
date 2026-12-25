@@ -11,7 +11,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use hd_syntax::{NodeRef, Parse, parse};
+use hd_syntax::{NodeRef, Parse};
+use hd_testkit::parse;
 
 fn files(root: &Path, output: &mut Vec<PathBuf>) {
     if root.is_file() {

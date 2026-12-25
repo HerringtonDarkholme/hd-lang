@@ -184,6 +184,17 @@ pub struct TokenBuf {
 }
 
 impl TokenBuf {
+    /// An empty file's: one line, and no token.
+    pub(crate) fn of_empty_file() -> TokenBuf {
+        TokenBuf {
+            line_start: vec![0],
+            line_tok: vec![TokenIdx::NONE],
+            line_indent: vec![0],
+            line_flags: vec![LineFlags(0)],
+            ..TokenBuf::default()
+        }
+    }
+
     /// Populate identifier symbols before this file enters a compiler
     /// run. The parser's item-index interner is deliberately independent.
     pub fn intern_symbols(&mut self, source: &str, interner: &hd_intern::ShardedInterner) {
@@ -278,21 +289,6 @@ impl TokenBuf {
     pub fn text<'s>(&self, token: TokenIdx, source: &'s str) -> &'s str {
         let (start, end) = self.span(token);
         &source[start as usize..end as usize]
-    }
-
-    /// How a message names the token at `index`: its text in quotes
-    /// (shortened when long), or the end of the file past the last token.
-    pub(crate) fn describe(&self, index: usize, source: &str) -> String {
-        if index >= self.len() {
-            return "the end of the file".to_owned();
-        }
-        let text = &source[self.start[index] as usize..self.end[index] as usize];
-        let first_line = text.lines().next().unwrap_or_default();
-        let mut shown: String = first_line.chars().take(24).collect();
-        if shown.len() < text.len() {
-            shown.push_str("...");
-        }
-        format!("'{shown}'")
     }
 
     #[must_use]

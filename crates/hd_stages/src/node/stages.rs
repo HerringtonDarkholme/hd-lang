@@ -177,6 +177,10 @@ impl StageRunner for NodeStages {
     fn format(&self) -> Result<Box<dyn Front>, String> {
         self.jobs(Program::Format)
     }
+
+    fn lex(&self) -> Result<Box<dyn Front>, String> {
+        self.jobs(Program::Lex)
+    }
 }
 
 /// An instance that takes jobs: between them it waits for the answer to

@@ -44,7 +44,7 @@ pub(super) fn render_in(
     {
         f.borrow_mut().block(text, module, &sig.generic_names);
     }
-    let tokens = hd_syntax::lex(text.as_bytes()).tokens;
+    let tokens = crate::lex(text.as_bytes()).tokens;
     let mut extra = Vec::new();
     let mut defaults = Vec::new();
     let own = generics(sig);

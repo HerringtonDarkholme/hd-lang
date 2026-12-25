@@ -709,7 +709,7 @@ fn subject(code: &str) -> Result<Option<(usize, usize)>, String> {
     Ok(None)
 }
 
-/// View `name` (`tokens` or `tree`) of the whole of `text`, flat: the
+/// View `name` (`tokens` or `lexed`) of the whole of `text`, flat: the
 /// text a ported syntax stage prints for a file (`selfhost/`, #3388), so
 /// the equivalence harness compares it with the stage view's own
 /// rendering. `None` for any other view.
@@ -718,7 +718,6 @@ pub fn whole_view(name: &str, text: &str) -> Option<String> {
     let program = Program::whole(text);
     match name {
         "tokens" => Some(tokens(&program)),
-        "tree" => Some(tree(&program)),
         "lexed" => Some(lexed(text)),
         _ => None,
     }
@@ -730,7 +729,7 @@ pub fn whole_view(name: &str, text: &str) -> Option<String> {
 /// lexer hands these columns to the driver (#3389), so each is compared.
 #[must_use]
 pub fn lexed(text: &str) -> String {
-    let lexed = hd_syntax::lex(text.as_bytes());
+    let lexed = crate::lex(text.as_bytes());
     let t = &lexed.tokens;
     let mut out = String::new();
     for k in 0..t.len() {
@@ -785,7 +784,7 @@ pub fn lexed(text: &str) -> String {
 /// The tokens view: each token inside the subject, its kind and text.
 #[must_use]
 pub fn tokens(p: &Program) -> String {
-    let lexed = hd_syntax::lex(p.text.as_bytes());
+    let lexed = crate::lex(p.text.as_bytes());
     let t = &lexed.tokens;
     let mut out = Dump::new(p);
     for k in 0..t.kind.len() {

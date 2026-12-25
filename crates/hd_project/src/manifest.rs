@@ -879,10 +879,11 @@ pub fn key_problem(key: &str) -> Option<String> {
         && key
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-    let lexed = hd_syntax::lex(name.as_bytes());
-    let one_identifier = lexed.diagnostics.is_empty()
-        && lexed.tokens.kind.first() == Some(&hd_syntax::TokenKind::Ident)
-        && lexed.tokens.end.first().map(|&e| e as usize) == Some(name.len());
+    // A bare key is one word of the lexer's, with no lexing: a number, `_`,
+    // a keyword or an identifier (`lex.ident`).
+    let one_identifier = name != "_"
+        && !name.starts_with(|c: char| c.is_ascii_digit())
+        && hd_syntax::keyword(&name).is_none();
     (!(bare && one_identifier)).then(|| {
         format!(
             "the dependency key `{key}` is not a name source can write as `dep.{name}`; use letters, digits, `_` and `-`, starting with a letter"
