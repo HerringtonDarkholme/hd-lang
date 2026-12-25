@@ -25,6 +25,7 @@ pub use self.{
     scalar,
     scan,
     sccp,
+    shown,
     stable,
     subst,
     templates,
