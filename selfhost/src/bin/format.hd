@@ -1,0 +1,175 @@
+# Checks the repository's formatting with this checkout's formatter, which
+# the `hd` that runs this program does not have yet.
+#
+#     format [--write] ROOT    ROOT is the repository; --write formats the
+#                              conformance fixtures in place
+#
+# Std must be its own formatting, with every code line that can break within
+# the width. A conformance fixture must be too, except one whose subject is
+# its spelling (spec/conformance/README.md, "Formatting Fixtures") and one
+# that does not parse. Formatting any file of either, or an input of a
+# formatter's case, must keep what it says (`pkg.fmt.verify`).
+#
+# Cost: one walk of each tree, and at most two reads and three formats of a
+# file.
+use std.cli.{Args, args}
+use std.console.{eprintln, println}
+use std.fs.{FsError, FsRead, FsWrite, read_bytes, read_text, walk, write_bytes}
+use std.path.Path
+use std.process.ExitCode
+use pkg.fmt.document.MAX_COLUMNS
+use pkg.fmt.format.format
+use pkg.fmt.verify.problem
+use pkg.syntax.kind.STRING_EXPR
+use pkg.syntax.parser.parse
+
+# The lines of `text`, a formatted file, whose code is wider than the
+# width though no string in it is too long to fit on a line of its own.
+#
+# Cost: O(the text), and each line's strings and comment once.
+fn wide_lines(text: string) -> List[usize]:
+    source := text.to_utf8()
+    parsed := parse(source.clone())
+    tokens := &parsed.tokens
+    let mut strings: List[(usize, usize)] = []
+    for k in 0..parsed.tree.len():
+        if parsed.tree.kind[k] == STRING_EXPR:
+            lo := usize(tokens.start[usize(parsed.tree.first_token[k])])
+            strings.push((lo, usize(tokens.end[usize(parsed.tree.last_token[k])])))
+    let mut wide: List[usize] = []
+    let start: usize = 0
+    let comment: usize = 0
+    let literal: usize = 0
+    for (k, line) in text.split("\n").enumerate():
+        stop := start + line.len()
+        while comment < tokens.com_start.len() && usize(tokens.com_start[comment]) < start:
+            comment += 1
+        while literal < strings.len() && strings[literal]._1 <= start:
+            literal += 1
+        let end = stop
+        if comment < tokens.com_start.len() && usize(tokens.com_start[comment]) < stop:
+            end = usize(tokens.com_start[comment])
+        code := columns(&source, start, end)
+        if code > MAX_COLUMNS:
+            let mut indent: usize = 0
+            while source[start + indent] == 32:
+                indent += 1
+            let fits = true
+            let mut at = literal
+            while at < strings.len() && strings[at]._0 < end:
+                lo := if strings[at]._0 > start: strings[at]._0 else: start
+                hi := if strings[at]._1 < end: strings[at]._1 else: end
+                # The comma after it stays on its line.
+                if indent + columns(&source, lo, hi) + 1 > MAX_COLUMNS:
+                    fits = false
+                at += 1
+            if fits:
+                wide.push(k + 1)
+        start = stop + 1
+    wide
+
+# How many characters `source[lo..hi]` holds, spaces at its end left out.
+fn columns(source: &List[u8], lo: usize, hi: usize) -> usize:
+    let end = hi
+    while end > lo && source[end - 1] == 32:
+        end -= 1
+    let count: usize = 0
+    for k in lo..end:
+        if source[k] & 0xC0 != 0x80:
+            count += 1
+    count
+
+# Whether the case `path` keeps its spelling.
+fn kept(path: string, specification: string, exempt: &Map[string, bool]) -> bool:
+    lexical := specification.starts_with("lang/01-") || specification.starts_with("lang/02-")
+    lexical || exempt.contains_key(&path)
+
+# The files under `root` that formatting does not keep.
+fn broken!(root: Path) -> Result[List[string], FsError] $ FsRead:
+    let mut problems: List[string] = []
+    for entry in walk!(root)?:
+        shown := string(entry.path)
+        # An `.input` is a source that is not formatted yet.
+        if shown.ends_with(".hd") || shown.ends_with(".input"):
+            match problem(read_bytes!(entry.path)?):
+                .Some(why) => problems.push("$shown: $why")
+                .None => pass
+    .Ok(problems)
+
+fn std_problems!(root: Path) -> Result[List[string], FsError] $ FsRead:
+    let mut problems: List[string] = []
+    for entry in walk!(root)?:
+        shown := string(entry.path)
+        if !shown.ends_with(".hd"):
+            continue
+        source := read_bytes!(entry.path)?
+        match format(source.clone()):
+            .Ok(text) =>
+                if text.to_utf8() != source:
+                    problems.push("$shown: `hd fmt` would change it")
+                for line in wide_lines(text):
+                    problems.push("$shown:$line: wider than $MAX_COLUMNS columns")
+            .Err(_) => problems.push("$shown: does not parse")
+    .Ok(problems)
+
+fn fixture_problems!(suite: Path, write: bool) -> Result[List[string], FsError] $ FsRead + FsWrite:
+    let mut exempt: Map[string, bool] = {}
+    for line in read_text!(suite.join("format-exempt.tsv"))?.split("\n").skip(1):
+        match line.split_once("\t"):
+            .Some((path, _)) => exempt[path] = false
+            .None => pass
+    let mut problems: List[string] = []
+    for line in read_text!(suite.join("cases.tsv"))?.split("\n").skip(1):
+        fields := line.split("\t").collect::[List[string]]()
+        if fields.len() < 4:
+            continue
+        path := fields[0]
+        protected := kept(path, fields[3], &exempt)
+        if exempt.contains_key(&path):
+            exempt[path] = true
+        if protected:
+            continue
+        file := suite.join(path)
+        source := read_bytes!(file)?
+        let .Ok(text) = format(source.clone()) else:
+            continue
+        formatted := text.to_utf8()
+        if formatted == source:
+            continue
+        if write:
+            write_bytes!(file, formatted)?
+        else:
+            problems.push("$path: `hd fmt` would change it")
+    for (path, indexed) in &exempt:
+        if !*indexed:
+            problems.push("format-exempt.tsv: $path is no indexed case")
+    .Ok(problems)
+
+pub fn main!() -> Result[ExitCode, FsError] $ Args + Console + FsRead + FsWrite:
+    let mut values = args()
+    write := !values.is_empty() && values[0] == "--write"
+    if write:
+        values.remove(0)
+    if values.len() != 1:
+        eprintln("usage: format [--write] ROOT")
+        return .Ok(ExitCode(2))
+    root := Path(values[0])
+    let mut problems = std_problems!(root.join("lib/std"))?
+    problems.extend(fixture_problems!(root.join("spec/conformance"), write)?)
+    for tree in ["lib/std", "spec/conformance"]:
+        problems.extend(broken!(root.join(tree))?)
+    for found in &problems:
+        eprintln(*found)
+    if problems.is_empty():
+        println("std and the conformance fixtures are formatted")
+        return .Ok(ExitCode(0))
+    .Ok(ExitCode(1))
+
+tests:
+    use std.testing.assert_equal
+
+    it("a line of code past the width is reported, one long string is not"):
+        name := "x".repeat(MAX_COLUMNS)
+        assert_equal(wide_lines("a := 1\nb := $name\n"), [2])
+        assert_equal(wide_lines("b := \"$name\"\n"), [])
+        assert_equal(wide_lines("b := 1  # $name\n"), [])

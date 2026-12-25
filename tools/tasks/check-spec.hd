@@ -15,7 +15,7 @@ use pkg.spec_shell.{Failure, opening, headers, closing}
 use std.cli.{Args, Cli}
 use std.console.{print, eprintln}
 use std.fs.{FsRead, FsWrite}
-use std.host.Env
+use std.host.{Env, env}
 use std.time.Clock
 use std.path.Path
 use std.process.{Command, ExitCode, Process, Stdio}
@@ -23,7 +23,7 @@ use std.process.{Command, ExitCode, Process, Stdio}
 ## Check specification links, tiers, style and example coverage.
 @derive(Cli)
 struct Options:
-    ## Check links in the spec, guide and design docs without building the Rust formatter.
+    ## Check links in the spec, guide and design docs without running the formatter.
     anchors_only: bool
 
 fn report(problem: Failure?) -> bool $ Console:
@@ -85,19 +85,10 @@ fn run!(
     pointer_count := check_pointer_loans!(root.join("spec"), &fixtures.fixtures)?
     println("checked $pointer_count pointer-loan cases")
     let status = external!(
-        root,
-        "cargo",
-        [
-            "run",
-            "-q",
-            "-p",
-            "hd_fmt",
-            "--example",
-            "conformance",
-            "--",
-            string(root.join("spec/conformance")),
-        ],
-        "conformance fixtures need formatting: cargo run -p hd_fmt --example conformance -- --write",
+        root.join("selfhost"),
+        env("HD_TOOLS_HD").unwrap_or("hd"),
+        ["run", "--release", "--engine", "wasmtime", "format", "--", string(root)],
+        "std or a conformance fixture needs formatting: cd selfhost && hd run --release format -- --write ..",
         quiet=true,
     )?
     if status != 0:

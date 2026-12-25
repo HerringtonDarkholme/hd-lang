@@ -1,11 +1,11 @@
 // The runtime's functions (`src/emit/rt/`) in a real engine: every module
 // the `rt` executable writes is validated and run against a model of std's
-// allocator (`world.mjs`).
+// allocator (`world.ts`).
 //
-//     HD=PATH_TO_HD node --test tests/rt.test.mjs
+//     HD=PATH_TO_HD node --test tests/rt.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CYCLIC, HEADER, World as Model, encoder, load } from "./world.mjs";
+import { CYCLIC, HEADER, World as Model, encoder, load } from "./world.ts";
 
 const modules = load("rt");
 

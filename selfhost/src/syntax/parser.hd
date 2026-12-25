@@ -330,6 +330,12 @@ let MAX_NESTING: u32 = 160
 ## (`grammar.limit.chain`), as `hd_syntax`'s native limit.
 pub let MAX_CHAIN_LINKS: u32 = 10000
 
+## The browser build's limit, as `hd_syntax`'s there: the compiler's later
+## walks recurse on the engine's own stack, which a page cannot raise. The
+## first shape to fail in V8, `f()()...` under 79 nested blocks, fails past
+## 1,200 links, so 500 leaves twice that for other engines.
+pub let PAGE_CHAIN_LINKS: u32 = 500
+
 let NESTING_TOO_DEEP: string = "source nests deeper than the implementation limit"
 
 # `grammar.limit.chain.error`.
@@ -371,8 +377,13 @@ pub fn parse(source: List[u8]) -> Parse:
 
 ## [`parse`] over the lexer's result for the file.
 pub fn parse_lexed(lexed: Lexed) -> Parse:
+    parse_within(lexed, MAX_CHAIN_LINKS)
+
+## [`parse_lexed`], where an expression chains at most `chain_limit` links.
+pub fn parse_within(lexed: Lexed, chain_limit: u32) -> Parse:
     lexed_diagnostics := lexed.diagnostics
     let mut parser = Parser::new(lexed.tokens, lexed.source, &lexed_diagnostics)
+    parser.chain_limit = chain_limit
     parser.source_file()
     let mut diagnostics = lexed_diagnostics.clone()
     let (parsed, placed_parsed) = parser.finish_diagnostics()
@@ -911,7 +922,9 @@ pub struct Parser:
     # The last suite consumed was a same-line suite.
     suite_inline: bool = false
     nesting: u32 = 0
-    # The most links (`MAX_CHAIN_LINKS`) on any path of an expression
+    # `grammar.limit.chain`.
+    chain_limit: u32 = MAX_CHAIN_LINKS
+    # The most links (`chain_limit`) on any path of an expression
     # finished since `binary` or `postfix` last took it.
     links: u32 = 0
     # Opaque type occurrences are syntax only in a named function's
@@ -1535,12 +1548,12 @@ impl Parser:
     fn leave(&mut self) -> void:
         self.nesting -= 1
 
-    # `grammar.limit.chain`: past `MAX_CHAIN_LINKS`, reports the link that
+    # `grammar.limit.chain`: past `chain_limit`, reports the link that
     # began at token `at` and skips the rest of the chain into an error
     # node around `done`. Returns the error node, or `.None` within the
     # limit.
     fn chain_too_long(&mut self, done: Done, links: u32, at: usize) -> Done?:
-        if links <= MAX_CHAIN_LINKS:
+        if links <= self.chain_limit:
             return .None
         self.chain_past_limit(at)
         marker := self.precede(done)
@@ -2856,14 +2869,14 @@ impl Parser:
         let links: u32 = 0
         while self.at(QUESTION):
             links += 1
-            if links > MAX_CHAIN_LINKS:
+            if links > self.chain_limit:
                 return self.suffix_too_long(done)
             wrap := self.precede(done)
             self.bump()
             done = self.complete(wrap, OPTIONAL_TYPE)
         done
 
-    # The type `done` with more `?` than `MAX_CHAIN_LINKS` after it.
+    # The type `done` with more `?` than `chain_limit` after it.
     fn suffix_too_long(&mut self, done: Done) -> Done:
         if !self.nesting_reported:
             at := self.pos()
@@ -4342,7 +4355,7 @@ impl Parser:
         at := self.pos()
         self.links = 0
         done := self.postfix()
-        if above + self.links > MAX_CHAIN_LINKS:
+        if above + self.links > self.chain_limit:
             self.chain_past_limit(at)
         done
 
@@ -4350,7 +4363,7 @@ impl Parser:
     # `grammar.limit.chain`: reports it and skips the rest into an error
     # node.
     fn prefix_too_long(&mut self, above: u32) -> Done?:
-        if above < MAX_CHAIN_LINKS:
+        if above < self.chain_limit:
             return .None
         at := self.pos()
         self.chain_past_limit(at)
@@ -4362,7 +4375,7 @@ impl Parser:
     # A `**` whose left operand `done` would lie `links` links deep under
     # it: past `grammar.limit.chain`, reports the `**` and skips it.
     fn power_too_long(&mut self, done: Done, links: u32) -> Done?:
-        if links <= MAX_CHAIN_LINKS:
+        if links <= self.chain_limit:
             return .None
         at := self.pos()
         self.chain_past_limit(at)
@@ -5100,3 +5113,12 @@ tests:
         text := "x := 1" + " + 1".repeat(10001) + "\n"
         parsed := parse(text.to_utf8())
         assert_equal(parsed.diagnostics[0].code, "nesting-too-deep")
+
+    it("a chain may have as many links as the limit says"):
+        for limit in [PAGE_CHAIN_LINKS, 3]:
+            for link in [" + x", ".a", "()", "?"]:
+                chain := fn(links: u32): "fn f(x: i32) -> i32:\n    x${link.repeat(usize(links))}\n"
+                at := parse_within(lex(chain(limit).to_utf8()), limit)
+                assert(at.diagnostics.is_empty())
+                past := parse_within(lex(chain(limit + 1).to_utf8()), limit)
+                assert(!past.diagnostics.is_empty())

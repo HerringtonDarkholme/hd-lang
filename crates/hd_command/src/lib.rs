@@ -21,6 +21,7 @@ mod durable_cmd;
 mod engine;
 mod fix;
 mod fmt_cmd;
+mod formatter;
 mod help;
 mod install_cmd;
 mod lint_cmd;
@@ -200,9 +201,9 @@ fn dispatch_command() -> ExitCode {
         print!("{text}");
         return ExitCode::SUCCESS;
     }
-    // `fmt` parses, which a build without the Rust parser needs a stage for.
-    let compiles = compiles(command, &arguments) || (command == "fmt" && selfhost::alone());
-    if compiles && let Err(error) = cache_cap().and_then(|_| selfhost::install()) {
+    if compiles(command, &arguments)
+        && let Err(error) = cache_cap().and_then(|_| selfhost::install())
+    {
         return fail(&error);
     }
     match (command, &arguments[1..]) {

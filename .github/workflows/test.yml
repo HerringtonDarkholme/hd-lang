@@ -672,9 +672,9 @@ jobs:
           timeout 30 hd fmt --check
           # One cold release build of the whole port, about 100 s and growing.
           timeout 280 hd test --release --engine wasmtime
-          timeout 150 node --test tests/rt.test.mjs tests/tasks.test.mjs
+          timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
           # Its own compiler run may take 120 s.
-          timeout 150 node --test tests/std.test.mjs
+          timeout 150 node --test tests/std.test.ts
 
       # The last release builds the compiler's stages (selfhost/STAGE0): a
       # source that needs a newer `hd` could start no new checkout. It is

@@ -1,5 +1,5 @@
 # Strings, maps, lists, shared objects, cycles and dynamic calls, for
-# `tests/std.test.mjs`. The first argument is the number of rounds.
+# `tests/std.test.ts`. The first argument is the number of rounds.
 use std.cli.{Args, args}
 use std.text.StringBuilder
 

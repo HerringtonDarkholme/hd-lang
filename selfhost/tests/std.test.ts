@@ -1,17 +1,17 @@
 // The runtime's functions under the real std, in programs that the compiler
 // built: each program of `tests/std` runs with the compiler's functions and
-// with those that hd wrote (`graft.mjs`). Both print what is right, leave
+// with those that hd wrote (`graft.ts`). Both print what is right, leave
 // the same heap, byte for byte, and take no more of it for more rounds.
 //
-//     HD=PATH_TO_HD node --test tests/std.test.mjs
+//     HD=PATH_TO_HD node --test tests/std.test.ts
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { graft } from "./graft.mjs";
-import { leb, parse, write } from "./link.mjs";
+import { graft } from "./graft.ts";
+import { leb, parse, write } from "./link.ts";
 
 const PROGRAMS = join(dirname(fileURLToPath(import.meta.url)), "std");
 const PAGE = 65536;

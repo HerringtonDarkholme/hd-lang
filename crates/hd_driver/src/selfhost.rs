@@ -132,6 +132,9 @@ pub trait StageRunner: Send + Sync {
     /// Starts an instance of the optimizer's stage for a run of the driver,
     /// whose build `settings` describe (`crate::opt_stage`).
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String>;
+
+    /// Starts an instance of the formatter, whose job is a source.
+    fn format(&self) -> Result<Box<dyn Front>, String>;
 }
 
 /// One running front stage: an instance that takes jobs, one at a time,
