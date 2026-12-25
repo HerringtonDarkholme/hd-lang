@@ -30,10 +30,8 @@ pub fn update_source(
     let (def, target, types) = of
     at := inits[0]
     let (source, found) = ck.expr(ck.parts(at)[0], .Some(target))?
-    if ck.shallow(found) == NEVER:
-        return .Err("operand that never completes")
     # `expr.update.exact-type`
-    ck.expect_ty(found, target)?
+    ck.expect_at(found, target, ck.parts(at)[0])?
     let runs = false
     let mut named: Set[u32] = Set::new()
     for a in inits.slice(1, inits.len()):
@@ -49,11 +47,10 @@ pub fn update_source(
             continue
         declared := ck.names.pool.subst_owner(fields[k].ty, def, &types)
         ty := ck.infer.resolve(&mut ck.names.pool, declared)
-        if !runs:
-            if ck.names.pool.has_infer(ty):
-                return .Err("open type")
-            if ck.carry(ty)?:
-                continue
+        # A field whose type is still open is read by itself, which a copy of
+        # the whole does not tell from its own.
+        if !runs && !ck.names.pool.has_infer(ty) && ck.carry(ty)?:
+            continue
         values[k] = ck.b.field(source, u32(k), READ_USE, ty, ck.syn(at))
     .Ok(source)
 
@@ -89,12 +86,12 @@ tests:
                 (
                     "expr.update.exact-type",
                     "fn f(p: Pair[i32, i32]) -> User:\n    User { ...p, name: 1 }\n",
-                    "type mismatch",
+                    "type-mismatch",
                 ),
                 (
                     "expr.update.copy-fields",
                     "fn f[T](p: Pair[T, i32]) -> void:\n    take(Pair { ...p, b: 1 })\n    take(p)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "expr.update.copy-fields",
@@ -104,7 +101,7 @@ tests:
                 (
                     "data.update.replace",
                     "fn f(u: User) -> User:\n    User { ...u, size: 1 }\n",
-                    "unknown or repeated field",
+                    "unknown-field",
                 ),
             ],
         )
@@ -116,5 +113,5 @@ tests:
             assert_equal(verdict(head + text), want, reason=name)
         check("E.B", "taken")
         check(".B", "taken")
-        check("G.B", "variant pattern of another enum")
-        check("B", "bare variant pattern")
+        check("G.B", "pattern of another type")
+        check("B", "bare-variant-pattern")

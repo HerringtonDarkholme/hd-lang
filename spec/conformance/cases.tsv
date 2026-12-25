@@ -6308,6 +6308,7 @@ lang/functions/function-types-and-values/lifetimes-in-function-types/function-va
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-alias-parameter.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-through-an-alias.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-in-an-alias-argument.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-in-a-newtype.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-input-is-an-alias-argument.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-closure-annotation.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written.closure
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-closure-in-tuple.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written.closure

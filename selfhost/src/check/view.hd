@@ -4,20 +4,35 @@
 ## Rust checker, then `differs NAME` with both text forms for each body
 ## that is not the same, `accepts NAME` for each the Rust checker reported
 ## something of and this port did not decline, `invalid NAME RULE WHAT` for
-## each rule of the TIR verifier that a body breaks, `unvisited NAME` for each
+## each rule of the TIR verifier that a body breaks, one that a derivation
+## adds included, `unvisited NAME` for each
 ## function body no head of the unit led to, and `unreached NAME` for each
 ## of a module that is not in the bundle.
 ##
 ## Cost: the units' resolution, one check and one write of each body.
 use std.collections.Set
-use pkg.check.body.check_module
+use pkg.check.body.{Checked, Module, checked_module}
+use pkg.check.bounds.BY_BOUND
+use pkg.check.entry.entries_of
+use pkg.check.header.unit_errors
+use pkg.check.held.fact_errors
+use pkg.check.instance.derived_bodies
+use pkg.check.joint.{joints_of, judged}
+use pkg.check.members.Asks
+use pkg.check.plans.{Plans, plans_of}
+use pkg.check.report.{REFUSED, Refusal}
+use pkg.resolve.item.{TUPLE_TEMPLATE, UNION_TEMPLATE}
+use pkg.resolve.src.Src
 use pkg.resolve.iface.{unit_iface, write_iface}
+use pkg.resolve.names.Names
+use pkg.resolve.state.MemberPlans
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Place, Questions, Store, UnitIn, read_bundle}
 use pkg.syntax.file.File
+use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_IMPL, CHOICE_NAMES, CHOICE_TRAIT_VALUE, is_call}
 use pkg.tir.verify.verify_checked
-use pkg.tir.view as tir_view
-use pkg.tir.wire.write_body
+use pkg.tir.view.read as read_tir
+use pkg.tir.wire.{read_body, write_body}
 use pkg.types.wire.reader
 
 ## Whether a unit path names a unit of std, which stays for the inputs
@@ -50,7 +65,7 @@ struct Resolved:
 impl Questions for Resolved:
     fn ask(&mut self, question: string, key: string) -> string:
         # Every unit there is: more than a run in the compiler gives.
-        if question == "universe":
+        if question == "universe" || question == "closure":
             let mut names = [for u in &self.units => *u]
             names.sort()
             return names.join(",")
@@ -77,23 +92,78 @@ pub fn from_store(store: *mut Store) -> *mut dyn Questions:
 # recorded as the default it is checked as.
 let KINDS: List[string] = ["Fn", "Init", "TestCase", "Default", "Default"]
 
+# The line and the column, in characters, of the byte `lo`, from 1 each.
+fn place(src: &Src, lo: u32) -> string:
+    before := src.text.slice(0, usize(lo))
+    start := before.rfind("\n").map(fn(k: usize): k + 1).unwrap_or(0)
+    column := before.slice(start, before.len()).chars().count() + 1
+    "${before.split("\n").count()}:$column"
+
+# The errors of the body `path`, each with its code, its module, its place and
+# its message; `refuses` first when the Rust checker accepts the body, but
+# `spoiled` for one that only a declaration's error refuses.
+fn refusal(
+    names: *mut Names,
+    module: string,
+    src: *Src,
+    def: u32,
+    found: Refusal,
+    agreed: bool,
+    out: &mut List[string],
+) -> void:
+    if found.is_none():
+        return
+    path := names.path(def)
+    if found.cause == .Some(def):
+        out.push("spoiled $path\n")
+        return
+    if !agreed:
+        out.push("refuses $path\n")
+    for d in &found.rows:
+        out.push("report ${d.code} $module:${place(src, d.span.lo)} ${d.message}\n")
+    match found.partial:
+        .Some(why) => out.push("partial $path $why\n")
+        .None => pass
+    match found.cause:
+        .Some(def) => out.push("caused $path ${names.path(def)}\n")
+        .None => pass
+
+# The errors of the unit's declarations, which belong to no body: those its
+# resolution found, one `header CODE MODULE:LINE:COLUMN MESSAGE` each.
+fn declared(u: &UnitIn, built: &UnitOut, out: &mut List[string]) -> void:
+    let mut lists = [&built.diags, &built.use_diags]
+    for list in &built.test_diags:
+        lists.push(list)
+    for list in lists:
+        for d in &list.rows:
+            m := &u.mods[d.span.file]
+            message := d.message.replace("\n", " ")
+            out.push("header ${d.code} ${m.path}:${place(m.src, d.span.lo)} $message\n")
+
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
 
-pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
+## The view of the bundle `input`, whose units join `store`; `asks` keeps what
+## the templates of the run's units ask, whichever bundle has them.
+pub fn view(input: List[u8], store: *mut Store, asks: *mut Asks) -> Result[string, string]:
     let mut r = reader(input)
     units := read_bundle(store.names, r.blob())?
-    let mut wanted: Map[string, List[u8]] = {}
+    let mut wanted: Map[string, List[List[u8]]] = {}
     for _ in 0..r.count():
         name := r.str()
         body := r.blob()
-        # The facts of a function come before those of its parameters, which
-        # are checked under the same name for their diagnostics only.
-        if !name.ends_with(".facts Default") || !wanted.contains_key(&name):
-            wanted[name] = body
+        # A declaration has a body of one name for the facts of each of its
+        # places, which both checkers make in one order; another body of a
+        # name is recorded in place of the one before it.
+        if !name.ends_with(".facts Default"):
+            wanted[name] = [body]
+        else:
+            wanted.get_or_insert(name, []).push(body)
     let mut same: usize = 0
     let mut refused: usize = 0
     let mut declined: Map[string, usize] = {}
+    # Why the port declined the bodies that the Rust checker refuses.
+    let mut open: Map[string, usize] = {}
     let mut out: List[string] = []
     let mut added: List[string] = []
     names := store.names
@@ -109,50 +179,124 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
         store.add(u.path, unit_iface(&u, &built, &iface))
         if !is_std_unit(u.path):
             added.push(u.path)
+            declared(&u, &built, &mut out)
         resolved.push((u, built))
     world := from_store(store)
-    for (u, built) in &resolved:
+    for (_, built) in &resolved:
         built.unit.r.world.live = .Some(world)
+    # A later input's bodies go through the templates of this one.
+    let mut plans = plans_of([for (u, built) in &resolved => (u, built)], .None, store)
+    for (_, built) in &resolved:
+        for heads in &built.heads:
+            for h in heads:
+                for it in built.unit.item(h.def):
+                    match &it.data:
+                        .Impl(data) if [TUPLE_TEMPLATE, UNION_TEMPLATE].contains(&data.kind) =>
+                            _ := plans.steps(h.def)
+                        _ => pass
+    let plans: *mut Plans = box(plans)
+    for (u, built) in &resolved:
+        built.unit.plans = .Some(plans)
+        errors := unit_errors(built, &u.mods, entries_of(names, u))
+        let mut checked: List[(*Module, List[Checked])] = []
         for k in 0..u.mods.len():
-            src := u.mods[k].src
-            scope := built.scopes[k].scope
-            module := names.module(u.mods[k].path)
+            at := &u.mods[k]
+            module := names.module(at.path)
             _ := modules.insert(names.path(module))
-            for c in check_module(built.unit, src, scope, u.mods[k].path, &built.heads[k]):
+            let (m, bodies) = checked_module(built.unit, at, &built.scopes[k], &built.heads[k])
+            asks.read(m, &bodies)
+            checked.push((m, bodies))
+        sites := [for (def, at) in &built.unit.inline_sites => (*def, *at)]
+        let (parts, always, kept) = joints_of(built.unit, sites, &checked)
+        for d in [always.rows..., judged(&names.pool, &parts).rows...]:
+            m := &u.mods[d.span.file]
+            at := place(m.src, d.span.lo)
+            out.push("report ${d.code} ${m.path}:$at ${d.message}\n")
+        for why in &kept:
+            out.push("left ${u.path} $why\n")
+        for (k, (m, bodies)) in checked.into_iter().enumerate():
+            src := u.mods[k].src
+            held := fact_errors(m, built, k, asks)
+            for own in [&errors[k], &held]:
+                for d in &own.rows:
+                    at := place(src, d.span.lo)
+                    out.push("report ${d.code} ${u.mods[k].path}:$at ${d.message}\n")
+                for why in &own.left:
+                    out.push("left ${u.mods[k].path} $why\n")
+            # What the module's derivations add. Rust hd makes them after the
+            # recorder has read the bodies, so only the verifier judges them.
+            added := derived_bodies(m, &built.heads[k], asks)
+            for why in added.left:
+                out.push("left ${u.mods[k].path} $why\n")
+            for body in &added.bodies:
+                path := names.path(body.item)
+                for e in &verify_checked(body):
+                    out.push("invalid $path ${e.invariant} ${e.what}\n")
+                if write_body(body, &names.pool, &names.paths).is_none():
+                    out.push("unwritten $path\n")
+            for c in bodies:
                 path := names.path(c.def)
-                let .Some(want) = wanted.remove(&"$path ${KINDS[usize(c.kind)]}") else:
-                    continue
+                name := "$path ${KINDS[usize(c.kind)]}"
+                want := match wanted.get_mut(&name):
+                    .Some(left) if !left.is_empty() => left.remove(0)
+                    _ => continue
+                spoiled := c.refusal.cause == .Some(c.def)
+                refusal(names, u.mods[k].path, src, c.def, c.refusal, want.is_empty(), &mut out)
                 match c.body:
                     .Ok(_) if want.is_empty() => out.push("accepts $path\n")
                     .Ok(body) =>
                         for e in &verify_checked(&body):
                             out.push("invalid $path ${e.invariant} ${e.what}\n")
-                        match write_body(&body, &names.pool, &names.paths):
+                        # Rust hd names what a fact is attached to after
+                        # the recorder has read the body.
+                        let mut recorded = body
+                        recorded.label = ""
+                        match write_body(&recorded, &names.pool, &names.paths):
                             .Some(bytes) =>
-                                if bytes == want:
+                                let mut theirs = want
+                                if bytes != theirs:
+                                    theirs = settled(names, theirs)
+                                if bytes == theirs:
                                     same += 1
                                 else:
                                     out.push("differs $path\n")
-                                    out.push(tir_view.read(bytes))
+                                    out.push(read_tir(bytes.clone()))
                                     out.push("rust\n")
-                                    out.push(tir_view.read(want))
+                                    out.push(read_tir(theirs.clone()))
+                                    out.push(columns(names, bytes, theirs))
                             .None => out.push("unwritten $path\n")
                     # Both checkers refuse it: Rust hd reports, the port declines.
-                    .Err(_) if want.is_empty() => refused += 1
+                    .Err(why) if want.is_empty() =>
+                        refused += 1
+                        if why != REFUSED:
+                            count(&mut open, why)
+                    .Err(_) if spoiled => refused += 1
                     .Err(why) => count(&mut declined, why)
     for path in &added:
         store.drop(*path)
-    for (name, _) in &wanted:
+    for (name, left) in &wanted:
+        if left.is_empty():
+            continue
         if name.ends_with(" Init"):
             count(&mut declined, "initialization with no statement")
             continue
+        # Rust hd makes a body to compare a declaration's facts, which nothing
+        # runs; `check.held` and `check.tagging` compare them as they are.
+        if name.contains("duplicate facts ") || name.contains("enum tagging check "):
+            continue
         if name.ends_with(" Default") && (name.contains("facts") || name.contains(" check ")):
-            count(&mut declined, "facts of a declaration")
+            for _ in left:
+                count(&mut declined, "facts of a declaration")
             continue
         if !name.ends_with(" Fn") && !name.ends_with(" Default"):
             continue
-        # `@error`, `@derive` and `impl T for S by field` write bodies.
-        written := !name.contains("/error ") && !name.contains("/derive ") && !name.contains(" by ")
+        # Rust hd writes the methods of a derived newtype only to find a `Self`
+        # that they cannot convert, which `check.fulfil` reads off the types;
+        # a program calls the base type's (`crates/hd_mono/DESIGN.md` §13.2).
+        if name.contains("/derive "):
+            continue
+        # `@error` and `impl T for S by field` write bodies.
+        written := !name.contains("/error ") && !name.contains(" by ")
         if !written:
             count(&mut declined, "generated with no source")
         else if in_modules(&modules, *name):
@@ -162,4 +306,112 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     let mut counts = "same $same\nrefused $refused\n"
     for (why, n) in &declined:
         counts += "declined $n $why\n"
+    for (why, n) in &open:
+        counts += "open $n $why\n"
     .Ok(counts + out.join(""))
+
+# The columns in which two encoded bodies differ, each with its first
+# differing rows: what the text of a body leaves out, such as the value of a
+# call's choice, a loan's slot or a node.
+fn columns(names: *mut Names, one: List[u8], two: List[u8]) -> string:
+    let .Some(a) = read_body(one, &mut names.pool, &mut names.paths) else:
+        return "column unread\n"
+    let .Some(b) = read_body(two, &mut names.pool, &mut names.paths) else:
+        return "column unread\n"
+    let mut out = ""
+    for (name, x, y) in [
+        ("a", &a.a, &b.a),
+        ("b", &a.b, &b.b),
+        ("ty", &a.ty, &b.ty),
+        ("syn", &a.syn, &b.syn),
+        ("extra", &a.extra, &b.extra),
+        ("local_ty", &a.local_ty, &b.local_ty),
+        ("local_syn", &a.local_syn, &b.local_syn),
+        ("sub_root", &a.sub_root, &b.sub_root),
+        ("label_inst", &a.label_inst, &b.label_inst),
+        ("cap_local", &a.cap_local, &b.cap_local),
+    ]:
+        out += column(name, x, y)
+    out += choices(names, &a, &b)
+    out += typed(names, "ty", &a.ty, &b.ty)
+    out += typed(names, "local_ty", &a.local_ty, &b.local_ty)
+    if a.fallback != b.fallback:
+        out += "column fallback ${a.fallback.len()} ${b.fallback.len()}\n"
+    if a.held_args != b.held_args:
+        out += "column held_args ${a.held_args.len()} ${b.held_args.len()}\n"
+    if a.loan_slots.len() != b.loan_slots.len():
+        out += "column loan_slots ${a.loan_slots.len()} ${b.loan_slots.len()}\n"
+    out
+
+fn column(name: string, x: &List[u32], y: &List[u32]) -> string:
+    if x.len() != y.len():
+        return "column $name rows ${x.len()} ${y.len()}\n"
+    let mut rows: List[string] = []
+    for k in 0..x.len():
+        if x[k] != y[k] && rows.len() < 8:
+            rows.push("$k: ${x[k]} ${y[k]}")
+    if rows.is_empty(): "" else: "column $name rows ${rows.join(", ")}\n"
+
+# The trait calls whose choices differ, each with both: the text names the
+# kind of a choice, not its value.
+fn choices(names: *mut Names, a: &Body, b: &Body) -> string:
+    if a.len() != b.len():
+        return ""
+    shown := fn(kind: u32, value: u32) -> string:
+        named := kind == CHOICE_IMPL || kind == CHOICE_TRAIT_VALUE
+        what := if named: names.path(value) else: "$value"
+        "${CHOICE_NAMES[usize(kind)]} $what"
+    let mut out = ""
+    for k in 0..a.len():
+        if !is_call(a.tags[k]) || !is_call(b.tags[k]):
+            continue
+        match (a.callee(k), b.callee(k)):
+            (
+                .Some(.TraitMethod(_, _, _, _, one, by)),
+                .Some(.TraitMethod(_, _, _, _, two, of)),
+            ) if one != two || by != of =>
+                out += "choice of %$k: ${shown(one, by)}, ${shown(two, of)}\n"
+            _ => pass
+    out
+
+# Rust hd's body `bytes` with the value words that hd's checker writes for a
+# call through a bound or a trait value (`BY_BOUND`): Rust hd writes the
+# clause's number, and for a disposal the trait of the value.
+fn settled(names: *mut Names, bytes: List[u8]) -> List[u8]:
+    let .Some(body) = read_body(bytes.clone(), &mut names.pool, &mut names.paths) else:
+        return bytes
+    let mut b = body
+    for k in 0..b.len():
+        if !is_call(b.tags[k]):
+            continue
+        at := usize(b.a[k])
+        match b.callee(k):
+            .Some(.TraitMethod(trait_, _, _, _, kind, _)) =>
+                if kind == CHOICE_BOUND:
+                    b.extra[at + 7] = BY_BOUND
+                else if kind == CHOICE_TRAIT_VALUE:
+                    b.extra[at + 7] = trait_
+            _ => pass
+    write_body(&b, &names.pool, &names.paths).unwrap_or(bytes)
+
+# The first two types that differ in one column, as the pool holds them: the
+# text of an opaque type leaves out its owner, site and arguments.
+fn typed(names: *mut Names, name: string, x: &List[u32], y: &List[u32]) -> string:
+    for k in 0..x.len():
+        if k < y.len() && x[k] != y[k]:
+            return "types $name row $k:\n${tree(names, x[k])}and\n${tree(names, y[k])}"
+    ""
+
+# `t` and the types in it, each once.
+fn tree(names: *mut Names, t: u32) -> string:
+    let mut out = ""
+    let mut work = [t]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !seen.insert(at):
+            continue
+        out += "  #$at ${debug(names.pool.get(at))}\n"
+        names.pool.children(at, &mut work)
+    out

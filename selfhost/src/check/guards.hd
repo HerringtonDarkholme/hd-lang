@@ -1,0 +1,149 @@
+## A guard and the bindings of its arm whose values move. While it runs, each
+## is a view that reads its payload in place (`flow.match.guard.borrow`): the
+## guard may not change, borrow with `&mut` or move what a view reads, or
+## capture the view in a closure (`moves/out_of_place.rs`,
+## `Ck::check_guard_views`; rustc's fake borrows).
+
+use std.collections.Set
+use std.mem.replace
+use pkg.check.decide.Twin
+use pkg.tir.body.{Body, L_PARAM, L_VIEW, PROJ_KIND, READ_MOVE, REF_MUT, is_const, word}
+use pkg.tir.tag.{CLOSURE, READ, REF, STORE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## The twins of a guard, whose block ends with instruction `end`.
+pub struct GuardView:
+    pub twins: List[Twin]
+    pub end: u32
+
+## Whether a local with `flags` is a guard's view of a binding.
+pub fn is_twin(flags: u16) -> bool:
+    flags & L_VIEW != 0 && flags & L_PARAM == 0
+
+## The first closure of the guard that captures each view, as instruction and
+## view. Cost: the guard's instructions and captures.
+pub fn captured_twins(b: &Body, g: &GuardView) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    let mut left: Set[u32] = Set::new()
+    for t in &g.twins:
+        _ := left.insert(t.view)
+    for i in usize(g.twins[0].read)..=usize(g.end):
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i):
+            for l in b.captures(i):
+                if left.remove(&l):
+                    out.push((word(i), l))
+    out
+
+# The places that the views of one guard read, as a tree of their steps, each
+# node with whether a view reads that place.
+struct Viewed:
+    # The node that each step from a node reaches.
+    next: Map[(u32, u32), u32] = {}
+    # Each node's steps, and the views at or below it that no change has yet.
+    steps: List[List[u32]] = [[]]
+    left: List[bool] = [false]
+    # The nodes with steps of more than one kind.
+    mixed: Set[u32] = Set::new()
+    root: u32 = NONE
+
+## The first instruction of the guard that changes what each view reads, each
+## once. Cost: the guard's instructions, and the steps of its places.
+pub fn view_changes(b: &Body, g: &GuardView) -> List[u32]:
+    let mut out: List[u32] = []
+    let mut viewed = Viewed {}
+    for t in &g.twins:
+        if b.tags[usize(t.read)] != READ:
+            continue
+        match steps_of(b, b.a[usize(t.read)]):
+            # All of them read the one matched value.
+            .Some((l, steps)) =>
+                viewed.root = l
+                viewed.add(&steps)
+            .None => return out
+    if viewed.root == NONE:
+        return out
+    for i in usize(g.twins[g.twins.len() - 1].store) + 1..=usize(g.end):
+        tag := b.tags[i]
+        changes := (
+            tag == STORE
+            || (tag == REF && b.b[i] & REF_MUT != 0)
+            || (tag == READ && b.b[i] == READ_MOVE)
+        )
+        if !changes:
+            continue
+        match steps_of(b, b.a[i]):
+            .Some((l, steps)) if l == viewed.root && viewed.take(&steps) => out.push(word(i))
+            _ => pass
+    out
+
+# The local that the place `w` is in and the steps to it, through the reads it
+# starts from.
+fn steps_of(b: &Body, w: u32) -> (u32, List[u32])?:
+    let mut views = [view(b, w)]
+    while true:
+        match views[views.len() - 1].root:
+            .Local(l) =>
+                let mut steps: List[u32] = []
+                while true:
+                    let .Some(p) = views.pop() else:
+                        return .Some((l, steps))
+                    steps.extend(b.extra.slice(p.from, p.to))
+            .Value(v) if !is_const(v) && b.tags[usize(v)] == READ =>
+                views.push(view(b, b.a[usize(v)]))
+            _ => return .None
+
+impl Viewed:
+    fn add(&mut self, steps: &List[u32]) -> void:
+        let at = 0u32
+        for step in steps:
+            at = match self.next.get(&(at, *step)).copied():
+                .Some(known) => known
+                .None =>
+                    made := word(self.steps.len())
+                    self.next[(at, *step)] = made
+                    others := &mut self.steps[usize(at)]
+                    if !others.is_empty() && others[0] & PROJ_KIND != *step & PROJ_KIND:
+                        _ := self.mixed.insert(at)
+                    others.push(*step)
+                    self.steps.push([])
+                    self.left.push(false)
+                    made
+        self.left[usize(at)] = true
+
+    # Takes the views whose place may share storage with the place `steps`
+    # leads to, one being within the other: whether there was one. A view
+    # taken is off the tree, so each is met once.
+    fn take(&mut self, steps: &List[u32]) -> bool:
+        let mut at = [0u32]
+        let found = false
+        for step in steps:
+            let mut then: List[u32] = []
+            for n in &at:
+                if replace(&mut self.left[usize(*n)], false):
+                    found = true
+                for s in self.alike(*n, *step):
+                    match self.next.get(&(*n, s)):
+                        .Some(m) => then.push(*m)
+                        .None => pass
+            at = then
+        # All that is below.
+        while true:
+            let .Some(n) = at.pop() else:
+                break
+            if replace(&mut self.left[usize(n)], false):
+                found = true
+            for s in replace(&mut self.steps[usize(n)], []):
+                match self.next.remove(&(n, s)):
+                    .Some(m) => at.push(m)
+                    .None => pass
+        found
+
+    # The steps from node `n` that `step` is not apart from: itself, and any
+    # of another kind.
+    fn alike(&self, n: u32, step: u32) -> List[u32]:
+        steps := &self.steps[usize(n)]
+        kind := step & PROJ_KIND
+        if !self.mixed.contains(&n) && (steps.is_empty() || steps[0] & PROJ_KIND == kind):
+            return [step]
+        [for s in steps if *s & PROJ_KIND != kind || *s == step => *s]

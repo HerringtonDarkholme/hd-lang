@@ -1,0 +1,264 @@
+## What a REPL input sees of the inputs before it besides their interfaces
+## (`cli.repl.declarations.bindings`): their top-level bindings, which only the check of
+## each input types, and the private declarations of `src/lib.hd`.
+##
+## A binding becomes an item of the input's unit, and its scope binds the
+## name, so that the rest of the check reads it as it reads another module's
+## public binding. Only a write asks whether it is one of the session's
+## (`cli.repl.declarations.bindings`).
+##
+## Cost: each earlier module's bindings once an input.
+use pkg.check.body.Module
+use pkg.resolve.diag.Diags
+use pkg.resolve.decls.redeclared
+use pkg.resolve.heads.{BINDING, Head, IMPL}
+use pkg.resolve.item.Item
+use pkg.resolve.names.Names
+use pkg.resolve.scope.{Binding, FROM_PRELUDE, ITEM, ModuleScope, USE}
+use pkg.resolve.state.Unit
+use pkg.resolve.unit.{note_library, note_seed}
+use pkg.resolve.world.Session
+use pkg.types.wire.{read_tables, reader}
+
+# What declares the names of the library in a session.
+let LIBRARY: string = "src/lib.hd"
+
+## A top-level binding of an earlier input or of the session's library.
+@derive(Clone)
+pub struct Earlier:
+    pub def: u32
+    pub ty: u32
+    ## Bound with `:=`, so it is not assigned again.
+    pub short: bool
+    ## Bound with `let mut`.
+    pub mutable: bool
+
+## The bindings before an input, by name, and what declared each name of its
+## session: `src/lib.hd` or `repl#N`.
+pub struct Before:
+    pub bindings: Map[string, Earlier] = {}
+    pub declared_by: Map[string, string] = {}
+
+impl Before:
+    ## The binding `def`, when it is one of these.
+    pub fn binding(&self, names: &Names, def: u32) -> Earlier?:
+        if self.bindings.is_empty():
+            return .None
+        match self.bindings.get(&names.display_name(def)):
+            .Some(b) if b.def == def => .Some(b.clone())
+            _ => .None
+
+# Bit flags of a binding as the driver writes it (`encode_bindings`).
+let SHORT: u8 = 1
+let MUTABLE: u8 = 2
+
+## The scope of an input whose own is `scope` with the names that the modules
+## of its session `s` bind before it, the newest winning, and those bindings.
+## The input's own declaration of such a name keeps it: it is an error
+## ([`clashes`]).
+pub fn after(u: *mut Unit, scope: *ModuleScope, s: &Session) -> (*ModuleScope, Before):
+    let mut out = scope.clone()
+    let mut before = Before { declared_by: s.declared_by.clone() }
+    for (by, module) in &s.nested:
+        if by == LIBRARY:
+            note_library(u, module)
+        let .Some(live) = u.r.world.live else:
+            continue
+        for (name, b) in read_bindings(u.names, live.bindings(module)):
+            item := Item { def: b.def, name: u.names.sym(name), public: true, data: .Binding(b.ty) }
+            note_seed(u, &item)
+            before.declared_by[name] = by
+            before.bindings[name] = b
+    for (name, b) in &before.bindings:
+        taken := out.row(*name).is_some_and(fn(r): out.origin[usize(r)] != FROM_PRELUDE)
+        if !taken:
+            out.rebind(*name, Binding { kind: ITEM, value: b.def }, USE)
+    (box(out), before)
+
+# The bindings that the driver wrote, each with its name.
+fn read_bindings(names: *mut Names, bytes: List[u8]) -> List[(string, Earlier)]:
+    if bytes.is_empty():
+        return []
+    let mut r = reader(bytes)
+    let mut out: List[(string, Earlier)] = []
+    let .Some(t) = read_tables(&mut r, &mut names.pool, &mut names.paths, &[]) else:
+        panic("the driver's bindings do not read")
+    for _ in 0..r.count():
+        def := t.def(r.u32())
+        ty := t.ty(r.u32())
+        flags := r.u8()
+        let (.Some(def), .Some(ty)) = (def, ty) else:
+            panic("the driver's bindings do not read")
+        out.push(
+            (
+                names.display_name(def),
+                Earlier { def, ty, short: flags & SHORT != 0, mutable: flags & MUTABLE != 0 },
+            ),
+        )
+    out
+
+## The functions and types among the declarations `heads` of an input whose
+## names an earlier input binds (`cli.repl.redeclare.binding`,
+## `cli.repl.redeclare.type`). The unit's interface cannot see those names: the
+## bindings come from the earlier checks. A binding that clashes is an error of
+## the statement that makes it ([`clash`]).
+pub fn clashes(m: *Module, heads: &List[Head]) -> Diags:
+    let mut out = Diags::new()
+    if m.before.bindings.is_empty():
+        return out
+    for h in heads:
+        if h.kind == IMPL || h.kind == BINDING || h.local.is_some() || h.test.is_some():
+            continue
+        if !m.before.bindings.contains_key(&h.name):
+            continue
+        match m.before.declared_by.get(&h.name).copied():
+            .Some(by) => redeclared(by, m.src, h, &mut out)
+            .None => pass
+    out
+
+## Why an input does not bind `name`: its session has the name
+## (`cli.repl.redeclare.binding`).
+pub fn clash(m: &Module, name: string) -> string?:
+    by := m.before.declared_by.get(&name)?
+    .Some("`$name` is already declared by $by; give it another name, or bind a `let` and assign it")
+
+tests:
+    use pkg.check.body.checked_module
+    use pkg.check.report.REFUSED
+    use pkg.resolve.iface.{encode_dependency, unit_iface, write_iface}
+    use pkg.resolve.unit.build_unit
+    use pkg.resolve.uses.UseRoots
+    use pkg.resolve.src.Src
+    use pkg.resolve.world.{Answers, ModIn, Place, Questions, Store, UnitIn, new_store, place_of}
+    use pkg.syntax.file.File
+    use pkg.syntax.kind.LET_STMT
+    use pkg.types.wire.{table_writer, writer}
+
+    # The driver of a session, which keeps what the check of each input gave.
+    struct Inputs:
+        bindings: Map[string, List[u8]] = {}
+
+    impl Questions for Inputs:
+        fn file(&mut self, key: string, module: string) -> *File:
+            panic("the file $key of $module is not asked for")
+
+        fn ask(&mut self, question: string, key: string) -> string:
+            if question == "iface" && self.bindings.contains_key(&key): "1" else: "0"
+
+        fn place(&mut self, module: string) -> *Place:
+            box(place_of(if module.starts_with("repl."): "$module 0 0 0 -" else: "- 0 0 0 -"))
+
+        fn interface(&mut self, key: string) -> List[u8]:
+            panic("the interface of $key is held")
+
+        fn bindings(&mut self, module: string) -> List[u8]:
+            self.bindings.get(&module).map(fn(b): b.clone()).unwrap_or([])
+
+    # What the driver keeps of the checked input `m`: its bindings, as
+    # `encode_bindings` writes them.
+    fn kept(m: *Module) -> List[u8]:
+        names := m.u.names
+        let mut tables = table_writer()
+        let mut rows = writer()
+        let mut made: List[(string, u32, u32)] = []
+        for (name, found) in &*m.globals:
+            for (def, ty) in *found:
+                made.push((*name, def, ty))
+        made.sort()
+        rows.len(made.len())
+        for (name, def, ty) in made:
+            rows.u32(tables.def(&names.paths, def))
+            rows.u32(tables.ty(&names.pool, &names.paths, ty).unwrap())
+            short := m.src.kind(m.tops[&name]) != LET_STMT
+            rows.u8(
+                (if short: SHORT else: 0) | (if m.mutable_tops.contains(&name): MUTABLE else: 0)
+            )
+        let mut out = writer()
+        tables.write(&names.paths, &mut out)
+        [out.bytes..., rows.bytes...]
+
+    # What the check of each of `inputs`, the inputs of one session in order,
+    # says: its errors, or the texts that its top level holds, or why it was
+    # declined.
+    fn session(inputs: &List[string]) -> List[string]:
+        store := new_store()
+        world := box(Inputs {})
+        let mut said: List[string] = []
+        let mut outer: List[(string, string, string)] = []
+        for (k, source) in inputs.iter().enumerate():
+            path := "repl.n${k + 1}"
+            modules := [for (_, module, _) in &outer => module]
+            s := box(Session { modules, outer: outer.clone() })
+            src := box(Src::new(0, source.bytes().collect()))
+            roots := UseRoots { pkg: "repl", base: path, floor: "repl" }
+            mods := [ModIn { path, with_tests: false, src, roots, session: .Some(s) }]
+            let mut unit = UnitIn { path, mods, answers: Answers { live: .Some(world) } }
+            built := build_unit(&mut unit, store)
+            r := built.unit.r
+            entry := write_iface(&unit, &built, &mut r.world, store)
+            store.add(path, unit_iface(&unit, &built, &entry))
+            let (m, bodies) = checked_module(
+                built.unit,
+                &unit.mods[0],
+                &built.scopes[0],
+                &built.heads[0],
+            )
+            world.bindings[path] = kept(m)
+            outer.push(("repl#${k + 1}", path, path))
+            let mut says = [for d in &built.diags.rows => "${d.code}: ${d.message}"]
+            for d in &clashes(m, &built.heads[0]).rows:
+                says.push("${d.code}: ${d.message}")
+            for b in &bodies:
+                for d in &b.refusal.rows:
+                    says.push("${d.code}: ${d.message}")
+                match &b.body:
+                    .Ok(body) => says.extend(body.strings.clone())
+                    .Err(why) if why != REFUSED => says.push("declined: $why")
+                    .Err(_) => pass
+            said.push(says.join("; "))
+        said
+
+    it("an input reads and assigns the bindings before it, and shows a value"):
+        for (inputs, says) in [
+            (["let n: i32 = 1", "n", "n = n + 1", "n + n"], ["", "i32", "", "i32"]),
+            (
+                ["n := 1", "fn next(x: usize) -> usize: x + n", "next", "next(2)"],
+                ["", "", "<fn next(usize) -> usize>; fn(usize) -> usize", "usize"],
+            ),
+            # The input that shows a place keeps the binding as it was.
+            (
+                ["struct Box:\n    n: i32\n", "let mut b = Box { n: 1 }", "b", "b.n = 2", "b.n"],
+                ["", "", "Box", "", "i32"],
+            ),
+            # What has no value to show.
+            (["fn none() -> void: pass", "none()"], ["", ""]),
+            (["let n: i32 = 1\nn"], [""]),
+            (["let n: i32 = 1", "if n == 1: n"], ["", ""]),
+        ]:
+            assert_equal(session(&inputs), says, reason=inputs.join("; "))
+
+    it("an input binds no name of its session, and writes only what may change"):
+        for (inputs, says) in [
+            (
+                ["n := 1", "n := 2"],
+                "duplicate-binding: `n` is already declared by repl#1; give it another name, or bind a `let` and assign it",
+            ),
+            (
+                ["n := 1", "let (a, n) = (1, 2)"],
+                "duplicate-binding: `n` is already declared by repl#1; give it another name, or bind a `let` and assign it",
+            ),
+            (
+                ["n := 1", "fn n() -> void: pass"],
+                "duplicate-binding: `n` is already declared by repl#1; give it another name, or bind a `let` and assign it",
+            ),
+            (
+                ["n := 1", "struct n: pass"],
+                "duplicate-type: `n` is already declared by repl#1; give the new one another name",
+            ),
+            (
+                ["n := 1", "n = 2"],
+                "non-reassignable-binding: `n` is bound with `:=`; use `let` to reassign it",
+            ),
+            (["n := 1", "m = 2"], "unknown-name: `m` is not defined"),
+        ]:
+            assert_equal(session(&inputs)[1], says, reason=inputs.join("; "))

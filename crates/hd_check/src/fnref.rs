@@ -297,7 +297,7 @@ impl Ck<'_, '_> {
     ) -> StageResult<(Ref, Ty)> {
         self.note_use(def, &[], n);
         if def == self.cx.names.known.dbg {
-            self.note_dbg(n, false);
+            self.cx.note_dbg(n, false);
         }
         // A registration function is never a value (`module.testing.direct-call`).
         if self.is_registration_fn(def) {

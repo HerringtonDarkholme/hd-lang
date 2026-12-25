@@ -7,7 +7,6 @@
 ## component's set once, in topological order (`ref.dep.origin.set`), as
 ## rustc's NLL region inference does.
 use std.mem.replace
-use std.ops.FnMut
 use pkg.check.deps.loan_set.{Builder, LoanSet}
 
 ## Why an edge exists (`Category`). [`FLOW`] edges only propagate; every
@@ -30,6 +29,10 @@ pub let FIELD_CAPTURE: u8 = 6
 pub let HELD: u8 = 7
 ## An argument of a `'static` type parameter.
 pub let STATIC_PARAM: u8 = 8
+## A value behind a counted reference to a trait value.
+pub let ERASED: u8 = 14
+## What a local of a type that writes `'static` holds, however it came there.
+pub let STATIC_LOCAL: u8 = 16
 ## An argument constrained by a deferred static trait proof.
 pub let STATIC_PROOF: u8 = 9
 ## A value where a static reference is expected.
@@ -39,6 +42,8 @@ pub let TOP_LEVEL: u8 = 11
 ## A scoped closure's returned value at a position of a type parameter
 ## bounded by `'static`.
 pub let SCOPED_STATIC: u8 = 12
+## A value whose type is marked if it is `'static`: no error when it is not.
+pub let MARKED: u8 = 15
 ## A captured function value passed for a type parameter with no position for
 ## captures.
 pub let FORWARD: u8 = 13
@@ -81,16 +86,17 @@ pub struct Edge:
     pub inst: u32
     pub cat: u8
 
+## A checked edge, and the syntax node that its error is about, or `NONE`.
+pub struct Check:
+    pub edge: Edge
+    pub node: u32
+
 ## The constraint graph of one body: outlives edges and seed loans.
 pub struct Constraints:
     pub edges: List[Edge] = []
+    ## The edges whose category is not [`FLOW`], in the order they were made.
+    pub checks: List[Check] = []
     seeds: List[(u32, u32)] = []
-
-## A checked edge whose source holds a loan its target does not allow, and
-## the lowest such loan.
-pub struct Violation:
-    pub edge: Edge
-    pub loan: u32
 
 ## Every region's solved value.
 pub struct Solution:
@@ -166,13 +172,20 @@ impl Constraints:
         Constraints {}
 
     ## Adds `from ⊑ to`.
-    pub fn outlives(&mut self, from: u32, to: u32, inst: u32, cat: u8) -> void:
-        self.edges.push(Edge { from, to, inst, cat })
+    pub fn outlives(&mut self, from: u32, to: u32, inst: u32) -> void:
+        self.edges.push(Edge { from, to, inst, cat: FLOW })
+
+    ## Adds `from ⊑ to`, which must hold for the reason `cat` and is
+    ## reported at `node`.
+    pub fn check(&mut self, from: u32, to: u32, inst: u32, cat: u8, node: u32) -> void:
+        edge := Edge { from, to, inst, cat }
+        self.edges.push(edge)
+        self.checks.push(Check { edge, node })
 
     ## Adds both `a ⊑ b` and `b ⊑ a`, as an invariant slot asks.
     pub fn equal(&mut self, a: u32, b: u32, inst: u32) -> void:
-        self.outlives(a, b, inst, FLOW)
-        self.outlives(b, a, inst, FLOW)
+        self.outlives(a, b, inst)
+        self.outlives(b, a, inst)
 
     ## Puts loan `l` in region `r`'s value.
     pub fn seed(&mut self, r: u32, l: u32) -> void:
@@ -244,49 +257,28 @@ impl Solution:
     pub fn same(&self, a: u32, b: u32) -> bool:
         self.comp[usize(a)] == self.comp[usize(b)]
 
-    ## The checked edges whose source holds a loan that `allowed` rejects for
-    ## that edge, by instruction, then in edge order: the first is the one to
-    ## report.
-    pub fn violations[F < FnMut(&Edge, u32) -> bool](
-        &self,
-        cons: &Constraints,
-        mut allowed: F,
-    ) -> List[Violation]:
-        let mut out: List[Violation] = []
-        for e in &cons.edges:
-            if e.cat == FLOW:
-                continue
-            bad := self.set(e.from).find(fn(l: u32): !allowed(e, l))
-            match bad:
-                .Some(loan) => out.push(Violation { edge: *e, loan })
-                .None => pass
-        out.sort_by_key(fn(v: &Violation): v.edge.inst)
-        out
-
 tests:
-    it("a cycle shares one value and a checked edge finds its lowest loan"):
+    it("a cycle shares one value"):
         let mut c = Constraints::new()
         c.seed(0, 7)
         c.seed(3, 2)
-        c.outlives(0, 1, 0, FLOW)
+        c.outlives(0, 1, 0)
         c.equal(1, 2, 1)
-        c.outlives(3, 2, 2, FLOW)
-        c.outlives(2, 4, 9, RESULT)
-        c.outlives(3, 4, 5, RESULT)
+        c.outlives(3, 2, 2)
+        c.check(2, 4, 9, RESULT, 0)
         s := c.solve(6)
         assert_equal(s.loans(1), [2, 7])
         assert(s.same(1, 2) && !s.same(0, 1))
         assert_equal(s.loans(0), [7])
+        assert_equal(s.loans(4), [2, 7])
         assert_equal(s.loans(5), [])
-        found := s.violations(&c, fn(e: &Edge, l: u32): e.cat == RESULT && l == 7)
-        assert_equal([for v in &found => (v.edge.inst, v.loan)], [(5, 2), (9, 2)])
 
     fn chain_work(n: u32) -> usize:
         let mut c = Constraints::new()
         c.seed(0, 1)
         for i in 0..n:
-            c.outlives(i, i + 1, i, FLOW)
-            c.outlives(0, i + 1, i, FLOW)
+            c.outlives(i, i + 1, i)
+            c.outlives(0, i + 1, i)
         c.solve(n + 1).work
 
     it("a chain costs its edges"):

@@ -1,0 +1,400 @@
+## Which instantiation of a generic trait a call takes
+## (`trait.resolve.instantiation`), as `trial.rs` of `crates/hd_check` does.
+## A type may have the trait for several arguments, each with the method. Each
+## argument of the call is checked once, as one of a parameter whose trait
+## arguments are not known. Then the instantiations that its type can go into
+## are counted, and the call is checked at the one there is. So a nest of such
+## calls costs what its parts do, and not a trial for each combination.
+##
+## Cost of a call: one lookup of the implementations that its receiver's type
+## may have, and one trial of the arguments' types for each of them.
+use pkg.check.args.Formals
+use pkg.check.body.{Ck, Declined, Member, Value}
+use pkg.check.converts.assignable
+use pkg.check.fnref.CHOICE_OPEN
+use pkg.check.goals.{meet_all, open_parts}
+use pkg.check.normal.rigid
+use pkg.check.report.{REPORTED, defaulted, report, shown, spoiled, told_within}
+use pkg.check.unsolved.{choices, fitting}
+use pkg.types.pool.VOID
+use pkg.types.unify.GENERAL
+use std.collections.Set
+
+## The instantiations that a call may take.
+pub struct Contest:
+    ## The arguments of the trait in each.
+    fit: List[u32]
+    # What the call leaves open of the trait's arguments.
+    owner: List[u32]
+    # The type of the receiver.
+    of: u32
+    # The types of the arguments that were checked, each with what its
+    # parameter takes.
+    given: List[(u32, u32)] = []
+    # The tokens of the variants that are arguments before their enum is known,
+    # each with what its parameter takes.
+    variants: List[(u32, u32)] = []
+    # Whether an argument is an error's value, which fits any.
+    pub spoilt: bool = false
+    # The callee with the trait's arguments unknown, for the types of its
+    # parameters.
+    apart: Member
+
+## The instantiations that the call of `c` chooses from. `.None` for a call
+## that has no such choice, or whose one instantiation is known now: its
+## arguments are checked at that one (`trait.resolve.one-applies`).
+pub fn contest(ck: &mut Ck, c: &Member) -> Contest?:
+    by := c.through?
+    if by.choice == CHOICE_OPEN:
+        # A call by the trait's name infers its arguments as those of any
+        # generic function (`trait.assoc-call.trait`).
+        return .None
+    owner := [for a in &c.owner_args => ck.infer.resolve(&mut ck.names.pool, *a)]
+    if !owner.iter().any(fn(a): ck.names.pool.has_infer(*(*a))):
+        return .None
+    of := ck.infer.resolve(&mut ck.names.pool, by.self_ty)
+    fit := candidates(ck, c.owner, of, &owner)
+    if fit.len() == 1:
+        take(ck, &owner, fit[0])
+    if fit.len() < 2:
+        return .None
+    vars := [for _ in &owner => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+    apart := Member { ...c.clone(), owner_args: vars }
+    .Some(Contest { fit, owner, of, apart })
+
+## The arguments of `trait_` in each instantiation that the type `t` has and
+## that `owner`, some of them open, allow. None for a type that is not known
+## yet. A literal in `t` has its default type where several would type it.
+pub fn candidates(ck: &mut Ck, trait_: u32, t: u32, owner: &List[u32]) -> List[u32]:
+    whole := defaulted(ck, t)
+    if ck.names.pool.has_infer(whole):
+        return []
+    fit := allowed(ck, trait_, t, owner)
+    if fit.len() > 1 && whole != t: allowed(ck, trait_, whole, owner) else: fit
+
+fn allowed(ck: &mut Ck, trait_: u32, t: u32, owner: &List[u32]) -> List[u32]:
+    bounded := match ck.names.pool.get(t):
+        .Param(_, _) => true
+        .Opaque(_, _, _, _, _) => true
+        .Assoc(_, _, _, _) => rigid(&ck.names.pool, t)
+        _ => false
+    if !bounded:
+        return fitting(ck, trait_, t, owner)
+    ck.assume()
+    ck.m.bounds.assume_opaque(t)
+    ck.m.bounds.assume_projections(t)
+    let mut seen: Set[u32] = Set::new()
+    let mut out: List[u32] = []
+    for args in ck.m.bounds.clause_args(t, trait_):
+        mark := ck.infer.snapshot()
+        fits := meet_all(ck, &paired(ck, owner, args))
+        ck.infer.rollback(mark)
+        if fits && seen.insert(args):
+            out.push(args)
+    out
+
+fn paired(ck: &Ck, owner: &List[u32], args: u32) -> List[(u32, u32)]:
+    owner.clone().into_iter().zip(ck.names.pool.list_items(args)).collect()
+
+fn take(ck: &mut Ck, owner: &List[u32], args: u32) -> void:
+    _ := meet_all(ck, &paired(ck, owner, args))
+
+## Whether the parameter type `formal` names what is open of `owner`, the
+## arguments of the callee's trait.
+pub fn names_open(ck: &mut Ck, owner: &List[u32], formal: u32) -> bool:
+    solved := ck.infer.resolve(&mut ck.names.pool, formal)
+    if !ck.names.pool.has_infer(solved):
+        return false
+    known := [for a in owner => ck.infer.resolve(&mut ck.names.pool, *a)]
+    open := open_parts(ck, &known)
+    open_parts(ck, &[solved]).iter().any(fn(v): open.contains(*v))
+
+impl Contest:
+    ## Whether the parameter type `formal` names what the call leaves open of
+    ## the trait's arguments.
+    pub fn names(&self, ck: &mut Ck, formal: u32) -> bool:
+        names_open(ck, &self.owner, formal)
+
+    ## What the argument for the parameter `k` is checked against: the type
+    ## that it has while the trait's arguments are not known.
+    pub fn hint(&self, ck: &mut Ck, f: &Formals, k: usize) -> u32:
+        ck.instance(&self.apart, f.sig.params[k]._1, &f.vars)
+
+    ## Notes that the argument for a parameter of the type `formal` is the
+    ## variant of the token `name` of the enum that is expected there.
+    pub fn needs(&mut self, name: u32, formal: u32) -> void:
+        self.variants.push((name, formal))
+
+    ## Notes that the argument for a parameter of the type `formal` has the
+    ## type `got`.
+    pub fn gives(&mut self, ck: &mut Ck, got: u32, formal: u32) -> void:
+        if spoiled(ck, got):
+            self.spoilt = true
+        else:
+            self.given.push((got, formal))
+
+    ## Leaves the instantiations that the arguments so far apply to
+    ## (`trait.resolve.applies`), and says how many. The call takes a single
+    ## one.
+    pub fn narrow(&mut self, ck: &mut Ck, f: &Formals, n: usize) -> Result[usize, Declined]:
+        fit := self.applying(ck, f, false, n)?
+        if fit.len() == 1:
+            take(ck, &self.owner, fit[0])
+        count := fit.len()
+        if count != 0:
+            self.fit = fit
+        .Ok(count)
+
+    ## Takes the one instantiation that all the arguments apply to, or reports
+    ## the call `n` of the method `method` of `trait_`. A literal that several
+    ## of them take has its default type (`trait.resolve.literal-arg`).
+    pub fn decide(
+        &mut self,
+        ck: &mut Ck,
+        f: &Formals,
+        c: &Member,
+        n: usize,
+    ) -> Result[void, Declined]:
+        let fit = self.applying(ck, f, false, n)?
+        if fit.len() > 1 && self.given.iter().any(fn(g): is_literal(ck, g._0)):
+            fit = self.applying(ck, f, true, n)?
+        if fit.len() == 1:
+            take(ck, &self.owner, fit[0])
+            return .Ok(())
+        # What an argument with an error is, no choice tells.
+        if self.spoilt || told_within(ck, n):
+            return .Err(REPORTED)
+        listed := if fit.is_empty(): &self.fit else: &fit
+        shows := [for args in listed => ck.names.pool.intern_ty(&.TraitValue(c.owner, *args, []))]
+        named := [for t in shows => shown(ck, t)].join(", ")
+        if fit.is_empty():
+            # `trait.resolve.no-apply`
+            of := ck.names.display_name(c.owner)
+            says := "no instantiation of $of fits this call; it has ${shown(ck, self.of)}: $named"
+            report(ck, "type-mismatch", n, says)
+        else:
+            advice := choices(ck, c.owner, c.def, &fit, n)
+            report(
+                ck,
+                "ambiguous-method",
+                n,
+                "${shown(ck, self.of)}: $named fit this call: $advice",
+            )
+        .Err(REPORTED)
+
+    # The instantiations left that the arguments apply to, with each literal
+    # in them of its default type when `defaults`.
+    fn applying(
+        &self,
+        ck: &mut Ck,
+        f: &Formals,
+        defaults: bool,
+        n: usize,
+    ) -> Result[List[u32], Declined]:
+        given := [for g in &self.given => (
+            if defaults && is_literal(ck, g._0): defaulted(ck, g._0) else: g._0,
+            g._1,
+        )]
+        let mut out: List[u32] = []
+        for args in self.fit.clone():
+            ck.m.u.work += 1 + given.len()
+            mark := ck.infer.snapshot()
+            fits := (
+                meet_all(ck, &paired(ck, &self.owner, args))
+                && (
+                    self.variants.iter().all(fn(v): ck.has_variant(ck.shallow(v._1), v._0))
+                    && all_go(ck, &given, f, n)?
+                )
+            )
+            ck.infer.rollback(mark)
+            if fits:
+                out.push(args)
+        .Ok(out)
+
+# Whether each value goes into its parameter, and the result into the type
+# that is expected of it (`trait.resolve.applies.expected`).
+fn all_go(ck: &mut Ck, given: &List[(u32, u32)], f: &Formals, n: usize) -> Result[bool, Declined]:
+    for (got, formal) in given:
+        if !assignable(ck, got, formal, n)?:
+            return .Ok(false)
+    match f.want:
+        .Some(w) if w != VOID => assignable(ck, f.ret, w, n)
+        _ => .Ok(true)
+
+# Whether `t` is of an open literal class, or holds one. The result of a
+# closure is no literal argument (`trait.resolve.applies.closure`).
+fn is_literal(ck: &mut Ck, t: u32) -> bool:
+    at := ck.shallow(t)
+    match ck.names.pool.get(at):
+        .Closure(_, _, _, _, _, _) => return false
+        .Fn(_, _, _, _, _, _) => return false
+        _ => pass
+    open_parts(ck, &[ck.infer.resolve(&mut ck.names.pool, t)])
+        .iter()
+        .any(fn(v): ck.class(*(*v)) != GENERAL)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{told, work_of}
+
+    fn body(line: string) -> string:
+        head := """trait Take[A]:
+    fn take(&self, a: A) -> i32
+
+trait Make[A]:
+    fn make(&self) -> A
+
+trait Pick[A, B]:
+    fn pick(self, a: A, b: B) -> i32
+
+trait Run[T]:
+    fn run(&self, by: fn(i32) -> T) -> T
+
+trait Build[T]:
+    fn build(run: fn(T) -> T) -> X
+
+trait Named
+
+struct X:
+    n: i32
+
+struct P:
+    v: i32
+
+struct Q:
+    v: i32
+
+struct R:
+    v: i32
+
+enum Hue:
+    Red
+    Dark(by: bool)
+
+enum Tone:
+    Red
+    Soft
+
+impl Named for R
+
+impl Take[P] for X:
+    fn take(&self, a: P) -> i32: a.v
+
+impl Take[Q?] for X:
+    fn take(&self, a: Q?) -> i32: 0
+
+impl Take[&dyn Named] for X:
+    fn take(&self, a: &dyn Named) -> i32: 0
+
+impl Take[bool] for X:
+    fn take(&self, a: bool) -> i32: 0
+
+impl Take[i32] for P:
+    fn take(&self, a: i32) -> i32: a
+
+impl Take[i32?] for P:
+    fn take(&self, a: i32?) -> i32: 0
+
+impl Take[i32] for Q:
+    fn take(&self, a: i32) -> i32: a
+
+impl Take[i64] for Q:
+    fn take(&self, a: i64) -> i32: 0
+
+impl Take[Hue] for Q:
+    fn take(&self, a: Hue) -> i32: 0
+
+impl Take[Tone] for Q:
+    fn take(&self, a: Tone) -> i32: 0
+
+impl Make[i32] for X:
+    fn make(&self) -> i32: 7
+
+impl Make[i64] for X:
+    fn make(&self) -> i64: 8
+
+struct W[T]:
+    v: T
+
+impl[T] Make[T] for W[T]:
+    fn make(&self) -> T: panic("")
+
+impl Pick[i32, string] for X:
+    fn pick(self, a: i32, b: string) -> i32: 1
+
+impl Pick[i32, i32] for X:
+    fn pick(self, a: i32, b: i32) -> i32: 2
+
+impl Pick[string, string] for X:
+    fn pick(self, a: string, b: string) -> i32: 3
+
+impl Run[u8] for Q:
+    fn run(&self, by: fn(i32) -> u8) -> u8: by(1)
+
+impl Run[i32] for Q:
+    fn run(&self, by: fn(i32) -> i32) -> i32: by(1)
+
+impl Build[bool] for X:
+    fn build(run: fn(bool) -> bool) -> X: X { n: 1 }
+
+impl Build[i32] for X:
+    fn build(run: fn(i32) -> i32) -> X: X { n: run(1) }
+
+"""
+
+        "${head}fn f(x: X, p: P, q: Q, k: i32) -> void:\n    $line\n"
+
+    it("calls the one instantiation that the arguments apply to"):
+        for line in [
+            # A value goes into a parameter by a conversion too.
+            "_ := x.take(P { v: 1 })",
+            "_ := x.take(Q { v: 1 })",
+            "_ := x.take(&R { v: 1 })",
+            "_ := x.take(true)",
+            "_ := x.take(.None)",
+            "_ := x.take(.Some(Q { v: 1 }))",
+            "_ := q.take(.Soft)",
+            "_ := q.take(.Dark(true))",
+            "_ := Take::take(&x, P { v: 1 })",
+            # `trait.resolve.applies.expected`
+            "let _a: i32 = x.make()",
+            "let _a: i64 = x.make()",
+            # What the one instantiation there is says types no literal.
+            "let _a: i32 = W { v: 1 }.make()",
+            # Each argument has a part in it.
+            "_ := x.pick(k, \"a\")",
+            "_ := x.pick(k, k)",
+            "_ := x.pick(\"a\", \"a\")",
+            "_ := x.pick(b=\"a\", a=k)",
+            # `trait.resolve.applies.closure`
+            "_ := X::build(fn(v): v + 2)",
+            "_ := X::build(run=fn(v): !v)",
+            # `trait.resolve.literal-arg.example`
+            "_ := q.take(-5)",
+            "_ := q.take(+5)",
+        ]:
+            assert_equal(told([], body(line)), "", reason=line)
+
+    it("reports a call that no instantiation, or several, apply to"):
+        for (line, says) in [
+            ("_ := x.take(k)", "type-mismatch"),
+            ("_ := x.pick(\"a\", k)", "type-mismatch"),
+            ("let _a: string = x.make()", "type-mismatch"),
+            # `trait.resolve.literal-arg.no-apply`
+            ("_ := q.take(5)", "type-mismatch"),
+            # `trait.resolve.many-apply`
+            ("_ := q.take(.Red)", "ambiguous-method"),
+            ("_ := p.take(k)", "ambiguous-method"),
+            ("_ := X::build(fn(v): v)", "ambiguous-method"),
+            ("_ := q.run(fn(v): 300)", "ambiguous-method"),
+        ]:
+            assert_equal(told([], body(line)), "104 $says", reason=line)
+
+    it("checks a nest of such calls in one pass"):
+        nest := fn(depth: usize) -> usize:
+            head := "trait Pick[A, B]:\n    fn pick(&self, a: A, b: B) -> i32\n\nstruct X: pass\n\nimpl Pick[i32, i32] for X:\n    fn pick(&self, a: i32, b: i32) -> i32: a\n\nimpl Pick[i32, bool] for X:\n    fn pick(&self, a: i32, b: bool) -> i32: a\n\n"
+            work_of(
+                "${head}fn f(x: X, k: i32) -> i32:\n    ${"x.pick(".repeat(depth)}k${", k)".repeat(depth)}\n",
+            )
+        assert(nest(40) - nest(20) <= 3 * (nest(20) - nest(10)))
+        assert(nest(20) > nest(10))

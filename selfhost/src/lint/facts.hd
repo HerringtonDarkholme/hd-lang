@@ -3,22 +3,22 @@
 ## declarations (`hd_iface::facts::DeclView`) and the executable graph
 ## (`hd_project::MainSite`).
 ##
-## The hd checker records none of these yet. Each type below is the shape
-## the Rust checker gives, with the same fields, so the checker fills it
-## when it grows the facts, and the rules here read it unchanged. A node
-## is its preorder index in the module's tree (`pkg.resolve.src.Src`), a
-## primitive type its number in `pkg.types.pool` (`I8`..`STRING`), a
-## definition its `u32`.
+## The checker records them when a run asks (`pkg.check.noted`), and gives
+## the driver the same value (`pkg.check.facts_wire`). A node is its preorder
+## index in the module's tree (`pkg.resolve.src.Src`), a primitive type its
+## number in `pkg.types.pool` (`I8`..`STRING`), a definition its `u32`.
 use pkg.resolve.src.Src
 
 ## One ordering comparison: its binary node and each operand's checked
 ## primitive type, when it is one.
+@derive(Debug, Eq)
 pub struct Comparison:
     pub node: usize
     pub left: u8?
     pub right: u8?
 
 ## Checked properties of a written `let mut` binding.
+@derive(Debug, Eq)
 pub struct Mutability:
     pub primitive: bool
     pub address_taken: bool
@@ -26,6 +26,7 @@ pub struct Mutability:
     pub pattern: usize
 
 ## One source binding after body checking recorded every read and capture.
+@derive(Debug, Eq)
 pub struct Binding:
     ## The body that holds it.
     pub body: u32
@@ -43,6 +44,7 @@ pub struct Binding:
 
 ## The resolved payload layout of an enum pattern: the variant's field
 ## names and, per field position, the sub-pattern written for it.
+@derive(Debug, Eq)
 pub struct VariantPattern:
     pub node: usize
     pub variant: string
@@ -51,6 +53,7 @@ pub struct VariantPattern:
 
 ## A checked change to a `mut` parameter or `mut self` copy, or to a
 ## pattern binding's copy below a reference (`ref.match.copy`).
+@derive(Debug, Eq)
 pub struct ParameterWrite:
     ## The block whose statements see the copy.
     pub body: usize
@@ -60,6 +63,7 @@ pub struct ParameterWrite:
     pub write: usize
 
 ## An implicit expression statement; an explicit `_ := ...` is not one.
+@derive(Debug, Eq)
 pub struct Discarded:
     pub node: usize
     ## A non-final, non-void statement whose checked operations have no
@@ -78,6 +82,7 @@ pub struct Discarded:
 
 ## A declaration, or a member of one, named where source writes it: in a
 ## header or a body, never in a `use` (`cli.lint.deprecated`).
+@derive(Debug, Eq)
 pub struct WrittenUse:
     ## The item whose header or body writes the name.
     pub owner: u32
@@ -90,6 +95,7 @@ pub struct WrittenUse:
 
 ## The completed checker facts of one module, each family in the order
 ## the checker records it.
+@derive(Debug, Eq)
 pub struct SourceFacts:
     pub comparisons: List[Comparison] = []
     pub bindings: List[Binding] = []
@@ -102,6 +108,18 @@ pub struct SourceFacts:
     pub nested_steps: List[usize] = []
     ## Written targets that carry a lifecycle mark.
     pub uses: List[WrittenUse] = []
+
+impl SourceFacts:
+    ## Adds the facts `more` after these.
+    pub fn extend(&mut self, more: &SourceFacts) -> void:
+        self.comparisons.extend(more.comparisons.clone())
+        self.bindings.extend(more.bindings.clone())
+        self.patterns.extend(more.patterns.clone())
+        self.unreachable.extend(more.unreachable.clone())
+        self.parameter_writes.extend(more.parameter_writes.clone())
+        self.discarded.extend(more.discarded.clone())
+        self.nested_steps.extend(more.nested_steps.clone())
+        self.uses.extend(more.uses.clone())
 
 ## What kind of item a name binds to.
 @derive(Eq, Debug)

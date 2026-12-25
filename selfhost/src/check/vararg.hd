@@ -4,67 +4,118 @@
 ## `Ck::list_of` (`crates/hd_check/src/literal_builder.rs`).
 ##
 ## Cost: one check and one call an argument.
+use pkg.check.args.First
 use pkg.check.body.{Ck, Declined, Spot}
 use pkg.check.lends.Lent
+use pkg.check.report.{error_value, report, spoiled}
 use pkg.syntax.kind.SPREAD_EXPR
 use pkg.tir.body.{L_ASSIGNED, READ_USE}
 use pkg.tir.tag.NEW_TUPLE
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, USIZE, VOID}
 
-## The value of the vararg of type `want` that the arguments `args` of the
-## call `n` give.
-pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u32, Declined]:
+## What the separate arguments of a vararg are checked against: a list's item,
+## or a tuple's elements and then its rest's item
+## (`fn.vararg.collect.tuple-expr`).
+pub struct Takes:
+    # The type of the vararg.
+    whole: u32
+    elems: List[u32] = []
+    # The type of the list that a tuple type's rest is, or `NONE`.
+    tail: u32 = NONE
+    item: u32? = .None
+
+impl Takes:
+    ## What the argument `i` is checked against, or the operand of a spread
+    ## there; `.None` for a type parameter that a tuple gives.
+    pub fn at(&self, i: usize, spread: bool) -> u32?:
+        if spread:
+            .Some(if i == 0: self.whole else: self.tail)
+        else if i < self.elems.len():
+            .Some(self.elems[i])
+        else:
+            self.item
+
+    ## Whether a spread cannot be the argument `i` of `count`: only the last
+    ## one is, alone or after a tuple's elements (`expr.call.spread.vararg`).
+    pub fn misplaced(&self, i: usize, count: usize) -> bool:
+        i + 1 != count || (i != 0 && (self.tail == NONE || i != self.elems.len()))
+
+## What a vararg of the type `want` takes of the arguments `args`.
+pub fn takes_of(ck: &mut Ck, want: u32, args: &List[usize]) -> Takes:
     lt := ck.infer.resolve(&mut ck.names.pool, want)
-    # What each argument is checked against: a list's item, or a tuple's
-    # elements and then its rest's item (`fn.vararg.collect.tuple-expr`).
     let item: u32? = ck.names.pool.sole_arg(lt, ck.names.known.list)
-    is_list := item.is_some()
     let mut wants: List[u32] = []
     let tail = NONE
     match ck.names.pool.product_parts(lt):
         .Some((elems, rest)) =>
-            wants = elems
+            # Values of another number than the elements are one error.
+            spreads := args.iter().any(fn(e): ck.src.kind(*(*e)) == SPREAD_EXPR)
+            if rest != NONE || spreads || elems.len() == args.len():
+                wants = elems
             if rest != NONE:
                 tail = rest
                 item = ck.names.pool.sole_arg(rest, ck.names.known.list)
-        .None if !is_list && !ck.is_open(lt) => return .Err("vararg of another type")
+        # A list, or a type parameter that a tuple gives.
         .None => pass
-    fixed := wants.len()
+    Takes { whole: lt, elems: wants, tail, item }
+
+## The value of the vararg of type `want` that the arguments `args` of the
+## call `n` give, some of which `first` has checked.
+pub fn vararg(
+    ck: &mut Ck,
+    args: &List[usize],
+    want: u32,
+    first: &mut First,
+    n: usize,
+) -> Result[u32, Declined]:
+    takes := takes_of(ck, want, args)
+    let (lt, tail) = (takes.whole, takes.tail)
     let mut items: List[u32] = []
     let mut types: List[u32] = []
     for i in 0..args.len():
         e := args[i]
         spread := ck.src.kind(e) == SPREAD_EXPR
-        if spread && (i + 1 != args.len() || (i != 0 && (tail == NONE || i != fixed))):
-            return .Err("vararg of values and a spread")
+        # `expr.call.spread.vararg-duplicate`
+        if spread && i + 1 != args.len():
+            says := "the vararg is given by the spread and by a value"
+            report(ck, "duplicate-argument", args[i + 1], says)
+            return .Ok(error_value(ck, n)._0)
+        if spread && i != 0 && takes.item.is_some() && tail == NONE:
+            says := "the vararg is given by separate values and by a spread"
+            report(ck, "duplicate-argument", e, says)
+            return .Ok(error_value(ck, n)._0)
+        if spread && takes.misplaced(i, args.len()):
+            # `expr.call.spread.vararg`
+            let (_, given) = ck.expr(ck.parts(e)[0], .None)?
+            if spoiled(ck, given):
+                return .Ok(error_value(ck, n)._0)
+            says := "in spread: the vararg's tuple type has no rest element for a list"
+            report(ck, "type-mismatch", e, says)
+            return .Ok(error_value(ck, n)._0)
         at := if spread: ck.parts(e)[0] else: e
-        # The last spread after a tuple's elements is its rest.
-        to := if spread:
-            Option.Some(if i == 0: lt else: tail)
-        else if i < fixed:
-            .Some(wants[i])
-        else:
-            item
-        let (r, t) = ck.expr(at, to)?
-        found := ck.shallow(t)
-        if found == NEVER || found == VOID:
-            return .Err("argument without a value")
+        to := takes.at(i, spread)
+        from := ck.b.here()
+        let (r, t) = match first.early.remove(&at):
+            .Some(v) => v
+            .None => ck.expr(at, to)?
         v := match to:
             .Some(w) => ck.coerce(r, t, w, at)?
             .None => r
+        for place in first.places.remove(&at):
+            ck.b.put_in_place(place, from)
         # The collected value itself, with no copy
         # (`expr.call.spread.at-vararg`).
         if spread:
             return if i == 0: .Ok(v) else: rest_tuple(ck, lt, &items, .Some(v), e)
         items.push(v)
         types.push(to.unwrap_or(t))
-    if is_list:
+    if takes.item.is_some() && tail == NONE:
         return list_of(ck, &items, lt, n)
     if tail != NONE:
         return rest_tuple(ck, lt, &items, .None, n)
     whole := ck.names.pool.product(ck.names.pool.list(&types), NONE)
-    ck.expect_ty(whole, lt)?
+    ck.expect_at(whole, lt, if args.is_empty(): n else: args[0])?
     fields := ck.b.record(&items)
     .Ok(ck.b.emit(NEW_TUPLE, NONE, fields, whole, ck.syn(n)))
 
@@ -117,25 +168,22 @@ tests:
         for (body, says) in [
             # expr.tuple.rest.collect
             ("    let t: R = (1, 2, 3)\n    t._0\n", "taken"),
-            ("    let t: R = (1, 2, true)\n    1\n", "type mismatch"),
-            ("    let t: (i32, i32, List[i32]...) = (1,)\n    1\n", "tuple of another length"),
+            ("    let t: R = (1, 2, true)\n    1\n", "type-mismatch"),
+            ("    let t: (i32, i32, List[i32]...) = (1,)\n    1\n", "type-mismatch"),
             # expr.tuple.rest.spread
             ("    t := (1, xs...)\n    total(t...)\n", "taken"),
-            ("    let t: R = (1, 2, xs...)\n    1\n", "tuple of another length"),
-            ("    t := (1, k...)\n    1\n", "spread of no list"),
+            ("    let t: R = (1, 2, xs...)\n    1\n", "type-mismatch"),
+            ("    t := (1, k...)\n    1\n", "type-mismatch"),
             # flow.match.spread
             (
                 "    let t: R = (1, 2)\n    match t:\n        (a, ys...) => total(a, ys...)\n",
                 "taken",
             ),
-            (
-                "    let t: R = (1, 2)\n    match t:\n        (a, b) => a\n",
-                "tuple pattern of another type",
-            ),
+            ("    let t: R = (1, 2)\n    match t:\n        (a, b) => a\n", "type-mismatch"),
             ("    let t: R = (1, 2)\n    match t:\n        (a, _...) => a\n", "taken"),
             # fn.vararg.collect.tuple-expr
             ("    label(\"a\", 1, 2) + label(\"b\") + label(\"c\", xs...)\n", "taken"),
-            ("    label(1)\n", "type mismatch"),
+            ("    label(1)\n", "type-mismatch"),
             ("    label()\n", "tuple of another length"),
         ]:
             source := "${head}fn f(k: i32, xs: List[i32]) -> i32:\n$body"
@@ -144,9 +192,6 @@ tests:
     it("keeps where the references of a rest came from"):
         # ref.dep.origin.parts
         head := "use std.collections.List\n\n"
-        for (rest, says) in [
-            ("xs...", "taken"),
-            ("&k", "local-reference-escapes: reference kept where it may not go"),
-        ]:
+        for (rest, says) in [("xs...", "taken"), ("&k", "local-reference-escapes")]:
             source := "${head}fn f(xs: List[&i32]) -> List[&i32]:\n    let k = 1\n    let t: (i32, List[&i32]...) = (1, $rest)\n    t._1\n"
             assert_equal(verdict_with_lists(source), says, reason=rest)

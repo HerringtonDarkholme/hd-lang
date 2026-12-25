@@ -1,0 +1,656 @@
+## What an implementation owes its trait beside its methods: the supertraits
+## (`trait.super.impl-bounds`), the bounds on its associated types
+## (`trait.assoc.bound-impl`), the field it delegates to (`trait.by.*`), and
+## what `Drop`, `AutoClosing`, a marker and a derived newtype ask of it. The
+## end of `ItemCheck::item` in `crates/hd_check/src/header.rs`.
+##
+## Cost: a goal for each supertrait and each bound of an associated type, and
+## one walk of a type's members for a `Drop`.
+use std.collections.Set
+use pkg.check.conform.mentions
+use pkg.check.deps.outlives.{Written, argument_lifetimes, goal_lifetimes, goal_tuple}
+use pkg.check.header.{Fault, Heads}
+use pkg.check.written.{ask, binding_misses, check_type, fails, normal, trait_args}
+use pkg.resolve.item.{
+    DELEGATED,
+    DERIVED,
+    Field,
+    ImplData,
+    Item,
+    ItemData,
+    TUPLE_TEMPLATE,
+    UNION_TEMPLATE,
+    WRITTEN,
+    is_impl,
+}
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.state.STATIC_LIFETIME
+use pkg.syntax.kind.{ASSOCIATED_TYPE_DECL, BLOCK}
+use pkg.types.answer.{Answer, NO_PROOF}
+use pkg.types.intern.NONE
+use pkg.types.pool.is_float
+
+## The members of its trait that the written implementation `it` does not write
+## (`trait.impl.required`), and an associated type it binds that the trait does
+## not declare (`trait.impl.extra-methods`). A delegating implementation
+## forwards each method with a receiver, so it omits only an associated
+## function (`trait.by.assoc-fn`). `node` is its declaration.
+pub fn missing_members(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
+    let (.Impl(data), .Some(at)) = (&it.data, node) else:
+        return
+    delegated := data.kind == DELEGATED
+    if data.trait_def == NONE || (data.kind != WRITTEN && !delegated):
+        return
+    let .Some(declared) = h.u.item(data.trait_def) else:
+        return
+    let .Trait(of) = &declared.data else:
+        return
+    let mut written: Set[u32] = Set::new()
+    for (name, _) in &data.methods:
+        _ := written.insert(name)
+    let mut methods: List[string] = []
+    for (name, m) in &of.methods:
+        if written.contains(&name):
+            continue
+        needed := match h.u.item(m):
+            .Some(method) =>
+                match &method.data:
+                    .Method(_, sig, has_body, _) => !has_body && (!delegated || !sig.receiver)
+                    _ => false
+            .None => false
+        if needed:
+            methods.push(h.names.text(name))
+    let mut parts: List[string] = []
+    if !methods.is_empty():
+        parts.push("write `${methods.join("`, `")}`")
+    let mut extra: List[u32] = []
+    if !delegated:
+        types := [for (_, a) in &of.assoc if !data.assoc.iter().any(fn(b): b._0 == a) =>
+        h.names.display_name(a)]
+        if !types.is_empty():
+            parts.push("bind `${types.join("`, `")}`")
+        extra = [for (a, _) in &data.assoc if !of.assoc.iter().any(fn(b): b._1 == a) =>
+        a]
+    if !parts.is_empty():
+        message := "the implementation does not ${parts.join(" and does not ")}"
+        blame(h, it.def, "missing-trait-method", src.span(at), message)
+    for a in extra:
+        name := h.names.display_name(a)
+        let span = src.span(at)
+        match src.child(at, BLOCK):
+            .Some(block) =>
+                for b in src.children_of(block, ASSOCIATED_TYPE_DECL):
+                    if src.name(b).is_some_and(fn(t: u32): src.text(t) == name):
+                        span = src.span(b)
+                        break
+            .None => pass
+        message := "the trait does not declare an associated type `$name`"
+        blame(h, it.def, "extra-trait-member", span, message)
+
+fn blame(h: &mut Heads, item: u32, code: string, span: Span, message: string) -> void:
+    h.found.push(Fault { item, slot: 0, code, message, span: .Some(span) })
+
+## Checks the implementation `it`.
+pub fn check_impl(h: &mut Heads, it: &Item) -> void:
+    let .Impl(data) = &it.data else:
+        return
+    if h.locals.impls.contains_key(&it.def) && is_impl(data.kind) && !involves_local(h, data):
+        return
+    template := data.kind == TUPLE_TEMPLATE || data.kind == UNION_TEMPLATE
+    if data.trait_def == NONE || !is_impl(data.kind) || template:
+        return
+    known := &h.names.known
+    let (drop_, closing) = (known.drop_trait, known.auto_closing)
+    bound := h.names.pool.intern_ty(&.TraitValue(data.trait_def, data.trait_args, []))
+    trait_args(h, data.self_ty, bound, 0)
+    if data.trait_def == drop_:
+        drop_on_copy(h, data.self_ty)
+    if data.trait_def == closing:
+        closes(h, data.self_ty)
+    match h.locals.impls.get(&it.def).copied():
+        .Some((lo, _)) =>
+            # A local implementation's supertraits are those implemented where
+            # it is declared (`names.member.known-impl`).
+            h.bounds.hide(h.locals.impls.clone())
+            h.bounds.see_at(lo)
+            supertraits(h, data)
+            h.bounds.hide({})
+        .None => supertraits(h, data)
+    if data.kind == WRITTEN:
+        assoc_bounds(h, data)
+    if data.kind == DELEGATED:
+        for by in data.by:
+            delegation(h, data, bound, by)
+    if data.kind == DERIVED:
+        newtype_base(h, data, bound)
+        newtype_positions(h, data)
+
+# Whether the implementation `data` inside a body is of a type or a trait
+# that a body declares too (`trait.impl.local.nonlocal`); reports it if not.
+fn involves_local(h: &mut Heads, data: &ImplData) -> bool:
+    target := match h.names.pool.adt(data.self_ty):
+        .Some((def, _)) => h.names.is_local(def)
+        .None => h.names.pool.has_poison(data.self_ty)
+    if target || (data.trait_def != NONE && h.names.is_local(data.trait_def)):
+        return true
+    message := if data.trait_def == NONE:
+        # `trait.impl.local.inherent`
+        "a local inherent implementation must target a local type"
+    else:
+        "implementing ${h.names.display_name(data.trait_def)} for ${h.show(data.self_ty)} belongs at module scope; a local implementation involves a local type or trait"
+    h.report(0, "local-impl-nonlocal-pair", message)
+    false
+
+# `module.rt.drop.not-copy`: a declaration with a `Drop` is not `Copy` for any
+# arguments, or a copy would run the hook again.
+fn drop_on_copy(h: &mut Heads, self_ty: u32) -> void:
+    let .Some((def, _)) = h.names.pool.adt(self_ty) else:
+        return
+    if !h.bounds.may_copy(def):
+        return
+    name := h.names.display_name(def)
+    message := "`$name` implements `Drop` but can be `Copy`, and a copy would run the hook again; declare `impl !Copy for $name`"
+    h.report(0, "drop-on-copy-type", message)
+
+# An `AutoClosing` value has a disposal to call.
+fn closes(h: &mut Heads, self_ty: u32) -> void:
+    let some = false
+    for name in ["Disposable", "AsyncDisposable"]:
+        def := h.names.item("std.ops", name)
+        match protocol(h, self_ty, def):
+            .Some(.Fails(_)) => pass
+            # What the port cannot tell, or a proof past the limit, is no
+            # second error.
+            _ => some = true
+    if !some:
+        message := "${h.show(self_ty)} implements AutoClosing but neither Disposable nor AsyncDisposable"
+        h.report(0, "missing-supertrait-implementation", message)
+
+# Whether `t` implements the disposal trait `trait_` at some requirement row.
+fn protocol(h: &mut Heads, t: u32, trait_: u32) -> Answer?:
+    h.names.pool.begin_body()
+    row := h.names.pool.intern_ty(&.Infer(0))
+    args := h.names.pool.list(&[row])
+    bound := h.names.pool.intern_ty(&.TraitValue(trait_, args, []))
+    answer := ask(h, t, bound, 0)
+    h.names.pool.end_body()
+    answer
+
+# Whether the declared type `t` is a newtype, which derives through its base
+# with no template (`trait.derive.newtype.*`).
+fn is_newtype(h: &mut Heads, t: u32) -> bool:
+    let .Some((def, _)) = h.names.pool.adt(t) else:
+        return false
+    match h.u.item(def).map(fn(i: *Item): i):
+        .Some(item) =>
+            match &item.data:
+                .Newtype(_, _, _) => true
+                _ => false
+        .None => false
+
+fn supertraits(h: &mut Heads, data: &ImplData) -> void:
+    let .Some(declared) = h.u.item(data.trait_def) else:
+        return
+    let .Trait(of) = &declared.data else:
+        return
+    # A derived implementation of a trait with no template derives nothing,
+    # which `@derive` reports (`annot.derive.other`).
+    if (
+        data.kind == DERIVED
+        && !is_newtype(h, data.self_ty)
+        && h.u.template_of(data.trait_def).is_none()
+    ):
+        return
+    args := h.names.pool.list_items(data.trait_args)
+    for k in 0..of.supers.len():
+        s := of.supers[k]
+        bound := h.names.pool.subst_trait_params(s, data.trait_def, .Some(data.self_ty), &args)
+        match ask(h, data.self_ty, bound, 0):
+            .Some(.Fails(_)) =>
+                message := "${h.show(data.self_ty)} implements ${h.names.display_name(data.trait_def)} but not ${h.show(bound)}"
+                h.report(0, "missing-supertrait-implementation", message)
+            .Some(.Holds(p, _, _)) =>
+                own := lifetimes_at(&of.super_lifetimes, k)
+                if escaping(h, p, data, (data.self_ty, &data.self_lifetimes), (s, bound), &own):
+                    message := "the implementation for ${h.show(data.self_ty)} does not satisfy the lifetime required by its supertrait ${h.show(bound)}"
+                    h.report(0, "local-reference-escapes", message)
+                else:
+                    super_bindings(h, data, bound)
+            _ => pass
+
+# The type each supertrait binds is the one its implementation has
+# (`trait.binding.super.mismatch`). One that depends on a parameter stays.
+fn super_bindings(h: &mut Heads, data: &ImplData, bound: u32) -> void:
+    let .TraitValue(def, args, bindings) = h.names.pool.get(bound) else:
+        return
+    for (assoc, want0) in &bindings:
+        at := h.names.pool.intern_ty(&.Assoc(assoc, def, data.self_ty, args))
+        let .Some(got) = normal(h, at) else:
+            continue
+        let .Some(want) = normal(h, want0) else:
+            continue
+        if got == want || open(h, got) || open(h, want):
+            continue
+        names := h.names
+        message := "${h.show(data.self_ty)} implements ${names.display_name(def)} with `${names.display_name(assoc)}` as ${h.show(got)}, but ${names.display_name(data.trait_def)} requires ${h.show(want)}"
+        h.report(0, "missing-supertrait-implementation", message)
+
+# Whether `t` still depends on a parameter or an unread projection.
+fn open(h: &Heads, t: u32) -> bool:
+    pool := &h.names.pool
+    pool.has_assoc(t) || pool.has_param(t) || pool.has_poison(t)
+
+# Each associated type a written implementation binds has the bounds its trait
+# declares on it.
+fn assoc_bounds(h: &mut Heads, data: &ImplData) -> void:
+    args := h.names.pool.list_items(data.trait_args)
+    for i in 0..data.assoc.len():
+        let (a, to) = data.assoc[i]
+        check_type(h, to, 0)
+        if h.names.pool.has_poison(to):
+            continue
+        let .Some(declared) = h.u.item(a) else:
+            continue
+        let .AssocType(_, bounds, bound_lifetimes) = &declared.data else:
+            continue
+        subject := lifetimes_at(&data.assoc_lifetimes, i)
+        for k in 0..bounds.len():
+            b := bounds[k]
+            bound := h.names.pool.subst_trait_params(b, data.trait_def, .Some(data.self_ty), &args)
+            match ask(h, to, bound, 0):
+                .Some(.Fails(_)) =>
+                    ord := h.names.pool.trait_value(bound)
+                        .is_some_and(fn(v): v._0 == h.names.known.ord)
+                    float := match h.names.pool.get(to):
+                        .Prim(p) => is_float(p)
+                        _ => false
+                    note := if ord && float:
+                        "; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`"
+                    else:
+                        ""
+                    message := "${h.show(data.self_ty)} binds `${h.names.display_name(a)}` to ${h.show(to)}, which does not implement ${h.show(bound)}$note"
+                    h.report(0, "unsatisfied-trait-bound", message)
+                .Some(.Holds(p, _, _)) =>
+                    own := lifetimes_at(bound_lifetimes, k)
+                    if escaping(h, p, data, (to, &subject), (b, bound), &own):
+                        message := "the assigned type ${h.show(to)} does not satisfy the lifetime required by ${h.show(bound)}"
+                        h.report(0, "local-reference-escapes", message)
+                        continue
+                    for (assoc, got, want) in binding_misses(h, to, bound):
+                        names := h.names
+                        message := "${h.show(data.self_ty)} binds `${names.display_name(a)}` to ${h.show(to)}, whose `${names.display_name(assoc)}` is ${h.show(got)}, but the bound on `${names.display_name(a)}` requires `${names.display_name(assoc)} = ${h.show(want)}`"
+                        h.report(0, "unsatisfied-trait-bound", message)
+                _ => pass
+
+fn lifetimes_at(lists: &List[List[u16]], k: usize) -> List[u16]:
+    lists.get(k).map(fn(l): l.clone()).unwrap_or([])
+
+# Whether `subject`, with its written lifetimes, has the bound that the trait
+# of `data` declares as the first of `bound`, whose own slots write `own`, and
+# `data` makes the second, only where a lifetime the implementation writes is
+# `'static` and is not (`ref.generic.static.impl`): an associated type's bound
+# (`trait.assoc.bound-impl`) or a supertrait (`trait.super.impl-bounds`). A
+# trait's lifetime stands for the one the implementation gives it.
+fn escaping(
+    h: &mut Heads,
+    proof: u32,
+    data: &ImplData,
+    subject: (u32, &List[u16]),
+    bound: (u32, u32),
+    own: &List[u16],
+) -> bool:
+    if proof == NO_PROOF:
+        return false
+    let (.Some((_, pattern)), .Some((_, args))) = (
+        h.names.pool.trait_value(bound._0),
+        h.names.pool.trait_value(bound._1),
+    ) else:
+        return false
+    given := [for l in own => if *l == 0 || *l == STATIC_LIFETIME:
+        *l
+    else:
+        data.trait_lifetimes.get(usize(*l) - 1).unwrap_or(0)]
+    let (of, written) = subject
+    declared := goal_tuple(&mut h.names.pool, of, pattern)
+    goal := goal_tuple(&mut h.names.pool, of, args)
+    ls := &mut h.bounds.slots
+    let mut params = [ls.slot_lifetimes(data.self_ty, &data.self_lifetimes)]
+    params.extend(argument_lifetimes(ls, data.trait_args, &data.trait_slots))
+    w := Written {
+        declared: goal_lifetimes(ls, of, pattern, written, &given),
+        owner: data.trait_def,
+        params,
+    }
+    told(h, h.bounds.escapes(proof, declared, goal, &w))
+
+fn told(h: &mut Heads, answer: bool?) -> bool:
+    match answer:
+        .Some(found) => found
+        .None =>
+            h.leave("local-reference-escapes: a proof that cannot be read")
+            false
+
+# Whether the embedded field `field` of the struct `item`, at the arguments of
+# the target of `data`, implements the trait only where a lifetime that the
+# implementation writes is `'static` and is not (`trait.by.part-impl`). The
+# field's type writes the struct's own lifetimes and parameters, which the
+# target gives.
+fn field_escapes(h: &mut Heads, proof: u32, data: &ImplData, item: &Item, field: &Field) -> bool:
+    if proof == NO_PROOF:
+        return false
+    let .Some((_, list)) = h.names.pool.adt(data.self_ty) else:
+        return false
+    args := h.names.pool.list_items(list)
+    ls := &mut h.bounds.slots
+    target := ls.slot_lifetimes(data.self_ty, &data.self_lifetimes)
+    let mut params: List[List[u16]] = []
+    let from: usize = 0
+    for t in &args:
+        to := from + ls.count(*t)
+        params.push([for k in from..to => target.get(k).unwrap_or(0)])
+        from = to
+    let mut declared: List[u16] = []
+    for l in ls.slot_lifetimes(field.ty, &field.lifetimes):
+        let at: usize? = if l == STATIC_LIFETIME:
+            .None
+        else:
+            ls.lifetime_slot(&item.generics, &args, l)
+        declared.push(
+            match at:
+                .Some(k) => target.get(k).unwrap_or(0)
+                .None if l == STATIC_LIFETIME => l
+                .None => 0
+        )
+    for part in argument_lifetimes(ls, data.trait_args, &data.trait_slots):
+        declared.extend(part)
+    pattern := goal_tuple(&mut h.names.pool, field.ty, data.trait_args)
+    of := h.names.pool.subst_owner(field.ty, item.def, &args)
+    goal := goal_tuple(&mut h.names.pool, of, data.trait_args)
+    w := Written { declared, owner: item.def, params }
+    told(h, h.bounds.escapes(proof, pattern, goal, &w))
+
+# `impl Tr for S by f`: the embedded field `f` implements the trait, and no
+# method takes a counted receiver, which a forwarding method cannot pass on
+# (`trait.by.counted-receiver`).
+fn delegation(h: &mut Heads, data: &ImplData, bound: u32, by: u32) -> void:
+    match counted_method(h, data.trait_def):
+        .Some((name, writes)) =>
+            takes := if writes: "*mut " else: "*"
+            message := "${h.show(bound)} cannot be delegated: its method `${h.names.text(name)}` takes `${takes}self`, which a forwarding method cannot pass to the field"
+            h.report(0, "invalid-delegation", message)
+        .None => pass
+    let .Some((def, args)) = h.names.pool.adt(data.self_ty) else:
+        return
+    let .Some(item) = h.u.item(def) else:
+        return
+    let .Struct(fields, _) = &item.data else:
+        return
+    let .Some(field) = fields.iter().find(fn(f): (*f).embedded && (*f).name == by) else:
+        message := "`${h.show(data.self_ty)}` has no embedded field `${h.names.text(by)}`"
+        h.report(0, "invalid-delegation", message)
+        return
+    of := h.names.pool.subst_owner(field.ty, def, &h.names.pool.list_items(args))
+    match ask(h, of, bound, 0):
+        .Some(.Fails(_)) =>
+            message := "the field `${h.names.text(by)}` does not implement ${h.show(bound)}"
+            h.report(0, "invalid-delegation", message)
+        .Some(.Holds(p, _, _)) if field_escapes(h, p, data, &*item, field) =>
+            message := "the delegated field `${h.names.text(by)}` does not satisfy the lifetime required by ${h.show(bound)}"
+            h.report(0, "local-reference-escapes", message)
+        _ => pass
+
+# The first method of a trait whose receiver is a counted reference, and
+# whether it is a `*mut`.
+fn counted_method(h: &mut Heads, trait_: u32) -> (u32, bool)?:
+    item := h.u.item(trait_)?
+    let .Trait(of) = &item.data else:
+        return .None
+    for (name, m) in &of.methods:
+        let .Some(method) = h.u.item(m) else:
+            continue
+        let .Method(_, sig, _, _) = &method.data else:
+            continue
+        if !sig.receiver || sig.params.is_empty():
+            continue
+        match h.names.pool.get(sig.params[0]._1):
+            .Ref(_, writes, true) => return .Some((name, writes))
+            _ => pass
+    .None
+
+# A derived newtype's base implements the trait
+# (`trait.derive.newtype.requires`), an error at the base type.
+fn newtype_base(h: &mut Heads, data: &ImplData, bound: u32) -> void:
+    let .Some((def, args)) = h.names.pool.adt(data.self_ty) else:
+        return
+    let .Some(item) = h.u.item(def) else:
+        return
+    let .Newtype(inner, _, _) = &item.data else:
+        return
+    base := h.names.pool.subst_owner(inner, def, &h.names.pool.list_items(args))
+    if !fails(h, base, bound, 1):
+        return
+    shown := h.show(data.self_ty)
+    message := "the base type ${h.show(base)} of $shown does not implement ${h.names.display_name(data.trait_def)}, so $shown cannot derive it"
+    h.report(1, "derive-field-missing-trait", message)
+
+# A derived newtype forwards each method to its base, so the trait's methods
+# write `Self` only where a value of the base converts
+# (`trait.derive.newtype.self-positions`). One error for each method, at the
+# first position.
+fn newtype_positions(h: &mut Heads, data: &ImplData) -> void:
+    if !is_newtype(h, data.self_ty):
+        return
+    for (name, m) in &data.methods:
+        let .Some(method) = h.u.item(m) else:
+            continue
+        let .Some(own) = method.sig() else:
+            continue
+        let .Some(declared) = trait_method(h, data.trait_def, name) else:
+            continue
+        let .Some(sig) = declared.sig() else:
+            continue
+        let at: u32? = .None
+        for k in 0..sig.params.len():
+            t := sig.params[k]._1
+            receiver := k == 0 && sig.receiver
+            fits := match h.names.pool.get(t):
+                .Ref(inner, writes, false) if receiver || !writes =>
+                    is_self(h, inner, data.trait_def) || converts(h, t, data.trait_def)
+                _ => converts(h, t, data.trait_def)
+            if !fits && k < own.params.len():
+                at = .Some(own.params[k]._1)
+                break
+        if at.is_none() && !converts(h, sig.ret, data.trait_def):
+            at = .Some(own.ret)
+        match at:
+            .Some(t) =>
+                message := "`${h.names.text(name)}` has `${h.show(t)}` where a newtype forwards only the receiver, Self, &Self, Self? and Result[Self, E]"
+                h.report(0, "newtype-derivation-self", message)
+            .None => pass
+
+fn trait_method(h: &mut Heads, trait_: u32, name: u32) -> (*Item)?:
+    item := h.u.item(trait_)?
+    let .Trait(of) = &item.data else:
+        return .None
+    for (n, m) in &of.methods:
+        if n == name:
+            return h.u.item(m)
+    .None
+
+fn is_self(h: &Heads, t: u32, trait_: u32) -> bool:
+    match h.names.pool.get(t):
+        .Param(owner, 0) => owner == trait_
+        _ => false
+
+# Whether a value of the trait's type `t` converts between the newtype and its
+# base: it has no `Self`, or that is all of it or what a `?` or the first
+# argument of a `Result` holds.
+fn converts(h: &Heads, t: u32, trait_: u32) -> bool:
+    pool := &h.names.pool
+    let at = t
+    while true:
+        if is_self(h, at, trait_) || !mentions(pool, at, trait_, 0):
+            return true
+        let .Some((def, args)) = pool.adt(at) else:
+            # What an associated type stands for is one type on both sides.
+            return match pool.get(at):
+                .Assoc(_, _, _, _) => true
+                _ => false
+        if def == h.names.known.result:
+            if mentions(pool, pool.list_at(args, 1), trait_, 0):
+                return false
+        else if def != h.names.known.option:
+            return false
+        at = pool.list_at(args, 0)
+    false
+
+tests:
+    use pkg.check.alone.judge_declarations as judge
+
+    # `lines` after a trait that `Wrapped[T]` has where `T` is `'static`, and
+    # that `Pair[A, B]` has where `A` is.
+    fn saved(lines: string) -> string:
+        "use std.task.Suspend\n\ntrait Saved\n\nstruct Wrapped[T]:\n    value: T\n\nstruct Pair[A, B]:\n    first: A\n    second: B\n\nimpl[T < 'static] Saved for Wrapped[T]\n\nimpl[A < 'static, B] Saved for Pair[A, B]\n\ntrait Held[A]\n\nimpl[T, U < 'static] Held[U] for Wrapped[T]\n\n$lines"
+
+    it("a delegated field's proof takes the lifetimes the target writes (trait.by.part-impl)"):
+        short := fn(line: i32, bound: string) -> string:
+            "local-reference-escapes $line the delegated field `Wrapped` does not satisfy the lifetime required by $bound"
+        judge(
+            [for (holder, block, want) in [
+                # A parameter of the struct.
+                ("Holder[T]:\n    Wrapped[T]", "impl['a] Saved for Holder[&'a i32]", "Saved"),
+                ("Holder[T]:\n    Wrapped[T]", "impl Saved for Holder[&'static i32]", ""),
+                (
+                    "Holder[T]:\n    Wrapped[T]",
+                    "impl['a] Saved for Holder[(i32, &'a i32)]",
+                    "Saved",
+                ),
+                # The one of two that the field holds.
+                (
+                    "Holder[T, U]:\n    Wrapped[T]\n    pub u: U",
+                    "impl['a] Saved for Holder[&'a i32, &'static i32]",
+                    "Saved",
+                ),
+                (
+                    "Holder[T, U]:\n    Wrapped[U]\n    pub t: T",
+                    "impl['a] Saved for Holder[&'a i32, &'static i32]",
+                    "",
+                ),
+                # A lifetime of the struct, as a reference and as a
+                # suspension (`ref.dep.suspension.lifetime`).
+                ("Holder['s]:\n    Wrapped[&'s i32]", "impl['a] Saved for Holder['a]", "Saved"),
+                ("Holder['s]:\n    Wrapped[&'s i32]", "impl Saved for Holder['static]", ""),
+                (
+                    "Holder['s]:\n    Wrapped[Suspend[i32, 's]]",
+                    "impl['a] Saved for Holder['a]",
+                    "Saved",
+                ),
+                # Both, in the order of the field's type.
+                (
+                    "Holder[T, 's]:\n    Wrapped[(T, &'s i32)]",
+                    "impl['a] Saved for Holder[(i32, i32), 'a]",
+                    "Saved",
+                ),
+                # The trait's argument (`ref.lifetime.trait`).
+                (
+                    "Holder[T]:\n    Wrapped[T]",
+                    "impl['a] Held[&'a i32] for Holder[i32]",
+                    "Held[&i32]",
+                ),
+                (
+                    "Holder[T]:\n    Wrapped[T]",
+                    "impl['a] Held[&'static i32] for Holder[&'a i32]",
+                    "",
+                ),
+            ] => (
+                saved("struct $holder\n\n$block by Wrapped\n"),
+                [for w in [want] if w != "" => short(21 + i32(holder.split("\n").count()), w)],
+            )],
+        )
+
+    it("an associated type's proof takes the lifetimes it writes (trait.assoc.bound-impl)"):
+        short := fn(of: string, bound: string) -> string:
+            "local-reference-escapes 23 the assigned type $of does not satisfy the lifetime required by $bound"
+        judge(
+            [for (bound, target, item, want) in [
+                ("Saved", "&'a i32", "Wrapped[&'a i32]", [short("Wrapped[&i32]", "Saved")]),
+                ("Saved", "&'a i32", "Wrapped[&'static i32]", []),
+                # An elided lifetime is no `'static`.
+                ("Saved", "&'a i32", "Pair[&'static i32, &'a i32]", []),
+                (
+                    "Saved",
+                    "&'a i32",
+                    "Pair[&'a i32, &'static i32]",
+                    [short("Pair[&i32, &i32]", "Saved")],
+                ),
+                # `Self` in the bound writes the target's lifetimes.
+                ("Held[Self]", "&'a i32", "Wrapped[i32]", [short("Wrapped[i32]", "Held[&i32]")]),
+                ("Held[Self]", "&'static i32", "Wrapped[i32]", []),
+                ("Held[&'static i32]", "&'a i32", "Wrapped[&'a i32]", []),
+            ] => (
+                saved(
+                    "trait Shelf:\n    type Item < $bound\n\nimpl['a] Shelf for $target:\n    type Item = $item\n",
+                ),
+                want,
+            )],
+        )
+
+    it("a supertrait's proof takes the lifetimes of the header (trait.super.impl-bounds)"):
+        short := fn(of: string, bound: string) -> string:
+            "local-reference-escapes 22 the implementation for $of does not satisfy the lifetime required by its supertrait $bound"
+        judge(
+            [for (child, block, want) in [
+                (
+                    "Child < Saved",
+                    "impl['a] Child for Wrapped[&'a i32]",
+                    [short("Wrapped[&i32]", "Saved")],
+                ),
+                ("Child < Saved", "impl Child for Wrapped[&'static i32]", []),
+                # The trait's own argument, and its lifetime.
+                (
+                    "Child[A] < Held[A]",
+                    "impl['a] Child[&'a i32] for Wrapped[i32]",
+                    [short("Wrapped[i32]", "Held[&i32]")],
+                ),
+                ("Child[A] < Held[A]", "impl['a] Child[&'static i32] for Wrapped[&'a i32]", []),
+                (
+                    "Child['s] < Held[&'s i32]",
+                    "impl['a] Child['a] for Wrapped[i32]",
+                    [short("Wrapped[i32]", "Held[&i32]")],
+                ),
+                ("Child['s] < Held[&'s i32]", "impl Child['static] for Wrapped[i32]", []),
+            ] => (saved("trait $child\n\n$block\n"), want)],
+        )
+
+    it("a proof passes what each head binds to its bounds (ref.generic.static.impl)"):
+        short := "the default Wrapped[Pair[&i32, &i32]] does not outlive the lifetime required by its bound"
+        judge(
+            [
+                # Through a bound with an argument, and through many wrappers.
+                (
+                    "trait Has[A]\n\nstruct S: pass\n\nimpl[A < 'static] Has[A] for S\n\ntrait Two\n\nimpl[A, T < Has[A]] Two for (T, A)\n\nfn f['a, T < Two = (S, &'a i32)](x: T) -> void: pass\n",
+                    [
+                        "local-reference-escapes 11 the default (S, &i32) does not outlive the lifetime required by its bound",
+                    ],
+                ),
+                # A head that writes `'static` itself.
+                (
+                    "trait Has\n\nimpl Has for &'static i32\n\nfn f['a, T < Has = &'a i32](x: T) -> void: pass\n",
+                    [
+                        "local-reference-escapes 5 the default &i32 does not outlive the lifetime required by its bound",
+                    ],
+                ),
+                (
+                    saved(
+                        "trait Deep\n\nimpl[T < Saved] Deep for Wrapped[T]\n\nfn f['a, T < Deep = Wrapped[Pair[&'a i32, &'static i32]]](x: T) -> void: pass\n",
+                    ),
+                    ["local-reference-escapes 24 $short"],
+                ),
+                (
+                    saved(
+                        "trait Deep\n\nimpl[T < Saved] Deep for Wrapped[T]\n\nfn f['a, T < Deep = Wrapped[Pair[&'static i32, &'a i32]]](x: T) -> void: pass\n",
+                    ),
+                    [],
+                ),
+            ],
+        )

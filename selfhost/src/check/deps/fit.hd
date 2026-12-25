@@ -44,9 +44,9 @@ fn param_ids(
     fresh: &mut Fresh,
 ) -> List[u32]?:
     let mut out: List[u32] = []
-    for key in ls.line_up(decl, actual, false)?:
+    for key in &*ls.line_up(decl, actual, false)?:
         out.push(
-            (match key:
+            (match &key:
                 .Decl(j) => header.remap(ids.get(j)?)
                 .Param(owner, index, s) =>
                     written := header.target(owner, index, s)
@@ -198,72 +198,76 @@ trait Two:
 """
 
 tests:
-    use pkg.check.alone.verdict
+    use pkg.check.alone.declarations
+
+    # The code of each error of the declarations of `source`.
+    fn said(source: string) -> List[string]:
+        [for row in &declarations(source)._0 => row.split(" ").next().unwrap_or("")]
 
     it("an implementation borrows from what the trait lets it"):
         assert_equal(
-            verdict(
+            said(
                 TRAITS
                 + """impl Pick for Pair:
     fn pick(&self, other: &Point) -> &i64:
         &self.a
 """,
             ),
-            "taken",
+            [],
         )
         # A subset of what the trait permits (`trait.impl.lifetime.subtype`).
         assert_equal(
-            verdict(
+            said(
                 TRAITS
                 + """impl Both for Pair:
     fn both(&self, other: &Point) -> &i64:
         &self.a
 """,
             ),
-            "taken",
+            [],
         )
         assert_equal(
-            verdict(
+            said(
                 TRAITS
                 + """impl['b] PickOf['b] for Pair:
     fn of(&self, other: &'b Point) -> &'b i64:
         &other.x
 """,
             ),
-            "taken",
+            [],
         )
 
     it("an implementation borrows from no other parameter"):
         assert_equal(
-            verdict(
+            said(
                 TRAITS
                 + """impl Pick for Pair:
     fn pick['a](&self, other: &'a Point) -> &'a i64:
         &other.x
 """,
             ),
-            "trait-method-signature: result that borrows from another parameter",
+            ["trait-method-signature"],
         )
         assert_equal(
-            verdict(
+            said(
                 TRAITS
                 + """impl['b] PickOf['b] for Pair:
     fn of(&self, other: &'b Point) -> &i64:
         &self.a
 """,
             ),
-            "trait-method-signature: result that borrows from another parameter",
+            ["trait-method-signature"],
         )
         # A static slot beside it hides nothing.
         assert_equal(
-            verdict(
+            said(
                 TRAITS
                 + """impl Two for Pair:
     fn two['a](&'a self, other: &Point) -> (&'static i64, &'a i64):
         panic("none")
 """,
             ),
-            "trait-method-signature: result that borrows from another parameter",
+            ["trait-method-signature"],
         )
 
     it("an associated type of the target holds the target's lifetimes"):
@@ -276,7 +280,7 @@ trait Each:
 
 """
         assert_equal(
-            verdict(
+            said(
                 TRAITS
                 + head
                 + """impl['a] Each for Points['a]:
@@ -285,10 +289,10 @@ trait Each:
         &self.at.x
 """,
             ),
-            "taken",
+            [],
         )
         assert_equal(
-            verdict(
+            said(
                 TRAITS
                 + head
                 + """impl['a] Each for Points['a]:
@@ -297,5 +301,5 @@ trait Each:
         &self.at.x
 """,
             ),
-            "trait-method-signature: result that borrows from another parameter",
+            ["trait-method-signature"],
         )

@@ -10,6 +10,7 @@ pub use self.{
     enclosing,
     error_type,
     fn_written,
+    fresh,
     generic_scope,
     headers,
     heads,

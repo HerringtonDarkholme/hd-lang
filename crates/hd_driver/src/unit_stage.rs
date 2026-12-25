@@ -13,9 +13,13 @@
 
 use std::fmt::Write as _;
 
-use hd_base::NodeIdx;
 use hd_base::wire::{Reader, Writer};
-use hd_check::ported::{Key, Part, Ported};
+use hd_base::{DefId, FileId, HashMap, ModuleId, NodeIdx};
+use hd_check::comparison::SourceFacts;
+use hd_check::ported::{
+    Cases, Derivations, Given, Heading, Hosts, Joint, Key, Part, Ported, Refusal, Summary,
+    read_rows,
+};
 use hd_iface::UnitIface;
 use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
@@ -118,6 +122,25 @@ pub(crate) struct ModLines<'a> {
     /// they nest.
     pub session: Option<&'a [Nested]>,
     pub source: Source<'a>,
+    pub entering: &'a Entering,
+    /// What a job for bodies asks of the module.
+    pub check: Option<&'a Checking>,
+}
+
+/// What of a module depends on the program that a run starts, which only
+/// the driver knows.
+#[derive(Debug, Default)]
+pub(crate) struct Entering {
+    /// Whether its top level runs as entry behavior in this run
+    /// (`Run::runs_entry_behavior`).
+    pub runs: bool,
+    /// Whether its public `main` is an entry point (`Run::entry_module`).
+    pub module: bool,
+    /// Its path as its declarations print, when that is another
+    /// (`Run::printed_module`).
+    pub prints: Option<String>,
+    /// Its file, as a call site's record names it (`fn.caller.record`).
+    pub file: String,
 }
 
 /// A module whose top-level names a REPL input sees.
@@ -169,6 +192,29 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
                 head.push('\n');
             }
         }
+        let Entering {
+            runs,
+            module,
+            prints,
+            file,
+        } = m.entering;
+        if *runs || *module {
+            let _ = writeln!(head, "entry {} {}", u8::from(*runs), u8::from(*module));
+        }
+        if let Some(prints) = prints {
+            let _ = writeln!(head, "prints {prints}");
+        }
+        if !file.is_empty() {
+            let _ = writeln!(head, "at {file}");
+        }
+        if let Some(check) = m.check {
+            if check.noted {
+                head.push_str("facts 0\n");
+            }
+            for (module, name) in &check.binds {
+                let _ = writeln!(head, "binds {module} {name}");
+            }
+        }
         roots(m.roots, &mut head);
         if let Some(outer) = m.session {
             nest_rows(outer, &mut head);
@@ -176,6 +222,74 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
     }
     bundle.extend_from_slice(head.as_bytes());
     bundle
+}
+
+/// The host capability traits of the run's profile, a `host MODULE NAME` row
+/// each, which a unit with an entry module takes
+/// (`module.profile.definition`).
+pub(crate) fn host_rows(names: &Names<'_>, profile: &[DefId]) -> String {
+    let mut out = String::new();
+    for &def in profile {
+        let _ = writeln!(
+            out,
+            "host {} {}",
+            names.module_of(def),
+            names.display_name(def)
+        );
+    }
+    out
+}
+
+/// What a unit's job says of the hosts of the traits that its modules `mods`
+/// declare (`selfhost/src/check/boundary.hd`): a `bounds MODULE NAME` row for
+/// each host capability trait of the run's profile among them, and only when
+/// there is one a `provides MODULE NAME LIBRARY` row for each trait of a
+/// package's `[host]` table, `-` for one that no C library provides.
+pub(crate) struct BoundRows {
+    /// The first rows, by the module that declares the traits.
+    by_module: HashMap<ModuleId, String>,
+    provided: String,
+}
+
+impl BoundRows {
+    /// The rows of the profile's traits `bound`, each a module and a name,
+    /// and of the packages' traits `provided`, each its path and its library.
+    pub(crate) fn new<'a>(
+        module: impl Fn(&str) -> Option<ModuleId>,
+        bound: impl Iterator<Item = &'a str>,
+        provided: impl Iterator<Item = (String, Option<&'a str>)>,
+    ) -> Self {
+        let mut by_module = HashMap::<ModuleId, String>::default();
+        for path in bound {
+            if let Some((at, name)) = path.rsplit_once('.')
+                && let Some(m) = module(at)
+            {
+                let _ = writeln!(by_module.entry(m).or_default(), "bounds {at} {name}");
+            }
+        }
+        let mut rows = String::new();
+        for (path, library) in provided {
+            if let Some((at, name)) = path.rsplit_once('.') {
+                let library = library.unwrap_or("-");
+                let _ = writeln!(rows, "provides {at} {name} {library}");
+            }
+        }
+        Self {
+            by_module,
+            provided: rows,
+        }
+    }
+
+    /// The rows of a job of the modules `mods`.
+    pub(crate) fn of(&self, mods: impl Iterator<Item = ModuleId>) -> String {
+        let mut out: String = mods
+            .filter_map(|m| self.by_module.get(&m).map(String::as_str))
+            .collect();
+        if !out.is_empty() {
+            out.push_str(&self.provided);
+        }
+        out
+    }
 }
 
 /// What the roots of a module's use paths name: a `roots` row, then a
@@ -250,21 +364,84 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
     w.bytes
 }
 
-/// The bodies a check stage gave of a unit of `modules` modules: the tables
-/// of their definitions' paths, then for each its module's index in the
-/// unit, its key ([`Key`]), and the wire forms of its TIR and of what it has
-/// beside it (`hd_types::wire::read_beside`)
-/// (`selfhost/src/check/give.hd`). `None` when they do not read, or
-/// when two have one key.
-pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: usize) -> Option<Vec<Ported>> {
-    let mut out: Vec<Ported> = std::iter::repeat_with(Ported::default)
-        .take(modules)
-        .collect();
+/// A module of a [`UnitGoal::Bodies`] job.
+#[derive(Clone, Debug)]
+pub(crate) struct Checking {
+    pub file: FileId,
+    /// Whether the job asks for the linter's facts of it.
+    pub noted: bool,
+    /// The capabilities that the test runner binds for its test cases, each
+    /// a module and a name; none when the job does not ask for them.
+    pub binds: Vec<(String, String)>,
+}
+
+/// What a check stage gave of a unit of `modules`
+/// (`selfhost/src/check/give.hd`): the tables of its bodies' definitions'
+/// paths, for each module what is not a body ([`Heading`]), then for each
+/// body its module's index in the unit, its key ([`Key`]) and how it ended
+/// ([`Given`]). `None` when they do not read, when two have one key, or when
+/// a body is refused and no error says why.
+pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> Option<Vec<Ported>> {
     let mut r = Reader::new(bytes);
     let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
+    let mut out = Vec::with_capacity(modules.len());
+    for m in modules {
+        let errors = read_rows(r.blob())?;
+        let left = Some(r.str().to_owned()).filter(|why| !why.is_empty());
+        let derived = match r.str() {
+            "" => Derivations::Made {
+                items: r.blob().to_vec(),
+                bodies: (0..r.count()).map(|_| r.blob().to_vec()).collect(),
+            },
+            why => Derivations::Left(why.to_owned()),
+        };
+        let cases = if m.binds.is_empty() {
+            None
+        } else {
+            Some(Cases::read(&mut r)?)
+        };
+        let noted = if m.noted {
+            Some(SourceFacts::read(r.blob(), &tables, names.syms, m.file)?)
+        } else {
+            None
+        };
+        let hosts = Hosts::read(&mut r, &tables)?;
+        let joint = Joint::read(&mut r);
+        let summary = Summary::read(r.blob(), &tables)?;
+        out.push(Ported::new(Heading {
+            errors,
+            left,
+            derived,
+            cases,
+            noted,
+            hosts,
+            joint,
+            summary,
+        }));
+    }
     while !r.at_end() {
         let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());
-        let (tir, beside) = (r.blob().to_vec(), r.blob().to_vec());
+        let given = match r.u8() {
+            0 => Given::Checked {
+                tir: r.blob().to_vec(),
+                beside: r.blob().to_vec(),
+            },
+            1 => {
+                let rows = read_rows(r.blob())?;
+                let partial = Some(r.str().to_owned()).filter(|why| !why.is_empty());
+                let cause = match r.u32() {
+                    u32::MAX => None,
+                    row => Some(tables.def(row)?),
+                };
+                Given::Refused(Refusal {
+                    rows,
+                    partial,
+                    cause,
+                })
+            }
+            2 => Given::Declined(r.str().to_owned()),
+            _ => return None,
+        };
         if !r.ok() {
             return None;
         }
@@ -273,16 +450,23 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: usize) -> Option<
             part: Part::from_u8(part)?,
             node: NodeIdx::from_raw(node),
         };
-        if !out.get_mut(module as usize)?.add(key, tir, beside) {
+        if !out.get_mut(module as usize)?.add(key, given) {
             return None;
         }
     }
+    if !out.iter().all(Ported::refusals_shown) {
+        return None;
+    }
+    Ported::settle(&mut out);
     Some(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Writes how a body ended, given the rows of the two definitions.
+    type End = fn(&mut Writer, [u32; 2]);
 
     #[test]
     fn a_unit_has_a_table_per_module_and_a_torn_one_does_not_read() {
@@ -297,30 +481,128 @@ mod tests {
             known: &known,
         };
         let def = names.item("app", "f");
-        // The bodies of `parts`, each at one node of the second module.
-        let frame = |parts: &[u8]| {
+        let no_rows = 0u32.to_le_bytes().to_vec();
+        let error = {
+            let mut rows = Writer::default();
+            rows.u32(1);
+            rows.str("private-type-leak");
+            rows.u32(3);
+            rows.u32(4);
+            rows.str("`f` shows the private type `T`");
+            rows.u32(0);
+            rows.bytes
+        };
+        // Each module's errors, then the bodies `ends`, each of a definition, of a part of it and ended
+        // as the function writes, at one node of the second module.
+        let frame_of = |ends: &[(usize, u8, End)]| {
             let mut t = hd_types::wire::TableWriter::new(&pool, &paths, &syms);
-            let row = t.def(def);
+            let rows = [t.def(def), t.def(names.item("app", "g"))];
             let mut w = Writer::default();
             t.write(&mut w);
-            for &part in parts {
+            for errors in [&no_rows, &error] {
+                w.blob(errors);
+                w.str("");
+                w.str("no derivations");
+                // No generic call, and nothing in its summary.
+                w.u32(0);
+                w.blob(b"");
+                w.blob(&[0; 28]);
+            }
+            for &(of, part, end) in ends {
                 w.u32(1);
-                w.u32(row);
+                w.u32(rows[of]);
                 w.u8(part);
                 w.u32(7);
-                w.blob(b"tir");
-                w.blob(b"beside");
+                end(&mut w, rows);
             }
             w.bytes
         };
+        let checked: End = |w, _| {
+            w.u8(0);
+            w.blob(b"tir");
+            w.blob(b"beside");
+        };
+        let frame = |parts: &[u8]| {
+            let ends: Vec<_> = parts.iter().map(|&part| (0, part, checked)).collect();
+            frame_of(&ends)
+        };
+        let module = |raw| Checking {
+            file: FileId::from_raw(raw),
+            noted: false,
+            binds: Vec::new(),
+        };
+        let both = [module(0), module(1)];
         let one = frame(&[0]);
-        assert_eq!(bodies(&names, &one, 2).unwrap().len(), 2);
-        assert!(bodies(&names, &one, 1).is_none());
-        assert!(bodies(&names, &one[..one.len() - 1], 2).is_none());
+        assert_eq!(bodies(&names, &one, &both).unwrap().len(), 2);
+        assert!(bodies(&names, &one, &both[..1]).is_none());
+        assert!(bodies(&names, &one[..one.len() - 1], &both).is_none());
         // A definition has a body of each part, and one of each.
-        assert!(bodies(&names, &frame(&[0, 7]), 2).is_some());
-        assert!(bodies(&names, &frame(&[0, 0]), 2).is_none());
-        assert!(bodies(&names, &frame(&[8]), 2).is_none());
+        assert!(bodies(&names, &frame(&[0, 7]), &both).is_some());
+        assert!(bodies(&names, &frame(&[0, 0]), &both).is_none());
+        assert!(bodies(&names, &frame(&[9]), &both).is_some());
+        assert!(bodies(&names, &frame(&[11]), &both).is_none());
+
+        let declined: End = |w, _| {
+            w.u8(2);
+            w.str("type-mismatch: two references");
+        };
+        // A name declared twice is declined twice.
+        let twice = bodies(
+            &names,
+            &frame_of(&[(0, 0, declined), (0, 0, declined)]),
+            &both,
+        )
+        .unwrap();
+        let key = Key {
+            def,
+            part: Part::Function,
+            node: NodeIdx::from_raw(7),
+        };
+        assert_eq!(
+            twice[1].declined(key),
+            Some("type-mismatch: two references")
+        );
+        assert!(
+            bodies(
+                &names,
+                &frame_of(&[(0, 0, declined), (0, 0, checked)]),
+                &both
+            )
+            .is_none()
+        );
+
+        let erring: End = |w, _| {
+            w.u8(1);
+            let mut rows = Writer::default();
+            rows.u32(1);
+            rows.str("type-mismatch");
+            rows.u32(3);
+            rows.u32(4);
+            rows.str("in result: expected i32, found string");
+            rows.u32(0);
+            w.blob(&rows.bytes);
+            w.str("");
+            w.u32(u32::MAX);
+        };
+        // Refused for the error of the first definition.
+        let tainted: End = |w, rows| {
+            w.u8(1);
+            w.blob(&0u32.to_le_bytes());
+            w.str("");
+            w.u32(rows[0]);
+        };
+        let shown = frame_of(&[(0, 0, erring), (1, 0, tainted)]);
+        assert!(bodies(&names, &shown, &both).is_some());
+        assert!(bodies(&names, &shown[..shown.len() - 1], &both).is_none());
+        // A refusal that no error explains is a bug of the stage.
+        assert!(
+            bodies(
+                &names,
+                &frame_of(&[(0, 0, checked), (1, 0, tainted)]),
+                &both
+            )
+            .is_none()
+        );
     }
 
     #[test]

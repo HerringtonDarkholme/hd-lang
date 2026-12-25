@@ -307,7 +307,7 @@ fn bound_in(ls: &mut Layouts, of: &At, lifetimes: &List[u32], bound: u32, lts: &
         let mut slots: List[u32] = []
         match ls.line_up(a, t, false):
             .Some(keys) =>
-                for key in &keys:
+                for key in &*keys:
                     slots.push(
                         match key:
                             .Decl(j) => decl.get(j).unwrap_or(0)
@@ -334,7 +334,7 @@ enum From:
 fn from_header(ls: &mut Layouts, decl: u32, inst: u32, ids: &List[u16]) -> List[From?]?:
     keys := ls.line_up(decl, inst, false)?
     let mut out: List[From?] = []
-    for k in &keys:
+    for k in &*keys:
         let x: From? = match k:
             .Decl(j) => life(ids.get(j).unwrap_or(0))
             .Param(owner, index, s) => .Some(.Param(owner, index, s))

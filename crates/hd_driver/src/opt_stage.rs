@@ -217,6 +217,7 @@ impl Env<'_> {
         *body = self
             .checked_made(body, made)
             .map_err(|e| self.failed(body, &e))?;
+        hd_base::stage_log::made();
         Ok((hash, after))
     }
 

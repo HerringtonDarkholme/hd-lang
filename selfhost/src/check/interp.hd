@@ -5,11 +5,15 @@
 ## A format spec is constant: its fields become call arguments.
 ##
 ## Cost: a constant number of calls a piece and value of the literal.
+use pkg.check.repair.optional_text
+use pkg.check.report.{wrong_value, Failed, Owing, shown as named_type, spoiled}
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.lends.Lent
+use pkg.check.unknown.unknown_in_literal
+use pkg.resolve.src.Span
+use pkg.resolve.literal.{decode_piece_spanned, strip_piece_offset}
 use pkg.check.literals.prefixed
-use pkg.resolve.literal.{decode_piece, strip_piece}
-use pkg.syntax.kind.{INTERPOLATION, STRING_EXPR}
+use pkg.syntax.kind.{FIELD_EXPR, INTERPOLATION, PAREN_EXPR, STRING_EXPR}
 use pkg.syntax.token.{FORMAT_SPEC, STRING, STR_HEAD, STR_MID, STR_TAIL}
 use pkg.tir.body.{Callee, GENERATED_PIECE, L_ASSIGNED, Providers, is_const}
 use pkg.tir.tag.{NEW_STRUCT, P_ADD, P_CONV, P_DIV, P_MUL, P_SUB}
@@ -56,11 +60,18 @@ pub struct IntegerWrite:
     pub value: u32
     pub unsigned: u32
 
+## Where a literal writes a value, and whether by its name alone, as in
+## `$name`, whose `$` belongs to it.
+pub struct Written:
+    at: Span
+    short: bool
+
 ## A trait call of a value whose type was open, whose implementation is
 ## chosen once it is solved.
 pub struct Waiting:
     pub call: u32
     pub trait_: u32
+    pub written: Written
 
 # How a measured piece is written.
 enum Piece:
@@ -89,6 +100,7 @@ struct Shown:
     value: u32
     ty: u32
     held: bool
+    written: Written
 
 @derive(Eq)
 enum Align:
@@ -98,7 +110,7 @@ enum Align:
 
 enum Count:
     Literal(n: u64)
-    Name(name: string)
+    Name(name: string, at: u32)
 
 ## The fields of a format spec (`format_spec::FormatSpec`).
 struct Spec:
@@ -149,6 +161,8 @@ impl SpecReader:
         if !self.flag('$'):
             return .None
         let name = ""
+        # Only the fill, which is first, may take more than one byte.
+        at := self.at + self.chars[0].len_utf8() - 1
         while (
             self.at < self.chars.len()
             && self.chars[self.at] != '.'
@@ -156,7 +170,7 @@ impl SpecReader:
         ):
             name += "${self.chars[self.at]}"
             self.at += 1
-        .Some(.Name(name))
+        .Some(.Name(name, u32(at)))
 
 # The spec `text`, whose grammar the parser checked. Cost: one pass.
 fn read_spec(text: string) -> Spec:
@@ -249,29 +263,69 @@ fn interpolate(ck: &mut Ck, n: usize, out: &mut Pieces) -> Result[void, Declined
             e := inner[0]
             v := shown(ck, e)?
             match spec_of(ck, ip):
-                .Some(spec) => spec_value_pieces(ck, out, &v, &spec, e, n)?
+                .Some((spec, at)) => spec_value_pieces(ck, out, &v, (&spec, at), e, n)?
                 .None => prepare(ck, out, &v, e)?
-        for p in decode_piece(strip_piece(ck.src.text(t), kind)):
-            match p:
+        let (raw, prefix) = strip_piece_offset(ck.src.text(t), kind)
+        for p in decode_piece_spanned(raw):
+            match p.piece:
                 .Text(s) => out.text += s
                 .Name(name) =>
-                    v := named(ck, name, n)?
-                    prepare(ck, out, &v, n)?
+                    # The name follows the `$`.
+                    token := ck.src.token_span(t)
+                    lo := token.lo + u32(prefix + p.lo)
+                    hi := token.lo + u32(prefix + p.hi)
+                    written := Written { at: Span { file: token.file, lo, hi }, short: true }
+                    match named(ck, name, written, n)?:
+                        .Some(v) => prepare(ck, out, &v, n)?
+                        .None =>
+                            unknown_in_literal(
+                                ck,
+                                name,
+                                n,
+                                Span { file: token.file, lo: lo + 1, hi },
+                            )?
     .Ok(())
 
 # The interpolated expression `e`: a place passes its address
 # (`expr.interp.display.ref`).
 fn shown(ck: &mut Ck, e: usize) -> Result[Shown, Declined]:
+    written := Written { at: ck.src.span(e), short: false }
     peeked := ck.peek(e)?
     match peeked:
         .Some(t) if by_address(ck, t) =>
             let .Place(p) = ck.place_of(e, .None)? else:
                 return .Err("interpolated place")
+            if read_whole(ck, p.ty) && p.path.len() > fields_of(ck, e):
+                # An embedded part gives the field: it is read where it is,
+                # so its local keeps no address.
+                let (r, t) = ck.read_spot(&p, ck.syn(e))
+                return .Ok(Shown { value: r, ty: t, held: false, written })
             r := ck.make_ref(&p, false, false, ck.syn(e))
-            return .Ok(Shown { value: r, ty: p.ty, held: true })
+            return .Ok(Shown { value: r, ty: p.ty, held: true, written })
         _ => pass
     let (r, t) = ck.expr(e, .None)?
-    .Ok(Shown { value: r, ty: t, held: false })
+    .Ok(Shown { value: r, ty: t, held: false, written })
+
+# Whether the literal reads a value of type `t` itself, an integer or a
+# character, and passes no address to `Display` ([`prepare`]).
+fn read_whole(ck: &mut Ck, t: u32) -> bool:
+    v := ck.infer.resolve(&mut ck.names.pool, t)
+    v == u32(CHAR) || (v < u32(CHAR) && is_integer(u8(v)))
+
+# How many fields the place `e` writes after its last reference: a longer
+# path has a step that no field names (`names.promoted.path`). Cost: one
+# visit a step.
+fn fields_of(ck: &Ck, e: usize) -> usize:
+    let mut n: usize = 0
+    let mut at = e
+    while true:
+        kind := ck.src.kind(at)
+        if kind == FIELD_EXPR:
+            n += 1
+        else if kind != PAREN_EXPR:
+            break
+        at = ck.parts(at)[0]
+    n
 
 # Whether a place of type `t` is lent to `Display.write`: it holds no
 # reference and no string, and its type is known (`Ck::displayed_by_ref`).
@@ -283,22 +337,22 @@ fn by_address(ck: &mut Ck, t: u32) -> bool:
         .Infer(_) => false
         _ => true
 
-# The binding a `$name` names.
-fn named(ck: &mut Ck, name: string, n: usize) -> Result[Shown, Declined]:
+# The binding a `$name` names, if there is one.
+fn named(ck: &mut Ck, name: string, written: Written, n: usize) -> Result[Shown?, Declined]:
     sym := ck.names.sym(name)
-    match ck.bound_local(sym)?:
+    match ck.bound_local(sym, n)?:
         .Some(l) =>
             t := ck.b.body.local_ty[usize(l)]
             if by_address(ck, t):
                 spot := ck.local_spot(l)
                 r := ck.make_ref(&spot, false, false, ck.syn(n))
-                return .Ok(Shown { value: r, ty: t, held: true })
+                return .Ok(.Some(Shown { value: r, ty: t, held: true, written }))
             let (r, at) = ck.read_local(l, n)
-            return .Ok(Shown { value: r, ty: at, held: false })
+            return .Ok(.Some(Shown { value: r, ty: at, held: false, written }))
         .None => pass
     let .Some((r, t)) = ck.global_value(name, n)? else:
-        return .Err("interpolated name")
-    .Ok(Shown { value: r, ty: t, held: false })
+        return .Ok(.None)
+    .Ok(.Some(Shown { value: r, ty: t, held: false, written }))
 
 fn pending_text(ck: &mut Ck, out: &mut Pieces) -> void:
     if out.text.is_empty():
@@ -318,7 +372,9 @@ fn is_open_integer(ck: &Ck, t: u32) -> bool:
 fn prepare(ck: &mut Ck, out: &mut Pieces, v: &Shown, n: usize) -> Result[void, Declined]:
     pending_text(ck, out)
     ty := ck.infer.resolve(&mut ck.names.pool, v.ty)
-    if v.value == NONE || ty == NEVER || ty == VOID:
+    if spoiled(ck, ty):
+        return .Ok(())
+    if v.value == NONE:
         return .Err("interpolated value without a value")
     syn := ck.syn(n)
     open := is_open_integer(ck, ty)
@@ -355,11 +411,11 @@ fn display_text(ck: &mut Ck, v: &Shown, ty: u32, n: usize) -> Result[u32, Declin
     syn := ck.syn(n)
     receiver := address(ck, v, syn)
     if ty == u32(BOOL) || (ty < u32(CHAR) && is_float(u8(ty))):
-        return display_call(ck, "to_string", receiver, ty, .None, n)
+        return display_call(ck, "to_string", (receiver, ty), .None, v.written, n)
     builder := new_builder(ck, n)?
     spot := ck.local_spot(builder)
     dest := ck.make_ref(&spot, true, false, syn)
-    _ := display_call(ck, "write", receiver, ty, .Some(dest), n)?
+    _ := display_call(ck, "write", (receiver, ty), .Some(dest), v.written, n)?
     again := ck.make_ref(&spot, true, false, syn)
     text := helper(ck, "build", &[again], u32(STRING_TY), n)?
     ck.lent.push(Lent { arg: again, call: text, excl: true, receiver: true })
@@ -379,11 +435,12 @@ fn address(ck: &mut Ck, v: &Shown, syn: u32) -> u32:
 fn display_call(
     ck: &mut Ck,
     name: string,
-    receiver: u32,
-    t: u32,
+    of: (u32, u32),
     dest: u32?,
+    written: Written,
     n: usize,
 ) -> Result[u32, Declined]:
+    let (receiver, t) = of
     trait_ := ck.names.known.display
     sym := ck.names.sym(name)
     let .Some(item) = ck.m.u.item(trait_) else:
@@ -397,7 +454,7 @@ fn display_call(
     if !open:
         ck.assume()
         let .Some(found) = ck.m.bounds.choice(t, trait_) else:
-            return .Err("interpolated value of an unproved Display")
+            return unshown(ck, t, written, n)
         choice = found
     let mut refs = [receiver]
     refs.extend(dest)
@@ -405,7 +462,7 @@ fn display_call(
     ret := if dest.is_some(): VOID else: u32(STRING_TY)
     call := ck.b.call(&callee, &refs, &.None, ret, ck.syn(n))
     if open:
-        ck.waiting.push(Waiting { call, trait_ })
+        ck.waiting.push(Waiting { call, trait_, written })
     ck.lent.push(Lent { arg: receiver, call, excl: false, receiver: true })
     match dest:
         .Some(d) => ck.lent.push(Lent { arg: d, call, excl: true, receiver: false })
@@ -475,10 +532,22 @@ pub fn settle_writes(ck: &mut Ck) -> Result[void, Declined]:
         w := ck.waiting[k]
         at := usize(ck.b.body.a[usize(w.call)]) + 1
         let .Some((choice, value)) = ck.m.bounds.choice(ck.b.body.extra[at + 3], w.trait_) else:
-            return .Err("interpolated value of an unproved Display")
+            of := ck.b.body.extra[at + 3]
+            return unshown(ck, of, w.written, usize(ck.b.body.syn[usize(w.call)]))
         ck.b.body.extra[at + 5] = choice
         ck.b.body.extra[at + 6] = value
     .Ok(())
+
+# The value at `n` is written into a text, and its type `t` is not known to
+# implement `Display`.
+fn unshown[T](ck: &mut Ck, t: u32, written: Written, n: usize) -> Result[T, Declined]:
+    bound := ck.names.pool.bare_trait(ck.names.known.display)
+    let mut failed = Failed::new()
+    told := ck.m.reports.rows.len()
+    failed.unmet(ck, (t, bound), (n, .Used, ck.stmt_at))?
+    if ck.m.reports.rows.len() == told + 1:
+        optional_text(ck, t, written.at, written.short)
+    .Err("text of a value without `Display`")
 
 # ---------------------------------------------------------- format specs
 
@@ -491,11 +560,12 @@ enum Column:
     Str
     Other
 
-fn spec_of(ck: &Ck, ip: usize) -> Spec?:
+# The format spec of the interpolation `ip`, and where its token is.
+fn spec_of(ck: &Ck, ip: usize) -> (Spec, Span)?:
     for t in ck.src.direct_tokens(ip):
         if ck.src.tkind(t) == .Some(FORMAT_SPEC):
             text := ck.src.text(t)
-            return .Some(read_spec(text.slice(1, text.len())))
+            return .Some((read_spec(text.slice(1, text.len())), ck.src.token_span(t)))
     .None
 
 fn column_of(ck: &mut Ck, t: u32) -> Column:
@@ -512,34 +582,61 @@ fn column_of(ck: &mut Ck, t: u32) -> Column:
         return .Float
     .Other
 
-# Whether the spec applies to the column (`Ck::check_spec`).
-fn applies(s: &Spec, column: Column) -> bool:
+# What of the spec does not apply to a value in the column, and what does, if
+# anything (`expr.interp.spec.types`, `Ck::check_spec`).
+fn misapplied(s: &Spec, column: Column) -> (string, string)?:
     numeric := column == .Int || column == .Float
-    if (s.plus || s.zero || s.group) && !numeric:
-        return false
-    if s.group && s.letter.is_some():
-        return false
-    if s.precision.is_some() && column != .Float && column != .Str:
-        return false
-    !((s.alternate || s.letter.is_some()) && column != .Int)
+    option := if s.plus && !numeric:
+        "'+'"
+    else if s.zero && !numeric:
+        "'0'"
+    else if s.group && !numeric:
+        "','"
+    else if s.group && s.letter.is_some():
+        "',' with a radix letter"
+    else if s.precision.is_some() && column != .Float && column != .Str:
+        "a precision"
+    else if s.alternate && column != .Int:
+        "'#'"
+    else if s.letter.is_some() && column != .Int:
+        "a radix letter"
+    else:
+        return .None
+    rule := match column:
+        .Int if s.group => "',' groups decimal digits only"
+        .Int => "an integer takes no precision"
+        .Float => "a float takes no '#' or radix letter"
+        .Str => "a string takes fill, align, width and precision only"
+        .Other => "a value other than a built-in number or string takes fill, align and width only"
+    .Some((option, rule))
 
 # A width or precision, read after the value (`Ck::spec_count`).
-fn read_count(ck: &mut Ck, count: &(Count?), n: usize) -> Result[u32?, Declined]:
+fn read_count(ck: &mut Ck, count: &(Count?), n: usize, spec: Span) -> Result[u32?, Declined]:
     match count:
         .None => .Ok(.None)
         .Some(.Literal(v)) => .Ok(.Some(ck.b.const_value(u32(USIZE), v)))
-        .Some(.Name(name)) =>
+        .Some(.Name(name, at)) =>
             sym := ck.names.sym(name)
-            let (r, t) = match ck.bound_local(sym)?:
+            let (r, t) = match ck.bound_local(sym, n)?:
                 .Some(l) => ck.read_local(l, n)
                 .None =>
                     let .Some(v) = ck.global_value(name, n)? else:
-                        return .Err("count of a format spec")
+                        # After the token's colon.
+                        lo := spec.lo + 1 + at
+                        unknown_in_literal(
+                            ck,
+                            name,
+                            n,
+                            Span { ...spec, lo, hi: lo + u32(name.len()) },
+                        )?
+                        return .Ok(.None)
                     v
             solved := ck.shallow(t)
             if solved != u32(USIZE):
                 if ck.class(solved) != INT_LIT:
-                    return .Err("count of a format spec")
+                    # `expr.interp.spec.count.usize`
+                    v := wrong_value(ck, solved, "a width or a precision is a `usize`", n)?
+                    return .Ok(.Some(v._0))
                 ck.expect_ty(solved, u32(USIZE))?
             .Ok(.Some(r))
 
@@ -548,17 +645,29 @@ fn spec_value_pieces(
     ck: &mut Ck,
     out: &mut Pieces,
     v: &Shown,
-    s: &Spec,
+    spec: (&Spec, Span),
     n: usize,
     literal: usize,
 ) -> Result[void, Declined]:
-    if v.value == NONE || ck.shallow(v.ty) == NEVER || ck.shallow(v.ty) == VOID:
+    let (s, span) = spec
+    if v.value == NONE:
         return .Err("interpolated value without a value")
     column := column_of(ck, v.ty)
-    if !applies(s, column):
-        return .Err("format spec of another type")
-    width := read_count(ck, &s.width, literal)?
-    precision := read_count(ck, &s.precision, literal)?
+    match misapplied(s, column):
+        .Some((option, rule)) =>
+            if spoiled(ck, v.ty):
+                return prepare(ck, out, v, n)
+            t := ck.infer.resolve(&mut ck.names.pool, v.ty)
+            of := ck.ref_inner(t).unwrap_or(t)
+            if column == .Other && ck.is_open(of):
+                return .Err("format spec of an open type")
+            shows := named_type(ck, t)
+            says := "$option in a format spec does not apply to $shows: $rule"
+            ck.m.reports.error("format-spec-type", span, says)
+            return prepare(ck, out, v, n)
+        .None => pass
+    width := read_count(ck, &s.width, literal, span)?
+    precision := read_count(ck, &s.precision, literal, span)?
     pending_text(ck, out)
     syn := ck.syn(n)
     numeric := column == .Int || column == .Float
@@ -589,7 +698,7 @@ fn spec_value_pieces(
             let (text, _) = behind(ck, v, syn)
             let count = precision.unwrap_or(zero)
             named_count := match &s.precision:
-                .Some(.Name(_)) => true
+                .Some(.Name(_, _)) => true
                 _ => false
             if named_count:
                 count = helper(ck, "spec_precision", &[count], u32(USIZE), n)?
@@ -688,7 +797,7 @@ fn spec_float(
         .None =>
             t := ck.infer.resolve(&mut ck.names.pool, v.ty)
             receiver := address(ck, v, syn)
-            display_call(ck, "to_string", receiver, t, .None, n)?
+            display_call(ck, "to_string", (receiver, t), .None, v.written, n)?
     if s.plus || s.group || s.zero:
         len := helper(ck, "float_len", &[text, flags, zeros], u32(USIZE), n)?
         return .Ok(Measured { piece: .Float(text, flags, len), width: len })
@@ -714,6 +823,66 @@ fn scalars(ck: &mut Ck, padded: u32?, p: &Piece, n: usize) -> Result[u32, Declin
 
 tests:
     use std.testing.assert_equal
+    use pkg.check.alone.{checked_after, functions, told}
+    use pkg.check.report.placed_errors
+    use pkg.tir.body.L_CAPTURED
+    use pkg.tir.tag.REF
+
+    # What an integer or a character in a literal calls, as `lib/std/text.hd`
+    # declares it.
+    fn text_module() -> string:
+        let mut out = "pub struct StringBuilder:\n    n: usize\n\nimpl StringBuilder:\n"
+        for head in [
+            "unsigned_width(value: u64) -> usize: 0",
+            "signed_width(value: i64) -> usize: 0",
+            "char_width(value: char) -> usize: 0",
+            "text_width(value: string) -> usize: 0",
+            "value_new(size: usize) -> string: \"\"",
+            "value_at(value: string) -> usize: 0",
+            "room_text(room: usize, at: usize, value: string) -> void: pass",
+            "room_char(room: usize, at: usize, value: char) -> void: pass",
+            "room_unsigned(room: usize, at: usize, value: u64, width: usize) -> void: pass",
+            "room_signed(room: usize, at: usize, value: i64, width: usize) -> void: pass",
+        ]:
+            out += "    pub fn $head\n"
+        out
+
+    # The references that the function whose body is `lines` makes, and its
+    # locals that one is made to, or why it is declined.
+    fn lent(lines: string) -> string:
+        head := "struct Clock:\n    pub at: i32\n    pub mark: char\n\nstruct Stamps:\n    Clock\n    pub who: string\n\nstruct Post:\n    Stamps\n    pub own: i32\n\nfn stamps(n: i32) -> Stamps:\n    Stamps { Clock: Clock { at: n, mark: 'c' }, who: \"a\" }\n\n"
+        format := "pub trait Display:\n    fn to_string(&self) -> string\n"
+        let (all, _) = checked_after(
+            [("std.format", format), ("std.text", text_module())],
+            "${head}fn f(s: *Stamps) -> string:\n    $lines\n",
+        )
+        bodies := functions(all)
+        match &bodies[bodies.len() - 1].body:
+            .Ok(b) =>
+                refs := [for t in &b.tags if *t == REF => *t].len()
+                held := [for f in &b.local_flags if *f & L_CAPTURED != 0 => *f].len()
+                "$refs references, $held locals"
+            .Err(why) => why
+
+    it("reads an embedded part's integer or character without its address"):
+        for lines in [
+            "p := stamps(1)\n    \"\${p.at}\"",
+            "p := stamps(1)\n    \"\${p.mark}\"",
+            # A copy assignment, then a store through a promoted part.
+            "let mut p = Post { Stamps: stamps(1), own: 2 }\n    p.Stamps = stamps(5)\n    \"\${p.at}\"",
+            "let mut p = Post { Stamps: stamps(1), own: 2 }\n    p.Clock = Clock { at: 4, mark: 'd' }\n    \"\${(p.at)}\"",
+            # Through a tuple, and through a reference.
+            "p := (1, (2, stamps(1)))\n    \"\${p._1._1.at}\"",
+            "\"\${s.at}\"",
+        ]:
+            assert_equal(lent(lines), "0 references, 0 locals", reason=lines)
+
+    it("lends a place that its fields name whole (`expr.interp.display.ref`)"):
+        for lines in [
+            "p := Post { Stamps: stamps(1), own: 2 }\n    \"\${p.own}\"",
+            "p := stamps(1)\n    \"\${p.Clock.at}\"",
+        ]:
+            assert_equal(lent(lines), "1 references, 1 locals", reason=lines)
 
     # The fields of a spec, those absent left out.
     fn fields(text: string) -> string:
@@ -735,7 +904,7 @@ tests:
         for (count, name) in [(&s.width, "width"), (&s.precision, "precision")]:
             match count:
                 .Some(.Literal(n)) => out.push("$name $n")
-                .Some(.Name(of)) => out.push("$name $of")
+                .Some(.Name(of, _)) => out.push("$name $of")
                 .None => pass
         match s.letter:
             .Some(c) => out.push("$c")
@@ -753,3 +922,34 @@ tests:
             ("X", "X"),
         ]:
             assert_equal(fields(text), says, reason=text)
+
+    it("takes a `usize` for a width"):
+        # expr.interp.spec.count.usize
+        for (ty, says) in [("i32", "1 type-mismatch"), ("string", "1 type-mismatch")]:
+            source := "fn f(n: i32, w: $ty) -> string: \"\${n:>\$w}\"\n"
+            assert_equal(told([], source), says, reason=ty)
+
+    it("reports a part of a spec that its value's type does not take"):
+        # expr.interp.spec.type
+        for (part, says) in [
+            (
+                "s:x",
+                "1:49 format-spec-type: a radix letter in a format spec does not apply to string: a string takes fill, align, width and precision only",
+            ),
+            (
+                "s:+",
+                "1:49 format-spec-type: '+' in a format spec does not apply to string: a string takes fill, align, width and precision only",
+            ),
+            (
+                "b:.2",
+                "1:49 format-spec-type: a precision in a format spec does not apply to bool: a value other than a built-in number or string takes fill, align and width only",
+            ),
+            (
+                "n:.2",
+                "1:49 format-spec-type: a precision in a format spec does not apply to i32: an integer takes no precision",
+            ),
+            ("s:>4", ""),
+            ("n:>\$k", "1:45 unknown-name: `k` is not defined"),
+        ]:
+            source := "fn f(n: i32, s: string, b: bool) -> string: \"\${$part}\"\n"
+            assert_equal(placed_errors([], "", source), says, reason=part)
