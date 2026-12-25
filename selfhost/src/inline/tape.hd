@@ -11,7 +11,7 @@
 ## per question, and one write of the body per pass run on it.
 use pkg.hash.xxh3.Hash128
 use pkg.inline.driver.inliner
-use pkg.inline.calls.{Site, inline_sites, plain_call}
+use pkg.inline.calls.{Site, inline_sites}
 use pkg.inline.closures.inline_local_closures
 use pkg.inline.flag_fields.{Declared, FactCx, fold, lengths, quiet_address}
 use pkg.inline.flags.is_flag_method
@@ -34,10 +34,11 @@ use pkg.mono.env.{
 use pkg.mono.close.{Results, reveal_in}
 use pkg.mono.instance.instantiate
 use pkg.mono.keys.canons
-use pkg.mono.origins.{Builder, Item, Shape}
+use pkg.mono.origins.{Builder, Item, Shape, Sources}
+use pkg.opt.fact_specialize.{Facts, specialize_calls}
+use pkg.opt.structures.env.{Cx, Structures, Supplied, Traversal}
 use pkg.mono.recorded.{Recorded, recorded}
 use pkg.mono.instances.{SourceAt}
-use pkg.mono.origins.{Builder, Item, Origins}
 use pkg.mono.subst.subst
 use pkg.mono.value.{Defaults}
 use pkg.opt.static_data.env.Constant
@@ -476,17 +477,8 @@ impl Passes for Passing:
     fn is_flag(&self, pool: &mut Pool, def: u32, args: u32) -> bool:
         is_flag_method(pool, self.program, def, args)
 
-    fn fold_lookups(&self, _pool: &mut Pool, b: &mut Body) -> void:
-        # gap: `fact_specialize` is not ported. A body with no lookup takes
-        # none of its folds.
-        for i in 0..b.len():
-            match plain_call(b, i):
-                .Some(.Item(def, _)) =>
-                    reads := self.t.of_def("reads_fact", def).flag()
-                    if self.t.of_def("list_is_empty", def).flag() || reads:
-                        self.t.decline("folds a fact lookup")
-                        return
-                _ => pass
+    fn fold_lookups(&self, pool: &mut Pool, b: &mut Body) -> void:
+        _ := self.lookups(pool, b, Hash128 { lo: 0, hi: 0 })
 
     fn fact_handle(&self, t: u32) -> bool:
         self.t.of_type("fact_handle_type", t).flag()
@@ -524,7 +516,113 @@ impl Passes for Passing:
     fn returned_param(&self, b: &Body) -> usize?:
         returned_param(b)
 
+# The metadata factories' bodies, asked of the program.
+struct Factories:
+    t: *Tape
+
+impl Sources for Factories:
+    fn fact_source(&mut self, pool: &mut Pool, item: Item) -> Body?:
+        self.t.fact_source(pool, item)
+
+# What the fact folds ask of the generator. The structure folds do not run
+# inside the inliner, so a question of theirs is one the port should not ask.
+struct Generator:
+    t: *Tape
+
+impl Structures for Generator:
+    fn generated(&self, _def: u32, _kind: Traversal) -> bool:
+        self.t.decline("asks for a generated body")
+        false
+
+    fn generated_handle(&self, _def: u32) -> bool:
+        self.t.decline("asks for a generated handle")
+        false
+
+    fn inert_handle(&self, def: u32, args: u32) -> (bool, Hash128)?:
+        let mut got = self.t.of_item("inert_handle", def, args)
+        if !got.some():
+            return .None
+        inert := got.flag()
+        .Some((inert, hash_of(&mut got)))
+
+    fn inert_variant(&self, _b: &Body, i: usize) -> bool:
+        self.t.of_row("inert_variant", i).flag()
+
+    fn supplied_traversal(&self, _origin: u32, _callee: &Callee) -> Supplied?:
+        self.t.decline("asks for a supplied traversal")
+        .None
+
+    fn counted_build(
+        &self,
+        _method: u32,
+        _args: u32,
+        _cursor: u32,
+        _sequential: bool,
+        _subject: u32?,
+    ) -> Body?:
+        self.t.decline("asks for a counted build")
+        .None
+
+    fn private_template(&self, _callee: &Callee) -> (u32, u32)?:
+        self.t.decline("asks for a private template")
+        .None
+
+    fn directory_method(&self, _def: u32, _name: string, _receiver: u32) -> bool:
+        self.t.decline("asks for a directory method")
+        false
+
+    fn index_method(&self) -> u32:
+        self.t.decline("asks for an index method")
+        NONE
+
+    fn list_iteration(&self) -> (u32, u32):
+        self.t.decline("asks for the list iteration")
+        (NONE, NONE)
+
+    fn source_trait(&self) -> u32:
+        self.t.decline("asks for the source trait")
+        NONE
+
+    fn source_method(&self, _method: u32, _name: string) -> bool:
+        self.t.decline("asks for a source method")
+        false
+
+    fn describer_trait(&self) -> u32:
+        self.t.decline("asks for the describer trait")
+        NONE
+
+    fn walker_trait(&self) -> u32:
+        self.t.decline("asks for the walker trait")
+        NONE
+
+    fn walker_data(&self) -> (u32, u32):
+        self.t.decline("asks for the walker's data hooks")
+        (NONE, NONE)
+
+    fn reads_fact(&self, def: u32) -> bool:
+        self.t.of_def("reads_fact", def).flag()
+
+    fn list_is_empty(&self, def: u32) -> bool:
+        self.t.of_def("list_is_empty", def).flag()
+
 impl Passing:
+    # `fact_specialize` over `b`.
+    fn lookups(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+        t := self.t
+        cx := Cx {
+            env: t,
+            passes: box(Passing { t, program: self.program }),
+            items: box(Generator { t }),
+        }
+        let mut facts = Facts {
+            sources: Factories { t },
+            paths: (*t.paths).clone(),
+            canons: canons(),
+            shape: t.shape(false),
+            factory_shape: t.shape(true),
+        }
+        specialize_calls(&cx, pool, &mut facts, b, hash)
+
     # Runs `run` with the fact types, which are asked only with `facts`.
     fn with_facts(
         &self,
@@ -592,6 +690,17 @@ pub fn lengths_recorded(r: &mut Recording, b: &mut Body) -> Result[List[u32], st
     match tape.declined.get(0):
         .Some(why) => .Err(why)
         .None => .Ok([])
+
+## Folds the fact lookups of one recorded body.
+pub fn lookups_recorded(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    let mut given = r.answers.given("given")
+    hash := hash_of(&mut given)
+    # A dev run folds nothing, and so asks nothing.
+    tape := tape_of(r, r.answers.asks("reads_fact"))
+    after := Passing { t: tape, program: tape.known }.lookups(&mut r.pool, b, hash)
+    match tape.declined.get(0):
+        .Some(why) => .Err(why)
+        .None => .Ok(hash_words(after))
 
 ## Copies the recorded sites into their caller.
 pub fn splice_recorded(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
