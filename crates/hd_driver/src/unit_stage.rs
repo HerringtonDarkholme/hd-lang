@@ -115,6 +115,18 @@ pub(crate) struct ModLines<'a> {
     pub roots: &'a UseRoots,
     pub session: Option<Session<'a>>,
     pub source: Source<'a>,
+    pub entering: Entering,
+}
+
+/// What of a module depends on the program that a run starts, which only
+/// the driver knows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Entering {
+    /// Whether its top level runs as entry behavior in this run
+    /// (`Run::runs_entry_behavior`).
+    pub runs: bool,
+    /// Whether its public `main` is an entry point (`Run::entry_module`).
+    pub module: bool,
 }
 
 /// The session of a REPL input.
@@ -176,6 +188,10 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
                 head.push('\n');
             }
         }
+        if m.entering != Entering::default() {
+            let Entering { runs, module } = m.entering;
+            let _ = writeln!(head, "entry {} {}", u8::from(runs), u8::from(module));
+        }
         roots(m.roots, &mut head);
         match m.session {
             #[cfg(feature = "rust-resolve")]
@@ -186,6 +202,22 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
     }
     bundle.extend_from_slice(head.as_bytes());
     bundle
+}
+
+/// The host capability traits of the run's profile, a `host MODULE NAME` row
+/// each, which a unit with an entry module takes
+/// (`module.profile.definition`).
+pub(crate) fn host_rows(names: &Names<'_>, profile: &[DefId]) -> String {
+    let mut out = String::new();
+    for &def in profile {
+        let _ = writeln!(
+            out,
+            "host {} {}",
+            names.module_of(def),
+            names.display_name(def)
+        );
+    }
+    out
 }
 
 /// What the roots of a module's use paths name: a `roots` row, then a

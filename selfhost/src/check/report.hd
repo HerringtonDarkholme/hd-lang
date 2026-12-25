@@ -23,7 +23,7 @@
 use std.testing.assert
 use pkg.check.alone.checked_after
 use pkg.check.apart.apart
-use pkg.check.body.{Ck, Declined, Literal, Module}
+use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT}
 use pkg.check.goals.{judge, unmet}
 use pkg.check.normal.rigid
 use pkg.resolve.diag.{Diag, Diags}
@@ -635,14 +635,11 @@ pub fn no_propagation(ck: &mut Ck, t: u32, ret: u32, n: usize) -> Result[(u32, u
     # (`module.init.script-try.reference-values`).
     if ck.top.is_some() && ck.suspends.is_empty():
         of := settled_type(ck, t)?
-        if kind == result && !unmet(ck, ck.names.known.error, ck.names.pool.list_at(args, 1), []):
-            return .Err("invalid-result-propagation: top level")
-        report(
-            ck,
-            "invalid-result-propagation",
-            n,
-            "`?` at a script's top level needs a Result whose error implements Error; this is ${shown(ck, of)}",
-        )
+        why := if ck.m.start == SCRIPT:
+            "`?` at a script's top level needs a Result whose error implements Error; this is ${shown(ck, of)}"
+        else:
+            "`?` needs a function that returns a Result or an optional; only a script's top level may use it outside one"
+        report(ck, "invalid-result-propagation", n, why)
         return .Ok(error_value(ck, n))
     to := settled_type(ck, ret)?
     # The kind of an open operand would be that of the result.
@@ -1405,11 +1402,10 @@ tests:
             ("std.convert", "pub trait From[T]:\n    fn from(value: T) -> Self\n"),
             ("std.error", "pub trait Error\n"),
         ]
-        left := "declined: propagation that converts the error"
         for (takes, gives, body, says) in [
             ("x: Result[i32, Low]", "Result[i32, Low]", ".Ok(x?)", ""),
             # expr.try.convert.from, expr.try.convert.none
-            ("x: Result[i32, Low]", "Result[i32, High]", ".Ok(x?)", left),
+            ("x: Result[i32, Low]", "Result[i32, High]", ".Ok(x?)", ""),
             (
                 "x: Result[i32, Other]",
                 "Result[i32, High]",
@@ -1424,7 +1420,9 @@ tests:
                 "16 invalid-result-propagation",
             ),
             # expr.try.convert.erased-reference
-            ("x: Result[i32, Low]", "Result[i32, *dyn Error]", ".Ok(x?)", left),
+            ("x: Result[i32, Low]", "Result[i32, *dyn Error]", ".Ok(x?)", ""),
+            ("x: Result[i32, *Low]", "Result[i32, *dyn Error]", ".Ok(x?)", ""),
+            ("x: Result[i32, *mut dyn Error]", "Result[i32, *dyn Error]", ".Ok(x?)", ""),
             (
                 "x: Result[i32, Other]",
                 "Result[i32, *dyn Error]",
@@ -1483,10 +1481,25 @@ tests:
             "4 reference-equality: `==` between two references may mean two things: write `a is b` to compare the places they refer to, or `*a == *b` to compare the values\n  fix: fn f(a: *P, b: *P) -> bool: a is b\n  fix: fn f(a: *P, b: *P) -> bool: *a == *b",
         )
 
-    it("lets a script's top level propagate no `None`"):
-        # expr.try.misuse.target
-        head := "fn some() -> i32?: .Some(1)\n\n"
-        assert_equal(told([], "${head}_ := some()?\n"), "3 invalid-result-propagation")
+    it("lets a script's top level propagate a Result whose error is an Error"):
+        head := "use std.error.Error\n\nstruct Low: pass\n\nimpl Error for Low\n\nfn some() -> i32?: .Some(1)\n\npub fn low() -> Result[i32, Low]: .Ok(1)\n\nfn plain() -> Result[i32, bool]: .Ok(1)\n\n"
+        others := [("std.error", "pub trait Error\n")]
+        for (line, script, ordinary) in [
+            # module.init.script-try.reference-values
+            ("_ := low()?", "", "13 invalid-result-propagation"),
+            ("_ := low()", "", ""),
+            # A closure's `?` returns from the closure.
+            ("f := fn():\n    _ := low()?\n    .Ok(2)", "", ""),
+            ("_ := plain()?", "13 invalid-result-propagation", "13 invalid-result-propagation"),
+            # expr.try.misuse.target
+            ("_ := some()?", "13 invalid-result-propagation", "13 invalid-result-propagation"),
+        ]:
+            source := "$head$line\n"
+            assert_equal(told(others.clone(), source, runs=true), script, reason=line)
+            assert_equal(told(others.clone(), source), ordinary, reason=line)
+            # An entry module with a `main` is no script.
+            started := "${source}\npub fn main() -> void: pass\n"
+            assert_equal(told(others.clone(), started, runs=true), ordinary, reason=line)
 
     it("gives each closure a type of its own"):
         # fn.closure.type.distinct

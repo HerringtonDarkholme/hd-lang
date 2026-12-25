@@ -16,11 +16,11 @@
 use std.cmp.{max, min}
 use std.collections.Set
 use pkg.check.args.spread
-use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL}
+use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL, SCRIPT}
 use pkg.check.binding.let_pattern
 use pkg.check.misuse.takes
 use pkg.check.naming.{check_bindable, is_unseen, report_short, report_unseen}
-use pkg.check.needs.{DECLARED, Frame, taken_uses}
+use pkg.check.needs.{ANY, DECLARED, Frame, taken_uses}
 use pkg.check.report.{error_value, report}
 use pkg.check.rows.solve.Uses
 use pkg.check.unknown.{Role, unknown_name}
@@ -42,6 +42,7 @@ use pkg.syntax.kind.{
     BINDING_PATTERN,
     BREAK_STMT,
     CALL_EXPR,
+    CLOSURE_EXPR,
     CONTINUE_STMT,
     DATA_EXPR,
     DATA_FIELD_INIT,
@@ -49,12 +50,14 @@ use pkg.syntax.kind.{
     ELSE_CLAUSE,
     ENUM_DECL,
     EXPR_STMT,
+    FN_DECL,
     LET_STMT,
     LIST_EXPR,
     NAME_EXPR,
     PAREN_EXPR,
     RETURN_STMT,
     SPREAD_EXPR,
+    TRY_EXPR,
     TYPE_ARGS_EXPR,
     USING_STMT,
     VARIANT_SHARED_DATA,
@@ -62,7 +65,18 @@ use pkg.syntax.kind.{
 use pkg.syntax.token.{EQ, IDENT, KW_MUT, RAW_IDENT}
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
 use pkg.tir.builder.builder
-use pkg.tir.tag.{CALL, DEFAULT_CALL, ITEM_REF, READ, REF, REF_DYN, STORE, WITH}
+use pkg.tir.tag.{
+    CALL,
+    DEFAULT_CALL,
+    ITEM_REF,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    READ,
+    REF,
+    REF_DYN,
+    STORE,
+    WITH,
+}
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{EMPTY_ROW, NEVER, STRING, VOID, is_float}
@@ -195,6 +209,11 @@ fn init_steps(
     uses: &mut Uses,
     taken: &mut List[ImplUse],
 ) -> Result[(Body, List[usize]), Declined]:
+    script := m.start == SCRIPT
+    # `?` leaves a script as it leaves `main!`
+    # (`module.init.script-try.reference-values`).
+    tries := script && stmts.any(fn(s): has_try(m.src, *s))
+    ret := if tries: script_result(m) else: VOID
     let mut ck = Ck {
         m,
         names: m.u.names,
@@ -202,7 +221,7 @@ fn init_steps(
         scope: m.scope,
         b: builder(item, INIT),
         env: item,
-        ret: VOID,
+        ret,
         # No block of a statement is the body's own.
         fn_body: usize(NONE),
         node: 0,
@@ -211,9 +230,8 @@ fn init_steps(
         fuel: fuel(BODY_FUEL),
         top: .Some(box(TopLevel {})),
     }
-    # A module's initialization uses no key
-    # (`module.init.requirement-free.non-script`).
-    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
+    # `module.init.script-profile`, `module.init.requirement-free.non-script`
+    ck.rows.push(Frame { kind: if script: ANY else: DECLARED, row: EMPTY_ROW })
     let failed: Declined? = .None
     for s in stmts:
         if !ck.fuel.charge(NODE_FUEL * u64(m.src.end(*s) - *s)):
@@ -240,9 +258,16 @@ fn init_steps(
     match failed:
         .Some(why) => return .Err(why)
         .None => pass
-    end := ck.b.close_block(root, NONE, VOID, NONE)
+    let last = NONE
+    if tries:
+        # The statements ran to the end: `.Ok(void)`.
+        none := ck.b.record(&[])
+        done := ck.b.emit(NEW_TUPLE, NONE, none, VOID, NONE)
+        payload := ck.b.record(&[done])
+        last = ck.b.emit(NEW_VARIANT, 0, payload, ret, NONE)
+    end := ck.b.close_block(root, last, ret, NONE)
     # `module.init.requirement-free.operations`.
-    if ck.b.body.tags.contains(&WITH):
+    if !script && ck.b.body.tags.contains(&WITH):
         return .Err("provider scope at the top level")
     # An init stores its bindings before their types are settled
     # (`global_place_types`).
@@ -264,6 +289,24 @@ fn init_steps(
         m.globals[name] = .Some((def, ck.zonk(ty)?))
     *uses = taken_uses(&mut ck)?
     .Ok((ck.finish(end, taken)?, first))
+
+# Whether `n` holds a `?` outside a closure and a function of its own.
+fn has_try(src: &Src, n: usize) -> bool:
+    let k = n
+    while k < src.end(n):
+        kind := src.kind(k)
+        if kind == TRY_EXPR:
+            return true
+        k = if kind == CLOSURE_EXPR || kind == FN_DECL: src.end(k) else: k + 1
+    false
+
+# `Result[void, *dyn Error]`.
+fn script_result(m: *Module) -> u32:
+    names := m.u.names
+    error := names.pool.bare_trait(names.known.error)
+    held := names.pool.reference(error, false, true)
+    args := names.pool.list(&[VOID, held])
+    names.pool.intern_ty(&.Adt(.Declared(names.known.result), args))
 
 # Records the types that statement `i` decided. One still open is not a
 # type another body can read yet.

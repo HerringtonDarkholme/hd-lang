@@ -30,6 +30,12 @@ pub struct ModIn:
     ## top-level declaration and `use` of the input is then exported, so
     ## later inputs see it whatever its `pub`.
     pub session: (*mut Session)? = .None
+    ## Whether its top level runs as the program's entry behavior in this run
+    ## (`module.init.entry-module.selected`).
+    pub runs: bool = false
+    ## Whether its public `main` is an entry point
+    ## (`module.entry.definition`), whichever module this run starts.
+    pub entry: bool = false
 
 ## What a REPL input sees besides its own names (`SessionScope`):
 ## `src/lib.hd`'s scope, its private declarations included, with each
@@ -281,6 +287,9 @@ pub struct UnitIn:
     ## which then answers for the modules left out, and for the public
     ## names of these. Their private names are in their own scopes.
     pub over: bool = false
+    ## The host capability traits of the run's profile, each a module and a
+    ## name (`module.profile.definition`), for a unit with an entry module.
+    pub host: List[(string, string)] = []
 
 ## A frozen unit interface, as name resolution reads one
 ## (`UnitIface::export`, `is_private`, `loop_names`, `broken_names`).
@@ -609,6 +618,7 @@ fn read_units(
             return .Err("expected a unit line, found '$line'")
         let mut mods: List[ModIn] = []
         let mut answers = Answers { live }
+        let mut host: List[(string, string)] = []
         while true:
             if c.done():
                 return .Err("unit ${w[1]}: no end line")
@@ -653,6 +663,12 @@ fn read_units(
                 else:
                     ACCESS_NONE
                 mods[k].roots.doc_test = v[5] == "1"
+            else if v[0] == "entry" && v.len() == 3 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].runs = v[1] == "1"
+                mods[k].entry = v[2] == "1"
+            else if v[0] == "host" && v.len() == 3:
+                host.push((v[1], v[2]))
             else if v[0] == "dep" && v.len() == 3 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].roots.deps.push((v[1], v[2]))
@@ -700,5 +716,5 @@ fn read_units(
                     answers.iface[key] = answer == "1"
             else:
                 return .Err("unit ${w[1]}: unexpected line '$next'")
-        units.push(UnitIn { path: w[1], mods, answers })
+        units.push(UnitIn { path: w[1], mods, answers, host })
     .Ok(units)

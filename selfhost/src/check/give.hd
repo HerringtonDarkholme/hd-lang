@@ -52,7 +52,14 @@ pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List
         # gap: what `unit_errors` (`check/header.hd`) finds waits for the Rust
         # half of these checks to be turned off, or each error shows twice.
         errors.blob(&encode_rows(&[]))
-        checked := check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
+        checked := check_module(
+            built.unit,
+            m.src,
+            built.scopes[k].scope,
+            m.path,
+            &built.heads[k],
+            m.runs,
+        )
         for c in &checked:
             rows.u32(word(k))
             rows.u32(tables.def(&names.paths, c.def))

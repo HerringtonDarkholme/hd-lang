@@ -4,16 +4,17 @@
 ## runtime profile's host gives, and has a result that says how the process
 ## exits.
 ##
-## The unit's bundle does not say which modules are entry modules or what the
-## profile's traits are, so the caller does ([`Entries`]). Until the driver
-## sends both, its own check is the one that reports.
+## The driver's job says which modules are entry modules and what the
+## profile's traits are ([`entries_of`]).
 ##
 ## Cost: one goal an entry point, and one lookup a key of its row.
 use std.collections.Set
 use pkg.check.header.Heads
 use pkg.check.written.fails
 use pkg.resolve.item.{Item, ItemData}
+use pkg.resolve.names.Names
 use pkg.resolve.src.{Span, Src, is_type}
+use pkg.resolve.world.UnitIn
 use pkg.syntax.kind.REQUIREMENT_ROW
 use pkg.syntax.token.{IDENT, RAW_IDENT}
 use pkg.types.pool.POISON
@@ -24,6 +25,16 @@ use pkg.types.pool.POISON
 pub struct Entries:
     pub modules: Set[string] = Set::new()
     pub host: Set[u32] = Set::new()
+
+## The entries of `unit`.
+pub fn entries_of(names: *mut Names, unit: &UnitIn) -> *Entries:
+    let mut out = Entries {}
+    for m in &unit.mods:
+        if m.entry:
+            _ := out.modules.insert(m.path)
+    for (module, name) in &unit.host:
+        _ := out.host.insert(names.item(module, name))
+    box(out)
 
 ## Checks the entry point `it`, declared at `node`.
 pub fn entry_point(h: &mut Heads, src: &Src, node: usize, it: &Item, host: &Set[u32]) -> void:

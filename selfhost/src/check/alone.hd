@@ -275,7 +275,12 @@ pub fn all_alone(source: string) -> (List[Checked], usize):
 
 # Every body of the module `source` in a unit with the modules `others`,
 # each a path and a source, and what the lookups looked at.
-pub fn checked_after(others: List[(string, string)], source: string) -> (List[Checked], usize):
+# `runs` is [`ModIn.runs`] of the module.
+pub fn checked_after(
+    others: List[(string, string)],
+    source: string,
+    runs: bool = false,
+) -> (List[Checked], usize):
     store := new_store()
     k := others.len()
     let mut mods: List[ModIn] = []
@@ -294,7 +299,7 @@ pub fn checked_after(others: List[(string, string)], source: string) -> (List[Ch
         assert(usize(d.span.file) == k, reason=d.message)
     u := built.unit
     u.work = 0
-    out := check_module(u, unit.mods[k].src, built.scopes[k].scope, "app", &built.heads[k])
+    out := check_module(u, unit.mods[k].src, built.scopes[k].scope, "app", &built.heads[k], runs)
     (out, u.work)
 
 let LIST: string = "pub struct List[T]:\n    len: usize\n"
@@ -352,12 +357,12 @@ pub fn linear(source: fn(usize) -> string, per_line: usize) -> void:
 ## How the check of the module `source` beside the modules `others` ended for
 ## each body that it did not take: the line and code of each error, or why it
 ## was declined.
-pub fn told(others: List[(string, string)], source: string) -> string:
+pub fn told(others: List[(string, string)], source: string, runs: bool = false) -> string:
     let mut given = others.clone()
     for name in ["std.core", "std.ops"]:
         if !others.iter().any(fn(m): m._0 == name):
             given.push((name, ""))
-    let (bodies, _) = checked_after(given, source)
+    let (bodies, _) = checked_after(given, source, runs)
     let mut out: List[string] = []
     for c in &bodies:
         for d in &c.refusal.rows:

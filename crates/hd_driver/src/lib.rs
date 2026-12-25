@@ -5281,6 +5281,15 @@ impl Run<'_> {
         module.package == 0 && (module.entry || single_file)
     }
 
+    /// What the check of module `m` reads of the program that this run
+    /// starts.
+    fn entering(&self, m: usize) -> unit_stage::Entering {
+        unit_stage::Entering {
+            runs: self.runs_entry_behavior(m),
+            module: self.entry_module(m) && self.table.modules[m].role != Role::Test,
+        }
+    }
+
     /// The full paths of a fixture's modules, made once per run, as each
     /// module of the package asks for its own; none for another goal.
     fn fixture_modules(&self) -> &HashSet<String> {
@@ -6120,8 +6129,16 @@ impl Run<'_> {
         }
         if let Some(traces) = &self.resolve_traces {
             let unit_path = |u: u32| self.table.units[u as usize].path.clone();
-            let trace =
-                resolve_trace::trace(names, (fid.raw(), &unit.path), &mods, self, &unit_path);
+            let entering: Vec<_> = (unit.modules.iter())
+                .map(|m| self.entering(m.idx()))
+                .collect();
+            let trace = resolve_trace::trace(
+                names,
+                (fid.raw(), &unit.path),
+                (&mods, &entering, &self.profile),
+                self,
+                &unit_path,
+            );
             lock(traces).push(trace);
         }
         *lock(&self.use_found[fi]) = Some(std::mem::take(&mut out.use_diags));
@@ -6367,17 +6384,13 @@ impl Run<'_> {
             .map(|&m| {
                 let roots = self.table.use_roots(m);
                 let session = self.session_outer(m.idx());
-                (
-                    m,
-                    roots,
-                    session,
-                    unit_stage::file_key(&self.texts[m.idx()]),
-                )
+                let key = unit_stage::file_key(&self.texts[m.idx()]);
+                (m, roots, session, key, self.entering(m.idx()))
             })
             .collect();
         let lines = mods
             .iter()
-            .map(|(m, roots, session, key)| unit_stage::ModLines {
+            .map(|(m, roots, session, key, entering)| unit_stage::ModLines {
                 path: &self.table.modules[m.idx()].path,
                 tests,
                 roots,
@@ -6386,9 +6399,13 @@ impl Run<'_> {
                     key,
                     asked: self.queried(m.idx()),
                 },
+                entering: *entering,
             });
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
         job.extend(unit_stage::bundle(&unit.path, lines));
+        if mods.iter().any(|m| m.4.module) {
+            job.extend(unit_stage::host_rows(&self.names(), &self.profile).into_bytes());
+        }
         job.extend_from_slice(b"end\n");
         job
     }
@@ -6504,6 +6521,7 @@ impl Run<'_> {
                 roots,
                 session: None,
                 source: unit_stage::Source::Key { key, asked: false },
+                entering: unit_stage::Entering::default(),
             });
         let mut job = format!("goal {}\n", unit_stage::UnitGoal::Hints.word()).into_bytes();
         job.extend(unit_stage::bundle("std", lines));
@@ -10351,7 +10369,7 @@ impl Run<'_> {
         heads: &[hd_resolve::Head<'_>],
         diags: &mut DiagBuf,
     ) {
-        if !self.entry_module(m) || self.table.modules[m].role == Role::Test {
+        if !self.entering(m).module {
             return;
         }
         let hcx = hd_check::header::HeaderCx {

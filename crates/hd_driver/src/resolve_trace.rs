@@ -31,12 +31,12 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
-use hd_base::SliceSort as _;
+use hd_base::{DefId, SliceSort as _};
 use hd_diag::DiagBuf;
 use hd_resolve::module_wire::{decode_module, encode_facts};
 use hd_resolve::{BindingKind, ModIn, ModuleScope, Names, UnitIface, World};
 
-use crate::unit_stage::{ModLines, Source};
+use crate::unit_stage::{Entering, ModLines, Source};
 
 /// One built unit's bundle and the Rust stage's `scope`, `items` and
 /// `iface` views of it.
@@ -291,12 +291,13 @@ impl World for Asked<'_> {
     }
 }
 
-/// The trace of unit `unit`, at `path`, whose modules are `mods`, over
-/// `world`; `unit_path` names a unit by its ID.
+/// The trace of unit `unit`, at `path`, over `world`: its modules, what each
+/// is to the program that the run starts, and the run's host traits.
+/// `unit_path` names a unit by its ID.
 pub(crate) fn trace(
     names: Names<'_>,
     (unit, path): (u32, &str),
-    mods: &[ModIn<'_>],
+    (mods, entering, profile): (&[ModIn<'_>], &[Entering], &[DefId]),
     world: &dyn World,
     unit_path: &dyn Fn(u32) -> String,
 ) -> ResolveTrace {
@@ -319,7 +320,7 @@ pub(crate) fn trace(
     let diags = diags_view(path, mods, &out, &diags);
     let mut bundle = crate::unit_stage::bundle(
         path,
-        mods.iter().map(|m| ModLines {
+        mods.iter().zip(entering).map(|(m, entering)| ModLines {
             path: &m.path,
             tests: m.tests,
             roots: &m.roots,
@@ -328,9 +329,14 @@ pub(crate) fn trace(
                 .as_deref()
                 .map(|s| crate::unit_stage::Session::Bound(&names, s)),
             source: Source::Text(m.src.text),
+            entering: *entering,
         }),
     );
-    let mut head = String::new();
+    let mut head = if entering.iter().any(|e| e.module) {
+        crate::unit_stage::host_rows(&names, profile)
+    } else {
+        String::new()
+    };
     asked.rows(&mut head);
     hint_rows(path, mods, world, &mut head);
     head.push_str("end\n");

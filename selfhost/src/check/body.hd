@@ -198,7 +198,9 @@ use pkg.check.needs.{
     as_dyn,
     call_needs,
     context_expr,
+    converted,
     dyn_method,
+    has_main,
     settle,
     taken_uses,
     is_template,
@@ -599,12 +601,23 @@ pub struct Literal:
     ## Whether its digits name more than a `u64` holds.
     pub over: bool
 
+## A module that this run does not start (`Module.start`).
+pub let ORDINARY: u8 = 0
+## The entry module of a program with a `main`, whose top level is
+## requirement-free but may call `block_on` (`module.init.entry.row-free-block-on`).
+pub let STARTS_MAIN: u8 = 1
+## A script (`module.init.script`): its top level is a driver context.
+pub let SCRIPT: u8 = 2
+
 ## What the bodies of one module are checked against.
 pub struct Module:
     pub u: *mut Unit
     pub src: *Src
     pub scope: *ModuleScope
     pub path: string
+    # What its top level is to the program that a run starts: `ORDINARY`,
+    # `STARTS_MAIN` or `SCRIPT`.
+    pub start: u8 = ORDINARY
     pub locals: *Locals
     # The module's private functions and inherent methods with no written
     # result type, and those with no written row: their bodies decide them.
@@ -731,17 +744,20 @@ pub fn check_module(
     scope: *ModuleScope,
     path: string,
     heads: &List[Head],
+    runs: bool = false,
 ) -> List[Checked]:
-    checked_module(u, src, scope, path, heads)._1
+    checked_module(u, src, scope, path, heads, runs)._1
 
 ## What [`check_module`] gives, and before it what the bodies were checked
 ## against, which holds the results found for the functions that write none.
+## `runs` is [`ModIn.runs`].
 pub fn checked_module(
     u: *mut Unit,
     src: *Src,
     scope: *ModuleScope,
     path: string,
     heads: &List[Head],
+    runs: bool = false,
 ) -> (*Module, List[Checked]):
     let mut open_results: Set[u32] = Set::new()
     let mut open_rows: Set[u32] = Set::new()
@@ -797,6 +813,7 @@ pub fn checked_module(
             src,
             scope,
             path,
+            start: if !runs: ORDINARY else if has_main(u, path): STARTS_MAIN else: SCRIPT,
             locals,
             open_results,
             open_rows,
@@ -826,7 +843,7 @@ pub fn checked_module(
             met,
             roots: box({}),
             parents: box([]),
-        },
+        }
     )
     let mut out: List[Checked] = []
     # The top-level statements come before each body that reads what they
@@ -3667,9 +3684,9 @@ impl Ck:
         if !optional:
             et := self.names.pool.list_at(from, 1)
             into := self.names.pool.list_at(targs, 1)
-            failure := self.b.payload(r, 1, 0, READ_USE, et, syn)
+            let failure = self.b.payload(r, 1, 0, READ_USE, et, syn)
             if self.infer.unify(&mut self.names.pool, et, into).is_some():
-                no_conversion(self, et, into, n)?
+                failure = converted(self, (failure, et), into, n)?
             kept.push(failure)
         payload := self.b.record(&kept)
         left := self.b.emit(NEW_VARIANT, 1 - good, payload, ret, syn)
@@ -5128,14 +5145,16 @@ impl Ck:
                     return .Ok(error_value(self, n))
         if registers(self, c.def):
             return .Err("test registration in a body")
-        # A default may hold a call of `block_on` only inside a closure
+        # Where only a closure may call `block_on`
         # (`req.drive.block-on.direct`).
-        if (
-            self.b.body.kind == DEFAULT
-            && self.subs.is_empty()
-            && c.def == self.names.item("std.task", "block_on")
-        ):
-            why := "`block_on` cannot be called directly in a default or fact expression"
+        within := if self.b.body.kind == DEFAULT:
+            "a default or fact expression"
+        else if self.b.body.kind == INIT && self.m.start == ORDINARY:
+            "a module's initialization"
+        else:
+            ""
+        if within != "" && self.subs.is_empty() && c.def == self.names.item("std.task", "block_on"):
+            why := "`block_on` cannot be called directly in $within"
             report(self, "suspension-forbidden-context", n, why)
         # Its root implements a remote trait (`module.remote.handle-call.root`).
         if (

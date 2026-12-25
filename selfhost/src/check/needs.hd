@@ -8,17 +8,30 @@
 ## the one that decides, each question a probe (`rows/keys.hd`).
 use std.collections.Set
 use std.mem.replace
-use pkg.check.body.{ABSENT, Checked, Ck, Declined, Member, Module, Spot, Through, Value, withdraw}
+use pkg.check.body.{
+    ABSENT,
+    Checked,
+    Ck,
+    Declined,
+    Member,
+    Module,
+    SCRIPT,
+    Spot,
+    Through,
+    Value,
+    withdraw,
+}
 use pkg.check.bounds.CHOICE_TRAIT_VALUE
 use pkg.check.apart.apart
 use pkg.check.escapes.counted as counted_escape
-use pkg.check.goals.{judge, unmet}
+use pkg.check.goals.{choose, judge, unmet}
 use pkg.check.report.{
     Owing,
     REFUSED,
     Refusal,
     in_order,
     mismatch,
+    no_conversion,
     position,
     report,
     shown,
@@ -65,12 +78,12 @@ use pkg.tir.tag.{
 }
 use pkg.types.canon.TraitRef
 use pkg.types.unify.GENERAL
-use pkg.types.intern.NONE
+use pkg.types.intern.{MEMBER, NONE}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, POISON, Pool, RowData, RowParam, VOID}
 
 ## The kinds of a frame of the available-keys stack (`RowFrame`).
 pub let DECLARED: u8 = 0
-## Every key is available: an entry module's top level.
+## Every key is available: a script's top level (`module.init.script-profile`).
 pub let ANY: u8 = 1
 ## A function or closure that writes no row takes the keys it uses.
 pub let INFERRED: u8 = 2
@@ -154,10 +167,7 @@ fn missing(ck: &mut Ck, what: string, n: usize) -> Result[void, Declined]:
         report(ck, "missing-requirement", n, lacks(what, ""))
         return .Ok(())
     if ck.top.is_some():
-        # A script's takes its keys from its runner.
-        if !has_main(&mut *ck.m.u, ck.m.path):
-            return .Err("missing-requirement: top level")
-        report(ck, "missing-requirement", n, beside_main("this needs $what"))
+        report(ck, "missing-requirement", n, at_top("this needs $what"))
         return .Ok(())
     if unresolved_entry(ck.names, ck.src, ck.node, ck.rows[0].row):
         return .Err("missing-requirement: row with an unresolved name")
@@ -165,19 +175,18 @@ fn missing(ck: &mut Ck, what: string, n: usize) -> Result[void, Declined]:
     report(ck, "missing-requirement", n, lacks(what, note))
     .Ok(())
 
-# Whether the module has a public `main`, so that its top level is no script's
-# (`module.init.script`), whether or not a program starts from it. A module
-# without one may be a script: only what starts it knows.
-fn has_main(u: &mut Unit, path: string) -> bool:
+## Whether the module has a public `main`, so that its top level is no script's
+## (`module.init.script`).
+pub fn has_main(u: &mut Unit, path: string) -> bool:
     let .Some(item) = u.item(u.names.item(path, "main")) else:
         return false
     match &item.data:
         .Fn(_, _) => item.public
         _ => false
 
-# Why the top level of a module with a `main` may not do `what`.
-fn beside_main(what: string) -> string:
-    "$what, and the top level of a module with a `main` is requirement-free; do it in a function"
+# Why the top level of a module that is no script may not do `what`.
+fn at_top(what: string) -> string:
+    "$what, and only a script's top level may have requirements; do it in a function"
 
 # Whether the row written at the function `node` may name what the resolver
 # reported: it has more entries than `row` has parts.
@@ -468,7 +477,7 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
     while k > 0:
         k -= 1
         f := &ck.rows[k]
-        if f.kind == ANY:
+        if f.kind == ANY && minus.keys.is_empty():
             return .Ok(())
         if f.kind == WITH:
             d := ck.names.pool.row_data(f.row)
@@ -486,7 +495,7 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
             return check_row(ck, at_args(&mut ck.names.pool, &edge, row), n)
         let mut e = edge
         e.minus = ck.names.pool.row(&minus)
-        if f.kind == INFERRED:
+        if f.kind != DECLARED:
             ck.uses.edges.push(e)
         else:
             ck.uses.waits.push((e, f.row, ck.syn(n)))
@@ -594,7 +603,6 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
         withdraw(out)
         return
     let failed = false
-    beside := has_main(u, m.path)
     for c in &mut *out:
         if c.body.is_err():
             continue
@@ -612,9 +620,6 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             if keys.entails(u, row, need):
                 if !exact(u, keys, &e, callee) || !lists(u, row, need):
                     why = .Some("provider of a narrower key")
-            else if c.uses.node == NONE && !beside:
-                # A script's top level takes its keys from its runner.
-                why = .Some("missing-requirement: top level")
             else if c.uses.node != NONE && unresolved_entry(u.names, src, usize(c.uses.node), row):
                 why = .Some("missing-requirement: row with an unresolved name")
             else:
@@ -658,7 +663,7 @@ fn lacking(
     top := node == NONE
     note := if top: "" else: row_note(u.names, src, usize(node), row)
     for what in lacked:
-        why := if top: beside_main("this needs $what") else: lacks(what, note)
+        why := if top: at_top("this needs $what") else: lacks(what, note)
         said.error("missing-requirement", src.span(n), why)
 
 # Whether the blocks around the call `e` list each key they supply of its
@@ -839,8 +844,8 @@ fn provider_get(ck: &mut Ck, kn: usize, n: usize, counted: bool) -> Result[Value
 ## `$.with(K = p, ...): block` (`req.with`, `Ck::with_expr`).
 fn with_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     # `module.init.requirement-free.operations`
-    if ck.top.is_some() && ck.subs.is_empty() && has_main(&mut *ck.m.u, ck.m.path):
-        report(ck, "missing-requirement", n, beside_main("this enters a provider scope"))
+    if ck.top.is_some() && ck.subs.is_empty() && ck.m.start != SCRIPT:
+        report(ck, "missing-requirement", n, at_top("this enters a provider scope"))
     parts := ck.parts(n)
     if parts.len() != 2:
         return .Err("form of a provider block")
@@ -1008,6 +1013,55 @@ fn binds_as(ck: &mut Ck, s: u32, tv: u32, n: usize) -> Result[bool, Declined]:
             )
             return .Ok(false)
     .Ok(true)
+
+## The error `v` that the `?` at `n` returns, as one of the type `into0`,
+## which it does not have (`Ck::lower_try`): behind a reference to a trait
+## value that it fits, the same object, or a new one that holds a plain value
+## (`expr.try.convert.erased-reference`); else what `From` makes of it
+## (`expr.try.convert.from`).
+pub fn converted(ck: &mut Ck, v: Value, into0: u32, n: usize) -> Result[u32, Declined]:
+    let (r, error) = v
+    into := ck.infer.resolve(&mut ck.names.pool, into0)
+    from := ck.infer.resolve(&mut ck.names.pool, error)
+    if !ck.names.pool.has_poison(from) && !ck.names.pool.has_poison(into):
+        if let_in(ck, from, into)?:
+            at := ck.parts(n)[0]
+            value := if ck.ref_inner(from).is_some():
+                v
+            else:
+                let .Ref(_, mutable, _) = ck.names.pool.get(into) else:
+                    return .Err("propagation that converts the error")
+                spot := ck.hold(r, from, ck.syn(at))
+                held := ck.names.pool.reference(from, mutable, true)
+                (ck.make_ref(&spot, mutable, true, ck.syn(at)), held)
+            return ck.coerce(value._0, value._1, into, at)
+        makes := ck.names.known.from
+        goal := TraitRef { trait_: makes, self_ty: into, args: ck.names.pool.list(&[from]) }
+        match judge(ck, goal)?:
+            .Fails(_, _) => pass
+            _ =>
+                choice := choose(ck, goal)?
+                method := ck.names.child(makes, MEMBER, "from")
+                callee := Callee.TraitMethod(makes, method, into, goal.args, choice._0, choice._1)
+                let none: Providers = .None
+                return .Ok(ck.b.call(&callee, &[r], &none, into, ck.syn(n)))
+    no_conversion(ck, from, into, n)?
+    stand_in(ck, r, into, n)
+
+# Whether `into` is a reference to a trait value that a value of the type
+# `from`, or what it refers to, fits (`Ck::dyn_fits`).
+fn let_in(ck: &mut Ck, from: u32, into: u32) -> Result[bool, Declined]:
+    let .Some(inner) = ck.ref_inner(into) else:
+        return .Ok(false)
+    tv := ck.infer.resolve(&mut ck.names.pool, inner)
+    let .Some((trait_, args)) = ck.names.pool.trait_value(tv) else:
+        return .Ok(false)
+    behind := ck.zonk(ck.ref_inner(from).unwrap_or(from))?
+    if ck.names.pool.trait_value(behind).is_some():
+        return .Ok(behind == tv || ck.m.keys.supers_of(&mut *ck.m.u, behind).contains(&tv))
+    match judge(ck, TraitRef { trait_, self_ty: behind, args })?:
+        .Fails(_, _) => .Ok(false)
+        _ => .Ok(true)
 
 ## The reference `v` as one of type `to`, which refers to the trait value
 ## `tv` (`Ck::convert_to_dyn_ref`): the value it refers to is shared
@@ -1262,13 +1316,12 @@ tests:
             ("let x: i32 = 1", ""),
         ]:
             assert_equal(told([], "$head$line\n$main"), says, reason=line)
-        # Without a public one the module may be a script
-        # (`module.init.script-profile`).
+        # Without a public one the module is a script if the program starts
+        # from it (`module.init.script-profile`).
         for end in ["", "\nfn main() -> void: pass\n"]:
-            assert_equal(
-                told([], "${head}_ := \$.use(A)\n$end"),
-                "declined: missing-requirement: top level",
-            )
+            for line in ["_ := \$.use(A)", "let x: i32 = found()", "\$.with(A=S {}):\n    pass"]:
+                assert_equal(told([], "$head$line\n$end"), "13 missing-requirement", reason=line)
+                assert_equal(told([], "$head$line\n$end", runs=true), "", reason=line)
 
     it("reports the key a caller lacks beside one that a narrower key supplies"):
         source := "trait Base:\n    fn base(&self) -> i32\n\ntrait Named < Base:\n    fn name(&self) -> i32\n\ntrait K:\n    fn k(&self) -> i32\n\nfn needs() -> i32 \$ Base + K: 1\n\nfn f() -> i32 \$ Named: needs()\n"

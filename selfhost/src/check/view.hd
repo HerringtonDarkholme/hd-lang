@@ -13,6 +13,7 @@ use std.collections.Set
 use pkg.check.always.always_errors
 use pkg.check.body.{Checked, Module, checked_module}
 use pkg.check.bounds.BY_BOUND
+use pkg.check.entry.entries_of
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
 use pkg.check.members.no_asks
@@ -171,7 +172,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     let mut asks = no_asks()
     for (u, built) in &resolved:
         built.unit.r.world.live = .Some(world)
-        errors := unit_errors(built, &u.mods)
+        errors := unit_errors(built, &u.mods, entries_of(names, u))
         let mut checked: List[(*Module, List[Checked])] = []
         for k in 0..u.mods.len():
             at := &u.mods[k]
@@ -183,6 +184,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                 built.scopes[k].scope,
                 at.path,
                 &built.heads[k],
+                at.runs,
             )
             asks.read(m, &bodies)
             checked.push((m, bodies))

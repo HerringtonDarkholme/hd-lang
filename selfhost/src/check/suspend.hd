@@ -13,7 +13,7 @@ use std.collections.Set
 use pkg.check.default.DEFAULT
 use pkg.check.report.{report, error_value, settled_type, shown, spoiled}
 use pkg.check.closures.call_value
-use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.body.{Ck, Declined, SCRIPT, Value}
 use pkg.syntax.kind.{
     CALL_EXPR,
     SPREAD_EXPR,
@@ -48,11 +48,11 @@ pub fn awaits(ck: &Ck, n: usize) -> bool:
 pub fn bang_context(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     if ck.suspends.last().unwrap_or(false):
         return .Ok(())
-    # A script's top level may suspend (`module.init.script-driver`), and the
-    # stage does not know which module is one.
-    if ck.suspends.is_empty() && ck.top.is_some():
-        return .Err("bang-call-outside-suspension: top level")
-    if ck.suspends.is_empty():
+    top := ck.suspends.is_empty() && ck.top.is_some()
+    # `module.init.script-driver`
+    if top && ck.m.start == SCRIPT:
+        return .Ok(())
+    if ck.suspends.is_empty() && !top:
         report(ck, "suspension-forbidden-context", n, "a default or a fact cannot suspend")
     else:
         report(
@@ -243,7 +243,7 @@ pub fn unread_suspension(ck: &mut Ck) -> bool:
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.checked_with_tasks
+    use pkg.check.alone.{checked_with_tasks, list_modules, told}
     use pkg.tir.tag.TAG_NAMES
     use pkg.tir.verify.verify_checked
 
@@ -294,6 +294,35 @@ tests:
                 "fn f() -> i32:\n    one()\n",
             ],
         )
+
+    it("takes a bang call at a script's top level alone"):
+        head := "${head()}pub fn mine!() -> i32: 1\n\n"
+        for (line, script, ordinary) in [
+            # module.init.script-driver
+            ("x := mine!()", "", "11 bang-call-outside-suspension"),
+            ("mine!()", "", "11 bang-call-outside-suspension"),
+            # req.suspend.closure.trailing-only
+            (
+                "f := fn(): mine!()",
+                "11 bang-call-outside-suspension",
+                "11 bang-call-outside-suspension",
+            ),
+        ]:
+            source := "$head$line\n"
+            assert_equal(told(list_modules(), source, runs=true), script, reason=line)
+            assert_equal(told(list_modules(), source), ordinary, reason=line)
+            started := "${source}\npub fn main() -> void: pass\n"
+            assert_equal(told(list_modules(), started, runs=true), ordinary, reason=line)
+
+    it("takes `block_on` where the program starts, and in no other initialization"):
+        task := "pub fn block_on[T](s: Suspend[T]) -> T: panic(\"\")\n"
+        source := "use std.task.block_on\n\nfn mine!() -> i32: 1\n\nx := block_on(mine())\n"
+        main := "\npub fn main() -> void: pass\n"
+        others := [("std.task", task)]
+        # module.init.entry.row-free-block-on, req.drive.block-on.direct
+        assert_equal(told(others.clone(), source, runs=true), "")
+        assert_equal(told(others.clone(), "$source$main", runs=true), "")
+        assert_equal(told(others.clone(), source), "5 suspension-forbidden-context")
 
     it("takes a bang call only in a driver context"):
         # `req.bang.top-level-module`, and `req.suspend.closure.trailing-only`:
