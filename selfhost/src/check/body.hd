@@ -28,6 +28,7 @@ use pkg.check.conform.nonconforming
 use pkg.check.goals.settle_choice
 use pkg.check.index.{index_expr, index_place, through_index}
 use pkg.check.iterate.{for_expr, range_expr}
+use pkg.check.operate.operation
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
 use pkg.check.dependent.dependent
 use pkg.check.init.{
@@ -2057,7 +2058,7 @@ impl Ck:
             _ => false
 
     # Unifies `t` with the expected type `w` where they can be one.
-    fn meet(&mut self, t: u32, w: u32) -> void:
+    pub fn meet(&mut self, t: u32, w: u32) -> void:
         mark := self.infer.snapshot()
         if self.infer.unify(&mut self.names.pool, t, w).is_some():
             self.infer.rollback(mark)
@@ -3565,11 +3566,10 @@ impl Ck:
     ) -> Result[Value, Declined]:
         op := self.src.parse.tokens.kind[usize(self.src.span_tokens(l)._1) + 1]
         logical := op == AND_AND || op == OR_OR
-        left := match checked:
-            .Some(v) => v
-            .None =>
-                self.expr(l, if logical: .Some(u32(BOOL)) else: .None)?
         if logical:
+            left := match checked:
+                .Some(v) => v
+                .None => self.expr(l, .Some(u32(BOOL)))?
             self.expect_ty(left._1, u32(BOOL))?
             block := self.b.open_block()
             all := op == AND_AND
@@ -3580,10 +3580,7 @@ impl Ck:
             self.paths.short(n, r, all, self.b.body.local_ty.len())
             tag := if op == AND_AND: AND else: OR
             return .Ok((self.b.emit(tag, left._0, right, u32(BOOL), self.syn(n)), u32(BOOL)))
-        # A shift count has its own type.
-        let want: u32? = if op == SHL || op == SHR: .None else: .Some(left._1)
-        right := self.expr(r, want)?
-        self.operate(op, left, right, n)
+        operation(self, op, l, r, checked, n)
 
     # A built-in operator on two primitive operands.
     pub fn operate(
@@ -4379,6 +4376,15 @@ tests:
         assert_equal(at("k", "u8"), "taken")
         assert_equal(at("k", "u64"), "index by a u64")
         assert_equal(at("k", "i32"), "type mismatch")
+
+    it("reads a reference that is an operand, and leaves a contextual left one"):
+        of := fn(e: string) -> string:
+            verdict("fn f(a: &i32, b: &mut i32, c: i32) -> bool:\n    $e\n")
+        assert_equal(of("a == c"), "taken")
+        assert_equal(of("a < b"), "taken")
+        assert_equal(of("c + a * b > 0"), "taken")
+        assert_equal(of("a == true"), "type mismatch")
+        assert_equal(of(".None == c"), "contextual left operand")
 
     it("leaves a loop with an else clause, and one over a reference"):
         over := fn(ty: string, after: string) -> string:

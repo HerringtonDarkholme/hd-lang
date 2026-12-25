@@ -66,6 +66,7 @@ pub struct Known:
     pub eq: u32
     pub partial_ord: u32
     pub ord: u32
+    pub ordering: u32
     pub hash: u32
     pub display: u32
     pub string_builder: u32
@@ -174,6 +175,7 @@ impl Known:
             eq: paths.intern(core, ITEM, "Eq"),
             partial_ord: paths.intern(cmp, ITEM, "PartialOrd"),
             ord: paths.intern(cmp, ITEM, "Ord"),
+            ordering: paths.intern(cmp, ITEM, "Ordering"),
             hash: paths.intern(core, ITEM, "Hash"),
             display: paths.intern(format, ITEM, "Display"),
             string_builder: paths.intern(text, ITEM, "StringBuilder"),
