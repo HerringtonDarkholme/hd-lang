@@ -1,0 +1,350 @@
+## The rules of an owned body that each instruction or side row meets on its
+## own, with no walk of the control flow: [`decided`], [`lowered`],
+## [`closed`] and [`wrappers`]. Each is one pass over the instructions,
+## records and rows.
+use pkg.own.cx.OwnCx
+use pkg.own.drop_flags.{cells, emptied, leaves_no_place, part_read_only}
+use pkg.own.forwards.{forwarding_reads, rc_sources}
+use pkg.own.shape.borrowed_alias
+use pkg.tir.body.{BARE_LOCAL, Body, CHOICE_BOUND, READ_BORROW, READ_MOVE, READ_USE, S_GENERIC, word}
+use pkg.tir.exits.cancel_block
+use pkg.tir.retype.record_type_words
+use pkg.tir.tag.{BLOCK, BREAK, CALL, CALL_VALUE, DEFER, FLAG_CLEAR, FLAG_SET, READ, RETURN, SCOPE}
+use pkg.tir.topo.{Topology, is_await, view}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+fn bad(errs: &mut List[VerifyError], invariant: u8, inst: u32, what: string) -> void:
+    errs.push(VerifyError { invariant, inst, what })
+
+fn less(p: (u32, u32), q: (u32, u32)) -> bool:
+    p._0 < q._0 || p._0 == q._0 && p._1 < q._1
+
+## Invariant 23: each read has a mode the passes chose, and the exit,
+## cancel and storage rows are in order and name what the body has.
+pub fn decided(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
+    for i in 0..b.len():
+        if b.tags[i] == READ:
+            if b.b[i] == READ_USE:
+                bad(errs, 23, word(i), "a `Read` left `use` by the passes")
+            else if b.b[i] > READ_BORROW:
+                bad(errs, 23, word(i), "a `Read` of unknown mode ${b.b[i]}")
+    let last: (u32, u32)? = .None
+    for (sub, l) in &b.exit_drops:
+        if usize(sub) >= b.sub_root.len() || usize(l) >= b.local_ty.len():
+            bad(errs, 23, NONE, "an exit row names sub-body $sub or local $l, which the body lacks")
+        if last.is_some_and(fn(p): !less(p, (sub, l))):
+            bad(errs, 23, NONE, "the exit row of local $l in sub-body $sub is out of order")
+        last = .Some((sub, l))
+    last = .None
+    for (sub, l, _) in &b.storage:
+        if usize(sub) >= b.sub_root.len() || usize(l) >= b.local_ty.len():
+            bad(
+                errs,
+                23,
+                NONE,
+                "a storage row names sub-body $sub or local $l, which the body lacks",
+            )
+        if last.is_some_and(fn(p): !less(p, (sub, l))):
+            bad(errs, 23, NONE, "the storage row of local $l in sub-body $sub is out of order")
+        last = .Some((sub, l))
+    let before: u32? = .None
+    for (at, blk) in &b.cancel:
+        # A root's row is its frame's drop before its first poll.
+        point := (
+            b.tags.get(usize(at)).is_some_and(fn(t): is_await(t))
+            || topo.is_root.get(usize(at)) == .Some(true)
+        )
+        if !point || b.tags.get(usize(blk)) != .Some(BLOCK):
+            bad(errs, 23, at, "cancel row %$at names %$blk, which is no point's block")
+        else if before.is_some_and(fn(p): p >= at):
+            bad(errs, 23, at, "cancel row %$at is out of order")
+        before = .Some(at)
+
+## Invariant 25, what a backend relies on in an elaborated body: no cleanup
+## scope is left, each suspension point has its cancel block, each flag
+## that a drop does not read is a cell's, each move is followed by its
+## place's `Empty` but one out of a value read only by parts, and the exit
+## chains are well formed.
+pub fn lowered(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
+    in_cell := cells(b)._0
+    by_parts := part_read_only(b)
+    let mut read: List[bool] = List::filled(b.local_ty.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] == READ && b.a[i] & BARE_LOCAL != 0:
+            read[usize(b.a[i] & ~BARE_LOCAL)] = true
+    for i in 0..b.len():
+        tag := b.tags[i]
+        w := b.b[i]
+        if tag == DEFER || tag == SCOPE && w != NONE && b.record_len(w) > 0:
+            bad(errs, 25, word(i), "a cleanup scope left to the backend")
+        else if is_await(tag) && cancel_block(b, word(i)).is_none():
+            bad(errs, 25, word(i), "a suspension point with no cancel block")
+        else if tag == FLAG_SET || tag == FLAG_CLEAR:
+            cell := view(b, b.a[i]).local().is_some_and(fn(l): in_cell[usize(l)])
+            if !cell && !read.get(usize(w)).unwrap_or(false):
+                bad(errs, 25, word(i), "a drop flag no elaborated drop reads")
+        else if tag == READ && w == READ_MOVE:
+            if !emptied(b, topo, i) && !leaves_no_place(b, &by_parts, i):
+                bad(errs, 25, word(i), "a move with no `Empty` of its place after it")
+    # A node runs an earlier node of its sub-body next; the nodes are
+    # grouped by sub-body.
+    for k in 0..b.exit_tree.len():
+        let (sub, blk, next) = b.exit_tree[k]
+        ends := next == NONE || usize(next) < k && b.exit_tree[usize(next)]._0 == sub
+        grouped := k == 0 || b.exit_tree[k - 1]._0 <= sub
+        known := usize(sub) < b.sub_root.len() && b.tags.get(usize(blk)) == .Some(BLOCK)
+        if !ends || !grouped || !known:
+            bad(errs, 25, blk, "a malformed exit chain node")
+    for k in 0..b.exits.len():
+        let (at, node) = b.exits[k]
+        sub := b.exit_tree.get(usize(node)).map(fn(n) -> u32: n._0)
+        sorted := k == 0 || b.exits[k - 1]._0 < at
+        returns := b.tags.get(usize(at)) == .Some(RETURN)
+        if !sorted || !returns || sub.is_none() || sub != topo.sub.get(usize(at)):
+            bad(errs, 25, at, "a malformed exit chain entry")
+
+## Invariant 24, of an instance: it holds no generic form, as the emitter
+## substitutes none. Refused: a type with a type parameter, a projection or
+## an opaque result, in any column or record; a generic local function; and
+## a trait call chosen through a bound at a receiver that is no trait
+## value. A finding names a type by its number in the pool.
+pub fn closed(b: &Body, pool: &Pool, errs: &mut List[VerifyError]) -> void:
+    if !b.instance:
+        return
+    for sub in 0..b.sub_flags.len():
+        if b.sub_flags[sub] & S_GENERIC != 0:
+            bad(errs, 24, b.sub_root[sub], "sub-body $sub is a generic local function")
+    for i in 0..b.len():
+        if open(pool, b.ty[i]):
+            bad(errs, 24, word(i), "type ${b.ty[i]} is generic")
+        if b.tags[i] != CALL:
+            continue
+        match b.callee(i):
+            .Some(.TraitMethod(_, _, self_ty, _, choice, _)) =>
+                if choice == CHOICE_BOUND && !pool.has_param(self_ty) && !dispatches(pool, self_ty):
+                    bad(errs, 24, word(i), "a trait call chosen through a bound at type $self_ty")
+            _ => pass
+    for t in &b.local_ty:
+        if open(pool, *t):
+            bad(errs, 24, NONE, "a local of type $t, which is generic")
+    for (t, _) in &b.consts:
+        if open(pool, t):
+            bad(errs, 24, NONE, "a constant of type $t, which is generic")
+    for (at, is_list) in &record_type_words(b):
+        w := b.extra[at]
+        found := if is_list:
+            !pool.list_items(w).filter(fn(t): open(pool, *t)).is_empty()
+        else:
+            open(pool, w)
+        if found:
+            bad(errs, 24, NONE, "record word $at names a generic type")
+
+fn open(pool: &Pool, t: u32) -> bool:
+    pool.has_param(t) || pool.has_assoc(t) || pool.has_opaque(t)
+
+# Whether a call at `t`, a trait value or a reference to one, goes through
+# its table.
+fn dispatches(pool: &Pool, t: u32) -> bool:
+    inner := match pool.get(t):
+        .Ref(inner, _, _) => inner
+        _ => t
+    pool.trait_value(inner).is_some()
+
+## Invariant 23: a wrapper `Scope` a borrow goes through has that borrow's
+## `Break` as its one way out, so its value is that borrow; and the rows of
+## forwarded reads and of tail calls name what they say, in order.
+pub fn wrappers(b: &Body, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
+    if !b.forwarded_reads.is_empty():
+        roots := forwarding_reads(b, &rc_sources(b, cx))
+        for k in 0..b.forwarded_reads.len():
+            let (value, read) = b.forwarded_reads[k]
+            sorted := k == 0 || b.forwarded_reads[k - 1]._0 < value
+            names := roots.get(usize(value)) == .Some(read)
+            if !sorted || !names || read == NONE || value == read:
+                bad(errs, 23, value, "an invalid or unsorted forwarded `Read`")
+    for k in 0..b.tail_calls.len():
+        c := b.tail_calls[k]
+        call := b.tags.get(usize(c)).is_some_and(fn(t): t == CALL || t == CALL_VALUE)
+        if !call || k > 0 && b.tail_calls[k - 1] >= c:
+            bad(errs, 23, c, "a tail-call row that is no call, or unsorted")
+    # The `Break`s to each block.
+    let mut breaks: List[u32] = List::filled(b.len(), 0)
+    for i in 0..b.len():
+        if b.tags[i] == BREAK:
+            breaks[usize(b.label_inst[usize(b.a[i])])] += 1
+    for i in 0..b.len():
+        if b.tags[i] == SCOPE && breaks[usize(b.a[i])] != 1:
+            if borrowed_alias(b, word(i)).is_some():
+                bad(errs, 23, word(i), "a borrow leaves a block that another `Break` also leaves")
+
+tests:
+    use std.testing.assert
+    use pkg.own.draft.{PAIR, TEXT, draft}
+    use pkg.tir.body.{CHOICE_BUILTIN, CHOICE_IMPL, READ_COPY}
+    use pkg.tir.owned.rows_cases.{
+        accept,
+        by_two_breaks,
+        chained,
+        forwarded,
+        instance,
+        moving,
+        of_closed,
+        of_lowered,
+        of_rows,
+        of_wrappers,
+        refuse,
+        rejects,
+        trait_call,
+        waiting,
+    }
+    use pkg.types.pool.{BOOL, I32, new_pool}
+
+    it("each read has a mode the passes chose"):
+        for (mode, what) in &[(READ_COPY, ""), (READ_USE, "left `use`"), (9u32, "unknown mode 9")]:
+            let mut d = draft()
+            l := d.param(TEXT)
+            x := d.copy(l, TEXT)
+            let mut b = d.body()
+            b.b[usize(x)] = mode
+            rejects(of_rows(&b), what)
+
+    it("the exit and storage rows are in order and name what the body has"):
+        for (rows, what) in &[
+            ([(0u32, 0u32), (0, 1)], ""),
+            ([(0, 1), (0, 0)], "exit row of local 0 in sub-body 0 is out of order"),
+            ([(0, 0), (0, 0)], "exit row of local 0 in sub-body 0 is out of order"),
+            ([(0, 0), (0, 7)], "local 7, which the body lacks"),
+            ([(0, 0), (3, 0)], "sub-body 3 or local 0, which the body lacks"),
+        ]:
+            let mut d = draft()
+            _ := d.param(TEXT)
+            _ := d.param(TEXT)
+            let mut b = d.body()
+            b.exit_drops = rows.clone()
+            rejects(of_rows(&b), what)
+            b.exit_drops.clear()
+            b.storage = [for (s, l) in rows => (s, l, 0u8)]
+            rejects(of_rows(&b), what.replace("exit row", "storage row"))
+
+    it("a cancel row is a suspension point's, once"):
+        b := waiting()
+        rejects(of_rows(&b), "")
+        row := b.cancel[0]
+        let mut twice = b.clone()
+        twice.cancel.push(row)
+        rejects(of_rows(&twice), "is out of order")
+        let mut other = b.clone()
+        other.cancel = [(row._1, row._1)]
+        rejects(of_rows(&other), "no point's block")
+
+    it("an elaborated body has a cancel block at each suspension point"):
+        let mut b = waiting()
+        accept(of_lowered(&b))
+        b.cancel.clear()
+        refuse(of_lowered(&b), "a suspension point with no cancel block")
+
+    it("an elaborated body keeps no cleanup scope"):
+        let mut d = draft()
+        mark := d.b.open_block()
+        suite := d.b.close_block(mark, NONE, u32(BOOL), 1)
+        _ := d.b.emit(DEFER, suite, 0, u32(BOOL), 1)
+        refuse(of_lowered(&d.body()), "a cleanup scope left to the backend")
+
+    it("a drop reads each flag of an elaborated body"):
+        for read in [true, false]:
+            let mut d = draft()
+            l := d.local(PAIR)
+            f := d.binding(u32(BOOL))
+            _ := d.b.emit(FLAG_SET, BARE_LOCAL | l, f, u32(BOOL), 1)
+            if read:
+                _ := d.copy(f, u32(BOOL))
+            if read:
+                accept(of_lowered(&d.body()))
+            else:
+                refuse(of_lowered(&d.body()), "a drop flag no elaborated drop reads")
+
+    it("a move of an elaborated body empties its place"):
+        accept(of_lowered(&moving(true)))
+        refuse(of_lowered(&moving(false)), "a move with no `Empty` of its place")
+
+    it("the exit chains of an elaborated body are well formed"):
+        good := chained()
+        accept(of_lowered(&good))
+        let mut b = good.clone()
+        b.exit_tree[0]._2 = 0
+        refuse(of_lowered(&b), "a malformed exit chain node")
+        let mut b = good.clone()
+        b.exits[0]._1 = 5
+        refuse(of_lowered(&b), "a malformed exit chain entry")
+        let mut b = good.clone()
+        b.exits[0]._0 = 0
+        refuse(of_lowered(&b), "a malformed exit chain entry")
+
+    it("an instance names no generic type, in any column"):
+        let mut pool = new_pool()
+        param := pool.generic_param(1, 0, false)
+        empty := pool.list(&[])
+        assoc := pool.intern_ty(&.Assoc(5, 6, u32(I32), empty))
+        hidden := pool.intern_ty(&.Opaque(5, 0, false, empty, u32(I32)))
+        accept(of_closed(&instance(&mut pool, u32(I32)), &pool))
+        for t in [param, assoc, hidden]:
+            let mut b = instance(&mut pool, t)
+            b.consts.push((t, 0))
+            found := of_closed(&b, &pool)
+            for what in ["type $t is generic", "a local of", "a constant of", "record word"]:
+                assert(found.iter().any(fn(e): e.contains(what)), "$what in ${debug(&found)}")
+            # A generic item's own body may name its parameters.
+            b.instance = false
+            accept(of_closed(&b, &pool))
+
+    it("an instance has no generic local function"):
+        let mut pool = new_pool()
+        let mut b = instance(&mut pool, u32(I32))
+        b.sub_flags[0] |= S_GENERIC
+        refuse(of_closed(&b, &pool), "sub-body 0 is a generic local function")
+
+    it("a bound's call passes only at a trait value"):
+        let mut pool = new_pool()
+        empty := pool.list(&[])
+        object := pool.intern_ty(&.TraitValue(5, empty, []))
+        to_object := pool.reference(object, false, false)
+        bound := "chosen through a bound"
+        refuse(of_closed(&trait_call(u32(I32), CHOICE_BOUND), &pool), bound)
+        accept(of_closed(&trait_call(u32(I32), CHOICE_IMPL), &pool))
+        accept(of_closed(&trait_call(u32(I32), CHOICE_BUILTIN), &pool))
+        accept(of_closed(&trait_call(object, CHOICE_BOUND), &pool))
+        accept(of_closed(&trait_call(to_object, CHOICE_BOUND), &pool))
+
+    it("a borrow leaves a wrapper scope by its one `Break`"):
+        accept(of_wrappers(&by_two_breaks(false)))
+        refuse(of_wrappers(&by_two_breaks(true)), "another `Break` also leaves")
+
+    it("a forwarded read's row names its read, in order"):
+        let (b, value, read) = forwarded()
+        accept(of_wrappers(&b))
+        for rows in [
+            [(value, value)],
+            [(read, read)],
+            [(value, NONE)],
+            [(value, read), (value, read)],
+            [(word(b.len()), read)],
+        ]:
+            let mut bad = b.clone()
+            bad.forwarded_reads = rows.clone()
+            refuse(of_wrappers(&bad), "forwarded `Read`")
+
+    it("a tail-call row is a call, once"):
+        let mut d = draft()
+        v := d.make(TEXT)
+        d.look(v)
+        let mut b = d.body()
+        b.tail_calls = [v, v + 1]
+        accept(of_wrappers(&b))
+        b.tags[usize(v)] = CALL_VALUE
+        accept(of_wrappers(&b))
+        b.tail_calls = [v + 1, v]
+        refuse(of_wrappers(&b), "a tail-call row")
+        b.tail_calls = [word(b.len()) - 1]
+        refuse(of_wrappers(&b), "a tail-call row")

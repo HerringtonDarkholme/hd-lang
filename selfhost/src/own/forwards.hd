@@ -1,6 +1,6 @@
 ## Which value an instruction only forwards, so that both have one
-## reference-count identity: ports of `Body::scope_forwarders`,
-## `forwarding_reads` and `index_forwarded_reads`, and of
+## reference-count identity: ports of `Body::forwarding_reads` and
+## `index_forwarded_reads`, and of
 ## `hd_tir::own::derive`'s `rc_sources` with what it reads, whose docs give
 ## each rule. Swift's SIL follows the same identities through a block
 ## argument with one incoming value.
@@ -10,32 +10,11 @@
 use pkg.own.cx.OwnCx
 use pkg.own.room_origins.derefs
 use pkg.tir.body.{Body, READ_MOVE, is_const, word}
-use pkg.tir.facts.{buckets, local_in_place}
+use pkg.tir.facts.{buckets, local_in_place, scope_forwarders}
 use pkg.tir.tag.{BLOCK, BREAK, IF, MATCH, NEW_STRUCT, NEW_TUPLE, NEW_VARIANT, READ, SCOPE, STORE}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.NEVER
-
-## The value of each scope with exactly one producing exit, else `NONE`.
-pub fn scope_forwarders(b: &Body) -> List[u32]:
-    n := b.len()
-    let mut counts: List[u32] = List::filled(n, 0)
-    let mut values: List[u32] = List::filled(n, NONE)
-    for i in 0..n:
-        if b.tags[i] == BREAK:
-            match b.label_inst.get(usize(b.a[i])):
-                .Some(block) =>
-                    if usize(block) < n:
-                        counts[usize(block)] += 1
-                        values[usize(block)] = b.b[i]
-                .None => pass
-    let mut sources: List[u32] = List::filled(n, NONE)
-    for i in 0..n:
-        if b.tags[i] == SCOPE && b.record_len(b.b[i]) == 0:
-            block := usize(b.a[i])
-            if block < n && counts[block] == 1 && b.tags[block] == BLOCK && b.b[block] == NONE:
-                sources[i] = values[block]
-    sources
 
 # The value `i` forwards directly.
 fn direct(b: &Body, i: usize) -> u32:

@@ -819,6 +819,12 @@ fn apply(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, t: &Moves, ed: &mut Edit
                 .None => pass
         else if t.decide[i] == MOVE && moves(b, topo, cx, t, &mut hooks, i):
             b.b[i] = READ_MOVE
+            # The value has no other end, so its drop would be a second.
+            p := view(b, b.a[i])
+            if p.whole() && p.value().is_some():
+                match next_drop(b, topo, t, i):
+                    .Some(d) => ed.remove(d)
+                    .None => pass
     if !t.captures.is_empty():
         capture_moves(b, topo, t, ed)
 

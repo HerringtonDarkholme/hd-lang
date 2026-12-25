@@ -1,6 +1,7 @@
 ## What the ownership passes ask of the program besides the body (`OwnCx`
 ## of `hd_tir::own`, which documents each question): layout and signature
 ## facts, never another body's. [`Recorded`] answers from a recording.
+pub use pkg.own.memory_effects.{Writes}
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.recording.{Answers, question}
 
@@ -39,15 +40,6 @@ pub enum CallMemory:
     Load(k: u32)
     ## The call returns the address its reference argument `k` points at.
     Address(k: u32)
-
-## A call's writes (`memory_effects::Writes`): whether it may write memory
-## no parameter reaches, and by bit the parameters it may write through
-## and those it may write only through a handle they hold.
-@derive(Eq)
-pub struct Writes:
-    pub external: bool = false
-    pub parameters: u64 = 0
-    pub handles: u64 = 0
 
 pub trait OwnCx:
     ## The count convention of one parameter or function-value input.

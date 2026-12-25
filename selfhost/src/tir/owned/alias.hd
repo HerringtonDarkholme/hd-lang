@@ -1,0 +1,320 @@
+## What the storage rules of an owned body read of its places: each
+## instruction's place as a root and an interned path, whether two places
+## may share storage, the local place a place through a reference names,
+## and the parameter behind which a chain of borrows lies (`Cx` of
+## `hd_tir::ir::owned`).
+##
+## Cost: every place's steps once, and one answer a row for each chain
+## (`resolve`), so a rule asks each question in constant time.
+use pkg.own.cx.OwnCx
+use pkg.own.room_origins.{Parent, element_room_reads, resolve}
+use pkg.own.shape.is_borrow
+use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, PROJ_DEREF, is_const, word}
+use pkg.tir.facts.{local_in_place, shares}
+use pkg.tir.paths.{Paths, ROOT_PATH, paths}
+use pkg.tir.tag.{COERCE, OPS_A, OP_PLACE, READ, REF, STORE}
+use pkg.tir.topo.{Root, view}
+use pkg.types.intern.NONE
+
+## A place: the number of its root, and its path below it.
+@derive(Debug, Eq)
+pub struct Spot:
+    pub root: u32
+    pub path: u32
+
+## No place.
+pub let NOWHERE: Spot = Spot { root: NONE, path: ROOT_PATH }
+
+pub struct Aliases:
+    ## Per instruction: its place.
+    pub spots: List[Spot] = []
+    ## Per instruction: the same storage as a place in a local, through at
+    ## most one reference whose one definition names it.
+    pub direct: List[Spot] = []
+    ## Per instruction: the parameter behind whose reference its place lies
+    ## through borrows, or `NONE`. A place written behind the parameter
+    ## itself has one too.
+    pub behind: List[u32] = []
+    pub roots: List[Root] = []
+    pub paths: Paths
+    ## Per local: a reference to it, or a closure, may outlive the one call
+    ## it lends to.
+    pub addressed: List[bool]
+    ## Per local that nothing addresses, shares or brings as a parameter:
+    ## the value of its one store, else `NONE`.
+    pub held: List[u32]
+    ## Per value: the room pointer read its address was made from.
+    pub rooms: List[u32]
+    numbers: Map[(u32, u32), u32] = {}
+    # Per path: its first step, and how many of its steps dereference.
+    heads: List[u32] = [NONE]
+    derefs: List[u32] = [0]
+
+## The one value of each local in [`Aliases.held`].
+fn held_values(b: &Body) -> List[u32]:
+    let mut held: List[u32] = List::filled(b.local_ty.len(), NONE)
+    # Several stores, or a parameter's own value, rule a local out.
+    let mut taken: List[bool] = [for f in &b.local_flags => *f & L_PARAM != 0]
+    for i in 0..b.len():
+        if b.tags[i] == STORE:
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(local) =>
+                    l := usize(local)
+                    held[l] = if !taken[l] && p.whole(): b.b[i] else: NONE
+                    taken[l] = true
+                .None => pass
+        else if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    held[usize(l)] = NONE
+                    taken[usize(l)] = true
+                .None => pass
+    for c in 0..b.cap_local.len():
+        if shares(b.cap_mode[c]):
+            held[usize(b.cap_local[c])] = NONE
+    held
+
+fn row(b: &Body, v: u32) -> Parent:
+    if !is_const(v) && usize(v) < b.len(): .Row(usize(v)) else: .Nothing
+
+# Per value: the `Ref` it is a copy of, or `NONE`.
+fn reference_sources(b: &Body, held: &List[u32]) -> List[u32]:
+    let mut parents: List[Parent] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        let parent: Parent = .Nothing
+        if tag == REF:
+            parent = .Answer(word(i))
+        else if tag == READ && b.a[i] & BARE_LOCAL != 0:
+            parent = row(b, held[usize(b.a[i] & ~BARE_LOCAL)])
+        else if tag == COERCE && b.same_value_coercion(i):
+            parent = row(b, b.a[i])
+        parents.push(parent)
+    resolve(&parents)
+
+pub fn aliases(b: &Body, cx: *dyn OwnCx, addressed: List[bool]) -> Aliases:
+    held := held_values(b)
+    rooms := element_room_reads(b, cx, &held)
+    sources := reference_sources(b, &held)
+    let mut al = Aliases { paths: paths(), addressed, held, rooms }
+    for i in 0..b.len():
+        spot := if OPS_A[usize(b.tags[i])] == OP_PLACE: al.intern(b, b.a[i]) else: NOWHERE
+        al.spots.push(spot)
+    for i in 0..b.len():
+        al.direct.push(al.direct_spot(b, i, &sources))
+    al.behind = resolve(&[for i in 0..b.len() => al.behind_parent(b, i)])
+    al
+
+impl Aliases:
+    fn intern(&mut self, b: &Body, w: u32) -> Spot:
+        p := view(b, w)
+        # Two uses of a global agree on it, whatever type each states.
+        let key: (u32, u32) = match p.root:
+            .Local(l) => (0, l)
+            .Value(v) => (1, v)
+            .Const(v) => (2, v)
+            .Global(d, _) => (3, d)
+            .Ptr(v) => (4, v)
+            .Other => return NOWHERE
+        let root = word(self.roots.len())
+        match self.numbers.get(&key).copied():
+            .Some(known) => root = known
+            .None =>
+                self.numbers[key] = root
+                self.roots.push(p.root)
+        Spot { root, path: self.extend(b, ROOT_PATH, p.from, p.to) }
+
+    # Path `base` with the steps `from..to` of `extra` after it.
+    fn extend(&mut self, b: &Body, base: u32, from: usize, to: usize) -> u32:
+        let path = base
+        for k in from..to:
+            step := b.extra[k]
+            next := self.paths.push(path, step)
+            if usize(next) == self.heads.len():
+                self.heads.push(if path == ROOT_PATH: step else: self.heads[usize(path)])
+                more := if step == PROJ_DEREF: 1u32 else: 0u32
+                self.derefs.push(self.derefs[usize(path)] + more)
+            path = next
+        path
+
+    fn direct_spot(&mut self, b: &Body, i: usize, sources: &List[u32]) -> Spot:
+        s := self.spots[i]
+        if s == NOWHERE:
+            return s
+        if self.in_local(s):
+            return s
+        if !self.one_deref(s):
+            return NOWHERE
+        v := match self.roots[usize(s.root)]:
+            .Local(l) => self.held[usize(l)]
+            .Value(v) => v
+            _ => NONE
+        if is_const(v) || usize(v) >= b.len() || sources[usize(v)] == NONE:
+            return NOWHERE
+        origin := self.spots[usize(sources[usize(v)])]
+        if origin == NOWHERE || !self.in_local(origin):
+            return NOWHERE
+        p := view(b, b.a[i])
+        path := self.extend(b, origin.path, p.from + 1, p.to)
+        Spot { root: origin.root, path }
+
+    ## The local a place starts at.
+    pub fn local(&self, s: Spot) -> u32?:
+        match self.roots.get(usize(s.root)):
+            .Some(.Local(l)) => .Some(l)
+            _ => .None
+
+    ## The value a place starts at.
+    pub fn value(&self, s: Spot) -> u32?:
+        match self.roots.get(usize(s.root)):
+            .Some(.Value(v)) => .Some(v)
+            _ => .None
+
+    # Whether the place is part of a local's own storage.
+    fn in_local(&self, s: Spot) -> bool:
+        self.derefs[usize(s.path)] == 0 && self.local(s).is_some()
+
+    ## Whether a step of the place dereferences.
+    pub fn has_deref(&self, s: Spot) -> bool:
+        self.derefs[usize(s.path)] > 0
+
+    ## Whether the first step dereferences.
+    pub fn starts_deref(&self, s: Spot) -> bool:
+        self.heads[usize(s.path)] == PROJ_DEREF
+
+    ## Whether the first step dereferences, and no other.
+    pub fn one_deref(&self, s: Spot) -> bool:
+        self.starts_deref(s) && self.derefs[usize(s.path)] == 1
+
+    ## Whether the place lies in memory that an address reached.
+    pub fn through(&self, s: Spot) -> bool:
+        pointer := match self.roots[usize(s.root)]:
+            .Ptr(_) => true
+            _ => false
+        pointer || self.has_deref(s)
+
+    ## Whether an unknown reference may reach the place.
+    pub fn reachable(&self, s: Spot) -> bool:
+        if self.through(s):
+            return true
+        match self.roots[usize(s.root)]:
+            .Global(_, _) => true
+            .Local(l) => self.addressed[usize(l)]
+            _ => false
+
+    ## Whether the places may share storage. With two roots, one must go
+    ## through a reference and the other be reachable by one.
+    pub fn overlap(&self, p: Spot, q: Spot) -> bool:
+        if p.root == q.root:
+            return self.paths.may_alias(p.path, q.path)
+        self.through(p) && self.reachable(q) || self.through(q) && self.reachable(p)
+
+    ## The parameter whose referent place `s` lies in: `[*$p ...]`, or
+    ## through a whole read of `$p`; else `NONE`.
+    pub fn param(&self, b: &Body, s: Spot) -> u32:
+        if s == NOWHERE || !self.starts_deref(s):
+            return NONE
+        let l = NONE
+        match self.roots[usize(s.root)]:
+            .Local(p) => l = p
+            .Value(v) =>
+                if b.tags[usize(v)] == READ && b.a[usize(v)] & BARE_LOCAL != 0:
+                    l = b.a[usize(v)] & ~BARE_LOCAL
+            _ => pass
+        if l != NONE && b.local_flags[usize(l)] & L_PARAM != 0: l else: NONE
+
+    # The value that place `s`'s root holds: the root, or what the one
+    # store of a local that is no parameter put there.
+    fn root_value(&self, b: &Body, s: Spot) -> u32:
+        v := match self.roots[usize(s.root)]:
+            .Value(v) => v
+            .Local(l) => self.held[usize(l)]
+            _ => NONE
+        if is_const(v) || usize(v) >= b.len(): NONE else: v
+
+    # The room pointer read behind which place `s` is an element: `[*%e
+    # steps]` with `%e` a reference into the room, or a local that one
+    # store fills with a reference to such an element.
+    fn room(&self, b: &Body, s: Spot) -> u32:
+        v := self.root_value(b, s)
+        if v == NONE || !self.one_deref(s):
+            return NONE
+        if self.value(s).is_some():
+            return self.rooms[usize(v)]
+        if b.tags[usize(v)] != REF:
+            return NONE
+        element := self.spots[usize(v)]
+        match self.value(element):
+            .Some(e) =>
+                if self.one_deref(element): self.rooms[usize(e)] else: NONE
+            .None => NONE
+
+    # One link of `behind_param_chain`: an element of a room lies in the
+    # storage that holds the buffer (`module.rt.buffer.not-copyable`), and
+    # a borrow's value, or the local one store hoists it into, in what it
+    # borrows. Any other dereference but the parameter's own ends it.
+    fn behind_parent(&self, b: &Body, i: usize) -> Parent:
+        s := self.spots[i]
+        if s == NOWHERE:
+            return .Nothing
+        room := self.room(b, s)
+        if room != NONE:
+            return .Row(usize(room))
+        v := self.root_value(b, s)
+        if v != NONE && !self.has_deref(s):
+            return if is_borrow(b, v): .Row(usize(v)) else: .Nothing
+        l := self.param(b, s)
+        if l != NONE && self.one_deref(s): .Answer(l) else: .Nothing
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{PAIR, POINTER, TEXT, draft, facts}
+    use pkg.tir.body.{READ_BORROW, READ_COPY, REF_LOCAL}
+
+    fn of(b: &Body, addressed: bool) -> Aliases:
+        aliases(b, facts(), List::filled(b.local_ty.len(), addressed))
+
+    it("fields of one local are apart, and a reference reaches an addressed one"):
+        let mut d = draft()
+        r := d.param(POINTER)
+        l := d.binding(PAIR)
+        first := usize(d.part(l, [.Field(0)], READ_COPY, TEXT))
+        second := usize(d.part(l, [.Field(1)], READ_COPY, TEXT))
+        whole := usize(d.copy(l, PAIR))
+        far := usize(d.part(r, [.Deref, .Field(0)], READ_COPY, TEXT))
+        b := d.body()
+        for addressed in [true, false]:
+            al := of(&b, addressed)
+            s := &al.spots
+            assert(!al.overlap(s[first], s[second]))
+            assert(al.overlap(s[first], s[whole]) && al.overlap(s[whole], s[second]))
+            assert_equal(al.overlap(s[first], s[far]), addressed)
+
+    it("a place through a local's one reference is that local's"):
+        for twice in [false, true]:
+            let mut d = draft()
+            l := d.binding(PAIR)
+            r := d.binding(POINTER)
+            at := d.reference(l, REF_LOCAL)
+            d.b.set(r, at, 1)
+            if twice:
+                d.b.set(r, at, 1)
+            here := usize(d.part(l, [.Field(1)], READ_COPY, TEXT))
+            there := usize(d.part(r, [.Deref, .Field(1)], READ_COPY, TEXT))
+            al := of(&d.body(), true)
+            assert_equal(al.direct[there], if twice: NOWHERE else: al.spots[here])
+
+    it("a chain of borrows lies behind the parameter it starts at"):
+        for n in [1, 40]:
+            let mut d = draft()
+            p := d.param(POINTER)
+            let v = d.part(p, [.Deref, .Field(0)], READ_BORROW, PAIR)
+            for _ in 0..n:
+                hoisted := d.binding(PAIR)
+                d.b.set(hoisted, v, 1)
+                v = d.part(hoisted, [.Field(0)], READ_BORROW, PAIR)
+            beyond := d.of(v, [.Deref], READ_BORROW, PAIR)
+            al := of(&d.body(), true)
+            assert_equal(al.behind[usize(v)], p)
+            assert_equal(al.behind[usize(beyond)], NONE)
