@@ -205,6 +205,15 @@ impl Question:
     pub fn sym(&mut self, a: &Answers, s: u32) -> void:
         self.row(a.sym_rows.get(&s).copied())
 
+    ## A text, which is a symbol row.
+    pub fn text(&mut self, a: &Answers, text: &string) -> void:
+        self.row(a.symbols.index_of(text).map(fn(k): word(k)))
+
+    ## A `u64`, its low word first.
+    pub fn wide(&mut self, v: u64) -> void:
+        self.words.push(u32(v & 0xFFFFFFFF))
+        self.words.push(u32(v >> 32))
+
     ## An option of a word.
     pub fn maybe(&mut self, w: u32?) -> void:
         match w:
@@ -315,6 +324,14 @@ impl Answers:
             .Ok(_) => [1]
             .Err(why) =>
                 [0, self.symbols.index_of(&why).map(fn(k): word(k)).unwrap_or(NONE)]
+
+    ## How many bodies the recording's answers name.
+    pub fn body_count(&self) -> usize:
+        self.bodies.len()
+
+    ## Body row `k`, read into the recording's tables.
+    pub fn body_at(&self, k: usize, pool: &mut Pool, paths: &mut Paths) -> Body?:
+        read_body(self.bodies.get(k)?, pool, paths)
 
     ## The recorded value of the pass.
     pub fn result(&self) -> List[u32]:
