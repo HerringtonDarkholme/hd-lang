@@ -512,13 +512,13 @@ fn the_optimizers_stage_makes_the_same_module_on_any_number_of_threads() {
     for k in 0..40 {
         writeln!(
             main,
-            "fn f{k}(items: &List[i32]) -> i32:\n    let mut all = {k}\n    for x in items:\n        all += x * {k}\n    all\n"
+            "fn link{k}(items: &List[i32]) -> i32:\n    let all = {k}\n    for x in items:\n        all += x * {k}\n    all\n"
         )
         .unwrap();
     }
     main.push_str("pub fn main() -> void $ Console:\n    items := [1, 2, 3]\n");
     for k in 0..40 {
-        writeln!(main, "    println(f{k}(&items))").unwrap();
+        writeln!(main, "    println(link{k}(&items))").unwrap();
     }
     let (one, report) = optimized("opt-one", &main, "1");
     assert!(counter(&report, "stage_calls") > 40, "{report}");
@@ -533,18 +533,18 @@ fn the_optimizers_stage_makes_the_same_module_on_any_number_of_threads() {
 fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
     use std::fmt::Write as _;
     let calls = |depth: usize| {
-        let mut main = String::from("fn f0(n: i32) -> i32: n\n\n");
+        let mut main = String::from("fn link0(n: i32) -> i32: n\n\n");
         for k in 1..=depth {
             writeln!(
                 main,
-                "fn f{k}(n: i32) -> i32:\n    if n == {k}: 0 else: f{}(n + 1)\n",
+                "fn link{k}(n: i32) -> i32:\n    if n == {k}: 0 else: link{}(n + 1)\n",
                 k - 1
             )
             .unwrap();
         }
         writeln!(
             main,
-            "pub fn main() -> void $ Console:\n    println(f{depth}(1))"
+            "pub fn main() -> void $ Console:\n    println(link{depth}(1))"
         )
         .unwrap();
         let (_, report) = optimized(&format!("opt-chain-{depth}"), &main, "1");
