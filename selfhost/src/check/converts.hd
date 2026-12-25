@@ -82,7 +82,10 @@ fn step(
                 parts.push(Pair { from: x, to: y, how: SHARED })
         (.Fn(ps, r, row, waits, ins, deps), .Fn(qs, t, other, awaits, js, wants)) =>
             let (xs, ys) = (ck.names.pool.list_items(ps), ck.names.pool.list_items(qs))
-            if waits != awaits || ins != js || xs.len() != ys.len():
+            # An inputs tuple of unknown arity stands for all the inputs of the
+            # other type (`fn.type.ctor.inputs`).
+            whole := ins != js && (ins == TUPLE || js == TUPLE)
+            if waits != awaits || !whole && (ins != js || xs.len() != ys.len()):
                 return .Ok(false)
             if !deps_fit(&ck.names.pool, deps, wants):
                 return .Ok(false)
@@ -92,8 +95,13 @@ fn step(
             if !p.top && !one_row(ck, row, other, later)?:
                 return .Ok(false)
             within := if p.how == SAME: SAME else: VARIES
-            for k in 0..xs.len():
-                parts.push(Pair { from: ys[k], to: xs[k], how: within })
+            if whole:
+                takes := ck.names.pool.inputs_tuple(ps, ins)
+                gives := ck.names.pool.inputs_tuple(qs, js)
+                parts.push(Pair { from: gives, to: takes, how: within })
+            else:
+                for k in 0..xs.len():
+                    parts.push(Pair { from: ys[k], to: xs[k], how: within })
             parts.push(Pair { from: r, to: t, how: within })
         (.Adt(d, xs), .Adt(e, ys)) =>
             match (ck.names.pool.product_parts(p.from), ck.names.pool.product_parts(p.to)):
@@ -280,3 +288,17 @@ fn inserts(ck: &mut Ck, from0: u32, to0: u32) -> Result[bool, Declined]:
     let .Some(inner) = ck.option_arg(to) else:
         return .Ok(false)
     .Ok(ck.option_layers(from) + 1 == ck.option_layers(to) && meets(ck, from, inner))
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict_with_fns
+
+    it("passes a function where its inputs are one tuple of unknown arity"):
+        # `fn.type.ctor.inputs`
+        head := "use std.ops.{Fn, Tuple}\n\nfn call[Args < Tuple, O](f: Fn[Args, O, \$()], args: Args) -> O:\n    f(args...)\n\n"
+        for (body, says) in [
+            ("fn t(f: fn(string) -> usize) -> usize:\n    call(f, (\"a\",))\n", "taken"),
+            ("fn t(f: fn(i32, bool) -> i32) -> i32:\n    call(f, (1, true))\n", "taken"),
+            ("fn t(f: fn(i32) -> i32) -> i32:\n    call(f, (true,))\n", "type-mismatch"),
+        ]:
+            assert_equal(verdict_with_fns("$head$body"), says, reason=body)
