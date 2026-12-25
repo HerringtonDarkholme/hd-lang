@@ -49,6 +49,11 @@ impl Questions for Resolved:
     fn ask(&mut self, question: string, key: string) -> string:
         if question == "unit":
             return self.holder.get(&key).copied().unwrap_or("-")
+        # Every unit there is: more than a run in the compiler gives.
+        if question == "universe":
+            let mut names = [for u in &self.units => *u]
+            names.sort()
+            return names.join(",")
         if question == "iface" && self.units.contains(&key): "1" else: "0"
 
     fn file(&mut self, key: string, module: string) -> *File:
@@ -83,6 +88,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
         if !name.ends_with(".facts Default") || !wanted.contains_key(&name):
             wanted[name] = body
     let mut same: usize = 0
+    let mut refused: usize = 0
     let mut declined: Map[string, usize] = {}
     let mut out: List[string] = []
     let mut added: List[string] = []
@@ -125,6 +131,8 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                                     out.push("rust\n")
                                     out.push(tir_view.read(want))
                             .None => out.push("unwritten $path\n")
+                    # Both checkers refuse it: Rust hd reports, the port declines.
+                    .Err(_) if want.is_empty() => refused += 1
                     .Err(why) => count(&mut declined, why)
     for path in &added:
         store.drop(*path)
@@ -145,7 +153,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             out.push("unvisited $name\n")
         else:
             out.push("unreached $name\n")
-    let mut counts = "same $same\n"
+    let mut counts = "same $same\nrefused $refused\n"
     for (why, n) in &declined:
         counts += "declined $n $why\n"
     .Ok(counts + out.join(""))

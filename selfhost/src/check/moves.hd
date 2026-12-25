@@ -19,7 +19,7 @@ use pkg.resolve.state.Unit
 use pkg.syntax.kind.{ASSIGNMENT_STMT, LET_STMT}
 use pkg.tir.body.{Body, L_PARAM, READ_BORROW, READ_COPY, READ_MOVE, is_call, is_const, word}
 use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{COERCE, IF, MATCH, NEW_STRUCT, NEW_VARIANT, READ, STORE, SWITCH_TAG}
+use pkg.tir.tag.{COERCE, DEFAULT_CALL, IF, MATCH, NEW_STRUCT, NEW_VARIANT, READ, STORE, SWITCH_TAG}
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
@@ -33,7 +33,11 @@ fn is_mut_ref(pool: &Pool, t: u32) -> bool:
 # Whether argument `k` of call `i` is for a `&mut` parameter, which
 # reborrows it; `lends` holds those, by call and argument value.
 fn reborrows(b: &Body, pool: &Pool, i: usize, v: u32, lends: &Map[(u32, u32), bool]) -> bool:
-    is_call(b.tags[i]) && is_mut_ref(pool, b.ty[usize(v)]) && lends.contains_key(&(word(i), v))
+    (
+        (is_call(b.tags[i]) || b.tags[i] == DEFAULT_CALL)
+        && is_mut_ref(pool, b.ty[usize(v)])
+        && lends.contains_key(&(word(i), v))
+    )
 
 ## What the marks say of the body's bindings (`MoveFacts`): the reads that
 ## move a binding or a field of one, and the reads of a `&mut` that a typed

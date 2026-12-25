@@ -69,35 +69,13 @@ pub(crate) fn root_facts(b: &Body, topo: &Topology, i: usize) -> InitFacts {
     facts
 }
 
-/// The top-level bindings `b` reads and the functions it calls, its
-/// closures' included, as its check records them: a binding assigned as a
-/// whole is a write and no read. Cost: one pass over the body.
-pub(crate) fn body_facts(b: &Body) -> InitFacts {
-    segment_facts(b, 0..b.len())
-}
-
-/// [`body_facts`] of the instructions `insts` of `b`.
-pub(crate) fn segment_facts(b: &Body, insts: std::ops::Range<usize>) -> InitFacts {
-    let mut facts = InitFacts::default();
-    for x in insts {
-        match assigned_binding(b, x) {
-            Some(def) => {
-                facts.writes.insert(def);
-            }
-            None => add_facts(b, x, &mut facts),
-        }
-    }
-    facts
-}
-
-/// The top-level binding that instruction `x` of `b` stores as a whole.
-fn assigned_binding(b: &Body, x: usize) -> Option<DefId> {
-    let place = (b.tags[x] == Tag::Store)
-        .then(|| b.decode_place(b.data[x][0]))
-        .flatten()?;
-    match place.root {
-        PlaceRoot::Global(def, _) if place.proj.is_empty() => Some(def),
-        _ => None,
+/// Adds the binding that instruction `x` of `b` reads or stores to `facts`.
+pub(crate) fn add_read(b: &Body, x: usize, facts: &mut InitFacts) {
+    if matches!(b.tags[x], Tag::Read | Tag::Ref | Tag::Store)
+        && let Some(p) = b.decode_place(b.data[x][0])
+        && let PlaceRoot::Global(def, _) = p.root
+    {
+        facts.reads.insert(def);
     }
 }
 
@@ -105,12 +83,7 @@ fn assigned_binding(b: &Body, x: usize) -> Option<DefId> {
 /// function it calls, to `facts`.
 fn add_facts(b: &Body, x: usize, facts: &mut InitFacts) {
     let tag = b.tags[x];
-    if matches!(tag, Tag::Read | Tag::Ref | Tag::Store)
-        && let Some(p) = b.decode_place(b.data[x][0])
-        && let PlaceRoot::Global(def, _) = p.root
-    {
-        facts.reads.insert(def);
-    }
+    add_read(b, x, facts);
     if tag.is_call()
         && let Some(callee) = b.callee(x)
     {

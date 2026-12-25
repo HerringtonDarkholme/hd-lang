@@ -21,6 +21,7 @@ use pkg.check.body.{
     generic_scope,
     plain,
     scope_generics,
+    ImplUse,
 }
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses
@@ -92,9 +93,20 @@ pub fn check_errors(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> 
             outer := Owner { def, self_ty: .Some(data.self_ty) }
             names.pool.begin_body()
             let mut uses = Uses {}
-            body := error_body(m, &target, &g, method, sig, &outer, &item.generics, &mut uses)
+            let mut taken: List[ImplUse] = []
+            body := error_body(
+                m,
+                &target,
+                &g,
+                method,
+                sig,
+                &outer,
+                &item.generics,
+                &mut uses,
+                &mut taken,
+            )
             names.pool.end_body()
-            out.push(Checked { def: method, node: usize(NONE), body, uses })
+            out.push(Checked { def: method, node: usize(NONE), body, uses, taken })
 
 # The error type that `h` declares, if it is one.
 fn target_of(m: *Module, h: &Head) -> Target?:
@@ -133,6 +145,7 @@ fn error_body(
     outer: &Owner,
     generics: &List[Generic],
     uses: &mut Uses,
+    taken: &mut List[ImplUse],
 ) -> Result[Body, Declined]:
     if !plain(generics):
         return .Err("lifetime, row or constant parameter")
@@ -185,7 +198,7 @@ fn error_body(
                 ck.b.emit(NEW_STRUCT, NONE, rec, sig.ret, at)
     end := ck.b.close_block(root, tail, sig.ret, at)
     *uses = taken_uses(&mut ck)?
-    ck.finish(end)
+    ck.finish(end, taken)
 
 impl Target:
     # Whether the members of variant `k` line up with its declaration.

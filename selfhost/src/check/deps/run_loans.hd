@@ -20,6 +20,7 @@ use pkg.tir.body.{
     L_PARAM,
     PROJ_DEREF,
     PROJ_KIND,
+    calls_signature,
     is_const,
     takes_call_loans,
     word,
@@ -158,7 +159,7 @@ pub fn run_loans(g: &Gen, sol: &Solution) -> Loans:
         guard := match g.f.calls.get(&i):
             .Some(sig) => sig.guard
             .None => false
-        result := takes_call_loans(tag) && guard && !lent_reads.contains(&i)
+        result := calls_signature(tag) && guard && !lent_reads.contains(&i)
         if !result && !g.f.runtime[usize(i)]:
             continue
         # A `*T` read takes a loan only where a call lends it as a local
@@ -217,8 +218,14 @@ pub fn run_loans(g: &Gen, sol: &Solution) -> Loans:
 fn by_region(g: &Gen, sol: &Solution, index: &List[u32], held: &mut Held) -> Set[u32]:
     let mut by_comp: Map[u32, *List[u32]] = {}
     let mut transfers: Set[u32] = Set::new()
+    # A task holds no run-time loan: a suspending call's argument loans end
+    # with the call that makes it, before anything polls it.
+    names := g.ls.u.names
+    is_task := fn(t: u32): names.pool.sole_arg(t, names.known.suspend).is_some()
     for v in 0..g.f.b.len():
         let .Some(at) = g.val(word(v)) else:
+            continue
+        if is_task(at.ty):
             continue
         lay := g.ls.of(at.ty)
         if lay.tops.any(fn(k): !lay.slots[*k].fun):
@@ -227,6 +234,8 @@ fn by_region(g: &Gen, sol: &Solution, index: &List[u32], held: &mut Held) -> Set
             for k in &*sites_of(g, sol, index, *r, &mut by_comp):
                 held.value(word(v), *k)
     for l in 0..g.locals:
+        if is_task(g.f.b.local_ty[usize(l)]):
+            continue
         for r in &g.local(l).r:
             for k in &*sites_of(g, sol, index, *r, &mut by_comp):
                 held.local(l, *k)

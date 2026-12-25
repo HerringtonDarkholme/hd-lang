@@ -70,8 +70,7 @@ impl['a] Rules['a]:
                 .Some(list) => list.push(*l)
                 .None => out.owns[c] = [*l]
         for k in 0..g.results.len():
-            if g.results[k] != NONE:
-                out.results[g.results[k]] = box(ret[k].clone())
+            out.results[g.results[k]] = box(ret[k].clone())
         out
 
     fn statik(&self, o: &Origin) -> bool:
@@ -118,6 +117,9 @@ impl['a] Rules['a]:
         if dependent:
             return true
         if cat == CALLER_PLACE:
+            # A top-level binding.
+            if e.to == self.g.stat:
+                return global
             tag := self.g.f.b.tags[usize(e.inst)]
             call := tag != STORE && tag != INTRINSIC
             fits := match self.caller.get(&self.sol.component(e.to)):

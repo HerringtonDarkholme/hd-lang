@@ -19,6 +19,7 @@ use pkg.check.body.{
     generic_scope,
     plain,
     scope_generics,
+    ImplUse,
 }
 use pkg.check.default.DEFAULT
 use pkg.check.lends.Lent
@@ -56,9 +57,10 @@ pub fn check_facts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> v
         def := names.child(h.def, HIDDEN, "facts")
         names.pool.begin_body()
         let mut uses = Uses {}
-        body := facts_body(m, h, def, &sig.generics, &mut uses)
+        let mut taken: List[ImplUse] = []
+        body := facts_body(m, h, def, &sig.generics, &mut uses, &mut taken)
         names.pool.end_body()
-        out.push(Checked { def, node: h.node, body, kind: FACT, uses })
+        out.push(Checked { def, node: h.node, body, kind: FACT, uses, taken })
 
 # The body of the facts of the function that `h` declares
 # (`check_fact_list`).
@@ -68,6 +70,7 @@ fn facts_body(
     def: u32,
     generics: &List[Generic],
     uses: &mut Uses,
+    taken: &mut List[ImplUse],
 ) -> Result[Body, Declined]:
     names := m.u.names
     if !plain(generics):
@@ -120,7 +123,7 @@ fn facts_body(
     value := ck.b.emit(NEW_STRUCT, NONE, parts, ty, at)
     end := ck.b.close_block(root, value, ty, at)
     *uses = taken_uses(&mut ck)?
-    ck.finish(end)
+    ck.finish(end, taken)
 
 # The type of the list that `Facts` refers to.
 fn shared_items(m: *Module, facts: u32) -> u32?:

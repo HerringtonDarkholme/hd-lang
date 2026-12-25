@@ -20,9 +20,21 @@ use pkg.check.deps.var.Var
 use pkg.check.deps.verdict.{misplaced, unscoped}
 use pkg.check.moves.Moved
 use pkg.resolve.item.FnSig
-use pkg.tir.body.{Body, LoanSlot, is_const, takes_call_loans, word}
+use pkg.tir.body.{Body, LoanSlot, is_const, calls_signature, word}
 use pkg.tir.loans.Loans
-use pkg.tir.tag.{BLOCK, INTRINSIC, LOOP, NEW_STRUCT, NEW_VARIANT, READ, REF, RETURN, STORE}
+use pkg.tir.slots.taken
+use pkg.tir.tag.{
+    BLOCK,
+    CALL_VALUE,
+    INTRINSIC,
+    LOOP,
+    NEW_STRUCT,
+    NEW_VARIANT,
+    READ,
+    REF,
+    RETURN,
+    STORE,
+}
 use pkg.types.intern.NONE
 use pkg.tir.topo.view
 use pkg.types.pool.{Pool, VOID}
@@ -56,10 +68,12 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
     for i in 0..b.len():
         tag := b.tags[i]
         at := word(i)
-        if takes_call_loans(tag):
-            omitted := match b.callee(i):
-                .Some(.Item(def, _)) => ck.m.results.get(&def).copied()
-                _ => .None
+        if calls_signature(tag):
+            let omitted: u32? = .None
+            if tag != CALL_VALUE:
+                match b.callee(i):
+                    .Some(.Item(def, _)) => omitted = ck.m.results.get(&def).copied()
+                    _ => pass
             match calls.of(ls, b, i, omitted)?:
                 .Some(sig) =>
                     lay := ls.of(b.ty[i])
@@ -73,13 +87,9 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
                 .None => pass
             # A call that takes a reference beside another argument
             # (`ref.excl.args`), or that may hand its loan to its result.
-            let n: usize = 0
-            let refs = false
-            for v in b.call_args(i):
-                if !is_const(v) && usize(v) < i:
-                    n += 1
-                    refs = refs || is_ref(&ls.u.names.pool, b.ty[usize(v)])
-            out.keeps = out.keeps || (refs && n > 1)
+            args := taken(b, i)
+            refs := args.any(fn(v): is_ref(&ls.u.names.pool, b.ty[usize(*v)]))
+            out.keeps = out.keeps || (refs && args.len() > 1)
             if refs && first_held == NONE && ls.count(b.ty[i]) != 0:
                 first_held = at
         if out.keeps:
@@ -185,8 +195,13 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     let mut ids: List[List[u32]] = []
     if returns:
         ids = own.result_ids(&mut *ls, ret)
-        if ids.any(fn(l): l.is_empty() || l.contains(&NO_SOURCE)):
-            return .Err("result with no source for its reference")
+        # A function value or a suspension with no source is checked to hold
+        # nothing (`ref.local.fn-static`, `ref.dep.suspension.local`).
+        lay := ls.of(ret)
+        for k in 0..ids.len():
+            keeps := k < lay.tops.len() && lay.slots[lay.tops[k]].fun
+            if (ids[k].is_empty() && !keeps) || ids[k].contains(&NO_SOURCE):
+                return .Err("result with no source for its reference")
     facts := Facts {
         b,
         src: ck.src,
@@ -197,6 +212,7 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
         moves: moved.moves,
         lent,
         runtime,
+        boxes: ck.boxes.clone(),
     }
     let mut g = Gen::new(facts, ls)
     values := if returns: returned(b, root) else: []
