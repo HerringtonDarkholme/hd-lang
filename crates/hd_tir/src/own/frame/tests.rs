@@ -541,3 +541,69 @@ fn a_store_through_a_pointer_fills_only_locals_whose_type_holds_it() {
             .all(|&l| t.held[l as usize].bits().count() == 100)
     );
 }
+
+/// An address: a type that may hold a reference, with nothing to track.
+const ADDRESS: Ty = Ty(103);
+
+struct AddressCx;
+
+crate::own::test_cx::own_cx!(
+    AddressCx,
+    [temporary_owner_name, parts, received],
+    lent = [pass, pass_value, may_write, holds_coll],
+    {
+        fn counted(&self, ty: Ty) -> bool {
+            ty == Ty::STRING
+        }
+        fn tracked(&self, ty: Ty) -> bool {
+            ty == Ty::STRING || ty == LOCAL
+        }
+        fn holds_ref(&self, ty: Ty) -> bool {
+            ty == ADDRESS || ty == LOCAL
+        }
+        fn holds_drop(&self, _: Ty) -> crate::own::Tri {
+            crate::own::Tri::No
+        }
+    }
+);
+
+/// `n := look(&s); at := place(n)`, where `n` has type `made`, then a read
+/// through the address `at`: how the read uses `s`, as `tables` ask.
+fn use_through(made: Ty, mut tables: Tables) -> Vec<UseKind> {
+    let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+    let root = b.open_block();
+    let owner = b.local(Ty::STRING, Symbol::NONE, 0, NodeIdx::NONE);
+    let initial = call(&mut b, &[], Ty::STRING);
+    b.set(owner, initial, NodeIdx::NONE);
+    let place = b.place(&Place::local(owner));
+    let lent = b.emit(Tag::Ref, place, ref_word::LOCAL, LOCAL, NodeIdx::NONE);
+    let made = call(&mut b, &[lent], made);
+    let at = call(&mut b, &[made], ADDRESS);
+    let through = b.place(&Place {
+        root: crate::ir::PlaceRoot::Ptr(at),
+        proj: Vec::new(),
+    });
+    let copy = ReadMode::Copy as u32;
+    let read = b.emit(Tag::Read, through, copy, Ty::I32, NodeIdx::NONE);
+    let root = b.close_block(root, None, Ty::VOID, NodeIdx::NONE);
+    // ruled out: the one block is closed and every value has a type.
+    let body = b.finish(root, &[]).expect("valid address use");
+    let targets = [(owner.raw(), body.data[lent.0 as usize][0])];
+    let mut kinds = Vec::new();
+    part_uses(&body, &AddressCx, &mut tables, &targets, |i, _, kind| {
+        if i == read.0 {
+            kinds.push(kind);
+        }
+    });
+    kinds
+}
+
+#[test]
+fn an_address_made_from_a_count_holds_no_loan_of_what_was_counted() {
+    let count = Ty::prim(hd_types::Prim::Usize);
+    assert_eq!(use_through(count, Tables::loans()), []);
+    // A pass keeps the count for a possible address, and a pointer made
+    // from the string is a loan of it for both.
+    assert_eq!(use_through(count, Tables::default()), [UseKind::Access]);
+    assert_eq!(use_through(ADDRESS, Tables::loans()), [UseKind::Access]);
+}

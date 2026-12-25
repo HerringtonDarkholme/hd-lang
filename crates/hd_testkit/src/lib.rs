@@ -36,6 +36,15 @@ pub fn file_skim(text: &str) -> hd_project::file_skim::FileSkim {
     hd_project::file_skim::FileSkim::of_syntax(text, &syntax.lexed, syntax.skeleton)
 }
 
+/// The Rust companion (`cli.host.package.native-artifact-companion`) of the
+/// encoded package host `contract`, as `hd build` writes it.
+///
+/// # Errors
+/// The contract is malformed, or Rust cannot name what it holds.
+pub fn native_companion(contract: &[u8]) -> Result<String, String> {
+    hd_stages::testing::host_abi().native_rust(contract)
+}
+
 /// A [`MemoryStore`] that counts its lookups and the bytes they returned
 /// (Cost Model: a warm run's lookups do not grow with the program).
 #[derive(Default)]

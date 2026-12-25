@@ -529,13 +529,12 @@ mod package_host_abi_tests {
             matches!(&interface.methods[3].result, hd_host_abi::schema::Value::Result(_,error) if matches!(error.as_ref(), hd_host_abi::schema::Value::Enum(name, variants) if name == "Problem" && variants[0].name == "Broken" && variants[0].fields[0].name == "reason"))
         );
         assert_eq!(interface.methods[0].params[0].name, "message");
-        assert!(artifacts.javascript.contains("runtime.record"));
         let cached = build_packages(&host, "app", &packages, &goal);
         assert!(!cached.diags.has_errors(), "{}", cached.render());
         assert_eq!(cached.wasm.as_ref(), Some(wasm));
         assert_eq!(
-            cached.host_artifacts.as_ref().unwrap().javascript,
-            artifacts.javascript
+            cached.host_artifacts.as_ref().unwrap().contract,
+            artifacts.contract
         );
         run_package_host_javascript(
             &first,

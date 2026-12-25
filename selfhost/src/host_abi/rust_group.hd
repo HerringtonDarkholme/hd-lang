@@ -1,0 +1,672 @@
+## The explicit-stack codec of one recursive group (a recursive type and
+## every type its body reaches recursively): a codec that recursed once per
+## nesting level would overflow the host's stack on a value as deep as the
+## guest or the provider makes it (AGENTS.md "Performant").
+##
+## Each type of the group that reaches a reference, and each part of one,
+## is a position `k`: a variant `Pk` of the value enum, holding a value of
+## the type's Rust type, and the decode op `Dk`. Decoding runs a stack of
+## ops over a stack of finished values, the way the private-value token
+## reader in `wire.rs` keeps its open containers: `Dk` reads a position's
+## tag or count and pushes the ops of its parts and the op that builds it
+## from their values; a list keeps its items so far in its op. Encoding
+## takes the value and pops it from a stack of values: a position writes
+## its own tag or count and pushes its parts, last first. A failure part way
+## dismantles both stacks through the same stack, so nothing drops
+## recursively either. A part reaching no reference is a leaf, read and
+## written by its inline codec, whose depth the contract's boundary depth
+## limit bounds.
+##
+## In a group without handles, the same positions clone, compare and print
+## its values. A clone reads a borrowed position (`Ck`) and pushes its
+## parts' clone ops and the decoder's own build op, so it builds bottom-up
+## exactly as decoding does; a list's or map's clone op holds its items so
+## far and the iterator over the rest (`Kk`, `Jk`). A compare pops a pair of
+## positions, checks their own tag or length, and pushes their parts'
+## pairs; a `Debug` pops a position and writes its text around its parts
+## through `wire::Show`, as a derived `Debug` would.
+##
+## Cost: generation is linear in the group's types. A generated codec,
+## clone, compare or `Debug` does O(1) work per position of the value plus
+## its leaves' own, and its stacks hold the open positions and their
+## pending siblings.
+use std.collections.Set
+use std.text.StringBuilder
+use pkg.host_abi.names.{Names, ident, rust_literal, snake}
+use pkg.host_abi.rust_names.{NATIVE, Ty, WIRE}
+use pkg.host_abi.schema.{Contract, Field}
+
+struct Group['a]:
+    contract: &'a Contract
+    types: &'a Map[usize, Ty]
+    # The places that reach a reference of the group.
+    spine: Set[usize]
+    # Binder id -> the position of its body.
+    roots: Map[u32, usize] = {}
+    count: usize = 0
+    # Whether the group holds no handle, so it is cloned and compared.
+    plain: bool
+    # The names of its value enum, its op enum, the enum of a compare's
+    # pairs of positions, and the enum of a `Debug`'s positions.
+    wire: string
+    op: string
+    pair: string
+    show: string
+    # Value enum variants and op enum variants.
+    vals: *mut StringBuilder = StringBuilder::new()
+    ops: *mut StringBuilder = StringBuilder::new()
+    # Decode arms, encode arms and dismantle arms.
+    dec: *mut StringBuilder = StringBuilder::new()
+    enc: *mut StringBuilder = StringBuilder::new()
+    drop: *mut StringBuilder = StringBuilder::new()
+    # Dismantle arms of ops holding a partial list or map.
+    drop_ops: *mut StringBuilder = StringBuilder::new()
+    # Pair enum variants and compare arms.
+    pairs: *mut StringBuilder = StringBuilder::new()
+    eq: *mut StringBuilder = StringBuilder::new()
+    # A `Debug`'s variants and arms.
+    shows: *mut StringBuilder = StringBuilder::new()
+    show_arms: *mut StringBuilder = StringBuilder::new()
+    # Each named type of the group and its first position, which clone and
+    # compare start from.
+    named: List[(string, usize)] = []
+    seen: Set[string] = Set::new()
+
+## The codec of the group whose outermost type, `name`, is at `at`: its
+## enums, their loops, the root's codec methods, and, when it holds no
+## handle (`plain`), each named type's `Clone`, `PartialEq` and `Debug`.
+## `types` holds each of its types by place.
+pub fn group_codec(
+    contract: &Contract,
+    types: &Map[usize, Ty],
+    at: usize,
+    name: string,
+    plain: bool,
+    names: &mut Names,
+) -> string:
+    wire := names.fresh("${name}Wire")
+    op := names.fresh("${name}WireOp")
+    let mut spine: Set[usize] = Set::new()
+    _ := mark(contract, at, &mut spine)
+    pair := names.fresh("${name}WirePair")
+    show := names.fresh("${name}WireShow")
+    let mut group = Group { contract, types, spine, plain, wire, op, pair, show }
+    _ := group.walk(at, false)
+    group.finish(name)
+
+# Marks each type of a recursive group that reaches a reference of the
+# group, bottom-up in one pass; gives whether the one at `at` does.
+fn mark(c: &Contract, at: usize, spine: &mut Set[usize]) -> bool:
+    let reaches = false
+    match &c.values[at]:
+        .Ref(_) => reaches = true
+        .Rec(_, body) => reaches = mark(c, body, spine)
+        .Items(item) => reaches = mark(c, item, spine)
+        .Optional(some) => reaches = mark(c, some, spine)
+        .Entries(a, b) => reaches = mark_each(c, &[a, b], spine)
+        .Outcome(a, b) => reaches = mark_each(c, &[a, b], spine)
+        .Tuple(items) => reaches = mark_each(c, items, spine)
+        .Record(_, fields) => reaches = mark_each(c, &places(fields), spine)
+        .Enum(_, variants) =>
+            for variant in variants:
+                if mark_each(c, &places(&variant.fields), spine):
+                    reaches = true
+        _ => pass
+    if reaches:
+        _ := spine.insert(at)
+    reaches
+
+fn mark_each(c: &Contract, items: &List[usize], spine: &mut Set[usize]) -> bool:
+    let reaches = false
+    for item in items:
+        if mark(c, *item, spine):
+            reaches = true
+    reaches
+
+fn places(fields: &List[Field]) -> List[usize]:
+    [for f in fields => f.value]
+
+fn field_names(fields: &List[Field]) -> List[string]:
+    [for f in fields => ident(snake(f.name))]
+
+# `.Some(Self::Pc(x)) = vals.pop()` as a `let ... else`.
+fn pop(c: usize, x: string) -> string:
+    "let Some(Self::P$c($x)) = vals.pop() else { unreachable!(\"ruled out: each op pops what its own children pushed\") };"
+
+# `Show::open` of a composite at `depth` with `children`.
+fn open(before: string, after: string, children: string) -> string:
+    "$WIRE::Show::open(stack, f, depth, ${rust_literal(before)}, ${rust_literal(after)}, $children),"
+
+impl['a] Group['a]:
+    fn rust(&self, at: usize) -> string:
+        self.types[&at].rust
+
+    # An op enum variant.
+    fn op_variant(&self, text: string) -> void:
+        self.ops.push("    $text,\n")
+
+    # A decode arm of the op `pattern`, or a clone arm.
+    fn dec_arm(&self, pattern: string, body: string) -> void:
+        self.dec.push("                ${self.op}::$pattern => $body\n")
+
+    fn enc_arm(&self, text: string) -> void:
+        self.enc.push("                Self::$text\n")
+
+    fn drop_arm(&self, text: string) -> void:
+        self.drop.push("                Self::$text\n")
+
+    # A clone arm (`Ck` reads a borrowed position and pushes its parts,
+    # `Kk`/`Jk` hold a list's or map's items so far and the rest to read), in
+    # a group that is cloned.
+    fn clone_arm(&self, pattern: string, body: string) -> void:
+        if self.plain:
+            self.dec_arm(pattern, body)
+
+    # A compare arm over a pair of positions, in a group that is compared.
+    fn eq_arm(&self, text: string) -> void:
+        if self.plain:
+            self.eq.push("                Self::$text\n")
+
+    # A `Debug` arm printing one position at `depth`, in a group that is
+    # printed.
+    fn show_arm(&self, text: string) -> void:
+        if self.plain:
+            self.show_arms.push("            Self::$text\n")
+
+    # The decode ops of positions, pushed last first.
+    fn push_ops(&self, positions: &List[usize]) -> string:
+        let mut pushes: List[string] = []
+        for n in 0..positions.len():
+            pushes.push(" ops.push(${self.op}::D${positions[positions.len() - 1 - n]});")
+        pushes.join("")
+
+    # Records `rust`, a named type of the group at position `k`, the first
+    # time it occurs.
+    fn name(&mut self, rust: string, k: usize) -> void:
+        if self.seen.insert(rust):
+            self.named.push((rust, k))
+
+    fn walk_all(&mut self, items: &List[usize]) -> List[usize]:
+        let mut positions: List[usize] = List::with_capacity(items.len())
+        for item in items:
+            positions.push(self.walk(*item, false))
+        positions
+
+    # The position of the type at `at` and its arms. A reference in a list
+    # is its binder's position itself: the list holds the type unboxed.
+    fn walk(&mut self, at: usize, in_list: bool) -> usize:
+        c := self.contract
+        match &c.values[at]:
+            .Ref(id) if in_list => return self.roots[&id]
+            # A binder's body takes the binder's position.
+            .Rec(id, body) =>
+                self.roots[id] = self.count
+                return self.walk(body, false)
+            _ => pass
+        k := self.count
+        self.count += 1
+        rust := self.rust(at)
+        self.vals.push("    P$k($rust),\n")
+        self.op_variant("D$k")
+        if self.plain:
+            self.op_variant("C$k(&'a $rust)")
+            self.pairs.push("    P$k(&'a $rust, &'a $rust),\n")
+            self.shows.push("    P$k(&'a $rust),\n")
+        if !self.spine.contains(&at):
+            self.leaf(k, at)
+            return k
+        match &c.values[at]:
+            .Ref(id) => self.reference(k, self.roots[&id])
+            .Record(_, fields) =>
+                self.name(rust, k)
+                positions := self.walk_all(&places(fields))
+                self.product(k, "$rust {", "}", &field_names(fields), &positions, &places(fields))
+            .Tuple(items) =>
+                positions := self.walk_all(items)
+                close := if items.len() == 1: ",)" else: ")"
+                self.product(k, "(", close, &[], &positions, items)
+            .Enum(_, _) => self.sum(k, at, rust)
+            .Items(item) => self.items(k, item)
+            .Entries(key, value) => self.entries(k, key, value)
+            .Optional(some) => self.optional(k, some)
+            .Outcome(ok, err) => self.outcome(k, ok, err)
+            # ruled out: `mark` puts only these forms on the spine.
+            _ => panic("only containers reach a reference")
+        k
+
+    fn leaf(&self, k: usize, at: usize) -> void:
+        t := self.types[&at]
+        self.clone_arm("C$k(x)", "vals.push(Self::P$k(x.clone())),")
+        self.eq_arm("P$k(a, b) => if a != b { return false; },")
+        self.show_arm("P$k(x) => $WIRE::show_leaf(f, x, depth),")
+        self.dec_arm("D$k", "vals.push(Self::P$k(${t.dec})),")
+        self.enc_arm("P$k(x) => { ${t.encode("x")} }")
+
+    # A boxed reference to the type at position `t`.
+    fn reference(&self, k: usize, t: usize) -> void:
+        op := self.op
+        self.op_variant("W$k")
+        self.dec_arm("D$k", "{ ops.push($op::W$k); ops.push($op::D$t); }")
+        self.dec_arm("W$k", "{ ${pop(t, "x")} vals.push(Self::P$k(Box::new(x))); }")
+        self.enc_arm("P$k(x) => stack.push(Self::P$t(*x)),")
+        self.drop_arm("P$k(x) => items.push(Self::P$t(*x)),")
+        self.clone_arm("C$k(x)", "{ ops.push($op::W$k); ops.push($op::C$t(&**x)); }")
+        self.eq_arm("P$k(a, b) => stack.push(Self::P$t(&**a, &**b)),")
+        self.show_arm("P$k(x) => { stack.push($WIRE::Show::At(Self::P$t(&**x), depth)); Ok(()) }")
+
+    fn sum(&mut self, k: usize, at: usize, rust: string) -> void:
+        self.name(rust, k)
+        c := self.contract
+        let .Enum(_, variants) = &c.values[at] else:
+            return
+        op := self.op
+        let mut arms: List[string] = List::with_capacity(variants.len())
+        for (n, variant) in variants.iter().enumerate():
+            name := ident(variant.name)
+            if variant.fields.is_empty():
+                self.enc_arm("P$k($rust::$name) => e.tag($n),")
+                self.clone_arm("C$k($rust::$name)", "vals.push(Self::P$k($rust::$name)),")
+                self.eq_arm("P$k($rust::$name, $rust::$name) => {}")
+                self.show_arm("P$k($rust::$name) => f.write_str(${rust_literal(variant.name)}),")
+                arms.push("vals.push(Self::P$k($rust::$name));")
+                continue
+            items := places(&variant.fields)
+            positions := self.walk_all(&items)
+            self.product(
+                k,
+                "$rust::$name {",
+                "}",
+                &field_names(&variant.fields),
+                &positions,
+                &items,
+                .Some(n),
+            )
+            arms.push("ops.push($op::B${k}v$n);${self.push_ops(&positions)}")
+        # ruled out: an enum without variants reaches no reference, so it is
+        # a leaf.
+        last := arms.len() - 1
+        let read = "{ d.tag(1)?; ${arms[0]} }"
+        if last > 0:
+            cases := [for n in 0..last => "$n => { ${arms[n]} } "].join("")
+            read = "match d.tag(${arms.len()})? { ${cases}_ => { ${arms[last]} } }"
+        self.dec_arm("D$k", "$read,")
+        # Two different variants.
+        self.eq_arm("P$k(..) => return false,")
+
+    fn items(&mut self, k: usize, item: usize) -> void:
+        c := self.walk(item, true)
+        rust := self.rust(item)
+        op := self.op
+        self.op_variant("L$k(Vec<$rust>, usize)")
+        self.dec_arm(
+            "D$k",
+            "{ let n = d.list_len()?; let x = Vec::with_capacity(d.capacity(n)); if n == 0 { vals.push(Self::P$k(x)); } else { ops.push($op::L$k(x, n)); ops.push($op::D$c); } }",
+        )
+        self.dec_arm(
+            "L$k(mut x, n)",
+            "{ ${pop(c, "y")} x.push(y); if n == 1 { vals.push(Self::P$k(x)); } else { ops.push($op::L$k(x, n - 1)); ops.push($op::D$c); } }",
+        )
+        self.enc_arm(
+            "P$k(x) => { e.count(x.len()); stack.extend(x.into_iter().rev().map(Self::P$c)); }",
+        )
+        self.drop_arm("P$k(x) => items.extend(x.into_iter().map(Self::P$c)),")
+        self.drop_ops.push("                $op::L$k(x, _) => items.push(Self::P$k(x)),\n")
+        next := "if let Some(y) = it.next() { ops.push($op::K$k(x, it)); ops.push($op::C$c(y)); } else { vals.push(Self::P$k(x)); }"
+        if self.plain:
+            self.op_variant("K$k(Vec<$rust>, std::slice::Iter<'a, $rust>)")
+        self.clone_arm(
+            "C$k(x)",
+            "{ let mut it = x.iter(); let x = Vec::with_capacity(x.len()); $next }",
+        )
+        self.clone_arm("K$k(mut x, mut it)", "{ ${pop(c, "y")} x.push(y); $next }")
+        self.eq_arm(
+            "P$k(a, b) => { if a.len() != b.len() { return false; } stack.extend(a.iter().zip(b).rev().map(|(a, b)| Self::P$c(a, b))); }",
+        )
+        self.show_arm("P$k(x) => ${open("[", "]", "x.iter().map(|y| (\"\", Self::P$c(y)))")}")
+
+    fn entries(&mut self, k: usize, key: usize, value: usize) -> void:
+        ca := self.walk(key, false)
+        cb := self.walk(value, false)
+        ra := self.rust(key)
+        rb := self.rust(value)
+        pair := "($ra, $rb)"
+        op := self.op
+        pops := "${pop(cb, "b")} ${pop(ca, "a")}"
+        self.op_variant("M$k(Vec<$pair>, usize)")
+        read := "ops.push($op::D$cb); ops.push($op::D$ca);"
+        self.dec_arm(
+            "D$k",
+            "{ let n = d.map_len()?; let x = Vec::with_capacity(d.capacity(n)); if n == 0 { vals.push(Self::P$k(x)); } else { ops.push($op::M$k(x, n)); $read } }",
+        )
+        self.dec_arm(
+            "M$k(mut x, n)",
+            "{ $pops x.push((a, b)); if n == 1 { vals.push(Self::P$k(x)); } else { ops.push($op::M$k(x, n - 1)); $read } }",
+        )
+        self.enc_arm(
+            "P$k(x) => { e.count(x.len()); for (a, b) in x.into_iter().rev() { stack.push(Self::P$cb(b)); stack.push(Self::P$ca(a)); } }",
+        )
+        self.drop_arm(
+            "P$k(x) => for (a, b) in x { items.push(Self::P$ca(a)); items.push(Self::P$cb(b)); }",
+        )
+        self.drop_ops.push("                $op::M$k(x, _) => items.push(Self::P$k(x)),\n")
+        next := "if let Some((a, b)) = it.next() { ops.push($op::J$k(x, it)); ops.push($op::C$cb(b)); ops.push($op::C$ca(a)); } else { vals.push(Self::P$k(x)); }"
+        if self.plain:
+            self.op_variant("J$k(Vec<$pair>, std::slice::Iter<'a, $pair>)")
+            self.shows.push("    M$k(&'a $ra, &'a $rb),\n")
+        self.clone_arm(
+            "C$k(x)",
+            "{ let mut it = x.iter(); let x = Vec::with_capacity(x.len()); $next }",
+        )
+        self.clone_arm("J$k(mut x, mut it)", "{ $pops x.push((a, b)); $next }")
+        self.eq_arm(
+            "P$k(a, b) => { if a.len() != b.len() { return false; } for ((a0, a1), (b0, b1)) in a.iter().zip(b).rev() { stack.push(Self::P$cb(a1, b1)); stack.push(Self::P$ca(a0, b0)); } }",
+        )
+        self.show_arm(
+            "P$k(x) => ${open("[", "]", "x.iter().map(|(a, b)| (\"\", Self::M$k(a, b)))")}",
+        )
+        self.show_arm(
+            "M$k(a, b) => ${open("(", ")", "[(\"\", Self::P$ca(a)), (\"\", Self::P$cb(b))]")}",
+        )
+
+    fn optional(&mut self, k: usize, some: usize) -> void:
+        c := self.walk(some, false)
+        op := self.op
+        self.op_variant("S$k")
+        self.dec_arm(
+            "D$k",
+            "if d.tag(2)? == 0 { vals.push(Self::P$k(None)); } else { ops.push($op::S$k); ops.push($op::D$c); }",
+        )
+        self.dec_arm("S$k", "{ ${pop(c, "x")} vals.push(Self::P$k(Some(x))); }")
+        self.enc_arm(
+            "P$k(x) => match x { None => e.tag(0), Some(x) => { e.tag(1); stack.push(Self::P$c(x)); } }",
+        )
+        self.drop_arm("P$k(Some(x)) => items.push(Self::P$c(x)),")
+        self.clone_arm("C$k(None)", "vals.push(Self::P$k(None)),")
+        self.clone_arm("C$k(Some(x))", "{ ops.push($op::S$k); ops.push($op::C$c(x)); }")
+        self.eq_arm("P$k(None, None) => {}")
+        self.show_arm("P$k(None) => f.write_str(\"None\"),")
+        self.show_arm("P$k(Some(x)) => ${open("Some(", ")", "[(\"\", Self::P$c(x))]")}")
+        self.eq_arm("P$k(Some(a), Some(b)) => stack.push(Self::P$c(a, b)),")
+        self.eq_arm("P$k(..) => return false,")
+
+    fn outcome(&mut self, k: usize, ok: usize, err: usize) -> void:
+        ca := self.walk(ok, false)
+        cb := self.walk(err, false)
+        op := self.op
+        self.op_variant("O$k")
+        self.op_variant("R$k")
+        self.dec_arm(
+            "D$k",
+            "if d.tag(2)? == 0 { ops.push($op::O$k); ops.push($op::D$ca); } else { ops.push($op::R$k); ops.push($op::D$cb); }",
+        )
+        self.dec_arm("O$k", "{ ${pop(ca, "x")} vals.push(Self::P$k(Ok(x))); }")
+        self.dec_arm("R$k", "{ ${pop(cb, "x")} vals.push(Self::P$k(Err(x))); }")
+        self.enc_arm(
+            "P$k(x) => match x { Ok(x) => { e.tag(0); stack.push(Self::P$ca(x)); } Err(x) => { e.tag(1); stack.push(Self::P$cb(x)); } }",
+        )
+        self.drop_arm("P$k(Ok(x)) => items.push(Self::P$ca(x)),")
+        self.drop_arm("P$k(Err(x)) => items.push(Self::P$cb(x)),")
+        self.clone_arm("C$k(Ok(x))", "{ ops.push($op::O$k); ops.push($op::C$ca(x)); }")
+        self.clone_arm("C$k(Err(x))", "{ ops.push($op::R$k); ops.push($op::C$cb(x)); }")
+        self.eq_arm("P$k(Ok(a), Ok(b)) => stack.push(Self::P$ca(a, b)),")
+        self.show_arm("P$k(Ok(x)) => ${open("Ok(", ")", "[(\"\", Self::P$ca(x))]")}")
+        self.show_arm("P$k(Err(x)) => ${open("Err(", ")", "[(\"\", Self::P$cb(x))]")}")
+        self.eq_arm("P$k(Err(a), Err(b)) => stack.push(Self::P$cb(a, b)),")
+        self.eq_arm("P$k(..) => return false,")
+
+    # The build op, and the arms of a record, a tuple or an enum variant at
+    # `k` whose parts, the types at `items`, are at `positions`; `names` is
+    # empty for a tuple. A variant's build op is `Bkvn`.
+    fn product(
+        &self,
+        k: usize,
+        before: string,
+        after: string,
+        names: &List[string],
+        positions: &List[usize],
+        items: &List[usize],
+        variant: usize? = .None,
+    ) -> void:
+        count := positions.len()
+        op := match variant:
+            .Some(n) => "B${k}v$n"
+            .None => "B$k"
+        self.op_variant(op)
+        fn field(names: &List[string], n: usize, x: string) -> string:
+            if names.is_empty(): x else: "${names[n]}: $x"
+        fn shaped(
+            before: string,
+            after: string,
+            names: &List[string],
+            count: usize,
+            x: string,
+        ) -> string:
+            "$before ${[for n in 0..count => field(names, n, "$x$n")].join(", ")} $after"
+        shape := shaped(before, after, names, count, "f")
+        pops := StringBuilder::new()
+        stacked := StringBuilder::new()
+        reads := StringBuilder::new()
+        paired := StringBuilder::new()
+        for back in 0..count:
+            n := count - 1 - back
+            c := positions[n]
+            pops.push("${pop(c, "f$n")} ")
+            stacked.push(" stack.push(Self::P$c(f$n));")
+            reads.push(" ops.push(${self.op}::C$c(f$n));")
+            paired.push(" stack.push(Self::P$c(a$n, b$n));")
+        self.dec_arm(op, "{ ${pops.build()}vals.push(Self::P$k($shape)); }")
+        tag := match variant:
+            .Some(n) => " e.tag($n);"
+            .None => ""
+        self.enc_arm("P$k($shape) => {$tag${stacked.build()} }")
+        if variant.is_none():
+            self.dec_arm("D$k", "{ ops.push(${self.op}::$op);${self.push_ops(positions)} }")
+        # Only the parts that reach a reference are dismantled through the
+        # stack; the rest drop in place.
+        let mut bound: List[string] = []
+        moved := StringBuilder::new()
+        for (n, item) in items.iter().enumerate():
+            if self.spine.contains(item):
+                bound.push(field(names, n, "f$n"))
+                moved.push(" items.push(Self::P${positions[n]}(f$n));")
+            else if names.is_empty():
+                bound.push("_")
+        if !names.is_empty():
+            bound.push("..")
+        self.drop_arm("P$k($before ${bound.join(", ")} $after) => {${moved.build()} }")
+        # A clone reads the fields in order, as the decoder does; a compare
+        # pairs them up.
+        self.clone_arm("C$k($shape)", "{ ops.push(${self.op}::$op);${reads.build()} }")
+        a := shaped(before, after, names, count, "a")
+        b := shaped(before, after, names, count, "b")
+        self.eq_arm("P$k($a, $b) => {${paired.build()} }")
+        # `Debug` names a struct by its type and a variant by itself, as a
+        # derived one does.
+        shown := match before.rfind("::"):
+            .Some(at) => before.slice(at + 2, before.len())
+            .None => before
+        let mut children: List[string] = []
+        for (n, c) in positions.iter().enumerate():
+            label := if names.is_empty(): "" else: "${bare(names[n])}: "
+            children.push("(${rust_literal(label)}, Self::P$c(f$n))")
+        close := if names.is_empty(): ")" else: "}"
+        self.show_arm("P$k($shape) => ${open(bare(shown), close, "[${children.join(", ")}]")}")
+
+    fn finish(&self, root: string) -> string:
+        wire := self.wire
+        op := self.op
+        # A clone op borrows the value it reads.
+        let (lt, lu) = if self.plain: ("<'a>", "<'_>") else: ("", "")
+        let drop_ops = "        let _ = (ops, items);\n"
+        if !self.drop_ops.is_empty():
+            drop_ops = "        for op in ops {\n            match op {\n${self.drop_ops.build()}                _ => {}\n            }\n        }\n"
+        # A one-way contract can leave either the recursive encoder or
+        # decoder and its ops unused.
+        codec := """
+#[allow(dead_code)]
+impl $root {
+    fn wire_encode(self, e: &mut $WIRE::Encoder<'_>) -> $NATIVE::HostResult<()> {
+        $wire::encode(self, e)
+    }
+
+    fn wire_decode(d: &mut $WIRE::Decoder<'_>) -> $NATIVE::HostResult<Self> {
+        $wire::decode(d)
+    }
+
+    /// Drops this value one level at a time, in constant native stack,
+    /// where dropping it in place would recurse once per nesting level.
+    pub fn dismantle(self) {
+        $wire::dismantle(vec![$wire::P0(self)]);
+    }
+}
+
+/// A value of `$root`'s recursive group at one position of its codec.
+#[allow(dead_code, clippy::large_enum_variant)]
+enum $wire {
+${self.vals.build()}}
+
+/// A step of `$root`'s decoder, or of a clone of one of its group's values.
+#[allow(dead_code, clippy::large_enum_variant)]
+enum $op$lt {
+${self.ops.build()}}
+
+#[allow(dead_code, unreachable_patterns, clippy::match_single_binding)]
+impl $wire {
+    fn encode(root: $root, e: &mut $WIRE::Encoder<'_>) -> $NATIVE::HostResult<()> {
+        let mut stack = vec![Self::P0(root)];
+        let written = Self::encode_all(&mut stack, e);
+        Self::dismantle(stack);
+        written
+    }
+
+    fn encode_all(stack: &mut Vec<Self>, e: &mut $WIRE::Encoder<'_>) -> $NATIVE::HostResult<()> {
+        while let Some(item) = stack.pop() {
+            match item {
+${self.enc.build()}            }
+        }
+        Ok(())
+    }
+
+    fn decode(d: &mut $WIRE::Decoder<'_>) -> $NATIVE::HostResult<$root> {
+        let mut ops = vec![$op::D0];
+        let mut vals = Vec::new();
+        if let Err(error) = Self::decode_all(d, &mut ops, &mut vals) {
+            Self::dismantle_ops(ops, &mut vals);
+            Self::dismantle(vals);
+            return Err(error);
+        }
+        let Some(Self::P0(root)) = vals.pop() else { unreachable!("ruled out: a finished decode leaves its root") };
+        Ok(root)
+    }
+
+    fn decode_all(d: &mut $WIRE::Decoder<'_>, ops: &mut Vec<$op$lu>, vals: &mut Vec<Self>) -> $NATIVE::HostResult<()> {
+        while let Some(op) = ops.pop() {
+            match op {
+${self.dec.build()}            }
+        }
+        Ok(())
+    }
+
+    /// The partial lists and maps a failed decode leaves in its ops.
+    fn dismantle_ops(ops: Vec<$op$lu>, items: &mut Vec<Self>) {
+$drop_ops    }
+
+    /// Drops values of the group one position at a time, so a deep value
+    /// never drops recursively.
+    fn dismantle(mut items: Vec<Self>) {
+        while let Some(item) = items.pop() {
+            match item {
+${self.drop.build()}                _ => {}
+            }
+        }
+    }
+}
+"""
+        if self.plain: codec + self.copies(root) else: codec
+
+    # The clone, compare and print loops of a group without handles, and
+    # each named type's traits starting them at its position: a derived one
+    # would recurse once per nesting level.
+    fn copies(&self, root: string) -> string:
+        let (wire, op, pair, show) = (self.wire, self.op, self.pair, self.show)
+        out := StringBuilder::new()
+        # A provider can use the wire codec without ever calling Clone or its
+        # private clone loop. The pair enum and comparison loop serve only
+        # providers that compare values, and the show enum and formatting
+        # loop only those that use Debug.
+        out.push(
+            """
+#[allow(dead_code)]
+impl $wire {
+    /// The value `op` reads, built bottom-up through the decoder's own
+    /// build ops: a clone reads no bytes.
+    fn clone_of(op: $op<'_>) -> Self {
+        let mut ops = vec![op];
+        let mut vals = Vec::new();
+        let Ok(()) = Self::decode_all(&mut $WIRE::Decoder::new(&[]), &mut ops, &mut vals) else { unreachable!("ruled out: a clone reads no bytes") };
+        let Some(value) = vals.pop() else { unreachable!("ruled out: a finished clone leaves its root") };
+        value
+    }
+}
+
+/// Two values of `$root`'s recursive group at one position, compared one
+/// position at a time.
+#[allow(dead_code)]
+enum $pair<'a> {
+${self.pairs.build()}}
+
+#[allow(dead_code, unreachable_patterns, clippy::match_single_binding)]
+impl $pair<'_> {
+    fn all(mut stack: Vec<Self>) -> bool {
+        while let Some(pair) = stack.pop() {
+            match pair {
+${self.eq.build()}            }
+        }
+        true
+    }
+}
+
+/// A value of `$root`'s recursive group at one position of its `Debug`,
+/// or a map entry's pair of positions.
+#[allow(dead_code)]
+enum $show<'a> {
+${self.shows.build()}}
+
+#[allow(dead_code, unreachable_patterns, clippy::match_single_binding)]
+impl $show<'_> {
+    fn show(self, depth: usize, stack: &mut Vec<$WIRE::Show<Self>>, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+${self.show_arms.build()}        }
+    }
+}
+""",
+        )
+        for (name, k) in &self.named:
+            out.push(
+                """
+#[allow(irrefutable_let_patterns)]
+impl Clone for $name {
+    fn clone(&self) -> Self {
+        let $wire::P$k(value) = $wire::clone_of($op::C$k(self)) else { unreachable!("ruled out: a clone builds the position it reads") };
+        value
+    }
+}
+
+impl PartialEq for $name {
+    fn eq(&self, other: &Self) -> bool {
+        $pair::all(vec![$pair::P$k(self, other)])
+    }
+}
+
+impl std::fmt::Debug for $name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        $WIRE::Show::run(f, $show::P$k(self), $show::show)
+    }
+}
+""",
+            )
+        out.build()
+
+# A Rust identifier without its `r#`.
+fn bare(name: string) -> string:
+    name.strip_prefix("r#").unwrap_or(name)

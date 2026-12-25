@@ -1,0 +1,672 @@
+## C provider tables (`module.host.package.c-types`,
+## `docs/compiler/native-ffi.md`): the function table a C library returns for
+## one package host trait, method by method in source order, with the C
+## type of each parameter and result; and the C header `hd build` writes
+## from a package's tables (`cli.host.c.header`).
+##
+## `crates/hd_host_abi/src/c.rs` reads and writes the same `hd.c` section
+## for the runtimes, which check a library's table against it.
+##
+## Prior art: cbindgen and `rustc_codegen_ssa`'s header tests write a
+## header as text in declaration order, as this does.
+##
+## Cost: decoding, encoding, hashing and the header are each one pass over
+## the tables' methods and parameters.
+use std.collections.Set
+use std.text.StringBuilder
+use pkg.hash.xxh3.xxh3_128
+use pkg.host_abi.bytes.{Reader, Writer}
+
+## The section encoding's version.
+let SECTION_VERSION: u32 = 1
+
+## `HD_HOST_ABI_VERSION`: the layout of a C table's fixed head (the
+## version, the hash, `create` and `destroy`) and of a token.
+pub let ABI_VERSION: u32 = 1
+
+## A number type of the C value table, by its hd name. Its place here is
+## its code in the `hd.c` section and the hash.
+@derive(Eq, Debug)
+pub enum Num:
+    I8
+    I16
+    I32
+    I64
+    U8
+    U16
+    U32
+    U64
+    Usize
+    F32
+    F64
+
+let NUMS: List[(Num, string, string)] = [
+    (.I8, "i8", "int8_t"),
+    (.I16, "i16", "int16_t"),
+    (.I32, "i32", "int32_t"),
+    (.I64, "i64", "int64_t"),
+    (.U8, "u8", "uint8_t"),
+    (.U16, "u16", "uint16_t"),
+    (.U32, "u32", "uint32_t"),
+    (.U64, "u64", "uint64_t"),
+    (.Usize, "usize", "size_t"),
+    (.F32, "f32", "float"),
+    (.F64, "f64", "double"),
+]
+
+impl Num:
+    pub fn code(self) -> u8:
+        match self:
+            .I8 => 0
+            .I16 => 1
+            .I32 => 2
+            .I64 => 3
+            .U8 => 4
+            .U16 => 5
+            .U32 => 6
+            .U64 => 7
+            .Usize => 8
+            .F32 => 9
+            .F64 => 10
+
+    ## The number's hd name.
+    pub fn name(self) -> string:
+        NUMS[usize(self.code())]._1
+
+    ## The C type of the same width.
+    pub fn c_type(self) -> string:
+        NUMS[usize(self.code())]._2
+
+pub fn num_of(code: u8) -> Result[Num, string]:
+    match NUMS.get(usize(code)):
+        .Some(row) => .Ok(row._0)
+        .None => .Err("unknown C table number type")
+
+## A parameter's row of the C value table.
+@derive(Eq, Debug)
+pub enum Param:
+    Bool
+    Num(num: Num)
+    ## `&T` or `&mut T`: `const T *` or `T *`.
+    Ref(num: Num, mutable: bool)
+    ## `&List[T]` or `&mut List[T]`: `const T *` or `T *`, then a `size_t`
+    ## length.
+    List(num: Num, mutable: bool)
+    ## `string`: `const uint8_t *` to its UTF-8 bytes, then a `size_t`
+    ## length.
+    Str
+
+## A result's row: what a method returns, or what a suspending method's
+## token completes with.
+@derive(Eq, Debug)
+pub enum Ret:
+    Void
+    Bool
+    Num(num: Num)
+    ## `List[u8]`, completed with copied bytes.
+    Bytes
+    ## A returned host handle of the C-bound handle trait of this name, in
+    ## the same library: `void *`, the library's handle object
+    ## (`module.host.package.c-handles`).
+    Handle(name: string)
+
+## A method's result: a row, or `Result[T, i32]` of one.
+@derive(Eq, Debug)
+pub struct Outcome:
+    pub ret: Ret
+    pub fallible: bool
+
+## One method of a C table, at its slot.
+@derive(Eq, Debug)
+pub struct Method:
+    ## The method's source name, which is its slot's field name.
+    pub name: string
+    pub params: List[(string, Param)]
+    pub result: Outcome
+    ## A suspending method's slot takes a token, and an abort slot follows
+    ## it.
+    pub suspends: bool
+
+## The C table of one package host trait.
+@derive(Eq, Debug)
+pub struct Table:
+    ## The trait's import module in the package host contract.
+    pub module: string
+    ## The trait's own name, which names its entry symbol.
+    pub trait_name: string
+    ## Whether it is a returned handle's trait, whose objects come from a
+    ## method's result rather than its table's `create`.
+    pub handle: bool
+    ## Every method of the trait, in source order.
+    pub methods: List[Method]
+
+fn write_param(w: &mut Writer, p: Param) -> void:
+    match p:
+        .Bool => w.byte(0)
+        .Num(num) =>
+            w.byte(1)
+            w.byte(num.code())
+        .Ref(num, mutable) =>
+            w.byte(2)
+            w.byte(num.code())
+            w.flag(mutable)
+        .List(num, mutable) =>
+            w.byte(3)
+            w.byte(num.code())
+            w.flag(mutable)
+        .Str => w.byte(4)
+
+fn write_result(w: &mut Writer, r: &Outcome) -> void:
+    if r.fallible:
+        w.byte(4)
+    match r.ret:
+        .Void => w.byte(0)
+        .Bool => w.byte(1)
+        .Num(num) =>
+            w.byte(2)
+            w.byte(num.code())
+        .Bytes => w.byte(3)
+        .Handle(name) =>
+            w.byte(5)
+            w.text(name)
+
+fn read_param(r: &mut Reader) -> Result[Param, string]:
+    match r.byte()?:
+        0 => .Ok(.Bool)
+        1 => .Ok(.Num(num_of(r.byte()?)?))
+        2 => .Ok(.Ref(num_of(r.byte()?)?, r.flag()?))
+        3 => .Ok(.List(num_of(r.byte()?)?, r.flag()?))
+        4 => .Ok(.Str)
+        _ => .Err("unknown C table parameter")
+
+fn read_result(r: &mut Reader) -> Result[Outcome, string]:
+    first := r.byte()?
+    fallible := first == 4
+    match (if fallible: r.byte()? else: first):
+        0 => .Ok(Outcome { ret: .Void, fallible })
+        1 => .Ok(Outcome { ret: .Bool, fallible })
+        2 => .Ok(Outcome { ret: .Num(num_of(r.byte()?)?), fallible })
+        3 => .Ok(Outcome { ret: .Bytes, fallible })
+        # A completion's `Result` holds a number or bytes, never a handle
+        # or another.
+        5 if !fallible => .Ok(Outcome { ret: .Handle(r.text()?), fallible })
+        _ => .Err("unknown C table result")
+
+## The section's bytes for `tables`, which the caller sorts by module.
+pub fn encode(tables: &List[Table]) -> List[u8]:
+    let mut w = Writer {}
+    for shift in [0u32, 8, 16, 24]:
+        w.byte(u8(SECTION_VERSION >> shift & 0xff))
+    w.len(tables.len())
+    for t in tables:
+        w.text(t.module)
+        w.text(t.trait_name)
+        w.flag(t.handle)
+        w.len(t.methods.len())
+        for m in &t.methods:
+            w.text(m.name)
+            w.flag(m.suspends)
+            w.len(m.params.len())
+            for (name, p) in &m.params:
+                w.text(name)
+                write_param(&mut w, p)
+            write_result(&mut w, &m.result)
+    w.bytes
+
+## The tables of a section, refusing an unknown version, truncation,
+## trailing bytes and noncanonical bytes.
+pub fn decode(bytes: List[u8]) -> Result[List[Table], string]:
+    let mut r = Reader { bytes }
+    if r.slice(4)? != [u8(SECTION_VERSION), 0, 0, 0]:
+        return .Err("unsupported C table section version")
+    let mut tables: List[Table] = []
+    for _ in 0..r.len()?:
+        module := r.text()?
+        trait_name := r.text()?
+        handle := r.flag()?
+        let mut methods: List[Method] = []
+        for _ in 0..r.len()?:
+            name := r.text()?
+            suspends := r.flag()?
+            let mut params: List[(string, Param)] = []
+            for _ in 0..r.len()?:
+                params.push((r.text()?, read_param(&mut r)?))
+            result := read_result(&mut r)?
+            methods.push(Method { name, params, result, suspends })
+        tables.push(Table { module, trait_name, handle, methods })
+    if !r.at_end():
+        return .Err("trailing C table section bytes")
+    if encode(&tables) != r.bytes:
+        return .Err("noncanonical C table section")
+    .Ok(tables)
+
+## The trait's `contract_hash`: xxh3-128 of the ABI version and each
+## method's name, suspension and C types in order. Parameter names do not
+## enter it, so renaming one keeps a built library valid.
+pub fn contract_hash(t: &Table) -> List[u8]:
+    let mut w = Writer {}
+    hash_text(&mut w, "hd-c-table")
+    hash_len(&mut w, usize(ABI_VERSION))
+    w.flag(t.handle)
+    hash_len(&mut w, t.methods.len())
+    for m in &t.methods:
+        hash_text(&mut w, m.name)
+        w.flag(m.suspends)
+        hash_len(&mut w, m.params.len())
+        for (_, p) in &m.params:
+            write_param(&mut w, p)
+        write_result(&mut w, &m.result)
+    hash := xxh3_128(&w.bytes)
+    let mut out: List[u8] = List::with_capacity(16)
+    for half in [hash.lo, hash.hi]:
+        for byte in 0u64..8:
+            out.push(u8(half >> byte * 8 & 0xff))
+    out
+
+# `hd_base::StableHasher`'s length: its low 32 bits, little-endian.
+fn hash_len(w: &mut Writer, count: usize) -> void:
+    for shift in [0u32, 8, 16, 24]:
+        w.byte(u8(u32(count) >> shift & 0xff))
+
+fn hash_text(w: &mut Writer, text: string) -> void:
+    hash_len(w, text.len())
+    w.bytes.extend(text.to_utf8())
+
+# C11's keywords and the names a table's head or a slot's parameters take,
+# which a source name may not reuse as written.
+let RESERVED: List[string] = [
+    "_Alignas",
+    "_Alignof",
+    "_Atomic",
+    "_Bool",
+    "_Complex",
+    "_Generic",
+    "_Imaginary",
+    "_Noreturn",
+    "_Static_assert",
+    "_Thread_local",
+    "abi_version",
+    "auto",
+    "bool",
+    "break",
+    "case",
+    "char",
+    "completed",
+    "const",
+    "contract_hash",
+    "continue",
+    "create",
+    "default",
+    "destroy",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extern",
+    "false",
+    "float",
+    "for",
+    "goto",
+    "if",
+    "inline",
+    "int",
+    "long",
+    "register",
+    "restrict",
+    "return",
+    "self",
+    "short",
+    "signed",
+    "sizeof",
+    "static",
+    "struct",
+    "switch",
+    "token",
+    "true",
+    "typedef",
+    "union",
+    "unsigned",
+    "void",
+    "volatile",
+    "while",
+]
+
+# `name` as a C identifier: ASCII as written, any other character as a
+# universal character name (C11 6.4.3), and a reserved name with `_` after
+# it. An hd name is a valid identifier, so the result is one.
+fn c_name(name: string) -> string:
+    out := StringBuilder::new()
+    for c in name.chars():
+        code := c.to_u32()
+        if c.is_ascii():
+            out.push_char(c)
+        else if code <= 0xffff:
+            out.push("\\u${code:04x}")
+        else:
+            out.push("\\U${code:08x}")
+    written := out.build()
+    if RESERVED.contains(&written): "${written}_" else: written
+
+# A name not yet in `taken`, recorded there: `name`, else `name` with one
+# more `_` until it is free.
+fn fresh(taken: &mut Set[string], name: string) -> string:
+    let free = name
+    while !taken.insert(free):
+        free += "_"
+    free
+
+fn named(names: List[string]) -> Set[string]:
+    names.into_iter().collect()
+
+# The C type a method's slot returns.
+fn slot_result(m: &Method) -> string:
+    # A suspending method's slot returns at once; its result comes through
+    # the token.
+    if m.suspends || m.result.fallible:
+        return "void"
+    match m.result.ret:
+        .Bool => "bool"
+        .Num(num) => num.c_type()
+        .Handle(_) => "void *"
+        .Void => "void"
+        .Bytes => "void"
+
+fn pointer(num: Num, mutable: bool, name: string) -> string:
+    "${(if mutable: "" else: "const ")}${num.c_type()} *$name"
+
+# The parameters of a method's slot, as C declares them.
+fn slot_params(m: &Method) -> string:
+    let mut params = ["void *self"]
+    let mut taken = named(["self", "token"])
+    if m.suspends:
+        params.push("hd_token token")
+    for (written, p) in &m.params:
+        name := fresh(&mut taken, c_name(written))
+        match p:
+            .Bool => params.push("bool $name")
+            .Num(num) => params.push("${num.c_type()} $name")
+            .Ref(num, mutable) => params.push(pointer(num, mutable, name))
+            .List(num, mutable) =>
+                len := fresh(&mut taken, "${name}_len")
+                params.push(pointer(num, mutable, name))
+                params.push("size_t $len")
+            .Str =>
+                len := fresh(&mut taken, "${name}_len")
+                params.push(pointer(.U8, false, name))
+                params.push("size_t $len")
+    params.join(", ")
+
+# A handle's or a root's life, in the words of its table's comments.
+fn table(out: *mut StringBuilder, path: string, library: string, t: &Table) -> void:
+    name := c_name(t.trait_name)
+    entry := "${library}_$name"
+    let (made, ends) = if t.handle:
+        ("NULL: a method's result makes each handle", "at the handle's last release")
+    else:
+        ("at instance start", "at instance close, trap or not")
+    out.push(
+        """
+/* $path: its function table, in source order. */
+typedef struct hd_$name {
+    uint32_t abi_version; /* HD_HOST_ABI_VERSION */
+    uint8_t contract_hash[16]; /* HD_CONTRACT_HASH_$entry */
+    void *(*create)(void); /* $made */
+    void (*destroy)(void *self); /* $ends */
+""",
+    )
+    let mut fields = named(["abi_version", "contract_hash", "create", "destroy"])
+    for m in &t.methods:
+        slot := fresh(&mut fields, c_name(m.name))
+        ret := slot_result(m)
+        # A pointer result binds to the slot's name, as `void *(*open)(...)`.
+        gap := if ret.ends_with("*"): "" else: " "
+        note := if m.suspends: " /* returns at once; complete the token */" else: ""
+        out.push("    $ret$gap(*$slot)(${slot_params(m)});$note\n")
+        if m.suspends:
+            abort := fresh(&mut fields, "${slot}_abort")
+            out.push(
+                "    void (*$abort)(void *self, hd_token token, bool completed); /* completed: a completed result was discarded */\n",
+            )
+    hash := [for byte in contract_hash(t) => "0x${byte:02x}"].join(", ")
+    out.push(
+        """} hd_$name;
+
+/* The library's one entry symbol for $path. */
+const hd_$name *$entry(void);
+
+/* $path's contract_hash, for its table's initializer. */
+#define HD_CONTRACT_HASH_$entry { $hash }
+""",
+    )
+
+## The C header of a package's C-bound traits, `native/include/<package>.h`
+## (`cli.host.c.header`): for each trait, with the library that provides
+## it, its function table in source order and its one entry symbol
+## `LIBRARY_TRAIT`, after the token and completion functions every table
+## shares. The same tables give the same bytes. `tables` holds each trait's
+## path, library and table, in the order the header lists them.
+pub fn header(package: string, tables: &List[(string, string, Table)]) -> string:
+    out := StringBuilder::new()
+    guard := "HD_${[for c in package.chars() => guarded(c)].join("")}_H"
+    out.push(
+        """/* Generated by `hd build` from package `${package.replace("*/", "* /")}`; do not edit.
+ * A program checks each table's abi_version and contract_hash when it
+ * starts, and refuses a table built for another version of its trait. */
+#ifndef $guard
+#define $guard
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+""",
+    )
+    out.push(shared())
+    for (path, library, t) in tables:
+        table(out, path, library, t)
+    out.push(
+        """
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* $guard */
+""",
+    )
+    out.build()
+
+fn guarded(c: char) -> string:
+    if c.is_ascii_alphanumeric(): "${c.to_ascii_uppercase()}" else: "_"
+
+# What every header declares once: the token and its completions.
+fn shared() -> string:
+    """#ifndef HD_HOST_ABI_VERSION
+#define HD_HOST_ABI_VERSION ${ABI_VERSION}u
+
+/* A suspending call's token. Complete it at most once, from any thread,
+ * and use it only until that completion returns or until its abort slot
+ * returns. A completion returns true when the host accepted the value,
+ * and false when the call was already aborting or completed: the library
+ * then keeps the value. */
+typedef struct hd_call *hd_token;
+
+typedef struct hd_completions {
+    bool (*complete_i32)(hd_token token, int32_t value);
+    bool (*complete_i64)(hd_token token, int64_t value);
+    bool (*complete_f64)(hd_token token, double value);
+    bool (*complete_bytes)(hd_token token, const uint8_t *bytes, size_t len);
+    bool (*complete_error)(hd_token token, int32_t error);
+} hd_completions;
+
+/* The host's call: its completions first, then the host's own state. */
+struct hd_call {
+    const hd_completions *completions;
+};
+
+/* An integer of 32 bits or fewer. */
+static inline bool hd_complete_i32(hd_token token, int32_t value) {
+    return token->completions->complete_i32(token, value);
+}
+
+/* A 64-bit integer. */
+static inline bool hd_complete_i64(hd_token token, int64_t value) {
+    return token->completions->complete_i64(token, value);
+}
+
+/* A float. */
+static inline bool hd_complete_f64(hd_token token, double value) {
+    return token->completions->complete_f64(token, value);
+}
+
+/* A `List[u8]`: the host copies the bytes before it returns. */
+static inline bool hd_complete_bytes(hd_token token, const uint8_t *bytes, size_t len) {
+    return token->completions->complete_bytes(token, bytes, len);
+}
+
+/* A `Result`'s `i32` error. */
+static inline bool hd_complete_error(hd_token token, int32_t error) {
+    return token->completions->complete_error(token, error);
+}
+#endif /* HD_HOST_ABI_VERSION */
+"""
+
+tests:
+    use std.testing.snapshot
+
+    fn slot(
+        name: string,
+        params: List[(string, Param)],
+        ret: Ret,
+        suspends: bool = false,
+    ) -> Method:
+        Method { name, params, result: Outcome { ret, fallible: false }, suspends }
+
+    fn disk() -> Table:
+        let mut read = slot("read", [("ms", .Num(.F64)), ("on", .Bool)], .Bytes, true)
+        read.result.fallible = true
+        Table {
+            module: "hd:pkg:00",
+            trait_name: "Disk",
+            handle: false,
+            methods: [
+                slot(
+                    "write",
+                    [("path", .Str), ("data", .List(.U8, false)), ("at", .Ref(.U64, true))],
+                    .Num(.I32),
+                ),
+                read,
+                slot("close", [], .Void),
+            ],
+        }
+
+    # Names that are C keywords, clash with the table's own fields or a
+    # slot's parameters, or are not ASCII.
+    fn awkward() -> Table:
+        Table {
+            module: "hd:pkg:01",
+            trait_name: "Dätä",
+            handle: true,
+            methods: [
+                slot(
+                    "default",
+                    [
+                        ("int", .List(.I16, true)),
+                        ("int_len", .Num(.Usize)),
+                        ("self", .Bool),
+                        ("ünï𝒳", .Num(.I8)),
+                    ],
+                    .Handle("Dätä"),
+                ),
+                slot("create", [("token", .Num(.U16))], .Num(.F32), true),
+                slot("create_abort", [], .Void),
+            ],
+        }
+
+    it("round trips a section and refuses hostile bytes"):
+        bytes := encode(&[disk(), awkward()])
+        assert_equal(decode(bytes.clone()), .Ok([disk(), awkward()]))
+        for len in 0..bytes.len():
+            assert(decode(bytes.slice(0, len)).is_err(), reason="$len bytes")
+        let mut longer = bytes.clone()
+        longer.push(0)
+        assert_equal(decode(longer), .Err("trailing C table section bytes"))
+
+    it("gives each number type its place as its code"):
+        for (place, row) in NUMS.iter().enumerate():
+            assert_equal(usize(row._0.code()), place)
+            assert_equal(num_of(u8(place)), .Ok(row._0))
+        assert(num_of(11).is_err())
+
+    it("hashes signatures, not the names of parameters"):
+        base := contract_hash(&disk())
+        let mut renamed = disk()
+        renamed.methods[0].params[0]._0 = "file"
+        assert(contract_hash(&renamed) == base)
+        let mut retyped = disk()
+        retyped.methods[1].params[0]._1 = .Num(.F32)
+        assert(contract_hash(&retyped) != base)
+        let mut suspended = disk()
+        suspended.methods[2].suspends = true
+        assert(contract_hash(&suspended) != base)
+        let mut handle = disk()
+        handle.handle = true
+        assert(contract_hash(&handle) != base)
+
+    it("writes a header: C names, slots and parameters that never clash"):
+        text := header(
+            "disk-sdk",
+            &[("main.Disk", "hd_disk", disk()), ("main.Dätä", "hd_disk", awkward())],
+        )
+        assert(text.starts_with("/* Generated by `hd build` from package `disk-sdk`"))
+        assert(text.contains("#ifndef HD_DISK_SDK_H\n#define HD_DISK_SDK_H\n"))
+        let .Some(at) = text.find("/* main.Disk:") else:
+            panic("no table")
+        snapshot(
+            text.slice(at, text.len()),
+            """/* main.Disk: its function table, in source order. */
+typedef struct hd_Disk {
+    uint32_t abi_version; /* HD_HOST_ABI_VERSION */
+    uint8_t contract_hash[16]; /* HD_CONTRACT_HASH_hd_disk_Disk */
+    void *(*create)(void); /* at instance start */
+    void (*destroy)(void *self); /* at instance close, trap or not */
+    int32_t (*write)(void *self, const uint8_t *path, size_t path_len, const uint8_t *data, size_t data_len, uint64_t *at);
+    void (*read)(void *self, hd_token token, double ms, bool on); /* returns at once; complete the token */
+    void (*read_abort)(void *self, hd_token token, bool completed); /* completed: a completed result was discarded */
+    void (*close)(void *self);
+} hd_Disk;
+
+/* The library's one entry symbol for main.Disk. */
+const hd_Disk *hd_disk_Disk(void);
+
+/* main.Disk's contract_hash, for its table's initializer. */
+#define HD_CONTRACT_HASH_hd_disk_Disk { 0x21, 0x5f, 0x2c, 0x91, 0xda, 0x9e, 0x45, 0x8b, 0xf2, 0x33, 0xe3, 0xfb, 0x7c, 0x6e, 0x7f, 0x01 }
+
+/* main.Dätä: its function table, in source order. */
+typedef struct hd_D\\u00e4t\\u00e4 {
+    uint32_t abi_version; /* HD_HOST_ABI_VERSION */
+    uint8_t contract_hash[16]; /* HD_CONTRACT_HASH_hd_disk_D\\u00e4t\\u00e4 */
+    void *(*create)(void); /* NULL: a method's result makes each handle */
+    void (*destroy)(void *self); /* at the handle's last release */
+    void *(*default_)(void *self, int16_t *int_, size_t int__len, size_t int_len, bool self_, int8_t \\u00fcn\\u00ef\\U0001d4b3);
+    void (*create_)(void *self, hd_token token, uint16_t token_); /* returns at once; complete the token */
+    void (*create__abort)(void *self, hd_token token, bool completed); /* completed: a completed result was discarded */
+    void (*create_abort)(void *self);
+} hd_D\\u00e4t\\u00e4;
+
+/* The library's one entry symbol for main.Dätä. */
+const hd_D\\u00e4t\\u00e4 *hd_disk_D\\u00e4t\\u00e4(void);
+
+/* main.Dätä's contract_hash, for its table's initializer. */
+#define HD_CONTRACT_HASH_hd_disk_D\\u00e4t\\u00e4 { 0xd6, 0x43, 0xe1, 0x85, 0xca, 0x14, 0x8d, 0xce, 0xe8, 0xc9, 0x1c, 0x8b, 0x49, 0x2a, 0xda, 0x1f }
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* HD_DISK_SDK_H */
+""",
+        )

@@ -59,6 +59,17 @@ module = "bin.lex_stage"
 name = "diag-stage"
 module = "bin.diag_stage"
 
+# The host bindings' stage, which `hd build` and `hd run` ask for a package's
+# JavaScript glue, Rust companion and C header.
+[[executable]]
+name = "host_abi-stage"
+module = "bin.host_abi_stage"
+
+# Writes the files of the ABI model, for `crates/hd_host_abi/tests/abi_model.rs`.
+[[executable]]
+name = "abi_model-stage"
+module = "bin.abi_model_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"

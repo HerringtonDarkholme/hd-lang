@@ -1,0 +1,24 @@
+# The host bindings' stage (#3384), which `hd build` and `hd run` ask for the
+# text beside a program whose package has host traits: its JavaScript glue,
+# its Rust companion and its C header (`crates/hd_run_wasmtime/DESIGN.md`
+# §17).
+#
+# One instance answers every job of a command. It asks for its next job
+# (`pkg.host_abi.jobs`), and gives its text in column 1, or in column 2 why
+# there is none. An empty job ends it.
+#
+# Cost: the job in and the text out, once each, and the generator's work,
+# which is linear in the contract. Nothing stays between jobs.
+use pkg.host.Compiler
+use pkg.host_abi.jobs.answer
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    while true:
+        let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        compiler.answer(&mut job)
+        match answer(job):
+            .Ok(text) => compiler.bytes(1, &text.to_utf8())
+            .Err(why) => compiler.bytes(2, &why.to_utf8())

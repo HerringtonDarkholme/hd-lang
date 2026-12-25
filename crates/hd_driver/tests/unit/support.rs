@@ -36,7 +36,11 @@ pub fn run_package_host_javascript(out: &Output, body: &str) {
     use std::io::Write as _;
     use std::process::Stdio;
     let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts");
-    let glue = &out.host_artifacts.as_ref().unwrap().javascript;
+    let artifacts = out.host_artifacts.as_ref().unwrap();
+    let tables = hd_host_abi::c::encode(&artifacts.c_tables);
+    let glue = hd_stages::testing::host_abi()
+        .javascript(&artifacts.contract.encode(), &tables)
+        .unwrap();
     let script = format!(
         "\
 import assert from 'node:assert/strict';

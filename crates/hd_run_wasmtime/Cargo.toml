@@ -96,9 +96,6 @@ harness = false
 
 [dev-dependencies]
 hd_run_wasmtime = { path = ".", features = ["testing"] }
-# The Rust companion generator, whose output `tests/all/native_companion.rs`
-# snapshots and compiles against this crate's `native` surface.
-hd_host_abi = { path = "../hd_host_abi", features = ["native-rust", "wire"] }
 # Reads a stream's keep-alive idle time back in tests (`tcp_keepalive_time`).
 socket2 = { version = "0.6", features = ["all"] }
 # Errno constants in tests.

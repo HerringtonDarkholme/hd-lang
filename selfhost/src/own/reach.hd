@@ -103,6 +103,10 @@ pub struct Reach:
     pub undecided: bool = false
     ## Frame cells only: the local a closure's coercion reads, or `NONE`.
     pub coerce_src: List[u32] = []
+    ## The verifier's query, of loans alone: a number lives on nothing,
+    ## whatever it was counted from or read out of. A pass must take it for
+    ## a possible address of that storage.
+    pub loans_only: bool = false
 
 pub fn new_reach() -> Reach:
     Reach { at: no_addresses(), work: box(new_worklist()) }
@@ -442,6 +446,8 @@ impl Reach:
         scratch: &mut List[Operand],
         ops: &mut List[Use],
     ) -> Origins:
+        if self.loans_only && raw_address(cx, b.ty[i]) && !holds(cx, b.ty[i]):
+            return NOWHERE
         tag := b.tags[i]
         if tag == READ || tag == REF:
             mode := b.b[i]
@@ -813,3 +819,36 @@ pub fn origin_uses(
         let (used, raw) = t.used_at(b, cx, i, &mut scratch, &mut ops)
         for k in used.bits():
             out.push(Reached { inst: word(i), bit: k, drop_only: raw.contains(k) })
+
+tests:
+    use pkg.own.draft.{TEXT, draft, table}
+    use pkg.tir.body.{BARE_LOCAL, Place, READ_COPY, REF_LOCAL}
+    use pkg.types.pool.USIZE
+
+    # `n := look(&s); at := place(n)`, where `n` has type `made`, then a read
+    # through the address `at`: whether each use of `s` there is a drop's
+    # alone. Type 1000010 is an address, and 1000011 a local reference.
+    fn use_through(made: u32, loans_only: bool) -> List[bool]:
+        let mut cx = table()
+        cx.addresses = [1_000_010]
+        cx.local_refs = [1_000_011]
+        cx.counted.push(1_000_011)
+        let mut d = draft()
+        s := d.local(TEXT)
+        lent := d.b.emit(REF, BARE_LOCAL | s, REF_LOCAL, 1_000_011, 1)
+        n := d.call(50, [lent], made)
+        at := d.call(51, [n], 1_000_010)
+        through := d.b.place(&Place { root: .Ptr(at), proj: [] })
+        read := d.b.emit(READ, through, READ_COPY, 0, 1)
+        let mut found: List[Reached] = []
+        let mut t = new_reach()
+        t.loans_only = loans_only
+        origin_uses(&d.body(), box(cx), &mut t, [(s, BARE_LOCAL | s)], &[], &mut found)
+        [for r in &found if r.inst == read => r.drop_only]
+
+    it("an address made from a count holds no loan of what was counted"):
+        assert_equal(use_through(u32(USIZE), true), [])
+        # A pass keeps the count for a possible address, and a pointer made
+        # from the string is a loan of it for both.
+        assert_equal(use_through(u32(USIZE), false), [false])
+        assert_equal(use_through(1_000_010, true), [false])

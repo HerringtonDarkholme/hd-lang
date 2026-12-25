@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use hd_driver::selfhost::{Front, Ported};
+use hd_stages::host_abi::HostAbi;
 use hd_stages::{Program, StageRunner};
 use hd_syntax::columns::Syntax;
 
@@ -209,6 +210,11 @@ static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Le
 /// Starts the documentation's stage.
 pub(crate) fn start_doc() -> Result<Box<dyn Front>, String> {
     start_tool(Program::Doc, hd_stages::DOC)
+}
+
+/// Starts the host bindings' generators (`selfhost/src/host_abi`).
+pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
+    start_tool(Program::HostAbi, hd_stages::HOST_ABI).map(HostAbi::new)
 }
 
 /// Where the `selfhost` package is.

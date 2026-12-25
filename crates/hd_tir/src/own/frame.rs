@@ -229,9 +229,25 @@ pub(crate) struct Tables {
     /// Frame cells only, per instruction: the local a rule 8 coercion
     /// reads, or `NONE`.
     coerce_src: Vec<u32>,
+    /// The verifier's query ([`Tables::loans`]).
+    loans_only: bool,
 }
 
 impl Tables {
+    /// Tables for a query of loans alone: a number lives on nothing,
+    /// whatever it was counted from or read out of. A pass must take
+    /// `n` in `n := count(&r)` for a possible address of `r`'s storage, so
+    /// that `r` drops after its last use. The verifier asks what a move of
+    /// a part of `r` empties, and the memory an address names moves with
+    /// the value (rule 7), so an element `xs[n]`, or an iterator that
+    /// holds `n` beside a reference, is no use of `r`.
+    pub(crate) fn loans() -> Self {
+        Self {
+            loans_only: true,
+            ..Self::default()
+        }
+    }
+
     /// Read an origin fact and subscribe the current transfer to it.
     fn fact(&self, kind: Column, index: usize) -> Origins {
         let column = match kind {
@@ -2119,6 +2135,7 @@ fn step(b: &Body, cx: &dyn OwnCx, t: &mut Tables, ops: &mut Vec<super::Operand>,
     };
     let p = b.view(a);
     let d = match b.tags[i] {
+        _ if t.loans_only && raw_address(cx, b.ty[i]) && !holds(cx, b.ty[i]) => Origins::default(),
         // A read that copies or moves its value: the value carries its
         // own counts and lives on nothing it was read from, as a string or
         // a `*T` read out of a list's element (a counted reference is never
