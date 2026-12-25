@@ -33,7 +33,8 @@ pub struct Carried:
     # Whether a value of each carried type copies.
     known: Map[u32, bool] = {}
     refused: Map[u32, Refused] = {}
-    # The type parameters that local functions declare.
+    # The type parameters that the local functions of the body declare: another
+    # body of the item, such as a default's, numbers its own alike.
     params: Map[u32, bool] = {}
     # The same for the types whose answer rests on the body, and that body.
     here: Map[u32, bool] = {}
@@ -72,18 +73,27 @@ fn reach(from: List[u32], holders: &mut Map[u32, List[u32]]) -> Set[u32]:
             work.extend(holders.remove(&at).unwrap_or([]))
     met
 
-# Whether what `t` holds rests on the body: its method's `where` bounds give
-# `S::Out` a type, or make `T` copy (`trait.where.body`).
-fn rests(b: &Bounds, t: u32) -> bool:
-    is_local(t) || (b.wheres && b.u.names.pool.has_param(t))
-
 impl Carried:
     pub fn new() -> Carried:
         Carried {}
 
+    # Whether what `t` holds rests on the body: its method's `where` bounds
+    # give `S::Out` a type, or make `T` copy (`trait.where.body`), or its local
+    # function declares `T`.
+    fn rests(&self, b: &Bounds, t: u32) -> bool:
+        is_local(t) || ((b.wheres || !self.params.is_empty()) && b.u.names.pool.has_param(t))
+
+    # Forgets what rests on another body than that of `b`.
+    fn enter(&mut self, b: &Bounds) -> void:
+        if self.body != b.body:
+            self.body = b.body
+            self.params = {}
+            self.here = {}
+            self.refused_here = {}
+
     # The answer kept for `t`, if any.
     fn kept(&self, b: &Bounds, t: u32) -> Result[bool, Refused]?:
-        let (known, refused) = if rests(b, t):
+        let (known, refused) = if self.rests(b, t):
             (&self.here, &self.refused_here)
         else:
             (&self.known, &self.refused)
@@ -95,24 +105,22 @@ impl Carried:
             .None => .None
 
     fn refuse(&mut self, b: &Bounds, t: u32, why: Refused) -> void:
-        if rests(b, t):
+        if self.rests(b, t):
             self.refused_here[t] = why
         else:
             self.refused[t] = why
 
     ## The type parameter `t` of a local function, which its item does not
     ## list.
-    pub fn declare(&mut self, t: u32, copies: bool) -> void:
+    pub fn declare(&mut self, b: &Bounds, t: u32, copies: bool) -> void:
+        self.enter(b)
         self.params[t] = copies
 
     ## Whether a value of the solved type `t` copies, if it is carried. A
     ## walk answers for every type it meets: one that holds a type which does
     ## not copy does not copy either.
     pub fn check(&mut self, b: &mut Bounds, t: u32) -> Result[bool, Refused]:
-        if self.body != b.body:
-            self.body = b.body
-            self.here = {}
-            self.refused_here = {}
+        self.enter(b)
         match self.kept(b, t):
             .Some(answer) => return answer
             .None => pass
@@ -156,7 +164,7 @@ impl Carried:
                 work.push(*p)
         moves := reach(moving, &mut holders)
         for s in &seen:
-            if rests(b, *s):
+            if self.rests(b, *s):
                 self.here[*s] = !moves.contains(s)
             else:
                 self.known[*s] = !moves.contains(s)

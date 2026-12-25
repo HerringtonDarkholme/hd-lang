@@ -338,10 +338,6 @@ fn type_params(
     list: usize?,
     hidden: &List[usize],
 ) -> Result[(List[Generic], usize), Declined]:
-    # The parameters of a default's body, or of a binding's, are numbered as
-    # another body's are.
-    if ck.b.body.kind != KIND_FN && ck.b.body.kind != KIND_TEST_CASE:
-        return .Err("generic local function outside a function")
     owner := ck.b.body.item
     first := own_count(ck) + ck.added.len()
     let made: *mut List[Generic] = box([])
@@ -386,7 +382,7 @@ fn type_params(
             match ck.names.pool.trait_value(*b):
                 .Some((def, _)) => copies = copies || ck.m.u.trait_implies(def, copy)
                 .None => pass
-        ck.m.carried.declare(t, copies)
+        ck.m.carried.declare(&*ck.m.bounds, t, copies)
     ck.added.extend(gs.clone())
     ck.ranges.push((first, first + gs.len()))
     .Ok((gs, first))
@@ -972,3 +968,28 @@ tests:
             ("local(fn(x): x + 1)", "5 closure-parameter-needs-annotation"),
         ]:
             assert_equal(told([], "$head$value\n"), says, reason=value)
+
+    it("takes a generic local function wherever a body has statements"):
+        # Each body numbers the parameters of its own functions.
+        source := """use std.core.Copy
+
+struct S:
+    x: i32
+
+fn f(g: fn() -> i32 = fn():
+    fn inner[T < Copy](x: T) -> T:
+        _ := x
+        x
+    inner(3)
+) -> void:
+    fn inner[T](x: T) -> T:
+        _ := x
+        x
+    _ := inner(S { x: 1 })
+
+let K: i32 = (fn() -> i32:
+    fn inner[T](x: T) -> T: x
+    inner(3)
+)()
+"""
+        assert_equal(told([("std.core", "pub trait Copy\n")], source), "")
