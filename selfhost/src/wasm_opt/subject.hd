@@ -9,7 +9,7 @@ use std.encoding.hex.hex_encode
 use pkg.emit.emitter.emit_link
 use pkg.emit.request.read_link
 use pkg.emit.sym.{DataAddr, Global, Helper, Import, Sym}
-use pkg.emit.unit.{Func, Ins, LOCAL, Unit}
+use pkg.emit.unit.{Func, Ins, LOCAL, Object, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.types.wire.reader
 use pkg.wasm_opt.case.{fill, classes}
@@ -193,8 +193,14 @@ impl Link:
         data := self.records.next
         self.records.next += u32(unit.statics.len())
         objects := u64(self.vtables.len())
-        for to in &unit.fn_objects:
-            self.vtables.push(VTable { slots: [names[index_of(*to)]] })
+        for object in &unit.objects:
+            self.vtables.push(
+                match object:
+                    .Code(to) => VTable { slots: [names[index_of(to)]] }
+                    # The merge fills it, so no pass here knows its words, and
+                    # a function that only it names is a root.
+                    .Table(_) => VTable {}
+            )
         place := fn(at: DataAddr) -> DataAddr:
             if at.data == ABSOLUTE || at.data & LOCAL == 0:
                 at

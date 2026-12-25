@@ -15,7 +15,7 @@ use super::Em;
 use super::refs::ref_layout;
 use super::value::Src;
 use crate::layout::{Leaf, LeafOps as _, Part, kind, mem as mem_of, one_ref_first};
-use crate::module::{HEAP, Ins, Val, mem};
+use crate::module::{HEAP, Ins, Module, TraitTable, Val, mem};
 use crate::rt::{Helper, RefRead, TypeIdParts};
 
 pub(crate) fn is_dyn(pool: &InternPool, t: Ty) -> bool {
@@ -99,24 +99,22 @@ impl Em<'_, '_, '_> {
     /// gives none, widens.
     pub(super) fn trait_value(&mut self, i: u32, a: u32) -> StageResult<()> {
         let from = self.ty_of(a);
-        let Some(Target::VTable(table)) = self.calls.get(&i).cloned() else {
+        if !matches!(self.calls.get(&i), Some(Target::VTable(_))) {
             return self.widen(i, a);
-        };
+        }
         let vs = self.vals(from)?;
-        let direct = vs == [self.f.ptr()] && one_ref_first(self.pool(), self.env(), from);
+        let direct = is_data(self.input, from)?;
         if direct || vs.is_empty() {
             // A value of no Wasm values needs no box: its slots load
             // nothing. A value that is one counted address is the data
             // itself, never a copy, so
             // an element reference's identity base is its list's buffer.
-            let leaves: Option<&[Leaf]> = if direct {
+            if direct {
                 self.comp(a, 0)?;
-                None
             } else {
                 self.f.addr_const(0);
-                Some(&[])
-            };
-            let vt = self.vtable_of(table, leaves, from)?;
+            }
+            let vt = self.m.trait_table(i, from);
             self.f.push(Ins::VTable(vt));
             // A local reference counts nothing (`ref.count.local`): the
             // trait value made from one borrows its referent too.
@@ -139,124 +137,11 @@ impl Em<'_, '_, '_> {
         };
         self.store_part(at, &m, part, &src)?;
         self.retain_fields(at, &m, counted);
-        let vt = self.vtable_of(table, Some(&m.leaves), from)?;
+        let vt = self.m.trait_table(i, from);
         self.f.get(at);
         self.f.push(Ins::VTable(vt));
         // A new box arrives with its count.
         self.store(i)
-    }
-
-    /// Emit each reached DAG node once per link/payload representation.
-    /// Explicit postorder frames keep native stack depth independent of input.
-    fn vtable_of(
-        &mut self,
-        root: VTableId,
-        leaves: Option<&[Leaf]>,
-        from: Ty,
-    ) -> StageResult<usize> {
-        let boxed = leaves.is_some();
-        let mut stack = vec![(root, 0usize)];
-        while let Some((id, next)) = stack.last_mut() {
-            let key = (*id, from, boxed);
-            hd_mono::work::dyn_emit(1);
-            if self.m.dyn_vtables.contains_key(&key) {
-                stack.pop();
-                continue;
-            }
-            let table = &self.input.collected.vtables[id.0];
-            if let Some(&parent) = table.parents.get(*next) {
-                *next += 1;
-                if !self.m.dyn_vtables.contains_key(&(parent, from, boxed)) {
-                    stack.push((parent, 0));
-                }
-                continue;
-            }
-            let parents = table
-                .parents
-                .iter()
-                .map(|parent| self.m.dyn_vtables[&(*parent, from, boxed)])
-                .collect();
-            let vtable = self.vtable_node(table, leaves, from, parents)?;
-            self.m.dyn_vtables.insert(key, vtable);
-            stack.pop();
-        }
-        Ok(self.m.dyn_vtables[&(root, from, boxed)])
-    }
-
-    fn vtable_node(
-        &mut self,
-        table: &VTable,
-        leaves: Option<&[Leaf]>,
-        from: Ty,
-        parents: Vec<usize>,
-    ) -> StageResult<usize> {
-        // Collection reads through only a payload that is a reference.
-        let read = match self.kind(from) {
-            crate::layout::Kind::Ref { target, .. }
-                if table.recv.contains(&SlotRecv::ReadThrough) =>
-            {
-                Some(RefRead {
-                    value: self.ref_layout(target)?,
-                })
-            }
-            _ => None,
-        };
-        let methods = hd_mono::slot_methods(self.env(), table.trait_);
-        let collected = self.input.collected;
-        let mut slots = Vec::new();
-        for ((m, t), recv) in methods.iter().zip(&table.slots).zip(&table.recv) {
-            hd_mono::work::dyn_emit(1);
-            let env = self.input.env;
-            // A method no call through a trait value names has no slot
-            // (`Collected::slots`), and collection left its target out.
-            let kept = hd_mono::slot_kept(
-                env,
-                collected.all_slots,
-                &collected.dyn_methods,
-                table.trait_,
-                *m,
-            );
-            let t = match (kept, t) {
-                (false, _) => continue,
-                (true, Some(t)) => t,
-                (true, None) => {
-                    return Err(hd_base::NotImplemented::bug(
-                        hd_base::Stage::Emit,
-                        "a kept vtable slot without its target",
-                    ));
-                }
-            };
-            // The vtable's `runtime_type` answers the type the vtable is
-            // built at (trait.inspect.dynamic).
-            if let TargetKind::Builtin {
-                self_ty,
-                op: Some(hd_base::BuiltinOp::RuntimeType),
-            } = t.kind
-            {
-                let recorded = match self.pool().get(self_ty) {
-                    TyData::Ref { inner, .. } => inner,
-                    _ => self_ty,
-                };
-                let parts = self.type_id_parts(recorded);
-                slots.push(Helper::RuntimeType(parts));
-                continue;
-            }
-            let read = read
-                .clone()
-                .filter(|_| matches!(recv, SlotRecv::ReadThrough));
-            let leaves = leaves.map(<[Leaf]>::to_vec);
-            let at = (*recv, from);
-            slots.push(slot_call(
-                self.input,
-                self.m,
-                (*m, t),
-                at,
-                leaves,
-                read,
-                None,
-            )?);
-        }
-        crate::drive::vtable(self.input, self.m, table.trait_, slots, parents)
     }
 
     /// `RefAsProvider` (`crates/hd_wasm/DESIGN.md` §15.2, "Providers of
@@ -290,14 +175,8 @@ impl Em<'_, '_, '_> {
         self.store(i)
     }
 
-    /// The canonical descriptor for `t`, addressed by the one-word `TypeId`
-    /// (std's `struct TypeId: info: Ptr[TypeInfo]`).
     fn type_id_parts(&self, t: Ty) -> TypeIdParts {
-        let (pool, env) = (self.pool(), self.env());
-        TypeIdParts {
-            name: hd_mono::type_name(pool, env, t),
-            shown: hd_mono::printed_type_name(pool, env, t),
-        }
+        type_id_parts(self.input, t)
     }
 
     /// The builtin `runtime_type` of a `self_ty` value `recv`: a concrete
@@ -499,6 +378,153 @@ impl Em<'_, '_, '_> {
             )
         })
     }
+}
+
+/// The canonical descriptor for `t`, addressed by the one-word `TypeId`
+/// (std's `struct TypeId: info: Ptr[TypeInfo]`).
+fn type_id_parts(input: &crate::Input<'_>, t: Ty) -> TypeIdParts {
+    TypeIdParts {
+        name: hd_mono::type_name(input.pool, input.env, t),
+        shown: hd_mono::printed_type_name(input.pool, input.env, t),
+    }
+}
+
+/// Whether a value of type `from` is the data word of a trait value made of
+/// it, as one counted address is; any other is boxed.
+fn is_data(input: &crate::Input<'_>, from: Ty) -> StageResult<bool> {
+    let vs = crate::layout::vals(input.pool, input.env, from)?;
+    Ok(vs == [Val::pointer(input.pool.target())] && one_ref_first(input.pool, input.env, from))
+}
+
+/// The error of a vtable that a unit asks for and its instance does not
+/// make.
+pub(crate) fn no_table() -> hd_base::NotImplemented {
+    hd_base::NotImplemented::bug(
+        hd_base::Stage::Emit,
+        "a unit asks for a vtable its instance does not make",
+    )
+}
+
+/// The module's number of vtable `ask`, which a unit of instance `id` names
+/// ([`crate::module::Module::merge`]): the table collection recorded at the
+/// coercion, for its payload's representation.
+pub(crate) fn trait_table(
+    input: &crate::Input<'_>,
+    m: &mut Module,
+    id: hd_base::InstId,
+    ask: TraitTable,
+) -> StageResult<usize> {
+    let Some(&Target::VTable(root)) = input.collected.calls[id.idx()].get(&ask.at) else {
+        return Err(no_table());
+    };
+    let mem = mem_of(input.pool, input.env, ask.from)?;
+    let leaves = (!is_data(input, ask.from)?).then_some(&mem.leaves[..]);
+    vtable_of(input, m, root, leaves, ask.from)
+}
+
+/// Emit each reached DAG node once per link/payload representation.
+/// Explicit postorder frames keep native stack depth independent of input.
+fn vtable_of(
+    input: &crate::Input<'_>,
+    m: &mut Module,
+    root: VTableId,
+    leaves: Option<&[Leaf]>,
+    from: Ty,
+) -> StageResult<usize> {
+    let boxed = leaves.is_some();
+    let mut stack = vec![(root, 0usize)];
+    while let Some((id, next)) = stack.last_mut() {
+        let key = (*id, from, boxed);
+        hd_mono::work::dyn_emit(1);
+        if m.dyn_vtables.contains_key(&key) {
+            stack.pop();
+            continue;
+        }
+        let table = &input.collected.vtables[id.0];
+        if let Some(&parent) = table.parents.get(*next) {
+            *next += 1;
+            if !m.dyn_vtables.contains_key(&(parent, from, boxed)) {
+                stack.push((parent, 0));
+            }
+            continue;
+        }
+        let parents = table
+            .parents
+            .iter()
+            .map(|parent| m.dyn_vtables[&(*parent, from, boxed)])
+            .collect();
+        let vtable = vtable_node(input, m, table, leaves, from, parents)?;
+        m.dyn_vtables.insert(key, vtable);
+        stack.pop();
+    }
+    Ok(m.dyn_vtables[&(root, from, boxed)])
+}
+
+fn vtable_node(
+    input: &crate::Input<'_>,
+    m: &mut Module,
+    table: &VTable,
+    leaves: Option<&[Leaf]>,
+    from: Ty,
+    parents: Vec<usize>,
+) -> StageResult<usize> {
+    // Collection reads through only a payload that is a reference.
+    let read = match kind(input.pool, input.env, from) {
+        crate::layout::Kind::Ref { target, .. } if table.recv.contains(&SlotRecv::ReadThrough) => {
+            Some(RefRead {
+                value: ref_layout(input, m, target)?,
+            })
+        }
+        _ => None,
+    };
+    let methods = hd_mono::slot_methods(input.env, table.trait_);
+    let collected = input.collected;
+    let mut slots = Vec::new();
+    for ((method, t), recv) in methods.iter().zip(&table.slots).zip(&table.recv) {
+        hd_mono::work::dyn_emit(1);
+        let env = input.env;
+        // A method no call through a trait value names has no slot
+        // (`Collected::slots`), and collection left its target out.
+        let kept = hd_mono::slot_kept(
+            env,
+            collected.all_slots,
+            &collected.dyn_methods,
+            table.trait_,
+            *method,
+        );
+        let t = match (kept, t) {
+            (false, _) => continue,
+            (true, Some(t)) => t,
+            (true, None) => {
+                return Err(hd_base::NotImplemented::bug(
+                    hd_base::Stage::Emit,
+                    "a kept vtable slot without its target",
+                ));
+            }
+        };
+        // The vtable's `runtime_type` answers the type the vtable is
+        // built at (trait.inspect.dynamic).
+        if let TargetKind::Builtin {
+            self_ty,
+            op: Some(hd_base::BuiltinOp::RuntimeType),
+        } = t.kind
+        {
+            let recorded = match input.pool.get(self_ty) {
+                TyData::Ref { inner, .. } => inner,
+                _ => self_ty,
+            };
+            let parts = type_id_parts(input, recorded);
+            slots.push(Helper::RuntimeType(parts));
+            continue;
+        }
+        let read = read
+            .clone()
+            .filter(|_| matches!(recv, SlotRecv::ReadThrough));
+        let leaves = leaves.map(<[Leaf]>::to_vec);
+        let at = (*recv, from);
+        slots.push(slot_call(input, m, (*method, t), at, leaves, read, None)?);
+    }
+    crate::drive::vtable(input, m, table.trait_, slots, parents)
 }
 
 /// The vtable slot of `method` over target `t` for a payload of type

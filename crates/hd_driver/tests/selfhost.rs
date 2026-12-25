@@ -800,22 +800,28 @@ fn link_view(
     for k in 0..r.count() {
         let line = hd.next().unwrap_or_default();
         let name = names.next().unwrap_or_default();
-        if r.u8() == 0 {
+        let hash = if r.u8() == 0 {
             let _why = r.str();
-            let _ = writeln!(out, "u{k} unstored");
+            None
+        } else {
+            for _ in 0..r.count() {
+                r.u32();
+            }
+            Some(format!("u{k} {:032x}", hd_base::hash128(r.blob()).0))
+        };
+        // A refusal counts where Rust's unit has no stored form too.
+        if view == "unit" && line.starts_with(&format!("u{k} todo ")) {
+            let folder = tally.folders.entry(unit_folder(name, files)).or_default();
+            folder.declined += 1;
+            let _ = writeln!(out, "{line}");
             continue;
         }
-        for _ in 0..r.count() {
-            r.u32();
-        }
-        let hash = format!("u{k} {:032x}", hd_base::hash128(r.blob()).0);
+        let Some(hash) = hash else {
+            let _ = writeln!(out, "u{k} unstored");
+            continue;
+        };
         if view == "unit" {
             let folder = tally.folders.entry(unit_folder(name, files)).or_default();
-            if line.starts_with(&format!("u{k} todo ")) {
-                folder.declined += 1;
-                let _ = writeln!(out, "{line}");
-                continue;
-            }
             if line == hash {
                 folder.identical += 1;
             } else {

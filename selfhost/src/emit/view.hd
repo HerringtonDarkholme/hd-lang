@@ -82,8 +82,9 @@ fn unit(request: List[u8], units: &List[(List[u8], List[u32])?]) -> string?:
     let mut out: List[string] = []
     for k in 0..units.len():
         match (&units[k], &made[k]):
-            (.None, _) => out.push("u$k unstored\n")
+            # A refusal shows even where Rust's unit has no stored form.
             (_, .Err(why)) => out.push("u$k todo $why\n")
+            (.None, _) => out.push("u$k unstored\n")
             (_, .Ok(unit)) =>
                 let (bytes, _) = unit.encode()
                 out.push("u$k ${xxh3_128(&bytes).hex()}\n")

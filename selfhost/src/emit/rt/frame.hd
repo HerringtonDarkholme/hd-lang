@@ -5,6 +5,7 @@
 ## async executors: two function slots, a state, flags, a child.
 ##
 ## Cost: O(1) code and time a helper; a frame's zeroing is linear in it.
+use std.mem.replace
 use pkg.emit.code.{Code, HEAP, I32, I64}
 use pkg.emit.op
 use pkg.emit.op.mem
@@ -163,41 +164,41 @@ pub fn check_poll(f: &mut Asm, results: &List[u8]) -> void:
 ## Keeps the collector out of local 0's frame while `f` runs, a finished
 ## body that may make the frame: a helper inside may already have marked it,
 ## so each exit puts the mark back as it was. Cost: one pass over the body.
-pub fn guard(f: &mut Asm) -> void:
-    body := f.Code.f.body.clone()
-    f.Code.f.body = []
+pub fn guard(f: &mut Code) -> void:
+    body := replace(&mut f.f.body, [])
     before := f.local(I32)
     now := f.local(I32)
     f.get(0)
     f.addr_nonzero()
-    f.then()
+    f.block(op.IF)
     f.get(0)
-    f.get(0)
-    f.load32(F_FLAGS)
-    f.tee(now)
-    f.with_i32(op.I32_AND, RUNNING)
+    flags(f, 0)
+    f.op1(op.LOCAL_TEE, now)
+    f.i32(RUNNING)
+    f.op(op.I32_AND)
     f.set(before)
     f.get(now)
-    f.with_i32(op.I32_OR, RUNNING)
-    f.store32(F_FLAGS)
-    f.end()
+    f.i32(RUNNING)
+    f.op(op.I32_OR)
+    f.put(mem(op.I32_STORE, u64(F_FLAGS), 2, HEAP))
+    f.op(op.END)
     for ins in &body:
         match ins:
             .Op(o) if o.code == op.RETURN => unguard(f, before)
             _ => pass
-        f.Code.f.body.push(ins.clone())
+        f.f.body.push(ins.clone())
     unguard(f, before)
 
-fn unguard(f: &mut Asm, before: u32) -> void:
+fn unguard(f: &mut Code, before: u32) -> void:
     f.get(0)
     f.addr_nonzero()
-    f.then()
+    f.block(op.IF)
     f.get(0)
-    has(&mut f.Code, 0, ~RUNNING)
+    has(f, 0, ~RUNNING)
     f.get(before)
     f.op(op.I32_OR)
-    f.store32(F_FLAGS)
-    f.end()
+    f.put(mem(op.I32_STORE, u64(F_FLAGS), 2, HEAP))
+    f.op(op.END)
 
 ## `rt:frame() -> frame`: a new frame of suspending instance `key`. What a
 ## body's frame saves is not known here, so it takes part in cycle

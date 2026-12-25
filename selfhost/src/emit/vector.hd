@@ -1,0 +1,747 @@
+## `std.simd` vectors in SIMD128: a port of
+## `crates/hd_wasm/src/emit/vector.rs`. Each operation that `simd_legalize`
+## left is one table row, the same instructions on each 16-byte register
+## piece of its vector (its leaves), or a fixed sequence on one piece, as
+## LLVM selects a legal vector operation. The backend decides nothing: a
+## dead lane never shows, because the legalizer made every result that
+## could read one exact.
+##
+## Cost: the instructions of an operation's pieces, at most 32 pieces.
+use pkg.emit.code
+use pkg.emit.code.{F32 as VAL_F32, I32 as VAL_I32}
+use pkg.emit.emitter.Em
+use pkg.emit.layout.VectorShape
+use pkg.emit.op
+use pkg.emit.op.Op
+use pkg.emit.value.{From, variant_from}
+use pkg.tir.body.is_const
+use pkg.tir.tag
+use pkg.types.pool
+
+## The bit of an operation word that says a proof cleared its bounds check
+## (`VecOp::UNCHECKED`).
+let UNCHECKED: u32 = 0x8000_0000
+
+## The `0xFD` opcodes this file writes (`op::simd`). Of a list, entry `w` is
+## the one for lanes of `8 << w` bits; of an `F_*` one, for `f32`, then
+## `f64`. The compares of a width are `eq ne lt_s lt_u gt_s gt_u le_s le_u
+## ge_s ge_u`, of 64-bit lanes `eq ne lt_s gt_s le_s ge_s`, and of floats
+## `eq ne lt gt le ge`; `F_ADD` begins `add sub mul div min max`.
+let SWIZZLE: u32 = 0x0E
+let SPLAT: u32 = 0x0F
+let I8_EXTRACT_U: u32 = 0x16
+let EXTRACT: List[u32] = [0x16, 0x19, 0x1B, 0x1D]
+let REPLACE: List[u32] = [0x17, 0x1A, 0x1C, 0x1E]
+let EQ: List[u32] = [0x23, 0x2D, 0x37, 0xD6]
+let NOT: u32 = 0x4D
+let AND: u32 = 0x4E
+let OR: u32 = 0x50
+let XOR: u32 = 0x51
+let BITSELECT: u32 = 0x52
+let ANY_TRUE: u32 = 0x53
+let DEMOTE_ZERO: u32 = 0x5E
+let PROMOTE_LOW: u32 = 0x5F
+let NEG: List[u32] = [0x61, 0x81, 0xA1, 0xC1]
+let ALL_TRUE: List[u32] = [0x63, 0x83, 0xA3, 0xC3]
+let BITMASK: List[u32] = [0x64, 0x84, 0xA4, 0xC4]
+let NARROW_S: List[u32] = [0x65, 0x85]
+let SHL: List[u32] = [0x6B, 0x8B, 0xAB, 0xCB]
+let SHR_S: List[u32] = [0x6C, 0x8C, 0xAC, 0xCC]
+let ADD: List[u32] = [0x6E, 0x8E, 0xAE, 0xCE]
+let ADD_SAT_S: List[u32] = [0x6F, 0x8F]
+let SUB: List[u32] = [0x71, 0x91, 0xB1, 0xD1]
+let SUB_SAT_S: List[u32] = [0x72, 0x92]
+let MIN_S: List[u32] = [0x76, 0x96, 0xB6]
+let EXTADD_PAIRWISE_U: List[u32] = [0x7D, 0x7F]
+let EXTEND_LOW_S: List[u32] = [0x87, 0xA7, 0xC7]
+## None of 8 bits.
+let MUL: List[u32] = [0, 0x95, 0xB5, 0xD5]
+let DOT_I16X8_S: u32 = 0xBA
+## `i32x4.trunc_sat_f32x4_s`; the others follow (`float_cast`).
+let TRUNC_SAT_S: u32 = 0xF8
+let F_SPLAT: List[u32] = [0x13, 0x14]
+let F_EXTRACT: List[u32] = [0x1F, 0x21]
+let F_REPLACE: List[u32] = [0x20, 0x22]
+let F_EQ: List[u32] = [0x41, 0x47]
+let F_NEG: List[u32] = [0xE1, 0xED]
+let F_ADD: List[u32] = [0xE4, 0xF0]
+
+## The index of the lanes' width: 0 to 3 for 8 to 64 bits.
+fn width(s: &VectorShape) -> usize:
+    usize(s.lane_bytes().trailing_zeros())
+
+## A float vector's place in the `F_*` tables. A mask's lanes are integers.
+fn float(s: &VectorShape) -> usize?:
+    if s.mask:
+        .None
+    else if s.lane == pool.F32:
+        .Some(0)
+    else if s.lane == pool.F64:
+        .Some(1)
+    else:
+        .None
+
+fn is_float(lane: u8) -> bool:
+    lane == pool.F32 || lane == pool.F64
+
+fn signed(s: &VectorShape) -> bool:
+    l := s.lane
+    l == pool.I8 || l == pool.I16 || l == pool.I32 || l == pool.I64
+
+fn lanes(em: &mut Em, code: u32) -> void:
+    lane_op(em, code, 0)
+
+## An `extract_lane` or a `replace_lane` of lane `lane`.
+fn lane_op(em: &mut Em, code: u32, lane: u32) -> void:
+    em.code.put(Op { code: op.SIMD, a: u64(code), b: u64(lane), simd: 0 })
+
+fn splat_code(s: &VectorShape) -> u32:
+    match float(s):
+        .Some(f) => F_SPLAT[f]
+        .None => SPLAT + u32(width(s))
+
+## The two words of 16 bytes, byte `b` being `byte(b)`.
+fn halves(byte: fn(u32) -> u32) -> (u64, u64):
+    let mut words: (u64, u64) = (0, 0)
+    for b in 0..8u32:
+        words._0 |= u64(byte(b) & 0xFF) << (8 * b)
+        words._1 |= u64(byte(b + 8) & 0xFF) << (8 * b)
+    words
+
+fn konst(em: &mut Em, byte: fn(u32) -> u32) -> void:
+    let (a, b) = halves(byte)
+    em.code.put(Op { code: op.V128_CONST, a, b, simd: 0 })
+
+## `i8x16.shuffle` of the byte indices `pick`: 0 to 15 of the first operand,
+## 16 to 31 of the second.
+fn shuffle(em: &mut Em, pick: fn(u32) -> u32) -> void:
+    let (a, b) = halves(fn(at: u32): pick(at) & 31)
+    em.code.put(Op { code: op.I8X16_SHUFFLE, a, b, simd: 0 })
+
+fn shape_of(em: &Em, t: u32) -> Result[VectorShape, string]:
+    match em.link.cx.vector_shape(em.link.cx.strip(t)):
+        .Some(.Ok(s)) => .Ok(s)
+        _ => .Err("a vector operation on no vector")
+
+## Whether value `r` is a vector, whose `Prim`s are lane-wise.
+pub fn is_vector(em: &Em, r: u32) -> bool:
+    em.link.cx.vector_shape(em.link.cx.strip(em.ty_of(r))).is_some()
+
+## The constant index `r`, if it is one.
+fn index_const(em: &Em, r: u32) -> u32?:
+    let (_, bits) = em.b.const_of(r)?
+    if bits <= 0xFFFF_FFFF: .Some(u32(bits)) else: .None
+
+## The `usize` that the `i64` on the stack counts.
+fn addr_from_i64(em: &mut Em) -> void:
+    if !em.link.cx.wasm64:
+        em.code.op(op.I32_WRAP_I64)
+
+fn narrow_addr(em: &mut Em) -> void:
+    if em.link.cx.wasm64:
+        em.code.op(op.I32_WRAP_I64)
+
+## `Vector` instruction `i` of operation word `word` on `args`
+## (`Em::vector`).
+pub fn operate(em: &mut Em, i: u32, word: u32, args: &List[u32]) -> Result[void, string]:
+    checks := word & UNCHECKED == 0
+    v := word & ~UNCHECKED
+    t := em.ty_of(i)
+    let needs: usize = if v == tag.V_CONST || v == tag.V_JOIN:
+        0
+    else if v == tag.V_WITH_LANE || v == tag.V_STORE:
+        3
+    else if (
+        v == tag.V_LANE
+        || v == tag.V_TEST
+        || v == tag.V_LOAD
+        || v == tag.V_LOAD_STR
+        || v == tag.V_LOOKUP16
+        || v == tag.V_SWIZZLE_DYN
+        || v == tag.V_INTERLEAVE
+        || v == tag.V_DOT_PAIRS
+        || v == tag.V_PIECE
+    ):
+        2
+    else:
+        1
+    if args.len() < needs:
+        return .Err("a vector operation of fewer operands")
+    if v == tag.V_CONST:
+        constant(em, &shape_of(em, t)?, args)?
+    else if v == tag.V_SPLAT || v == tag.V_MASK_SPLAT:
+        s := shape_of(em, t)?
+        for _ in 0..s.pieces()._0:
+            em.comp(args[0], 0)?
+            if v == tag.V_MASK_SPLAT:
+                mask_lane(em, &s)
+            lanes(em, splat_code(&s))
+    else if v == tag.V_BITCAST || v == tag.V_JOIN:
+        for r in args:
+            for k in 0..em.classes_of(em.ty_of(*r))?.len():
+                em.comp(*r, k)?
+    else if v == tag.V_PIECE:
+        let .Some(k) = index_const(em, args[1]) else:
+            return .Err("a piece of no constant")
+        em.comp(args[0], usize(k))?
+    else if v == tag.V_LANE || v == tag.V_TEST:
+        lane(em, v == tag.V_TEST, args[0], args[1], checks)?
+    else if v == tag.V_WITH_LANE:
+        with_lane(em, args, &shape_of(em, t)?, checks)?
+    else if v == tag.V_LOAD || v == tag.V_LOAD_STR || v == tag.V_STORE:
+        memory(em, i, v, args, checks)?
+        if v == tag.V_STORE:
+            return .Ok(())
+    else if v == tag.V_LOOKUP16 || v == tag.V_SWIZZLE_DYN:
+        for k in 0..usize(shape_of(em, t)?.pieces()._0):
+            em.comp(args[0], if v == tag.V_LOOKUP16: 0 else: k)?
+            em.comp(args[1], k)?
+            lanes(em, SWIZZLE)
+    else if v == tag.V_REVERSE:
+        let (n, size) = held(&shape_of(em, t)?)
+        em.comp(args[0], 0)?
+        em.comp(args[0], 0)?
+        shuffle(em, fn(b: u32):
+            from := if b / size < n: n - 1 - b / size else: 0
+            from * size + b % size
+        )
+    else if v == tag.V_INTERLEAVE:
+        let (n, size) = held(&shape_of(em, em.ty_of(args[0]))?)
+        for base in [0, n]:
+            em.comp(args[0], 0)?
+            em.comp(args[1], 0)?
+            # Lane `at` of the zip's lanes is lane `at / 2` of the first
+            # vector when `at` is even, else of the second.
+            shuffle(em, fn(b: u32):
+                at := base + b / size
+                16 * (at % 2) + at / 2 * size + b % size
+            )
+    else if v == tag.V_ANY || v == tag.V_ALL || v == tag.V_TO_BITMASK:
+        w := width(&shape_of(em, em.ty_of(args[0]))?)
+        em.comp(args[0], 0)?
+        if v == tag.V_ANY:
+            lanes(em, ANY_TRUE)
+        else if v == tag.V_ALL:
+            lanes(em, ALL_TRUE[w])
+        else:
+            lanes(em, BITMASK[w])
+            em.code.op(op.I64_EXTEND_I32_U)
+    else if v == tag.V_COUNT:
+        em.comp(args[0], 0)?
+        em.code.op(op.I64_POPCNT)
+        addr_from_i64(em)
+    else if v == tag.V_FIRST_SET:
+        return first_set(em, i, args[0], t)
+    else if v == tag.V_FIRST_N:
+        first_n(em, args[0], &shape_of(em, t)?)?
+    else if v == tag.V_CAST_MASK:
+        from := shape_of(em, em.ty_of(args[0]))?
+        to := shape_of(em, t)?
+        for j in 0..to.pieces()._0:
+            cast_piece(em, args[0], &from, width(&to), j, .None)?
+    else if v == tag.V_SUM_PAIRS:
+        w := width(&shape_of(em, em.ty_of(args[0]))?)
+        if w > 1:
+            return .Err("a sum of pairs of wide lanes")
+        em.comp(args[0], 0)?
+        lanes(em, EXTADD_PAIRWISE_U[w])
+    else if v == tag.V_WIDEN:
+        for half in 0..2u32:
+            em.comp(args[0], 0)?
+            lanes(em, EXTEND_LOW_S[0] + 2 + half)
+    else if v == tag.V_DOT_PAIRS:
+        em.comp(args[0], 0)?
+        em.comp(args[1], 0)?
+        lanes(em, DOT_I16X8_S)
+    else:
+        # `simd_legalize` rewrites a reduction and `set_lanes`.
+        return .Err("a vector operation of no SIMD128 row")
+    em.store(i)
+
+## The lanes one piece of `s` holds, at most its own, and a lane's bytes.
+fn held(s: &VectorShape) -> (u32, u32):
+    per := s.pieces()._1
+    (if s.lanes < per: s.lanes else: per, s.lane_bytes())
+
+## Pushes the vector `s` of constant lanes `args`.
+fn constant(em: &mut Em, s: &VectorShape, args: &List[u32]) -> Result[void, string]:
+    size := usize(s.lane_bytes())
+    let mut bytes: List[u8] = List::with_capacity(args.len() * size)
+    for r in args:
+        let .Some((ty, given)) = em.b.const_of(*r) else:
+            return .Err("a constant vector of a lane that is none")
+        let bits = given
+        # An `f32` literal's constant holds its `f64`'s bits.
+        if s.lane == pool.F32 && em.classes_of(ty)?.first() == .Some(VAL_F32):
+            bits = u64(f32(f64::from_bits(bits)).to_bits())
+        bytes.extend(bits.to_le_bytes().slice(0, size))
+    let from: usize = 0
+    while from < bytes.len():
+        konst(em, fn(b: u32): u32(bytes.get(from + usize(b)).unwrap_or(0)))
+        from += 16
+    .Ok(())
+
+## The `bool` on the stack as a mask lane of `s`: 0 or all ones.
+fn mask_lane(em: &mut Em, s: &VectorShape) -> void:
+    if s.lane_bytes() == 8:
+        em.code.op(op.I64_EXTEND_I32_U)
+        em.code.i64(0xFFFF_FFFF_FFFF_FFFF)
+        em.code.op(op.I64_MUL)
+    else:
+        em.code.i32(0xFFFF_FFFF)
+        em.code.op(op.I32_MUL)
+
+## The `i32` lane index on the stack in each of `s`'s lanes.
+fn splat_lane(em: &mut Em, s: &VectorShape) -> void:
+    if s.lane_bytes() == 8:
+        em.code.op(op.I64_EXTEND_I32_U)
+    lanes(em, SPLAT + u32(width(s)))
+
+## The lane indices `from, from + 1, ...` in `s`'s lanes.
+fn iota(em: &mut Em, s: &VectorShape, from: u32) -> void:
+    size := s.lane_bytes()
+    # An index is under 64: one byte.
+    konst(em, fn(b: u32):
+        if b % size == 0: from + b / size else: 0
+    )
+
+## The lane-wise compare `p` of the two pieces of `s` on the stack.
+fn compare(em: &mut Em, p: u32, s: &VectorShape, signed: bool) -> Result[void, string]:
+    w := width(s)
+    at := if p == tag.P_EQ:
+        0
+    else if p == tag.P_NE:
+        1
+    else if p == tag.P_LT:
+        2
+    else if p == tag.P_GT:
+        4
+    else if p == tag.P_LE:
+        6
+    else:
+        8
+    if w < 3:
+        lanes(em, EQ[w] + at + (if !signed && at > 1: 1 else: 0))
+        return .Ok(())
+    # `simd_legalize` flips the sign bits of an unsigned one.
+    if !signed && at > 1:
+        return .Err("an unsigned 64-bit lane compare")
+    lanes(em, EQ[3] + (if at > 1: 1 + at / 2 else: at))
+    .Ok(())
+
+## Lane-wise `Prim` `i`, operator `p`, on `ops` (`Em::vector_prim`): per
+## piece, after `simd_legalize` wrote the sequences of its table.
+pub fn prim(em: &mut Em, i: u32, p: u32, ops: &List[u32]) -> Result[void, string]:
+    x := ops[0]
+    s := shape_of(em, em.ty_of(x))?
+    w := width(&s)
+    signs := signed(&s)
+    if p == tag.P_CONV:
+        to := shape_of(em, em.ty_of(i))?
+        if is_float(s.lane) || is_float(to.lane):
+            return float_cast(em, i, x, &s, &to)
+        for j in 0..to.pieces()._0:
+            if width(&to) == w:
+                em.comp(x, usize(j))?
+            else:
+                cast_piece(em, x, &s, width(&to), j, .Some(!signs))?
+        return em.store(i)
+    # `select(mask, yes, no)` is `bitselect(yes, no, mask)`.
+    order := if p == tag.P_SELECT && ops.len() == 3: [ops[1], ops[2], ops[0]] else: ops.clone()
+    let unsigned: u32 = if signs: 0 else: 1
+    for k in 0..usize(s.pieces()._0):
+        for r in &order:
+            em.comp(*r, if is_vector(em, *r): k else: 0)?
+        match float(&s):
+            .Some(f) =>
+                lanes(em, float_code(p, f)?)
+                continue
+            .None => pass
+        if (
+            p == tag.P_EQ
+            || p == tag.P_NE
+            || p == tag.P_LT
+            || p == tag.P_LE
+            || p == tag.P_GT
+            || p == tag.P_GE
+        ):
+            compare(em, p, &s, signs)?
+            continue
+        code := if p == tag.P_ADD:
+            ADD[w]
+        else if p == tag.P_SUB:
+            SUB[w]
+        else if p == tag.P_MUL && w > 0:
+            MUL[w]
+        else if p == tag.P_BIT_AND:
+            AND
+        else if p == tag.P_BIT_OR:
+            OR
+        else if p == tag.P_BIT_XOR:
+            XOR
+        else if p == tag.P_NOT:
+            NOT
+        else if p == tag.P_NEG:
+            NEG[w]
+        else if p == tag.P_SHL:
+            SHL[w]
+        else if p == tag.P_SHR:
+            SHR_S[w] + unsigned
+        else if p == tag.P_SELECT:
+            BITSELECT
+        else if p == tag.P_MIN && w < 3:
+            MIN_S[w] + unsigned
+        else if p == tag.P_MAX && w < 3:
+            MIN_S[w] + 2 + unsigned
+        else if p == tag.P_SAT_ADD && w < 2:
+            ADD_SAT_S[w] + unsigned
+        else if p == tag.P_SAT_SUB && w < 2:
+            SUB_SAT_S[w] + unsigned
+        else:
+            return .Err("a lane-wise operator of no SIMD128 row")
+        lanes(em, code)
+    em.store(i)
+
+## Lane-wise `p` on float lanes, `f` of the `F_*` tables: IEEE 754's
+## arithmetic, sign flip and compares.
+fn float_code(p: u32, f: usize) -> Result[u32, string]:
+    compares := [tag.P_EQ, tag.P_NE, tag.P_LT, tag.P_GT, tag.P_LE, tag.P_GE]
+    for k in 0..compares.len():
+        if compares[k] == p:
+            return .Ok(F_EQ[f] + u32(k))
+    ops := [tag.P_ADD, tag.P_SUB, tag.P_MUL, tag.P_DIV, tag.P_MIN, tag.P_MAX]
+    for k in 0..ops.len():
+        if ops[k] == p:
+            return .Ok(F_ADD[f] + u32(k))
+    if p == tag.P_NEG: .Ok(F_NEG[f]) else: .Err("a float lane-wise operator")
+
+## Lane `index` of vector `v` (`Em::lane`), or for a `test` whether a mask
+## lane is set: the extract of a constant lane below `N`; else a check, and
+## a byte swizzle per piece that brings the lane to lane 0.
+fn lane(em: &mut Em, test: bool, v: u32, index: u32, checks: bool) -> Result[void, string]:
+    s := shape_of(em, em.ty_of(v))?
+    let (p, per) = s.pieces()
+    size := s.lane_bytes()
+    let at: u32 = 0
+    match index_const(em, index).filter(fn(c): *c < s.lanes):
+        .Some(c) =>
+            em.comp(v, usize(c / per))?
+            at = c % per
+        .None =>
+            ix := lane_index(em, index, s.lanes, checks)?
+            for piece in 0..p:
+                em.comp(v, usize(piece))?
+                # Byte `b` of the lane, from this piece: past 15, zero.
+                em.code.get(ix)
+                em.code.i32(size.trailing_zeros())
+                em.code.op(op.I32_SHL)
+                if p > 1:
+                    from := em.code.local(VAL_I32)
+                    em.code.i32(16 * piece)
+                    em.code.op(op.I32_SUB)
+                    em.code.set(from)
+                    # Past this piece: 128, which stays past 15 below.
+                    em.code.i32(128)
+                    em.code.get(from)
+                    em.code.get(from)
+                    em.code.i32(16)
+                    em.code.op(op.I32_GE_U)
+                    em.code.op(op.SELECT)
+                lanes(em, SPLAT)
+                konst(em, fn(b: u32): b % size)
+                lanes(em, ADD[0])
+                lanes(em, SWIZZLE)
+                if piece > 0:
+                    lanes(em, OR)
+    if test:
+        # A mask lane is 0 or all ones: its low byte says which.
+        lane_op(em, I8_EXTRACT_U, at * size)
+        em.code.i32(1)
+        em.code.op(op.I32_AND)
+        return .Ok(())
+    w := width(&s)
+    code := match float(&s):
+        .Some(f) => F_EXTRACT[f]
+        .None =>
+            EXTRACT[w] - (if w < 2 && signed(&s): 1 else: 0)
+    lane_op(em, code, at)
+    .Ok(())
+
+## An `i32` local with the `usize` index `r`, checked to be under `n` in its
+## address class. Under `n`, at most 64 lanes, it fits; unchecked, a proof
+## put it there.
+fn lane_index(em: &mut Em, r: u32, n: u32, checks: bool) -> Result[u32, string]:
+    ix := em.code.local(em.code.ptr())
+    em.comp(r, 0)?
+    em.code.set(ix)
+    if checks:
+        em.code.get(ix)
+        em.code.addr(n)
+        em.code.addr_op(op.I32_GE_U, op.I64_GE_U)
+        em.code.trap_if("index-out-of-bounds: vector lane out of bounds")
+    if !em.link.cx.wasm64:
+        return .Ok(ix)
+    narrow := em.code.local(VAL_I32)
+    em.code.get(ix)
+    narrow_addr(em)
+    em.code.set(narrow)
+    .Ok(narrow)
+
+## The vector `args[0]` with lane `args[1]` replaced by `args[2]`
+## (`Em::with_lane`): `replace_lane` at a constant index, else per piece a
+## `bitselect` of the value where the lane indices equal the index.
+fn with_lane(em: &mut Em, args: &List[u32], s: &VectorShape, checks: bool) -> Result[void, string]:
+    let (p, per) = s.pieces()
+    match index_const(em, args[1]).filter(fn(c): *c < s.lanes):
+        .Some(c) =>
+            for piece in 0..p:
+                em.comp(args[0], usize(piece))?
+                if piece == c / per:
+                    lane_value(em, args[2], s)?
+                    code := match float(s):
+                        .Some(f) => F_REPLACE[f]
+                        .None => REPLACE[width(s)]
+                    lane_op(em, code, c % per)
+        .None =>
+            ix := lane_index(em, args[1], s.lanes, checks)?
+            for piece in 0..p:
+                lane_value(em, args[2], s)?
+                lanes(em, splat_code(s))
+                em.comp(args[0], usize(piece))?
+                iota(em, s, piece * per)
+                em.code.get(ix)
+                splat_lane(em, s)
+                compare(em, tag.P_EQ, s, true)?
+                lanes(em, BITSELECT)
+    .Ok(())
+
+fn lane_value(em: &mut Em, x: u32, s: &VectorShape) -> Result[void, string]:
+    em.comp(x, 0)?
+    if s.mask:
+        mask_lane(em, s)
+    .Ok(())
+
+## Vector operation `v` that moves lanes between a vector and a list or a
+## string (`Em::vector_memory`): the check `at <= len && N <= len - at`,
+## then each piece at its offset.
+fn memory(em: &mut Em, i: u32, v: u32, args: &List[u32], checks: bool) -> Result[void, string]:
+    writes := v == tag.V_STORE
+    let (list, at) = if writes: (args[1], args[2]) else: (args[0], args[1])
+    s := shape_of(em, if writes: em.ty_of(args[0]) else: em.ty_of(i))?
+    base := em.code.local(em.code.ptr())
+    len := em.code.local(em.code.ptr())
+    if v == tag.V_LOAD_STR:
+        em.comp(list, 0)?
+        em.code.set(base)
+        em.comp(list, 1)?
+        em.code.set(len)
+    else:
+        let (data, count) = list_offsets(em, em.ty_of(list))?
+        for (local, off) in [(base, data), (len, count)]:
+            em.comp(list, 0)?
+            em.code.addr_load(off)
+            em.code.set(local)
+    ix := em.code.local(em.code.ptr())
+    em.comp(at, 0)?
+    em.code.set(ix)
+    if checks:
+        em.code.get(ix)
+        em.code.get(len)
+        em.code.addr_op(op.I32_GT_U, op.I64_GT_U)
+        em.code.addr(s.lanes)
+        em.code.get(len)
+        em.code.get(ix)
+        em.code.addr_op(op.I32_SUB, op.I64_SUB)
+        em.code.addr_op(op.I32_GT_U, op.I64_GT_U)
+        em.code.op(op.I32_OR)
+        em.code.trap_if("index-out-of-bounds: vector load or store out of bounds")
+    em.code.get(base)
+    em.code.get(ix)
+    em.code.addr(s.lane_bytes().trailing_zeros())
+    em.code.addr_op(op.I32_SHL, op.I64_SHL)
+    em.code.addr_op(op.I32_ADD, op.I64_ADD)
+    em.code.set(base)
+    leaves := s.mem().leaves
+    for k in 0..leaves.len():
+        em.code.get(base)
+        # The lanes of a list are aligned as lanes only.
+        if writes:
+            em.comp(args[0], k)?
+            em.code.put(code.vector_store(leaves[k].bytes, leaves[k].offset, 0))
+        else:
+            em.code.put(code.vector_load(leaves[k].bytes, leaves[k].offset, 0))
+    .Ok(())
+
+## Where a `List` keeps its values' address and its length, from the type
+## `t` of a reference to one: its `buffer.ptr` and its `len`.
+fn list_offsets(em: &mut Em, t: u32) -> Result[(u32, u32), string]:
+    cx := &mut em.link.cx
+    let .Ref(list, _, _) = cx.pool.get(t) else:
+        return .Err("a vector memory operation on no reference")
+    outer := cx.members(list)
+    let .Some(buffer) = outer.tys.first() else:
+        return .Err("a vector memory operation on no list")
+    inner := cx.members(buffer)
+    if outer.parts.len() < 2 || inner.parts.is_empty():
+        return .Err("a vector memory operation on no list")
+    .Ok((outer.parts[0].offset + inner.parts[0].offset, outer.parts[1].offset))
+
+## `first_set` of the `u64` bitmask `bits` (`Em::first_set`): `None` when it
+## is zero, else `Some` of its trailing zeros.
+fn first_set(em: &mut Em, i: u32, bits: u32, t: u32) -> Result[void, string]:
+    at := em.code.local(em.code.ptr())
+    let .Some(vs) = em.link.cx.variants(em.link.cx.strip(t)) else:
+        return .Err("a first set lane of no option")
+    let none: u32 = 0
+    while usize(none) < vs.len() && !vs[usize(none)].is_empty():
+        none += 1
+    em.comp(bits, 0)?
+    em.code.op(op.I64_CTZ)
+    addr_from_i64(em)
+    em.code.set(at)
+    em.comp(bits, 0)?
+    em.code.op(op.I64_EQZ)
+    em.code.block(op.IF)
+    variant_from(em, i, none, &From.Fields([]))?
+    em.code.op(op.ELSE)
+    variant_from(em, i, if none == 0: 1 else: 0, &From.Locals([at]))?
+    em.code.op(op.END)
+    .Ok(())
+
+## The mask of `s` whose first `count` lanes are set. `min(count, N)` fits
+## every lane type as a signed lane.
+fn first_n(em: &mut Em, count: u32, s: &VectorShape) -> Result[void, string]:
+    let (p, per) = s.pieces()
+    wide := em.code.local(em.code.ptr())
+    em.comp(count, 0)?
+    em.code.set(wide)
+    em.code.get(wide)
+    em.code.addr(s.lanes)
+    em.code.get(wide)
+    em.code.addr(s.lanes)
+    em.code.addr_op(op.I32_LT_U, op.I64_LT_U)
+    em.code.op(op.SELECT)
+    narrow_addr(em)
+    c := if em.link.cx.wasm64: em.code.local(VAL_I32) else: wide
+    em.code.set(c)
+    for piece in 0..p:
+        em.code.get(c)
+        splat_lane(em, s)
+        iota(em, s, piece * per)
+        compare(em, tag.P_GT, s, true)?
+    .Ok(())
+
+## Lane-wise cast `i` of `x`, shape `s`, to shape `to`, with a float side
+## (`Em::float_cast`), per result piece. At one width: `trunc_sat` or
+## `convert`; `simd_legalize` sends only `i32` and `u32` here. To twice the
+## width: `promote_low` or `convert_low` of a source piece's low or high
+## half. To half: `demote` or `trunc_sat_zero` of two source pieces, their
+## low halves joined by a shuffle.
+fn float_cast(
+    em: &mut Em,
+    i: u32,
+    x: u32,
+    s: &VectorShape,
+    to: &VectorShape,
+) -> Result[void, string]:
+    from := s.lane_bytes()
+    into := to.lane_bytes()
+    let step: u32? = .None
+    if s.lane != to.lane:
+        if is_float(s.lane) && is_float(to.lane):
+            step = .Some(if from == 8: DEMOTE_ZERO else: PROMOTE_LOW)
+        else if is_float(s.lane):
+            let wide: u32 = if from == 8: 4 else: 0
+            step = .Some(TRUNC_SAT_S + wide + (if signed(to): 0 else: 1))
+        else:
+            let wide: u32 = if into == 8: 4 else: 0
+            step = .Some(TRUNC_SAT_S + 2 + wide + (if signed(s): 0 else: 1))
+    pieces := s.pieces()._0
+    for j in 0..to.pieces()._0:
+        if into > from:
+            em.comp(x, usize(j / 2))?
+            if j % 2 == 1:
+                em.comp(x, usize(j / 2))?
+                shuffle(em, fn(b: u32): 8 + b % 8)
+            convert(em, step)
+        else if into < from:
+            for k in [2 * j, 2 * j + 1]:
+                if k < pieces:
+                    em.comp(x, usize(k))?
+                    convert(em, step)
+            if 2 * j + 1 < pieces:
+                shuffle(em, fn(b: u32): b % 8 + 16 * (b / 8))
+        else:
+            em.comp(x, usize(j))?
+            convert(em, step)
+    em.store(i)
+
+fn convert(em: &mut Em, step: u32?) -> void:
+    match step:
+        .Some(code) => lanes(em, code)
+        .None => pass
+
+## Piece `j` of a cast of `m`, shape `from`, to lanes of width `to`
+## (`Em::cast_piece`): a mask's (`unsigned` none), or a lane-wise one of
+## `unsigned` lanes. Each step twice as wide takes a half, extended by its
+## sign, or by zeros for unsigned lanes; each step half as wide packs two
+## pieces.
+fn cast_piece(
+    em: &mut Em,
+    m: u32,
+    from: &VectorShape,
+    to: usize,
+    j: u32,
+    unsigned: bool?,
+) -> Result[void, string]:
+    w := width(from)
+    if to < w:
+        return narrow_piece(em, m, from, to, j, unsigned.is_some())
+    # Lanes `first` on, inside source piece `q`.
+    first := j * (16 >> u32(to))
+    let per: u32 = 16 >> u32(w)
+    last := from.pieces()._0 - 1
+    q := first / per
+    let off = first % per
+    em.comp(m, usize(if q < last: q else: last))?
+    let zero: u32 = if unsigned == .Some(true): 2 else: 0
+    for x in w..to:
+        let half: u32 = (16 >> u32(x)) / 2
+        high := off >= half
+        if high:
+            off -= half
+        lanes(em, EXTEND_LOW_S[x] + zero + (if high: 1 else: 0))
+    .Ok(())
+
+## Piece `j` of `m` in lanes of width `x`, half as wide as the next
+## (`Em::narrow_piece`): two pieces of that width packed, a mask's by a
+## signed pack, which is exact as its lanes are 0 or -1, and a `value`'s by
+## its low bits, then an unsigned pack. At most three widths deep.
+fn narrow_piece(
+    em: &mut Em,
+    m: u32,
+    from: &VectorShape,
+    x: usize,
+    j: u32,
+    value: bool,
+) -> Result[void, string]:
+    for half in 0..2u32:
+        k := 2 * j + half
+        if x + 1 < width(from):
+            narrow_piece(em, m, from, x + 1, k, value)?
+        else if k < from.pieces()._0:
+            em.comp(m, usize(k))?
+        else:
+            em.code.push_zero(code.V128)
+        if value && x < 2:
+            # The low bits of each lane, which the pack keeps.
+            konst(em, fn(b: u32):
+                if b % (2 << u32(x)) < 1 << u32(x): 0xFF else: 0
+            )
+            lanes(em, AND)
+    if x < 2:
+        lanes(em, NARROW_S[x] + (if value: 1 else: 0))
+    else:
+        # 64 to 32 bits: the low half of each lane.
+        shuffle(em, fn(b: u32): b / 4 * 8 + b % 4)
+    .Ok(())

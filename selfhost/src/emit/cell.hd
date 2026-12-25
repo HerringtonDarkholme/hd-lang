@@ -26,6 +26,8 @@ use pkg.emit.own.{count_locals, count_value, release_known}
 use pkg.emit.place
 use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.request.{CHECKED, THREADS}
+use pkg.emit.rt.frame.F_SAVED
+use pkg.emit.susp
 use pkg.emit.sym.{Counted, DataAddr, Helper, Sym}
 use pkg.emit.unit.Address
 use pkg.emit.value.HEADER
@@ -167,7 +169,7 @@ pub fn cell_of(em: &mut Em, l: u32) -> Result[u32, string]:
     .Ok(em.local(l)?[0])
 
 ## The layout of what local `l`'s cell holds, its flag slots after it.
-fn cell_mem(em: &mut Em, l: u32) -> Result[Mem, string]:
+pub fn cell_mem(em: &mut Em, l: u32) -> Result[Mem, string]:
     t := em.b.local_ty[usize(l)]
     let mut m = memory(em, t)?
     if em.unread_slot(l):
@@ -184,8 +186,10 @@ fn round(x: u32, align: u32) -> u32:
     (x + align - 1) & ~(align - 1)
 
 ## Reads the storage rows of sub-body `sub`: where each cell's local lives,
-## and the frame's slots, each past its header (`Em::plan_slots`).
-pub fn plan(em: &mut Em, sub: u32) -> Result[void, string]:
+## and the frame's slots, each past its header (`Em::plan_slots`). They lie
+## in the task's frame when the function is `framed`, as a body that waits
+## is, else on the local stack.
+pub fn plan(em: &mut Em, sub: u32, framed: bool) -> Result[void, string]:
     em.cells = {}
     em.slots = {}
     em.static_cells = {}
@@ -202,20 +206,26 @@ pub fn plan(em: &mut Em, sub: u32) -> Result[void, string]:
     if slots.is_empty():
         return .Ok(())
     slots.sort()
-    let size: u32 = 0
+    let size: u32 = if framed: F_SAVED else: 0
     for l in &slots:
         # An unread slot of a loop needs no header, only an address of its
         # own.
-        bare := em.loop_slot(*l) && b.local_flags[usize(*l)] & L_UNREAD_SLOT != 0
+        bare := !framed && em.loop_slot(*l) && b.local_flags[usize(*l)] & L_UNREAD_SLOT != 0
         at := if bare: size else: size + HEADER
         em.slots[*l] = at
         held := cell_mem(em, *l)?.size
         size = round(at + (if bare && held == 0: 1 else: held), 8)
-    em.frame = .Some((NONE, size))
+    if framed:
+        em.susp.slots = size
+    else:
+        em.frame = .Some((NONE, size))
     .Ok(())
 
 ## The local that holds the frame's address, made at its first use.
 pub fn frame_base(em: &mut Em) -> Result[u32, string]:
+    if em.susp.slots != 0:
+        susp.own_frame(em)
+        return .Ok(susp.FRAME)
     let .Some((base, size)) = em.frame else:
         return .Err("a slot of no frame")
     if base != NONE:
@@ -227,6 +237,8 @@ pub fn frame_base(em: &mut Em) -> Result[u32, string]:
 ## Clears the header of each unread slot outside a loop, once, at entry
 ## (`Em::init_slot_headers`).
 pub fn slot_headers(em: &mut Em, sub: u32) -> Result[void, string]:
+    if em.susp.slots != 0:
+        return .Ok(())
     for (l, kind) in &em.facts.storage[usize(sub)].clone():
         if u32(kind) != SLOT || !em.unread_slot(l) || em.loop_slot(l):
             continue
@@ -305,7 +317,7 @@ fn make(em: &mut Em, l: u32, kind: u32) -> Result[u32, string]:
         match em.slots.get(&l).copied():
             .Some(off) =>
                 base := frame_base(em)?
-                if !em.unread_slot(l):
+                if em.susp.slots != 0 || !em.unread_slot(l):
                     slot_header(&mut em.code, base, off)
                 em.code.get(base)
                 em.code.addr_add(off)
@@ -344,7 +356,7 @@ fn fill(em: &mut Em, l: u32, at: u32, src: &Src, init: bool?) -> Result[void, st
     store_src(em, at, 0, &m.leaves, src)?
     init_slots(em, l, at, init)
 
-fn init_slots(em: &mut Em, l: u32, at: u32, init: bool?) -> Result[void, string]:
+pub fn init_slots(em: &mut Em, l: u32, at: u32, init: bool?) -> Result[void, string]:
     let .Some(live) = init else:
         return .Ok(())
     if em.unread_slot(l):
@@ -399,6 +411,13 @@ pub fn box_params(em: &mut Em, root: u32) -> Result[void, string]:
     .Ok(())
 
 pub fn param_cell(em: &mut Em, l: u32, ls: List[u32]) -> Result[void, string]:
+    em.locals[l] = [new_cell(em, l, ls.clone())?]
+    em.param_vals[l] = ls
+    .Ok(())
+
+## A new cell of local `l` that holds the value in locals `ls`
+## (`Em::new_cell`): the local of its address.
+pub fn new_cell(em: &mut Em, l: u32, ls: List[u32]) -> Result[u32, string]:
     kind := if em.slots.contains_key(&l):
         SLOT
     else if em.static_cells.contains_key(&l):
@@ -406,10 +425,8 @@ pub fn param_cell(em: &mut Em, l: u32, ls: List[u32]) -> Result[void, string]:
     else:
         CELL
     at := make(em, l, kind)?
-    fill(em, l, at, &.Locals(ls.clone()), .Some(true))?
-    em.locals[l] = [at]
-    em.param_vals[l] = ls
-    .Ok(())
+    fill(em, l, at, &.Locals(ls), .Some(true))?
+    .Ok(at)
 
 # Releases.
 

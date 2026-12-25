@@ -22,6 +22,7 @@ use pkg.emit.cell
 use pkg.emit.facts.whole_local
 use pkg.emit.own.{PART_OPERAND, take}
 use pkg.emit.place.flat_of
+use pkg.emit.susp
 use pkg.emit.sym.Helper
 use pkg.emit.value.{From, push_value}
 use pkg.tir.body.{BARE_LOCAL, Body, PlaceRoot, Proj, READ_MOVE, is_const}
@@ -512,6 +513,8 @@ fn text_test(em: &mut Em, i: u32) -> Test?:
     b := em.b
     cmp := b.a[usize(i)]
     if b.tags[usize(i)] != tag.IF || cmp == NONE || is_const(cmp):
+        return .None
+    if susp.range(em, i).is_some():
         return .None
     if b.tags[usize(cmp)] != tag.INTRINSIC || b.a[usize(cmp)] != tag.I_STR_EQ:
         return .None

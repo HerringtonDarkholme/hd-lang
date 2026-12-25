@@ -643,7 +643,7 @@ fn all_poll(p: &Program, elem: &Elem) -> Unit:
     f.get(0)
     f.addr(0)
     f.store_word(j.results)
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 ## `rt:all_cancel(frame)`: the first cancel, and one under `abandon()`,
@@ -710,7 +710,7 @@ fn all_cancel(p: &Program, elem: &Elem) -> Unit:
     f.get(0)
     f.get(seen)
     f.run(.CancelLeave)
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 ## `rt:all_drop(frame)`: its glue. The room, while the frame has it, holds a
@@ -872,7 +872,7 @@ fn race_poll(p: &Program, results: &List[u8]) -> Unit:
     f.i32(0)
     for v in results:
         f.push_zero(*v)
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 ## Returns the winner's results, or Pending while local `wait` is set.
@@ -893,7 +893,7 @@ fn race_cancel(p: &Program) -> Unit:
     leave_ended(&mut f, false)
     cancel_tasks(&mut f, p, .None, wait)
     mark_cancelled(&mut f, wait)
-    guard(&mut f)
+    guard(&mut f.Code)
     f.finish()
 
 ## `rt:race_drop(frame)`: its glue, one count less on a winner's results

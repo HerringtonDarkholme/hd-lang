@@ -30,6 +30,7 @@ pub use self.{
     peel,
     rotate,
     schedule,
+    sets,
     shapes,
     shrink_wrap,
     static_values,

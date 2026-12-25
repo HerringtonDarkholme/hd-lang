@@ -15,6 +15,7 @@ use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.ordering
 use pkg.emit.place
+use pkg.emit.susp
 use pkg.tir.body.{Body, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -321,7 +322,7 @@ pub fn chosen(em: &mut Em, i: u32) -> Result[void, string]:
 ## Whether `Match` `i` is a constant of its tag, which it then computes
 ## (`Em::match_value`).
 pub fn match_value(em: &mut Em, i: u32) -> Result[bool, string]:
-    if em.homes.placed.contains_key(&i):
+    if em.homes.placed.contains_key(&i) || susp.range(em, i).is_some():
         return .Ok(false)
     let .Some((pre, s, plan)) = plan_of(em, i) else:
         return .Ok(false)

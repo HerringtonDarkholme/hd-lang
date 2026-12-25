@@ -364,7 +364,7 @@ pub fn read(em: &mut Em, i: u32, p: &Place) -> Result[void, string]:
 ## Whether read `i` of a whole `target` through reference type `ref_ty` is
 ## an enum that matches read in place (`Em::lazy_borrow`).
 pub fn in_place(em: &mut Em, i: u32, target: u32, ref_ty: u32) -> bool:
-    if !em.facts.part_only[usize(i)] || !em.link.cx.is_value(target):
+    if em.susp.on || !em.facts.part_only[usize(i)] || !em.link.cx.is_value(target):
         return false
     if !em.link.cx.is_sum(target):
         return false

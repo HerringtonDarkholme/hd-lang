@@ -245,7 +245,7 @@ impl VectorShape:
 
     ## The memory form: the lanes packed, aligned to the smaller of the
     ## size and 16, one `v128` leaf per 16 bytes.
-    fn mem(&self) -> Mem:
+    pub fn mem(&self) -> Mem:
         size := self.lane_bytes() * self.lanes
         piece := if size < 16: size else: 16
         let mut leaves: List[Leaf] = []
@@ -719,7 +719,7 @@ impl Cx:
 
     ## Stripped `t`'s lanes when it is a `std.simd` vector: `.None` for
     ## another type, a failure for a lane count a rule refuses.
-    fn vector_shape(&self, t: u32) -> Result[VectorShape, Failed]?:
+    pub fn vector_shape(&self, t: u32) -> Result[VectorShape, Failed]?:
         let .Adt(.Declared(_), args) = self.pool.get(t) else:
             return .None
         if !self.is_vector(t):

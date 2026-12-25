@@ -8,7 +8,7 @@
 ## Cost: O(steps) a place, and O(values) a construction or a read. A type
 ## kept in locals has at most [`INDIRECT`] values.
 use pkg.emit.cell
-use pkg.emit.code.{Code, EMPTY_STRING, F32, F64, I32, V128}
+use pkg.emit.code.{Code, EMPTY_STRING, F32, F64, I32, I64, V128, vector_half}
 use pkg.emit.discr.{Making, from_bits, making, meets, to_bits}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
@@ -16,7 +16,9 @@ use pkg.emit.layout.{COUNTED, Disc, Enc, Flat, Leaf}
 use pkg.emit.op
 use pkg.emit.own
 use pkg.emit.place
+use pkg.emit.susp
 use pkg.emit.own.{consume, count_locals, take}
+use pkg.own.shape.borrowed_alias
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -112,7 +114,7 @@ fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, List[u32])?, string]:
 ## locals (`Em::names_part`): a borrow outlives no part of its value, and
 ## one that counts nothing is never released.
 fn names_part(em: &mut Em, i: u32, whole: u32) -> bool:
-    if em.ended.contains_key(&i):
+    if em.susp.on || em.ended.contains_key(&i):
         return false
     em.b.b[usize(i)] == READ_BORROW || !em.needs_drop(em.ty_of(whole))
 
@@ -215,10 +217,12 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
 pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
     let .Some(p) = em.b.decode_place(w) else:
         return .Err("a malformed place")
-    # A moved value's locals are read again by no one.
+    # A moved value's locals are read again by a cancel alone.
     match p.root:
-        .Value(_) =>
+        .Value(v) =>
             if p.proj.is_empty():
+                if em.needs_drop(em.ty_of(v)):
+                    susp.settle_value(em, v)
                 return .Ok(())
         .Local(l) =>
             if p.proj.is_empty() && em.is_cell(l):
@@ -270,27 +274,6 @@ pub fn overlapped(em: &mut Em, t: u32, part: &PlacePart) -> List[u32]:
 
 # Constructions.
 
-## Whether value `v`, a construction or a coercion, only forwards one
-## borrowed read, and so takes no count (`Body::borrowed_alias`).
-pub fn borrowed_alias(b: &Body, v: u32) -> u32?:
-    let x: u32? = if b.same_value_coercion(usize(v)):
-        .Some(b.a[usize(v)])
-    else:
-        b.wrapper_value(usize(v))
-    match x:
-        .Some(r) =>
-            if is_borrow(b, r):
-                return .Some(r)
-        .None => pass
-    match b.forwarded_reads.binary_search_by_key(&v, fn(r): r._0):
-        .Ok(k) =>
-            root := b.forwarded_reads[k]._1
-            if is_borrow(b, root): .Some(root) else: .None
-        .Err(_) => .None
-
-fn is_borrow(b: &Body, v: u32) -> bool:
-    v != NONE && !is_const(v) && b.tags[usize(v)] == tag.READ && b.b[usize(v)] == READ_BORROW
-
 ## `NewStruct` `i` of `fields` (`Em::new_data`).
 pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, string]:
     if em.homes.placed.contains_key(&i):
@@ -306,7 +289,7 @@ pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, strin
 ## written, so a nest of literals copies each value once.
 pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     borrowed := borrowed_alias(&*(em.b), i).is_some()
-    fresh := !borrowed && !em.vals.contains_key(&i) && !em.ended.contains_key(&i)
+    fresh := !borrowed && !em.susp.on && !em.vals.contains_key(&i) && !em.ended.contains_key(&i)
     m := em.link.cx.members(em.ty_of(i))
     let mut kept: List[bool] = []
     let any = false
@@ -385,15 +368,34 @@ pub fn push_value(
         .Raw(raw) => em.code.i32(raw)
         .Leaf(p) => return from.push(em, m.own[p].f, m.own[p].k)
         .Bits(pieces) =>
-            if s.val == V128:
-                return .Err("a vector")
-            for n in 0..pieces.len():
-                p := &m.own[pieces[n]]
-                from.push(em, p.f, p.k)?
-                to_bits(&mut em.code, s, &p.leaf)
-                if n > 0:
-                    em.code.op(op.I64_OR)
-            from_bits(&mut em.code, s)
+            if s.val != V128:
+                return push_bits(em, s, m, &pieces, from)
+            # A vector's bytes: its two halves, each from the parts in it.
+            for half in 0..2u32:
+                h := Leaf { offset: s.offset + 8 * half, val: I64, bytes: 8, signed: false }
+                inside := [for p in &pieces if meets(&m.own[*p].leaf, &h) => *p]
+                if inside.is_empty():
+                    em.code.i64(0)
+                else:
+                    push_bits(em, &h, m, &inside, from)?
+                em.code.put(vector_half(half))
+    .Ok(())
+
+## Pushes scalar value `s` from the bits that the parts `pieces` put in it.
+fn push_bits(
+    em: &mut Em,
+    s: &Leaf,
+    m: &Making,
+    pieces: &List[usize],
+    from: &From,
+) -> Result[void, string]:
+    for n in 0..pieces.len():
+        p := &m.own[pieces[n]]
+        from.push(em, p.f, p.k)?
+        to_bits(&mut em.code, s, &p.leaf)
+        if n > 0:
+            em.code.op(op.I64_OR)
+    from_bits(&mut em.code, s)
     .Ok(())
 
 ## `RefIdentity` `i` of reference `r`: the `RefId` of the place it names

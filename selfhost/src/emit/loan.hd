@@ -135,6 +135,8 @@ pub struct Borrows:
     ## The step up to which a check walked an instruction's place, and the
     ## local that holds the pointer there.
     pub walked: Map[u32, (usize, u32)] = {}
+    ## Whether the code is past a cancelled point, which ended every loan.
+    ended: bool = false
     read: Lent? = .None
 
 ## What a body says of its loans, shared by the instances that share it
@@ -824,6 +826,29 @@ fn lend_value(em: &mut Em, site: u32) -> Result[void, string]:
 ## holds them, or pass to the caller.
 pub fn close(em: &mut Em, begin: u32, mode: u32) -> Result[void, string]:
     finish(em, begin, mode == LOAN_TRANSFER)
+
+## Ends every loan the function holds on this path: each is guarded by its
+## header's local, so one that ended does not end twice.
+fn close_all(em: &mut Em) -> Result[void, string]:
+    for begin in &begins_in_order(em):
+        finish(em, *begin, false)?
+    .Ok(())
+
+## The start of a cancelled point's way out, once its child is cancelled
+## (`Em::cancel_path_entered`): the loans end before its releases and its
+## cleanup suites, since a release may free a loan's object. Gives what
+## [`cancel_left`] puts back.
+pub fn cancel_entered(em: &mut Em) -> Result[bool, string]:
+    close_all(em)?
+    .Ok(replace(&mut em.borrows.ended, true))
+
+pub fn cancel_left(em: &mut Em, outer: bool) -> void:
+    em.borrows.ended = outer
+
+## Ends the loans of a cancelled way out that no point ended
+## (`Em::loan_close_cancelled`).
+pub fn close_cancelled(em: &mut Em) -> Result[void, string]:
+    if em.borrows.ended: .Ok(()) else: close_all(em)
 
 fn finish(em: &mut Em, begin: u32, transfer: bool) -> Result[void, string]:
     let .Some(slots) = em.borrows.begins.get(&begin).map(fn(s): s.clone()) else:

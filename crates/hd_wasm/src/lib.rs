@@ -1053,13 +1053,6 @@ struct Made {
     emission: Option<Hash128>,
 }
 
-/// Whether instance `id`'s unit can have a stored form, by its calls: one
-/// that makes a vtable, whose number is the module's, has none.
-fn storable(input: &Input<'_>, id: InstId) -> bool {
-    !(input.collected.calls[id.idx()].values())
-        .any(|target| matches!(target, hd_mono::Target::VTable(_)))
-}
-
 /// Says who made each of a link's `units`: `HD_WORK`, the trace and the
 /// store's report.
 fn report_units(input: &Input<'_>, keys: Option<&units::Keys<'_, '_>>, units: &[Made]) {
@@ -1255,7 +1248,7 @@ fn link_prepared(
         Some(ported) => {
             hd_sched::par_each_mut(&mut units, |_, made| reuse(made));
             let asked: Vec<usize> = (units.iter().enumerate())
-                .filter(|(_, u)| u.unit.is_none() && (recording || storable(input, u.id)))
+                .filter(|(_, u)| u.unit.is_none())
                 .map(|(k, _)| k)
                 .collect();
             let ids: Vec<InstId> = asked.iter().map(|&k| units[k].id).collect();
@@ -1340,7 +1333,12 @@ fn link_prepared(
         let emission = made.emission.filter(|_| !emitted.serial());
         let rank = (input.data_rank)(input.collected.table.item[id.idx()]);
         let f = m
-            .merge(emitted, rank, |m| emit::instance(input, m, id))
+            .merge(
+                emitted,
+                rank,
+                |m| emit::instance(input, m, id),
+                |m, ask| emit::dyn_value::trait_table(input, m, id, ask),
+            )
             .map_err(|error| {
                 locate_instance_layout_error(
                     error,

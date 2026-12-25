@@ -9,6 +9,7 @@
 use pkg.emit.arith.num
 use pkg.emit.code.{I32, I64}
 use pkg.emit.emitter.Em
+use pkg.emit.susp
 use pkg.emit.text
 use pkg.tir.body.{Body, READ_MOVE, is_const}
 use pkg.tir.slots.{Operand, slots}
@@ -152,13 +153,16 @@ pub fn own_test(em: &mut Em, head: &Test, t: &Test) -> List[u32]?:
         return .Some([t.x, t.cmp])
     .None
 
-## Whether block `blk` may be skipped or entered as a target.
+## Whether block `blk` may be skipped or entered as a target: no label and
+## no suspension point inside.
 pub fn plain(em: &Em, blk: u32) -> bool:
-    blk != NONE && em.b.tags[usize(blk)] == tag.BLOCK && !em.is_label(blk)
+    if blk == NONE || em.b.tags[usize(blk)] != tag.BLOCK || em.is_label(blk):
+        return false
+    susp.range(em, blk).is_none()
 
 ## The chain from `If` `i`: each `else` that holds only the next test.
 pub fn chain(em: &mut Em, i: u32) -> Chain?:
-    if em.chains.walked.contains_key(&i):
+    if susp.range(em, i).is_some() || em.chains.walked.contains_key(&i):
         return .None
     em.chains.walked[i] = true
     head := test_of(em, i)?
@@ -197,7 +201,7 @@ fn link(em: &mut Em, head: &Test, e: u32, ty: u32) -> (u32, u64)?:
 
 ## `If` `i` as a test whose `then` leaves and that has no `else`.
 fn leaves(em: &mut Em, i: u32) -> Test?:
-    if em.b.tags[usize(i)] != tag.IF:
+    if em.b.tags[usize(i)] != tag.IF || susp.range(em, i).is_some():
         return .None
     let (then, other) = arms(&*(em.b), i)
     if other != NONE || !plain(em, then) || !em.diverges(then):

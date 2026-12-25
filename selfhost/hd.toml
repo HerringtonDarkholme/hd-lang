@@ -61,10 +61,6 @@ module = "bin.check_stage"
 name = "emit"
 module = "bin.emit"
 
-[[executable]]
-name = "wasm-opt"
-module = "bin.wasm_opt"
-
 # Not a stage: replays recorded passes through their ports.
 [[executable]]
 name = "passes"
@@ -88,6 +84,10 @@ module = "bin.rt_tasks"
 [[executable]]
 name = "rt-link"
 module = "bin.rt_link"
+
+[[executable]]
+name = "wasm-opt"
+module = "bin.wasm_opt"
 
 # Checks the repository's formatting with this checkout's formatter.
 [[executable]]
