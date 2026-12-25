@@ -291,7 +291,7 @@ impl Held:
 ## The run-time loans of the body (`Gen::run_loans`). `lent` lists the
 ## references in the order of their calls.
 pub fn run_loans(b: &Body, pool: &Pool, dyns: &Map[u32, DynSource], lent: &List[Lent]) -> Loans:
-    sites_of := if lent.is_empty(): [] else: runtime_sites(b, pool)
+    sites_of := if lent.is_empty() && !b.tags.contains(&REF): [] else: runtime_sites(b, pool)
     let mut index: Map[u32, u32] = {}
     let mut sites: List[Site] = []
     let mut held = Held {}
@@ -329,6 +329,14 @@ pub fn run_loans(b: &Body, pool: &Pool, dyns: &Map[u32, DynSource], lent: &List[
                 .None => pass
             v = inner_of(b, dyns, v).unwrap_or(at)
         held.add(at, k)
+    # A reference that no call takes lends its place to what reads it.
+    for i in 0..sites_of.len():
+        at := word(i)
+        if b.tags[i] != REF || !sites_of[i] || index.contains_key(&at):
+            continue
+        excl := reference(pool, b.ty[i]).is_some_and(fn(r: (bool, bool)): r._0)
+        held.add(at, word(sites.len()))
+        sites.push(Site { at, word: if excl: LOAN_EXCL else: 0, activate: NONE })
     for k in 0..sites.len():
         at := usize(sites[k].at)
         if b.tags[at] != REF:

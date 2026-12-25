@@ -13,10 +13,20 @@ use pkg.check.bounds.CHOICE_TRAIT_VALUE
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
 use pkg.resolve.assoc.with_super_bindings
-use pkg.resolve.item.Generic
+use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
+use pkg.resolve.item.{Generic, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.lower.trait_value
+use pkg.resolve.scope.{ITEM, ModuleScope}
+use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
-use pkg.syntax.kind.{CONTEXT_ENTRY, CONTEXT_EXPR, SPREAD_EXPR}
+use pkg.syntax.kind.{
+    BINDING_PATTERN,
+    CONTEXT_ENTRY,
+    CONTEXT_EXPR,
+    NAME_EXPR,
+    PARAMETER,
+    SPREAD_EXPR,
+}
 use pkg.tir.body.{Callee, L_ASSIGNED, L_CAPTURED, L_READ, Providers, READ_USE}
 use pkg.tir.tag.{
     C_PROVIDER_AS_REF,
@@ -55,6 +65,43 @@ fn owns(ck: &Ck, owner: u32) -> bool:
 fn supplies(ck: &mut Ck, row: u32, want: u32) -> bool:
     index := ck.m.keys.index(&mut *ck.m.u, row)
     index.supplier(&ck.names.pool, want).is_some()
+
+## The items of the module that the body of a template's method names
+## (`module.package.template-private`), unless the body binds the name
+## itself. One that writes no row has the empty one. Cost: two passes over
+## the templates' nodes.
+pub fn template_named(u: *mut Unit, src: *Src, scope: *ModuleScope, heads: &List[Head]) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    for h in heads:
+        if h.kind != IMPL_HEAD:
+            continue
+        kind := match u.item(h.def):
+            .Some(item) =>
+                match &item.data:
+                    .Impl(data) => data.kind
+                    _ => 0
+            .None => 0
+        if kind != TEMPLATE && kind != TUPLE_TEMPLATE && kind != UNION_TEMPLATE:
+            continue
+        for (_, node) in body_nodes(u.names, src, h):
+            let mut bound: Set[string] = Set::new()
+            for k in node..src.end(node):
+                if src.kind(k) == BINDING_PATTERN || src.kind(k) == PARAMETER:
+                    match src.first_ident(k):
+                        .Some(t) => _ := bound.insert(src.text(t))
+                        .None => pass
+            for k in node..src.end(node):
+                if src.kind(k) != NAME_EXPR:
+                    continue
+                let .Some(t) = src.first_ident(k) else:
+                    continue
+                name := src.text(t)
+                if bound.contains(&name):
+                    continue
+                match scope.lookup(name):
+                    .Some(b) if b.kind == ITEM => _ := out.insert(b.value)
+                    _ => pass
+    out
 
 ## The key `key` must be available (`req.row.set.call`,
 ## `Ck::require_key`).
