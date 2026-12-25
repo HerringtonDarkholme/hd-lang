@@ -1248,6 +1248,7 @@ lang/control-flow/using-bindings/using-trait-value-race-loser-disposes.hd	runtim
 lang/control-flow/using-bindings/using-trait-value-dispose-waits.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.async.suite-suspends
 lang/control-flow/using-bindings/using-reference-disposes.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.reference.v2
 lang/control-flow/using-bindings/using-sync-and-async-order.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.order.v2
+lang/control-flow/using-bindings/using-a-value-whose-type-holds-a-literal.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.forms.split
 std/ops/scope-guards/scope-guard-row.hd	runtime	accept	std/ops.md#scope-guards
 std/ops/library-defer/library-defer-lifo.hd	runtime	accept	std/ops.md#r-std-ops.defer.order
 lang/requirements/suspending-functions/defer-block-on-indirect.hd	runtime	panic	lang/11-requirements-and-suspension.md#r-req.drive.block-on.indirect
@@ -4974,6 +4975,7 @@ lang/control-flow/match-expressions/nested-and-data-patterns/match-data-unknown-
 lang/control-flow/match-expressions/nested-and-data-patterns/match-data-duplicate-field.hd	type	reject	lang/06-control-flow.md#r-flow.match.data.fields.duplicate
 lang/control-flow/match-expressions/nested-and-data-patterns/match-empty-data-pattern.hd	type	accept	lang/06-control-flow.md#r-flow.match.data.empty
 lang/control-flow/match-expressions/unit-pattern/match-unit-pattern-ok.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.unit
+lang/control-flow/match-expressions/unit-pattern/a-match-on-the-unit-value.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.unit
 lang/names/function-and-closure-scopes/generic-parameters-visible-in-body.hd	type	accept	lang/03-names-and-scopes.md#r-names.generic.params.visible
 lang/names/function-and-closure-scopes/local-function-is-a-value.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.local-fn.name
 lang/names/function-and-closure-scopes/local-function-recurses.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.local-fn.visible
@@ -5737,6 +5739,7 @@ lang/control-flow/match-expressions/arms-and-guards/a-guard-cannot-mutably-borro
 lang/control-flow/match-expressions/arms-and-guards/a-guard-cannot-call-a-mutating-method-on-the-matched-place.hd	type	reject	lang/06-control-flow.md#r-flow.match.guard.borrow.matched
 lang/control-flow/match-expressions/arms-and-guards/a-guard-cannot-pass-on-the-reference-the-match-reads-through.hd	type	reject	lang/06-control-flow.md#r-flow.match.guard.borrow.matched
 lang/control-flow/match-expressions/arms-and-guards/a-guard-may-change-what-the-match-does-not-read.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.guard.borrow.matched
+lang/control-flow/match-expressions/arms-and-guards/an-arm-solves-the-type-of-the-matched-value.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-block-with-no-trait-takes-a-name-a-call-and-a-concatenation.hd	runtime	accept	lang/14-annotations.md#member-lines
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-derivation-block-takes-a-name-a-call-and-a-concatenation.hd	runtime	accept	lang/14-annotations.md#member-lines
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-replace-and-extend-apply-to-a-list-expression.hd	runtime	accept	lang/14-annotations.md#member-lines
@@ -7675,6 +7678,7 @@ lang/references/dependent-results/writes-while-borrowed/a-helper-over-a-shared-r
 std/collections/uniqlist/function-value-copy-inputs-preserve-owners.hd	runtime	accept	std/collections.md#list-ownership
 std/time/clock/cold-function-value-copy-inputs-keep-owners.hd	runtime	accept	std/time.md#r-std-time.helper.sleep
 lang/functions/function-types-and-values/a-returned-parameter-keeps-its-callers-lifetime.hd	runtime	accept	lang/07-functions.md#function-types-and-values
+lang/functions/function-types-and-values/a-bound-self-method-reference-through-a-reference.hd	runtime	accept	lang/07-functions.md#r-fn.ref.bound
 std/time/clock/manual-clock-sleep-deadline-overflow.hd	runtime	panic	std/time.md#r-std-time.time.millisecond-overflow
 std/time/duration/timestamp-add-overflow.hd	runtime	panic	std/time.md#r-std-time.time.millisecond-overflow
 lang/references/dependent-results/inlined-method-result-argument-keeps-its-loan.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
@@ -8656,6 +8660,10 @@ lang/lexical/comments/module-documentation-after-a-module-mark.hd	parse	accept	l
 lang/grammar/annotations/a-lifecycle-line-before-an-alias.hd	parse	accept	lang/02-grammar.md#r-grammar.annot.alias-lines
 lang/grammar/annotations/a-must-use-line-before-an-alias-is-rejected.hd	parse	reject	lang/02-grammar.md#r-grammar.annot.alias-lines
 lang/annotations/two-annotate-forms/lifecycle-alias-is-its-target-type.hd	type	accept	lang/14-annotations.md#r-annot.lifecycle.alias
+lang/annotations/two-annotate-forms/cfg-pair-without-result-types.hd	type	accept	lang/14-annotations.md#r-annot.cfg.signature
+lang/annotations/two-annotate-forms/cfg-pair-infers-two-result-types.hd	type	reject	lang/14-annotations.md#r-annot.cfg.signature
+lang/annotations/two-annotate-forms/cfg-pair-infers-two-rows.hd	type	reject	lang/14-annotations.md#r-annot.cfg.signature
+lang/annotations/two-annotate-forms/cfg-second-inferred-body-checked.hd	type	reject	lang/14-annotations.md#r-annot.cfg.checked
 lang/lexical/comments/a-doc-block-between-two-decorators-of-a-struct-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
 lang/lexical/comments/a-doc-block-between-two-decorators-of-an-enum-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
 lang/lexical/comments/a-doc-block-between-two-decorators-of-a-function-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
@@ -9726,4 +9734,8 @@ lang/grammar/declarations/a-receiver-is-the-first-parameter.hd	type	reject	lang/
 lang/control-flow/match-expressions/data-patterns/a-struct-pattern-of-another-type.hd	type	reject	lang/06-control-flow.md#r-flow.match.data.nominal
 lang/types/generics/too-many-arguments-of-a-std-trait-without-parameters.hd	type	reject	lang/04-type-system.md#r-types.generic.too-long
 lang/types/least-common-type/several-plain-values-before-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
+lang/types/least-common-type/an-optional-function-and-one-with-a-narrower-row.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/references/generic-locality/a-closure-for-any-bare-parameter-reads-a-local-reference.hd	runtime	accept	lang/13-values-and-references.md#r-ref.generic.outlives.argument
+lang/references/generic-locality/a-derived-default-needs-a-static-member.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.impl
+lang/references/generic-locality/a-derived-comparison-needs-a-static-member.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.impl
+lang/references/generic-locality/a-skipped-member-with-a-static-default.hd	runtime	accept	lang/13-values-and-references.md#r-ref.generic.static.impl
