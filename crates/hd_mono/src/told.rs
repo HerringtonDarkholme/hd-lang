@@ -132,13 +132,10 @@ impl Words<'_, '_> {
         })
     }
 
-    /// No target, or `N`.
-    fn group<const N: usize>(&mut self) -> Option<Option<[CallTarget; N]>> {
-        if !self.flag() {
-            return Some(None);
-        }
+    /// `N` targets.
+    fn group<const N: usize>(&mut self) -> Option<[CallTarget; N]> {
         let all: Vec<_> = (0..N).map(|_| self.call()).collect::<Option<_>>()?;
-        Some(Some(all.try_into().ok()?))
+        all.try_into().ok()
     }
 
     fn codecs(&mut self) -> Option<BoundaryCodecs> {
@@ -151,24 +148,36 @@ impl Words<'_, '_> {
             ..BoundaryCodecs::default()
         };
         if self.flag() {
-            out.seq = Some(SeqCodec {
-                elem: self.ty()?,
-                span: self.group()?,
-                build: self.group()?,
-            });
+            let elem = self.ty()?;
+            let mut codec = SeqCodec {
+                elem,
+                span: None,
+                build: None,
+            };
+            if self.flag() {
+                codec.span = Some(self.group()?);
+            }
+            if self.flag() {
+                codec.build = Some(self.group()?);
+            }
+            out.seq = Some(codec);
         }
         if self.flag() {
             let (key, value) = (self.ty()?, self.ty()?);
-            let walk = match self.group()? {
-                Some(calls) => Some((self.ty()?, self.ty()?, calls)),
-                None => None,
-            };
-            out.table = Some(TableCodec {
+            let mut codec = TableCodec {
                 key,
                 value,
-                walk,
-                build: self.group()?,
-            });
+                walk: None,
+                build: None,
+            };
+            if self.flag() {
+                let calls = self.group()?;
+                codec.walk = Some((self.ty()?, self.ty()?, calls));
+            }
+            if self.flag() {
+                codec.build = Some(self.group()?);
+            }
+            out.table = Some(codec);
         }
         Some(out)
     }
@@ -277,11 +286,8 @@ impl Words<'_, '_> {
         })
     }
 
-    fn root(&mut self) -> Option<Option<(DefId, Hash128)>> {
-        if !self.flag() {
-            return Some(None);
-        }
-        Some(Some((self.def()?, self.r.hash())))
+    fn root(&mut self) -> Option<(DefId, Hash128)> {
+        Some((self.def()?, self.r.hash()))
     }
 }
 
@@ -330,8 +336,12 @@ pub fn read_collected(
     let bodies = w.all(|w| Some((InstId::from_raw(w.r.u32()), w.body()?)))?;
     out.boundary = (w.all(|w| Some((w.ty()?, w.codecs()?)))?.into_iter()).collect();
     out.drop_glue = (w.all(|w| Some((w.ty()?, w.r.hash())))?.into_iter()).collect();
-    out.worker = w.root()?;
-    out.step = w.root()?;
+    if w.flag() {
+        out.worker = Some(w.root()?);
+    }
+    if w.flag() {
+        out.step = Some(w.root()?);
+    }
     out.threads = w.flag();
     out.whole = w.whole(&out.table)?;
     let made: Vec<Arc<Body>> = (0..w.made)

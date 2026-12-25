@@ -133,6 +133,10 @@ thread_local! {
     static RUNNING: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Answers one question of a job, with the notes its instance keeps and the
+/// types it was told.
+pub(super) type Answer<'a> = dyn FnMut(&str, &mut Vec<Note>, &mut Told) -> Vec<u8> + 'a;
+
 /// What the stage made of a job.
 pub(super) enum Made<T> {
     Done(T),
@@ -316,7 +320,7 @@ impl Env<'_> {
     pub(super) fn talk<T>(
         &self,
         write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
-        answer: &mut dyn FnMut(&str, &mut Vec<Note>, &mut Told) -> Vec<u8>,
+        answer: &mut Answer<'_>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> Result<Made<T>, String> {
         let runner = selfhost::opt()?;

@@ -16167,12 +16167,6 @@ impl Env<'_> {
                 .is_some_and(|ts| ts.into_iter().any(|t| self.cold_transfers(def, t)))
     }
 
-    /// The compiler-known `std.rt.Drop` trait and its one method. `None`
-    /// lets a partial environment omit std's runtime declaration.
-    pub(crate) fn drop_items(&self) -> Option<(DefId, DefId)> {
-        Some((self.run.known.drop_trait, self.run.known.drop_method))
-    }
-
     /// Whether `impl_` is a `@derive` implementation on a nominal
     /// newtype: its methods forward to the base type's implementation,
     /// so with erased newtypes calls use the base method directly and
@@ -16196,13 +16190,6 @@ impl Env<'_> {
             Some(ItemData::Trait(t)) => t.assoc.iter().map(|a| a.1).collect(),
             _ => Vec::new(),
         }
-    }
-
-    /// Whether intrinsic `key` lowers to a host operation whose arguments
-    /// leave hd and whose result (a `Suspend[T]`'s `T`) enters it through
-    /// their boundary codecs (`hd_iface::intrinsics::crosses_host`).
-    pub(crate) fn host_intrinsic(&self, key: &str) -> bool {
-        hd_iface::intrinsics::crosses_host(key)
     }
 
     /// The operation resolved at a compiler-supplied declaration.

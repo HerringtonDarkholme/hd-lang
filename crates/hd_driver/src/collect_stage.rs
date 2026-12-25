@@ -92,13 +92,11 @@ impl Rows<'_> {
     }
 
     fn maybe_ty(&mut self, ty: Option<Ty>) -> Option<()> {
-        match ty {
-            Some(ty) => self.ty(ty),
-            None => {
-                self.words.u32(NONE);
-                Some(())
-            }
+        if let Some(ty) = ty {
+            return self.ty(ty);
         }
+        self.words.u32(NONE);
+        Some(())
     }
 
     fn list(&mut self, list: TyList) -> Option<()> {
@@ -254,14 +252,11 @@ impl Env<'_> {
             _ => given.errors.get(r.u32() as usize)?.clone(),
         };
         let t = self.read_told(r, told)?;
-        let at = match t.def(r.u32()) {
-            Some(item) => Some(SourceAt {
-                item,
-                derived: r.u8() != 0,
-                node: hd_base::NodeIdx::from_raw(r.u32()),
-            }),
-            None => None,
-        };
+        let at = t.def(r.u32()).map(|item| SourceAt {
+            item,
+            derived: r.u8() != 0,
+            node: hd_base::NodeIdx::from_raw(r.u32()),
+        });
         if status == TOO_DEEP {
             return Some(Ok(Err(TooDeep { at, message })));
         }
@@ -358,7 +353,11 @@ impl Env<'_> {
             "c_select" => {
                 let (trait_, self_ty) = (t.def(r.u32())?, t.ty(r.u32())?);
                 let (args, choice) = (t.list(r.u32())?, t.def(r.u32()));
-                self.give_choice(self.pick(trait_, self_ty, args, choice, &mut given.memo), w)
+                self.give_choice(
+                    self.pick(trait_, self_ty, args, choice, &mut given.memo)
+                        .as_ref(),
+                    w,
+                )
             }
             "c_exclusive" | "c_promoted" | "c_relies" | "c_loan" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
@@ -409,10 +408,11 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "c_closure" => match opt(self.closure_repr(t.ty(r.u32())?), w) {
-                Some(repr) => self.write_ty(repr, w)?,
-                None => {}
-            },
+            "c_closure" => {
+                if let Some(repr) = opt(self.closure_repr(t.ty(r.u32())?), w) {
+                    self.write_ty(repr, w)?;
+                }
+            }
             "c_names" => {
                 let def = t.def(r.u32())?;
                 w.str(&self.type_name(def));
@@ -656,17 +656,17 @@ impl Env<'_> {
         self.own_together(nodes);
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
-                match opt(ProgramEnv::body(self, def), w) {
-                    Some(body) => self.give_body(None, body, given, w)?,
-                    None => {}
+                if let Some(body) = opt(ProgramEnv::body(self, def), w) {
+                    self.give_body(None, body, given, w)?;
                 }
                 continue;
             }
             match self.instance_body(def, args) {
-                Ok(body) => match opt(body, w) {
-                    Some(body) => self.give_body(Some(&body), &body, given, w)?,
-                    None => {}
-                },
+                Ok(body) => {
+                    if let Some(body) = opt(body, w) {
+                        self.give_body(Some(&body), &body, given, w)?;
+                    }
+                }
                 Err(error) => Self::give_error(error, given, w),
             }
         }
@@ -724,10 +724,10 @@ impl Env<'_> {
         })
     }
 
-    fn give_choice(&self, picked: Option<Picked>, w: &mut Message<'_>) -> Option<()> {
+    fn give_choice(&self, picked: Option<&Picked>, w: &mut Message<'_>) -> Option<()> {
         match picked {
             None => w.u8(0),
-            Some(Picked::Impl(impl_, args)) => {
+            Some(&Picked::Impl(impl_, args)) => {
                 w.u8(1);
                 self.write_node((impl_, args), w)?;
             }
@@ -740,7 +740,7 @@ impl Env<'_> {
     /// What the build says once (`pkg.mono.asked.Start`).
     fn start(&self, w: &mut Message<'_>) -> Option<()> {
         let known = &self.run.known;
-        let (drop_trait, drop_method) = self.drop_items()?;
+        let (drop_trait, drop_method) = (known.drop_trait, known.drop_method);
         let sealed = self.sealed();
         let host = self.host_items();
         let b = &host.boundary;
@@ -848,7 +848,7 @@ impl Env<'_> {
             self.vector(def).is_some(),
             self.has_drop(def),
             self.cold_transfer_adapter(def),
-            (intrinsic.as_deref()).is_some_and(|key| self.host_intrinsic(key)),
+            (intrinsic.as_deref()).is_some_and(hd_iface::intrinsics::crosses_host),
         ]));
         rows.def(self.generics_owner(def));
         if let Some((owner, n)) = opt(self.parent(def), &mut rows.words) {
