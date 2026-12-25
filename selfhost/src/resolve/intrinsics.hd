@@ -11,6 +11,7 @@
 ## option, `(2)` a pair, `=(u64,u64)` exactly that tuple and `fn` a
 ## function type. LLVM's `Intrinsics.td` keeps the same facts as a table;
 ## a check here reads one row, found by its key, in O(its words).
+use std.text.Parse
 use pkg.resolve.item.FnSig
 use pkg.resolve.names.Names
 use pkg.types.pool.{NEVER, PRIMS, PRIM_NAMES, U64, VOID}
@@ -219,6 +220,27 @@ fn fits(names: &Names, sig: &FnSig, words: &List[string]) -> bool:
             return false
     has_kind(names, sig.ret, words[words.len() - 1])
 
+# The types of the kind that the word `k` names, as a message writes them:
+# `_` stands for any type.
+fn shown_kind(k: string) -> string:
+    if k == "void":
+        return "()"
+    if k == "fn":
+        return "fn(..)"
+    if k == "?":
+        return "_?"
+    if k == "&" || k == "*":
+        return "${k}_"
+    if k == "&mut" || k == "*mut":
+        return "$k _"
+    if k == "=(u64,u64)":
+        return "(u64, u64)"
+    match k.strip_prefix("("):
+        .Some(rest) =>
+            n := i64.parse(rest.strip_suffix(")").unwrap_or("")).unwrap_or(0)
+            "(${[for _ in 0..n => "_"].join(", ")})"
+        .None => k
+
 ## Why the declaration `@intrinsic(key)` with signature `sig` does not fit
 ## the table, if it does not.
 pub fn misfit(names: &Names, key: string, sig: &FnSig) -> string?:
@@ -231,10 +253,10 @@ pub fn misfit(names: &Names, key: string, sig: &FnSig) -> string?:
             return .None
         let mut params: List[string] = []
         for i in 1..words.len() - 2:
-            params.push(words[i])
+            params.push(shown_kind(words[i]))
         list := params.join(", ")
         own := if words[0] == "0": "" else: "[${words[0]}]"
-        shown.push("fn$own($list) -> ${words[words.len() - 1]}")
+        shown.push("fn$own($list) -> ${shown_kind(words[words.len() - 1])}")
     text := shown.join("` or `")
     .Some("the intrinsic `$key` has the signature `$text`")
 
@@ -251,4 +273,21 @@ tests:
             misfit(names, "bytes_at", &good),
             .Some("the intrinsic `bytes_at` has the signature `fn(string, usize) -> u8`"),
         )
+        assert_equal(
+            misfit(names, "format_int", &good),
+            .Some(
+                "the intrinsic `format_int` has the signature `fn(i64, Ptr) -> (_, _)` or `fn(u64, Ptr) -> (_, _)` or `fn[1](_, Ptr) -> (_, _)`",
+            ),
+        )
+        shown := [for k in [
+            "void",
+            "fn",
+            "?",
+            "&",
+            "&mut",
+            "*mut",
+            "=(u64,u64)",
+            "u8",
+        ] => shown_kind(k)]
+        assert_equal(shown, ["()", "fn(..)", "_?", "&_", "&mut _", "*mut _", "(u64, u64)", "u8"])
         assert_equal(misfit(names, "nope", &good), .Some("no intrinsic has the key `nope`"))

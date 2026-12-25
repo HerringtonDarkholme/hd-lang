@@ -637,7 +637,7 @@ flag `0` or `1`:
 | `source M` | module `M`'s file: byte 0 and its text, to parse; 1 and its text, to parse and tell (`parsed`); or 2 and the parse another instance made (`hd_syntax::columns::write_file`). A `syntax` job's is its only file, asked for as `source -` |
 | `parsed M`, a line, then every column | nothing: the parse `source` wanted told |
 | `index`, a line, then the rows | nothing: std's import index, which the job built |
-| `unit M`, `usable M`, `test M`, `published M`, `outside M` | what the project says of module `M`: its unit, whether a `use` may name it, whether it is test code, whether its parent publishes it, and the file outside the source root that would be it |
+| `place M` | what the project says of module `M`, a word each: its unit, whether a `use` may name it, whether it is test code, whether its parent publishes it, and the file outside the source root that would be it. An instance keeps it, and a unit's `rank`, to the run's end |
 | `iface U` | whether unit `U` has an interface that the job's unit may read: one its uses lead to, or for `goal bodies` one the language's do. Any other may be built by now or not, so the answer is no |
 | `interface U` | its item blob, private, looping and broken names, module uses, modules and deep hash |
 | `deep U`, `rank U` | its deep hash; its place in the build order |
@@ -673,8 +673,9 @@ This goes when the checks are ported: they read the build in place, as
 rustc's read the resolver's tables.
 
 - **Cost.** One parse per file, one resolution per unit, and at most one
-  lowering per module checked. One request per module or unit asked
-  about, never per token, node or item; an interface's records decode
+  lowering per module checked. One request per module, and per unit
+  a unit asks about, never per token, node or item, since each crosses two
+  threads and back; an interface's records decode
   when asked for (`selfhost/src/resolve/item.hd`, `Records`), as
   `decode_lazy_in`'s do.
 - **Memory.** An instance holds the text, tokens and tree of every file

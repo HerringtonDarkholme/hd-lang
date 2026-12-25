@@ -261,7 +261,7 @@ fn misplaced_block(
 # [`misplaced_block`] for the block `it` on `target`, passed `args`.
 fn misplaced_on(names: &Names, it: &Item, traitless: bool, target: &Item, args: u32) -> string?:
     match &target.data:
-        .Newtype(_, _) =>
+        .Newtype(_, _, _) =>
             return .Some("a derivation block cannot target a newtype; derive it with `@derive`")
         .Struct(_, _) => pass
         .Enum(_, _, _) => pass

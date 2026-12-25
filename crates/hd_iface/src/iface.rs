@@ -47,6 +47,17 @@ pub struct Names<'a> {
     pub known: &'a KnownItems,
 }
 
+/// A type parameter as a message names it: an argument-position `impl Trait`
+/// has no name of its own, and its label (`<impl:0>`) is not in the source
+/// (`types.impl-parameter.distinct`).
+fn shown_param(name: &str) -> &str {
+    if name.starts_with("<impl:") {
+        "impl Trait"
+    } else {
+        name
+    }
+}
+
 impl Names<'_> {
     /// The trie node of a dotted module path (`app.geo.shapes`): the first
     /// segment is the package.
@@ -154,7 +165,8 @@ impl Names<'_> {
         };
         for (i, g) in generics.iter().enumerate() {
             let index = offset + u16::try_from(i).unwrap_or(u16::MAX);
-            self.paths.set_param_name(owner, index, self.text(g.name));
+            self.paths
+                .set_param_name(owner, index, shown_param(self.text(g.name)));
         }
     }
     /// A declared parameter as its user writes it (`T`), or by position
@@ -879,10 +891,14 @@ pub enum ItemData {
         /// The declared lifetime of each reference slot of `body`, in
         /// slot order (`ref.lifetime.alias`).
         lifetimes: Vec<u16>,
+        /// What the function types of `body` write, as
+        /// [`Field::fn_lifetimes`].
+        fn_lifetimes: Vec<u16>,
     },
-    /// A newtype's base and what its declaration says beyond it: only
-    /// `not_copy` applies.
-    Newtype(Ty, TypeAttrs),
+    /// A newtype's base, what its declaration says beyond it, of which only
+    /// `not_copy` applies, and what the base's function types write, as
+    /// [`Field::fn_lifetimes`].
+    Newtype(Ty, TypeAttrs, Vec<u16>),
     /// A std type the compiler declares, with rules of its own and no
     /// written declaration: `List` and `Map` (`types.coll.*`) and `Suspend`
     /// (`types.suspend`), with what its declaration says beyond that: only
@@ -1140,7 +1156,7 @@ impl Item {
     #[must_use]
     pub fn value_attrs(&self) -> Option<&TypeAttrs> {
         match &self.data {
-            ItemData::Newtype(_, attrs) => Some(attrs),
+            ItemData::Newtype(_, attrs, _) => Some(attrs),
             _ => self.type_attrs(),
         }
     }
@@ -1167,7 +1183,7 @@ impl Item {
                 .map(|f| f.ty)
                 .collect(),
             // A newtype holds its base by value (`types.newtype.holds`).
-            ItemData::Newtype(base, _) => vec![*base],
+            ItemData::Newtype(base, ..) => vec![*base],
             _ => return CopyDecl::Copies,
         };
         match self.value_attrs() {
@@ -1181,7 +1197,7 @@ impl Item {
     pub fn type_decl(&self) -> TypeDecl {
         match &self.data {
             ItemData::Enum { .. } => TypeDecl::Enum,
-            ItemData::Newtype(base, _) => TypeDecl::Newtype(*base),
+            ItemData::Newtype(base, ..) => TypeDecl::Newtype(*base),
             ItemData::Struct(_, _) => TypeDecl::Struct,
             _ => TypeDecl::Builtin,
         }
@@ -2161,23 +2177,29 @@ fn get_generics(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<Generic>> {
 fn put_lifetime_lists(w: &mut Writer, lists: &[Vec<u16>]) {
     w.len_of(lists);
     for l in lists {
-        w.len_of(l);
-        for x in l {
-            w.u32(u32::from(*x));
-        }
+        put_lifetimes(w, l);
+    }
+}
+
+fn put_lifetimes(w: &mut Writer, l: &[u16]) {
+    w.len_of(l);
+    for x in l {
+        w.u32(u32::from(*x));
     }
 }
 
 fn get_lifetime_lists(r: &mut Reader<'_>) -> Option<Vec<Vec<u16>>> {
     let mut out = Vec::new();
     for _ in 0..r.count() {
-        let mut l = Vec::new();
-        for _ in 0..r.count() {
-            l.push(u16::try_from(r.u32()).ok()?);
-        }
-        out.push(l);
+        out.push(get_lifetimes(r)?);
     }
     Some(out)
+}
+
+fn get_lifetimes(r: &mut Reader<'_>) -> Option<Vec<u16>> {
+    (0..r.count())
+        .map(|_| u16::try_from(r.u32()).ok())
+        .collect()
 }
 
 fn put_sig(w: &mut Writer, t: &mut TableWriter<'_>, s: &FnSig) -> StageResult<()> {
@@ -2521,17 +2543,20 @@ fn put_item(w: &mut Writer, t: &mut TableWriter<'_>, it: &Item) -> StageResult<(
             put_tys(w, t, bounds)?;
             put_lifetime_lists(w, bound_lifetimes);
         }
-        ItemData::Alias { body, lifetimes } => {
+        ItemData::Alias {
+            body,
+            lifetimes,
+            fn_lifetimes,
+        } => {
             w.u8(7);
             w.u32(t.ty(*body)?);
-            w.len_of(lifetimes);
-            for l in lifetimes {
-                w.u32(u32::from(*l));
-            }
+            put_lifetimes(w, lifetimes);
+            put_lifetimes(w, fn_lifetimes);
         }
-        ItemData::Newtype(x, a) => {
+        ItemData::Newtype(x, a, fn_lifetimes) => {
             w.u8(8);
             w.u32(t.ty(*x)?);
+            put_lifetimes(w, fn_lifetimes);
             put_type_attrs(w, t, a)?;
         }
         ItemData::Builtin(a) => {
@@ -2700,15 +2725,16 @@ fn get_item(r: &mut Reader<'_>, t: &Tables) -> Option<Item> {
                 bound_lifetimes,
             }
         }
-        7 => {
-            let body = t.ty(r.u32())?;
-            let mut lifetimes = Vec::new();
-            for _ in 0..r.count() {
-                lifetimes.push(u16::try_from(r.u32()).ok()?);
-            }
-            ItemData::Alias { body, lifetimes }
+        7 => ItemData::Alias {
+            body: t.ty(r.u32())?,
+            lifetimes: get_lifetimes(r)?,
+            fn_lifetimes: get_lifetimes(r)?,
+        },
+        8 => {
+            let base = t.ty(r.u32())?;
+            let fn_lifetimes = get_lifetimes(r)?;
+            ItemData::Newtype(base, get_type_attrs(r, t)?, fn_lifetimes)
         }
-        8 => ItemData::Newtype(t.ty(r.u32())?, get_type_attrs(r, t)?),
         9 => ItemData::Builtin(get_type_attrs(r, t)?),
         10 => ItemData::Binding(t.ty(r.u32())?),
         _ => return None,
@@ -3034,7 +3060,8 @@ pub fn decode_lazy_in(
         for i in 0..r.count() {
             let name = t.sym(r.u32())?;
             let index = u16::from(own) + u16::try_from(i).unwrap_or(u16::MAX);
-            names.paths.set_param_name(owner, index, names.text(name));
+            let name = shown_param(names.text(name));
+            names.paths.set_param_name(owner, index, name);
         }
         defs.push(def);
     }
@@ -3431,7 +3458,7 @@ pub fn header_parts(pool: &InternPool, it: &Item, defs: &mut Vec<DefId>, tys: &m
             tys.extend(assoc.iter().map(|a| a.1));
         }
         ItemData::AssocType { bounds, .. } => tys.extend(bounds.iter().copied()),
-        ItemData::Alias { body, .. } | ItemData::Newtype(body, _) | ItemData::Binding(body) => {
+        ItemData::Alias { body, .. } | ItemData::Newtype(body, ..) | ItemData::Binding(body) => {
             tys.push(*body);
         }
         ItemData::Builtin(_) => {}
@@ -4681,6 +4708,7 @@ mod tests {
             ItemData::Alias {
                 body,
                 lifetimes: vec![1],
+                fn_lifetimes: vec![0, 2],
             },
         );
         let blob = encode_items(&names, &[item], &[], &[]).expect("encode");
@@ -4698,10 +4726,15 @@ mod tests {
             known: &known,
         };
         let (items, _) = decode_items(&names, &blob).expect("decode");
-        let ItemData::Alias { lifetimes, .. } = &items[0].data else {
+        let ItemData::Alias {
+            lifetimes,
+            fn_lifetimes,
+            ..
+        } = &items[0].data
+        else {
             panic!("not an alias");
         };
-        assert_eq!(lifetimes, &[1]);
+        assert_eq!((&lifetimes[..], &fn_lifetimes[..]), (&[1][..], &[0, 2][..]));
     }
 
     /// A lazily read interface decodes only the records asked for

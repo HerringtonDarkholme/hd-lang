@@ -2991,7 +2991,7 @@ impl Ck:
                         match &item.data:
                             .Struct(_, attrs) => attrs.must_use.is_some()
                             .Enum(_, _, attrs) => attrs.must_use.is_some()
-                            .Newtype(_, attrs) => attrs.must_use.is_some()
+                            .Newtype(_, _, attrs) => attrs.must_use.is_some()
                             .Builtin(attrs) => attrs.must_use.is_some()
                             _ => false
                     .None => false
@@ -3138,7 +3138,7 @@ impl Ck:
         names := m.u.written.len()
         let t = form(&mut l, n)
         # A function type here keeps none that an alias writes in it either.
-        if own.is_some() && l.fn_written.contains(&STATIC_LIFETIME):
+        if own.is_some() && l.fn_written.since(0).contains(&STATIC_LIFETIME):
             l.error("references-not-yet-checked", self.src.span(n), NOT_YET)
         types_used(self, names)
         slots := replace(&mut l.slots, .None).unwrap_or([])
@@ -4194,9 +4194,9 @@ impl Ck:
         match &item.data:
             .Enum(_, _, _) => pass
             .Struct(_, _) => pass
-            .Newtype(_, _) => pass
+            .Newtype(_, _, _) => pass
             .Builtin(_) => pass
-            .Alias(_, _) => return .Ok(.Some(self.alias(item, &written, base)?))
+            .Alias(_, _, _) => return .Ok(.Some(self.alias(item, &written, base)?))
             # The name of a function or a binding is a value.
             _ => return .Ok(.None)
         args := self.type_args(&item.generics, def, &written)?
@@ -4240,7 +4240,7 @@ impl Ck:
     # The type the alias `item`, which `head` names, stands for, at new
     # variables.
     pub fn alias(&mut self, item: *Item, written: &List[u32], head: usize) -> Result[u32, Declined]:
-        let .Alias(body, lifetimes) = &item.data else:
+        let .Alias(body, lifetimes, _) = &item.data else:
             return .Err("alias")
         if lifetimes.contains(&STATIC_LIFETIME) || self.names_static(head):
             self.static_aliases[head] = item.def
@@ -5307,7 +5307,7 @@ impl Ck:
                 let .Struct(fields, _) = &item.data else:
                     match &item.data:
                         .Enum(_, _, _) => pass
-                        .Newtype(_, _) => pass
+                        .Newtype(_, _, _) => pass
                         _ => return .Err("field of no struct")
                     no_field(self, t, name, n)
                     return .Ok((0, POISON))
@@ -6237,11 +6237,11 @@ impl Ck:
         let .Some(item) = self.m.u.item(c.def) else:
             return .Err("callee")
         let inner: u32? = match &item.data:
-            .Newtype(inner, _) => .Some(inner)
+            .Newtype(inner, _, _) => .Some(inner)
             .Struct(_, _) => .None
             .Enum(_, _, _) => .None
             .Builtin(_) => .None
-            .Alias(_, _) =>
+            .Alias(_, _, _) =>
                 t := self.alias(item, &c.written, self.parts(n)[0])?
                 return self.type_call(t, args, n, want)
             .Trait(_) =>
@@ -6302,7 +6302,7 @@ impl Ck:
             return .Ok(.None)
         let .Some(item) = self.m.u.item(def) else:
             return .Err("callee")
-        let .Newtype(inner, _) = &item.data else:
+        let .Newtype(inner, _, _) = &item.data else:
             return .Ok(.None)
         types := self.names.pool.list_items(targs)
         base := self.names.pool.subst_owner(inner, def, &types)
@@ -7373,7 +7373,7 @@ impl Ck:
             match self.m.u.item(of):
                 .Some(item) =>
                     match &item.data:
-                        .Alias(body, _) =>
+                        .Alias(body, _, _) =>
                             of = self.names.pool.adt(body)
                                 .map(fn(x: (u32, u32)) -> u32: x._0)
                                 .unwrap_or(NONE)
@@ -7997,13 +7997,13 @@ tests:
         fn ask(&mut self, question: string, key: string) -> string:
             unit := key.split(".").next().unwrap_or("")
             has := self.built.contains_key(&unit)
-            if question == "unit":
-                return if has: unit else: "-"
-            if question == "outside":
-                return "-"
-            if question == "iface" || question == "usable" || question == "published":
-                return if has && (question != "usable" || key == unit): "1" else: "0"
-            if question == "test": "0" else: ""
+            match question:
+                "place" =>
+                    usable := if key == unit: 1 else: 0
+                    if has: "$unit $usable 0 1 -" else: "- 0 0 0 -"
+                "iface" =>
+                    if has: "1" else: "0"
+                _ => ""
 
         fn file(&mut self, key: string, module: string) -> *File:
             panic("no file $key of $module")

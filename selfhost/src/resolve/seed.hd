@@ -80,9 +80,9 @@ fn core_items(names: *mut Names) -> List[Item]:
     module := "std.core"
     let mut out: List[Item] = []
     for p in 0..PRIM_NAMES.len():
-        out.push(seed(names, module, PRIM_NAMES[p], .Alias(u32(p), [])))
-    out.push(seed(names, module, "never", .Alias(NEVER, [])))
-    out.push(seed(names, module, "void", .Alias(VOID, [])))
+        out.push(seed(names, module, PRIM_NAMES[p], .Alias(u32(p), [], [])))
+    out.push(seed(names, module, "never", .Alias(NEVER, [], [])))
+    out.push(seed(names, module, "void", .Alias(VOID, [], [])))
     # `enum Option[T] { None, Some(T) }` (`types.option.decl`).
     opt := names.known.option
     some := [field(names, "0", param(names, opt, 0))]

@@ -149,9 +149,9 @@ pub fn item_as_value(ck: &mut Ck, def: u32, n: usize) -> Result[Value, Declined]
         .Trait(_) => .Ok(type_as_value(ck, n, what="a trait"))
         .Struct(_, _) => .Ok(type_as_value(ck, n))
         .Enum(_, _, _) => .Ok(type_as_value(ck, n))
-        .Newtype(_, _) => .Ok(type_as_value(ck, n))
+        .Newtype(_, _, _) => .Ok(type_as_value(ck, n))
         .Builtin(_) => .Ok(type_as_value(ck, n))
-        .Alias(_, _) => .Ok(type_as_value(ck, n))
+        .Alias(_, _, _) => .Ok(type_as_value(ck, n))
         _ => .Err("name of an item")
 
 ## The node `n` names a type, an alias or a trait where a value is needed,
@@ -218,7 +218,7 @@ fn names_value(ck: &mut Ck, name: string, at: u32, role: Role) -> bool:
             match &it.data:
                 .Fn(_, _) => return true
                 .Struct(fields, _) => return call || fields.is_empty()
-                .Newtype(_, _) => return call
+                .Newtype(_, _, _) => return call
                 _ => pass
         .None => pass
     call && PRIM_NAMES.contains(&name)

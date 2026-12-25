@@ -212,8 +212,9 @@ pub enum ItemData:
     Method(owner: u32, sig: FnSig, has_body: bool, call: CallAttrs)
     Enum(shared: List[Field], variants: List[Variant], attrs: TypeAttrs)
     AssocType(owner: u32, bounds: List[u32], bound_lifetimes: List[List[u16]])
-    Alias(body: u32, lifetimes: List[u16])
-    Newtype(inner: u32, attrs: TypeAttrs)
+    ## `fn_lifetimes` is as [`Field.fn_lifetimes`].
+    Alias(body: u32, lifetimes: List[u16], fn_lifetimes: List[u16])
+    Newtype(inner: u32, fn_lifetimes: List[u16], attrs: TypeAttrs)
     Builtin(attrs: TypeAttrs)
     Binding(ty: u32)
 
@@ -295,7 +296,7 @@ impl Item:
         self.data = match replace(&mut self.data, .Binding(0)):
             .Struct(fields, a) => .Struct(fields, marked(a))
             .Enum(shared, variants, a) => .Enum(shared, variants, marked(a))
-            .Newtype(inner, a) => .Newtype(inner, marked(a))
+            .Newtype(inner, lifetimes, a) => .Newtype(inner, lifetimes, marked(a))
             other => other
 
     ## Whether the item is one of a `@cfg` pair.
@@ -626,13 +627,15 @@ impl ItemWriter:
                 self.def(owner)
                 self.tys(bounds)
                 self.lifetime_lists(bound_lifetimes)
-            .Alias(body, lifetimes) =>
+            .Alias(body, lifetimes, fn_lifetimes) =>
                 self.out.u8(7)
                 self.ty(body)
                 self.lifetimes(lifetimes)
-            .Newtype(inner, attrs) =>
+                self.lifetimes(fn_lifetimes)
+            .Newtype(inner, fn_lifetimes, attrs) =>
                 self.out.u8(8)
                 self.ty(inner)
+                self.lifetimes(fn_lifetimes)
                 self.type_attrs(&attrs)
             .Builtin(attrs) =>
                 self.out.u8(9)
@@ -1073,10 +1076,10 @@ fn get_data(r: &mut Reader, t: &Tables) -> ItemData?:
             .Some(.AssocType(owner, bounds, get_lifetime_lists(r)?))
         7 =>
             body := t.ty(r.u32())?
-            .Some(.Alias(body, get_lifetimes(r)?))
+            .Some(.Alias(body, get_lifetimes(r)?, get_lifetimes(r)?))
         8 =>
             inner := t.ty(r.u32())?
-            .Some(.Newtype(inner, get_type_attrs(r, t)?))
+            .Some(.Newtype(inner, get_lifetimes(r)?, get_type_attrs(r, t)?))
         9 => .Some(.Builtin(get_type_attrs(r, t)?))
         10 => .Some(.Binding(t.ty(r.u32())?))
         _ => .None

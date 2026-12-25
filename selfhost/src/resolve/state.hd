@@ -10,6 +10,7 @@ use pkg.resolve.assoc.TraitView
 use pkg.resolve.const_eval.{ConstName, ConstRead, ConstScope, new_const_read}
 use pkg.resolve.diag.Diags
 use pkg.resolve.enclosing.Enclosing
+use pkg.resolve.fn_written.FnWritten
 use pkg.resolve.generic_scope.{Entry, Scoped}
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.ImportHint
@@ -60,12 +61,14 @@ pub fn slot_of(g: &Generic) -> Slot:
         return .Const(g.const_type)
     if g.row: .Row else: .Type
 
-## An alias's body, whether each parameter is a row parameter, and the
-## lifetime of each of the body's reference slots.
+## An alias's body, whether each parameter is a row parameter, the lifetime
+## of each of the body's reference slots, and those its function types write
+## (`FnWritten.take`).
 pub struct AliasBody:
     pub rows: List[bool]
     pub body: u32
     pub lifetimes: List[u16]
+    pub fn_lifetimes: List[u16]
 
 ## The head kind of an item, if a scope can name it (`Item::kind`).
 pub fn item_kind(it: &Item) -> u8?:
@@ -76,8 +79,8 @@ pub fn item_kind(it: &Item) -> u8?:
         .Enum(_, _, _) => .Some(ENUM)
         .Trait(_) => .Some(TRAIT)
         .Impl(_) => .Some(IMPL)
-        .Alias(_, _) => .Some(ALIAS)
-        .Newtype(_, _) => .Some(NEWTYPE)
+        .Alias(_, _, _) => .Some(ALIAS)
+        .Newtype(_, _, _) => .Some(NEWTYPE)
         .Binding(_) => .Some(BINDING)
         .Method(_, _, _, _) => .None
         .AssocType(_, _, _) => .None
@@ -677,12 +680,19 @@ impl Unit:
             .Some(a) => return .Some(a)
             .None => pass
         it := self.item(d)?
-        let .Alias(body, lifetimes) = &it.data else:
+        let .Alias(body, lifetimes, fn_lifetimes) = &it.data else:
             return .None
         let mut rows: List[bool] = []
         for g in &it.generics:
             rows.push(g.row)
-        a := box(AliasBody { rows, body, lifetimes: lifetimes.clone() })
+        a := box(
+            AliasBody {
+                rows,
+                body,
+                lifetimes: lifetimes.clone(),
+                fn_lifetimes: fn_lifetimes.clone(),
+            },
+        )
         # An interface's body never changes: keep it for the next use.
         self.aliases[d] = a
         .Some(a)
@@ -930,7 +940,7 @@ pub struct Lower:
     ## The lifetime of each local reference slot so far.
     pub slots: List[u16]? = .None
     ## The lifetimes function types lowered so far write.
-    pub fn_written: List[u16] = []
+    pub fn_written: FnWritten = FnWritten::new()
     ## The lifetime each `Suspend` names.
     pub held: List[u16]? = .None
     ## In a body, each written argument whose parameter has a bound: its node,
@@ -949,6 +959,8 @@ pub struct Lower:
     pub const_declared: u8? = .None
     ## While a field's type is lowered.
     pub in_field: bool = false
+    ## While a newtype's base type is lowered, whose own slots are not kept.
+    pub in_newtype: bool = false
     ## The byte the header being lowered starts at.
     pub at: u32 = 0
     ## What a local declaration sees around it: every enclosing list and

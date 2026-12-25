@@ -6210,6 +6210,9 @@ impl Run<'_> {
                 check: checks.get(k),
             });
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
+        if self.resolve_traces.is_some() {
+            job.extend_from_slice(b"forget\n");
+        }
         job.extend(unit_stage::bundle(&unit.path, lines));
         if mods.iter().any(|m| m.4.module) {
             job.extend(unit_stage::host_rows(&self.names(), &self.profile).into_bytes());
@@ -6278,11 +6281,14 @@ impl Run<'_> {
                         unit_stage::dependency(&self.names(), &iface, &modules)
                     });
             }
-            "unit" => (self.table.unit_of_module(key)).map_or_else(none, |u| path(u.raw())),
-            "usable" => flag(self.table.usable(key)),
-            "test" => flag(self.test_only(key)),
-            "published" => self.table.published(key).map_or_else(none, flag),
-            "outside" => (self.table.outside_source(key)).map_or_else(none, str::to_owned),
+            "place" => {
+                let unit = (self.table.unit_of_module(key)).map_or_else(none, |u| path(u.raw()));
+                let usable = flag(self.table.usable(key));
+                let test = flag(self.test_only(key));
+                let published = self.table.published(key).map_or_else(none, flag);
+                let outside = self.table.outside_source(key).unwrap_or("-");
+                format!("{unit} {usable} {test} {published} {outside}")
+            }
             "iface" => flag(unit().is_some_and(|u| iface(u).is_some())),
             "rank" => unit().map_or_else(none, |u| u.raw().to_string()),
             "deep" => unit()
@@ -16205,7 +16211,7 @@ impl LayoutEnv for Env<'_> {
     }
     fn newtype_base(&self, def: DefId) -> Option<Ty> {
         match &self.p.items.get(def.get()?)?.data {
-            ItemData::Newtype(inner, _) => Some(self.low(*inner)),
+            ItemData::Newtype(inner, ..) => Some(self.low(*inner)),
             _ => None,
         }
     }
@@ -16899,7 +16905,7 @@ impl ProgramEnv for Env<'_> {
         match &self.p.items.get(def.get()?)?.data {
             ItemData::Struct(fs, _) => Some(fs.iter().map(|f| self.low(f.ty)).collect()),
             // A newtype is a data value of its one inner value.
-            ItemData::Newtype(inner, _) => Some(vec![self.low(*inner)]),
+            ItemData::Newtype(inner, ..) => Some(vec![self.low(*inner)]),
             _ => None,
         }
     }

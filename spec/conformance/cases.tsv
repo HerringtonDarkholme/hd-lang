@@ -6304,6 +6304,12 @@ lang/functions/function-types-and-values/lifetimes-in-function-types/local-refer
 lang/functions/function-types-and-values/lifetimes-in-function-types/function-values-from-every-source-pass-at-the-written-lifetime.hd	type	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/function-value-written-lifetime-nested-type.hd	type	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/function-values-from-every-source-run-at-the-written-lifetime.hd	runtime	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/function-values-through-an-alias-or-a-newtype-run-at-the-written-lifetime.hd	runtime	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-alias-parameter.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-through-an-alias.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-in-an-alias-argument.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-in-a-newtype.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-input-is-an-alias-argument.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-closure-annotation.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written.closure
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-closure-in-tuple.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written.closure
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-closure-elided-parameter.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written.closure

@@ -165,7 +165,7 @@ impl<'a> ProjectionCycles<'a> {
                                             .map(|f| sub(f.ty)),
                                     );
                                 }
-                                hd_iface::ItemData::Newtype(base, _) => children.push(sub(*base)),
+                                hd_iface::ItemData::Newtype(base, ..) => children.push(sub(*base)),
                                 hd_iface::ItemData::Fn(..)
                                 | hd_iface::ItemData::Trait(..)
                                 | hd_iface::ItemData::Impl { .. }
@@ -574,7 +574,7 @@ fn inline_tys(data: &hd_iface::ItemData, out: &mut Vec<Ty>) {
                 .chain(variants.iter().flat_map(|v| &v.fields))
                 .map(|f| f.ty),
         ),
-        hd_iface::ItemData::Newtype(base, _) => out.push(*base),
+        hd_iface::ItemData::Newtype(base, ..) => out.push(*base),
         hd_iface::ItemData::Builtin(_)
         | hd_iface::ItemData::Alias { .. }
         | hd_iface::ItemData::Fn(..)

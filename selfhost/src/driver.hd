@@ -3,7 +3,7 @@
 ## (`crates/hd_iface/DESIGN.md` §4.13).
 use pkg.host.Compiler
 use pkg.resolve.hints.ImportIndex
-use pkg.resolve.world.Questions
+use pkg.resolve.world.{Place, Questions, place_of}
 use pkg.syntax.file.File
 use pkg.syntax.parser.MAX_CHAIN_LINKS
 
@@ -22,6 +22,10 @@ pub struct Driver:
     files: Map[string, *File] = {}
     # Std's import index, once a hint made this run build it.
     index: (*ImportIndex)? = .None
+    # What the project said of each path asked about, and each unit's rank:
+    # the same all run, and most units ask about the same few modules.
+    places: Map[string, *Place] = {}
+    ranks: Map[string, string] = {}
 
 pub fn new_driver(compiler: *mut dyn Compiler) -> *mut Driver:
     box(Driver { compiler })
@@ -59,7 +63,26 @@ impl Questions for Driver:
         file
 
     fn ask(&mut self, question: string, key: string) -> string:
-        string::from_utf8_lossy(self.read("$question $key"))
+        if question == "rank":
+            match self.ranks.get(&key):
+                .Some(rank) => return *rank
+                .None => pass
+        answer := string::from_utf8_lossy(self.read("$question $key"))
+        if question == "rank":
+            self.ranks[key] = answer
+        answer
+
+    fn place(&mut self, module: string) -> *Place:
+        match self.places.get(&module):
+            .Some(p) => return *p
+            .None => pass
+        place := box(place_of(string::from_utf8_lossy(self.read("place $module"))))
+        self.places[module] = place
+        place
+
+    fn forget(&mut self) -> void:
+        self.places = {}
+        self.ranks = {}
 
     fn interface(&mut self, key: string) -> List[u8]:
         self.read("interface $key")

@@ -83,7 +83,7 @@ impl Env<'_> {
                     hd_iface::ItemData::Struct(fields, _) => {
                         fields.get(field as usize).map(|f| f.ty)
                     }
-                    hd_iface::ItemData::Newtype(inner, _) if field == 0 => Some(*inner),
+                    hd_iface::ItemData::Newtype(inner, ..) if field == 0 => Some(*inner),
                     hd_iface::ItemData::Enum {
                         shared, variants, ..
                     } => match key.variant {

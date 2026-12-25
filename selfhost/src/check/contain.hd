@@ -53,7 +53,7 @@ pub fn inline_types(item: &Item) -> List[u32]:
                 for f in &v.fields:
                     out.push(f.ty)
             out
-        .Newtype(base, _) => [base]
+        .Newtype(base, _, _) => [base]
         _ => []
 
 ## Whether a value of the declaration holds others (`value_fields`).
@@ -61,7 +61,7 @@ pub fn holds_values(data: &ItemData) -> bool:
     match data:
         .Struct(_, _) => true
         .Enum(_, _, _) => true
-        .Newtype(_, _) => true
+        .Newtype(_, _, _) => true
         _ => false
 
 # The parts of `t` whose values one of `t` holds: with `params`, only the
@@ -137,7 +137,7 @@ impl Contained:
             if !holds_values(&item.data):
                 continue
             newtype := match &item.data:
-                .Newtype(_, _) => true
+                .Newtype(_, _, _) => true
                 _ => false
             key := (if newtype: u8(1) else: 0, u.names.module_of(*d), u.names.display_name(*d), *d)
             first := match &best:

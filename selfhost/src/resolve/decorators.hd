@@ -639,7 +639,7 @@ fn target_allowed(l: &mut Lower, def: u32, kind: u16) -> bool:
     match &target.data:
         .Struct(_, a) => a.targets.is_none() || a.targets.unwrap_or(0) & kind != 0
         .Enum(_, _, a) => a.targets.is_none() || a.targets.unwrap_or(0) & kind != 0
-        .Newtype(_, a) => a.targets.is_none() || a.targets.unwrap_or(0) & kind != 0
+        .Newtype(_, _, a) => a.targets.is_none() || a.targets.unwrap_or(0) & kind != 0
         .Builtin(a) => a.targets.is_none() || a.targets.unwrap_or(0) & kind != 0
         _ => true
 

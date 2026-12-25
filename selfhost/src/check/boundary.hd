@@ -452,7 +452,7 @@ fn declared_parts(h: &mut Heads, t: u32, def: u32, args: u32, out: bool) -> Decl
                 for f in &v.fields:
                     parts.push(f.ty)
         # `data.struct.contains`
-        .Newtype(base, _) => parts.push(base)
+        .Newtype(base, _, _) => parts.push(base)
         _ => pass
     .Inside([for of in &parts => h.names.pool.subst_owner(*of, def, &given)])
 
