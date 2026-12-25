@@ -1,0 +1,174 @@
+## `for` and ranges (`Ck::for_expr`, `Ck::iterate` and `Ck::range_expr`).
+##
+## `for p in e:` runs over the iterator protocol: `into_iter`, unless `e` is
+## an iterator already, then a loop around `next` and a match on its option,
+## as in rustc's lowering of `for`. The loop owns the cursor in a local of
+## its own and advances it through a `&mut` to it.
+##
+## Cost: two solves of the loop's goals, and the pattern's match.
+use pkg.check.body.{Ck, Declined, Patterns, Value}
+use pkg.check.bounds.CHOICE_BUILTIN
+use pkg.check.decide.{Arm, Part, Pattern}
+use pkg.check.goals.{judge, projected, trait_call}
+use pkg.syntax.kind.ELSE_CLAUSE
+use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ}
+use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_USE}
+use pkg.tir.tag.{BREAK, MATCH, NEW_STRUCT}
+use pkg.types.canon.TraitRef
+use pkg.types.intern.{MEMBER, NONE}
+use pkg.types.pool.{BOOL, CHAR, NEVER, VOID}
+use pkg.types.unify.GENERAL
+
+# `a..b` and the other ranges: a struct of std, whose bounds have one type.
+pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+    kids := ck.parts(n)
+    names := ck.names
+    let of = names.known.range
+    if kids.is_empty():
+        t := ck.applied(names.known.range_full, ck.names.pool.list(&[]))
+        return .Ok((ck.b.emit(NEW_STRUCT, NONE, ck.b.record(&[]), t, ck.syn(n)), t))
+    if kids.len() == 1:
+        first := ck.src.tkind(ck.first(n))
+        starts_open := first == .Some(DOT_DOT) || first == .Some(DOT_DOT_EQ)
+        of = if starts_open: names.known.range_to else: names.known.range_from
+    # The element of an expected range type, for bounds that are literals.
+    let hint: u32? = .None
+    match want:
+        .Some(w) =>
+            match ck.nominal(w):
+                .Some((def, args)) =>
+                    if (
+                        def == names.known.range
+                        || def == names.known.range_from
+                        || def == names.known.range_to
+                    ):
+                        hint = .Some(ck.names.pool.list_at(args, 0))
+                .None => pass
+        .None => pass
+    element := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    let mut values: List[u32] = []
+    for k in &kids:
+        let (r, t) = ck.expr(*k, .Some(element))?
+        if ck.shallow(t) == NEVER:
+            return .Err("operand that never completes")
+        values.push(ck.coerce(r, t, element, *k)?)
+    match hint:
+        .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL => ck.expect_ty(element, h)?
+        _ => pass
+    if !ck.numeric(element) || ck.shallow(element) == u32(CHAR):
+        return .Err("range of no number")
+    if of != names.known.range_from:
+        inclusive := ck.src.direct_token(n, DOT_DOT_EQ).is_some()
+        values.push(ck.b.const_value(u32(BOOL), if inclusive: 1 else: 0))
+    t := ck.applied(of, ck.names.pool.list(&[element]))
+    record := ck.b.record(&values)
+    .Ok((ck.b.emit(NEW_STRUCT, NONE, record, t, ck.syn(n)), t))
+
+# The item type of `t` if it is an iterator (`Ck::iterator_item`), learned.
+fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
+    item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    goal := TraitRef {
+        trait_: ck.names.known.iterator,
+        self_ty: t,
+        args: ck.names.pool.list(&[item]),
+    }
+    match judge(ck, goal)?:
+        .Proves(p) =>
+            if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
+                return .Err("goal with no one proof")
+            .Ok(.Some(ck.infer.resolve(&mut ck.names.pool, item)))
+        .Fails => .Ok(.None)
+        _ => .Err("loop over an open type")
+
+pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
+    if ck.src.child(n, ELSE_CLAUSE).is_some():
+        return .Err("loop with else")
+    kids := ck.parts(n)
+    let (pattern, source, body) = (kids[0], kids[1], kids[2])
+    let (sr, found) = ck.expr(source, .None)?
+    st := ck.infer.resolve(&mut ck.names.pool, found)
+    if st == NEVER || st == VOID || ck.is_open(st):
+        return .Err("loop over an open type")
+    if ck.ref_inner(st).is_some():
+        return .Err("loop over a reference")
+    names := ck.names
+    let cursor = sr
+    let cursor_ty = st
+    let item: u32 = NONE
+    match ck.nominal(st):
+        # The one implementation over every integer names std's cursor, so
+        # its type is known before the element's is (`flow.for.range.cursor`).
+        # The bound is proved once the body's uses fix the element.
+        .Some((def, args)) if def == names.known.range || def == names.known.range_from =>
+            item = ck.names.pool.list_at(args, 0)
+            iter := if def == names.known.range:
+                names.known.range_iter
+            else:
+                names.known.range_from_iter
+            cursor_ty = ck.applied(iter, args)
+            ck.owed.push(
+                (st, ck.names.pool.intern_ty(&.TraitValue(names.known.iterable, args, []))),
+            )
+            method := ck.names.child(names.known.iterable, MEMBER, "into_iter")
+            callee := Callee.TraitMethod(names.known.iterable, method, st, args, CHOICE_BUILTIN, 0)
+            let none: Providers = .None
+            cursor = ck.b.call(&callee, &[sr], &none, cursor_ty, ck.syn(source))
+        _ =>
+            match cursor_item(ck, st)?:
+                .Some(t) => item = t
+                .None =>
+                    made := trait_call(
+                        ck,
+                        names.known.iterable,
+                        "into_iter",
+                        (sr, found),
+                        &[],
+                        source,
+                    )?
+                    cursor = made.value
+                    cursor_ty = made.ty
+                    item = made.args[0]
+    at := ck.syn(n)
+    own := ck.hold(cursor, cursor_ty, ck.syn(source))
+    held := ck.make_ref(&own, true, false, ck.syn(source))
+    held_ty := ck.b.body.ty[usize(held)]
+    iter := ck.b.local(held_ty, ck.names.sym("\$iter"), L_ASSIGNED, at)
+    ck.b.set(iter, held, at)
+    label := ck.b.open_loop()
+    round := ck.b.open_block()
+    now := ck.b.get(iter, READ_USE, held_ty, at)
+    next := trait_call(ck, names.known.iterator, "next", (now, cursor_ty), &[], n)?
+    option := ck.applied(names.known.option, ck.names.pool.list(&[item]))
+    ck.expect_ty(next.ty, option)?
+    ck.loops.push(label)
+    ck.scopes.push({})
+    let mut seen = Patterns {}
+    bound := ck.pattern(pattern, item, .None, &mut seen)?
+    # `flow.for.pattern.irrefutable`: it matches every item.
+    ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
+    block := ck.b.open_block()
+    _ := ck.block_value(body, .Some(VOID))?
+    first := ck.b.close_block(block, NONE, VOID, at)
+    _ := ck.scopes.pop()
+    _ := ck.loops.pop()
+    out := ck.b.open_block()
+    _ := ck.b.emit(BREAK, label, NONE, NEVER, at)
+    last := ck.b.close_block(out, NONE, VOID, at)
+    # `.Some(p)` is the body's, `.None` the loop's end.
+    word := fn(x: usize) -> u32: u32(x)
+    seen.list.push(
+        Pattern {
+            at: NONE,
+            what: .Variant(1, 2, 1, [Part { k: 0, ty: item, at: word(pattern), pattern: bound }]),
+        },
+    )
+    seen.list.push(Pattern { at: NONE, what: .Wild })
+    top := word(seen.list.len())
+    arms := [Arm { pattern: top - 2, guard: NONE }, Arm { pattern: top - 1, guard: NONE }]
+    seen.moving[option] = ck.moves(option)?
+    seen.moving[next.ty] = ck.moves(next.ty)?
+    choose := ck.decided(seen, arms, (next.value, next.ty, false), n)?
+    record := ck.b.record(&[choose, first, last])
+    _ := ck.b.emit(MATCH, next.value, record, VOID, at)
+    whole := ck.b.close_block(round, NONE, VOID, at)
+    .Ok((ck.b.close_loop(label, whole, VOID, at), VOID))

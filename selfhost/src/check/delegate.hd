@@ -10,6 +10,7 @@ use pkg.check.body.{
     Checked,
     Ck,
     Declined,
+    ImplUse,
     Module,
     Owner,
     Spot,
@@ -81,9 +82,10 @@ pub fn check_forwarders(m: *Module, heads: &List[Head], out: &mut List[Checked])
                 _ => pass
             names.pool.begin_body()
             let mut uses = Uses {}
-            body := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses)
+            let mut taken: List[ImplUse] = []
+            body := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses, &mut taken)
             names.pool.end_body()
-            out.push(Checked { def, node: usize(NONE), body, uses })
+            out.push(Checked { def, node: usize(NONE), body, uses, taken })
 
 # The index and type of the embedded field `by` of the struct type `t`.
 fn part_of(m: *Module, t: u32, by: u32?) -> (u32, u32)?:
@@ -105,6 +107,7 @@ fn forwarder(
     outer: &Owner,
     generics: &List[Generic],
     uses: &mut Uses,
+    taken: &mut List[ImplUse],
 ) -> Result[Body, Declined]:
     names := m.u.names
     if !plain(generics) || !plain(&sig.generics):
@@ -182,7 +185,7 @@ fn forwarder(
     r := ck.coerce(v, ret, sig.ret, part.node)?
     end := ck.b.close_block(root, r, sig.ret, at)
     *uses = taken_uses(&mut ck)?
-    ck.finish(end)
+    ck.finish(end, taken)
 
 tests:
     use std.testing.assert_equal

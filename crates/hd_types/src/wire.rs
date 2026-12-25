@@ -621,6 +621,62 @@ impl<'a> TableWriter<'a> {
     }
 }
 
+/// What a checked body has beside its TIR when a ported check stage gives
+/// it (`crates/hd_tir/DESIGN.md` §4.13.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Beside {
+    /// The row solved for a declaration that omits it.
+    pub row: RowId,
+    /// The implementations its calls take for the bounds of what they call.
+    pub taken: Vec<ImplUse>,
+}
+
+/// An implementation that a call of top-level statement `stmt`, 0 in a
+/// function, takes for a bound: `impl_` of `trait_`, or `DefId::NONE` where
+/// a bound or a trait value of the body gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImplUse {
+    pub stmt: u32,
+    pub trait_: DefId,
+    pub impl_: DefId,
+}
+
+/// Reads what `write_beside` (`selfhost/src/types/wire.hd`) writes: the
+/// tables, the row, then each implementation; nothing when there is neither.
+/// `None` when it is malformed. Cost: one visit of each part.
+#[must_use]
+pub fn read_beside(
+    bytes: &[u8],
+    pool: &InternPool,
+    paths: &PathTable,
+    syms: &ShardedInterner,
+) -> Option<Beside> {
+    if bytes.is_empty() {
+        return Some(Beside {
+            row: RowId::EMPTY,
+            taken: Vec::new(),
+        });
+    }
+    let mut r = Reader::new(bytes);
+    let t = Tables::read(&mut r, pool, paths, syms)?;
+    let row = RowId(*t.rows.get(r.u32() as usize)?);
+    let mut taken = Vec::new();
+    for _ in 0..r.count() {
+        let (stmt, trait_, impl_) = (r.u32(), r.u32(), r.u32());
+        let impl_ = if impl_ == NONE {
+            DefId::NONE
+        } else {
+            t.def(impl_)?
+        };
+        taken.push(ImplUse {
+            stmt,
+            trait_: t.def(trait_)?,
+            impl_,
+        });
+    }
+    (r.ok() && r.at_end()).then_some(Beside { row, taken })
+}
+
 /// A blob's rows re-interned into this run.
 #[derive(Default, Debug)]
 pub struct Tables {

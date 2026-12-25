@@ -213,8 +213,15 @@ impl Unit:
     ## its name and its modules. Cost: the first ask of a unit reads each
     ## such implementation once.
     pub fn trait_impls(&mut self, d: u32) -> (string, List[u32], List[*Item])?:
-        node := self.names.module_node(d)
-        unit := self.unit_of(node)?
+        self.impls_in(self.unit_of(self.names.module_node(d))?)
+
+    ## The units of the closure with an implementation that neither its
+    ## trait nor its type leads to (`Metadata::universe`).
+    pub fn universe(&mut self) -> List[string]:
+        self.r.world.universe(self.r.unit)
+
+    ## [`Unit.trait_impls`] of the unit `unit`.
+    pub fn impls_in(&mut self, unit: string) -> (string, List[u32], List[*Item])?:
         if unit == self.r.unit:
             let mut modules: Set[u32] = Set::new()
             for (def, _) in &self.own:

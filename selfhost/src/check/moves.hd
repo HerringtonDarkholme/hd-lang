@@ -28,7 +28,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{COERCE, IF, MATCH, NEW_STRUCT, NEW_VARIANT, READ, STORE, SWITCH_TAG}
+use pkg.tir.tag.{COERCE, DEFAULT_CALL, IF, MATCH, NEW_STRUCT, NEW_VARIANT, READ, STORE, SWITCH_TAG}
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
@@ -43,7 +43,7 @@ fn is_mut_ref(pool: &Pool, t: u32) -> bool:
 # reborrows it; `lends` holds those, by call and argument value.
 fn reborrows(b: &Body, pool: &Pool, i: usize, v: u32, lends: &Map[(u32, u32), bool]) -> bool:
     (
-        takes_call_loans(b.tags[i])
+        (takes_call_loans(b.tags[i]) || b.tags[i] == DEFAULT_CALL)
         && is_mut_ref(pool, b.ty[usize(v)])
         && lends.contains_key(&(word(i), v))
     )

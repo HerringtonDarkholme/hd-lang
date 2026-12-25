@@ -9,6 +9,7 @@ use pkg.check.body.{
     Checked,
     Ck,
     Declined,
+    ImplUse,
     Module,
     NODE_FUEL,
     Owner,
@@ -85,9 +86,10 @@ fn each(m: *Module, slots: &Slots, nodes: &List[usize], out: &mut List[Checked])
         def := names.child(slots.owner, HIDDEN, names.text(name))
         names.pool.begin_body()
         let mut uses = Uses {}
-        body := default_body(m, def, slots, k, e, &mut uses)
+        let mut taken: List[ImplUse] = []
+        body := default_body(m, def, slots, k, e, &mut uses, &mut taken)
         names.pool.end_body()
-        out.push(Checked { def, node: e, body, kind: DEFAULT, uses })
+        out.push(Checked { def, node: e, body, kind: DEFAULT, uses, taken })
 
 fn default_body(
     m: *Module,
@@ -96,6 +98,7 @@ fn default_body(
     k: usize,
     e: usize,
     uses: &mut Uses,
+    taken: &mut List[ImplUse],
 ) -> Result[Body, Declined]:
     let .Some(item) = m.u.item(slots.owner) else:
         return .Err("no item")
@@ -152,7 +155,7 @@ fn default_body(
     r := ck.coerce(v, found, ty, e)?
     end := ck.b.close_block(root, r, ty, word(e))
     *uses = taken_uses(&mut ck)?
-    ck.finish(end)
+    ck.finish(end, taken)
 
 tests:
     use std.testing.{assert, assert_equal}
