@@ -149,7 +149,8 @@ enum Proposal:
 # What a call of a flag method copies.
 enum FlagSite:
     Folded(copy: *Hashed)
-    # Nothing: the call is a node of the solve in progress.
+    # Nothing: the call is a node of the solve in progress, or its answer
+    # depends on the flags running.
     Kept
     # Whatever the ordinary rules copy.
     Plain
@@ -837,13 +838,23 @@ impl[C < RowCost] Inliner[C]:
             self.memo.record_reads(*node, reads)
         self.solved(at)
 
+    # A flag with no one value stays a call. While its function runs, a call
+    # of it reads `true` (`annot.bound.recursive.flag`); a copy of its body
+    # would not mark it as running, so a flag it asks that asks it back
+    # would get another answer.
+    #
+    # gap: Rust copies such a flag's body as any function's
+    # (`OptEnv::flag_site`), and so can change the answer.
     fn solved(&self, at: Instance) -> FlagSite:
         match self.memo.flags.get(&at):
             .Some(s) =>
                 match s.copy:
                     .Some(copy) => .Folded(copy)
-                    .None => .Plain
-            .None => .Plain
+                    # One answer in every context, by a body as small as
+                    # the constant: any copy of it gives that answer.
+                    .None if s.value.is_some() => .Plain
+                    .None => .Kept
+            .None => .Kept
 
     # Solves the flags `root` reaches and records each one's copy. A flag's
     # body is its prepared body with its calls copied and every flag call

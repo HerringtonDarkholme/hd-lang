@@ -17,6 +17,7 @@ pub struct Asked:
 pub struct Fake:
     pub release: bool = true
     pub local_readers: bool = false
+    pub const_fold: bool = false
     pub hints: Map[u32, Hint] = {}
     pub bodies: Map[u32, *Hashed] = {}
     pub signatures: Map[u32, Signature] = {}
@@ -34,6 +35,8 @@ pub struct Fake:
     ## The types that hold a count, and those that are references.
     pub counted: List[u32] = []
     pub references: List[u32] = []
+    ## The referent of each reference a copy may take by value.
+    pub referents: Map[u32, u32] = {}
     ## What the ownership facts say of a copy, whatever it is.
     pub written: List[usize] = []
     pub read_only: u64 = 0
@@ -45,7 +48,7 @@ impl Program for Fake:
         self.release
 
     fn const_fold(&self) -> bool:
-        false
+        self.const_fold
 
     fn local_readers(&self) -> bool:
         self.local_readers
@@ -105,8 +108,8 @@ impl Program for Fake:
     fn memory_value(&self, _t: u32) -> (bool, bool):
         (false, false)
 
-    fn lent_referent(&self, _t: u32) -> u32?:
-        .None
+    fn lent_referent(&self, t: u32) -> u32?:
+        self.referents.get(&t).copied()
 
     fn rooted_referent(&self, _t: u32) -> u32?:
         .None

@@ -181,8 +181,6 @@ tests:
         And
         Or
 
-    impl Copy for Op
-
     # Kleene's strong three-valued reading.
     fn evaluate(ops: &List[Op], seeds: &List[bool?]) -> bool?:
         let mut stack: List[bool?] = []

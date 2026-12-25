@@ -155,3 +155,16 @@ tests:
         let mut work = inliner_of(world)
         assert_equal(called(&inlined(&mut work, 1)), [])
         assert_equal(work.work.preparations, 500)
+
+    it("bounds what a chain of doubling calls grows to"):
+        # Copied without a limit, the first body would hold 2^60 calls.
+        for levels in [20u32, 60]:
+            let mut world = Fake {}
+            for k in 1..levels:
+                define(&mut world, k, chain(k, 1, &[k + 1, k + 1]))
+            define(&mut world, levels, chain(levels, 1, &[]))
+            let mut work = inliner_of(world)
+            b := inlined(&mut work, 1)
+            assert(b.len() < 2000 && !called(&b).is_empty(), reason="${b.len()} rows")
+            assert(work.work.preparations <= usize(levels))
+            assert(work.work.rows <= 5000 * usize(levels), reason="${work.work.rows} rows read")
