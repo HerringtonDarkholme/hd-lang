@@ -5953,6 +5953,19 @@ impl Ck:
                 path = inner[0]
                 written = self.written_args(inner[1])?
             path = self.parts(path)[0]
+        else if self.src.kind(path) == PAREN_EXPR:
+            # `((f::[T]))()` calls what `f::[T]()` does. A field in parentheses
+            # is the function that it holds, and no method.
+            let core = self.unwrapped(path)
+            let types: usize? = .None
+            if self.src.kind(core) == TYPE_ARGS_EXPR:
+                inner := self.parts(core)
+                core = inner[0]
+                types = .Some(inner[1])
+            if self.src.kind(core) == NAME_EXPR || self.src.kind(core) == PATH_EXPR:
+                path = core
+                for list in types:
+                    written = self.written_args(list)?
         callee := self.src.kind(path)
         member := callee == FIELD_EXPR || callee == PATH_EXPR
         no_args := given.is_empty() && block.is_none()
@@ -6004,15 +6017,6 @@ impl Ck:
         if callee == INDEX_EXPR:
             return call_indexed(self, path, args, n)
         if callee != NAME_EXPR:
-            let inner = path
-            while self.src.kind(inner) == PAREN_EXPR:
-                inner = self.parts(inner)[0]
-            if inner != path && self.src.kind(inner) == NAME_EXPR:
-                # A generic local function in parentheses is called as itself.
-                match self.visible_local(self.sym(self.first(inner)), inner):
-                    .Some(l) if self.templates.contains_key(&l) =>
-                        return call_instance(self, (l, inner), written, args, n, want)
-                    _ => pass
             if !written.is_empty():
                 report(self, "argument-count", targs, NO_TYPES)
             f := self.expr(path, .None)?
