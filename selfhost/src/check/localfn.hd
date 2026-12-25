@@ -135,7 +135,7 @@ fn default(
         return .Err("default form")
     # No name written in source has a `.`.
     name := ck.names.sym("_default.${ck.names.text(of._0)}.${ck.names.text(of._1)}")
-    parts := Parts { name, params, ret, body: kids[0], upto: .Some(k) }
+    parts := Parts { name, params, ret, body: kids[0], upto: .Some(k), fixed: true }
     let ((r, sig), l) = closure_value(ck, p, .None, &parts)?
     ck.b.body.local_ty[usize(l)] = sig
     ck.b.set(l, r, ck.syn(p))
@@ -225,7 +225,7 @@ tests:
                 "taken",
             ),
             (
-                "fn f() -> i32:\n    fn g() -> i32:\n        \$.use(Log).log()\n    g()\n",
+                "pub fn f() -> i32:\n    fn g() -> i32:\n        \$.use(Log).log()\n    g()\n",
                 "missing requirement",
             ),
             (

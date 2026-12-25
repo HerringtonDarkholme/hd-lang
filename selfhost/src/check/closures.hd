@@ -230,6 +230,7 @@ pub fn closure_value(
     match p.row:
         .Some(at) =>
             written = ck.lowered(at, fn(l: &mut Lower, i: usize): row_of(l, .Some(i)))?
+            ck.keys_of(written)?
         .None => pass
     let own = NONE
     if p.name != NONE:
@@ -352,15 +353,19 @@ fn dependency_map(ck: &mut Ck, types: &List[u32], ret: u32, expected: u32) -> Re
     params := [for t in types => ck.infer.resolve(&mut ck.names.pool, *t)]
     result := ck.infer.resolve(&mut ck.names.pool, ret)
     pool := &mut ck.names.pool
-    if pool.ref_slots(result) != 0:
-        return .Err("closure that returns a local reference")
+    outputs := usize(pool.ref_slots(result))
     let inputs: usize = 0
     for t in &params:
         inputs += usize(pool.ref_slots(*t))
     match pool.deps_of(expected):
-        .Some((ins, outs)) if ins.len() == inputs && outs.is_empty() => return .Ok(expected)
+        .Some((ins, outs)) if ins.len() == inputs && outs.len() == outputs => return .Ok(expected)
         _ => pass
-    .Ok(pool.fn_deps_written(&params, result, &[]))
+    deps := pool.fn_deps_written(&params, result, &[])
+    match pool.deps_of(deps):
+        .Some((_, outs)) if outs.contains(&0) =>
+            return .Err("closure result with no source for its reference")
+        _ => pass
+    .Ok(deps)
 
 ## A capture that holds a local reference, or may in an instance, needs the
 ## rules of a closure's lifetime (`Ck::local_ref_captures`).
@@ -781,7 +786,7 @@ pub fn capture_modes(ck: &mut Ck) -> Result[List[u8], Declined]:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_alone, verdict}
+    use pkg.check.alone.{checked_alone, verdict, verdict_with_fns}
 
     # How each sub-body of the last body of `source` takes its captures.
     fn captures(source: string) -> string:
@@ -807,13 +812,47 @@ tests:
             ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1)\n", "taken"),
             ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1, 2)\n", "argument count"),
             ("fn f() -> i32:\n    g := fn(x): x\n    1\n", "closure parameter without a type"),
-            (
-                "fn f(n: i32) -> i32:\n    g := fn(x: i32) -> i32: g(x)\n    g(n)\n",
-                "call of a value that is no function",
-            ),
+            ("fn f(n: i32) -> i32:\n    g := fn(x: i32) -> i32: g(x)\n    g(n)\n", "taken"),
             (
                 "fn f(n: i32) -> i32:\n    let k = n\n    g := fn() -> void: k = 1\n    g()\n    k\n",
                 "call of a closure that changes a capture",
             ),
         ]:
             assert_equal(verdict(source), says, reason=source)
+
+    # The rules of spec/lang/07-functions.md, each by a program it accepts and
+    # one it refuses.
+    it("holds a function argument to its `Fn` or `FnMut` bound"):
+        head := (
+            "use std.ops.{Fn, FnMut}\n\nfn read[F < Fn(i32) -> i32](f: F) -> i32:\n    f(1)\n\n"
+            + "fn change[F < FnMut(i32) -> i32](mut f: F) -> i32:\n    f(1)\n\n"
+        )
+        for (body, says) in [
+            # fn.trait.read-only
+            ("read(fn(x): x + k)", "taken"),
+            (
+                "read(fn(x):\n        k += 1\n        x\n    )",
+                "closure that changes a capture for an `Fn` bound",
+            ),
+            ("change(fn(x): x + k)", "taken"),
+            ("change(fn(x):\n        k += 1\n        x\n    )", "taken"),
+            # fn.type.ctor.inputs
+            ("read(fn(x, y): x)", "closure parameter without a type"),
+            ("read(fn(): 1)", "type mismatch"),
+            ("read(fn(x): true)", "type mismatch"),
+        ]:
+            source := "${head}fn f(n: i32) -> i32:\n    let k = n\n    $body\n"
+            assert_equal(verdict_with_fns(source), says, reason=body)
+        for (source, says) in [
+            ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(1)\n", "taken"),
+            ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(true)\n", "type mismatch"),
+            ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g()\n", "argument count"),
+            (
+                "fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    g(1)\n",
+                "call of a closure that changes a capture",
+            ),
+            ("fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    read(g)\n", "unproved bound"),
+            ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    change(g)\n", "taken"),
+            ("fn f[F](g: F) -> i32:\n    g(1)\n", "call of a value that is no function"),
+        ]:
+            assert_equal(verdict_with_fns("$head$source"), says, reason=source)
