@@ -591,7 +591,7 @@ pub fn bounded(
                 takes := ck.infer.resolve(pool, result)
                 if pool.ref_slots(gives) != 0 && pool.ref_slots(takes) == 0:
                     if ck.infer.unify(pool, takes, gives).is_some():
-                        return .Err("type mismatch")
+                        return .Err("type-mismatch: closure result")
                     want = ck.infer.resolve(&mut ck.names.pool, want)
             _ => pass
     out := ck.coerce(r, t, want, e)?
@@ -919,14 +919,14 @@ tests:
             ("change(fn(x):\n        k += 1\n        x\n    )", "taken"),
             # fn.type.ctor.inputs
             ("read(fn(x, y): x)", "closure parameter without a type"),
-            ("read(fn(): 1)", "type mismatch"),
-            ("read(fn(x): true)", "type mismatch"),
+            ("read(fn(): 1)", "type-mismatch: two functions"),
+            ("read(fn(x): true)", "refused"),
         ]:
             source := "${head}fn f(n: i32) -> i32:\n    let k = n\n    $body\n"
             assert_equal(verdict_with_fns(source), says, reason=body)
         for (source, says) in [
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(1)\n", "taken"),
-            ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(true)\n", "type mismatch"),
+            ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(true)\n", "refused"),
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g()\n", "argument count"),
             (
                 "fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    g(1)\n",

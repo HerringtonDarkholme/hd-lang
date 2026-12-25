@@ -160,7 +160,7 @@ pub fn check_facts(
         part: crate::ported::Part::Facts,
         node: node.index(),
     };
-    if let Some((mut body, ..)) = crate::ported::body(cx, key)? {
+    if let Some((mut body, ..)) = crate::ported::body(cx, key, diags)? {
         body.kind = BodyKind::Fact;
         body.label = label.as_str().into();
         return Ok(body);

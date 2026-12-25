@@ -9,6 +9,7 @@
 ## here they open in one loop and close in another. Cost: a visit a variant,
 ## and each message once.
 use std.collections.Set
+use pkg.check.report.outcome
 use pkg.check.body.{
     Checked,
     Ck,
@@ -95,7 +96,7 @@ pub fn check_errors(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> 
             names.pool.begin_body()
             let mut uses = Uses {}
             let mut taken: List[ImplUse] = []
-            body := error_body(
+            checked := error_body(
                 m,
                 &target,
                 &g,
@@ -107,11 +108,12 @@ pub fn check_errors(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> 
                 &mut taken,
             )
             names.pool.end_body()
+            let (body, refusal) = outcome(m, method, checked)
             part := match g:
                 .Display => ERROR_MESSAGE
                 .Error => ERROR_CAUSE
                 .From(_, _) => ERROR_FROM
-            out.push(Checked { def: method, node: usize(NONE), body, part, uses, taken })
+            out.push(Checked { def: method, node: usize(NONE), body, refusal, part, uses, taken })
 
 # The error type that `h` declares, if it is one.
 fn target_of(m: *Module, h: &Head) -> Target?:
