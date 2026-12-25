@@ -1,0 +1,246 @@
+## Forward integer stores through checked buffer offsets: a port of
+## `hd_opt::prove::readback`. As LLVM GVN's `AnalyzeLoadAvailability`, a
+## load takes the value of a must-alias store, only of the last memory
+## writer in the same loop. A buffer's header and the room it owns are
+## disjoint, so the store changes neither the pointer nor the bound; any
+## other write ends the whole fact.
+##
+## Cost: run in the loop-load census; each step reads a bounded place shape,
+## memoized sources and binary searches in the guards and local stores.
+use pkg.opt.prove.facts.{Facts, new_local, read_local}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    READ_COPY,
+    is_const,
+    word,
+}
+use pkg.tir.splice.{Edits, Insert}
+use pkg.tir.tag.{IF, READ, STORE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{USIZE, VOID}
+
+# The index a buffer element is read at: a value, or a version of a local.
+@derive(Eq)
+enum Index:
+    Value(value: u32)
+    Local(local: usize, version: usize)
+
+# The element: the header's root local, the two fields to its pointer,
+# whether the root is a reference to it, the index, and the root's version.
+@derive(Eq)
+struct Key:
+    root: usize
+    pointer: (u32, u32)
+    indirect: bool
+    index: Index
+    version: usize
+
+# An access of an element, the bounds guard before it with the field that
+# holds the bound, and the element's type.
+struct Access:
+    key: Key
+    guard: (u32, u32)?
+    ty: u32
+
+## The last store a load may read back, and the loads that do.
+pub struct Available:
+    guards: List[u32] = []
+    last: (u32, Access)? = .None
+    # The store, the load, and the load's guard the store's decides, or
+    # `NONE`.
+    changes: List[(u32, u32, u32)] = []
+
+pub fn available() -> Available:
+    Available {}
+
+# Whether instruction `i` sees the memory and the root that access `at`
+# sees, before it in the same loop.
+fn stable(p: &Facts, kills: &List[u32], root: usize, at: u32, i: u32) -> bool:
+    (
+        i < at
+        && p.topo.loop_of[usize(i)] == p.topo.loop_of[usize(at)]
+        && kills[usize(i)] == kills[usize(at)]
+        && p.topo.sub[usize(i)] == p.topo.sub[usize(at)]
+        && p.sets.stores.before(root, i) == p.sets.stores.before(root, at)
+    )
+
+# The sole argument list of intrinsic `op` that value `v` calls.
+fn args_of(p: &Facts, v: u32, op: string) -> List[u32]?:
+    if is_const(v) || p.intrinsic(v) != op: .None else: .Some(p.b.call_args(usize(v)))
+
+# The bounds check that dominates the offset, `if i >= *header.len: panic`,
+# and the field its bound loads. Only a single panic arm proves that the
+# check cannot rejoin.
+fn element_guard(
+    p: &Facts,
+    key: &Key,
+    at: u32,
+    offset: u32,
+    index: u32,
+    guards: &List[u32],
+    kills: &List[u32],
+) -> (u32, u32)?:
+    b := &p.b
+    k := guards.partition_point(fn(g: &u32) -> bool: *g < offset)
+    if k == 0:
+        return .None
+    guard := guards[k - 1]
+    if !stable(p, kills, key.root, at, guard) || !p.dominates(guard, offset):
+        return .None
+    let (idx, bound) = p.guard_shape(guard)?
+    then := b.extra[usize(b.b[usize(guard)]) + 1]
+    if b.record_len(b.a[usize(then)]) != 1:
+        return .None
+    len := p.counters.source(bound)
+    if (
+        is_const(len)
+        || p.counters.source(idx) != index
+        || b.tags[usize(len)] != READ
+        || !stable(p, kills, key.root, at, len)
+    ):
+        return .None
+    v := view(b, b.a[usize(len)])
+    if v.local() != .Some(word(key.root)):
+        return .None
+    from := if key.indirect: v.from + 1 else: v.from
+    if key.indirect && !v.first_is_deref(b):
+        return .None
+    if v.to != from + 1 || b.extra[from] & PROJ_KIND != PROJ_FIELD:
+        return .None
+    .Some((guard, b.extra[from] & PROJ_INDEX))
+
+# The access `at`, when it reads or writes a whole integer element of a
+# buffer owned by an unexposed local or a fixed mutable parameter.
+fn element(p: &Facts, at: u32, guards: &List[u32], kills: &List[u32]) -> Access?:
+    b := &p.b
+    i := usize(at)
+    dest := view(b, b.a[i])
+    r := dest.value()?
+    if dest.to - dest.from != 1 || !dest.first_is_deref(b):
+        return .None
+    write := b.tags[i] == STORE
+    ty := if write: b.value_ty(b.b[i])? else: b.ty[i]
+    if ty > u32(USIZE):
+        return .None
+    cast := p.counters.source(r)
+    pointer := args_of(p, cast, if write: "ptr_mut" else: "ptr_ref")?
+    if pointer.len() != 1:
+        return .None
+    offset := p.counters.source(pointer[0])
+    args := args_of(p, offset, "ptr_offset")?
+    if args.len() != 2:
+        return .None
+    base := p.counters.source(args[0])
+    if is_const(base) || b.tags[usize(base)] != READ:
+        return .None
+    place := b.a[usize(base)]
+    v := view(b, place)
+    root := usize(v.local()?)
+    indirect := v.first_is_deref(b)
+    from := if indirect: v.from + 1 else: v.from
+    if indirect:
+        if !p.cx.mutable_ref(b.local_ty[root]) || !p.fixed(at, root):
+            return .None
+    else if !p.plain_index_local(at, root):
+        return .None
+    if (
+        v.to != from + 2
+        || b.extra[from] & PROJ_KIND != PROJ_FIELD
+        || b.extra[from + 1] & PROJ_KIND != PROJ_FIELD
+        || !p.cx.room_pointer(b, place)
+        || !stable(p, kills, root, at, base)
+        || !stable(p, kills, root, at, offset)
+        || !stable(p, kills, root, at, cast)
+    ):
+        return .None
+    # Two reads of a mutable index agree only within one version; a
+    # computed value must be the same definition.
+    source := p.counters.source(args[1])
+    if b.value_ty(source) != .Some(u32(USIZE)):
+        return .None
+    let index: Index = .Value(source)
+    match read_local(b, source):
+        .Some(l) =>
+            if (
+                !p.plain_index_local(at, l)
+                || p.topo.sub[usize(source)] != p.topo.sub[i]
+                || p.topo.loop_of[usize(source)] != p.topo.loop_of[i]
+            ):
+                return .None
+            index = .Local(l, p.sets.stores.before(l, source))
+        .None => pass
+    key := Key {
+        root,
+        pointer: (b.extra[from], b.extra[from + 1]),
+        indirect,
+        index,
+        version: p.sets.stores.before(root, at),
+    }
+    guard := element_guard(p, &key, at, offset, source, guards, kills)
+    .Some(Access { key, guard, ty })
+
+impl Available:
+    ## Visits instruction `x`, in order. `kills` counts the writers before
+    ## each instruction, up to `x + 1`; one starts a new generation.
+    pub fn visit(&mut self, p: &Facts, x: u32, kills: &List[u32]) -> void:
+        b := &p.b
+        i := usize(x)
+        if b.tags[i] == IF:
+            self.guards.push(x)
+        if kills[i + 1] != kills[i]:
+            self.last = .None
+            if b.tags[i] == STORE:
+                match element(p, x, &self.guards, kills):
+                    .Some(a) => self.last = .Some((x, a))
+                    .None => pass
+            return
+        if b.tags[i] != READ || b.b[i] != READ_COPY:
+            return
+        let .Some((s, a)) = &self.last else:
+            return
+        if (
+            a.ty != b.ty[i]
+            || kills[usize(s) + 1] != kills[i]
+            || p.topo.sub[usize(s)] != p.topo.sub[i]
+            || p.topo.loop_of[usize(s)] != p.topo.loop_of[i]
+            || !p.dominates(s, x)
+        ):
+            return
+        let .Some(next) = element(p, x, &self.guards, kills) else:
+            return
+        if next.key != a.key:
+            return
+        let decided = NONE
+        match (a.guard, next.guard):
+            (.Some((_, k)), .Some((g, m))) =>
+                if k == m && p.dominates(s, g):
+                    decided = g
+            _ => pass
+        self.changes.push((s, x, decided))
+
+    ## Saves each store that a load reads back in a new local, read at the
+    ## load: the store and its operand stay, evaluated once. Cost: one visit
+    ## a load and two insertions a distinct store.
+    pub fn apply(&self, p: &mut Facts, ed: &mut Edits, decided: &mut List[u32]) -> void:
+        let saved: (u32, u32) = (NONE, NONE)
+        n := word(p.b.len())
+        for (s, x, g) in &self.changes:
+            i := usize(s)
+            if saved._0 != s:
+                ty := p.b.ty[usize(x)]
+                syn := p.b.syn[i]
+                l := new_local(&mut p.b, ty, p.cx.load_name(), syn) | BARE_LOCAL
+                block := p.topo.blk[i]
+                pos := p.topo.pos[i]
+                _ := ed.insert(Insert { block, pos, tag: STORE, a: l, b: p.b.b[i], ty: VOID, syn })
+                read := n + ed.insert(Insert { block, pos, tag: READ, a: l, b: READ_COPY, ty, syn })
+                p.b.b[i] = read
+                saved = (s, l)
+            p.b.a[usize(x)] = saved._1
+            if g != NONE:
+                decided.push(g)

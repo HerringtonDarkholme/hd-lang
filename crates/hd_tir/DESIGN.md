@@ -124,6 +124,33 @@ records checked supertrait suppliers without changing row inference.
   `check_key` sees it, and a row changes only with the module's source,
   which `check_key(m)` covers.
 
+**The Check Stage Frame.** A ported check stage (#3384,
+`hd_driver::selfhost`) stands in for `check_fn_body` one body at a time.
+It is the `selfhost` package's executable `check-stage`. The first module
+of a unit that reaches its body stage calls it once for the whole unit,
+through the frame of
+[crates/hd_resolve/DESIGN.md §4.13](../hd_resolve/DESIGN.md#413-the-stage-frame),
+as the job `goal bodies`, and gives it no other input. The program is its
+own, with an instance for each unit.
+
+- **Output.** Column 1 of `Compiler.bytes`: for each body the stage
+  checked, its module's index in the unit, its declaration's node, and the
+  length and bytes of its finished TIR (`hd_tir::wire`).
+- **Declined bodies.** The stage leaves out a body that holds a form it
+  does not port, that reports anything, or that uses a key. The Rust
+  checker takes the whole body then, so its diagnostics never depend on
+  the stage. `HD_WORK`'s `stage_bodies` counts the bodies it gave.
+- **Order.** `hd_check::ported` answers inside `check_fn_body`, which
+  result and row inference, summaries and the body stage all go through.
+  The body's initialization facts come from its TIR
+  (`crossing::body_facts`).
+- **Not asked.** A REPL input (it sees earlier inputs' bindings), a run
+  that collects source facts, a template's opt-in, and the second body of
+  a `@cfg` pair.
+- **Cost.** The unit's resolution once more, one check a body, and one
+  decode and one pass for each body given. Sharing the resolve stage's
+  result would save the first.
+
 #### 4.13.2 The Inference Engine
 
 - **Bidirectional and local to the body.** `check(expr, expected)` and

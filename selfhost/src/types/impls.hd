@@ -328,9 +328,11 @@ impl OwnerMap:
     ## The unit of the module that declares `d`: two array reads and a
     ## probe, as the path table keeps each node's module.
     pub fn owner(&self, paths: &Paths, d: u32) -> u32?:
-        if d == NONE:
-            return .None
-        self.by_module.get(&paths.def_module(d)).copied()
+        if d == NONE: .None else: self.owner_in(paths.def_module(d))
+
+    ## The unit of the module whose node is `module`.
+    pub fn owner_in(&self, module: u32) -> u32?:
+        self.by_module.get(&module).copied()
 
     ## The unit that owns a type's outer constructor: a declared type's or
     ## a trait value's trait's. Other types own nothing.
@@ -532,7 +534,8 @@ impl Row:
 ## its closure's unit tables, read by owner, and its universe's unowned
 ## rows and directory.
 pub struct ImplView:
-    pub paths: *mut Paths
+    ## The module node that declares a definition (`Paths.def_module`).
+    pub module_of: fn(u32) -> u32
     pub owners: OwnerMap
     pub own: (*ImplTable)?
     ## The units of the closure, by unit id.
@@ -556,6 +559,15 @@ fn position(m: u32) -> u64:
     if m == OWN_TABLE: 0 else: u64(m) + 1
 
 impl ImplView:
+    # The unit that declares `d` ([`OwnerMap.owner`]).
+    fn owner(&self, d: u32) -> u32?:
+        if d == NONE: .None else: self.owners.owner_in((self.module_of)(d))
+
+    fn owner_of_ty(&self, pool: &Pool, t: u32) -> u32?:
+        match head_key(pool, t):
+            .Ctor(def) => self.owner(def)
+            _ => .None
+
     ## The table an impl row lives in.
     pub fn table(&self, m: u32) -> (*ImplTable)?:
         if m == OWN_TABLE:
@@ -601,14 +613,14 @@ impl ImplView:
     ) -> List[Row]:
         k := head_key(pool, self_ty)
         let mut owners: List[u32] = List::with_capacity(2 + args.len())
-        match self.owners.owner(self.paths, trait_):
+        match self.owner(trait_):
             .Some(u) => owners.push(u)
             .None => pass
-        match self.owners.owner_of_ty(self.paths, pool, self_ty):
+        match self.owner_of_ty(pool, self_ty):
             .Some(u) => owners.push(u)
             .None => pass
         for a in args:
-            match self.owners.owner_of_ty(self.paths, pool, *a):
+            match self.owner_of_ty(pool, *a):
                 .Some(u) => owners.push(u)
                 .None => pass
         owners.sort()
@@ -721,7 +733,7 @@ tests:
         units[1] = ub
         units[2] = uc
         view := ImplView {
-            paths: box(paths),
+            module_of: fn(d: u32) -> u32: paths.def_module(d),
             owners,
             own: .Some(box(own)),
             units,

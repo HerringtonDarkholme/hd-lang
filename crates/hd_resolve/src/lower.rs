@@ -9171,6 +9171,7 @@ fn session_blocks(r: &Resolver<'_, '_>, module: &str) -> HashSet<DefId> {
 /// unit F's uses reach, and on F's own uses. A run that builds F's
 /// interface has them already ([`UnitOut::use_diags`]); this builds the
 /// module scopes again for a run that reused it.
+#[cfg(feature = "rust-resolve")]
 pub fn use_diags(cx: &Cx<'_>, mods: &[ModIn<'_>], diags: &mut DiagBuf) {
     let names = &cx.names;
     let all_heads: Vec<Vec<Head<'_>>> = mods
@@ -9648,6 +9649,7 @@ pub struct ScopeStage {
 /// frozen interface: every diagnostic it reports goes to `diags`, the use
 /// diagnostics among them, each module's `tests:` block's after its own.
 /// Cost: as [`build_unit`]'s first part and its export walk.
+#[cfg(feature = "rust-resolve")]
 pub fn scope_stage(cx: &Cx<'_>, mods: &[ModIn<'_>], diags: &mut DiagBuf) -> ScopeStage {
     let names = &cx.names;
     let all_heads: Vec<Vec<Head<'_>>> = mods
@@ -9681,6 +9683,7 @@ pub fn scope_stage(cx: &Cx<'_>, mods: &[ModIn<'_>], diags: &mut DiagBuf) -> Scop
 /// uses resolve through their heads, and the unit's exports are
 /// computed. With `frozen`, sibling uses read its export index, and `mods`
 /// may be any subset.
+#[cfg(feature = "rust-resolve")]
 pub fn build_unit(
     cx: &Cx<'_>,
     mods: &[ModIn<'_>],

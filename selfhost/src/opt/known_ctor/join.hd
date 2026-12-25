@@ -1,0 +1,238 @@
+## The producer of an enum a decision takes apart: a join whose every way
+## out is a known constructor (`hd_opt::known_ctor::producer`). GHC's
+## case-of-known-constructor over a join, or LLVM's threading of a switch
+## on a phi of constants, starts from it.
+use pkg.opt.types.Types
+use pkg.tir.body.{Body, is_const, word}
+use pkg.tir.facts.{Rows, buckets}
+use pkg.tir.tag.{BLOCK, BREAK, IF, LOAN_CLOSE, NEW_VARIANT, SCOPE}
+use pkg.tir.topo.Topology
+use pkg.types.intern.NONE
+
+## Where a constructor or a join reaches the consumer: as the value of a
+## `Break`, as a block's tail, or as the scrutinee itself.
+pub enum Site:
+    Break(at: u32)
+    Tail(blk: u32)
+    Root
+
+## An exit: the constructor, its site, the leaf it selects, and the head of
+## its chain of closes, `NONE` for none.
+pub struct Exit:
+    pub made: u32
+    pub site: Site
+    pub leaf: usize
+    pub closes: u32
+
+pub struct Producer:
+    pub exits: List[Exit] = []
+    ## The `LoanClose`s a join's block runs after the join's value, before
+    ## its block yields it, each with the next one out. An exit that jumps
+    ## past them runs a copy of each, innermost first.
+    pub closes: List[(u32, u32)] = []
+    ## The joins between the exits and the consumer, with their sites.
+    pub joins: List[(u32, Site)] = []
+    ## The blocks of the joins.
+    pub blocks: List[u32] = []
+
+## A body's shape as the pass reads it: its topology, each value's uses, and
+## the `Break`s to each block.
+pub struct Shape:
+    pub topo: Topology
+    pub uses: List[u32]
+    pub breaks: Rows
+
+## The `Break`s to each block.
+pub fn break_rows(b: &Body) -> Rows:
+    let mut to: List[u32] = List::with_capacity(b.len())
+    for i in 0..b.len():
+        to.push(if b.tags[i] == BREAK: b.label_inst[usize(b.a[i])] else: NONE)
+    buckets(b.len(), &to)
+
+## Whether word `w` is an instruction of a body of `n`.
+pub fn is_inst(w: u32, n: usize) -> bool:
+    !is_const(w) && usize(w) < n
+
+fn bit(k: usize) -> u64:
+    1u64 << word(k)
+
+# The members listed after `x` in the block of its site, up to the block's
+# end or the `Break` that carries it: only `LoanClose`s, linked in front of
+# `chain`; the new head, or `.None` where anything else runs there.
+fn closes_after(
+    b: &Body,
+    topo: &Topology,
+    x: usize,
+    site: &Site,
+    chain: u32,
+    closes: &mut List[(u32, u32)],
+    work: &mut usize,
+) -> u32?:
+    let blk = NONE
+    let end: usize = 0
+    match site:
+        .Root => return .Some(chain)
+        .Tail(at) =>
+            blk = at
+            end = b.record_len(b.a[usize(at)])
+        .Break(i) =>
+            blk = topo.blk[usize(i)]
+            end = usize(topo.pos[usize(i)])
+    if topo.blk[x] != blk:
+        return .None
+    at := usize(b.a[usize(blk)]) + 1
+    from := usize(topo.pos[x]) + 1
+    let head = chain
+    # Linked outermost first, so the head is the first to run.
+    let k = end
+    while k > from:
+        k -= 1
+        *work += 1
+        c := b.extra[at + k]
+        if b.tags[usize(c)] != LOAN_CLOSE:
+            return .None
+        closes.push((c, head))
+        head = word(closes.len() - 1)
+    .Some(head)
+
+## The producer of scrutinee `s` of consumer `m`: a join of known
+## constructors, each reaching the leaf `cases` names for its variant, or
+## leaf `default`, `NONE` for none; leaf `k` reads the fields `fields[k]`.
+## It is listed beside `m` with only `m`'s own blocks between. `.None`
+## where `m` keeps its dispatch.
+##
+## Cost: the cases, and the joins' exits with their fields; a scrutinee has
+## one use, so producers never share an exit.
+pub fn producer[T < Types](
+    b: &Body,
+    shape: &Shape,
+    types: &T,
+    s: usize,
+    m: usize,
+    cases: &List[(u32, usize)],
+    default: u32,
+    fields: &List[u64],
+    work: &mut usize,
+) -> Producer?:
+    n := b.len()
+    topo := &shape.topo
+    let mut leaves: Map[u32, usize] = {}
+    for (variant, leaf) in cases:
+        *work += 1
+        if !leaves.contains_key(&variant):
+            leaves[variant] = leaf
+    let mut out = Producer {}
+    let mut pending: List[(u32, Site, u32)] = [(word(s), .Root, NONE)]
+    while true:
+        let .Some((v, site, chain)) = pending.pop() else:
+            break
+        *work += 1
+        x := usize(v)
+        at_root := match site:
+            .Root => true
+            _ => false
+        if shape.uses[x] != 1 && !at_root:
+            return .None
+        tag := b.tags[x]
+        if tag == NEW_VARIANT:
+            let leaf = usize(default)
+            match leaves.get(&b.a[x]):
+                .Some(k) => leaf = *k
+                .None =>
+                    if default == NONE:
+                        return .None
+            read := fields[leaf]
+            count := b.record_len(b.b[x])
+            # Every field the leaf reads is there; every other one copies,
+            # so dropping the variant drops nothing.
+            if count < 64 && read >> word(count) != 0:
+                return .None
+            for j in 0..count:
+                f := b.extra[usize(b.b[x]) + 1 + j]
+                if j < 64 && read & bit(j) != 0:
+                    if f == NONE:
+                        return .None
+                else if f != NONE && !is_const(f):
+                    if usize(f) >= n || !types.copies(b.ty[usize(f)]):
+                        return .None
+            out.exits.push(Exit { made: v, site, leaf, closes: chain })
+            continue
+        let mut arms: List[u32] = []
+        if tag == SCOPE && b.record_len(b.b[x]) == 0:
+            arms.push(b.a[x])
+        else if tag == IF:
+            arms = b.record(b.b[x])
+            if arms.len() != 2 || arms.contains(&NONE):
+                return .None
+        else:
+            return .None
+        head := closes_after(b, topo, x, &site, chain, &mut out.closes, work)?
+        out.joins.push((v, site))
+        for blk in &arms:
+            out.blocks.push(*blk)
+            tail := b.b[usize(*blk)]
+            if tail != NONE:
+                if !is_inst(tail, n):
+                    return .None
+                pending.push((tail, .Tail(*blk), head))
+            for k in shape.breaks.from(usize(*blk))..shape.breaks.to(usize(*blk)):
+                i := shape.breaks.items[k]
+                if !is_inst(b.b[usize(i)], n):
+                    return .None
+                pending.push((b.b[usize(i)], .Break(i), head))
+    # Nothing runs between the producer and the decision that the landings
+    # would reorder.
+    parent := topo.blk[m]
+    if topo.blk[s] != parent || parent == NONE || topo.pos[s] >= topo.pos[m]:
+        return .None
+    at := usize(b.a[usize(parent)]) + 1
+    for k in usize(topo.pos[s]) + 1..usize(topo.pos[m]):
+        if topo.owner[usize(b.extra[at + k])] != word(m):
+            return .None
+    .Some(out)
+
+## Appends an instruction, and returns it.
+pub fn push(b: &mut Body, tag: u8, x: u32, y: u32, ty: u32, syn: u32) -> u32:
+    b.tags.push(tag)
+    b.a.push(x)
+    b.b.push(y)
+    b.ty.push(ty)
+    b.syn.push(syn)
+    if !b.anchors.is_empty():
+        b.anchors.push(NONE)
+    word(b.len() - 1)
+
+## The instructions in evaluation order from the body's root: each block's
+## members, a listed block's own members before it, the root last. An error
+## is a body whose blocks list one twice.
+pub fn evaluation_order(b: &Body, work: &mut usize) -> Result[List[u32], string]:
+    let .Some(root) = b.sub_root.get(0) else:
+        return .Err("known_ctor: a body without a root")
+    n := b.len()
+    let mut seen: List[bool] = List::filled(n, false)
+    let mut order: List[u32] = List::with_capacity(n)
+    # Each open block and its next member: a stack, no recursion.
+    let mut blocks: List[u32] = [root]
+    let mut next: List[usize] = [0]
+    seen[usize(root)] = true
+    while !blocks.is_empty():
+        *work += 1
+        top := blocks.len() - 1
+        blk := blocks[top]
+        k := next[top]
+        if k >= b.record_len(b.a[usize(blk)]):
+            _ := blocks.pop()
+            _ := next.pop()
+            order.push(blk)
+            continue
+        next[top] = k + 1
+        x := b.extra[usize(b.a[usize(blk)]) + 1 + k]
+        if usize(x) >= n || seen[usize(x)]:
+            return .Err("known_ctor: a block left the tree")
+        seen[usize(x)] = true
+        if b.tags[usize(x)] == BLOCK:
+            blocks.push(x)
+            next.push(0)
+        else:
+            order.push(x)
+    .Ok(order)

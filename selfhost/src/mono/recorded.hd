@@ -41,7 +41,7 @@ use pkg.types.wire.writer
 pub struct Recorded:
     a: *mut Answers
     ## The recording's bodies by row; `.None` for a malformed one.
-    bodies: List[(*Body)?]
+    pub bodies: List[(*Body)?]
     rows: Map[Hash128, u32]
 
 # What tells two bodies of one recording apart: every column a pass reads.

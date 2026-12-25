@@ -1,0 +1,261 @@
+## GHC's case-of-case, or LLVM's switch-on-phi translation, for a pure tag
+## map (`hd_opt::known_ctor::mapping`): each constructor of the map's one
+## producer yields its variant's constant in its place. Evaluations,
+## lexical scopes and closes stay.
+##
+## Cost: one use count and one bucket pass when the body has a tag map,
+## then each map's producer once.
+use std.testing.{assert, assert_equal}
+use pkg.opt.known_ctor.join.{Producer, Shape, break_rows, is_inst, producer}
+use pkg.opt.types.{Simple, Types}
+use pkg.tir.body.{Body, CONST_BIT, L_PARAM, READ_COPY, word}
+use pkg.tir.builder.builder
+use pkg.tir.facts.use_counts
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    BREAK,
+    CALL,
+    COERCE,
+    C_IDENTITY,
+    INTRINSIC,
+    I_TAG_MAP,
+    MATCH,
+    NEW_VARIANT,
+    SWITCH_INT,
+    TO_ARM,
+    UNREACHABLE,
+}
+use pkg.tir.tag_map.{TagMap, at_record, preview}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, CHAR, I16, I32, I64, I8, NEVER, PRIMS, U16, U32, U64, U8, USIZE, VOID}
+
+# The low `width` bits of `x`, sign-extended.
+fn signed(x: u64, width: u32) -> u64:
+    low := (1u64 << width) - 1
+    if x >> (width - 1) & 1 != 0: x | ~low else: x & low
+
+## A map's `bits` as a typed constant holds them, sign-extended as folded
+## integer primitives are; none for a type no map gives.
+pub fn mapped_bits(ty: u32, bits: u64, usize_bits: u32) -> u64?:
+    if ty >= u32(PRIMS):
+        return .None
+    p := u8(ty)
+    if p == I8:
+        return .Some(signed(bits, 8))
+    if p == I16:
+        return .Some(signed(bits, 16))
+    if p == I32:
+        return .Some(signed(bits, 32))
+    if p == I64 || p == U64 || (p == USIZE && usize_bits == 64):
+        return .Some(bits)
+    if p == U8:
+        return .Some(bits & 0xFF)
+    if p == U16:
+        return .Some(bits & 0xFFFF)
+    if p == U32 || p == CHAR || p == USIZE:
+        return .Some(bits & 0xFFFF_FFFF)
+    if p == BOOL && bits <= 1: .Some(bits) else: .None
+
+struct Plan:
+    at: usize
+    source: u32
+    found: Producer
+    bits: List[u64]
+
+# The plan for map `m`. Making the enum unused must run no user drop, an
+# enum's own included.
+fn plan[T < Types](
+    b: &Body,
+    shape: &Shape,
+    types: &T,
+    usize_bits: u32,
+    m: usize,
+    work: &mut usize,
+) -> Plan?:
+    let (source, _) = preview(b, b.b[m])?
+    if !is_inst(source, b.len()):
+        return .None
+    s := usize(source)
+    if shape.uses[s] != 1 || !types.copies(b.ty[s]) || !types.no_drop(b.ty[s]):
+        return .None
+    found := producer(b, shape, types, s, m, &[], 0, &[0], work)?
+    if found.exits.is_empty():
+        return .None
+    let mut bits: List[u64] = List::with_capacity(found.exits.len())
+    for e in &found.exits:
+        *work += 1
+        bits.push(mapped_bits(b.ty[m], at_record(b, b.b[m], b.a[usize(e.made)])?, usize_bits)?)
+    .Some(Plan { at: m, source, found, bits })
+
+## Translates each pure tag map through a single-use constructor join;
+## whether there was one.
+pub fn run[T < Types](b: &mut Body, types: &T, usize_bits: u32) -> bool:
+    let mut work: usize = 0
+    counted(b, types, usize_bits, &mut work)
+
+## [`run`], adding what it visits to `work`.
+pub fn counted[T < Types](b: &mut Body, types: &T, usize_bits: u32, work: &mut usize) -> bool:
+    n := b.len()
+    let mut maps: List[usize] = []
+    for i in 0..n:
+        if b.tags[i] == INTRINSIC && b.a[i] == I_TAG_MAP:
+            maps.push(i)
+    *work += n
+    if maps.is_empty():
+        return false
+    *work += 3 * n
+    shape := Shape { topo: topology(b), uses: use_counts(b, true), breaks: break_rows(b) }
+    let mut plans: List[Plan] = []
+    for m in &maps:
+        match plan(b, &shape, types, usize_bits, *m, work):
+            .Some(p) => plans.push(p)
+            .None => pass
+    if plans.is_empty():
+        return false
+    identity := push_record(b, &[C_IDENTITY, NONE])
+    for p in &plans:
+        ty := b.ty[p.at]
+        let replacement = p.source
+        for k in 0..p.bits.len():
+            *work += 1
+            c := word(b.consts.len()) | CONST_BIT
+            b.consts.push((ty, p.bits[k]))
+            match p.found.exits[k].site:
+                .Break(i) => b.b[usize(i)] = c
+                .Tail(blk) => b.b[usize(blk)] = c
+                .Root => replacement = c
+        for (join, _) in &p.found.joins:
+            if b.ty[usize(join)] != NEVER:
+                b.ty[usize(join)] = ty
+        for blk in &p.found.blocks:
+            if b.ty[usize(*blk)] != NEVER:
+                b.ty[usize(*blk)] = ty
+        *work += p.found.joins.len() + p.found.blocks.len()
+        b.tags[p.at] = COERCE
+        b.a[p.at] = replacement
+        b.b[p.at] = identity
+    true
+
+let ENUM: u32 = 9002
+
+# A `width`-way decision under `depth` more scopes, each way building a
+# constructor of a call's result, then a map of the enum to an `i8`.
+fn joined(width: usize, depth: usize, extra_use: bool, between: bool) -> Body:
+    let mut b = builder(934, 0)
+    root := b.open_block()
+    param := b.local(u32(USIZE), 0, L_PARAM, 0)
+    input := b.get(param, READ_COPY, u32(USIZE), 0)
+    let mut wrappers: List[(usize, usize)] = []
+    for _ in 0..depth:
+        scope := b.open_scope()
+        wrappers.push((scope, b.open_block()))
+    scope := b.open_scope()
+    label := b.open_loop()
+    block := b.open_block()
+    let mut branches: List[u32] = [NONE]
+    for k in 0..width:
+        arm := b.open_block()
+        payload := b.call(&.Item(935, 16), &[], &.None, u32(BOOL), 0)
+        fields := b.record(&[payload])
+        made := b.emit(NEW_VARIANT, word(k % 2), fields, ENUM, 0)
+        _ := b.emit(BREAK, label, made, NEVER, 0)
+        branches.push(b.close_block(arm, NONE, NEVER, 0))
+    mark := b.open_block()
+    let mut choices: List[u32] = []
+    for k in 0..width:
+        leaf := b.open_block()
+        _ := b.emit(TO_ARM, word(k), NONE, NEVER, 0)
+        choices.push(word(k))
+        choices.push(b.close_block(leaf, NONE, NEVER, 0))
+    fb := b.open_block()
+    _ := b.emit(UNREACHABLE, NONE, NONE, NEVER, 0)
+    choices.push(b.close_block(fb, NONE, NEVER, 0))
+    record := b.record(&choices)
+    _ := b.emit(SWITCH_INT, input, record, NEVER, 0)
+    branches[0] = b.close_block(mark, NONE, NEVER, 0)
+    list := b.record(&branches)
+    _ := b.emit(MATCH, input, list, NEVER, 0)
+    inner := b.close_block(block, NONE, ENUM, 0)
+    b.body.label_inst[usize(label)] = inner
+    let result = b.close_scope(scope, inner, ENUM, 0)
+    while true:
+        let .Some((around, mark)) = wrappers.pop() else:
+            break
+        outer := b.close_block(mark, result, ENUM, 0)
+        result = b.close_scope(around, outer, ENUM, 0)
+    if extra_use:
+        _ := b.coerce(C_IDENTITY, NONE, result, ENUM, 0)
+    if between:
+        _ := b.call(&.Item(936, 16), &[], &.None, VOID, 0)
+    map := TagMap.Two(.Is(0), 0xFFFF_FFFF_FFFF_FFF9, 9)
+    code := map.encode(&mut b.body, result)
+    value := b.emit(INTRINSIC, I_TAG_MAP, code, u32(I8), 0)
+    whole := b.close_block(root, value, u32(I8), 0)
+    b.finish(whole, &[], &[]).unwrap()
+
+# A target where the answers about copies and drops are given.
+struct Given:
+    copy: bool
+    plain: bool
+
+impl Types for Given:
+    fn copies(&self, t: u32) -> bool:
+        self.copy
+
+    fn no_drop(&self, t: u32) -> bool:
+        self.plain
+
+tests:
+    it("wraps and narrows a direct constructor's map"):
+        let mut t = builder(938, 0)
+        root := t.open_block()
+        payload := t.const_value(u32(BOOL), 1)
+        fields := t.record(&[payload])
+        made := t.emit(NEW_VARIANT, 1, fields, ENUM, 0)
+        line := TagMap.Line(0xFFFF_FFFF_FFFF_FFFF, 258)
+        code := line.encode(&mut t.body, made)
+        mapped := t.emit(INTRINSIC, I_TAG_MAP, code, u32(U8), 0)
+        block := t.close_block(root, mapped, u32(U8), 0)
+        let mut b = t.finish(block, &[], &[]).unwrap()
+        assert(run(&mut b, &Simple {}, 32))
+        assert_equal(b.tags[usize(made)], NEW_VARIANT)
+        assert_equal(b.const_of(b.a[usize(mapped)]), .Some((u32(U8), 1)))
+
+    it("keeps payload effects and scopes when the map moves to the edges"):
+        let mut b = joined(2, 4, false, false)
+        before := b.clone()
+        assert(run(&mut b, &Simple {}, 32))
+        let mut values: List[u64] = []
+        for i in 0..b.len():
+            if b.tags[i] == CALL || b.tags[i] == NEW_VARIANT:
+                assert(before.tags[i] == b.tags[i] && before.a[i] == b.a[i])
+                assert(before.b[i] == b.b[i] && before.ty[i] == b.ty[i])
+            if b.tags[i] == BREAK:
+                values.push(b.const_of(b.b[i]).unwrap()._1)
+            assert(b.tags[i] != INTRINSIC)
+        assert_equal(values, [0xFFFF_FFFF_FFFF_FFF9, 9])
+
+    it("leaves a map alone past another use, an effect or an unknown drop"):
+        for (extra, between, copy, plain) in [
+            (false, false, false, true),
+            (false, false, true, false),
+            (true, false, true, true),
+            (false, true, true, true),
+        ]:
+            let mut b = joined(2, 0, extra, between)
+            before := b.clone()
+            assert(!run(&mut b, &Given { copy, plain }, 32))
+            assert(b.tags == before.tags && b.a == before.a && b.b == before.b)
+            assert(b.extra == before.extra && b.consts == before.consts)
+
+    it("takes linear work in the ways and in the scopes"):
+        for deep in [false, true]:
+            let previous: usize = 0
+            for n in [100usize, 1000]:
+                let mut b = joined(if deep: 2 else: n, if deep: n else: 0, false, false)
+                let mut work: usize = 0
+                assert(counted(&mut b, &Simple {}, 32, &mut work))
+                assert(work < 100 * b.len())
+                assert(previous == 0 || work < 12 * previous)
+                previous = work

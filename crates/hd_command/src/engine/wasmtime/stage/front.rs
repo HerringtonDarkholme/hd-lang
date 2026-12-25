@@ -1,7 +1,8 @@
 //! The compiler's side of the front stage (#3389,
 //! `crates/hd_resolve/DESIGN.md` §4.13): the native provider of the
 //! stage's host trait, and the instance that takes one run's jobs
-//! (`hd_driver::selfhost::Front`).
+//! (`hd_driver::selfhost::Front`). The check stage takes its unit the same
+//! way, an instance per unit.
 //!
 //! Beside the column methods, the stage calls two methods of the trait:
 //!
@@ -178,15 +179,16 @@ fn dispatch(
     wire::provider::<FrontCall>(provider)?.serve(method, args, borrowed)
 }
 
-/// A loaded front stage and the ops of its trait.
+/// A loaded stage that takes jobs, the front stage or the check stage,
+/// and the ops of its trait.
 pub(crate) struct FrontStage {
     stage: hd_run_wasmtime::Stage,
     ops: Arc<Ops>,
 }
 
 impl FrontStage {
-    pub(crate) fn new(stage: hd_run_wasmtime::Stage) -> Result<FrontStage, String> {
-        let ops = Arc::new(Ops::of("front", stage.contract(), &[])?);
+    pub(crate) fn new(name: &str, stage: hd_run_wasmtime::Stage) -> Result<FrontStage, String> {
+        let ops = Arc::new(Ops::of(name, stage.contract(), &[])?);
         Ok(FrontStage { stage, ops })
     }
 

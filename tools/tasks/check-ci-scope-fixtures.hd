@@ -185,6 +185,9 @@ NOT_INPUTS := [
     # it is its own test target, in the workspace remainder shard, which
     # every run runs.
     "crates",
+    # crates/hd_driver/tests/selfhost.rs names one of its inputs; it is its
+    # own test target.
+    "tools/src/metrics_worker.hd",
 ]
 
 ## Every repository path the driver closure names in a string literal

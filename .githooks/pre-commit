@@ -1,7 +1,16 @@
 #!/bin/sh
 # Rejects a commit whose staged Rust files fail CI's Rust format or lint step.
 # Enabled by `git config core.hooksPath .githooks` (pnpm install's prepare step).
-if git diff --cached --name-only --diff-filter=ACMR | grep -qE '(\.rs|Cargo\.toml)$'; then
+# A merge of a commit that is on origin/main is not linted when every file the
+# lint reads is that commit's own: CI lints main, and this adds nothing to it.
+only_mains_rust() {
+  merged=$(git rev-parse -q --verify MERGE_HEAD) &&
+    git merge-base --is-ancestor "$merged" origin/main 2>/dev/null &&
+    git diff --cached --quiet "$merged" -- '*.rs' '*Cargo.toml' Cargo.lock \
+      '*clippy.toml' '*rustfmt.toml' 'rust-toolchain*' .cargo
+}
+if git diff --cached --name-only --diff-filter=ACMR | grep -qE '(\.rs|Cargo\.toml)$' &&
+  ! only_mains_rust; then
   if ! cargo fmt --all --check >/dev/null 2>&1; then
     echo "pre-commit: Rust files are not formatted. Run: cargo fmt --all, then git add them." >&2
     exit 1

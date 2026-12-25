@@ -28,6 +28,7 @@
 # asked about, and one read of the tables of each cached interface it
 # opens; an item of one is decoded when it is asked for. Memory: the trees and texts of the run's files and the items of its
 # units.
+use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.anchor.encode_diags
 use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
@@ -37,36 +38,6 @@ use pkg.resolve.module.{ModuleOut, Parts, module_out, parts_of}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Goal, Questions, Store, UnitIn, new_store, read_job}
 use pkg.syntax.columns.give
-use pkg.syntax.file.File
-
-# The driver, asked through the compiler's host trait: a request is a line
-# of words, and its answer is read back in a second call, once the list
-# that takes it has its length.
-struct Driver:
-    compiler: *mut dyn Compiler
-    # The run's parsed files, by the driver's key.
-    files: Map[string, *File] = {}
-
-impl Driver:
-    fn read(&mut self, request: string) -> List[u8]:
-        let mut into = List::filled(self.compiler.ask(&request.to_utf8()), u8(0))
-        self.compiler.answer(&mut into)
-        into
-
-impl Questions for Driver:
-    fn file(&mut self, key: string, module: string) -> *File:
-        match self.files.get(&key).copied():
-            .Some(file) => return file
-            .None => pass
-        file := box(File::new(self.read("source $module")))
-        self.files[key] = file
-        file
-
-    fn ask(&mut self, question: string, key: string) -> string:
-        string::from_utf8_lossy(self.read("$question $key"))
-
-    fn interface(&mut self, key: string) -> List[u8]:
-        self.read("interface $key")
 
 # A unit this run built, which its modules' jobs read.
 struct Held:
@@ -92,11 +63,11 @@ type Built = Map[string, *mut Held]
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    driver := box(Driver { compiler })
+    driver := new_driver(compiler)
     store := new_store()
     let mut built: Built = {}
     while true:
-        job := driver.read("next")
+        job := driver.next()
         if job.is_empty():
             return
         match file_key(&job):

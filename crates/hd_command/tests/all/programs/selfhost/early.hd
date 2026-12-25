@@ -1,0 +1,14 @@
+# `through` reaches `LIMIT` through a call its body makes, which the
+# initialization check walks whichever checker took the body.
+let FIRST: i32 = through()
+
+let LIMIT: i32 = 40
+
+pub fn limit() -> i32:
+    LIMIT
+
+pub fn through() -> i32:
+    limit() + 1
+
+pub fn wrong(x: i32) -> bool:
+    x + 1

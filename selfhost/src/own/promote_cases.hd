@@ -1,0 +1,242 @@
+## Tests of [`pkg.own.promote`], after `hd_tir::own::promote`'s own.
+use std.testing.{assert, assert_equal}
+use pkg.own.promote.{
+    census,
+    promote,
+    promote_inputs,
+    read_only_params,
+    read_through_params,
+    reading_params,
+    reference_source,
+    returned_param,
+}
+use pkg.tir.body.{
+    Body,
+    Callee,
+    KIND_FN,
+    L_PARAM,
+    Place,
+    Proj,
+    READ_COPY,
+    READ_USE,
+    REF_LOCAL,
+    REF_MUT,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{CALL, C_IDENTITY, READ, REF, RETURN, STORE}
+use pkg.tir.topo.{step, view}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, I32, NEVER, POISON, STRING, VOID}
+
+let INT: u32 = u32(I32)
+let TEXT: u32 = u32(STRING)
+let NOTHING: u32 = u32(VOID)
+
+fn finished(t: TirBuilder, root: u32) -> Body:
+    let mut t = t
+    match t.finish(root, &[], &[]):
+        .Ok(b) => b
+        .Err(_) => panic("a malformed body")
+
+fn callee() -> Callee:
+    .Item(2, EMPTY_LIST)
+
+# What a body does with the reference to a part of its parameter's
+# referent, as a `match self: .Some(left) =>` binds it.
+@derive(Eq)
+enum How:
+    # Lends it to a call that gives a `bool`.
+    Lent
+    # The same, straight from the `Ref`.
+    LentDirectly
+    # Reads through it.
+    ReadThrough
+    # Takes it as `&mut`.
+    Mutable
+    # Lends it to a call whose result may hold it.
+    Kept
+    # Stores it into a field of another local.
+    Stored
+    # Binds it a second time.
+    Rebound
+    # Returns it.
+    Returned
+
+# `width` payload references of parameter 0, each used as `how`.
+fn lending(width: usize, how: How) -> Body:
+    let mut t = builder(1, KIND_FN)
+    block := t.open_block()
+    p := t.local(INT, NONE, L_PARAM, NONE)
+    other := t.local(INT, NONE, 0, NONE)
+    whole := t.get(p, READ_COPY, INT, NONE)
+    for _ in 0..width:
+        left := t.local(INT, NONE, 0, NONE)
+        part := t.place(&Place { root: .Value(whole), proj: [.Deref, .Variant(1), .Field(0)] })
+        mode := if how == .Mutable: REF_MUT else: 0
+        r := t.emit(REF, part, REF_LOCAL | mode, INT, NONE)
+        if how == .LentDirectly:
+            _ := t.call(&callee(), &[r], &.None, u32(BOOL), NONE)
+            continue
+        if how == .Returned:
+            _ := t.emit(RETURN, r, NONE, NEVER, NONE)
+            continue
+        if how == .Stored:
+            field := t.place(&Place { root: .Local(other), proj: [.Field(0)] })
+            _ := t.emit(STORE, field, r, NOTHING, NONE)
+            continue
+        t.set(left, r, NONE)
+        if how == .Rebound:
+            t.set(left, r, NONE)
+        if how == .ReadThrough:
+            through := t.place(&Place { root: .Local(left), proj: [.Deref] })
+            _ := t.emit(READ, through, READ_USE, INT, NONE)
+            continue
+        arg := t.get(left, READ_COPY, INT, NONE)
+        result := if how == .Kept: POISON else: u32(BOOL)
+        _ := t.call(&callee(), &[arg], &.None, result, NONE)
+    root := t.close_block(block, NONE, NOTHING, NONE)
+    finished(t, root)
+
+tests:
+    it("reads through a payload reference that is only lent"):
+        let uses: List[How] = [.Lent, .LentDirectly, .ReadThrough]
+        for how in uses:
+            b := lending(1, how)
+            assert_equal(read_through_params(&b, 1, fn(_c: &Callee): .None), 1)
+            # A copy that binds the referent by value would address its own
+            # local for the part: it keeps the call.
+            assert_equal(read_only_params(&b, 1, fn(_c: &Callee): .None), 0)
+
+    it("keeps the address of a payload reference that may outlive its call"):
+        let uses: List[How] = [.Mutable, .Kept, .Stored, .Rebound, .Returned]
+        for how in uses:
+            b := lending(1, how)
+            assert_equal(read_through_params(&b, 1, fn(_c: &Callee): .None), 0)
+
+    it("checks lent payload references in linear work"):
+        for width in [100usize, 1000, 10_000]:
+            b := lending(width, .Lent)
+            let (mask, work) = reading_params(&b, 1, true, fn(_c: &Callee): .None)
+            assert_equal(mask, 1)
+            assert(work <= 2 * b.len(), reason="$work for ${b.len()} rows")
+
+    # `width` whole reads of parameter 0, each read through at `depth`
+    # fields, the last also passed to a call with `escape`.
+    fn projected(width: usize, depth: usize, escape: bool) -> (Body, List[u32]):
+        let mut t = builder(1, KIND_FN)
+        block := t.open_block()
+        p := t.local(TEXT, NONE, L_PARAM, NONE)
+        let mut proj: List[Proj] = [.Deref]
+        for _ in 0..depth:
+            proj.push(.Field(0))
+        let mut reads: List[u32] = []
+        for k in 0..width:
+            v := t.get(p, READ_COPY, TEXT, NONE)
+            at := t.place(&Place { root: .Value(v), proj: proj.clone() })
+            reads.push(t.emit(READ, at, READ_USE, TEXT, NONE))
+            if escape && k + 1 == width:
+                _ := t.call(&callee(), &[v], &.None, NOTHING, NONE)
+        root := t.close_block(block, NONE, NOTHING, NONE)
+        (finished(t, root), reads)
+
+    it("visits each parameter read's own users"):
+        for (width, depth) in [(100usize, 20usize), (1000, 20), (1000, 1000)]:
+            for escape in [false, true]:
+                let (b, _) = projected(width, depth, escape)
+                for through in [false, true]:
+                    let (mask, work) = reading_params(&b, 1, through, fn(_c: &Callee): .None)
+                    assert_equal(mask, if escape: 0 else: 1)
+                    # One user and one projection walk a whole read.
+                    assert_equal(work, width * (depth + 2) + (if escape: 1 else: 0))
+
+    it("promotes each whole read and what reads through it"):
+        let (b, reads) = projected(100, 20, false)
+        copy := promote(&b, 1, fn(_t): INT)
+        assert_equal(copy.local_ty[0], INT)
+        for r in &reads:
+            p := view(&copy, copy.a[usize(*r)])
+            assert_equal(p.to - p.from, 20)
+            for k in p.from..p.to:
+                assert(step(copy.extra[k]) == .Field(0))
+
+    it("loads an input once a call for an intrinsic that reads it"):
+        let mut t = builder(1, KIND_FN)
+        block := t.open_block()
+        p := t.local(TEXT, NONE, L_PARAM, NONE)
+        width := 1000usize
+        for _ in 0..width:
+            v := t.get(p, READ_COPY, TEXT, NONE)
+            _ := t.call(&callee(), &[v, v], &.None, u32(BOOL), NONE)
+        root := t.close_block(block, NONE, NOTHING, NONE)
+        b := finished(t, root)
+        let mut made = b.clone()
+        fn referent(t: u32) -> u32?:
+            if t == TEXT: .Some(INT) else: .None
+
+        assert_equal(
+            promote_inputs(&mut made, fn(_c: &Callee): .Some(3), fn(t): referent(t)),
+            .Ok(true),
+        )
+        assert_equal(made.len(), b.len() + width)
+        assert(verify_checked(&made).is_empty())
+        for i in 0..made.len():
+            if made.tags[i] == CALL:
+                before := word(i - 1)
+                assert_equal(made.call_args(i), [before, before])
+                assert_equal(made.tags[i - 1], READ)
+                assert_equal(made.ty[i - 1], INT)
+        # A second pass sees only values.
+        assert_equal(
+            promote_inputs(&mut made, fn(_c: &Callee): .Some(3), fn(t): referent(t)),
+            .Ok(false),
+        )
+        for (reads, mask) in [(0u64, 0u64), (1, 0), (2, 0), (3, 1)]:
+            assert_equal(read_only_params(&b, 1, fn(_c: &Callee): .Some(reads)), mask)
+
+    it("follows a changed reference through links used once"):
+        n := 1000u32
+        let mut t = builder(1, KIND_FN)
+        block := t.open_block()
+        let mut calls: List[(u32, u32)] = []
+        for k in 0..n:
+            l := t.local(TEXT, NONE, 0, NONE)
+            at := t.place(&Place { root: .Local(l), proj: [] })
+            r := t.emit(REF, at, REF_LOCAL | REF_MUT, INT, NONE)
+            whole := t.place(&Place { root: .Value(r), proj: [] })
+            read := t.emit(READ, whole, READ_USE, INT, NONE)
+            arg := t.coerce(C_IDENTITY, NONE, read, INT, NONE)
+            calls.push((t.call(&callee(), &[arg], &.None, NOTHING, NONE), r))
+            # A second use keeps the address.
+            if k % 3 == 1:
+                _ := t.call(&callee(), &[r], &.None, NOTHING, NONE)
+        root := t.close_block(block, NONE, NOTHING, NONE)
+        let mut b = finished(t, root)
+        # So does a capture.
+        for k in 0..n:
+            if k % 3 == 2:
+                b.cap_local.push(k)
+                b.cap_mode.push(2)
+        facts := census(&b)
+        for k in 0..calls.len():
+            let (call, r) = calls[k]
+            let want: usize? = if k % 3 == 0: .Some(usize(r)) else: .None
+            assert_equal(facts.changed_in_place(&b, usize(call)), want)
+            assert_equal(reference_source(&b, usize(b.call_args(usize(call))[0])), usize(r))
+
+    it("knows the parameter every result is"):
+        for (stored, want) in [(false, true), (true, false)]:
+            let mut t = builder(1, KIND_FN)
+            block := t.open_block()
+            _ := t.local(INT, NONE, L_PARAM, NONE)
+            p := t.local(INT, NONE, L_PARAM, NONE)
+            if stored:
+                one := t.const_value(INT, 1)
+                t.set(p, one, NONE)
+            early := t.get(p, READ_COPY, INT, NONE)
+            _ := t.emit(RETURN, early, NONE, NEVER, NONE)
+            v := t.get(p, READ_COPY, INT, NONE)
+            root := t.close_block(block, v, INT, NONE)
+            b := finished(t, root)
+            assert_equal(returned_param(&b), if want: .Some(1) else: .None)

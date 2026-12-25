@@ -296,6 +296,7 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
 struct Stages {
     syntax: Option<stage::SyntaxStage>,
     front: Option<stage::front::FrontStage>,
+    check: Option<stage::front::FrontStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -315,6 +316,13 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         Ok(Box::new(loaded.start()?))
     }
+
+    fn check(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some(loaded) = &self.check else {
+            return Err("the check stage is not loaded".to_owned());
+        };
+        Ok(Box::new(loaded.start()?))
+    }
 }
 
 #[allow(unsafe_code)]
@@ -324,6 +332,7 @@ pub(crate) fn stage_runner(
     let mut loaded = Stages {
         syntax: None,
         front: None,
+        check: None,
     };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
@@ -336,7 +345,10 @@ pub(crate) fn stage_runner(
                 loaded.syntax = Some(stage::SyntaxStage::new(image)?);
             }
             crate::selfhost::Program::Front => {
-                loaded.front = Some(stage::front::FrontStage::new(image)?);
+                loaded.front = Some(stage::front::FrontStage::new("front", image)?);
+            }
+            crate::selfhost::Program::Check => {
+                loaded.check = Some(stage::front::FrontStage::new("check", image)?);
             }
         }
     }
