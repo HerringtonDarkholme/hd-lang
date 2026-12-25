@@ -91,6 +91,11 @@ if [[ ! -x "$kept/$exe" ]]; then
     tar -xzf "$from" -C "$work"
   fi
   [[ -x "$work/$exe" ]] || fail "$archive holds no $exe"
+  # A folder without `hd`, as CI's Rust cache restores it: `mv` would put the
+  # new copy inside it. It goes into the new copy instead.
+  if [[ -d "$kept" && ! -x "$kept/$exe" ]]; then
+    mv "$kept" "$work/.incomplete" 2>/dev/null || true
+  fi
   # Another run may have kept its copy first; it has the same bytes.
   mv "$work" "$kept" 2>/dev/null || [[ -x "$kept/$exe" ]] || fail "cannot write $kept"
 fi
