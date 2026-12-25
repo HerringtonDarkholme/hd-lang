@@ -15,9 +15,21 @@
 ## of the module's bodies.
 use std.cmp.{max, min}
 use std.collections.Set
-use pkg.check.noted.{bindings_noted, forget_bindings, name_used}
+use std.mem.replace
+use pkg.check.noted.{Notes, begin_again, bindings_noted, forget_bindings, name_used}
 use pkg.check.args.spread
-use pkg.check.body.{Checked, Ck, Declined, Module, NODE_FUEL, PAST_FUEL, SCRIPT, move_to, Taken}
+use pkg.check.body.{
+    Checked,
+    Ck,
+    Declined,
+    Module,
+    NODE_FUEL,
+    PAST_FUEL,
+    SCRIPT,
+    Taken,
+    move_to,
+    see_from,
+}
 use pkg.check.binding.let_pattern
 use pkg.check.deps.escape.{IN_TOP_LEVEL, holds_local_ref, message}
 use pkg.check.misuse.takes
@@ -25,6 +37,8 @@ use pkg.check.naming.{check_bindable, is_unseen, report_short, report_unseen}
 use pkg.check.needs.{ANY, DECLARED, Frame, taken_uses}
 use pkg.check.report.{error_value, meet_declared, report}
 use pkg.check.rows.solve.Uses
+use pkg.resolve.diag.Diag
+use pkg.types.pool.OpenBody
 use pkg.check.unknown.{Role, unknown_name}
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
@@ -68,18 +82,7 @@ use pkg.syntax.kind.{
 use pkg.syntax.token.{AMP, EQ, LIFETIME, KW_MUT}
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
 use pkg.tir.builder.builder
-use pkg.tir.tag.{
-    CALL,
-    DEFAULT_CALL,
-    ITEM_REF,
-    NEW_TUPLE,
-    NEW_VARIANT,
-    READ,
-    REF,
-    REF_DYN,
-    STORE,
-    WITH,
-}
+use pkg.tir.tag.{CALL, DEFAULT_CALL, ITEM_REF, NEW_TUPLE, NEW_VARIANT, READ, REF, REF_DYN, STORE}
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{EMPTY_ROW, NEVER, STRING, VOID, is_float}
@@ -290,9 +293,6 @@ fn init_steps(
         payload := ck.b.record(&[done])
         last = ck.b.emit(NEW_VARIANT, 0, payload, ret, NONE)
     end := ck.b.close_block(root, last, ret, NONE)
-    # `module.init.requirement-free.operations`.
-    if !script && ck.b.body.tags.contains(&WITH):
-        return .Err("provider scope at the top level")
     ck.settle()?
     # An init stores its bindings before their types are settled
     # (`global_place_types`).
@@ -786,42 +786,51 @@ fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
         .Ok(bits) => .Ok(bits)
         .Err(_) => .Err("constant that fails")
 
-## The functions of `first`, those without a result type in the order of
-## their calls, that the statements may call before the module's bindings
-## have types: none that names a binding, itself or through another. Cost:
-## one pass over their tokens.
-pub fn before_init(m: &Module, first: &List[List[(u32, usize)]]) -> Set[u32]:
-    # How many functions of each name are not known to be free.
-    let mut names: Map[string, usize] = {}
-    for group in first:
-        for (_, node) in group:
-            for t in m.src.name(node):
-                *names.get_or_insert(m.src.text(t), 0) += 1
-    let mut out: Set[u32] = Set::new()
-    for group in first:
-        # The members of a cycle are free together.
-        for (_, node) in group:
-            for t in m.src.name(node):
-                *names.get_or_insert(m.src.text(t), 0) -= 1
-        free := group.iter().all(fn(x): names_only(m, x._1, &names))
-        for (def, node) in group:
-            if free:
-                _ := out.insert(def)
-                continue
-            for t in m.src.name(node):
-                *names.get_or_insert(m.src.text(t), 0) += 1
-    out
+## What the module holds of a body whose check stops for that of another
+## ([`set_aside`]).
+pub struct Aside:
+    body: OpenBody
+    reports: List[Diag]
+    met: u32?
+    notes: Notes
+    open: List[usize]
+    fresh: List[usize]
+    named: bool
+    excused: bool
+    regional: bool
+    place: u32
 
-# Whether the function at `node` names no binding of the module and none of
-# the functions that `names` counts.
-fn names_only(m: &Module, node: usize, names: &Map[string, usize]) -> bool:
-    for t in m.src.tokens(node):
-        if !m.src.is_ident(t):
-            continue
-        text := m.src.text(t)
-        if m.tops.contains_key(&text) || names.get(&text).copied().unwrap_or(0) != 0:
-            return false
-    true
+## Stops the check of a body until [`take_back`].
+pub fn set_aside(m: *Module) -> Aside:
+    Aside {
+        body: m.u.names.pool.suspend_body(),
+        reports: replace(&mut m.reports.rows, []),
+        met: replace(&mut *m.met, .None),
+        notes: begin_again(m),
+        open: replace(&mut m.pending.open, []),
+        fresh: replace(&mut m.pending.fresh, []),
+        named: replace(&mut m.pending.named, false),
+        excused: replace(&mut m.bounds.excused, false),
+        regional: replace(&mut m.bounds.regional, false),
+        place: m.bounds.seen_from(),
+    }
+
+## Goes on with the body whose check was set aside. The bounds are assumed
+## again, as another body's were since.
+pub fn take_back(ck: &mut Ck, held: Aside) -> void:
+    m := ck.m
+    m.u.names.pool.resume_body(held.body)
+    m.reports.rows = held.reports
+    *m.met = held.met
+    *m.notes = held.notes
+    m.pending.open = held.open
+    m.pending.fresh = held.fresh
+    m.pending.named = held.named
+    m.bounds.excused = held.excused
+    m.bounds.regional = held.regional
+    see_from(m, held.place)
+    if ck.assumes:
+        ck.m.bounds.assume(ck.env)
 
 tests:
     use std.testing.assert_equal
@@ -981,3 +990,24 @@ tests:
             ),
         ]:
             assert_equal(placed_errors(library(), "", source), says, reason=source)
+
+    it("checks a function whose result a statement reads after the bindings it names"):
+        # fn.decl.result-inferred
+        for (source, says) in [
+            (
+                "base := +40\ntotal := add(2)\n\nfn add(n: i32):\n    base + n\n\nfn f() -> i32: total\n",
+                "",
+            ),
+            (
+                "a := one()\nb := twice()\n\nfn one(): +1\n\nfn twice(): once() + once()\n\nfn once(): a\n\nfn f() -> i32: b\n",
+                "",
+            ),
+            # A local and a later binding of one name are two.
+            (
+                "y := g(+1)\nz := 1\n\nfn g(x: i32): h(x) + h(x)\n\nfn h(x: i32):\n    z := x + 1\n    z\n\nfn f() -> i32: y\n",
+                "",
+            ),
+            ("a := +1\nb := at() + true\n\nfn at(): a\n", "2 type-mismatch"),
+            ("a := +1\nb := at()\n\nfn at(): a + true\n", "4 type-mismatch"),
+        ]:
+            assert_equal(told([], source), says, reason=source)

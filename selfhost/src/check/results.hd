@@ -22,7 +22,8 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.check.body.{Checked, Ck, Declined, Module, Owner, check_fn, conclude, Taken}
-use pkg.check.report.{REFUSED, Refusal, in_order, meet_refused, report}
+use pkg.check.init.{set_aside, take_back}
+use pkg.check.report.{REFUSED, Refusal, in_order, meet_declared, meet_refused, report}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, body_nodes}
@@ -34,6 +35,7 @@ use pkg.resolve.sig.variance_message
 use pkg.resolve.variance.{Variances, unseen, walk}
 use pkg.syntax.kind.{BLOCK, PARAMETER_LIST}
 use pkg.types.pool.POISON
+use pkg.types.unify.GENERAL
 
 let UNKNOWN: Declined = "call of a function with an omitted result"
 
@@ -60,6 +62,9 @@ pub struct Reads:
     partial: Set[u32] = Set::new()
     # Those with an error of their own.
     erring: Set[u32] = Set::new()
+    ## The module's functions of these, and those checked so far.
+    pub bodies: Bodies = Bodies {}
+    pub checked: List[Checked] = []
 
 impl Reads:
     ## `named` are the functions that the body of a template's method names.
@@ -69,12 +74,15 @@ impl Reads:
 ## The result of the function `def`, whose signature says `written`, as the
 ## body `ck` reads it.
 pub fn result_of(ck: &mut Ck, def: u32, written: u32) -> Result[u32, Declined]:
+    if ck.top.is_some():
+        ahead(ck, def)
     reads := &mut *ck.m.reads
     if reads.unstated.contains(&def):
         meet_refused(ck, def)
         return .Ok(POISON)
     if ck.m.open_methods.contains(&def):
-        return .Err(UNKNOWN)
+        meet_declared(ck)
+        return .Ok(POISON)
     if !ck.m.open_results.contains(&def):
         return .Ok(written)
     if ck.in_template:
@@ -95,10 +103,31 @@ pub fn result_of(ck: &mut Ck, def: u32, written: u32) -> Result[u32, Declined]:
         return .Err(UNKNOWN)
     if !reads.waiting.contains(&def):
         reads.asked.push(def)
+    else if apart && reads.active == .Some(def):
+        # Its body says it, where the join of its results ends.
+        if ck.own_result.is_none():
+            ck.own_result = .Some((ck.infer.fresh(&mut ck.names.pool, GENERAL), ck.at))
+        return .Ok(ck.own_result.unwrap()._0)
     else if apart || reads.guessed.contains(&def):
         return .Err(UNKNOWN)
     meet_refused(ck, def)
     .Ok(POISON)
+
+# Checks the function `def` amid the module's initialization, a statement of
+# which reads its result, if it is not checked yet: it may read the bindings
+# made so far.
+fn ahead(ck: &mut Ck, def: u32) -> void:
+    reads := ck.m.reads
+    if (
+        !ck.m.open_results.contains(&def)
+        || reads.active.is_some()
+        || reads.done.contains(&def)
+        || !reads.bodies.nodes.contains_key(&def)
+    ):
+        return
+    held := set_aside(ck.m)
+    drive(ck.m, def)
+    take_back(ck, held)
 
 ## The functions of a module that write no result: the declaration of each,
 ## and those of each name that no body waited for by its name.
@@ -123,8 +152,8 @@ enum Step:
     Each(name: string)
 
 ## Checks the function `root`, whose result is not written, and before it
-## those it reads. They go to `out`.
-pub fn drive(m: *Module, root: u32, all: &mut Bodies, out: &mut List[Checked]) -> void:
+## those it reads.
+pub fn drive(m: *Module, root: u32) -> void:
     let mut stack: List[Step] = [.Check(root)]
     let mut group: List[Checked] = []
     let mut waited: Map[u32, usize] = {}
@@ -134,14 +163,14 @@ pub fn drive(m: *Module, root: u32, all: &mut Bodies, out: &mut List[Checked]) -
         def := match step:
             .Check(def) => def
             .Each(name) =>
-                for next in all.named.get_mut(&name).and_then(fn(l): l.pop()):
+                for next in m.reads.bodies.named.get_mut(&name).and_then(fn(l): l.pop()):
                     stack.push(.Each(name))
                     if !m.reads.waiting.contains(&next):
                         stack.push(.Check(next))
                 continue
         if m.reads.done.contains(&def):
             continue
-        node := all.nodes[&def]
+        node := m.reads.bodies.nodes[&def]
         _ := m.reads.waiting.insert(def)
         m.reads.active = .Some(def)
         let mut uses = Uses {}
@@ -167,7 +196,7 @@ pub fn drive(m: *Module, root: u32, all: &mut Bodies, out: &mut List[Checked]) -
         _ := m.reads.done.insert(def)
         group.push(conclude(m, def, node, checked, uses, taken))
     settle_group(m, &mut group)
-    out.append(&mut group)
+    m.reads.checked.append(&mut group)
 
 # The names that the body of the function at `node` holds.
 fn names_in(src: &Src, node: usize) -> List[string]:
@@ -393,6 +422,10 @@ tests:
                 ("fn a(n: i32):\n    b(n)\n\nfn b(n: i32) -> i32:\n    a(n)\n", []),
                 ("fn f() -> i32:\n    f()\n", []),
                 ("fn f():\n    fn local():\n        f()\n    local()\n", [calls(1, "f")]),
+                (
+                    "fn f():\n    fn local() -> i32:\n        f()\n    if true: 0 else: local()\n",
+                    [],
+                ),
             ],
         )
 

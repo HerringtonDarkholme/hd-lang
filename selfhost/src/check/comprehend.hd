@@ -147,8 +147,6 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
         _ => return .Err("spread of no iterable value")
     if joins:
         # It contributes its item type (`expr.list.spread.inferred`).
-        if ck.is_open(item):
-            return .Err("no common type")
         match ck.join_type(item, elem, e)?:
             .Known if !spoiled(ck, item) => pass
             .Joins =>

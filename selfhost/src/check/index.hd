@@ -11,10 +11,13 @@ use pkg.check.report.{REPORTED, error_value, report, shown, spoiled}
 use pkg.check.store.operands
 use pkg.check.writable.{no_receiver_place, place_writable, read_only_receiver}
 use pkg.syntax.kind.{FIELD_EXPR, INDEX_EXPR, PAREN_EXPR, RANGE_EXPR}
-use pkg.tir.tag.{INTRINSIC, I_STR_INDEX, P_CONV}
+use pkg.tir.tag.{IF, INTRINSIC, I_STR_INDEX, P_CONV, P_GT}
 use pkg.types.canon.TraitRef
-use pkg.types.pool.{NEVER, I32, STRING, U64, U8, USIZE, is_unsigned}
+use pkg.types.pool.{BOOL, I32, NEVER, STRING, U64, U8, USIZE, is_unsigned}
 use pkg.types.unify.{GENERAL, INT_LIT, SIGNED_INT_LIT}
+
+# The largest `usize`.
+let LAST: u64 = 0xffff_ffff
 
 ## The base of the place `e[k]` at `n`, the type of the place that the base is,
 ## `.None` for a value, and whether `IndexMut` lends the element, where the
@@ -137,14 +140,25 @@ pub fn through_index(ck: &Ck, n: usize) -> bool:
     ck.src.kind(at) == INDEX_EXPR
 
 # The key of a string's byte, a `usize`: a narrower unsigned one widens
-# (`Ck::index_key`).
+# (`Ck::index_key`), and a `u64` past the last `usize` becomes that one, which
+# no string's length exceeds (`expr.index.string.range`).
 fn key_value(ck: &mut Ck, key: usize) -> Result[u32, Declined]:
     let (k, kt) = ck.expr(key, .Some(u32(USIZE)))?
     t := ck.shallow(kt)
     if t < u32(STRING) && is_unsigned(u8(t)) && t != u32(USIZE):
-        if t == u32(U64):
-            return .Err("index by a u64")
-        return .Ok(ck.b.prim(P_CONV, &[k], u32(USIZE), ck.syn(key)))
+        at := ck.syn(key)
+        if t != u32(U64):
+            return .Ok(ck.b.prim(P_CONV, &[k], u32(USIZE), at))
+        last := ck.b.const_value(t, LAST)
+        over := ck.b.prim(P_GT, &[k, last], u32(BOOL), at)
+        past := ck.b.open_block()
+        cut := ck.b.const_value(u32(USIZE), LAST)
+        then := ck.b.close_block(past, cut, u32(USIZE), at)
+        within := ck.b.open_block()
+        whole := ck.b.prim(P_CONV, &[k], u32(USIZE), at)
+        els := ck.b.close_block(within, whole, u32(USIZE), at)
+        arms := ck.b.record(&[then, els])
+        return .Ok(ck.b.emit(IF, over, arms, u32(USIZE), at))
     ck.coerce(k, kt, u32(USIZE), key)
 
 # The key written at `key` of a value of type `t`: its value, type and node.
