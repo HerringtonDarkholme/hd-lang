@@ -69,6 +69,9 @@ impl Held:
             m.asked = asked.mods[k].asked
             m.facts = asked.mods[k].facts
             m.binds = asked.mods[k].binds.clone()
+        self.unit.host = asked.host.clone()
+        self.unit.bounds = asked.bounds.clone()
+        self.unit.provided = asked.provided.clone()
 
 type Built = Map[string, *mut Held]
 

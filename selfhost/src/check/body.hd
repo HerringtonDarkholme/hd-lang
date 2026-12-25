@@ -1004,19 +1004,24 @@ pub fn checked_module(
     for (def, node) in &bodies:
         if !m.open_results.contains(&def) && !ahead.contains(&def):
             out.push(check_one(m, def, node))
+    # A trait's method that each implementation writes has no body.
+    out.retain(fn(c): src.child(c.node, BLOCK).is_some())
     out.sort_by_key(fn(c): c.node)
-    out.push(
-        Checked {
-            def: init_def,
-            node: 0,
-            body: init_body,
-            refusal: init_refusal,
-            kind: INIT,
-            part: INITIALIZATION,
-            uses,
-            taken,
-        },
-    )
+    # A script's is the whole program (`module.init.script-empty`), and an
+    # input always has one.
+    if !stmts.is_empty() || m.start == SCRIPT || m.start == INPUT:
+        out.push(
+            Checked {
+                def: init_def,
+                node: 0,
+                body: init_body,
+                refusal: init_refusal,
+                kind: INIT,
+                part: INITIALIZATION,
+                uses,
+                taken,
+            },
+        )
     let mut defaults: List[Checked] = []
     own := [for h in heads if m.tested.is_none() || h.test.is_none() => h.clone()]
     check_parts(m, &own, &mut defaults)
