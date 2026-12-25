@@ -9,7 +9,7 @@
 ## on the body's depth.
 ##
 ## Cost: one transfer an instruction, two before the last loop's end and
-## three in a loop, and one state of `bits / 64` words
+## in a loop, and one state of `bits / 64` words
 ## for each control boundary, or for each round of a loop.
 use std.cmp.max
 use std.mem.replace
@@ -44,6 +44,9 @@ pub struct BitArena:
     cells: List[u64]
     ## Words copied and bits touched: the counted tests' work.
     pub work: usize
+    # When not 0, how far after a state lies one that [`BitArena.set`] and
+    # [`BitArena.fill`] change alike.
+    twin: usize = 0
 
 fn mask(bit: u32) -> u64:
     1u64 << u64(bit % 64)
@@ -84,6 +87,9 @@ impl BitArena:
         self.work += self.words
         for k in 0..self.words:
             self.cells[at + k] = value
+        if self.twin != 0:
+            for k in 0..self.words:
+                self.cells[at + self.twin + k] = value
 
     ## `to |= from`; whether `to` grew.
     pub fn union(&mut self, to: usize, from: usize) -> bool:
@@ -109,8 +115,12 @@ impl BitArena:
         k := at + usize(bit / 64)
         if on:
             self.cells[k] |= mask(bit)
+            if self.twin != 0:
+                self.cells[k + self.twin] |= mask(bit)
         else:
             self.cells[k] &= ~mask(bit)
+            if self.twin != 0:
+                self.cells[k + self.twin] &= ~mask(bit)
 
     pub fn get(&self, at: usize, bit: u32) -> bool:
         self.cells[at + usize(bit / 64)] & mask(bit) != 0
@@ -211,8 +221,9 @@ impl Flow:
         goes
 
 ## A backward analysis: one bit a fact in state `live` of `s`. A transfer
-## only sets or clears fixed bits, whatever the live ones are; it may
-## record what it sees while [`Backward.recording`] is on.
+## only sets or clears fixed bits, whatever the live ones are, with
+## [`BitArena.set`] and [`BitArena.fill`]; it may record what it sees while
+## [`Backward.recording`] is on.
 pub trait Backward:
     ## The walk goes into sub-body `sub` next, whose facts may need another
     ## number of words.
@@ -662,7 +673,7 @@ struct Solver:
     g: Groups
     words: usize
     live: List[u64]
-    # The state in hand.
+    # The state in hand, and a second one after it.
     at: usize
 
 impl Solver:
@@ -701,8 +712,8 @@ impl Solver:
             self.live[node * self.words + w] = s.arena.cells[self.at + w]
 
     # Solves the groups `first..=last`, which a path goes round, by a
-    # worklist over each one's transfer. Two probes give it, from no bit and
-    # from every bit: `live = generated | (out & keep)`.
+    # worklist over each one's transfer. One run of it from no bit and from
+    # every bit at once gives it: `live = generated | (out & keep)`.
     fn fixed_point[A < Backward](
         &mut self,
         b: &Body,
@@ -719,13 +730,13 @@ impl Solver:
         let mut edges: List[(u32, u32)] = []
         for node in first..=last:
             s.arena.fill(self.at, 0)
+            s.arena.fill(self.at + words, ~0u64)
+            s.arena.twin = words
             self.transfer(b, s, a, graph, node)
+            s.arena.twin = 0
             for w in 0..words:
                 generated.push(s.arena.cells[self.at + w])
-            s.arena.fill(self.at, ~0u64)
-            self.transfer(b, s, a, graph, node)
-            for w in 0..words:
-                keep.push(s.arena.cells[self.at + w])
+                keep.push(s.arena.cells[self.at + words + w])
             for k in usize(self.g.at[node])..usize(self.g.at[node + 1]):
                 to := usize(self.g.next[k])
                 if to >= first:
@@ -765,6 +776,8 @@ fn solve[A < Backward](b: &Body, s: &mut Flow, a: &mut A, graph: &Graph) -> void
     count := g.ranges.len()
     again := rounds(&g)
     at := s.arena.alloc()
+    # The second state of [`Solver.fixed_point`], right after the first.
+    _ := s.arena.alloc()
     let mut solver = Solver { g, words, live: List::filled(count * words, 0), at }
     # What runs after a loop is found before it, one pass a group.
     if !again.is_empty():
