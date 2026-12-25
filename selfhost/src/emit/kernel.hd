@@ -153,7 +153,7 @@ pub fn intrinsic(
         em.code.helper(Helper.StepForeign)
         return em.store(i)
     if key == "descriptor_glue_mask":
-        em.code.i32(GLUE)
+        em.code.addr(GLUE)
         return em.store(i)
     text_intrinsic(em, i, key, args)
 
