@@ -109,8 +109,8 @@ fn site_record(ck: &mut Ck, n: usize, args: List[usize]) -> string:
             _ => fields.push("")
     fields.join(SEPARATOR)
 
-# The line and column of the byte `at` of the module's text.
-fn place(ck: &mut Ck, at: u32) -> (usize, usize):
+## The line and column of the byte `at` of the module's text.
+pub fn place(ck: &mut Ck, at: u32) -> (usize, usize):
     lines := match *ck.m.lines:
         .Some(found) => found
         .None =>

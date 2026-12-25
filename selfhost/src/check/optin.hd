@@ -44,7 +44,7 @@ pub fn opt_in(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
         # error and derives nothing.
         let .Some(at) = node else:
             return
-        if !h.structured || h.rejected.contains(&src.span(at).lo):
+        if !h.derives.at(src.span(at).lo):
             return
     if h.u.template_of(data.trait_def).is_none() || (block && compares):
         name := h.names.display_name(data.trait_def)

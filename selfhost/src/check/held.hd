@@ -17,11 +17,11 @@
 ## with two facts, on an enum, or where a type derives `Serialize` or
 ## `Deserialize`. A derivation with member lines visits its type's members.
 use std.collections.Set
-use pkg.check.body.Module
+use pkg.check.body.{Module, seen_at}
 use pkg.check.declared.decorated
 use pkg.check.derive.{Place, Places, declared_places, edit, member_lines, member_sites}
 use pkg.check.facts.{Attached, FactTarget, Source, fact_type}
-use pkg.check.header.{Declared, derivable}
+use pkg.check.header.{Declared, Derivable, derivable}
 use pkg.check.members.{Asks, markers, members_owed}
 use pkg.check.report.in_order
 use pkg.check.results.template_results
@@ -61,10 +61,7 @@ pub struct Held:
     ## The `Serialize` and `Deserialize` blocks of each type, each with its
     ## node.
     pub views: Map[u32, List[(u32, usize)]]
-    ## Whether `Structure` names std's here, and where the derivation blocks
-    ## that placement rejects start.
-    pub structured: bool
-    pub rejected: Set[u32]
+    pub derives: Derivable
     types: Map[(usize, bool), u32?] = {}
     # The facts whose type the port cannot tell.
     dark: Set[(usize, bool)] = Set::new()
@@ -72,6 +69,11 @@ pub struct Held:
     pub left: Set[string] = Set::new()
 
 impl Held:
+    ## The scope that the code at the node `n` sees.
+    pub fn lower_at(&mut self, n: usize) -> &mut Lower:
+        self.l.scope = seen_at(self.m, n).scope
+        &mut self.l
+
     ## The type of the fact `f`; none when it has an error of its own, or
     ## when the port cannot tell, which `left` then says.
     pub fn type_of(&mut self, f: &Written) -> u32?:
@@ -226,8 +228,7 @@ pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declar
                         views.get_or_insert(def, []).push((h.def, h.node))
                 _ => pass
     l := Lower::new(m.u, m.src, m.path, m.scope, m.locals)
-    let (structured, rejected) = derivable(built, k)
-    let mut held = Held { m, l, nodes, traitless, views, structured, rejected }
+    let mut held = Held { m, l, nodes, traitless, views, derives: derivable(built, k, m.src) }
     for h in heads:
         # A name declared twice is one definition, whose item is one of the
         # two declarations.
@@ -241,7 +242,7 @@ pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declar
                 .Some(t) => .Member(*t)
                 .None if h.kind == FN && n == h.node => .Function
                 .None => .Other
-            sources := [for e in fact_lines(&mut held.l, n) => Source.Value(e)]
+            sources := [for e in fact_lines(held.lower_at(n), n) => Source.Value(e)]
             place := Place { name: "", label: "", sources, target }
             all := held.written(&place, h.def, &[])
             held.repeats(&all, h.def, &[])

@@ -10,6 +10,7 @@
 use pkg.check.noted.name_used
 use pkg.check.normal.rigid
 use pkg.check.facts.no_target
+use pkg.check.cases.is_registration_fn
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT}
 use pkg.check.bounds.{BY_BOUND, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE}
 use pkg.check.binds.default_of
@@ -56,8 +57,8 @@ pub fn declaration(
         return .Err("name of an item")
     match &item.data:
         .Fn(_, _) =>
-            if registers(ck, def):
-                return .Err("test registration in a body")
+            if misplaced_case(ck, def, n):
+                return .Ok(error_value(ck, n))
             unbound(ck, Member { def, written }, want, n)
         .Binding(ty) if written.is_empty() =>
             .Ok((ck.b.read_global(def, READ_USE, ty, ck.syn(n)), ty))
@@ -70,22 +71,26 @@ pub fn declaration(
             .Ok((ck.b.emit(NEW_STRUCT, NONE, none, t, ck.syn(n)), t))
         _ => item_as_value(ck, def, n)
 
-## Whether `def` registers a test, which only a statement in test position
-## does (`module.testing.direct-call`), or runs a package's executable, which
+## Reports the use `n` of the function `def` when it registers a test case,
+## which only a statement in test position does
+## (`module.testing.direct-call`).
+pub fn misplaced_case(ck: &mut Ck, def: u32, n: usize) -> bool:
+    if ck.names.module_of(def) != "std.testing" || !is_registration_fn(ck.names, def):
+        return false
+    name := ck.names.display_name(def)
+    says := "`$name` is called only as a test registration in test position"
+    report(ck, "misplaced-test-case", n, says)
+    true
+
+## Reports the call `n` of `def` when that runs a package's executable, which
 ## only an integration test does (`std-testing.hd-run.integration-only`).
-pub fn registers(ck: &Ck, def: u32) -> bool:
-    if ck.names.module_of(def) != "std.testing":
+pub fn misplaced_run(ck: &mut Ck, def: u32, n: usize) -> bool:
+    # The files of an integration test (`module.test.integration`).
+    if ck.m.file.starts_with("tests/") || def != ck.names.item("std.testing", "hd_run"):
         return false
-    let .Some(item) = ck.m.u.item(def) else:
-        return false
-    name := ck.names.text(item.name)
-    (
-        name == "it"
-        || name == "it_each"
-        || name == "it_prop"
-        || name == "it_prop_with"
-        || name == "hd_run"
-    )
+    says := "`hd_run!` runs a package executable, so only an integration test module may call it"
+    report(ck, "test-only-use", n, says)
+    true
 
 ## `path::[T]` as a value (`Ck::explicit_item_value`).
 pub fn explicit(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
@@ -367,8 +372,8 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     if call.intrinsic.is_some_and(fn(k): ck.names.text(k) == "facts_of"):
         no_target(ck, ck.at, "it is called, not used as a value")
         return .Err(REPORTED)
-    if registers(ck, c.def):
-        return .Err("value of a test registration")
+    if misplaced_case(ck, c.def, ck.at):
+        return .Err(REPORTED)
     if call.intrinsic.is_some_and(fn(k): ck.names.text(k) == "task_all"):
         # `req.combinator.all-direct`
         says := "`join` is only the callee of a direct call, not a function value"

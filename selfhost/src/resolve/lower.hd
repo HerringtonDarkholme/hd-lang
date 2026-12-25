@@ -915,6 +915,27 @@ pub fn trait_value(l: &mut Lower, n: usize, self_ty: u32?) -> u32?:
     found := find_path(l, &segs, l.src.span(n))
     trait_value_from(l, n, &segs, self_ty, found)
 
+## [`trait_value`] of the one key that a body names at `n`, which no row alias
+## is (`req.row.alias.type-or-key`).
+pub fn key_value(l: &mut Lower, n: usize) -> u32?:
+    segs := segments(l, n)
+    if !segs.is_empty() && l.is_poisoned(l.sym(segs[0]._1)):
+        return .None
+    span := l.src.span(n)
+    found := find_path(l, &segs, span)
+    match found:
+        .Item(def, ALIAS) =>
+            body := l.u.alias_body(def).map(fn(a): a.body).unwrap_or(POISON)
+            match l.names.pool.get(body):
+                .Row(_) =>
+                    name := [for (part, _) in &segs => part].join(".")
+                    says := "`$name` is a row alias, not a type or one key: write it in a row after `\$`, as in `\$ $name`"
+                    l.error("generic-kind-mismatch", span, says)
+                    return .None
+                _ => pass
+        _ => pass
+    trait_value_from(l, n, &segs, .None, found)
+
 ## [`trait_value`] once its name has resolved to `found`.
 pub fn trait_value_from(l: &mut Lower, n: usize, segs: &Segs, self_ty: u32?, found: Found) -> u32?:
     span := l.src.span(n)
@@ -1055,17 +1076,19 @@ fn type_param_in_row(l: &mut Lower, c: usize, name: string, sym: u32) -> bool:
                 )
             return true
         .None => pass
+    message := "`$name` is a type parameter used in a row: declare it as `\$$name`"
     let .Some(i) = l.gn.decls.last_index(sym) else:
-        return false
+        # A parameter of the body around a local function, whose declaration is
+        # another's to change.
+        if l.gn.tys.last_index(sym).is_none():
+            return false
+        l.error("generic-kind-mismatch", l.src.span(c), message)
+        return true
     decl := l.gn.decls.items[i].span
     if l.kind_reported.contains_key(&decl.lo):
         return true
     l.kind_reported[decl.lo] = true
-    l.error(
-        "generic-kind-mismatch",
-        l.src.span(c),
-        "`$name` is a type parameter used in a row: declare it as `\$$name`",
-    )
+    l.error("generic-kind-mismatch", l.src.span(c), message)
     l.diags.add_fix("declare `$name` as a row parameter", true, before(decl), "\$")
     true
 

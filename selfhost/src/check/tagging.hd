@@ -50,7 +50,7 @@ fn arguments(src: &Src, e: usize) -> List[(string?, usize)]:
 # `make`, or the field of a literal.
 fn given(h: &mut Held, f: &Written, make: u32, name: string) -> usize?:
     src := h.m.src
-    if named_def(&mut h.l, f.node) == .Some(make):
+    if named_def(h.lower_at(f.node), f.node) == .Some(make):
         return .Some(arguments(src, f.node).first()?._1)
     if src.kind(f.node) != DATA_EXPR:
         return .None
@@ -64,7 +64,7 @@ fn style_of(h: &mut Held, f: &Written) -> string?:
     names := h.m.u.names
     src := h.m.src
     at := given(h, f, names.known.rename_all, "style")?
-    named := named_variant(&mut h.l, at).is_some_and(fn(v): v._0 == names.known.rename_case)
+    named := named_variant(h.lower_at(at), at).is_some_and(fn(v): v._0 == names.known.rename_case)
     if src.kind(at) != VARIANT_EXPR && !named:
         return .None
     let last: string? = .None
@@ -158,7 +158,7 @@ fn tagging(h: &mut Held, facts: &List[Written]) -> Tagged?:
     code := "enum-tag-name-not-static"
     let found: usize? = .None
     for f in facts:
-        def := named_def(&mut h.l, f.node)
+        def := named_def(h.lower_at(f.node), f.node)
         if def == .Some(names.known.untagged):
             return .None
         if def == .Some(names.known.tag):
@@ -166,7 +166,7 @@ fn tagging(h: &mut Held, facts: &List[Written]) -> Tagged?:
             break
         if !h.is_a(f, names.known.enum_tagging):
             continue
-        variant := match named_variant(&mut h.l, f.node):
+        variant := match named_variant(h.lower_at(f.node), f.node):
             .Some((owner, name)) if owner == names.known.enum_tagging => name
             _ => ""
         if variant == "Internal" || variant == "Adjacent":

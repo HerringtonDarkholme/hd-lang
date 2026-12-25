@@ -1,6 +1,7 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
 use pkg.check.body.{Checked, Module, check_module, checked_module, checked_templates}
+use pkg.check.cases.Cases
 use pkg.check.entry.Entries
 use pkg.check.facts.FACT
 use pkg.check.header.unit_errors
@@ -224,7 +225,7 @@ pub fn judge_fact_bodies(cases: List[(string, List[string])]) -> void:
 
 # The module `k` of `unit` and its checked bodies.
 fn checked_in(unit: &UnitIn, built: &UnitOut, k: usize) -> (*Module, List[Checked]):
-    checked_module(built.unit, &unit.mods[k], built.scopes[k].scope, &built.heads[k])
+    checked_module(built.unit, &unit.mods[k], &built.scopes[k], &built.heads[k])
 
 ## Each case is a source, and the errors of its declarations as [`declarations`]
 ## gives them. A fault it does not name is a failure.
@@ -317,12 +318,42 @@ pub fn noted_after(
     u := built.unit
     (out, unit.mods[k].src, u.work)
 
+# What test cases read of std.
+let TESTING: string = "use std.process.Termination\nuse std.time.Duration\n\npub trait TestRunner:\n    fn row(&mut self, count: usize) -> usize\n    fn report_timeout(&mut self, millis: i64) -> void\n\npub fn assert(condition: bool, reason: string = \"\") -> void: pass\n\npub fn it_each[A, T < Termination, \$ R](\n    name: string,\n    rows: A,\n    ignore: string? = .None,\n    timeout: Duration? = .None,\n    body: fn!(A) -> T \$ R,\n) -> void \$ R:\n    panic(\"\")\n\nfn each_case![A, T, \$ R](\n    _name: string,\n    rows: A,\n    _ignore: string?,\n    _timeout: Duration?,\n    body: fn!(A) -> T \$ R,\n) -> T \$ R + TestRunner:\n    body!(rows)\n\nfn case_timeout(limit: Duration) -> void \$ TestRunner:\n    \$.use(TestRunner).report_timeout(limit.millis)\n"
+
+let CORE: string = "pub enum Option[T]:\n    None\n    Some(value: T)\n"
+
+let PROCESS: string = "pub trait Termination:\n    fn status(&self) -> i32\n\nimpl Termination for void:\n    fn status(&self) -> i32: 0\n"
+
+let TIME: string = "pub struct Duration:\n    pub millis: i64\n\npub fn milliseconds(count: i64) -> Duration:\n    Duration { millis: count }\n"
+
+## The module `source` as a test run checks it, with its `tests:` block, over
+## the few declarations of [`TESTING`], whose runner binds `TestRunner`: its
+## test cases, and each of its bodies.
+pub fn checked_cases(source: string) -> (*mut Cases, List[Checked]):
+    let (unit, built) = unit_after(
+        [
+            ("std.core", CORE),
+            ("std.testing", TESTING),
+            ("std.process", PROCESS),
+            ("std.time", TIME),
+        ],
+        source,
+        false,
+        .None,
+        tested=true,
+    )
+    assert_equal([for d in &built.diags.rows => d.message], [], reason=source)
+    let (m, bodies) = checked_in(&unit, &built, unit.mods.len() - 1)
+    (m.cases, bodies)
+
 # The module `source` after the modules `others` in one unit, resolved.
 fn unit_after(
     others: List[(string, string)],
     source: string,
     runs: bool,
     facts: bool?,
+    tested: bool = false,
 ) -> (UnitIn, UnitOut):
     k := others.len()
     let mut mods: List[ModIn] = []
@@ -331,7 +362,9 @@ fn unit_after(
         src := box(Src::new(mods.len(), text.bytes().collect()))
         whole(src)
         roots := UseRoots { pkg: "app", base: "app", floor: "app" }
-        mods.push(ModIn { path, with_tests: false, src, roots, runs, facts })
+        with_tests := tested && path == "app"
+        binds := if with_tests: [("std.testing", "TestRunner")] else: []
+        mods.push(ModIn { path, with_tests, src, roots, runs, facts, binds })
         answers.unit[path] = "app"
         answers.usable[path] = true
     let mut unit = UnitIn { path: "app", mods, answers }

@@ -204,7 +204,7 @@ pub fn call_indexed(
     call_value(ck, ck.expr(path, .None)?, args, n)
 
 # Checks the arguments of a call that has no parameters for them.
-fn alone(ck: &mut Ck, args: &List[usize]) -> Result[void, Declined]:
+pub fn alone(ck: &mut Ck, args: &List[usize]) -> Result[void, Declined]:
     for a in args:
         kind := ck.src.kind(*a)
         if kind == SPREAD_EXPR:

@@ -63,6 +63,8 @@ impl Read:
         for it in impls:
             let .Impl(data) = &it.data else:
                 continue
+            if self.u.own.contains_key(&it.def):
+                continue
             self.by_trait.get_or_insert(data.trait_def, []).push(it)
 
     # The units that may implement a trait for the type `t`: those of each

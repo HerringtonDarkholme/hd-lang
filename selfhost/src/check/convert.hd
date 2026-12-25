@@ -142,3 +142,7 @@ tests:
             ("Float", "0x1_0000_0000_0000_0000_0000_0000_0000_0000"),
         ]:
             assert_equal(cast(family, value), "integer-literal-range", reason="$family $value")
+
+    it("casts to no type parameter outside the families"):
+        source := "pub trait Shown\n\nfn f[T < Shown](n: i64) -> T:\n    T(n)\n"
+        assert_equal(with_std(source).remove(&"app/f 0"), .Some("unknown-name"))

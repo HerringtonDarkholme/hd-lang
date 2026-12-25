@@ -32,7 +32,8 @@ pub fn is_remote(u: &mut Unit, trait_def: u32) -> bool?:
             match u.names.pool.get(*s):
                 .TraitValue(above, _, _) if above == remote => return .Some(true)
                 .TraitValue(above, _, _) => stack.push(above)
-                _ => return .None
+                # One with an error, which the trait's header has.
+                _ => pass
     .Some(false)
 
 ## `module.remote.handle-call.root`: the root type `s` of a `handle_call!` call

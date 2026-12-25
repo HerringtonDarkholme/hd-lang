@@ -238,16 +238,6 @@ impl DiagBuf {
         }
     }
 
-    /// [`Self::append`] of only the diagnostics whose place `keep` takes,
-    /// in their order.
-    pub fn append_at(&mut self, other: &DiagBuf, keep: &dyn Fn(Span) -> bool) {
-        for i in 0..other.len() {
-            if keep(other.primary[i]) {
-                self.append_row(other, i);
-            }
-        }
-    }
-
     /// Appends row `i` of `other` and its fix-its, unless its root
     /// is reported already.
     pub fn append_row(&mut self, other: &DiagBuf, i: usize) {

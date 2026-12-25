@@ -13,7 +13,7 @@
 ## place, and the members of the target once.
 use std.collections.Set
 use pkg.lint.facts.SourceFacts
-use pkg.check.body.{Checked, Declined, Module, Taken}
+use pkg.check.body.{Checked, Declined, Module, Taken, seen_at}
 use pkg.check.facts.{Attached, FACT, FactTarget, Source, facts_body}
 use pkg.check.part.DERIVED
 use pkg.check.report.outcome
@@ -408,7 +408,7 @@ pub fn member_sites(src: &Src, item: &Item, decl: usize) -> List[(usize?, List[u
 pub fn declared_places(m: *Module, item: &Item, decl: usize, traitless: usize?) -> Places?:
     names := m.u.names
     src := m.src
-    let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
+    let mut l = Lower::new(m.u, m.src, m.path, seen_at(m, decl).scope, m.locals)
     ty := names.text(item.name)
     sites := member_sites(src, item, decl)
     of_type := Place { name: "type facts", label: ty, sources: written(&mut l, decl) }

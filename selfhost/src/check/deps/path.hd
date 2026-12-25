@@ -223,19 +223,17 @@ tests:
         )
 
     it("refuses a step that names no field it may"):
-        # The declaration's check reports it.
-        unknown := "refused"
         judge(
             [
                 (
                     "ref.result.path.fields",
                     "fn f(u: &User) -> &'u.nothing i32:\n    &u.name\n",
-                    declared,
+                    "refused",
                 ),
                 (
                     "ref.result.path.fields",
                     "fn f(u: &(i32, i32)) -> &'u._2 i32:\n    &u._1\n",
-                    declared,
+                    "refused",
                 ),
                 (
                     "ref.result.path.not-yet",

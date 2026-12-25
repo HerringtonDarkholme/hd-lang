@@ -4041,7 +4041,7 @@ impl Ck<'_, '_> {
         };
         self.note_call(def);
         if def == self.cx.names.known.dbg {
-            self.note_dbg(n, true);
+            self.cx.note_dbg(n, true);
         }
         // `std-testing.hd-run.integration-only`: a call of `hd_run!`
         // outside an integration test module is an error, reported here
