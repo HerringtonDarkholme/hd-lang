@@ -1,0 +1,818 @@
+## Every owned value has exactly one consumer or one `Drop` on each path
+## (invariant 23, `Balance` of `hd_tir::ir::owned`).
+##
+## A forward walk of each sub-body's structured control flow carries bit
+## sets, joined by union ("on some path"), and a loop runs to a fixed
+## point:
+##
+## - the values that may still hold their count;
+## - the values that may have met their consumer or their `Drop`;
+## - of those, the ones taken only in parts;
+## - the owned locals that may hold a value;
+## - per part of a value or local that something takes, whether it may be
+##   taken, and whether it may still hold its count.
+##
+## The two part sets are rustc's `MaybeUninitializedPlaces` and
+## `MaybeInitializedPlaces`: a use after a part may be taken is an error,
+## and a value still holds a count while some path left a part in it.
+##
+## Reported: a use after the consumer or the drop on some path; a second
+## drop; a value still owned where its sub-body ends, at a suspension point
+## whose cancel block lacks it, or where the loop that computes it goes
+## round; and a local that may hold a value at an exit that does not drop
+## it. A `Drop` of a value that a path did not compute does nothing.
+##
+## Cost: the instructions times the words of a state, a round per loop
+## nesting level, as any bit-vector analysis; a state has a bit per value,
+## local and taken part of its own sub-body alone. A part taken costs the
+## parts of its root.
+use pkg.own.cx.OwnCx
+use pkg.own.neutral.neutral_stores
+use pkg.own.parts.{EmptyVariants, Slots, empty_variants, part_slots, takes}
+use pkg.own.shape.{is_loan_value, takes_counts, tracked}
+use pkg.tir.body.{BARE_LOCAL, Body, READ_MOVE, REF_TAKES, is_const, word}
+use pkg.tir.exits.{cancel_block, released_at}
+use pkg.tir.facts.{local_in_place, shares}
+use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward, row_bit}
+use pkg.tir.owned.locals.{SubLocals, sub_locals}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{
+    BLOCK,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    IF,
+    LOAN_END,
+    OPS_A,
+    OP_PLACE,
+    READ,
+    REF,
+    RELEASE,
+    STORE,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.{PlaceView, Topology, is_await, view}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+
+# What one sub-body's states have a bit for.
+struct Domain:
+    values: List[u32] = []
+    locals: List[u32] = []
+    # Each root something takes a part of, a value or `n` plus a local,
+    # and its key among the part slots.
+    keys: List[(u32, u32)] = []
+    parts: u32 = 0
+
+struct Balance:
+    cx: *dyn OwnCx
+    neutral: List[bool]
+    domains: List[Domain]
+    domain: usize = 0
+    # Each value's and local's number in the domain, or `NONE`; per root,
+    # its key; and per slot, its number.
+    num: List[u32]
+    local_num: List[u32]
+    part_keys: List[u32]
+    part_num: List[u32]
+    slots: Slots
+    empty: EmptyVariants
+    # The locals the exit set of this sub-body drops, and those that can
+    # hold a count: a counted type's, or one a cell may hold.
+    exit: List[bool]
+    owned: List[bool]
+    flag_places: Map[u32, u32]
+    loop_of: List[u32]
+    # Each block's owner, `NONE` for a sub-body's root.
+    owner: List[u32]
+    # Where the bits of each set start; that of the values that may hold
+    # their count is 0.
+    gone: u32 = 0
+    in_parts: u32 = 0
+    full: u32 = 0
+    taken: u32 = 0
+    held: u32 = 0
+    ops: List[Use] = []
+    scratch: List[Operand] = []
+    reported: List[bool]
+    work: usize = 0
+    errs: List[VerifyError] = []
+
+## Reports each broken rule of the module's doc in `b`.
+pub fn balance(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
+    let (found, _) = walk_all(b, topo, cx)
+    let mut found = found
+    errs.append(&mut found)
+
+# The findings, and the state words and domain rows visited.
+fn walk_all(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> (List[VerifyError], usize):
+    locals := sub_locals(b)
+    let mut walk = new_balance(b, topo, cx, &locals)
+    let mut s = flow(0)
+    for sub in 0..b.sub_root.len():
+        root := b.sub_root[sub]
+        if usize(root) >= b.len():
+            continue
+        s.arena.words = walk.open(b, sub, &locals)
+        st := s.arena.alloc()
+        # An entry local outside the exit set is a lent parameter.
+        for l in &locals.entry[sub]:
+            if walk.exit[usize(*l)]:
+                walk.set_full(b, &mut s.arena, st, *l, true)
+        if forward(b, topo, &mut s, &mut walk, root, st):
+            walk.tail(b, root, &mut s.arena, st)
+            walk.at_exit(root, &s.arena, st)
+        s.arena.free(st)
+        walk.close(sub, &locals)
+    (walk.errs, walk.work + s.arena.work)
+
+fn new_balance(b: &Body, topo: &Topology, cx: *dyn OwnCx, locals: &SubLocals) -> Balance:
+    n := b.len()
+    subs := b.sub_root.len()
+    let mut domains = [for _s in 0..subs => Domain {}]
+    let mut owned: List[bool] = [for t in &b.local_ty => cx.counted(*t)]
+    for i in 0..n:
+        sub := usize(topo.sub[i])
+        if sub >= subs:
+            continue
+        if tracked(b, cx, i):
+            domains[sub].values.push(word(i))
+        if OPS_A[usize(b.tags[i])] == OP_PLACE:
+            match view(b, b.a[i]).local():
+                .Some(l) => domains[sub].locals.push(l)
+                .None => pass
+        # A reference to a local's own storage puts it in a cell.
+        if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => owned[usize(l)] = true
+                .None => pass
+    for c in 0..b.cap_local.len():
+        if shares(b.cap_mode[c]):
+            owned[usize(b.cap_local[c])] = true
+    for sub in 0..subs:
+        domain := &mut domains[sub]
+        for l in &locals.entry[sub]:
+            domain.locals.push(*l)
+        for l in &locals.exit[sub]:
+            domain.locals.push(*l)
+        domain.locals.sort()
+        domain.locals.dedup()
+    let mut keys: Map[(usize, u32), u32] = {}
+    let mut taken: List[(u32, u32, u32)] = []
+    for (i, a) in &takes(b, fn(_i): true):
+        p := view(b, a)
+        sub := usize(topo.sub[i])
+        if p.whole() || sub >= subs:
+            continue
+        root := match p.root:
+            .Value(v) => v
+            .Local(l) => word(n) + l
+            _ => continue
+        let key = word(keys.len())
+        match keys.get(&(sub, root)).copied():
+            .Some(k) => key = k
+            .None =>
+                keys[(sub, root)] = key
+                domains[sub].keys.push((root, key))
+        taken.push((key, word(i), a))
+    slots := part_slots(b, n, keys.len(), taken)
+    let mut part_num: List[u32] = List::filled(slots.word.len(), NONE)
+    for domain in &mut domains:
+        for (_, key) in &domain.keys:
+            let (from, to) = slots.of_key(key)
+            for s in from..to:
+                part_num[usize(s)] = domain.parts
+                domain.parts += 1
+    Balance {
+        cx,
+        neutral: neutral_stores(b, cx),
+        domains,
+        num: List::filled(n, NONE),
+        local_num: List::filled(b.local_ty.len(), NONE),
+        part_keys: List::filled(n + b.local_ty.len(), NONE),
+        part_num,
+        slots,
+        empty: empty_variants(b, cx),
+        exit: List::filled(b.local_ty.len(), false),
+        owned,
+        flag_places: flag_places(b),
+        loop_of: topo.loop_of.clone(),
+        owner: [for i in 0..n => if topo.is_root[i]: NONE else: topo.owner[i]],
+        reported: List::filled(n, false),
+    }
+
+# Each drop flag local and the place its `FlagSet`s and `FlagClear`s keep;
+# a flag that keeps two places keeps none. The place holds nothing where
+# the flag is clear.
+fn flag_places(b: &Body) -> Map[u32, u32]:
+    let mut out: Map[u32, u32] = {}
+    for i in 0..b.len():
+        if b.tags[i] == FLAG_SET || b.tags[i] == FLAG_CLEAR:
+            mixed := out.get(&b.b[i]).copied().unwrap_or(b.a[i]) != b.a[i]
+            out[b.b[i]] = if mixed: NONE else: b.a[i]
+    out
+
+# Whether the steps of `p` begin with all of `path`'s.
+fn starts_with(b: &Body, p: &PlaceView, path: &PlaceView) -> bool:
+    n := path.to - path.from
+    if p.to - p.from < n:
+        return false
+    for k in 0..n:
+        if b.extra[p.from + k] != b.extra[path.from + k]:
+            return false
+    true
+
+# The set bits of `row` from bit `from` to bit `to`, both at word starts,
+# counted from `from`.
+fn bits_of(row: &List[u64], from: u32, to: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    for w in usize(from / 64)..usize(to / 64):
+        let left = row[w]
+        while left != 0:
+            out.push(word(w * 64) + u32(left.trailing_zeros()) - from)
+            left &= left - 1
+    out
+
+fn aligned(n: u32) -> u32:
+    (n + 63) / 64 * 64
+
+impl Balance:
+    # Numbers sub-body `sub`'s values, locals and parts: the words of a
+    # state.
+    fn open(&mut self, b: &Body, sub: usize, locals: &SubLocals) -> usize:
+        self.domain = sub
+        domain := &self.domains[sub]
+        self.work += domain.values.len() + domain.locals.len() + domain.keys.len()
+        for k in 0..domain.values.len():
+            self.num[usize(domain.values[k])] = word(k)
+        for k in 0..domain.locals.len():
+            self.local_num[usize(domain.locals[k])] = word(k)
+        for (root, key) in &domain.keys:
+            self.part_keys[usize(root)] = key
+        for l in &locals.exit[sub]:
+            self.exit[usize(*l)] = true
+        self.gone = aligned(word(domain.values.len()))
+        self.in_parts = 2 * self.gone
+        self.full = 3 * self.gone
+        self.taken = self.full + aligned(word(domain.locals.len()))
+        self.held = self.taken + aligned(domain.parts)
+        words := usize((self.held + aligned(domain.parts)) / 64)
+        if words == 0: 1 else: words
+
+    # Clears what `open` numbered.
+    fn close(&mut self, sub: usize, locals: &SubLocals) -> void:
+        domain := &self.domains[sub]
+        for v in &domain.values:
+            self.num[usize(*v)] = NONE
+        for l in &domain.locals:
+            self.local_num[usize(*l)] = NONE
+        for (root, _) in &domain.keys:
+            self.part_keys[usize(root)] = NONE
+        for l in &locals.exit[sub]:
+            self.exit[usize(*l)] = false
+
+    # One finding an instruction: the walk may see it once a round.
+    fn err(&mut self, x: u32, what: string) -> void:
+        if self.reported[usize(x)]:
+            return
+        self.reported[usize(x)] = true
+        self.errs.push(VerifyError { invariant: 23, inst: x, what })
+
+    fn part_slots(&self, root: u32) -> (u32, u32):
+        key := self.part_keys[usize(root)]
+        if key == NONE: (0, 0) else: self.slots.of_key(key)
+
+    # The parts of the value or local at `root` all have bit `set` on, or
+    # off.
+    fn put_parts(&self, s: &mut BitArena, st: usize, set: u32, root: u32, on: bool) -> void:
+        let (from, to) = self.part_slots(root)
+        for q in from..to:
+            s.set(st, set + self.part_num[usize(q)], on)
+
+    # Local `l` holds all of its value, or nothing.
+    fn set_full(&self, b: &Body, s: &mut BitArena, st: usize, l: u32, on: bool) -> void:
+        if !self.owned[usize(l)]:
+            return
+        k := self.local_num[usize(l)]
+        if k != NONE:
+            s.set(st, self.full + k, on)
+        self.put_parts(s, st, self.held, word(b.len()) + l, on)
+
+    # Value `v` with number `k` holds nothing: a use or a drop took it.
+    fn take(&self, s: &mut BitArena, st: usize, v: u32, k: u32) -> void:
+        s.set(st, k, false)
+        s.set(st, self.gone + k, true)
+        self.put_parts(s, st, self.held, v, false)
+
+    # Value `x` computed: owned, with none of its parts taken.
+    fn made(&self, s: &mut BitArena, st: usize, x: u32) -> void:
+        k := self.num[usize(x)]
+        if k == NONE:
+            return
+        s.set(st, k, true)
+        s.set(st, self.gone + k, false)
+        s.set(st, self.in_parts + k, false)
+        self.put_parts(s, st, self.taken, x, false)
+        self.put_parts(s, st, self.held, x, true)
+
+    # `x` uses value `v`, and takes it when `consumed`.
+    fn used(&mut self, x: u32, v: u32, consumed: bool, s: &mut BitArena, st: usize) -> void:
+        k := self.num[usize(v)]
+        if k == NONE:
+            return
+        if s.get(st, self.gone + k):
+            self.err(x, "%$x uses %$v after its consumer or its drop")
+        if consumed:
+            self.take(s, st, v, k)
+
+    # `Drop` `x` ends value `v`, or what the parts taken left of it.
+    fn dropped(&mut self, x: u32, v: u32, s: &mut BitArena, st: usize) -> void:
+        k := self.num[usize(v)]
+        if k == NONE:
+            return
+        if s.get(st, self.gone + k) && !s.get(st, self.in_parts + k):
+            self.err(x, "%$x drops %$v twice")
+        self.take(s, st, v, k)
+        s.set(st, self.in_parts + k, false)
+
+    # `x` takes the part of `root` in its slot, and with it each part under
+    # that one: the slots after it whose places extend its place, as a
+    # root's slots are in the order of their steps. So a path that drops
+    # `.0` and one that drops each field of `.0` leave the same state.
+    fn take_part(&self, b: &Body, x: u32, root: u32, s: &mut BitArena, st: usize) -> void:
+        slot := self.slots.of[usize(x)]
+        s.set(st, self.taken + self.part_num[usize(slot)], true)
+        path := view(b, self.slots.word[usize(slot)])
+        for q in slot..self.part_slots(root)._1:
+            if !starts_with(b, &view(b, self.slots.word[usize(q)]), &path):
+                break
+            s.set(st, self.held + self.part_num[usize(q)], false)
+
+    # Whether the value or local at `root`, of type `ty`, may still hold a
+    # counted leaf beside the parts every path took.
+    fn rest(&self, b: &Body, root: u32, ty: u32, s: &BitArena, st: usize) -> bool:
+        key := self.part_keys[usize(root)]
+        if key == NONE:
+            return self.cx.counted(ty)
+        self.slots.rest(
+            b,
+            self.cx,
+            key,
+            ty,
+            fn(q, _w): !s.get(st, self.held + self.part_num[usize(q)])
+        )
+
+    # `x` takes a part of value `v`, which stays owned while the parts
+    # taken leave a counted leaf.
+    fn value_part(&mut self, b: &Body, x: u32, v: u32, s: &mut BitArena, st: usize) -> void:
+        k := self.num[usize(v)]
+        if k == NONE:
+            return
+        if s.get(st, self.gone + k) && !s.get(st, self.in_parts + k):
+            self.err(x, "%$x takes a part of %$v after its consumer or its drop")
+        self.take_part(b, x, v, s, st)
+        s.set(st, k, self.rest(b, v, b.ty[usize(v)], s, st))
+        s.set(st, self.gone + k, true)
+        s.set(st, self.in_parts + k, true)
+
+    # `x` takes a part of local `l`, which is empty once the parts taken
+    # cover every counted leaf.
+    fn local_part(&mut self, b: &Body, x: u32, l: u32, s: &mut BitArena, st: usize) -> void:
+        root := word(b.len()) + l
+        self.take_part(b, x, root, s, st)
+        if !self.rest(b, root, b.local_ty[usize(l)], s, st):
+            self.set_full(b, s, st, l, false)
+
+    # Whether value `v` is taken in parts, none of which overlaps `p`.
+    fn part_left(&self, b: &Body, v: u32, p: &PlaceView, s: &BitArena, st: usize) -> bool:
+        k := self.num[usize(v)]
+        if k == NONE || !s.get(st, self.in_parts + k):
+            return false
+        let (from, to) = self.part_slots(v)
+        for q in from..to:
+            if s.get(st, self.taken + self.part_num[usize(q)]):
+                other := view(b, self.slots.word[usize(q)])
+                if starts_with(b, &other, p) || starts_with(b, p, &other):
+                    return false
+        true
+
+    # What a `Read` or a `Drop` does to the value or local it names.
+    fn place(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        i := usize(x)
+        p := view(b, b.a[i])
+        drops := b.tags[i] == DROP
+        takes := drops || b.b[i] == READ_MOVE
+        match p.root:
+            .Value(v) =>
+                if takes && !p.whole():
+                    self.value_part(b, x, v, s, st)
+                else if drops:
+                    self.dropped(x, v, s, st)
+                else if p.whole() || !self.part_left(b, v, &p, s, st):
+                    self.used(x, v, takes, s, st)
+            .Local(l) =>
+                if takes && p.whole():
+                    self.set_full(b, s, st, l, false)
+                else if takes:
+                    self.local_part(b, x, l, s, st)
+            _ => pass
+
+    # The uses of `x`'s operands.
+    fn operands(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        operands(b, usize(x), &mut self.scratch, &mut self.ops)
+        for k in 0..self.ops.len():
+            v := self.ops[k].value
+            if self.num[usize(v)] == NONE:
+                continue
+            match self.ops[k].role:
+                .Tail => pass
+                .Dropped => self.dropped(x, v, s, st)
+                _ =>
+                    consumed := takes_counts(b, self.cx, usize(x), &self.ops[k], NONE)
+                    self.used(x, v, consumed, s, st)
+
+    # What `x` does to the locals, after its operands.
+    fn stores(&self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        i := usize(x)
+        a := b.a[i]
+        tag := b.tags[i]
+        if tag == STORE:
+            # A binding a borrow fills holds no count. A store through the
+            # local, into what it refers to, leaves it as it was, and so
+            # does one of a value with no count beside a moved field.
+            if is_loan_value(b, b.b[i]) || self.neutral[i] && !view(b, a).whole():
+                return
+            match local_in_place(b, a):
+                .Some(l) =>
+                    self.set_full(b, s, st, l, true)
+                    self.put_parts(s, st, self.taken, word(b.len()) + l, false)
+                .None => pass
+        else if tag == LOAN_END && a & BARE_LOCAL != 0:
+            self.set_full(b, s, st, a & ~BARE_LOCAL, false)
+        else if tag == REF && b.b[i] & REF_TAKES != 0:
+            match view(b, a).local():
+                .Some(l) => self.set_full(b, s, st, l, false)
+                .None => pass
+
+    # The first local that may hold a value and that the exit set lacks.
+    fn missing(&self, row: &List[u64]) -> u32?:
+        for k in &bits_of(row, self.full, self.taken):
+            l := self.domains[self.domain].locals[usize(*k)]
+            if !self.exit[usize(l)]:
+                return .Some(l)
+        .None
+
+    # The values that may hold their count.
+    fn live(&self, row: &List[u64]) -> List[u32]:
+        values := &self.domains[self.domain].values
+        [for k in &bits_of(row, 0, self.gone) => values[usize(*k)]]
+
+    # Where a sub-body ends: nothing owned but what the exit set drops.
+    fn at_exit(&mut self, x: u32, s: &BitArena, st: usize) -> void:
+        row := s.row(st)
+        match self.live(&row).get(0):
+            .Some(v) => self.err(x, "%$v is still owned where its sub-body ends at %$x")
+            .None => pass
+        match self.missing(&row):
+            .Some(l) => self.err(x, "local $l may hold a value at the exit, which does not drop it")
+            .None => pass
+
+    # Suspension point `x`, which cancelling leaves through the exit: its
+    # cancel block releases what is owned there.
+    fn at_point(&mut self, b: &Body, x: u32, s: &BitArena, st: usize) -> void:
+        row := s.row(st)
+        let mut released = released_at(b, x)
+        released.sort()
+        for v in &self.live(&row):
+            if released.binary_search(v).is_err():
+                self.err(x, "%$v is owned at suspension point %$x, whose cancel block lacks it")
+                return
+        match self.missing(&row):
+            .Some(l) =>
+                self.err(
+                    x,
+                    "local $l may hold a value at suspension point %$x, and the exit does not drop it",
+                )
+            .None => pass
+
+    # Arm `blk` of `If` `x`, when `x` tests a drop flag and `blk` is where
+    # it is clear: the flag's place holds nothing there.
+    fn flag_clear(&mut self, b: &Body, x: u32, blk: u32, s: &mut BitArena, st: usize) -> void:
+        arms := b.record(b.b[usize(x)])
+        other := arms.get(1).unwrap_or(NONE)
+        if arms.get(0) == .Some(other) || blk != other:
+            return
+        c := b.a[usize(x)]
+        if is_const(c) || b.tags[usize(c)] != READ || b.a[usize(c)] & BARE_LOCAL == 0:
+            return
+        place := self.flag_places.get(&(b.a[usize(c)] & ~BARE_LOCAL)).copied().unwrap_or(NONE)
+        if place == NONE:
+            return
+        p := view(b, place)
+        let root: u32 = 0
+        let ty: u32 = 0
+        match p.root:
+            .Local(l) =>
+                root = word(b.len()) + l
+                ty = b.local_ty[usize(l)]
+            .Value(v) =>
+                root = v
+                ty = b.ty[usize(v)]
+            _ => return
+        if !p.whole():
+            let (from, to) = self.part_slots(root)
+            for q in from..to:
+                if starts_with(b, &view(b, self.slots.word[usize(q)]), &p):
+                    s.set(st, self.held + self.part_num[usize(q)], false)
+            if self.rest(b, root, ty, s, st):
+                return
+        match p.root:
+            .Local(l) => self.set_full(b, s, st, l, false)
+            _ =>
+                if self.num[usize(root)] != NONE:
+                    s.set(st, self.num[usize(root)], false)
+                    self.put_parts(s, st, self.held, root, false)
+
+impl Forward for Balance:
+    fn suites_from(&self) -> Suites:
+        .FromEnd(false)
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        tag := b.tags[usize(x)]
+        if tag == READ || tag == DROP:
+            self.place(b, x, s, st)
+        else:
+            self.operands(b, x, s, st)
+            self.stores(b, x, s, st)
+            if is_await(tag):
+                self.at_point(b, x, s, st)
+        self.made(s, st, x)
+
+    # A point's value is not made on its cancel exit, which starts by
+    # releasing what the point holds.
+    fn cancel(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        let mut gone = [x]
+        blk := cancel_block(b, x).unwrap_or(NONE)
+        if b.tags.get(usize(blk)) == .Some(BLOCK):
+            for r in &b.record(b.a[usize(blk)]):
+                if b.tags[usize(*r)] == RELEASE && !is_const(b.a[usize(*r)]):
+                    gone.push(b.a[usize(*r)])
+        for v in &gone:
+            k := self.num[usize(*v)]
+            if k != NONE:
+                s.set(st, k, false)
+                self.put_parts(s, st, self.held, *v, false)
+
+    fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.operands(b, x, s, st)
+
+    fn case(&mut self, b: &Body, x: u32, blk: u32, s: &mut BitArena, st: usize) -> void:
+        if b.tags[usize(x)] == IF:
+            self.flag_clear(b, x, blk, s, st)
+        else if b.tags[usize(x)] == SWITCH_TAG:
+            match self.empty.get(x, blk):
+                .Some(v) =>
+                    k := self.num[usize(v)]
+                    if k != NONE:
+                        s.set(st, k, false)
+                .None => pass
+
+    fn leave(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.made(s, st, x)
+
+    # A block's value takes its tail at the block's end.
+    fn tail(&mut self, b: &Body, blk: u32, s: &mut BitArena, st: usize) -> void:
+        v := b.b[usize(blk)]
+        if v == NONE || is_const(v):
+            return
+        op := Use { value: v, role: .Tail, at: .Data(1) }
+        consumed := takes_counts(b, self.cx, usize(blk), &op, self.owner[usize(blk)])
+        self.used(blk, v, consumed, s, st)
+
+    # No value that loop `lp` computes is still owned where it goes round.
+    fn back(&mut self, b: &Body, x: u32, lp: u32, s: &mut BitArena, st: usize) -> void:
+        for v in &self.live(&s.row(st)):
+            let l = self.loop_of[usize(*v)]
+            while l != NONE && l != lp:
+                l = self.loop_of[usize(l)]
+            if l == lp:
+                self.err(x, "%$v is still owned where loop %$lp goes round at %$x")
+                return
+
+    fn exit(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.at_exit(x, s, st)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{PAIR, TEXT, draft, taking}
+    use pkg.tir.body.{Place, READ_BORROW}
+    use pkg.tir.owned.balance_cases.{
+        ENDS,
+        EXIT,
+        accepts,
+        arms,
+        closures,
+        flagged,
+        flagged_value,
+        nested,
+        refuses,
+        switched,
+        waits,
+    }
+    use pkg.tir.topo.topology
+    use pkg.types.pool.BOOL
+
+    it("a value met by one consumer or one drop is balanced"):
+        let mut d = draft()
+        a := d.make(TEXT)
+        d.look(a)
+        d.eat(a)
+        b := d.make(TEXT)
+        _ := d.drop_value(b)
+        _ := d.local(PAIR)
+        accepts(&d.body())
+
+    it("a value nothing takes leaks at the exit"):
+        let mut d = draft()
+        v := d.make(TEXT)
+        d.look(v)
+        refuses(&d.body(), ENDS)
+
+    it("a local the exit set lacks leaks at the exit"):
+        for drops in [true, false]:
+            let mut d = draft()
+            l := d.binding(TEXT)
+            v := d.make(TEXT)
+            d.b.set(l, v, 1)
+            if drops:
+                _ := d.drop_local(l)
+            if drops:
+                accepts(&d.body())
+            else:
+                refuses(&d.body(), EXIT)
+
+    it("a binding that holds a loan holds no count"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        x := d.binding(TEXT)
+        lent := d.b.get(l, READ_BORROW, TEXT, 1)
+        d.b.set(x, lent, 1)
+        accepts(&d.body())
+
+    it("a value leaks where the loop that made it goes round"):
+        for eats in [true, false]:
+            let mut d = draft()
+            c := d.param(u32(BOOL))
+            let v = NONE
+            d.repeat(c, fn(d):
+                v = d.make(TEXT)
+                if eats:
+                    d.eat(v)
+            )
+            if eats:
+                accepts(&d.body())
+            else:
+                refuses(&d.body(), "%$v is still owned where loop")
+
+    it("a value taken in a loop that does not make it is taken twice"):
+        let mut d = draft()
+        c := d.param(u32(BOOL))
+        v := d.make(TEXT)
+        d.repeat(c, fn(d): d.eat(v))
+        refuses(&d.body(), "uses %$v after its consumer or its drop")
+
+    it("a value owned at a suspension point is in its cancel block"):
+        accepts(&waits(true))
+        refuses(&waits(false), "is owned at suspension point")
+
+    it("a local that waits is in the exit set"):
+        let mut d = draft()
+        l := d.binding(TEXT)
+        v := d.make(TEXT)
+        d.b.set(l, v, 1)
+        d.wait()
+        _ := d.drop_local(l)
+        refuses(&d.body(), "local $l may hold a value at suspension point")
+
+    it("a second drop is refused"):
+        let mut d = draft()
+        v := d.make(TEXT)
+        _ := d.drop_value(v)
+        _ := d.drop_value(v)
+        refuses(&d.body(), "drops %$v twice")
+
+    it("a use after a consumer or a drop is refused"):
+        for eats in [true, false]:
+            let mut d = draft()
+            v := d.make(TEXT)
+            if eats:
+                d.eat(v)
+            else:
+                _ := d.drop_value(v)
+            d.look(v)
+            refuses(&d.body(), "uses %$v after its consumer or its drop")
+
+    it("a consumer on one of two paths leaves the value owned on the other"):
+        # Whether each arm eats the value, and whether the second drops it.
+        for (eats, drops) in &[(true, true), (true, false)]:
+            let mut d = draft()
+            c := d.param(u32(BOOL))
+            v := d.make(TEXT)
+            d.choose(
+                c,
+                fn(d):
+                    if eats:
+                        d.eat(v)
+                , fn(d):
+                    if drops:
+                        _ := d.drop_value(v)
+            )
+            if drops:
+                accepts(&d.body())
+            else:
+                refuses(&d.body(), ENDS)
+
+    it("a consumer after one on a path is refused"):
+        let mut d = draft()
+        c := d.param(u32(BOOL))
+        v := d.make(TEXT)
+        d.choose(c, fn(d): d.eat(v), fn(_d): pass)
+        d.eat(v)
+        refuses(&d.body(), "uses %$v after its consumer or its drop")
+
+    it("a value taken in parts is owned until each counted part is taken"):
+        for drops in [true, false]:
+            let mut d = draft()
+            v := d.make(PAIR)
+            a := d.of(v, [.Field(0)], READ_MOVE, TEXT)
+            d.eat(a)
+            rest := d.of(v, [.Field(1)], READ_BORROW, TEXT)
+            d.look(rest)
+            if drops:
+                _ := d.drop_value(v)
+                accepts(&d.body())
+            else:
+                refuses(&d.body(), ENDS)
+
+    it("a part taken before is not read"):
+        let mut d = draft()
+        v := d.make(PAIR)
+        a := d.of(v, [.Field(0)], READ_MOVE, TEXT)
+        d.eat(a)
+        again := d.of(v, [.Field(0)], READ_BORROW, TEXT)
+        d.look(again)
+        _ := d.drop_value(v)
+        refuses(&d.body(), "uses %$v after its consumer or its drop")
+
+    it("no part is taken after the whole"):
+        let mut d = draft()
+        v := d.make(PAIR)
+        d.eat(v)
+        _ := d.drop_value_part(v, &[1])
+        refuses(&d.body(), "takes a part of %$v after its consumer or its drop")
+
+    it("a part taken on one path only still holds its count at the exit"):
+        accepts(&arms(true, true))
+        for (then, other) in &[(true, false), (false, true), (false, false)]:
+            refuses(&arms(then, other), EXIT)
+
+    it("a part taken whole on one path and by fields on another is empty"):
+        accepts(&nested(true))
+        refuses(&nested(false), EXIT)
+
+    it("a drop under its flag leaves its place empty on both arms"):
+        for path in [[], [0u32]]:
+            accepts(&flagged(&path, true))
+            refuses(&flagged(&path, false), EXIT)
+        accepts(&flagged_value(true))
+        refuses(&flagged_value(false), ENDS)
+
+    it("a store refills a local, and one with no count does not"):
+        for counted in [true, false]:
+            let mut d = draft()
+            l := d.binding(PAIR)
+            v := d.make(PAIR)
+            d.b.set(l, v, 1)
+            for k in [0u32, 1]:
+                x := d.part(l, [.Field(k)], READ_MOVE, TEXT)
+                d.eat(x)
+            at := d.b.place(&Place { root: .Local(l), proj: [.Field(0)] })
+            new := if counted: d.make(TEXT) else: d.b.const_value(u32(BOOL), 1)
+            _ := d.b.emit(STORE, at, new, u32(BOOL), 1)
+            if counted:
+                refuses(&d.body(), EXIT)
+            else:
+                accepts(&d.body())
+
+    it("a value is empty on the arm of a variant with no counted part"):
+        accepts(&switched(1))
+        refuses(&switched(0), ENDS)
+
+    it("closures cost their own locals alone, and captures are owned"):
+        fn work(n: usize) -> usize:
+            body := closures(n)
+            let (errs, work) = walk_all(&body, &topology(&body), taking())
+            assert_equal(errs.len(), 0)
+            work
+        small := work(100)
+        assert(work(1000) <= small * 11, "100 closures take ${small}")

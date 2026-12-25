@@ -1,12 +1,13 @@
 ## Small function bodies for the ownership passes' tests, over the types of
 ## [`facts`].
+use std.ops.FnMut
 use pkg.own.cx.OwnCx
 use pkg.own.test_cx.TestCx
 use pkg.tir.body.{BARE_LOCAL, Body, CAP_COPY, L_PARAM, Place, Proj, READ_COPY}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{AWAIT, BREAK, CLOSURE, DROP, PROVIDER_GET, READ, REF, SCOPE}
+use pkg.tir.tag.{AWAIT, BREAK, CLOSURE, DROP, IF, PROVIDER_GET, READ, REF, SCOPE}
 use pkg.types.intern.NONE
-use pkg.types.pool.{NEVER, STRING, VOID}
+use pkg.types.pool.{BOOL, NEVER, STRING, VOID}
 
 pub let TEXT: u32 = u32(STRING)
 let NOTHING: u32 = u32(VOID)
@@ -21,20 +22,30 @@ pub let HOLDER: u32 = 1_000_004
 pub let POINTER: u32 = 1_000_005
 
 pub fn facts() -> *dyn OwnCx:
-    box(
-        TestCx {
-            counted: [TEXT, PAIR, MAYBE, HOOKED, HOLDER, POINTER, ONCE],
-            unique: [ONCE],
-            hooked: [HOOKED, HOLDER],
-            own_hook: [HOOKED],
-            pointers: [POINTER],
-            types: {
-                (PAIR, NONE): [TEXT, TEXT],
-                (HOOKED, NONE): [TEXT, TEXT],
-                (HOLDER, NONE): [HOOKED, TEXT],
-            },
+    box(table())
+
+## [`facts`], where [`Draft.eat`] takes its argument's count and `MAYBE`'s
+## variant 0 holds its string.
+pub fn taking() -> *dyn OwnCx:
+    let mut cx = table()
+    cx.takes = [9]
+    cx.types[(MAYBE, 0)] = [TEXT]
+    cx.types[(MAYBE, 1)] = []
+    box(cx)
+
+fn table() -> TestCx:
+    TestCx {
+        counted: [TEXT, PAIR, MAYBE, HOOKED, HOLDER, POINTER, ONCE],
+        unique: [ONCE],
+        hooked: [HOOKED, HOLDER],
+        own_hook: [HOOKED],
+        pointers: [POINTER],
+        types: {
+            (PAIR, NONE): [TEXT, TEXT],
+            (HOOKED, NONE): [TEXT, TEXT],
+            (HOLDER, NONE): [HOOKED, TEXT],
         },
-    )
+    }
 
 ## An open function body: its builder, its root block and the locals it
 ## owns.
@@ -94,6 +105,41 @@ impl Draft:
     pub fn of(&mut self, v: u32, proj: List[Proj], mode: u32, ty: u32) -> u32:
         at := self.b.place(&Place { root: .Value(v), proj })
         self.b.emit(READ, at, mode, ty, 1)
+
+    ## Drops the part of local `l`, or of value `v`, at fields `path`.
+    pub fn drop_part(&mut self, l: u32, path: &List[u32]) -> u32:
+        at := self.b.place(&Place { root: .Local(l), proj: [for k in path => .Field(*k)] })
+        self.drop(at)
+
+    pub fn drop_value_part(&mut self, v: u32, path: &List[u32]) -> u32:
+        at := self.b.place(&Place { root: .Value(v), proj: [for k in path => .Field(*k)] })
+        self.drop(at)
+
+    ## An `If` on boolean local `c`, whose arms the closures write.
+    pub fn choose(
+        &mut self,
+        c: u32,
+        mut then: impl FnMut(&mut Draft) -> void,
+        mut other: impl FnMut(&mut Draft) -> void,
+    ) -> void:
+        cond := self.b.get(c, READ_COPY, u32(BOOL), 1)
+        mark := self.b.open_block()
+        then(self)
+        first := self.b.close_block(mark, NONE, NOTHING, 1)
+        mark2 := self.b.open_block()
+        other(self)
+        second := self.b.close_block(mark2, NONE, NOTHING, 1)
+        arms := self.b.record(&[first, second])
+        _ := self.b.emit(IF, cond, arms, NOTHING, 1)
+
+    ## A loop that runs `body`, then leaves when boolean local `c` holds.
+    pub fn repeat(&mut self, c: u32, mut body: impl FnMut(&mut Draft) -> void) -> void:
+        label := self.b.open_loop()
+        mark := self.b.open_block()
+        body(self)
+        self.choose(c, fn(d): _ := d.b.emit(BREAK, label, NONE, u32(NEVER), 1), fn(_d): pass)
+        blk := self.b.close_block(mark, NONE, NOTHING, 1)
+        _ := self.b.close_loop(label, blk, NOTHING, 1)
 
     pub fn drop_value(&mut self, v: u32) -> u32:
         at := self.b.place(&Place { root: .Value(v), proj: [] })
