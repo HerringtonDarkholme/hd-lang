@@ -813,7 +813,10 @@ fn root_uses(
     uses: &mut List[(u32, u32)],
 ) -> void:
     let mut found: List[FrameUse] = []
-    roots(b, cx, at, &mut found)
+    wanted := [for l in 0..t.locals => t.lnum[l] != NONE || !t.ends_of(l).is_empty()]
+    if !wanted.contains(&true):
+        return
+    roots(b, cx, &wanted, at, &mut found)
     for u in &found:
         if u.drop_only || b.tags[usize(u.inst)] == DROP:
             continue

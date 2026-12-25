@@ -307,7 +307,8 @@ pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, pool: *mut Pool) -> De
     let mut root_uses: List[(u32, u32)] = []
     if f.l.any(fn(l): l.bit != NONE):
         let mut found: List[FrameUse] = []
-        roots(b, cx, &mut at, &mut found)
+        wanted := f.l.map(fn(l) -> bool: l.bit != NONE)
+        roots(b, cx, &wanted, &mut at, &mut found)
         for u in &found:
             # A use through raw addresses alone blocks no move.
             bit := f.l[usize(u.local)].bit

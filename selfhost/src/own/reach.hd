@@ -831,7 +831,36 @@ tests:
     use pkg.own.addresses.unfound
     use pkg.own.draft.{TEXT, draft, table}
     use pkg.tir.body.{BARE_LOCAL, Place, READ_COPY, REF_LOCAL}
-    use pkg.types.pool.USIZE
+    use pkg.types.pool.{USIZE, VOID}
+
+    # `r := &mut h; *r = &s; eat(h)`: whether the read of `h` is found to use
+    # `s`, solved for beside `h` or alone.
+    fn stored_through(beside: bool) -> bool:
+        let mut cx = table()
+        cx.local_refs = [1_000_011]
+        cx.counted.push(1_000_011)
+        let mut d = draft()
+        s := d.local(TEXT)
+        h := d.local(1_000_011)
+        lent := d.b.emit(REF, BARE_LOCAL | s, REF_LOCAL, 1_000_011, 1)
+        r := d.b.emit(REF, BARE_LOCAL | h, REF_LOCAL | REF_MUT, 1_000_011, 1)
+        slot := d.b.place(&Place { root: .Value(r), proj: [.Deref] })
+        _ := d.b.emit(STORE, slot, lent, VOID, 1)
+        read := d.b.emit(READ, BARE_LOCAL | h, READ_COPY, 1_000_011, 1)
+        d.eat(read)
+        let mut targets: List[(u32, u32)] = [(s, BARE_LOCAL | s)]
+        if beside:
+            targets.push((h, BARE_LOCAL | h))
+        let mut found: List[Reached] = []
+        let mut t = new_reach()
+        t.whole = true
+        origin_uses(&d.body(), box(cx), &mut t, &mut unfound(), targets, &[], &mut found)
+        found.any(fn(u: &Reached) -> bool: u.inst == read + 1 && u.bit == 0)
+
+    it("follows a store through a reference only into a local solved for beside"):
+        # So a caller that reads the uses of `s` alone still asks for `h`.
+        assert(stored_through(true))
+        assert(!stored_through(false))
 
     # `n := look(&s); at := place(n)`, where `n` has type `made`, then a read
     # through the address `at`: whether each use of `s` there is a drop's

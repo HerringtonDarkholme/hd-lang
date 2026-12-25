@@ -380,7 +380,7 @@ fn binding_uses(
     if holds.items.is_empty():
         return []
     let mut found: List[FrameUse] = []
-    roots(b, cx, &mut unfound(), &mut found)
+    roots(b, cx, &[], &mut unfound(), &mut found)
     let mut out: List[(u32, u32)] = []
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []

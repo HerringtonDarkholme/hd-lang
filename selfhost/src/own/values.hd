@@ -178,11 +178,29 @@ pub fn aliases(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     if found.is_empty():
         return .Ok(())
     classes := classify(b)
-    topo := topology(b)
     n := b.local_ty.len()
     let mut unshared: List[bool] = List::filled(n, true)
     for c in &b.cap_local:
         unshared[usize(*c)] = false
+    # What the locals alone rule out, before the uses are counted.
+    found.retain(fn(r: &(usize, (u32, u32, u32))) -> bool:
+        let (x, from, _) = r._1
+        xi := usize(x)
+        fi := usize(from)
+        (
+            x != from
+            && classes[xi] == 1
+            && classes[fi] == 1
+            && b.local_flags[xi] & L_PARAM == 0
+            && unshared[xi]
+            && b.local_ty[xi] == b.local_ty[fi]
+            && cx.counted(b.local_ty[xi])
+            && (!cx.holds_ref(b.local_ty[xi]) || cx.function_value(b.local_ty[xi]))
+        )
+    )
+    if found.is_empty():
+        return .Ok(())
+    topo := topology(b)
     let mut named: List[u32] = List::filled(b.len(), 0)
     let mut ops: List[Operand] = []
     for i in 0..b.len():
@@ -197,19 +215,7 @@ pub fn aliases(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     let mut ed = edits()
     for (i, (x, from, r)) in &found:
         xi := usize(x)
-        fi := usize(from)
-        if (
-            x != from
-            && named[usize(r)] == 1
-            && classes[xi] == 1
-            && classes[fi] == 1
-            && b.local_flags[xi] & L_PARAM == 0
-            && unshared[xi]
-            && b.local_ty[xi] == b.local_ty[fi]
-            && cx.counted(b.local_ty[xi])
-            && (!cx.holds_ref(b.local_ty[xi]) || cx.function_value(b.local_ty[xi]))
-            && uses_follow(&topo, &touches, x, i)
-        ):
+        if named[usize(r)] == 1 && uses_follow(&topo, &touches, x, i):
             to[xi] = from
             ed.remove(word(i))
             ed.remove(r)
