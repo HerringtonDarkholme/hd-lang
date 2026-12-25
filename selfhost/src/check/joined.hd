@@ -13,13 +13,15 @@ use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## How a top-level binding is written and what it holds: with `:=`, with
 ## `let mut`, by a value and no statement (`module.init.constant`), stored by
-## others than its own statement, and of a type that threads may not share
-## (`fn.crossing.global.send`).
+## others than its own statement, of a type that threads may not share
+## (`fn.crossing.global.send`), and in an instance's own storage, as the
+## runtime's modules hold theirs (`fn.crossing.global.runtime`).
 pub let SHORT: u8 = 1
 pub let MUTABLE: u8 = 2
 pub let CONSTANT: u8 = 4
 pub let WRITTEN: u8 = 8
 pub let UNSHARED: u8 = 16
+pub let OWN: u8 = 32
 
 ## An error of several modules: the number of the module, that of the place
 ## there, and what is wrong.
@@ -241,6 +243,8 @@ pub fn reached(parts: &List[Flow]) -> List[Told]:
     let mut bad: Map[string, u8] = {}
     for part in parts:
         for (name, _, flags) in &part.bindings:
+            if flags & OWN != 0:
+                continue
             let why: u8 = if flags & SHORT == 0: 1 else: 0
             if flags & UNSHARED != 0:
                 why += 2
@@ -398,8 +402,8 @@ tests:
             of
 
     # A module that `text` describes, a line for each thing: `let NAME`,
-    # `let NAME mut` and `odd NAME`, for one that threads may not share, before
-    # the `stmt WORD..` that makes it, `fn NAME WORD..`, `key KEY NAME..` and
+    # `let NAME mut`, `odd NAME`, for one that threads may not share, and
+    # `own NAME`, for one of the runtime's, before the `stmt WORD..` that makes it, `fn NAME WORD..`, `key KEY NAME..` and
     # `root WORD..` or `send WORD..`. A word in capitals is a binding that is
     # read, and `!KEY` is dispatched on.
     fn flow(text: string) -> Flow:
@@ -416,6 +420,8 @@ tests:
                 out.bindings.push((names.id(words[1]), stmt, flags))
             else if words[0] == "odd":
                 out.bindings.push((names.id(words[1]), stmt, SHORT + UNSHARED))
+            else if words[0] == "own":
+                out.bindings.push((names.id(words[1]), stmt, MUTABLE + OWN))
             else if words[0] == "stmt":
                 out.stmts.push((10 * stmt, names.does(&rest)))
             else if words[0] == "fn":
@@ -471,6 +477,7 @@ tests:
         for (parts, says) in [
             (["let A mut\nroot A"], "0:0 let"),
             (["let A\nroot A\nsend A"], ""),
+            (["own A\nroot A\nsend A"], ""),
             (["odd A\nroot A\nsend A"], "0:1 Send"),
             (["let A mut\nfn f A", "fn g f\nroot g\nroot h"], "1:0 let"),
             (["let A mut\nfn x.m A\nkey T.m x.m", "root !T.m"], "1:0 let"),

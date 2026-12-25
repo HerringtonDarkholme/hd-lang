@@ -1013,8 +1013,9 @@ fn hold(
             .Ok(_) => pass
             .Err(why) => panic("the providers of a body: $why")
 
-# Gives the types of the checked bodies `out` the rows `found`, and leaves
-# out a body with one that was not found.
+# Gives the types of the checked bodies `out`, and of the module's bindings,
+# the rows `found`, and leaves out a body or a binding with one that was not
+# found.
 fn fill(m: *Module, out: &mut List[Checked], found: *List[u32]) -> void:
     if found.is_empty():
         return
@@ -1035,6 +1036,13 @@ fn fill(m: *Module, out: &mut List[Checked], found: *List[u32]) -> void:
         memo[t] = (made, *lacks)
         *left = *left || *lacks
         made
+    names := [for (name, _) in &*m.globals => *name]
+    for name in &names:
+        let .Some(.Some((def, t))) = m.globals.get(name).copied() else:
+            continue
+        *left = false
+        made := put(pool, t)
+        m.globals[*name] = if *left: .None else: .Some((def, made))
     for c in &mut *out:
         *left = false
         match &mut c.body:
