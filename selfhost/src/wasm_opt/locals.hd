@@ -6,14 +6,14 @@
 ## already seen the current body is skipped.
 
 use pkg.emit.unit.Func
-use pkg.wasm_opt.cfg.Cfg
 use pkg.wasm_opt.coalesce.renumber
 use pkg.wasm_opt.facts.Env
-use pkg.wasm_opt.ins.NONE
+use pkg.wasm_opt.ins.{NONE, Uses, counts}
 use pkg.wasm_opt.fold
 use pkg.wasm_opt.forward
 use pkg.wasm_opt.frame
 use pkg.wasm_opt.live_rules
+use pkg.wasm_opt.paths.Solver
 use pkg.wasm_opt.schedule
 use pkg.wasm_opt.shapes
 use pkg.wasm_opt.zeros
@@ -42,23 +42,29 @@ pub fn run(f: &mut Func, env: &Env) -> void:
     for _ in 0..2:
         before := settled.edits
         # Zero's blocks serve Live when Zero leaves the body as it is.
-        let mut blocks: Cfg? = .None
+        let mut blocks: Solver? = .None
+        let mut uses: Uses? = .None
         for k in 0..10:
             if !settled.open(k):
                 continue
             changed := match k:
                 0 => frame.run(f, env)
-                1 => forward.pairs(f)
-                2 => forward.forward(f)
+                1 =>
+                    forward.pairs(f, uses.get_or_insert_with(fn(): counts(f)))
+                2 =>
+                    forward.forward(f, uses.get_or_insert_with(fn(): counts(f)))
                 3 => shapes.run(f, env)
                 4 => forward.exits(f)
                 5 =>
                     folds := fold.fold(f, env)
                     fold.narrow(f) || folds
                 6 => forward.drops(f)
-                7 => schedule.run(f, env)
+                7 =>
+                    schedule.run(f, env, uses.get_or_insert_with(fn(): counts(f)))
                 8 => zeros.run(f, &mut blocks)
                 _ => live_rules.run(f, env, blocks.take())
+            if changed:
+                uses = .None
             settled.ran(k, changed, k == 3)
         if settled.edits == before:
             break

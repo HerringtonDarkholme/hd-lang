@@ -87,12 +87,13 @@ from types and use sites. The ownership passes keep those marks
   Pointer-loan decisions are a whole-program link pass in every build
   (`hd_tir/src/own/pointer.rs`). The owner allows whole-program and
   cross-function analysis.
-- **Boundary ownership is recorded in TIR.** The driver's type-indexed
+- **Boundary ownership is planned once per instance.** The driver's type-indexed
   `ParameterMode` query supplies the declaration and function-value
-  conventions. After collection, `hd_tir::own::boundary::plan` records
-  parameter and capture loans, consumers, and string-slice comparison
-  loans per instance group. Emission reads those records; it does not
-  repeat parameter-use, capture-use or trait-slot ownership analyses.
+  conventions, and the link sends the emitter what each call takes,
+  keeps and leaves quiet. From those and the body, `pkg.emit.boundary`
+  plans once per instance which parameters and captures it borrows,
+  keeps or takes, and `pkg.emit.short` which counted copies are read as
+  loans.
 - **Counts lower through per-type shims.** A count of a value that is
   not one address calls its type's retain or release shim, a lowered TIR
   body per type (`hd_layout::shims`); a `Drop` hook runs in place, where

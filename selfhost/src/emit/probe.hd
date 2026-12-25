@@ -79,9 +79,6 @@ impl Sizes for Plain:
     fn size(&self, t: u32) -> Size:
         ONE
 
-    fn closure_image(&self, t: u32) -> usize:
-        0
-
 # The code of the whole body.
 fn emitted(em: &mut Em) -> Result[usize, string]:
     .Ok(em.instance(Inst::of_body("main", 0, VOID), .None)?.main.body.len())

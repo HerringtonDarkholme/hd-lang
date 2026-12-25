@@ -12,7 +12,7 @@
 ## and one walk of the proof for each goal and set of origins.
 use std.collections.Set
 use pkg.check.deps.layout.Layouts
-use pkg.check.deps.outlives.{Origins, Prover, goal_lifetimes, goal_tuple, line_up_goal}
+use pkg.check.deps.outlives.{Origins, Proved, Prover, goal_lifetimes, goal_tuple, line_up_goal}
 use pkg.resolve.item.Generic
 use pkg.resolve.state.STATIC_LIFETIME
 use pkg.types.answer.NO_PROOF
@@ -80,8 +80,8 @@ pub struct Stands:
     pub slots: Map[(u32, u16, usize), List[u32]] = {}
     pub lives: u32 = 0
 
-## What each slot of the goal of `x` may hold.
-pub fn slot_origins(ls: &mut Layouts, x: &Asked, by: &Stands) -> Origins:
+# What each slot of the goal of `x` may hold.
+fn slot_origins(ls: &mut Layouts, x: &Asked, by: &Stands) -> Origins:
     ls.u.work += 1
     let mut out: Origins = []
     for key in line_up_goal(ls, x.declared, x.goal):
@@ -96,9 +96,36 @@ pub fn slot_origins(ls: &mut Layouts, x: &Asked, by: &Stands) -> Origins:
         )
     out
 
-## What the proof of `x` asks to be `'static`. `.None` when the proof cannot
-## be followed.
+## What the proof of `x`, whose slots hold `slots`, asks to be `'static`.
+## `.None` when the proof cannot be followed.
 pub fn asks(ls: &mut Layouts, by: &mut Prover, x: &Asked, slots: Origins) -> Set[u32]?:
     if x.proof == NO_PROOF:
         return .Some(Set::new())
-    by.statics(ls, x.proof, x.goal, slots)
+    held := by.origins(slots)
+    by.statics(ls, [(x.proof, x.goal, held)])
+
+## What the proofs of `bounds`, whose parameters stand for `stands`, ask to
+## be `'static`. `.None` when one cannot be followed.
+##
+## Cost: the slots of each distinct goal, however many traits a parameter's
+## bounds name, and one walk of what the proofs reach.
+pub fn all_ask(
+    ls: &mut Layouts,
+    by: &mut Prover,
+    bounds: &List[Asked],
+    stands: &Stands,
+) -> Set[u32]?:
+    let mut lined: Map[(u32, u32, List[u16]), u32] = {}
+    let mut goals: List[Proved] = []
+    for x in bounds:
+        if x.proof == NO_PROOF:
+            continue
+        key := (x.declared, x.goal, x.written.clone())
+        held := match lined.get(&key):
+            .Some(known) => *known
+            .None =>
+                made := by.origins(slot_origins(ls, x, stands))
+                lined[key] = made
+                made
+        goals.push((x.proof, x.goal, held))
+    by.statics(ls, goals)

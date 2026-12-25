@@ -12,7 +12,7 @@
 ## to the Rust checker (`Carried`).
 ##
 ## Cost: each distinct part that holds a projection once per depth it is
-## reached at, and one solve for each projection of a type that is no
+## reached at, or once for all the bodies where none changes it, and one solve for each projection of a type that is no
 ## parameter, which the solver remembers.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
@@ -35,17 +35,20 @@ enum Step:
 ## Whether each projection in `t` is one of a type parameter or an opaque
 ## type, which no implementation gives.
 pub fn rigid(pool: &Pool, t: u32) -> bool:
-    stuck(pool, t).is_empty()
+    stuck(pool, t, &mut Set::new()).is_empty()
+
+## [`rigid`] of the parts of `t` that are not in `seen` yet, which gets them.
+pub fn rigid_past(pool: &Pool, t: u32, seen: &mut Set[u32]) -> bool:
+    stuck(pool, t, seen).is_empty()
 
 # The projections in `t` of a type that is no parameter, projection or opaque
 # type, each as its trait, the type and the trait's arguments. Cost: each
-# distinct part with a projection once.
-fn stuck(pool: &Pool, t: u32) -> List[(u32, u32, u32)]:
+# distinct part with a projection once, which `seen` then holds.
+fn stuck(pool: &Pool, t: u32, seen: &mut Set[u32]) -> List[(u32, u32, u32)]:
     let mut out: List[(u32, u32, u32)] = []
     if !pool.has_assoc(t):
         return out
     let mut work = [t]
-    let mut seen: Set[u32] = Set::new()
     while true:
         let .Some(at) = work.pop() else:
             break
@@ -68,9 +71,21 @@ fn stuck(pool: &Pool, t: u32) -> List[(u32, u32, u32)]:
 ## environment is the body's. [`Bounds.unsettled`] tells whether a projection
 ## stays because its bindings do not end.
 pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32:
+    normal_with(b, t0, learned, &mut {})
+
+## The normal form of each part met, by the part and its depth.
+pub type Normals = Map[(u32, u32), u32]
+
+## [`normal_in`] where `known` holds the parts that it was asked before, in the
+## same environment.
+pub fn normal_with(
+    b: &mut Bounds,
+    t0: u32,
+    learned: &mut List[(u32, u32)],
+    known: &mut Normals,
+) -> u32:
     let mut steps: List[Step] = [.Enter(t0, 0)]
     let mut done: List[u32] = []
-    let mut known: Map[(u32, u32), u32] = {}
     let mut parts = Parts { out: [] }
     # The projections whose bindings are being normalized, each inside the
     # one before it: at most [`PROJECTION_DEPTH`].
@@ -81,6 +96,11 @@ pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32
             break
         match step:
             .Enter(t, depth) =>
+                match b.normal_of(t):
+                    .Some(n) if depth == 0 =>
+                        done.push(n)
+                        continue
+                    _ => pass
                 pool := &mut b.u.names.pool
                 if !pool.has_assoc(t):
                     done.push(t)
@@ -137,6 +157,8 @@ pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32
                         r := pool.map_children(t, &mut Back { items, at: 0 })
                         known[(t, depth)] = r
                         done.push(r)
+                        if depth == 0 && b.unsettled.is_none():
+                            b.keep_normal(t, r)
             .Keep(t, depth) =>
                 _ := active.pop()
                 known[(t, depth)] = done[done.len() - 1]
@@ -174,7 +196,7 @@ pub fn normal(ck: &mut Ck, t0: u32) -> u32:
 # Whether a projection in the solved type `t` is of a type that lacks its
 # trait. Cost: a solve for each that no parameter or opaque type has.
 fn baseless(ck: &mut Ck, t: u32) -> bool:
-    for (trait_, self_ty, args) in stuck(&ck.names.pool, t):
+    for (trait_, self_ty, args) in stuck(&ck.names.pool, t, &mut Set::new()):
         match judge(ck, TraitRef { trait_, self_ty, args }):
             .Ok(.Fails(_, _)) => return true
             # The proof is past its limit.

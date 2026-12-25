@@ -323,12 +323,12 @@ pub fn rows(slots: usize, words: usize) -> Rows:
     Rows { words, bits: List::filled(slots * words, 0) }
 
 ## The words of a dense row of `locals` bits, when `slots` of them take at
-## most four words per instruction of a body of `len`: storage and work
+## most 16 words per instruction of a body of `len`: storage and work
 ## linear in the body. Above it the persistent sets keep a huge body from
 ## holding `n²` facts.
 pub fn row_words(slots: usize, locals: usize, len: usize) -> usize?:
     words := (locals + 63) / 64
-    if words == 0 || slots <= 4 * len / words: .Some(words) else: .None
+    if words == 0 || slots <= 16 * len / words: .Some(words) else: .None
 
 fn bit_of(l: u32) -> u64:
     1 << (l & 63)

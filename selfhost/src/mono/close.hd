@@ -40,7 +40,7 @@ pub fn body_result(pool: &mut Pool, b: &Body, declared: u32?, site: u32) -> (u32
 # trait default keeps its own occurrences, which are body facts and not the
 # method's contract.
 fn deciding(
-    pool: &Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     results: *dyn Results,
     owner: u32,
@@ -54,7 +54,7 @@ fn deciding(
 # The hidden result of `(owner, site)` at `args`: the selected
 # implementation's, for a trait method's.
 fn hidden(
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     results: *dyn Results,
     owner: u32,
@@ -92,13 +92,13 @@ fn hidden(
 ## `t` with every opaque result in it replaced by its hidden type; `.None`
 ## when one cannot be opened: a trait method's result at a receiver that
 ## selects no impl, or a cycle.
-pub fn reveal_in(pool: &mut Pool, env: *dyn ProgramEnv, results: *dyn Results, t: u32) -> u32?:
+pub fn reveal_in(pool: *mut Pool, env: *dyn ProgramEnv, results: *dyn Results, t: u32) -> u32?:
     if !pool.has_opaque(t):
         return .Some(t)
-    open := fn(p: &mut Pool, owner: u32, site: u32, args: u32) -> (u32, u32)?:
+    open := fn(p: *mut Pool, owner: u32, site: u32, args: u32) -> (u32, u32)?:
         hidden(p, env, results, owner, site, args)
     # Only the arguments that select an implementation open first.
-    first := fn(p: &mut Pool, owner: u32, site: u32) -> usize:
+    first := fn(p: *mut Pool, owner: u32, site: u32) -> usize:
         match deciding(p, env, results, owner, site):
             .Some(trait_) => 1 + env.trait_arity(trait_)
             .None => 0
@@ -110,7 +110,7 @@ pub fn reveal_in(pool: &mut Pool, env: *dyn ProgramEnv, results: *dyn Results, t
 ## `t`, a substituted type, with its opaque results opened and its
 ## projections normalized.
 pub fn close(
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     results: *dyn Results,
     view: &ImplView,
@@ -147,7 +147,7 @@ tests:
     use pkg.types.pool.{BOOL, EMPTY_LIST, I32, STRING, new_pool}
 
     it("a trait method's opaque result is the selected implementation's"):
-        let mut pool = new_pool()
+        pool := box(new_pool())
         let mut paths = Paths::new()
         defs := [for name in ["Shape", "Shape.make", "impl", "own", "impl2", "id"] => paths.item(
             "app",
@@ -171,19 +171,19 @@ tests:
         tables.sigs[defs[3]] = Sig { params: [i], ret: u32(BOOL) }
         env := table_env(&paths, &defs, tables)
         let results: *dyn Results = box(Listed { trait_, method, args: selves, hidden: me })
-        at := fn(pool: &mut Pool, t: u32) -> u32?:
+        at := fn(t: u32) -> u32?:
             args := pool.list(&[t])
             asked := pool.intern_ty(&.Opaque(method, 5, false, args, u32(BOOL)))
             wrapped := pool.list(&[asked, i])
             pair := pool.product(wrapped, NONE)
             reveal_in(pool, env, results, pair)
         chosen := pool.list(&[u32(BOOL), i])
-        assert_equal(at(&mut pool, i), .Some(pool.product(chosen, NONE)))
+        assert_equal(at(i), .Some(pool.product(chosen, NONE)))
         # The default's own result, at its arguments.
         default_ := pool.list(&[text, i])
-        assert_equal(at(&mut pool, text), .Some(pool.product(default_, NONE)))
+        assert_equal(at(text), .Some(pool.product(default_, NONE)))
         # A receiver no implementation answers has none.
-        assert_equal(at(&mut pool, u32(BOOL)), .None)
+        assert_equal(at(u32(BOOL)), .None)
 
     it("a body's opaque result is its root's type"):
         let mut pool = new_pool()

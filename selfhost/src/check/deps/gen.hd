@@ -17,6 +17,7 @@ use std.cmp.min
 use std.collections.Set
 use pkg.check.deps.call.{CallSig, arg_ty, called_local}
 use pkg.check.deps.escape.is_lifetime_arg
+use pkg.check.deps.few.Few
 use pkg.check.deps.fn_flows.Spot
 use pkg.check.deps.kept.{Kept, drops_held, struct_parts}
 use pkg.check.deps.layout.{Layout, Layouts, is_dyn, local_ref, referent, under_mut}
@@ -133,7 +134,7 @@ pub struct Facts['a]:
     pub src: *Src
     pub places: Places
     ## The maps of the calls that pass or return origins.
-    pub calls: Map[u32, CallSig]
+    pub calls: Map[u32, *CallSig]
     ## The function's own map.
     pub own: DepSig
     ## The reads of a `&mut` that a binding or a field reborrows
@@ -265,13 +266,13 @@ pub struct Gen['a]:
     pub bound: Map[(u32, usize), (u32, u32)] = {}
 
 # The variables that `links` make one with those of `from`, `from` included.
-fn linked(links: &List[Link], from: List[Var]) -> Set[Var]:
-    let mut out: Set[Var] = Set::new()
+fn linked(links: &List[Link], from: List[Var]) -> Few:
+    let mut out = Few::new()
     if from.is_empty():
         return out
     if links.is_empty():
         for v in from:
-            _ := out.insert(v)
+            _ := out.add(v, 0)
         return out
     let mut near: Map[Var, List[Var]] = {}
     for (a, b) in links:
@@ -283,7 +284,7 @@ fn linked(links: &List[Link], from: List[Var]) -> Set[Var]:
     while true:
         let .Some(v) = work.pop() else:
             break
-        if out.insert(v):
+        if out.add(v, 0):
             match near.get(&v):
                 .Some(list) => work.extend(list.clone())
                 .None => pass
@@ -291,15 +292,15 @@ fn linked(links: &List[Link], from: List[Var]) -> Set[Var]:
 
 # The regions of one call's variables.
 struct Vars:
-    of: Map[Var, u32] = {}
+    of: Few = Few::new()
 
 impl Vars:
     fn region(&mut self, t: &mut RegionTable, v: Var) -> u32:
-        match self.of.get(&v):
-            .Some(r) => return *r
+        match self.of.get(v):
+            .Some(r) => return r
             .None => pass
         r := t.fresh(1)
-        self.of[v] = r
+        _ := self.of.add(v, r)
         r
 
 impl['a] Gen['a]:
@@ -897,9 +898,9 @@ impl['a] Gen['a]:
         .None
 
     fn call(&mut self, i: usize, me: &View) -> void:
-        let .Some(sig) = self.f.calls.remove(&word(i)) else:
+        let .Some(sig) = self.f.calls.get(&word(i)).copied() else:
             return
-        self.call_with(&sig, i, me)
+        self.call_with(&*sig, i, me)
         # What a default makes lives in its caller, as `&e` written there
         # would (`ref.dep.scope.temporary`).
         if sig.default:
@@ -907,7 +908,6 @@ impl['a] Gen['a]:
             for k in 0..lay.slots.len():
                 if (sig.fresh || sig.outs[k].is_empty()) && !lay.slots[k].fun:
                     self.seed(me.r[k], .Hidden(word(i)))
-        self.f.calls[word(i)] = sig
 
     # What the function values in the argument at `node`, whose regions are
     # `v`, for a parameter of type `t`, captured is checked by where the
@@ -934,29 +934,21 @@ impl['a] Gen['a]:
         # those the links make one with them.
         let mut fixed: List[Var] = []
         let mut statics: List[Var] = [.Life(STATIC)]
-        let mut every: List[Var] = []
-        for (_, vs) in &sig.params:
-            every.extend(vs.clone())
-        for vs in &sig.outs:
-            every.extend(vs.clone())
-        for (x, y) in &sig.links:
-            every.push(x)
-            every.push(y)
-        for v in every:
+        for v in sig.outer.iter().copied():
             match v:
                 .Own(l) =>
                     if l == STATIC:
                         statics.push(v)
-                    else if !vars.of.contains_key(&v):
-                        vars.of[v] = self.own_lifetime(l)
+                    else if !vars.of.contains(v):
+                        _ := vars.of.add(v, self.own_lifetime(l))
                         fixed.push(v)
                 .At(c, l) =>
                     if l == STATIC:
                         statics.push(v)
-                    else if !vars.of.contains_key(&v):
+                    else if !vars.of.contains(v):
                         match self.lifetime_at.get(&(c, l)).copied():
                             .Some(r) =>
-                                vars.of[v] = r
+                                _ := vars.of.add(v, r)
                                 fixed.push(v)
                             .None => pass
                 _ => pass
@@ -966,8 +958,8 @@ impl['a] Gen['a]:
                 .unwrap_or([])
         ):
             let mine: Var = .Life(l)
-            if !vars.of.contains_key(&mine):
-                vars.of[mine] = r
+            if !vars.of.contains(mine):
+                _ := vars.of.add(mine, r)
         # A call that may change a pinned slot of an argument puts only
         # static references there.
         if !self.pinned.is_empty():
@@ -1005,7 +997,7 @@ impl['a] Gen['a]:
                 continue
             let .Some(at) = arg_ty(&mut self.ls.u.names.pool, self.f.b, a, pt) else:
                 continue
-            checks := vs.any(fn(v): of_own.contains(v) || of_static.contains(v))
+            checks := vs.any(fn(v): of_own.contains(*v) || of_static.contains(*v))
             keeps := self.ls.holds(at) && sig.cats[p].any(fn(c): *c != FLOW)
             if !flows && !checks && !keeps:
                 continue
@@ -1020,12 +1012,12 @@ impl['a] Gen['a]:
                 if any:
                     into.push(.Life(ANY))
                 for v in into:
-                    if !flows && !of_own.contains(&v) && !of_static.contains(&v):
+                    if !flows && !of_own.contains(v) && !of_static.contains(v):
                         continue
                     r := vars.region(&mut self.t, v)
-                    if of_static.contains(&v):
+                    if of_static.contains(v):
                         self.checked(h, r, STATIC_VALUE, self.here())
-                    else if base == FLOW && of_own.contains(&v):
+                    else if base == FLOW && of_own.contains(v):
                         self.checked(h, r, BOUND, self.node(a))
                     else:
                         self.flow_into(h, r, base)
@@ -1048,11 +1040,11 @@ impl['a] Gen['a]:
                 if k >= v.r.len():
                     break
                 id := vs[k]
-                if !flows && !of_own.contains(&id) && !of_static.contains(&id):
+                if !flows && !of_own.contains(id) && !of_static.contains(id):
                     continue
                 r := vars.region(&mut self.t, id)
-                is_static := of_static.contains(&id)
-                bound := base == FLOW && of_own.contains(&id)
+                is_static := of_static.contains(id)
+                bound := base == FLOW && of_own.contains(id)
                 end := if k < lay.slots.len(): lay.slots[k].end else: k + 1
                 if under_mut(&*self.ls, &*lay, k):
                     self.equal(v.r[k], r)

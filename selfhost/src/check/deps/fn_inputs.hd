@@ -1256,6 +1256,10 @@ impl FnValues:
                         work.push(m)
         out
 
+    ## Whether call `i` takes a function value that asks it for a lifetime.
+    pub fn asks_call(&self, i: u32) -> bool:
+        self.asks.contains_key(&i) || self.literals.contains_key(&i)
+
     ## The variables that call `i` makes one with its own lifetimes, as the
     ## function values it calls or takes write them. `inputs` holds the
     ## lifetimes at which a call of a function value passes its arguments.

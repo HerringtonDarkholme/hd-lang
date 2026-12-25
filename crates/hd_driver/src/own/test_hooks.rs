@@ -27,8 +27,6 @@ pub(crate) struct Armed {
     calls: Mutex<Vec<CallEffect>>,
     prices: AtomicBool,
     priced: Mutex<Vec<Price>>,
-    wire_reasons: AtomicBool,
-    reworded: Mutex<Vec<String>>,
     link_layouts: AtomicBool,
     relaid: Mutex<Vec<String>>,
     /// The read kinds left out of every record, one bit each by wire
@@ -178,10 +176,10 @@ pub fn take_call_effects() -> Vec<CallEffect> {
     })
 }
 
-pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
+pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base::StageResult<()> {
     let armed = &env.run.armed;
     if !armed.call_effects.load(Ordering::Relaxed) {
-        return;
+        return Ok(());
     }
     let origin = env.run.names().path(body.item);
     if !origin
@@ -189,31 +187,33 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
         .next()
         .is_some_and(|s| s.starts_with("probe_"))
     {
-        return;
+        return Ok(());
     }
     // Collect outside the observation lock: effect queries can request bodies.
+    let effects = env.call_effects(body)?;
     let calls: Vec<_> = (0..body.len())
         .filter(|&i| body.tags[i] == hd_tir::ir::Tag::Call)
-        .filter_map(|i| body.callee(i).map(|callee| (i, callee)))
-        .map(|(i, callee)| {
+        .zip(effects)
+        .filter_map(|(i, does)| body.callee(i).map(|callee| (does, callee)))
+        .map(|([declared, owned, inliner, discardable], callee)| {
             let callee = env.chosen(&callee);
             let def = match callee {
                 hd_tir::ir::Callee::Item { def, .. } => def,
                 hd_tir::ir::Callee::TraitMethod { method, .. } => method,
             };
-            let effects = hd_tir::own::OwnCx::call_writes(env, &callee);
             CallEffect {
                 caller: origin.clone(),
                 method: env.run.names().path(def),
                 operation: env.builtin(def),
-                declared: env.declared_may_write(&callee),
-                owned: effects.any(),
-                inliner: super::Env::call_may_write(env, &callee),
-                discardable: env.discardable_target(&callee, body, i),
+                declared,
+                owned,
+                inliner,
+                discardable,
             }
         })
         .collect();
     lock(&armed.calls).extend(calls);
+    Ok(())
 }
 
 /// One instance's price, as hd's inliner prices the rows of a copy of it
@@ -271,63 +271,9 @@ pub(crate) fn observe_prices<'b>(
 }
 
 /// Check, for each instance body the next builds on this thread link,
-/// that its copies' reasons (`hd_tir::own::copy_reasons`) are those of its
-/// wire form, whose records the store compacts and renumbers: a reason
-/// read from a record's number would differ in a run that takes the body
-/// from the store.
-pub fn arm_wire_reasons() {
-    ARMED.with(|a| {
-        lock(&a.reworded).clear();
-        a.wire_reasons.store(true, Ordering::Relaxed);
-    });
-}
-
-/// Disarm the check and take the names of the bodies whose reasons
-/// differ in their wire form.
-#[must_use]
-pub fn take_wire_reasons() -> Vec<String> {
-    ARMED.with(|a| {
-        a.wire_reasons.store(false, Ordering::Relaxed);
-        std::mem::take(&mut *lock(&a.reworded))
-    })
-}
-
-/// Records each of `bodies` whose copies' reasons its wire form changes,
-/// when [`arm_wire_reasons`] armed the run.
-pub(crate) fn observe_wire_reasons<'b>(
-    env: &super::Env<'_>,
-    bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
-) {
-    if !env.run.armed.wire_reasons.load(Ordering::Relaxed) {
-        return;
-    }
-    let run = env.run;
-    let reasons = |body: &Body| {
-        let mut out = Vec::new();
-        let topo = hd_tir::ir::Topology::new(body);
-        hd_tir::own::copy_reasons(body, &topo, env, &mut out);
-        out
-    };
-    let changed: Vec<String> = bodies()
-        .into_iter()
-        .filter(|(_, body)| {
-            let wire = hd_tir::wire::write_body(body, &run.pool, &run.paths, &run.syms)
-                .ok()
-                .and_then(|bytes| {
-                    hd_tir::wire::read_body(&bytes, &run.pool, &run.paths, &run.syms)
-                });
-            wire.is_none_or(|wire| reasons(&wire) != reasons(body))
-        })
-        .map(|(name, _)| name)
-        .collect();
-    lock(&env.run.armed.reworded).extend(changed);
-}
-
-/// Check, for each instance body the next builds on this thread link,
-/// that pricing it and asking whether
-/// each of its values lives in memory (`Env::memory_value`) leave a
-/// link's layout cache alone: the inliner asks both on threads that also
-/// emit a link's units, whose emission would read what it left there.
+/// that pricing it leaves a link's layout cache alone: the inliner prices
+/// on threads that also emit a link's units, whose emission would read what
+/// it left there.
 pub fn arm_link_layouts() {
     ARMED.with(|a| {
         lock(&a.relaid).clear();
@@ -345,9 +291,8 @@ pub fn take_link_layouts() -> Vec<String> {
     })
 }
 
-/// Asks each of `bodies`' price and its values' memory answers inside a
-/// link's layout cache, and records each whose questions changed that
-/// cache, when [`arm_link_layouts`] armed the run.
+/// Asks each of `bodies`' price inside a link's layout cache, and records
+/// each whose questions changed that cache, when [`arm_link_layouts`] armed the run.
 pub(crate) fn observe_link_layouts<'b>(
     env: &super::Env<'_>,
     bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
@@ -361,9 +306,6 @@ pub(crate) fn observe_link_layouts<'b>(
             .filter(|(_, body)| {
                 let before = hd_layout::cached_answers();
                 let _ = price(env, body);
-                for &t in &body.ty {
-                    let _ = env.memory_value(t);
-                }
                 hd_layout::cached_answers() != before
             })
             .map(|(name, _)| name)

@@ -6,6 +6,7 @@ pub use self.{
     collect,
     collect_cases,
     cx,
+    declarations,
     dyn_graph,
     effects,
     env,

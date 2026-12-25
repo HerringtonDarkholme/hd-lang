@@ -12,9 +12,9 @@ use std.cmp.min
 
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.cfg.{Cfg, cfg}
+use pkg.wasm_opt.cfg.Cfg
 use pkg.wasm_opt.ins.{NONE, arg, code, code_at, drop_rows, void_if, word, writes_local}
-use pkg.wasm_opt.paths.{Effects, Paths, paths}
+use pkg.wasm_opt.paths.{Effects, Paths, Solver, solver}
 use pkg.wasm_opt.sets.{Slots, persistent, row_words, rows}
 
 # A constant push of zero bits.
@@ -33,9 +33,9 @@ fn release_width(i: &Ins) -> usize?:
         _ => .None
 
 ## Deletes what the facts prove redundant; gives whether something went. It
-## reads the body's blocks from `blocks`, or makes them there, and empties it
+## reads the body's blocks from `known`, or makes them there, and empties it
 ## when it edits the body.
-pub fn run(f: &mut Func, blocks: &mut (Cfg?)) -> bool:
+pub fn run(f: &mut Func, known: &mut (Solver?)) -> bool:
     n := f.body.len()
     let candidate = false
     for at in 0..n:
@@ -47,25 +47,25 @@ pub fn run(f: &mut Func, blocks: &mut (Cfg?)) -> bool:
             break
     if !candidate:
         return false
-    if blocks.is_none():
-        *blocks = cfg(f)
-    gone := match &*blocks:
-        .Some(g) =>
-            p := paths(g)
+    if known.is_none():
+        *known = solver(f)
+    gone := match &*known:
+        .Some(of) =>
+            let (g, p) = (&of.g, &of.p)
             slots := p.slots() + 1
             let (place, locals) = asked(f)
             let mut w = writes(f, g, place)
             match row_words(slots, locals, n):
                 .Some(words) =>
                     let mut s = rows(slots, words)
-                    decide(f, g, &p, &mut w, &mut s)
+                    decide(f, g, p, &mut w, &mut s)
                 .None =>
                     let mut s = persistent(slots)
-                    decide(f, g, &p, &mut w, &mut s)
+                    decide(f, g, p, &mut w, &mut s)
         .None => return false
     if !gone.contains(&true):
         return false
-    *blocks = .None
+    *known = .None
     drop_rows(f, &gone)
     true
 
@@ -301,7 +301,7 @@ tests:
 
     fn ran(params: usize, locals: usize, body: string) -> string:
         let mut f = case(params, locals, body)
-        let mut blocks: Cfg? = .None
+        let mut blocks: Solver? = .None
         _ := run(&mut f, &mut blocks)
         text(&f)
 

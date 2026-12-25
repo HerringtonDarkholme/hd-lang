@@ -1,0 +1,31 @@
+# test: a guard that two paths of a match run
+# Spec 06 Match Guards: flow.match.guard.eval, flow.match.guard.later-arm.
+# Where the first arm's pattern matches and its guard is false, and where
+# its pattern does not match, the second guard runs: each time it makes,
+# reads and drops a list of its own.
+
+enum Token:
+    Words(words: List[u32])
+    Mark(k: u32)
+
+fn token(k: u32) -> Token:
+    if k == 1: .Words([1, 2]) else if k == 2: .Words([1]) else: .Mark(k)
+
+fn found(k: u32) -> List[u32]?:
+    if k >= 3: .None else: .Some([k])
+
+fn class_of(k: u32) -> u32:
+    match token(k):
+        .Words(words) if words.len() == 2 => 1
+        _ if found(k).is_some() => 9
+        .Words(words) => words[0]
+        .Mark(mark) => mark
+
+fn main() -> i32:
+    if [for k in 0..5 => class_of(k)] == [9, 1, 9, 3, 4]: 42 else: 0
+
+tests:
+    use std.testing.assert_equal
+
+    it("main returns 42"):
+        assert_equal(main(), 42)

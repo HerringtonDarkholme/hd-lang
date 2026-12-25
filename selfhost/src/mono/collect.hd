@@ -39,8 +39,8 @@ pub struct Roots:
 
 ## The program `roots` reaches, or why collection stopped.
 pub fn collect(
-    pool: &mut Pool,
-    paths: &Paths,
+    pool: *mut Pool,
+    paths: *mut Paths,
     env: *dyn ProgramEnv,
     planner: *dyn Planner,
     roots: &Roots,

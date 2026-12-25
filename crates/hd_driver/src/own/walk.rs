@@ -17,10 +17,8 @@
 
 use hd_base::DefId;
 use hd_base::wire::{Reader, Writer};
-use hd_tir::ir::{Body, Callee, ChoiceKind};
-use hd_tir::own::memory_effects::{
-    BodyEffects, CallEffect, HandleOrigin, Origin, Transfer, Writes,
-};
+use hd_tir::ir::Body;
+use hd_tir::own::Writes;
 use hd_types::TyList;
 use hd_types::wire::{TableWriter, Tables};
 
@@ -35,20 +33,28 @@ pub(super) enum Form {
 }
 
 /// What the walk reads of an inlined body: the nodes it calls, in the
-/// order [`super::Env::summarized_callees`] gives them, and in release its
-/// memory equation ([`super::Env::conditional_equation`]).
+/// order [`super::Env::summarized_callees`] gives them, and in release what
+/// it writes.
 pub(super) struct Facts {
     pub(super) callees: Vec<Node>,
-    pub(super) equation: Option<BodyEffects>,
+    pub(super) equation: Option<Equation>,
 }
 
-fn put_writes(w: &mut Writer, v: Writes) {
+/// What an inlined body writes itself, and its calls of others the walk
+/// owns, each with the words of its transfer, which only the stage reads
+/// (`pkg.program.memory`).
+pub(crate) struct Equation {
+    pub(crate) direct: Writes,
+    pub(crate) calls: Vec<(Node, Vec<u32>)>,
+}
+
+pub(crate) fn put_writes(w: &mut Writer, v: Writes) {
     w.u8(u8::from(v.external));
     w.u64(v.parameters);
     w.u64(v.handles);
 }
 
-fn get_writes(r: &mut Reader<'_>) -> Writes {
+pub(crate) fn get_writes(r: &mut Reader<'_>) -> Writes {
     Writes {
         external: r.u8() != 0,
         parameters: r.u64(),
@@ -56,158 +62,32 @@ fn get_writes(r: &mut Reader<'_>) -> Writes {
     }
 }
 
-fn put_origin(w: &mut Writer, o: Origin) {
-    match o {
-        Origin::Private => w.u8(0),
-        Origin::Parameter(k) => {
-            w.u8(1);
-            w.u32(k);
-        }
-        Origin::External => w.u8(2),
+impl Equation {
+    /// The one a job wrote, its callees by the rows of `t`.
+    pub(crate) fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
+        let direct = get_writes(r);
+        let calls = (0..r.count())
+            .map(|_| {
+                let callee = (t.def(r.u32())?, t.list(r.u32())?);
+                Some((callee, (0..r.count()).map(|_| r.u32()).collect()))
+            })
+            .collect::<Option<_>>()?;
+        Some(Self { direct, calls })
     }
-}
 
-fn get_origin(r: &mut Reader<'_>) -> Option<Origin> {
-    Some(match r.u8() {
-        0 => Origin::Private,
-        1 => Origin::Parameter(r.u32()),
-        2 => Origin::External,
-        _ => return None,
-    })
-}
-
-fn put_handle(w: &mut Writer, h: HandleOrigin) {
-    match h {
-        HandleOrigin::Trusted => w.u8(0),
-        HandleOrigin::Parameter(k) => {
-            w.u8(1);
-            w.u32(k);
-        }
-        HandleOrigin::Unknown => w.u8(2),
-    }
-}
-
-fn get_handle(r: &mut Reader<'_>) -> Option<HandleOrigin> {
-    Some(match r.u8() {
-        0 => HandleOrigin::Trusted,
-        1 => HandleOrigin::Parameter(r.u32()),
-        2 => HandleOrigin::Unknown,
-        _ => return None,
-    })
-}
-
-fn put_origins(w: &mut Writer, os: &[Origin]) {
-    w.len_of(os);
-    for &o in os {
-        put_origin(w, o);
-    }
-}
-
-fn get_origins(r: &mut Reader<'_>) -> Option<Vec<Origin>> {
-    (0..r.count()).map(|_| get_origin(r)).collect()
-}
-
-fn put_transfer(w: &mut Writer, t: &Transfer) {
-    match t {
-        Transfer::Arguments(arguments) => {
-            w.u8(0);
-            put_origins(w, arguments);
-        }
-        Transfer::WithHandles {
-            references,
-            handles,
-        } => {
-            w.u8(1);
-            put_origins(w, references);
-            w.len_of(handles);
-            for &h in handles {
-                put_handle(w, h);
+    fn write(&self, t: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
+        put_writes(w, self.direct);
+        w.len_of(&self.calls);
+        for ((def, args), transfer) in &self.calls {
+            w.u32(t.def(*def));
+            w.u32(t.list(*args).ok()?);
+            w.len_of(transfer);
+            for &word in transfer {
+                w.u32(word);
             }
         }
-        Transfer::Any(writes) => {
-            w.u8(2);
-            put_writes(w, *writes);
-        }
+        Some(())
     }
-}
-
-fn get_transfer(r: &mut Reader<'_>) -> Option<Transfer> {
-    Some(match r.u8() {
-        0 => Transfer::Arguments(get_origins(r)?),
-        1 => Transfer::WithHandles {
-            references: get_origins(r)?,
-            handles: (0..r.count())
-                .map(|_| get_handle(r))
-                .collect::<Option<_>>()?,
-        },
-        2 => Transfer::Any(get_writes(r)),
-        _ => return None,
-    })
-}
-
-/// A callee's words ([`Callee::words`]) with its IDs as rows of `t`.
-fn put_callee(t: &mut TableWriter<'_>, w: &mut Writer, c: &Callee) -> Option<()> {
-    match *c {
-        Callee::Item { def, targs } => {
-            w.u8(0);
-            w.u32(t.def(def));
-            w.u32(t.list(targs).ok()?);
-        }
-        Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            choice: (kind, value),
-        } => {
-            w.u8(1);
-            w.u32(t.def(trait_));
-            w.u32(t.def(method));
-            w.u32(t.ty(self_ty).ok()?);
-            w.u32(t.list(targs).ok()?);
-            w.u32(kind as u32);
-            // An impl choice and a trait-value choice name the item, as
-            // the body's wire form writes them.
-            w.u32(if names_item(kind) {
-                t.def(DefId::from_raw(value))
-            } else {
-                value
-            });
-        }
-    }
-    Some(())
-}
-
-fn names_item(kind: ChoiceKind) -> bool {
-    matches!(kind, ChoiceKind::Impl | ChoiceKind::TraitValue)
-}
-
-fn get_callee(t: &Tables, r: &mut Reader<'_>) -> Option<Callee> {
-    Some(match r.u8() {
-        0 => Callee::Item {
-            def: t.def(r.u32())?,
-            targs: t.list(r.u32())?,
-        },
-        1 => {
-            let (trait_, method) = (t.def(r.u32())?, t.def(r.u32())?);
-            let (self_ty, targs) = (t.ty(r.u32())?, t.list(r.u32())?);
-            let kind = ChoiceKind::from_u32(r.u32())?;
-            let value = r.u32();
-            let value = if names_item(kind) {
-                t.def(value)?.raw()
-            } else {
-                value
-            };
-            Callee::TraitMethod {
-                trait_,
-                method,
-                self_ty,
-                targs,
-                choice: (kind, value),
-            }
-        }
-        _ => return None,
-    })
 }
 
 impl Run<'_> {
@@ -223,13 +103,7 @@ impl Run<'_> {
         }
         w.u8(u8::from(facts.equation.is_some()));
         if let Some(e) = &facts.equation {
-            put_writes(&mut w, e.direct);
-            w.len_of(&e.calls);
-            for call in &e.calls {
-                w.u32(call.instruction);
-                put_callee(&mut t, &mut w, &call.callee)?;
-                put_transfer(&mut w, &call.transfer);
-            }
+            e.write(&mut t, &mut w)?;
         }
         let mut out = Writer::default();
         t.write(&mut out);
@@ -246,17 +120,7 @@ impl Run<'_> {
             .map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)))
             .collect::<Option<Vec<(DefId, TyList)>>>()?;
         let equation = if r.u8() != 0 {
-            let direct = get_writes(r);
-            let calls = (0..r.count())
-                .map(|_| {
-                    Some(CallEffect {
-                        instruction: r.u32(),
-                        callee: get_callee(&t, r)?,
-                        transfer: get_transfer(r)?,
-                    })
-                })
-                .collect::<Option<_>>()?;
-            Some(BodyEffects { direct, calls })
+            Some(Equation::read(r, &t)?)
         } else {
             None
         };
@@ -273,58 +137,5 @@ impl Run<'_> {
                 .push(self.names().path(n.0));
         }
         hd_tir::wire::read_body_named(wire, &self.pool, &self.paths, &self.syms).map(|(b, _)| b)
-    }
-}
-
-#[cfg(test)]
-mod shape_wire_tests {
-    use super::*;
-
-    #[test]
-    fn cached_equations_round_trip() {
-        for writes in [
-            Writes::default(),
-            Writes::parameter(0),
-            Writes::parameter(63),
-            Writes::handle(3),
-            Writes::EXTERNAL,
-        ] {
-            let mut encoded = Writer::default();
-            put_writes(&mut encoded, writes);
-            let mut reader = Reader::new(&encoded.bytes);
-            assert_eq!(get_writes(&mut reader), writes);
-            assert!(reader.ok() && reader.at_end());
-        }
-    }
-
-    #[test]
-    fn conditional_loans_keep_their_effect_on_the_wire() -> Result<(), String> {
-        let writes = Writes {
-            handles: 4,
-            ..Writes::parameter(1)
-        };
-        let mut encoded = Writer::default();
-        put_transfer(&mut encoded, &Transfer::Any(writes));
-        let mut reader = Reader::new(&encoded.bytes);
-        let Some(Transfer::Any(decoded)) = get_transfer(&mut reader) else {
-            return Err("a conditional loan must round-trip".to_owned());
-        };
-        assert_eq!(decoded, writes);
-        assert!(reader.ok() && reader.at_end());
-        Ok(())
-    }
-
-    #[test]
-    fn loan_origins_round_trip() -> Result<(), String> {
-        let origins = [Origin::Private, Origin::Parameter(2), Origin::External];
-        let mut encoded = Writer::default();
-        put_transfer(&mut encoded, &Transfer::Arguments(origins.to_vec()));
-        let mut reader = Reader::new(&encoded.bytes);
-        let Some(Transfer::Arguments(arguments)) = get_transfer(&mut reader) else {
-            return Err("a loan's origins must round-trip".to_owned());
-        };
-        assert_eq!(arguments, origins);
-        assert!(reader.ok() && reader.at_end());
-        Ok(())
     }
 }

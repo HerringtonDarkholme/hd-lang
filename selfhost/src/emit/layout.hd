@@ -427,7 +427,7 @@ impl Env:
 
 ## The layouts of one link, over its pool and answers, each type's once.
 pub struct Cx:
-    pub pool: Pool
+    pub pool: *mut Pool
     pub env: Env
     pub wasm64: bool
     mems: Dense[(*Mem)?]
@@ -446,6 +446,10 @@ pub struct Members:
     pub parts: List[Part]
 
 pub fn new_cx(pool: Pool, env: Env, wasm64: bool) -> Cx:
+    cx_over(box(pool), env, wasm64)
+
+## Layouts over a pool that others share.
+pub fn cx_over(pool: *mut Pool, env: Env, wasm64: bool) -> Cx:
     Cx {
         pool,
         env,
@@ -485,7 +489,7 @@ impl Cx:
             .Some(s) => *s
             .None => t
 
-    fn is_trait_value(&self, t: u32) -> bool:
+    pub fn is_trait_value(&self, t: u32) -> bool:
         match self.pool.get(t):
             .TraitValue(_, _, _) => true
             _ => false
@@ -661,6 +665,10 @@ impl Cx:
     ## Whether a `t` value is one address that a trait value keeps as its
     ## data, never a box.
     pub fn direct(&mut self, t: u32) -> bool:
+        # The count first: a type can hold 2^33 values.
+        match self.layout(t):
+            .Some(l) if l.scalars == 1 => pass
+            _ => return false
         if self.vals(t) != [if self.wasm64: VAL_I64 else: VAL_I32]:
             return false
         refs := self.ref_leaves(t)
@@ -710,7 +718,7 @@ impl Cx:
     ## The lanes of `std.simd.Simd` (`Mask`) with type arguments `args`.
     pub fn vector_of(&self, mask: bool, args: u32) -> Result[VectorShape, Failed]:
         lane := if self.pool.list_len(args) == 0: NONE else: self.strip(self.pool.list_at(args, 0))
-        match vector_shape(&self.pool, mask, lane, args):
+        match vector_shape(self.pool, mask, lane, args):
             .Ok(shape) => .Ok(shape)
             .Err(what) => .Err(Failed { what })
 

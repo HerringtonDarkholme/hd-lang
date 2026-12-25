@@ -97,7 +97,7 @@ pub fn decide_program(
             declared_types := env.params(call.item).unwrap_or([])
             let mut types: List[u32] = []
             for t in &declared_types:
-                types.push(subst(&mut cx.pool, env, call.item, call.args, *t))
+                types.push(subst(cx.pool, env, call.item, call.args, *t))
             given[key] = types
     let work: *mut usize = box(0)
     program := Program {

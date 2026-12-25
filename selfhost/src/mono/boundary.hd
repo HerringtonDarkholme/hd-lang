@@ -161,7 +161,7 @@ fn note_value(
             _ => pass
     .Ok(())
 
-fn entry['a, 'b](cx: &'b mut Cx['a], ty: u32) -> &'b mut BoundaryCodecs:
+fn entry(cx: &mut Cx, ty: u32) -> &mut BoundaryCodecs:
     cx.out.boundary.get_or_insert(ty, BoundaryCodecs {})
 
 # Records the instances the codec of `ty` calls in direction `out` when it

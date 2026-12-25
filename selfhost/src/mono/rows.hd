@@ -2,8 +2,11 @@
 ## compiled once, whatever keys its row argument lists, and takes those
 ## keys' providers in a context (`req.poly.one-body`,
 ## `crates/hd_mono/DESIGN.md` §12.4).
+use std.cmp.min
 use std.collections.Set
 use pkg.mono.env.ProgramEnv
+use pkg.mono.subst.{Scope, scope_of}
+use pkg.types.intern.NONE
 use pkg.types.pool.{CANON_MARKERS, EMPTY_ROW, Pool, TyData}
 
 ## The open row: what each row-polymorphic instance holds for its row
@@ -43,25 +46,26 @@ pub fn has_row_params(env: *dyn ProgramEnv, def: u32) -> bool:
 ## An instance's arguments with polymorphic row arguments made open.
 ## Trait-owner arguments stay concrete because they select an
 ## implementation.
-pub fn rowless(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> u32:
+pub fn rowless(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> u32:
     if !has_row_params(env, def):
         return args
-    owner := env.generics_owner(def)
-    fixed := match env.parent(owner):
-        .Some((up, n)) =>
-            if env.impl_head(up).is_none(): n else: 0
-        .None => 0
-    open := open_row(pool)
-    let mut all = pool.list_items(args)
-    rows := env.generic_rows(owner)
-    for j in fixed..rows.len():
-        if rows[j] && j < all.len():
-            all[j] = open
-    pool.list(&all)
+    rowless_in(pool, &scope_of(env, def), &env.generic_rows(env.generics_owner(def)), args)
+
+## [`rowless`] in a scope asked for once, whose generics' owner's parameters
+## are rows where `rows` says.
+pub fn rowless_in(pool: &mut Pool, scope: &Scope, rows: &List[bool], args: u32) -> u32:
+    fixed := if scope.up == NONE || scope.in_impl: 0usize else: scope.count
+    let mut all: List[u32] = []
+    for j in fixed..min(rows.len(), pool.list_len(args)):
+        if rows[j]:
+            if all.is_empty():
+                all = pool.list_items(args)
+            all[j] = open_row(pool)
+    if all.is_empty(): args else: pool.list(&all)
 
 ## Whether any own or inherited row argument lists an open row: a call at
 ## it passes the caller's open context on.
-pub fn row_args_open(pool: &Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> bool:
+pub fn row_args_open(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> bool:
     rows := env.generic_rows(env.generics_owner(def))
     for j in 0..rows.len():
         if rows[j] && j < pool.list_len(args) && arg_is_open(pool, pool.list_at(args, j)):
@@ -70,7 +74,7 @@ pub fn row_args_open(pool: &Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> 
 
 # The arguments of an item's own and inherited row parameters, and `args`
 # with each of them the empty row.
-fn split_rows(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> (List[u32], u32):
+fn split_rows(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> (List[u32], u32):
     empty := pool.intern_ty(&.Row(EMPTY_ROW))
     let mut taken: List[u32] = []
     let mut emptied = pool.list_items(args)
@@ -84,7 +88,7 @@ fn split_rows(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> (Li
 ## The keys of an instance's row that come from its row arguments, in key
 ## order: their providers arrive in one context. A key the row also lists
 ## itself is one of them too.
-pub fn row_param_keys(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
+pub fn row_param_keys(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
     let (rows, _) = split_rows(pool, env, def, args)
     if rows.is_empty():
         return []
@@ -97,7 +101,7 @@ pub fn row_param_keys(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32
 
 ## The keys an instance's row lists itself, with its row arguments left
 ## out, in key order: the providers it takes one per key.
-pub fn declared_row_keys(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
+pub fn declared_row_keys(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
     if !has_row_params(env, def):
         return env.row_keys(pool, def, args)
     let (_, emptied) = split_rows(pool, env, def, args)

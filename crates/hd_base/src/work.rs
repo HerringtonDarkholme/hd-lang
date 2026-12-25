@@ -55,7 +55,6 @@ counters! {
     TypeSteps = "type_steps",
     Control = "control",
     UseFacts = "use_facts",
-    LoanQueries = "loan_queries",
     TraitLookup = "trait_lookup",
     TypeNodes = "type_nodes",
     DeriveWork = "derive_work",

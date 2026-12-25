@@ -2,17 +2,16 @@
 //! ([`crate::opt_stage`]), and that job itself
 //! (`selfhost/src/program/owning.hd` asks, and `job.hd` runs it).
 //!
-//! A type's answer is a function of the program, so an instance keeps it. A
-//! callee's reads summaries, which its own component makes as it goes, so
+//! What a type is, the stage works out of its declarations. A callee's
+//! answer reads summaries, which its own component makes as it goes, so
 //! the stage asks anew in each job, and these answers have no note: what
 //! they read is recorded for the job's body as they are made.
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv as _;
-use hd_opt::prove::Cx as Proof;
 use hd_tir::ir::{Body, Callee, NONE};
-use hd_tir::own::{OwnCx, ParamFields, ParameterMode, Pass, Summary, Tri, Uncopied};
+use hd_tir::own::{OwnCx, ParamFields, Pass, Summary, Tri, Uncopied};
 use hd_types::Ty;
 use hd_types::wire::{Tables, Told};
 
@@ -37,19 +36,11 @@ struct Unlowered {
     ty: Option<Ty>,
 }
 
-fn tri(t: Tri) -> u8 {
+pub(super) fn tri(t: Tri) -> u8 {
     match t {
         Tri::No => 0,
         Tri::Yes => 1,
         Tri::Maybe => 2,
-    }
-}
-
-fn mode(m: ParameterMode) -> u8 {
-    match m {
-        ParameterMode::Uncounted => 0,
-        ParameterMode::Owned => 1,
-        ParameterMode::Lent => 2,
     }
 }
 
@@ -99,6 +90,7 @@ impl Env<'_> {
         let settled = Settling {
             marking: Marking::Template,
             lent: false,
+            silent: false,
         };
         let job = self.own_job(opt_stage::VERIFY, body, settled);
         Ok(match self.staged(body, job, |_, _| Some(()))? {
@@ -114,11 +106,38 @@ impl Env<'_> {
         let settled = Settling {
             marking: Marking::Template,
             lent: false,
+            silent: false,
         };
         let job = self.own_job(opt_stage::PRICE, body, settled);
         Ok(match self.staged(body, job, |r, _| Some(r.u64()))? {
             Made::Done(price) => Some(price),
             Made::Refused(_) => None,
+        })
+    }
+
+    /// What each call of `body` does, in order: whether it may write by its
+    /// declaration, as the ownership passes read it, as the inliner does, and
+    /// may go.
+    #[cfg(feature = "testing")]
+    pub(super) fn call_effects(&self, body: &Body) -> StageResult<Vec<[bool; 4]>> {
+        let settled = Settling {
+            marking: Marking::Template,
+            lent: false,
+            silent: false,
+        };
+        let calls = (body.tags.iter()).filter(|&&tag| tag == hd_tir::Tag::Call);
+        let n = calls.count();
+        let job = self.own_job(opt_stage::CALLS, body, settled);
+        let read = |r: &mut Reader<'_>, _: &mut Told| {
+            Some(
+                (0..n)
+                    .map(|_| std::array::from_fn(|_| r.u8() != 0))
+                    .collect(),
+            )
+        };
+        Ok(match self.staged(body, job, read)? {
+            Made::Done(calls) => calls,
+            Made::Refused(_) => Vec::new(),
         })
     }
 
@@ -175,7 +194,7 @@ impl Env<'_> {
         settling: Settling,
     ) -> impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String> + use<'_> {
         let summarizes = OwnCx::summarizes(self);
-        let checked = Proof::checked_arithmetic(self, body);
+        let checked = self.checked_arithmetic(body);
         let entry = self.entry_root(body.item);
         let rechecks = self.rechecking();
         move |body, w| {
@@ -186,6 +205,7 @@ impl Env<'_> {
             w.u8(u8::from(rechecks));
             w.u8(settling.marking as u8);
             w.u8(u8::from(settling.lent));
+            w.u8(u8::from(settling.silent));
             self.tell_body(body, w)
         }
     }
@@ -232,128 +252,7 @@ impl Env<'_> {
         })
     }
 
-    /// The answers about a type, which an instance keeps.
-    pub(super) fn own_type_answer(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        let ty = t.ty(r.u32())?;
-        match kind {
-            "own_type" => self.own_type(ty, w)?,
-            "own_parts" => {
-                let variant = Some(r.u32()).filter(|&v| v != NONE);
-                let mut tables = self.blank(w);
-                let mut found = [None, None];
-                let ways = [OwnCx::parts, OwnCx::drop_parts];
-                for (found, parts) in found.iter_mut().zip(ways) {
-                    let mut out = Vec::new();
-                    if parts(self, ty, variant, &mut out) {
-                        *found = Some(ty_rows(&mut tables, &out)?);
-                    }
-                }
-                w.tell(tables.finish());
-                for found in &found {
-                    rows(found.as_deref(), w);
-                }
-            }
-            "own_pair" => {
-                let to = t.ty(r.u32())?;
-                w.u32(flags(&[
-                    self.trait_value_widens(ty, to),
-                    OwnCx::lends(self, ty, to),
-                ]));
-            }
-            "own_input" => {
-                let (k, n) = (arg(r.u32()), arg(r.u32()));
-                w.u32(flags(&[
-                    self.pass_value(ty, k, n) == Pass::Lent,
-                    self.function_lends_counts(ty, k, n),
-                ]));
-            }
-            "laid_field" => {
-                let k = r.u32();
-                if let Some(field) = opt(Proof::field(self, ty, k), w) {
-                    self.write_ty(field, w)?;
-                }
-                if let Some(most) = opt(self.field_max(ty, k), w) {
-                    w.u64(most);
-                }
-            }
-            _ => return None,
-        }
-        Some(())
-    }
-
-    fn own_type(&self, ty: Ty, w: &mut Message<'_>) -> Option<()> {
-        let referent = Proof::ref_target(self, ty);
-        w.u32(flags(&[
-            self.function_suspends(ty),
-            self.function_has_requirement_row(ty),
-            self.may_frame_referent(ty),
-            self.single_counted_address(ty),
-            self.thin_counted_reference(ty),
-            self.plain_reference(ty),
-            self.input_transfers(ty),
-            OwnCx::mutable_ref(self, ty),
-            self.in_place_struct(ty),
-            self.trait_value(ty),
-            self.holds_ref(ty),
-            self.holds_suspension(ty),
-            self.holds_local_ref(ty),
-            self.function_value(ty),
-            self.closure_object(ty),
-            self.counted_refs_only(ty),
-            self.release_effect(ty),
-            Proof::tuple(self, ty),
-            referent.is_some_and(|(_, fat)| fat),
-        ]));
-        for t in [
-            self.holds_drop(ty),
-            OwnCx::copies(self, ty),
-            OwnCx::by_address(self, ty),
-            self.own_drop(ty),
-        ] {
-            w.u8(tri(t));
-        }
-        for function in [false, true] {
-            w.u8(mode(OwnCx::parameter_mode(self, ty, function)));
-        }
-        let mut tables = self.blank(w);
-        let mut targets = [NONE; 2];
-        for (row, target) in targets
-            .iter_mut()
-            .zip([self.reference_target(ty), referent.map(|(t, _)| t)])
-        {
-            if let Some(target) = target {
-                *row = tables.ty(target).ok()?;
-            }
-        }
-        let mut fields = Vec::new();
-        let fields = if self.struct_fields(ty, &mut fields) {
-            Some(ty_rows(&mut tables, &fields)?)
-        } else {
-            None
-        };
-        w.tell(tables.finish());
-        for row in targets {
-            w.u32(row);
-        }
-        rows(fields.as_deref(), w);
-        let mut empty = Vec::new();
-        let known = self.empty_variants(ty, &mut empty);
-        if let Some(empty) = opt(known.then_some(empty), w) {
-            w.len_of(&empty);
-            for on in empty {
-                w.u8(u8::from(on));
-            }
-        }
-        Some(())
-    }
-
-    /// The answers about an item and a callee, which hold for one job.
+    /// The answers about a callee, which hold for one job.
     pub(super) fn own_call_answer(
         &self,
         kind: &str,
@@ -362,32 +261,6 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "own_item" => {
-                let item = t.def(r.u32())?;
-                w.u32(flags(&[
-                    self.suspending(item),
-                    OwnCx::has_requirement_row(self, item),
-                ]));
-                if let Some(n) = opt(self.parameter_count(item), w) {
-                    w.u32(u32::try_from(n).ok()?);
-                }
-            }
-            "own_param" => {
-                let item = t.def(r.u32())?;
-                let (k, n) = (arg(r.u32()), arg(r.u32()));
-                w.u32(flags(&[
-                    self.received(item, k, n) == Pass::Lent,
-                    self.local_ref_param(item, k, n),
-                ]));
-            }
-            "own_cold" => {
-                let (item, ty) = (t.def(r.u32())?, t.ty(r.u32())?);
-                w.u8(u8::from(self.cold_parameter_transfers(item, ty)));
-            }
-            "own_binding" => {
-                let (init, global) = (t.def(r.u32())?, t.def(r.u32())?);
-                w.u8(u8::from(self.declares_binding(init, global)));
-            }
             "own_call" => {
                 let callee = &read_callee(r, t)?;
                 let settled = self.settled(callee);
@@ -406,10 +279,9 @@ impl Env<'_> {
                     }
                 }
                 w.u32(OwnCx::raw_addresses(self, callee));
-                let writes = OwnCx::call_writes(self, callee);
-                w.u8(u8::from(writes.external));
-                w.u64(writes.parameters);
-                w.u64(writes.handles);
+                if let Some(writes) = opt(self.recorded_writes(callee), w) {
+                    super::own::walk::put_writes(w, writes);
+                }
                 // A first reading of an argument settles it for every later
                 // caller ([`Env::summary_lends`]), so only a settled callee
                 // gives the answers no pass has asked for yet.
@@ -472,7 +344,3 @@ impl Env<'_> {
 
 /// The question of [`Env::argument`] whose second number is an argument too.
 const STORES: u32 = 4;
-
-fn ty_rows(tables: &mut hd_types::wire::TableWriter<'_>, of: &[Ty]) -> Option<Vec<u32>> {
-    of.iter().map(|&ty| tables.ty(ty).ok()).collect()
-}

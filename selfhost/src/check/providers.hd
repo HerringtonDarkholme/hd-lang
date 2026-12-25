@@ -36,7 +36,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.{Topology, topology}
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_ROW, VOID}
+use pkg.types.pool.{EMPTY_ROW, EMPTY_ROW, VOID}
 
 # The keys that a scope supplies, and the scope around it in its root.
 struct Scope:
@@ -133,30 +133,30 @@ pub fn give_providers(
     b: &mut Body,
 ) -> Result[void, string]:
     rows := Rows { m, found }
-    # The keys of each root, and of each `$.with`.
-    let mut roots: List[List[u32]] = [for _ in &b.sub_root => []]
+    # The row of each root, and the keys of each `$.with`.
+    let mut roots: List[u32] = [for _ in &b.sub_root => EMPTY_ROW]
     own := rows.declared(def)
-    roots[0] = m.u.names.pool.row_data(own).keys
+    roots[0] = own
     let mut withs: Map[u32, List[u32]] = {}
-    let lists = projects(m, &roots[0])
+    let lists = projects(m, &m.u.names.pool.row_data(own).keys)
     for i in 0..b.len():
-        let mut keys: List[u32] = []
         if b.tags[i] == CLOSURE && !b.is_instantiation(i):
             match m.u.names.pool.get(b.ty[i]):
-                .Fn(_, _, row, _, _, _) => keys = m.u.names.pool.row_data(row).keys
-                _ => continue
-            lists = lists || projects(m, &keys)
-            roots[usize(b.a[i])] = keys
+                .Fn(_, _, row, _, _, _) =>
+                    lists = lists || projects(m, &m.u.names.pool.row_data(row).keys)
+                    roots[usize(b.a[i])] = row
+                _ => pass
         else if b.tags[i] == WITH:
             pairs := b.record(b.a[i])
-            keys = [for k in 0..pairs.len() / 2 => pairs[2 * k]]
+            keys := [for k in 0..pairs.len() / 2 => pairs[2 * k]]
             lists = lists || projects(m, &keys)
             withs[word(i)] = keys
     if !lists:
         return .Ok(())
     let mut scopes: List[Scope] = []
-    for keys in &roots:
-        scopes.push(Scope { keys: m.keys.index_of(&mut *m.u, keys), outer: .None })
+    for row in &roots:
+        # Most functions of a module take one of a few rows.
+        scopes.push(Scope { keys: m.keys.index(&mut *m.u, *row), outer: .None })
     topo := topology(b)
     # The scope of each instruction: that of what holds it, which comes after
     # it.

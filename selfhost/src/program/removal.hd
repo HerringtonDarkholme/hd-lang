@@ -1,0 +1,331 @@
+## When a call whose result nothing reads may go: its body only allocates and
+## builds values, and neither panics, diverges nor ends one. LLVM keeps this
+## apart from a readonly call too (`wouldInstructionBeTriviallyDead`).
+##
+## An allocator refuses a size too large, but gives nothing back for a size of
+## zero before it checks. As a zero factor makes a product zero whatever the
+## other one is, one argument that is zero is a sufficient condition. One such
+## argument is kept, never a set of paths.
+##
+## Cost: each answer is a fixed number of passes over a body's rows.
+use std.testing.{assert, assert_equal}
+
+use pkg.mono.scalar.integer_bound
+use pkg.tir.body.{Body, CONST_BIT, Callee, KIND_FN, L_PARAM, READ_COPY, is_const}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.facts.{local_read, params, stored_local}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    IF,
+    ITEM_REF,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    PRIM,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_CONV,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MUL,
+    P_NE,
+    P_NOT,
+    READ,
+    RETURN,
+    SCOPE,
+    STORE,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, NEVER, U32, USIZE, VOID}
+
+@derive(Eq, Debug)
+pub enum Removal:
+    Never
+    Always
+    ## When argument `k` is zero.
+    Zero(k: usize)
+
+impl Removal:
+    # Under both conditions.
+    fn both(&self, other: &Removal) -> Removal:
+        match (self, other):
+            (.Always, _) => other.clone()
+            (_, .Always) => self.clone()
+            (.Zero(j), .Zero(k)) if j == k => .Zero(j)
+            _ => .Never
+
+    ## This condition of the callee of call `i`, as one of the caller's: only
+    ## a constant or a parameter that nothing changes, by its local in `of`,
+    ## says what an argument is.
+    pub fn at(&self, b: &Body, i: usize, of: &List[Removal]) -> Removal:
+        let .Zero(k) = self else:
+            return self.clone()
+        let .Some(v) = b.call_args(i).get(k) else:
+            return .Never
+        if is_const(v):
+            return if zero_constant(b, v): .Always else: .Never
+        match local_read(b, usize(v)):
+            .Some(l) => of.get(usize(l)).unwrap_or(.Never)
+            .None => .Never
+
+fn zero_constant(b: &Body, v: u32) -> bool:
+    match b.consts.get(usize(v & ~CONST_BIT)):
+        .Some((_, bits)) => bits == 0
+        .None => false
+
+# Per local, that it is zero: what each parameter's argument says.
+fn zeros(b: &Body) -> List[Removal]:
+    let mut out = List::filled(b.local_ty.len(), Removal.Never)
+    ps := params(b)
+    for k in 0..ps.len():
+        out[usize(ps[k])] = .Zero(k)
+    out
+
+## What the calls in a body mean where it is read.
+pub trait Calls:
+    ## When a call of `c` may go.
+    fn removal(&self, c: &Callee) -> Removal
+    ## Whether ending a value of `ty` may run code.
+    fn drops(&self, ty: u32) -> bool
+
+fn ends_nothing(b: &Body, ask: &dyn Calls) -> bool:
+    b.local_ty.all(fn(t): !ask.drops(*t))
+
+## When an unread call of `b` may go. The caller knows that `b` writes nothing
+## and does not call itself.
+pub fn removal_of(b: &Body, ask: &dyn Calls) -> Removal:
+    # The end of a local is in no checked body's rows.
+    if b.kind != KIND_FN || !ends_nothing(b, ask) || !only_returns_owners(b, ask):
+        return .Never
+    of := zeros(b)
+    let needs: Removal = .Always
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == CALL:
+            let .Some(c) = b.callee(i) else:
+                return .Never
+            needs = needs.both(&ask.removal(&c).at(b, i, &of))
+            if needs == .Never:
+                return .Never
+            continue
+        plain := if tag == READ:
+            local_read(b, i).is_some()
+        else if tag == STORE:
+            match stored_local(b, i):
+                .Some((l, true)) => of[usize(l)] == .Never
+                _ => false
+        else if tag == PRIM:
+            op := b.a[i]
+            compares := (
+                op == P_EQ
+                || op == P_NE
+                || op == P_LT
+                || op == P_LE
+                || op == P_GT
+                || op == P_GE
+            )
+            compares || op == P_BIT_AND || op == P_BIT_OR || op == P_BIT_XOR || op == P_NOT
+        else:
+            (
+                builds(tag)
+                || tag == BLOCK
+                || tag == SCOPE
+                || tag == BREAK
+                || tag == RETURN
+                || tag == ITEM_REF
+            )
+        if !plain:
+            return .Never
+    needs
+
+fn builds(tag: u8) -> bool:
+    tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE
+
+# Whether each value made whose end may run code leaves in the result, whose
+# owner may never end it; none ends here.
+fn only_returns_owners(b: &Body, ask: &dyn Calls) -> bool:
+    let .Some(root) = b.sub_root.first() else:
+        return false
+    let mut leaves: List[bool] = List::filled(b.len(), false)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    leaves[usize(root)] = true
+    for back in 0..b.len():
+        i := b.len() - 1 - back
+        tag := b.tags[i]
+        if tag == RETURN || leaves[i] && (tag == BLOCK || tag == SCOPE):
+            v := if tag == RETURN:
+                b.a[i]
+            else if tag == BLOCK:
+                b.b[i]
+            else:
+                b.wrapper_value(i).unwrap_or(NONE)
+            if v != NONE && !is_const(v):
+                leaves[usize(v)] = true
+        else if leaves[i]:
+            if builds(tag):
+                operands(b, i, &mut scratch, &mut ops)
+                for op in &ops:
+                    leaves[usize(op.value)] = true
+        else if (tag == CALL || builds(tag)) && ask.drops(b.ty[i]):
+            return false
+    true
+
+## When allocator `b` gives nothing back before it checks the size: a return
+## in the first branch, after rows that only compute. Its declaration says
+## that its result is fresh, not that it accepts every size.
+pub fn early_return(b: &Body, wasm64: bool, ask: &dyn Calls) -> Removal:
+    if !ends_nothing(b, ask):
+        return .Never
+    let .Some(root) = b.sub_root.first() else:
+        return .Never
+    let mut local = zeros(b)
+    # Per value: when it is zero, and when it is true.
+    let mut zero = List::filled(b.len(), Removal.Never)
+    let mut yes = List::filled(b.len(), Removal.Never)
+    let needs: Removal = .Always
+    for row in b.record(b.a[usize(root)]):
+        i := usize(row)
+        tag := b.tags[i]
+        if tag == BLOCK:
+            continue
+        if tag == READ:
+            let .Some(l) = local_read(b, i) else:
+                return .Never
+            zero[i] = local[usize(l)].clone()
+        else if tag == STORE:
+            let .Some((l, true)) = stored_local(b, i) else:
+                return .Never
+            local[usize(l)] = when(b, &zero, b.b[i])
+        else if tag == PRIM:
+            args := b.record(b.b[i])
+            if b.a[i] == P_CONV && args.len() == 1:
+                if !keeps_zero(b.value_ty(args[0]), b.ty[i], wasm64):
+                    return .Never
+                zero[i] = when(b, &zero, args[0])
+            else if args.len() != 2:
+                return .Never
+            else if b.a[i] == P_EQ:
+                yes[i] = when(b, &zero, args[0]).both(&when(b, &zero, args[1]))
+            else if b.a[i] == P_MUL && integer_bound(b.ty[i], false, wasm64).is_some():
+                left := when(b, &zero, args[0])
+                right := when(b, &zero, args[1])
+                zero[i] = if left == .Never || right == .Always: right else: left
+                # Only then is the product sure not to overflow.
+                needs = needs.both(&zero[i])
+                if needs == .Never:
+                    return .Never
+            else:
+                return .Never
+        else if tag == IF:
+            arm := b.record_first(b.b[i]).unwrap_or(NONE)
+            if arm == NONE || b.tags[usize(arm)] != BLOCK || is_const(b.a[i]):
+                return .Never
+            for inner in b.record(b.a[usize(arm)]):
+                j := usize(inner)
+                if b.tags[j] == RETURN:
+                    return needs.both(&yes[usize(b.a[i])])
+                if local_read(b, j).is_none():
+                    return .Never
+            return .Never
+        else:
+            return .Never
+    .Never
+
+fn when(b: &Body, values: &List[Removal], v: u32) -> Removal:
+    if is_const(v):
+        return if zero_constant(b, v): .Always else: .Never
+    values.get(usize(v)).unwrap_or(.Never)
+
+# Whether converting a value of `from` to `to` keeps every one: both unsigned
+# integers, the second as wide.
+fn keeps_zero(from: u32?, to: u32, wasm64: bool) -> bool:
+    let .Some(ty) = from else:
+        return false
+    least := (integer_bound(ty, true, wasm64), integer_bound(to, true, wasm64))
+    if least != (.Some(0), .Some(0)):
+        return false
+    match (integer_bound(ty, false, wasm64), integer_bound(to, false, wasm64)):
+        (.Some(a), .Some(b)) => a <= b
+        _ => false
+
+# Item 1 may go when its first argument is zero, 2 always, and others never.
+# Only type 40 needs an end.
+struct Known:
+    unused: bool = false
+
+impl Calls for Known:
+    fn removal(&self, c: &Callee) -> Removal:
+        match c:
+            .Item(1, _) => .Zero(0)
+            .Item(2, _) => .Always
+            _ => .Never
+
+    fn drops(&self, ty: u32) -> bool:
+        ty == 40
+
+let SIZE: u32 = u32(USIZE)
+
+# An allocator `(count, size)`: it multiplies them, and returns when the
+# product is zero, unless `checked` first, which panics.
+fn allocator(first: u32) -> Body:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    count := t.local(SIZE, NONE, L_PARAM, NONE)
+    size := t.local(SIZE, NONE, L_PARAM, NONE)
+    if first != 0:
+        _ := t.call(&.Item(first, EMPTY_LIST), &[], &.None, u32(VOID), NONE)
+    a := t.get(count, READ_COPY, SIZE, NONE)
+    b := t.get(size, READ_COPY, SIZE, NONE)
+    bytes := t.prim(P_MUL, &[a, b], SIZE, NONE)
+    zero := t.const_value(SIZE, 0)
+    none := t.prim(P_EQ, &[bytes, zero], u32(BOOL), NONE)
+    arm := t.open_block()
+    _ := t.emit(RETURN, zero, 0, u32(NEVER), NONE)
+    then := t.close_block(arm, NONE, u32(NEVER), NONE)
+    rest := t.open_block()
+    other := t.close_block(rest, NONE, u32(VOID), NONE)
+    arms := t.record(&[then, other])
+    _ := t.emit(IF, none, arms, u32(VOID), NONE)
+    finished(t, block, zero, SIZE)
+
+fn finished(mut t: TirBuilder, block: usize, tail: u32, ty: u32) -> Body:
+    root := t.close_block(block, tail, ty, NONE)
+    match t.finish(root, &[], &[]):
+        .Ok(b) => b
+        .Err(_) => panic("a malformed body")
+
+# A body `(n)` that calls `def` with `n`, or with zero, then gives a value of
+# type `made` that an item 2 makes and, unless it `leaves`, drops.
+fn maker(def: u32, constant: bool, made: u32, leaves: bool) -> Body:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    n := t.local(SIZE, NONE, L_PARAM, NONE)
+    size := if constant: t.const_value(SIZE, 0) else: t.get(n, READ_COPY, SIZE, NONE)
+    _ := t.call(&.Item(def, EMPTY_LIST), &[size], &.None, SIZE, NONE)
+    v := t.call(&.Item(2, EMPTY_LIST), &[], &.None, made, NONE)
+    if leaves: finished(t, block, v, made) else: finished(t, block, NONE, u32(VOID))
+
+tests:
+    it("finds the zero size an allocator returns for before it can panic"):
+        assert_equal(early_return(&allocator(0), false, &Known {}), .Zero(0))
+        assert_equal(early_return(&allocator(9), false, &Known {}), .Never)
+
+    it("asks a caller for the argument its callee needs"):
+        known := Known {}
+        assert_equal(removal_of(&maker(1, false, SIZE, true), &known), .Zero(0))
+        assert_equal(removal_of(&maker(1, true, SIZE, true), &known), .Always)
+        assert_equal(removal_of(&maker(2, false, SIZE, true), &known), .Always)
+        assert_equal(removal_of(&maker(9, true, SIZE, true), &known), .Never)
+
+    it("keeps a call that ends a value"):
+        assert_equal(removal_of(&maker(2, false, 40, true), &Known {}), .Always)
+        assert_equal(removal_of(&maker(2, false, 40, false), &Known {}), .Never)
+        assert_equal(removal_of(&maker(2, false, u32(U32), false), &Known {}), .Always)

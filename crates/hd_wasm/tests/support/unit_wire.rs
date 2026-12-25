@@ -1,14 +1,12 @@
 //! Explicit record values for the emitted-unit codec. Each variant must
 //! preserve its discriminant, every field, and the exact encoded bytes.
 use super::{
-    BTreeMap, BTreeSet, BlockType, CallRes, CountAction, CountOrigin, Counted, Disc, Discr, Edit,
-    Elem, Emitted, Enc, Flat, FrameSpill, Global, GlobalId, Hash128, Helper, HostArg, HostCounts,
-    HostRes, Ieee32, Ieee64, Import, In, Ins, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LNamed,
-    LObject, LSeq, LTable, LTy, LWalk, LabelListId, Leaf, Mem, MemArg, Niche, Out, Part, Portion,
-    Reader, Reason, RefLayout, RefRead, Shim, ShimSyms, SigId, SlotCtx, Static, Stored, Sym, SymId,
-    Symbols, TestGraph, Ty, TypeIdParts, Unit, ValType, Wire, decode, encode,
+    BTreeMap, BTreeSet, CallRes, CountAction, Counted, Disc, Discr, Elem, Emitted, Enc, Flat,
+    Global, Hash128, Helper, HostArg, HostCounts, HostRes, Import, In, LBuild, LCodec, LEnum,
+    LFill, LHandle, LHeld, LNamed, LObject, LSeq, LTable, LTy, LWalk, Leaf, Mem, Niche, Out, Part,
+    Portion, Reader, Reason, RefLayout, RefRead, Shim, ShimSyms, SlotCtx, Sym, TestGraph, Ty,
+    TypeIdParts, Wire,
 };
-use crate::op::Op;
 use std::fmt::Debug;
 
 trait Sample {
@@ -91,21 +89,6 @@ tuple_samples!(A 0,B 1);
 tuple_samples!(A 0,B 1,C 2);
 tuple_samples!(A 0,B 1,C 2,D 3);
 tuple_samples!(A 0,B 1,C 2,D 3,E 4);
-impl Sample for ValType {
-    fn sample(_: u32) -> Self {
-        Self::F64
-    }
-}
-impl Sample for Ieee32 {
-    fn sample(_: u32) -> Self {
-        Self::new(0xffc0_1234)
-    }
-}
-impl Sample for Ieee64 {
-    fn sample(_: u32) -> Self {
-        Self::new(0xfff8_1234_5678_9abc)
-    }
-}
 impl Sample for LHandle {
     fn sample(seed: u32) -> Self {
         Self {
@@ -159,15 +142,6 @@ fn check<T: Wire + Debug>(value: &T) {
         );
     }
 }
-impl Sample for MemArg {
-    fn sample(seed: u32) -> Self {
-        Self {
-            offset: s(seed),
-            align: s(seed + 1),
-            memory_index: s(seed + 2),
-        }
-    }
-}
 impl Sample for Import {
     fn sample(seed: u32) -> Self {
         Self {
@@ -181,24 +155,6 @@ impl Sample for Import {
 impl Sample for crate::module::DescriptorKey {
     fn sample(seed: u32) -> Self {
         Self { kind: s(seed) }
-    }
-}
-impl Sample for crate::module::Site {
-    fn sample(seed: u32) -> Self {
-        Self {
-            at: s(seed),
-            tail: s(seed + 1),
-        }
-    }
-}
-impl Sample for crate::module::Count {
-    fn sample(seed: u32) -> Self {
-        Self {
-            to: s(seed),
-            width: s(seed + 1),
-            retain: s(seed + 2),
-            of: crate::module::Of::Fresh,
-        }
     }
 }
 impl Sample for crate::module::DataAddr {
@@ -328,18 +284,6 @@ impl Sample for crate::rt::row::RowEntry {
         }
     }
 }
-impl Sample for FrameSpill {
-    fn sample(seed: u32) -> Self {
-        Self {
-            start: s(seed),
-            size: s(seed + 1),
-            row: s(seed + 2),
-            reason: s(seed + 3),
-            origin: s(seed + 4),
-            names_counts: s(seed + 5),
-        }
-    }
-}
 impl Sample for Leaf {
     fn sample(seed: u32) -> Self {
         Self {
@@ -347,27 +291,6 @@ impl Sample for Leaf {
             val: s(seed + 1),
             bytes: s(seed + 2),
             signed: s(seed + 3),
-        }
-    }
-}
-impl Sample for CountOrigin {
-    fn sample(seed: u32) -> Self {
-        Self {
-            origin: s(seed),
-            site: s(seed + 1),
-            action: s(seed + 2),
-            subject: s(seed + 3),
-            reason: s(seed + 4),
-            inlined: s(seed + 5),
-        }
-    }
-}
-impl Sample for Stored {
-    fn sample(seed: u32) -> Self {
-        Self {
-            vals: s(seed),
-            counted: s(seed + 1),
-            slot: s(seed + 2),
         }
     }
 }
@@ -505,19 +428,9 @@ impl Sample for LObject {
         }
     }
 }
-impl Sample for BlockType {
-    fn sample(_seed: u32) -> Self {
-        BlockType::Empty
-    }
-}
 impl Sample for hd_layout::Val {
     fn sample(_seed: u32) -> Self {
         hd_layout::Val::I32
-    }
-}
-impl Sample for Op {
-    fn sample(_seed: u32) -> Self {
-        Op::AtomicFence
     }
 }
 impl Sample for Helper {
@@ -546,11 +459,6 @@ impl Sample for Global {
 impl Sample for crate::module::Address {
     fn sample(_seed: u32) -> Self {
         crate::module::Address::Static(s(11))
-    }
-}
-impl Sample for Ins {
-    fn sample(_seed: u32) -> Self {
-        Ins::Op(s(11))
     }
 }
 impl Sample for Counted {
@@ -608,237 +516,21 @@ impl Sample for Disc {
         Disc::One(s(11))
     }
 }
-impl Sample for Static {
-    fn sample(_seed: u32) -> Self {
-        Static::Bytes(s(11), s(12))
-    }
-}
-impl Sample for LabelListId {
-    fn sample(seed: u32) -> Self {
-        Self(s(seed))
-    }
-}
-impl Sample for SymId {
-    fn sample(seed: u32) -> Self {
-        Self(s(seed))
-    }
-}
-impl Sample for GlobalId {
-    fn sample(seed: u32) -> Self {
-        Self(s(seed))
-    }
-}
-impl Sample for SigId {
-    fn sample(seed: u32) -> Self {
-        Self(s(seed))
-    }
-}
 pub fn round_trip_records() {
-    exact_float_bits();
     malformed_records();
     emitted_units();
+    numbered_symbols();
     check(&false);
     check(&true);
     check(&None::<u32>);
-    for val in [ValType::I32, ValType::I64, ValType::F32, ValType::F64] {
-        check(&val);
-    }
     check(&i32::MIN);
     check(&i64::MIN);
     check(&u64::MAX);
-    check(&ValType::V128);
-    check(&ValType::Ref(wasm_encoder::RefType::FUNCREF));
-    check(&Edit::Stored(s(11), s(12)));
-    check(&Edit::StorageName(s(11), s(12), true));
-    check(&Edit::Frame(s(11), s(12)));
-    check(&Edit::FrameSpill(s(11), s(12)));
 
-    check(&BlockType::Empty);
-    check(&BlockType::Result(s(11)));
-    check(&BlockType::FunctionType(s(11)));
     check(&hd_layout::Val::I32);
     check(&hd_layout::Val::I64);
     check(&hd_layout::Val::F32);
     check(&hd_layout::Val::F64);
-    check(&Op::AtomicFence);
-    check(&Op::Block(s(11)));
-    check(&Op::Br(s(11)));
-    check(&Op::BrIf(s(11)));
-    check(&Op::BrTable(s(11), s(12)));
-    check(&Op::Drop);
-    check(&Op::Else);
-    check(&Op::End);
-    check(&Op::F32Abs);
-    check(&Op::F32Add);
-    check(&Op::F32Ceil);
-    check(&Op::F32Copysign);
-    check(&Op::F32Const(s(11)));
-    check(&Op::F32ConvertI32S);
-    check(&Op::F32ConvertI32U);
-    check(&Op::F32ConvertI64S);
-    check(&Op::F32ConvertI64U);
-    check(&Op::F32DemoteF64);
-    check(&Op::F32Div);
-    check(&Op::F32Eq);
-    check(&Op::F32Floor);
-    check(&Op::F32Ge);
-    check(&Op::F32Gt);
-    check(&Op::F32Le);
-    check(&Op::F32Load(s(11)));
-    check(&Op::F32Lt);
-    check(&Op::F32Mul);
-    check(&Op::F32Ne);
-    check(&Op::F32Nearest);
-    check(&Op::F32Neg);
-    check(&Op::F32ReinterpretI32);
-    check(&Op::F32Sqrt);
-    check(&Op::F32Store(s(11)));
-    check(&Op::F32Sub);
-    check(&Op::F32Trunc);
-    check(&Op::F64Abs);
-    check(&Op::F64Add);
-    check(&Op::F64Ceil);
-    check(&Op::F64Copysign);
-    check(&Op::F64Const(s(11)));
-    check(&Op::F64ConvertI32S);
-    check(&Op::F64ConvertI32U);
-    check(&Op::F64ConvertI64S);
-    check(&Op::F64ConvertI64U);
-    check(&Op::F64Div);
-    check(&Op::F64Eq);
-    check(&Op::F64Floor);
-    check(&Op::F64Ge);
-    check(&Op::F64Gt);
-    check(&Op::F64Le);
-    check(&Op::F64Load(s(11)));
-    check(&Op::F64Lt);
-    check(&Op::F64Mul);
-    check(&Op::F64Ne);
-    check(&Op::F64Nearest);
-    check(&Op::F64Neg);
-    check(&Op::F64PromoteF32);
-    check(&Op::F64ReinterpretI64);
-    check(&Op::F64Sqrt);
-    check(&Op::F64Store(s(11)));
-    check(&Op::F64Sub);
-    check(&Op::F64Trunc);
-    check(&Op::I32Add);
-    check(&Op::I32And);
-    check(&Op::I32Clz);
-    check(&Op::I32Const(s(11)));
-    check(&Op::I32Ctz);
-    check(&Op::I32DivS);
-    check(&Op::I32DivU);
-    check(&Op::I32Eq);
-    check(&Op::I32Eqz);
-    check(&Op::I32Extend16S);
-    check(&Op::I32Extend8S);
-    check(&Op::I32GeS);
-    check(&Op::I32GeU);
-    check(&Op::I32GtS);
-    check(&Op::I32GtU);
-    check(&Op::I32LeS);
-    check(&Op::I32LeU);
-    check(&Op::I32AtomicLoad(s(11)));
-    check(&Op::I32AtomicRmwAdd(s(11)));
-    check(&Op::I32AtomicRmwCmpxchg(s(11)));
-    check(&Op::I32AtomicRmwSub(s(11)));
-    check(&Op::I32AtomicStore(s(11)));
-    check(&Op::I32AtomicRmwAnd(s(11)));
-    check(&Op::I32AtomicRmwOr(s(11)));
-    check(&Op::I32AtomicRmwXchg(s(11)));
-    check(&Op::I32AtomicRmwXor(s(11)));
-    check(&Op::I64AtomicLoad(s(11)));
-    check(&Op::I64AtomicRmwAdd(s(11)));
-    check(&Op::I64AtomicRmwAnd(s(11)));
-    check(&Op::I64AtomicRmwCmpxchg(s(11)));
-    check(&Op::I64AtomicRmwOr(s(11)));
-    check(&Op::I64AtomicRmwSub(s(11)));
-    check(&Op::I64AtomicRmwXchg(s(11)));
-    check(&Op::I64AtomicRmwXor(s(11)));
-    check(&Op::I64AtomicStore(s(11)));
-    check(&Op::I32Load(s(11)));
-    check(&Op::I32Load16S(s(11)));
-    check(&Op::I32Load16U(s(11)));
-    check(&Op::I32Load8S(s(11)));
-    check(&Op::I32Load8U(s(11)));
-    check(&Op::I32LtS);
-    check(&Op::I32LtU);
-    check(&Op::I32Mul);
-    check(&Op::I32Ne);
-    check(&Op::I32Or);
-    check(&Op::I32Popcnt);
-    check(&Op::I32ReinterpretF32);
-    check(&Op::I32RemS);
-    check(&Op::I32RemU);
-    check(&Op::I32Shl);
-    check(&Op::I32ShrS);
-    check(&Op::I32ShrU);
-    check(&Op::I32Store(s(11)));
-    check(&Op::I32Store16(s(11)));
-    check(&Op::I32Store8(s(11)));
-    check(&Op::I32Sub);
-    check(&Op::I32TruncSatF32S);
-    check(&Op::I32TruncSatF32U);
-    check(&Op::I32TruncSatF64S);
-    check(&Op::I32TruncSatF64U);
-    check(&Op::I32WrapI64);
-    check(&Op::I32Xor);
-    check(&Op::I64Add);
-    check(&Op::I64And);
-    check(&Op::I64Clz);
-    check(&Op::I64Const(s(11)));
-    check(&Op::I64Ctz);
-    check(&Op::I64DivS);
-    check(&Op::I64DivU);
-    check(&Op::I64Eq);
-    check(&Op::I64Eqz);
-    check(&Op::I64ExtendI32S);
-    check(&Op::I64ExtendI32U);
-    check(&Op::I64GeS);
-    check(&Op::I64GeU);
-    check(&Op::I64GtS);
-    check(&Op::I64GtU);
-    check(&Op::I64LeS);
-    check(&Op::I64LeU);
-    check(&Op::I64Load(s(11)));
-    check(&Op::I64LtS);
-    check(&Op::I64LtU);
-    check(&Op::I64Mul);
-    check(&Op::I64MulWideU);
-    check(&Op::I64Ne);
-    check(&Op::I64Or);
-    check(&Op::I64Popcnt);
-    check(&Op::I64ReinterpretF64);
-    check(&Op::I64RemS);
-    check(&Op::I64RemU);
-    check(&Op::I64Shl);
-    check(&Op::I64ShrS);
-    check(&Op::I64ShrU);
-    check(&Op::I64Store(s(11)));
-    check(&Op::I64Sub);
-    check(&Op::I64TruncSatF32S);
-    check(&Op::I64TruncSatF32U);
-    check(&Op::I64TruncSatF64S);
-    check(&Op::I64TruncSatF64U);
-    check(&Op::I64Xor);
-    check(&Op::If(s(11)));
-    check(&Op::LocalGet(s(11)));
-    check(&Op::LocalSet(s(11)));
-    check(&Op::LocalTee(s(11)));
-    check(&Op::Loop(s(11)));
-    check(&Op::MemoryCopy {
-        src_mem: s(11),
-        dst_mem: s(12),
-    });
-    check(&Op::MemoryFill(s(11)));
-    check(&Op::MemoryGrow(s(11)));
-    check(&Op::MemoryAtomicNotify(s(11)));
-    check(&Op::MemoryAtomicWait32(s(11)));
-    check(&Op::MemorySize(s(11)));
-    check(&Op::Return);
-    check(&Op::Select);
-    check(&Op::Unreachable);
     check(&Helper::MemoryCopy {
         source: s(11),
         dest: s(12),
@@ -1109,27 +801,6 @@ pub fn round_trip_records() {
     check(&Global::Storage(s(11), s(12), s(13)));
     check(&crate::module::Address::Static(s(11)));
     check(&crate::module::Address::Binding(s(11)));
-    check(&Ins::Op(s(11)));
-    check(&Ins::Static(s(11)));
-    check(&Ins::Static64(s(11)));
-    check(&Ins::Call(s(11), s(12)));
-    check(&Ins::Count(s(11), s(12)));
-    for of in [
-        crate::module::Of::Address,
-        crate::module::Of::Known,
-        crate::module::Of::Fresh,
-        crate::module::Of::Value,
-    ] {
-        check(&of);
-    }
-    check(&Ins::GlobalGet(s(11)));
-    check(&Ins::GlobalSet(s(11)));
-    check(&Ins::TableSlot(s(11)));
-    check(&Ins::Glue(s(11)));
-    check(&Ins::DrainGlue(s(11)));
-    check(&Ins::Descriptor(s(11), s(12)));
-    check(&Ins::CallIndirect(s(11), s(12)));
-    check(&Ins::VTable(s(11)));
     check(&Counted::None);
     check(&Counted::Address {
         index: s(11),
@@ -1195,15 +866,8 @@ pub fn round_trip_records() {
     });
     check(&Disc::One(s(11)));
     check(&Disc::Cell(s(11)));
-    check(&Static::Bytes(s(11), s(12)));
-    check(&Static::Record(s(11), s(12), s(13)));
-    check(&Static::Slot(s(11), s(12)));
-    check(&Static::Literal(s(11), s(12)));
-    check(&Static::Room(s(11), s(12)));
-    check(&s::<MemArg>(19));
     check(&s::<Import>(19));
     check(&s::<crate::module::DescriptorKey>(19));
-    check(&s::<crate::module::Site>(19));
     check(&s::<TestGraph>(19));
     check(&s::<TypeIdParts>(19));
     check(&s::<RefRead>(19));
@@ -1214,10 +878,7 @@ pub fn round_trip_records() {
     check(&s::<ShimSyms>(19));
     check(&s::<crate::rt::row::RowAdapter>(19));
     check(&s::<crate::rt::row::RowEntry>(19));
-    check(&s::<FrameSpill>(19));
     check(&s::<Leaf>(19));
-    check(&s::<CountOrigin>(19));
-    check(&s::<Stored>(19));
     check(&s::<Niche>(19));
     check(&s::<Mem>(19));
     check(&s::<Discr>(19));
@@ -1239,116 +900,59 @@ fn malformed_records() {
     malformed::<bool>(&[2], &[]);
     malformed::<Option<u32>>(&[2], &[]);
     malformed::<Ty>(&0u32.to_le_bytes(), &[]);
-    malformed::<Op>(&[255], &[]);
-    malformed::<Edit>(&[255], &[]);
-    malformed::<ValType>(&[255], &[]);
     malformed::<Vec<u32>>(&[255, 255, 255, 255], &[]);
 }
-fn fresh_unit() -> Emitted {
-    let symbols = Symbols::unit();
-    let m = crate::module::Module::default();
-    let mut f = m.func(
-        "stored-body",
-        vec![hd_layout::Val::I32],
-        vec![hd_layout::Val::I32],
-    );
-    f.symbols = symbols.clone();
-    f.body.push(Ins::Op(Op::I32Const(37)));
-    Emitted {
-        symbols,
-        unit: Unit::default(),
-        f,
-    }
-}
+/// What the link's request reads of a stored unit, and what it refuses.
 fn emitted_units() {
-    let mut unit = fresh_unit();
-    let shape = Hash128(51);
-    let key = Hash128(52);
-    unit.unit.shim_queue = vec![(shape, (Ty::STRING, Shim::Retain, Portion::All, true, key))];
-    unit.unit.shims.insert((shape, Shim::Retain, true), key);
-    unit.unit.edits.push(Edit::StorageName(s(2), s(3), true));
-    let mut defined = fresh_unit().f;
-    defined.symbols = unit.symbols.clone();
-    let target = Sym::Inst(Hash128(73));
-    let defined_id = unit.symbols.intern(target.clone());
-    unit.unit.defines.push((defined_id, defined));
-    unit.f.call(target);
-    unit.symbols.live_mut().globals.push(Global::HeapTop);
-    let _signature = unit
-        .symbols
-        .intern_signature(vec![hd_layout::Val::I32], vec![hd_layout::Val::I64]);
-    let (bytes, tys) = encode(&unit).expect("storable unit");
-    let decoded = decode(&bytes, &tys).expect("unit round trip");
-    assert_eq!(encode(&decoded), Some((bytes.clone(), tys.clone())));
-    assert_eq!(unit.unit.shims, decoded.unit.shims);
-    assert_eq!(
-        format!("{:?}", unit.f.callees),
-        format!("{:?}", decoded.f.callees)
+    let ask = (
+        Hash128(51),
+        (Ty::STRING, Shim::Retain, Portion::All, true, Hash128(52)),
     );
-    for n in 0..bytes.len() {
-        assert!(decode(&bytes[..n], &tys).is_none());
-    }
-    let mut bad = bytes.clone();
-    bad[0] = 255;
-    assert!(decode(&bad, &tys).is_none());
-    let mut bad = bytes;
-    bad.push(1);
-    assert!(decode(&bad, &tys).is_none());
-    let mut unit = fresh_unit();
-    unit.f.body.push(Ins::VTable(17));
-    assert!(encode(&unit).is_none());
-    let interface = hd_host_abi::schema::Interface {
-        identity: hd_host_abi::schema::Identity {
-            package: "pkg".into(),
-            version: "1".into(),
-            trait_path: "Disk".into(),
-        },
-        module: "pkg:Disk".into(),
-        selectors: vec!["app.Disk".into()],
-        handle: false,
-        methods: vec![],
+    let table = crate::module::TraitTable {
+        at: 7,
+        from: Ty::BOOL,
+        names: 2,
+        shims: 1,
     };
-    for edit in [
-        Edit::PackageInterface(interface),
-        Edit::CTable(hd_host_abi::c::Table {
-            module: "c:Disk".into(),
-            trait_name: "Disk".into(),
-            handle: false,
-            methods: vec![],
-        }),
-    ] {
-        let mut unit = fresh_unit();
-        unit.unit.edits.push(edit);
-        assert!(encode(&unit).is_none());
+    let mut out = Out::default();
+    out.w.u32(super::VERSION);
+    3u32.put(&mut out);
+    vec![ask].put(&mut out);
+    // Two objects: a function's, and one that asks for a table.
+    2u32.put(&mut out);
+    out.w.u8(0);
+    9u32.put(&mut out);
+    out.w.u8(1);
+    table.put(&mut out);
+    let read = out.w.bytes.len();
+    // The code, which only the linker reads.
+    out.w.bytes.extend([1, 2, 3]);
+    let stored = (out.w.bytes, out.tys);
+    let unit = Emitted::read(stored.clone()).expect("a stored unit");
+    assert_eq!(unit.width, 3);
+    assert_eq!(unit.shims().collect::<Vec<_>>(), [ask.1]);
+    assert_eq!(unit.tables, [table]);
+    assert_eq!(unit.stored, stored);
+    let refused = |bytes: &[u8]| Emitted::read((bytes.to_vec(), stored.1.clone())).is_none();
+    for n in 0..read {
+        assert!(refused(&stored.0[..n]), "{n} bytes");
     }
+    let mut other = stored.0.clone();
+    other[0] ^= 1;
+    assert!(refused(&other), "another version");
 }
 
-fn exact_float_bits() {
-    for bits in [0u32, 0x8000_0000, 0x7fc0_1234, 0x7f80_0000] {
-        let mut out = Out::default();
-        Ieee32::new(bits).put(&mut out);
-        assert_eq!(out.w.bytes, bits.to_le_bytes());
-        let mut input = In {
-            r: Reader::new(&out.w.bytes),
-            tys: &[],
-            linked: false,
-        };
-        assert_eq!(Ieee32::get(&mut input).unwrap().bits(), bits);
-    }
-    for bits in [
-        0u64,
-        0x8000_0000_0000_0000,
-        0x7ff8_1234_5678_9abc,
-        0x7ff0_0000_0000_0000,
-    ] {
-        let mut out = Out::default();
-        Ieee64::new(bits).put(&mut out);
-        assert_eq!(out.w.bytes, bits.to_le_bytes());
-        let mut input = In {
-            r: Reader::new(&out.w.bytes),
-            tys: &[],
-            linked: false,
-        };
-        assert_eq!(Ieee64::get(&mut input).unwrap().bits(), bits);
-    }
+/// A symbol that holds a number of the module has no stored form.
+fn numbered_symbols() {
+    use super::symbol;
+    assert!(symbol(&Sym::Inst(s(11))).is_some());
+    let named = Helper::HostCold {
+        module: s(11),
+        method: s(12),
+        args: vec![HostArg::Buf(LTy::Named(s(13)))],
+        area: s(15),
+        counts: s(16),
+        res: HostRes::Void,
+    };
+    assert!(symbol(&Sym::Helper(named)).is_none());
 }

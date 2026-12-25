@@ -1,6 +1,5 @@
 use hd_base::DefId;
-use hd_driver::testing::{RefFacts, TypeFacts, TypeTable, read_only_factories, ref_facts};
-use hd_tir::ir::Callee;
+use hd_driver::testing::{RefFacts, TypeFacts, TypeTable, ref_facts};
 use hd_types::{Ty, TyData, TyList};
 
 mod owned_cache_tests {
@@ -317,67 +316,6 @@ mod owned_cache_tests {
             assert_eq!(serial(4), serial(8), "at {jobs:?} jobs");
         }
     }
-}
-
-#[test]
-fn supplied_factory_effects_preserve_external_initializers_and_target_identity()
--> Result<(), String> {
-    use hd_tir::ir::{BodyKind, Providers, TirBuilder};
-    let pool = hd_types::InternPool::new();
-    let target = Ty::I32;
-    let helper = |def: u32, callee: Option<(u32, Ty)>| {
-        let mut b = TirBuilder::new(DefId::from_raw(def), BodyKind::Handle);
-        let root = b.open_block();
-        if let Some((called, target)) = callee {
-            b.call(
-                &Callee::Item {
-                    def: DefId::from_raw(called),
-                    targs: pool.list(&[target]),
-                },
-                &[],
-                Providers::None,
-                Ty::VOID,
-                hd_base::NodeIdx::NONE,
-            );
-        }
-        let root = b.close_block(root, None, Ty::VOID, hd_base::NodeIdx::NONE);
-        b.finish(root, &[]).map_err(|errors| format!("{errors:?}"))
-    };
-    let index = [(DefId::from_raw(1), 0), (DefId::from_raw(2), 1)]
-        .into_iter()
-        .collect();
-    let static_family = [helper(1, Some((2, target)))?, helper(2, None)?];
-    assert!(read_only_factories(
-        &pool,
-        target,
-        &static_family,
-        &index,
-        &|_| true
-    ));
-    let effectful = [helper(1, Some((2, target)))?, helper(2, Some((3, target)))?];
-    assert!(!read_only_factories(
-        &pool,
-        target,
-        &effectful,
-        &index,
-        &|_| true
-    ));
-    assert!(read_only_factories(
-        &pool,
-        target,
-        &effectful,
-        &index,
-        &|_| false
-    ));
-    let other_target = [helper(1, Some((2, Ty::BOOL)))?, helper(2, None)?];
-    assert!(!read_only_factories(
-        &pool,
-        target,
-        &other_target,
-        &index,
-        &|_| true
-    ));
-    Ok(())
 }
 
 #[test]

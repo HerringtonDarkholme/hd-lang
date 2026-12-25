@@ -6,6 +6,7 @@
 ## declares a method of the name.
 use pkg.check.body.{Ck, Declined, Member, Through, Value}
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, CHOICE_TRAIT_VALUE}
+use pkg.check.crowd.{is_crowded, narrowed}
 use pkg.check.goals.{PENDING, choose, fitting, judge, trait_vars}
 use pkg.check.methods.ambiguous
 use pkg.types.canon.TraitRef
@@ -20,7 +21,8 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
             "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
         )
     let mut found: Member? = .None
-    for (trait_, def) in ck.traits_with(name):
+    all := if is_crowded(ck.m, name): narrowed(ck, t, name) else: ck.traits_with(name)
+    for (trait_, def) in all:
         if by_value && ck.receiver_kind(def).is_err():
             # An associated function is no method.
             continue
