@@ -31,15 +31,6 @@ struct Page {
     host: Host,
 }
 
-impl Page {
-    fn start(&self, module: &'static [u8]) -> Running {
-        Running {
-            host: self.host,
-            instance: (self.host.start)(module),
-        }
-    }
-}
-
 /// Selects the stages and the page that runs them for the rest of the
 /// process.
 ///
@@ -113,7 +104,8 @@ impl StageRunner for Page {
     }
 
     fn code(&self) -> Result<Box<dyn Front>, String> {
-        Ok(Box::new(self.start(packed::CODE)))
+        let run = self.host.text;
+        Ok(Box::new(Code { run }))
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {
@@ -125,7 +117,10 @@ impl StageRunner for Page {
     }
 
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
-        let mut running = self.start(packed::PAGE_OPT);
+        let mut running = Running {
+            host: self.host,
+            instance: (self.host.start)(packed::PAGE_OPT),
+        };
         let none = Given::Unit(Box::default());
         running.run(settings, none, &mut |_| Vec::new())?;
         Ok(Box::new(running))
@@ -133,6 +128,26 @@ impl StageRunner for Page {
 
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
         Err(absent(program.name()))
+    }
+}
+
+/// The code stage, whose instance the page starts for each job: it keeps
+/// nothing from one that a later one needs, as a page's link has no crew
+/// (`hd_driver::selfhost`).
+struct Code {
+    run: Run,
+}
+
+impl Front for Code {
+    fn run(
+        &mut self,
+        job: Vec<u8>,
+        _: Given,
+        _: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Given, String> {
+        let mut columns = Box::<hd_stages::UnitColumns>::default();
+        columns[0] = Some(answered("code", &(self.run)(packed::CODE, &job))?);
+        Ok(Given::Unit(columns))
     }
 }
 
