@@ -1,0 +1,140 @@
+## Functions the ported checker takes.
+let LIMIT: i32 = 40
+
+## The greatest common divisor, by Euclid.
+pub fn gcd(a: u64, b: u64) -> u64:
+    let x = a
+    let y = b
+    while y != 0:
+        rest := x % y
+        x = y
+        y = rest
+    x
+
+pub fn limit() -> i32:
+    LIMIT + 2
+
+# Its row is inferred from its body.
+fn doubled(n: u32) -> u32:
+    n * 2
+
+# Its result and that of the function it calls come from their bodies.
+fn at_most_five(n: u32):
+    if is_small(n): n else: 5
+
+fn is_small(n: u32):
+    n < 5
+
+pub fn small_power(n: u32) -> u32:
+    power_of_two(at_most_five(n))
+
+pub fn power_of_two(n: u32) -> u32:
+    let out: u32 = 1
+    let left = n
+    while left > 0:
+        out = doubled(out)
+        left -= 1
+    out
+
+# A point, a circle around one and what a line meets of it.
+struct Point:
+    x: i32
+    y: i32 = 0
+
+struct Circle:
+    center: Point
+    radius: i32
+
+enum Meeting:
+    Missed
+    Crossed(at: Point, times: u8)
+
+fn top(c: *Circle) -> Point:
+    Point { x: c.center.x, y: c.center.y + c.radius }
+
+fn meet(c: *Circle, y: i32) -> Meeting:
+    if y > top(c).y:
+        Meeting.Missed
+    else:
+        .Crossed(Point { x: c.center.x, y }, if y == top(c).y: 1 else: 2)
+
+fn middle(a: Point, b: Point) -> (i32, i32)?:
+    if a.x == b.x:
+        return .None
+    ((a.x + b.x) / 2, (a.y + b.y) / 2)
+
+fn half(n: i32) -> i32?:
+    if n % 2 == 0: n / 2 else: .None
+
+pub fn crossings() -> string:
+    c := box(Circle { center: Point { x: 3 }, radius: 4 })
+    times := match meet(c, 1):
+        .Missed => 0
+        .Crossed(at, times) => at.x + i32(times)
+    "$times ${debug(half(6))} ${debug(middle(top(c), c.center))}"
+
+# A tally that its methods read and change, some through a pointer.
+struct Tally:
+    marks: *mut List[i32]
+    steps: Point
+
+impl Tally:
+    fn of(first: i32) -> Self:
+        marks := box([first])
+        Self { marks, steps: Point { x: 1 } }
+
+    fn add(&self, mark: i32) -> usize:
+        self.marks.push(mark + self.steps.across())
+        self.marks.len()
+
+    fn twice(&self, mark: i32) -> usize:
+        self.add(i32(self.add(mark)))
+
+impl Point:
+    fn across(&self) -> i32:
+        self.x - self.y
+
+# Moves its list into the pair, and changes its own copy of `to`.
+fn paired[T](list: List[T], mut to: Point) -> (List[T], Point):
+    to.y = to.x * 2
+    to.x += 1
+    (list, to)
+
+fn last_of[T](list: &List[T], other: T) -> T:
+    let mut kept = other
+    kept
+
+# Literals of an integer, a string and a `bool`, below a tuple and a guard.
+fn named(n: i32, unit: string, short: bool) -> string:
+    match (n % 7, unit, short):
+        (0, _, _) => "none"
+        (1, "m", true) => "metre"
+        (k, "m", false) if k > 4 => "many m"
+        (-1, "s", _) => "back"
+        (_, _, true) => unit
+        _ => "some"
+
+# Takes the list out of the pair its option holds.
+fn held(from: (List[string], i32)?, other: List[string]) -> List[string]:
+    match from:
+        .Some((list, 1)) => list
+        .Some((_, n)) if n < 0 => other
+        _ => ["neither"]
+
+pub fn names() -> string:
+    let mut all = [
+        named(14, "m", true),
+        named(1, "m", true),
+        named(5, "m", false),
+        named(-1, "s", false),
+        named(3, "kg", true),
+    ]
+    all.extend(held(.Some((["one"], 1)), []))
+    all.extend(held(.None, []))
+    all.join(" ")
+
+pub fn tallied() -> string:
+    t := Tally.of(4)
+    count := t.twice(6)
+    let (names, to) = paired(["a", "b"], Point { x: 3 })
+    "$count ${t.marks.join(" ")} ${to.x} ${to.y} ${last_of(&names, "c")}"

@@ -1,0 +1,35 @@
+# The body checker of the self-hosted compiler, against the Rust one
+# (#3384).
+#
+#     bodies --batch FILE...   prints the view of every FILE
+#
+# Each FILE holds a program's unit bundle, as the resolve stage reads it,
+# then each body the Rust checker made of it: its name and its TIR's wire
+# form. The harness (`crates/hd_driver/tests/selfhost.rs`) puts std's
+# first. Each record is a header line `VIEW STATUS LENGTH`, then LENGTH
+# bytes of view text (`pkg.check.view`).
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, read_bytes}
+use std.path.Path
+use std.process.ExitCode
+use pkg.check.view.view
+use pkg.resolve.world.new_store
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead:
+    values := args()
+    if values.is_empty() || values[0] != "--batch":
+        eprintln("usage: bodies --batch FILE...")
+        return ExitCode(2)
+    store := new_store()
+    for k in 1..values.len():
+        file := values[k]
+        let (status, text) = match read_bytes!(Path(file)):
+            .Ok(bytes) =>
+                match view(bytes, store):
+                    .Ok(text) => ("ok", text)
+                    .Err(message) => ("error", message)
+            .Err(_) => ("error", "cannot read $file")
+        print("bodies $status ${text.len()}\n")
+        print(text)
+    ExitCode(0)

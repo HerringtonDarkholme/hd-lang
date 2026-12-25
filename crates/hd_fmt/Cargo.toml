@@ -15,6 +15,7 @@ hd_syntax = { workspace = true }
 
 [dev-dependencies]
 hd_sched = { path = "../hd_sched", features = ["threads"] }
+hd_syntax = { path = "../hd_syntax", features = ["rust-syntax"] }
 
 [lints]
 workspace = true

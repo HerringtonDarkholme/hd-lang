@@ -35,6 +35,7 @@ use hd_cache::{
 use hd_check::BodyCx;
 use hd_check::init::InputBinding;
 use hd_check::opt_ins::{self, Derived, HeadIndex, declaration_bodies, traitless, traitless_for};
+use hd_check::ported::Ported;
 use hd_check::structure::FactBodies;
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_intern::{PathTable, ShardedInterner};
@@ -79,6 +80,10 @@ mod positions;
 mod reach;
 mod remote;
 mod report;
+#[cfg(feature = "rust-resolve")]
+mod resolve_trace;
+#[cfg(not(feature = "rust-resolve"))]
+#[path = "resolve_trace_off.rs"]
 mod resolve_trace;
 mod unit_stage;
 pub use resolve_trace::ResolveTrace;
@@ -1986,6 +1991,9 @@ struct Run<'a> {
     /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
     /// each module scope once.
     use_found: Vec<Mutex<Option<DiagBuf>>>,
+    /// Per unit: what the ported check stage gave of each of its modules
+    /// ([`Run::ported_bodies`]).
+    ported: Vec<OnceLock<Result<Option<Vec<Ported>>, NotImplemented>>>,
     /// The first body found to hold poison when no error was reported yet
     /// ([`Run::settle_poison`]).
     unexplained_poison: Mutex<Option<String>>,
@@ -3722,6 +3730,7 @@ fn run_setup<'r>(
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
+        ported: (0..nf).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
         resolve_traces: packages.resolve_trace.then(Mutex::default),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
@@ -5783,6 +5792,7 @@ impl Run<'_> {
     /// its interface can never be built after that unit's, so the two
     /// form a loop the unit graph does not show, and every unit that
     /// reaches either is blocked.
+    #[cfg(feature = "rust-resolve")]
     fn unordered_mentions<'a>(
         &self,
         fid: UnitId,
@@ -5994,13 +6004,19 @@ impl Run<'_> {
                 .transpose()
         });
         match entry {
-            Ok(None) => {}
+            #[cfg(feature = "rust-resolve")]
+            Ok(None) => self.build_iface(fi, own, (input, broken), key_of),
+            #[cfg(not(feature = "rust-resolve"))]
+            Ok(None) => {
+                let bug = selfhost::resolve_bug(&unit.path, "it gave no result");
+                self.stage::<()>(Stage::UnitIface, Err(bug));
+                let _ = self.iface[fi].set(None);
+            }
             // As `mentions` for the Rust stage: a named unit has no
             // interface, since its own build stopped.
             Ok(Some(_)) if unbuilt => {
                 self.blocked(Stage::UnitIface);
                 let _ = self.iface[fi].set(None);
-                return;
             }
             Ok(Some(entry)) => {
                 if self.stop_source_error() {
@@ -6009,14 +6025,28 @@ impl Run<'_> {
                     self.stage::<()>(Stage::UnitIface, Err(e));
                     let _ = self.iface[fi].set(None);
                 }
-                return;
             }
             Err(e) => {
                 self.stage::<()>(Stage::UnitIface, Err(e));
                 let _ = self.iface[fi].set(None);
-                return;
             }
         }
+    }
+
+    /// Sets unit `fi`'s interface from the Rust resolver, and stores the
+    /// entry. `own` and `key_of` are the parts of its key, and `input` and
+    /// `broken` whether it holds a REPL input or a module that does not
+    /// parse, whose interface no later run reads.
+    #[cfg(feature = "rust-resolve")]
+    fn build_iface(
+        &self,
+        fi: usize,
+        own: Hash128,
+        (input, broken): (bool, bool),
+        key_of: impl FnOnce(&[(String, bool)]) -> Hash128,
+    ) {
+        let unit = &self.table.units[fi];
+        let fid = unit.id;
         let names = self.names();
         let mods: Vec<hd_resolve::ModIn<'_>> =
             unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
@@ -6220,6 +6250,7 @@ impl Run<'_> {
 
     /// With [`Packages::resolve_trace`], adds what `lower_module` makes of
     /// each module of unit `fi`, over its interface `iface`, to its trace.
+    #[cfg(feature = "rust-resolve")]
     fn trace_modules(&self, fi: usize, iface: &Arc<UnitIface>) {
         let Some(traces) = &self.resolve_traces else {
             return;
@@ -6270,7 +6301,7 @@ impl Run<'_> {
             unit_stage::UnitGoal::Module => {
                 hd_base::work::add(hd_base::work::Counter::StageModules, 1);
             }
-            unit_stage::UnitGoal::Uses => {}
+            unit_stage::UnitGoal::Uses | unit_stage::UnitGoal::Bodies => {}
         }
         let unit = &self.table.units[fi];
         let mods: Vec<_> = mods
@@ -6380,6 +6411,14 @@ impl Run<'_> {
             self.place_iface_diags(fi, &uses, &mut found);
             return Ok(found);
         }
+        #[cfg(feature = "rust-resolve")]
+        self.rust_use_diags(fi, &mut found);
+        Ok(found)
+    }
+
+    #[cfg(feature = "rust-resolve")]
+    fn rust_use_diags(&self, fi: usize, found: &mut DiagBuf) {
+        let unit = &self.table.units[fi];
         let mods: Vec<hd_resolve::ModIn<'_>> =
             unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
         let cx = hd_resolve::Cx {
@@ -6387,8 +6426,7 @@ impl Run<'_> {
             unit: unit.id.raw(),
             world: self,
         };
-        hd_resolve::use_diags(&cx, &mods, &mut found);
-        Ok(found)
+        hd_resolve::use_diags(&cx, &mods, found);
     }
 
     /// Sets unit `fi`'s interface from the entry a ported resolve stage
@@ -6586,6 +6624,7 @@ impl Run<'_> {
     /// its read list: each module path it asked about, and whether it
     /// opened the interface of that module's unit. A unit opened
     /// through no module it asked about is listed by its first module.
+    #[cfg(feature = "rust-resolve")]
     fn read_list(&self, fid: UnitId, reads: &hd_resolve::Reads) -> Vec<(String, bool)> {
         // `reads.modules` is sorted, so `out` is, by path.
         let mut out: Vec<(String, bool)> = Vec::new();
@@ -6894,6 +6933,7 @@ impl Run<'_> {
             .insert(path.to_owned(), hd_base::hash128(&iface.blob));
     }
 
+    #[cfg(feature = "rust-resolve")]
     fn mod_in(&self, m: usize) -> hd_resolve::ModIn<'_> {
         let path = self.table.modules[m].path.clone();
         let seeds = hd_resolve::seed::items(&self.names(), &path);
@@ -7363,15 +7403,23 @@ impl Run<'_> {
     /// `diags` here is the caller's to drop.
     fn lower_module(&self, m: usize, diags: &mut DiagBuf) -> Option<ModOut> {
         let module = &self.table.modules[m];
-        let own = self.iface_of(module.unit)?;
+        self.iface_of(module.unit)?;
         match self.ported_module(m, diags) {
-            Ok(None) => {}
-            Ok(ported) => return ported,
+            #[cfg(feature = "rust-resolve")]
+            Ok(None) => self.build_module(m, diags),
+            Ok(ported) => ported,
             Err(e) => {
                 self.stage::<()>(Stage::ModulePrep, Err(e));
-                return None;
+                None
             }
         }
+    }
+
+    /// [`Self::lower_module`] from the Rust resolver.
+    #[cfg(feature = "rust-resolve")]
+    fn build_module(&self, m: usize, diags: &mut DiagBuf) -> Option<ModOut> {
+        let module = &self.table.modules[m];
+        let own = self.iface_of(module.unit)?;
         let cx = hd_resolve::Cx {
             names: self.names(),
             unit: module.unit.raw(),
@@ -9014,6 +9062,36 @@ impl Run<'_> {
         report.body_failures.push(format!("{name}: {message}"));
     }
 
+    /// The bodies of module `m` that the ported check stage gives, when
+    /// one is selected. The stage checks a unit's modules in one call, on
+    /// the first module that asks: a module that waits here for another's
+    /// call runs nothing meanwhile, and the call waits on no other task.
+    fn ported_bodies(&self, m: usize) -> Result<Option<&Ported>, NotImplemented> {
+        // A REPL input's functions see the bindings of the inputs before
+        // it, which a bundle does not hold.
+        if self.repl_number(m).is_some() {
+            return Ok(None);
+        }
+        let fi = self.table.modules[m].unit.idx();
+        let unit = &self.table.units[fi];
+        let given = self.ported[fi].get_or_init(|| {
+            selfhost::check(
+                &unit.path,
+                unit.modules.len(),
+                || self.unit_job(fi, unit_stage::UnitGoal::Bodies),
+                &mut |request| self.unit_answer(fi, request),
+            )
+        });
+        match given {
+            Ok(None) => Ok(None),
+            Ok(Some(given)) => {
+                let at = unit.modules.iter().position(|x| x.idx() == m);
+                Ok(at.and_then(|k| given.get(k)))
+            }
+            Err(e) => Err(e.clone()),
+        }
+    }
+
     /// `Body(m)`: every body of the module, in source order.
     fn body(&self, m: usize, lowered: &ModOut, use_errors: bool) {
         if self.stop_source_error() {
@@ -9024,6 +9102,14 @@ impl Run<'_> {
             self.blocked(Stage::Body);
             let _ = self.body[m].set(None);
             return;
+        };
+        let ported = match self.ported_bodies(m) {
+            Ok(ported) => ported,
+            Err(e) => {
+                self.stage::<()>(Stage::Body, Err(e));
+                let _ = self.body[m].set(None);
+                return;
+            }
         };
         // A REPL input also sees `src/lib.hd`'s private items
         // (`cli.repl.package.lib`), which no interface carries.
@@ -9143,6 +9229,7 @@ impl Run<'_> {
             session: &session,
             fuel: self.fuel_of(m),
             verify_tir: self.verify_tir,
+            ported,
         });
         let mut diags = DiagBuf::default();
         hd_check::init::earlier_binding_clashes(&cx, &heads, &mut diags);
@@ -10415,6 +10502,7 @@ impl Run<'_> {
             session: &session,
             fuel: self.fuel_of(tm),
             verify_tir: self.verify_tir,
+            ported: None,
         };
         Some(f(&tcx, &theads))
     }
@@ -10488,6 +10576,7 @@ impl Run<'_> {
             session: &[],
             fuel: self.fuel_of(tm),
             verify_tir: self.verify_tir,
+            ported: None,
         };
         let ItemData::Impl { methods, .. } = &lookup.item(template)?.data else {
             return None;
@@ -15045,6 +15134,7 @@ fn names_hash(private: &[u8], looped: &[u8]) -> Hash128 {
 
 /// A header lowering's read list ([`Run::read_list`]), as its entry
 /// stores it: sorted rows of (module path, opened).
+#[cfg(feature = "rust-resolve")]
 fn encode_reads(reads: &[(String, bool)]) -> Vec<u8> {
     let mut w = Writer::default();
     w.len_of(reads);
@@ -15467,6 +15557,7 @@ fn decode_overlaps(b: &[u8], all: &[Arc<UnitIface>]) -> Option<Vec<(DefId, DefId
 /// An interface entry's transitive section (#2986): the hash of the part
 /// a unit reads without naming this one ([`UnitIface::visible_hash`]),
 /// then the paths of [`UnitIface::value_units`].
+#[cfg(feature = "rust-resolve")]
 fn encode_transitive(visible: Hash128, value_units: &[String]) -> Vec<u8> {
     let mut w = Writer::default();
     w.hash(visible);
@@ -15486,6 +15577,7 @@ fn decode_transitive(b: &[u8]) -> Option<(Hash128, Vec<String>)> {
 
 /// Stage-B findings by item index in the unit's interface.
 /// The units an interface names, by path, for its entry.
+#[cfg(feature = "rust-resolve")]
 fn encode_mentioned(mentions: &[(String, Hash128)]) -> Vec<u8> {
     let mut w = Writer::default();
     w.len_of(mentions);

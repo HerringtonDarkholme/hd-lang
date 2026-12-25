@@ -1,0 +1,173 @@
+## Which `name := value` bindings a path may have skipped: a port of
+## `crates/hd_check/src/binding_effects.rs`. The right operand of `&&` and
+## `||` runs on one of its left operand's two paths, so a binding in it is
+## not made on the other (`names.definite.skipped`). An expression that is a
+## condition keeps the two sets apart, one for each result, for the branch
+## that follows it. Rust hd records its source edges, as a trial may drop
+## some, and reads them at the end; the port checks a body once, so each step
+## acts as the check makes it.
+##
+## A set of locals is a bitmap in a binary tree over their numbers, whose
+## equal halves are one leaf, so sets share what they have in common. Cost:
+## O(1) for a step over no binding; else a path of 32 nodes for each end of
+## the range skipped, and a walk of the nodes in which two sets differ.
+
+# The numbers a set is over.
+let WIDTH: u64 = 1 << 32
+
+# A path's end that is not reached skips nothing; `0` is the empty set and
+# `1` the full one, others are 2 past a node's place.
+pub struct Paths:
+    nodes: List[(u32, u32)] = []
+    current: u32 = 0
+    # The expression last checked, when it has a set for each result: its
+    # node, and the sets when it is true and when it is false.
+    condition: (usize, u32, u32)? = .None
+    skipped: List[(u32, u32)] = []
+    branches: List[u32] = []
+
+impl Paths:
+    pub fn new() -> Paths:
+        Paths {}
+
+    fn pair(&mut self, a: u32, b: u32) -> u32:
+        if a == b && a < 2:
+            return a
+        self.nodes.push((a, b))
+        u32(self.nodes.len()) + 1
+
+    # The locals `start..end` of those `lo..hi`.
+    fn interval(&mut self, start: u64, end: u64, lo: u64, hi: u64) -> u32:
+        if start >= end || end <= lo || start >= hi:
+            return 0
+        if start <= lo && hi <= end:
+            return 1
+        mid := lo + (hi - lo) / 2
+        a := self.interval(start, end, lo, mid)
+        b := self.interval(start, end, mid, hi)
+        self.pair(a, b)
+
+    fn union(&mut self, a: u32, b: u32) -> u32:
+        if a == b || a == 1 || b == 0:
+            return a
+        if a == 0 || b == 1:
+            return b
+        let (al, ar) = self.nodes[usize(a) - 2]
+        let (bl, br) = self.nodes[usize(b) - 2]
+        l := self.union(al, bl)
+        r := self.union(ar, br)
+        if (l, r) == (al, ar): a else if (l, r) == (bl, br): b else: self.pair(l, r)
+
+    ## Whether a path to here may have skipped the binding of `local`.
+    pub fn skips(&self, local: u32) -> bool:
+        let set = self.current
+        let width = WIDTH
+        while set >= 2:
+            width /= 2
+            let (low, high) = self.nodes[usize(set) - 2]
+            set = if u64(local) & width != 0: high else: low
+        set == 1
+
+    # The sets after the condition at `at` when it is true and when false.
+    fn split(&mut self, at: usize) -> (u32, u32):
+        found := self.condition
+        self.condition = .None
+        match found:
+            .Some((node, t, f)) if node == at => (t, f)
+            _ => (self.current, self.current)
+
+    ## `parent` has the result of `child`, or its opposite.
+    pub fn wrap(&mut self, child: usize, parent: usize, negate: bool) -> void:
+        match self.condition:
+            .Some((node, t, f)) if node == child =>
+                self.condition = .Some(if negate: (parent, f, t) else: (parent, t, f))
+            _ => pass
+
+    ## Before the right operand of an `&&`, or an `||`, whose left one is
+    ## `left`; the body has `locals` locals.
+    pub fn right(&mut self, left: usize, all: bool, locals: usize) -> void:
+        let (t, f) = self.split(left)
+        self.current = if all: t else: f
+        self.skipped.push((if all: f else: t, u32(locals)))
+
+    ## After the operator `at`, whose right operand is `right`.
+    pub fn short(&mut self, at: usize, right: usize, all: bool, locals: usize) -> void:
+        let (t, f) = self.split(right)
+        match self.skipped.pop():
+            .Some((skip, start)) =>
+                # A binding within a block of the operand ends with it, so
+                # no name in scope reads one.
+                made := self.interval(u64(start), u64(locals), 0, WIDTH)
+                other := self.union(skip, made)
+                if all: f = self.union(f, other) else: t = self.union(t, other)
+            .None => pass
+        self.current = self.union(t, f)
+        self.condition = .Some((at, t, f))
+
+    ## Into the branch the condition `cond` leads to when it is true.
+    pub fn then(&mut self, cond: usize) -> void:
+        let (t, f) = self.split(cond)
+        self.current = t
+        self.branches.push(f)
+
+    ## From that branch to the other one.
+    pub fn other(&mut self) -> void:
+        let .Some(f) = self.branches.pop() else:
+            return
+        self.branches.push(self.current)
+        self.current = f
+
+    ## After both, each of which may never end (`then_ends`, `else_ends`).
+    pub fn merge(&mut self, then_ends: bool, else_ends: bool) -> void:
+        let .Some(then) = self.branches.pop() else:
+            return
+        if !else_ends:
+            self.current = 0
+        if then_ends:
+            self.current = self.union(self.current, then)
+
+    ## After a loop whose body the condition leads to.
+    pub fn leave_loop(&mut self) -> void:
+        match self.branches.pop():
+            .Some(exit) => self.current = self.union(self.current, exit)
+            .None => pass
+
+tests:
+    it("keeps one set for each result of a condition"):
+        # `a && (x := ..)`: x is local 1.
+        let mut p = Paths {}
+        p.right(10, true, 1)
+        p.short(12, 11, true, 2)
+        assert(p.skips(1))
+        assert(!p.skips(0) && !p.skips(2))
+        p.wrap(12, 13, false)
+        p.then(13)
+        assert(!p.skips(1))
+        p.other()
+        assert(p.skips(1))
+        p.merge(true, true)
+        assert(p.skips(1))
+
+    it("takes only the paths that end"):
+        # `if !(a && (x := ..)): return`, then a read of x.
+        let mut p = Paths {}
+        p.right(10, true, 1)
+        p.short(12, 11, true, 2)
+        p.wrap(12, 13, true)
+        p.then(13)
+        assert(p.skips(1))
+        p.other()
+        assert(!p.skips(1))
+        p.merge(false, true)
+        assert(!p.skips(1))
+
+    it("shares what nested skips have in common"):
+        let mut p = Paths {}
+        let set: u32 = 0
+        for depth in 0u64..20:
+            before := p.nodes.len()
+            start := depth * 1001
+            made := p.interval(start, start + 1000, 0, WIDTH)
+            set = p.union(set, made)
+            assert(p.nodes.len() - before <= 5 * 32)
+            assert_equal(p.union(set, made), set)

@@ -31,6 +31,16 @@ module = "bin.front_stage"
 name = "check"
 module = "bin.check"
 
+[[executable]]
+name = "bodies"
+module = "bin.bodies"
+
+# The check stage `hd` runs in place of `hd_check::check_fn` when
+# `HD_SELFHOST=check` names it.
+[[executable]]
+name = "check-stage"
+module = "bin.check_stage"
+
 # Not a stage: replays recorded passes through their ports.
 [[executable]]
 name = "passes"

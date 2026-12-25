@@ -1,0 +1,106 @@
+## Which reads of a body move their value (`Ck::mark_reads`,
+## `crates/hd_check/src/moves.rs`), and whether one of them takes a value
+## out of a place that must keep it (`Ck::check_moves_out_of_place`). A use
+## of a value that moved is found by the marks' own verifier
+## (`verify_marks`), so the port has one walk for both.
+##
+## Rust hd follows each read forward through its uses. Every use of a value
+## is a later instruction, and so is the owner of a block, so one pass from
+## the last instruction to the first answers every read here. A value that
+## a hidden local passes on is not followed: each hidden local so far is a
+## new object that a reference lends, into which its value moves.
+##
+## Cost: the instructions and their operands, once.
+use pkg.tir.body.{Body, READ_BORROW, READ_COPY, READ_MOVE, is_call, is_const, word}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{COERCE, IF, MATCH, READ, SWITCH_TAG}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+# Whether `t` is `&mut`.
+fn is_mut_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, mutable, counted) => mutable && !counted
+        _ => false
+
+# Whether argument `k` of call `i` is for a `&mut` parameter, which
+# reborrows it; `lends` holds those, by call and argument value.
+fn reborrows(b: &Body, pool: &Pool, i: usize, v: u32, lends: &Map[(u32, u32), bool]) -> bool:
+    is_call(b.tags[i]) && is_mut_ref(pool, b.ty[usize(v)]) && lends.contains_key(&(word(i), v))
+
+## Marks each read `copy`, `move` or `borrow`. `copied` says for each read
+## and conversion whether a value of its type copies, and `lends` holds the
+## calls' `&mut` arguments.
+pub fn mark_reads(
+    b: &mut Body,
+    pool: &Pool,
+    copied: &List[bool],
+    lends: &Map[(u32, u32), bool],
+) -> void:
+    topo := topology(b)
+    moved := moved_values(b, pool, copied, lends, &topo)
+    for i in 0..b.len():
+        if b.tags[i] == READ:
+            b.b[i] = if copied[i]: READ_COPY else if moved[i]: READ_MOVE else: READ_BORROW
+
+# Whether each value moves where it is used (`Ck::moves`).
+fn moved_values(
+    b: &Body,
+    pool: &Pool,
+    copied: &List[bool],
+    lends: &Map[(u32, u32), bool],
+    topo: &Topology,
+) -> List[bool]:
+    let mut moved: List[bool] = List::filled(b.len(), false)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    let i = b.len()
+    while i > 0:
+        i -= 1
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            if moved[v]:
+                continue
+            moved[v] = if b.tags[i] == COERCE:
+                # A conversion to a type that copies reborrows; another
+                # passes the value on.
+                !copied[i] && moved[i]
+            else:
+                match op.role:
+                    .Consume => true
+                    .Arg(_) => !reborrows(b, pool, i, op.value, lends)
+                    .Tail =>
+                        owner := topo.owner[i]
+                        # The body's result goes to its caller, and an
+                        # arm's into the value its branch selects.
+                        if owner == NONE:
+                            true
+                        else:
+                            tag := b.tags[usize(owner)]
+                            tag == IF || tag == SWITCH_TAG || tag == MATCH || moved[usize(owner)]
+                    _ => false
+    moved
+
+## Whether a read marked `move` takes its value from behind a reference or
+## out of a top-level binding (`ref.move.out-of-place`).
+pub fn moves_out_of_place(b: &Body) -> bool:
+    # Whether the place of each read keeps its value: the reads it starts
+    # from go back to a local or to a computed value. A value is made before
+    # its uses, so one pass answers a chain of reads once.
+    let mut kept: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] != READ:
+            continue
+        p := view(b, b.a[i])
+        kept[i] = (
+            p.has_deref(b)
+            || (match p.root:
+                .Local(_) => false
+                .Value(v) => !is_const(v) && kept[usize(v)]
+                _ => true)
+        )
+        if kept[i] && b.b[i] == READ_MOVE:
+            return true
+    false

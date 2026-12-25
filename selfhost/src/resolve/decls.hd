@@ -13,6 +13,7 @@ use pkg.resolve.decorators.has_cfg
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{ALIAS, ENUM, Head, IMPL, NEWTYPE, STRUCT, TRAIT, head_name_span}
 use pkg.resolve.item.{Field, ImplData, Item, WRITTEN}
+use pkg.resolve.inherent.targets_of
 use pkg.resolve.items.Mods
 use pkg.resolve.scc.{components, is_cycle}
 use pkg.resolve.scope.FROM_PRELUDE
@@ -241,46 +242,6 @@ struct Member:
     span: Span
     configured: bool
 
-# The targets an inherent implementation stands for. A bare parameter
-# bounded by a trait, as in `impl[N < Integer] N`, is a numeric family and
-# stands for one implementation per type that implements the bound
-# (`trait.target.numeric-family.each`). Any other target stands for
-# itself.
-fn targets_of(u: &Unit, imp: &Item, self_ty: u32) -> List[u32]:
-    let .Param(owner, index) = u.names.pool.get(self_ty) else:
-        return [self_ty]
-    if owner != imp.def || usize(index) >= imp.generics.len():
-        return [self_ty]
-    known := &u.names.known
-    let family: u32? = .None
-    let families: usize = 0
-    for b in &imp.generics[usize(index)].bounds:
-        match u.names.pool.trait_value(*b):
-            .Some((d, _)) =>
-                if known.is_numeric(d):
-                    families += 1
-                    family = .Some(d)
-            .None => pass
-    let .Some(f) = family else:
-        return [self_ty]
-    if families != 1:
-        return [self_ty]
-    let mut out: List[u32] = []
-    for p in 0..PRIMS:
-        inside := if f == known.integer:
-            is_integer(p)
-        else if f == known.float:
-            is_float(p)
-        else if f == known.signed:
-            is_integer(p) && !is_unsigned(p)
-        else if f == known.unsigned:
-            is_unsigned(p)
-        else:
-            is_integer(p) || is_float(p)
-        if inside:
-            out.push(u32(p))
-    out
-
 # Two inherent members with one name are an error when their
 # implementations' targets unify, two members of one implementation
 # included. The later member is reported.
@@ -305,7 +266,7 @@ fn inherent_members(u: *mut Unit, m: &mut Mods) -> void:
             if d.trait_def != NONE:
                 continue
             at := targets.len()
-            targets.push(targets_of(u, imp, d.self_ty))
+            targets.push(targets_of(u.names, imp, d.self_ty))
             for f in members_of(src, h.node):
                 if src.kind(f) != FN_DECL:
                     continue
