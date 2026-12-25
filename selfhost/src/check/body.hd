@@ -3237,7 +3237,8 @@ impl Ck:
             for d in l.diags.rows:
                 self.m.reports.rows.push(d)
             return .Ok((.None, slots, lent))
-        self.written.push(t)
+        if t != NONE:
+            self.written.push(t)
         .Ok((.Some(t), slots, lent))
 
     # Reports each lifetime that the type at `n` writes, which a body does not
@@ -4948,6 +4949,7 @@ impl Ck:
             return .Ok((Member { def: NONE, written: [] }, v, t))
         self.settle_literal(found)?
         known := self.infer.resolve(&mut self.names.pool, found)
+        note_receiver(self, base, known)
         reached := last_reference(self, base, self.sym(name), op, known)?
         let (op, outer) = (reached.value, reached.ty)
         let own_first = reached.own.clone()
@@ -7719,7 +7721,7 @@ impl Ck:
             let (open, bits) = self.b.body.consts[at]
             t := self.infer.resolve(&mut self.names.pool, open)
             if t >= u32(BOOL):
-                if erring(self):
+                if erring(self) || spoiled(self, t):
                     continue
                 return .Err("literal of a type parameter")
             if is_float(u8(t)):
