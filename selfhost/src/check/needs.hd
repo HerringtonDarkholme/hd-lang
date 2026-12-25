@@ -35,7 +35,7 @@ use pkg.resolve.assoc.with_super_bindings
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.{FnSig, Generic, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
-use pkg.resolve.lower.trait_value
+use pkg.resolve.lower.{rejects_key, trait_value}
 use pkg.resolve.names.Names
 use pkg.resolve.scope.{ITEM, ModuleScope}
 use pkg.resolve.show.show_ty
@@ -686,23 +686,14 @@ fn lists(u: &Unit, row: u32, need: u32) -> bool:
 ## (`Ck::key_node`).
 pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
     found := ck.lowered(n, fn(l, at) -> u32:
-        match trait_value(l, at, .None):
-            .Some(t) => with_super_bindings(l.names, l.u, t)
-            .None => NONE
+        let .Some(t) = trait_value(l, at, .None) else:
+            return NONE
+        if rejects_key(l, t, at): NONE else: with_super_bindings(l.names, l.u, t)
     )?
     if found == NONE:
+        return .Err(REPORTED)
+    let .Some((def, _)) = ck.names.pool.trait_value(found) else:
         return .Err("key that names no trait")
-    let .Some((def, args)) = ck.names.pool.trait_value(found) else:
-        return .Err("key that names no trait")
-    if ck.m.u.trait_implies(def, ck.names.known.inspectable):
-        return .Err("key that is inspectable")
-    match ck.m.u.generics_of(def):
-        .Some(gs) =>
-            if gs.iter().any(fn(g): !g.bounds.is_empty()):
-                return .Err("key of a bounded trait")
-        .None => pass
-    for t in ck.names.pool.list_items(args):
-        ck.owe_within(t, n)?
     .Ok((found, def))
 
 ## Whether a trait, or one of its supertraits, has a method that changes

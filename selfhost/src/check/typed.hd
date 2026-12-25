@@ -54,7 +54,7 @@ pub fn typed_fact(
     target_ty := ck.normal(target)
     let .Some(vars) = matched(ck, to, generics, fact, target_ty, e, single)? else:
         return .Ok(.Erring)
-    want := ck.names.pool.intern_ty(&.Adt(.Declared(fact), ck.names.pool.list(&vars)))
+    want := of_fact(ck, fact, &vars)
     before := ck.m.reports.len()
     let (r, t) = fact_value(ck, e, single, .Some(want))?
     if ck.m.reports.len() != before:
@@ -157,6 +157,60 @@ fn alone(
     ck.m.bounds.assume(ck.env)
     found
 
+## The type argument of `h.fact::[D]()`, the call `n`, on the handle of a
+## member of the type `member`, where `written` are the arguments of the list:
+## a typed fact type `D` is at the arguments that its pattern infers from the
+## member, as where the fact is attached (`annot.handle.fact.pattern`), and
+## those written on it are the same (`annot.handle.fact.pattern.written`).
+pub fn handle_fact(
+    ck: &mut Ck,
+    member: u32,
+    written: &List[u32],
+    n: usize,
+) -> Result[List[u32], Declined]:
+    if written.is_empty():
+        return .Ok([ck.infer.fresh(&mut ck.names.pool, GENERAL)])
+    asked := written[0]
+    out := [asked]
+    fact := match ck.nominal(asked):
+        .Some((def, _)) if pattern_of(ck, def).is_some() => def
+        _ => return .Ok(out)
+    let vars: List[u32]? = .None
+    for inner in ck.option_arg(member):
+        mark := ck.infer.snapshot()
+        before := ck.m.reports.len()
+        owed := ck.owed.len()
+        found := infer(ck, fact, inner, n)?
+        fits := match &found:
+            .Some(vars) =>
+                made := of_fact(ck, fact, vars)
+                ck.infer.unify(&mut ck.names.pool, asked, made).is_none()
+            .None => false
+        ck.infer.rollback(mark)
+        ck.m.reports.rows.truncate(before)
+        ck.owed.truncate(owed)
+        if fits:
+            vars = infer(ck, fact, inner, n)?
+    if vars.is_none():
+        vars = infer(ck, fact, member, n)?
+    let .Some(found) = &vars else:
+        return .Ok(out)
+    inferred := of_fact(ck, fact, found)
+    mark := ck.infer.snapshot()
+    if ck.infer.unify(&mut ck.names.pool, asked, inferred).is_some():
+        ck.infer.rollback(mark)
+        let (infers, writes) = (shown(ck, inferred), shown(ck, asked))
+        report(
+            ck,
+            "type-mismatch",
+            n,
+            "the handle's member type infers $infers, but the call writes $writes",
+        )
+    .Ok(out)
+
+fn of_fact(ck: &mut Ck, fact: u32, vars: &List[u32]) -> u32:
+    ck.names.pool.intern_ty(&.Adt(.Declared(fact), ck.names.pool.list(vars)))
+
 ## The pattern of the declared type `def`, when it is a typed fact type
 ## (`annot.typed-fact.declare`).
 pub fn pattern_of(ck: &Ck, def: u32) -> u32?:
@@ -192,7 +246,7 @@ fn matched(
         found := infer(ck, fact, inner, e)?
         let fits = false
         for vars in found.as_ref():
-            made := ck.names.pool.intern_ty(&.Adt(.Declared(fact), ck.names.pool.list(vars)))
+            made := of_fact(ck, fact, vars)
             fits = ck.infer.unify(&mut ck.names.pool, written, made).is_none()
         ck.infer.rollback(mark)
         ck.m.reports.rows.truncate(before)

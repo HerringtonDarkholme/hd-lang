@@ -57,8 +57,11 @@ pub fn opt_in(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
         let span: Span? = if block: node.map(fn(n): src.span(n)) else: .None
         h.found.push(Fault { item: it.def, slot: 0, code: "underivable-trait", message: why, span })
         return
-    match (&target.data, node):
-        (.Struct(fields, _), .Some(at)) if block => omitted(h, src, at, it.def, fields)
+    match &target.data:
+        .Struct(fields, _) if block =>
+            match node:
+                .Some(at) => omitted(h, src, at, it.def, fields)
+                .None => pass
         _ => pass
     if compares:
         covered(h, &*target, data)

@@ -167,11 +167,11 @@ pub fn sig(l: &mut Lower, f: usize, owner: u32) -> FnSig:
     l.u.use_next = around._2
     out
 
-# Lowers one argument-position `impl Trait` as a fresh anonymous type
-# parameter appended to the function's written generic parameters. The
-# bound is no part of the parameter's type: its references record no slot
-# of the signature, but the bound's own.
-fn anonymous_parameter(l: &mut Lower, n: usize, owner: u32, index: u16) -> (u32, Generic):
+## Lowers one argument-position `impl Trait` as a fresh anonymous type
+## parameter appended to the function's written generic parameters. The
+## bound is no part of the parameter's type: its references record no slot
+## of the signature, but the bound's own.
+pub fn anonymous_parameter(l: &mut Lower, n: usize, owner: u32, index: u16) -> (u32, Generic):
     name := l.names.sym("<impl:$index>")
     l.names.paths.set_param_name(owner, index, "impl Trait")
     t := l.names.pool.intern_ty(&.Param(owner, index))

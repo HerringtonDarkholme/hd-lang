@@ -22,6 +22,7 @@ use pkg.check.lends.Lent
 use pkg.check.localfn.{Form, Template}
 use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
+use pkg.check.opaque.{close_result, leave_result, open_result}
 use pkg.check.pipe.suspending_step
 use pkg.check.report.{REPORTED, error_value, is_unknown, mismatch, report, shown, stand_in, spoiled}
 use pkg.check.suspend.{await_cold, awaits, cold}
@@ -291,21 +292,29 @@ pub fn closure_value(
                 parameter(ck, c, seen, (&formals, unsure), &mut locals, &mut types)?
                 at += 1
         .None => pass
-    let (ret, joins) = match p.ret:
+    let (declared, joins) = match p.ret:
+        .Some(at) if p.name != NONE && p.upto.is_none() =>
+            # `types.opaque.occurrence`
+            lent := types.iter().any(fn(t): ck.names.pool.ref_slots(*(*t)) != 0)
+            ck.opaque_result = .Some((ck.b.body.item, ck.syn(n) + 1, lent))
+            t := ck.written_ty(at)?
+            ck.opaque_result = .None
+            (t, false)
         .Some(at) => (ck.written_ty(at)?, false)
         .None => ck.join_target(expected_ret)
-    if ck.names.pool.has_opaque(ret):
-        return .Err("opaque result of a local function")
+    let (slots, read) = (ck.opened.slots.len(), ck.opened.read.len())
+    let ret = declared
+    if p.ret.is_some():
+        ret = open_result(ck, declared)?
     let written = EMPTY_ROW
     match p.row:
         .Some(at) =>
             written = ck.lowered(at, fn(l: &mut Lower, i: usize): row_of(l, .Some(i)))?
-            ck.keys_of(written)?
         .None => pass
     let own = NONE
     if p.name != NONE:
         # The name's type before the body is that of its written parts.
-        given := if p.ret.is_some(): ret else: POISON
+        given := if p.ret.is_some(): declared else: POISON
         t := signature(ck, &types, given, written, suspends, &wanted)?
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
         ck.scopes[around_params][p.name] = own
@@ -357,6 +366,8 @@ pub fn closure_value(
             return .Err("operand that never completes")
         tail = .Some(ck.coerce(v, t, ret, p.body)?)
     ck.finish_tries(ret)?
+    close_result(ck, slots, n)?
+    leave_result(ck, slots, read)
     root := ck.b.close_block(open, tail.unwrap_or(NONE), ret, ck.syn(n))
     ck.loops = around
     ck.paths.rejoin(entry)
@@ -373,7 +384,7 @@ pub fn closure_value(
     recurs := captured || ck.templates.get(&own).is_some_and(fn(made): made.used)
     circular := !wrote && calls_itself(ck, &sub, recurs, n)?
     # Its callers have nothing to say of a type that an error left out.
-    result := if circular: POISON else: ret
+    result := if circular: POISON else: declared
     sig := signature(ck, &types, result, row, suspends, &wanted)?
     if recurs && !circular && ck.b.body.local_ty[usize(own)] != sig:
         return .Err("recursive closure whose row is inferred")
@@ -471,9 +482,10 @@ fn parameter(
         for x in ck.src.tokens(c):
             if ck.src.tkind(x) == LIFETIME:
                 return .Err("lifetime of a closure parameter")
-        t = ck.lowered_ty(c)?
+        t = match ck.anonymous.get(&c).copied():
+            .Some(own) => own
+            .None => ck.lowered_ty(c)?
         _ := ck.carry(t)?
-        ck.owe_within(t, c)?
     if t == NONE:
         if locals.len() >= formals.len():
             # An open expected type may be solved by a later argument.

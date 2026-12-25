@@ -815,6 +815,9 @@ pub struct ResultPaths:
     pub ins: usize
     pub paths: List[ResultPath] = []
 
+## The owner of the parameters that stand for the types a body's uses solve.
+pub let HOLES: u32 = NONE - 1
+
 ## One module's headers being lowered.
 pub struct Lower:
     pub u: *mut Unit
@@ -838,6 +841,15 @@ pub struct Lower:
     pub fn_written: List[u16] = []
     ## The lifetime each `Suspend` names.
     pub held: List[u16]? = .None
+    ## In a body, each written argument whose parameter has a bound: its node,
+    ## the argument and the bound, which the body proves. A header's are those
+    ## of its items (`pkg.check.written`).
+    pub bounded: List[(usize, u32, u32)]? = .None
+    ## In a body, how many types the uses solve (`types.generic.placeholder.local`):
+    ## a `_`, and in an expression's type arguments, where `infers`, one left
+    ## out (`types.generic.short-list`). The type of each is [`Lower.hole`]'s.
+    pub holes: usize? = .None
+    pub infers: bool = false
     ## The declared type of the const parameter a const argument named.
     pub const_declared: u8? = .None
     ## While a field's type is lowered.
@@ -872,6 +884,12 @@ impl Lower:
 
     pub fn error(&mut self, code: string, span: Span, message: string) -> void:
         self.diags.error(code, span, message)
+
+    ## A type for the uses to solve: the parameter of [`HOLES`] of its number.
+    pub fn hole(&mut self) -> u32:
+        made := self.holes.unwrap_or(0)
+        self.holes = .Some(made + 1)
+        self.names.pool.intern_ty(&.Param(HOLES, u16(made)))
 
     ## How many slots are recorded, while a signature or a field is lowered.
     pub fn slot_count(&self) -> usize?:

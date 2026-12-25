@@ -122,13 +122,18 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
                 # `ref.generic.outlives.argument-origins`.
                 out.keeps = out.keeps || ls.holds(b.local_ty[usize(l)])
             fun := ls.u.names.pool.fn_view(b.ty[i])
-            match ls.u.names.pool.get(fun):
-                # gap: a local function's hidden result
-                # (`types.opaque.borrows.body`).
-                .Fn(_, result, _, _, _, _) if ls.u.names.pool.has_opaque(result) =>
-                    return .Err("closure with an opaque result")
-                _ => pass
+            opaque := match ls.u.names.pool.get(fun):
+                .Fn(_, result, _, _, _, _) => ls.u.names.pool.has_opaque(result)
+                _ => false
+            hidden := b.ty[usize(b.sub_root[usize(b.a[i])])]
             match dep_of_fn(ls, b.ty[i]):
+                # A local function's hidden result takes what its opaque types
+                # may (`types.opaque.borrows.body`).
+                .Some(dep) if opaque =>
+                    if ls.holds(hidden):
+                        let mut own = dep
+                        own.open(ls, hidden)
+                        out.closures.push((b.a[i], own))
                 .Some(dep) if !dep.outs.is_empty() => out.closures.push((b.a[i], dep))
                 _ => pass
         if out.keeps:

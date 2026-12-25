@@ -21,6 +21,7 @@ use pkg.check.report.report
 use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.resolve.lower.generics
+use pkg.resolve.sig.anonymous_parameter
 use pkg.resolve.src.is_type
 use pkg.resolve.state.{Lower, Mark}
 use pkg.syntax.kind.{
@@ -28,6 +29,7 @@ use pkg.syntax.kind.{
     DEFAULT_VALUE,
     GENERIC_PARAMETER,
     GENERIC_PARAMETER_LIST,
+    IMPL_TYPE,
     PARAMETER,
     PARAMETER_LIST,
     REQUIREMENT_ROW,
@@ -36,7 +38,7 @@ use pkg.syntax.token.BANG
 use pkg.tir.body.{KIND_FN, L_READ, L_VIEW, S_GENERIC}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE}
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_ROW, VOID}
+use pkg.types.pool.{EMPTY_ROW, POISON, VOID}
 use pkg.types.unify.GENERAL
 
 ## The parameters of a local function as its calls see them (`LocalForm`).
@@ -154,9 +156,11 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
         form.names.push(ck.sym(t))
         form.defaults.push((NONE, 0))
     scope := ck.gn.mark()
-    let generic: (List[Generic], usize)? = match list:
-        .Some(at) => .Some(type_params(ck, at)?)
-        .None => .None
+    # `types.impl-parameter.anonymous`
+    hidden := [for p in &nodes if ck.src.child(*p, IMPL_TYPE).is_some() => *p]
+    let generic: (List[Generic], usize)? = .None
+    if list.is_some() || !hidden.is_empty():
+        generic = .Some(type_params(ck, list, &hidden)?)
     # After a parameter with a default each one has one, but a last one that
     # is a function (`fn.default.order-final-function`).
     let defaulted = false
@@ -223,23 +227,44 @@ fn default(
             lends |= u32(1) << u32(i)
     .Ok((l, lends))
 
-# The type parameters that the list `at` declares for a local function, now
-# in scope with their bounds, and the number of the first.
-fn type_params(ck: &mut Ck, at: usize) -> Result[(List[Generic], usize), Declined]:
+# The type parameters that the list `list` and then the `impl Trait` of the
+# parameters `hidden` declare for a local function, now in scope with
+# their bounds, and the number of the first.
+fn type_params(
+    ck: &mut Ck,
+    list: usize?,
+    hidden: &List[usize],
+) -> Result[(List[Generic], usize), Declined]:
     # The parameters of a default's body, or of a binding's, are numbered as
     # another body's are.
     if ck.b.body.kind != KIND_FN:
         return .Err("generic local function outside a function")
-    for c in ck.src.children(at):
-        if ck.src.kind(c) != GENERIC_PARAMETER:
-            return .Err("row or constant parameter")
+    match list:
+        .Some(written) =>
+            for c in ck.src.children(written):
+                if ck.src.kind(c) != GENERIC_PARAMETER:
+                    return .Err("row or constant parameter")
+        .None => pass
     owner := ck.b.body.item
     first := own_count(ck) + ck.added.len()
     let made: *mut List[Generic] = box([])
-    _ := ck.lowering(at, true, fn(l: &mut Lower, n: usize) -> u32:
-        *made = generics(l, .Some(n), owner, owner, first)
-        VOID
-    )?
+    match list:
+        .Some(written) =>
+            _ := ck.lowering(written, true, fn(l: &mut Lower, n: usize) -> u32:
+                *made = generics(l, .Some(n), owner, owner, first)
+                VOID
+            )?
+        .None => pass
+    for p in hidden:
+        let .Some(node) = ck.src.child(*p, IMPL_TYPE) else:
+            continue
+        index := u16(first + made.len())
+        own := ck.lowering(node, true, fn(l: &mut Lower, n: usize) -> u32:
+            let (t, g) = anonymous_parameter(l, n, owner, index)
+            made.push(g)
+            t
+        )?
+        ck.anonymous[node] = own.unwrap_or(u32(POISON))
     gs := made.clone()
     copy := ck.names.known.copy
     ck.assume()
@@ -255,32 +280,10 @@ fn type_params(ck: &mut Ck, at: usize) -> Result[(List[Generic], usize), Decline
                 .Some((def, _)) => copies = copies || ck.m.u.trait_implies(def, copy)
                 .None => pass
         ck.m.carried.declare(t, copies)
-        for b in &gs[k].bounds:
-            owe_bound(ck, t, *b, at)?
-        match gs[k].default:
-            .Some(d) => ck.owe_within(d, at)?
-            .None => pass
         _ := ck.generics.insert(gs[k].name)
     ck.added.extend(gs.clone())
     ck.ranges.push((first, first + gs.len()))
     .Ok((gs, first))
-
-# What the trait value `bound` of `t` requires of its own arguments
-# (`types.generic.bound.use`). The body proves it at its end, when it knows
-# every bound of the list.
-fn owe_bound(ck: &mut Ck, t: u32, bound: u32, n: usize) -> Result[void, Declined]:
-    let .TraitValue(def, args, _) = ck.names.pool.get(bound) else:
-        return .Err("bound of a local function")
-    let .Some(item) = ck.m.u.item(def) else:
-        return .Err("bound of a local function")
-    given := ck.names.pool.list_items(args)
-    for k in 0..given.len():
-        ck.owe_within(given[k], n)?
-        if k < item.generics.len():
-            for b in &item.generics[k].bounds:
-                want := ck.names.pool.subst_trait_params(*b, def, .Some(t), &given)
-                ck.owe_one(given[k], want, .Written, n)
-    .Ok(())
 
 # How many type parameters the body's item declares.
 fn own_count(ck: &Ck) -> usize:
@@ -303,7 +306,8 @@ fn leave(ck: &mut Ck, scope: Mark) -> void:
 ## The arguments of a use of the generic local function `l`: `written`, and
 ## a new variable for each other parameter (`Ck::local_generic_vars`).
 fn instance_vars(ck: &mut Ck, made: &Template, written: List[u32]) -> Result[List[u32], Declined]:
-    if written.len() > made.gs.len():
+    # `types.impl-parameter.explicit`: only a written parameter takes one.
+    if written.len() > made.gs.iter().filter(fn(g): !g.anonymous).count():
         return .Err("too many type arguments")
     for w in &written:
         # `req.row.param.one-kind`
@@ -431,6 +435,7 @@ pub fn local_default(ck: &mut Ck, held: (u32, u32), ty: u32, earlier: &List[u32]
 
 tests:
     use std.testing.assert_equal
+    use pkg.check.alone.told
     use pkg.check.alone.verdict
 
     it("checks a local function as a closure bound to its name"):
@@ -555,3 +560,22 @@ tests:
             head := "trait Shown:\n    fn show(&self) -> i32\n\nimpl Shown for i32:\n    fn show(&self) -> i32:\n        1\n\ntrait Needs[A < Shown]\n\nstruct Held[T]:\n    v: T\n    n: i32\n\n"
             source := "${head}fn f(k: i32) -> i32:\n$body"
             assert_equal(verdict(source), says, reason=body)
+
+    it("takes `impl Trait` parameters, and leaves types for the uses to solve"):
+        head := "trait Mark:\n    fn mark(&self) -> i32\n\nimpl Mark for i32:\n    fn mark(&self) -> i32: 1\n\nstruct Held[T]:\n    v: T\n\nfn make[T]() -> T?: .None\n\n"
+        for (body, says) in [
+            # `types.impl-parameter.anonymous`
+            ("fn g(a: impl Mark, b: impl Mark) -> i32: a.mark() + b.mark()\n    _ := g(1, 2)", ""),
+            ("fn g[T](t: T, a: impl Mark) -> T: t\n    _ := g::[bool](true, 2)", ""),
+            ("fn g(a: impl Mark) -> i32: 1\n    _ := g(true)", "14 unsatisfied-trait-bound"),
+            # `types.generic.placeholder.local`
+            ("let h: Held[_] = Held { v: true }", ""),
+            ("let h: Held[Held[_]] = Held { v: Held { v: true } }", ""),
+            ("let h: Held[_] = true", "13 type-mismatch"),
+            # `types.generic.default.written-missing`
+            ("let h: Held = Held { v: true }", "13 partial-generic-arguments"),
+            # `flow.return.bare`
+            ("return", ""),
+            ("fn g() -> i32:\n        return\n    _ := g()", "14 type-mismatch"),
+        ]:
+            assert_equal(told([], "${head}fn f() -> void:\n    $body\n"), says, reason=body)

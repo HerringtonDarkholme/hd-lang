@@ -62,7 +62,7 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         if ck.is_number(element) && ck.shallow(element) != u32(CHAR):
             return .Err("range of a parameter")
         # `expr.range.bound.numeric`
-        return wrong_value(ck, element, "a range's bounds are integers or floats", n)
+        return wrong_value(ck, element, "a range's bounds are integers or floats", kids[0])
     if of != names.known.range_from:
         inclusive := ck.src.direct_token(n, DOT_DOT_EQ).is_some()
         values.push(ck.b.const_value(u32(BOOL), if inclusive: 1 else: 0))

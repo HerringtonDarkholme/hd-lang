@@ -34,6 +34,7 @@ use pkg.resolve.scope.{ITEM, MODULE as MODULE_BINDING}
 use pkg.resolve.show.show_ty
 use pkg.resolve.src.{Span, is_type}
 use pkg.resolve.state.{
+    HOLES,
     AliasBody,
     ConstEntry,
     FN_PARAMS,
@@ -64,6 +65,7 @@ use pkg.syntax.kind.{
     IMPL_DECL,
     IMPL_TYPE,
     LIFETIME_PARAMETER,
+    INFER_TYPE,
     NAMED_TYPE,
     OPTIONAL_TYPE,
     PAREN_TYPE,
@@ -159,6 +161,8 @@ pub struct Args:
     ## Associated-type bindings (`dyn Supplier[Item = i32]`).
     pub bindings: List[(u32, u32)] = []
     pub row: u32? = .None
+    ## The node of each of `tys`.
+    pub nodes: List[usize] = []
 
 ## The trait a trait-value type names.
 pub fn trait_of(l: &Lower, t: u32) -> u32?:
@@ -518,6 +522,7 @@ pub fn args_of(l: &mut Lower, n: usize, def: u32) -> Args:
                 else:
                     t = ty(l, a)
         out.tys.push(t)
+        out.nodes.push(a)
         if position == 1:
             lane_count(l, def, t, n, a)
     out
@@ -739,7 +744,7 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
     written := args.tys.len()
     full := with_outer_args(l, def, &args.tys, span)
     taken := full.len() - written
-    let filled = full
+    let mut filled = full
     # A declaration whose parameters are unknown is broken: its arguments
     # stay as written.
     match l.u.generics_of(def):
@@ -758,7 +763,9 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
             owner := if kind == ALIAS: l.names.known.alias_params else: def
             filled = fill_type_args(l.names, owner, gs, &filled)
             for k in filled.len()..gs.len():
-                if gs[k].default.is_none():
+                if l.infers:
+                    filled.push(l.hole())
+                else if gs[k].default.is_none():
                     param := l.names.text(gs[k].name)
                     l.error(
                         "partial-generic-arguments",
@@ -768,7 +775,7 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
                     return POISON
         .None => pass
     if kind == ALIAS:
-        record_alias_use(l, def, &filled)
+        record_alias_use(l, def, &filled, args, n)
         t := expand_alias(l, def, &filled, span)
         # A row alias is row-kinded (`req.row.alias.type-or-key`).
         match l.names.pool.get(t):
@@ -784,8 +791,79 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
     # (`grammar.type.row-argument.kind`).
     if row_in_type_slot(l, def, &filled, span):
         return POISON
+    note_bounds(l, def, .None, &filled, args, n)
     list := l.names.pool.list(&filled)
     l.names.pool.intern_ty(&.Adt(.Declared(def), list))
+
+# Keeps for the body each argument `all` of `def`, written as `args` in the
+# use `n`, with each bound of its parameter (`Ck::check_written_bounds`).
+# `self_ty` is there when `def` is a trait.
+fn note_bounds(
+    l: &mut Lower,
+    def: u32,
+    self_ty: u32?,
+    all: &List[u32],
+    args: &Args,
+    n: usize,
+) -> void:
+    if l.bounded.is_none():
+        return
+    let .Some(gs) = l.u.generics_of(def) else:
+        return
+    note_goals(l, gs, &bound_goals(l.names, def, gs, self_ty, all), args, n)
+
+# Keeps `goals`, each at the node its argument is written at. The arguments
+# from around a local declaration come first, and no node writes them.
+fn note_goals(
+    l: &mut Lower,
+    gs: &List[Generic],
+    goals: &List[(usize, u32, u32)],
+    args: &Args,
+    n: usize,
+) -> void:
+    outer := gs.iter().filter(fn(g): g.outer).count()
+    let .Some(out) = &mut l.bounded else:
+        return
+    for (k, t, bound) in goals:
+        let at: usize? = if k < outer: .None else: args.nodes.get(k - outer)
+        out.push((at.unwrap_or(n), t, bound))
+
+## Each argument `args` of a use of `def`, whose parameters `gs` are, with each
+## bound of its parameter, and the parameter's index. `self_ty` is there when
+## `def` is a trait: its parameter 0 is `Self`. An argument that is its
+## parameter's default asks nothing: the declaration answered for it
+## (`types.generic.default.bound`).
+pub fn bound_goals(
+    names: *mut Names,
+    def: u32,
+    gs: &List[Generic],
+    self_ty: u32?,
+    args: &List[u32],
+) -> List[(usize, u32, u32)]:
+    let mut out: List[(usize, u32, u32)] = []
+    pool := &mut names.pool
+    for i in 0..gs.len():
+        if i >= args.len():
+            break
+        g := &gs[i]
+        if g.bounds.is_empty():
+            continue
+        let own: u32? = .None
+        for d in g.default:
+            own = .Some(
+                match self_ty:
+                    .Some(s) => pool.subst_trait_params(d, def, .Some(s), args)
+                    .None => pool.subst_owner(d, def, args)
+            )
+        if own == .Some(args[i]):
+            continue
+        for b in &g.bounds:
+            bound := match self_ty:
+                .Some(s) => pool.subst_trait_params(*b, def, .Some(s), args)
+                .None => pool.subst_owner(*b, def, args)
+            if pool.trait_value(bound).is_some():
+                out.push((i, args[i], bound))
+    out
 
 # `grammar.type.row-argument.kind`: reports a row among `args` that fills
 # a type parameter of `def`. The other way round, a type in a row slot, is
@@ -831,7 +909,11 @@ pub fn trait_value_from(l: &mut Lower, n: usize, segs: &Segs, self_ty: u32?, fou
     let (def, kind) = trait_found(l, segs, span, found, false)?
     args := args_of(l, n, def)
     _ := lifetime_args(l, n, def, kind)
-    apply_trait(l, def, &args, self_ty, span)
+    t := apply_trait(l, def, &args, self_ty, span)?
+    if l.bounded.is_some():
+        for (_, all) in l.names.pool.trait_value(t):
+            note_bounds(l, def, self_ty.or(.Some(t)), &l.names.pool.list_items(all), &args, n)
+    .Some(t)
 
 # A trait `def` applied to its written `args` where a trait goes: no more
 # than it takes (`types.generic.too-long`), each of its kind, after the
@@ -918,6 +1000,9 @@ pub fn row_of(l: &mut Lower, node: usize?) -> u32:
         match trait_value_from(l, c, &segs, .None, found):
             .Some(t) =>
                 require_complete(l, t, l.src.span(c))
+                if l.bounded.is_some() && rejects_key(l, t, c):
+                    data.keys.push(POISON)
+                    continue
                 data.keys.push(with_super_bindings(l.names, l.u, t))
             .None =>
                 # A key that names no trait is reported; the poison key
@@ -927,6 +1012,18 @@ pub fn row_of(l: &mut Lower, node: usize?) -> u32:
                     poisoned = true
                     data.keys.push(POISON)
     l.names.pool.row(&data)
+
+## Reports the key `t`, written at `n` in a body, that is `Inspectable` or
+## extends it (`req.key.inspectable.error`); whether it is. A header's keys
+## are judged with its types (`pkg.check.written`).
+pub fn rejects_key(l: &mut Lower, t: u32, n: usize) -> bool:
+    let .Some(def) = trait_of(l, t) else:
+        return false
+    if !l.u.trait_implies(def, l.names.known.inspectable):
+        return false
+    message := "${show_ty(l.names, t)} is `Inspectable` or extends it, so it cannot be a requirement key"
+    l.error("inspectable-requirement", l.src.span(n), message)
+    true
 
 # `req.row.param.unmarked`: a type-kinded parameter written in a row.
 # Reports whether `name` is such a parameter.
@@ -995,16 +1092,17 @@ fn expand_alias(l: &mut Lower, def: u32, args: &List[u32], span: Span) -> u32:
 # Keeps `def[args]` for stage B when `def` bounds a parameter, as
 # expansion leaves no trace of it (`trait.bound.unsatisfied`): one push per
 # use, O(the alias's parameters and bounds) to substitute.
-fn record_alias_use(l: &mut Lower, def: u32, args: &List[u32]) -> void:
+fn record_alias_use(l: &mut Lower, def: u32, args: &List[u32], written: &Args, n: usize) -> void:
     item := l.u.use_item
-    # Types lowered outside an item's header belong to no item's check.
-    if item == NONE:
+    # Types lowered outside an item's header belong to no item's check, but
+    # for those of a body.
+    if item == NONE && l.bounded.is_none():
         return
     let .Some(gs) = l.u.generics_of(def) else:
         return
     # Each non-default argument with each of its parameter's bounds, the
     # arguments substituted by position (`types.generic.default.bound`).
-    let mut goals: List[(u16, u32, u32)] = []
+    let mut goals: List[(usize, u32, u32)] = []
     for i in 0..gs.len():
         g := &gs[i]
         if g.row || g.bounds.is_empty() || i >= args.len():
@@ -1015,14 +1113,18 @@ fn record_alias_use(l: &mut Lower, def: u32, args: &List[u32]) -> void:
                     continue
             .None => pass
         for b in &g.bounds:
-            goals.push((u16(i), args[i], instantiate_alias(l.names, *b, args)))
+            goals.push((i, args[i], instantiate_alias(l.names, *b, args)))
     if goals.is_empty():
+        return
+    if l.bounded.is_some():
+        note_goals(l, gs, &goals, written, n)
         return
     if !l.u.alias_uses.contains_key(&item):
         l.u.alias_uses[item] = []
     slot := l.u.use_slot
     match l.u.alias_uses.get_mut(&item):
-        .Some(uses) => uses.push(AliasUse { slot, goals })
+        .Some(uses) =>
+            uses.push(AliasUse { slot, goals: [for (k, t, bound) in goals => (u16(k), t, bound)] })
         .None => pass
 
 # `Self` in a local declaration with none of its own: the target of the
@@ -1586,6 +1688,7 @@ pub fn is_inputs_tuple(l: &Lower, t: u32) -> bool:
         .Adt(.Product(_), _) => true
         .Poison => true
         .Infer(_) => true
+        .Param(owner, _) if owner == HOLES => true
         .Param(_, _) =>
             let .Some(i) = l.gn.tys.of_ty_index(t) else:
                 return false
@@ -1616,6 +1719,8 @@ pub fn ty(l: &mut Lower, n: usize) -> u32:
 ## implementation target; it is never a sized value type in its own right.
 pub fn ty_at(l: &mut Lower, n: usize, referent: bool) -> u32:
     k := l.src.kind(n)
+    if k == INFER_TYPE && l.holes.is_some():
+        return l.hole()
     if k < NAMED_TYPE || k > REST_TYPE:
         return VOID
     from := l.slot_count()

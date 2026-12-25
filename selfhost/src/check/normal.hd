@@ -202,10 +202,7 @@ fn take[T](x: T) -> void:
             ("fn f(h: Held[Num]) -> void:\n    take(h)\n    take(h)\n", "taken"),
             # A parameter's stays, unless its bound binds it.
             ("fn f[S < Source](s: &S) -> S::Out:\n    read(s)\n", "taken"),
-            (
-                "fn f[S < Source](s: &S) -> i32:\n    s.get()\n",
-                "type-mismatch: projection or opaque type",
-            ),
+            ("fn f[S < Source](s: &S) -> i32:\n    s.get()\n", "refused"),
             ("fn f[S < Source[Out = i32]](s: &S) -> i32:\n    s.get() + read(s)\n", "taken"),
             # The bounds of its declaration hold of it.
             ("fn f[T < Copy](x: T) -> void:\n    take(x)\n    take(x)\n", "taken"),

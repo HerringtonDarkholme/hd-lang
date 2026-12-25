@@ -25,6 +25,7 @@ use pkg.check.alone.checked_after
 use pkg.check.apart.apart
 use pkg.check.body.{Ck, Declined, Literal, Module}
 use pkg.check.goals.{judge, unmet}
+use pkg.check.normal.rigid
 use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.src.Src
 use pkg.resolve.show.{show_as, show_ty}
@@ -401,13 +402,17 @@ pub fn is_unknown(ck: &mut Ck, t: u32) -> bool:
     found := ck.infer.resolve(&mut ck.names.pool, t)
     ck.is_open(found) && ck.class(found) == GENERAL
 
-# The type `t` as it is solved, when it says what a value is: one that holds
-# a projection or an opaque type is not known to differ from another.
+# The type `t` as it is solved, when it says what a value is: one with a
+# projection that an implementation may still give is not known to differ
+# from another, nor is one with an error.
 fn named_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
-    found := ck.infer.resolve(&mut ck.names.pool, t)
-    pool := &ck.names.pool
-    if pool.has_poison(found) || pool.has_assoc(found) || pool.has_opaque(found):
-        return .Err("type-mismatch: projection or opaque type")
+    let found = ck.infer.resolve(&mut ck.names.pool, t)
+    if ck.names.pool.has_assoc(found):
+        found = ck.normal(found)
+        if !rigid(&ck.names.pool, found):
+            return .Err("type-mismatch: projection still open")
+    if ck.names.pool.has_poison(found):
+        return .Err("type-mismatch: type with an error")
     .Ok(found)
 
 # Whether the known type `t` may be named in an error of its own.
@@ -448,7 +453,7 @@ pub fn power_base(ck: &mut Ck, t: u32, n: usize) -> Result[(u32, u32), Declined]
 pub fn no_deref(ck: &mut Ck, t: u32, n: usize) -> Result[(u32, u32), Declined]:
     if ck.is_open(ck.shallow(t)) && ck.class(t) == GENERAL:
         return .Err("dereference of no reference")
-    wrong_value(ck, t, "`*` reads through a reference", n)
+    wrong_value(ck, t, "`*` reads through a reference", ck.parts(n)[0])
 
 ## The tuple `n` has `count` elements before its spread, if any, which do not
 ## fill the fixed ones of the expected type `want` (`expr.tuple.rest.collect`).

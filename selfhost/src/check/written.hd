@@ -17,6 +17,7 @@ use pkg.check.deps.outlives.{Written, goal_lifetimes, goal_tuple}
 use pkg.check.header.Heads
 use pkg.check.normal.{normal_in, rigid}
 use pkg.resolve.item.{AliasUse, Generic, Item}
+use pkg.resolve.lower.bound_goals
 use pkg.resolve.state.STATIC_LIFETIME
 use pkg.types.answer.{Answer, NO_PROOF}
 use pkg.types.canon.TraitRef
@@ -35,30 +36,9 @@ let TOO_MANY: string = "this type holds more references than the compiler allows
 ## An argument that is its parameter's default asks nothing: the declaration
 ## answered for it (`types.generic.default.bound`).
 pub fn goals_of(h: &mut Heads, def: u32, self_ty: u32?, args: &List[u32]) -> Goals:
-    let mut out: Goals = []
     let .Some(item) = h.u.item(def) else:
-        return out
-    pool := &mut h.names.pool
-    for i in 0..item.generics.len():
-        if i >= args.len():
-            break
-        g := &item.generics[i]
-        let own: u32? = .None
-        for d in g.default:
-            own = .Some(
-                match self_ty:
-                    .Some(s) => pool.subst_trait_params(d, def, .Some(s), args)
-                    .None => pool.subst_owner(d, def, args)
-            )
-        if own == .Some(args[i]):
-            continue
-        for b in &g.bounds:
-            bound := match self_ty:
-                .Some(s) => pool.subst_trait_params(*b, def, .Some(s), args)
-                .None => pool.subst_owner(*b, def, args)
-            if pool.trait_value(bound).is_some():
-                out.push((i, args[i], bound))
-    out
+        return []
+    bound_goals(h.names, def, &item.generics, self_ty, args)
 
 ## The solver's answer to `t: bound`, with an error of its own at `slot`: a
 ## proof past the depth limit (`trait.bound.depth.limit`), or a header that

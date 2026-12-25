@@ -17,10 +17,11 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.body.{Ck, Declined}
 use pkg.types.intern.NONE
-use pkg.types.pool.{NEVER, Pool, RowData, TyMap}
+use pkg.check.report.{report, shown_pair}
+use pkg.types.pool.{NEVER, POISON, Pool, RowData, TyMap}
 use pkg.types.unify.GENERAL
 
-## An opaque type of the body's result, its bound and its hidden type.
+## An opaque type of the result of a function being checked, its bound and its hidden type.
 pub struct Slot:
     pub opaque: u32
     pub bound: u32
@@ -30,13 +31,16 @@ pub struct Opened:
     pub slots: List[Slot] = []
     ## Each type read so far with hidden types for its opaque ones.
     pub to: Map[u32, u32] = {}
-    # Whether a call of the body's own function has the hidden types.
-    pub recursive: bool = false
+    ## The types of `to`, in the order they were read.
+    pub read: List[u32] = []
+    # The hidden types that a call of the function itself has.
+    pub recursive: Set[u32] = Set::new()
 
 # Replaces the opaque types of `to`, which keeps each type it maps, or with
 # none, collects them.
 struct Opening:
     to: Map[u32, u32]
+    read: List[u32]
     met: List[(u32, u32)]
     borrows: bool
 
@@ -54,6 +58,7 @@ impl TyMap for Opening:
                 t
             _ => pool.map_children(t, self)
         self.to[t] = out
+        self.read.push(t)
         out
 
     fn row(&mut self, pool: &mut Pool, r: u32) -> u32:
@@ -61,40 +66,43 @@ impl TyMap for Opening:
         keys := [for k in &d.keys => self.ty(pool, *k)]
         pool.row(&RowData { keys, params: d.params.clone() })
 
-## The declared result `t` as its body checks it.
+## The declared result `t` as its body checks it. [`close_result`] ends it.
 pub fn open_result(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
     if !ck.names.pool.has_opaque(t):
         return .Ok(t)
-    let mut found = Opening { to: {}, met: [], borrows: false }
+    let mut found = Opening { to: {}, read: [], met: [], borrows: false }
     _ := found.ty(&mut ck.names.pool, t)
     if found.borrows:
         return .Err("opaque type that borrows")
-    let mut to: Map[u32, u32] = {}
     for (opaque, bound) in &found.met:
+        # A local function's result may name one of the function around it.
+        if ck.opened.to.contains_key(&opaque):
+            continue
         hidden := ck.infer.fresh(&mut ck.names.pool, GENERAL)
         match ck.names.pool.get(hidden):
             .Infer(v) => ck.infer.mark(v)
             _ => pass
-        to[opaque] = hidden
+        ck.opened.to[opaque] = hidden
+        ck.opened.read.push(opaque)
         ck.opened.slots.push(Slot { opaque, bound, hidden })
-    ck.opened.to = to
     .Ok(own_call(ck, t))
 
 ## Whether `t` is a hidden type of this body's result.
 pub fn is_hidden(ck: &Ck, t: u32) -> bool:
     ck.infer.is_marked(&ck.names.pool, t)
 
-## Fixes the hidden types where a value of type `got` goes into `want`, and
-## gives `got` as the body knows it: a call of this same function has the
-## hidden types.
-pub fn constrain(ck: &mut Ck, got0: u32, want0: u32) -> Result[u32, Declined]:
+## Fixes the hidden types where a value of type `got`, of the node `n`, goes
+## into `want`, and gives `got` as the body knows it: a call of this same
+## function has the hidden types. None after an error.
+pub fn constrain(ck: &mut Ck, got0: u32, want0: u32, n: usize) -> u32?:
     if ck.opened.slots.is_empty():
-        return .Ok(got0)
+        return .Some(got0)
     let got = got0
     known := ck.infer.resolve(&mut ck.names.pool, got0)
     if ck.names.pool.has_opaque(known):
         got = own_call(ck, known)
-        ck.opened.recursive = ck.opened.recursive || got != known
+        if got != known:
+            _ := ck.opened.recursive.insert(got)
     let mut work = [(got, want0)]
     let mut seen: Set[(u32, u32)] = Set::new()
     while true:
@@ -108,7 +116,11 @@ pub fn constrain(ck: &mut Ck, got0: u32, want0: u32) -> Result[u32, Declined]:
             continue
         if is_hidden(ck, want):
             if ck.infer.unify(&mut ck.names.pool, g, want).is_some():
-                return .Err("type-mismatch: values of two types for one opaque result")
+                # `fn.opaque.occurrence-no-join`
+                let (expected, found) = shown_pair(ck, want, g)
+                says := "all returns of `impl Trait` need one concrete type: expected $expected, found $found"
+                report(ck, "type-mismatch", n, says)
+                return .None
             continue
         w := ck.shallow(want)
         if ck.option_layers(g) + 1 == ck.option_layers(w):
@@ -128,41 +140,80 @@ pub fn constrain(ck: &mut Ck, got0: u32, want0: u32) -> Result[u32, Declined]:
                     if k < tos.len():
                         work.push((froms[k], tos[k]))
             _ => pass
-    .Ok(got)
+    .Some(got)
 
 # `t` with the hidden types for the opaque ones of the body's own result,
 # which a call of the function itself does not decide.
 fn own_call(ck: &mut Ck, t: u32) -> u32:
-    let mut opening = Opening { to: replace(&mut ck.opened.to, {}), met: [], borrows: false }
+    let mut opening = Opening {
+        to: replace(&mut ck.opened.to, {}),
+        read: replace(&mut ck.opened.read, []),
+        met: [],
+        borrows: false,
+    }
     out := opening.ty(&mut ck.names.pool, t)
     ck.m.u.work += opening.met.len() + 1
     ck.opened.to = opening.to
+    ck.opened.read = opening.read
     out
 
-## Settles each hidden type once the body is checked, and owes its bound
-## (`Ck::check_opaque_result`). The bound is an expected type
-## (`types.opaque.expected`): what the body left open waits for it, as at a
-## call (`Ck.settle_bounds`).
-pub fn close_result(ck: &mut Ck) -> Result[void, Declined]:
-    for k in 0..ck.opened.slots.len():
+## Settles each hidden type of the function `n` once its body is checked, and
+## owes its bound (`Ck::check_opaque_result`): the slots from `first` on, the
+## others being those of the functions around it. The bound is an expected
+## type (`types.opaque.expected`): what the body left open waits for it, as
+## at a call (`Ck.settle_bounds`).
+pub fn close_result(ck: &mut Ck, first: usize, n: usize) -> Result[void, Declined]:
+    let mut circular: Set[u32]? = .None
+    for k in first..ck.opened.slots.len():
         s := &ck.opened.slots[k]
         let (hidden, bound) = (s.hidden, s.bound)
         if ck.is_open(hidden) && ck.class(hidden) == GENERAL:
             # Only its own calls give it a value, or nothing does.
-            if ck.opened.recursive:
-                return .Err("recursive-value-type: hidden result that only its own calls give")
+            if circular.is_none():
+                circular = .Some(called(ck))
+            own := ck.shallow(hidden)
+            if circular.as_ref().is_some_and(fn(c): c.contains(&own)):
+                says := "the recursive hidden result has no concrete type"
+                report(ck, "recursive-value-type", n, says)
+                _ := ck.infer.unify(&mut ck.names.pool, hidden, POISON)
+                continue
             _ := ck.infer.unify(&mut ck.names.pool, hidden, NEVER)
         let .TraitValue(def, args, bindings) = ck.names.pool.get(bound) else:
-            return .Err("opaque type of no trait")
+            # The error of the bound.
+            continue
         filled := ck.m.u.fill_trait_args(def, args, .Some(hidden))
         owes := ck.names.pool.intern_ty(&.TraitValue(def, filled, bindings))
-        ck.owe_one(hidden, owes, .Used, ck.node)
+        ck.owe_one(hidden, owes, .Used, n)
     .Ok(())
+
+## Leaves the hidden types of a local function whose body is checked: the
+## slots from `first` on, and what was read since `read`. What is around it
+## knows the opaque types alone. Cost: each type read, once.
+pub fn leave_result(ck: &mut Ck, first: usize, read: usize) -> void:
+    if ck.opened.slots.len() == first:
+        return
+    ck.opened.slots.truncate(first)
+    for k in read..ck.opened.read.len():
+        _ := ck.opened.to.remove(&ck.opened.read[k])
+    ck.opened.read.truncate(read)
+
+# The open types that the calls of the body's own functions have.
+fn called(ck: &mut Ck) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    let mut work: List[u32] = [for t in &ck.opened.recursive => *t]
+    while true:
+        let .Some(t) = work.pop() else:
+            break
+        ck.m.u.work += 1
+        at := ck.shallow(t)
+        if ck.names.pool.has_infer(at) && out.insert(at):
+            ck.names.pool.children(at, &mut work)
+    out
 
 tests:
     use pkg.check.alone.with_std
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.{judge, work_of}
+    use pkg.check.alone.{judge, told, work_of}
 
     it("visits a shared type once, and looks a hidden type up once"):
         show := "trait Display:\n    fn shown(&self) -> i32\n\nimpl Display for i32:\n    fn shown(&self) -> i32:\n        *self\n\n"
@@ -199,23 +250,19 @@ tests:
                 (
                     "fn.opaque.occurrence-same-type",
                     "${show}fn f(b: bool) -> impl Display:\n    if b:\n        return \"a\"\n    +1\n",
-                    "type-mismatch: values of two types for one opaque result",
+                    "refused",
                 ),
                 (
                     "fn.opaque.occurrence-no-join",
                     "${show}fn f(b: bool) -> impl Display:\n    if b: +1 else: \"a\"\n",
-                    "type-mismatch: values of two types for one opaque result",
+                    "refused",
                 ),
                 (
                     "fn.opaque.occurrence-bound",
                     "${show}struct S:\n    n: i32\n\nfn f() -> impl Display:\n    S { n: 1 }\n",
                     "refused",
                 ),
-                (
-                    "types.opaque.recursive",
-                    "${show}fn f() -> impl Display:\n    f()\n",
-                    "recursive-value-type: hidden result that only its own calls give",
-                ),
+                ("types.opaque.recursive", "${show}fn f() -> impl Display:\n    f()\n", "refused"),
                 (
                     "types.opaque.recursive",
                     "${show}fn f(b: bool) -> impl Display:\n    if b:\n        return f(false)\n    +10\n",
@@ -224,10 +271,36 @@ tests:
                 (
                     "types.opaque.recursive",
                     "${show}fn f[T](x: T) -> impl Display:\n    f(x)\n",
-                    "recursive-value-type: hidden result that only its own calls give",
+                    "refused",
                 ),
             ],
         )
+
+    it("opens the opaque result of a local function in its own body"):
+        head := "trait Mark:\n    fn mark(&self) -> i32\n\nimpl Mark for i32:\n    fn mark(&self) -> i32:\n        *self\n\nstruct S:\n    n: i32\n\n"
+        said := fn(body: string) -> string: told([], "${head}fn f(b: bool) -> i32:\n$body    1\n")
+        made := "    fn made(n: i32) -> impl Mark:\n        n + 1\n"
+        assert_equal(said("$made    _ := made(3).mark()\n"), "")
+        assert_equal(said("$made    let x: i32 = made(3)\n"), "14 type-mismatch")
+        # One in another, whose calls each know the opaque type of the other.
+        assert_equal(
+            said(
+                "    fn out(b: bool) -> impl Mark:\n        fn of(b: bool) -> impl Mark:\n            if b:\n                return of(false)\n            +1\n        if of(b).mark() == 1:\n            return out(b)\n        +2\n",
+            ),
+            "",
+        )
+        assert_equal(
+            said(
+                "    fn two(b: bool) -> impl Mark:\n        if b:\n            return S { n: 1 }\n        2\n    fn none(b: bool) -> impl Mark:\n        none(b)\n    fn bad() -> impl Mark:\n        S { n: 1 }\n    _ := two(b)\n",
+            ),
+            "12 unsatisfied-trait-bound, 15 type-mismatch, 16 recursive-value-type, 18 unsatisfied-trait-bound",
+        )
+        # Each closed function takes its own types out: `n` of them are read
+        # once each.
+        many := fn(n: usize) -> usize:
+            parts := [for k in 0..n => "    fn m$k(n: i32) -> impl Mark: n\n"].join("")
+            work_of("${head}fn f() -> i32:\n$parts    1\n")
+        assert_equal(many(300) - many(200), many(200) - many(100))
 
     it("types what the result leaves open by the bound's one implementation"):
         head := "trait Of[T]:\n    fn one(&self) -> T\n\nstruct Wrap[T]:\n    value: T\n\nimpl[T < Copy] Of[T] for Wrap[T]:\n    fn one(&self) -> T:\n        self.value\n\ntrait Small:\n    fn small(&self) -> bool\n\nimpl Small for i64:\n    fn small(&self) -> bool:\n        true\n\n"
@@ -272,15 +345,11 @@ tests:
         judge(
             [
                 ("types.opaque.head-only", "${head}fn f() -> i32:\n    make().mark()\n", "taken"),
-                (
-                    "types.opaque.no-leakage",
-                    "${head}fn f() -> i32:\n    make()\n",
-                    "type-mismatch: projection or opaque type",
-                ),
+                ("types.opaque.no-leakage", "${head}fn f() -> i32:\n    make()\n", "refused"),
                 (
                     "types.opaque.distinct",
                     "${head}fn twice[T](a: T, b: T) -> void:\n    pass\n\nfn f() -> void:\n    twice(make(), other())\n",
-                    "type-mismatch: projection or opaque type",
+                    "refused",
                 ),
                 (
                     "types.opaque.identity-position",

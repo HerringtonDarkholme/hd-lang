@@ -12,6 +12,7 @@
 use pkg.check.body.Ck
 use pkg.check.bounds.Found
 use pkg.check.goals.judge
+use pkg.check.normal.rigid
 use pkg.resolve.item.ItemData
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
@@ -62,6 +63,18 @@ pub fn apart(ck: &mut Ck, got: u32, want: u32) -> bool:
             return true
     false
 
+# Whether the two of `p`, of which one is a projection or an opaque type,
+# are known not to be one type: nothing in them is still open.
+fn distinct(ck: &mut Ck, p: Pair) -> bool:
+    for t in [p.a, p.b]:
+        pool := &ck.names.pool
+        if pool.has_infer(t) || pool.has_poison(t) || !rigid(pool, t):
+            return false
+        # The body that declares it knows more.
+        if ck.opened.to.contains_key(&t):
+            return false
+    true
+
 # Whether the parts `p` differ by their heads where no conversion changes
 # them. The pairs of parts below them go to `work`.
 fn differ(ck: &mut Ck, p: Pair, work: &mut List[Pair]) -> bool:
@@ -84,13 +97,16 @@ fn differ(ck: &mut Ck, p: Pair, work: &mut List[Pair]) -> bool:
         # Only a value of the type `never` itself fits any type
         # (`types.never.not-structural`), and none but that has the type.
         (.Never, _) if p.top => false
-        (.Assoc(_, _, _, _), _) => false
-        (_, .Assoc(_, _, _, _)) => false
-        (.Opaque(_, _, _, _, _), _) => false
-        (_, .Opaque(_, _, _, _, _)) => false
         # A literal takes a type of its class.
         (.Infer(_), _) => !meets(ck, p.a, p.b)
         (_, .Infer(_)) => !meets(ck, p.a, p.b)
+        # An opaque type, and a projection of a parameter that no bound
+        # binds, are types of their own (`types.opaque.identity`,
+        # `trait.assoc.normalize`).
+        (.Assoc(_, _, _, _), _) => distinct(ck, p)
+        (_, .Assoc(_, _, _, _)) => distinct(ck, p)
+        (.Opaque(_, _, _, _, _), _) => distinct(ck, p)
+        (_, .Opaque(_, _, _, _, _)) => distinct(ck, p)
         (.Ref(x, _, _), .Ref(y, _, _)) => references(ck, p, (x, y), (from, to), work)
         (.Adt(d, xs), .Adt(e, ys)) =>
             match (ck.names.pool.product_parts(p.a), ck.names.pool.product_parts(p.b)):
