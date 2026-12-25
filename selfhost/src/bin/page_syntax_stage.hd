@@ -1,0 +1,8 @@
+# The syntax stage of the playground's compiler (`crates/hd_web`): the one
+# `hd` runs (`syntax_stage.hd`), with the chain limit of a browser's stack.
+use pkg.host.Compiler
+use pkg.syntax.columns.run
+use pkg.syntax.parser.PAGE_CHAIN_LINKS
+
+pub fn main() -> void $ Compiler:
+    run($.use(Compiler), PAGE_CHAIN_LINKS)
