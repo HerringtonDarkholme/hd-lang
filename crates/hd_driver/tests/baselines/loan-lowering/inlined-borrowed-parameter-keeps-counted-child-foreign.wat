@@ -5,7 +5,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] T?.expect[*Node]" (func $"impl[T] T?.expect[*Node]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl Node.child_value" (param $self i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |         self.value += 1
@@ -58,7 +58,7 @@
       local.set $t0
     ;; 15 |         self.value += 1
       local.get $self
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $self
     end
@@ -71,7 +71,7 @@
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "impl[T] T?.expect[*Node]" (func $"impl[T] T?.expect[*Node]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl Node.child_value" (param $self i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |         self.value += 1
@@ -124,7 +124,7 @@
       local.set $t0
     ;; 15 |         self.value += 1
       local.get $self
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $self
     end

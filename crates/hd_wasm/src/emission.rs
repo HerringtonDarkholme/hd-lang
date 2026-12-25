@@ -84,7 +84,10 @@ pub(crate) fn instances<'a>(
         for (n, (at, answer)) in asked.into_iter().zip(answers).enumerate() {
             match answer {
                 Ok(unit) => parts[at].answer = Some((n, unit)),
-                Err(why) => return Err(refused(input, parts[at].id, &why)),
+                Err(why) => {
+                    let named = link.call_types(input.pool, n);
+                    return Err(refused(input, parts[at].id, &named, &why));
+                }
             }
         }
     }
@@ -266,20 +269,21 @@ fn assert_same(unit: &Emitted, stored: &StoredUnit, path: impl Fn() -> String) {
 
 /// The error of instance `id`, which the emitter refused for `why`: the
 /// language limit that one of its types breaks, at the code that asked for
-/// the instance, else a bug.
+/// the instance, else a bug. `named` are the types that only its calls name,
+/// as the element an intrinsic sizes.
 ///
 /// Cost: one layout of each type of the body, on a failed link only.
-fn refused(input: &Input<'_>, id: InstId, why: &str) -> NotImplemented {
+fn refused(input: &Input<'_>, id: InstId, named: &[Ty], why: &str) -> NotImplemented {
     let error = (input.body)(id)
-        .and_then(|b| broken_limit(input, b))
+        .and_then(|b| broken_limit(input, b, named))
         .unwrap_or_else(|| stage_bug(&(input.path)(input.collected.table.item[id.idx()]), why));
     crate::locate_unit_error(input, id, error)
 }
 
-/// The limit that the first type of `b` with no layout breaks, or that the
-/// captures of one of its closures break together
+/// The limit that the first type of `b` or of `named` with no layout breaks,
+/// or that the captures of one of its closures break together
 /// (`types.limit.value-size.error`).
-fn broken_limit(input: &Input<'_>, b: &Body) -> Option<NotImplemented> {
+fn broken_limit(input: &Input<'_>, b: &Body, named: &[Ty]) -> Option<NotImplemented> {
     let (pool, env) = (input.pool, input.env);
     let held = crate::ported::referents(input, b);
     let recursive = hd_tir::own::RecursiveBindings::new(b);
@@ -289,7 +293,7 @@ fn broken_limit(input: &Input<'_>, b: &Body) -> Option<NotImplemented> {
             .collect();
         hd_layout::env_mem(pool, env, &fields).err()
     };
-    (b.ty.iter().chain(&b.local_ty).chain(&held))
+    (b.ty.iter().chain(&b.local_ty).chain(&held).chain(named))
         .filter(|&&t| !matches!(pool.get(t), hd_types::TyData::Poison))
         .find_map(|&t| hd_layout::mem(pool, env, t).err())
         .or_else(|| {

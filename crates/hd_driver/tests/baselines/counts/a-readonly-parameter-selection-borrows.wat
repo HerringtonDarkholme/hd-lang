@@ -23,8 +23,7 @@
           block
     ;; 17 |         0 => a
             local.get $k
-            i64.const 0
-            i64.eq
+            i64.eqz
             br_if 3
     ;; 18 |         1 => b
             local.get $k

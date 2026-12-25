@@ -723,8 +723,7 @@
               i64.const 10
               i64.div_u
               local.tee $bytes
-              i64.const 0
-              i64.eq
+              i64.eqz
               br_if 1
               br 0
             end
@@ -1094,14 +1093,14 @@
               local.get $s.1
               call $rt:release_ref
             end
-            local.get $provider0.vtable
     ;; 11 |     b := a
             local.get $t1
             local.get $provider0
             i32.store $heap offset=20
-            local.set $provider0
             local.get $t1
-            local.get $provider0
+    ;; 10 |     a := s + "-a"
+            local.get $provider0.vtable
+    ;; 11 |     b := a
             i32.store $heap offset=16
     ;; 12 |     sleep!(ms(50))
             local.get $t1

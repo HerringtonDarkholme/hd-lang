@@ -8,7 +8,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "release_value[List[*mut Cell]]" (func $"release_value[List[*mut Cell]]" (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].swap[*Cell]" (func $"impl[T] List[T].swap[*Cell]" (param i32 i32 i32)))
@@ -306,7 +306,7 @@
     i32.ge_u
     if
       local.get $t8
-      call $rt:release_ref
+      call $rt:release_known
     end
     ;; 41 |     let mut cells: List[*mut Cell] = [box(Cell { alive: true }), box(Cell {})]
     i32.const 16
@@ -478,7 +478,7 @@
     i32.ge_u
     if
       local.get $t4
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 112
@@ -535,7 +535,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -607,7 +607,7 @@
       i32.load $heap
       if
         local.get $t1
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $cells
@@ -630,7 +630,7 @@
       i32.load $heap
       if
         local.get $cell
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )

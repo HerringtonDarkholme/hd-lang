@@ -236,6 +236,14 @@ pub fn ensure(p: &Program, key: Hash128) -> Unit:
         .Some(spill) =>
             f.Code.f.names_counts = spill.names_counts
             f.Code.f.reason = spill.reason.clone()
+            match &spill.origin:
+                .Some((item, root, sources)) =>
+                    f.Code.f.count_origin_base = .Some(u32(sources))
+                    f.Code.f.origin_item = .Some(item.clone())
+                    f.Code.f.origin_root = .Some(root)
+                    f.Code.f.origin_at = .Some(root)
+                    f.Code.f.origins = .Some([])
+                .None => pass
             f.get(0)
             f.on_addr(op.I32_EQZ)
             f.then()
@@ -258,17 +266,10 @@ pub fn ensure(p: &Program, key: Hash128) -> Unit:
                 f.get(0)
                 f.load_word(*at)
                 f.retain(p.runtime.retain)
+                f.Code.note_raw(.Retain)
             f.i32(0)
             f.set(2)
             f.end()
-            match &spill.origin:
-                .Some((item, root, sources)) =>
-                    f.Code.f.count_origin_base = .Some(u32(sources))
-                    f.Code.f.origin_item = .Some(item.clone())
-                    f.Code.f.origin_root = .Some(root)
-                    f.Code.f.origin_at = .Some(root)
-                    f.Code.f.origins = .Some(List::filled(f.Code.f.body.len() + 2, .Some(root)))
-                .None => pass
         .None => pass
     f.get(0)
     f.get(2)

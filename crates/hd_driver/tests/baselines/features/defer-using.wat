@@ -6,11 +6,11 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]" (func $"release_value[std.ops.DeferGuard[with_defer#closure1, $(), &()]]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -167,7 +167,7 @@
       i32.or
       if
         local.get $self'2
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
   )
@@ -210,7 +210,7 @@
       i32.or
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     local.get $log
@@ -286,7 +286,7 @@
       i32.or
       if
         local.get $log
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     local.get $s.0
@@ -294,7 +294,7 @@
     i32.ge_u
     if
       local.get $s.0
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $s.1
     local.get $t0
@@ -542,7 +542,7 @@
       i32.or
       if
         local.get $ctx
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
   )

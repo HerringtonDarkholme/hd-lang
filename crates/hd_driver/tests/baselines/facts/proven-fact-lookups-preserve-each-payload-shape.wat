@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Facts.find[Choice]" (func $"impl Facts.find[Choice]" (param i32) (result i32 i32 i32 i64)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl Facts.find[*std.meta.Inspectable]" (func $"impl Facts.find[*std.meta.Inspectable]" (param i32) (result i32 i32)))
   (import "fixture" "impl Facts.find[Empty]" (func $"impl Facts.find[Empty]" (param i32) (result i32)))
   (import "fixture" "impl Facts.find[*mut Cell]" (func $"impl Facts.find[*mut Cell]" (param i32) (result i32)))
@@ -55,7 +55,7 @@
         i32.load $heap
         local.set $facts
         local.get $facts
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $facts
@@ -110,7 +110,7 @@
         i32.load $heap
         local.set $facts
         local.get $facts
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $facts
@@ -162,7 +162,7 @@
         i32.load $heap
         local.set $facts
         local.get $facts
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $facts
@@ -213,7 +213,7 @@
         i32.load $heap
         local.set $facts
         local.get $facts
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $facts
@@ -265,7 +265,7 @@
         i32.load $heap
         local.set $facts
         local.get $facts
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $facts
@@ -320,7 +320,7 @@
         i32.load $heap
         local.set $facts
         local.get $facts
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $facts

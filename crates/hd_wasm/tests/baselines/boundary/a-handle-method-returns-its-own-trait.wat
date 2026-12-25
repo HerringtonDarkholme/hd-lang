@@ -9,7 +9,6 @@
   (import "fixture" "host_provider[Vault]" (func $"host_provider[Vault]" (param i32 i32) (result i32 i32)))
   (import "fixture" "hd:Node/next" (func $hd:Node/next (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
     ;; 14 |     _ := $.use(Vault).root().next()
@@ -84,17 +83,6 @@
     local.get $t1
     i32.wrap_i64
     local.set $t2
-    local.get $t2
-    memory.size $buf
-    i32.const 16
-    i32.shl
-    local.get $t0
-    i32.sub
-    i32.gt_u
-    if
-      call $rt:panic
-      unreachable
-    end
     i32.const 4
     i32.const 0
     call $rt:new

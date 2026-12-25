@@ -39,12 +39,17 @@ interface Run {
 
 /** Runs `hd` to its end, whatever its exit status. */
 function hd(args: string[], cwd: string): Promise<Run> {
-  const env = { ...process.env, HD_ENGINE: "node", HD_SELFHOST: "code", HD_JOBS: "1" };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    HD_ENGINE: "node",
+    HD_SELFHOST: "code",
+    HD_JOBS: "1",
+  };
   env["HD_SELFHOST_PATH"] ??= PACKAGE;
   return new Promise((done) => {
     execFile(HD, args, { cwd, env, maxBuffer: 1 << 28 }, (error, out, err) => {
-      const status = error === null ? 0 : typeof error.code === "number" ? error.code : -1;
-      done({ status, out, err });
+      const failed = typeof error?.code === "number" ? error.code : -1;
+      done({ status: error === null ? 0 : failed, out, err });
     });
   });
 }

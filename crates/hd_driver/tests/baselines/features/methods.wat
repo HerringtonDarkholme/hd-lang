@@ -221,7 +221,8 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.tee $self.books.len
+    local.set $self.books.len
+    local.get $self.books.len
     i32.const 1
     i32.add
     local.get $self.books.len

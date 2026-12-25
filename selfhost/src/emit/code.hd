@@ -149,13 +149,22 @@ impl Code:
         self.note_raw(action)
 
     ## Notes the instruction just pushed as a count of no known type, where
-    ## no note stands.
+    ## no note stands. The code that starts a suspended call stands for no
+    ## code of the source, and its counts still say why they are made.
     pub fn note_raw(&mut self, action: CountAction) -> void:
-        let .Some(at) = self.f.origin_at else:
+        if self.f.origins.is_none():
             return
-        if self.f.count_origin(at).is_none():
-            reason := self.f.reason.clone().unwrap_or(Reason.Conservative("drop"))
-            self.f.note_count(self.f.body.len() - 1, action, "counted reference", reason)
+        from := self.f.body.len() - 1
+        match self.f.origin_at:
+            .Some(at) =>
+                if self.f.count_origin(at).is_none():
+                    reason := self.f.reason.clone().unwrap_or(Reason.Conservative("drop"))
+                    self.f.note_count(from, action, "counted reference", reason)
+            .None =>
+                match self.f.reason.clone():
+                    .Some(reason) =>
+                        self.f.note_runtime_count(from, action, "counted reference", reason)
+                    .None => pass
 
     ## What a call of symbol `id` does to a count, when it is a count helper
     ## or a count shim (`views::helper_count_action`).

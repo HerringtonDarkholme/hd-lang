@@ -692,14 +692,7 @@ impl<'a> Link<'a> {
             )
             .chain((link.insts.iter()).flat_map(|i| i.adapts.iter().flat_map(|a| a.params.clone())))
             .chain((link.fn_rows.iter()).flat_map(|(t, _)| signature(input, *t)))
-            .chain(link.asks().flat_map(|i| {
-                i.calls.iter().flat_map(|(_, target)| match target {
-                    Target::Call(ct)
-                    | Target::CrossingNumber { call: ct, .. }
-                    | Target::Default { call: ct, .. } => asked(input.pool, ct),
-                    _ => Vec::new(),
-                })
-            }))
+            .chain(link.asks().flat_map(|i| called(input.pool, i)))
             .chain(link.bodies.iter().flat_map(|b| referents(input, b)))
             .chain(link.bodies.iter().flat_map(|b| opened(input, b)))
             .chain(link.shims.iter().map(|s| s.0))
@@ -904,6 +897,11 @@ impl<'a> Link<'a> {
     fn asks(&self) -> impl Iterator<Item = &Inst> {
         (self.insts.iter())
             .flat_map(|i| std::iter::once(i).chain(i.adapts.iter().flat_map(|a| &a.call)))
+    }
+
+    /// The types that the calls of asked instance `n` name beyond its body's.
+    pub(crate) fn call_types(&self, pool: &InternPool, n: usize) -> Vec<Ty> {
+        self.insts.get(n).map_or_else(Vec::new, |i| called(pool, i))
     }
 
     /// Adds `ct`'s callee to the link's table, once for each of its type
@@ -1716,6 +1714,18 @@ pub(crate) fn referents(input: &Input<'_>, b: &Body) -> Vec<Ty> {
         }
     }
     found
+}
+
+/// What [`asked`] gives of each call of `inst`.
+fn called(pool: &InternPool, inst: &Inst) -> Vec<Ty> {
+    (inst.calls.iter())
+        .flat_map(|(_, target)| match target {
+            Target::Call(ct)
+            | Target::CrossingNumber { call: ct, .. }
+            | Target::Default { call: ct, .. } => asked(pool, ct),
+            _ => Vec::new(),
+        })
+        .collect()
 }
 
 /// The types a call's lowering asks about beyond its operands': its

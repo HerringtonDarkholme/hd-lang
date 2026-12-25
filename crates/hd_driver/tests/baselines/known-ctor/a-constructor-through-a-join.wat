@@ -6,8 +6,7 @@
       local.get $k
       i64.const 2
       i64.rem_s
-      i64.const 0
-      i64.eq
+      i64.eqz
       i32.eqz
       br_if 0
       local.get $k
@@ -28,8 +27,7 @@
     local.get $k
     i64.const 2
     i64.rem_s
-    i64.const 0
-    i64.eq
+    i64.eqz
     if (result i32)
       i32.const 1
       local.get $k

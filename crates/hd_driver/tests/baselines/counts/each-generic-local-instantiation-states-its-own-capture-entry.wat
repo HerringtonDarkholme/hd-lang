@@ -2,12 +2,12 @@
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
@@ -84,11 +84,11 @@
       local.set $env
     ;; 15 |     fn!() -> usize:
       local.get $count
-      call $rt:release_ref'1
+      call $rt:release_known
       i32.const 0
       local.set $count
       local.get $count
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $env
     local.get $frame
@@ -220,13 +220,13 @@
       i32.load $heap offset=32
       local.set $t1
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_known
       i32.const 0
       local.set $t1
     end
     local.get $t0
     i32.load $heap offset=28
-    call $rt:release_ref'2
+    call $rt:release_ref
   )
   (func $counter#1'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 15 |     fn!() -> usize:
@@ -288,7 +288,7 @@
       local.set $captured.1
     ;; 9 |     fn pair[T](value: T) -> (string, T):
       local.get $captured.0
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t0
     local.get $t1
@@ -355,11 +355,11 @@
       call $rt:retain_fields'2
     ;; 14 |     let count: usize = 0
       local.get $count
-      call $rt:release_ref'1
+      call $rt:release_known
       i32.const 0
       local.set $count
       local.get $count
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $t0
   )
