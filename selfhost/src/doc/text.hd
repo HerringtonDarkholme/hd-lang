@@ -158,6 +158,10 @@ pub fn module_doc_text(text: string, toks: &TokenBuf) -> string:
         lines.push(line)
     lines.join("\n")
 
+# The path of a line that holds only `@include("PATH")`.
+fn included(line: string) -> string?:
+    line.trim().strip_prefix("@include(\"")?.strip_suffix("\")")
+
 ## The documentation text with each line holding only `@include("PATH")`
 ## replaced by the included file's contents (`cli.doc.include`). `files` holds
 ## the readable files by path, relative to the package root or std's root. An
@@ -169,14 +173,14 @@ pub fn expand_includes(doc: string, files: &Map[string, string]) -> string:
         return doc
     let mut out: List[string] = []
     for line in doc.lines():
-        t := line.trim()
-        if t.starts_with("@include(\"") && t.ends_with("\")"):
-            path := t.slice(10, t.len() - 2)
-            match files.get(&path):
-                .Some(contents) =>
-                    out.push(contents.trim_end_matches("\n"))
-                    continue
-                .None => pass
+        match included(line):
+            .Some(path) =>
+                match files.get(&path):
+                    .Some(contents) =>
+                        out.push(contents.trim_end_matches("\n"))
+                        continue
+                    .None => pass
+            .None => pass
         out.push(line)
     out.join("\n")
 
@@ -234,3 +238,7 @@ tests:
             expand_includes("@include(\"missing.md\")", &files),
             "@include(\"missing.md\")",
         )
+
+    it("keeps an include line that is cut short"):
+        let files: Map[string, string] = { "a.md": "A\n" }
+        assert_equal(expand_includes("@include(\")\n@include(\"a.md\")", &files), "@include(\")\nA")
