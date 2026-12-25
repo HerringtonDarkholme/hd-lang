@@ -14,6 +14,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.args.spread
 use pkg.check.body.{Ck, Declined, Member, Value}
+use pkg.check.callable.apply_call
 use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.check.deps.fn_flows.scoped_generic
 use pkg.check.lends.Lent
@@ -40,8 +41,13 @@ use pkg.tir.body.{
     L_READ,
     L_SHORT,
     L_VIEW,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_KIND,
     READ_MOVE,
     READ_USE,
+    ROOT_LOCAL,
+    ROOT_VALUE,
     is_const,
 }
 use pkg.tir.builder.SubMark
@@ -710,7 +716,7 @@ pub fn call_with(
                 .None => pass
         _ => pass
     let .Fn(params, result, row, suspends, inputs, _) = ck.names.pool.get(sig) else:
-        return .Err("call of a value that is no function")
+        return apply_call(ck, (f, t), args, n)
     formals := ck.names.pool.list_items(params)
     if inputs == REST:
         return .Err("call of a function value with a vararg")
@@ -723,7 +729,7 @@ pub fn call_with(
             return .Err("inputs of an unknown arity")
         refs = spread_inputs(ck, args[0], formals[0])?
     else if whole:
-        refs = spread(ck, args[0], &formals)?
+        refs = spread(ck, args[0], &formals, false)?
     else:
         if formals.len() != args.len():
             return .Err("argument count")
@@ -873,12 +879,36 @@ pub fn union_rows(ck: &mut Ck, var: u32, types: (u32, u32)) -> Result[void, Decl
 # A closure that changes a capture is called through a place that may change
 # (`Ck::fn_mut_callee`).
 fn changed_callee(ck: &mut Ck, f: u32) -> Result[void, Declined]:
+    # A new value has a place of its own.
     if is_const(f) || ck.b.body.tags[usize(f)] != READ:
         return .Ok(())
-    at := ck.b.body.a[usize(f)]
-    if at & BARE_LOCAL == 0 || !ck.writable.contains(&(at & ~BARE_LOCAL)):
+    let l = f
+    while true:
+        if is_const(l) || ck.b.body.tags[usize(l)] != READ:
+            return .Err("call of a closure that changes a capture")
+        at := ck.b.body.a[usize(l)]
+        if at & BARE_LOCAL != 0:
+            l = at & ~BARE_LOCAL
+            break
+        n := usize(ck.b.body.extra[usize(at)])
+        words := ck.b.body.extra.slice(usize(at) + 1, usize(at) + 1 + n)
+        l = words[1]
+        behind := words[0] == ROOT_VALUE && n > 2 && words[2] == PROJ_DEREF
+        for w in words.slice(if behind: 3usize else: 2usize, n):
+            if w & PROJ_KIND != PROJ_FIELD:
+                return .Err("call of a closure that changes a capture")
+        if behind:
+            # A field that a `&mut` reaches. In a closure the reference may be
+            # a capture, which the call then changes.
+            return match ck.names.pool.get(ck.b.body.ty[usize(l)]):
+                .Ref(_, true, _) if ck.subs.is_empty() => .Ok(())
+                _ => .Err("call of a closure that changes a capture")
+        if words[0] == ROOT_LOCAL:
+            break
+        if words[0] != ROOT_VALUE:
+            return .Err("call of a closure that changes a capture")
+    if !ck.writable.contains(&l):
         return .Err("call of a closure that changes a capture")
-    l := at & ~BARE_LOCAL
     _ := ck.changed.insert(l)
     for k in 0..ck.subs.len():
         if l < ck.subs[k].base:
@@ -959,7 +989,7 @@ tests:
     it("holds a function argument to its `Fn` or `FnMut` bound"):
         head := (
             "use std.ops.{Fn, FnMut}\n\nfn read[F < Fn(i32) -> i32](f: F) -> i32:\n    f(1)\n\n"
-            + "fn change[F < FnMut(i32) -> i32](mut f: F) -> i32:\n    f(1)\n\n"
+            + "fn change[F < FnMut(i32) -> i32](mut f: F) -> i32:\n    f(1)\n\nstruct Has[F]:\n    g: F\n\n"
         )
         for (body, says) in [
             # fn.trait.read-only
@@ -986,8 +1016,19 @@ tests:
                 "call of a closure that changes a capture",
             ),
             ("fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    read(g)\n", "unproved bound"),
+            # fn.trait.mut.call
+            ("fn f[F < FnMut(i32) -> i32](h: &mut Has[F]) -> i32:\n    (h.g)(1)\n", "taken"),
+            (
+                "fn f[F < FnMut(i32) -> i32](h: &Has[F]) -> i32:\n    (h.g)(1)\n",
+                "call of a closure that changes a capture",
+            ),
+            ("fn f[F < FnMut(i32) -> i32](mut h: Has[F]) -> i32:\n    (h.g)(1)\n", "taken"),
+            (
+                "fn f[F < FnMut(i32) -> i32](h: Has[F]) -> i32:\n    (h.g)(1)\n",
+                "call of a closure that changes a capture",
+            ),
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    change(g)\n", "taken"),
-            ("fn f[F](g: F) -> i32:\n    g(1)\n", "call of a value that is no function"),
+            ("fn f[F](g: F) -> i32:\n    g(1)\n", "argument count"),
         ]:
             assert_equal(verdict_with_fns("$head$source"), says, reason=source)
 

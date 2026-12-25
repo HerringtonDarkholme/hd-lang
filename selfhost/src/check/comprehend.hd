@@ -170,7 +170,7 @@ pub fn comprehension(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Decline
         kids := ck.parts(clauses[0])
         inner := built.clone()
         push := fn(ck: &mut Ck) -> Result[void, Declined]: element_of(ck, last, &inner)
-        _ := iterate(ck, (kids[0], kids[1]), clauses[0], .Some(built.clone()), push)?
+        _ := iterate(ck, (kids[0], kids[1]), clauses[0], .Some(built.clone()), .None, push)?
     else:
         zero := ck.b.const_value(u32(USIZE), 0)
         built.start(ck, zero, ck.syn(n))
@@ -195,7 +195,7 @@ fn within(
         inner := built.clone()
         rest := clauses.clone()
         run := fn(ck: &mut Ck) -> Result[void, Declined]: within(ck, &rest, at + 1, last, &inner)
-        _ := iterate(ck, (kids[0], kids[1]), c, .None, run)?
+        _ := iterate(ck, (kids[0], kids[1]), c, .None, .None, run)?
         return .Ok(())
     let (test, found) = ck.expr(kids[0], .Some(u32(BOOL)))?
     ck.expect_ty(found, u32(BOOL))?

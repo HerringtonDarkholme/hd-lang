@@ -1114,6 +1114,9 @@ impl['a] Gen['a]:
             parts := b.record(b.b[i])
             for j in 0..parts.len():
                 self.part(&me, variant, word(j), parts[j])
+            # A rest tuple's list is its last part.
+            if tag == NEW_TUPLE && a != NONE:
+                self.part(&me, NONE, word(parts.len()), a)
         else:
             self.parts(i, &me)
 

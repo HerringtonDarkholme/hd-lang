@@ -128,9 +128,7 @@ impl Carried:
             .Adt(id, args) =>
                 match id:
                     .Declared(def) => self.declared(u, def, args, work)
-                    .Product(rest) =>
-                        if rest:
-                            return .Err("rest tuple type")
+                    .Product(_) =>
                         work.extend(pool.list_items(args))
                         .Ok(true)
                     .Sum => .Err("union type")

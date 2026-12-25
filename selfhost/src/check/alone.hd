@@ -190,8 +190,8 @@ pub fn verdict(source: string) -> string:
         .Ok(_) => "taken"
         .Err(why) => why
 
-# [`verdict`] for a module that uses the modules `others`.
-fn verdict_after(others: List[(string, string)], source: string) -> string:
+## [`verdict`] for a module that uses the modules `others`.
+pub fn verdict_after(others: List[(string, string)], source: string) -> string:
     let (all, _) = checked_after(others, source)
     bodies := functions(all)
     match &bodies[bodies.len() - 1].body:

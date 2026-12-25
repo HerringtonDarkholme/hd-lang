@@ -232,7 +232,7 @@ fn type_params(ck: &mut Ck, at: usize) -> Result[(List[Generic], usize), Decline
     owner := ck.b.body.item
     first := own_count(ck) + ck.added.len()
     let made: *mut List[Generic] = box([])
-    _ := ck.lowering(at, fn(l: &mut Lower, n: usize) -> u32:
+    _ := ck.lowering(at, true, fn(l: &mut Lower, n: usize) -> u32:
         *made = generics(l, .Some(n), owner, owner, first)
         VOID
     )?
@@ -541,9 +541,19 @@ tests:
                 "unproved bound",
             ),
             ("    fn of[A < Shown, T < Needs[A]](x: T, a: A) -> i32:\n        1\n    k\n", "taken"),
+            # ref.generic.static.capture: a closure keeps a value whose type
+            # names a parameter only where that meets `'static`.
+            (
+                "    fn of[T < 'static](x: Held[T]) -> i32:\n        (fn(): x.n)()\n    of(Held { v: k, n: 1 })\n",
+                "taken",
+            ),
+            (
+                "    fn of[T](x: Held[T]) -> i32:\n        (fn(): x.n)()\n    of(Held { v: k, n: 1 })\n",
+                "capture of a parameter's value",
+            ),
             # The parameter's scope ends with the function.
             ("    fn id[T](x: T) -> T:\n        x\n    let y: T = 1\n    y\n", "type error"),
         ]:
-            head := "trait Shown:\n    fn show(&self) -> i32\n\nimpl Shown for i32:\n    fn show(&self) -> i32:\n        1\n\ntrait Needs[A < Shown]\n\n"
+            head := "trait Shown:\n    fn show(&self) -> i32\n\nimpl Shown for i32:\n    fn show(&self) -> i32:\n        1\n\ntrait Needs[A < Shown]\n\nstruct Held[T]:\n    v: T\n    n: i32\n\n"
             source := "${head}fn f(k: i32) -> i32:\n$body"
             assert_equal(verdict(source), says, reason=body)

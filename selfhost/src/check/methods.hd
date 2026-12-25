@@ -1,0 +1,50 @@
+## Which trait gives a type a method when several in scope declare its name
+## (`crates/hd_check/src/call.rs` `trait_part`, `trait.resolve.ambiguous`).
+##
+## Cost: one solve for each trait in scope that declares the name.
+use pkg.check.body.{Ck, Declined}
+use pkg.check.goals.judge
+use pkg.types.canon.TraitRef
+use pkg.types.unify.GENERAL
+
+## The one of `found`, traits in scope with their methods, that the solved
+## type `t` implements. A trait that the port cannot decide leaves the call to
+## Rust: a second implementation would make it ambiguous.
+pub fn sole_trait(ck: &mut Ck, t: u32, found: &List[(u32, u32)]) -> Result[(u32, u32), Declined]:
+    if ck.names.pool.has_infer(t):
+        return .Err("method of an open type")
+    let one: (u32, u32)? = .None
+    for (trait_, def) in found:
+        let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+            return .Err("trait in scope that cannot be read")
+        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        args := ck.names.pool.list(&vars)
+        match judge(ck, TraitRef { trait_, self_ty: t, args })?:
+            .Fails => continue
+            .Unsure => return .Err("method several traits declare")
+            _ => pass
+        if one.is_some():
+            return .Err("ambiguous method")
+        one = .Some((trait_, def))
+    one.ok_or("method no trait gives the type")
+
+tests:
+    use pkg.check.alone.judge as says
+
+    it("takes the one trait that a type implements"):
+        source := "trait A:\n    fn go(&self) -> i32: 1\n\ntrait B:\n    fn go(&self) -> i32: 2\n\nstruct One: pass\n\nstruct Both: pass\n\nstruct None_: pass\n\nimpl A for One\n\nimpl A for Both\n\nimpl B for Both\n\n"
+        says(
+            [
+                ("trait.method.lookup", "${source}fn f(x: One) -> i32:\n    x.go()\n", "taken"),
+                (
+                    "trait.resolve.ambiguous",
+                    "${source}fn f(x: Both) -> i32:\n    x.go()\n",
+                    "ambiguous method",
+                ),
+                (
+                    "trait.method.lookup",
+                    "${source}fn f(x: None_) -> i32:\n    x.go()\n",
+                    "method no trait gives the type",
+                ),
+            ],
+        )
