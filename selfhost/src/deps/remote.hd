@@ -1,0 +1,599 @@
+## The versions a selection reads, from the cache or fetched into it
+## (`cli.dep.implicit-fetch`, `cli.dep.fetch-assets`). A version the cache
+## holds needs no git and no network (`cli.dep.offline`).
+use pkg.deps.cache.{Cache, CacheEntry}
+use pkg.deps.git.Git
+use pkg.deps.links.TemplateLinks
+use pkg.deps.machine.Machine
+use pkg.deps.query.{Query, Refs, pick, tag_versions, tagged_version}
+use pkg.deps.sum.tree_key
+use pkg.deps.tags.{PseudoCommit, pseudo_base, pseudo_commit, pseudo_version, tag_name}
+use pkg.project.version.{HostPath, Version}
+use std.collections.Set
+use std.encoding.Serialize
+use std.fs.{FsRead, stat}
+use std.path.Path
+
+## Why a version cannot be used: its diagnostic's code, `.None` for what no
+## rule names, as an unreadable cache, and the message.
+@derive(Serialize, Eq, Debug)
+pub struct Failure:
+    pub code: string?
+    pub message: string
+
+fn fetch_failed(message: string) -> Failure:
+    Failure { code: .Some("fetch-failed"), message }
+
+fn unknown_version(message: string) -> Failure:
+    Failure { code: .Some("unknown-version"), message }
+
+pub fn invalid_requirement(message: string) -> Failure:
+    Failure { code: .Some("invalid-requirement"), message }
+
+fn local(message: string) -> Failure:
+    Failure { code: .None, message }
+
+## The version a query selects (`cli.dep.query.*`).
+@derive(Eq, Debug)
+pub struct Resolved:
+    pub version: Version
+    ## Whether the package has no version tag, so the version is the
+    ## pseudo-version of the default branch's head
+    ## (`cli.dep.query.latest.untagged`).
+    pub untagged: bool
+
+## The host of a repository part, as `github.com` of
+## `github.com/acme/tools`.
+fn host_of(repository: string) -> string:
+    repository.split("/").next().unwrap_or(repository)
+
+## A URL tried for a repository, and why git could not use it.
+@derive(Eq, Debug)
+struct Tried:
+    url: string
+    why: string
+
+## The message of what `hd` could not do with `repository`, as `fetch
+## KEY`, naming each URL with git's last line, and how to settle on one
+## scheme (`cli.dep.no-secret`).
+fn unreachable(repository: string, tried: &List[Tried], what: string) -> Failure:
+    if tried.len() == 1:
+        only := tried[0]
+        return fetch_failed(
+            "cannot $what from ${only.url}: ${only.why}; `hd` uses git and git's own credentials, so check that `git ls-remote ${only.url}` works",
+        )
+    host := host_of(repository)
+    failures := tried.map(fn(t): "${t.url} failed: ${t.why}").join("; ")
+    fetch_failed(
+        "cannot $what: $failures; to use SSH only, run `git config --global url.\"git@$host:\".insteadOf \"https://$host/\"`; to use HTTPS, configure a git credential helper",
+    )
+
+## The cache, and git to fill it, for one command: each repository's refs
+## are listed once, and its history is fetched once.
+pub struct Remote:
+    pub cache: Cache
+    git: *mut Git = box(Git::new())
+    # The refs of each repository listed so far, or why listing failed.
+    refs: Map[string, Result[Refs, List[Tried]]] = {}
+    # The scratch repository of each repository whose branches and tags
+    # were fetched in this run, which later pseudo-versions read too.
+    full: Map[string, string] = {}
+    # The URL that answered for each repository, which its later git
+    # commands use too.
+    answered: Map[string, string] = {}
+    # The hosts that answered over SSH in this run, which are tried over
+    # SSH first from then on.
+    ssh_hosts: Set[string] = Set::new()
+
+impl Remote:
+    pub fn new(root: string) -> Remote:
+        Remote { cache: Cache { root } }
+
+    ## The entry of a version, from the cache or else fetched into it.
+    ## Commands that miss one entry at once fetch it once
+    ## (`cli.cache.shared.concurrent`): a miss waits for the version's lock
+    ## and reads the cache again under it, so the first command fetches
+    ## and the rest find its entry.
+    pub fn entry!(
+        &mut self,
+        host: &HostPath,
+        version: &Version,
+    ) -> Result[CacheEntry, Failure] $ FsRead + Machine:
+        key := tree_key(host.path, version)
+        match self.cache.cached!(key).map_err(local)?:
+            .Some(entry) => return .Ok(entry)
+            .None => ()
+        self.cache.lock!(key).map_err(local)?
+        found := self.entry_locked!(host, version, key)
+        self.cache.unlock!(key).map_err(local)?
+        found
+
+    fn entry_locked!(
+        &mut self,
+        host: &HostPath,
+        version: &Version,
+        key: string,
+    ) -> Result[CacheEntry, Failure] $ FsRead + Machine:
+        match self.cache.cached!(key).map_err(local)?:
+            .Some(entry) => .Ok(entry)
+            .None => self.fetch!(host, version, key)
+
+    ## The entry of a version and its symbolic links, for a template. An
+    ## entry that an older `hd` stored without its links is fetched again,
+    ## once.
+    pub fn template!(
+        &mut self,
+        host: &HostPath,
+        version: &Version,
+    ) -> Result[(CacheEntry, TemplateLinks), Failure] $ FsRead + Machine:
+        key := tree_key(host.path, version)
+        first := self.entry!(host, version)?
+        match self.cache.links!(key, first.hash).map_err(local)?:
+            .Some(links) => return .Ok((first, links))
+            .None => ()
+        entry := self.fetch!(host, version, key)?
+        match self.cache.links!(key, entry.hash).map_err(local)?:
+            .Some(links) => .Ok((entry, links))
+            .None =>
+                .Err(
+                    local(
+                        "cannot recover template links for $key: fetched tree differs from the cached tree",
+                    ),
+                )
+
+    ## Runs `run` with the URL of `repository`: `https://` first, then
+    ## `ssh://git@` when that fails for any reason, in the other order for
+    ## a host that answered over SSH earlier in this run. A repository
+    ## that answered keeps its URL (`cli.dep.repo-url`).
+    fn reach![T](
+        &mut self,
+        repository: string,
+        run: fn!(string) -> Result[T, string] $ Machine,
+    ) -> Result[T, List[Tried]] $ Machine:
+        host := host_of(repository)
+        https := "https://$repository"
+        ssh := "ssh://git@$repository"
+        urls := match self.answered.get(&repository):
+            .Some(url) => [*url]
+            .None if self.ssh_hosts.contains(&host) => [ssh, https]
+            .None => [https, ssh]
+        let mut tried: List[Tried] = []
+        for url in urls:
+            match run!(url):
+                .Ok(done) =>
+                    if url == ssh:
+                        self.ssh_hosts.insert(host)
+                    _ := self.answered.insert(repository, url)
+                    return .Ok(done)
+                .Err(why) => tried.push(Tried { url, why })
+        .Err(tried)
+
+    ## A new bare repository in a scratch directory, to fetch into for
+    ## `what`.
+    fn new_repository!(&mut self, what: string) -> Result[string, Failure] $ Machine:
+        repo := "${self.cache.scratch!().map_err(local)?}/repo.git"
+        self.git.init!(repo).map_err(fn(why): fetch_failed("cannot $what: $why"))?
+        .Ok(repo)
+
+    ## The refs of `host`'s repository, listed once.
+    fn refs_of!(&mut self, host: &HostPath, what: string) -> Result[Refs, Failure] $ Machine:
+        repository := host.repository
+        if !self.refs.contains_key(&repository):
+            repo := self.new_repository!(what)?
+            git := self.git
+            listed := self.reach!(repository, fn!(url: string): git.list_refs!(repo, url))
+            _ := self.refs.insert(repository, listed)
+        match &self.refs[&repository]:
+            .Ok(refs) => .Ok(refs.clone())
+            .Err(tried) => .Err(unreachable(repository, tried, what))
+
+    ## Every version that a tag of the package's repository names for it,
+    ## in no order (`cli.dep.update`, `cli.dep.update.network`).
+    pub fn versions!(&mut self, host: &HostPath) -> Result[List[Version], Failure] $ Machine:
+        refs := self.refs_of!(host, "list the tags of ${host.path}")?
+        .Ok(tag_versions(host.subdirectory, &refs))
+
+    ## A repository with every branch and tag of `host`'s repository,
+    ## fetched once (`cli.dep.pseudo`).
+    fn full_repository!(
+        &mut self,
+        host: &HostPath,
+        what: string,
+    ) -> Result[string, Failure] $ Machine:
+        repository := host.repository
+        match self.full.get(&repository):
+            .Some(repo) => return .Ok(*repo)
+            .None => ()
+        repo := self.new_repository!(what)?
+        git := self.git
+        match self.reach!(repository, fn!(url: string): git.fetch_all!(repo, url)):
+            .Ok(_) => ()
+            .Err(tried) => return .Err(unreachable(repository, &tried, what))
+        _ := self.full.insert(repository, repo)
+        .Ok(repo)
+
+    ## The version that `query` selects for the package at `host` (Version
+    ## Queries). An exact version selects itself and needs no network
+    ## (`cli.dep.query.exact`, `cli.dep.query.network`); its tag is checked
+    ## when it is fetched. Any other query lists the repository's refs, and
+    ## a branch or a commit fetches its history to make the commit's
+    ## pseudo-version (`cli.dep.query.revision`,
+    ## `cli.dep.query.revision.tagged`).
+    pub fn resolve!(
+        &mut self,
+        host: &HostPath,
+        query: &Query,
+    ) -> Result[Resolved, Failure] $ Machine:
+        match query:
+            .Exact(version) => return .Ok(Resolved { version: version.clone(), untagged: false })
+            _ => ()
+        refs := self.refs_of!(host, "list the tags of ${host.path}")?
+        what := "fetch the history of ${host.path}"
+        failed := fn(why: string): fetch_failed("cannot $what: $why")
+        let (prefix, untagged) = match (
+            pick(host.subdirectory, &refs, query, host.path)
+                .map_err(unknown_version)?
+        ):
+            .Version(version) => return .Ok(Resolved { version, untagged: false })
+            .Commit(commit, untagged) =>
+                # A branch's head may carry a version tag.
+                match tagged_version(host.subdirectory, &refs, commit):
+                    .Some(version) if !untagged => return .Ok(Resolved { version, untagged: false })
+                    _ => ()
+                (commit, untagged)
+            .Prefix(hash) => (hash, false)
+        repo := self.full_repository!(host, what)?
+        let .Some(commit) = self.git.commit!(repo, prefix).map_err(failed)? else:
+            if refs.head == .Some(prefix) || refs.heads.values().any(fn(c): *c == prefix):
+                return .Err(
+                    unknown_version("${host.path} lists a commit that its history does not hold"),
+                )
+            return .Err(
+                unknown_version(
+                    "${host.path} has no branch `$prefix` and no commit whose hash starts with $prefix on a branch or tag",
+                ),
+            )
+        match tagged_version(host.subdirectory, &refs, commit):
+            .Some(version) if !untagged => return .Ok(Resolved { version, untagged: false })
+            _ => ()
+        time := self.git.commit_time!(repo, commit).map_err(failed)?
+        let base: Version? = .None
+        if !untagged:
+            base = self.git.base_version!(repo, host.subdirectory, commit).map_err(failed)?
+        match pseudo_version(base, time, commit):
+            .Some(version) => .Ok(Resolved { version, untagged })
+            .None =>
+                .Err(unknown_version("the commit $commit of ${host.path} has no pseudo-version"))
+
+    ## Fetches a version into the cache.
+    fn fetch!(
+        &mut self,
+        host: &HostPath,
+        version: &Version,
+        key: string,
+    ) -> Result[CacheEntry, Failure] $ FsRead + Machine:
+        what := "fetch $key"
+        failed := fn(why: string): fetch_failed("cannot $what: $why")
+        # The URL that answered the first git command on the repository
+        # serves the later ones (`cli.dep.repo-url`).
+        let (repo, rev, at) = match pseudo_commit(version):
+            .Some(commit) =>
+                $.use(Machine).fetching(key)
+                repo := self.full_repository!(host, what)?
+                rev := self.pseudo_revision!(repo, host, version, &commit)?
+                (repo, rev, "the commit ${commit.hash}")
+            .None =>
+                tag := tag_name(host.subdirectory, version)
+                refs := self.refs_of!(host, what)?
+                if !refs.tags.contains_key(&tag):
+                    return .Err(missing_tag(host, version, tag, &refs))
+                repo := self.new_repository!(what)?
+                $.use(Machine).fetching(key)
+                git := self.git
+                match self.reach!(
+                    host.repository,
+                    fn!(url: string): git.fetch_tag!(repo, url, tag)
+                ):
+                    .Ok(_) => ()
+                    .Err(tried) => return .Err(unreachable(host.repository, &tried, what))
+                (repo, "FETCH_HEAD", "the tag $tag")
+        scratch := self.cache.scratch!().map_err(local)?
+        tree := "$scratch/tree"
+        links := self.git.export_tree!(repo, rev, host.subdirectory, tree).map_err(failed)?
+        match (links, is_file!("$tree/hd.toml")):
+            (.Some(links), true) =>
+                entry := self.cache.store!(key, tree, &links).map_err(local)?
+                $.use(Machine).remove_tree!(scratch).map_err(local)?
+                return .Ok(entry)
+            _ => ()
+        # `cli.dep.target.no-manifest`: the packages below it.
+        below := self.git.manifest_directories!(repo, rev, host.subdirectory).map_err(failed)?
+        manifest := if host.subdirectory == "": "hd.toml" else: ("${host.subdirectory}/hd.toml")
+        found := match below.first():
+            .None => ""
+            .Some(first) =>
+                "; found packages at ${below.join(", ")}; name one by its directory, as ${host.path}/${first.trim_end_matches("/")}"
+        .Err(invalid_requirement("$key is no package: $at has no $manifest$found"))
+
+    ## The full hash of a pseudo-version's commit, checked against its time
+    ## and base tag (`cli.dep.pseudo`, `cli.dep.pseudo.unknown`,
+    ## `cli.dep.pseudo.base.*`).
+    fn pseudo_revision!(
+        &mut self,
+        repo: string,
+        host: &HostPath,
+        version: &Version,
+        commit: &PseudoCommit,
+    ) -> Result[string, Failure] $ Machine:
+        shown := "${*version}"
+        key := tree_key(host.path, version)
+        failed := fn(why: string): fetch_failed("cannot fetch $key: $why")
+        named := "the commit ${commit.hash} of ${host.path}"
+        let .Some(full) = self.git.commit!(repo, commit.hash).map_err(failed)? else:
+            return .Err(
+                unknown_version(
+                    "${host.path} has no commit ${commit.hash} on a branch or tag, so the pseudo-version $shown does not exist",
+                ),
+            )
+        time := self.git.commit_time!(repo, full).map_err(failed)?
+        if time != commit.time:
+            return .Err(
+                unknown_version(
+                    "$named has the time $time, not ${commit.time}, so the pseudo-version $shown names no commit; did you mean ${shown.replace(commit.time, time)}?",
+                ),
+            )
+        let .Some(base) = pseudo_base(version) else:
+            return .Ok(full)
+        tag := tag_name(host.subdirectory, &base)
+        why := match self.git.tag_relation!(repo, tag, full).map_err(failed)?:
+            .Descends => return .Ok(full)
+            .Missing =>
+                "${host.path} has no tag $tag, which the pseudo-version $shown names as its base; a pseudo-version's base is a tag on its commit's history"
+            .Same =>
+                "$named is the tag $tag itself, so require $base instead of the pseudo-version $shown"
+            .Unrelated =>
+                "$named does not descend from the tag $tag, which the pseudo-version $shown names as its base, so the pseudo-version would order above releases it does not follow"
+        .Err(unknown_version(why))
+
+## A missing tag is an error, with no fallback
+## (`module.version.tag-missing`, `module.version.no-fallback`).
+fn missing_tag(host: &HostPath, version: &Version, tag: string, refs: &Refs) -> Failure:
+    line := version.line()
+    near := tag_versions(host.subdirectory, refs).filter(fn(v): v.line() == line).sorted()
+    listed := if near.is_empty():
+        ("it has no tag on line $line")
+    else:
+        ("its versions on line $line are ${near.join(", ")}")
+    unknown_version("${host.path} has no tag $tag, so version ${*version} does not exist; $listed")
+
+fn is_file!(path: string) -> bool $ FsRead:
+    match stat!(Path(path)):
+        .Ok(.Some(entry)) => entry.kind == .File
+        _ => false
+
+let MANIFEST: string = "[package]\nname = \"json\"\n"
+let HEAD: string = "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"
+let REFS: string = """a94a8fe5ccb19ba61c4c0873d391e987982fbbd3\tHEAD
+a94a8fe5ccb19ba61c4c0873d391e987982fbbd3\trefs/heads/main
+bbbb\trefs/heads/next
+cccc\trefs/tags/v1.0.0
+dddd\trefs/tags/v1.2.0
+bbbb\trefs/tags/v2.0.0-rc.1
+eeee\trefs/tags/lint/v0.3.0
+"""
+
+tests:
+    use pkg.deps.query.parse_query
+    use pkg.deps.testing.{FakeMachine, answered, failed}
+    use pkg.project.version.host_path
+    use std.fs.list_dir
+    use std.testing.it_each
+
+    ## A machine whose git has one repository, of the package `json` with a
+    ## library, and answers over HTTPS.
+    fn repository() -> *mut FakeMachine:
+        machine := FakeMachine::new()
+        machine.reply("init --bare", answered(""))
+        machine.reply("ls-remote", answered(REFS))
+        machine.reply(" fetch ", answered(""))
+        machine.reply("cat-file -t", answered("tree\n"))
+        machine.reply("ls-tree", answered("100644 blob m1\thd.toml\0100644 blob l1\tsrc/lib.hd\0"))
+        blobs := "m1 blob ${MANIFEST.len()}\n$MANIFEST\nl1 blob 4\npass\n"
+        machine.reply("cat-file --batch", answered(blobs))
+        machine.reply("rev-parse --verify --quiet $HEAD^{commit}", answered("$HEAD\n"))
+        machine.reply("rev-parse --verify --quiet a94a8fe5ccb1^{commit}", answered("$HEAD\n"))
+        machine.reply("log -1 --format=%ct", answered("1757665500\n"))
+        machine.reply("--merged=$HEAD", answered("refs/tags/v1.0.0\nrefs/tags/lint/v0.3.0\n"))
+        machine
+
+    fn json() -> HostPath:
+        host_path("github.com/acme/json").unwrap()
+
+    fn version(text: string) -> Version:
+        Version::parse(text).unwrap()
+
+    ## The message of a fetch of `asked`, or `ok`.
+    fn fetched!(machine: *mut FakeMachine, host: HostPath, asked: string) -> string:
+        $.with(Machine=machine, FsRead=machine.files):
+            let mut remote = Remote::new("/cache")
+            match remote.entry!(&host, &version(asked)):
+                .Ok(_) => "ok"
+                .Err(failure) => "${failure.code.unwrap_or("-")}: ${failure.message}"
+
+    it("a version is fetched once, under its lock"):
+        machine := repository()
+        $.with(Machine=machine, FsRead=machine.files):
+            let mut remote = Remote::new("/cache")
+            entry := remote.entry!(&json(), &version("1.2.0")).unwrap()
+            assert_equal(entry.directory, "/cache/pkg/github.com/acme/json@1.2.0")
+            assert(is_file!("${entry.directory}/src/lib.hd"))
+            count := machine.commands.len()
+            assert_equal(remote.entry!(&json(), &version("1.2.0")), .Ok(entry))
+            # The cache answers alone (`cli.dep.offline`).
+            assert_equal(machine.commands.len(), count)
+        assert_equal(&machine.fetched, &["github.com/acme/json@1.2.0"])
+        lock := "/cache/lock/github.com/acme/json@1.2.0"
+        assert_equal(&machine.locks, &["lock $lock", "unlock $lock"])
+
+    it("the scratch directory of a tree is removed"):
+        machine := repository()
+        assert_equal(fetched!(machine, json(), "1.0.0"), "ok")
+        $.with(FsRead=machine.files):
+            for scratch in list_dir!(Path("/cache/tmp")).unwrap():
+                assert(!is_file!("${scratch.path}/tree/hd.toml"))
+
+    it("a failed fetch gives its lock back"):
+        machine := repository()
+        machine.reply("fetch --quiet --depth", failed(128, "fatal: gone\n"))
+        said := fetched!(machine, json(), "1.0.0")
+        assert(
+            said.starts_with(
+                "fetch-failed: cannot fetch github.com/acme/json@1.0.0 from https://github.com/acme/json: gone;",
+            ),
+        )
+        assert_equal(machine.locks.len(), 2)
+
+    it("ssh is tried when https fails, and first from then on"):
+        machine := repository()
+        machine.reply("https://", failed(128, "fatal: no credentials\n"))
+        $.with(Machine=machine, FsRead=machine.files):
+            let mut remote = Remote::new("/cache")
+            remote.entry!(&json(), &version("1.0.0")).unwrap()
+            other := host_path("github.com/acme/other").unwrap()
+            remote.versions!(&other).unwrap()
+        urls := machine.ran()
+            .filter(fn(l): l.contains("ls-remote"))
+            .map(fn(l):
+                l.split(" ").find(fn(w): w.contains("://")).unwrap_or("")
+            )
+        assert_equal(
+            urls,
+            [
+                "https://github.com/acme/json",
+                "ssh://git@github.com/acme/json",
+                "ssh://git@github.com/acme/other",
+            ],
+        )
+
+    it("a repository that no url reaches names both"):
+        machine := repository()
+        machine.reply("https://", failed(128, "fatal: no credentials\n"))
+        machine.reply("ssh://", failed(255, "Permission denied (publickey).\n"))
+        assert_equal(
+            fetched!(machine, json(), "1.0.0"),
+            "fetch-failed: cannot fetch github.com/acme/json@1.0.0: https://github.com/acme/json failed: no credentials; ssh://git@github.com/acme/json failed: Permission denied (publickey); to use SSH only, run `git config --global url.\"git@github.com:\".insteadOf \"https://github.com/\"`; to use HTTPS, configure a git credential helper",
+        )
+        # Listing failed once, and is not tried again.
+        assert_equal(machine.ran().filter(fn(l): l.contains("ls-remote")).len(), 2)
+
+    it("a version with no tag does not exist"):
+        assert_equal(
+            fetched!(repository(), json(), "1.3.0"),
+            "unknown-version: github.com/acme/json has no tag v1.3.0, so version 1.3.0 does not exist; its versions on line 1 are 1.0.0, 1.2.0",
+        )
+        assert_equal(
+            fetched!(repository(), json(), "3.0.0"),
+            "unknown-version: github.com/acme/json has no tag v3.0.0, so version 3.0.0 does not exist; it has no tag on line 3",
+        )
+
+    it("a directory with no manifest names the packages below it"):
+        machine := repository()
+        machine.reply(
+            "ls-tree",
+            answered("100644 blob l1\tlint/hd.toml\0100644 blob l1\tfmt/hd.toml\0"),
+        )
+        assert_equal(
+            fetched!(machine, json(), "1.0.0"),
+            "invalid-requirement: github.com/acme/json@1.0.0 is no package: the tag v1.0.0 has no hd.toml; found packages at fmt/, lint/; name one by its directory, as github.com/acme/json/fmt",
+        )
+        machine.reply("cat-file -t", failed(128, "fatal: no such path\n"))
+        assert_equal(
+            fetched!(machine, host_path("github.com/acme/json/lint").unwrap(), "0.3.0"),
+            "invalid-requirement: github.com/acme/json/lint@0.3.0 is no package: the tag lint/v0.3.0 has no lint/hd.toml",
+        )
+
+    it_each("a pseudo-version is checked against its commit", [
+        ("1.0.1-0.20250912082500-a94a8fe5ccb1", "refs/tags/v1.0.0", 0, "ok"),
+        (
+            "1.0.1-0.20250912082501-a94a8fe5ccb1",
+            "",
+            0,
+            "unknown-version: the commit a94a8fe5ccb1 of github.com/acme/json has the time 20250912082500, not 20250912082501, so the pseudo-version 1.0.1-0.20250912082501-a94a8fe5ccb1 names no commit; did you mean 1.0.1-0.20250912082500-a94a8fe5ccb1?",
+        ),
+        (
+            "1.0.1-0.20250912082500-b94a8fe5ccb1",
+            "",
+            0,
+            "unknown-version: github.com/acme/json has no commit b94a8fe5ccb1 on a branch or tag, so the pseudo-version 1.0.1-0.20250912082500-b94a8fe5ccb1 does not exist",
+        ),
+        (
+            "1.0.1-0.20250912082500-a94a8fe5ccb1",
+            "",
+            0,
+            "unknown-version: github.com/acme/json has no tag v1.0.0, which the pseudo-version 1.0.1-0.20250912082500-a94a8fe5ccb1 names as its base; a pseudo-version's base is a tag on its commit's history",
+        ),
+        (
+            "1.0.1-0.20250912082500-a94a8fe5ccb1",
+            "refs/tags/v1.0.0",
+            1,
+            "unknown-version: the commit a94a8fe5ccb1 of github.com/acme/json does not descend from the tag v1.0.0, which the pseudo-version 1.0.1-0.20250912082500-a94a8fe5ccb1 names as its base, so the pseudo-version would order above releases it does not follow",
+        ),
+    ], body=fn!(row: (string, string, i32, string)):
+        machine := repository()
+        if row._1 != "":
+            machine.reply("--quiet ${row._1}^{commit}", answered("cccc\n"))
+        machine.reply("merge-base", failed(row._2, ""))
+        assert_equal(fetched!(machine, json(), row._0), row._3)
+    )
+
+    it("a pseudo-version of a tagged commit names the tag"):
+        machine := repository()
+        machine.reply("--quiet refs/tags/v1.0.0^{commit}", answered("$HEAD\n"))
+        said := fetched!(machine, json(), "1.0.1-0.20250912082500-a94a8fe5ccb1")
+        assert(said.contains("is the tag v1.0.0 itself, so require 1.0.0 instead"))
+
+    fn resolved!(machine: *mut FakeMachine, query: string) -> string:
+        $.with(Machine=machine):
+            let mut remote = Remote::new("/cache")
+            match remote.resolve!(&json(), &parse_query(query).unwrap()):
+                .Ok(found) =>
+                    "${found.version}${(if found.untagged: " untagged" else: "")}"
+                .Err(failure) => failure.message
+
+    it_each(
+        "a query selects a version",
+        [
+            ("latest", "1.2.0"),
+            ("1.0", "1.0.0"),
+            ("7.7.7", "7.7.7"),
+            # The head of `next` carries a tag.
+            ("next", "2.0.0-rc.1"),
+            ("main", "1.0.1-0.20250912082500-a94a8fe5ccb1"),
+            ("a94a8fe5ccb1", "1.0.1-0.20250912082500-a94a8fe5ccb1"),
+            (
+                "abcdef0",
+                "github.com/acme/json has no branch `abcdef0` and no commit whose hash starts with abcdef0 on a branch or tag",
+            ),
+        ],
+        body=fn!(row: (string, string)): assert_equal(resolved!(repository(), row._0), row._1)
+    )
+
+    it("an exact version runs no git"):
+        machine := repository()
+        assert_equal(resolved!(machine, "1.0.0"), "1.0.0")
+        assert(machine.commands.is_empty())
+
+    it("a package with no tag takes its default branch"):
+        machine := repository()
+        machine.reply("ls-remote", answered("$HEAD\tHEAD\n$HEAD\trefs/heads/main\n"))
+        assert_equal(resolved!(machine, "latest"), "0.0.0-20250912082500-a94a8fe5ccb1 untagged")
+
+    it("a template gets the links of an entry stored without them"):
+        machine := repository()
+        $.with(Machine=machine, FsRead=machine.files):
+            let mut remote = Remote::new("/cache")
+            remote.entry!(&json(), &version("1.0.0")).unwrap()
+            machine.write!("/cache/links/github.com/acme/json@1.0.0", []).unwrap()
+            let (_, links) = remote.template!(&json(), &version("1.0.0")).unwrap()
+            assert(links.links.is_empty())
+        assert_equal(machine.fetched.len(), 2)
