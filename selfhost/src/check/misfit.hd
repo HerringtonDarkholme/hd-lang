@@ -62,14 +62,19 @@ pub fn once(ck: &mut Ck, sym: u32, n: usize, seen: &mut Patterns) -> void:
 
 ## Reports `Self` as the pattern `p` (`flow.match.self-pattern`).
 pub fn self_pattern(ck: &mut Ck, p: usize, seen: &mut Patterns) -> What:
-    report(
-        ck,
-        "type-used-as-value",
-        p,
-        "`Self` names a type, not a binding: write `_`, a name, or a variant such as `Self.Variant`",
-    )
+    _ := bound_sym(ck, p)
     seen.rejected = true
     .Wild
+
+## The name that the plain pattern `p` binds. `Self`, which is no name, is
+## reported.
+pub fn bound_sym(ck: &mut Ck, p: usize) -> u32:
+    match ck.src.name(p):
+        .Some(t) => ck.sym(t)
+        .None =>
+            says := "`Self` names a type, not a binding: write `_`, a name, or a variant such as `Self.Variant`"
+            report(ck, "type-used-as-value", p, says)
+            ck.names.sym("Self")
 
 ## Reports the variant at the token `name` of the pattern `p`, which has no
 ## dot before it (`flow.match.bare-variant`, `flow.match.bare-payload`).
@@ -157,11 +162,12 @@ pub fn variant_arity(ck: &mut Ck, p: usize, seen: &mut Patterns) -> Result[What,
 ## The pattern `()` at `p` for a value of the type `t`: it matches the one
 ## value of `void`, and no other (`flow.match.unit.type`).
 pub fn unit_pattern(ck: &mut Ck, p: usize, t: u32, seen: &mut Patterns) -> Result[What, Declined]:
-    if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t):
-        return .Err("unit pattern of a type still open")
-    if ck.infer.unify(&mut ck.names.pool, u32(VOID), t).is_none():
+    found := ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
+    if ck.infer.unify(&mut ck.names.pool, u32(VOID), found).is_none():
         return .Ok(.Wild)
-    report(ck, "type-mismatch", p, "in pattern: expected (), found ${shown(ck, t)}")
+    if in_error(ck, found):
+        return reject(ck, p, seen)
+    report(ck, "type-mismatch", p, "in pattern: expected (), found ${shown(ck, found)}")
     reject(ck, p, seen)
 
 ## Reports the tuple pattern `p` for a value of the type `t0` that is no tuple
@@ -524,6 +530,16 @@ fn h() -> i32:
             """6 cannot-infer-type: the type of the matched value is not known here; annotate it so `.Some` can be checked
 11 cannot-infer-type: the type of the matched value is not known here; annotate it so `.Some` can be checked""",
         )
+
+    it("matches `()` with a value of no other type"):
+        head := "trait Tr\n\nimpl Tr for i32\n\nfn hidden() -> impl Tr: 1\n\nfn make[T]() -> T: panic(\"\")\n\nfn f[T](t: T) -> void:\n    match "
+        for (value, says) in [
+            # `flow.match.unit.type`
+            ("hidden()", "11 type-mismatch"),
+            ("t", "11 type-mismatch"),
+            ("make()", ""),
+        ]:
+            assert_equal(told([], "$head$value:\n        () => pass\n"), says, reason=value)
 
     it("holds the type a pattern names to that of the value"):
         # flow.match.data.nominal, flow.match.variant.shorthand

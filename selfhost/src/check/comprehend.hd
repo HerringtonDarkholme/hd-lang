@@ -368,6 +368,7 @@ tests:
             ("_x := [none, xs...]", "taken"),
             ("_x := [xs..., none]", "taken"),
             ("_x := [xs..., 1, none, xs...]", "taken"),
+            ("_x := [[for x in xs => x], xs]", "taken"),
             ("_x := [xs..., deep]", "no-common-type"),
             # types.lct.no-common
             ("_x := [if b: 1 else: true]", "no-common-type"),

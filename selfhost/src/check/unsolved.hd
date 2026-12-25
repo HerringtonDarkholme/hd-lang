@@ -51,7 +51,7 @@ use pkg.types.unify.GENERAL
 use std.collections.Set
 use std.mem.replace
 
-let UNSOLVED: string = "a type argument here has no solution; write it explicitly or give an expected type"
+pub let UNSOLVED: string = "a type argument here has no solution; write it explicitly or give an expected type"
 let NO_SELF: string = "this call leaves `Self` undetermined; write `Type::f(args)` or `T::f(args)` instead"
 let UNTYPED: string = "annotate this value's type"
 
@@ -91,8 +91,9 @@ pub struct Opens:
     pub nevers: List[u32] = []
 
 ## Keeps what the call `n` leaves open of `vars` for the end of the body. One
-## with an argument in error, as where `broken`, or one that does not return
-## asks nothing more: that argument stands for the whole call.
+## with an argument in error, as where `broken`, asks nothing more: that
+## argument stands for the whole call. One that an argument which does not
+## return meets is `never` (`types.lct.never.infer`).
 pub fn open_call(ck: &mut Ck, vars: &List[u32], refs: &List[u32], broken: bool, n: usize) -> void:
     types := [for r in refs if r != NONE => ck.b.ty_of(*r)]
     if broken || types.iter().any(fn(t): ck.names.pool.has_poison(*(*t))):
@@ -100,8 +101,6 @@ pub fn open_call(ck: &mut Ck, vars: &List[u32], refs: &List[u32], broken: bool, 
             if is_unknown(ck, *v):
                 _ := ck.infer.unify(&mut ck.names.pool, *v, POISON)
                 _ := spoiled(ck, *v)
-        return
-    if types.len() < refs.len() || types.contains(&NEVER):
         return
     for v in vars:
         if is_unknown(ck, *v):

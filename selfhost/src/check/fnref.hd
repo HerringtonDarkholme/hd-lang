@@ -39,7 +39,7 @@ use pkg.tir.tag.{AWAIT, ITEM_REF, NEW_STRUCT}
 use pkg.types.intern.NONE
 use pkg.types.canon.TraitRef
 use pkg.types.unify.GENERAL
-use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NO_DEPS, REST, TUPLE}
+use pkg.types.pool.{NEVER, EMPTY_LIST, EMPTY_ROW, FIXED, NO_DEPS, REST, TUPLE}
 
 ## A trait's member whose `Self` the arguments still solve.
 pub let CHOICE_OPEN: u32 = NONE
@@ -62,9 +62,7 @@ pub fn declaration(
             unbound(ck, Member { def, written }, want, n)
         .Binding(ty) if written.is_empty() =>
             .Ok((ck.b.read_global(def, READ_USE, ty, ck.syn(n)), ty))
-        .Struct(fields, _) if fields.is_empty() =>
-            if !written.is_empty():
-                return .Err("type arguments of a struct's value")
+        .Struct(fields, _) if fields.is_empty() && written.is_empty() =>
             args := ck.type_args(&item.generics, def, &written)?
             t := ck.applied(def, ck.names.pool.list(&args))
             none := ck.b.record(&[])
@@ -105,8 +103,10 @@ fn given(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     written := ck.written_args(kids[1])?
     if ck.src.kind(kids[0]) == PATH_EXPR:
         return path_value(ck, kids[0], written, want)
-    let .Some((def, _)) = ck.item_path(kids[0])? else:
-        head := ck.src.kind(kids[0])
+    head := ck.src.kind(kids[0])
+    # A function that has its list is a value.
+    let named: (u32, List[u32])? = if head == TYPE_ARGS_EXPR: .None else: ck.item_path(kids[0])?
+    let .Some((def, _)) = named else:
         if head == NAME_EXPR:
             match ck.visible_local(ck.sym(ck.first(kids[0])), kids[0]):
                 .Some(l) if ck.templates.contains_key(&l) =>
@@ -255,6 +255,11 @@ pub fn member_of_trait(
 ## (`Ck::member_of`).
 pub fn member_of_type(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Member, Declined]:
     solved := ck.shallow(t)
+    # What an alias in error stands for says nothing of its members.
+    if spoiled(ck, solved):
+        return .Err(REPORTED)
+    if solved == NEVER:
+        return .Err(no_method(ck, solved, name, n, false))
     if ck.names.pool.trait_value(solved).is_some():
         return .Err("member of a trait value's type")
     match ck.method(t, name, n):
@@ -308,11 +313,9 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
         .Opaque(_, _, _, _, _) => true
         .Assoc(_, _, _, _) => rigid(&ck.names.pool, t)
         _ => false
-    if bounded:
-        # The call names the trait, so another bound of `t` may declare the
-        # same method.
-        if ck.m.bounds.clause_of(t, c.owner).is_none():
-            return .Err("method of a parameter no bound declares")
+    # The call names the trait, so another bound of `t` may declare the same
+    # method. An implementation for every type gives `t` the trait too.
+    if bounded && ck.m.bounds.clause_of(t, c.owner).is_some():
         return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: BY_BOUND }))
     let .Some((choice, value)) = ck.m.bounds.choice(t, c.owner) else:
         # `trait.bound.unsatisfied`
@@ -671,6 +674,15 @@ tests:
     use std.testing.assert_equal
     use pkg.check.alone.{told, verdict, verdict_with_fns}
 
+    it("looks for no member of a type in error, and finds none on `never`"):
+        head := "trait T:\n    fn a(&self) -> i32\n\ntype A = dyn T\n\ntype N = never\n\nfn f(d: &dyn T) -> void:\n"
+        for (line, says) in [
+            ("_ := A::a(d)", ""),
+            ("_ := A.a(d)", ""),
+            ("_ := N::x(1)", "9 unknown-method"),
+        ]:
+            assert_equal(told([], "$head    $line\n"), says, reason=line)
+
     it("takes a function's name once its type is known"):
         head := "fn one(x: i32) -> i32:\n    x\n\nfn same[T](x: T) -> T:\n    x\n\n"
         for (body, says) in [
@@ -740,5 +752,17 @@ tests:
             ("fn f() -> void:\n    let g: fn(&Q) -> i32 = Tr::it", "16 unsatisfied-trait-bound"),
             ("fn f() -> void:\n    let g: fn(&P) -> bool = Tr::it", "16 type-mismatch"),
             ("fn f() -> void:\n    g := Tr::it", "16 cannot-infer-type"),
+        ]:
+            assert_equal(told([], "${head}$body\n"), says, reason=body)
+
+    it("takes one list of type arguments"):
+        head := "struct S:\n    pass\n\nfn id[T](x: T) -> T: x\n\nfn f() -> void:\n"
+        for (body, says) in [
+            # `expr.call.generic.targets`
+            ("    _ := id::[i32]::[i32](1)", "7 argument-count"),
+            ("    g := id::[i32]::[i32]", "7 argument-count"),
+            ("    g := id::[i32]\n    _ := g(1)", ""),
+            ("    s := S::[i32]", "7 type-used-as-value"),
+            ("    s := S", ""),
         ]:
             assert_equal(told([], "${head}$body\n"), says, reason=body)

@@ -705,8 +705,9 @@ fn spread_parts(
     e := ck.parts(whole)[0]
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
+    # Each input takes the value that never is (`types.never.assignable`).
     if t == NEVER:
-        return .Err("spread of a value that never is")
+        return .Ok(.Some(List::filled(count, (r, t))))
     if spoiled(ck, t):
         return .Ok(.None)
     # `expr.call.spread.unknown`
@@ -719,8 +720,6 @@ fn spread_parts(
             says := "a list spreads only at a vararg parameter"
             report(ck, "positional-spread-needs-vararg", e, says)
             return .Ok(.None)
-        if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t):
-            return .Err("type-mismatch: spread of a projection or opaque type")
         report(ck, "type-mismatch", e, "in spread: expected a tuple, found ${shown(ck, t)}")
         return .Ok(.None)
     let mut elems = fixed
@@ -831,7 +830,7 @@ fn block_fits(ck: &mut Ck, args: &List[usize], wants: &List[u32], takes: &List[F
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{told, verdict, verdict_with_fns, work_of}
+    use pkg.check.alone.{FN_TRAITS, list_modules, told, verdict, verdict_with_fns, work_of}
 
     it("gives a constructor the block that its parameter's bound takes"):
         head := "use std.ops.{Fn, FnMut}\n\ntype Stored[F < Fn() -> i32](F)\n\ntype Counter[F < FnMut() -> i32](F)\n\ntype One[F < Fn(i32) -> i32](F)\n\ntype Whole[T](T)\n\nenum Call[F < Fn() -> i32]:\n    Run(job: F)\n    Two(n: i32, job: F)\n\nfn f() -> void:\n    let n = +0\n"
@@ -973,3 +972,19 @@ fn both[T](a: T, b: T) -> T: a
             ),
         ]:
             assert_equal(told([], "${head}$body\n"), says, reason=body)
+
+    it("spreads a value that never is, and none of an unknown shape"):
+        head := "use std.ops.Tuple\n\ntrait Src:\n    type Out\n    fn out(&self) -> Self::Out\n\nfn op() -> impl Tuple: (1, 2)\n\nfn two(a: i32, b: i32) -> i32: a\n\n"
+        for (body, says) in [
+            # `types.never.assignable`
+            ("fn f() -> void:\n    _ := two(panic(\"\")...)\n    _ := two(1, panic(\"\")...)", ""),
+            ("fn f(g: fn(i32, i32) -> i32) -> i32: g(panic(\"\")...)", ""),
+            # `expr.call.spread.inputs`
+            ("fn f[S < Src](s: S) -> i32: two(s.out()...)", "11 type-mismatch"),
+            ("fn f() -> i32: two(op()...)", "11 type-mismatch"),
+        ]:
+            assert_equal(
+                told([list_modules()..., ("std.ops", FN_TRAITS)], "${head}$body\n"),
+                says,
+                reason=body,
+            )
