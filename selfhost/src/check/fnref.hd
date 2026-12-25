@@ -17,6 +17,8 @@ use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.lends.Lent
 use pkg.check.needs.row_at
+use pkg.check.report.erring
+use pkg.check.results.result_of
 use pkg.resolve.item.{FnSig, is_template}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.STATIC_LIFETIME
@@ -25,7 +27,7 @@ use pkg.tir.body.{Callee, L_ASSIGNED, L_CAPTURED, L_PARAM, L_READ, READ_USE, wor
 use pkg.tir.tag.{AWAIT, ITEM_REF, NEW_STRUCT}
 use pkg.types.intern.NONE
 use pkg.types.unify.GENERAL
-use pkg.types.pool.{FIXED, NO_DEPS, REST, TUPLE}
+use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, REST, TUPLE}
 
 ## A trait's member whose `Self` the arguments still solve.
 pub let CHOICE_OPEN: u32 = NONE
@@ -244,13 +246,7 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         return .Err("value of a function with a crossing parameter or a condition")
     if declared.lifetimes.contains(&STATIC_LIFETIME):
         return .Err("value of a function with a static lifetime")
-    if ck.m.open_methods.contains(&c.def):
-        return .Err("value of a method with an omitted result")
-    let ret = declared.ret
-    if ck.m.open_results.contains(&c.def):
-        match ck.m.results.get(&c.def):
-            .Some(t) => ret = *t
-            .None => return .Err("value of a function whose result is not known yet")
+    ret := result_of(ck, c.def, declared.ret)?
     sig := FnSig { ...declared.clone(), ret }
     owed := ck.owed.len()
     solvable(ck, &sig, c.def, c.written.len())?
@@ -264,7 +260,9 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     for k in skip..sig.params.len():
         params.push(ck.instance(c, sig.params[k]._1, &vars))
     result := ck.instance(c, ret, &vars)
-    let .Some(row) = row_at(ck, c, &vars, sig.row) else:
+    # A refused body has no type that needs the row.
+    let unread: u32? = if erring(ck): .Some(EMPTY_ROW) else: .None
+    let .Some(row) = row_at(ck, c, &vars, sig.row).or(unread) else:
         return .Err("value of a function whose row is not known yet")
     deps := if ck.names.pool.ref_slots(ret) == 0:
         NO_DEPS

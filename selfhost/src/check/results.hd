@@ -1,0 +1,450 @@
+## The results of the functions and inherent methods that write none
+## (`fn.decl.result-inferred`): the order in which their bodies are checked,
+## and the errors of the declarations that must write one
+## (`crates/hd_check/src/results.rs`).
+##
+## A body that reads the result of one not checked yet waits: its check is
+## dropped and runs again after that one's ([`drive`]). They wait on a list,
+## so no chain of functions takes native recursion. A function that is
+## itself waiting is part of a cycle: its result is `POISON` there, and the
+## cycle is one error at its first member (`fn.decl.omitted-cycle.report`).
+##
+## The caller goes through the bodies in the order of the names they hold
+## ([`pkg.check.body.call_groups`]), so only one in a cycle of names waits.
+##
+## A read of a result not known yet hides what follows from it: in
+## `a().b().c()` the next call is seen only once the last one's result is.
+## So a body that waits twice has every function that it names checked before
+## its third check, which is its last.
+##
+## Cost: at most three checks of each body, then one pass over what they
+## read.
+use std.collections.Set
+use std.mem.replace
+use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, Owner, check_fn, conclude}
+use pkg.check.report.{REFUSED, Refusal, in_order, meet_refused, report}
+use pkg.check.rows.solve.Uses
+use pkg.resolve.diag.{Diag, Diags}
+use pkg.resolve.heads.{FN as FN_HEAD, Head, body_nodes}
+use pkg.resolve.item.Generic
+use pkg.resolve.scc.components
+use pkg.resolve.show.show_ty
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.sig.variance_message
+use pkg.resolve.variance.{Variances, unseen, walk}
+use pkg.syntax.kind.{BLOCK, PARAMETER_LIST}
+use pkg.syntax.token.{IDENT, RAW_IDENT}
+use pkg.types.pool.POISON
+
+let UNKNOWN: Declined = "call of a function with an omitted result"
+
+## The functions of a module that write no result, as their bodies are
+## checked.
+pub struct Reads:
+    ## Those that must write one and have a body: public functions and
+    ## public inherent methods.
+    pub unstated: Set[u32] = Set::new()
+    ## Those that the body of a template's method calls or names.
+    pub templates: Set[u32] = Set::new()
+    # The function being checked, those that wait and it, and what it read of
+    # those not checked yet.
+    active: u32? = .None
+    waiting: Set[u32] = Set::new()
+    asked: List[u32] = []
+    done: Set[u32] = Set::new()
+    # Those of `waiting` that wait for each function they name, whether they
+    # read its result or not.
+    guessed: Set[u32] = Set::new()
+    # Whose results each read.
+    read: Map[u32, List[u32]] = {}
+    # Those with a part that the port did not check, or that read such a one.
+    partial: Set[u32] = Set::new()
+    # Those with an error of their own.
+    erring: Set[u32] = Set::new()
+
+impl Reads:
+    ## `named` are the functions that the body of a template's method names.
+    pub fn new(named: Set[u32]) -> Reads:
+        Reads { templates: named }
+
+## The result of the function `def`, whose signature says `written`, as the
+## body `ck` reads it.
+pub fn result_of(ck: &mut Ck, def: u32, written: u32) -> Result[u32, Declined]:
+    reads := &mut *ck.m.reads
+    if reads.unstated.contains(&def):
+        meet_refused(ck, def)
+        return .Ok(POISON)
+    if ck.m.open_methods.contains(&def):
+        return .Err(UNKNOWN)
+    if !ck.m.open_results.contains(&def):
+        return .Ok(written)
+    if ck.in_template:
+        _ := reads.templates.insert(def)
+    # Within a function that writes its result, a read adds nothing to the
+    # cycles of what is around it (`fn.decl.omitted-cycle.resolve`).
+    apart := ck.written_results != 0
+    match reads.active:
+        .Some(by) if !apart => reads.read.get_or_insert(by, []).push(def)
+        _ => pass
+    match ck.m.results.get(&def).copied():
+        .Some(t) =>
+            if t == POISON:
+                meet_refused(ck, def)
+            return .Ok(t)
+        .None => pass
+    if reads.active.is_none() || reads.done.contains(&def):
+        return .Err(UNKNOWN)
+    if !reads.waiting.contains(&def):
+        reads.asked.push(def)
+    else if apart || reads.guessed.contains(&def):
+        return .Err(UNKNOWN)
+    meet_refused(ck, def)
+    .Ok(POISON)
+
+## The functions of a module that write no result: the declaration of each,
+## and those of each name that no body waited for by its name.
+pub struct Bodies:
+    nodes: Map[u32, usize] = {}
+    named: Map[string, List[u32]] = {}
+
+impl Bodies:
+    pub fn new(src: &Src, groups: &List[List[(u32, usize)]]) -> Bodies:
+        let mut out = Bodies {}
+        for group in groups:
+            for (def, node) in group:
+                out.nodes[def] = node
+                for t in src.name(node):
+                    out.named.get_or_insert(src.text(t), []).push(def)
+        out
+
+# What is still to do for a function: its check, or those of each function
+# of a name.
+enum Step:
+    Check(def: u32)
+    Each(name: string)
+
+## Checks the function `root`, whose result is not written, and before it
+## those it reads. They go to `out`.
+pub fn drive(m: *Module, root: u32, all: &mut Bodies, out: &mut List[Checked]) -> void:
+    let mut stack: List[Step] = [.Check(root)]
+    let mut group: List[Checked] = []
+    let mut waited: Map[u32, usize] = {}
+    while true:
+        let .Some(step) = stack.pop() else:
+            break
+        def := match step:
+            .Check(def) => def
+            .Each(name) =>
+                for next in all.named.get_mut(&name).and_then(fn(l): l.pop()):
+                    stack.push(.Each(name))
+                    if !m.reads.waiting.contains(&next):
+                        stack.push(.Check(next))
+                continue
+        if m.reads.done.contains(&def):
+            continue
+        node := all.nodes[&def]
+        _ := m.reads.waiting.insert(def)
+        m.reads.active = .Some(def)
+        let mut uses = Uses {}
+        let mut taken: List[ImplUse] = []
+        checked := check_fn(m, def, node, &mut uses, &mut taken)
+        m.reads.active = .None
+        asked := replace(&mut m.reads.asked, [])
+        if !asked.is_empty():
+            *m.reports = Diags::new()
+            *m.met = .None
+            m.u.work += m.src.end(node) - node
+            stack.push(.Check(def))
+            times := waited.get_or_insert(def, 0)
+            *times += 1
+            if *times == 1:
+                stack.extend([for k in 0..asked.len() => Step.Check(asked[asked.len() - 1 - k])])
+            else:
+                _ := m.reads.guessed.insert(def)
+                stack.extend([for name in names_in(m.src, node) => Step.Each(name)])
+            continue
+        _ := m.reads.waiting.remove(&def)
+        _ := m.reads.guessed.remove(&def)
+        _ := m.reads.done.insert(def)
+        group.push(conclude(m, def, node, checked, uses, taken))
+    settle_group(m, &mut group)
+    out.append(&mut group)
+
+# The names that the body of the function at `node` holds.
+fn names_in(src: &Src, node: usize) -> List[string]:
+    let mut out: List[string] = []
+    for body in src.child(node, BLOCK):
+        for t in src.tokens(body):
+            if src.tkind(t) == .Some(IDENT) || src.tkind(t) == .Some(RAW_IDENT):
+                out.push(src.text(t))
+    out
+
+# Reports the cycles among `group`, whose bodies are checked, in the order
+# that they were, and finds for each body that is refused for another's error
+# the one that has it.
+fn settle_group(m: *Module, group: &mut List[Checked]) -> void:
+    let mut at: Map[u32, usize] = {}
+    for k in 0..group.len():
+        at[group[k].def] = k
+    let mut edges: List[List[usize]] = []
+    for c in &*group:
+        read := read_by(m, c.def)
+        edges.push([for d in &read if at.contains_key(d) => at[d]])
+        whole := match &c.body:
+            .Ok(_) => true
+            .Err(why) => why == REFUSED && c.refusal.partial.is_none()
+        if !whole:
+            _ := m.reads.partial.insert(c.def)
+    # The first member of the cycle that each is in.
+    let mut first_of: Map[u32, u32] = {}
+    for component in components(&edges):
+        # A body that is not checked to its end may read more: what it does not
+        # say could join cycles, or put another member first.
+        let whole = true
+        for k in &component:
+            def := group[*k].def
+            read := read_by(m, def)
+            if m.reads.partial.contains(&def):
+                whole = false
+            for d in &read:
+                if m.reads.partial.contains(d):
+                    whole = false
+        if !whole:
+            for k in &component:
+                _ := m.reads.partial.insert(group[*k].def)
+            continue
+        if component.len() == 1 && !edges[component[0]].contains(&component[0]):
+            continue
+        let first = component[0]
+        for k in &component:
+            if group[*k].node < group[first].node:
+                first = *k
+        for k in &component:
+            first_of[group[*k].def] = group[first].def
+        cyclic(m.src, &mut group[first])
+    for c in &*group:
+        if !c.refusal.rows.is_empty():
+            _ := m.reads.erring.insert(c.def)
+    for c in &mut *group:
+        let .Some(met) = c.refusal.cause else:
+            continue
+        root := first_of.get(&met).copied().unwrap_or(met)
+        # Another body, such as the module's initialization, has its own say.
+        known := !m.open_results.contains(&root) || m.reads.erring.contains(&root)
+        if known:
+            c.refusal.cause = .Some(root)
+            m.roots[c.def] = root
+        else:
+            c.body = .Err(c.refusal.partial.unwrap_or(UNKNOWN))
+            c.refusal = Refusal {}
+            _ := m.roots.remove(&c.def)
+            _ := m.results.remove(&c.def)
+
+# The functions whose results the body of `def` read.
+fn read_by(m: *Module, def: u32) -> List[u32]:
+    match m.reads.read.get(&def):
+        .Some(read) => read.clone()
+        .None => []
+
+# `fn.decl.omitted-cycle`.
+fn cyclic(src: &Src, c: &mut Checked) -> void:
+    let .Some(t) = src.name(c.node) else:
+        return
+    name := src.text(t)
+    message := "`$name` calls itself through functions without a result type; write its result type"
+    code := "recursive-function-needs-result-type"
+    c.refusal.rows.push(Diag { code, span: src.token_span(t), message })
+    in_order(&mut c.refusal.rows)
+    c.refusal.cause = .None
+    c.body = .Err(REFUSED)
+
+## `fn.decl.result-required-pub`: the function at `node` must write its
+## result. Its body gives `ret`, if the port can tell; `resolve.sig` reports
+## one without a body.
+pub fn unstated(m: *Module, node: usize, ret: u32?) -> void:
+    code := "missing-result-type"
+    at := m.src.span(node)
+    pool := &m.u.names.pool
+    shown := ret.filter(fn(t): !pool.has_poison(*t) && !pool.has_infer(*t) && !pool.has_opaque(*t))
+        .map(fn(t): show_ty(m.u.names, t))
+    match (shown, m.src.child(node, PARAMETER_LIST)):
+        (.Some(ty), .Some(list)) =>
+            m.reports.error(code, at, "this declaration must state its result type: write `-> $ty`")
+            params := m.src.span(list)
+            after := Span { file: params.file, lo: params.hi, hi: params.hi }
+            m.reports.add_fix("write `-> $ty`", false, after, " -> $ty")
+        _ => m.reports.error(code, at, "this declaration must state its result type: write `-> T`")
+
+## `module.package.template-private.result`: a function that a template names
+## follows the rules of a public one.
+pub fn template_results(m: *Module, heads: &List[Head], out: &mut Diags) -> void:
+    for h in heads:
+        bodies := if h.kind == FN_HEAD: [(h.def, h.node)] else: body_nodes(m.u.names, m.src, h)
+        for (def, node) in bodies:
+            if !m.reads.templates.contains(&def) || !m.open_results.contains(&def):
+                continue
+            for t in m.src.name(node):
+                name := m.src.text(t)
+                out.error(
+                    "missing-result-type",
+                    m.src.token_span(t),
+                    "`$name` is named by a template, so it follows the public signature rules: write its result type",
+                )
+
+## `types.variance.surface`: an inferred result counts toward the variance of
+## the parameters `gs` of the method's implementation `outer`, as a written
+## one does (`resolve.impls.impl_variance`).
+pub fn result_variance(
+    ck: &mut Ck,
+    node: usize,
+    outer: &Owner,
+    gs: &List[Generic],
+    ret: u32,
+) -> void:
+    names := ck.names
+    if names.pool.has_poison(ret) || names.pool.has_infer(ret):
+        return
+    let .Some(self_ty) = outer.self_ty else:
+        return
+    let .Some((target, args)) = names.pool.adt(self_ty) else:
+        return
+    if gs.is_empty() || names.known.language_variance(target).is_some():
+        return
+    declared := ck.m.u.variances(target)
+    if !declared.iter().copied().any(fn(v): v != 0):
+        return
+    let mut seen = unseen(gs.len())
+    items := names.pool.list_items(args)
+    for k in 0..items.len():
+        if k < declared.len():
+            _ := walk(names, &mut *ck.m.u, items[k], declared[k], outer.def, &mut seen)
+    let mut found = unseen(gs.len())
+    _ := walk(names, &mut *ck.m.u, ret, 1, outer.def, &mut found)
+    for k in 0..gs.len():
+        marker := seen[k].derived()
+        if found[k].breaks(marker):
+            report(ck, "invalid-variance", node, variance_message(names.text(gs[k].name), marker))
+            return
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{all_alone, linear}
+
+    # The errors of the functions of `source`, each as `CODE LINE MESSAGE`,
+    # and for a function without one of its own why it has no body.
+    fn judge(cases: List[(string, List[string])]) -> void:
+        for (source, want) in cases:
+            let mut got: List[string] = []
+            for c in all_alone(source)._0:
+                if c.kind != 0:
+                    continue
+                for d in &c.refusal.rows:
+                    line := source.slice(0, usize(d.span.lo)).split("\n").count()
+                    got.push("${d.code} $line ${d.message}")
+                for why in c.refusal.partial.clone():
+                    got.push(why)
+                match c.body:
+                    .Err(why) if why != REFUSED => got.push(why)
+                    _ => pass
+            assert_equal(got, want, reason=source)
+
+    fn calls(line: usize, name: string) -> string:
+        "recursive-function-needs-result-type $line `$name` calls itself through functions without a result type; write its result type"
+
+    fn must(line: usize, ty: string) -> string:
+        "missing-result-type $line this declaration must state its result type: write `-> $ty`"
+
+    it("a cycle of functions without results is one error at its first (fn.decl.omitted-cycle)"):
+        judge(
+            [
+                ("fn f(n: i32):\n    if n == 0: +0 else: f(n - 1)\n", [calls(1, "f")]),
+                ("fn f[T](x: T):\n    f(x)\n", [calls(1, "f")]),
+                (
+                    "fn a(n: i32):\n    if n == 0: +0 else: b(n - 1)\n\nfn b(n: i32):\n    c(n)\n\nfn c(n: i32):\n    a(n)\n",
+                    [calls(1, "a")],
+                ),
+                # What calls a member has no error of its own.
+                (
+                    "fn use_it():\n    b(+1)\n\nfn a(n: i32):\n    b(n)\n\nfn b(n: i32):\n    a(n)\n",
+                    [calls(4, "a")],
+                ),
+                ("fn a():\n    a()\n\nfn b():\n    b()\n", [calls(1, "a"), calls(4, "b")]),
+                ("fn `raw`(n: i32):\n    raw(n)\n", [calls(1, "raw")]),
+                ("fn f():\n    g := f\n    g()\n", [calls(1, "f")]),
+            ],
+        )
+
+    it("a method is in a cycle by what it calls, not by its name"):
+        two := "struct A:\n    n: i32\n\nstruct B:\n    n: i32\n\nimpl A:\n    fn step(self):\n        AS\n\nimpl B:\n    fn step(self):\n        BS\n"
+        to_a := "A { n: self.n }.step()"
+        to_b := "B { n: self.n }.step()"
+        judge(
+            [
+                (two.replace("AS", to_b).replace("BS", to_a), [calls(8, "step")]),
+                (two.replace("AS", to_b).replace("BS", "self.n"), []),
+                (two.replace("AS", "self.n").replace("BS", to_a), []),
+                (two.replace("AS", "self.n").replace("BS", "self.step()"), [calls(12, "step")]),
+            ],
+        )
+
+    it("a written result ends a cycle (fn.decl.omitted-cycle.resolve)"):
+        judge(
+            [
+                ("fn a(n: i32):\n    b(n)\n\nfn b(n: i32) -> i32:\n    a(n)\n", []),
+                ("fn f() -> i32:\n    f()\n", []),
+                ("fn f():\n    fn local():\n        f()\n    local()\n", [calls(1, "f")]),
+            ],
+        )
+
+    it("a body waits for each result it reads"):
+        # The names form one cycle, the calls none.
+        let mut source = ""
+        n := 40
+        for k in 0..n:
+            value := if k + 1 == n: "+1" else: "G${k + 1} { of: self.of }.at()"
+            source += "struct G$k[T]:\n    of: T\n\nimpl[T] G$k[T]:\n    fn at(self):\n        $value\n\n"
+        judge([(source, [])])
+
+    # One body that reads `n` results, each of which hides the next, among
+    # methods of its own name.
+    fn steps(n: usize) -> string:
+        let mut out = "fn at():\n    _ := G0 { n: +1 }"
+        for _ in 0..n:
+            out += ".at()"
+        out += "\n\n"
+        for k in 0..n:
+            out += "struct G$k:\n    n: i32\n\nimpl G$k:\n    fn at(self):\n        at := self.n\n        G${k + 1} { n: at }\n\n"
+        "${out}struct G$n:\n    n: i32\n"
+
+    it("a body is checked three times at most, however many results it reads in turn"):
+        judge([(steps(5), [])])
+        linear(steps, 10)
+
+    it("a public function writes its result (fn.decl.result-required-pub)"):
+        judge(
+            [
+                ("pub fn f():\n    +1\n", [must(1, "i32")]),
+                ("pub fn f(): pass\n", [must(1, "()")]),
+                ("pub fn f[T](x: T):\n    x\n", [must(1, "T")]),
+                (
+                    "struct S: pass\n\nimpl S:\n    pub fn m(self):\n        true\n",
+                    [must(4, "bool")],
+                ),
+                ("fn g():\n    +1\n\npub fn f():\n    g()\n", [must(4, "i32")]),
+                ("pub fn f():\n    +1\n\npub fn g() -> i32:\n    f()\n", [must(1, "i32")]),
+                ("pub fn f(n: i32):\n    f(n)\n", [must(1, "T")]),
+                ("fn f():\n    +1\n\npub fn g() -> i32:\n    f()\n", []),
+            ],
+        )
+
+    it("an inferred result counts toward variance (types.variance.surface)"):
+        source := "struct Sink[-T]:\n    n: i32\n\nimpl[T] Sink[T]:\n    fn give(SELFx: T):\n        x\n"
+        why := "`T` is declared contravariant (`-`), but it occurs in a positive or invariant position here"
+        judge(
+            [
+                (source.replace("SELF", "self, "), ["invalid-variance 5 $why"]),
+                # `types.variance.surface.no-receiver`.
+                (source.replace("SELF", ""), []),
+                (source.replace("-T", "T").replace("SELF", "self, "), []),
+            ],
+        )

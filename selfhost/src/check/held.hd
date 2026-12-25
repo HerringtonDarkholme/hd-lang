@@ -24,6 +24,7 @@ use pkg.check.facts.{Attached, FactTarget, Source, fact_type}
 use pkg.check.header.{Declared, derivable}
 use pkg.check.members.{Asks, markers, members_owed}
 use pkg.check.report.in_order
+use pkg.check.results.template_results
 use pkg.check.tagging.{tags, wire_names}
 use pkg.resolve.anchor.places
 use pkg.resolve.checks.is_traitless
@@ -249,6 +250,7 @@ pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declar
             _ => pass
         if h.kind == ENUM:
             tags(&mut held, h, &*it)
+    template_results(m, heads, &mut held.errors)
     wire_names(&mut held)
     markers(&mut held, heads, asks)
     members_owed(&mut held, asks, &mut places(m.src, &built.anchors[k]))

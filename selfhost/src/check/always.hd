@@ -1,0 +1,189 @@
+## What a function marked `@inline(.Always)` must be so that each call of it
+## can be copied (`annot.inline.always-copyable.v3`,
+## `hd_check::package::check_inline_always`): it does not suspend, has no
+## requirement row, and its body registers no cleanup, makes no closure and
+## provides nothing. No cycle of calls runs through such functions alone.
+##
+## A call within a cycle is within one unit, so a unit's bodies decide its
+## functions.
+##
+## Cost: one pass over the bodies of the marked functions, and one walk over
+## the calls between them.
+use pkg.check.body.Checked
+use pkg.check.report.REFUSED
+use pkg.resolve.diag.Diags
+use pkg.resolve.item.FnSig
+use pkg.resolve.scc.components
+use pkg.resolve.src.Span
+use pkg.resolve.state.Unit
+use pkg.tir.body.{Body, CHOICE_IMPL, is_call}
+use pkg.tir.tag.{CLOSURE, DEFAULT_CALL, DEFER, WITH}
+use pkg.types.pool.EMPTY_ROW
+
+let CODE: string = "inline-always-uncopyable"
+
+# One marked function.
+struct Marked:
+    def: u32
+    at: Span
+    bad: bool
+
+## The errors of the marked functions of the unit `u`, whose modules have
+## the bodies `modules`, in source order, and why the port leaves one.
+pub fn always_errors(u: *mut Unit, modules: &List[&List[Checked]]) -> (Diags, List[string]):
+    let mut errors = Diags::new()
+    let mut left: List[string] = []
+    let mut marked: List[Marked] = []
+    for (def, at) in &u.inline_sites:
+        marked.push(Marked { def: *def, at: *at, bad: false })
+    marked.sort_by_key(fn(x): (x.at.file, x.at.lo))
+    let mut index: Map[u32, usize] = {}
+    for k in 0..marked.len():
+        index[marked[k].def] = k
+    let mut found: List[(&Checked)?] = [for _ in &marked => .None]
+    for bodies in modules:
+        for c in *bodies:
+            if c.kind == 0:
+                for k in index.get(&c.def).copied():
+                    found[k] = .Some(c)
+    let mut calls: List[List[usize]] = [for _ in &marked => []]
+    for k in 0..marked.len():
+        x := &mut marked[k]
+        let .Some(sig) = signature(u, x.def) else:
+            left.push("$CODE: a function of each profile")
+            continue
+        let why = declared(&sig)
+        match found[k]:
+            .Some(c) =>
+                match &c.body:
+                    .Ok(body) =>
+                        # A row that it does not write is its body's.
+                        if why.is_none() && c.row != EMPTY_ROW:
+                            why = .Some("it has a requirement row")
+                        why = why.or(uncopyable(body))
+                        calls[k] = called(body, &index)
+                    # Once its errors are mended, its body is read.
+                    .Err(reason) if reason == REFUSED => pass
+                    .Err(reason) => left.push("$CODE: $reason")
+            .None => pass
+        for reason in why:
+            x.bad = true
+            message := "`@inline(.Always)` cannot copy this function because $reason"
+            errors.error(CODE, x.at, message)
+    for component in components(&calls):
+        first := component[0]
+        if component.len() == 1 && !calls[first].contains(&first):
+            continue
+        for k in component:
+            if !marked[k].bad:
+                message := "`@inline(.Always)` functions cannot form a call cycle"
+                errors.error(CODE, marked[k].at, message)
+    errors.rows.sort_by_key(fn(d): (d.span.file, d.span.lo))
+    (errors, left)
+
+# The signature of `def`; none for one that each `@cfg` profile declares.
+fn signature(u: *mut Unit, def: u32) -> FnSig?:
+    let .Some(item) = u.item(def) else:
+        return .None
+    match &item.data:
+        .Fn(sig, attrs) if !attrs.call.configured => .Some(sig.clone())
+        .Method(_, sig, _, call) if !call.configured => .Some(sig.clone())
+        _ => .None
+
+# Why the signature `sig` keeps a call from being copied.
+fn declared(sig: &FnSig) -> string?:
+    if sig.suspends:
+        return .Some("it suspends")
+    if sig.row != EMPTY_ROW: .Some("it has a requirement row") else: .None
+
+# Why `body` cannot be copied.
+fn uncopyable(body: &Body) -> string?:
+    if body.tags.contains(&DEFER):
+        return .Some("it contains `defer`")
+    if body.tags.contains(&CLOSURE):
+        return .Some("it makes a closure")
+    if body.tags.contains(&WITH): .Some("it contains `with`") else: .None
+
+fn unprovided(body: &Body, i: usize) -> bool:
+    match body.call_providers(i):
+        .None => true
+        _ => false
+
+# The functions of `index` that `body` calls and passes no provider: each
+# such call is copied.
+fn called(body: &Body, index: &Map[u32, usize]) -> List[usize]:
+    let mut out: List[usize] = []
+    for i in 0..body.len():
+        tag := body.tags[i]
+        let def: u32? = .None
+        if tag == DEFAULT_CALL:
+            def = .Some(body.record(body.a[i])[0])
+        else if is_call(tag) && unprovided(body, i):
+            match body.callee(i):
+                .Some(.Item(to, _)) => def = .Some(to)
+                .Some(.TraitMethod(_, _, _, _, choice, value)) if choice == CHOICE_IMPL =>
+                    def = .Some(value)
+                _ => pass
+        for d in def:
+            for k in index.get(&d).copied():
+                out.push(k)
+    out
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.std_bodies
+
+    fn judge(cases: List[(string, List[string])]) -> void:
+        head := "use std.meta.inline\n"
+        for (source, want) in cases:
+            text := "$head$source"
+            let (u, bodies) = std_bodies(text)
+            let (errors, left) = always_errors(u, &[&bodies])
+            let mut got: List[string] = []
+            for d in &errors.rows:
+                line := text.slice(0, usize(d.span.lo)).split("\n").count() - 1
+                got.push("$line ${d.message}")
+            got.extend(left)
+            assert_equal(got, want, reason=source)
+
+    it("a function that is always copied can be (annot.inline.always-copyable.v3)"):
+        why := fn(line: usize, reason: string) -> string:
+            "$line `@inline(.Always)` cannot copy this function because $reason"
+        judge(
+            [
+                ("@inline(.Always)\nfn f(x: i32) -> i32: x\n", []),
+                ("@inline(.Always)\nfn f!() -> void: pass\n", [why(1, "it suspends")]),
+                (
+                    "trait K:\n    fn k(&self) -> i32\n\n@inline(.Always)\nfn f() -> i32 \$ K:\n    1\n",
+                    [why(4, "it has a requirement row")],
+                ),
+                (
+                    "trait K:\n    fn k(&self) -> i32\n\n@inline(.Always)\nfn f() -> i32:\n    \$.use(K).k()\n",
+                    [why(4, "it has a requirement row")],
+                ),
+                (
+                    "@inline(.Always)\nfn f() -> i32:\n    g := fn(x: i32) -> i32: x\n    g(1)\n",
+                    [why(1, "it makes a closure")],
+                ),
+                (
+                    "struct S: pass\n\nimpl S:\n    @inline(.Always)\n    fn m!(&self) -> void: pass\n",
+                    [why(4, "it suspends")],
+                ),
+                # Another choice promises nothing.
+                ("@inline\nfn f!() -> void: pass\n", []),
+            ],
+        )
+
+    it("no cycle of calls runs through such functions alone (annot.inline.always-copyable.v3)"):
+        why := fn(line: usize) -> string:
+            "$line `@inline(.Always)` functions cannot form a call cycle"
+        two := "@inline(.Always)\nfn f(x: i32) -> i32: g(x)\n\nMARK\nfn g(x: i32) -> i32: f(x)\n"
+        judge(
+            [
+                ("@inline(.Always)\nfn f(x: i32) -> i32: f(x)\n", [why(1)]),
+                (two.replace("MARK", "@inline(.Always)"), [why(1), why(4)]),
+                (two.replace("MARK", "@inline(.Never)"), []),
+                # A default in place of an argument.
+                ("@inline(.Always)\nfn f(x: i32 = 1) -> i32: f()\n", [why(1)]),
+            ],
+        )

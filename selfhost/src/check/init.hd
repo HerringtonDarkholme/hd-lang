@@ -56,7 +56,7 @@ use pkg.syntax.kind.{
     USING_STMT,
     VARIANT_SHARED_DATA,
 }
-use pkg.syntax.token.{EQ, IDENT, KW_MUT}
+use pkg.syntax.token.{EQ, IDENT, KW_MUT, RAW_IDENT}
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{CALL, DEFAULT_CALL, ITEM_REF, READ, REF, REF_DYN, STORE, WITH}
@@ -453,7 +453,12 @@ fn shared_args(
             l := ck.b.local(shared[i].ty, shared[i].name, L_ASSIGNED, word(e))
             ck.scopes[ck.scopes.len() - 1][shared[i].name] = l
             ck.b.set(l, out[i], word(e))
+        # `data.shared.default.empty-row`
+        ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
+        ck.default = .Some(false)
         v := shared_value(ck, e, shared[k].ty)?
+        ck.default = .None
+        _ := ck.rows.pop()
         _ := ck.scopes.pop()
         out.push(v)
     .Ok(.Some(out))
@@ -534,13 +539,14 @@ fn top_binding(
     let (r, t) = match annot:
         .Some(a) => (ck.coerce(v, found, a, rhs)?, a)
         .None => (v, found)
-    if ck.src.direct_token(pat, KW_MUT).is_some() && ck.numeric(t):
-        return .Err("`let mut` of a primitive")
     held := ck.shallow(t)
-    match ck.names.pool.get(held):
-        .Prim(_) if ck.src.direct_token(pat, KW_MUT).is_some() =>
-            return .Err("`let mut` of a primitive")
-        _ => pass
+    primitive := match ck.names.pool.get(held):
+        .Prim(_) => true
+        _ => ck.numeric(t)
+    if primitive && ck.src.direct_token(pat, KW_MUT).is_some():
+        # `types.bind.let-mut-primitive-top`
+        why := "`let mut` on a primitive top-level binding; a plain `let` is already reassignable"
+        report(ck, "mut-on-primitive", pat, why)
     def := declare(ck, name, t)
     if const_init(ck, def, t, rhs, start)?:
         ck.b.rollback(&mark)
@@ -686,26 +692,38 @@ fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
 ## their calls, that the statements may call before the module's bindings
 ## have types: none that names a binding, itself or through another. Cost:
 ## one pass over their tokens.
-pub fn before_init(m: &Module, first: &List[(u32, usize)]) -> Set[u32]:
-    let mut names: Map[string, u32] = {}
-    for (def, node) in first:
-        match m.src.name(node):
-            .Some(t) => names[m.src.text(t)] = def
-            .None => pass
+pub fn before_init(m: &Module, first: &List[List[(u32, usize)]]) -> Set[u32]:
+    # How many functions of each name are not known to be free.
+    let mut names: Map[string, usize] = {}
+    for group in first:
+        for (_, node) in group:
+            for t in m.src.name(node):
+                *names.get_or_insert(m.src.text(t), 0) += 1
     let mut out: Set[u32] = Set::new()
-    for (def, node) in first:
-        let free = true
-        for t in m.src.tokens(node):
-            if m.src.tkind(t) != .Some(IDENT):
+    for group in first:
+        # The members of a cycle are free together.
+        for (_, node) in group:
+            for t in m.src.name(node):
+                *names.get_or_insert(m.src.text(t), 0) -= 1
+        free := group.iter().all(fn(x): names_only(m, x._1, &names))
+        for (def, node) in group:
+            if free:
+                _ := out.insert(def)
                 continue
-            text := m.src.text(t)
-            other := names.get(&text).copied().unwrap_or(def)
-            if m.tops.contains_key(&text) || (other != def && !out.contains(&other)):
-                free = false
-                break
-        if free:
-            _ := out.insert(def)
+            for t in m.src.name(node):
+                *names.get_or_insert(m.src.text(t), 0) += 1
     out
+
+# Whether the function at `node` names no binding of the module and none of
+# the functions that `names` counts.
+fn names_only(m: &Module, node: usize, names: &Map[string, usize]) -> bool:
+    for t in m.src.tokens(node):
+        if m.src.tkind(t) != .Some(IDENT) && m.src.tkind(t) != .Some(RAW_IDENT):
+            continue
+        text := m.src.text(t)
+        if m.tops.contains_key(&text) || names.get(&text).copied().unwrap_or(0) != 0:
+            return false
+    true
 
 # What a body reads and calls, as far as the module's bindings go.
 struct Facts:

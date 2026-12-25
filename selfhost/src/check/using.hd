@@ -126,8 +126,8 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
     let .Method(_, sig, _, _) = &item.data else:
         return .Err("callee")
     if sig.suspends:
-        bang_context(ck)?
-    call_needs(ck, &m, &sig.generics, &[], sig.row)?
+        bang_context(ck, s)?
+    call_needs(ck, &m, &sig.generics, &[], sig.row, s)?
     let .Some(by) = &m.through else:
         return .Err("callee")
     callee := Callee.TraitMethod(

@@ -447,10 +447,7 @@ tests:
                 "    fn add(x: i32) -> i32:\n        x\n    fn add(x: i32) -> i32:\n        x\n    1\n",
                 "duplicate binding",
             ),
-            (
-                "    fn add(x: i32 = y, y: i32 = 2) -> i32:\n        x + y\n    add()\n",
-                "later parameter in a default",
-            ),
+            ("    fn add(x: i32 = y, y: i32 = 2) -> i32:\n        x + y\n    add()\n", "refused"),
             (
                 "    fn add(x: i32 = 1, y: i32) -> i32:\n        x + y\n    add(1, 2)\n",
                 "parameter without a default after one with it",

@@ -688,14 +688,14 @@ pub fn broken_variance(gs: &List[Generic], seen: &List[Seen]) -> (u32, i8)?:
     .None
 
 pub fn variance_error(l: &mut Lower, node: usize, name: u32, marker: i8) -> void:
+    message := variance_message(l.names.text(name), marker)
+    l.error("invalid-variance", l.src.span(node), message)
+
+## What `invalid-variance` says of the parameter `name`, declared `marker`.
+pub fn variance_message(name: string, marker: i8) -> string:
     declared := if marker > 0: "covariant (`+`)" else: "contravariant (`-`)"
     at := if marker > 0: "negative or invariant" else: "positive or invariant"
-    text := l.names.text(name)
-    l.error(
-        "invalid-variance",
-        l.src.span(node),
-        "`$text` is declared $declared, but it occurs in a $at position here",
-    )
+    "`$name` is declared $declared, but it occurs in a $at position here"
 
 ## Checks the fields under `holder` against the declared markers of
 ## `owner`'s parameters (`types.variance.verified`): each field is a

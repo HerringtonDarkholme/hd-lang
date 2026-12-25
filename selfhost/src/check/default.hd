@@ -139,6 +139,7 @@ fn default_body(
         self_ty: outer.self_ty,
         gn: generic_scope(m, &outer, &outer_generics, slots.owner, own),
         fuel: fuel(BODY_FUEL),
+        default: .Some(false),
     }
     scope_generics(&mut ck, &outer, &outer_generics, slots.owner, own)
     ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
@@ -164,6 +165,7 @@ fn default_body(
 
 tests:
     use std.testing.{assert, assert_equal}
+    use pkg.check.report.REFUSED
     use pkg.check.alone.all_alone
 
     # Each default of `source`: why it is declined, or its locals and
@@ -191,13 +193,64 @@ tests:
     it("lets a parameter's default see the parameters before it only"):
         # Every parameter is a local, the later ones not yet visible.
         assert_equal(defaults("fn f(a: i32, b: i32 = a, c: i32) -> i32:\n    a\n"), ["l3 i2"])
-        assert_equal(
-            defaults("fn f(a: i32 = b, b: i32) -> i32:\n    a\n"),
-            ["later parameter in a default"],
+
+    # The errors of the defaults of `source`, each as `CODE LINE:COLUMN`, and
+    # why one is not checked to its end.
+    fn judge(cases: List[(string, List[string])]) -> void:
+        head := "trait Clock:\n    fn now(&self) -> i32\n\nstruct Wall: pass\n\nimpl Clock for Wall:\n    fn now(&self) -> i32:\n        1\n\nfn one!() -> i32:\n    1\n\nfn now() -> i32 \$ Clock:\n    \$.use(Clock).now()\n\nfn inferred():\n    now()\n\n"
+        for (source, want) in cases:
+            text := "$head$source"
+            let mut got: List[string] = []
+            for c in all_alone(text)._0:
+                if c.kind != DEFAULT:
+                    continue
+                for d in &c.refusal.rows:
+                    before := text.slice(0, usize(d.span.lo)).split("\n")
+                    column := before.last().unwrap_or("").len() + 1
+                    got.push("${d.code} ${before.count() - 18}:$column")
+                match c.body:
+                    .Err(why) if why != REFUSED => got.push(why)
+                    _ => pass
+                for why in c.refusal.partial.clone():
+                    got.push(why)
+            assert_equal(got, want, reason=source)
+
+    it(
+        "a default that names its own parameter or a later one is an error (fn.default.later-parameter)",
+    ):
+        judge(
+            [
+                ("fn f(a: i32 = b, b: i32) -> i32:\n    a\n", ["binding-not-yet-visible 1:15"]),
+                ("fn f(a: i32 = a) -> i32:\n    a\n", ["binding-not-yet-visible 1:15"]),
+                (
+                    "fn f(a: (i32, i32) = (b, b), b: i32) -> void: pass\n",
+                    ["binding-not-yet-visible 1:23", "binding-not-yet-visible 1:26"],
+                ),
+            ],
         )
-        assert_equal(
-            defaults("fn f(a: i32 = a) -> i32:\n    a\n"),
-            ["later parameter in a default"],
+
+    it("a default uses no provider (fn.default.requirement-free, data.default.requirement-free)"):
+        use_it := "requirement-in-default"
+        judge(
+            [
+                ("fn f(a: i32 = \$.use(Clock).now()) -> void: pass\n", ["$use_it 1:15"]),
+                ("fn f(a: i32 = now()) -> i32 \$ Clock:\n    a\n", ["$use_it 1:15"]),
+                ("fn f(a: i32 = inferred()) -> void: pass\n", ["$use_it 1:15"]),
+                # Once for the whole default.
+                ("fn f(a: i32 = now() + now()) -> void: pass\n", ["$use_it 1:15"]),
+                ("fn f(g: fn() -> i32 \$ Clock, a: i32 = g()) -> void: pass\n", ["$use_it 1:39"]),
+                ("fn f(a: i32 = \$.with(Clock=Wall {}): 1) -> void: pass\n", ["$use_it 1:15"]),
+                ("struct S:\n    n: i32 = now()\n", ["$use_it 2:14"]),
+                ("fn f(a: fn() -> i32 \$ Clock = fn(): now()) -> void: pass\n", []),
+            ],
+        )
+
+    it("a default does not suspend (fn.default.suspends)"):
+        judge(
+            [
+                ("fn f(a: i32 = one!()) -> void: pass\n", ["suspension-forbidden-context 1:15"]),
+                ("struct S:\n    n: i32 = one!()\n", ["suspension-forbidden-context 2:14"]),
+            ],
         )
 
     it("borrows the parameters before it"):

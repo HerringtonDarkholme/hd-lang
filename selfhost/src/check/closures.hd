@@ -298,6 +298,8 @@ pub fn closure_value(
     ck.rows.push(decides)
     entry := ck.paths.here()
     ck.suspends.push(suspends)
+    writes := if p.ret.is_some(): 1 else: 0
+    ck.written_results += writes
     open := ck.b.open_block()
     let tail: u32? = .None
     if ck.src.kind(p.body) == BLOCK:
@@ -312,6 +314,7 @@ pub fn closure_value(
     ck.loops = around
     ck.paths.rejoin(entry)
     ck.ret = outer
+    ck.written_results -= writes
     _ := ck.suspends.pop()
     let .Some(frame) = ck.rows.pop() else:
         return .Err("closure form")
@@ -746,8 +749,8 @@ pub fn call_with(
     # Its arguments may have solved what its row names.
     solved := ck.infer.resolve(&mut ck.names.pool, sig)
     match ck.names.pool.get(solved):
-        .Fn(_, _, now, _, _, _) => check_row(ck, now)?
-        _ => check_row(ck, row)?
+        .Fn(_, _, now, _, _, _) => check_row(ck, now, n)?
+        _ => check_row(ck, row, n)?
     let callee = f
     # A value that does not copy is read where it is called
     # (`Ck::late_callee`).

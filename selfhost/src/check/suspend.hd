@@ -10,6 +10,8 @@
 ##
 ## Cost: each form adds a constant number of instructions an argument.
 use std.collections.Set
+use pkg.check.default.DEFAULT
+use pkg.check.report.report
 use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TRAILING_CALL_EXPR, TYPE_ARGS_EXPR}
@@ -35,10 +37,14 @@ pub fn awaits(ck: &Ck, n: usize) -> bool:
 
 ## A bang call stands in a suspending function or closure
 ## (`req.bang.driver-forms`).
-pub fn bang_context(ck: &Ck) -> Result[void, Declined]:
-    if !ck.suspends.last().unwrap_or(false):
-        return .Err("bang call outside a suspending function")
-    .Ok(())
+pub fn bang_context(ck: &mut Ck, n: usize) -> Result[void, Declined]:
+    if ck.suspends.last().unwrap_or(false):
+        return .Ok(())
+    if ck.b.body.kind == DEFAULT && ck.subs.is_empty():
+        # `fn.default.suspends`
+        report(ck, "suspension-forbidden-context", n, "a default cannot suspend")
+        return .Ok(())
+    .Err("bang call outside a suspending function")
 
 ## The value `v` of a bang call is that of a suspension point; the callee
 ## of any other does not suspend.
@@ -70,7 +76,7 @@ pub fn await_value(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
 
 ## Awaits the suspension `v`, whose awaited result is `result`.
 pub fn await_cold(ck: &mut Ck, v: u32, result: u32, n: usize) -> Result[Value, Declined]:
-    bang_context(ck)?
+    bang_context(ck, n)?
     let none: Providers = .None
     args := ck.b.call_args_record(&[], &none)
     .Ok((ck.b.emit(AWAIT_VALUE, v, args, result, ck.syn(n)), result))
@@ -84,7 +90,7 @@ pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, De
         return .Err("join of too many tasks")
     bang := awaits(ck, n)
     if bang:
-        bang_context(ck)?
+        bang_context(ck, n)?
     let mut refs: List[u32] = []
     let mut inputs: List[u32] = []
     let mut results: List[u32] = []
@@ -122,7 +128,7 @@ fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Decline
     targs := ck.names.pool.list(&[result])
     let none: Providers = .None
     if awaits(ck, n):
-        bang_context(ck)?
+        bang_context(ck, n)?
         call := ck.b.call(&.Item(engine, targs), &[v], &none, joined, syn)
         ck.b.body.tags[usize(call)] = AWAIT
         return .Ok((call, joined))
