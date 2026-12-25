@@ -48,12 +48,23 @@ pub struct Linker:
     pub retained: List[u32] = []
     ## Data to keep that an init named, which a fold may have deleted.
     pub data_roots: List[DataAddr] = []
+    ## The instances that keep their calls (`@inline(.Never)`, `@cold`).
+    pub never: Set[Hash128] = Set::new()
+    ## The runtime's instances that count, and what each does.
+    pub counting: Map[Hash128, Action] = {}
     ## Whether each count is a plain call now.
     pub lowered: bool = false
     ## The instructions and table entries that merges renumbered, and the
     ## functions that walks visited, for the tests of their cost.
     pub merged: usize = 0
     pub walked: usize = 0
+
+## What a function does to a count, for the tools that list counts.
+@derive(Eq)
+pub enum Action:
+    Retain
+    Release
+    Free
 
 # The module's numbers of one unit's entries.
 struct Remap:
@@ -152,6 +163,25 @@ impl Linker:
                 self.m.signatures.push(of.clone())
                 self.signature_at[of.clone()] = id
                 id
+
+    ## What a call of `id` does to a count.
+    pub fn action(&self, id: u32) -> Action?:
+        match &self.m.names[id]:
+            .Inst(key) => self.counting.get(&key).copied()
+            .Shim(_, retain, _, _) => .Some(if retain: .Retain else: .Release)
+            .Helper(h) =>
+                match h:
+                    .RetainKnown => .Some(.Retain)
+                    .RetainAny => .Some(.Retain)
+                    .RetainFields(_, _) => .Some(.Retain)
+                    .ReleaseRef => .Some(.Release)
+                    .ReleaseKnown => .Some(.Release)
+                    .DropParts(_, _) => .Some(.Release)
+                    .ReleaseSpilled(_, _, _) => .Some(.Release)
+                    .CycleRelease => .Some(.Release)
+                    .CycleFree => .Some(.Free)
+                    _ => .None
+            _ => .None
 
     ## The function of symbol `id`, when it is defined.
     pub fn func(&self, id: u32) -> (&Func)?:

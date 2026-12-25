@@ -1,0 +1,520 @@
+## Signatures of many values, and functions of many locals, over the local
+## stack (`crates/hd_wasm/src/wide.rs`). A struct passes as its fields, so one
+## of a thousand fields is a thousand parameters, more than an engine takes. As
+## clang's `byval` and `sret` do on Wasm, a signature of more than [`WIDTH`]
+## parameters takes the address of a frame that holds them, and one of more
+## than [`WIDTH`] results takes the address of the frame to write them to, its
+## last parameter.
+##
+## Every function, call and indirect call of such a signature changes alike, so
+## closures, vtables and helpers agree. The caller makes the frame; the callee
+## reads its parameters before anything else runs, so a function that suspends
+## keeps them in its own frame. The moves copy bits: no count changes.
+##
+## Cost: one walk of a function, and what a wide signature adds is linear in it.
+use std.cmp.max
+
+use pkg.emit.code.{F32, F64, HEAP, I32, I64, V128, vector_load, vector_store}
+use pkg.emit.op
+use pkg.emit.op.mem
+use pkg.emit.unit.{Func, Ins, Site}
+use pkg.link.linker.Linker
+use pkg.wasm_opt.coalesce.renumber
+use pkg.wasm_opt.ins.{
+    CALL_INDIRECT,
+    arg,
+    call_anchor,
+    code,
+    edit,
+    get,
+    i32c,
+    i64c,
+    ins,
+    ins1,
+    new_local,
+    opens,
+    set,
+    tee,
+    void_of,
+    word2,
+    writes_local,
+}
+
+## The most parameters, and the most results, that pass as Wasm values. V8 and
+## wasmtime both refuse a type of more than 1,000 of either, and any bound up to
+## that is right.
+pub let WIDTH: usize = 64
+
+## The most locals that a function keeps as Wasm's: V8 refuses more, as
+## wasmtime does.
+pub let MAX_LOCALS: usize = 50_000
+
+## The pages of the local stack (`module::STACK_PAGES`), and what a frame that
+## does not fit there says when it runs.
+pub let STACK_PAGES: u32 = 128
+let EXHAUSTED: string = "stack-exhausted: the call stack ran out; check for recursion that never ends"
+
+type Type = (List[u8], List[u8])
+
+## Whether a signature passes through the local stack.
+pub fn wide(params: &List[u8], results: &List[u8]) -> bool:
+    params.len() > WIDTH || results.len() > WIDTH
+
+# Where a frame holds each value: 8 bytes apiece, or 16 for a vector.
+struct Slots:
+    classes: List[u8] = []
+    offsets: List[u32] = []
+    bytes: u64 = 0
+    align: u32 = 8
+
+fn slots(classes: &List[u8]) -> Slots:
+    let mut out = Slots { classes: classes.clone() }
+    for v in classes:
+        let size: u32 = if *v == V128: 16 else: 8
+        out.align = max(out.align, size)
+        out.bytes = round_up(out.bytes, size)
+        # Only a frame that fits, of far less than 4 GiB, reads its offsets.
+        out.offsets.push(u32(out.bytes & 0xFFFF_FFFF))
+        out.bytes += u64(size)
+    out.bytes = round_up(out.bytes, out.align)
+    out
+
+fn round_up(n: u64, to: u32) -> u64:
+    (n + u64(to) - 1) / u64(to) * u64(to)
+
+# The frame of a wide signature: the parameters and the results share it, each
+# only when they do not pass as Wasm values.
+struct Frame:
+    params: Slots
+    results: Slots
+    bytes: u64
+    align: u32
+
+fn frame_of(params: &List[u8], results: &List[u8]) -> Frame:
+    p := if params.len() > WIDTH: slots(params) else: slots(&[])
+    r := if results.len() > WIDTH: slots(results) else: slots(&[])
+    Frame { bytes: max(p.bytes, r.bytes), align: max(p.align, r.align), params: p, results: r }
+
+fn fits(bytes: u64) -> bool:
+    bytes <= u64(STACK_PAGES) << 16
+
+# The signature that a wide one becomes, on addresses of class `address`.
+fn lowered(params: &List[u8], results: &List[u8], address: u8) -> Type:
+    let mut p: List[u8] = if params.len() > WIDTH: [] else: params.clone()
+    p.push(address)
+    (p, if results.len() > WIDTH: [] else: results.clone())
+
+# The symbols that a frame's code names.
+struct Names:
+    stack: u32
+    limit: u32
+    panic: u32
+
+fn names(l: &mut Linker) -> Names:
+    Names {
+        stack: l.global(&.Stack),
+        limit: l.global(&.StackLimit),
+        panic: l.name(&.Helper(.Panic(EXHAUSTED))),
+    }
+
+## Lowers every wide signature, and every call of one, and gives functions of
+## too many locals a frame. A host calls by the Wasm signature, so a wide
+## import or export is an error.
+pub fn run(l: &mut Linker) -> Result[void, string]:
+    let mut types: List[Type?] = []
+    let any = false
+    for k in 0..l.m.names.len():
+        let mut type_: Type? = .None
+        match &l.m.funcs[k]:
+            .Some(f) =>
+                if wide(&f.params, &f.results):
+                    type_ = .Some((f.params.clone(), f.results.clone()))
+                any = any || f.locals.len() > MAX_LOCALS
+            .None => pass
+        any = any || type_.is_some()
+        types.push(type_)
+    for (name, id) in &l.exports:
+        if types[id].is_some():
+            return .Err("the export `$name` has too many parameters or results for a host")
+    any = any || l.m.signatures.any(fn(s): wide(&s._0, &s._1))
+    if !any:
+        return .Ok(())
+    known := names(l)
+    for k in 0..l.m.funcs.len():
+        let .Some(f) = l.m.funcs[k].take() else:
+            continue
+        let mut f = f
+        done := function(l, &mut f, &types, &known)
+        l.m.funcs[k] = .Some(f)
+        done?
+    .Ok(())
+
+fn function(l: &mut Linker, f: &mut Func, types: &List[Type?], known: &Names) -> Result[void, string]:
+    if f.raw.is_some():
+        if wide(&f.params, &f.results) || f.locals.len() > MAX_LOCALS:
+            return .Err("ruled out: a finished body of a wide signature, `${f.name}`")
+        return .Ok(())
+    if wide(&f.params, &f.results):
+        callee(f, known)?
+    calls(l, f, types, known)?
+    storage(f, known)
+    .Ok(())
+
+fn load(v: u8, offset: u32) -> Ins:
+    if v == V128:
+        return .Op(vector_load(16, offset, 4))
+    code := [op.I32_LOAD, op.I64_LOAD, op.F32_LOAD, op.F64_LOAD][v]
+    .Op(mem(code, u64(offset), if v == I64 || v == F64: 3 else: 2, HEAP))
+
+fn store(v: u8, offset: u32) -> Ins:
+    if v == V128:
+        return .Op(vector_store(16, offset, 4))
+    code := [op.I32_STORE, op.I64_STORE, op.F32_STORE, op.F64_STORE][v]
+    .Op(mem(code, u64(offset), if v == I64 || v == F64: 3 else: 2, HEAP))
+
+# A constant and the operations of an address of `f`'s heap.
+fn number(f: &Func, k: u32) -> Ins:
+    if f.memory64: i64c(u64(k)) else: i32c(k)
+
+fn on(f: &Func, narrow: u8, wide: u8) -> Ins:
+    ins(if f.memory64: wide else: narrow)
+
+fn address(f: &Func) -> u8:
+    if f.memory64: I64 else: I32
+
+# The locals of one function that a lowered call needs only while it runs.
+struct Scratch:
+    by: List[List[u32]] = [[], [], [], [], []]
+    used: List[usize] = [0, 0, 0, 0, 0]
+
+impl Scratch:
+    fn reset(&mut self) -> void:
+        for v in 0..self.used.len():
+            self.used[v] = 0
+
+    fn take(&mut self, f: &mut Func, v: u8) -> u32:
+        k := self.used[v]
+        if k == self.by[v].len():
+            self.by[v].push(new_local(f, v))
+        self.used[v] = k + 1
+        self.by[v][k]
+
+# A frame in a function: its address, its size, and the stack's address before
+# it when an alignment over the stack's own makes that another number.
+struct Base:
+    at: u32
+    bytes: u32
+    saved: u32?
+    stack: u32
+
+# Makes the frame `b` of alignment `align`, unless the stack has no room: that
+# is compared before the subtraction, so a large frame cannot wrap.
+fn enter(f: &Func, b: &Base, align: u32, known: &Names, site: u32?, out: &mut List[Ins]) -> void:
+    let mut size = [number(f, b.bytes)]
+    match b.saved:
+        .Some(saved) =>
+            out.push(.GlobalGet(known.stack))
+            out.push(set(saved))
+            size.push(get(saved))
+            size.push(number(f, align - 1))
+            size.push(on(f, op.I32_AND, op.I64_AND))
+            size.push(on(f, op.I32_ADD, op.I64_ADD))
+        .None => pass
+    out.push(.GlobalGet(known.stack))
+    out.push(.GlobalGet(known.limit))
+    out.push(on(f, op.I32_SUB, op.I64_SUB))
+    out.extend(size.clone())
+    out.push(on(f, op.I32_LT_U, op.I64_LT_U))
+    out.push(void_of(op.IF))
+    out.extend(exhausted(known, site))
+    out.push(ins(op.END))
+    out.push(.GlobalGet(known.stack))
+    out.extend(size)
+    out.push(on(f, op.I32_SUB, op.I64_SUB))
+    out.push(tee(b.at))
+    out.push(.GlobalSet(known.stack))
+
+fn exhausted(known: &Names, site: u32?) -> List[Ins]:
+    [.Call(known.panic, Site { at: site, tail: false }), ins(op.UNREACHABLE)]
+
+# Gives the frame back.
+fn leave(f: &Func, b: &Base, out: &mut List[Ins]) -> void:
+    match b.saved:
+        .Some(saved) => out.push(get(saved))
+        .None =>
+            out.push(get(b.at))
+            out.push(number(f, b.bytes))
+            out.push(on(f, op.I32_ADD, op.I64_ADD))
+    out.push(.GlobalSet(b.stack))
+
+# Stores the values on the stack in their places of the frame at `base`.
+fn spill(f: &mut Func, scratch: &mut Scratch, to: &Slots, base: u32, out: &mut List[Ins]) -> void:
+    locals := [for v in &to.classes => scratch.take(f, *v)]
+    n := locals.len()
+    for k in 0..n:
+        out.push(set(locals[n - 1 - k]))
+    for k in 0..n:
+        out.push(get(base))
+        out.push(get(locals[k]))
+        out.push(store(to.classes[k], to.offsets[k]))
+
+# A frame that can never fit is no error of the program's until it runs.
+fn unfit(f: &mut Func, known: &Names) -> void:
+    f.body = exhausted(known, f.at)
+    f.locals = []
+    if f.origins.is_some():
+        f.origins = .Some([f.origin_root, f.origin_root])
+    match &mut f.local_names:
+        .Some(names) =>
+            n := f.params.len()
+            names.retain(fn(name): usize(name._0) < n)
+        .None => pass
+
+# Lowers `f`'s own wide signature: its parameters load first, and each return
+# stores its results.
+fn callee(f: &mut Func, known: &Names) -> Result[void, string]:
+    params := f.params.clone()
+    results := f.results.clone()
+    many := params.len() > WIDTH
+    frame := frame_of(&params, &results)
+    let (new_params, new_results) = lowered(&params, &results, address(f))
+    if !frame.results.classes.is_empty() && branches_out(f):
+        # A branch to the function's own label carries its results.
+        return .Err("ruled out: a branch out of `${f.name}`, which has too many results")
+    f.params = new_params
+    f.results = new_results
+    if !fits(frame.bytes):
+        unfit(f, known)
+        return .Ok(())
+    # The frame's address comes first when parameters are in it, and is the
+    # last parameter otherwise.
+    n := u32(params.len())
+    base := u32(f.params.len()) - 1
+    moved := fn(l: u32) -> u32:
+        if many || l >= n: l + 1 else: l
+    for k in 0..f.body.len():
+        i := f.body[k]
+        if code(&i) == op.LOCAL_GET:
+            f.body[k] = get(moved(arg(&i)))
+        else if code(&i) == op.LOCAL_SET:
+            f.body[k] = set(moved(arg(&i)))
+        else if code(&i) == op.LOCAL_TEE:
+            f.body[k] = tee(moved(arg(&i)))
+    match &mut f.local_names:
+        .Some(names) =>
+            for name in names.iter_mut():
+                name._0 = moved(name._0)
+            names.push((base, "args"))
+            names.sort_by_key(fn(name): name._0)
+        .None => pass
+    if many:
+        let mut locals = params.clone()
+        locals.extend(f.locals.clone())
+        f.locals = locals
+    let mut scratch = Scratch {}
+    let mut e = edit(f, 3 * params.len())
+    let mut first: List[Ins] = []
+    for k in 0..frame.params.classes.len():
+        first.push(get(base))
+        first.push(load(frame.params.classes[k], frame.params.offsets[k]))
+        first.push(set(u32(k) + 1))
+    e.place(&first, f.origin_root)
+    if !frame.results.classes.is_empty():
+        for k in 0..e.body.len():
+            if code(&e.body[k]) == op.RETURN:
+                let mut out: List[Ins] = []
+                scratch.reset()
+                spill(f, &mut scratch, &frame.results, base, &mut out)
+                e.upto(k)
+                e.put(&out, k, k + 1)
+        e.upto(e.body.len())
+        let mut out: List[Ins] = []
+        scratch.reset()
+        spill(f, &mut scratch, &frame.results, base, &mut out)
+        e.place(&out, f.origin_root)
+    e.finish(f)
+    .Ok(())
+
+# Whether a branch of `f` leaves it.
+fn branches_out(f: &Func) -> bool:
+    let depth: u32 = 0
+    for i in &f.body:
+        c := code(i)
+        if opens(c):
+            depth += 1
+        else if c == op.END:
+            depth -= 1
+        else if targets(f, i, depth):
+            return true
+    false
+
+# Whether branch `i` may go to the label `depth` out.
+fn targets(f: &Func, i: &Ins, depth: u32) -> bool:
+    c := code(i)
+    if c == op.BR || c == op.BR_IF:
+        arg(i) == depth
+    else if c == op.BR_TABLE:
+        u32(word2(i)) == depth || f.labels[arg(i)].contains(&depth)
+    else:
+        false
+
+# Lowers each call of a wide signature: the caller makes the frame, stores the
+# arguments, calls, reads the results and gives the frame back.
+fn calls(l: &mut Linker, f: &mut Func, types: &List[Type?], known: &Names) -> Result[void, string]:
+    let mut at: List[(usize, Type)] = []
+    for k in 0..f.body.len():
+        match f.body[k]:
+            .Call(to, _) =>
+                match &types[to]:
+                    .Some(type_) => at.push((k, type_.clone()))
+                    .None =>
+                        match &l.m.names[to]:
+                            .Import(i) if wide(&i.params, &i.results) =>
+                                return .Err(
+                                    "the import `${i.module}/${i.name}` has too many parameters or results for a host",
+                                )
+                            _ => pass
+            .CallIndirect(sig, _) =>
+                type_ := &l.m.signatures[sig]
+                if wide(&type_._0, &type_._1):
+                    at.push((k, type_.clone()))
+            _ => pass
+    if at.is_empty():
+        return .Ok(())
+    let mut scratch = Scratch {}
+    let mut e = edit(f, 16 * at.len())
+    for (k, (params, results)) in &at:
+        let mut out: List[Ins] = []
+        frame := frame_of(params, results)
+        scratch.reset()
+        i := e.body[k]
+        e.upto(k)
+        e.skip(k + 1)
+        # An indirect call's slot is over its arguments.
+        let slot: u32? = if code(&i) == CALL_INDIRECT: .Some(scratch.take(f, I32)) else: .None
+        match slot:
+            .Some(slot) => out.push(set(slot))
+            .None => pass
+        if !fits(frame.bytes):
+            out.extend(exhausted(known, f.at))
+            e.put(&out, k, k + 1)
+            continue
+        v := address(f)
+        base := scratch.take(f, v)
+        let saved: u32? = if frame.align > 8: .Some(scratch.take(f, v)) else: .None
+        b := Base { at: base, bytes: u32(frame.bytes), saved, stack: known.stack }
+        enter(f, &b, frame.align, known, f.at, &mut out)
+        spill(f, &mut scratch, &frame.params, base, &mut out)
+        out.push(get(base))
+        # The frame is the caller's, so the call is no jump.
+        site := Site { at: call_anchor(&i), tail: false }
+        match slot:
+            .Some(slot) =>
+                out.push(get(slot))
+                out.push(.CallIndirect(l.signature(&lowered(params, results, v)), site))
+            .None => out.push(.Call(arg(&i), site))
+        for j in 0..frame.results.classes.len():
+            out.push(get(base))
+            out.push(load(frame.results.classes[j], frame.results.offsets[j]))
+        leave(f, &b, &mut out)
+        e.put(&out, k, k + 1)
+    e.finish(f)
+    .Ok(())
+
+# Gives a function of more locals than an engine takes a zeroed frame for
+# them all. It costs a memory access an access and a fill a call, so no other
+# function has one: an engine keeps locals in registers.
+fn storage(f: &mut Func, known: &Names) -> void:
+    if f.locals.len() <= MAX_LOCALS:
+        return
+    to := slots(&f.locals)
+    if !fits(to.bytes):
+        unfit(f, known)
+        return
+    first := u32(f.params.len())
+    end := first + u32(f.locals.len())
+    v := address(f)
+    at := new_local(f, v)
+    let saved: u32? = if to.align > 8: .Some(new_local(f, v)) else: .None
+    # A value on its way to a frame, one of each class.
+    temporary := [for class in [I32, I64, F32, F64, V128] => new_local(f, class)]
+    selector := new_local(f, I32)
+    b := Base { at, bytes: u32(to.bytes), saved, stack: known.stack }
+    let mut out: List[Ins] = []
+    enter(f, &b, to.align, known, f.at, &mut out)
+    out.push(get(at))
+    out.push(i32c(0))
+    out.push(number(f, b.bytes))
+    out.push(ins1(op.MEMORY_FILL, HEAP))
+    let mut e = edit(f, 3 * f.body.len())
+    e.place(&out, f.origin_root)
+    let depth: u32 = 0
+    for k in 0..e.body.len():
+        i := e.body[k]
+        c := code(&i)
+        let mut out: List[Ins] = []
+        if (c == op.LOCAL_GET || writes_local(c)) && arg(&i) >= first && arg(&i) < end:
+            x := arg(&i) - first
+            class := to.classes[x]
+            if c == op.LOCAL_GET:
+                out.push(get(at))
+                out.push(load(class, to.offsets[x]))
+            else:
+                value := temporary[class]
+                out.push(if c == op.LOCAL_TEE: tee(value) else: set(value))
+                out.push(get(at))
+                out.push(get(value))
+                out.push(store(class, to.offsets[x]))
+        else:
+            if opens(c):
+                depth += 1
+            else if c == op.END:
+                depth -= 1
+            exit(f, &b, &i, depth, selector, &mut out)
+            if out.is_empty():
+                continue
+        e.upto(k)
+        e.put(&out, k, k + 1)
+        e.skip(k + 1)
+    e.upto(e.body.len())
+    let mut out: List[Ins] = []
+    leave(f, &b, &mut out)
+    e.place(&out, f.origin_root)
+    e.finish(f)
+    renumber(f)
+
+# Writes `i`, at depth `depth`, with the frame given back before it, when it
+# may leave the function. The code before a branch that may not be taken reads
+# its condition or index first; what it carries stays under that.
+fn exit(f: &Func, b: &Base, i: &Ins, depth: u32, selector: u32, out: &mut List[Ins]) -> void:
+    c := code(i)
+    if c == op.RETURN || c == op.BR && arg(i) == depth:
+        leave(f, b, out)
+        out.push(*i)
+    else if c == op.BR_IF && arg(i) == depth:
+        out.push(tee(selector))
+        out.push(void_of(op.IF))
+        leave(f, b, out)
+        out.push(ins(op.END))
+        out.push(get(selector))
+        out.push(*i)
+    else if targets(f, i, depth):
+        labels := &f.labels[arg(i)]
+        out.push(set(selector))
+        out.push(i32c(0))
+        for k in 0..labels.len():
+            if labels[k] == depth:
+                out.push(get(selector))
+                out.push(i32c(u32(k)))
+                out.push(ins(op.I32_EQ))
+                out.push(ins(op.I32_OR))
+        if u32(word2(i)) == depth:
+            out.push(get(selector))
+            out.push(i32c(u32(labels.len())))
+            out.push(ins(op.I32_GE_U))
+            out.push(ins(op.I32_OR))
+        out.push(void_of(op.IF))
+        leave(f, b, out)
+        out.push(ins(op.END))
+        out.push(get(selector))
+        out.push(*i)
