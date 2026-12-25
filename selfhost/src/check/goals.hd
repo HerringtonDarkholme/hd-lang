@@ -11,12 +11,12 @@
 ## Cost: one solve a goal, which the solver remembers by its canonical form.
 use pkg.check.body.{Ck, Declined}
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Proved}
+use pkg.check.normal.rigid
 use pkg.resolve.item.FnSig
 use pkg.tir.body.{Callee, Providers}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{MEMBER, NONE}
 use pkg.types.pool.EMPTY_ROW
-use pkg.types.projection.PROJECTION_DEPTH
 use pkg.types.unify.GENERAL
 
 ## Proves `goal` and takes what it teaches.
@@ -50,14 +50,17 @@ pub fn choose(ck: &mut Ck, goal: TraitRef) -> Result[(u32, u32), Declined]:
 ## What the solver says of `goal`, whose types are solved as far as they
 ## are known. Nothing is learned.
 pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
-    pool := &ck.names.pool
-    # A projection brings the bounds of its declaration as clauses.
-    if pool.has_assoc(goal.self_ty) || pool.has_assoc(goal.args):
-        return .Err("projection in a goal")
     if ck.m.local_traits:
         return .Err("goal beside a local trait or implementation")
     ck.assume()
-    .Ok(ck.m.bounds.judge(goal))
+    let of = goal
+    if ck.names.pool.has_assoc(goal.self_ty) || ck.names.pool.has_assoc(goal.args):
+        self_ty := ck.normal(goal.self_ty)
+        items := [for a in ck.names.pool.list_items(goal.args) => ck.normal(a)]
+        of = TraitRef { trait_: goal.trait_, self_ty, args: ck.names.pool.list(&items) }
+        if !rigid(&ck.names.pool, self_ty) || !rigid(&ck.names.pool, of.args):
+            return .Err("projection in a goal")
+    .Ok(ck.m.bounds.judge(of))
 
 ## The first trait argument of each implementation that a declared type `t`
 ## may have of `trait_`, open where `t` fixes no part of it: a key's or a
@@ -79,26 +82,11 @@ pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
         out.push(ck.names.pool.subst_owner(first, def, &vars))
     .Ok(out)
 
-## The type `t0` with the projection it may be replaced by the binding of
-## the implementation that proves it, and again while that is a projection.
-pub fn projected(ck: &mut Ck, t0: u32) -> Result[u32, Declined]:
-    let t = ck.infer.resolve(&mut ck.names.pool, t0)
-    # A reference to a projection refers to what it stands for.
-    match ck.names.pool.get(t):
-        .Ref(inner, mutable, counted) =>
-            let .Assoc(_, _, _, _) = ck.names.pool.get(inner) else:
-                return if ck.names.pool.has_assoc(t): .Err("projection within a type") else: .Ok(t)
-            of := projected(ck, inner)?
-            return .Ok(ck.names.pool.reference(of, mutable, counted))
-        _ => pass
-    for _ in 0..PROJECTION_DEPTH:
-        let .Assoc(assoc, trait_, self_ty, args) = ck.names.pool.get(t) else:
-            break
-        p := prove(ck, TraitRef { trait_, self_ty, args })?
-        let .Some(bound) = ck.m.bounds.binding(&p, assoc) else:
-            return .Err("projection of a bound")
-        t = ck.infer.resolve(&mut ck.names.pool, bound)
-    if ck.names.pool.has_assoc(t): .Err("projection within a type") else: .Ok(t)
+## The type `t` with its projections normalized, none of which may wait on an
+## open type.
+pub fn projected(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
+    of := ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
+    if rigid(&ck.names.pool, of): .Ok(of) else: .Err("projection of a bound")
 
 ## Finds the implementation of the call whose callee record starts at `from`
 ## once the body's types are solved, where none was named while they were open

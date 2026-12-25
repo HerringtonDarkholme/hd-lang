@@ -123,7 +123,7 @@ fn unnamed(ck: &Ck, f: &Formals, skip: usize, at: usize, args: &List[usize]) -> 
 
 # The argument `e` for the parameter `k`.
 fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[u32, Declined]:
-    formal := f.types[k]
+    formal := ck.normal(f.types[k])
     joins := f.open[k] && !ck.is_open(formal)
     takes := wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars)?
     written := ck.src.kind(ck.unwrapped(e))

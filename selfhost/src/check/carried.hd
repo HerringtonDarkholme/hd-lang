@@ -10,6 +10,8 @@
 ## it holds. The answers of the module tier's types are kept for the
 ## module; a body's own types leave the pool with the body.
 use std.collections.Set
+use pkg.check.bounds.Bounds
+use pkg.check.normal.{normal_in, rigid}
 use pkg.resolve.state.Unit
 use pkg.types.pool.{Pool, is_local}
 
@@ -26,7 +28,7 @@ let DEPTH: u32 = 32
 
 # Whether `t` is solved, not deep, and names no function or opaque type.
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
-    if pool.has_assoc(t):
+    if !rigid(pool, t):
         return .Err("projection type")
     if pool.has_poison(t):
         return .Err("type in error")
@@ -56,8 +58,9 @@ impl Carried:
 
     ## Whether a value of the solved type `t` copies, if it is carried. A
     ## walk answers for every type it meets: one that holds a type which does
-    ## not copy does not copy either.
-    pub fn check(&mut self, u: &mut Unit, t: u32) -> Result[bool, Refused]:
+    ## not copy does not copy either. An answer that met a projection rests on
+    ## the body's own bounds, `b`'s environment, and is not kept.
+    pub fn check(&mut self, b: &mut Bounds, t: u32) -> Result[bool, Refused]:
         match self.known.get(&t):
             .Some(copies) => return .Ok(*copies)
             .None => pass
@@ -70,6 +73,7 @@ impl Carried:
         let mut moving: List[u32] = []
         let mut work = [t]
         let mut parts: List[u32] = []
+        let own_bounds = false
         while true:
             let .Some(at) = work.pop() else:
                 break
@@ -81,11 +85,12 @@ impl Carried:
                 .None => pass
             if !seen.insert(at):
                 continue
-            u.work += 1
+            b.u.work += 1
+            own_bounds = own_bounds || b.u.names.pool.has_assoc(at)
             parts.clear()
             step := match self.refused.get(&at):
                 .Some(why) => Result.Err(*why)
-                .None => self.step(u, at, &mut parts)
+                .None => self.step(b, at, &mut parts)
             match step:
                 .Ok(own) =>
                     if !own:
@@ -93,7 +98,7 @@ impl Carried:
                 .Err(why) =>
                     # So is each type that holds it.
                     for x in reach([at], &mut holders):
-                        if !is_local(x):
+                        if !is_local(x) && !own_bounds:
                             self.refused[x] = why
                     return .Err(why)
             for p in &parts:
@@ -103,13 +108,14 @@ impl Carried:
                 work.push(*p)
         moves := reach(moving, &mut holders)
         for s in &seen:
-            if !is_local(*s):
+            if !is_local(*s) && !own_bounds:
                 self.known[*s] = !moves.contains(s)
         .Ok(!moves.contains(&t))
 
     # Whether `t` copies by itself, if it is carried; `work` gets the types
     # it holds by value.
-    fn step(&mut self, u: &mut Unit, t: u32, work: &mut List[u32]) -> Result[bool, Refused]:
+    fn step(&mut self, b: &mut Bounds, t: u32, work: &mut List[u32]) -> Result[bool, Refused]:
+        let mut u = b.u
         names := u.names
         pool := &names.pool
         closed(pool, t)?
@@ -122,13 +128,24 @@ impl Carried:
             .Ref(_, mutable, counted) => .Ok(counted || !mutable)
             .Adt(id, args) =>
                 match id:
-                    .Declared(def) => self.declared(u, def, args, work)
+                    .Declared(def) => self.declared(b, def, args, work)
                     .Product(rest) =>
                         if rest:
                             return .Err("rest tuple type")
                         work.extend(pool.list_items(args))
                         .Ok(true)
                     .Sum => .Err("union type")
+            # It copies where its declaration says so (`ref.copy.generic`).
+            .Assoc(assoc, _, _, _) =>
+                let .Some(item) = u.item(assoc) else:
+                    return .Err("type without a declaration")
+                let .AssocType(_, bounds, _) = &item.data else:
+                    return .Err("type without a declaration")
+                for x in bounds:
+                    match u.names.pool.trait_value(*x):
+                        .Some((d, _)) if u.trait_implies(d, u.names.known.copy) => return .Ok(true)
+                        _ => pass
+                .Ok(false)
             .Fn(_, _, _, _, _, _) => .Ok(true)
             # A closure copies when its captures do.
             .Closure(_, _, _, _, captures, _) =>
@@ -138,11 +155,12 @@ impl Carried:
 
     fn declared(
         &mut self,
-        u: &mut Unit,
+        b: &mut Bounds,
         def: u32,
         args: u32,
         work: &mut List[u32],
     ) -> Result[bool, Refused]:
+        let mut u = b.u
         let .Some(item) = u.item(def) else:
             return .Err("type without a declaration")
         # No binding, field or argument takes a value of an auto-closing type
@@ -166,10 +184,10 @@ impl Carried:
         # Its own mark answers for a type that does not copy.
         if !copies:
             return .Ok(false)
-        pool := &mut u.names.pool
-        types := pool.list_items(args)
+        types := u.names.pool.list_items(args)
         for m in &members:
-            work.push(pool.subst_owner(*m, def, &types))
+            of := u.names.pool.subst_owner(*m, def, &types)
+            work.push(if u.names.pool.has_assoc(of): normal_in(b, of, &mut []) else: of)
         .Ok(true)
 
 tests:

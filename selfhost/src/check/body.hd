@@ -77,6 +77,7 @@ use pkg.check.init.{
 }
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
+use pkg.check.normal.{normal, rigid}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
 use pkg.check.localfn.{Form, local_fn}
 use pkg.check.needs.{
@@ -558,7 +559,7 @@ pub fn check_module(
             open_methods,
             results,
             carried: box(Carried::new()),
-            bounds: box(bounds(u)),
+            bounds: box(bounds(u, local_traits)),
             by_method,
             knows_traits,
             builders: box({}),
@@ -1202,11 +1203,17 @@ impl Ck:
             index[def] = names
         index.get(&def)?.get(&name).copied()
 
+    ## The type `t` with its projections normalized as far as inference
+    ## allows (`Ck::norm_ty`).
+    pub fn normal(&mut self, t: u32) -> u32:
+        normal(self, t)
+
     # Whether a value of the solved type `t`, which the port checks, copies.
-    pub fn carry(&self, t: u32) -> Result[bool, Declined]:
+    pub fn carry(&mut self, t: u32) -> Result[bool, Declined]:
         if t == VOID || t == NEVER:
             return .Ok(true)
-        self.m.carried.check(&mut *self.m.u, t)
+        self.assume()
+        self.m.carried.check(&mut *self.m.bounds, t)
 
     pub fn shallow(&self, t: u32) -> u32:
         self.infer.shallow(&mut self.names.pool, t)
@@ -2786,7 +2793,13 @@ impl Ck:
     pub fn method(&mut self, t: u32, name: u32) -> Result[Member, Declined]:
         solved := self.shallow(t)
         sym := self.sym(name)
-        let .Param(_, _) = self.names.pool.get(solved) else:
+        # So does a projection's that no implementation gives
+        # (`trait.assoc.bound-use`).
+        bounded := match self.names.pool.get(solved):
+            .Param(_, _) => true
+            .Assoc(_, _, _, _) => rigid(&self.names.pool, solved)
+            _ => false
+        if !bounded:
             match self.inherent(solved, name)?:
                 .Some(own) => return .Ok(own)
                 .None => return self.trait_method(solved, sym)
@@ -2969,7 +2982,7 @@ impl Ck:
                 if !self.visible(def, f):
                     return .Err("private field")
                 types := self.names.pool.list_items(args)
-                .Ok((k, self.names.pool.subst_owner(f.ty, def, &types)))
+                .Ok((k, self.normal(self.names.pool.subst_owner(f.ty, def, &types))))
             _ => .Err("field")
 
     # Whether this module may use the field `f` of `def`.
@@ -3076,7 +3089,7 @@ impl Ck:
             types := self.names.pool.list_items(targs)
             let mut refs: List[u32] = []
             for i in 0..args.len():
-                w := self.names.pool.subst_owner(fields[i].ty, def, &types)
+                w := self.normal(self.names.pool.subst_owner(fields[i].ty, def, &types))
                 refs.push(self.stored(args[i], w)?)
             payload := self.b.record(&refs)
             return .Ok((self.b.emit(NEW_VARIANT, word(k), payload, t, self.syn(n)), t))
@@ -3125,7 +3138,7 @@ impl Ck:
             k := usize(at)
             if seen[k]:
                 return .Err("unknown or repeated field")
-            ft := self.names.pool.subst_owner(fields[k].ty, def, &types)
+            ft := self.normal(self.names.pool.subst_owner(fields[k].ty, def, &types))
             inits := self.src.children(a)
             values[k] = if inits.is_empty():
                 let .Some(l) = self.bound_local(sym)? else:
@@ -3148,7 +3161,7 @@ impl Ck:
             callee := self.b.record(&[body, args])
             let none: Providers = .None
             rest := self.b.call_args_record(&[], &none)
-            ft := self.names.pool.subst_owner(fields[k].ty, def, &types)
+            ft := self.normal(self.names.pool.subst_owner(fields[k].ty, def, &types))
             values[k] = self.b.emit(DEFAULT_CALL, callee, rest, ft, self.syn(n))
         t := self.applied(def, args)
         record := self.b.record(&values)
@@ -3740,7 +3753,7 @@ impl Ck:
         call_needs(self, c, &sig.generics, &vars, sig.row)?
         # The result has the types its arguments solved
         # (`Ck::open_projections`).
-        ret = self.infer.resolve(&mut self.names.pool, ret)
+        ret = self.normal(self.infer.resolve(&mut self.names.pool, ret))
         let mut targs = c.owner_args.clone()
         targs.extend(vars)
         list := self.names.pool.list(&targs)
@@ -3824,11 +3837,12 @@ impl Ck:
                 self.names.pool.subst_owner(t, c.owner, &c.owner_args)
 
     # A type of the callee `c`'s declaration at the call's arguments.
+    # Its projections are normalized as far as the arguments are known.
     pub fn instance(&mut self, c: &Member, t: u32, vars: &List[u32]) -> u32:
         let out = self.at_owner(c, t)
         if !vars.is_empty():
             out = self.names.pool.subst_owner(out, c.def, vars)
-        out
+        self.normal(out)
 
     # Whether a call of the intrinsic `key` stays a call: neither checking
     # (`Ck::lowered_call`, `Ck::call_member`) nor emission gives it a form
@@ -4346,7 +4360,7 @@ impl Ck:
         # The names bind in the fields' order.
         parts.sort_by_key(fn(x: &Part) -> u32: x.k)
         for i in 0..parts.len():
-            ty := self.names.pool.subst_owner(parts[i].ty, def, &types)
+            ty := self.normal(self.names.pool.subst_owner(parts[i].ty, def, &types))
             parts[i].ty = ty
             parts[i].pattern = self.pattern(usize(parts[i].at), ty, below, seen)?
         .Ok(.Variant(word(k), variants.len(), word(fields.len()), parts))
@@ -4435,7 +4449,7 @@ impl Ck:
     # `t` with its variables solved; an open literal class takes its
     # default type.
     pub fn zonk(&mut self, t: u32) -> Result[u32, Declined]:
-        r := self.infer.resolve(&mut self.names.pool, t)
+        r := self.normal(self.infer.resolve(&mut self.names.pool, t))
         if !self.names.pool.has_infer(r):
             return .Ok(r)
         for v in variables(&self.names.pool, &[r]):
@@ -4444,7 +4458,7 @@ impl Ck:
                 return .Err("unsolved type")
             self.note_fallback(var)
             _ := self.infer.unify(&mut self.names.pool, var, d)
-        .Ok(self.infer.resolve(&mut self.names.pool, r))
+        .Ok(self.normal(self.infer.resolve(&mut self.names.pool, r)))
 
     # Notes that the literal class of `t` is about to take its default, when
     # that is `usize` (`flow.panic.report.fallback`).
