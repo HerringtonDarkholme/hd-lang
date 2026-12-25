@@ -42,5 +42,5 @@ fn a_shared_heap_is_read_within_its_bounds() {
     assert_eq!(read(65_533, 4), None, "one byte past the end");
     assert_eq!(read(65_536, 0), Some(vec![]), "empty at the end");
     assert_eq!(read(65_537, 0), None, "past the end");
-    assert_eq!(read(u32::MAX, u32::MAX), None, "an overflowing end");
+    assert_eq!(read(usize::MAX, usize::MAX), None, "an overflowing end");
 }

@@ -63,10 +63,7 @@ pub(crate) fn call(
         }
         Id::TestExecutionBuffer => {
             let state = runner(caller)?;
-            state.set_buffer(
-                u32::try_from(usize_arg(params, 0)?)
-                    .map_err(|_| Stop::Contract("invalid draw buffer address".into()))?,
-            );
+            state.set_buffer(usize_arg(params, 0)?);
             Ret::void()
         }
         Id::TestExecutionShow => {

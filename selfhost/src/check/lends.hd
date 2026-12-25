@@ -30,7 +30,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.loans.{Holder, Loans, Site}
 use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{COERCE, READ, REF, STORE}
+use pkg.tir.tag.{COERCE, READ, REF, REF_DYN, STORE}
 use pkg.tir.topo.{PlaceView, Root, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, STRING}

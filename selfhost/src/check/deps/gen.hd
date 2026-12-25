@@ -15,7 +15,7 @@
 ## maps, then the solve's.
 use std.collections.Set
 use pkg.check.deps.call.{CallSig, arg_ty}
-use pkg.check.deps.layout.{Layout, Layouts, local_ref, referent}
+use pkg.check.deps.layout.{Layout, Layouts, is_dyn, local_ref, referent}
 use pkg.check.deps.origin.Origin
 use pkg.check.deps.place.{Places, is_counted, is_mut, is_uncounted}
 use pkg.check.deps.regions.{
@@ -35,7 +35,9 @@ use pkg.resolve.src.Src
 use pkg.tir.body.{Body, L_PARAM, Place, PlaceRoot, Proj, Slot, is_const, takes_call_loans, word}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{
+    BLOCK,
     BREAK,
+    C_PROVIDER_AS_REF,
     CLOSURE,
     COERCE,
     CONTEXT_NEW,
@@ -43,6 +45,7 @@ use pkg.tir.tag.{
     NEW_STRUCT,
     NEW_TUPLE,
     NEW_VARIANT,
+    PROVIDER_GET,
     READ,
     REF,
     REF_DYN,
@@ -562,11 +565,58 @@ impl['a] Gen['a]:
         let mut v = self.val(a).unwrap_or(View { r: [], ty: at })
         if at == v.ty:
             return v
+        pool := self.ls
+        if is_dyn(&pool.u.names.pool, v.ty) && referent(&pool.u.names.pool, at) == v.ty:
+            return self.dyn_arg(a, &v.r, at)
         let mut r = v.r.slice(0, if v.r.is_empty(): 0 else: 1)
         match self.place_at(self.f.b.a[usize(a)], &READS):
             .Some(p) => r.extend(p.r)
             .None => pass
         View { r, ty: at }
+
+    # Trait value argument `a`, whose regions are `held`, lent as the
+    # reference `at` to it (`ref.dep.trait`): the slots of the local
+    # reference it was read through. Otherwise the reference's own slot holds
+    # what `held` holds, and its lifetime arguments nothing.
+    fn dyn_arg(&mut self, a: u32, held: &List[u32], at: u32) -> View:
+        b := self.f.b
+        n := self.width(at)
+        if b.tags[usize(a)] == READ:
+            match b.decode_place(b.a[usize(a)]):
+                .Some(p) if !p.proj.is_empty() && p.proj[p.proj.len() - 1] == .Deref =>
+                    match self.place(&p, p.proj.len() - 1, &READS):
+                        .Some(from) if from.r.len() == n =>
+                            if local_ref(&self.ls.u.names.pool, from.ty) == .Some((false, true)):
+                                return View { r: from.r, ty: at }
+                        _ => pass
+                _ => pass
+        own := self.t.fresh(1)
+        for r in held:
+            self.flow(*r, own)
+        rest := self.t.fresh(if n == 0: 0 else: n - 1)
+        let mut r = [own]
+        for k in 1..n:
+            r.push(rest + word(k) - 1)
+        View { r, ty: at }
+
+    # The local reference that a trait value reference is made from, through
+    # its block and the conversion to the trait value.
+    fn dyn_source(&self, v: u32) -> View?:
+        b := self.f.b
+        let at = v
+        while !is_const(at):
+            i := usize(at)
+            if b.tags[i] == BLOCK:
+                at = b.b[i]
+            else if b.tags[i] == COERCE && b.row_adaptation(i).is_none():
+                from := b.a[i]
+                t := self.f.ty(from)?
+                if local_ref(&self.ls.u.names.pool, t) == .Some((false, false)):
+                    return self.val(from)
+                at = from
+            else:
+                return .None
+        .None
 
     fn call(&mut self, i: usize, me: &View) -> void:
         let .Some(sig) = self.f.calls.remove(&word(i)) else:
@@ -795,6 +845,17 @@ impl['a] Gen['a]:
             )
             if passes:
                 self.seed(me.r[0], .Site(at))
+        if tag == REF_DYN:
+            match self.dyn_source(a):
+                .Some(from) =>
+                    self.relate(&from, &me, false, false)
+                    return
+                .None => pass
+        # `$.use(K)` lends the provider the body received, which lies in no
+        # parameter (`req.use.value.local`).
+        if provider_ref(b, i):
+            for r in self.tops(&me):
+                self.seed(r, .Hidden(at))
         if tag == STORE:
             v := b.b[i]
             if self.static_field(a):
@@ -817,6 +878,15 @@ impl['a] Gen['a]:
         else if tag == READ:
             match self.place_at(a, &READS):
                 .Some(from) => self.relate(&from, &me, false, false)
+                .None if is_dyn(&pool.u.names.pool, me.ty) =>
+                    # A trait value through a counted reference has the
+                    # origins of the place that reference was read from.
+                    found := self.lies(at, a)
+                    match &found:
+                        .On(.Global(_)) => pass
+                        _ =>
+                            for r in &me.r:
+                                self.lies_in(&found, *r)
                 .None => pass
         else if takes_call_loans(tag):
             self.call(i, &me)
@@ -933,6 +1003,12 @@ impl['a] Gen['a]:
         for k in 0..n:
             if self.results[k] != NONE:
                 self.checked(from[k], self.results[k], RESULT)
+
+# Whether value `i` is the reference to a provider that the body received.
+fn provider_ref(b: &Body, i: usize) -> bool:
+    if b.tags[i] != COERCE || is_const(b.a[i]):
+        return false
+    b.coercion(i) == C_PROVIDER_AS_REF && b.tags[usize(b.a[i])] == PROVIDER_GET
 
 fn starts_deref(p: &Place) -> bool:
     !p.proj.is_empty() && p.proj[0] == .Deref

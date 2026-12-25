@@ -114,11 +114,8 @@ impl Carried:
             .Never => .Ok(true)
             .Const(_) => .Ok(true)
             .Param(owner, index) => .Ok(u.param_copies(owner, index))
-            .Ref(inner, mutable, counted) =>
-                match pool.get(inner):
-                    .TraitValue(_, _, _) => .Err("trait value")
-                    # A `&mut` does not copy (`ref.move`).
-                    _ => .Ok(counted || !mutable)
+            # A `&mut` does not copy (`ref.move`).
+            .Ref(_, mutable, counted) => .Ok(counted || !mutable)
             .Adt(id, args) =>
                 match id:
                     .Declared(def) => self.declared(u, def, args, work)

@@ -520,20 +520,15 @@ pub(super) struct CopyFacts {
     normal: hd_types::solver::ConcreteNorm,
 }
 
-/// The most bytes `std.rt.memory`'s `room` allows a room on Wasm32: a
-/// list's length is at most this over its element size
-/// ([`hd_opt::prove::Cx::field_max`]). `room_bytes_match_std` fails when
-/// std's limit differs.
-const ROOM_BYTES: u64 = 0xfffe_0000;
-
-/// The most bytes a room holds on `target`: its block's pages, with the
+/// The most bytes a room holds on `target`, which bounds a list's length
+/// ([`hd_opt::prove::Cx::field_max`]): its block's pages, with the
 /// 128 KiB the allocator keeps, fit the target's address space
 /// (`module.rt.memory.pages.wasm32`, `module.rt.memory.pages.wasm64`).
 /// On Wasm64 std refuses at most the Wasm32 limit's bytes or the heap's,
 /// both within this bound, so a proof from it holds.
 const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
     match target {
-        hd_base::WasmTarget::Wasm32 => ROOM_BYTES,
+        hd_base::WasmTarget::Wasm32 => hd_wasm::ROOM_BYTES,
         hd_base::WasmTarget::Wasm64 => 0xffff_ffff_fffe_0000,
     }
 }
@@ -6845,33 +6840,53 @@ impl CleanupEnv for Env<'_> {
 
 #[cfg(test)]
 mod room_bytes_tests {
-    /// The range proofs bound a list's length by [`super::ROOM_BYTES`]; std's
-    /// `room` is what enforces it. A change to either side alone fails here,
-    /// rather than leave a proof that removes a check which can fire.
+    /// The range proofs bound a list's length by [`hd_wasm::ROOM_BYTES`];
+    /// std's `room_bytes`, which `room` compares with, is what enforces it.
+    /// A change to either side alone fails here, rather than leave a proof
+    /// that removes a check which can fire.
     #[test]
     fn room_bytes_match_std() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/memory.hd");
         let text = std::fs::read_to_string(path).expect("std's memory module");
+        let limit = text.find("pub fn room_bytes(").expect("its limit");
+        let limits: Vec<u64> = (text[limit..].lines().skip(1).take(1))
+            .filter_map(|l| l.trim().strip_prefix("0x"))
+            .map(|hex| u64::from_str_radix(hex, 16).expect("a hexadecimal byte limit"))
+            .collect();
+        assert_eq!(limits, [hd_wasm::ROOM_BYTES], "std's room limit");
         let start = text.find("pub fn room(").expect("std.rt.memory has `room`");
         // The function's body: its indented lines, up to the next item.
-        let body = text[start..]
+        let tests: Vec<&str> = text[start..]
             .lines()
             .skip(1)
             .take_while(|l| l.is_empty() || l.starts_with(' '))
-            .collect::<Vec<_>>();
-        let limits: Vec<u64> = body
-            .iter()
             .filter_map(|l| l.trim().strip_prefix("if bytes > "))
-            .filter_map(|rest| rest.strip_suffix(':'))
-            .map(|hex| {
-                let digits = hex.trim_start_matches("0x").replace('_', "");
-                u64::from_str_radix(&digits, 16).expect("a hexadecimal byte limit")
-            })
             .collect();
         assert_eq!(
-            limits,
-            [super::ROOM_BYTES],
-            "`room` must refuse more than ROOM_BYTES bytes, in one `if bytes > LIMIT:` test"
+            tests,
+            ["room_bytes():"],
+            "`room` must refuse more than room_bytes() bytes, in one test"
+        );
+    }
+
+    /// The allocator's owner table has an entry for each page a shared heap
+    /// may have, so `owner_entry` needs no bound check: std's
+    /// `shared_pages` is the back end's declared maximum.
+    #[test]
+    fn shared_pages_match_the_declared_heap() {
+        use hd_base::WasmTarget;
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/alloc.hd");
+        let text = std::fs::read_to_string(path).expect("std's allocator");
+        let start = text.find("fn shared_pages(").expect("its `shared_pages`");
+        let body = text[start..].lines().nth(1).expect("a one-line body");
+        let pages: Vec<u64> = body
+            .split_whitespace()
+            .filter_map(|word| u64::from_str_radix(word.strip_prefix("0x")?, 16).ok())
+            .collect();
+        assert_eq!(
+            pages,
+            [WasmTarget::Wasm64, WasmTarget::Wasm32].map(hd_wasm::shared_heap_pages),
+            "a shared heap's pages on Wasm64, then on Wasm32: {body}"
         );
     }
 }

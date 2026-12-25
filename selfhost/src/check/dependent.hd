@@ -12,10 +12,10 @@ use pkg.check.deps.call.{CallSig, Calls}
 use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in}
 use pkg.check.deps.exclusive.conflicts
 use pkg.check.deps.gen.{Facts, Gen, direct}
-use pkg.check.deps.layout.{Layouts, layouts}
+use pkg.check.deps.layout.{SlotCounts, Layouts, layouts}
 use pkg.check.deps.place.{Places, is_mut}
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
-use pkg.check.deps.sig.{DepSig, NO_SOURCE, STATIC, dep_of}
+use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, dep_of}
 use pkg.check.deps.var.Var
 use pkg.check.deps.verdict.{misplaced, unscoped}
 use pkg.check.moves.Moved
@@ -24,7 +24,8 @@ use pkg.tir.body.{Body, LoanSlot, is_const, takes_call_loans, word}
 use pkg.tir.loans.Loans
 use pkg.tir.tag.{BLOCK, INTRINSIC, LOOP, NEW_STRUCT, NEW_VARIANT, READ, REF, RETURN, STORE}
 use pkg.types.intern.NONE
-use pkg.types.pool.Pool
+use pkg.tir.topo.view
+use pkg.types.pool.{Pool, VOID}
 
 # Whether a call checks an argument at `'static` (`CallSig::passes_static`).
 fn passes_static(sig: &CallSig) -> bool:
@@ -128,6 +129,10 @@ fn signature(ck: &Ck) -> FnSig?:
 ## The run-time loans of the finished body whose root block is `root` and
 ## whose result has type `ret`.
 pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans, Declined]:
+    let mut slots = SlotCounts::new(ck.names.known.suspend)
+    for t in &ck.b.body.ty:
+        if ck.names.pool.has_ref(*t) && slots.over(&ck.names.pool, *t):
+            return .Err("type with too many references")
     if escapes(&ck.b.body, &mut ck.names.pool):
         return .Err("escaping local reference")
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
@@ -156,15 +161,27 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     returns := ls.holds(ret)
     if !returns && !found.keeps && !lends:
         return .Ok(no_loans())
-    let .Some(declared) = signature(ck) else:
-        return .Err("reference kept outside a function")
-    if !declared.paths.is_empty() || !declared.crossing.is_empty():
-        return .Err("result that names a path")
-    let mut sig = declared
-    sig.ret = ret
-    let mut own = dep_of(&mut *ls, &sig)
-    let mut lives = Lives::new()
-    lives.with_wholes(&mut *ls, &mut own)
+    let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
+    let base = ck.node
+    match signature(ck):
+        .Some(declared) =>
+            if !declared.paths.is_empty() || !declared.crossing.is_empty():
+                return .Err("result that names a path")
+            let mut sig = declared
+            sig.ret = ret
+            own = dep_of(&mut *ls, &sig)
+            let mut lives = Lives::new()
+            lives.with_wholes(&mut *ls, &mut own)
+        .None =>
+            # A top-level binding holds only static references
+            # (`ref.static.top-level`).
+            base = 0
+            for i in 0..b.len():
+                if b.tags[i] != STORE || is_const(b.b[i]) || !ls.holds(b.ty[usize(b.b[i])]):
+                    continue
+                match view(b, b.a[i]).root:
+                    .Global(_, _) => return .Err("reference in a top-level binding")
+                    _ => pass
     let mut ids: List[List[u32]] = []
     if returns:
         ids = own.result_ids(&mut *ls, ret)
@@ -190,7 +207,7 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     _ := skip.insert(root)
     for v in &values:
         _ := skip.insert(*v)
-    if unscoped(&g, &sol, &skip, ck.node):
+    if unscoped(&g, &sol, &skip, base):
         return .Err("reference used out of scope")
     if conflicts(&g, &sol):
         return .Err("conflicting use of a borrowed place")
