@@ -4,3 +4,4 @@
 # (src/bin/<name>_stage.hd) and its inputs: every file or folder that it
 # imports, tests included. stage0 names one that is not listed.
 syntax: hd.toml provider.ts src/bin/syntax_stage.hd src/host.hd src/syntax/codes.hd src/syntax/columns.hd src/syntax/green.hd src/syntax/kind.hd src/syntax/layout.hd src/syntax/lexer.hd src/syntax/mod.hd src/syntax/parser.hd src/syntax/token.hd src/unicode
+fmt: hd.toml provider.ts src/bin/fmt_stage.hd src/fmt src/host.hd src/syntax/codes.hd src/syntax/columns.hd src/syntax/green.hd src/syntax/kind.hd src/syntax/layout.hd src/syntax/lexer.hd src/syntax/mod.hd src/syntax/parser.hd src/syntax/token.hd src/unicode

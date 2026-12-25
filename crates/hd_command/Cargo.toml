@@ -54,7 +54,6 @@ hd_deps = { workspace = true }
 hd_diag = { workspace = true }
 hd_doc = { workspace = true }
 hd_driver = { workspace = true, features = ["threads", "checked-report", "analysis"] }
-hd_fmt = { workspace = true }
 # `native-rust`: the Rust companion of `hd build --engine wasmtime`.
 hd_host_abi = { workspace = true, features = ["native-rust"] }
 hd_project = { workspace = true }
