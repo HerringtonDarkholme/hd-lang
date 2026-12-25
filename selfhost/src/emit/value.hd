@@ -8,7 +8,7 @@
 ## Cost: O(steps) a place, and O(values) a construction or a read. A type
 ## kept in locals has at most [`INDIRECT`] values.
 use pkg.emit.cell
-use pkg.emit.code.{Code, EMPTY_STRING, F32, F64, I32, V128}
+use pkg.emit.code.{Code, EMPTY_STRING, F32, F64, I32, I64, V128, vector_half}
 use pkg.emit.discr.{Making, from_bits, making, meets, to_bits}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
@@ -385,15 +385,34 @@ pub fn push_value(
         .Raw(raw) => em.code.i32(raw)
         .Leaf(p) => return from.push(em, m.own[p].f, m.own[p].k)
         .Bits(pieces) =>
-            if s.val == V128:
-                return .Err("a vector")
-            for n in 0..pieces.len():
-                p := &m.own[pieces[n]]
-                from.push(em, p.f, p.k)?
-                to_bits(&mut em.code, s, &p.leaf)
-                if n > 0:
-                    em.code.op(op.I64_OR)
-            from_bits(&mut em.code, s)
+            if s.val != V128:
+                return push_bits(em, s, m, &pieces, from)
+            # A vector's bytes: its two halves, each from the parts in it.
+            for half in 0..2u32:
+                h := Leaf { offset: s.offset + 8 * half, val: I64, bytes: 8, signed: false }
+                inside := [for p in &pieces if meets(&m.own[*p].leaf, &h) => *p]
+                if inside.is_empty():
+                    em.code.i64(0)
+                else:
+                    push_bits(em, &h, m, &inside, from)?
+                em.code.put(vector_half(half))
+    .Ok(())
+
+## Pushes scalar value `s` from the bits that the parts `pieces` put in it.
+fn push_bits(
+    em: &mut Em,
+    s: &Leaf,
+    m: &Making,
+    pieces: &List[usize],
+    from: &From,
+) -> Result[void, string]:
+    for n in 0..pieces.len():
+        p := &m.own[pieces[n]]
+        from.push(em, p.f, p.k)?
+        to_bits(&mut em.code, s, &p.leaf)
+        if n > 0:
+            em.code.op(op.I64_OR)
+    from_bits(&mut em.code, s)
     .Ok(())
 
 ## `RefIdentity` `i` of reference `r`: the `RefId` of the place it names

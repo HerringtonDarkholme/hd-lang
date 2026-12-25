@@ -24,5 +24,6 @@ pub use self.{
     sym,
     unit,
     value,
+    vector,
     view,
 }

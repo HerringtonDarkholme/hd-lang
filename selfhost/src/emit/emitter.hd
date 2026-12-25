@@ -17,11 +17,11 @@
 ## layout per type.
 use std.mem.replace
 use pkg.emit.adapter
-use pkg.emit.arith.operate
+use pkg.emit.arith.{OPERATOR, operate}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
 use pkg.emit.chain.{Chains, chain, find_runs}
-use pkg.emit.code.{Code, I32, I64, V128, new_code}
+use pkg.emit.code.{Code, I32, I64, new_code}
 use pkg.emit.guard.Guards
 use pkg.emit.kernel
 use pkg.emit.count.{Counts, new_counts}
@@ -47,6 +47,7 @@ use pkg.emit.tagmap
 use pkg.emit.text
 use pkg.emit.text.{IN_RANGE, Texts}
 use pkg.emit.value
+use pkg.emit.vector
 use pkg.emit.once as onces
 use pkg.emit.indirect
 use pkg.emit.indirect.Homes
@@ -385,6 +386,7 @@ fn lowers(t: u8) -> bool:
         || t == tag.NEW_TUPLE
         || t == tag.NEW_VARIANT
         || t == tag.PRIM
+        || t == tag.VECTOR
         || t == tag.AND
         || t == tag.OR
         || t == tag.CALL
@@ -685,7 +687,7 @@ impl Em:
             return .Err("a lowered body")
         .Ok(())
 
-    ## The Wasm classes of a value of type `t`; refused for a vector.
+    ## The Wasm classes of a value of type `t`.
     pub fn classes_of(&mut self, t: u32) -> Result[List[u8], string]:
         match self.classes.get(&t):
             .Some(vs) => return .Ok(vs.clone())
@@ -705,8 +707,6 @@ impl Em:
             return .Err("a type with no layout")
         let mut vs: List[u8] = List::with_capacity(m.leaves.len())
         for l in &m.leaves:
-            if l.val == V128:
-                return .Err("a vector")
             vs.push(l.val)
         .Ok(vs)
 
@@ -1061,8 +1061,13 @@ impl Em:
         if t == tag.PRIM:
             if a == tag.P_NOT && self.constant(i):
                 return .Ok(())
-            operate(self, i, a, &self.b.record(w))?
+            ops := self.b.record(w)
+            if !ops.is_empty() && vector.is_vector(self, ops[0]):
+                return vector.prim(self, i, a & OPERATOR, &ops)
+            operate(self, i, a, &ops)?
             return self.store(i)
+        if t == tag.VECTOR:
+            return vector.operate(self, i, a, &self.b.record(w))
         if t == tag.AND || t == tag.OR:
             if self.constant(a):
                 # The left operand's effects already ran.
