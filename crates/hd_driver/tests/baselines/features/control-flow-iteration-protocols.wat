@@ -196,7 +196,9 @@
         br_if 1
     ;; 22 |         n += w.len()
         local.get $n
+    ;; 21 |     for w in words:
         local.get $words.items.buffer.ptr
+    ;; 22 |         n += w.len()
         i32.add
         local.set $n
     ;; 21 |     for w in words:

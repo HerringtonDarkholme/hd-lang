@@ -15,29 +15,25 @@
     local.get $b
     i32.eq
   )
-  (func $"impl Probes.variant" (param $value i32) (result i32) (local $t0 i32)
+  (func $"impl Probes.variant" (param $value i32) (result i32)
     ;; 39 |         match value:
     block
       block
-        block
     ;; 40 |             .Empty => 0
-          local.get $value
-          i32.load $heap
-          i32.eqz
-          br_if 0
-          br 1
-    ;; 39 |         match value:
-        end
+        local.get $value
+        i32.load $heap
+        i32.eqz
+        br_if 0
         br 1
-      end
-    ;; 42 |                 borrowed := &text.label
-      local.get $value
-    ;; 43 |                 borrowed.len()
-      i32.load $heap offset=4
     ;; 39 |         match value:
-      local.set $t0
+      end
+      i32.const 0
+      return
     end
-    local.get $t0
+    ;; 42 |                 borrowed := &text.label
+    local.get $value
+    ;; 43 |                 borrowed.len()
+    i32.load $heap offset=4
   )
   (func $"impl Probes.captured_copy#1" (param $env i32) (param $ctx i32) (result i32)
     ;; 53 |         fn() -> usize:
@@ -53,8 +49,6 @@
     ;; 54 |             borrowed := &value
     local.get $env
     i32.load $heap offset=8
-    ;; 55 |             borrowed.len()
-    local.set $env
     ;; 53 |         fn() -> usize:
     local.get $ctx
     global.get $heap_floor
@@ -63,7 +57,6 @@
       local.get $ctx
       call $rt:release_ref
     end
-    local.get $env
   )
   (func $"impl Probes.reborrow" (param $value i32) (result i32)
     ;; 29 |         borrowed := &*value
@@ -107,6 +100,7 @@
     i32.add
     i32.const 33
     i32.store8 $heap
+    local.get $t0
     local.get $t1
     ;; 49 |         borrowed.len() + copy.len()
     global.get $heap_floor
@@ -115,8 +109,9 @@
       local.get $t1
       call $rt:release_known
     end
+    ;; 47 |         borrowed := &(value + "!")
     local.get $t0
-    local.get $t0
+    ;; 49 |         borrowed.len() + copy.len()
     i32.add
   )
   (func $"impl Probes.pointer" (param $value i32) (result i32)

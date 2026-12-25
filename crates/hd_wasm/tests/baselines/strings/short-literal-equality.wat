@@ -184,16 +184,15 @@
     local.get $end
     local.get $start
     i32.sub
-    local.set $text.0
-    local.set $text.1
-    local.get $text.0
     i32.const 1
     i32.eq
-    local.tee $text.0
-    local.get $text.1
+    local.set $text.0
     i32.const 336 ;; &"a"
     local.get $text.0
     select
+    local.set $text.1
+    local.get $text.0
+    local.get $text.1
     i32.load8_u $heap
     i32.const 97
     i32.eq

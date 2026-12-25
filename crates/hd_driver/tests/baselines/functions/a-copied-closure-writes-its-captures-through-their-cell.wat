@@ -874,7 +874,7 @@
     i64.mul
     i64.store $heap
   )
-  (func $"total_of[sum_bumped#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $self.start i32) (local $self.end i32) (local $t0 i32) (local $t1 i32) (local $index i32)
+  (func $"total_of[sum_bumped#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $self.end i32) (local $self.start i32) (local $t0 i32) (local $t1 i32) (local $index i32)
     ;; 59 |     let total: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -891,12 +891,9 @@
     local.tee $f.0
     global.set $stack
     ;; 60 |     for v in xs.span().iter():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $self.end
-    local.set $self.start
-    local.get $self.end
+    local.tee $self.end
     local.get $self.start
     i32.sub
     local.set $t0
@@ -919,8 +916,7 @@
         i32.const 1
         i32.add
         local.set $xs
-        local.set $index
-        local.get $index
+        local.tee $index
         local.get $self.end
         local.get $self.start
         i32.sub
@@ -976,12 +972,9 @@
   )
   (func $"total_of[sum_counted#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $self i32)
     ;; 60 |     for v in xs.span().iter():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $f.0
-    local.set $t0
-    local.get $f.0
+    local.tee $f.0
     local.get $t0
     i32.sub
     local.set $t1
@@ -1004,8 +997,7 @@
         i32.const 1
         i32.add
         local.set $xs
-        local.set $self
-        local.get $self
+        local.tee $self
         local.get $f.0
         local.get $t0
         i32.sub
@@ -1244,7 +1236,7 @@
     i32.add
     global.set $stack
   )
-  (func $sum_bumped (param $seen i32) (param $t1 i32) (param $t2 i32) (result i64 i32) (local $t0 i32) (local $t3 i64)
+  (func $sum_bumped (param $seen i32) (param $t1 i32) (param $t2 i32) (result i64 i32) (local $t0 i32)
     ;; 73 |     let mut seen: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -1315,7 +1307,6 @@
     i32.const 7
     local.get $seen
     call $"total_of[sum_bumped#closure1]"
-    local.set $t3
     local.get $seen
     if
       local.get $seen
@@ -1338,7 +1329,6 @@
     ;; 78 |     (total, seen)
     local.get $seen
     i32.load $heap
-    local.set $t1
     local.get $seen
     if
       local.get $seen
@@ -1354,8 +1344,6 @@
     else
       call $skipped_test
     end
-    local.get $t3
-    local.get $t1
     ;; 73 |     let mut seen: usize = 0
     local.get $t0
     i32.const 40

@@ -27,7 +27,9 @@
     ;; 36 |     field.len() + below
     local.get $point
     i32.load $heap offset=4
+    ;; 35 |     below := if depth == 0: 0 else: recursive_owned(point, depth - 1)
     local.get $depth
+    ;; 36 |     field.len() + below
     i32.add
   )
   (func $project (param $point i32) (result i32)
@@ -51,7 +53,9 @@
     ;; 42 |     field.len() + below
     local.get $point
     i32.load $heap offset=4
+    ;; 41 |     below := if depth == 0: 0 else: recursive_borrowed(point, depth - 1)
     local.get $depth
+    ;; 42 |     field.len() + below
     i32.add
   )
 )

@@ -63,17 +63,16 @@
     i32.const 8
     i32.add
     call $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, Player]"
-    local.set $m.slots.ptr
     local.get $t0
     i32.load $heap offset=8
-    local.tee $m.slots.capacity
+    local.tee $m.slots.ptr
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $m.slots.capacity
+      local.get $m.slots.ptr
       call $rt:release_ref
     end
-    local.get $m.slots.ptr
+    local.tee $m.slots.ptr
     local.get $m.slots.ptr
     i32.load $heap offset=8
     i32.const 10
@@ -107,7 +106,7 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $rewarded (param $players.buffer.ptr i32) (param $players.buffer.capacity i32) (param $players.len i32) (param $best i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32) (local $player i32)
+  (func $rewarded (param $players.buffer.ptr i32) (param $players.buffer.capacity i32) (param $players.len i32) (param $best i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t0 i32) (local $player i32) (local $t1 i32)
     ;; 16 |     let mut out = players
     global.get $stack
     global.get $stack_limit
@@ -145,10 +144,12 @@
     i32.mul
     i32.add
     local.tee $player
-    local.get $player
     i32.load $heap offset=8
     i32.const 10
     i32.add
+    local.set $t1
+    local.get $player
+    local.get $t1
     i32.store $heap offset=8
     ;; 18 |     out[best].score += 1
     local.get $players.buffer.ptr

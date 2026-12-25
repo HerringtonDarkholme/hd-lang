@@ -661,19 +661,18 @@
     i32.add
     ;; 55 |     println(n + m + points([1], s).len() + shades(2, s).len() + plains(2).len())
     i32.add
-    local.set $block
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
-    local.tee $t1
+    local.tee $block
     i32.const 1
     i32.store $heap
-    local.get $t1
+    local.get $block
     i32.const 0
     i32.store $heap offset=4
     ;; 51 |     s := "hd" + "!"
     local.get $t0
     ;; 55 |     println(n + m + points([1], s).len() + shades(2, s).len() + plains(2).len())
-    local.get $t1
+    local.get $block
     i32.const 8
     i32.add
     ;; 51 |     s := "hd" + "!"
@@ -710,16 +709,15 @@
     local.get $s.0
     i32.const 3
     call $points
-    local.tee $t1
+    local.tee $block
     call $rt:release_spilled'5
     local.get $block
-    local.get $t1
     i32.add
-    local.set $block
     i32.const 2
     local.get $s.0
     i32.const 3
     call $shades
+    local.tee $block
     local.get $s.0
     global.get $heap_floor
     i32.ge_u
@@ -727,10 +725,8 @@
       local.get $s.0
       call $rt:release_known
     end
-    local.tee $s.0
     call $rt:release_spilled'4
     local.get $block
-    local.get $s.0
     i32.add
     i32.const 2
     call $plains
@@ -956,7 +952,9 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      br_if 0
+      if
+        br 1
+      end
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -1209,7 +1207,6 @@
         i32.const 8
         i32.mul
         i32.add
-        local.set $capacity'2
         local.get $s.0
         global.get $heap_floor
         i32.ge_u
@@ -1217,7 +1214,7 @@
           local.get $s.0
           call $retain
         end
-        local.get $capacity'2
+        local.tee $capacity'2
         local.get $s.0
         i32.store $heap
         local.get $capacity'2
@@ -1820,7 +1817,9 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      br_if 0
+      if
+        br 1
+      end
       local.get $bytes
       i64.const 4294836224
       i64.gt_u

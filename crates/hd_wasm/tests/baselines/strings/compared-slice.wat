@@ -729,16 +729,15 @@
     local.get $end
     local.get $start
     i32.sub
-    local.set $text.0
-    local.set $text.1
-    local.get $text.0
     i32.const 1
     i32.eq
-    local.tee $text.0
-    local.get $text.1
+    local.set $text.0
     i32.const 321 ;; &"a"
     local.get $text.0
     select
+    local.set $text.1
+    local.get $text.0
+    local.get $text.1
     i32.load8_u $heap
     i32.const 97
     i32.eq
@@ -826,13 +825,11 @@
       call_indirect $table0 
       unreachable
     end
-    i32.const 1
-    local.get $text.0
-    i32.lt_u
-    local.set $start
     block
       block
-        local.get $start
+        i32.const 1
+        local.get $text.0
+        i32.lt_u
         if
           local.get $text.1
           i32.load8_u $heap offset=1
@@ -890,26 +887,26 @@
       call $rt:release_ref
     end
   )
-  (func $field (param $holder i32) (param $start i32) (result i32) (local $self.0 i32) (local $self.1 i32)
+  (func $field (param $holder i32) (param $start i32) (result i32) (local $end i32) (local $self.0 i32)
     ;; 11 |     holder.text.slice(start, start + 1) == "a"
     local.get $holder
     i32.load $heap
     local.get $holder
     i32.load $heap offset=4
+    local.set $holder
     local.get $start
     i32.const 1
     i32.add
-    local.set $holder
-    local.set $self.1
+    local.set $end
     local.set $self.0
     block
       local.get $start
-      local.get $holder
+      local.get $end
       i32.gt_u
       i32.eqz
       if
+        local.get $end
         local.get $holder
-        local.get $self.1
         i32.gt_u
         i32.eqz
         br_if 1
@@ -923,7 +920,7 @@
         local.get $start
         if
           local.get $start
-          local.get $self.1
+          local.get $holder
           i32.lt_u
           if
             local.get $self.0
@@ -937,13 +934,13 @@
             br_if 2
           end
         end
+        local.get $end
         local.get $holder
-        local.get $self.1
         i32.lt_u
         i32.eqz
         br_if 1
         local.get $self.0
-        local.get $holder
+        local.get $end
         i32.add
         i32.load8_u $heap
         i32.const 192
@@ -962,22 +959,21 @@
     i32.add
     i32.const 16
     local.get $start
-    local.get $holder
+    local.get $end
     i32.ne
     select
-    local.get $holder
+    local.get $end
     local.get $start
     i32.sub
-    local.set $holder
-    local.set $start
-    local.get $holder
     i32.const 1
     i32.eq
-    local.tee $holder
-    local.get $start
+    local.set $holder
     i32.const 321 ;; &"a"
     local.get $holder
     select
+    local.set $start
+    local.get $holder
+    local.get $start
     i32.load8_u $heap
     i32.const 97
     i32.eq
@@ -1063,16 +1059,15 @@
     local.get $end
     local.get $start
     i32.sub
-    local.set $text.0
-    local.set $text.1
-    local.get $text.0
     i32.const 1
     i32.eq
-    local.tee $text.0
-    local.get $text.1
+    local.set $text.0
     i32.const 321 ;; &"a"
     local.get $text.0
     select
+    local.set $text.1
+    local.get $text.0
+    local.get $text.1
     i32.load8_u $heap
     i32.const 97
     i32.eq
@@ -1160,13 +1155,11 @@
       call_indirect $table0 
       unreachable
     end
-    i32.const 1
-    local.get $text.0
-    i32.lt_u
-    local.set $start
     block
       block
-        local.get $start
+        i32.const 1
+        local.get $text.0
+        i32.lt_u
         if
           local.get $text.1
           i32.load8_u $heap offset=1
@@ -1224,26 +1217,26 @@
       call $rt:release_ref
     end
   )
-  (func $field (param $holder i32) (param $start i32) (result i32) (local $self.0 i32) (local $self.1 i32)
+  (func $field (param $holder i32) (param $start i32) (result i32) (local $end i32) (local $self.0 i32)
     ;; 11 |     holder.text.slice(start, start + 1) == "a"
     local.get $holder
     i32.load $heap
     local.get $holder
     i32.load $heap offset=4
+    local.set $holder
     local.get $start
     i32.const 1
     i32.add
-    local.set $holder
-    local.set $self.1
+    local.set $end
     local.set $self.0
     block
       local.get $start
-      local.get $holder
+      local.get $end
       i32.gt_u
       i32.eqz
       if
+        local.get $end
         local.get $holder
-        local.get $self.1
         i32.gt_u
         i32.eqz
         br_if 1
@@ -1257,7 +1250,7 @@
         local.get $start
         if
           local.get $start
-          local.get $self.1
+          local.get $holder
           i32.lt_u
           if
             local.get $self.0
@@ -1271,13 +1264,13 @@
             br_if 2
           end
         end
+        local.get $end
         local.get $holder
-        local.get $self.1
         i32.lt_u
         i32.eqz
         br_if 1
         local.get $self.0
-        local.get $holder
+        local.get $end
         i32.add
         i32.load8_u $heap
         i32.const 192
@@ -1296,22 +1289,21 @@
     i32.add
     i32.const 16
     local.get $start
-    local.get $holder
+    local.get $end
     i32.ne
     select
-    local.get $holder
+    local.get $end
     local.get $start
     i32.sub
-    local.set $holder
-    local.set $start
-    local.get $holder
     i32.const 1
     i32.eq
-    local.tee $holder
-    local.get $start
+    local.set $holder
     i32.const 321 ;; &"a"
     local.get $holder
     select
+    local.set $start
+    local.get $holder
+    local.get $start
     i32.load8_u $heap
     i32.const 97
     i32.eq

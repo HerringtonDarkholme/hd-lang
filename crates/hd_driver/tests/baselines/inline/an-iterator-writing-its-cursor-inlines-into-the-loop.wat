@@ -74,7 +74,9 @@
       i64.extend_i32_u
       local.tee $jumps
       i64.eqz
-      br_if 0
+      if
+        br 1
+      end
       local.get $jumps
       i64.const 4294836224
       i64.gt_u
@@ -186,12 +188,14 @@
         local.get $t2
         i32.ge_u
         br_if 1
-        local.get $capacity'2
         local.get $t1
+        local.set $alignment
         local.get $t1
         i32.const 1
         i32.add
         local.set $t1
+        local.get $capacity'2
+        local.get $alignment
         i32.add
         i32.load8_u $heap
         local.set $alignment
@@ -252,7 +256,9 @@
       i64.mul
       local.tee $jumps
       i64.eqz
-      br_if 0
+      if
+        br 1
+      end
       local.get $jumps
       i64.const 4294836224
       i64.gt_u
@@ -361,12 +367,14 @@
         local.get $t5
         i32.ge_u
         br_if 1
-        local.get $t2
         local.get $t1
+        local.set $n'1
         local.get $t1
         i32.const 1
         i32.add
         local.set $t1
+        local.get $t2
+        local.get $n'1
         i32.const 4
         i32.mul
         i32.add
@@ -569,7 +577,9 @@
         br_if 1
     ;; 24 |         n += x.len()
         local.get $n
+    ;; 23 |     for x in xs:
         local.get $xs.buffer.ptr
+    ;; 24 |         n += x.len()
         i32.add
         local.set $n
     ;; 23 |     for x in xs:
@@ -595,7 +605,7 @@
     i32.add
     global.set $stack
   )
-  (func $count (param $flags.buffer.ptr i32) (param $flags.buffer.capacity i32) (param $flags.len i32) (result i32) (local $n i32) (local $t0 i32) (local $flag i32)
+  (func $count (param $flags.buffer.ptr i32) (param $flags.buffer.capacity i32) (param $flags.len i32) (result i32) (local $n i32) (local $t0 i32) (local $index i32)
     ;; 10 |     for flag in flags:
     local.get $flags.buffer.ptr
     local.get $flags.buffer.capacity
@@ -609,19 +619,21 @@
         local.get $flags.len
         i32.ge_u
         br_if 1
-        local.get $t0
         local.get $flags.buffer.ptr
+        local.set $index
         local.get $flags.buffer.ptr
         i32.const 1
         i32.add
         local.set $flags.buffer.ptr
+        local.get $t0
+        local.get $index
         i32.add
         i32.load8_u $heap
-        local.set $flag
+        local.set $index
     ;; 12 |             n += 1
         local.get $n
     ;; 11 |         if flag:
-        local.get $flag
+        local.get $index
     ;; 12 |             n += 1
         i32.add
         local.set $n
@@ -637,7 +649,7 @@
     ;; 13 |     n
     local.get $n
   )
-  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $s i32) (local $t0 i32) (local $x i32)
+  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $s i32) (local $t0 i32) (local $index i32)
     ;; 17 |     for x in xs:
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
@@ -651,20 +663,22 @@
         local.get $xs.len
         i32.ge_u
         br_if 1
-        local.get $t0
         local.get $xs.buffer.ptr
+        local.set $index
         local.get $xs.buffer.ptr
         i32.const 1
         i32.add
         local.set $xs.buffer.ptr
+        local.get $t0
+        local.get $index
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $x
+        local.set $index
     ;; 18 |         s += x
         local.get $s
-        local.get $x
+        local.get $index
         i32.add
         local.set $s
     ;; 17 |     for x in xs:

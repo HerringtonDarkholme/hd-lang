@@ -179,7 +179,7 @@
     local.get $t0
     i32.load $heap offset=12
     local.set $alignment
-    local.set $xs.buffer.ptr
+    local.tee $xs.buffer.ptr
     i32.const 1
     local.set $t1
     local.get $s.0
@@ -189,10 +189,10 @@
       local.get $s.0
       call $retain
     end
-    local.get $xs.buffer.ptr
+    local.tee $t2
     local.get $s.0
     i32.store $heap
-    local.get $xs.buffer.ptr
+    local.get $t2
     local.get $s.1
     i32.store $heap offset=4
     ;; 20 |     xs.len()

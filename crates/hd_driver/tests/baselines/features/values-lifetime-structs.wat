@@ -29,16 +29,10 @@
     local.get $other.0
     local.get $t1
     i32.store $heap offset=12
-    block
-      block
-        local.get $other.0
-        i32.const 8
-        i32.add
-        local.set $t0
-        br 1
-      end
-      unreachable
-    end
+    local.get $other.0
+    i32.const 8
+    i32.add
+    local.set $t0
     local.get $t0
     i32.load $heap offset=4
     local.get $other.0
@@ -57,6 +51,7 @@
     ;; 19 |     match t:
       return
     end
+    ;; 21 |         Token.End => fallback
     local.get $fallback
   )
   (func $parser (param $src i32) (result i32 i32)

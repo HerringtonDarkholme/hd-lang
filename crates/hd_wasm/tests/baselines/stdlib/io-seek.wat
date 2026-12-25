@@ -28,7 +28,6 @@
               end
               br 3
             end
-            unreachable
           end
           br 2
         end
@@ -104,23 +103,13 @@
     i64.const 4294967295
     i64.and
     i32.wrap_i64
-    local.set $t1
-    local.set $t2
-    local.set $t0
-    local.set $t3
-    local.set $t4
-    local.get $t4
-    local.get $t3
-    local.get $t0
-    local.get $t2
-    local.get $t1
   )
-  (func $seek_offset (param $t1 i64) (param $t0 i64) (result i32 i32 i32 i64 i32) (local $t3 i32) (local $t2 i64) (local $t5 i32) (local $t4 i32)
+  (func $seek_offset (param $t1 i64) (param $t0 i64) (result i32 i32 i32 i64 i32) (local $t2 i64) (local $t3 i32) (local $t5 i32) (local $t4 i64) (local $t6 i32)
     ;; (no span)
     local.get $t0
     i64.const 0
     i64.ge_s
-    if
+    if (result i32)
       block
         local.get $t0
         i64.const 0
@@ -151,6 +140,7 @@
         local.set $t2
         local.set $t3
       end
+      local.get $t3
     else
       i64.const 0
       local.get $t0
@@ -159,40 +149,44 @@
       i64.sub
       i64.const 1
       i64.add
-      local.set $t0
+      local.set $t2
       block
-        local.get $t0
+        local.get $t2
         i64.const 0
         i64.gt_u
         if
           local.get $t1
-          local.get $t0
+          local.get $t2
           i64.lt_u
           br_if 1
         end
-        local.get $t0
+        local.get $t2
         i64.const 0
         i64.lt_u
         if
           local.get $t1
           i64.const -1
-          local.get $t0
+          local.get $t2
           i64.add
           i64.gt_u
           br_if 1
         end
         i32.const 1
         local.get $t1
-        local.get $t0
+        local.get $t2
         i64.sub
-        local.set $t2
-        local.set $t3
+        local.set $t4
+        local.set $t5
       end
+      local.get $t5
+      local.get $t4
+      local.set $t2
     end
+    local.set $t3
     i32.const 3
     i32.const 109 ;; &"seek position is outside u64"
-    local.set $t4
     local.set $t5
+    local.set $t6
     block
       local.get $t3
       i32.eqz
@@ -213,20 +207,12 @@
       return
     end
     i32.const 1
+    local.get $t6
     local.get $t5
-    local.get $t4
-    local.get $t4
+    local.get $t5
     i64.extend_i32_u
     i64.const 120259084288
     i64.or
-    local.set $t1
-    local.set $t3
-    local.set $t4
-    local.set $t5
-    local.get $t5
-    local.get $t4
-    local.get $t3
-    local.get $t1
     i32.const 28
   )
 )
@@ -259,7 +245,6 @@
               end
               br 3
             end
-            unreachable
           end
           br 2
         end
@@ -335,23 +320,13 @@
     i64.const 4294967295
     i64.and
     i32.wrap_i64
-    local.set $t1
-    local.set $t2
-    local.set $t0
-    local.set $t3
-    local.set $t4
-    local.get $t4
-    local.get $t3
-    local.get $t0
-    local.get $t2
-    local.get $t1
   )
-  (func $seek_offset (param $t1 i64) (param $t0 i64) (result i32 i32 i32 i64 i32) (local $t3 i32) (local $t2 i64) (local $t5 i32) (local $t4 i32)
+  (func $seek_offset (param $t1 i64) (param $t0 i64) (result i32 i32 i32 i64 i32) (local $t2 i64) (local $t3 i32) (local $t5 i32) (local $t4 i64) (local $t6 i32)
     ;; (no span)
     local.get $t0
     i64.const 0
     i64.ge_s
-    if
+    if (result i32)
       block
         local.get $t0
         i64.const 0
@@ -382,6 +357,7 @@
         local.set $t2
         local.set $t3
       end
+      local.get $t3
     else
       i64.const 0
       local.get $t0
@@ -390,40 +366,44 @@
       i64.sub
       i64.const 1
       i64.add
-      local.set $t0
+      local.set $t2
       block
-        local.get $t0
+        local.get $t2
         i64.const 0
         i64.gt_u
         if
           local.get $t1
-          local.get $t0
+          local.get $t2
           i64.lt_u
           br_if 1
         end
-        local.get $t0
+        local.get $t2
         i64.const 0
         i64.lt_u
         if
           local.get $t1
           i64.const -1
-          local.get $t0
+          local.get $t2
           i64.add
           i64.gt_u
           br_if 1
         end
         i32.const 1
         local.get $t1
-        local.get $t0
+        local.get $t2
         i64.sub
-        local.set $t2
-        local.set $t3
+        local.set $t4
+        local.set $t5
       end
+      local.get $t5
+      local.get $t4
+      local.set $t2
     end
+    local.set $t3
     i32.const 3
     i32.const 109 ;; &"seek position is outside u64"
-    local.set $t4
     local.set $t5
+    local.set $t6
     block
       local.get $t3
       i32.eqz
@@ -444,20 +424,12 @@
       return
     end
     i32.const 1
+    local.get $t6
     local.get $t5
-    local.get $t4
-    local.get $t4
+    local.get $t5
     i64.extend_i32_u
     i64.const 120259084288
     i64.or
-    local.set $t1
-    local.set $t3
-    local.set $t4
-    local.set $t5
-    local.get $t5
-    local.get $t4
-    local.get $t3
-    local.get $t1
     i32.const 28
   )
 )

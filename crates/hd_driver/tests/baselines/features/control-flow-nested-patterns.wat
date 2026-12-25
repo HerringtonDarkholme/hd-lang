@@ -15,7 +15,6 @@
           br 2
         end
     ;; 21 |     match s:
-        unreachable
       end
     ;; 22 |         .Dot(User { name }) => name
       local.get $s.1
@@ -38,7 +37,6 @@
       local.get $s.3
       call $retain
     end
-    ;; 21 |     match s:
     local.get $s.3
     local.get $s.4
   )
@@ -46,17 +44,11 @@
     ;; 15 |     match s:
     block
       block
-        block
     ;; 16 |         .Dot(User { name, age: 0 }) => name.len()
-          local.get $s.0
-          br_if 2
-          local.get $s.3
-          br_if 1
-          br 0
-    ;; 15 |     match s:
-          unreachable
-        end
-    ;; 16 |         .Dot(User { name, age: 0 }) => name.len()
+        local.get $s.0
+        br_if 1
+        local.get $s.3
+        br_if 0
         local.get $s.2
     ;; 15 |     match s:
         return
@@ -72,8 +64,5 @@
     local.get $s.1
     local.get $s.4
     i32.add
-    ;; 15 |     match s:
-    local.set $s.2
-    local.get $s.2
   )
 )

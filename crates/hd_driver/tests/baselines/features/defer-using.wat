@@ -143,6 +143,7 @@
         call $rt:release_known
       end
     end
+    ;; 24 |     r.name.len()
     local.get $log
   )
   (func $with_defer (param $log i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
@@ -226,7 +227,9 @@
       local.get $s.0
       call $rt:release_ref
     end
+    ;; 20 |     s.len()
     local.get $s.1
+    ;; 19 |     defer(fn() -> void: log.push(s))
     local.get $t0
     i32.const 24
     i32.add

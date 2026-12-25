@@ -77,12 +77,14 @@
             local.get $t3
             i32.ge_u
             br_if 0
-            local.get $t4
             local.get $t2
+            local.set $t1
             local.get $t2
             i32.const 1
             i32.add
             local.set $t2
+            local.get $t4
+            local.get $t1
             i32.const 4
             i32.mul
             i32.add
@@ -163,7 +165,6 @@
         end
         br 0
       end
-      unreachable
     end
     local.get $t5
     local.get $t1
@@ -253,8 +254,8 @@
     call $"release_value[List[i32]]"
     ;; 10 |     match cursor.next():
     local.get $t3
-    ;; 9 |     let mut cursor = values.enumerate()
     i32.const 0
+    ;; 9 |     let mut cursor = values.enumerate()
     local.get $t0
     i32.const 40
     i32.add
@@ -338,12 +339,14 @@
             local.get $t3
             i32.ge_u
             br_if 0
-            local.get $t4
             local.get $t2
+            local.set $t1
             local.get $t2
             i32.const 1
             i32.add
             local.set $t2
+            local.get $t4
+            local.get $t1
             i32.const 4
             i32.mul
             i32.add
@@ -424,7 +427,6 @@
         end
         br 0
       end
-      unreachable
     end
     local.get $t5
     local.get $t1
@@ -514,8 +516,8 @@
     call $"release_value[List[i32]]"
     ;; 10 |     match cursor.next():
     local.get $t3
-    ;; 9 |     let mut cursor = values.enumerate()
     i32.const 0
+    ;; 9 |     let mut cursor = values.enumerate()
     local.get $t0
     i32.const 40
     i32.add

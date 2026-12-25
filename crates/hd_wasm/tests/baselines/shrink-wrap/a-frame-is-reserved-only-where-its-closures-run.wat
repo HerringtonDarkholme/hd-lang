@@ -319,7 +319,7 @@
       local.get $k
       i64.const 10
       i64.gt_s
-      if
+      if (result i64)
     ;; 27 |         apply(fn(x: i64) -> i64: x + k + i64(label.len()), 3)
         local.get $t0
         i64.const 0
@@ -342,7 +342,6 @@
         i64.const 3
         call $apply'1
     ;; 26 |     if k > 10:
-        local.set $t1
       else
     ;; 29 |         apply(fn(x: i64) -> i64: x * k + i64(label.len()), 5)
         local.get $t0
@@ -366,13 +365,8 @@
         i64.const 5
         call $apply'4
     ;; 26 |     if k > 10:
-        local.set $t1
       end
     ;; 24 |     if k < 0:
-      local.get $t0
-      i32.const 64
-      i32.add
-      global.set $stack
       local.get $label.0
       global.get $heap_floor
       i32.ge_u
@@ -380,6 +374,11 @@
         local.get $label.0
         call $rt:release_ref
       end
+      local.set $t1
+      local.get $t0
+      i32.const 64
+      i32.add
+      global.set $stack
     end
     local.get $t1
   )

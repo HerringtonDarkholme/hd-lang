@@ -301,7 +301,7 @@
     i32.add
     global.set $forbid
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $machine.tape.position i32) (local $machine.tape.cells.buffer.ptr i32) (local $machine.tape.cells.buffer.capacity i32) (local $machine.tape.cells.len i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $machine.tape.cells.len i32) (local $machine.tape.position i32) (local $machine.tape.cells.buffer.ptr i32) (local $t1 i32)
     ;; 19 |     let mut machine = Machine {}
     global.get $forbid
     i32.const 1
@@ -313,7 +313,7 @@
     i32.add
     global.set $forbid
     local.set $machine.tape.cells.len
-    local.set $machine.tape.cells.buffer.capacity
+    local.set $t0
     local.set $machine.tape.cells.buffer.ptr
     local.tee $machine.tape.position
     ;; 20 |     add(&mut machine, 3)
@@ -333,8 +333,8 @@
     i32.const 4
     i32.mul
     i32.add
-    local.tee $t0
-    local.get $t0
+    local.tee $t1
+    local.get $t1
     i32.load $heap
     i32.const 3
     i32.add
@@ -361,7 +361,7 @@
     i32.const 0
     local.get $machine.tape.position
     local.get $machine.tape.cells.buffer.ptr
-    local.get $machine.tape.cells.buffer.capacity
+    local.get $t0
     local.get $machine.tape.cells.len
     call $rt:release_spilled
   )

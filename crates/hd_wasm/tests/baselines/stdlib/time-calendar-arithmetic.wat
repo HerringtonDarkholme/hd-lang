@@ -5,7 +5,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (func $"impl DateTime.add_months" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t16 i64) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t12 i32) (local $t14 i32) (local $t13 i32) (local $t11 i32) (local $t10 i32) (local $t15 i64) (local $t18 i32) (local $t17 i64) (local $t21 i32) (local $t20 i64) (local $t19 i32) (local $t22 i32)
+  (func $"impl DateTime.add_months" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t16 i64) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t12 i32) (local $t14 i32) (local $t13 i32) (local $t11 i32) (local $t10 i32) (local $t15 i64) (local $t18 i32) (local $t17 i64) (local $t21 i32) (local $t20 i64) (local $t19 i32)
     block
     ;; (no span)
       local.get $t0
@@ -74,6 +74,8 @@
         local.set $t17
         local.set $t18
       end
+      i32.const 1
+      local.set $t12
       block
         block
           local.get $t18
@@ -100,8 +102,6 @@
           br 1
         end
         i32.const 1
-        i32.const 1
-        local.set $t12
         local.set $t10
       end
       local.get $t10
@@ -173,7 +173,7 @@
           i64.const 4
           i64.rem_s
           i64.eqz
-          if
+          if (result i32)
             local.get $t16
             i64.const 100
             i64.rem_s
@@ -188,11 +188,13 @@
             else
               i32.const 1
             end
-            local.set $t22
+          else
+            i32.const 0
           end
+          local.set $t14
           i64.const 29
           i64.const 28
-          local.get $t22
+          local.get $t14
           select
           local.set $t20
           br 1
@@ -232,11 +234,11 @@
       i64.extend_i32_u
       local.get $t20
       i64.gt_s
-      if
+      if (result i64)
+        local.get $t20
       else
         local.get $t2
         i64.extend_i32_u
-        local.set $t20
       end
       local.get $t16
       i32.wrap_i64
@@ -246,7 +248,6 @@
       i32.const 255
       i32.and
       local.set $t13
-      local.get $t20
       i32.wrap_i64
       i32.const 255
       i32.and
@@ -403,17 +404,16 @@
     local.get $t20
     i64.const 2
     i64.gt_s
-    if
+    if (result i64)
       local.get $t20
       i64.const 3
       i64.sub
-      local.set $t20
     else
       local.get $t20
       i64.const 9
       i64.add
-      local.set $t20
     end
+    local.set $t20
     i64.const 153
     local.get $t20
     i64.mul
@@ -487,17 +487,16 @@
     local.get $t21
     i64.const 2
     i64.gt_s
-    if
+    if (result i64)
       local.get $t21
       i64.const 3
       i64.sub
-      local.set $t21
     else
       local.get $t21
       i64.const 9
       i64.add
-      local.set $t21
     end
+    local.set $t21
     i64.const 153
     local.get $t21
     i64.mul
@@ -616,17 +615,16 @@
       local.get $t15
       i64.const 2
       i64.gt_s
-      if
+      if (result i64)
         local.get $t15
         i64.const 3
         i64.sub
-        local.set $t15
       else
         local.get $t15
         i64.const 9
         i64.add
-        local.set $t15
       end
+      local.set $t15
       i64.const 153
       local.get $t15
       i64.mul
@@ -689,6 +687,8 @@
         local.set $t20
         local.set $t21
       end
+      i32.const 1
+      local.set $t12
       block
         block
           local.get $t21
@@ -715,8 +715,6 @@
           br 1
         end
         i32.const 1
-        i32.const 1
-        local.set $t12
         local.set $t10
       end
       local.get $t10
@@ -809,7 +807,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (func $"impl DateTime.add_months" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t16 i64) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t12 i32) (local $t14 i32) (local $t13 i32) (local $t11 i32) (local $t10 i32) (local $t15 i64) (local $t18 i32) (local $t17 i64) (local $t21 i32) (local $t20 i64) (local $t19 i32) (local $t22 i32)
+  (func $"impl DateTime.add_months" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t16 i64) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t12 i32) (local $t14 i32) (local $t13 i32) (local $t11 i32) (local $t10 i32) (local $t15 i64) (local $t18 i32) (local $t17 i64) (local $t21 i32) (local $t20 i64) (local $t19 i32)
     block
     ;; (no span)
       local.get $t0
@@ -878,6 +876,8 @@
         local.set $t17
         local.set $t18
       end
+      i32.const 1
+      local.set $t12
       block
         block
           local.get $t18
@@ -904,8 +904,6 @@
           br 1
         end
         i32.const 1
-        i32.const 1
-        local.set $t12
         local.set $t10
       end
       local.get $t10
@@ -977,7 +975,7 @@
           i64.const 4
           i64.rem_s
           i64.eqz
-          if
+          if (result i32)
             local.get $t16
             i64.const 100
             i64.rem_s
@@ -992,11 +990,13 @@
             else
               i32.const 1
             end
-            local.set $t22
+          else
+            i32.const 0
           end
+          local.set $t14
           i64.const 29
           i64.const 28
-          local.get $t22
+          local.get $t14
           select
           local.set $t20
           br 1
@@ -1036,11 +1036,11 @@
       i64.extend_i32_u
       local.get $t20
       i64.gt_s
-      if
+      if (result i64)
+        local.get $t20
       else
         local.get $t2
         i64.extend_i32_u
-        local.set $t20
       end
       local.get $t16
       i32.wrap_i64
@@ -1050,7 +1050,6 @@
       i32.const 255
       i32.and
       local.set $t13
-      local.get $t20
       i32.wrap_i64
       i32.const 255
       i32.and
@@ -1207,17 +1206,16 @@
     local.get $t20
     i64.const 2
     i64.gt_s
-    if
+    if (result i64)
       local.get $t20
       i64.const 3
       i64.sub
-      local.set $t20
     else
       local.get $t20
       i64.const 9
       i64.add
-      local.set $t20
     end
+    local.set $t20
     i64.const 153
     local.get $t20
     i64.mul
@@ -1291,17 +1289,16 @@
     local.get $t21
     i64.const 2
     i64.gt_s
-    if
+    if (result i64)
       local.get $t21
       i64.const 3
       i64.sub
-      local.set $t21
     else
       local.get $t21
       i64.const 9
       i64.add
-      local.set $t21
     end
+    local.set $t21
     i64.const 153
     local.get $t21
     i64.mul
@@ -1420,17 +1417,16 @@
       local.get $t15
       i64.const 2
       i64.gt_s
-      if
+      if (result i64)
         local.get $t15
         i64.const 3
         i64.sub
-        local.set $t15
       else
         local.get $t15
         i64.const 9
         i64.add
-        local.set $t15
       end
+      local.set $t15
       i64.const 153
       local.get $t15
       i64.mul
@@ -1493,6 +1489,8 @@
         local.set $t20
         local.set $t21
       end
+      i32.const 1
+      local.set $t12
       block
         block
           local.get $t21
@@ -1519,8 +1517,6 @@
           br 1
         end
         i32.const 1
-        i32.const 1
-        local.set $t12
         local.set $t10
       end
       local.get $t10

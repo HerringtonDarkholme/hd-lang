@@ -232,18 +232,17 @@
         local.get $k
         i32.gt_u
         i32.eqz
-        if
+        if (result i32)
           local.get $xs
           local.get $value
           i32.add
           i32.load8_u $heap
           local.get $m
           i32.lt_u
-          local.set $value
         else
           i32.const 1
-          local.set $value
         end
+        local.set $value
     ;; 48 |             count += 1
         local.get $count
         local.get $value

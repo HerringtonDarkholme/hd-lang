@@ -301,9 +301,6 @@
     local.get $size
     i32.le_u
     if
-      local.get $t0
-      i32.const 32
-      i32.add
       i32.const 1
       i32.const -1
       local.get $size
@@ -318,6 +315,9 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
+      local.get $t0
+      i32.const 32
+      i32.add
       local.get $size
       i32.const 1
       i32.add
@@ -336,6 +336,8 @@
     i32.const 1
     i32.add
     i32.store $heap offset=40
+    ;; 25 |     n := copy.len()
+    local.get $block
     ;; 26 |     xs.extend(copy)
     local.get $t0
     i32.const 32
@@ -345,20 +347,18 @@
     local.get $block
     call $"impl[T] List[T].extend[usize, List[usize]]"
     ;; 27 |     xs.push(n)
-    local.get $t0
-    i32.load $heap offset=40
     local.set $count
     local.get $t0
+    i32.load $heap offset=40
+    local.set $block
+    local.get $t0
     i32.load $heap offset=36
-    local.get $count
+    local.get $block
     i32.le_u
     if
-      local.get $t0
-      i32.const 32
-      i32.add
       i32.const 1
       i32.const -1
-      local.get $count
+      local.get $block
       i32.sub
       i32.gt_u
       if
@@ -370,21 +370,24 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $count
+      local.get $t0
+      i32.const 32
+      i32.add
+      local.get $block
       i32.const 1
       i32.add
       call $"impl[T] List[T].reserve_for[usize]"
     end
     local.get $t0
     i32.load $heap offset=32
-    local.get $count
+    local.get $block
     i32.const 4
     i32.mul
     i32.add
-    local.get $block
+    local.get $count
     i32.store $heap
     local.get $t0
-    local.get $count
+    local.get $block
     i32.const 1
     i32.add
     i32.store $heap offset=40
@@ -483,9 +486,6 @@
     local.get $size
     i32.le_u
     if
-      local.get $t0
-      i32.const 8
-      i32.add
       i32.const 1
       i32.const -1
       local.get $size
@@ -500,6 +500,9 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
+      local.get $t0
+      i32.const 8
+      i32.add
       local.get $size
       i32.const 1
       i32.add
@@ -519,6 +522,9 @@
     i32.add
     i32.store $heap offset=16
     ;; 15 |     xs.extend([count + 2])
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.const 12
     call $alloc
     local.tee $block
@@ -535,9 +541,6 @@
     i32.const 2
     i32.add
     i32.store $heap
-    local.get $t0
-    i32.const 8
-    i32.add
     local.get $block
     i32.const 1
     i32.const 1
@@ -555,9 +558,6 @@
     local.get $block
     i32.le_u
     if
-      local.get $t0
-      i32.const 8
-      i32.add
       i32.const 1
       i32.const -1
       local.get $block
@@ -572,6 +572,9 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
+      local.get $t0
+      i32.const 8
+      i32.add
       local.get $block
       i32.const 1
       i32.add

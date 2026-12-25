@@ -147,15 +147,12 @@
           local.set $error
           br 2
         end
-        unreachable
       end
       i32.const 0
       local.get $value
       return
     end
     i32.const 1
-    local.set $value
-    local.get $value
     local.get $error
   )
 )
@@ -185,15 +182,12 @@
           local.set $error
           br 2
         end
-        unreachable
       end
       i32.const 0
       local.get $value
       return
     end
     i32.const 1
-    local.set $value
-    local.get $value
     local.get $error
   )
 )

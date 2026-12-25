@@ -5,11 +5,11 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $describe (param $t.0.0 i32) (param $t.0.1 i32) (param $t.1.buffer.ptr i32) (param $t.1.buffer.capacity i32) (param $t.1.len i32) (result i32)
     ;; 12 |     match t:
-    local.get $t.0.0
     local.get $t.1.buffer.ptr
     local.get $t.1.buffer.capacity
     local.get $t.1.len
     call $rt:release_spilled
+    local.get $t.0.0
     global.get $heap_floor
     i32.ge_u
     if
@@ -27,7 +27,6 @@
       local.get $t.0.0
       call $rt:release_ref
     end
-    ;; 17 |     xs
     local.get $t.1.buffer.ptr
     local.get $t.1.buffer.capacity
     local.get $t.1.len
@@ -42,11 +41,15 @@
       local.get $t.0.0
       call $rt:release_ref
     end
+    ;; 8 |     let (a, xs...) = t
     local.get $t.1.buffer.ptr
     local.get $t.1.buffer.capacity
+    ;; 9 |     a.len() + xs.len()
     local.get $t.1.len
     call $rt:release_spilled
+    ;; 8 |     let (a, xs...) = t
     local.get $t.0.1
+    ;; 9 |     a.len() + xs.len()
     local.get $t.1.len
     i32.add
   )

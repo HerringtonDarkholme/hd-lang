@@ -103,9 +103,6 @@
         local.get $values.len
         i32.le_u
         if
-          local.get $t0
-          i32.const 8
-          i32.add
           i32.const 1
           i32.const -1
           local.get $values.len
@@ -120,6 +117,9 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
+          local.get $t0
+          i32.const 8
+          i32.add
           local.get $values.len
           i32.const 1
           i32.add
@@ -249,98 +249,94 @@
     ;; 16 |     for first in snapshot.iter():
       local.get $t0
       i32.load $heap offset=48
+      local.set $values.buffer.ptr
       local.get $t0
       i32.load $heap offset=56
-      local.set $values.buffer.ptr
       local.set $values.buffer.capacity
       block
         loop
           block
             block
               block
-                block
-                  local.get $values.buffer.ptr
-                  i32.eqz
-                  br_if 2
-                  br 1
-                end
-              end
-              block
-    ;; 17 |         items.push(s)
-                local.get $t0
-                i32.load $heap offset=16
-                local.set $values.buffer.ptr
-                local.get $t0
-                i32.load $heap offset=12
-                local.get $values.buffer.ptr
-                i32.le_u
-                if
-                  local.get $t0
-                  i32.const 8
-                  i32.add
-                  i32.const 1
-                  i32.const -1
-                  local.get $values.buffer.ptr
-                  i32.sub
-                  i32.gt_u
-                  if
-                    i32.const 16 ;; &"heap-exhausted"
-                    i32.const 14
-                    i32.const 376 ;; &"collection capacity does not fit the address space"
-                    i32.const 50
-                    i32.const 0
-                    call_indirect $table0 (param i32 i32 i32 i32)
-                    unreachable
-                  end
-                  local.get $values.buffer.ptr
-                  i32.const 1
-                  i32.add
-                  call $"impl[T] List[T].reserve_for[string]"
-                end
-                local.get $t0
-                i32.load $heap offset=8
-                local.get $values.buffer.ptr
-                i32.const 8
-                i32.mul
-                i32.add
-                local.tee $values.len
-                local.get $s.0
-                i32.store $heap
-                local.get $values.len
-                local.get $s.1
-                i32.store $heap offset=4
-                local.get $t0
-                local.get $values.buffer.ptr
-                i32.const 1
-                i32.add
-                i32.store $heap offset=16
-    ;; 18 |         return first.len() + items.len()
                 local.get $values.buffer.capacity
-                i32.load $heap offset=4
-                local.get $t0
-                i32.load $heap offset=16
-                i32.add
-    ;; 16 |     for first in snapshot.iter():
-                local.get $t0
-                i32.const 8
-                i32.add
-                call $"release_value[List[string]]"
-                local.get $t0
-                i32.const 48
-                i32.add
-                call $"release_value[List[string]]"
-    ;; 18 |         return first.len() + items.len()
-                local.set $values.len
-                br 5
-    ;; 16 |     for first in snapshot.iter():
+                i32.eqz
+                br_if 2
+                br 1
               end
-              br 1
             end
             block
-              br 3
+    ;; 17 |         items.push(s)
+              local.get $t0
+              i32.load $heap offset=16
+              local.set $values.buffer.capacity
+              local.get $t0
+              i32.load $heap offset=12
+              local.get $values.buffer.capacity
+              i32.le_u
+              if
+                i32.const 1
+                i32.const -1
+                local.get $values.buffer.capacity
+                i32.sub
+                i32.gt_u
+                if
+                  i32.const 16 ;; &"heap-exhausted"
+                  i32.const 14
+                  i32.const 376 ;; &"collection capacity does not fit the address space"
+                  i32.const 50
+                  i32.const 0
+                  call_indirect $table0 (param i32 i32 i32 i32)
+                  unreachable
+                end
+                local.get $t0
+                i32.const 8
+                i32.add
+                local.get $values.buffer.capacity
+                i32.const 1
+                i32.add
+                call $"impl[T] List[T].reserve_for[string]"
+              end
+              local.get $t0
+              i32.load $heap offset=8
+              local.get $values.buffer.capacity
+              i32.const 8
+              i32.mul
+              i32.add
+              local.tee $values.len
+              local.get $s.0
+              i32.store $heap
+              local.get $values.len
+              local.get $s.1
+              i32.store $heap offset=4
+              local.get $t0
+              local.get $values.buffer.capacity
+              i32.const 1
+              i32.add
+              i32.store $heap offset=16
+    ;; 18 |         return first.len() + items.len()
+              local.get $values.buffer.ptr
+              i32.load $heap offset=4
+              local.get $t0
+              i32.load $heap offset=16
+              i32.add
+    ;; 16 |     for first in snapshot.iter():
+              local.get $t0
+              i32.const 8
+              i32.add
+              call $"release_value[List[string]]"
+              local.get $t0
+              i32.const 48
+              i32.add
+              call $"release_value[List[string]]"
+    ;; 18 |         return first.len() + items.len()
+              local.set $values.buffer.ptr
+              br 4
+    ;; 16 |     for first in snapshot.iter():
             end
           end
-          br 0
+          block
+            br 2
+          end
         end
       end
       local.get $t0
@@ -350,18 +346,15 @@
     ;; 19 |     items.push(s)
       local.get $t0
       i32.load $heap offset=16
-      local.set $values.len
+      local.set $values.buffer.ptr
       local.get $t0
       i32.load $heap offset=12
-      local.get $values.len
+      local.get $values.buffer.ptr
       i32.le_u
       if
-        local.get $t0
-        i32.const 8
-        i32.add
         i32.const 1
         i32.const -1
-        local.get $values.len
+        local.get $values.buffer.ptr
         i32.sub
         i32.gt_u
         if
@@ -373,25 +366,28 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $values.len
+        local.get $t0
+        i32.const 8
+        i32.add
+        local.get $values.buffer.ptr
         i32.const 1
         i32.add
         call $"impl[T] List[T].reserve_for[string]"
       end
       local.get $t0
       i32.load $heap offset=8
-      local.get $values.len
+      local.get $values.buffer.ptr
       i32.const 8
       i32.mul
       i32.add
-      local.tee $values.buffer.ptr
+      local.tee $values.buffer.capacity
       local.get $s.0
       i32.store $heap
-      local.get $values.buffer.ptr
+      local.get $values.buffer.capacity
       local.get $s.1
       i32.store $heap offset=4
       local.get $t0
-      local.get $values.len
+      local.get $values.buffer.ptr
       i32.const 1
       i32.add
       i32.store $heap offset=16
@@ -403,9 +399,9 @@
       i32.const 8
       i32.add
       call $"release_value[List[string]]"
-      local.set $values.len
+      local.set $values.buffer.ptr
     end
-    local.get $values.len
+    local.get $values.buffer.ptr
     local.get $t0
     i32.const 80
     i32.add

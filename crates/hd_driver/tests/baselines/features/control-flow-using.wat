@@ -101,7 +101,6 @@
   )
   (func $two (param $log i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 19 |     using first = Res { name: a, log: log }
-    local.get $a.0
     local.get $log
     if
       local.get $log
@@ -113,10 +112,10 @@
         call $retain_known
       end
     end
-    ;; 21 |     first.name.len() + second.name.len()
-    drop
     local.get $a.1
+    ;; 20 |     using second = Res { name: b, log: log }
     local.get $b.1
+    ;; 21 |     first.name.len() + second.name.len()
     i32.add
     ;; 19 |     using first = Res { name: a, log: log }
     global.get $forbid
@@ -156,12 +155,12 @@
     local.get $log
     call $"release_value[Res]"
   )
-  (func $by_ref (param $r i32) (result i32) (local $self.1 i32) (local $t0 i32) (local $t1 i32)
+  (func $by_ref (param $r i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     using held = r
     local.get $r
     ;; 30 |     held.name.len()
     i32.load $heap offset=4
-    local.set $self.1
+    local.set $t0
     ;; 29 |     using held = r
     global.get $forbid
     i32.const 1
@@ -169,14 +168,14 @@
     global.set $forbid
     local.get $r
     i32.load $heap offset=8
-    local.tee $t0
+    local.tee $t1
     if
-      local.get $t0
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $t1
         call $retain_known
       end
     end
@@ -185,25 +184,25 @@
     local.get $r
     i32.load $heap offset=4
     local.set $r
-    local.tee $t1
+    local.tee $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t2
       call $retain
     end
-    local.get $t0
     local.get $t1
+    local.get $t2
     local.get $r
     call $"impl[T] List[T].push[string]"
-    local.get $t0
+    local.get $t1
     if
-      local.get $t0
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $t1
         call $rt:release_known
       end
     end
@@ -211,7 +210,8 @@
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $self.1
+    ;; 30 |     held.name.len()
+    local.get $t0
   )
   (func $per_round (param $log i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     for x in xs:
@@ -273,6 +273,7 @@
         local.get $xs.buffer.capacity
         i32.eqz
         br_if 1
+        local.get $xs.buffer.capacity
     ;; 25 |         using r = Res { name: x, log: log }
         local.get $log
         if
@@ -289,6 +290,7 @@
         i32.const 1
         i32.add
         global.set $forbid
+        local.set $xs.buffer.capacity
         local.get $log
         i32.load $heap offset=8
         local.set $xs.len

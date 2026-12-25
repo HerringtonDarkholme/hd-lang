@@ -21,7 +21,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $"impl[T < Copy & Ord] Queue[T].settle[(i64, usize)]" (param $self i32) (param $start i32) (param $self.0 i64) (param $size i32) (local $t0 i32) (local $left i32) (local $larger i32) (local $t1 i32)
     ;; 19 |         size := self.items.len()
     global.get $stack
@@ -136,6 +136,9 @@
     ;; 24 |             if left + 1 < size:
         end
     ;; 28 |             match value.cmp(&self.items[larger]):
+        local.get $t0
+        i32.const 8
+        i32.add
         local.get $larger
         local.get $self
         i32.load $heap offset=8
@@ -155,11 +158,6 @@
         i32.const 16
         i32.mul
         i32.add
-        local.set $left
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.get $left
         call $"impl[T < Tuple] Ord for T by Structure.cmp[(i64, usize)]"
         local.set $left
         block
@@ -555,7 +553,7 @@
     call $"impl[T < Clone] Clone for List[T].clone[string]"
     local.set $a.0
     local.set $a.1
-    local.tee $b.0
+    local.set $b.0
     ;; 49 |     q.settle(0, "z")
     local.get $t0
     i32.const 8
@@ -581,7 +579,6 @@
     local.get $t0
     i32.load $heap offset=8
     i32.load $heap offset=4
-    local.set $b.1
     local.get $t0
     i32.const 8
     i32.add
@@ -598,14 +595,12 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
+    local.get $b.0
     i32.load $heap offset=4
-    local.set $alignment
     local.get $b.0
     local.get $a.1
     local.get $a.0
     call $rt:release_spilled'1
-    local.get $b.1
-    local.get $alignment
     i32.add
     ;; 45 |     let mut q = Queue::[string].new()
     local.get $t0
@@ -875,7 +870,7 @@
     local.get $value.1
     i32.store $heap offset=4
   )
-  (func $numbers (param $a i64) (param $b i64) (param $c i64) (result i64) (local $alignment i32) (local $t0 i32) (local $saved.buffer.ptr i32) (local $saved.buffer.capacity i32)
+  (func $numbers (param $a i64) (param $b i64) (param $c i64) (result i64) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $saved.buffer.ptr i32)
     ;; 36 |     let mut q = Queue::[i64].new()
     global.get $stack
     global.get $stack_limit
@@ -952,8 +947,8 @@
     i32.add
     call $"impl[T < Clone] Clone for List[T].clone[i64]"
     local.set $alignment
-    local.set $saved.buffer.capacity
-    local.set $saved.buffer.ptr
+    local.set $t1
+    local.tee $saved.buffer.ptr
     ;; 41 |     q.settle(0, c)
     local.get $t0
     i32.const 8
@@ -978,6 +973,7 @@
     local.get $t0
     i32.load $heap offset=8
     i64.load $heap
+    local.set $a
     i32.const 0
     local.get $alignment
     i32.ge_u
@@ -990,12 +986,16 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $saved.buffer.ptr
     i64.load $heap
+    local.set $b
+    local.get $a
+    local.get $b
     i64.add
     ;; 36 |     let mut q = Queue::[i64].new()
     local.get $saved.buffer.ptr
-    local.get $saved.buffer.capacity
+    ;; 40 |     saved := q.items.clone()
+    local.get $t1
+    ;; 36 |     let mut q = Queue::[i64].new()
     local.get $alignment
     call $rt:release_spilled'2
     local.get $t0
@@ -1007,7 +1007,7 @@
     i32.add
     global.set $stack
   )
-  (func $pairs (param $a i64) (param $b i64) (result i64) (local $alignment i32) (local $t0 i32) (local $saved.buffer.ptr i32) (local $saved.buffer.capacity i32)
+  (func $pairs (param $a i64) (param $b i64) (result i64) (local $alignment i32) (local $t0 i32) (local $t1 i32) (local $saved.buffer.ptr i32)
     ;; 53 |     let mut q = Queue::[(i64, usize)].new()
     global.get $stack
     global.get $stack_limit
@@ -1080,8 +1080,8 @@
     i32.add
     call $"impl[T < Clone] Clone for List[T].clone[(i64, usize)]"
     local.set $alignment
-    local.set $saved.buffer.capacity
-    local.set $saved.buffer.ptr
+    local.set $t1
+    local.tee $saved.buffer.ptr
     ;; 57 |     q.settle(0, (a, 2))
     local.get $t0
     i32.const 8
@@ -1107,6 +1107,7 @@
     local.get $t0
     i32.load $heap offset=8
     i64.load $heap
+    local.set $a
     i32.const 0
     local.get $alignment
     i32.ge_u
@@ -1119,12 +1120,16 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $saved.buffer.ptr
     i64.load $heap
+    local.set $b
+    local.get $a
+    local.get $b
     i64.add
     ;; 53 |     let mut q = Queue::[(i64, usize)].new()
     local.get $saved.buffer.ptr
-    local.get $saved.buffer.capacity
+    ;; 56 |     saved := q.items.clone()
+    local.get $t1
+    ;; 53 |     let mut q = Queue::[(i64, usize)].new()
     local.get $alignment
     call $rt:release_spilled'3
     local.get $t0

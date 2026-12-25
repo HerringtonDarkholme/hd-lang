@@ -492,7 +492,7 @@
       call $rt:release_known
     end
   )
-  (func $"impl Histogram.add" (param $self i32) (param $at i32) (local $value i64)
+  (func $"impl Histogram.add" (param $self i32) (param $at i32) (local $t0 i64)
     ;; 24 |         self.buckets[at] = self.buckets[at] + 1
     local.get $at
     local.get $self
@@ -516,14 +516,14 @@
     i64.load $heap
     i64.const 1
     i64.add
-    local.set $value
+    local.set $t0
     local.get $self
     i32.load $heap
     local.get $at
     i32.const 8
     i32.mul
     i32.add
-    local.get $value
+    local.get $t0
     i64.store $heap
   )
   (func $"impl Shelf.put" (param $self i32) (param $v i64)

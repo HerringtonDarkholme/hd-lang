@@ -92,12 +92,12 @@
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Item]"
     local.get $t0
     i32.load $heap offset=48
+    local.set $t2
     local.get $t0
     i32.load $heap offset=52
+    local.set $t3
     local.get $t0
     i32.load $heap offset=56
-    local.set $t2
-    local.set $t3
     local.set $t4
     local.get $t0
     i32.const 1
@@ -136,9 +136,9 @@
     i32.add
     i32.const 1196 ;; &"a"
     i32.const 1
-    local.get $t4
-    local.get $t3
     local.get $t2
+    local.get $t3
+    local.get $t4
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, List[*mut Item]]"
     local.get $t0
     i32.const 8
@@ -212,14 +212,13 @@
     local.get $t7
     i32.const 1
     i32.store $heap offset=60
-    ;; 13 |     println(m[&"b"][0].n)
-    i32.const 0
-    ;; 12 |     m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
     local.get $t7
     ;; 13 |     println(m[&"b"][0].n)
     i32.const 1188 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]"
-    local.tee $t2
+    local.set $t2
+    i32.const 0
+    local.get $t2
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -249,7 +248,9 @@
     else
       call $skipped_test
     end
+    ;; 12 |     m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
     local.get $t7
+    ;; 13 |     println(m[&"b"][0].n)
     if
       local.get $t7
       i32.const 8

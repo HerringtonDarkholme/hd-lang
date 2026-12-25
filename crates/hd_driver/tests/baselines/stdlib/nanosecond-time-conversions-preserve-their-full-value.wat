@@ -3331,7 +3331,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main (local $t0 i32) (local $t1 f64) (local $actual i64) (local $actual.nanos i32) (local $expected.seconds i64) (local $self.seconds i64) (local $other.seconds i64) (local $t4 i32) (local $t3 i32) (local $t2 i32)
+  (func $main (local $t0 i32) (local $t1 f64) (local $actual i64) (local $actual.nanos i32) (local $self.seconds i64) (local $t4 i32) (local $t3 i32) (local $t2 i32)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     global.get $stack
     global.get $stack_limit
@@ -3411,8 +3411,7 @@
     local.set $self.seconds
     block
       local.get $self.seconds
-      local.get $other.seconds
-      i64.eq
+      i64.eqz
       if
         local.get $actual.nanos
         i32.const 1000000
@@ -3421,7 +3420,7 @@
       end
       local.get $actual
       local.get $actual.nanos
-      local.get $expected.seconds
+      i64.const 0
       i32.const 1000000
       i32.const 16 ;; &""
       i32.const 0
@@ -3434,7 +3433,7 @@
     i32.const 16 ;; &""
     call $parse_duration_text
     local.set $actual.nanos
-    local.set $expected.seconds
+    local.set $actual
     local.set $t2
     local.set $t3
     local.set $t4
@@ -3457,7 +3456,6 @@
             i32.store $heap offset=16
             br 2
           end
-          unreachable
         end
         br 1
       end
@@ -3479,11 +3477,10 @@
         local.set $t3
       end
       local.get $t3
-      local.tee $t4
       i32.const 1244 ;; &"called `Result::unwrap()` on an `Err` value: "
       i32.const 45
       memory.copy $heap $heap
-      local.get $t4
+      local.get $t3
       i32.const 45
       i32.add
       local.get $actual.nanos
@@ -3502,12 +3499,12 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    local.get $expected.seconds
+    local.get $actual
     i64.const 9
     i64.eq
     i32.eqz
     if
-      local.get $expected.seconds
+      local.get $actual
       i64.const 9
       i32.const 16 ;; &""
       i32.const 0
@@ -3567,7 +3564,6 @@
             i32.store $heap offset=16
             br 2
           end
-          unreachable
         end
         br 1
       end
@@ -3589,11 +3585,10 @@
         local.set $t1
       end
       local.get $t1
-      local.tee $t2
       i32.const 1244 ;; &"called `Result::unwrap()` on an `Err` value: "
       i32.const 45
       memory.copy $heap $heap
-      local.get $t2
+      local.get $t1
       i32.const 45
       i32.add
       local.get $text.0
@@ -3690,7 +3685,7 @@
     local.get $t4
     local.get $t2
   )
-  (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i64) (local $t4 i32)
+  (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t5 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t8 i64)
     ;; (no span)
     local.get $t0
     i64.reinterpret_f64
@@ -3744,11 +3739,10 @@
           local.set $t7
         end
         local.get $t7
-        local.tee $t8
         i32.const 658 ;; &"Duration::from_secs_f64 with a negative value: "
         i32.const 47
         memory.copy $heap $heap
-        local.get $t8
+        local.get $t7
         i32.const 47
         i32.add
         local.get $t5
@@ -3818,11 +3812,11 @@
     i64.const 4294967295
     i64.and
     i64.add
-    local.set $t9
+    local.set $t8
     local.get $t3
     i64.const 4294967295
     i64.and
-    local.get $t9
+    local.get $t8
     i64.const 32
     i64.shl
     i64.or
@@ -3830,7 +3824,7 @@
     local.get $t1
     i64.const 32
     i64.shr_u
-    local.get $t9
+    local.get $t8
     i64.const 32
     i64.shr_u
     i64.add
@@ -3874,11 +3868,10 @@
           local.set $t7
         end
         local.get $t7
-        local.tee $t8
         i32.const 751 ;; &"Duration::from_secs_f64 overflows: "
         i32.const 35
         memory.copy $heap $heap
-        local.get $t8
+        local.get $t7
         i32.const 35
         i32.add
         local.get $t5
@@ -3939,12 +3932,12 @@
       i64.sub
       i64.shl
       local.set $t2
-      local.set $t9
+      local.set $t8
       local.get $t1
       local.get $t2
       i64.gt_u
       i32.eqz
-      if
+      if (result i32)
         local.get $t1
         local.get $t2
         i64.eq
@@ -3955,25 +3948,26 @@
         else
           i32.const 0
         end
-        local.set $t5
       else
         i32.const 1
-        local.set $t5
       end
+      local.set $t4
       local.get $t1
       local.get $t2
       i64.eq
-      if
+      if (result i32)
         local.get $t3
         i64.eqz
-        local.set $t4
+      else
+        i32.const 0
       end
-      local.get $t5
+      local.set $t5
+      local.get $t4
       i32.eqz
       if (result i32)
-        local.get $t4
+        local.get $t5
         if (result i32)
-          local.get $t9
+          local.get $t8
           i64.const 1
           i64.and
           i64.const 1
@@ -3986,12 +3980,12 @@
       end
       local.set $t4
       block
-        local.get $t9
+        local.get $t8
         i64.const 9223372036854775807
         i64.gt_u
         i32.eqz
         if
-          local.get $t9
+          local.get $t8
           i64.const 9223372036854775807
           i64.eq
           i32.eqz
@@ -4010,11 +4004,11 @@
       end
       local.get $t4
       if (result i64)
-        local.get $t9
+        local.get $t8
         i64.const 1
         i64.add
       else
-        local.get $t9
+        local.get $t8
       end
       return
     end
@@ -4102,11 +4096,10 @@
         local.set $t7
       end
       local.get $t7
-      local.tee $t8
       i32.const 751 ;; &"Duration::from_secs_f64 overflows: "
       i32.const 35
       memory.copy $heap $heap
-      local.get $t8
+      local.get $t7
       i32.const 35
       i32.add
       local.get $t5
@@ -4206,7 +4199,7 @@
       local.get $t1
     end
   )
-  (func $moved (param $point.seconds i64) (param $point.nanos i32) (param $delay i64) (result i64 i32) (local $t0 i32) (local $t1 i32) (local $value.0 i64) (local $value.1 i32)
+  (func $moved (param $point.seconds i64) (param $point.nanos i32) (param $delay i64) (result i64 i32) (local $t0 i32) (local $t3 i32) (local $t2 i64) (local $t1 i32)
     ;; 13 |     point.checked_add(delay).unwrap().checked_sub(delay).unwrap()
     local.get $point.seconds
     local.get $point.nanos
@@ -4240,22 +4233,22 @@
         local.get $t0
         i32.eqz
         br_if 0
+        i32.const 1
         local.get $point.seconds
         local.get $point.nanos
-        local.set $value.1
-        local.set $value.0
-        i32.const 1
         local.set $t1
+        local.set $t2
+        local.set $t3
         br 1
       end
     end
     block
       block
-        local.get $t1
+        local.get $t3
         i32.eqz
         br_if 0
-        local.get $value.0
-        local.get $value.1
+        local.get $t2
+        local.get $t1
         return
       end
       i32.const 1289 ;; &"called `Option::unwrap()` on a `None` value"
@@ -4264,8 +4257,7 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    i64.const 0
-    i32.const 0
+    unreachable
   )
   (func $duration_fraction (param $t7 i32) (param $t1 i32) (param $t0 i32) (param $t2 i64) (result i32 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t8 i64) (local $t9 i32) (local $t10 i64) (local $t11 i64)
     ;; (no span)

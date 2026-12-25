@@ -278,7 +278,7 @@
     i32.and
     i32.store $heap
     local.get $t2
-    if
+    if (result i32)
       i32.const 1
       local.get $t1
       local.get $t0
@@ -286,7 +286,6 @@
       local.set $t3
       local.set $t4
       local.set $env
-      local.set $t2
     else
       i32.const 0
       local.get $ctx
@@ -296,7 +295,6 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
       local.set $env
-      local.set $t2
     end
     local.get $ctx
     if
@@ -311,7 +309,6 @@
         call $rt:release_known
       end
     end
-    local.get $t2
     local.get $env
     local.get $t4
     local.get $t3
@@ -325,6 +322,7 @@
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
     ;; 15 |         run(fn() -> i32: n + 1)
+    local.set $env
     i64.const 0
     i32.const 568 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
@@ -382,7 +380,7 @@
     i32.and
     i32.store $heap
     local.get $t2
-    if
+    if (result i32)
       i32.const 1
       local.get $t1
       local.get $t0
@@ -390,7 +388,6 @@
       local.set $t3
       local.set $t4
       local.set $env
-      local.set $t2
     else
       i32.const 0
       local.get $ctx
@@ -400,7 +397,6 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
       local.set $env
-      local.set $t2
     end
     local.get $ctx
     if
@@ -419,7 +415,6 @@
     else
       call $skipped_test
     end
-    local.get $t2
     local.get $env
     local.get $t4
     local.get $t3
@@ -433,6 +428,7 @@
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
     ;; 15 |         run(fn() -> i32: n + 1)
+    local.set $env
     i64.const 0
     i32.const 1000 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"

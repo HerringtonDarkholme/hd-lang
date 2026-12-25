@@ -147,7 +147,7 @@
     ;; 26 |     match b.seen:
       return
     end
-    ;; 21 |     let mut b = Best { seen: .None, count: 0 }
+    ;; 28 |         .None => b.count
     local.get $b.count
   )
   (func $"impl Tally.add" (param $self i32) (param $x i64)
@@ -221,7 +221,6 @@
     ;; 83 |     match shape:
       return
     end
-    ;; 82 |     let shape = Shape.Tallied(Tally { sum: 0 })
-    i64.const 0
+    unreachable
   )
 )

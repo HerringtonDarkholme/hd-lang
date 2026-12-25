@@ -2139,10 +2139,6 @@
                   br 1
                 end
               end
-              local.get $t11
-              local.get $t12
-              local.set $t6
-              local.set $t7
               local.get $provider0
               global.get $heap_floor
               i32.ge_u
@@ -2153,6 +2149,10 @@
                 call $skipped_test
               end
               i32.const 5
+              local.get $t11
+              local.get $t12
+              local.set $t6
+              local.set $t7
               local.set $t3
             end
             local.get $t1
@@ -2248,39 +2248,39 @@
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
     i32.load $heap offset=8
+    local.set $t2
     local.get $t0
     i32.load $heap offset=12
+    local.set $t3
     local.get $t0
     i32.load $heap offset=24
+    local.set $value.1
     local.get $t0
     i32.load $heap offset=28
+    local.set $value.0
     local.get $t0
     i32.load $heap offset=32
+    local.set $t4
     local.get $t0
     i64.load $heap offset=16
     local.set $t1
-    local.set $t2
-    local.set $t3
-    local.set $value.1
-    local.set $value.0
-    local.set $t4
     i32.const 72
     i32.const 1
     call $rt:new
     local.tee $t5
-    local.get $t4
+    local.get $t2
     i32.store $heap
     local.get $t5
-    local.get $value.0
+    local.get $t3
     i32.store $heap offset=4
     local.get $t5
     local.get $value.1
     i32.store $heap offset=16
     local.get $t5
-    local.get $t3
+    local.get $value.0
     i32.store $heap offset=20
     local.get $t5
-    local.get $t2
+    local.get $t4
     i32.store $heap offset=24
     local.get $t5
     local.get $t1
@@ -2347,39 +2347,39 @@
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
     i32.load $heap offset=48
+    local.set $t2
     local.get $t0
     i32.load $heap offset=52
+    local.set $t3
     local.get $t0
     i32.load $heap offset=64
+    local.set $value.1
     local.get $t0
     i32.load $heap offset=68
+    local.set $value.0
     local.get $t0
     i32.load $heap offset=72
+    local.set $t4
     local.get $t0
     i64.load $heap offset=56
     local.set $t1
-    local.set $t2
-    local.set $t3
-    local.set $value.1
-    local.set $value.0
-    local.set $t4
     i32.const 72
     i32.const 2
     call $rt:new
     local.tee $t6
-    local.get $t4
+    local.get $t2
     i32.store $heap
     local.get $t6
-    local.get $value.0
+    local.get $t3
     i32.store $heap offset=4
     local.get $t6
     local.get $value.1
     i32.store $heap offset=16
     local.get $t6
-    local.get $t3
+    local.get $value.0
     i32.store $heap offset=20
     local.get $t6
-    local.get $t2
+    local.get $t4
     i32.store $heap offset=24
     local.get $t6
     local.get $t1
@@ -2467,7 +2467,6 @@
             i32.store $heap offset=168
             br 2
           end
-          unreachable
         end
         br 1
       end
@@ -2510,8 +2509,8 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 10 |         println(config_dir().expect("config").expect("available config"))
     local.get $value.0
+    ;; 10 |         println(config_dir().expect("config").expect("available config"))
     global.get $heap_floor
     i32.ge_u
     if
@@ -2575,7 +2574,6 @@
             i32.store $heap offset=136
             br 2
           end
-          unreachable
         end
         br 1
       end
@@ -2618,8 +2616,8 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
     local.get $value.0
+    ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
     global.get $heap_floor
     i32.ge_u
     if
@@ -2683,7 +2681,6 @@
             i32.store $heap offset=104
             br 2
           end
-          unreachable
         end
         br 1
       end
@@ -2726,8 +2723,8 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     local.get $value.0
+    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $heap_floor
     i32.ge_u
     if

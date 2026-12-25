@@ -5,11 +5,11 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Regex.captures_all" (param $t0 i32) (param $t17 i32) (param $t18 i32) (param $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i64) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $"impl Regex.captures_all" (param $t1 i32) (param $t16 i32) (param $t17 i32) (param $t0 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i64) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
     ;; (no span)
     local.get $t0
+    local.get $t1
     call $"impl[T] Clone for T by Structure.clone[std.regex.Regex]"
-    local.set $t1
     local.set $t2
     local.set $t3
     local.set $t4
@@ -25,73 +25,71 @@
     local.set $t14
     local.set $t15
     i32.const 2
-    local.get $t0
+    local.get $t1
     i32.load $heap offset=64
     i32.load $heap offset=8
     i32.mul
-    local.set $t0
-    local.get $t16
-    local.get $t15
+    local.set $t1
     i32.store $heap
-    local.get $t16
-    local.get $t14
-    i32.store $heap offset=4
-    local.get $t16
-    local.get $t13
-    i32.store $heap offset=48
-    local.get $t16
-    local.get $t12
-    i32.store $heap offset=8
-    local.get $t16
-    local.get $t11
-    i32.store $heap offset=12
-    local.get $t16
-    local.get $t10
-    i32.store $heap offset=24
-    local.get $t16
-    local.get $t9
-    i64.store $heap offset=16
-    local.get $t16
-    local.get $t8
-    i32.store $heap offset=28
-    local.get $t16
-    local.get $t7
-    i32.store $heap offset=32
-    local.get $t16
-    local.get $t6
-    i32.store $heap offset=36
-    local.get $t16
-    local.get $t5
-    i32.store $heap offset=40
-    local.get $t16
-    local.get $t4
-    i32.store $heap offset=52
-    local.get $t16
-    local.get $t3
-    i32.store $heap offset=56
-    local.get $t16
-    local.get $t2
-    i32.store $heap offset=60
-    local.get $t16
-    local.get $t1
-    i32.store $heap offset=64
-    local.get $t16
-    local.get $t17
-    i32.store $heap offset=72
-    local.get $t16
-    local.get $t18
-    i32.store $heap offset=76
-    local.get $t16
     local.get $t0
-    i32.store $heap offset=80
+    local.get $t15
+    i32.store $heap offset=4
+    local.get $t0
+    local.get $t14
+    i32.store $heap offset=48
+    local.get $t0
+    local.get $t13
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $t12
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $t11
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $t10
+    i64.store $heap offset=16
+    local.get $t0
+    local.get $t9
+    i32.store $heap offset=28
+    local.get $t0
+    local.get $t8
+    i32.store $heap offset=32
+    local.get $t0
+    local.get $t7
+    i32.store $heap offset=36
+    local.get $t0
+    local.get $t6
+    i32.store $heap offset=40
+    local.get $t0
+    local.get $t5
+    i32.store $heap offset=52
+    local.get $t0
+    local.get $t4
+    i32.store $heap offset=56
+    local.get $t0
+    local.get $t3
+    i32.store $heap offset=60
+    local.get $t0
+    local.get $t2
+    i32.store $heap offset=64
+    local.get $t0
     local.get $t16
+    i32.store $heap offset=72
+    local.get $t0
+    local.get $t17
+    i32.store $heap offset=76
+    local.get $t0
+    local.get $t1
+    i32.store $heap offset=80
+    local.get $t0
     i32.const 0
     i32.store $heap offset=84
-    local.get $t16
+    local.get $t0
     i32.const 0
     i32.store8 $heap offset=88
   )
-  (func $probe (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $self.cursor.text.1 i32)
+  (func $probe (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
     ;; ...
     ;; 10 |     regex.captures_all(text).count()
     global.get $stack
@@ -106,54 +104,54 @@
     global.get $stack
     i32.const 96
     i32.sub
-    local.tee $self.cursor.text.1
+    local.tee $t0
     global.set $stack
     local.get $regex
     local.get $text.0
     local.get $text.1
-    local.get $self.cursor.text.1
+    local.get $t0
     call $"impl Regex.captures_all"
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=4
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=48
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=8
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=12
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=24
-    local.get $self.cursor.text.1
+    local.get $t0
     i64.load $heap offset=16
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=28
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=32
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=36
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=40
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=52
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=56
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=60
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=64
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=72
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=76
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=80
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=84
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load8_u $heap offset=88
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.const 96
     i32.add
     global.set $stack

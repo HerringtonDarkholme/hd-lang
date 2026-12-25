@@ -310,9 +310,8 @@
     ;; 30 |     $.with(Named=box(S { n: 4 })):
     i32.const 4
     i32.store $heap
-    local.get $t0
-    local.set $t1
     ;; 31 |         println(invoke(callback))
+    local.tee $t1
     i32.const 1
     i32.const 0
     call $rt:ctx_new
@@ -320,20 +319,20 @@
     i64.const 4001368541509488683
     i64.store $heap offset=16
     local.get $t2
-    local.get $t1
+    local.get $t0
     i32.store $heap offset=24
     local.get $t2
     i32.const 396 ;; &vtable[]
     i32.store $heap offset=28
-    local.get $t1
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
     local.get $t2
-    local.get $callback
+    local.get $t1
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t2
@@ -362,45 +361,44 @@
     ;; 32 |     $.with(Named=box(S { n: 6 })):
     i32.const 6
     i32.store $heap
-    local.get $t0
-    local.set $t1
     ;; 33 |         println(invoke(callback))
     local.get $callback
     i32.const 1
     i32.const 0
     call $rt:ctx_new
-    local.tee $t2
+    local.tee $t1
     i64.const 4001368541509488683
     i64.store $heap offset=16
-    local.get $t2
     local.get $t1
+    local.get $t0
     i32.store $heap offset=24
-    local.get $t2
+    local.get $t1
     i32.const 396 ;; &vtable[]
     i32.store $heap offset=28
+    local.get $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $retain
+    end
+    local.get $t1
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
     local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t1
-      call $retain
-    end
-    local.get $t2
-    local.get $callback
-    i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
-    local.get $t2
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t2
       call $rt:release_ref
     end
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 32 |     $.with(Named=box(S { n: 6 })):
     local.get $t0
+    ;; 29 |     let callback: fn() -> i32 $ Named = original
     global.get $heap_floor
     i32.ge_u
     if
@@ -456,9 +454,8 @@
     ;; 30 |     $.with(Named=box(S { n: 4 })):
     i32.const 4
     i32.store $heap
-    local.get $t0
-    local.set $t1
     ;; 31 |         println(invoke(callback))
+    local.tee $t1
     i32.const 1
     i32.const 0
     call $rt:ctx_new
@@ -466,22 +463,22 @@
     i64.const 4001368541509488683
     i64.store $heap offset=16
     local.get $t2
-    local.get $t1
+    local.get $t0
     i32.store $heap offset=24
     local.get $t2
     i32.const 828 ;; &vtable[]
     i32.store $heap offset=28
-    local.get $t1
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     else
       call $skipped_test
     end
     local.get $t2
-    local.get $callback
+    local.get $t1
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t2
@@ -514,40 +511,38 @@
     ;; 32 |     $.with(Named=box(S { n: 6 })):
     i32.const 6
     i32.store $heap
-    local.get $t0
-    local.set $t1
     ;; 33 |         println(invoke(callback))
     local.get $callback
     i32.const 1
     i32.const 0
     call $rt:ctx_new
-    local.tee $t2
+    local.tee $t1
     i64.const 4001368541509488683
     i64.store $heap offset=16
-    local.get $t2
     local.get $t1
+    local.get $t0
     i32.store $heap offset=24
-    local.get $t2
+    local.get $t1
     i32.const 828 ;; &vtable[]
     i32.store $heap offset=28
+    local.get $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $retain
+    else
+      call $skipped_test
+    end
+    local.get $t1
+    local.get $callback
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
     local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t1
-      call $retain
-    else
-      call $skipped_test
-    end
-    local.get $t2
-    local.get $callback
-    i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
-    local.get $t2
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t2
       call $rt:release_ref
     else
       call $skipped_test
@@ -555,8 +550,9 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    ;; 29 |     let callback: fn() -> i32 $ Named = original
+    ;; 32 |     $.with(Named=box(S { n: 6 })):
     local.get $t0
+    ;; 29 |     let callback: fn() -> i32 $ Named = original
     global.get $heap_floor
     i32.ge_u
     if

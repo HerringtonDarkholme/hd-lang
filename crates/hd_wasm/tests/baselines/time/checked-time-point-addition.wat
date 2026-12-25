@@ -29,7 +29,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    i64.const 0
-    i32.const 0
+    unreachable
   )
 )

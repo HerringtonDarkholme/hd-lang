@@ -3120,7 +3120,7 @@ REPL input also get each function's map and the session's new tables.
   walks a body about twenty times, so a later pass that changes a body costs
   another twenty. The first step therefore folds the literals and drops the
   blocks that no branch names before the local rules run, and again between
-  their two sweeps, where the first sweep has brought more literals to their
+  their sweeps, where the first sweep has brought more literals to their
   reads. A pass reports a change only when the body differs: a literal that it
   showed to a fold and put back is none.
 - **Addresses** are an address-class value of the target throughout, and

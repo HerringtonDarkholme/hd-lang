@@ -595,8 +595,9 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
+    local.tee $ctx
     i32.const 0
-    local.get $env
+    local.get $ctx
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $env
@@ -849,8 +850,9 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
+    local.tee $ctx
     i32.const 0
-    local.get $env
+    local.get $ctx
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $env

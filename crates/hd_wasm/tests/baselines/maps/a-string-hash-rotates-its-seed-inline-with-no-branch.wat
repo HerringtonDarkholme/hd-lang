@@ -151,30 +151,30 @@
         local.set $accumulator
         i64.const -4563226453097033507
         i64.xor
-        local.set $low'1
+        local.tee $low'1
         local.get $accumulator
         i64.const 4294967295
         i64.and
-        local.tee $high
-        local.get $low'1
+        local.set $high
         i64.const 4294967295
         i64.and
-        local.tee $ly
+        local.set $ly
         local.get $accumulator
         i64.const 32
         i64.shr_u
-        local.set $accumulator
+        local.tee $accumulator
         local.get $low'1
         i64.const 32
         i64.shr_u
         local.set $low'1
+        local.get $high
+        local.get $ly
         i64.mul
         local.set $ll
         local.get $high
         local.get $low'1
         i64.mul
         local.set $high
-        local.get $accumulator
         local.get $ly
         i64.mul
         local.get $accumulator
@@ -391,30 +391,30 @@
             local.set $low'1
             i64.const -4563226453097033507
             i64.xor
-            local.set $high
+            local.tee $high
             local.get $low'1
             i64.const 4294967295
             i64.and
-            local.tee $value
-            local.get $high
+            local.set $value
             i64.const 4294967295
             i64.and
-            local.tee $accumulator
+            local.set $accumulator
             local.get $low'1
             i64.const 32
             i64.shr_u
-            local.set $low'1
+            local.tee $low'1
             local.get $high
             i64.const 32
             i64.shr_u
             local.set $high
+            local.get $value
+            local.get $accumulator
             i64.mul
             local.set $ly
             local.get $value
             local.get $high
             i64.mul
             local.set $value
-            local.get $low'1
             local.get $accumulator
             i64.mul
             local.get $low'1
@@ -513,12 +513,11 @@
         local.get $value
         local.get $high
         i64.xor
-        local.set $value
         local.get $low'2
         i64.const -4563226453097033507
         i64.xor
         local.set $low'2
-        local.get $value
+        local.tee $value
         i64.const 4294967295
         i64.and
         local.tee $high
@@ -693,22 +692,19 @@
         local.set $total
         br 0
       end
-      unreachable
     end
     local.get $t5
     local.get $t4
     call $"impl[T] T?.is_some[usize]"
-    local.set $names
     local.get $t0
     i32.load $heap offset=8
-    local.tee $t1
+    local.tee $names
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $names
       call $rt:release_ref
     end
-    local.get $names
     local.get $t0
     i32.const 56
     i32.add

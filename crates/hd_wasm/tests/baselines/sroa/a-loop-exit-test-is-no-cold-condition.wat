@@ -179,8 +179,10 @@
         local.get $t0
         i32.const 8
         i32.add
+    ;; 31 |     for s in xs:
         local.get $xs.buffer.capacity
         local.get $xs.buffer.ptr
+    ;; 32 |         note(&mut c, s)
         call $note
     ;; 33 |         c.misses += 1
         local.get $t0
@@ -216,7 +218,7 @@
     i32.add
     global.set $stack
   )
-  (func $by_hand (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32) (local $it.buffer.ptr i32) (local $x i64)
+  (func $by_hand (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32) (local $it.buffer.ptr i32) (local $index i32) (local $x i64)
     ;; 44 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
@@ -256,12 +258,14 @@
         local.get $xs.len
         i32.ge_u
         br_if 1
-        local.get $it.buffer.ptr
         local.get $xs.buffer.ptr
+        local.set $index
         local.get $xs.buffer.ptr
         i32.const 1
         i32.add
         local.set $xs.buffer.ptr
+        local.get $it.buffer.ptr
+        local.get $index
         i32.const 8
         i32.mul
         i32.add

@@ -17,7 +17,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $word (param $b i32) (param $i i32) (local $remaining i64) (local $text i32) (local $index i32)
+  (func $word (param $b i32) (param $i i32) (local $remaining i64) (local $text i32) (local $index i32) (local $t0 i32)
     ;; 9 |     b.push("w${u64(i) * 7919 % 50_021}")
     local.get $i
     i64.extend_i32_u
@@ -33,73 +33,77 @@
     i32.add
     local.set $text
     block
-      block
-        local.get $text
-        i32.eqz
-        br_if 1
-        local.get $text
-        local.get $b
-        i32.load $heap offset=4
-        local.get $b
-        i32.load $heap offset=8
-        i32.sub
-        i32.gt_u
-        if
-          local.get $b
-          local.get $text
-          call $"impl TextBuffer #2.grow_bytes"
-        end
-        local.get $b
-        i32.load $heap offset=8
-        local.set $index
-        local.get $b
-        i32.load $heap
-        local.get $index
-        i32.add
-        local.tee $index
-        i32.const 119
-        i32.store8 $heap
-        local.get $index
-        i32.const 1
-        i32.add
-        local.get $i
-        i32.add
-        local.set $i
-        block
-          loop
-            local.get $i
-            i32.const 1
-            i32.sub
-            local.tee $i
-            local.get $remaining
-            i64.const 10
-            i64.rem_u
-            i32.wrap_i64
-            i32.const 255
-            i32.and
-            i32.const 48
-            i32.add
-            i32.store8 $heap
-            local.get $remaining
-            i64.const 10
-            i64.div_u
-            local.tee $remaining
-            i64.eqz
-            br_if 1
-            br 0
-          end
-        end
-        local.get $b
-        local.get $b
-        i32.load $heap offset=8
-        local.get $text
-        i32.add
-        i32.store $heap offset=8
+      local.get $text
+      i32.eqz
+      if
         return
       end
+      local.get $b
+      local.get $text
+      local.set $index
+      i32.load $heap offset=4
+      local.set $t0
+      local.get $index
+      local.get $t0
+      local.get $b
+      i32.load $heap offset=8
+      i32.sub
+      i32.gt_u
+      if
+        local.get $b
+        local.get $text
+        call $"impl TextBuffer #2.grow_bytes"
+      end
+      local.get $b
+      i32.load $heap offset=8
+      local.set $index
+      local.get $b
+      i32.load $heap
+      local.get $index
+      i32.add
+      local.tee $index
+      i32.const 119
+      i32.store8 $heap
+      local.get $index
+      i32.const 1
+      i32.add
+      local.get $i
+      i32.add
+      local.set $i
+      block
+        loop
+          local.get $i
+          i32.const 1
+          i32.sub
+          local.tee $i
+          local.get $remaining
+          i64.const 10
+          i64.rem_u
+          i32.wrap_i64
+          i32.const 255
+          i32.and
+          i32.const 48
+          i32.add
+          i32.store8 $heap
+          local.get $remaining
+          i64.const 10
+          i64.div_u
+          local.tee $remaining
+          i64.eqz
+          br_if 1
+          br 0
+        end
+      end
+      local.get $b
+      local.get $b
+      i32.load $heap offset=8
+      local.get $text
+      i32.add
+      i32.store $heap offset=8
+      return
     end
   )
-  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $t0 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $t4 i32) (local $text.0'1 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32) (local $t9 i32) (local $at i32)
+  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $t0 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $at i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32) (local $t9 i32)
     ;; 12 |     let mut names: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -255,7 +259,7 @@
             i64.extend_i32_u
             local.tee $remaining
             call $unsigned_width
-            local.set $t4
+            local.tee $at
             local.get $alignment'2
             i32.const 1
             i32.and
@@ -288,7 +292,7 @@
               local.get $text.0'1
               call $retain
             end
-            local.get $t4
+            local.tee $t4
             i32.const 1
             i32.add
             local.tee $t5
@@ -313,7 +317,7 @@
             end
             local.get $text.0'2
             local.tee $t9
-            local.get $t4
+            local.get $at
             i32.add
             local.set $at
             block
@@ -379,9 +383,11 @@
                 local.get $text.1
                 i32.eqz
                 br_if 1
-                local.get $text.1
                 local.get $t2
                 i32.load $heap offset=4
+                local.set $at
+                local.get $text.1
+                local.get $at
                 local.get $t2
                 i32.load $heap offset=8
                 i32.sub

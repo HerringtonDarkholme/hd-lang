@@ -1379,7 +1379,6 @@
       block
         br 1
       end
-      unreachable
     end
     local.get $actual
     i64.const 7
@@ -1403,7 +1402,6 @@
       block
         br 1
       end
-      unreachable
     end
     block
       local.get $actual.1
@@ -1442,7 +1440,6 @@
       block
         br 1
       end
-      unreachable
     end
     local.get $t0
     i64.const 0
@@ -1576,14 +1573,8 @@
     i32.const 4
     local.set $actual.1
     local.set $actual.0
-    block
-      block
-        i64.const 9
-        local.set $actual
-        br 1
-      end
-      unreachable
-    end
+    i64.const 9
+    local.set $actual
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
@@ -1674,12 +1665,6 @@
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
     i32.const 368 ;; &vtable[main#1]
     local.set $actual.1
-    block
-      block
-        br 1
-      end
-      unreachable
-    end
     local.get $actual.1
     i32.const 0
     local.get $actual.1
@@ -1708,16 +1693,10 @@
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     i64.store $heap offset=8
     ;; 47 |     assert_equal(*reference(.Some(&value)), 13)
-    block
-      block
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.set $t0
-        br 1
-      end
-      unreachable
-    end
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.set $t0
     local.get $t0
     i64.load $heap
     local.tee $actual
@@ -1743,11 +1722,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    ;; 41 |     assert_equal(scalar(.Some(7)), 7)
-    local.get $t0
-    i32.const 112
-    i32.add
-    global.set $stack
   )
   (func $reference (param $value i32) (result i32)
     ;; 38 |     stopped(value)
@@ -1767,7 +1741,7 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    i32.const 0
+    unreachable
   )
   (func $main#1 (param $env i32) (param $ctx i32) (result i64)
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
@@ -1802,7 +1776,7 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    i32.const 0
+    unreachable
   )
   (func $pair (param $value.0 i32) (param $value.1 i32) (param $value.2 i64) (result i64 i32 i32)
     ;; 32 |     stopped(value)
@@ -1831,9 +1805,7 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    i64.const 0
-    i32.const 0
-    i32.const 0
+    unreachable
   )
   (func $scalar (param $value.0 i32) (param $value.1 i64) (result i64)
     ;; 23 |     stopped(value)
@@ -1853,7 +1825,7 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    i64.const 0
+    unreachable
   )
   (func $record (param $value.0 i32) (param $value.1 i32) (result i32 i32)
     ;; 26 |     stopped(value)
@@ -1874,8 +1846,7 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    i32.const 0
-    i32.const 0
+    unreachable
   )
   (func $variant (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64)
     ;; 29 |     stopped(value)
@@ -1910,9 +1881,6 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i64.const 0
+    unreachable
   )
 )

@@ -29,7 +29,9 @@
       local.get $t1
       call $rt:release_ref
     end
+    ;; 9 |     text := "AbC_09"
     i32.const 345 ;; &"AbC_09"
+    ;; 11 |     println(text.upper())
     i32.const 6
     i32.const 1
     call $ascii_case
@@ -182,9 +184,7 @@
                 v128.const i32x4 0x80808080 0x80808080 0x80808080 0x80808080
                 i8x16.lt_u
                 i8x16.bitmask
-                if
-                  br 6
-                end
+                br_if 5
                 local.get $t2
                 i32.const 16
                 i32.add
@@ -295,21 +295,20 @@
           i32.le_u
           if
             local.get $t4
-            if
+            if (result i32)
               local.get $t8
               i32.const 32
               i32.sub
               i32.const 255
               i32.and
-              local.set $t8
             else
               local.get $t8
               i32.const 32
               i32.add
               i32.const 255
               i32.and
-              local.set $t8
             end
+            local.set $t8
             local.get $t7
             local.get $t5
             i32.add

@@ -648,21 +648,17 @@
     local.set $t0
     block
       block
-        block
     ;; 12 |     match left.cmp(&right):
-          local.get $t0
-          br_if 0
-          br 1
-        end
-    ;; 14 |         _ => left
-        local.get $right
-    ;; (no span)
-        return
+        local.get $t0
+        br_if 0
+        br 1
       end
-      local.get $left
+    ;; 14 |         _ => left
+      local.get $right
+    ;; (no span)
       return
     end
-    i64.const 0
+    local.get $left
   )
   (func $main (local $t0 i32) (local $actual i64) (local $nan f64) (local $block i32)
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
@@ -934,28 +930,21 @@
     block
       block
         block
-          block
     ;; 18 |     match left.partial_cmp(&right):
-            local.get $t0
-            br_table 1 1 0 2 1
-          end
-    ;; 20 |         .Some(_) => .Some(left)
-          i32.const 1
-    ;; 19 |         .Some(.Greater) => .Some(right)
-          local.get $right
-    ;; (no span)
-          return
+          local.get $t0
+          br_table 1 1 0 2 1
         end
-    ;; 21 |         .None => .None
-        i32.const 1
     ;; 20 |         .Some(_) => .Some(left)
-        local.get $left
+        i32.const 1
+    ;; 19 |         .Some(.Greater) => .Some(right)
+        local.get $right
     ;; (no span)
         return
       end
-    ;; 19 |         .Some(.Greater) => .Some(right)
-      i32.const 0
-      f64.const 0x0p+0
+    ;; 21 |         .None => .None
+      i32.const 1
+    ;; 20 |         .Some(_) => .Some(left)
+      local.get $left
     ;; (no span)
       return
     end

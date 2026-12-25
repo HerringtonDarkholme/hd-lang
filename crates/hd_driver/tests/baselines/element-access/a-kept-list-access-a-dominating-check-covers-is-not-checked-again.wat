@@ -369,12 +369,14 @@
         local.get $others.len
         i32.ge_u
         br_if 1
-        local.get $others.buffer.capacity
         local.get $n
+        local.set $capacity'1
         local.get $n
         i32.const 1
         i32.add
         local.set $n
+        local.get $others.buffer.capacity
+        local.get $capacity'1
         i32.const 4
         i32.mul
         i32.add
@@ -779,12 +781,14 @@
         local.get $others.len
         i32.ge_u
         br_if 1
-        local.get $others.buffer.capacity
         local.get $n
+        local.set $capacity'1
         local.get $n
         i32.const 1
         i32.add
         local.set $n
+        local.get $others.buffer.capacity
+        local.get $capacity'1
         i32.const 4
         i32.mul
         i32.add

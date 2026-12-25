@@ -153,7 +153,6 @@
         i32.const 8
         i32.mul
         i32.add
-        local.set $m.used
         local.get $m.size
         global.get $heap_floor
         i32.ge_u
@@ -161,7 +160,7 @@
           local.get $m.size
           call $retain
         end
-        local.get $m.used
+        local.tee $m.used
         local.get $m.size
         i32.store $heap
         local.get $m.used
@@ -194,7 +193,7 @@
     i32.add
     global.set $stack
   )
-  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $key i32) (local $t2 i32) (local $t3 i32)
+  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $index i32)
     ;; 14 |     for (_, v) in m:
     local.get $m
     i32.load $heap offset=20
@@ -219,22 +218,24 @@
               i32.lt_u
               i32.eqz
               br_if 1
-              local.get $t3
               local.get $m
+              local.set $index
               local.get $m
               i32.const 1
               i32.add
               local.set $m
+              local.get $t3
+              local.get $index
               i32.const 20
               i32.mul
               i32.add
-              local.set $key
+              local.set $index
               block
-                local.get $key
+                local.get $index
                 i32.load $heap
                 i32.eqz
                 br_if 0
-                local.get $key
+                local.get $index
                 i32.const 8
                 i32.add
                 local.set $t3
@@ -250,14 +251,16 @@
           i32.const 0
           i32.const 0
           local.set $t3
-          local.set $key
+          local.set $index
         end
-        local.get $key
+        local.get $index
         i32.eqz
         br_if 1
     ;; 15 |         n += v.len()
         local.get $n
+    ;; 14 |     for (_, v) in m:
         local.get $t3
+    ;; 15 |         n += v.len()
         i32.load $heap offset=4
         i32.add
         local.set $n
@@ -356,8 +359,10 @@
         br_if 1
     ;; 9 |         n += k.len() + v.len()
         local.get $n
+    ;; 8 |     for (k, v) in m:
         local.get $m.entry_capacity
         local.get $m.slots.ptr
+    ;; 9 |         n += k.len() + v.len()
         i32.add
         i32.add
         local.set $n

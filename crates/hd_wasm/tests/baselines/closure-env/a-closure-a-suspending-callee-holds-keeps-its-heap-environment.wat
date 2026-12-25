@@ -11,6 +11,7 @@
     local.get $label.1
     i64.extend_i32_u
     local.set $t0
+    local.tee $label.0
     global.get $heap_floor
     i32.ge_u
     if

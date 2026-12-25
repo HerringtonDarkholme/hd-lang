@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $run (param $t1 i32) (param $t2 i32) (param $front i32) (param $tape i32) (result i32) (local $t0 i32) (local $sum i32) (local $t3 i32)
+  (func $run (param $t1 i32) (param $t2 i32) (param $front i32) (param $tape i32) (result i32) (local $t0 i32) (local $sum i32)
     ;; 27 |     total(&names, tape)
     global.get $stack
     global.get $stack_limit
@@ -52,24 +52,24 @@
     i32.store $heap offset=36
     local.get $t0
     i32.load $heap offset=8
+    local.set $t1
     local.get $t0
     i32.load $heap offset=16
-    local.set $t1
     local.set $t2
     block
       loop
-        local.get $t1
+        local.get $t2
         i32.eqz
         br_if 1
-        local.get $t2
+        local.get $t1
         local.tee $front
         i32.const 8
         i32.add
-        local.set $t2
-        local.get $t1
+        local.set $t1
+        local.get $t2
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $t2
         local.get $sum
         local.get $tape
         i32.load $heap
@@ -79,14 +79,10 @@
         i32.add
         local.set $sum
         local.get $tape
+        local.get $tape
         i32.load $heap
-        local.set $t3
         local.get $front
         i32.load $heap offset=4
-        local.set $front
-        local.get $tape
-        local.get $t3
-        local.get $front
         i32.add
         i32.store $heap
         br 0
@@ -110,7 +106,7 @@
     i32.load $heap offset=4
     i32.eq
   )
-  (func $run_element (param $groups.buffer.ptr i32) (param $groups.buffer.capacity i32) (param $groups.len i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $front i32) (local $t2 i32)
+  (func $run_element (param $groups.buffer.ptr i32) (param $groups.buffer.capacity i32) (param $groups.len i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $front i32)
     ;; 30 |     total(&groups[0], tape)
     i32.const 0
     local.get $groups.len
@@ -153,14 +149,10 @@
         i32.add
         local.set $sum
         local.get $tape
+        local.get $tape
         i32.load $heap
-        local.set $t2
         local.get $front
         i32.load $heap offset=4
-        local.set $front
-        local.get $tape
-        local.get $t2
-        local.get $front
         i32.add
         i32.store $heap
         br 0
@@ -172,7 +164,7 @@
     call $rt:release_spilled
     local.get $sum
   )
-  (func $total (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $total (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32)
     ;; 20 |     for item in items:
     local.get $items
     i32.load $heap
@@ -207,14 +199,10 @@
         local.set $sum
     ;; 23 |         tape.position += i32(item.len())
         local.get $tape
+        local.get $tape
         i32.load $heap
-        local.set $t2
         local.get $items
         i32.load $heap offset=4
-        local.set $items
-        local.get $tape
-        local.get $t2
-        local.get $items
         i32.add
         i32.store $heap
     ;; 20 |     for item in items:

@@ -68,14 +68,14 @@
     ;; 19 |     out
     local.get $out.buffer.ptr
     local.get $t1
-    i32.const 1
     ;; 17 |     let mut out: List[T] = []
+    i32.const 1
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $use_generic (param $s.0 i32) (param $s.1 i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $fallback.0 i32) (local $value.1 i32)
+  (func $use_generic (param $s.0 i32) (param $s.1 i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 22 |     ident(s).len() + size(&xs) + first(xs).unwrap_or("").len() + keep(s).len()
     local.get $s.1
     local.get $xs.len
@@ -112,29 +112,27 @@
       i32.const 0
     end
     local.set $t2
-    i32.const 16 ;; &""
-    local.set $fallback.0
     block
       block
         local.get $t2
         i32.eqz
         br_if 0
-        local.get $t2
         local.get $t1
-        local.set $value.1
-        local.set $fallback.0
+        local.set $t3
         br 1
       end
+      i32.const 16 ;; &""
+      local.set $t2
     end
-    local.get $fallback.0
+    local.get $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $fallback.0
+      local.get $t2
       call $rt:release_ref
     end
     local.get $t0
-    local.get $value.1
+    local.get $t3
     i32.add
     local.get $s.0
     local.get $s.1

@@ -54,20 +54,7 @@
       local.get $t7
       return
     end
-    block
-      i32.const 65 ;; &"a clone never fails"
-      i32.const 19
-      i32.const 1
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    end
-    i64.const 0
-    i64.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i64.const 0
-    i64.const 0
+    unreachable
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $other.items.buffer.capacity i32) (local $other.items.buffer.ptr i32) (local $other.a i64) (local $other.b i64) (local $other.c i64) (local $other.d i64)
     ;; 14 |     row := Row { a: 1, b: 2, items: [3], c: 4, d: 5 }

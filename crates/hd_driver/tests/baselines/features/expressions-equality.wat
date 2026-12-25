@@ -11,7 +11,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $opt_some (param $t1 i32) (param $t2 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $left i32)
+  (func $opt_some (param $left i32) (param $t1 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t2 i32)
     ;; 24 |     o == .Some(s)
     global.get $stack
     global.get $stack_limit
@@ -34,60 +34,53 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $left
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=12
+    local.get $t0
+    i32.const 8
+    i32.add
     local.get $t0
     local.get $s.0
     i32.store $heap offset=24
     local.get $t0
     local.get $s.1
     i32.store $heap offset=28
+    local.set $left
     block
       block
         local.get $t0
         i32.load $heap offset=8
         i32.eqz
         br_if 0
+        local.get $left
+        i32.load $heap offset=4
         local.get $t0
-        i32.const 8
-        i32.add
-        local.set $left
-        block
-          block
-            local.get $left
-            i32.load $heap offset=4
-            local.get $t0
-            i32.load $heap offset=28
-            i32.eq
-            if (result i32)
-              local.get $left
-              i32.load $heap
-              local.get $left
-              i32.load $heap offset=4
-              local.get $t0
-              i32.load $heap offset=24
-              local.get $t0
-              i32.load $heap offset=28
-              call $rt:bytes_mismatch
-              local.get $left
-              i32.load $heap offset=4
-              i32.eq
-            else
-              i32.const 0
-            end
-            local.set $left
-            br 1
-          end
+        i32.load $heap offset=28
+        i32.eq
+        if (result i32)
+          local.get $left
+          i32.load $heap
+          local.get $left
+          i32.load $heap offset=4
+          local.get $t0
+          i32.load $heap offset=24
+          local.get $t0
+          i32.load $heap offset=28
+          call $rt:bytes_mismatch
+          local.get $left
+          i32.load $heap offset=4
+          i32.eq
+        else
           i32.const 0
-          local.set $left
         end
+        local.set $t2
         br 1
       end
     end
-    local.get $left
+    local.get $t2
     local.get $t0
     i32.const 32
     i32.add

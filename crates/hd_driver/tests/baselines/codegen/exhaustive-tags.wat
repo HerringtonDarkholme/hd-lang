@@ -32,16 +32,12 @@
   (func $optional (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 32 |     match value:
     block
-      block
     ;; 33 |         .Some(number) => number
-        local.get $value.0
-        i32.eqz
-        br_if 0
-        local.get $value.1
+      local.get $value.0
+      i32.eqz
+      br_if 0
+      local.get $value.1
     ;; 32 |     match value:
-        return
-      end
-      i32.const 0
       return
     end
     i32.const 0

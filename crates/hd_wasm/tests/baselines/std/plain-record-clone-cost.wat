@@ -7,7 +7,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
   (func $clone_metadata (param $value i32) (result i32 i32 i32)
     ;; 9 |     value.clone()
     local.get $value
@@ -36,16 +35,7 @@
       local.get $t0
       return
     end
-    block
-      i32.const 1403 ;; &"a clone never fails"
-      i32.const 19
-      i32.const 3
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    end
-    i32.const 0
-    i32.const 0
-    i32.const 0
+    unreachable
   )
   (func $"impl[T] Clone for T by Structure.clone[std.crypto.aes.Aes]" (param $t0 i32) (result i32 i32 i32) (local $t2 i32) (local $t1 i32)
     block
@@ -70,16 +60,7 @@
       local.get $t0
       return
     end
-    block
-      i32.const 1403 ;; &"a clone never fails"
-      i32.const 19
-      i32.const 3
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    end
-    i32.const 0
-    i32.const 0
-    i32.const 0
+    unreachable
   )
   (func $clone_aes (param $value i32) (result i32 i32 i32)
     ;; 12 |     value.clone()
@@ -127,11 +108,6 @@
       block
         br 1
       end
-      i32.const 1403 ;; &"a clone never fails"
-      i32.const 19
-      i32.const 3
-      call_indirect $table0 (param i32 i32)
-      unreachable
     end
     local.get $t8
     local.get $t7

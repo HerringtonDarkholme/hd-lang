@@ -82,14 +82,15 @@
       local.get $b.1
       local.set $a.1
     end
-    local.tee $env
     ;; 38 |     fn(c, a, b):
+    local.tee $env
     global.get $heap_floor
     i32.ge_u
     if
       local.get $env
       call $rt:release_ref
     end
+    ;; 39 |         selected := if c: a else: b
     local.get $a.1
   )
   (func $trapping (param $c i32) (param $a.0 i32) (param $a.1 i32) (result i32)
@@ -208,7 +209,7 @@
       local.get $d.1
       local.set $b.1
     end
-    local.set $c
+    local.tee $c
     ;; 29 |     kept := keep(d)
     local.get $d.0
     local.get $d.1
@@ -224,6 +225,7 @@
       local.get $a.0
       call $rt:release_ref
     end
+    drop
     local.get $c
     global.get $heap_floor
     i32.ge_u
@@ -232,7 +234,9 @@
       call $rt:release_ref
     end
     local.get $a.1
+    ;; 28 |     y := if c: b else: d
     local.get $b.1
+    ;; 30 |     x.len() + y.len() + kept[0].len()
     i32.add
     i32.const 0
     local.get $b.0
@@ -271,7 +275,9 @@
     else
       local.get $e.0
     end
+    ;; 13 |     selected.len()
     drop
+    ;; 12 |     selected := if c: (if d: a else: b) else: e
     local.get $e.1
   )
   (func $returned (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32)

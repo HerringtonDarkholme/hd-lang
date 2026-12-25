@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $sum i32) (local $t0 i32) (local $x i32)
+  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $sum i32) (local $t0 i32) (local $index i32)
     ;; 11 |     for x in xs:
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
@@ -16,22 +16,24 @@
         local.get $xs.len
         i32.ge_u
         br_if 1
-        local.get $t0
         local.get $xs.buffer.ptr
+        local.set $index
         local.get $xs.buffer.ptr
         i32.const 1
         i32.add
         local.set $xs.buffer.ptr
+        local.get $t0
+        local.get $index
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $x
+        local.set $index
     ;; 13 |         sum += a + b
         local.get $sum
     ;; 12 |         let (a, b) = twice(x)
-        local.get $x
-        local.get $x
+        local.get $index
+        local.get $index
     ;; 13 |         sum += a + b
         i32.add
         i32.add

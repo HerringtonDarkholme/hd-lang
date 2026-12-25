@@ -710,9 +710,7 @@
     i32.store $heap offset=32
     local.get $t3
     ;; 36 |     println(carried(p, p))
-    local.set $block
     local.get $t3
-    local.get $block
     call $carried
     local.set $block
     local.tee $t1
@@ -798,7 +796,6 @@
     ;; 38 |     println(p.items.len())
     local.get $t3
     i32.load $heap offset=8
-    local.set $block
     local.get $t3
     if
       local.get $t3
@@ -810,7 +807,6 @@
         call $rt:release_known
       end
     end
-    local.get $block
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0

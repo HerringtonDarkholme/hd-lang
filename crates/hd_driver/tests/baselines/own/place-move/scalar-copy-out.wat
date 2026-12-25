@@ -5,7 +5,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $scalar (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $value.a i64)
+  (func $scalar (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $c.a i64)
     ;; 30 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -40,8 +40,8 @@
     ;; 31 |     c.a += 1
     i64.const 1
     i64.add
+    local.set $c.a
     ;; 32 |     xs[i] = c
-    local.set $value.a
     local.get $xs
     i32.load $heap
     local.get $i
@@ -49,7 +49,7 @@
     i32.mul
     i32.add
     local.tee $xs
-    local.get $value.a
+    local.get $c.a
     i64.store $heap
     local.get $xs
     ;; 30 |     let mut c = xs[i]
@@ -130,7 +130,7 @@
     ;; 70 |     let mut c = xs[i]
     end
   )
-  (func $field_read (param $xs i32) (param $i i32) (result i64) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $c.b i64) (local $value.a i64)
+  (func $field_read (param $xs i32) (param $i i32) (result i64) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $c.a i64) (local $c.b i64)
     ;; 50 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -165,8 +165,8 @@
     ;; 51 |     c.a += 1
     i64.const 1
     i64.add
+    local.set $c.a
     ;; 53 |     xs[i] = c
-    local.set $value.a
     local.get $xs
     i32.load $heap
     local.get $i
@@ -174,7 +174,7 @@
     i32.mul
     i32.add
     local.tee $xs
-    local.get $value.a
+    local.get $c.a
     i64.store $heap
     local.get $xs
     local.get $c.b
@@ -192,7 +192,7 @@
     ;; 52 |     let b = c.b
     local.get $c.b
   )
-  (func $place_read (param $xs i32) (param $i i32) (result i64) (local $t0 i32) (local $c.a i64) (local $c.b i64) (local $c.c i64) (local $c.d i64)
+  (func $place_read (param $xs i32) (param $i i32) (result i64) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $c.a i64)
     ;; 57 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -217,13 +217,13 @@
     i64.load $heap
     local.get $t0
     i64.load $heap offset=8
+    local.set $t1
     local.get $t0
     i64.load $heap offset=16
+    local.set $t2
     local.get $t0
     i64.load $heap offset=24
-    local.set $c.d
-    local.set $c.c
-    local.set $c.b
+    local.set $t3
     ;; 58 |     c.a += 1
     i64.const 1
     i64.add
@@ -247,16 +247,22 @@
     local.get $c.a
     i64.store $heap
     local.get $xs
-    local.get $c.b
+    ;; 57 |     let mut c = xs[i]
+    local.get $t1
+    ;; 60 |     xs[i] = c
     i64.store $heap offset=8
     local.get $xs
-    local.get $c.c
+    ;; 57 |     let mut c = xs[i]
+    local.get $t2
+    ;; 60 |     xs[i] = c
     i64.store $heap offset=16
     local.get $xs
-    local.get $c.d
+    ;; 57 |     let mut c = xs[i]
+    local.get $t3
+    ;; 60 |     xs[i] = c
     i64.store $heap offset=24
   )
-  (func $counted (param $xs i32) (param $i i32) (local $value.name.1 i32) (local $value.b i64) (local $value.name.0 i32) (local $value.a i64) (local $index i32)
+  (func $counted (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $previous.name.0 i32) (local $t3 i64)
     ;; 35 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -277,30 +283,29 @@
     i32.const 24
     i32.mul
     i32.add
-    local.tee $value.name.1
+    local.tee $t0
     i64.load $heap offset=8
-    local.get $value.name.1
+    local.get $t0
     i64.load $heap offset=16
-    local.set $value.b
-    local.get $value.name.1
+    local.set $t1
+    local.get $t0
     i32.load $heap
-    local.set $value.name.0
-    local.get $value.name.1
+    local.set $t2
+    local.get $t0
     i32.load $heap offset=4
-    local.set $value.name.1
+    local.set $t0
     ;; 36 |     c.a += 1
     i64.const 1
     i64.add
     ;; 35 |     let mut c = xs[i]
-    local.get $value.name.0
+    local.get $t2
     ;; 37 |     xs[i] = c
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.name.0
+      local.get $t2
       call $retain
     end
-    local.set $value.a
     local.get $xs
     i32.load $heap
     local.get $i
@@ -308,11 +313,11 @@
     i32.mul
     i32.add
     i32.load $heap
-    local.tee $index
+    local.tee $previous.name.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $index
+      local.get $previous.name.0
       call $rt:release_ref
     end
     local.get $xs
@@ -321,20 +326,28 @@
     i32.const 24
     i32.mul
     i32.add
-    local.tee $xs
-    local.get $value.a
+    local.set $xs
+    local.set $t3
+    local.get $xs
+    local.get $t3
     i64.store $heap offset=8
     local.get $xs
-    local.get $value.b
+    ;; 35 |     let mut c = xs[i]
+    local.get $t1
+    ;; 37 |     xs[i] = c
     i64.store $heap offset=16
     local.get $xs
-    local.get $value.name.0
+    ;; 35 |     let mut c = xs[i]
+    local.get $t2
+    ;; 37 |     xs[i] = c
     i32.store $heap
     local.get $xs
-    local.get $value.name.1
+    ;; 35 |     let mut c = xs[i]
+    local.get $t0
+    ;; 37 |     xs[i] = c
     i32.store $heap offset=4
   )
-  (func $nested_place (param $xs i32) (param $i i32) (local $t0 i32) (local $t2 i64) (local $t1 i64)
+  (func $nested_place (param $xs i32) (param $i i32) (local $t0 i32) (local $c.y i64) (local $c.x i64)
     ;; 45 |     let mut c = xs[i].inner
     local.get $i
     local.get $xs
@@ -359,12 +372,14 @@
     i64.load $heap
     local.get $t0
     i64.load $heap offset=8
+    local.set $c.y
+    local.set $c.x
+    local.get $c.y
     ;; 46 |     c.y += 1
     i64.const 1
     i64.add
+    local.set $c.y
     ;; 47 |     xs[i].inner = c
-    local.set $t1
-    local.set $t2
     local.get $xs
     i32.load $heap
     local.get $i
@@ -372,10 +387,10 @@
     i32.mul
     i32.add
     local.tee $xs
-    local.get $t2
+    local.get $c.x
     i64.store $heap
     local.get $xs
-    local.get $t1
+    local.get $c.y
     i64.store $heap offset=8
   )
   (func $aliasing_write (param $xs i32) (param $i i32) (param $j i32) (local $t0 i32) (local $c.b i64) (local $c.c i64) (local $c.d i64) (local $value.a i64)
@@ -469,7 +484,7 @@
     local.get $c.d
     i64.store $heap offset=24
   )
-  (func $nested (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $value.inner.x i64)
+  (func $nested (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i64) (local $c.inner.x i64)
     ;; 40 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -501,8 +516,8 @@
     ;; 41 |     c.inner.x += 1
     i64.const 1
     i64.add
+    local.set $c.inner.x
     ;; 42 |     xs[i] = c
-    local.set $value.inner.x
     local.get $xs
     i32.load $heap
     local.get $i
@@ -510,7 +525,7 @@
     i32.mul
     i32.add
     local.tee $xs
-    local.get $value.inner.x
+    local.get $c.inner.x
     i64.store $heap
     local.get $xs
     ;; 40 |     let mut c = xs[i]

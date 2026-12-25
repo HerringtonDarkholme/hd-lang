@@ -341,12 +341,14 @@
         local.get $t2
         i32.ge_u
         br_if 1
-        local.get $t1
         local.get $n
+        local.set $capacity'2
         local.get $n
         i32.const 1
         i32.add
         local.set $n
+        local.get $t1
+        local.get $capacity'2
         i32.add
         i32.load8_u $heap
         local.set $capacity'2

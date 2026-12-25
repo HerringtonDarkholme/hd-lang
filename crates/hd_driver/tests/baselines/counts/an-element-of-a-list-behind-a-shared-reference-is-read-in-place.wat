@@ -159,13 +159,10 @@
     local.get $block'2
     i32.store $heap offset=8
     local.get $block'1
-    i32.const 1
-    local.set $block'1
-    local.tee $block'2
     ;; 38 |     println("${nested(&grid.cells, 1, 0)} ${bound(&grid.cells, 0, 0)} ${field(&grid, 0, 0)}")
-    local.set $t1
+    local.set $block'2
     i32.const 1
-    local.get $t1
+    local.get $block'2
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -177,22 +174,22 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $t1
+    local.get $block'2
     i32.load $heap
     i32.load $heap offset=4
     i32.load8_u $heap
     if (result i32)
       i32.const 593 ;; &"true"
       i32.const 4
-      local.set $t1
+      local.set $block'2
     else
       i32.const 597 ;; &"false"
       i32.const 5
-      local.set $t1
+      local.set $block'2
     end
-    local.set $value.buffer.ptr
+    local.set $t1
     i32.const 0
-    local.get $block'2
+    local.get $block'1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -204,22 +201,22 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $block'2
+    local.get $block'1
     i32.load $heap
     i32.load $heap
     i32.load8_u $heap
     if (result i32)
       i32.const 593 ;; &"true"
       i32.const 4
-      local.set $t2
+      local.set $value.buffer.ptr
     else
       i32.const 597 ;; &"false"
       i32.const 5
-      local.set $t2
+      local.set $value.buffer.ptr
     end
-    local.set $t3
+    local.set $t2
     i32.const 0
-    local.get $block'2
+    local.get $block'1
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -231,12 +228,12 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $block'2
+    local.get $block'1
     i32.load $heap
     i32.load $heap
     i32.load8_u $heap
-    local.get $block'2
     local.get $block'1
+    i32.const 1
     i32.const 1
     call $rt:release_spilled
     if (result i32)
@@ -248,12 +245,12 @@
       i32.const 5
       local.set $block'1
     end
-    local.set $block'2
-    local.get $t1
+    local.set $t3
+    local.get $block'2
     i32.const 1
     i32.add
     local.tee $t4
-    local.get $t2
+    local.get $value.buffer.ptr
     i32.add
     local.tee $t5
     i32.const 1
@@ -271,19 +268,19 @@
     end
     local.get $t8
     local.tee $t9
-    local.get $value.buffer.ptr
     local.get $t1
+    local.get $block'2
     call $rt:memory_copy/0/0
     local.get $t9
-    local.get $t1
+    local.get $block'2
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t9
     local.get $t4
     i32.add
-    local.get $t3
     local.get $t2
+    local.get $value.buffer.ptr
     call $rt:memory_copy/0/0
     local.get $t9
     local.get $t5
@@ -293,7 +290,7 @@
     local.get $t9
     local.get $t6
     i32.add
-    local.get $block'2
+    local.get $t3
     local.get $block'1
     call $rt:memory_copy/0/0
     local.get $t8
@@ -539,7 +536,7 @@
       end
     end
   )
-  (func $stored (param $cells i32) (param $x i32) (result i32) (local $cell i32) (local $t0 i32) (local $t1 i32)
+  (func $stored (param $cells i32) (param $x i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 27 |     cell := cells[x]
     local.get $x
     local.get $cells
@@ -561,21 +558,22 @@
     i32.mul
     i32.add
     i32.load $heap
-    local.tee $cell
+    local.tee $t0
     if
-      local.get $cell
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $cell
+        local.get $t0
         call $retain_known
       end
     end
+    local.get $t0
     i32.const 1
     i32.const 0
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $t1
     ;; 28 |     cells[x] = box(Cell {})
     i32.const 0
     i32.store8 $heap
@@ -599,14 +597,14 @@
     i32.mul
     i32.add
     i32.load $heap
-    local.tee $t1
+    local.tee $t2
     if
-      local.get $t1
+      local.get $t2
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t1
+        local.get $t2
         call $rt:release_known
       end
     end
@@ -616,20 +614,19 @@
     i32.const 4
     i32.mul
     i32.add
-    local.get $t0
+    local.get $t1
     i32.store $heap
     ;; 29 |     cell.alive
-    local.get $cell
     i32.load8_u $heap
     ;; 27 |     cell := cells[x]
-    local.get $cell
+    local.get $t0
     if
-      local.get $cell
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $cell
+        local.get $t0
         call $rt:release_known
       end
     end

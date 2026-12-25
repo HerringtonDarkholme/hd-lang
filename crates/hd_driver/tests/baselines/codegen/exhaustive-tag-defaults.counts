@@ -328,5 +328,4 @@ pub fn main!() -> void $ Console + Clock:
 >   release string (last use)
 >   release string (last use)
 >   release string (last use)
->   release string (last use)
         )

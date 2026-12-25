@@ -3032,7 +3032,6 @@
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $block
-    local.set $alignment
     local.get $t1
     if
       local.get $t1
@@ -3046,7 +3045,7 @@
         call $rt:release_known
       end
     end
-    local.get $alignment
+    local.tee $alignment
     local.get $block
     local.get $provider0
     local.get $provider0.vtable
@@ -3224,7 +3223,6 @@
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $block
-    local.set $alignment
     local.get $t1
     if
       local.get $t1
@@ -3238,7 +3236,7 @@
         call $rt:release_known
       end
     end
-    local.get $alignment
+    local.tee $alignment
     local.get $t0
     i32.const 200
     i32.add
@@ -3472,7 +3470,6 @@
             i32.const 0
             call $"impl[T < Display] List[T].join[string]"
             local.set $range.start
-            local.set $chunk.start
             local.get $chunk.items
             if
               local.get $chunk.items
@@ -3486,7 +3483,7 @@
                 call $rt:release_known
               end
             end
-            local.get $chunk.start
+            local.tee $chunk.start
             local.get $t0
             i32.const 160 ;; &"heap-exhausted"
             i32.add
@@ -3691,21 +3688,6 @@
             end
             br 2
           end
-          local.get $block
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $block
-            call $rt:release_ref
-          end
-          local.get $block
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $block
-            call $rt:release_ref
-          end
-          br 0
         end
       end
       local.get $t0
@@ -3724,7 +3706,7 @@
     i32.add
     global.set $stack
   )
-  (func $listed (param $part.items i32) (param $part.start i32) (param $part.end i32) (result i32 i32 i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $index i32) (local $value.0 i32) (local $t2 i32) (local $out i32)
+  (func $listed (param $part.items i32) (param $part.start i32) (param $part.end i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $index i32) (local $value.0 i32) (local $t2 i32) (local $out i32)
     ;; 19 |     let mut out: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -3771,8 +3753,7 @@
         i32.const 1
         i32.add
         local.set $part.items
-        local.set $index
-        local.get $index
+        local.tee $index
         local.get $part.start
         local.get $part.end
         i32.sub
@@ -3800,9 +3781,8 @@
         i32.const 8
         i32.mul
         i32.add
-        local.set $index
+        local.tee $index
     ;; 21 |         out.push(*item)
-        local.get $index
         i32.load $heap
         local.get $index
         i32.load $heap offset=4
@@ -3814,7 +3794,7 @@
           local.get $value.0
           call $retain
         end
-        local.get $out.buffer.capacity
+        local.get $capacity
         local.get $out.len
         i32.le_u
         if
@@ -3840,7 +3820,7 @@
           local.get $alignment
           i32.store $heap
           local.get $out
-          local.get $out.buffer.capacity
+          local.get $capacity
           i32.store $heap offset=4
           local.get $out
           local.get $out.len
@@ -3852,7 +3832,7 @@
           i32.load $heap
           local.get $out
           i32.load $heap offset=4
-          local.set $out.buffer.capacity
+          local.set $capacity
           local.set $alignment
         end
         local.get $alignment
@@ -3876,7 +3856,7 @@
     end
     ;; 22 |     out
     local.get $alignment
-    local.get $out.buffer.capacity
+    local.get $capacity
     local.get $out.len
     ;; 19 |     let mut out: List[string] = []
     local.get $out

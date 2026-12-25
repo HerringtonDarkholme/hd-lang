@@ -191,7 +191,6 @@
               local.set $t4
               br 3
             end
-            unreachable
           end
           br 2
         end
@@ -376,7 +375,6 @@
               end
               br 3
             end
-            unreachable
           end
           br 2
         end

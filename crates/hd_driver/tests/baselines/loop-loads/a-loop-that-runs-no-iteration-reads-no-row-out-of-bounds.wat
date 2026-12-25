@@ -14,7 +14,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block'1 i32) (local $t1 i32) (local $width i32) (local $block'2 i32) (local $t3 i32) (local $t2 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $destination i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block'1 i32) (local $width i32) (local $block'2 i32) (local $destination'1 i32) (local $t1 i32) (local $t2 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $destination'2 i32) (local $at i32)
     ;; 17 |     a := [[1, 2], [3]]
     global.get $stack
     global.get $stack_limit
@@ -95,7 +95,6 @@
     i32.load $heap offset=40
     local.set $block'1
     local.set $width
-    local.set $t1
     i32.const 16
     call $alloc
     local.tee $block'2
@@ -122,26 +121,27 @@
     call $"impl[T] List[T].push[i64]"
     local.get $t0
     i32.load $heap offset=56
+    local.set $block'2
     local.get $t0
     i32.load $heap offset=60
+    local.set $destination'1
     local.get $t0
     i32.load $heap offset=64
-    local.set $block'2
+    local.set $t1
     local.set $t2
-    local.set $t3
     local.get $t0
     i32.const 8
     i32.add
-    local.get $t1
+    local.get $t2
     local.get $width
     local.get $block'1
     call $"impl[T] List[T].push[List[i64]]"
     local.get $t0
     i32.const 8
     i32.add
-    local.get $t3
-    local.get $t2
     local.get $block'2
+    local.get $destination'1
+    local.get $t1
     call $"impl[T] List[T].push[List[i64]]"
     local.get $t0
     i32.load $heap offset=8
@@ -151,7 +151,7 @@
     local.set $width
     local.get $t0
     i32.load $heap offset=16
-    local.set $t1
+    local.set $block'2
     local.get $t0
     i64.const 0
     i64.store $heap offset=72
@@ -162,7 +162,7 @@
     local.get $width
     i32.store $heap offset=84
     local.get $t0
-    local.get $t1
+    local.get $block'2
     i32.store $heap offset=88
     local.get $t0
     i32.const 1
@@ -239,20 +239,20 @@
     local.get $block'1
     i32.const 1
     i32.add
-    local.tee $t1
+    local.tee $block'2
     local.get $width
     i32.add
-    local.tee $block'2
+    local.tee $destination'1
     i32.const 16
-    local.set $t2
+    local.set $t1
     if
-      local.get $block'2
+      local.get $destination'1
       call $rt:str
-      local.set $t2
+      local.set $t1
     end
-    local.get $t2
-    local.tee $t3
-    local.set $destination
+    local.get $t1
+    local.tee $t2
+    local.set $destination'2
     local.get $value'1
     i64.const 0
     i64.lt_s
@@ -268,7 +268,7 @@
       local.get $value'1
     end
     local.set $value'3
-    local.get $destination
+    local.get $destination'2
     local.get $block'1
     i32.add
     local.set $at
@@ -300,17 +300,17 @@
     i64.const 0
     i64.lt_s
     if
-      local.get $destination
+      local.get $destination'2
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t3
+    local.get $t2
     local.get $block'1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t3
-    local.get $t1
+    local.get $t2
+    local.get $block'2
     i32.add
     local.set $block'1
     local.get $value'2
@@ -364,16 +364,16 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t2
-    local.get $block'2
+    local.get $t1
+    local.get $destination'1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t2
+    local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $t1
       call $rt:release_known
     end
     ;; 19 |     println("${total(&a, 7, 1)}")
@@ -411,14 +411,14 @@
     local.tee $block'1
     local.tee $width
     i32.const 16
-    local.set $t1
+    local.set $block'2
     if
       local.get $width
       call $rt:str
-      local.set $t1
+      local.set $block'2
     end
-    local.get $t1
-    local.set $block'2
+    local.get $block'2
+    local.set $destination'1
     local.get $value'1
     i64.const 0
     i64.lt_s
@@ -434,7 +434,7 @@
       local.get $value'1
     end
     local.set $value'2
-    local.get $block'2
+    local.get $destination'1
     local.get $block'1
     i32.add
     local.set $block'1
@@ -466,21 +466,21 @@
     i64.const 0
     i64.lt_s
     if
-      local.get $block'2
+      local.get $destination'1
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t1
+    local.get $block'2
     local.get $width
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 17 |     a := [[1, 2], [3]]
-    local.get $t1
+    local.get $block'2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $block'2
       call $rt:release_known
     end
     local.get $t0

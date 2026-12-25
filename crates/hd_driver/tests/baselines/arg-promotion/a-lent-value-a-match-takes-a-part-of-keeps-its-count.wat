@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl[T < Eq & Copy] Same for Res[T].same[string]'1" (param $self i32) (param $other i32) (result i32) (local $t0 i32) (local $left.0 i32) (local $right.1 i32) (local $right.0 i32)
+  (func $"impl[T < Eq & Copy] Same for Res[T].same[string]'1" (param $self i32) (param $other i32) (result i32) (local $right.0'1 i32) (local $left.0 i32) (local $t0 i32) (local $right.0'2 i32)
     ;; 19 |         match *self:
     local.get $self
     i32.load $heap
@@ -12,11 +12,11 @@
     i32.load $heap offset=8
     local.set $self
     local.set $left.0
-    local.set $t0
+    local.set $right.0'1
     block
       block
     ;; 20 |             .Good(left) =>
-        local.get $t0
+        local.get $right.0'1
         i32.eqz
         if
           br 1
@@ -24,7 +24,6 @@
           br 2
         end
     ;; 19 |         match *self:
-        unreachable
       end
     ;; 21 |                 match *other:
       local.get $other
@@ -33,8 +32,8 @@
       i32.load $heap offset=4
       local.get $other
       i32.load $heap offset=8
-      local.set $right.1
       local.set $other
+      local.set $right.0'1
       local.set $t0
       block
         block
@@ -42,13 +41,13 @@
           local.get $t0
           br_if 0
           local.get $self
-          local.get $right.1
+          local.get $other
           i32.eq
           if (result i32)
             local.get $left.0
             local.get $self
+            local.get $right.0'1
             local.get $other
-            local.get $right.1
             call $rt:bytes_mismatch
             local.get $self
             i32.eq
@@ -56,12 +55,12 @@
             i32.const 0
           end
     ;; 21 |                 match *other:
-          local.set $right.0
+          local.set $right.0'2
           br 1
         end
       end
     ;; 19 |         match *self:
-      local.get $right.0
+      local.get $right.0'2
       return
     end
     ;; 25 |                 match *other:
@@ -72,35 +71,32 @@
     local.get $other
     i32.load $heap offset=8
     local.set $other
-    local.set $right.0
-    local.set $t0
+    local.set $right.0'2
+    local.set $right.0'1
     block
-      block
     ;; 26 |                     .Bad(right) => left == right
-        local.get $t0
-        i32.eqz
-        br_if 0
+      local.get $right.0'1
+      i32.eqz
+      br_if 0
+      local.get $self
+      local.get $other
+      i32.eq
+      if (result i32)
+        local.get $left.0
         local.get $self
+        local.get $right.0'2
         local.get $other
+        call $rt:bytes_mismatch
+        local.get $self
         i32.eq
-        if (result i32)
-          local.get $left.0
-          local.get $self
-          local.get $right.0
-          local.get $other
-          call $rt:bytes_mismatch
-          local.get $self
-          i32.eq
-        else
-          i32.const 0
-        end
-    ;; 25 |                 match *other:
-        local.set $right.1
-        br 1
+      else
+        i32.const 0
       end
+    ;; 25 |                 match *other:
+      return
     end
     ;; 19 |         match *self:
-    local.get $right.1
+    i32.const 0
   )
   (func $"check[Res[string]]" (param $a.0 i32) (param $a.1 i32) (param $a.2 i32) (param $b.0 i32) (param $b.1 i32) (param $b.2 i32) (result i32)
     ;; 31 |     a.same(&b)
@@ -122,7 +118,7 @@
     local.get $y.1
     return_call $"check[Res[string]]"
   )
-  (func $"impl[T < Eq & Copy] Same for Res[T].same[string]'2" (param $self.0 i32) (param $self.1 i32) (param $self.2 i32) (param $other.0 i32) (param $other.1 i32) (param $other.2 i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $"impl[T < Eq & Copy] Same for Res[T].same[string]'2" (param $self.0 i32) (param $self.1 i32) (param $self.2 i32) (param $other.0 i32) (param $other.1 i32) (param $other.2 i32) (result i32) (local $t0 i32)
     ;; 19 |         match *self:
     block
       block
@@ -135,7 +131,6 @@
           br 2
         end
     ;; 19 |         match *self:
-        unreachable
       end
     ;; 21 |                 match *other:
       block
@@ -168,31 +163,28 @@
     end
     ;; 25 |                 match *other:
     block
-      block
     ;; 26 |                     .Bad(right) => left == right
-        local.get $other.0
-        i32.eqz
-        br_if 0
+      local.get $other.0
+      i32.eqz
+      br_if 0
+      local.get $self.2
+      local.get $other.2
+      i32.eq
+      if (result i32)
+        local.get $self.1
         local.get $self.2
+        local.get $other.1
         local.get $other.2
+        call $rt:bytes_mismatch
+        local.get $self.2
         i32.eq
-        if (result i32)
-          local.get $self.1
-          local.get $self.2
-          local.get $other.1
-          local.get $other.2
-          call $rt:bytes_mismatch
-          local.get $self.2
-          i32.eq
-        else
-          i32.const 0
-        end
-    ;; 25 |                 match *other:
-        local.set $t1
-        br 1
+      else
+        i32.const 0
       end
+    ;; 25 |                 match *other:
+      return
     end
     ;; 19 |         match *self:
-    local.get $t1
+    i32.const 0
   )
 )

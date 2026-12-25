@@ -5,11 +5,15 @@
   (func $stale (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 13 |     for i in 0..k.len():
     i32.const 0
+    ;; 10 |     let mut r = xs
     local.get $xs
+    ;; 13 |     for i in 0..k.len():
     i32.load $heap offset=8
     local.set $t0
     local.set $t1
+    ;; 10 |     let mut r = xs
     local.get $xs
+    ;; 13 |     for i in 0..k.len():
     i32.load $heap
     local.set $xs
     block

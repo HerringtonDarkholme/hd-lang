@@ -287,7 +287,6 @@
             i32.store $heap offset=24
             br 2
           end
-          unreachable
         end
         br 1
       end

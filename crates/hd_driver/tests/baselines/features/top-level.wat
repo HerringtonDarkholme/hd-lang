@@ -61,8 +61,6 @@
     local.set $at
     block
       loop
-        i32.const 0
-        br_if 1
         local.get $at
         i32.const 1
         i32.sub
@@ -142,8 +140,6 @@
     local.set $at
     block
       loop
-        i32.const 0
-        br_if 1
         local.get $at
         i32.const 1
         i32.sub

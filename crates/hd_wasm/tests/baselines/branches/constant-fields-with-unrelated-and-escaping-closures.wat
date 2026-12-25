@@ -73,13 +73,11 @@
     ;; 32 |     if record.enabled: record.value else: -999
     local.get $record
     i32.load8_u $heap offset=4
-    if
+    if (result i32)
       local.get $record
       i32.load $heap
-      local.set $delta
     else
       i32.const -999
-      local.set $delta
     end
     ;; 28 |     let mut record = Record { enabled: true, value: delta }
     local.get $record
@@ -93,7 +91,6 @@
         call $rt:release_known
       end
     end
-    local.get $delta
   )
   (func $escaping_captured_record#1 (param $env i32) (param $ctx i32)
     ;; 29 |     let mut change = fn() -> void:

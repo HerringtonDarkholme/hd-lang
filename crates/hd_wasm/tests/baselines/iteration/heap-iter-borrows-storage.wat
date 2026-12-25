@@ -551,14 +551,11 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $first (param $heap i32) (result i32 i32) (local $self.start i32) (local $self.end i32) (local $cursor.end i32) (local $cursor.span.items i32)
+  (func $first (param $heap i32) (result i32 i32) (local $self.end i32) (local $self.start i32) (local $cursor.end i32) (local $cursor.span.items i32)
     ;; 7 |     let mut cursor = heap.iter()
-    i32.const 0
     local.get $heap
     i32.load $heap offset=8
-    local.set $self.end
-    local.set $self.start
-    local.get $self.end
+    local.tee $self.end
     local.get $self.start
     i32.sub
     local.set $cursor.end
@@ -598,16 +595,16 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
+    ;; 9 |         .Some(value) => .Some(*value)
+      i32.const 1
+    ;; 8 |     match cursor.next():
       local.get $cursor.span.items
       i32.load $heap
       local.get $heap
       i32.const 4
       i32.mul
       i32.add
-      local.set $heap
     ;; 9 |         .Some(value) => .Some(*value)
-      i32.const 1
-      local.get $heap
       i32.load $heap
     ;; 8 |     match cursor.next():
       return

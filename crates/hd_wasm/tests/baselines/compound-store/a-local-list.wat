@@ -264,7 +264,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $cells.buffer.ptr i32) (local $cells.buffer.capacity i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $cells.buffer.ptr i32) (local $cells.buffer.capacity i32) (local $t1 i32) (local $t2 i32)
     ;; 13 |     println(add([1, 2], 1, 3)[1])
     global.get $stack
     global.get $stack_limit
@@ -336,10 +336,12 @@
     i32.const 4
     i32.add
     local.tee $t1
-    local.get $t1
     i32.load $heap
     i32.const 3
     i32.add
+    local.set $t2
+    local.get $t1
+    local.get $t2
     i32.store $heap
     local.get $cells.buffer.ptr
     i32.const 1

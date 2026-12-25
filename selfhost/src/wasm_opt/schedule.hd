@@ -80,6 +80,12 @@ impl StackStarts:
         self.starts.push(Boundary { depth: self.depth, at: start.at, before: start.before })
         self.depth += 1
 
+    # The push at `at` moved to just after the `local.tee` at `tee`: the last
+    # value ends there, and what followed the tee takes the pushed copy.
+    fn split(&mut self, at: usize, tee: usize) -> void:
+        self.starts.push(Boundary { depth: self.depth, at, before: tee + 1 })
+        self.depth += 1
+
 # The body's order as links, while instruction indices stay stable. The
 # sentinel, the body's length, is both the predecessor of the first and the
 # successor of the last. Empty until an edit.
@@ -151,7 +157,11 @@ fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
     if !any:
         return false
     let mut stack_ = StackStarts {}
-    let mut local_write: List[usize] = List::filled(reads.len(), NOWHERE)
+    # Each local's last write and, for a `local.tee`, the depth it left.
+    let mut local_write: List[(usize, usize)] = List::filled(reads.len(), (NOWHERE, NOWHERE))
+    # The last site that moved a push: the depths of the tees before it may
+    # count one value less.
+    let moved = NOWHERE
     let mut global_write: Map[u32, usize] = {}
     let call = NOWHERE
     let mut order = Order {}
@@ -165,7 +175,20 @@ fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
                     what := arg(&f.body[i + 1])
                     let movable = true
                     if push == op.LOCAL_GET:
-                        movable = precedes(local_write[what], start.before)
+                        let (write, depth) = local_write[what]
+                        movable = precedes(write, start.before)
+                        # `A; local.tee x; B; local.set t; local.get x;
+                        # local.get t` is `A; local.tee x; local.get x; B`,
+                        # where `B` goes on from the tee's value.
+                        if !movable && depth == start.depth + 1 && precedes(moved, write):
+                            order.start(n)
+                            order.move_before(i + 1, order.next[write])
+                            order.remove(i)
+                            order.remove(i + 2)
+                            stack_.split(i + 1, write)
+                            moved = i
+                            i += 3
+                            continue
                     else if push == GLOBAL_GET:
                         movable = (
                             precedes(
@@ -180,11 +203,13 @@ fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
                         order.remove(i)
                         order.remove(i + 2)
                         stack_.moved_push(i + 1, start)
+                        moved = i
                         i += 3
                         continue
                 .None => pass
         if writes_local(c):
-            local_write[arg(&f.body[i])] = i
+            depth := if c == op.LOCAL_TEE: stack_.depth else: NOWHERE
+            local_write[arg(&f.body[i])] = (i, depth)
         else if c == GLOBAL_SET:
             global_write[arg(&f.body[i])] = i
         else if is_call(c):
@@ -383,6 +408,27 @@ tests:
         assert_equal(
             ran(1, 0, "get 0; i32 4294967292; I32Add; I32Load 4 2 0"),
             "get 0; i32 4294967292; I32Add; I32Load 4 2 0",
+        )
+
+    it("a value that goes on from a tee swaps with a read of the tee's local"):
+        assert_equal(
+            ran(1, 2, "get 0; I32Eqz; tee 1; i32 1; I32Add; set 2; get 1; get 2; I32Sub"),
+            "get 0; I32Eqz; tee 1; get 1; i32 1; I32Add; I32Sub",
+        )
+        # The tee's value is not the first of `B`, or `x` is set after it.
+        for body in [
+            "get 0; get 0; tee 1; I32Add; set 2; get 1; get 2; I32Sub",
+            "get 0; tee 1; get 0; set 1; I32Eqz; set 2; get 1; get 2; I32Sub",
+        ]:
+            assert_equal(ran(1, 2, body), body)
+        # A move inside `B` leaves the tee's place in the stack alone.
+        assert_equal(
+            ran(
+                1,
+                4,
+                "get 0; tee 1; I32Eqz; set 2; get 0; get 2; I32Add; set 3; get 1; get 3; I32Sub",
+            ),
+            "get 0; get 0; tee 1; I32Eqz; I32Add; set 3; get 1; get 3; I32Sub",
         )
 
     it("a value set aside for one push swaps with it, but a call not with a global's read"):

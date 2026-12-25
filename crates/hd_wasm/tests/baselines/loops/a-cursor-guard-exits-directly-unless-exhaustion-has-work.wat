@@ -79,8 +79,7 @@
     ;; 39 |     while true:
       br 0
     end
-    ;; 44 |     result
-    local.get $result
+    unreachable
   )
   (func $sum (param $limit i32) (result i32) (local $result i32) (local $t0 i32) (local $old i32)
     ;; 32 |     for item in Window { start: 1, limit: limit }:

@@ -945,8 +945,9 @@
     ;; 42 |     println(read(&S {}))
     i32.const 436 ;; &vtable[]
     call $read
-    local.set $mutable.0
+    ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
+    ;; 42 |     println(read(&S {}))
     global.get $heap_floor
     i32.ge_u
     if
@@ -954,7 +955,6 @@
       call $rt:release_ref
     end
     ;; (no span)
-    local.get $mutable.0
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
@@ -1098,8 +1098,9 @@
     ;; 42 |     println(read(&S {}))
     i32.const 868 ;; &vtable[]
     call $read
-    local.set $mutable.0
+    ;; 49 |     callback := fn() -> i32: read(boxed)
     local.get $boxed.0
+    ;; 42 |     println(read(&S {}))
     global.get $heap_floor
     i32.ge_u
     if
@@ -1109,7 +1110,6 @@
       call $skipped_test
     end
     ;; (no span)
-    local.get $mutable.0
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0

@@ -13,7 +13,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $text.buffer.ptr i32) (local $text.buffer.capacity i32) (local $text.len i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 13 |     let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
     global.get $stack
     global.get $stack_limit
@@ -37,9 +37,8 @@
     i32.const 0
     i32.const 25
     call $"impl[T] FromIterator[T] for List[T].from_iter[u8, std.text.Bytes]"
-    local.set $text.len
-    local.set $text.buffer.capacity
-    local.set $text.buffer.ptr
+    local.set $t1
+    local.set $t2
     ;; 14 |     println(compress(text, .Deflate, Level::new(6)).len())
     i32.const 0
     i32.const 6
@@ -305,40 +304,37 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=568
+    local.set $t3
     local.get $t0
     local.get $t0
     i32.const 8
     i32.add
-    local.get $text.buffer.ptr
-    local.get $text.buffer.capacity
-    local.get $text.len
+    local.get $t3
+    ;; 13 |     let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
+    local.get $t2
+    local.get $t1
+    ;; 14 |     println(compress(text, .Deflate, Level::new(6)).len())
     call $"impl Compressor.compress"
-    local.set $text.len
-    local.set $text.buffer.capacity
+    local.set $t1
+    local.set $t2
     i32.store $heap offset=584
     local.get $t0
-    local.get $text.buffer.capacity
+    local.get $t2
     i32.store $heap offset=588
     local.get $t0
-    local.get $text.len
+    local.get $t1
     i32.store $heap offset=592
+    local.get $t0
+    i32.const 584
+    i32.add
     local.get $t0
     i32.const 8
     i32.add
     call $"impl Compressor.finish"
-    local.set $text.len
-    local.set $text.buffer.capacity
-    local.set $text.buffer.ptr
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[std.compress.Compressor]"
-    local.get $t0
-    i32.const 584
-    i32.add
-    local.get $text.buffer.ptr
-    local.get $text.buffer.capacity
-    local.get $text.len
     call $"impl[T] List[T].extend[u8, List[u8]]"
     local.get $t0
     i32.load $heap offset=584
@@ -346,9 +342,9 @@
     i32.load $heap offset=588
     local.get $t0
     i32.load $heap offset=592
-    local.tee $text.len
+    local.tee $t1
     call $rt:release_spilled
-    local.get $text.len
+    local.get $t1
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0

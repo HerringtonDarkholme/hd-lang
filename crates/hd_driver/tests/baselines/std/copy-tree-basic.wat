@@ -134,7 +134,6 @@
                       local.set $provider0
                       br 2
                     end
-                    unreachable
                   end
                   br 1
                 end
@@ -177,7 +176,6 @@
         end
         ;; ...
       end
-      ;; ...
     end
     ;; ...
   )
@@ -317,7 +315,6 @@
                       local.set $provider0
                       br 2
                     end
-                    unreachable
                   end
                   br 1
                 end
@@ -360,7 +357,6 @@
         end
         ;; ...
       end
-      ;; ...
     end
     ;; ...
   )

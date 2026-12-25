@@ -16,7 +16,7 @@
     call $rt:type_id
     i32.eq
   )
-  (func $user_name (param $value.0 i32) (param $value.1 i32) (result i32 i32) (local $user i32)
+  (func $user_name (param $value.0 i32) (param $value.1 i32) (result i32 i32) (local $t0 i32)
     ;; 13 |     match value.downcast_ref::[User]():
     local.get $value.0
     local.get $value.1
@@ -26,16 +26,16 @@
     i32.eq
     if
       local.get $value.0
-      local.set $user
+      local.set $t0
     end
     block
     ;; 14 |         .Some(user) => user.name
-      local.get $user
+      local.get $t0
       i32.eqz
       br_if 0
-      local.get $user
+      local.get $t0
       i32.load $heap
-      local.get $user
+      local.get $t0
       i32.load $heap offset=4
       local.set $value.0
       local.tee $value.1
@@ -51,8 +51,6 @@
       return
     end
     i32.const 320 ;; &"not a user"
-    local.set $value.0
-    local.get $value.0
     i32.const 10
   )
   (func $erase (param $u.name.0 i32) (param $u.name.1 i32) (result i32 i32) (local $t0 i32)

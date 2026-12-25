@@ -102,7 +102,7 @@
     i64.const 0
     i64.store $heap
   )
-  (func $add (param $n i64) (result i64) (local $t0 i32) (local $at i32)
+  (func $add (param $n i64) (result i64) (local $t0 i32)
     ;; 31 |     TOTAL.lock(fn(t: &mut u64) -> u64:
     global.get $stack
     global.get $stack_limit
@@ -128,7 +128,6 @@
     local.get $n
     i64.store $heap offset=16
     i32.const 32
-    local.tee $at
     i32.const 0
     i32.const 1
     i32.atomic.rmw.cmpxchg
@@ -148,7 +147,7 @@
     i32.const 0
     call $add#1
     local.set $n
-    local.get $at
+    i32.const 32
     global.get $held_locks
     i32.const -1
     i32.add
@@ -164,12 +163,17 @@
       drop
     end
     local.get $t0
-    i32.load $heap
+    i32.const 8
+    i32.add
     if
       local.get $t0
-      i32.const 8
-      i32.add
-      call $rt:release_known
+      i32.load $heap
+      if
+        local.get $t0
+        i32.const 8
+        i32.add
+        call $rt:release_known
+      end
     end
     local.get $n
     local.get $t0

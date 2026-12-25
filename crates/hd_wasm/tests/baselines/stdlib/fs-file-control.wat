@@ -106,7 +106,6 @@
     i32.store $heap offset=4
     local.get $t2
     call $"impl MemoryOpenState #4.edit"
-    local.set $t0
     block
       local.get $t2
       i32.eqz
@@ -143,7 +142,6 @@
         end
       end
     end
-    local.get $t0
   )
   (func $"impl MemoryOpenState #4.set_len#1" (param $env i32) (param $t0 i32) (param $ctx i32)
     ;; (no span)
@@ -248,7 +246,6 @@
               end
               br 3
             end
-            unreachable
           end
           i32.const 0
           i32.const 0

@@ -70,7 +70,6 @@
             end
             br 0
           end
-          unreachable
         end
         local.get $t4
         i32.eqz

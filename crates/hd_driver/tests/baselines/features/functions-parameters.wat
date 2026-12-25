@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $bumped (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 13 |     t.tags.push(s)
     global.get $stack
@@ -426,20 +426,25 @@
     local.get $t.tags.len
     i32.const 1
     i32.add
-    local.tee $t.tags.len
+    local.set $t.tags.len
     local.get $t.name.0
     local.get $t.name.1
     local.get $t.tags.buffer.ptr
     local.get $t.tags.buffer.capacity
-    ;; 25 |     u.tags.len() + t.tags.len()
     local.get $t.tags.len
+    ;; 25 |     u.tags.len() + t.tags.len()
     call $rt:release_spilled'1
     local.get $t0
     i32.load $heap offset=24
+    local.set $t.tags.buffer.capacity
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[Tagged]"
+    ;; 24 |     u := bumped(t.clone(), s)
+    local.get $t.tags.len
+    ;; 25 |     u.tags.len() + t.tags.len()
+    local.get $t.tags.buffer.capacity
     i32.add
     ;; 24 |     u := bumped(t.clone(), s)
     local.get $t0

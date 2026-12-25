@@ -101,7 +101,9 @@
         br_if 1
     ;; 8 |         count = count + word.len()
         local.get $count
+    ;; 7 |     for word in text.split(" ").collect::[List[string]]():
         local.get $text.0
+    ;; 8 |         count = count + word.len()
         i32.add
         local.set $count
     ;; 7 |     for word in text.split(" ").collect::[List[string]]():

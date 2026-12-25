@@ -362,18 +362,19 @@
     i32.store $heap offset=28
     local.get $t4
     ;; 29 |     println(keep(items)().len())
-    local.tee $block
     if
-      local.get $block
+      local.get $t4
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $block
+        local.get $t4
         call $retain_known
       end
     end
-    local.get $block
+    ;; 28 |     items := box([original])
+    local.get $t4
+    ;; 29 |     println(keep(items)().len())
     i32.const 15
     call_indirect $table0 (param i32) (result i32)
     local.tee $block
@@ -381,7 +382,7 @@
     local.get $block
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.set $t2
+    local.tee $t2
     local.get $block
     if
       local.get $block
@@ -395,9 +396,7 @@
         call $rt:release_known
       end
     end
-    local.get $t2
     i32.load $heap offset=8
-    local.set $block
     local.get $t2
     if
       local.get $t2
@@ -411,7 +410,6 @@
         call $rt:release_known
       end
     end
-    local.get $block
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"

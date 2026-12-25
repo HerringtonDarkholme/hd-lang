@@ -22,17 +22,14 @@
     i32.const 1
     call $rt:new/class-1
     local.tee $t0
-    ;; 16 |     copy := box(p)
     local.get $s.0
+    ;; 16 |     copy := box(p)
     i32.store $heap
     local.get $t0
     ;; 15 |     let mut p = Point { name: s }
     local.get $s.1
     ;; 16 |     copy := box(p)
     i32.store $heap offset=4
-    local.get $t0
-    ;; 17 |     p.name = t
-    local.get $t.0
     ;; 15 |     let mut p = Point { name: s }
     local.get $s.0
     ;; 17 |     p.name = t
@@ -42,11 +39,14 @@
       local.get $s.0
       call $rt:release_ref
     end
-    local.set $s.0
+    ;; 16 |     copy := box(p)
+    local.get $t0
     ;; 18 |     copy.name.len() + p.name.len()
     i32.load $heap offset=4
-    local.set $s.1
+    local.set $s.0
+    ;; 16 |     copy := box(p)
     local.get $t0
+    ;; 18 |     copy.name.len() + p.name.len()
     if
       local.get $t0
       i32.const 8
@@ -57,15 +57,19 @@
         call $rt:release_known
       end
     end
-    local.get $s.0
+    ;; 17 |     p.name = t
+    local.get $t.0
+    ;; 18 |     copy.name.len() + p.name.len()
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $s.0
+      local.get $t.0
       call $rt:release_ref
     end
-    local.get $s.1
+    local.get $s.0
+    ;; 17 |     p.name = t
     local.get $t.1
+    ;; 18 |     copy.name.len() + p.name.len()
     i32.add
   )
   (func $move_box (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
@@ -108,7 +112,6 @@
         call $retain_known
       end
     end
-    local.get $s.0
     ;; 27 |     b.name = t
     local.get $t0
     i32.load $heap
@@ -137,11 +140,9 @@
       end
     end
     ;; 28 |     h.point.name.len()
-    i32.load $heap
     local.get $s.0
     i32.load $heap offset=4
     local.set $s.1
-    drop
     ;; 25 |     b := box(Point { name: s })
     local.get $s.0
     if
@@ -154,6 +155,7 @@
         call $rt:release_known
       end
     end
+    ;; 28 |     h.point.name.len()
     local.get $s.1
   )
 )
