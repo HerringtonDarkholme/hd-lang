@@ -5,6 +5,7 @@
 
 #[path = "../support/std_lines.rs"]
 mod std_lines;
+#[cfg(unix)]
 #[path = "../support/tree_sum.rs"]
 mod tree_sum;
 use std_lines::normalize_std_lines;
