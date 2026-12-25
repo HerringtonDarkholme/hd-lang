@@ -10,7 +10,7 @@ use pkg.emit.sym.{DataAddr, Global, Helper, Import, Sym}
 use pkg.emit.unit.{Func, Ins, LOCAL, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.types.wire.reader
-use pkg.wasm_opt.case.case
+use pkg.wasm_opt.case.{body, classes}
 use pkg.wasm_opt.encode.{Shape, Signature, Solver, module, solver}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING, code, index_of}
@@ -56,36 +56,43 @@ pub fn link(bytes: List[u8]) -> Link?:
     .Some(l)
 
 # The symbols that the hand-written functions call, by number: a panic, an
-# effect of one value, a value, a function, a retain and a release.
-fn stubs() -> List[Sym]:
+# effect of one value, a value, a function, a retain and a release, on words
+# of class `v`.
+fn stubs(v: u8) -> List[Sym]:
     import_ := fn(params: List[u8], results: List[u8]) -> Sym:
         .Import(Import { module: "case", name: "case", params, results })
     [
         .Helper(.Panic("case")),
-        import_([0], []),
-        import_([], [0]),
-        import_([0], [0]),
+        import_([v], []),
+        import_([], [v]),
+        import_([v], [v]),
         .Helper(.RetainKnown),
         .Helper(.ReleaseKnown),
     ]
 
 ## The hand-written functions of `text`, for the passes that emitted code
-## seldom reaches: one a line, `NAME PARAMS LOCALS RESULTS BODY`, all `i32`,
-## with the body as `pkg.wasm_opt.case` reads it. It calls [`stubs`] and
-## globals 0 to 2: the local stack's pointer and limit, and the collector's
-## flag. A line that starts with `#` is a comment.
+## seldom reaches: one a line, `NAME PARAMS LOCALS RESULTS BODY`, the types as
+## `pkg.wasm_opt.case.classes` and the body as `case` reads them. It calls
+## [`stubs`] and globals 0 to 2: the local stack's pointer and limit, and the
+## collector's flag. A line that starts with `#` is a comment. A line
+## `memory64` gives every function a 64-bit heap, and the stubs `i64` words.
 pub fn written(text: string) -> Link:
     let mut l = Link { solver: solver() }
-    for sym in stubs():
+    wide := text.lines().any(fn(line): line == "memory64")
+    for sym in stubs(if wide: 1 else: 0):
         _ := l.name(&sym)
     for line in text.lines():
-        if line.is_empty() || line.starts_with("#"):
+        if line.is_empty() || line.starts_with("#") || line == "memory64":
             continue
         parts := line.splitn(" ", 5)
-        count := fn(k: usize) -> usize: parts[k].parse::[usize]().unwrap_or(0)
-        let mut f = case(count(1), count(2), parts[4usize])
-        f.name = parts[0usize]
-        f.results = List::filled(count(3), 0)
+        f := Func {
+            memory64: wide,
+            name: parts[0usize],
+            params: classes(parts[1usize]),
+            locals: classes(parts[2usize]),
+            results: classes(parts[3usize]),
+            body: body(parts[4usize]),
+        }
         l.syms.push(l.name(&.Inst(Hash128 { lo: u64(l.funcs.len()), hi: 0 })))
         l.funcs.push(f)
     l.type_names()

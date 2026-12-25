@@ -12,7 +12,7 @@
 ## ever holds 0 reads as 0, and a branch on it folds.
 ##
 ## Cost: O(instructions + locals + branch-table entries), plus per folded
-## read the open frames and a binary search of its local's writes. Two walks
+## read a binary search of the open loops and of its local's writes. Two walks
 ## of the body and one compaction walk of at most three times it; there is no
 ## retry that depends on nesting.
 use std.ops.Fn
@@ -139,7 +139,10 @@ pub fn run(f: &mut Func, words: impl Fn(u64, u64) -> Ins?, double: bool) -> bool
     for v in &f.locals:
         value := zero(*v)
         facts.push(if literal(&value): .Some(Fact { value, at: 0, frame: 0, arm: 0 }) else: .None)
-    let mut open: List[u32] = [0]
+    # Per open frame, the nearest frame around it, or itself, whose end joins
+    # another path; and the open loops, each its start and end.
+    let mut joins: List[u32] = [0]
+    let mut loops: List[(usize, usize)] = []
     # Per open frame, how many frames up to it lost their label, so a branch
     # out of an unwrapped arm names one label fewer per frame gone.
     let mut gone: List[u32] = [0]
@@ -168,11 +171,17 @@ pub fn run(f: &mut Func, words: impl Fn(u64, u64) -> Ins?, double: bool) -> bool
                 continue
             dead = frames[id].unwrapped || (frames[id].selected && c == op.ELSE)
         if opens(c):
-            open.push(id)
+            frame := &frames[id]
+            plain := frame.plain && !frame.targeted
+            joins.push(if plain: joins[joins.len() - 1] else: id)
+            if frame.is_loop:
+                loops.push((frame.start, frame.end))
             gone.push(gone[gone.len() - 1])
         else if c == op.END:
-            _ := open.pop()
+            _ := joins.pop()
             _ := gone.pop()
+            if frames[id].is_loop:
+                _ := loops.pop()
         else if c == op.ELSE:
             arm[id] += 1
         # The labels gone between a branch and its target.
@@ -184,7 +193,7 @@ pub fn run(f: &mut Func, words: impl Fn(u64, u64) -> Ins?, double: bool) -> bool
             match facts[l]:
                 .Some(fact) if (
                     arm[fact.frame] == fact.arm
-                    && holds(&frames, &open, &writes[l], &fact, at)
+                    && holds(frames[fact.frame].end, &loops, &writes[l], fact.at, at)
                 ) =>
                     w.exposed.push((w.out.len(), l))
                     w.out.push(fact.value)
@@ -201,13 +210,7 @@ pub fn run(f: &mut Func, words: impl Fn(u64, u64) -> Ins?, double: bool) -> bool
             # A plain block no branch names ends only by falling through, so
             # what it writes holds past its end: the fact belongs to the
             # nearest frame around that joins.
-            let k = open.len() - 1
-            while k > 0:
-                frame := &frames[open[k]]
-                if frame.targeted || !(frame.plain || frame.selected):
-                    break
-                k -= 1
-            frame := open[k]
+            frame := joins[joins.len() - 1]
             facts[l] = value.map(fn(value): Fact { value, at, frame, arm: arm[frame] })
             match value:
                 .Some(value) if c == op.LOCAL_TEE =>
@@ -238,6 +241,7 @@ pub fn run(f: &mut Func, words: impl Fn(u64, u64) -> Ins?, double: bool) -> bool
                     else:
                         frames[id].unwrapped = true
                         gone[gone.len() - 1] += 1
+                        joins[joins.len() - 1] = joins[joins.len() - 2]
                     frames[id].selected = true
                     changed = true
                     at = if then:
@@ -323,29 +327,25 @@ fn word2_memory(i: &Ins) -> u64:
         .Op(o) => o.b >> 32
         _ => 0
 
-# Whether the literal a local's last write gave holds at a read at `at`: the
-# write's frame is open, and no loop opened after the write writes the local
-# after the read (`writes`, its writes in walk order).
+# Whether the literal that a local's write at `wrote` gave holds at a read at
+# `at`: the write's frame, which ends at `end`, is open, and no loop opened
+# after the write writes the local after the read (`writes`, its writes in walk
+# order). Of the open `loops`, the outermost one opened after the write covers
+# the others.
 fn holds(
-    frames: &List[Frame],
-    open: &List[u32],
+    end: usize,
+    loops: &List[(usize, usize)],
     writes: &List[usize],
-    fact: &Fact,
+    wrote: usize,
     at: usize,
 ) -> bool:
-    if !open.contains(&fact.frame):
+    if end < at:
         return false
-    let end = at
-    let k = open.len()
-    while k > 0:
-        k -= 1
-        frame := &frames[open[k]]
-        if frame.start < fact.at:
-            break
-        if frame.is_loop && frame.end > end:
-            end = frame.end
+    around := loops.partition_point(fn(l): l._0 < wrote)
+    if around >= loops.len():
+        return true
     after := writes.partition_point(fn(w): *w <= at)
-    after >= writes.len() || writes[after] > end
+    after >= writes.len() || writes[after] > loops[around]._1
 
 ## Restores exposed tee results and surviving local-to-local copies: a copy's
 ## source keeps its local, while arithmetic users still receive the literal,
@@ -539,13 +539,16 @@ pub fn evaluate(c: u8, out: &List[Ins]) -> (usize, Ins)?:
     if n < 2 || code(&out[n - 2]) != code(last):
         return .None
     a := word(&out[n - 2])
-    let bits: u32 = if narrow: 32 else: 64
+    let (v, truth) = binary(c, a, b, if narrow: 32 else: 64)?
+    .Some((2, if narrow || truth: i32c(u32(v)) else: i64c(v)))
+
+## Integer operation `c` of words `a` and `b` of `bits` bits, and whether it
+## is a comparison, whose result is an `i32`; `.None` where it traps.
+pub fn binary(c: u8, a: u64, b: u64, bits: u32) -> (u64, bool)?:
     match compare(c, a, b, 1 << (bits - 1)):
         .Some(holds) =>
-            return .Some((2, i32c(if holds: 1 else: 0)))
-        .None => pass
-    v := arithmetic(c, a, b, bits)?
-    .Some((2, if narrow: i32c(u32(v)) else: i64c(v)))
+            .Some((if holds: 1 else: 0, true))
+        .None => .Some((arithmetic(c, a, b, bits)?, false))
 
 # Whether comparison `c` holds of `a` and `b`, whose sign bit is `sign`.
 fn compare(c: u8, a: u64, b: u64, sign: u64) -> bool?:

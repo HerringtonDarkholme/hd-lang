@@ -471,6 +471,8 @@ pub struct Env:
     pub stack: u32 = NONE
     pub limit: u32 = NONE
     pub tracing: u32 = NONE
+    ## The heap's first address when the program starts.
+    pub floor: u32 = NONE
 
 ## What straight-line instruction `i` pops and pushes, a call's by its
 ## callee; `.None` for control, for a callee of no known arity, and for a

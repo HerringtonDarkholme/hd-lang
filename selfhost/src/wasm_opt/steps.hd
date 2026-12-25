@@ -3,6 +3,7 @@ use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
 use pkg.wasm_opt.bounds
 use pkg.wasm_opt.buried
+use pkg.wasm_opt.byte_search
 use pkg.wasm_opt.coalesce
 use pkg.wasm_opt.constant
 use pkg.wasm_opt.counts
@@ -41,6 +42,7 @@ pub fn apply(name: string, l: &mut Link) -> void:
             "inline-counts" => _ := counts.inline(f, env, false)
             "inline-acyclic-counts" => _ := counts.inline(f, env, true)
             "buried-drops" => _ := buried.run(f, env)
+            "byte-searches" => _ := byte_search.run(f)
             "empty-loops" => _ := empty_loops.run(f)
             "minmax" => _ := minmax.run(f)
             "shrink-frame" => _ := shrink_wrap.run(f, env)

@@ -59,6 +59,14 @@ pub fn body(text: string) -> List[Ins]:
 pub fn case(params: usize, locals: usize, text: string) -> Func:
     Func { params: List::filled(params, 0), locals: List::filled(locals, 0), body: body(text) }
 
+## The value classes `text` names: a number of `i32`s, or a letter a value,
+## `i`, `I`, `f`, `F` or `v` for an `i32`, `i64`, `f32`, `f64` or `v128`.
+pub fn classes(text: string) -> List[u8]:
+    match text.parse::[usize]():
+        .Ok(n) => List::filled(n, 0)
+        .Err(_) =>
+            [for b in text.bytes() => u8("iIfFv".find(string::from_utf8([b]).unwrap()).unwrap())]
+
 fn one(i: &Ins) -> string:
     match i:
         .Op(_) =>
