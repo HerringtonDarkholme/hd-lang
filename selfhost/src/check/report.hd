@@ -61,7 +61,8 @@ use pkg.syntax.kind.{
     WHILE_EXPR,
 }
 use pkg.syntax.lexer.{Edit, Fix}
-use pkg.tir.tag.{C_IDENTITY, POISON as ERROR_TAG}
+use pkg.tir.body.is_const
+use pkg.tir.tag.{CALL, C_IDENTITY, POISON as ERROR_TAG}
 use pkg.tir.body.word
 use pkg.types.intern.NONE
 use pkg.types.pool.{
@@ -364,16 +365,20 @@ pub fn power_base(ck: &mut Ck, t: u32, n: usize) -> Result[(u32, u32), Declined]
     .Ok(error_value(ck, n))
 
 ## The argument `n` of the type `got` for a parameter that an earlier one
-## solved as `solved`, another type. The two meet by weaker permissions only:
-## a conversion to a trait value or a supertrait is no way to meet
-## (`types.generic.infer.join.no-trait-value`). Reports what cannot meet, and
-## declines references that may.
-pub fn joined(ck: &mut Ck, got: u32, solved: u32, n: usize) -> Result[void, Declined]:
-    g := settled_type(ck, got)?
-    s := settled_type(ck, solved)?
+## solved as `solved`: whether it converts to that as any value does. The two
+## meet by weaker permissions only: a conversion to a trait value or to a
+## supertrait is no way to meet (`types.generic.infer.join.no-trait-value`),
+## and is reported. Declines references that may meet.
+pub fn joined(ck: &mut Ck, got: u32, solved: u32, n: usize) -> Result[bool, Declined]:
+    g := ck.infer.resolve(&mut ck.names.pool, got)
+    s := ck.infer.resolve(&mut ck.names.pool, solved)
+    if g == s:
+        return .Ok(true)
     if dynamic(ck, g) || dynamic(ck, s):
         if ck.ref_inner(g) == ck.ref_inner(s):
             return .Err("arguments that join")
+        _ := settled_type(ck, g)?
+        _ := settled_type(ck, s)?
         let (first, second) = shown_pair(ck, s, g)
         report(
             ck,
@@ -381,11 +386,24 @@ pub fn joined(ck: &mut Ck, got: u32, solved: u32, n: usize) -> Result[void, Decl
             n,
             "the arguments for one type parameter have no common type: $first and $second; write the type argument, as in `f::[T](...)`",
         )
-        return .Ok(())
+        return .Ok(false)
     for t in [g, s]:
         if ck.names.pool.has_ref(t) || ck.names.pool.has_fn(t) || ck.option_layers(t) != 0:
             return .Err("arguments that join")
-    mismatch(ck, g, s, n)
+    # The solution may be the hint of a constructor around the call, which
+    # gives way to an argument that it unwraps (`types.newtype.construct`).
+    match ck.names.pool.adt(g):
+        .Some((def, _)) =>
+            newtype := match ck.m.u.item(def):
+                .Some(item) =>
+                    match &item.data:
+                        .Newtype(_, _) => true
+                        _ => false
+                .None => false
+            if newtype:
+                return .Err("arguments that join")
+        .None => pass
+    .Ok(true)
 
 # Whether `t` is a reference to a trait value.
 fn dynamic(ck: &mut Ck, t: u32) -> bool:
@@ -414,11 +432,15 @@ pub fn no_value(ck: &mut Ck, want: u32, n: usize, form: bool) -> Result[void, De
     report(ck, "type-mismatch", n, "in result: expected ${shown(ck, to)}, found void$said")
     .Ok(())
 
-## The last expression `n` of a `void` function has a value of the type `t`
-## (`fn.body.void-final`).
-pub fn void_final(ck: &mut Ck, t: u32, n: usize) -> Result[void, Declined]:
+## The last expression `n` of a `void` function has the value `v` of the type
+## `t` (`fn.body.void-final`). That of std's `debug` is one to discard.
+pub fn void_final(ck: &mut Ck, v: u32, t: u32, n: usize) -> Result[void, Declined]:
     if spoiled(ck, t):
         return .Ok(())
+    if !is_const(v) && ck.b.body.tags[usize(v)] == CALL:
+        match ck.b.body.callee(usize(v)):
+            .Some(.Item(def, _)) if def == ck.names.item("std.format", "debug") => return .Ok(())
+            _ => pass
     found := settled_type(ck, t)?
     report(ck, "type-mismatch", n, "in result: expected void, found ${shown(ck, found)}")
     .Ok(())
@@ -748,6 +770,16 @@ tests:
             """2 no-common-type: in result: i32 and string have no common type; write the type you mean, as in `let x: T = ...`
 5 no-common-type: in result: bool and a floating-point literal have no common type; write the type you mean, as in `let x: T = ...`
 8 no-common-type: in result: two different closures have distinct types, so they have no common type; declare the function type both coerce to, `fn(i32) -> i32`, where the value's type is written""",
+        )
+
+    it("lets the arguments of one type parameter convert"):
+        generic := "struct C[T]:\n    x: T\n\nfn same[T](a: T, b: T) -> void: pass\n\n"
+        good := "fn f[U](c: &C[U], d: &C[U]) -> void:\n    let x: i32 = 1\n    same(x, 2 + 3)\n    same(c, d)\n"
+        assert_equal(errors("$generic$good"), "")
+        bad := "fn f(x: i32) -> void:\n    same(x, true)\n"
+        assert_equal(
+            errors("$generic$bad"),
+            "7 type-mismatch: in argument: expected i32, found bool",
         )
 
     it("refuses a body that reads a refused result, for that body"):

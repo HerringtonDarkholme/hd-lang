@@ -13,7 +13,9 @@ pub let DEFAULT_PART: u8 = 1
 pub let ERROR_MESSAGE: u8 = 2
 pub let ERROR_CAUSE: u8 = 3
 pub let ERROR_FROM: u8 = 4
-## A body made from a derive template, which has no node.
+## The facts of one place that a derivation sees, at the declaration of its
+## type. The bytes say a default's kind, as for `FACTS`. The check of the
+## declaration reports its errors.
 pub let DERIVED: u8 = 5
 ## The module's initialization, at the file's root.
 pub let INITIALIZATION: u8 = 6

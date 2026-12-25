@@ -159,8 +159,10 @@ own, with an instance for each unit.
 - **Keys.** A definition, a part and a node name a body
   (`hd_check::ported::Key`). The part tells apart what no node does: a
   function's own body or a forwarding method's, a default's value, each
-  method that `@error` generates, a derived method, the module's
-  initialization and a function's facts. The byte's values only grow
+  method that `@error` generates, the facts of one place that a derivation
+  sees, the module's initialization, a function's facts, and the facts and
+  the `annotate` lines of a declaration, which are checked only for their
+  errors. The byte's values only grow
   (`selfhost/src/check/part.hd`). Two bodies of one key, or an unknown part,
   make the frame unreadable, which is a bug of the stage.
 - **Refused bodies.** A refusal is final: the Rust checker does not check

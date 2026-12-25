@@ -1695,7 +1695,7 @@ impl Ck:
             if self.discards(t):
                 return .Err("discarded must-use value")
             if void_tail && t != VOID && t != NEVER:
-                void_final(self, t, kids[0])?
+                void_final(self, v, t, kids[0])?
             return .Ok(if t == NEVER: NEVER else: VOID)
         if kind == FN_DECL:
             local_fn(self, s)?
