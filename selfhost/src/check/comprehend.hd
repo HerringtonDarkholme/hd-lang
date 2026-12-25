@@ -8,7 +8,7 @@
 ##
 ## Cost: one visit a node, as the loops it stands for.
 use pkg.check.apart.apart
-use pkg.check.report.{mismatch, no_common_type, spoiled, wrong_value}
+use pkg.check.report.{mismatch, not_known, no_common_type, spoiled, wrong_value}
 use pkg.check.bounds.{CHOICE_IMPL, Head}
 use pkg.check.body.{Ck, Declined, Joined, Spot, Value}
 use pkg.check.closures.union_rows
@@ -134,7 +134,7 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
         of := ck.applied(ck.names.known.list, whole)
         return .Ok(Spread { value: ck.coerce(value, NEVER, of, e)?, ty: of, item: elem, at: e })
     if ck.is_open(ty) && ck.class(ty) == GENERAL:
-        return .Err("spread of an unknown type")
+        return .Err(not_known(ck, ty, "spread operand", e))
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     args := ck.names.pool.list(&[item])
     goal := TraitRef { trait_: ck.names.known.iterable, self_ty: ty, args }
@@ -150,7 +150,7 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
         .Fails(_, _) =>
             let (v, t) = wrong_value(ck, ty, NEEDS_ITEMS, e)?
             return .Ok(Spread { value: v, ty: t, item: t, at: e })
-        _ => return .Err("spread of no iterable value")
+        _ => return .Err(not_known(ck, ty, "spread operand", e))
     if joins:
         # It contributes its item type (`expr.list.spread.inferred`).
         match ck.join_type(item, elem, e)?:
@@ -182,13 +182,15 @@ fn builds(
             if choice._0 == CHOICE_IMPL && !ck.opened.slots.is_empty():
                 # The proof gives what a hidden type of the result is so far,
                 # and an item has to be of that one (`fn.opaque.occurrence`).
-                heads := ck.m.bounds.heads(goal).ok_or("literal builder of a trait value")?
+                heads := ck.m.bounds.heads(goal)
+                    .ok_or("ruled out: literal builder of a trait value (checked before)")?
                 own := [for _ in &targs => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
                 for h in &heads:
                     if h.def == choice._1 && matched(ck, h, t, &own).is_some():
                         return .Ok(.Some((own, choice)))
             return .Ok(.Some((targs, choice)))
-    heads := ck.m.bounds.heads(goal).ok_or("literal builder of a trait value")?
+    heads := ck.m.bounds.heads(goal)
+        .ok_or("ruled out: literal builder of a trait value (checked before)")?
     let mut met: List[(u32, List[u32])] = []
     for h in &heads:
         match matched(ck, h, t, &targs):
@@ -197,9 +199,9 @@ fn builds(
     let .Some((def, vars)) = met.pop() else:
         return .Ok(.None)
     if !met.is_empty():
-        return .Err("literal that two implementations build")
+        return .Err(UNPROVED)
     let .Some(block) = ck.m.u.item(def) else:
-        return .Err("literal std does not build")
+        return .Err("ruled out: literal std does not build (std declares it)")
     from := ck.owed.len()
     ck.owe(&block.generics, def, &vars)
     # As a written type's: what uses the value later repeats no error.
@@ -250,7 +252,7 @@ pub fn prepared(ck: &mut Ck, n: usize, map: bool, want: u32?) -> Result[Builder,
                 owed := ck.owed.len()
                 ck.owe(&block.generics, block.def, &targs)
                 ck.owed_by_call(owed, .None)
-            .None => return .Err("literal of another collection")
+            .None => return .Err("ruled out: literal of another collection (std declares it)")
     local := ck.b.local(ty, ck.names.sym("\$ref"), L_ASSIGNED, ck.syn(n))
     .Ok(Builder { local, ty, targs, map, choice })
 
@@ -266,7 +268,7 @@ pub fn comprehension(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Decline
         else:
             element = .Some(c)
     let .Some(last) = element else:
-        return .Err("form of a comprehension")
+        return .Err("ruled out: form of a comprehension (the parser builds no other)")
     built := prepared(ck, n, map, want)?
     ck.scopes.push({})
     if !map && clauses.len() == 1 && ck.src.kind(clauses[0]) == COMPREHENSION_FOR:
@@ -312,7 +314,7 @@ fn within(
 fn element_of(ck: &mut Ck, last: usize, built: &Builder) -> Result[void, Declined]:
     parts := if ck.src.kind(last) == MAP_ENTRY: ck.parts(last) else: [last]
     if parts.len() != built.targs.len():
-        return .Err("form of a comprehension")
+        return .Err("ruled out: form of a comprehension (the parser builds no other)")
     let mut item: List[u32] = []
     for k in 0..parts.len():
         item.push(ck.stored(parts[k], built.targs[k])?)

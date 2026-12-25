@@ -116,13 +116,21 @@ fn forwarder(
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
     names := m.u.names
-    method := names.child(part.trait_def, MEMBER, names.text(m.u.item(def).ok_or("no item")?.name))
+    method := names.child(
+        part.trait_def,
+        MEMBER,
+        names.text(
+            m.u.item(def)
+                .ok_or("ruled out: no item (name resolution gives each one it names)")?
+                .name,
+        ),
+    )
     let .Some(declared) = m.u.item(method) else:
-        return .Err("no item")
+        return .Err("ruled out: no item (name resolution gives each one it names)")
     let .Method(_, wanted, _, _) = &declared.data else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     if wanted.params.len() != sig.params.len():
-        return .Err("argument count")
+        return .Err("ruled out: argument count (checked before)")
     move_to(m, part.node)
     let mut ck = Ck {
         m,

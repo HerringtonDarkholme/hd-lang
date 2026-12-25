@@ -14,7 +14,7 @@
 use std.num.Integer
 use std.mem.{replace, take}
 use pkg.syntax.codes.CODES
-use pkg.syntax.green.{Events, FINISH, GreenTree, START, START_PENDING, TOKEN_EVENT, build}
+use pkg.syntax.green.{Events, GreenTree, START, build}
 use pkg.syntax.lexer.{CONTINUES_STRING, DOC, Diagnostic, Edit, Fix, Lexed, NONE, TokenBuf, lex}
 use pkg.syntax.layout.{
     DEDENT,
@@ -976,9 +976,7 @@ impl Parser:
         comments := toks.com_kind.len()
         tokens := toks.len()
         let mut events = Events {}
-        events.tag.reserve(tokens * 3)
-        events.value.reserve(tokens * 3)
-        events.forward.reserve(tokens * 3)
+        events.words.reserve(tokens * 3)
         Parser {
             cur: LayoutCursor::new(toks, src),
             text,
@@ -1095,7 +1093,7 @@ impl Parser:
             # A token the lexer rejected is the statement's first error.
             if self.lexed.len() > 0 && self.lexed_covers(self.start_of(token)):
                 self.stmt_errored = true
-            self.events.push(TOKEN_EVENT, u32(token))
+            self.events.token(token)
             self.suite_closed = false
             self.cur.bump()
         else if next != EOF:
@@ -1195,13 +1193,12 @@ impl Parser:
 
     fn start(&mut self) -> usize:
         at := self.events.len()
-        self.events.push(START_PENDING, u32(ERROR_NODE))
+        self.events.start()
         at
 
     fn complete(&mut self, marker: usize, kind: u16) -> Done:
-        self.events.tag[marker] = START
-        self.events.value[marker] = u32(kind)
-        self.events.push(FINISH, 0)
+        self.events.complete(marker, kind)
+        self.events.finish()
         Done { start: marker, kind }
 
     # Drops a marker that wraps nothing (its tokens stay with the parent).
@@ -1211,7 +1208,7 @@ impl Parser:
 
     fn precede(&mut self, done: Done) -> usize:
         marker := self.start()
-        self.events.forward[done.start] = u32(marker - done.start)
+        self.events.forward(done.start, marker)
         marker
 
     # One token wrapped in a node.
@@ -1797,8 +1794,8 @@ impl Parser:
     # The completed nodes from event `from` on are tuples, names and `_`.
     fn tuple_of_names(&self, from: usize) -> bool:
         for e in from..self.events.len():
-            if self.events.tag[e] == START:
-                node := u16(self.events.value[e])
+            if self.events.tag(e) == START:
+                node := self.events.kind(e)
                 if node != TUPLE_EXPR && node != NAME_EXPR && node != PLACEHOLDER_EXPR:
                     return false
         true

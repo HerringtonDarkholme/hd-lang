@@ -28,7 +28,7 @@ use pkg.check.converts.changes_elements
 use pkg.check.distinct.distinct
 use pkg.check.escapes.not_static
 use pkg.check.body.{Ck, Declined, Literal, Module, PAST_FUEL, SCRIPT, Taken}
-use pkg.check.goals.{judge, refuted, unmet}
+use pkg.check.goals.{UNPROVED, judge, keyed, refuted, unmet}
 use pkg.check.lacks.{field_note, float_note, marked_fields}
 use pkg.check.normal.rigid
 use pkg.check.repair.{boxed, made_at, missing_else, one_element, other_family, void_try}
@@ -317,7 +317,7 @@ fn ended[T](
     body: Result[T, Declined],
 ) -> (Result[T, Declined], Refusal):
     let (def, node) = of
-    why := match &body:
+    let why = match &body:
         .Err(why) => why
         .Ok(_) => ""
     # `fn.limit.complexity.error`: the errors before that stay.
@@ -335,10 +335,23 @@ fn ended[T](
     # refused for that one (`grammar.recovery.item`).
     excused := replace(&mut m.bounds.excused, false)
     m.bounds.regional = false
+    open_at := replace(&mut m.bounds.open_at, .None)
     # So is one refused without an error of its own, whose declaration has
     # one.
     if cause.is_none() && ((excused && why != "") || (why == REFUSED && rows.is_empty())):
         cause = .Some(def)
+    if why == UNPROVED && m.bounds.breaks():
+        cause = .Some(cause.unwrap_or(def))
+    if why == UNPROVED && rows.is_empty() && cause.is_none():
+        says := "the type of this value is not known here: annotate the value it comes from"
+        rows.push(
+            Diag {
+                code: "cannot-infer-type",
+                span: m.src.span(open_at.unwrap_or(node)),
+                message: says,
+            },
+        )
+        why = REFUSED
     if rows.is_empty() && cause.is_none():
         return (body, Refusal {})
     in_order(&mut rows)
@@ -565,9 +578,9 @@ fn named_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
     if ck.names.pool.has_assoc(found):
         found = ck.normal(found)
         if !rigid(&ck.names.pool, found):
-            return .Err("type-mismatch: projection still open")
+            return .Err(UNPROVED)
     if ck.names.pool.has_poison(found):
-        return .Err("type-mismatch: type with an error")
+        return .Err(REPORTED)
     .Ok(found)
 
 # Whether the known type `t` may be named in an error of its own.
@@ -578,7 +591,7 @@ pub fn settled_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
     for v in variables(pool, &[found]):
         part := ck.names.pool.intern_ty(&.Infer(v))
         if ck.class(part) == GENERAL:
-            return .Err("type-mismatch: type still open")
+            return .Err(UNPROVED)
     .Ok(found)
 
 ## The type `t`, which an error at `n` names, as it is solved so far. `.Err`
@@ -1117,10 +1130,15 @@ impl Failed:
             # Nor does a closure with an error of its own have one more.
             if told_within(ck, n):
                 return .Ok(())
-        let .Some(leaf) = refuted(ck, TraitRef { trait_, self_ty: t, args })? else:
-            if !bindings.is_empty():
-                return .Err("unsatisfied-trait-bound: bound with a binding")
-            return .Err("unproved bound")
+        asked := TraitRef { trait_, self_ty: t, args }
+        let leaf = asked
+        match refuted(ck, asked)?:
+            .Some(found) => leaf = found
+            # Only what the implementation binds differs.
+            .None if !bindings.is_empty() => pass
+            .None => return .Err(UNPROVED)
+        if keyed(ck, t, leaf):
+            return .Ok(())
         told := why != .Written && self.written.contains(&(stmt, t))
         if told || !self.told.insert((n, t)):
             return .Ok(())

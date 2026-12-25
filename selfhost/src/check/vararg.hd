@@ -130,10 +130,10 @@ pub fn rest_tuple(
     n: usize,
 ) -> Result[u32, Declined]:
     let .Some((elems, rest)) = ck.names.pool.product_parts(t) else:
-        return .Err("rest of no tuple")
+        return .Err("ruled out: rest of no tuple (checked before)")
     fixed := elems.len()
     if items.len() < fixed || (tail.is_some() && items.len() != fixed):
-        return .Err("tuple of another length")
+        return .Err("ruled out: tuple of another length (checked before)")
     last := match tail:
         .Some(v) => v
         .None => list_of(ck, &items.slice(fixed, items.len()), rest, n)?
@@ -145,7 +145,7 @@ pub fn list_of(ck: &mut Ck, items: &List[u32], ty: u32, n: usize) -> Result[u32,
     syn := ck.syn(n)
     trait_ := ck.names.known.from_list_literal
     let .Some((_, args)) = ck.nominal(ty) else:
-        return .Err("vararg that is no list")
+        return .Err("ruled out: vararg that is no list (checked before)")
     targs := ck.names.pool.list_items(args)
     choice := ck.builder_choice(false)?
     count := ck.b.const_value(u32(USIZE), u64(items.len()))

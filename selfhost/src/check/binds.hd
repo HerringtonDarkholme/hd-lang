@@ -11,7 +11,7 @@
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.conform.mentions
-use pkg.check.goals.{judge, meet_all, one_impl, signature}
+use pkg.check.goals.{UNPROVED, judge, meet_all, one_impl, signature}
 use pkg.check.report.{Owing, is_unknown, position, report, shown}
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.types.canon.TraitRef
@@ -271,7 +271,8 @@ pub fn misbound(ck: &mut Ck, t: u32, bound: u32, why: Owing, n: usize) -> Result
                     _ => continue
             _ => pass
         if ck.names.pool.has_assoc(given) && ck.names.pool.has_assoc(want):
-            return .Err("projection that a bound binds")
+            ck.m.bounds.open_at = .Some(ck.at)
+            return .Err(UNPROVED)
         if why == .Projected:
             # What was inferred for the projection is not what it stands for.
             head := ck.names.pool.intern_ty(&.Assoc(assoc, trait_, t, args))

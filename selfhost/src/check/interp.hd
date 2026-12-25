@@ -7,6 +7,7 @@
 ## Cost: a constant number of calls a piece and value of the literal.
 use pkg.check.repair.optional_text
 use pkg.check.report.{
+    meet_declared,
     wrong_value,
     Failed,
     Owing,
@@ -270,7 +271,7 @@ fn interpolate(ck: &mut Ck, n: usize, out: &mut Pieces) -> Result[void, Declined
             next += 1
             inner := ck.src.children(ip)
             if ck.src.kind(ip) != INTERPOLATION || inner.is_empty():
-                return .Err("interpolation form")
+                return .Err("ruled out: interpolation form (the parser builds no other)")
             e := inner[0]
             v := shown(ck, e)?
             match spec_of(ck, ip):
@@ -458,11 +459,11 @@ fn display_call(
     trait_ := ck.names.known.display
     sym := ck.names.sym(name)
     let .Some(item) = ck.m.u.item(trait_) else:
-        return .Err("Display that cannot be read")
+        return .Err("ruled out: Display that cannot be read (std declares it)")
     let .Trait(data) = &item.data else:
-        return .Err("Display that cannot be read")
+        return .Err("ruled out: Display that cannot be read (std declares it)")
     let .Some((_, method)) = data.methods.iter().find(fn(m): m._0 == sym).copied() else:
-        return .Err("Display that cannot be read")
+        return .Err("ruled out: Display that cannot be read (std declares it)")
     open := ck.names.pool.has_infer(t)
     let choice: (u32, u32) = (0, 0)
     if !open:
@@ -488,14 +489,14 @@ fn display_call(
 fn new_builder(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
     def := ck.names.known.string_builder
     let .Some(item) = ck.m.u.item(def) else:
-        return .Err("StringBuilder that cannot be read")
+        return .Err("ruled out: StringBuilder that cannot be read (std declares it)")
     let .Struct(fields, _) = &item.data else:
-        return .Err("StringBuilder that cannot be read")
+        return .Err("ruled out: StringBuilder that cannot be read (std declares it)")
     if fields.len() != 1:
-        return .Err("StringBuilder of another shape")
+        return .Err("ruled out: StringBuilder of another shape (std declares it)")
     buffer := fields[0].ty
     let .Some(new) = ck.own_method(buffer, ck.names.sym("new"))? else:
-        return .Err("StringBuilder of another shape")
+        return .Err("ruled out: StringBuilder of another shape (std declares it)")
     targs := ck.names.pool.list(&new.owner_args)
     bytes := ck.b.call(&.Item(new.def, targs), &[], &.None, buffer, ck.syn(n))
     ck.b.mark_piece(bytes, EMPTY)
@@ -511,7 +512,7 @@ fn builder_method(ck: &mut Ck, name: string) -> Result[u32, Declined]:
     sb := ck.applied(ck.names.known.string_builder, EMPTY_LIST)
     match ck.own_method(sb, ck.names.sym(name))?:
         .Some(c) => .Ok(c.def)
-        .None => .Err("StringBuilder without $name")
+        .None => .Err("ruled out: StringBuilder without $name (std declares it)")
 
 # A call of the `StringBuilder` method `name`
 # (`Ck::interpolation_internal`).
@@ -573,6 +574,14 @@ pub fn unshown_values(ck: &mut Ck) -> Result[void, Declined]:
 # Reports that the value at `n` is written into a text, and its type `t` does
 # not implement `Display` (`expr.interp.display`).
 fn unshown(ck: &mut Ck, t: u32, written: Written, n: usize) -> Result[void, Declined]:
+    if ck.tells:
+        # The declaration of an error checks the members that its message
+        # names (`annot.error.message.checked`).
+        text := ck.src.text.slice(usize(written.at.lo), usize(written.at.hi))
+        name := ck.names.sym(if written.short: text.slice(1, text.len()) else: text)
+        if ck.find_local(name).is_some():
+            meet_declared(ck)
+            return .Ok(())
     bound := ck.names.pool.bare_trait(ck.names.known.display)
     let mut failed = Failed::new()
     told := ck.m.reports.rows.len()

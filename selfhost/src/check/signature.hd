@@ -39,7 +39,10 @@ pub fn check_signature(h: &mut Heads, it: &Item) -> void:
             match is_remote(h.u, owner):
                 .Some(true) => remote_method(h, sig)
                 .Some(false) => pass
-                .None => h.leave("invalid-remote-method: a supertrait that cannot be read")
+                .None =>
+                    h.leave(
+                        "ruled out: a supertrait that cannot be read (name resolution gives each one it names)",
+                    )
         _ => pass
     markers(h, sig)
 
@@ -103,11 +106,7 @@ fn broken(h: &mut Heads, sig: &FnSig) -> string?:
 ## signature is `sig` (`req.row.least.ambiguous`). The error is on the
 ## parameter (`req.row.least.ambiguous.reported`).
 pub fn row_patterns(h: &mut Heads, src: &Src, node: usize, sig: &FnSig) -> void:
-    found := ambiguous_patterns(&h.names.pool, sig, true)
-    # Rust hd reads no part of a type, so it rejects a pattern that such a
-    # part fixes.
-    if ambiguous_patterns(&h.names.pool, sig, false).any(fn(k): !found.contains(k)):
-        h.leave("ambiguous-row-pattern: a parameter fixed inside another's type")
+    found := ambiguous_patterns(&h.names.pool, sig)
     let .Some(list) = src.child(node, PARAMETER_LIST) else:
         return
     params := src.children_of(list, PARAMETER)

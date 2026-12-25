@@ -131,7 +131,10 @@ fn trait_argument(ck: &mut Ck, def: u32, n: usize) -> Result[u32, Declined]:
     match is_remote(ck.m.u, trait_):
         .Some(true) => return .Ok(t)
         .Some(false) => pass
-        .None => return .Err("supertrait of a remote trait")
+        .None =>
+            return .Err(
+                "ruled out: supertrait of a remote trait (name resolution gives each one it names)",
+            )
     says := "`${ck.names.display_name(trait_)}` is not a remote trait: `remote::[T]` takes a trait that extends `Remote`"
     report(ck, "unsatisfied-trait-bound", n, says)
     .Ok(POISON)

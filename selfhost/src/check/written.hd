@@ -59,7 +59,10 @@ pub fn ask(h: &mut Heads, t: u32, bound: u32, slot: u32) -> Answer?:
             message := "the proof that ${h.show(t)} implements ${h.names.display_name(trait_)} needs more than 64 nested bounds"
             h.report_depth(slot, message)
         .Some(.OutOfFuel) => h.exhausted()
-        .None => h.leave("unsatisfied-trait-bound: the port cannot tell")
+        .None =>
+            h.leave(
+                "ruled out: a declaration that a proof needs (name resolution gives each one it names)",
+            )
         _ => pass
     answer
 
@@ -380,7 +383,9 @@ fn default_escapes(h: &mut Heads, proof: u32, g: &Generic, k: usize) -> bool:
     match h.bounds.escapes(proof, goal, goal, &w):
         .Some(found) => found
         .None =>
-            h.leave("local-reference-escapes: a proof that cannot be read")
+            h.leave(
+                "ruled out: a proof that cannot be read (name resolution gives each declaration it names)",
+            )
             false
 
 # An instance that holds itself by value through what an associated type

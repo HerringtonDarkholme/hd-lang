@@ -286,7 +286,7 @@ fn code_of(ck: &mut Ck, lifted: u32, sig: u32, l: &Lifted, syn: u32) -> Result[u
     solved := ck.infer.resolve(&mut ck.names.pool, sig)
     g := crossing_code(ck, solved)
     let .Fn(params, ret, _, _, _, _) = ck.names.pool.get(g) else:
-        return .Err("crossing closure of no function type")
+        return .Err("ruled out: crossing closure of no function type (checked before)")
     value := ck.names.pool.list_items(ck.names.pool.adt_parts(ret)._1)[0]
     args := [for t in ck.names.pool.list_items(params) => hidden(ck, t, "\$arg", L_PARAM, syn)]
     m := ck.b.open_sub(&args)
@@ -394,7 +394,7 @@ pub fn finish_crossings(ck: &mut Ck) -> Result[void, Declined]:
     let mut codes: Map[u32, u32] = {}
     for (l, marker) in x.params.clone():
         if ck.b.body.local_flags[usize(l)] & L_CAPTURED != 0:
-            return .Err("capture of a crossing parameter")
+            return .Err("ruled out: capture of a crossing parameter (checked before)")
         f := ck.b.body.local_ty[usize(l)]
         codes[l] = if marker == ck.names.known.wire: crossing_code(ck, f) else: f
     for i in 0..ck.b.body.len():
@@ -407,7 +407,7 @@ pub fn finish_crossings(ck: &mut Ck) -> Result[void, Declined]:
         let .Some(code) = codes.get(&l).copied() else:
             continue
         if tag != READ || !p.whole() || !ck.crossings.uses.contains(&ck.b.body.syn[i]):
-            return .Err("another use of a crossing parameter")
+            return .Err("ruled out: another use of a crossing parameter (checked before)")
         ck.b.body.ty[i] = code
     for (l, code) in &codes:
         ck.b.body.local_ty[usize(*l)] = *code

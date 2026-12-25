@@ -10,7 +10,16 @@
 ## Cost: each decorator's expression once, and a call for each.
 use pkg.check.noted.name_used
 use pkg.check.fnref.{member_of_trait, member_of_type, trait_named}
-use pkg.check.report.{REPORTED, error_value, outcome, report, settled_type, shown, spoiled}
+use pkg.check.report.{
+    REPORTED,
+    error_value,
+    not_known,
+    outcome,
+    report,
+    settled_type,
+    shown,
+    spoiled,
+}
 use pkg.check.body.{
     Checked,
     Ck,
@@ -181,7 +190,7 @@ pub fn facts_body(
     facts := names.known.facts
     # `Facts` shares its list, its first field.
     let .Some(items) = shared_items(m, facts) else:
-        return .Err("`Facts` without its items")
+        return .Err("ruled out: `Facts` without its items (std declares it)")
     ty := names.pool.intern_ty(&.Adt(.Declared(facts), EMPTY_LIST))
     let mut ck = checker(m, to, def, generics, ty)?
     at := word(to.node)
@@ -238,7 +247,7 @@ fn fact_list(ck: &mut Ck, e: usize, items: u32, code: string) -> Result[u32?, De
     found := ck.shallow(t)
     if found != NEVER && !spoiled(ck, found):
         if ck.is_open(found) && ck.class(found) == GENERAL:
-            return .Err("list of facts of an open type")
+            return .Err(not_known(ck, found, "list of facts", e))
         if ck.names.pool.adt(found).is_none_or(fn(a): a._0 != ck.names.known.list):
             # `annot.line.right.not-list`
             _ := settled_type(ck, found)?
@@ -296,6 +305,7 @@ fn one_fact(
     spot := ck.hold(r, t, word(e))
     object := ck.make_ref(&spot, false, true, word(e))
     shared := ck.b.body.ty[usize(object)]
+    ck.at = e
     inner := ck.zonk(t)?
     if ck.names.pool.trait_value(inner).is_some() || ck.names.pool.ref_slots(inner) != 0:
         return .Ok(.Some(as_dyn(ck, (object, shared), tv, erased, .Used, e)?))
@@ -389,7 +399,7 @@ pub fn facts_of_call(ck: &mut Ck, args: &List[usize], n: usize) -> Result[(u32, 
         body := ck.names.child(def, HIDDEN, "facts")
         return .Ok((facts_call(ck, body, EMPTY_LIST, ty, at), ty))
     let .Some(items) = shared_items(ck.m, facts) else:
-        return .Err("`Facts` without its items")
+        return .Err("ruled out: `Facts` without its items (std declares it)")
     list := listed(ck, &[], items, at)?
     .Ok((facts_value(ck, list, items, ty, at), ty))
 
@@ -528,7 +538,7 @@ fn is_function(ck: &Ck, def: u32) -> bool:
 # A list of type `ty` that holds `values` (`Ck::list_of_parts`).
 fn listed(ck: &mut Ck, parts: &List[Made], ty: u32, at: u32) -> Result[u32, Declined]:
     let .Some((_, args)) = ck.nominal(ty) else:
-        return .Err("`Facts` without its items")
+        return .Err("ruled out: `Facts` without its items (std declares it)")
     targs := ck.names.pool.list_items(args)
     choice := ck.builder_choice(false)?
     local := ck.b.local(ty, ck.names.sym("\$ref"), L_ASSIGNED, at)

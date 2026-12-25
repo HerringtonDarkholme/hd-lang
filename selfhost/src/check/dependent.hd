@@ -399,7 +399,7 @@ fn proved(
     markers: &List[Marker],
 ) -> Result[List[Static], Declined]:
     let mut out: List[Static] = []
-    why := "unproved bound: a proof of a template's member"
+    why := "ruled out: a proof that cannot be read (name resolution gives each declaration it names)"
     for x in markers:
         let (asked, held) = of_value(ls, x.goal, x.proof)
         found := asks(ls, &mut calls.prover, &asked, held).ok_or(why)?

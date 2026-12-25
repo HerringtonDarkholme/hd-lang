@@ -151,7 +151,9 @@ fn every_place(
 ) -> Result[FactBodies, Declined]:
     let (def, node) = owner
     let .Some(item) = m.u.item(def) else:
-        return .Err("derivation without its item")
+        return .Err(
+            "ruled out: derivation without its item (name resolution gives each one it names)",
+        )
     let mut body = fn(place: &Place, known: u32?) -> Result[u32?, Declined]:
         if base.is_some() && !place.edited:
             return .Ok(known)
@@ -407,7 +409,7 @@ fn declared_facts(
     places := declared_places(m, item, node, block)
     let bodies: Result[FactBodies, Declined] = match &places:
         .Some(at) => place_bodies(m, (item.def, node), "", at, .None, out)
-        .None => .Err("derivation of no struct or enum")
+        .None => .Err("ruled out: derivation of no struct or enum (checked before)")
     (places, bodies)
 
 # [`declared_facts`] for a type that an earlier module of the session declares.
@@ -418,7 +420,7 @@ fn session_facts(
     out: &mut List[Checked],
 ) -> (Places?, Result[FactBodies, Declined]):
     let .Some(layer) = earlier_type(m, item.def) else:
-        return (.None, .Err("derivation for a type of another module"))
+        return (.None, .Err("ruled out: derivation for a type of another module (checked before)"))
     let mut places = above(m.u.names, layer)
     below := layer_bodies(layer, out)
     let .Some(node) = block else:
@@ -610,6 +612,14 @@ pub struct Covered:
     pub place: (usize, usize)
     pub positional: bool
     pub has_default: bool
+
+## The declaration of the member of `item` that [`Covered.place`] names.
+pub fn member_at(item: &Item, place: (usize, usize)) -> (&Field)?:
+    let (variant, at) = place
+    match &item.data:
+        .Struct(fields, _) => .Some(&fields[at])
+        .Enum(_, variants, _) => .Some(&variants[variant].fields[at])
+        _ => .None
 
 ## The members of the struct or enum `item` at the arguments `args`.
 pub fn members_covered(names: *mut Names, item: &Item, args: &List[u32]) -> List[Covered]:

@@ -16,7 +16,9 @@ use pkg.types.intern.NONE
 ## the reference by value.
 pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Member?, Declined]:
     if !ck.m.knows_traits:
-        return .Err("trait in scope that cannot be read")
+        return .Err(
+            "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
+        )
     let mut found: Member? = .None
     for (trait_, def) in ck.traits_with(name):
         if by_value && ck.receiver_kind(def).is_err():
@@ -25,7 +27,9 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
         if by_value && ck.receiver_kind(def)?.is_some():
             continue
         let .Some(vars) = trait_vars(ck, trait_) else:
-            return .Err("trait in scope that cannot be read")
+            return .Err(
+                "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
+            )
         let written: u32? = .None
         match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
             .Fails(_, _) => continue
@@ -55,7 +59,9 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
                 # The one implementation that fits fixes the trait's arguments
                 # and what is open of the type.
                 choose(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?
-            .None => ck.chosen_for(t, trait_).ok_or("method of an unproved trait")?
+            .None =>
+                ck.chosen_for(t, trait_)
+                    .ok_or("ruled out: method of an unproved trait (checked before)")?
         found = .Some(
             Member {
                 def,

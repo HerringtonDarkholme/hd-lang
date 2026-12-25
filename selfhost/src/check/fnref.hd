@@ -25,7 +25,17 @@ use pkg.check.needs.{dyn_method, row_at, unavailable}
 use pkg.check.unknown.{item_as_value, type_as_value}
 use pkg.check.instantiate.candidates
 use pkg.check.goals.{PENDING, choose, judge, lacking, meet_all}
-use pkg.check.report.{Failed, erring, REPORTED, error_value, is_unknown, report, shown, spoiled}
+use pkg.check.report.{
+    Failed,
+    erring,
+    REPORTED,
+    error_value,
+    is_unknown,
+    meet_declared,
+    report,
+    shown,
+    spoiled,
+}
 use pkg.check.results.result_of
 use pkg.resolve.item.{FnSig, is_template}
 use pkg.check.localfn.instance_value
@@ -53,7 +63,7 @@ pub fn declaration(
     n: usize,
 ) -> Result[Value, Declined]:
     let .Some(item) = ck.m.u.item(def) else:
-        return .Err("name of an item")
+        return .Err("ruled out: name of an item (name resolution gives each one it names)")
     match &item.data:
         .Fn(_, _) =>
             if misplaced_case(ck, def, n):
@@ -228,7 +238,9 @@ pub fn member_of_trait(
 ) -> Result[Member, Declined]:
     let (trait_, listed) = of
     let .Some(item) = ck.m.u.item(trait_) else:
-        return .Err("trait that cannot be read")
+        return .Err(
+            "ruled out: trait that cannot be read (name resolution gives each one it names)",
+        )
     # A trait declared in the body has the parameters around it first.
     let (outer, _) = outer_args(ck.names, &ck.gn, trait_, &item.generics)
     let mut args = outer
@@ -236,13 +248,18 @@ pub fn member_of_trait(
     while args.len() < item.generics.len():
         args.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     let .Trait(data) = &item.data else:
-        return .Err("trait that cannot be read")
+        return .Err(
+            "ruled out: trait that cannot be read (name resolution gives each one it names)",
+        )
     known := &ck.names.known
     if trait_ == known.walker || trait_ == known.describer || trait_ == known.source:
-        return .Err("method of a structure protocol")
+        # `annot.walker.generic-member-hook-call`
+        report(ck, "generic-member-call", n, only_generated(ck, trait_, name))
+        return .Err(REPORTED)
     target := template_self(ck, trait_)
     if target.is_none() && trait_ == known.structure:
-        return .Err("structure-outside-template")
+        meet_declared(ck)
+        return .Err(REPORTED)
     sym := ck.sym(name)
     for (at, def) in &data.methods:
         if at == sym:
@@ -258,12 +275,16 @@ pub fn member_of_trait(
     report(ck, "unknown-method", n, says)
     .Err(REPORTED)
 
+## Why the member hook `name` of the protocol `trait_` is not called here.
+pub fn only_generated(ck: &Ck, trait_: u32, name: u32) -> string:
+    "`${ck.src.text(name)}` through a generic `${ck.names.display_name(trait_)}` may only be called by generated code"
+
 ## The member `name` of the type `t`, its own or a trait's
 ## (`Ck::member_of`).
 pub fn member_of_type(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Member, Declined]:
     solved := ck.shallow(t)
     if ck.names.pool.trait_value(solved).is_some():
-        return .Err("member of a trait value's type")
+        return .Err("ruled out: member of a trait value's type (checked before)")
     match ck.method(t, name, n):
         .Err(why) if why == ABSENT => .Err(no_method(ck, solved, name, n, false))
         found =>
@@ -302,9 +323,9 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
     whole := ck.ref_inner(t).unwrap_or(t)
     if ck.names.pool.trait_value(whole).is_some():
         let .Some(item) = ck.m.u.item(c.def) else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         let .Method(_, sig, _, _) = &item.data else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         if sig.receiver && unavailable(ck, item.name, sig, n):
             return .Err(REPORTED)
     ck.assume()
@@ -370,11 +391,11 @@ struct MemberFn:
 
 fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]:
     let .Some(item) = ck.m.u.item(c.def) else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     let (declared, call) = match &item.data:
         .Fn(sig, attrs) => (sig, attrs.call.clone())
         .Method(_, sig, _, call) => (sig, call.clone())
-        _ => return .Err("name of an item")
+        _ => return .Err("ruled out: name of an item (name resolution gives each one it names)")
     if call.intrinsic.is_some_and(fn(k): ck.names.text(k) == "facts_of"):
         no_target(ck, ck.at, "it is called, not used as a value")
         return .Err(REPORTED)
@@ -427,12 +448,14 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
 ## has it (`Ck::own_fn_ty`).
 pub fn own_fn_type(ck: &mut Ck, def: u32) -> Result[u32, Declined]:
     let .Some(item) = ck.m.u.item(def) else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     gs := item.own_generics()
     let mut written: List[u32] = []
     for k in 0..gs.len():
         if gs[k].row || gs[k].lifetime:
-            return .Err("function value with a row or lifetime parameter")
+            return .Err(
+                "ruled out: function value with a row or lifetime parameter (checked before)",
+            )
         written.push(ck.names.pool.intern_ty(&.Param(def, u16(k))))
     .Ok(member_fn(ck, &Member { def, written }, 0)?.ty)
 
@@ -541,7 +564,7 @@ fn dynamic(
     f := member_fn(ck, &m, if held.is_some(): 1 else: 0)?
     let mut params = f.params.clone()
     let .Fn(_, result, row, suspends, inputs, deps) = ck.names.pool.get(f.ty) else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     if held.is_none():
         params[0] = receiver
     listed := ck.names.pool.list(&params)
@@ -567,7 +590,7 @@ fn dynamic(
     for i in (if held.is_some(): 0usize else: 1usize)..locals.len():
         refs.push(ck.b.get(locals[i], READ_USE, params[i], syn))
     let .Some(way) = m.through else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     let mut targs = m.owner_args.clone()
     targs.extend(f.vars)
     list := ck.names.pool.list(&targs)
@@ -633,7 +656,8 @@ fn bound(
     fit_expected(ck, f.ty, want)
     open_member(ck, &c, &f.vars, n)
     syn := ck.syn(n)
-    held := if kind.is_some(): ck.b.ty_of(recv) else: rt
+    # A by-value method of the referent holds what it reads through `rt`.
+    held := if kind.is_some() || ck.ref_inner(rt).is_some(): ck.b.ty_of(recv) else: rt
     l := ck.b.local(held, ck.names.sym("\$receiver"), L_ASSIGNED, syn)
     ck.b.set(l, recv, syn)
     let mut locals: List[u32] = []
