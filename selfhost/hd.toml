@@ -47,6 +47,12 @@ module = "bin.fmt_stage"
 name = "lex-stage"
 module = "bin.lex_stage"
 
+# Not a stage: writes the tokens of source files for a build script, which
+# `scripts/build-stages.sh` runs over std.
+[[executable]]
+name = "columns"
+module = "bin.columns"
+
 # The linter, which `hd lint` runs.
 [[executable]]
 name = "lint-stage"

@@ -230,8 +230,12 @@ impl Columns {
     /// No column yet, for the stage's output on `source`.
     #[must_use]
     pub fn new(source: &[u8]) -> Columns {
+        Columns::of_len(to_u32(source.len()))
+    }
+
+    fn of_len(len: u32) -> Columns {
         Columns {
-            len: to_u32(source.len()),
+            len,
             put: [false; TAGS],
             tokens: TokenBuf::default(),
             lex_diagnostics: Vec::new(),
@@ -326,6 +330,18 @@ impl Columns {
         })
     }
 
+    /// The tokens and the skeleton, from a program that lexes and skims a
+    /// text and parses nothing. cost: as [`Self::finish`].
+    fn finish_skimmed(mut self) -> Result<(Lexed, HeaderSkeleton), ColumnError> {
+        if !std::mem::take(&mut self.put[Tag::Skeleton as usize]) {
+            return bad("the stage gave no Skeleton column");
+        }
+        let mut skeleton = std::mem::take(&mut self.skeleton);
+        let lexed = self.finish_tokens()?;
+        skeleton.broken = !lexed.diagnostics.is_empty();
+        Ok((lexed, skeleton))
+    }
+
     /// Checks what one token column says of another.
     fn check_tokens(&self) -> Result<(), ColumnError> {
         let t = &self.tokens;
@@ -416,6 +432,64 @@ impl Columns {
             broken: self.broken,
             whole: self.whole,
         }))
+    }
+}
+
+/// A source file that `selfhost/src/bin/columns.hd` lexed.
+#[derive(Clone, Debug)]
+pub struct LexedFile<'a> {
+    /// Its path, as the program was given it.
+    pub path: &'a str,
+    pub lexed: Lexed,
+    /// Its `source_hash` says which text the file held.
+    pub skeleton: HeaderSkeleton,
+}
+
+/// The files that `selfhost/src/bin/columns.hd` wrote to `bytes`, whose
+/// comment gives the form. cost: O(bytes), one copy of each column, and one
+/// more of a column of wider elements.
+///
+/// # Errors
+/// Bytes that program never writes.
+pub fn read_files(bytes: &[u8]) -> Result<Vec<LexedFile<'_>>, ColumnError> {
+    let mut r = hd_base::wire::Reader::new(bytes);
+    let mut files = Vec::new();
+    for _ in 0..r.count() {
+        let path = r.str();
+        let mut columns = Columns::of_len(r.u32());
+        for tag in ALL_TAGS {
+            if tag as usize > Tag::LexDiagnostics as usize && tag != Tag::Skeleton {
+                continue;
+            }
+            let bytes = r.blob();
+            if !bytes.len().is_multiple_of(tag.width()) {
+                return bad(format!("part of an element in column {tag:?} of {path}"));
+            }
+            match tag.width() {
+                1 => columns.put(tag, Column::Bytes(bytes))?,
+                2 => {
+                    let (halves, _) = bytes.as_chunks::<2>();
+                    let halves: Vec<u16> = halves.iter().map(|b| u16::from_le_bytes(*b)).collect();
+                    columns.put(tag, Column::Halves(&halves))?;
+                }
+                _ => {
+                    let (words, _) = bytes.as_chunks::<4>();
+                    let words: Vec<u32> = words.iter().map(|b| u32::from_le_bytes(*b)).collect();
+                    columns.put(tag, Column::Words(&words))?;
+                }
+            }
+        }
+        let (lexed, skeleton) = columns.finish_skimmed()?;
+        files.push(LexedFile {
+            path,
+            lexed,
+            skeleton,
+        });
+    }
+    if r.ok() && r.at_end() {
+        Ok(files)
+    } else {
+        bad("a file of columns that ends early or late")
     }
 }
 

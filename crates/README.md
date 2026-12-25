@@ -221,12 +221,13 @@ check keys, so it cannot reuse an unchecked result.
   CI, as a `.cwasm` on Wasmtime), once over every stage case and every
   `.hd` file of `lib/std`, `spec/conformance`, `tools` and `examples`. It
   compares the output byte for byte with the Rust stage's views, which
-  `STAGES` in `crates/hd_driver/tests/selfhost.rs` lists. The syntax stage also reads 4,008
-  generated lexer inputs. A stage whose front end isn't ported yet reads
+  `STAGES` in `crates/hd_driver/tests/selfhost.rs` lists. The syntax stage has
+  no Rust one: its reference is the stage that the last release built from the
+  same sources. It also reads 4,008 generated lexer inputs. A stage whose front end isn't ported yet reads
   what the Rust compiler recorded for it. A mismatch fails unless
   `selfhost/KNOWN_MISMATCHES.tsv` names its issue; `-- --report` prints
-  the counts and times without failing, and on Wasmtime the two lexers'
-  times on the largest files. `HD_STAGE_ONLY` filters the corpus by path prefix
+  the counts and times without failing, and on Wasmtime the lexer's
+  and parser's times on the largest files. `HD_STAGE_ONLY` filters the corpus by path prefix
   (`generated/` names the generated inputs).
 - CLI compile/run fixtures are in `hd_command/tests/cases/samples/` and exercised by
   `hd_command/tests/all/run.rs`; documented programs remain in `../examples/`.
@@ -309,7 +310,7 @@ own.
 
 The last release builds the parts of this compiler that are written in hd.
 Before the first cargo command in a checkout, and after an edit of a listed
-source, run:
+source or of `lib/std`, run:
 
 ```sh
 bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
@@ -317,6 +318,9 @@ bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
 
 - [`selfhost/STAGES`](../selfhost/STAGES) lists the stages and their sources.
   To add one, add its line; `hd_stages` then has a constant of its name.
+- The `std` line names no stage: that release also lexes `lib/std`, and
+  `hd_driver`'s build script takes std's skims, the documents it includes and
+  the browser's bundle from the tokens it wrote (`target/stages/std.columns`).
 - [`selfhost/STAGE0`](../selfhost/STAGE0) pins the release by the SHA-256 of
   its archives. `scripts/stage0.sh` downloads it once, keeps it in
   `target/stage0/` and prints the path of its `hd`. With no network, set
@@ -331,8 +335,8 @@ bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
 
 ## Builds Without The Ported Rust
 
-The parser is written in hd alone (`selfhost/src/syntax/`), and every `hd`
-runs its embedded stage. `hd_command`'s default feature `rust-resolve` is the
+The lexer, the parser and the skims are written in hd alone
+(`selfhost/src/syntax/`), and every `hd` runs their embedded stages. `hd_command`'s default feature `rust-resolve` is the
 Rust implementation of a stage ported to hd: the unit and module resolver. A
 build without it compiles less Rust and always runs the hd resolver, with no
 `HD_SELFHOST`:
@@ -365,8 +369,7 @@ cargo build -p hd_command --no-default-features --features wasmtime
 - **Another ported stage** adds a feature beside this one and a line in
   `Ported::alone` (`crates/hd_driver/src/selfhost.rs`).
 
-Still compiled: the lexer and the skims, and in `hd_resolve` what the
-checker and the import hints call.
+Still compiled: in `hd_resolve`, what the checker and the import hints call.
 
 ## Pre-Commit Hook
 

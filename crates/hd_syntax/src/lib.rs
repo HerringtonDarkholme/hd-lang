@@ -5,20 +5,20 @@ mod docs;
 pub mod format_spec;
 mod green;
 pub mod highlight;
-mod lexer;
 mod names;
 mod parse;
 mod skim;
 mod texts;
+mod tokens;
 pub mod work;
 
 pub use docs::{doc_text, module_doc_text};
 pub use green::*;
-pub use lexer::{CommentKind, Lexed, LineFlags, TokenBuf, TokenKind, keyword, lex as rust_lex};
 pub use names::{function_names, top_level_names, top_level_names_from_tokens};
 pub use parse::{Parse, Parser, UseInsertion, install_parser, parse};
-pub use skim::{BodyRange, HeaderKind, HeaderSkeleton, skim, skim_lexed};
+pub use skim::{BodyRange, HeaderKind, HeaderSkeleton};
 pub use texts::{Lexer, install_lexer, lex};
+pub use tokens::{CommentKind, Lexed, LineFlags, TokenBuf, TokenKind, keyword};
 
 /// Normalizes text to NFC, using the installed host on wasm32.
 #[must_use]

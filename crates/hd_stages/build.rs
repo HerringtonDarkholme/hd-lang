@@ -3,12 +3,15 @@
 //! inputs are not the checkout's is not used: a missing or old one fails the
 //! build, since `hd` has no other parser.
 //!
-//! It embeds the Node host that runs them too (`host/*.ts`).
+//! It embeds the Node host that runs them too (`host/*.ts`), and gives
+//! `crates/hd_driver/build.rs` the path of std's tokens and skeletons, as
+//! `DEP_HD_STAGES_STD_COLUMNS`: that script lexes nothing.
 //!
 //! It never builds a stage: that takes the last release, and a build script
 //! that used the network would fail offline.
 //!
-//! cost: one read of each input, about 40 files, when one changed.
+//! cost: one read of each input, about 140 files, std's among them, when one
+//! changed.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -38,22 +41,33 @@ fn main() {
         let Some((name, inputs)) = line.split_once(':') else {
             continue;
         };
-        let path = if published {
-            staged.join(format!("{name}.wasm"))
+        // The files after `of`, whose columns are no stage.
+        let (inputs, texts) = inputs.split_once(" of ").unwrap_or((inputs, ""));
+        let made = if texts.is_empty() {
+            format!("{name}.wasm")
         } else {
-            built(&root, name, inputs).unwrap_or_else(|why| {
+            format!("{name}.columns")
+        };
+        let path = if published {
+            staged.join(&made)
+        } else {
+            built(&root, name, &made, [inputs, texts]).unwrap_or_else(|why| {
                 panic!(
-                    "hd's `{name}` stage: {why}\n\
+                    "hd's {made}: {why}\n\
                      in a checkout, run this and build again: bash scripts/build-stages.sh\n\
                      to install hd, run: cargo install --locked hd-lang"
                 )
             })
         };
-        let item = name.to_uppercase();
         // A copy, so a later build of the stage cannot change what this
         // crate's unchanged source embeds.
-        let kept = out.join(format!("{name}.wasm"));
+        let kept = out.join(&made);
         std::fs::copy(&path, &kept).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        if !texts.is_empty() {
+            println!("cargo::metadata={name}_columns={}", kept.display());
+            continue;
+        }
+        let item = name.to_uppercase();
         let value = format!("include_bytes!({:?})", kept.display().to_string());
         let _ = writeln!(
             code,
@@ -72,40 +86,56 @@ fn watch(path: &Path) {
     println!("cargo::rerun-if-changed={}", path.display());
 }
 
-/// The module built from the checkout's `inputs`, or why there is none.
-fn built(root: &Path, name: &str, inputs: &str) -> Result<PathBuf, String> {
-    let selfhost = root.join("selfhost");
-    let module = root.join(format!("target/stages/{name}.wasm"));
+/// The file `made` from the checkout's `inputs`, those of `selfhost/` and
+/// those of the checkout's root, or why there is none.
+fn built(root: &Path, name: &str, made: &str, inputs: [&str; 2]) -> Result<PathBuf, String> {
+    let made = root.join("target/stages").join(made);
     let recorded = root.join(format!("target/stages/{name}.inputs"));
     watch(&recorded);
-    // The script's order: `LC_ALL=C sort`, by bytes.
+    let selfhost = root.join("selfhost");
+    let pin = "STAGE0".to_owned();
+    watch(&selfhost.join(&pin));
+    let mut files = vec![(selfhost.join(&pin), pin)];
+    let [sources, texts] = inputs;
+    files.extend(listed(&selfhost, sources, |_| true)?);
+    files.extend(listed(root, texts, |file| {
+        file.extension().is_some_and(|e| e == "hd")
+    })?);
+    let mut now = Vec::new();
+    for (path, file) in files {
+        now.extend_from_slice(format!("== {file}\n").as_bytes());
+        now.extend(std::fs::read(path).map_err(|e| format!("{file}: {e}"))?);
+    }
+    match std::fs::read(&recorded) {
+        Ok(then) if then == now && made.is_file() => Ok(made),
+        Ok(_) => Err("its sources changed since it was built".to_owned()),
+        Err(_) => Err("it has not been built".to_owned()),
+    }
+}
+
+/// The files of `inputs`, each a file or a folder below `from`, that `keep`
+/// takes, in the script's order: `LC_ALL=C sort`, by bytes.
+fn listed(
+    from: &Path,
+    inputs: &str,
+    keep: fn(&Path) -> bool,
+) -> Result<Vec<(PathBuf, String)>, String> {
     let mut files = BTreeSet::new();
     let mut pending: Vec<String> = inputs.split_whitespace().map(str::to_owned).collect();
     while let Some(input) = pending.pop() {
-        let path = selfhost.join(&input);
+        let path = from.join(&input);
         watch(&path);
         if path.is_dir() {
-            // cost: each folder of the stage's inputs once.
+            // cost: each folder of the inputs once.
             for entry in std::fs::read_dir(&path).map_err(|e| format!("{input}: {e}"))? {
                 let entry = entry.map_err(|e| format!("{input}: {e}"))?;
                 pending.push(format!("{input}/{}", entry.file_name().to_string_lossy()));
             }
-        } else {
+        } else if keep(&path) {
             files.insert(input);
         }
     }
-    let pin = "STAGE0".to_owned();
-    watch(&selfhost.join(&pin));
-    let mut now = Vec::new();
-    for file in std::iter::once(&pin).chain(&files) {
-        now.extend_from_slice(format!("== {file}\n").as_bytes());
-        now.extend(std::fs::read(selfhost.join(file)).map_err(|e| format!("{file}: {e}"))?);
-    }
-    match std::fs::read(&recorded) {
-        Ok(then) if then == now && module.is_file() => Ok(module),
-        Ok(_) => Err("its sources changed since it was built".to_owned()),
-        Err(_) => Err("it has not been built".to_owned()),
-    }
+    Ok(files.into_iter().map(|f| (from.join(&f), f)).collect())
 }
 
 /// The listing `scripts/ship-host.ts` prints, kept beside a staged host.

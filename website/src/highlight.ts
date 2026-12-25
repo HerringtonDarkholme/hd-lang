@@ -6,8 +6,8 @@
 // is being typed.
 
 /**
- * The reserved words, as the Rust lexer (`keyword` in
- * crates/hd_syntax/src/lexer.rs) lexes them; a test checks the two lists match.
+ * The reserved words, as the compiler (`keyword` in
+ * crates/hd_syntax/src/tokens.rs) lexes them; a test checks the two lists match.
  */
 export const KEYWORDS: ReadonlySet<string> = new Set([
   "Self",

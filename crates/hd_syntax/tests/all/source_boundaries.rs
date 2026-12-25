@@ -1,7 +1,7 @@
 //! Source queries remain usable at empty, truncated and non-UTF-8 boundaries.
 
-use hd_base::{Hash128, TokenIdx};
-use hd_syntax::{GreenTree, doc_text, skim, top_level_names};
+use hd_base::TokenIdx;
+use hd_syntax::{GreenTree, doc_text, top_level_names};
 use hd_testkit::lex;
 use hd_testkit::parse;
 
@@ -34,22 +34,16 @@ fn absent_declaration_tokens_have_no_documentation() {
 }
 
 #[test]
-fn invalid_utf8_skim_has_no_reusable_skeleton() {
+fn text_that_is_not_utf8_has_no_tokens_and_one_error() {
     for source in [
         b"\xff".as_slice(),
         b"fn good() -> void: pass\n\xff",
         b"\xf0\x9f",
     ] {
-        let skeleton = skim(source);
-        assert!(skeleton.broken);
-        assert_eq!(skeleton.bodies, [] as [hd_syntax::BodyRange; 0]);
-        assert_eq!(skeleton.uses, [] as [(u32, u32); 0]);
-        assert_eq!(skeleton.test_uses, [] as [(u32, u32); 0]);
-        assert_eq!(skeleton.code_lines, [] as [u32; 0]);
-        assert_eq!(skeleton.source_hash, Hash128::default());
-        assert_eq!(skeleton.api_text_hash, Hash128::default());
-        assert_eq!(skeleton.template_text_hash, Hash128::default());
-        assert_eq!(skeleton.token_hash, Hash128::default());
+        let lexed = lex(source);
+        assert!(lexed.tokens.is_empty());
+        let codes: Vec<_> = lexed.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, [hd_diag::Code::InvalidToken]);
     }
 }
 

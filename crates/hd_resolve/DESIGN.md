@@ -287,7 +287,7 @@ template bodies are read from source. Keys cover those reads: a module's
 check key and `HeaderCheck` key take the template
 text hash of each user template module in the closure
 (`template_hashes`, `crates/hd_driver/src/lib.rs`). That hash
-(`template_text_hash`, `crates/hd_syntax/src/skim.rs`) covers the
+(`template_text_hash`, `selfhost/src/syntax/skim.hd`) covers the
 module's API text and top-level statements, every method body of an
 implementation written with `by` (the template's own), and every body
 whose function a caller sees inferred parts of: an omitted result, or a
