@@ -1,0 +1,109 @@
+## The values an instance is specialized on: omitted defaults that fold to
+## constants, and the marks of its exclusive and promoted copies
+## (`hd_mono::defaults`), with the hashes that enter an instance's key.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.{Stable, ZERO, stable}
+
+## A value that can be copied without allocating or repeating an effect.
+@derive(Eq, Hash, Debug)
+pub enum Value:
+    ## A scalar's bits (`pkg.mono.scalar`).
+    Scalar(bits: u64)
+    ## A variant with no payload, by index.
+    Variant(tag: u32)
+
+impl Value:
+    pub fn hash_into(&self, h: &mut Stable) -> void:
+        match self:
+            .Scalar(bits) =>
+                h.u8(0)
+                h.u64(bits)
+            .Variant(tag) =>
+                h.u8(1)
+                h.u32(tag)
+
+## The slot no parameter has that marks an exclusive copy's instance.
+pub let EXCLUSIVE_SLOT: u32 = 0xFFFFFFFF
+## The slot that holds a promoted copy's mask.
+pub let PROMOTED_SLOT: u32 = 0xFFFFFFFE
+
+## An instance's defaults: parameter slots with their values, by slot.
+pub type Defaults = List[(u32, Value)]
+
+## Per parameter index an instance's caller always passes one closure
+## literal for, that literal's code instance key, by index.
+pub type Known = List[(u32, Hash128)]
+
+## The mark of an exclusive copy's instance among its defaults (#1118).
+pub fn exclusive() -> (u32, Value):
+    (EXCLUSIVE_SLOT, .Variant(0xFFFFFFFF))
+
+## The mark of a promoted copy's instance (#1151): the parameters it takes
+## by value.
+pub fn promoted(mask: u64) -> (u32, Value):
+    (PROMOTED_SLOT, .Scalar(mask))
+
+## The parameters an instance with `defaults` takes by value.
+pub fn promoted_mask(defaults: &Defaults) -> u64:
+    for (p, value) in defaults:
+        match value:
+            .Scalar(mask) if p == PROMOTED_SLOT => return mask
+            _ => pass
+    0
+
+## The table's index word for `known`: zero when empty, so a plain
+## instance keeps its identity.
+pub fn known_digest(known: &Known) -> Hash128:
+    if known.is_empty():
+        return ZERO
+    let mut h = stable("known")
+    h.len(known.len())
+    for (p, k) in known:
+        h.u32(p)
+        h.hash(k)
+    h.finish()
+
+## A specialized instance's key: its plain key, then its known closures.
+## Each literal is an identity, its code instance key, never a hash of its
+## body.
+pub fn known_key(plain: Hash128, known: &Known) -> Hash128:
+    if known.is_empty():
+        return plain
+    let mut h = stable("inst-known")
+    h.hash(plain)
+    h.hash(known_digest(known))
+    h.finish()
+
+## The index word of a specialization; with no default, [`known_digest`].
+pub fn digest(known: &Known, defaults: &Defaults) -> Hash128:
+    if defaults.is_empty():
+        return known_digest(known)
+    let mut h = stable("instance-defaults")
+    h.hash(known_digest(known))
+    # The transformation's version.
+    h.u32(1)
+    h.len(defaults.len())
+    for (p, value) in defaults:
+        h.u32(p)
+        value.hash_into(&mut h)
+    h.finish()
+
+## The key of a specialization of the instance whose key is `plain`.
+pub fn specialized_key(plain: Hash128, known: &Known, defaults: &Defaults) -> Hash128:
+    if defaults.is_empty():
+        return known_key(plain, known)
+    let mut h = stable("instance-defaults-key")
+    h.hash(plain)
+    h.hash(digest(known, defaults))
+    h.finish()
+
+tests:
+    it("an empty specialization keeps the plain key"):
+        plain := Hash128 { lo: 3, hi: 4 }
+        assert_equal(specialized_key(plain, &[], &[]), plain)
+        assert_equal(digest(&[], &[]), ZERO)
+        a := specialized_key(plain, &[(0, plain)], &[])
+        b := specialized_key(plain, &[(0, plain)], &[(1, .Scalar(1))])
+        c := specialized_key(plain, &[(0, plain)], &[(1, .Variant(1))])
+        assert(a != plain && a != b && b != c)
+        assert_equal(promoted_mask(&[(0, .Scalar(9)), promoted(5)]), 5)

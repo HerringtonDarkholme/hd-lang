@@ -1,0 +1,90 @@
+## The variants a tested place may hold (`hd_opt::known_variant::Set`): a
+## mask of the first 64, or the complement of one. A variant past 64 is in
+## no mask, which loses folds, never soundness.
+use std.testing.assert_equal
+use pkg.tir.body.Body
+use pkg.types.intern.NONE
+
+@derive(Eq, Debug)
+pub struct Set:
+    pub mask: u64
+    ## Whether the set is every variant but the mask's.
+    pub rest: bool
+
+pub fn only(mask: u64) -> Set:
+    Set { mask, rest: false }
+
+pub fn except(mask: u64) -> Set:
+    Set { mask, rest: true }
+
+pub fn bit(v: u32) -> u64:
+    if v < 64: 1u64 << v else: 0
+
+impl Set:
+    pub fn may(&self, v: u32) -> bool:
+        (self.mask & bit(v) != 0) != self.rest
+
+    ## Both hold.
+    pub fn meet(&self, o: Set) -> Set:
+        if self.rest && o.rest:
+            return except(self.mask | o.mask)
+        if self.rest:
+            return only(o.mask & ~self.mask)
+        only(if o.rest: self.mask & ~o.mask else: self.mask & o.mask)
+
+    ## Either holds.
+    pub fn join(&self, o: Set) -> Set:
+        if self.rest && o.rest:
+            return except(self.mask & o.mask)
+        if self.rest:
+            return except(self.mask & ~o.mask)
+        if o.rest: except(o.mask & ~self.mask) else: only(self.mask | o.mask)
+
+## The union of `a` and `s`.
+pub fn joined(a: Set?, s: Set) -> Set:
+    match a:
+        .Some(a) => a.join(s)
+        .None => s
+
+## The one block switch record `rec` runs when its operand holds a variant
+## of `s`; none when it may run two, or none. Cost: its cases.
+pub fn target(b: &Body, rec: u32, s: Set, work: &mut usize) -> u32?:
+    n := b.record_len(rec)
+    if n == 0:
+        return .None
+    at := usize(rec) + 1
+    let found = NONE
+    let cases: u64 = 0
+    let k: usize = 0
+    while k + 2 <= n - 1:
+        *work += 1
+        v := b.extra[at + k]
+        blk := b.extra[at + k + 1]
+        cases |= bit(v)
+        if s.may(v):
+            if found != NONE && found != blk:
+                return .None
+            found = blk
+        k += 2
+    # The default runs for a variant no case names. A variant past 64 is
+    # never in a mask.
+    default := b.extra[at + n - 1]
+    runs := s.rest || s.mask & ~cases != 0
+    if runs && default != NONE:
+        if found != NONE && found != default:
+            return .None
+        found = default
+    if found == NONE: .None else: .Some(found)
+
+tests:
+    it("meets and joins masks and complements"):
+        a := only(0b0110)
+        c := except(0b0011)
+        assert_equal(a.meet(c), only(0b0100))
+        assert_equal(c.meet(a), only(0b0100))
+        assert_equal(a.join(c), except(0b0001))
+        assert_equal(c.join(a), except(0b0001))
+        assert_equal(c.meet(except(0b1000)), except(0b1011))
+        assert_equal(c.join(except(0b0110)), except(0b0010))
+        assert_equal((a.may(1), a.may(0), a.may(70)), (true, false, false))
+        assert_equal((c.may(1), c.may(2), c.may(70)), (false, true, true))

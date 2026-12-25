@@ -14,6 +14,13 @@ name = "hd"
 path = "src/main.rs"
 
 [features]
+default = ["rust-stages"]
+# The Rust implementation of every ported stage. `--no-default-features
+# --features wasmtime` leaves them out of the build
+# (crates/README.md, "Builds Without The Ported Rust").
+rust-stages = ["rust-syntax", "rust-resolve"]
+rust-syntax = ["hd_driver/rust-syntax"]
+rust-resolve = ["hd_driver/rust-resolve"]
 # Local release-server hook; enabled by this crate's test-only self dependency.
 testing = []
 # The in-process wasmtime engine (`--engine wasmtime`). Off by default:

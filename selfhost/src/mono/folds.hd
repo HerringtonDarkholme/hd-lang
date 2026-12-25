@@ -1,0 +1,609 @@
+## Folding the decisions a body's known values settle: a port of
+## `hd_mono::defaults` over the values of [`pkg.mono.sccp`]. LLVM's
+## `SimplifyCFG` folds a constant branch and drops what it no longer runs
+## the same way; IPSCCP's replacement of a call to a function that returns
+## a constant is [`collapse`].
+##
+## A fold keeps every instruction's index, for source locations and call
+## targets: what never runs becomes an empty block.
+##
+## Cost: one pass of [`values`], then, only when something folds, one copy
+## of the body, one marking walk and at most one backward sweep, O(n + r)
+## plus the folded vectors' bytes. No recursion.
+use pkg.mono.lanes.{Shape, lane_at}
+use pkg.mono.sccp.{Facts, LITERAL, PURE, Shapes, Values, transparent, values, values_at}
+use pkg.mono.value.Value
+use pkg.tir.body.{Body, CONST_BIT, L_PARAM, Slot, is_const, takes_call_loans, word}
+use pkg.tir.facts.{is_value, params}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    COPY_STRUCT,
+    C_IDENTITY,
+    DEFAULT_CALL,
+    DROP,
+    IF,
+    INTRINSIC,
+    IS,
+    ITEM_REF,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OPS_A,
+    OPS_B,
+    OP_BLOCK,
+    OP_BLOCKS,
+    OP_VALUE,
+    OR,
+    OWN_LOANS,
+    PRIM,
+    PROVIDER_GET,
+    P_NOT,
+    READ,
+    REF,
+    RELEASE,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+    VECTOR,
+    V_CONST,
+    V_SPLAT,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, VOID}
+
+## The value of a default's body, which must hold only constants and
+## transparent coercions, besides its parameters' exit releases, moot once
+## no call passes them. Returning a constant after a call or a write is
+## deliberately not enough.
+pub fn constant(b: &Body, wasm64: bool) -> Value?:
+    for i in 0..b.len():
+        tag := b.tags[i]
+        let plain = tag == BLOCK || tag == RELEASE
+        if tag == NEW_VARIANT:
+            plain = b.record_len(b.b[i]) == 0
+        else if tag == COERCE:
+            plain = transparent(b, i)
+        if !plain:
+            return .None
+    root := b.sub_root.get(0)?
+    values(b, &Facts { wasm64 }).word(b, root)
+
+## The value of `b`'s root when its local `param` holds `value`, with exact
+## integer arithmetic folded as well, for a closure the program is built
+## with (`std-simd.from-fn.constant`). `.None` when it is not known, a step
+## that would panic in a debug build included.
+pub fn result_given(b: &Body, param: u32, value: u64, wasm64: bool) -> u64?:
+    root := b.sub_root.get(0)?
+    facts := Facts { seeds: [(param, .Scalar(value))], arithmetic: true, wasm64 }
+    match values(b, &facts).word(b, root)?:
+        .Scalar(bits) => .Some(bits)
+        .Variant(_) => .None
+
+## The known scalar and fieldless-variant values. Knowing a value does not
+## permit erasing its effects or ownership.
+pub fn known_values(b: &Body, wasm64: bool) -> List[Value?]:
+    values(b, &Facts { arithmetic: true, wasm64 }).val
+
+## The scalars of [`known_values`].
+pub fn known_scalars(b: &Body, wasm64: bool) -> List[u64?]:
+    let mut out: List[u64?] = List::with_capacity(b.len())
+    for v in known_values(b, wasm64):
+        out.push(
+            match v:
+                .Some(.Scalar(bits)) => .Some(bits)
+                _ => .None
+        )
+    out
+
+## `b` specialized on `defaults`: the decisions its values settle folded,
+## and what they no longer run removed. `.None`, and no copy, for a body
+## with nothing to fold.
+pub fn specialize(b: &Body, defaults: &List[(u32, Value)], wasm64: bool) -> Body?:
+    found := values_at(b, defaults, wasm64)?
+    let none: Shapes? = .None
+    fold_values(b, &found, &none, false)
+
+## [`specialize`] after inlining, in a release build: the integer operators
+## fold too where exact, and each `std.simd` operation on known operands
+## becomes its constant, as LLVM's `InstCombine` and `SCCP` fold an inlined
+## callee's vector constants; then each value only folded operations read
+## goes. A vector result is a `Vector` `Const`, or a `Splat` of its one
+## lane; a mask stays as built. With `swept`, an earlier pass left
+## instructions nothing reaches, which go even when nothing here folds.
+pub fn fold(b: &Body, shapes: Shapes, swept: bool, wasm64: bool) -> Body?:
+    found := values(b, &Facts { arithmetic: true, shapes: .Some(shapes), wasm64 })
+    let some: Shapes? = .Some(shapes)
+    fold_values(b, &found, &some, swept)
+
+# How one instruction folds.
+enum Fold:
+    ## A pure scalar operation's concrete result.
+    Scalar(bits: u64)
+    ## A pure vector operation's lanes.
+    Vector(shape: Shape, bytes: List[u8])
+    ## A pure identity left operand, so only the right operand runs.
+    Right
+    ## A decisive `&&` or `||`: its left operand.
+    Left
+    ## An `If`: arm 0 or 1 runs.
+    Arm(k: usize)
+    ## A `Match`: the arm block that runs.
+    Scope(block: u32)
+
+# How instruction `i` folds, if it does.
+fn fold_of(b: &Body, found: &Values, shapes: &(Shapes?), i: usize) -> Fold?:
+    tag := b.tags[i]
+    a := b.a[i]
+    if tag == AND || tag == OR:
+        let .Some(.Scalar(bits)) = found.word(b, a) else:
+            return .None
+        # A decisive operand is itself a branch. Replace the operator, not
+        # just an enclosing decision, so reachability does not retain the
+        # unevaluated right-hand block. The left operand stays: proving its
+        # value does not prove it has no effects.
+        if (bits != 0) == (tag == OR):
+            return if b.ty[i] == u32(BOOL): .Some(.Left) else: .None
+        pure := is_const(a) || found.pure[usize(a)] & PURE != 0
+        return if pure: .Some(.Right) else: .None
+    if tag == PRIM || tag == VECTOR:
+        if found.pure[i] & PURE == 0:
+            return .None
+        match found.val[i]:
+            .Some(.Scalar(bits)) => return .Some(.Scalar(bits))
+            _ => pass
+        if tag == VECTOR && (a == V_CONST || a == V_SPLAT):
+            return .None
+        let .Some(f) = shapes else:
+            return .None
+        shape := f(b.ty[i])?
+        return if shape.mask: .None else: .Some(.Vector(shape, found.vector_bytes(word(i))?))
+    # A literal condition is the backend's to fold, as it folds `if true:`:
+    # this pass folds what only the instance's own values decide.
+    if tag == IF:
+        return if is_const(a): .None else: .Some(.Arm(found.taken(b, i)?))
+    if tag == MATCH: .Some(.Scope(found.chosen(b, i)?)) else: .None
+
+fn fold_values(b: &Body, found: &Values, shapes: &(Shapes?), swept: bool) -> Body?:
+    let mut folds: List[(usize, Fold)] = []
+    for i in 0..b.len():
+        match fold_of(b, found, shapes, i):
+            .Some(f) => folds.push((i, f))
+            .None => pass
+    if folds.is_empty() && !swept:
+        return .None
+    let mut uses: List[u32] = []
+    # A pure condition only its folded decision used goes too: an inlined
+    # trait method's constant body leaves no empty block behind.
+    if folds.any(fn(f): f._1.is_arm()):
+        uses = counted_uses(b, .None)
+    let mut out = b.clone()
+    empty := push_record(&mut out, &[])
+    for (i, f) in folds:
+        match f:
+            # A decision left with one arm that never finishes never
+            # finishes either, so what follows it in its block is dead.
+            .Scope(block) =>
+                set(&mut out, i, SCOPE, block, empty)
+                if b.ty[usize(block)] == NEVER:
+                    out.ty[i] = NEVER
+            .Arm(k) => fold_arm(b, &mut out, found, &uses, i, k, empty)
+            # A short-circuit operand is an owned block, not an already
+            # computed value; a scope runs it exactly once.
+            .Right => set(&mut out, i, SCOPE, b.b[i], empty)
+            .Left => identity_value(&mut out, i, b.a[i])
+            .Scalar(bits) =>
+                c := push_const(&mut out, b.ty[i], bits)
+                identity_value(&mut out, i, c)
+            .Vector(shape, bytes) => constant_vector(&mut out, i, &shape, &bytes)
+    # Remove unreachable instructions, not just their calls: the emitter
+    # could otherwise still reserve suspension states and frame fields.
+    let mut live = mark(&out)
+    # A loan begun in an arm that never runs never begins, so its close
+    # after the decision goes too.
+    for i in 0..out.len():
+        if live[i] && out.tags[i] == LOAN_CLOSE && live.get(usize(out.a[i])) == .Some(false):
+            live[i] = false
+    for i in 0..out.len():
+        if !live[i]:
+            clear(&mut out, i, empty)
+    if shapes.is_some():
+        dead_values(&mut out, found, &mut live, empty)
+    # A block whose tail comes after a member that never finishes has no
+    # value, as a dead arm's block has none.
+    for i in 0..out.len():
+        tail := out.b[i]
+        if live[i] && out.tags[i] == BLOCK && !is_const(tail) && !live[usize(tail)]:
+            out.b[i] = NONE
+    out.fallback.retain(fn(r): live[usize(r._0)])
+    out.held_args.retain(fn(r): live[usize(r._0)] && live[usize(r._1)])
+    # A call the fold replaced by its value is a call no more.
+    let mut loans: List[bool] = [for i in 0..out.len() => live[i] && takes_call_loans(out.tags[i])]
+    out.loan_slots.retain(fn(r): loans[usize(r.call)])
+    .Some(out)
+
+impl Fold:
+    fn is_arm(&self) -> bool:
+        match self:
+            .Arm(_) => true
+            _ => false
+
+fn fold_arm(
+    b: &Body,
+    out: &mut Body,
+    found: &Values,
+    uses: &List[u32],
+    i: usize,
+    k: usize,
+    empty: u32,
+) -> void:
+    c := usize(b.a[i])
+    if uses[c] == 1 && found.pure[c] & PURE != 0:
+        clear(out, c, empty)
+    at := usize(b.b[i]) + 1
+    n := b.record_len(b.b[i])
+    taken := if k < n: b.extra[at + k] else: NONE
+    dead := if k <= 1 && 1 - k < n: b.extra[at + 1 - k] else: NONE
+    if dead == NONE && taken != NONE:
+        # An implicit else has no block to terminate. Remove its edge so
+        # ownership flow cannot bypass the taken arm's stores and jumps.
+        set(out, i, SCOPE, taken, empty)
+    else:
+        # The backend folds the literal without a block around the arm.
+        out.a[i] = push_const(out, u32(BOOL), if k == 0: 1 else: 0)
+        unreachable_arm(out, dead)
+    if taken != NONE && b.ty[usize(taken)] == NEVER:
+        out.ty[i] = NEVER
+
+fn set(out: &mut Body, i: usize, tag: u8, a: u32, b: u32) -> void:
+    out.tags[i] = tag
+    out.a[i] = a
+    out.b[i] = b
+
+# Leaves an empty block in instruction `i`'s place.
+fn clear(out: &mut Body, i: usize, empty: u32) -> void:
+    set(out, i, BLOCK, empty, NONE)
+    out.ty[i] = VOID
+
+fn push_const(out: &mut Body, ty: u32, bits: u64) -> u32:
+    out.consts.push((ty, bits))
+    word(out.consts.len() - 1) | CONST_BIT
+
+fn identity_value(out: &mut Body, i: usize, value: u32) -> void:
+    how := push_record(out, &[C_IDENTITY, NONE])
+    set(out, i, COERCE, value, how)
+
+# Instruction `i` as the constant vector of `shape` with lanes `bytes`: a
+# `Splat` of the one lane when every lane is the same, else a `Const`.
+fn constant_vector(out: &mut Body, i: usize, shape: &Shape, bytes: &List[u8]) -> void:
+    n := usize(shape.lanes)
+    size := bytes.len() / (if n == 0: 1 else: n)
+    first := lane_at(bytes, size, 0)
+    let uniform = true
+    for k in 1..n:
+        if lane_at(bytes, size, k) != first:
+            uniform = false
+            break
+    let mut refs: List[u32] = []
+    for k in 0..(if uniform: 1 else: n):
+        refs.push(push_const(out, u32(shape.lane), lane_at(bytes, size, k)))
+    at := push_record(out, &refs)
+    set(out, i, VECTOR, if uniform: V_SPLAT else: V_CONST, at)
+
+# The slots the folds count as uses: values and providers, not a provider
+# pair's callable.
+fn counted(slot: &Slot) -> bool:
+    match slot:
+        .Provider => true
+        _ => is_value(slot)
+
+# How many counted slots of the body's instructions, or of its `rows`, use
+# each instruction's value.
+fn counted_uses(b: &Body, rows: (&List[bool])?) -> List[u32]:
+    let mut uses: List[u32] = List::filled(b.len(), 0)
+    let mut ops: List[Operand] = []
+    for i in 0..b.len():
+        match rows:
+            .Some(live) =>
+                if !live[i]:
+                    continue
+            .None => pass
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if counted(&op.slot) && usize(op.value) < uses.len():
+                uses[usize(op.value)] += 1
+    uses
+
+# Removes each known scalar or vector value of `out` that nothing reads any
+# more, once its readers folded to constants, and then what only it read:
+# one backward sweep, as a value's last reader is gone before it is
+# reached.
+fn dead_values(out: &mut Body, found: &Values, live: &mut List[bool], empty: u32) -> void:
+    let mut uses = counted_uses(out, .Some(live))
+    let mut root: List[bool] = List::filled(out.len(), false)
+    for r in &out.sub_root:
+        if usize(*r) < root.len():
+            root[usize(*r)] = true
+    let mut ops: List[Operand] = []
+    let i = out.len()
+    while i > 0:
+        i -= 1
+        if !live[i] || uses[i] != 0 || root[i] || found.pure[i] & PURE == 0:
+            continue
+        tag := out.tags[i]
+        if tag != PRIM && tag != VECTOR && tag != COERCE && tag != READ:
+            continue
+        known := match found.val[i]:
+            .Some(.Scalar(_)) => true
+            _ => found.has_vector(i)
+        if !known:
+            continue
+        slots(out, i, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            if counted(&op.slot) && v < uses.len() && uses[v] > 0:
+                uses[v] -= 1
+        clear(out, i, empty)
+        live[i] = false
+
+## Makes arm `dead` of an `If` or a `Match`, which never runs, hold only an
+## `Unreachable`: the first instruction it lists becomes one (its index
+## comes before the block's, as TIR's order needs), and the others are left
+## for the marking to remove. An arm that lists no instruction stays.
+pub fn unreachable_arm(out: &mut Body, dead: u32) -> void:
+    if dead == NONE || out.tags.get(usize(dead)) != .Some(BLOCK):
+        return
+    first := usize(out.a[usize(dead)]) + 1
+    for k in first..first + out.record_len(out.a[usize(dead)]):
+        m := out.extra[k]
+        if out.tags[usize(m)] == BLOCK:
+            continue
+        set(out, usize(m), UNREACHABLE, NONE, NONE)
+        out.ty[usize(m)] = NEVER
+        out.a[usize(dead)] = push_record(out, &[m])
+        out.b[usize(dead)] = NONE
+        return
+
+# Whether `tag` computes one result from values and owns no block, label or
+# local, so its value slots are all it reads (`Body::value_operands`).
+fn outlined(tag: u8) -> bool:
+    (
+        tag == PRIM
+        || tag == VECTOR
+        || tag == NEW_STRUCT
+        || tag == NEW_VARIANT
+        || tag == DEFAULT_CALL
+        || tag == CALL
+        || tag == CALL_VALUE
+        || tag == INTRINSIC
+        || tag == IS
+        || tag == COERCE
+        || tag == COPY_STRUCT
+        || tag == NEW_TUPLE
+        || tag == PROVIDER_GET
+        || tag == ITEM_REF
+        || tag == READ
+        || tag == REF
+        || tag == STORE
+    )
+
+## The instructions reachable from the body's roots: the item's own
+## sub-body and each sub-body no `Closure` of the body makes (a local
+## function's); a closure's is reached through its `Closure`. A block's
+## members run in order, so none after one that never finishes is reached,
+## and neither is the block's tail. Each instruction is walked once.
+pub fn mark(b: &Body) -> List[bool]:
+    let mut made: List[bool] = List::filled(b.sub_root.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE && usize(b.a[i]) < made.len():
+            made[usize(b.a[i])] = true
+    let mut live: List[bool] = List::filled(b.len(), false)
+    let mut work: List[u32] = []
+    for k in 0..b.sub_root.len():
+        if k == 0 || !made[k]:
+            work.push(b.sub_root[k])
+    let mut ops: List[Operand] = []
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        i := usize(at)
+        if i >= live.len() || live[i]:
+            continue
+        live[i] = true
+        a := b.a[i]
+        w := b.b[i]
+        tag := b.tags[i]
+        if tag == BLOCK:
+            let finishes = true
+            first := usize(a) + 1
+            for k in first..first + b.record_len(a):
+                child := b.extra[k]
+                if b.tags[usize(child)] == BLOCK:
+                    continue
+                work.push(child)
+                if b.ty[usize(child)] == NEVER:
+                    finishes = false
+                    break
+            if finishes:
+                work.push(w)
+            continue
+        if tag == CLOSURE && usize(a) < b.sub_root.len():
+            work.push(b.sub_root[usize(a)])
+        if outlined(tag):
+            slots(b, i, &mut ops)
+            for op in &ops:
+                if is_value(&op.slot):
+                    work.push(op.value)
+        if tag == SWITCH_TAG || tag == SWITCH_INT:
+            # The case targets and the default.
+            first := usize(w) + 1
+            n := b.record_len(w)
+            for j in 0..n:
+                if j % 2 == 1 || j + 1 == n:
+                    work.push(b.extra[first + j])
+            work.push(a)
+            continue
+        for (op, x) in [(OPS_A[usize(tag)], a), (OPS_B[usize(tag)], w)]:
+            if op == OP_VALUE:
+                work.push(x)
+            else if op == OP_BLOCK:
+                if b.tags.get(usize(x)) == .Some(BLOCK):
+                    work.push(x)
+            else if op == OP_BLOCKS:
+                work.extend(b.record(x))
+    live
+
+## A copy of `b` that only makes its result, where the result is a known
+## value and running the body has no effect: a function whose every way out
+## gives one constant is one instruction, however large it was (#1518).
+## `.None` for any other body, one with sub-bodies, or one that small.
+pub fn collapse(b: &Body, wasm64: bool) -> Body?:
+    if b.sub_root.len() != 1:
+        return .None
+    root := b.sub_root[0]
+    found := values(b, &Facts { wasm64 })
+    p := found.pure[usize(root)]
+    if p & PURE != 0:
+        match found.word(b, root):
+            .Some(value) =>
+                match collapsed(b, root, value):
+                    .Some(out) => return .Some(out)
+                    .None => pass
+            .None => pass
+    if p & LITERAL != 0: .Some(b.clone()) else: .None
+
+## [`collapse`] for a body whose effects all stay in its own frame
+## ([`local_only`]). A derived flag runs a describer over its type, which
+## binds handles and lends a describer local, and still only makes its
+## result (#1445); LLVM's `FunctionAttrs` infers `readnone` from local-only
+## stores before IPSCCP folds its calls.
+pub fn collapse_quiet(b: &Body, quiet: fn(usize) -> bool, wasm64: bool) -> Body?:
+    if !local_only(b, quiet):
+        return .None
+    constant_copy(b, value_given(b, .None, wasm64)?)
+
+## Whether running `b` has no effect its caller sees: its one root only
+## writes its own locals, makes values, and makes only the `Call`s and
+## `Drop`s that `quiet` vouches for, by row.
+pub fn local_only(b: &Body, quiet: fn(usize) -> bool) -> bool:
+    if b.sub_root.len() != 1:
+        return false
+    for i in 0..b.len():
+        tag := b.tags[i]
+        ok := if tag == COERCE:
+            transparent(b, i)
+        else if tag == PRIM:
+            b.a[i] == P_NOT
+        else if tag == STORE:
+            # Into a local of its own, not a parameter's referent.
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(l) => b.local_flags[usize(l)] & L_PARAM == 0 && !p.has_deref(b)
+                .None => false
+        else if tag == CALL || tag == DROP:
+            quiet(i)
+        else:
+            local_tag(tag)
+        if !ok:
+            return false
+    true
+
+# Whether an instruction of this tag only computes, reads or moves control.
+# A run-time loan's statements change nothing a caller sees.
+fn local_tag(tag: u8) -> bool:
+    (
+        tag == BLOCK
+        || tag == SCOPE
+        || tag == BREAK
+        || tag == TO_ARM
+        || tag == IF
+        || tag == MATCH
+        || tag == SWITCH_TAG
+        || tag == SWITCH_INT
+        || tag == UNREACHABLE
+        || tag == READ
+        || tag == REF
+        || tag == LOAN_END
+        || tag == LOAN_BEGIN
+        || tag == LOAN_CLOSE
+        || tag == OWN_LOANS
+        || tag == RELEASE
+        || tag == NEW_STRUCT
+        || tag == NEW_VARIANT
+        || tag == NEW_TUPLE
+        || tag == AND
+        || tag == OR
+    )
+
+## The value `b`'s root makes when each `Call` `calls` answers returns that
+## answer; `.None` when that does not decide it.
+pub fn value_given(b: &Body, calls: (fn(usize) -> Value?)?, wasm64: bool) -> Value?:
+    if b.sub_root.len() != 1:
+        return .None
+    values(b, &Facts { calls, wasm64 }).word(b, b.sub_root[0])
+
+## `b` as one instruction that makes `value`; `.None` for a body already
+## that small.
+pub fn constant_copy(b: &Body, value: Value) -> Body?:
+    if b.sub_root.len() == 1: collapsed(b, b.sub_root[0], value) else: .None
+
+fn collapsed(b: &Body, root: u32, value: Value) -> Body?:
+    let made: usize = match value:
+        .Scalar(_) => 0
+        .Variant(_) => 1
+    if b.len() <= made + 1:
+        return .None
+    ty := b.ty[usize(root)]
+    let mut out = Body { item: b.item, kind: b.kind }
+    # A constant copy has no operands, labels or other locals. Keeping
+    # their dead tables would make a one-row result grow with every
+    # enclosing copy; only the argument contract stays.
+    for l in params(b):
+        k := usize(l)
+        out.local_ty.push(b.local_ty[k])
+        out.local_name.push(b.local_name[k])
+        out.local_syn.push(b.local_syn[k])
+        out.local_flags.push(b.local_flags[k])
+    out.sub_params.push((0, 0))
+    out.sub_flags = b.sub_flags.clone()
+    out.label = b.label
+    out.extra.push(0)
+    let tail = NONE
+    match value:
+        .Scalar(bits) =>
+            tail = push_const(&mut out, ty, bits)
+            out.extra.push(0)
+        .Variant(tag) =>
+            push_row(&mut out, b, root, NEW_VARIANT, tag, 0)
+            tail = 0
+            out.extra.push(1)
+            out.extra.push(0)
+    push_row(&mut out, b, root, BLOCK, 1, tail)
+    out.sub_root.push(word(made))
+    .Some(out)
+
+# Appends an instruction of `root`'s type. It has no checker instruction of
+# its own; a body with no anchors (the checker's) keeps none.
+fn push_row(out: &mut Body, b: &Body, root: u32, tag: u8, x: u32, y: u32) -> void:
+    out.tags.push(tag)
+    out.a.push(x)
+    out.b.push(y)
+    out.ty.push(b.ty[usize(root)])
+    out.syn.push(b.syn[usize(root)])
+    if !b.anchors.is_empty():
+        out.anchors.push(NONE)

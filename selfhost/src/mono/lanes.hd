@@ -1,0 +1,328 @@
+## Lane-wise constant evaluation of `std.simd` operations: a port of
+## `hd_mono::lanes` (`crates/hd_mono/src/lanes.rs`), for the forward walk
+## in [`pkg.mono.defaults`]. A vector is its little-endian bytes, lane `k`
+## of `size` bytes at `k * size`, a mask lane all ones or zero. The rules
+## are `std.simd`'s (spec/std/simd.md): integer `+`, `-`, `*` wrap, shifts
+## take their count modulo the lane width, `lookup16` gives zero from
+## index 16. Float lanes fold nothing, so no rounding question arises. As
+## LLVM's `ConstantFoldInstruction` does for vector constants.
+##
+## Cost: O(the vector's bytes) per operation, at most 64 lanes.
+use std.num.Integer
+use pkg.mono.scalar.{ALL_ONES, extend, integer_width}
+use pkg.tir.tag.{
+    P_ADD,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MAX,
+    P_MIN,
+    P_MUL,
+    P_NE,
+    P_NEG,
+    P_NOT,
+    P_SAT_ADD,
+    P_SAT_SUB,
+    P_SHL,
+    P_SHR,
+    P_SUB,
+    V_ALL,
+    V_ANY,
+    V_BITCAST,
+    V_CAST_MASK,
+    V_CONST,
+    V_COUNT,
+    V_FIRST_N,
+    V_LANE,
+    V_LOOKUP16,
+    V_MASK_SPLAT,
+    V_REDUCE_MAX,
+    V_REDUCE_MIN,
+    V_REDUCE_SUM,
+    V_REVERSE,
+    V_SPLAT,
+    V_TEST,
+    V_TO_BITMASK,
+    V_WITH_LANE,
+}
+use pkg.types.pool.is_unsigned
+
+## A vector type's lanes: its lane type, its count, and whether it is a
+## mask.
+@derive(Eq, Debug)
+pub struct Shape:
+    pub lane: u8
+    pub lanes: u32
+    pub mask: bool
+
+impl Shape:
+    ## Bits of one lane; 0 for a float lane, which folds nothing. No lane
+    ## is a `usize`, so no width depends on the target.
+    fn bits(&self) -> u32:
+        integer_width(self.lane, false)
+
+    fn size(&self) -> usize?:
+        w := self.bits()
+        if w == 0: .None else: .Some(usize(w / 8))
+
+    fn signed(&self) -> bool:
+        !is_unsigned(self.lane)
+
+    fn bytes(&self) -> usize:
+        usize(self.lanes) * usize(self.bits() / 8)
+
+    # A lane's bits as a scalar of its type.
+    fn scalar(&self, bits: u64) -> u64:
+        extend(bits, self.bits(), self.signed())
+
+## An operand or a result: a known vector's bytes, or a known scalar's
+## bits.
+@derive(Eq, Debug)
+pub enum Lanes:
+    Vector(bytes: List[u8])
+    Scalar(bits: u64)
+
+## Lane `k` of `bytes`, `size` bytes wide, zero-extended.
+pub fn lane_at(bytes: &List[u8], size: usize, k: usize) -> u64:
+    let word: u64 = 0
+    let at = (k + 1) * size
+    for _ in 0..size:
+        at -= 1
+        word = word << 8 | u64(bytes[at])
+    word
+
+fn put(out: &mut List[u8], size: usize, bits: u64) -> void:
+    let rest = bits
+    for _ in 0..size:
+        out.push(u8(rest & 0xFF))
+        rest = rest >> 8
+
+fn splat(held: bool) -> u64:
+    if held: ALL_ONES else: 0
+
+fn vector_of(args: &List[Lanes], k: usize, bytes: usize) -> List[u8]?:
+    match args.get(k)?:
+        .Vector(v) =>
+            if v.len() == bytes: .Some(v) else: .None
+        .Scalar(_) => .None
+
+fn scalar_of(args: &List[Lanes], k: usize) -> u64?:
+    match args.get(k)?:
+        .Scalar(bits) => .Some(bits)
+        .Vector(_) => .None
+
+## Lane-wise `op` of a `Prim` whose first operand has lanes `s` and whose
+## result has lanes `r`; `.None` where it is not folded (a float lane, a
+## division, a conversion).
+pub fn prim(op: u32, s: &Shape, r: &Shape, args: &List[Lanes]) -> List[u8]?:
+    size := s.size()?
+    x := vector_of(args, 0, s.bytes())?
+    if args.len() == 2 && !((op == P_SHL || op == P_SHR) && !s.mask):
+        return binary(op, s, r, &x, &vector_of(args, 1, s.bytes())?)
+    # `v << n`, `v >> n`: the count is a scalar, modulo the width.
+    let count: u64 = 0
+    if args.len() == 2:
+        count = scalar_of(args, 1)? % u64(s.bits())
+    else if args.len() != 1 || !(op == P_NOT || op == P_NEG && !s.mask):
+        return .None
+    let mut out: List[u8] = List::with_capacity(x.len())
+    for k in 0..usize(s.lanes):
+        a := lane_at(&x, size, k)
+        bits := match op:
+            _ if op == P_NOT => ~a
+            _ if op == P_NEG => (0u64).wrapping_sub(a)
+            _ if op == P_SHL => a << count
+            _ =>
+                if s.signed(): u64(i64(s.scalar(a)) >> count) else: a >> count
+        put(&mut out, size, bits)
+    .Some(out)
+
+# Lane-wise binary `op` on vectors `x` and `y` of lanes `s`.
+fn binary(op: u32, s: &Shape, r: &Shape, x: &List[u8], y: &List[u8]) -> List[u8]?:
+    size := s.size()?
+    if s.mask && op != P_BIT_AND && op != P_BIT_OR && op != P_BIT_XOR:
+        return .None
+    rsize := if r.mask: r.size()? else: size
+    signed := s.signed()
+    let mut out: List[u8] = List::with_capacity(usize(s.lanes) * rsize)
+    for k in 0..usize(s.lanes):
+        a := lane_at(x, size, k)
+        b := lane_at(y, size, k)
+        less := if signed: i64(s.scalar(a)) < i64(s.scalar(b)) else: a < b
+        bits := match op:
+            _ if op == P_ADD => a.wrapping_add(b)
+            _ if op == P_SUB => a.wrapping_sub(b)
+            _ if op == P_MUL => a.wrapping_mul(b)
+            _ if op == P_BIT_AND => a & b
+            _ if op == P_BIT_OR => a | b
+            _ if op == P_BIT_XOR => a ^ b
+            _ if op == P_MIN =>
+                if less: a else: b
+            _ if op == P_MAX =>
+                if less: b else: a
+            _ if op == P_SAT_ADD => saturated(s, a, b, true)
+            _ if op == P_SAT_SUB => saturated(s, a, b, false)
+            _ if op == P_EQ => splat(a == b)
+            _ if op == P_NE => splat(a != b)
+            _ if op == P_LT => splat(less)
+            _ if op == P_GE => splat(!less)
+            _ if op == P_GT => splat(a != b && !less)
+            _ if op == P_LE => splat(a == b || less)
+            _ => return .None
+        put(&mut out, rsize, bits)
+    .Some(out)
+
+# `a + b` or `a - b` of two lanes, held at the lane type's bounds.
+fn saturated(s: &Shape, a: u64, b: u64, add: bool) -> u64:
+    width := s.bits()
+    if !s.signed():
+        most := ALL_ONES >> (64 - width)
+        sum := if add: a.saturating_add(b) else: a.saturating_sub(b)
+        return if sum > most: most else: sum
+    x := i64(s.scalar(a))
+    y := i64(s.scalar(b))
+    exact := if add: x.saturating_add(y) else: x.saturating_sub(y)
+    most := i64(ALL_ONES >> (65 - width))
+    least := -most - 1
+    u64(if exact > most: most else if exact < least: least else: exact)
+
+# A vector of lanes `r`, lane `k` `f(k)`.
+fn made(r: &Shape, f: fn(usize) -> u64) -> Lanes?:
+    size := r.size()?
+    let mut out: List[u8] = List::with_capacity(r.bytes())
+    for k in 0..usize(r.lanes):
+        put(&mut out, size, f(k))
+    .Some(.Vector(out))
+
+## `Vector` operation `op` of result lanes `r` (`.None` for a scalar
+## result) on operands of lanes `shapes`; `.None` where it is not folded
+## (memory, a lane index out of range, a float lane).
+pub fn vector(op: u32, r: Shape?, shapes: &List[Shape?], args: &List[Lanes]) -> Lanes?:
+    if op == V_CONST:
+        size := r?.size()?
+        let mut out: List[u8] = []
+        for k in 0..usize(r?.lanes):
+            put(&mut out, size, scalar_of(args, k)?)
+        return .Some(.Vector(out))
+    if op == V_SPLAT:
+        if r?.mask:
+            return .None
+        x := scalar_of(args, 0)?
+        return made(&r?, fn(_k): x)
+    if op == V_MASK_SPLAT:
+        x := splat(scalar_of(args, 0)? != 0)
+        return made(&r?, fn(_k): x)
+    if op == V_FIRST_N:
+        count := scalar_of(args, 0)?
+        return made(&r?, fn(k): splat(u64(k) < count))
+    # The other operations read a vector first.
+    s := shapes.get(0)??
+    size := s.size()?
+    v := vector_of(args, 0, s.bytes())?
+    n := usize(s.lanes)
+    match op:
+        _ if op == V_WITH_LANE =>
+            at := scalar_of(args, 1)?
+            given := scalar_of(args, 2)?
+            x := if s.mask: splat(given != 0) else: given
+            if at >= u64(s.lanes):
+                return .None
+            made(&s, fn(k):
+                (if u64(k) == at: x else: lane_at(&v, size, k))
+            )
+        _ if op == V_LANE =>
+            lane_of(&s, &v, scalar_of(args, 1)?).map(fn(b): Lanes.Scalar(s.scalar(b)))
+        _ if op == V_TEST =>
+            bits := lane_of(&s, &v, scalar_of(args, 1)?)?
+            .Some(.Scalar(if bits != 0: 1 else: 0))
+        _ if op == V_BITCAST =>
+            to := r?
+            _ := to.size()?
+            if v.len() == to.bytes(): .Some(.Vector(v.clone())) else: .None
+        _ if op == V_LOOKUP16 =>
+            t := shapes.get(1)??
+            _ := t.size()?
+            index := vector_of(args, 1, t.bytes())?
+            if size != 1 || v.len() != 16:
+                return .None
+            .Some(.Vector([for k in &index => v.get(usize(*k)).unwrap_or(0)]))
+        _ if op == V_REVERSE =>
+            made(&s, fn(k): lane_at(&v, size, n - 1 - k))
+        _ if op == V_CAST_MASK =>
+            made(&r?, fn(k): splat(lane_at(&v, size, k) != 0))
+        _ if op == V_ANY =>
+            .Some(.Scalar(if mask_bits(&v, size, n) != 0: 1 else: 0))
+        _ if op == V_ALL =>
+            .Some(.Scalar(if mask_bits(&v, size, n).count_ones() == s.lanes: 1 else: 0))
+        _ if op == V_COUNT => .Some(.Scalar(u64(mask_bits(&v, size, n).count_ones())))
+        _ if op == V_TO_BITMASK => .Some(.Scalar(mask_bits(&v, size, n)))
+        _ if op == V_REDUCE_SUM =>
+            let sum: u64 = 0
+            for k in 0..n:
+                sum = sum.wrapping_add(lane_at(&v, size, k))
+            .Some(.Scalar(s.scalar(sum)))
+        _ if op == V_REDUCE_MIN => reduced(&s, &v, size, false)
+        _ if op == V_REDUCE_MAX => reduced(&s, &v, size, true)
+        _ => .None
+
+fn lane_of(s: &Shape, v: &List[u8], at: u64) -> u64?:
+    if at >= u64(s.lanes): .None else: .Some(lane_at(v, s.size()?, usize(at)))
+
+# Bit `k` set where lane `k` is not zero.
+fn mask_bits(v: &List[u8], size: usize, n: usize) -> u64:
+    let bits: u64 = 0
+    for k in 0..n:
+        if lane_at(v, size, k) != 0:
+            bits = bits | 1u64 << k
+    bits
+
+fn reduced(s: &Shape, v: &List[u8], size: usize, greatest: bool) -> Lanes?:
+    if s.lanes == 0:
+        return .None
+    let best = s.scalar(lane_at(v, size, 0))
+    for k in 1..usize(s.lanes):
+        x := s.scalar(lane_at(v, size, k))
+        less := if s.signed(): i64(x) < i64(best) else: x < best
+        if x != best && less != greatest:
+            best = x
+    .Some(.Scalar(best))
+
+tests:
+    use pkg.types.pool.{F32, I8, U8}
+
+    it("lanes follow std.simd's rules"):
+        u := fn(n: u32) -> Shape: Shape { lane: U8, lanes: n, mask: false }
+        i8x4 := Shape { lane: I8, lanes: 4, mask: false }
+        m8x4 := Shape { lane: U8, lanes: 4, mask: true }
+        v := Lanes.Vector([0x81, 2, 200, 7])
+        w := Lanes.Vector([0x80, 255, 100, 1])
+        both := [v.clone(), w.clone()]
+        # `std-simd.shift`: the count is taken modulo the lane width.
+        assert_equal(prim(P_SHR, &u(4), &u(4), &[v.clone(), .Scalar(9)]), .Some([0x40, 1, 100, 3]))
+        assert_equal(prim(P_SHR, &i8x4, &i8x4, &[v.clone(), .Scalar(1)]), .Some([0xC0, 1, 0xE4, 3]))
+        assert_equal(prim(P_ADD, &u(4), &u(4), &both), .Some([1, 1, 44, 8]))
+        assert_equal(prim(P_SAT_ADD, &u(4), &u(4), &both), .Some([255, 255, 255, 8]))
+        assert_equal(prim(P_SAT_SUB, &i8x4, &i8x4, &both), .Some([1, 3, 0x80, 6]))
+        # Signed and unsigned compares differ on the high bit.
+        assert_equal(prim(P_LT, &u(4), &m8x4, &both), .Some([0, 255, 0, 0]))
+        assert_equal(prim(P_LT, &i8x4, &m8x4, &both), .Some([0, 0, 255, 0]))
+        float := Shape { lane: F32, lanes: 1, mask: false }
+        assert_equal(prim(P_ADD, &float, &float, &both), .None)
+
+        # `std-simd.lookup16`: an index from 16 gives zero.
+        table := Lanes.Vector([for k in 100u8..116 => k])
+        index := Lanes.Vector([3, 16, 15, 255])
+        out := vector(V_LOOKUP16, .Some(u(4)), &[.Some(u(16)), .Some(u(4))], &[table, index])
+        assert_equal(out, .Some(.Vector([103, 0, 115, 0])))
+        # A lane index out of range folds nothing; a bitmask reads masks.
+        past := vector(V_LANE, .None, &[.Some(u(4)), .None], &[v.clone(), .Scalar(4)])
+        assert_equal(past, .None)
+        held := Lanes.Vector([255, 0, 255, 255])
+        assert_equal(vector(V_TO_BITMASK, .None, &[.Some(m8x4)], &[held]), .Some(.Scalar(13)))
+        least := vector(V_REDUCE_MIN, .None, &[.Some(i8x4)], &[v])
+        assert_equal(least, .Some(.Scalar(u64(i64(-127)))))

@@ -1,0 +1,308 @@
+## Where a body's function values go: a port of `Flow` in
+## `hd_tir::inline::closures`. Each value and each local stored once has
+## the one `Closure` it holds, or none, found by one walk of the def-use
+## edges from the closures; a use the walk can't follow makes the closure
+## escape.
+use pkg.tir.body.{
+    Body,
+    L_CAPTURED_ASSIGNED,
+    L_MUTATED,
+    L_PARAM,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    READ_BORROW,
+    READ_MOVE,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{Rows, is_value, local_in_place, local_read, stored_local, use_counts}
+use pkg.tir.slots.{Loc, Operand, slots}
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, NEW_STRUCT, OPS_A, OP_PLACE, READ, REF, SCOPE, STORE}
+use pkg.tir.topo.{Root, csr, step, topology, view}
+use pkg.types.intern.NONE
+
+## Each function value's closure and its uses.
+pub struct Flow:
+    ## The `Closure` each instruction's value is, or `NONE`.
+    pub values: List[u32]
+    ## The `Closure` each local holds, or `NONE`.
+    pub locals: List[u32]
+    # Each `Closure`'s calls in its own sub-body.
+    calls: Rows
+    ## Whether a use of the `Closure` is neither a call nor an alias.
+    pub escapes: List[bool]
+    ## A literal a struct literal holds as a member, which only field reads
+    ## take apart: its calls may be copies, but it stays.
+    pub held: List[bool]
+
+impl Flow:
+    ## The calls of `Closure` `made`, in instruction order.
+    pub fn calls(&self, made: usize) -> List[u32]:
+        [for k in self.calls.from(made)..self.calls.to(made) => self.calls.items[k]]
+
+    pub fn called(&self, made: usize) -> bool:
+        self.calls.from(made) < self.calls.to(made)
+
+let CHANGES: u16 = L_PARAM | L_MUTATED | L_CAPTURED_ASSIGNED
+# A copy chain past this many locals is not followed to a record.
+let COPIES: usize = 16
+
+# The locals that hold a struct literal, seen only through field reads.
+#
+# A field read of a local stored once, whole, with a struct literal reads
+# the literal's member: store-to-load forwarding through the record, as
+# LLVM's `SROA` splits an aggregate whose address only feeds loads. The
+# literal holds its members only for such reads, so a member does not
+# escape through it: no read takes the local whole, and each reference to
+# it is a shared one that only roots field reads (`*r.k`).
+struct Records:
+    # A local some use gives away whole.
+    whole: List[bool]
+    # The local each local is a copy of: its one store is a whole read.
+    copy_of: List[u32]
+    # The whole stores of each local, and the last one's value.
+    writes: List[u32]
+    stored: List[u32]
+    # Each field read, with the local it reads and the field.
+    reads: List[(u32, u32, u32)] = []
+
+impl Records:
+    fn changes(&self, b: &Body, l: usize) -> bool:
+        self.writes[l] != 1 || b.local_flags[l] & CHANGES != 0
+
+    # The struct literal local `l` holds: its own store's, or that of the
+    # local it copies, at most `COPIES` copies up.
+    fn literal(&self, b: &Body, l: usize) -> usize?:
+        let at = l
+        for _ in 0..COPIES:
+            if self.whole[at] || self.changes(b, at):
+                return .None
+            if self.copy_of[at] == NONE:
+                break
+            at = usize(self.copy_of[at])
+        v := self.stored[at]
+        if is_const(v) || self.copy_of[at] != NONE || b.tags[usize(v)] != NEW_STRUCT:
+            .None
+        else:
+            .Some(usize(v))
+
+fn field_of(w: u32) -> u32?:
+    if w & PROJ_KIND == PROJ_FIELD: .Some(w & PROJ_INDEX) else: .None
+
+# Cost: the instructions, their operands, and each copied local once.
+fn records(b: &Body, stored: List[u32]) -> Records:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut r = Records {
+        whole: List::filled(locals, false),
+        copy_of: List::filled(locals, NONE),
+        writes: List::filled(locals, 0),
+        stored,
+    }
+    let mut shared: List[u32] = List::filled(n, NONE)
+    let mut uses = use_counts(b, false)
+    # The local each value is stored to whole.
+    let mut stored_to: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        match stored_local(b, i):
+            .Some((l, whole)) =>
+                r.writes[usize(l)] += 1
+                if whole && !is_const(b.b[i]):
+                    stored_to[usize(b.b[i])] = l
+            .None => pass
+    for i in 0..n:
+        match local_read(b, i):
+            .Some(l) =>
+                to := stored_to[i]
+                if to == NONE: r.whole[usize(l)] = true else: r.copy_of[usize(to)] = l
+            .None => pass
+        if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    if view(b, b.a[i]).whole() && b.b[i] & REF_MUT == 0:
+                        shared[i] = l
+                    else:
+                        r.whole[usize(l)] = true
+                .None => pass
+    for i in 0..n:
+        if b.tags[i] != READ || b.b[i] == READ_MOVE:
+            continue
+        v := view(b, b.a[i])
+        match v.root:
+            .Local(l) =>
+                if v.to - v.from == 1:
+                    match field_of(b.extra[v.from]):
+                        .Some(k) => r.reads.push((word(i), l, k))
+                        .None => pass
+            .Value(from) =>
+                if is_const(from) || shared[usize(from)] == NONE || v.to - v.from != 2:
+                    continue
+                if !v.first_is_deref(b):
+                    continue
+                match field_of(b.extra[v.from + 1]):
+                    .Some(k) =>
+                        # One use of the reference is this read's root.
+                        uses[usize(from)] -= 1
+                        r.reads.push((word(i), shared[usize(from)], k))
+                    .None => pass
+            _ => pass
+    # A reference with a use besides a field read's root gives the record
+    # away.
+    for i in 0..n:
+        if shared[i] != NONE && uses[i] != 0:
+            r.whole[usize(shared[i])] = true
+    # A copy that changes, is stored more than once or gives the record
+    # away gives away the local it copies, up the chain; each local is
+    # marked once.
+    let mut up_of = r.copy_of.clone()
+    for l in 0..locals:
+        if !r.whole[l] && !r.changes(b, l):
+            continue
+        let at = l
+        while up_of[at] != NONE:
+            up := usize(up_of[at])
+            up_of[at] = NONE
+            if r.whole[up]:
+                break
+            r.whole[up] = true
+            at = up
+    r.copy_of = up_of
+    r
+
+# The members of each `Scope`'s cleanup suites.
+fn cleanup_members(b: &Body) -> List[bool]:
+    let mut out: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] == SCOPE:
+            for suite in b.record(b.b[i]):
+                for m in b.record(b.a[usize(suite)]):
+                    out[usize(m)] = true
+    out
+
+## Cost: the instructions, their operands and the captures.
+pub fn flow(b: &Body) -> Flow:
+    n := b.len()
+    locals := b.local_ty.len()
+    # The count of stores and references of each local, capped at two, and
+    # its last whole store's value.
+    let mut count: List[u8] = List::filled(locals, 0)
+    let mut stored: List[u32] = List::filled(locals, NONE)
+    for i in 0..n:
+        match stored_local(b, i):
+            .Some((l, whole)) =>
+                count[usize(l)] = if count[usize(l)] == 0: 1 else: 2
+                stored[usize(l)] = if whole: b.b[i] else: NONE
+            .None => pass
+        if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => count[usize(l)] = 2
+                .None => pass
+    # Edges between nodes: an instruction, or past them a local.
+    let mut edges: List[(u32, u32)] = []
+    for l in 0..locals:
+        if count[l] == 1 && b.local_flags[l] & CHANGES == 0 && !is_const(stored[l]):
+            edges.push((stored[l], word(n + l)))
+    found := records(b, stored)
+    let mut literal: List[u32] = List::filled(locals, NONE)
+    let mut holds: List[bool] = List::filled(n, false)
+    for l in 0..locals:
+        match found.literal(b, l):
+            .Some(v) =>
+                literal[l] = word(v)
+                holds[v] = true
+            .None => pass
+    for (i, l, k) in &found.reads:
+        v := literal[usize(l)]
+        if v != NONE:
+            at := b.b[usize(v)]
+            if usize(k) < b.record_len(at):
+                member := b.extra[usize(at) + 1 + usize(k)]
+                if !is_const(member):
+                    edges.push((member, i))
+    let mut origins: List[u32] = List::filled(n + locals, NONE)
+    let mut queue: List[u32] = []
+    for i in 0..n:
+        if b.tags[i] == CLOSURE:
+            origins[i] = word(i)
+            queue.push(word(i))
+        else if b.tags[i] == COERCE:
+            if b.same_value_coercion(i) && !is_const(b.a[i]):
+                edges.push((b.a[i], word(i)))
+        else if b.tags[i] == READ:
+            match local_read(b, i):
+                # ruled out: origin seeds are concrete `Closure`s; a
+                # parameter read only passes on an already known origin.
+                .Some(l) => edges.push((word(n + usize(l)), word(i)))
+                .None => pass
+    let (at, users) = csr(n + locals, &edges)
+    let cursor: usize = 0
+    while cursor < queue.len():
+        node := usize(queue[cursor])
+        cursor += 1
+        for k in usize(at[node])..usize(at[node + 1]):
+            user := users[k]
+            if origins[usize(user)] == NONE:
+                origins[usize(user)] = origins[node]
+                queue.push(user)
+    follow_uses(b, origins, &holds)
+
+# Marks each closure's calls and escapes from the uses of its aliases.
+fn follow_uses(b: &Body, origins: List[u32], holds: &List[bool]) -> Flow:
+    n := b.len()
+    values := [for i in 0..n => origins[i]]
+    locals := [for l in 0..b.local_ty.len() => origins[n + l]]
+    let mut escapes: List[bool] = List::filled(n, false)
+    let mut held: List[bool] = List::filled(n, false)
+    let mut calls: List[(u32, u32)] = []
+    subs := topology(b).sub
+    cleanup := cleanup_members(b)
+    let mut ops: List[Operand] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        slots(b, i, &mut ops)
+        for s in &ops:
+            if !s.slot.uses_value() || is_const(s.value):
+                continue
+            made := values[usize(s.value)]
+            if made == NONE:
+                continue
+            alias := values[i] == made && (tag == READ || tag == COERCE)
+            bound := match stored_local(b, i):
+                .Some((l, whole)) => whole && locals[usize(l)] == made
+                .None => false
+            first := match s.at:
+                .Data(k) => k == 0
+                .Extra(_) => false
+            called := tag == CALL_VALUE && first && subs[i] == subs[usize(made)]
+            if called:
+                calls.push((made, word(i)))
+            # A member of a record only field reads take apart.
+            if holds[i]:
+                held[usize(made)] = true
+            if !(alias || bound || called || holds[i]):
+                escapes[usize(made)] = true
+        if tag == CLOSURE:
+            at := usize(b.b[i]) + 1
+            start := usize(b.extra[at])
+            for c in start..start + usize(b.extra[at + 1]):
+                made := locals[usize(b.cap_local[c])]
+                if made != NONE:
+                    escapes[usize(made)] = true
+        if OPS_A[usize(tag)] == OP_PLACE:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    # A cleanup suite's borrow is an ownership lifetime use,
+                    # not another alias we may erase with its constructor.
+                    lives := tag == READ && b.b[i] == READ_BORROW && cleanup[i]
+                    made := locals[usize(l)]
+                    if made != NONE && ((tag != READ && tag != STORE) || lives):
+                        escapes[usize(made)] = true
+                .None => pass
+    for (_, capture) in &b.inlined.shared:
+        made := locals[usize(b.cap_local[usize(capture)])]
+        if made != NONE:
+            escapes[usize(made)] = true
+    let (at, items) = csr(n, &calls)
+    Flow { values, locals, calls: Rows { at, items }, escapes, held }

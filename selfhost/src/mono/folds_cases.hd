@@ -1,0 +1,432 @@
+## Tests of [`pkg.mono.folds`]: the Rust unit tests of
+## `hd_mono::defaults`, over bodies built here. Each folded body is
+## verified.
+use std.testing.{assert, assert_equal}
+use pkg.mono.folds.{collapse, constant, fold, specialize, value_given}
+use pkg.mono.lanes.Shape
+use pkg.mono.sccp.{Facts, values}
+use pkg.mono.value.Value
+use pkg.tir.body.{Body, CONST_BIT, KIND_FN, L_PARAM, READ_COPY, REF_MUT, is_const, local_place}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    C_IDENTITY,
+    C_WEAKEN,
+    IF,
+    MATCH,
+    NEW_VARIANT,
+    PRIM,
+    P_ADD,
+    P_BIT_XOR,
+    P_CONV,
+    P_EQ,
+    P_NOT,
+    REF,
+    RETURN,
+    SCOPE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+    VECTOR,
+    V_LANE,
+    V_SPLAT,
+}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, I32, I64, NEVER, STRING, U8, USIZE, VOID}
+
+fn close(b: TirBuilder, root: u32) -> Body:
+    b.finish(root, &[], &[]).ok().unwrap()
+
+fn call(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
+    b.call(&.Item(def, EMPTY_LIST), args, &.None, ty, NONE)
+
+fn valid(b: &Body) -> bool:
+    verify_checked(b).is_empty()
+
+# Whether instruction `r` no longer runs: removed, or the `Unreachable` a
+# dead arm keeps.
+fn gone(b: &Body, r: u32) -> bool:
+    b.tags[usize(r)] == BLOCK || b.tags[usize(r)] == UNREACHABLE
+
+# `if <cond>: 2() else: 3()` as a function body, where `cond` builds the
+# condition; the body and the two calls.
+fn decide(cond: fn(&mut TirBuilder) -> u32) -> (Body, u32, u32):
+    let mut b = builder(1, KIND_FN)
+    root := b.open_block()
+    c := cond(&mut b)
+    yes := b.open_block()
+    two := call(&mut b, 2, &[], VOID)
+    yes_at := b.close_block(yes, NONE, VOID, NONE)
+    no := b.open_block()
+    three := call(&mut b, 3, &[], VOID)
+    no_at := b.close_block(no, NONE, VOID, NONE)
+    arms := b.record(&[yes_at, no_at])
+    _ := b.emit(IF, c, arms, VOID, NONE)
+    at := b.close_block(root, NONE, VOID, NONE)
+    (close(b, at), two, three)
+
+fn flag(b: &mut TirBuilder, value: u64) -> u32:
+    b.const_value(u32(BOOL), value)
+
+# Closes `inner` as the block `label` names, in a scope.
+fn scoped(b: &mut TirBuilder, label: u32, inner: usize, tail: u32) -> u32:
+    at := b.close_block(inner, tail, u32(BOOL), NONE)
+    b.body.label_inst[usize(label)] = at
+    scope := b.open_scope()
+    b.close_scope(scope, at, u32(BOOL), NONE)
+
+# An inlined callee's result: a block left by a `Break` with each of `outs`
+# and by `tail`.
+fn inlined(b: &mut TirBuilder, outs: &List[u64], tail: u64?) -> u32:
+    label := b.open_loop()
+    inner := b.open_block()
+    for v in outs:
+        c := flag(b, *v)
+        _ := b.emit(BREAK, label, c, NEVER, NONE)
+    t := match tail:
+        .Some(v) => flag(b, v)
+        .None => NONE
+    scoped(b, label, inner, t)
+
+# An inlined block whose first member is `if <cond>: break false`, then
+# `break true` and the tail `true`: a `?` on a result whose variant `cond`
+# gives, then the rest of the callee.
+fn early_return(b: &mut TirBuilder, cond: u32) -> u32:
+    label := b.open_loop()
+    inner := b.open_block()
+    yes := b.open_block()
+    zero := flag(b, 0)
+    _ := b.emit(BREAK, label, zero, NEVER, NONE)
+    yes_at := b.close_block(yes, NONE, NEVER, NONE)
+    no := b.open_block()
+    no_at := b.close_block(no, NONE, VOID, NONE)
+    arms := b.record(&[yes_at, no_at])
+    _ := b.emit(IF, cond, arms, VOID, NONE)
+    one := flag(b, 1)
+    _ := b.emit(BREAK, label, one, NEVER, NONE)
+    tail := flag(b, 1)
+    scoped(b, label, inner, tail)
+
+# `op` over a parameter of type `input`, and 1 for a binary operator.
+fn operation(op: u32, input: u32, result: u32) -> (Body, usize):
+    let mut b = builder(1, KIND_FN)
+    root := b.open_block()
+    p := b.local(input, 0, L_PARAM, NONE)
+    x := b.get(p, READ_COPY, input, NONE)
+    let mut args = [x]
+    if op == P_EQ || op == P_ADD:
+        args.push(b.const_value(input, 1))
+    at := b.prim(op, &args, result, NONE)
+    root_at := b.close_block(root, at, result, NONE)
+    (close(b, root_at), usize(at))
+
+# A block that ends in the marker of arm `k`.
+fn marker(b: &mut TirBuilder, k: u32) -> u32:
+    m := b.open_block()
+    _ := b.emit(TO_ARM, k, NONE, NEVER, NONE)
+    b.close_block(m, NONE, NEVER, NONE)
+
+# A block whose tail is `value`.
+fn arm(b: &mut TirBuilder, value: u64) -> u32:
+    m := b.open_block()
+    v := b.const_value(u32(I32), value)
+    b.close_block(m, v, u32(I32), NONE)
+
+# `width` matches in a row, each decided through `depth` nested tests of
+# its constant selector 7: switches and `if`s in turn.
+fn match_chains(width: usize, depth: usize) -> (Body, List[u32]):
+    let mut b = builder(1, KIND_FN)
+    root := b.open_block()
+    selector := b.const_value(u32(I32), 7)
+    let mut decisions: List[u32] = []
+    let result = NONE
+    for _ in 0..width:
+        let mut marks: List[usize] = []
+        for _ in 0..depth:
+            marks.push(b.open_block())
+        leaf := b.open_block()
+        # Neither a pure operation nor its identity copy changes the arm.
+        equal := b.prim(P_EQ, &[selector, selector], u32(BOOL), NONE)
+        _ := b.coerce(C_IDENTITY, NONE, equal, u32(BOOL), NONE)
+        _ := b.emit(TO_ARM, 0, NONE, NEVER, NONE)
+        let decision = b.close_block(leaf, NONE, NEVER, NONE)
+        for level in 0..depth:
+            fallback := marker(&mut b, 1)
+            if level % 2 == 0:
+                cases := b.record(&[7, decision, fallback])
+                _ := b.emit(SWITCH_INT, selector, cases, NEVER, NONE)
+            else:
+                same := b.prim(P_EQ, &[selector, selector], u32(BOOL), NONE)
+                arms := b.record(&[decision, fallback])
+                _ := b.emit(IF, same, arms, NEVER, NONE)
+            decision = b.close_block(marks[depth - 1 - level], NONE, NEVER, NONE)
+        decisions.push(decision)
+        yes := arm(&mut b, 11)
+        no := arm(&mut b, 22)
+        arms := b.record(&[decision, yes, no])
+        result = b.emit(MATCH, selector, arms, u32(I32), NONE)
+    at := b.close_block(root, result, u32(I32), NONE)
+    (close(b, at), decisions)
+
+# The members of `b`'s blocks and the cases of its switches.
+fn edges(b: &Body) -> usize:
+    let n = 0
+    for i in 0..b.len():
+        if b.tags[i] == BLOCK:
+            n += b.record_len(b.a[i])
+        if b.tags[i] == SWITCH_TAG || b.tags[i] == SWITCH_INT:
+            n += b.record_len(b.b[i]) / 2
+    n
+
+# `STRING` stands for `Simd[u8, 16]` here.
+fn bytes16(t: u32) -> Shape?:
+    if t == u32(STRING): .Some(Shape { lane: U8, lanes: 16, mask: false }) else: .None
+
+# Lane 3 of a chain of `n` lane-wise `^` of splats, and its value.
+fn vector_chain(n: u64) -> (Body, u32, u64):
+    let mut b = builder(1, KIND_FN)
+    root := b.open_block()
+    seven := b.const_value(u32(U8), 7)
+    first := b.record(&[seven])
+    let acc = b.emit(VECTOR, V_SPLAT, first, u32(STRING), NONE)
+    let expected: u64 = 7
+    for k in 0..n:
+        c := b.const_value(u32(U8), k & 255)
+        one := b.record(&[c])
+        splat := b.emit(VECTOR, V_SPLAT, one, u32(STRING), NONE)
+        acc = b.prim(P_BIT_XOR, &[acc, splat], u32(STRING), NONE)
+        expected = expected ^ (k & 255)
+    three := b.const_value(u32(USIZE), 3)
+    args := b.record(&[acc, three])
+    lane := b.emit(VECTOR, V_LANE, args, u32(U8), NONE)
+    at := b.close_block(root, lane, u32(U8), NONE)
+    (close(b, at), lane, expected)
+
+tests:
+    it("a total operation folds on known operands and a checked one does not"):
+        int := u32(I32)
+        flag_ty := u32(BOOL)
+        let cases: List[(u32, u32, u32, u64, u64?)] = [
+            (P_NOT, flag_ty, flag_ty, 0, .Some(1)),
+            (P_NOT, flag_ty, flag_ty, 1, .Some(0)),
+            (P_CONV, int, u32(I64), 7, .Some(7)),
+            (P_EQ, int, flag_ty, 1, .Some(1)),
+            (P_EQ, int, flag_ty, 2, .Some(0)),
+            (P_ADD, int, int, 2147483647, .None),
+        ]
+        for (op, input, result, bits, expected) in cases:
+            let (b, at) = operation(op, input, result)
+            assert(specialize(&b, &[], false).is_none())
+            match (specialize(&b, &[(0, .Scalar(bits))], false), expected):
+                (.Some(out), .Some(value)) =>
+                    assert_equal(out.tags[at], COERCE)
+                    assert_equal(out.const_of(out.a[at]).unwrap(), (result, value))
+                    assert(valid(&out))
+                (folded, wanted) => assert(folded.is_none() && wanted.is_none())
+
+    it("a constant after a call is no constant default"):
+        let mut b = builder(1, KIND_FN)
+        root := b.open_block()
+        _ := call(&mut b, 2, &[], VOID)
+        v := flag(&mut b, 0)
+        at := b.close_block(root, v, u32(BOOL), NONE)
+        assert(constant(&close(b, at), false).is_none())
+
+    it("a taken arm removes the implicit fallthrough"):
+        let mut b = builder(1, KIND_FN)
+        root := b.open_block()
+        p := b.local(u32(BOOL), 0, L_PARAM, NONE)
+        cond := b.get(p, READ_COPY, u32(BOOL), NONE)
+        yes := b.open_block()
+        unit := b.const_value(VOID, 0)
+        exit := b.emit(RETURN, unit, NONE, NEVER, NONE)
+        yes_at := b.close_block(yes, NONE, NEVER, NONE)
+        arms := b.record(&[yes_at, NONE])
+        branch := usize(b.emit(IF, cond, arms, VOID, NONE))
+        at := b.close_block(root, NONE, VOID, NONE)
+        body := close(b, at)
+        out := specialize(&body, &[(0, .Scalar(1))], false).unwrap()
+        assert_equal((out.tags[branch], out.a[branch], out.ty[branch]), (SCOPE, yes_at, NEVER))
+        assert_equal(out.tags[usize(exit)], RETURN)
+        assert(valid(&out))
+        skipped := specialize(&body, &[(0, .Scalar(0))], false).unwrap()
+        assert(skipped.tags[usize(exit)] != RETURN)
+        assert(valid(&skipped))
+
+    it("a decided branch drops the other arm's call and keeps every index"):
+        let (b, two, three) = decide(fn(b):
+            p := b.local(u32(BOOL), 0, L_PARAM, NONE)
+            b.get(p, READ_COPY, u32(BOOL), NONE)
+        )
+        out := specialize(&b, &[(0, .Scalar(0))], false).unwrap()
+        assert_equal(out.len(), b.len())
+        assert(gone(&out, two))
+        assert_equal(out.tags[usize(three)], CALL)
+        assert(valid(&out))
+
+    it("a decisive operand drops the right side and keeps the left's effects"):
+        let (b, two, three) = decide(fn(b):
+            left := b.open_block()
+            _ := call(b, 5, &[], VOID)
+            zero := flag(b, 0)
+            left_at := b.close_block(left, zero, u32(BOOL), NONE)
+            right := b.open_block()
+            _ := call(b, 6, &[], VOID)
+            one := flag(b, 1)
+            right_at := b.close_block(right, one, u32(BOOL), NONE)
+            b.emit(AND, left_at, right_at, u32(BOOL), NONE)
+        )
+        out := specialize(&b, &[], false).unwrap()
+        let mut kept: List[u32] = []
+        for i in 0..out.len():
+            if out.tags[i] != CALL:
+                continue
+            match out.callee(i):
+                .Some(.Item(def, _)) => kept.push(def)
+                _ => pass
+        assert_equal(kept, [5u32, 3])
+        assert(gone(&out, two) && !gone(&out, three))
+        assert(valid(&out))
+
+    it("a constant inlined result drops the other arm and its own copy"):
+        let (b, two, three) = decide(fn(b): inlined(b, &[1], .None))
+        out := specialize(&b, &[], false).unwrap()
+        assert_equal(out.tags[usize(two)], CALL)
+        assert(gone(&out, three))
+        for i in 0..out.len():
+            assert(out.tags[i] != SCOPE)
+            if out.tags[i] == IF:
+                assert_equal(out.const_of(out.a[i]).unwrap(), (u32(BOOL), 1u64))
+        assert(valid(&out))
+
+    it("an effect before a constant result stays"):
+        let (b, two, three) = decide(fn(b):
+            label := b.open_loop()
+            inner := b.open_block()
+            _ := call(b, 5, &[], VOID)
+            v := flag(b, 0)
+            _ := b.emit(BREAK, label, v, NEVER, NONE)
+            scoped(b, label, inner, NONE)
+        )
+        out := specialize(&b, &[], false).unwrap()
+        assert(gone(&out, two) && !gone(&out, three))
+        assert(out.tags.contains(&SCOPE))
+        assert(valid(&out))
+
+    it("a break after a member that never finishes never runs"):
+        for (outs, tail) in [([0u64], 1u64), ([0u64, 0], 0u64)]:
+            let (b, two, three) = decide(fn(b): inlined(b, &outs, .Some(tail)))
+            out := specialize(&b, &[], false).unwrap()
+            assert(gone(&out, two) && !gone(&out, three))
+        for known in [0u64, 1]:
+            let (b, two, three) = decide(fn(b):
+                c := flag(b, known)
+                early_return(b, c)
+            )
+            out := specialize(&b, &[], false).unwrap()
+            assert_equal(gone(&out, two), known == 1)
+            assert_equal(gone(&out, three), known == 0)
+        let (b, _, _) = decide(fn(b):
+            p := b.local(u32(BOOL), 0, L_PARAM, NONE)
+            c := b.get(p, READ_COPY, u32(BOOL), NONE)
+            early_return(b, c)
+        )
+        assert(specialize(&b, &[], false).is_none())
+
+    it("a mutably lent local is no constant"):
+        for lend in [false, true]:
+            let (b, _, _) = decide(fn(b):
+                l := b.local(u32(BOOL), 0, 0, NONE)
+                one := flag(b, 1)
+                b.set(l, one, NONE)
+                if lend:
+                    place := b.place(&local_place(l))
+                    _ := b.emit(REF, place, REF_MUT, VOID, NONE)
+                b.get(l, READ_COPY, u32(BOOL), NONE)
+            )
+            assert_equal(specialize(&b, &[], false).is_some(), !lend)
+
+    it("a shared lend a call may capture is no constant"):
+        for (result, folds) in [(VOID, true), (u32(BOOL), true), (u32(I32), false)]:
+            let (b, _, _) = decide(fn(b):
+                l := b.local(u32(BOOL), 0, 0, NONE)
+                one := flag(b, 1)
+                b.set(l, one, NONE)
+                place := b.place(&local_place(l))
+                lend := b.emit(REF, place, 0, VOID, NONE)
+                weak := b.coerce(C_WEAKEN, NONE, lend, VOID, NONE)
+                _ := call(b, 5, &[weak], result)
+                b.get(l, READ_COPY, u32(BOOL), NONE)
+            )
+            assert_equal(specialize(&b, &[], false).is_some(), folds)
+
+    it("a pure constant body collapses to its value"):
+        for effect in [false, true]:
+            let mut b = builder(1, KIND_FN)
+            root := b.open_block()
+            if effect:
+                _ := call(&mut b, 2, &[], VOID)
+            left := inlined(&mut b, &[1], .None)
+            right := b.open_block()
+            inner := inlined(&mut b, &[1, 1], .Some(1))
+            right_at := b.close_block(right, inner, u32(BOOL), NONE)
+            both := b.emit(AND, left, right_at, u32(BOOL), NONE)
+            at := b.close_block(root, both, u32(BOOL), NONE)
+            match collapse(&close(b, at), false):
+                .Some(out) =>
+                    assert(!effect)
+                    assert_equal(out.len(), 1)
+                    assert_equal(out.const_of(out.b[0]).unwrap(), (u32(BOOL), 1u64))
+                    assert(valid(&out))
+                .None => assert(effect)
+
+    it("a variant with an unknown payload decides its tag test"):
+        for (tag, expected) in [(1u32, 11u64), (0, 22)]:
+            int := u32(I32)
+            let mut b = builder(45, KIND_FN)
+            root := b.open_block()
+            l := b.local(int, 0, 0, NONE)
+            payload := call(&mut b, 46, &[], int)
+            fields := b.record(&[payload])
+            made := b.emit(NEW_VARIANT, tag, fields, int, NONE)
+            b.set(l, made, NONE)
+            read := b.get(l, READ_COPY, int, NONE)
+            leaf := marker(&mut b, 0)
+            other := marker(&mut b, 1)
+            decision := b.open_block()
+            cases := b.record(&[1, leaf, other])
+            _ := b.emit(SWITCH_TAG, read, cases, NEVER, NONE)
+            decision_at := b.close_block(decision, NONE, NEVER, NONE)
+            yes := arm(&mut b, 11)
+            no := arm(&mut b, 22)
+            arms := b.record(&[decision_at, yes, no])
+            result := b.emit(MATCH, read, arms, int, NONE)
+            at := b.close_block(root, result, int, NONE)
+            body := close(b, at)
+            assert_equal(value_given(&body, .None, false), .Some(.Scalar(expected)))
+            found := values(&body, &Facts {})
+            assert(found.val[usize(made)].is_none())
+            assert_equal(found.tag_of(made), tag)
+
+    it("match decisions cost one visit per instruction, member and case"):
+        for (width, depth) in [(1_000usize, 20usize), (10_000, 20), (1, 20_000)]:
+            let (b, _) = match_chains(width, depth)
+            found := values(&b, &Facts {})
+            assert_equal(found.word(&b, b.sub_root[0]), .Some(.Scalar(11)))
+            assert(found.work <= b.len() + edges(&b))
+
+    it("a vector chain folds to its lane in linear work"):
+        for n in [10u64, 1_000, 10_000]:
+            let (b, lane, expected) = vector_chain(n)
+            found := values(&b, &Facts { arithmetic: true, shapes: .Some(bytes16) })
+            assert(found.work <= b.len() + edges(&b))
+            out := fold(&b, bytes16, false, false).unwrap()
+            assert_equal(out.const_of(out.a[usize(lane)]).unwrap(), (u32(U8), expected))
+            assert(!out.tags.contains(&VECTOR) && !out.tags.contains(&PRIM))
+            assert(valid(&out))

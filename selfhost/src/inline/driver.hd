@@ -1,0 +1,1161 @@
+## The inliner: a port of `inline_calls` in `hd_opt::inline`. It copies
+## into a body each call of a small function, before the ownership passes,
+## each parameter bound by its pass mode. A copy is built bottom-up, its own
+## calls copied first, as LLVM's CGSCC inliner visits callees before
+## callers; a call of a function on the stack of copies stays a call.
+##
+## The copies in progress are an explicit stack of tasks: a round that
+## needs a callee's copy keeps its cursor and its chosen sites and waits,
+## so a call chain of any depth takes no native recursion. A flag solve
+## runs one inliner inside another, and none inside that.
+##
+## Cost: each instance is prepared once a release run. A body takes at most
+## `MAX_ROUNDS` rounds; a round reads each row it visits once, builds each
+## analysis once, and splices all its copies in one rebuild.
+use std.cmp.max
+use std.collections.Set
+use std.mem.replace
+use pkg.hash.xxh3.Hash128
+use pkg.inline.args.{known_value, suspends as awaits, value_sets}
+use pkg.inline.callee.{
+    Instantiated,
+    KnownClosure,
+    LiftedCall,
+    closure_call,
+    instance,
+    lifted_call,
+    metadata_allowed,
+    prepared,
+}
+use pkg.inline.calls.{
+    Copied,
+    Site,
+    call_through,
+    copyable,
+    forwarder,
+    inline_sites,
+    known_call,
+    plain_args,
+    plain_call,
+}
+use pkg.inline.closures.{inline_local_closures, remove_unused_instantiations}
+use pkg.inline.data.fold_static
+use pkg.inline.flag_fields.candidate
+use pkg.inline.flags.solve_flags
+use pkg.opt.unroll.{run as unroll}
+use pkg.inline.initializers.fold_initializers
+use pkg.inline.memo.{Candidate, Forward, Instance, Link, Memo, Solved, Step, memo}
+use pkg.inline.policy.{
+    Form,
+    INLINE_THRESHOLD,
+    Key,
+    LOCALLY_HOT_THRESHOLD,
+    Policy,
+    metadata_fits,
+    result_holds_local,
+}
+use pkg.inline.price.{RowCost, leaf, sized}
+use pkg.inline.program.{Hashed, Hint}
+use pkg.inline.sites.{Asking, Facts, choose, facts}
+use pkg.inline.stack.{Stack, stack}
+use pkg.mono.folds.{
+    specialize,
+    collapse,
+    collapse_quiet,
+    constant,
+    constant_copy,
+    local_only,
+    value_given,
+}
+use pkg.mono.stable.stable
+use pkg.mono.value.Value
+use pkg.tir.body.{Body, KIND_FN, word}
+use pkg.tir.facts.{call_lends, local_in_place, params}
+use pkg.tir.rechoose.rechoose
+use pkg.tir.retype.substitute_body
+use pkg.tir.splice.push_record
+use pkg.tir.stores.local_stores
+use pkg.tir.tag.{AWAIT, CALL, CALL_VALUE, CLOSURE, DEFAULT_CALL, ITEM_REF, LOOP, REF}
+use pkg.tir.wire.{compacted}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, NEVER, Pool}
+
+# How many rounds a body takes: a copy may expose calls for the next.
+pub let MAX_ROUNDS: usize = 4
+
+## What the runs did, for the cost tests.
+pub struct Work:
+    pub rows: usize = 0
+    pub preparations: usize = 0
+    pub depth: usize = 0
+
+# One round over a body: the rows left to judge, last first, and what it
+# chose so far.
+struct Round:
+    rows: List[u32]
+    left: usize
+    facts: Facts
+    # A refused site may depend on a call visited later in the round.
+    pending: Set[usize]
+    # Per local, its one stored value, where the body makes closures.
+    sets: List[u32]
+    sites: List[Site]
+    hashes: List[(Hash128, bool)]
+    lifted: bool = false
+
+# A body whose calls are being copied.
+struct Into:
+    body: Body
+    hash: Hash128
+    rounds: usize = 0
+    done: bool = false
+    loops_only: bool = false
+    # The rows a round judges, `.None` for every row: first every one, then
+    # only the calls the last round's copies added and those changed in
+    # place since, as LLVM's `InlinerPass::run` queues an inlined body's
+    # call sites. A change that may expose a call elsewhere, or a round
+    # after one that judged only loop sites, judges every row again.
+    visit: List[u32]? = .None
+    statics: bool = false
+    literals: bool = false
+    defaults: bool = false
+    round: Round? = .None
+    asking: Asking? = .None
+
+# What a task is making.
+enum Stage:
+    # The body of a function with no parameters, which may be one constant.
+    Constant
+    # The callee's own body, with its calls copied.
+    Nested(made: Instantiated)
+
+# A callee's copy in progress.
+struct Task:
+    key: Key
+    hint: Hint
+    into: Into
+    stage: Stage
+
+enum Progress:
+    Made(copy: (*Hashed)?)
+    Wait(task: Task)
+
+# What a row of a round comes to.
+enum Proposal:
+    Skip
+    Ask(asking: Asking)
+    Take(asking: Asking, copy: *Hashed)
+
+# What a call of a flag method copies.
+enum FlagSite:
+    Folded(copy: *Hashed)
+    # Nothing: the call is a node of the solve in progress, or its answer
+    # depends on the flags running.
+    Kept
+    # Whatever the ordinary rules copy.
+    Plain
+
+pub struct Inliner[C]:
+    pub policy: Policy[C]
+    pub memo: Memo
+    pub work: Work
+
+pub fn inliner[C < RowCost](policy: Policy[C]) -> Inliner[C]:
+    Inliner { policy, memo: memo(), work: Work {} }
+
+fn every_row(b: &Body) -> List[u32]:
+    [for i in 0..b.len() => word(i)]
+
+# Whether a copy of a small literal takes call `c` of `caller`'s arguments.
+fn literal_fits[C < RowCost](
+    p: &Policy[C],
+    pool: &mut Pool,
+    caller: &Body,
+    c: usize,
+    copy: &mut Body,
+) -> bool:
+    let mut refs: List[(usize, u32)] = []
+    own := params(copy)
+    for k in 0..own.len():
+        t := copy.local_ty[usize(own[k])]
+        # A parameter of an open type, in a generic item's own body, has no
+        # layout yet: its instances inline it.
+        if p.is_open(pool, t):
+            return false
+        if p.env.reference(t):
+            refs.push((k, t))
+    if !refs.is_empty() && !p.read_only_inputs(pool, &refs, copy, p.site_lends(pool, caller, c)):
+        return false
+    p.bind_call(pool, caller, c, copy, true)
+
+# A copy too costly at any site as it stands, kept for a caller whose
+# constants may shrink it: a small loop-free reader that writes nothing and
+# whose shared references nothing in it stores to, borrows or captures.
+fn defer[C < RowCost](p: &Policy[C], pool: &mut Pool, made: Hashed) -> Candidate?:
+    b := &made.body
+    if (
+        !metadata_fits(b)
+        || b.tags.contains(&LOOP)
+        || !p.fits_size(pool, b, LOCALLY_HOT_THRESHOLD, &p.rows)
+        || result_holds_local(pool, b)
+        || p.writes_beyond_cells(pool, b)
+        || awaits(b)
+    ):
+        return .None
+    own := params(b)
+    stores := local_stores(b)
+    let refs: u64 = 0
+    let mut bound: List[bool] = List::filled(b.local_ty.len(), false)
+    for (k, t) in p.reference_params(pool, b, true)?:
+        l := usize(own[k])
+        shared := match pool.get(t):
+            .Ref(_, mutable, _) => !mutable
+            _ => false
+        if k >= 64 || !shared || !stores.of(l).is_empty():
+            return .None
+        refs |= 1u64 << u64(k)
+        bound[l] = true
+    if refs == 0:
+        return .None
+    for l in &b.cap_local:
+        if bound[usize(*l)]:
+            return .None
+    for i in 0..b.len():
+        if b.tags[i] != REF:
+            continue
+        match local_in_place(b, b.a[i]):
+            .Some(l) if bound[usize(l)] => return .None
+            _ => pass
+    .Some(.Reader(box(made), refs))
+
+impl[C < RowCost] Inliner[C]:
+    ## Copies into `b`, whose instance is at `args`, each call a copy is
+    ## allowed for; the body's hash with each copied callee's.
+    pub fn inline_calls(
+        &mut self,
+        pool: &mut Pool,
+        b: &mut Body,
+        args: u32,
+        hash: Hash128,
+    ) -> Hash128:
+        h := self.copy_calls(pool, b, args, hash)
+        fold_initializers(self, pool, b, h)
+
+    ## [`Inliner.inline_calls`] with module initializers left alone.
+    pub fn copy_calls(
+        &mut self,
+        pool: &mut Pool,
+        b: &mut Body,
+        args: u32,
+        hash: Hash128,
+    ) -> Hash128:
+        always := self.policy.env.inline_hint(b.item) == .Always
+        let mut active = stack(b.item, .None, false, always, args)
+        self.run(pool, b, hash, &mut active)
+
+    # Runs the tasks until `b`'s own rounds end. Only the deepest task
+    # moves; the one below it takes the copy it made.
+    fn run(&mut self, pool: &mut Pool, b: &mut Body, hash: Hash128, active: &mut Stack) -> Hash128:
+        release := self.policy.env.release()
+        item := b.item
+        let mut root = Into { body: replace(b, Body { item, kind: KIND_FN }), hash }
+        if release:
+            _ := self.direct_item_calls(pool, &mut root.body)
+            _ := self.call_forwarded(pool, &mut root, .None)
+        let mut tasks: List[Task] = []
+        let mut reply: (*Hashed)? = .None
+        while true:
+            asked := match tasks.last_mut():
+                .Some(task) => self.advance(pool, active, &mut task.into, reply)
+                .None => self.advance(pool, active, &mut root, reply)
+            reply = .None
+            let key = Key { def: 0, args: 0, form: .Item }
+            let next: Progress = .Made(.None)
+            match asked:
+                .Some(wanted) =>
+                    if release:
+                        self.policy.env.reads_open()
+                    self.work.preparations += 1
+                    key = wanted.clone()
+                    next = self.prepare(pool, active, wanted)
+                .None =>
+                    let .Some(task) = tasks.pop() else:
+                        break
+                    key = task.key.clone()
+                    next = self.resume(pool, active, task)
+            match next:
+                .Wait(task) =>
+                    let mut task = task
+                    if release:
+                        _ := self.direct_item_calls(pool, &mut task.into.body)
+                        _ := self.call_forwarded(pool, &mut task.into, .None)
+                    tasks.push(task)
+                    self.work.depth = max(self.work.depth, tasks.len())
+                .Made(copy) =>
+                    if release:
+                        reads := self.policy.env.reads_close()
+                        self.memo.record_reads((key.def, key.args), reads)
+                    reply = copy
+        *b = root.body
+        root.hash
+
+    # Moves `t` until a call of it needs a copy no answer is known for, its
+    # key then, or its rounds end. `reply` answers the call it waits on.
+    fn advance(
+        &mut self,
+        pool: &mut Pool,
+        active: &mut Stack,
+        t: &mut Into,
+        reply: (*Hashed)?,
+    ) -> Key?:
+        while true:
+            let .Some(round) = replace(&mut t.round, .None) else:
+                if t.done || t.rounds == MAX_ROUNDS:
+                    return .None
+                opened := self.open_round(pool, t)
+                t.round = .Some(opened)
+                continue
+            let mut round = round
+            match (replace(&mut t.asking, .None), reply):
+                (.Some(asking), .Some(made)) =>
+                    self.place(pool, active, t, &mut round, asking, made)
+                _ => pass
+            while round.left > 0:
+                round.left -= 1
+                c := usize(round.rows[round.left])
+                if c >= t.body.len():
+                    continue
+                self.work.rows += 1
+                match self.propose(pool, active, &t.body, &mut round, c, t.loops_only):
+                    .Skip => pass
+                    .Take(asking, made) => self.place(pool, active, t, &mut round, asking, made)
+                    .Ask(asking) =>
+                        key := asking.key.clone()
+                        t.asking = .Some(asking)
+                        t.round = .Some(round)
+                        return .Some(key)
+            self.close_round(pool, t, round)
+        .None
+
+    # Folds what the body reads of built-once data and copies its literals'
+    # calls, then lists the rows to judge.
+    fn open_round(&mut self, pool: &mut Pool, t: &mut Into) -> Round:
+        p := &self.policy
+        release := p.env.release()
+        t.rounds += 1
+        t.statics = false
+        t.literals = false
+        if release:
+            used := fold_static(p, pool, &mut t.body)
+            if !used.is_empty():
+                t.statics = true
+                let mut k = stable("static-data")
+                k.hash(t.hash)
+                for h in &used:
+                    k.hash(*h)
+                t.hash = k.finish()
+                _ := self.direct_item_calls(pool, &mut t.body)
+            t.literals = self.inline_literals(pool, &mut t.body)
+        t.defaults = t.body.tags.contains(&DEFAULT_CALL)
+        if t.statics || t.literals:
+            t.visit = .None
+            _ := self.call_forwarded(pool, t, .None)
+        rows := match replace(&mut t.visit, .None):
+            .Some(rows) => rows
+            .None => every_row(&t.body)
+        sets := if release && t.body.tags.contains(&CLOSURE): value_sets(&t.body) else: []
+        left := rows.len()
+        Round { rows, left, facts: facts(), pending: Set::new(), sets, sites: [], hashes: [] }
+
+    fn inline_literals(&self, pool: &mut Pool, b: &mut Body) -> bool:
+        p := &self.policy
+        done := inline_local_closures(
+            b,
+            INLINE_THRESHOLD,
+            &p.rows,
+            fn(caller: &Body, c: usize, copy: &mut Body) -> bool:
+                literal_fits(p, pool, caller, c, copy)
+        )
+        match done:
+            .Ok(changed) => changed
+            .Err(_) => false
+
+    # Splices the round's copies in one rebuild and decides what the next
+    # round judges.
+    fn close_round(&mut self, pool: &mut Pool, t: &mut Into, round: Round) -> void:
+        release := self.policy.env.release()
+        let subs: List[u32]? = if round.facts.sub.is_empty(): .None else: .Some(round.facts.sub)
+        done := match inline_sites(&mut t.body, subs, round.sites):
+            .Ok(done) => done
+            .Err(_) => Copied { sites: [] }
+        any := done.sites.contains(&true)
+        let fresh: List[u32]? = .Some(done.fresh)
+        if round.lifted && any:
+            # A body the removal refuses is malformed: the instance
+            # verifier rejects it.
+            _ := remove_unused_instantiations(&mut t.body)
+            fresh = .None
+        let writer = false
+        if any:
+            let mut k = stable("inline")
+            k.hash(t.hash)
+            for i in 0..done.sites.len():
+                if done.sites[i]:
+                    let (h, exposes) = round.hashes[i]
+                    k.hash(h)
+                    writer = writer || exposes
+            t.hash = k.finish()
+        copied := any || t.literals || t.statics
+        if copied:
+            # A copy opens its opaque result types, as an instance does. The
+            # caller opens its own too, so a value crossing between the two
+            # has one type on both sides. A bound's call at a receiver that
+            # opened is chosen again.
+            p := &self.policy
+            substitute_body(
+                pool,
+                &mut t.body,
+                fn(pool: &mut Pool, ty: u32) -> u32: p.passes.reveal(pool, ty).unwrap_or(ty)
+            )
+            chosen := rechoose(
+                &mut t.body,
+                fn(trait_, self_ty, targs): p.env.select_choice(trait_, self_ty, targs)
+            )
+            fresh = joined(fresh, &chosen)
+        if !(copied && release):
+            t.done = true
+            return
+        direct := self.direct_item_calls(pool, &mut t.body)
+        fresh = joined(fresh, &direct)
+        # Only the calls this round's copies added or made direct can be new
+        # forwarders' calls.
+        forwarded := self.call_forwarded(pool, t, fresh.clone())
+        changed := !direct.is_empty() || !forwarded.is_empty()
+        # A default exposes its enclosing call; a scalar writer or a copied
+        # initializer may expose fields for another call. A round that
+        # judged only loop sites left the others for one that judges every
+        # site.
+        skipped := t.loops_only
+        t.loops_only = !(t.defaults || changed || writer || t.literals || t.statics)
+        again := t.defaults || writer || (skipped && !t.loops_only)
+        t.visit = if again: .None else: joined(fresh, &forwarded)
+
+    # What call `c` of `b` asks for, when a copy of its callee may stand for
+    # it.
+    fn propose(
+        &mut self,
+        pool: &mut Pool,
+        active: &mut Stack,
+        b: &Body,
+        round: &mut Round,
+        c: usize,
+        loops_only: bool,
+    ) -> Proposal:
+        release := self.policy.env.release()
+        # A local function's default call lends earlier arguments its
+        # closure views, which a copy's binding `Store` would take.
+        if call_lends(b, c) != 0:
+            return .Skip
+        let lifted: LiftedCall? = if round.sets.is_empty():
+            .None
+        else:
+            lifted_call(&self.policy, pool, b, &round.sets, c, active.args())
+        # A known closure's call is a direct call of its code, copied here,
+        # as LLVM copies a callee's direct calls before its callers ask.
+        let closure: KnownClosure? = if release && lifted.is_none() && b.tags[c] == CALL_VALUE:
+            closure_call(&self.policy, pool, b, c)
+        else:
+            .None
+        let form: Form = .Item
+        let target = self.policy.target(b, c)
+        let environment: List[(u32, u32)] = []
+        let captures = false
+        if target.is_none():
+            match (&lifted, &closure):
+                (.Some(l), _) =>
+                    form = .Lifted
+                    target = .Some((b.item, l.args))
+                    environment = l.environment.clone()
+                (_, .Some(k)) =>
+                    form = .Closure
+                    target = .Some((k.item, pool.list(&[k.ty])))
+                    captures = !k.captures.is_empty()
+                _ => pass
+        let .Some((def, args)) = target else:
+            return .Skip
+        key := Key { def, args, form }
+        # A bang `Call` constructs a cold suspension; only `Await` runs its
+        # body here.
+        if !key.local() && b.tags[c] != AWAIT && self.policy.env.suspends(def):
+            return .Skip
+        round.facts.need_loops(b)
+        in_loop := round.facts.loop_of[c] != NONE
+        hint := self.policy.hint(pool, &key)
+        let borrows = hint == .Shared
+        match hint:
+            .Single(caller) =>
+                # This credit is the original site's only, so a chain of
+                # one-use loops cannot grow each ancestor's copy by its
+                # descendants' sizes.
+                if active.frames.len() != 1 || b.item != caller || !in_loop || !plain_args(b, c):
+                    return .Skip
+                borrows = true
+            _ => pass
+        # Binding the borrowed inputs in a suspending frame can box
+        # arguments that the call lends from stack slots.
+        if borrows && self.policy.env.suspends(b.item):
+            return .Skip
+        # `.Always` holds at every site, one a copy exposed outside a loop
+        # too.
+        if (
+            loops_only
+            && !in_loop
+            && hint != .Always
+            && (key.local() || !self.policy.declares_local_reference(pool, def))
+        ):
+            return .Skip
+        if b.tags[c] == DEFAULT_CALL:
+            # Collection specializes the callee on scalar defaults: keep
+            # the marker until it has folded those decisions.
+            match self.policy.env.checked_body(def):
+                .Some(checked) =>
+                    if constant(&checked.body, self.policy.env.wasm64()).is_some():
+                        return .Skip
+                .None => pass
+        if hint == .Default && !plain_args(b, c):
+            return .Skip
+        asking := Asking {
+            call: c,
+            key: key.clone(),
+            hint,
+            in_loop,
+            environment,
+            lifted: form == .Lifted,
+            callee: captures,
+        }
+        # A flag method's call copies its solved value, even its own call
+        # inside its body.
+        match self.flag_site(pool, &key, active.solving):
+            .Folded(copy) => return .Take(asking, copy)
+            .Kept => return .Skip
+            .Plain => pass
+        # A function at other type arguments is another instance, up to a
+        # bound on the copies of one function.
+        match active.cycle(def, args, key.local()):
+            .Some(at) =>
+                self.found_cycle(active, at)
+                return .Skip
+            .None => pass
+        if release:
+            match self.memo.known((def, args)):
+                .Settled(copy) =>
+                    self.memo.note(self.policy.env, (def, args))
+                    return match copy:
+                        .Some(copy) => .Take(asking, copy)
+                        .None => .Skip
+                .Unsettled => pass
+        .Ask(asking)
+
+    # Chooses whether call `asking` takes `made`, its callee's copy.
+    fn place(
+        &mut self,
+        pool: &mut Pool,
+        active: &mut Stack,
+        t: &Into,
+        round: &mut Round,
+        asking: Asking,
+        made: *Hashed,
+    ) -> void:
+        # Only a leaf earns the credit of a loop's sole call: copying an
+        # outer driver keeps the hot call and can lose the inner loop's
+        # proofs.
+        match asking.hint:
+            .Single(_) =>
+                for i in 0..made.body.len():
+                    if made.body.ty[i] != NEVER && self.policy.rows.lowers_to_call(&made.body, i):
+                        return
+            _ => pass
+        # A copy made for another caller may call one on the way down.
+        match self.calls_active(&made.body, active):
+            .Some(at) =>
+                self.found_cycle(active, at)
+                if self.policy.env.release():
+                    def := asking.key.def
+                    self.memo.mark((def, asking.key.args), box([def]))
+                return
+            .None => pass
+        found := choose(
+            &self.policy,
+            pool,
+            &t.body,
+            &mut round.facts,
+            &mut round.pending,
+            &asking,
+            &*made,
+            t.loops_only,
+        )
+        match found:
+            .Some(chosen) =>
+                exposes := chosen.writer || round.pending.contains(&asking.call)
+                round.lifted = round.lifted || asking.lifted
+                round.hashes.push((chosen.hash, exposes))
+                round.sites.push(chosen.site)
+            .None => pass
+
+    # The first active copy a call of `b` names.
+    fn calls_active(&self, b: &Body, active: &Stack) -> usize?:
+        let first: usize? = .None
+        for c in 0..b.len():
+            let .Some((def, args)) = self.policy.target(b, c) else:
+                continue
+            match (active.exact(def, args), first):
+                (.Some(at), .Some(old)) if at >= old => pass
+                (.Some(at), _) => first = .Some(at)
+                _ => pass
+        first
+
+    # Records the copies from `at` up as a cycle. A mixed cycle breaks at
+    # every function not marked `.Always`; one of `.Always` functions alone
+    # is rejected by the package check. A frame with no type arguments is
+    # the body being inlined into, which no copy names.
+    fn found_cycle(&mut self, active: &mut Stack, at: usize) -> void:
+        if !self.policy.env.release():
+            return
+        marked := active.mark_cycle(at)
+        if marked.is_empty():
+            return
+        cycle := box(active.items(at))
+        for f in &marked:
+            match f.args:
+                .Some(args) => self.memo.mark((f.def, args), cycle)
+                .None => pass
+
+    # Starts the copy a call of `key` inlines. An instance is made once a
+    # release run; a dev build makes one per explicit call site.
+    fn prepare(&mut self, pool: &mut Pool, active: &mut Stack, key: Key) -> Progress:
+        hint := self.policy.hint(pool, &key)
+        if self.policy.env.release():
+            match self.memo.known((key.def, key.args)):
+                .Settled(copy) =>
+                    self.memo.note(self.policy.env, (key.def, key.args))
+                    return .Made(copy)
+                .Unsettled => pass
+        if !key.local() && self.policy.env.const_fold():
+            # Where the folds of its own instance expose a body whose
+            # effects all stay in its frame, the copy may be one value
+            # (#1445).
+            match prepared(&self.policy, pool, key.def, key.args):
+                .Some((checked, ready)) if ready.hash != checked =>
+                    always := self.policy.env.inline_hint(key.def) == .Always
+                    active.push(key.def, .Some(key.args), always)
+                    return .Wait(
+                        Task {
+                            key,
+                            hint,
+                            into: Into { body: ready.body, hash: ready.hash },
+                            stage: .Constant,
+                        },
+                    )
+                _ => pass
+        self.expand(pool, active, key, hint)
+
+    # Takes the callee's instance, whose own calls are copied first unless
+    # it is a leaf.
+    fn expand(&mut self, pool: &mut Pool, active: &mut Stack, key: Key, hint: Hint) -> Progress:
+        let .Some(made) = instance(&self.policy, pool, &key) else:
+            self.keep(&key, .Kept)
+            return .Made(.None)
+        if leaf(&made.copy.body):
+            return .Made(self.settle(pool, &key, &hint, made, .None))
+        active.push(key.def, .Some(key.args), hint == .Always)
+        nested := Into { body: made.copy.body.clone(), hash: made.copy.hash }
+        .Wait(Task { key, hint, into: nested, stage: .Nested(made) })
+
+    fn keep(&mut self, key: &Key, candidate: Candidate) -> void:
+        if self.policy.env.release():
+            self.memo.inlined[(key.def, key.args)] = candidate
+
+    # Goes on with a task whose own calls are copied.
+    fn resume(&mut self, pool: &mut Pool, active: &mut Stack, task: Task) -> Progress:
+        active.pop()
+        key := task.key
+        hint := task.hint
+        hash := task.into.hash
+        match task.stage:
+            .Constant =>
+                body := box(task.into.body)
+                env := self.policy.env
+                found := collapse_quiet(&*body, fn(i): env.quiet(&*body, i), env.wasm64())
+                match found:
+                    .Some(made) if metadata_allowed(&self.policy, key.def, &made) =>
+                        let mut made = made
+                        # A derived instance's constant copies as any
+                        # function's.
+                        made.kind = KIND_FN
+                        copy := box(Hashed { body: made, hash })
+                        self.keep(&key, .Ready(copy))
+                        .Made(.Some(copy))
+                    _ => self.expand(pool, active, key, hint)
+            .Nested(made) =>
+                # Judge the copy as the callee's own instance leaves it, as
+                # LLVM prices a callee its function pipeline already
+                # simplified. A structure method expanded before its hash
+                # was taken, so its copied hooks are cleaned either way.
+                expanded := (
+                    hash != made.copy.hash
+                    || (!key.local() && self.policy.structure_method(key.def))
+                )
+                let mut body = task.into.body
+                let nested: Hashed? = match self.policy.passes.simplify(
+                    pool,
+                    &mut body,
+                    expanded,
+                    hash,
+                ):
+                    .Some(hash) => .Some(Hashed { body, hash })
+                    .None => .None
+                .Made(self.settle(pool, &key, &hint, made, nested))
+
+    # The copy a call of `key` inlines: `nested`, the instance with its own
+    # calls copied, where that fits, else the instance as written.
+    fn settle(
+        &mut self,
+        pool: &mut Pool,
+        key: &Key,
+        hint: &Hint,
+        made: Instantiated,
+        nested: Hashed?,
+    ) -> (*Hashed)?:
+        release := self.policy.env.release()
+        if release && self.memo.recursive.contains(&(key.def, key.args)):
+            self.memo.note(self.policy.env, (key.def, key.args))
+            self.keep(key, .Kept)
+            return .None
+        let mut delayed: Candidate = .Kept
+        chosen := self.select(pool, key, hint, made, nested, &mut delayed)
+        # A suspension point left needs its own cancellation boundary.
+        match chosen:
+            .Some(copy) if (
+                !awaits(&copy.body)
+                && (*hint != .Default || metadata_fits(&copy.body))
+            ) =>
+                let mut copy = box(copy)
+                match compacted(&copy.body):
+                    .Some(b) => copy.body = b
+                    .None => pass
+                self.keep(key, .Ready(copy))
+                .Some(copy)
+            _ =>
+                self.keep(key, delayed)
+                .None
+
+    fn select(
+        &self,
+        pool: &mut Pool,
+        key: &Key,
+        hint: &Hint,
+        made: Instantiated,
+        nested: Hashed?,
+        delayed: &mut Candidate,
+    ) -> Hashed?:
+        p := &self.policy
+        if p.env.const_fold():
+            let (from, hash) = match &nested:
+                .Some(n) => (collapse(&n.body, p.env.wasm64()), n.hash)
+                .None => (collapse(&made.copy.body, p.env.wasm64()), made.copy.hash)
+            match from:
+                .Some(body) =>
+                    # Memory constants keep their call unless the copy is
+                    # required.
+                    t := body.ty[usize(body.sub_root[0])]
+                    if *hint != .Always && p.env.memory_value(t)._0:
+                        return .None
+                    return .Some(Hashed { body, hash })
+                .None => pass
+        match nested:
+            .Some(n) =>
+                asked := match hint:
+                    .Auto => true
+                    .Always => true
+                    .Single(_) => true
+                    _ => false
+                if (
+                    (made.fits && asked)
+                    || p.fits(pool, key, &n.body)
+                    || self.forwards_writer(pool, &made, &n)
+                ):
+                    return .Some(n)
+                if made.fits:
+                    return .Some(made.copy)
+                if *hint == .Default && p.env.release():
+                    match defer(p, pool, n):
+                        .Some(c) => *delayed = c
+                        .None => pass
+                .None
+            .None =>
+                if made.fits:
+                    return .Some(made.copy)
+                if *hint == .Default && p.env.release():
+                    match defer(p, pool, made.copy):
+                        .Some(c) => *delayed = c
+                        .None => pass
+                .None
+
+    # Whether a tiny one-call body forwards to a scalar writer: charged with
+    # the writer, so the known target is not lost at each layer.
+    fn forwards_writer(&self, pool: &mut Pool, made: &Instantiated, nested: &Hashed) -> bool:
+        p := &self.policy
+        b := &made.copy.body
+        if !metadata_fits(&nested.body) || !sized(b, INLINE_THRESHOLD, &p.rows) || !copyable(b):
+            return false
+        let calls: usize = 0
+        for t in &b.tags:
+            if *t == CALL:
+                calls += 1
+        calls == 1 && p.scalar_writer_refs(pool, &nested.body).is_some()
+
+    # Flag methods.
+
+    # What a call of flag method `key` copies in a release build that folds
+    # constants, solved with every flag it reaches on first ask. Dev keeps
+    # every call, and its run-time flag answers a re-entry.
+    fn flag_site(&mut self, pool: &mut Pool, key: &Key, solving: bool) -> FlagSite:
+        env := self.policy.env
+        if !env.release() || key.local() || !env.const_fold():
+            return .Plain
+        at := (key.def, key.args)
+        if !self.policy.passes.is_flag(pool, key.def, key.args):
+            return .Plain
+        if self.memo.flags.contains_key(&at):
+            self.memo.note(env, at)
+            return self.solved(at)
+        if solving:
+            return .Kept
+        env.reads_open()
+        nodes := self.solve_from(pool, at)
+        reads := env.reads_close()
+        for node in &nodes:
+            self.memo.record_reads(*node, reads)
+        self.solved(at)
+
+    # A flag with no one value stays a call. While its function runs, a call
+    # of it reads `true` (`annot.bound.recursive.flag`); a copy of its body
+    # would not mark it as running, so a flag it asks that asks it back
+    # would get another answer.
+    #
+    # gap: Rust copies such a flag's body as any function's
+    # (`OptEnv::flag_site`), and so can change the answer.
+    fn solved(&self, at: Instance) -> FlagSite:
+        match self.memo.flags.get(&at):
+            .Some(s) =>
+                match s.copy:
+                    .Some(copy) => .Folded(copy)
+                    # One answer in every context, by a body as small as
+                    # the constant: any copy of it gives that answer.
+                    .None if s.value.is_some() => .Plain
+                    .None => .Kept
+            .None => .Kept
+
+    # Solves the flags `root` reaches and records each one's copy. A flag's
+    # body is its prepared body with its calls copied and every flag call
+    # kept; those calls name the graph's nodes, found breadth-first. A flag
+    # solved before is no node. Cost: one copy and one scan per flag, then
+    # `solve_flags`' bound.
+    fn solve_from(&mut self, pool: &mut Pool, root: Instance) -> List[Instance]:
+        env := self.policy.env
+        passes := self.policy.passes
+        let mut index: Map[Instance, u32] = { root: 0 }
+        let mut nodes: List[Instance] = [root]
+        let mut bodies: List[(*Body)?] = []
+        # Per node, the flag each flag call names.
+        let mut sites: List[*Map[usize, u32]] = []
+        let mut from: List[u32] = [0]
+        let mut callees: List[u32] = []
+        while bodies.len() < nodes.len():
+            let (def, args) = nodes[bodies.len()]
+            body := self.flag_body(pool, def, args)
+            let mut mine: Map[usize, u32] = {}
+            match body:
+                .Some(b) =>
+                    let mut out: List[u32] = []
+                    for c in 0..b.len():
+                        if b.tags[c] != CALL:
+                            continue
+                        let .Some(at) = self.policy.target(&*b, c) else:
+                            continue
+                        if !passes.is_flag(pool, at._0, at._1) || self.memo.flags.contains_key(&at):
+                            continue
+                        j := match index.get(&at).copied():
+                            .Some(j) => j
+                            .None =>
+                                j := word(nodes.len())
+                                index[at] = j
+                                nodes.push(at)
+                                j
+                        mine[c] = j
+                        out.push(j)
+                    out.sort()
+                    out.dedup()
+                    for j in &out:
+                        callees.push(*j)
+                .None => pass
+            from.push(word(callees.len()))
+            bodies.push(body)
+            sites.push(box(mine))
+        let mut local: List[bool] = []
+        for i in 0..nodes.len():
+            quiet := match bodies[i]:
+                .Some(b) =>
+                    mine := sites[i]
+                    local_only(
+                        &*b,
+                        fn(c):
+                            (
+                                mine.contains_key(&c)
+                                || env.quiet(&*b, c)
+                                || passes.quiet_address(&*b, c)
+                            )
+                    )
+                .None => false
+            local.push(quiet)
+        wasm64 := env.wasm64()
+        values := solve_flags(
+            &from,
+            &callees,
+            &local,
+            fn(i: usize, seeds: &List[bool?]) -> bool?: evaluate(bodies[i], sites[i], seeds, wasm64)
+        )
+            .values
+        for i in 0..nodes.len():
+            let copy: (*Hashed)? = .None
+            match (values[i], bodies[i]):
+                (.Some(v), .Some(b)) => copy = self.flag_copy(nodes[i]._0, &*b, v)
+                _ => pass
+            self.memo.flags[nodes[i]] = Solved { value: values[i], copy }
+        nodes
+
+    # A flag's body with its calls copied and folded.
+    fn flag_body(&mut self, pool: &mut Pool, def: u32, args: u32) -> (*Body)?:
+        let (_, ready) = prepared(&self.policy, pool, def, args)?
+        let mut b = ready.body
+        always := self.policy.env.inline_hint(def) == .Always
+        let mut active = stack(def, .Some(args), true, always, EMPTY_LIST)
+        hash := self.run(pool, &mut b, ready.hash, &mut active)
+        if self.fold_flag(pool, &mut b, hash).is_some(): .Some(box(b)) else: .None
+
+    # Folds a flag's private copy: one expansion of its loops, priced on
+    # the copy, else the constants of its fields. `.None` where a pass
+    # refuses it.
+    fn fold_flag(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> void?:
+        passes := self.policy.passes
+        wasm64 := self.policy.env.wasm64()
+        passes.fold_lookups(pool, b)
+        if b.tags.contains(&LOOP) && b.ty.any(fn(t: &u32) -> bool: passes.fact_handle(*t)):
+            # The copied mutable loans go before the lengths are asked. No
+            # expanded copy is inlined again.
+            passes.clean_copy(pool, b)
+            _ := passes.simplify(pool, b, true, hash)?
+            passes.fold_lengths(pool, b)
+            match unroll(b, if wasm64: 64 else: 32):
+                .Ok(true) =>
+                    passes.clean_copy(pool, b)
+                    _ := passes.simplify(pool, b, true, hash)?
+                    passes.fold_fields(pool, b, true)
+                .Ok(false) => pass
+                .Err(_) => return .None
+            return .Some(())
+        found := candidate(b)
+        if found:
+            passes.fold_lengths(pool, b)
+        match specialize(b, &[], wasm64):
+            .Some(made) => *b = made
+            .None => pass
+        if found && candidate(b):
+            passes.clean_copy(pool, b)
+            _ := passes.simplify(pool, b, true, hash)?
+            passes.fold_fields(pool, b, false)
+        .Some(())
+
+    fn flag_copy(&self, def: u32, b: &Body, v: bool) -> (*Hashed)?:
+        bits := if v: 1u64 else: 0
+        let mut body = constant_copy(b, .Scalar(bits))?
+        body.kind = KIND_FN
+        let mut h = stable("flag-value")
+        h.hash(self.policy.env.checked_body(def)?.hash)
+        h.u8(u8(bits))
+        .Some(box(Hashed { body, hash: h.finish() }))
+
+    # Forwarders and function references.
+
+    # Makes each plain call of a forwarder among `among`, or every row,
+    # call the item its chain of forwarders ends at. LLVM's bottom-up
+    # inliner finds a forwarder already collapsed to its callee; here its
+    # copy keeps its bindings and blocks, and a chain would be copied and
+    # scanned once for each link. The rows changed.
+    fn call_forwarded(&mut self, pool: &mut Pool, t: &mut Into, among: List[u32]?) -> List[u32]:
+        let mut rows: List[u32] = []
+        if !self.policy.env.release():
+            return rows
+        let mut k = stable("forwarded")
+        k.hash(t.hash)
+        asked := match among:
+            .Some(list) => list
+            .None => every_row(&t.body)
+        for row in &asked:
+            c := usize(*row)
+            tag := t.body.tags[c]
+            if tag != CALL && tag != AWAIT:
+                continue
+            let .Some(.Item(def, targs)) = plain_call(&t.body, c) else:
+                continue
+            let .Some(f) = self.forward(pool, (def, targs), tag == AWAIT) else:
+                continue
+            for h in &f.hashes:
+                k.hash(*h)
+            call_through(&mut t.body, c, &f.through, &.Item(f.target._0, f.target._1))
+            rows.push(*row)
+        if !rows.is_empty():
+            t.hash = k.finish()
+        rows
+
+    # Where a call of `first` goes when it is a forwarder, followed to the
+    # first item that is none; `.None` when it is none, or its chain comes
+    # back to an item already on it, at any type arguments. Each item's
+    # link is found once.
+    fn forward(&mut self, pool: &mut Pool, first: Instance, awaited: bool) -> Forward?:
+        let mut path: List[Instance] = []
+        let mut seen: Set[u32] = Set::new()
+        let mut read: List[u32] = []
+        let mut out = Forward { target: first, through: [], hashes: [] }
+        while true:
+            at := out.target
+            if !seen.insert(at._0):
+                for p in &path:
+                    self.memo.forwards[(p._0, p._1, awaited)] = Step { link: .None, read: true }
+                self.policy.env.reads_bodies(&read)
+                return .None
+            slot := (at._0, at._1, awaited)
+            if !self.memo.forwards.contains_key(&slot):
+                step := self.forward_step(pool, at, awaited)
+                self.memo.forwards[slot] = step
+            let .Some(step) = self.memo.forwards.get(&slot) else:
+                break
+            if step.read:
+                read.push(at._0)
+            match &step.link:
+                .Some(link) =>
+                    path.push(at)
+                    out.through.push((at._0, link.row))
+                    out.hashes.push(link.hash)
+                    out.target = link.next
+                .None => break
+        self.policy.env.reads_bodies(&read)
+        if path.is_empty(): .None else: .Some(out)
+
+    # `at`'s one call, when `at` is a forwarder whose call a caller may make
+    # itself: not `.Never`, with no requirement row, its call's result its
+    # declared one, and awaiting its call exactly when its own is awaited.
+    fn forward_step(&self, pool: &mut Pool, at: Instance, awaited: bool) -> Step:
+        let (def, targs) = at
+        env := self.policy.env
+        if env.inline_hint(def) == .Never || env.suspends(def) != awaited:
+            return Step { link: .None, read: false }
+        let .Some(sig) = env.signature(def) else:
+            return Step { link: .None, read: false }
+        let .Some(checked) = env.checked_body(def) else:
+            return Step { link: .None, read: false }
+        let .Some(f) = forwarder(&checked.body) else:
+            return Step { link: .None, read: true }
+        if (
+            sig.row
+            || (f.tag == AWAIT) != awaited
+            || env.result(def) != .Some(checked.body.ty[f.row])
+        ):
+            return Step { link: .None, read: true }
+        let next = f.targs
+        if targs != EMPTY_LIST && next != EMPTY_LIST:
+            let mut items: List[u32] = []
+            for t in pool.list_items(next):
+                items.push(self.policy.passes.subst(pool, def, targs, t))
+            next = pool.list(&items)
+        Step {
+            link: .Some(Link { row: word(f.row), hash: checked.hash, next: (f.def, next) }),
+            read: true,
+        }
+
+    # Rewrites each `CallValue` whose callee is a function reference to an
+    # item, directly or through a local stored once with one, into a `Call`
+    # of that item (#1385). Not for a trait method's reference, an item
+    # that suspends, or a call whose inputs tuple the item's adapter
+    # spreads. The call keeps its argument record, and so its checked
+    # providers. The rows rewritten.
+    fn direct_item_calls(&self, pool: &mut Pool, b: &mut Body) -> List[u32]:
+        let mut changed: List[u32] = []
+        if !b.tags.contains(&ITEM_REF):
+            return changed
+        env := self.policy.env
+        sets := value_sets(b)
+        for i in 0..b.len():
+            let .Some(made) = known_value(b, &sets, i) else:
+                continue
+            if b.tags[usize(made)] != ITEM_REF:
+                continue
+            let .Some(def) = b.record(b.a[usize(made)]).get(0) else:
+                continue
+            let .Some(targs) = b.record(b.b[usize(made)]).get(0) else:
+                continue
+            if env.is_trait_method(def) || env.suspends(def) || spreads_inputs(pool, b, i):
+                continue
+            match env.signature(def):
+                .Some(sig) if !sig.suspends => pass
+                _ => continue
+            callee := push_record(b, &[0, def, targs])
+            b.tags[i] = CALL
+            b.a[i] = callee
+            changed.push(word(i))
+        changed
+
+# Node `i`'s value in a flag solve, where each flag call reads its seed.
+# Cost: the node's own body and calls.
+fn evaluate(body: (*Body)?, sites: *Map[usize, u32], seeds: &List[bool?], wasm64: bool) -> bool?:
+    b := body?
+    let mut known: Map[usize, u64] = {}
+    for (c, j) in &*sites:
+        match seeds[usize(*j)]:
+            .Some(v) =>
+                known[*c] = if v: 1 else: 0
+            .None => pass
+    let calls: (fn(usize) -> Value?)? = .Some(fn(c):
+        match known.get(&c):
+            .Some(bits) => .Some(.Scalar(*bits))
+            .None => .None
+    )
+    match value_given(&*b, calls, wasm64)?:
+        .Scalar(bits) => .Some(bits != 0)
+        .Variant(_) => panic("a flag method's value is a variant")
+
+# Whether `CallValue` `i` spreads its callee's inputs
+# (`expr.call.spread.inputs`): its one argument has the type of the inputs
+# tuple of the callee's function type, which is not the type of a one
+# parameter that takes it whole.
+fn spreads_inputs(pool: &mut Pool, b: &Body, i: usize) -> bool:
+    args := b.call_args(i)
+    if args.len() != 1:
+        return false
+    let .Some(callee) = b.value_ty(b.a[i]) else:
+        return false
+    let .Fn(own, _, _, _, inputs, _) = pool.get(pool.fn_view(callee)) else:
+        return false
+    tuple := pool.inputs_tuple(own, inputs)
+    b.value_ty(args[0]) == .Some(tuple) && pool.list_items(own) != [tuple]
+
+# `rows` with `more`, ascending and once each; `.None`, every row, stays.
+fn joined(rows: List[u32]?, more: &List[u32]) -> List[u32]?:
+    let .Some(rows) = rows else:
+        return .None
+    let mut rows = rows
+    for r in more:
+        rows.push(*r)
+    rows.sort()
+    rows.dedup()
+    .Some(rows)

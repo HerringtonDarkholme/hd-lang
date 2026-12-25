@@ -10,6 +10,9 @@ description = "Name resolution, folder interfaces, hashes, ownership and visibil
 
 [features]
 testing = []
+# Resolving a unit in Rust (`build_unit`). A build without it has the ported
+# stage's result only (crates/README.md, "Builds Without The Ported Rust").
+rust-resolve = []
 
 [dependencies]
 hd_base = { workspace = true }

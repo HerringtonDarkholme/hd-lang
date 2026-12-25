@@ -1,0 +1,116 @@
+## The templates of an item with generic local functions: a port of
+## `item_template` and `function_template` of `hd_tir::ir::lift`. Each
+## generic local function is an instance of its own, so an instance is made
+## from a body of its own part: the item's without those functions, or a
+## function set's without the rest.
+##
+## Cost: one resolution per sub-body and one copy of the kept part, for any
+## width or nesting of local functions.
+use std.collections.Set
+use pkg.inline.extract.extract_subs
+use pkg.tir.body.{Body, S_GENERIC, word}
+use pkg.tir.builder.{SubMark, builder}
+use pkg.tir.facts.sub_is_generic
+use pkg.tir.lift.stops
+use pkg.tir.tag.{CLOSURE, P_ADD}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, VOID}
+
+fn settled(made: Body) -> Body:
+    let mut out = made
+    for s in 0..out.sub_flags.len():
+        out.sub_flags[s] = out.sub_flags[s] & ~S_GENERIC
+    out
+
+## The template of the instances of generic local functions `ts`: `b`, the
+## item's template, with those and the plain closures they make alone, and
+## their defining `Closure`s. An error for a kept row that names an
+## instruction outside the kept part.
+pub fn function_template(b: &Body, ts: &List[usize]) -> Result[Body, string]:
+    let mut target: List[bool] = List::filled(b.sub_root.len(), false)
+    for t in ts:
+        if *t < target.len():
+            target[*t] = true
+    keep := [for t in stops(b, &topology(b), &target) => t != NONE && target[usize(t)]]
+    let mut defining: Set[u32] = Set::new()
+    for i in 0..b.len():
+        if (
+            b.tags[i] == CLOSURE
+            && !b.is_instantiation(i)
+            && target.get(usize(b.a[i])) == .Some(true)
+        ):
+            _ := defining.insert(word(i))
+    .Ok(settled(extract_subs(b, &keep, &defining, false)?))
+
+## The template of the item's own instance: `b` without its generic local
+## functions and the sub-bodies they make, each another instance's code.
+## `.None` when it has none.
+pub fn item_template(b: &Body) -> Result[Body?, string]:
+    let mut any = false
+    for s in 0..b.sub_root.len():
+        if sub_is_generic(b, s):
+            any = true
+            break
+    if !any:
+        return .Ok(.None)
+    none := List::filled(b.sub_root.len(), false)
+    keep := [for t in stops(b, &topology(b), &none) => t == NONE]
+    .Ok(.Some(settled(extract_subs(b, &keep, &Set::new(), true)?)))
+
+# `k` local functions, nested, each made inside the one before, or side by
+# side in the root; the `generic` ones from `skip` marked generic.
+fn functions(k: usize, nested: bool, skip: usize, generic: usize) -> Body:
+    fn_ty := u32(1000000)
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    let mut open: List[(SubMark, usize)] = []
+    for _ in 0..k:
+        sub := b.open_sub(&[])
+        block := b.open_block()
+        one := b.const_value(u32(I32), 1)
+        _ := b.prim(P_ADD, &[one, one], u32(I32), 1)
+        if nested:
+            open.push((sub, block))
+        else:
+            r := b.close_block(block, NONE, VOID, 1)
+            _ := b.close_sub(&sub, r, fn_ty, 1)
+    while true:
+        let .Some((sub, block)) = open.pop() else:
+            break
+        r := b.close_block(block, NONE, VOID, 1)
+        _ := b.close_sub(&sub, r, fn_ty, 1)
+    r := b.close_block(root, NONE, VOID, 1)
+    let mut body = match b.finish(r, &[], &[]):
+        .Ok(body) => body
+        .Err(_) => panic("the test's own body")
+    for s in skip..skip + generic:
+        body.sub_flags[s] = body.sub_flags[s] | S_GENERIC
+    body
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.tir.tag.BLOCK
+
+    it("an item and its generic local functions part, each block in the tree"):
+        for (nested, skip, generic, made) in [
+            (false, 1usize, 60usize, 60usize),
+            (true, 1, 60, 60),
+            (true, 1, 1, 60),
+            (true, 60, 1, 1),
+        ]:
+            k := usize(60)
+            body := functions(k, nested, skip, generic)
+            ts := [for s in 1..body.sub_root.len() if sub_is_generic(&body, s) => s]
+            all := function_template(&body, &ts).expect("a template")
+            own := item_template(&body).expect("a template").expect("a generic item")
+            closures := fn(b: &Body) -> usize: [for t in &b.tags if *t == CLOSURE => 1].len()
+            assert_equal(closures(&all), made)
+            assert_equal(closures(&own), k - made)
+            topo := topology(&all)
+            for i in 0..all.len():
+                if all.tags[i] == BLOCK:
+                    assert(topo.blk[i] != NONE || word(i) == all.sub_root[0])
+
+    it("an item without a generic function is its own template"):
+        assert(item_template(&functions(3, true, 1, 0)).expect("no error").is_none())
