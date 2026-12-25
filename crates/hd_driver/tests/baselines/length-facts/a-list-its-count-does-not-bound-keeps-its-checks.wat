@@ -733,19 +733,12 @@
       end
     end
     ;; 17 |     xs.truncate(1)
-    block
-      loop
-        local.get $t2
-        i32.const 1
-        i32.gt_u
-        i32.eqz
-        br_if 1
-        local.get $t2
-        i32.const 1
-        i32.sub
-        local.set $t2
-        br 0
-      end
+    i32.const 1
+    local.get $t2
+    i32.lt_u
+    if
+      i32.const 1
+      local.set $t2
     end
     ;; 19 |     for j in 0..n:
     i32.const 0

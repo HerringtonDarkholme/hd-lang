@@ -21,6 +21,7 @@
 ## first, on explicit stacks, so a long chain of types held by value takes
 ## no native stack depth and costs its length.
 use std.collections.Set
+use pkg.emit.dense.{Dense, new_dense}
 use pkg.types.intern.NONE
 use pkg.types.vectors.{VectorShape, vector_shape}
 use pkg.types.pool.{
@@ -398,13 +399,13 @@ pub struct RefLeaf:
 
 ## The program's answers about types, as a link recorded them.
 pub struct Env:
-    strip: Map[u32, u32]
-    flags: Map[u32, u32]
+    strip: Dense[u32]
+    flags: Dense[u32]
     variants: Map[u32, *List[List[u32]]]
-    fields: Map[u32, List[u32]]
+    fields: Dense[List[u32]]
 
 pub fn new_env() -> Env:
-    Env { strip: Map::new(), flags: Map::new(), variants: Map::new(), fields: Map::new() }
+    Env { strip: new_dense(), flags: new_dense(), variants: Map::new(), fields: new_dense() }
 
 impl Env:
     ## Adds one type's answers; a later row of a type replaces an earlier.
@@ -416,28 +417,28 @@ impl Env:
         variants: List[List[u32]],
         fields: List[u32],
     ) -> void:
-        _ := self.strip.insert(t, strip)
-        _ := self.flags.insert(t, flags)
+        self.strip.put(t, strip)
+        self.flags.put(t, flags)
         if flags & ENUM != 0:
             _ := self.variants.insert(t, box(variants))
         else:
             _ := self.variants.remove(&t)
-        _ := self.fields.insert(t, fields)
+        self.fields.put(t, fields)
 
 ## The layouts of one link, over its pool and answers, each type's once.
 pub struct Cx:
     pub pool: Pool
     pub env: Env
     pub wasm64: bool
-    mems: Map[u32, (*Mem)?]
-    layouts: Map[u32, (*Layout)?]
-    flats: Map[u32, (*Flat)?]
-    tracks: Map[u32, bool]
-    counts: Map[u32, bool]
-    local_refs: Map[u32, bool]
-    thin_refs: Map[u32, bool]
-    drops: Map[u32, bool]
-    members: Map[u32, *Members]
+    mems: Dense[(*Mem)?]
+    layouts: Dense[(*Layout)?]
+    flats: Dense[(*Flat)?]
+    tracks: Dense[bool]
+    counts: Dense[bool]
+    local_refs: Dense[bool]
+    thin_refs: Dense[bool]
+    drops: Dense[bool]
+    members: Dense[*Members]
 
 ## The members of a struct or a tuple, and where each lies in it.
 pub struct Members:
@@ -449,15 +450,15 @@ pub fn new_cx(pool: Pool, env: Env, wasm64: bool) -> Cx:
         pool,
         env,
         wasm64,
-        mems: Map::new(),
-        layouts: Map::new(),
-        flats: Map::new(),
-        tracks: Map::new(),
-        counts: Map::new(),
-        local_refs: Map::new(),
-        thin_refs: Map::new(),
-        drops: Map::new(),
-        members: Map::new(),
+        mems: new_dense(),
+        layouts: new_dense(),
+        flats: new_dense(),
+        tracks: new_dense(),
+        counts: new_dense(),
+        local_refs: new_dense(),
+        thin_refs: new_dense(),
+        drops: new_dense(),
+        members: new_dense(),
     }
 
 ## What a type is to the backend (`hd_layout::Kind`): its values, or a
@@ -716,7 +717,7 @@ impl Cx:
     ## `t` and every type it holds by value that `done` lacks, parts
     ## first (`hd_layout::by_parts`), each stripped: the order to compute
     ## them in. A stack of its own: no native depth per level.
-    fn parts_order[X](&self, t: u32, done: &Map[u32, X]) -> List[u32]:
+    fn parts_order[X](&self, t: u32, done: &Dense[X]) -> List[u32]:
         let mut order: List[u32] = []
         let mut placed: Set[u32] = Set::new()
         let mut stack: List[(u32, bool)] = [(self.strip(t), false)]
@@ -745,11 +746,11 @@ impl Cx:
             .Some(got) => return *got
             _ => pass
         if self.layout(u).is_none():
-            _ := self.mems.insert(u, .None)
+            self.mems.put(u, .None)
             return .None
         for v in &self.parts_order(u, &self.mems):
             got := self.mem_one(*v, true).map(fn(m) -> *Mem: box(m))
-            _ := self.mems.insert(*v, got)
+            self.mems.put(*v, got)
         *self.mems.get(&u).unwrap()
 
     ## A part's layout read during [`Cx.mem`]: its memo entry, or `full`
@@ -793,7 +794,7 @@ impl Cx:
                         got := self.enum_by(vs, full)
                         if full:
                             kept := got.map(fn(f) -> *Flat: box(f))
-                            _ := self.flats.insert(t, kept)
+                            self.flats.put(t, kept)
                             return kept.map(fn(f): f.mem.clone())
                         got.map(fn(f): f.mem)
                     .None =>
@@ -887,7 +888,7 @@ impl Cx:
             _ => pass
         for v in &self.parts_order(u, &self.layouts):
             got := self.build_layout(*v).map(fn(l) -> *Layout: box(l))
-            _ := self.layouts.insert(*v, got)
+            self.layouts.put(*v, got)
         *self.layouts.get(&u).unwrap()
 
     ## A part's layout read while building another's.
@@ -973,7 +974,7 @@ impl Cx:
             .Some(_) =>
                 self.enum_by(vs, true).map(fn(f) -> *Flat: box(f))
             .None => .None
-        _ := self.flats.insert(u, got)
+        self.flats.put(u, got)
         match got:
             .Some(f) => .Some(.Some(f))
             .None => .None
@@ -988,10 +989,10 @@ impl Cx:
             _ => pass
         for v in &self.parts_order(u, self.fact_memo(which)):
             got := self.holds_one(*v, which)
-            _ := self.fact_memo_mut(which).insert(*v, got)
+            self.fact_memo_mut(which).put(*v, got)
         *self.fact_memo(which).get(&u).unwrap()
 
-    fn fact_memo(&self, which: u8) -> &Map[u32, bool]:
+    fn fact_memo(&self, which: u8) -> &Dense[bool]:
         if which == TRACKED:
             &self.tracks
         else if which == COUNTED:
@@ -1001,7 +1002,7 @@ impl Cx:
         else:
             &self.thin_refs
 
-    fn fact_memo_mut(&mut self, which: u8) -> &mut Map[u32, bool]:
+    fn fact_memo_mut(&mut self, which: u8) -> &mut Dense[bool]:
         if which == TRACKED:
             &mut self.tracks
         else if which == COUNTED:
@@ -1092,7 +1093,7 @@ impl Cx:
                 if flag_of(&self.drops, *p):
                     got = true
             _ := open.remove(&u)
-            _ := self.drops.insert(u, got)
+            self.drops.put(u, got)
         flag_of(&self.drops, t)
 
     ## The references among a value of `t`'s values, with the variant
@@ -1186,7 +1187,7 @@ impl Cx:
             ks := [for i in p.first..p.first + p.count => at[i]]
             work.push((tys[k], ks, guards.clone()))
 
-fn flag_of(m: &Map[u32, bool], k: u32) -> bool:
+fn flag_of(m: &Dense[bool], k: u32) -> bool:
     match m.get(&k):
         .Some(b) => *b
         .None => false

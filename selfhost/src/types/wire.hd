@@ -169,10 +169,13 @@ impl Writer:
         let mut bytes = bytes
         self.bytes.append(&mut bytes)
 
+    ## [`Writer.blob`] of bytes that nothing else reads: one block copy.
+    pub fn take_blob(&mut self, b: List[u8]) -> void:
+        self.u32(u32(b.len()))
+        self.append(b)
+
     pub fn str(&mut self, s: string) -> void:
-        bytes := s.to_utf8()
-        self.u32(u32(bytes.len()))
-        self.append(bytes)
+        self.take_blob(s.to_utf8())
 
     pub fn len(&mut self, n: usize) -> void:
         self.u32(u32(n))

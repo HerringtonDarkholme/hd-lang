@@ -73,6 +73,7 @@ counters! {
     UnitsEmitted = "units_emitted",
     UnitsReused = "units_reused",
     StageCalls = "stage_calls",
+    StageJobs = "stage_jobs",
     StageUnits = "stage_units",
     StageModules = "stage_modules",
     StageDeclined = "stage_declined",

@@ -229,7 +229,7 @@ fn lent_params(em: &mut Em) -> List[(u32, Pointer)]:
             sites[b.a[i]] = true
         else if b.tags[i] == tag.STORE:
             l := whole_local(&*b, i)
-            if l != NONE:
+            if argument.contains_key(&l):
                 stores[l] = stores.get(&l).copied().unwrap_or(0) + 1
     let mut lent: Map[u32, bool] = {}
     for i in 0..b.len():
@@ -296,7 +296,14 @@ fn find_origins(em: &mut Em, shared: &Shared) -> void:
 ## passes added the next one's.
 fn frames_of(b: &Body) -> List[u32]:
     let mut out: List[u32] = List::filled(b.len(), OWN_FRAME)
+    frames := &b.inlined.frames
+    if frames.is_empty():
+        return out
     let next = OWN_FRAME
+    # The anchors of the copy found last: its neighbours are mostly of it.
+    let from = NONE
+    let to: u32 = 0
+    let copy = OWN_FRAME
     for k in 0..b.len():
         i := b.len() - 1 - k
         a := b.anchors.get(i).unwrap_or(NONE)
@@ -305,7 +312,14 @@ fn frames_of(b: &Body) -> List[u32]:
                 OWN_FRAME
             else:
                 at := a & ~INLINED
-                u32(b.inlined.frames.partition_point(fn(f): f._0 <= at))
+                if from <= at && at < to:
+                    copy
+                else:
+                    k := frames.partition_point(fn(f): f._0 <= at)
+                    from = if k == 0: 0 else: frames[k - 1]._0
+                    to = if k == frames.len(): NONE else: frames[k]._0
+                    copy = u32(k)
+                    copy
         out[i] = next
     out
 

@@ -900,6 +900,7 @@ fn std_source_restore_does_not_replay_cached_failure() -> Result<(), Box<dyn std
         ),
     )?;
     let run = |cache: &Path| {
+        crate::shared_images(cache);
         let mut command = hd_own_objects(cache);
         command
             .arg("check")

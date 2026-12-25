@@ -4271,7 +4271,8 @@ impl Env<'_> {
         Ok((body, k.finish()))
     }
 
-    /// Whether what `callee`'s summary says is final: it has none, or the
+    /// Whether what `callee`'s summary says is final: it has none, as an
+    /// intrinsic and a declaration with no body never do, or the
     /// passes over its component are done. Until then a member reads its
     /// component's assumptions, and the first reading of a parameter
     /// settles it. A recheck reads what its first run read, so nothing is
@@ -4286,6 +4287,9 @@ impl Env<'_> {
         let Some(node) = self.callee_node(&self.chosen(callee)) else {
             return true;
         };
+        if self.intrinsic(node.0).is_some() || !ProgramEnv::has_body(self, node.0) {
+            return true;
+        }
         if self.task.assumed(node).is_some() {
             return false;
         }

@@ -94,7 +94,7 @@ fn forwards(t: u8) -> bool:
 pub fn queries(em: &mut Em) -> Map[u32, u32]:
     b := em.b
     let mut calls: List[u32] = []
-    for (i, target) in &em.calls:
+    for (i, target) in &*em.calls:
         match target:
             .Call(c) =>
                 match &c.kind:

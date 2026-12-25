@@ -445,7 +445,9 @@ tests:
         let mut m = made(all, [0])
         for k in 0..n:
             match &mut m.funcs[k]:
-                .Some(f) => f.inlined = [("path $k", 1, 2)]
+                .Some(f) =>
+                    f.inlined = [(0, 1, 2)]
+                    f.frame_paths = ["path $k"]
                 .None => pass
             # A shim's call may go when it does nothing.
             if k % 4 == 2 && k > 2:
@@ -467,7 +469,9 @@ tests:
             assert(out.quiet == alone.quiet)
             for k in 0..2000:
                 match &out.funcs[k]:
-                    .Some(f) => assert(f.inlined == [("path $k", 1, 2)])
+                    .Some(f) =>
+                        assert(f.inlined == [(0, 1, 2)])
+                        assert(f.frame_paths == ["path $k"])
                     .None => pass
 
     it("an open module keeps every function and every write"):
