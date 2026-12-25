@@ -1,7 +1,6 @@
-## Copies of read-only callees that are too costly until the caller's
-## constants are known: a port of `hd_opt::inline::readers`. As LLVM's
-## `InlineCost` does, a site is priced after substitution. A site that fails
-## any proof keeps its call.
+## Copies of read-only callees that are too costly until the caller's constants
+## are known. As LLVM's `InlineCost` does, a site is priced after substitution.
+## A site that fails any proof keeps its call.
 ##
 ## Cost: each callee is judged once, when it is prepared. A site then proves
 ## at most 64 references with the caller's index and its fixed link budget,
@@ -71,12 +70,7 @@ pub fn inline_readers[C < RowCost](
         if memo.recursive.contains(&r.callee):
             continue
         args := b.call_args(r.call)
-        asked := index.immutable_arguments(
-            &Cells { pool: &*pool, env, sources: false },
-            b,
-            &args,
-            r.refs,
-        )
+        asked := index.immutable_arguments(&Cells { pool, env, sources: false }, b, &args, r.refs)
         let .Some(values) = asked else:
             continue
         let mut copy = r.copy.body.clone()

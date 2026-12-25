@@ -1,7 +1,6 @@
-## Splits a closed generated concatenation before ordinary inlining: a port
-## of `hd_tir::own::full_copy::stream`. The caller proves what the helpers
-## mean; no name or declaration is read here. Release builds only, as
-## arithmetic on the total width may go.
+## Splits a closed generated concatenation before ordinary inlining. The caller
+## proves what the helpers mean; no name or declaration is read here. Release
+## builds only, as arithmetic on the total width may go.
 ##
 ## Cost: rows, operand words and new rows once each. Plans cover disjoint
 ## straight-line intervals, uses are indexed once, and every change is

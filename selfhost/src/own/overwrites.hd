@@ -1,8 +1,7 @@
-## The old value a store replaces, released: a port of
-## `hd_tir::own::overwrites`. A `Store` into a place that may hold a value
-## is followed by `Release %store`, which the backend lowers inside the
-## store's one walk of the place. A store of nothing that counts, or one
-## that finds its place empty, only writes.
+## The old value a store replaces, released. A `Store` into a place that may
+## hold a value is followed by `Release %store`, which the backend lowers
+## inside the store's one walk of the place. A store of nothing that counts,
+## or one that finds its place empty, only writes.
 ##
 ## Cost: two passes of the instructions, and `own.empty_stores` once when a
 ## store in a loop asks.

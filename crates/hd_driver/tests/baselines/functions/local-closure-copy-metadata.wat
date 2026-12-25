@@ -5,7 +5,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 26 funcref))
+  (import "fixture" "table0" (table $table0 28 funcref))
   (func $borrowed (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
     ;; 29 |     reader := fn() -> usize:
     global.get $stack

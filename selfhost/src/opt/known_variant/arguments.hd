@@ -1,9 +1,9 @@
-## The variants a caller's call sites give their callees' parameters
-## (`hd_opt::known_variant::Arguments`): an argument that is a constructor's
-## value or a shared reference to a place holding one, followed through
-## locals stored once and never exposed, struct literals' fields and
-## same-value coercions. A local whose `&` escapes counts only for the one
-## call that receives every escape: nothing before that call can write it.
+## The variants a caller's call sites give their callees' parameters: an
+## argument that is a constructor's value or a shared reference to a place
+## holding one, followed through locals stored once and never exposed, struct
+## literals' fields and same-value coercions. A local whose `&` escapes counts
+## only for the one call that receives every escape: nothing before that call
+## can write it.
 ##
 ## Each value is resolved once, in evaluation order, and memoized, so a read
 ## of a once-stored local, a struct field or a referent takes one step: a

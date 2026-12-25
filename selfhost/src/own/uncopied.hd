@@ -1,9 +1,9 @@
-## The copy verifier (`docs/compiler/ownership.md`, "Raw Buffers"): a port
-## of `hd_tir::own::uncopied`. After the passes nothing copies a value whose
-## type is not `Copy`, since a copy is a retain of what the value owns: no
-## `Read` with mode `copy`, no capture by copy, and no stated `Retain` but
-## of a counted reference, which shares its object. A copy into the frame
-## takes no count, so it is none of these.
+## The copy verifier (`docs/compiler/ownership.md`, "Raw Buffers"). After
+## the passes nothing copies a value whose type is not `Copy`, since a copy
+## is a retain of what the value owns: no `Read` with mode `copy`, no
+## capture by copy, and no stated `Retain` but of a counted reference, which
+## shares its object. A copy into the frame takes no count, so it is none of
+## these.
 ##
 ## Cost: two passes over the instructions and one over the captures.
 use std.testing.{assert, assert_equal}

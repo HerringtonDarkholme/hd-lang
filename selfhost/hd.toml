@@ -19,6 +19,12 @@ module = "bin.resolve"
 name = "syntax-stage"
 module = "bin.syntax_stage"
 
+# The optimizer's stage for the playground, whose page takes control back
+# between jobs.
+[[executable]]
+name = "page-opt-stage"
+module = "bin.page_opt_stage"
+
 # The emitter and the linker in one program, which makes the functions and
 # the module of every link (#3384), through the same trait, and the linker on
 # a recorded request.
@@ -113,8 +119,8 @@ module = "bin.layout"
 name = "passes"
 module = "bin.passes"
 
-# The optimizer's stage, which `hd` runs in place of the Rust cleanup of
-# copies and instances when `HD_SELFHOST=opt` names it.
+# The optimizer's stage: inlining, cleanup, the ownership passes and the
+# proofs.
 [[executable]]
 name = "opt-stage"
 module = "bin.opt_stage"

@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
 # Copy out, change a field, store back, for a struct whose fields are all
-# scalars (`own::place_moves`): `c` holds the element for the whole
+# scalars (`pkg.own.place_moves`): `c` holds the element for the whole
 # window and changes only in parts, so it is the element itself, as for
 # a struct with a counted field (`counted`): `xs[i].a` read and written,
 # with no copy of the other fields. The legality cases stay copies: a

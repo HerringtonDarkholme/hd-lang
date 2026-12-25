@@ -1,6 +1,5 @@
-## The inliner on its recordings (`hd_opt::inline::tape`): the program, the
-## backend's prices and the passes other modules own, answered from one
-## recorded run.
+## The inliner on its recordings: the program, the backend's prices and the
+## passes other modules own, answered from one recorded run.
 ##
 ## A question about the program is found by its arguments, and a pass that
 ## changes a body by the body it was given, so the port may ask them in any
@@ -403,7 +402,7 @@ impl Declared for Tape:
     fn intrinsic(&self, def: u32) -> string?:
         self.name_of(def)
 
-    fn fact_source(&self, _pool: &mut Pool, item: Item) -> Body?:
+    fn fact_source(&self, item: Item) -> Body?:
         let mut got = self.of_item("fact_source", item._0, item._1)
         if !got.some():
             return .None
@@ -527,8 +526,8 @@ struct Factories:
     t: *Tape
 
 impl Sources for Factories:
-    fn fact_source(&mut self, pool: &mut Pool, item: Item) -> Body?:
-        self.t.fact_source(pool, item)
+    fn fact_source(&mut self, item: Item) -> Body?:
+        self.t.fact_source(item)
 
 # What the fact folds ask of the generator. The structure folds do not run
 # inside the inliner, so a question of theirs is one the port should not ask.

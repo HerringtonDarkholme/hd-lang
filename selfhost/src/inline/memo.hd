@@ -1,7 +1,6 @@
-## A release build's inliner state for one run: a port of
-## `hd_opt::inline::Memo`. It is only looked up, never iterated, so output
-## stays deterministic. Each answer keeps what making it read, which a
-## caller that takes the answer reads too (`Program.reads_note`).
+## A release build's inliner state for one run. It is only looked up, never
+## iterated, so output stays deterministic. Each answer keeps what making it
+## read, which a caller that takes the answer reads too (`Program.reads_note`).
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.inline.program.{Hashed, Program}

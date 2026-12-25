@@ -1,10 +1,11 @@
 //! The embedded stages in a test process, each in a Node process, `node` on
 //! PATH, which its first job starts: the syntax stage, for
-//! `hd_syntax::parse`, the front and code stages, for the driver
-//! (`hd_driver::selfhost`), the host
-//! bindings' generators, and the ABI model's program.
+//! `hd_syntax::parse`, the front, optimizer and code stages, for the driver
+//! (`hd_driver::selfhost`), the host bindings' generators, and the ABI
+//! model's program.
 //!
-//! cost: one start of Node in a test process that parses or links, and one
+//! cost: one start of Node in a test process that parses or links, one per
+//! thread that optimizes at once, and one
 //! compile of each stage in it; per text one instance of the syntax stage,
 //! about 0.5 ms, whose memory goes with it, and per link two of the code
 //! stage.
@@ -25,6 +26,7 @@ use crate::{Front, Given, Program, StageRunner as _, Texts};
 pub struct Embedded {
     pub runner: Arc<NodeStages>,
     pub front: Hash128,
+    pub opt: Hash128,
     pub code: Hash128,
 }
 
@@ -40,15 +42,18 @@ pub fn embedded() -> &'static Embedded {
 
 fn start() -> Result<Embedded, String> {
     let (front, resolver, _) = written(Program::Front, crate::FRONT)?;
+    let (opt, optimizer, _) = written(Program::Opt, crate::OPT)?;
     let (code, coder, dir) = written(Program::Code, crate::CODE)?;
     let modules = [
         (Program::Front, resolver.as_path()),
+        (Program::Opt, optimizer.as_path()),
         (Program::Code, coder.as_path()),
     ];
     let runner = Arc::new(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()));
     Ok(Embedded {
         runner,
         front,
+        opt,
         code,
     })
 }

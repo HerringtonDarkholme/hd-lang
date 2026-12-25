@@ -140,26 +140,6 @@ impl FieldStores {
             .filter(|&(l, _)| !self.roots[l as usize].escaped)
     }
 
-    /// The sole explicit member write, when the whole initialization and
-    /// this update are the only definitions a recurrence needs to check.
-    #[must_use]
-    pub fn single_update(&self, local: u32, member: u32) -> Option<(u32, u32)> {
-        self.initializer(local as usize)?;
-        let d = self.members.get(&(local, member))?;
-        if d.multiple {
-            return None;
-        }
-        d.last
-    }
-
-    /// Reuse a caller's existing structural index.
-    #[must_use]
-    pub fn with_nest(body: &Body, topo: &Topology, nest: &Nest, visit: &mut impl FnMut()) -> Self {
-        // Loop facts also query whole-local exposure and immutable
-        // aliases in bodies with no projected reads.
-        Self::index(body, topo, |i| nest.entry(u32_of(i)), visit)
-    }
-
     fn candidate(body: &Body, visit: &mut impl FnMut()) -> bool {
         body.tags.iter().enumerate().any(|(i, tag)| {
             visit();
@@ -184,62 +164,6 @@ impl FieldStores {
         let topo = Topology::new(body);
         let nest = Nest::new(body, &topo);
         Self::index(body, &topo, |i| nest.entry(u32_of(i)), visit)
-    }
-
-    /// The index with every local lent once by a `Ref` too, whether or not
-    /// the body reads a field: what [`Self::lent_fields`] answers.
-    #[must_use]
-    pub fn for_lends(body: &Body) -> Self {
-        if body.sub_root.len() != 1 || !body.tags.contains(&Tag::Ref) {
-            return Self::default();
-        }
-        let topo = Topology::new(body);
-        let nest = Nest::new(body, &topo);
-        Self::index(body, &topo, |i| nest.entry(u32_of(i)), &mut || {})
-    }
-
-    /// The fields of the local that `Ref` row `lend` lends whole, with the
-    /// value each holds when the lend is taken, where the straight-line
-    /// stores and the whole initializer prove it, by the rule a field read
-    /// is proven by. Only a local whose one route out is this lend, not a
-    /// parameter, not in storage and never dropped: no other borrow can
-    /// have written it first. As LLVM's argument promotion passes a local
-    /// struct's fields as scalars, and IPSCCP then propagates the constant
-    /// ones into the callee. Empty for any other row.
-    #[must_use]
-    pub fn lent_fields(&self, body: &Body, lend: usize) -> &[(u32, u32)] {
-        let p = body.view(body.data[lend][0]);
-        match (p.root, p.whole()) {
-            (Root::Local(l), true) => self
-                .roots
-                .get(l as usize)
-                .filter(|r| r.lent.0 == u32_of(lend))
-                .map_or(&[], |r| &r.known[..]),
-            _ => &[],
-        }
-    }
-
-    /// The unique whole initializer behind a lend. This is a scheduling
-    /// dependency only. After an initializer is inlined, `lent_fields` must
-    /// prove each value again, including any intervening writes and loops.
-    #[must_use]
-    pub fn lent_initializer(&self, body: &Body, lend: usize) -> Option<u32> {
-        let place = body.view(body.data[lend][0]);
-        let root = self.roots.get(place.local()? as usize)?;
-        if !place.whole() || root.lent.0 != u32_of(lend) || root.whole.multiple {
-            return None;
-        }
-        let (_, value) = root.whole.last?;
-        Some(super::Ref(value).as_inst()?.0)
-    }
-
-    /// Use the caller's block preorder. An unreachable instruction has entry NONE.
-    #[must_use]
-    pub fn with_preorder(body: &Body, topo: &Topology, entry: &[u32]) -> Self {
-        if !Self::candidate(body, &mut || {}) {
-            return Self::default();
-        }
-        Self::index(body, topo, |i| entry[i], &mut || {})
     }
 
     fn index(

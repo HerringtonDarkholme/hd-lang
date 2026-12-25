@@ -1,7 +1,7 @@
-## The test before a count call (`crates/hd_wasm/src/count_tests.rs`). Most
-## retains and releases at run time find no count to change: a null, static
-## data, a frame slot. A call that only finds that out costs more than the
-## test, so each count call first asks what its call would answer:
+## The test before a count call. Most retains and releases at run time find no
+## count to change: a null, static data, a frame slot. A call that only finds
+## that out costs more than the test, so each count call first asks what its
+## call would answer:
 ##
 ## - a known payload start: the address is not null and its header's count is
 ##   not 0. A release also calls while the collector traces, where a gray

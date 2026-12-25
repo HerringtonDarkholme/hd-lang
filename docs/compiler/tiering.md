@@ -58,7 +58,7 @@ fixed point.
 **For hd:** the `hd_opt` analyses and decisions are separate passes over
 immutable TIR, and every pass has a gate. The inliner and the ownership
 passes do rewrite TIR (Summary), and local rewrites run on the emitted
-Wasm (`hd_wasm/src/opt.rs`). That is the shape of Go's and Cranelift's fast paths, not of LLVM's
+Wasm (`selfhost/src/wasm_opt/`). That is the shape of Go's and Cranelift's fast paths, not of LLVM's
 rewriting pipeline. A dev tier gains by cutting Cranelift's work, not by
 fusing passes; a release tier can afford many passes of its own.
 

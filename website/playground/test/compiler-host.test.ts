@@ -123,6 +123,32 @@ test("a stage does its jobs one after another, each asking the compiler inside i
   assert.equal(new Uint8Array(memory.buffer)[out], 1);
 });
 
+test("the optimizer's stage keeps its settings between jobs, and says what does not read", (context) => {
+  if (!existsSync(join(stages, "page_opt.wasm"))) {
+    context.skip("run scripts/build-stages.sh");
+    return;
+  }
+  const memory = new WebAssembly.Memory({ initial: 128 });
+  const host = compilerImports(() => compiler(memory)).hd_web as unknown as Stages;
+  const module = readFileSync(join(stages, "page_opt.wasm"));
+  const packed = frameOf(module);
+  new Uint8Array(memory.buffer).set(packed, 0);
+  const [job, out] = [5 << 20, 6 << 20] as const;
+  const running = host.start_stage(0, packed.length, 0, module.length);
+  const run = (byte: number) => {
+    new Uint8Array(memory.buffer)[job] = byte;
+    const length = host.run_job(running, job, 1);
+    host.take_answer(out);
+    return new TextDecoder().decode(new Uint8Array(memory.buffer, out, length));
+  };
+  // The settings do not read: the stage takes them, and says so of each job.
+  assert.equal(run(0), "\0");
+  const first = run(9);
+  assert.match(first, /the settings do not read/);
+  assert.equal(run(9), first);
+  host.end_stage(running);
+});
+
 /** The tags of an answer's columns, each checked to be whole. */
 function tagsOf(answer: DataView): Set<number> {
   const tags = new Set<number>();

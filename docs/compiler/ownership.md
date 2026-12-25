@@ -35,14 +35,14 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
     caller that keeps the value then pays a retain.
   - **Forward borrow inference:** explicit `&` already avoids the copies.
     This means inferring `&` parameters. A local copy that only lends
-    borrows its source (#3379), which is the read rule below.
+    borrows its source, which is the read rule below.
   - **Runtime counting schemes** (deferred, coalesced, biased): counts
     stay exact and non-atomic.
 
 ## Ownership Per Instance
 
 Decide every count once per monomorphized instance, in the ownership
-passes (`hd_tir::own::run`). Within them, never-addressed locals become
+passes (`pkg.own.run`). Within them, never-addressed locals become
 values and a storage pass picks where each remaining place lives. The
 passes write every retain, release and loan as a TIR statement with a
 reason, and a checked build verifies each reason. The emitter lowers
@@ -53,7 +53,7 @@ whether an exit's `Drop` of a local releases anything
 (`open_exit` there).
 
 The reasons are `hd_tir/src/own/reason.rs`, and the checked build's
-verifier is `verify_owned`. Pointer loans are `LoanBegin` and `LoanClose`
+verifier is `selfhost/src/tir/owned/verify.hd`. Pointer loans are `LoanBegin` and `LoanClose`
 statements the checker places from its lifetime regions: a loan begins right after its
 site (a `Ref`, a `*T` a call lends as `&T` or `&mut T`, or a call whose
 result points into an object the callee reached through a pointer) and
@@ -87,7 +87,7 @@ a loan through it, that count is a TIR counter local
 captures shared, and `OwnLoans` statements use after each loan statement
 and access through the pointer, so liveness keeps it, in suspending
 frames too. Drop flags, cancelled-await releases and parameters' exit
-counts are TIR statements after `own::elaborate`, checked by the
+counts are TIR statements after `pkg.own.elaborate`, checked by the
 lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads)).
 
 ### Pipeline
@@ -95,23 +95,25 @@ lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads)).
 ```ir
 check ─► decode ─► per instance (crates/hd_driver/src/own.rs):
            substitute types, rechoose impls (instance_body)
-           builtin clone of a Copy type → read  hd_opt::clone_copy
+           builtin clone of a Copy type → read  opt/clone_copy.hd
            inline                               hd_opt::inline
-           ownership passes                     hd_tir::own::run
+           ── the optimizer stage (selfhost/src/program/job.hd) ──
+           ownership passes                     pkg.own.run
              values: never-addressed locals → SSA values
              storage: value | frame slot | heap cell, per place, env, frame
              read modes, then Retain/Release/Loan* with reasons
-           proofs, then selection               hd_opt::prove, hd_opt::select
-           verify (checked builds and CI)       verify_owned
-           exit sets as statements              hd_tir::own::elaborate
-           tail calls (release)                 hd_tir::own::tail
+           proofs, then selection               pkg.opt.prove, pkg.opt.select
+           verify (checked builds and CI)       pkg.tir.owned.verify
+           exit sets as statements              pkg.own.elaborate
+           tail calls (release)                 pkg.own.tail
          ─► emit: lowers the statements, reads ReadMode ─► Wasm cleanup (no count rules)
 ```
 
 Each stage is a TIR-to-TIR pass; there is no second IR. The ownership
-passes are in `crates/hd_tir/src/own/` (`values.rs` and `storage.rs`
-for the first two). `hd_opt::prove` and `hd_opt::select` run on the
-owned body (`own_passes` in `crates/hd_driver/src/own.rs`) and only remove or
+passes are in `selfhost/src/own/` (`values.hd` and `storage.hd`
+for the first two). The driver sends each inlined body to the optimizer
+stage as one job (`crates/hd_driver/src/opt_stage.rs`). `pkg.opt.prove` and
+`pkg.opt.select` run on the owned body there and only remove or
 move counts; a checked build compares the counts before and after them.
 
 **Values.** A local is a value when no `Ref` of it survives inlining, no
@@ -168,7 +170,7 @@ writes.
 an owned value parameter is part of that local's storage. Its room
 pointer is read with no dereference (`[$xs .buffer .ptr]`), and a room has
 one owner (`module.rt.buffer.not-copyable`). So `key := keys[i]`, used
-only by reference, borrows the element as `&keys[i]` would (#3379). These
+only by reference, borrows the element as `&keys[i]` would. These
 change the room while the copy lives:
 
 - a write, drop, move or `&mut` loan of the owner, which the read's
@@ -208,7 +210,7 @@ A counted `copy` read of a place behind a `&mut T` parameter (a field, a variant
 payload, nested) whose value a use keeps, and that every
 path overwrites whole before anything can see it again, is a `move`: no
 `Retain`, and the overwriting `Store` releases nothing
-(`hd_tir/src/own/place_moves.rs`). It is the place form of the move at a
+(`selfhost/src/own/place_moves.hd`). It is the place form of the move at a
 local's last use, and runs before the borrow derivation, which reads the
 `move` as a write. `let mut block = self.block; block.push(b); self.block
 = block` costs what an in-place change does. A read

@@ -1,7 +1,7 @@
 # @dump: own
 # @build: dev | release
 # Release marks a call `tail` when its function returns its result with
-# nothing run after it (`hd_tir::own::tail`, #2422): `odd`'s and
+# nothing run after it (`pkg.own.tail`, #2422): `odd`'s and
 # `local_then`'s, where the drop of `m` runs nothing, but not `lend`'s,
 # where `xs`'s drop follows, nor `deferred`'s, whose `return` runs the
 # `defer` suite. Dev marks nothing.

@@ -1,0 +1,7 @@
+use pkg.m1.Slots
+
+pub fn main() -> void $ Console:
+    let mut slots = Slots { first: "a", items: ["b", "c"] }
+    held := slots.at(1).clone()
+    slots.items.push("d")
+    println("${held} ${slots.items.len()}")

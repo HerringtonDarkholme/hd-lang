@@ -29,21 +29,6 @@ pub enum HostArg {
     Span([hd_base::Hash128; 2]),
 }
 
-impl HostArg {
-    /// The argument's Wasm values, where an address is of class `ptr`
-    /// ([`Val::pointer`]).
-    #[must_use]
-    pub fn vals(&self, ptr: Val) -> Vec<Val> {
-        match self {
-            HostArg::Str => vec![ptr, ptr],
-            HostArg::Scalar(v) => vec![*v],
-            HostArg::Usize => vec![Val::I64],
-            HostArg::Buf(b) => b.vals(),
-            HostArg::Span(_) => vec![ptr],
-        }
-    }
-}
-
 /// A host leaf's result as its import answers it, always in the buffer
 /// (§17.4): nothing; an enum of tags, read as its variant index and its
 /// payload's; or any other value, through its decoder.
@@ -52,17 +37,6 @@ pub enum HostRes {
     Void,
     Tags,
     Buf(LTy),
-}
-
-impl HostRes {
-    #[must_use]
-    pub fn vals(&self) -> Vec<Val> {
-        match self {
-            HostRes::Void => vec![],
-            HostRes::Tags => vec![Val::I32, Val::I32],
-            HostRes::Buf(b) => b.vals(),
-        }
-    }
 }
 
 /// Scalar storage after the stable addressable-cell region of a task.

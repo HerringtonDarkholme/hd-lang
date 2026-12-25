@@ -102,6 +102,12 @@ fn counter(report: &str, name: &str) -> u64 {
         .unwrap()
 }
 
+/// The calls of `report` that asked for a link's units or its module: no
+/// body's job of the optimizer stage.
+fn code_calls(report: &str) -> u64 {
+    counter(report, "stage_calls") - counter(report, "stage_jobs")
+}
+
 /// Every file, std's included, is parsed by the embedded stage, and its
 /// errors are reported.
 #[test]
@@ -165,8 +171,8 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
         assert!(ported.status.success(), "{ported:?}");
         assert_eq!(String::from_utf8_lossy(&ported.stdout), "216 14 -3 17\n");
         let report = std::fs::read_to_string(&work).unwrap();
-        // An instance for the units and one for the module.
-        assert_eq!(counter(&report, "stage_calls"), 2, "{report}");
+        // One for the units and one for the module.
+        assert_eq!(code_calls(&report), 2, "{report}");
         assert!(counter(&report, "stage_units") > 0, "{report}");
     }
 }
@@ -281,13 +287,13 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
             if !cfg!(debug_assertions) {
                 assert_eq!(counter(report, "stage_units"), units, "{report}");
                 let calls = 1 + u64::from(units > 0);
-                assert_eq!(counter(report, "stage_calls"), calls, "{report}");
+                assert_eq!(code_calls(report), calls, "{report}");
             }
         };
         write(main, util);
         let (cold, report) = build(true);
         // Its units, and its module.
-        assert_eq!(counter(&report, "stage_calls"), 2, "{report}");
+        assert_eq!(code_calls(&report), 2, "{report}");
         assert!(counter(&report, "stage_units") > steps, "{report}");
         let (clean, report) = build(false);
         let all = counter(&report, "units_emitted");
@@ -651,18 +657,18 @@ fn an_unknown_stage_name_is_refused() {
 /// `hd build --release` of `main` through the ported optimizer's stage on
 /// `jobs` threads: the module, and the work report.
 fn optimized(name: &str, main: &str, jobs: &str) -> (Vec<u8>, String) {
-    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
-    let dir = empty_package(name);
+    optimized_in(&empty_package(name), main, jobs)
+}
+
+/// The same in `dir`, with the cache its last build left.
+fn optimized_in(dir: &Path, main: &str, jobs: &str) -> (Vec<u8>, String) {
     std::fs::write(dir.join("src/main.hd"), main).unwrap();
     let manifest = "[package]\nname = \"empty\"\n\n[[executable]]\nname = \"out\"\nmodule = \"main\"\n\n[capabilities]\nConsole = true\n";
     std::fs::write(dir.join("hd.toml"), manifest).unwrap();
     let cache = dir.join("cache");
     crate::own_objects(&cache);
     let work = dir.join("work.json");
-    prime(&dir, "opt", &package);
-    let out = crate::hd_cmd(&dir, &cache)
-        .env("HD_SELFHOST", "opt")
-        .env("HD_SELFHOST_PATH", &package)
+    let out = crate::hd_cmd(dir, &cache)
         .env("HD_WORK", &work)
         .env("HD_JOBS", jobs)
         .args(["build", "--release", "--format", "wasm"])
@@ -674,6 +680,34 @@ fn optimized(name: &str, main: &str, jobs: &str) -> (Vec<u8>, String) {
         std::fs::read(dir.join("build/release/out.wasm")).unwrap(),
         report,
     )
+}
+
+/// An edit to a callee's body changes what the ownership passes know of it:
+/// `keep` first reads its row, then holds it, and `down` and `up`, which
+/// call each other, reach it. A build over the last one's cache makes the
+/// module of a clean one, and takes fewer jobs. An `hd` with debug
+/// assertions makes each stored body again to compare the two
+/// (`CacheVerification::Always`), so there the units it reuses show it.
+#[test]
+fn a_rebuild_after_a_callees_edit_makes_the_module_of_a_clean_build() {
+    let reads = include_str!("programs/selfhost/shelf.hd");
+    let holds = reads.replace("shelf.seen += row.len()", "shelf.rows.push(row)");
+    assert_ne!(reads, holds);
+    let dir = empty_package("opt-edit");
+    let (before, _) = optimized_in(&dir, reads, "1");
+    let (after, warm) = optimized_in(&dir, &holds, "1");
+    let (clean, cold) = optimized("opt-edit-clean", &holds, "1");
+    assert!(before != after, "the edit is not seen");
+    assert!(after == clean, "the rebuild differs from a clean build");
+    assert_eq!(counter(&cold, "units_reused"), 0, "{cold}");
+    assert!(counter(&warm, "units_reused") > 0, "{warm}");
+    let (warm, cold) = (counter(&warm, "stage_calls"), counter(&cold, "stage_calls"));
+    let most = if cfg!(debug_assertions) {
+        cold
+    } else {
+        cold - 1
+    };
+    assert!((1..=most).contains(&warm), "{warm} of {cold}");
 }
 
 /// The optimizer's stage gives a body that no other job shaped: one

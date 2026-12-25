@@ -132,7 +132,7 @@ builds keep their original loads and comparisons.
 Those no-ops still cost something. `No-op calls` counts the retains and
 releases that reached the runtime and found no count: static data or a frame
 slot behind an address only the page table can place. `Skipped by a test` counts
-those a test at the call site turned away (`count_tests.rs`), which cost the
+those a test at the call site turned away (`selfhost/src/wasm_opt/count_tests.hd`), which cost the
 test, not the call. Both are outside `total`. Their sum is judged per program
 beside `total`, so a cut in one can't pay for a rise in the other.
 

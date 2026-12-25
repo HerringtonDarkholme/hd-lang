@@ -4505,91 +4505,6 @@ fn value_ifs_rewrite_in_one_pass_over_the_body() {
     });
 }
 
-/// `for` (or `while`) loops nested `n` deep, each level adding one: the
-/// scale check's `for-nest` and `while-nest` shapes.
-fn loop_nest(n: usize, kind: &str) -> String {
-    let mut s = String::from("pub fn main() -> void $ Console:\n    let t = +0\n");
-    for i in 0..n {
-        let indent = "    ".repeat(i + 1);
-        if kind == "for" {
-            let _ = writeln!(s, "{indent}for k{i} in 0..1:");
-        } else {
-            let _ = writeln!(s, "{indent}while t < {}:", i + 1);
-        }
-        let _ = writeln!(s, "{indent}    t = t + 1");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
-/// `n` loops one after another, each over a list by its index: the
-/// range-index proof lists each loop's instructions and the statements
-/// before it.
-fn list_loop_run(n: usize) -> String {
-    let mut s =
-        String::from("pub fn main() -> void $ Console:\n    xs := [1, 2, 3]\n    let t = +0\n");
-    for _ in 0..n {
-        s.push_str("    for i in 0..xs.len():\n        t = t + xs[i]\n");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
-/// `n` loops one after another below one length read: each loop's
-/// region of the list is the hoisting pass's, not a walk of every loop
-/// before it.
-fn shared_length_loop_run(n: usize) -> String {
-    let mut s = String::from(
-        "pub fn main() -> void $ Console:\n    xs := [1, 2, 3]\n    m := xs.len()\n    let t = +0\n",
-    );
-    for _ in 0..n {
-        s.push_str("    for i in 0..m:\n        t = t + xs[i]\n");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
-/// `n` loops one after another, each over its own list by its index:
-/// each list's aliases are walked once, over what reaches that list
-/// (#1982).
-fn list_loop_run_distinct(n: usize) -> String {
-    let mut s = String::from("pub fn main() -> void $ Console:\n    let t = +0\n");
-    for k in 0..n {
-        let _ = writeln!(s, "    xs{k} := [1, 2, 3]");
-        let _ = writeln!(s, "    for i in 0..xs{k}.len():\n        t = t + xs{k}[i]");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
-/// `n` falling-index loops one after another over one list (#1982): each
-/// asks which accesses checked its entry index.
-fn falling_loop_run(n: usize) -> String {
-    let mut s =
-        String::from("pub fn main() -> void $ Console:\n    xs := [1, 2, 3]\n    let t = +0\n");
-    for k in 0..n {
-        let _ = writeln!(s, "    let top{k}: usize = 2\n    t = t + xs[top{k}]");
-        let _ = writeln!(s, "    let v{k}: usize = top{k}\n    while v{k} > 0:");
-        let _ = writeln!(s, "        t = t + xs[v{k} - 1]\n        v{k} = v{k} - 1");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
-/// `n` masked-index loops one after another over one list (#1982), each
-/// under its own length test.
-fn masked_loop_run(n: usize) -> String {
-    let mut s = String::from(
-        "pub fn main() -> void $ Console:\n    xs := [1, 2, 3]\n    let t = +0\n    let m: usize = 3\n",
-    );
-    for _ in 0..n {
-        s.push_str("    if xs.len() > 0:\n        for i in 0..m:\n");
-        s.push_str("            t = t + xs[i & (xs.len() - 1)]\n");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
 fn build_at(source: &str, level: hd_driver::OptLevel) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", source);
@@ -4607,77 +4522,6 @@ fn build_at(source: &str, level: hd_driver::OptLevel) -> Output {
             entry: "main".into(),
         },
     )
-}
-
-// Emitter: #1916, each loop's list proofs scanned every instruction of
-// the body and built each one's block path to ask whether the loop held
-// it: cubic in a nest, quadratic in a run of loops. The body's block tree
-// is now numbered once in preorder, a loop's instructions are a slice of
-// it, and only a proof whose cheap tests pass asks for them. #1982: the
-// counter also counts the whole-body pass (the list facts, once per
-// body), which each loop repeated, so a run of loops was quadratic. Each
-// list's stability is now its region row of the hoisting pass (#2175).
-// The proofs run in `hd_opt::prove`, which counts its scans; the emitter
-// asks no loop question since #2175 step 6 deleted its guard pass.
-#[test]
-fn loop_proofs_list_each_loops_instructions_from_one_tree() {
-    on_test_stack(|| {
-        let work = |name: &str, source: String, level, printed: Option<String>| {
-            let (out, work) = hd_opt::prove::count_scans(|| build_at(&source, level));
-            assert!(!out.diags.has_errors(), "{name}: {}", out.render());
-            if let Some(printed) = printed {
-                runs_and_prints(name, &out, &printed);
-            }
-            work
-        };
-        let shapes: [ValueShape; 8] = [
-            // A level nests two deep: 70 levels stay below the nesting limit.
-            ("for-nest", |n| loop_nest(n, "for"), 7, |n| n),
-            ("while-nest", |n| loop_nest(n, "while"), 7, |n| n),
-            ("list-loop-run", list_loop_run, 100, |n| 6 * n),
-            ("distinct-list-loop-run", list_loop_run_distinct, 100, |n| {
-                6 * n
-            }),
-            ("shared-length-loop-run", shared_length_loop_run, 100, |n| {
-                6 * n
-            }),
-            ("param-length-loop-run", param_length_loop_run, 100, |n| {
-                3 * n
-            }),
-            ("falling-loop-run", falling_loop_run, 100, |n| 6 * n),
-            ("masked-loop-run", masked_loop_run, 100, |n| 5 * n),
-        ];
-        for level in [hd_driver::OptLevel::Dev, hd_driver::OptLevel::Optimized] {
-            for (name, generate, n, printed) in shapes {
-                let run = |k, printed| work(name, generate(k), level, printed);
-                // The first build proves the std bodies the run then reuses.
-                run(0, None);
-                let zero = run(0, None);
-                let small = run(n, None) - zero;
-                let large = run(10 * n, Some(format!("{}\n", printed(10 * n)))) - zero;
-                assert!(
-                    small > 0 && large <= 12 * small,
-                    "{name} {level:?}: loop scans over the empty body at {n} and {}: {small} and {large}",
-                    10 * n
-                );
-            }
-        }
-    });
-}
-
-/// `n` loops below one length read of a by-value list parameter, each
-/// pushing onto another list: the parameter's list keeps its length across
-/// the push, a call that may write, so its region is the hoisting pass's,
-/// not a walk of every loop before it.
-fn param_length_loop_run(n: usize) -> String {
-    let mut s = String::from(
-        "fn total(xs: List[i64]) -> i64:\n    m := xs.len()\n    let mut out: List[i64] = []\n",
-    );
-    for _ in 0..n {
-        s.push_str("    for i in 0..m:\n        out.push(xs[i])\n");
-    }
-    s.push_str("    i64(out.len())\n\npub fn main() -> void $ Console:\n    println(total([1i64, 2, 3]))\n");
-    s
 }
 
 /// A program generator by size.
@@ -4865,78 +4709,6 @@ fn nested_local_functions_compute_their_body_facts_once() {
     });
 }
 
-/// `n` functions, each called once from `main` as `t = f0000(t)`: the
-/// scale check's `fn-items`.
-fn fn_items(n: usize) -> String {
-    let mut s = String::new();
-    for k in 0..n {
-        let _ = writeln!(s, "fn f{k:04}(x: i32) -> i32: x + 3\n");
-    }
-    s.push_str("pub fn main() -> void $ Console:\n    let t = +0\n");
-    for k in 0..n {
-        let _ = writeln!(s, "    t = f{k:04}(t)");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
-/// `n` closures of `main`, each capturing `t` and called once: the scale
-/// check's `closures`.
-fn closure_items(n: usize) -> String {
-    let mut s = String::from("pub fn main() -> void $ Console:\n    let t = +0\n");
-    for k in 0..n {
-        let _ = writeln!(s, "    c{k} := fn(x: i32) -> i32: x + t\n    t = c{k}(+1)");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
-// Verifier: #2444, the read-after-move walk kept one state bit per move
-// site, so each `Store` of a local refilled, and each read of it checked,
-// every move of that local in the body: `main`'s n `t = f0000(t)` cost
-// O(n^2). The walk now keeps one bit per moved place, as rustc's
-// `MaybeUninitializedPlaces` keeps one per `MovePathIndex`. Its place
-// index was one for the body, so each of n closures' reads of `t` visited
-// every closure's path of `t`: it is now one per sub-body.
-#[test]
-fn moves_of_one_place_verify_in_linear_place_work() {
-    use hd_driver::{Packages, build_packages};
-    on_test_stack(|| {
-        let work = |program: fn(usize) -> String, n: usize| {
-            let mut src = MemorySources::default();
-            let text = program(n);
-            src.insert("main.hd", &text);
-            let store = crate::warm_store();
-            let host = hd_testkit::serial_host(&src, &store);
-            let packages = Packages {
-                verify_own: true,
-                ..Packages::default()
-            };
-            let goal = Goal::Program {
-                entry: "main".into(),
-            };
-            let (out, work) = hd_tir::work::count_empty_place_work(|| {
-                build_packages(&host, "app", &packages, &goal)
-            });
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            work
-        };
-        // The first build verifies std's bodies into the shared store.
-        work(fn_items, 0);
-        for (name, program) in [
-            ("functions", fn_items as fn(usize) -> String),
-            ("closures", closure_items),
-        ] {
-            let (n1, n4, n16) = (work(program, 25), work(program, 100), work(program, 400));
-            let (small, large) = (n4 - n1, n16 - n4);
-            assert!(
-                small > 0 && large <= 5 * small,
-                "place-verifier work from 25 to 100 and from 100 to 400 {name}: {small} and {large}"
-            );
-        }
-    });
-}
-
 // Emit: #2402, a tuple literal stored each part in fresh locals, so a
 // nest of `n` literals copied each level's whole suffix again: O(n^2)
 // locals and instructions before the link's coalescing removed them,
@@ -4962,50 +4734,6 @@ fn a_nested_string_tuple_literal_copies_each_leaf_once() {
         assert!(
             small > 0 && large <= 5 * small,
             "liveness work over the empty body at 32 and 128 levels: {small} and {large}"
-        );
-    });
-}
-
-/// A tuple of `string`s nested `n` deep, matched through a reference by
-/// one nested pattern that binds its deepest leaf.
-fn reference_match_nest(n: usize) -> String {
-    let ty = format!("{}string{}", "(string, ".repeat(n), ")".repeat(n));
-    let value = format!("{}t{}", "(t, ".repeat(n), ")".repeat(n));
-    let mut pattern = String::from("z");
-    for i in (0..n).rev() {
-        pattern = format!("(a{i}, {pattern})");
-    }
-    format!(
-        "fn last(x: {ty}) -> string:\n    match &x:\n        {pattern} => z\n\n\
-         pub fn main() -> void $ Console:\n    let t = \"s\"\n    println(last({value}))\n"
-    )
-}
-
-// Ownership: #2402, each payload read of a deep pattern matched through
-// `&x` walked its chain of reads up to the match's subject, and was
-// re-rooted at the scrutinee with its whole projection: O(depth^2) steps
-// and place words. Now one tour of the reads' root forest answers each
-// read, and a payload keeps its one link to the payload above it.
-#[test]
-fn a_deep_match_through_a_reference_walks_each_read_once() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let work = |k: usize| {
-            let (out, work) =
-                hd_tir::work::count_match_read_work(|| compile(&reference_match_nest(k), &goal));
-            assert!(!out.diags.has_errors(), "{k}: {}", out.render());
-            work
-        };
-        // A pattern of depth 0 binds the reference itself. The first build
-        // fills what the run's memo then keeps of std, so each later size
-        // counts its program's own reads.
-        work(8);
-        let (small, large) = (work(32), work(128));
-        assert!(
-            small > 0 && large <= 5 * small,
-            "match-reference read work at 32 and 128 levels: {small} and {large}"
         );
     });
 }
@@ -6372,38 +6100,6 @@ fn const_inference_inputs_are_scanned_once_at_width_thirty_two_depth_twenty() {
     });
 }
 
-// SIMD stage 4 (the SIMD record's Cost, git history at d07db5771): `simd_legalize` adds
-// a fixed count of instructions per vector operation, `P * P` piece
-// swizzles for `swizzle_dyn`: the body's count grows by the same amount
-// with each operation.
-#[test]
-fn simd_legalize_adds_a_fixed_count_per_vector_operation() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let ops = "    x = x.swizzle_dyn(m)\n    total = total + x.reduce_min()\n";
-        let build = |n: usize| {
-            let source =
-                include_str!("simd_legalize_scale.hd").replace("    # ops\n", &ops.repeat(n));
-            let (out, work) = hd_layout::work::count_simd_inserts(|| compile(&source, &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            work
-        };
-        let (one, ten, forty) = (build(1), build(10), build(40));
-        let per = (forty - ten) / 30;
-        eprintln!("simd_legalize: {one}, {ten}, {forty} instructions for 1, 10, 40 pairs");
-        assert_eq!(forty - ten, 30 * per, "linear in the operations");
-        assert_eq!(ten - one, 9 * per, "linear in the operations");
-        // 4 pieces: 16 piece swizzles of a few instructions each, and the
-        // reduction's 3 piece steps and 3 lane steps.
-        assert!(
-            per > 16 && per <= 16 * 12 + 64,
-            "{per} instructions per pair of operations"
-        );
-    });
-}
-
 // Checker: #2622, a question about one local costs O(1), so a body's cost
 // is linear in its locals.
 /// `n` `let mut` locals, each passed by `&mut` three times.
@@ -6436,44 +6132,6 @@ fn mut_local_questions_cost_linear_work_in_the_locals() {
         assert!(
             base > 0 && work <= 10 * base + 100,
             "local-set work for 1,000 and {n} locals: {base}, {work}"
-        );
-    }
-}
-
-// Ownership: #2616, a trait-object coercion's ownership proof asks the
-// body's use lists, built once, so the pass is linear in the coercions.
-/// The issue's `gen.py N`: `n` boxed values coerced to `*dyn Shape`.
-fn trait_object_coercions(n: usize) -> String {
-    let mut s = String::from(
-        "trait Shape:\n    fn area(&self) -> f64\n\nstruct Sq:\n    side: f64\nimpl Shape for Sq:\n    fn area(&self) -> f64: self.side * self.side\n\nfn use_it(s: *dyn Shape) -> f64: s.area()\n\nfn many() -> f64:\n    let mut t = 0.0\n",
-    );
-    for i in 0..n {
-        let _ = writeln!(s, "    b{i} := box(Sq {{ side: {i}.0 }})");
-        let _ = writeln!(s, "    t = t + use_it(b{i})");
-    }
-    s.push_str("    t\n\npub fn main() -> void $ Console:\n    println(many())\n");
-    s
-}
-
-#[test]
-fn trait_object_coercions_cost_linear_retain_planning() {
-    let mut base = 0;
-    for n in [500, 5000] {
-        let (out, work) = hd_tir::work::count_retain_scan_work(|| {
-            compile(
-                &trait_object_coercions(n),
-                &Goal::Program {
-                    entry: "main".into(),
-                },
-            )
-        });
-        assert!(out.diags.is_empty(), "{n}: {}", out.render());
-        if n == 500 {
-            base = work;
-        }
-        assert!(
-            base > 0 && work <= 10 * base + 100,
-            "retain scan work for 500 and {n} coercions: {base}, {work}"
         );
     }
 }
@@ -6598,61 +6256,6 @@ fn enum_shared_data_is_checked_in_time_linear_in_the_variants() {
             assert!(
                 base > 0 && probes <= base * (n as u64 / 2_000) * 5 / 4,
                 "variant probes for 2000 and {n}: {base}, {probes}"
-            );
-        }
-    });
-}
-
-fn compile_release(source: &str) -> Output {
-    let mut src = MemorySources::default();
-    src.insert("main.hd", source);
-    let store = crate::warm_store();
-    let host = hd_testkit::serial_host(&src, &store);
-    let packages = hd_driver::Packages {
-        level: hd_driver::OptLevel::Optimized,
-        build_profile: hd_driver::BuildProfile::Release,
-        ..hd_driver::Packages::default()
-    };
-    hd_driver::build_packages(
-        &host,
-        "app",
-        &packages,
-        &Goal::Program {
-            entry: "main".into(),
-        },
-    )
-}
-
-// Ownership: #2683, forwarding a copy (`self := s`) reads only the
-// instructions that name the local, not the whole body per store. Each
-// `mk(s)` call below inlines to one such binding.
-fn forwarded_copies(n: usize) -> String {
-    let mut out = String::from(
-        "fn mk(s: string) -> string:\n  s\n\nfn f(s: string) -> usize:\n  let mut t = 0\n",
-    );
-    for _ in 0..n {
-        out.push_str("  t += mk(s).len()\n");
-    }
-    out.push_str("  t\n\npub fn main() -> void $ Console:\n  println(f(\"x\"))\n");
-    out
-}
-
-#[test]
-fn copy_forwarding_reads_each_local_s_own_uses() {
-    on_test_stack(|| {
-        compile_release(&forwarded_copies(2));
-        let mut base = 0;
-        for n in [1_000, 4_000] {
-            let (out, work) =
-                hd_tir::work::count_forward_use_work(|| compile_release(&forwarded_copies(n)));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            eprintln!("forward uses: {n} copies, {work} instructions read");
-            if base == 0 {
-                base = work;
-            }
-            assert!(
-                base > 0 && work <= base * (n as u64 / 1_000) * 5 / 4,
-                "forwarding reads for 1000 and {n}: {base}, {work}"
             );
         }
     });
@@ -6889,59 +6492,10 @@ fn user_file_is_lexed_once_per_run() {
     );
 }
 
-/// A call chain `n` levels deep whose every level passes a new closure,
-/// capturing the level's `fn` parameter and a counted string, to the
-/// level below, which only calls it: each closure's environment may live
-/// in its maker's frame (#2918). Each chain names its levels apart
-/// (`c{n}_level{i}`): the builds share a warm store, and a level the same
-/// in two chains would be owned once, by the first (#3342).
-fn closure_env_chain(n: usize) -> String {
-    let mut s = format!(
-        "use std.meta.inline\n\n@inline(.Never)\nfn c{n}_level0(f: fn(i64) -> i64, label: string) -> i64:\n    f(i64(label.len()))\n",
-    );
-    for i in 1..=n {
-        let _ = write!(
-            s,
-            "\n@inline(.Never)\nfn c{n}_level{i}(f: fn(i64) -> i64, label: string) -> i64:\n    c{n}_level{}(fn(y: i64) -> i64: f(y) + i64(label.len()), label) + 1\n",
-            i - 1
-        );
-    }
-    let _ = write!(
-        s,
-        "\npub fn main() -> void $ Console:\n    label := [\"a\", \"b\"].join(\"\")\n    println(c{n}_level{n}(fn(x: i64) -> i64: x + 1, label))\n"
-    );
-    s
-}
-
-// Ownership: #2918, a closure whose value only reaches calls that keep
-// nothing keeps its environment in the frame. The plan reads each body's
-// instructions a fixed number of times and solves at most 64 origins by
-// a worklist, and the callees' summaries it asks are the ones the passes
-// already compute bottom-up, so the work grows with the call graph.
+/// Repeating one call asks the driver nothing more: a body's job asks for
+/// each distinct callee once (#3345).
 #[test]
-fn frame_environments_are_planned_in_work_linear_in_the_call_chain() {
-    on_test_stack(|| {
-        let work = |n: usize| {
-            let (out, work) = hd_tir::work::count_frame_env_work(|| {
-                build_at(&closure_env_chain(n), hd_driver::OptLevel::Optimized)
-            });
-            assert!(!out.diags.has_errors(), "chain {n}: {}", out.render());
-            work
-        };
-        work(1);
-        let base = work(2);
-        let (small, large) = (work(10) - base, work(90) - base);
-        assert!(
-            small > 0 && large <= 11 * small,
-            "frame environment work at 8 and 88 levels over 2: {small} and {large}"
-        );
-    });
-}
-
-/// Repeating one call adds ownership queries, but only the first query
-/// per body may bind the implementation's arguments (#3345).
-#[test]
-fn ownership_resolves_a_repeated_trait_call_once_per_body() {
+fn a_repeated_trait_call_asks_the_driver_nothing_more() {
     on_test_stack(|| {
         let goal = Goal::Program {
             entry: "main".into(),
@@ -6949,16 +6503,14 @@ fn ownership_resolves_a_repeated_trait_call_once_per_body() {
         let measure = |n| {
             let source = include_str!("ownership_targets.hd")
                 .replace("    # calls\n", &"    t = t + s.m()\n".repeat(n));
-            let (out, probes, misses) = hd_driver::work::count_targets(|| compile(&source, &goal));
+            let (out, asks) = hd_driver::work::count_stage_asks(|| compile(&source, &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            eprintln!("{n} statements: {probes} probes, {misses} resolutions");
-            (probes, misses)
+            asks
         };
         measure(1);
-        let (small, first) = measure(10);
-        let (large, second) = measure(1000);
-        assert!(small >= 10 && large >= 1000 && large <= 100 * small);
-        assert_eq!((first, second), (1, 1));
+        let (small, large) = (measure(10), measure(1000));
+        assert!(small > 0);
+        assert_eq!(small, large, "questions for 10 and 1,000 calls");
     });
 }
 

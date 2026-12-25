@@ -20,7 +20,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{Rows, buckets, local_read, stored_local}
-use pkg.tir.nest.{Nest, nest}
+use pkg.tir.nest.{Nest, entries}
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
@@ -141,7 +141,7 @@ pub fn field_stores(b: &Body) -> FieldStores:
     if !candidate(b):
         return FieldStores {}
     topo := topology(b)
-    index(b, &topo, &nest(b, &topo).entry)
+    index(b, &topo, &entries(b, &topo))
 
 ## Reuses a caller's block structure, whether or not the body reads a
 ## field.
@@ -158,7 +158,7 @@ pub fn field_stores_for_lends(b: &Body) -> FieldStores:
     if b.sub_root.len() != 1 || !b.tags.contains(&REF):
         return FieldStores {}
     topo := topology(b)
-    index(b, &topo, &nest(b, &topo).entry)
+    index(b, &topo, &entries(b, &topo))
 
 # The value each constructor-valued instruction holds: the instruction
 # that made it, or `NONE`.

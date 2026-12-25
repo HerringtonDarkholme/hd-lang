@@ -9,7 +9,7 @@
 ## declaration depend on them.
 ##
 ## Ids of an answer are rows of the tables before them, `NONE` for none.
-use pkg.emit.cost.{ONE, Size}
+use pkg.program.cost.{ONE, Size}
 use pkg.inline.allocations.CallMemory
 use pkg.inline.program.{Hint, Signature}
 use pkg.mono.lanes.Shape
@@ -18,7 +18,7 @@ use pkg.mono.subst.{Scope}
 use pkg.opt.structures.env.{Traversal}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool}
-use pkg.types.wire.{Reader, Tables, read_tables}
+use pkg.types.wire.{Reader, Tables, Told, read_told}
 
 let DROPS: u32 = 1
 let COUNTED: u32 = 2
@@ -40,7 +40,7 @@ pub struct TypeFacts:
     # What the inliner asks.
     layout: u32 = COUNTED_REFERENT
     ## What a value takes to move, and how many captures a call of a closure
-    ## of this type stores (`pkg.emit.cost`).
+    ## of this type stores (`pkg.program.cost`).
     pub size: Size = ONE
     pub closure_image: usize = 0
     ## The referent a copy may take by value, and the one that holds a
@@ -98,7 +98,7 @@ pub fn no_value() -> TypeFacts:
 ## After the lane shape: the layout's flags, the size's count of values and
 ## whether it is in memory, the closure's image, and a byte that is 1 when
 ## tables and the rows of `lent` and `rooted` follow.
-pub fn read_type(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> TypeFacts:
+pub fn read_type(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> TypeFacts:
     let mut out = TypeFacts { flags: r.u32() }
     if r.u8() != 0:
         out.variants = .Some(usize(r.u32()))
@@ -110,31 +110,30 @@ pub fn read_type(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> TypeFact
     out.size = Size { scalars: usize(r.u32()), in_memory: r.u8() != 0 }
     out.closure_image = usize(r.u32())
     if r.u8() != 0:
-        match read_tables(r, pool, paths, &[]):
+        match read_told(r, pool, paths, told):
             .Some(t) =>
                 out.lent = t.ty(r.u32()).unwrap_or(NONE)
                 out.rooted = t.ty(r.u32()).unwrap_or(NONE)
             .None => pass
     out
 
-let GUARDS: u32 = 1
-let FACTORY: u32 = 2
-let READS_FACT: u32 = 4
-let FREES: u32 = 8
-let HANDLE: u32 = 16
-let LIST_EMPTY: u32 = 32
-let WALKS: u32 = 64
-let BUILDS: u32 = 128
-let DESCRIBES: u32 = 256
-let DERIVED: u32 = 512
-let COLD: u32 = 1024
-let FRESH: u32 = 2048
-let TRAIT_METHOD: u32 = 4096
-let SIGNED: u32 = 8192
-let SUSPENDS: u32 = 16384
-let HAS_ROW: u32 = 32768
-let ROW_PARAMS: u32 = 65536
-let IN_IMPL: u32 = 131072
+let FACTORY: u32 = 1
+let READS_FACT: u32 = 2
+let FREES: u32 = 4
+let HANDLE: u32 = 8
+let LIST_EMPTY: u32 = 16
+let WALKS: u32 = 32
+let BUILDS: u32 = 64
+let DESCRIBES: u32 = 128
+let DERIVED: u32 = 256
+let COLD: u32 = 512
+let FRESH: u32 = 1024
+let TRAIT_METHOD: u32 = 2048
+let SIGNED: u32 = 4096
+let SUSPENDS: u32 = 8192
+let HAS_ROW: u32 = 16384
+let ROW_PARAMS: u32 = 32768
+let IN_IMPL: u32 = 65536
 
 let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never]
 
@@ -149,9 +148,6 @@ pub struct ItemFacts:
     pub scope: Scope = Scope {}
 
 impl ItemFacts:
-    pub fn guards(&self) -> bool:
-        self.flags & GUARDS != 0
-
     pub fn factory(&self) -> bool:
         self.flags & FACTORY != 0
 
@@ -211,20 +207,20 @@ impl ItemFacts:
 
 ## The facts that prove nothing: a function that stays a call.
 pub fn unknown_item() -> ItemFacts:
-    ItemFacts { flags: GUARDS | HANDLE | SUSPENDS | ROW_PARAMS }
+    ItemFacts { flags: HANDLE | SUSPENDS | ROW_PARAMS }
 
 ## After the intrinsic's name: the hint's place in [`HINTS`]; the count of
 ## the owning impl's or trait's parameters and the trait's arity, 0 without
 ## one; tables; the rows of the generics' owner and of that impl or trait;
 ## the result's row; and the count and rows of the parameter types.
-pub fn read_item(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> ItemFacts:
+pub fn read_item(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> ItemFacts:
     let mut out = ItemFacts { flags: r.u32() }
     if r.u8() != 0:
         out.intrinsic = .Some(r.str())
     out.hint = HINTS.get(usize(r.u8())).unwrap_or(.Never)
     count := usize(r.u32())
     arity := usize(r.u32())
-    let .Some(t) = read_tables(r, pool, paths, &[]) else:
+    let .Some(t) = read_told(r, pool, paths, told) else:
         return out
     out.scope = Scope {
         own: t.def(r.u32()).unwrap_or(NONE),
@@ -238,7 +234,6 @@ pub fn read_item(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> ItemFact
     out
 
 pub struct CallFacts:
-    pub writes: bool = true
     pub memory: CallMemory = .None
     ## The item and arguments a trait call chosen as an impl runs.
     pub target: (u32, u32)? = .None
@@ -246,8 +241,7 @@ pub struct CallFacts:
     pub retained: usize = 0
 
 ## The target is a byte, then tables and its rows.
-pub fn read_call(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> CallFacts:
-    writes := r.u8() != 0
+pub fn read_call(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> CallFacts:
     kind := r.u8()
     k := u32(r.u8())
     let memory: CallMemory = .None
@@ -263,12 +257,12 @@ pub fn read_call(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> CallFact
         memory = .Address(k)
     let target: (u32, u32)? = .None
     if r.u8() != 0:
-        match read_tables(r, pool, paths, &[]):
+        match read_told(r, pool, paths, told):
             .Some(t) =>
                 def := t.def(r.u32()).unwrap_or(NONE)
                 target = .Some((def, t.list(r.u32()).unwrap_or(NONE)))
             .None => pass
-    CallFacts { writes, memory, target, retained: usize(r.u32()) }
+    CallFacts { memory, target, retained: usize(r.u32()) }
 
 ## What a call does by its callee's body and all it calls.
 pub struct EffectFacts:
@@ -293,6 +287,8 @@ pub fn read_effects(r: &mut Reader) -> EffectFacts:
 ## settings.
 pub struct Known:
     pub copy_trait: u32 = NONE
+    pub clone_trait: u32 = NONE
+    pub structure: u32 = NONE
     pub index_method: u32 = NONE
     pub into_iter: u32 = NONE
     pub next: u32 = NONE
@@ -301,15 +297,20 @@ pub struct Known:
     pub walker: u32 = NONE
     pub data_variant: u32 = NONE
     pub data_member: u32 = NONE
+    ## `std.simd.Simd` and `std.simd.Mask`.
+    pub simd: u32 = NONE
+    pub mask: u32 = NONE
     ## The fact types a body's proof reads, and a metadata factory's.
     pub shape: Shapes = Shapes {}
     pub factory_shape: Shapes = Shapes { factory: true }
 
 ## Tables, the rows of the items above in their order, and one shape.
-pub fn read_known(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> Known?:
-    t := read_tables(r, pool, paths, &[])?
+pub fn read_known(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> Known?:
+    t := read_told(r, pool, paths, told)?
     let mut known = Known {
         copy_trait: t.def_or_none(r.u32())?,
+        clone_trait: t.def_or_none(r.u32())?,
+        structure: t.def_or_none(r.u32())?,
         index_method: t.def_or_none(r.u32())?,
         into_iter: t.def_or_none(r.u32())?,
         next: t.def_or_none(r.u32())?,
@@ -318,6 +319,8 @@ pub fn read_known(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> Known?:
         walker: t.def_or_none(r.u32())?,
         data_variant: t.def_or_none(r.u32())?,
         data_member: t.def_or_none(r.u32())?,
+        simd: t.def_or_none(r.u32())?,
+        mask: t.def_or_none(r.u32())?,
     }
     known.shape = read_shape(r, &t)?
     let mut factory = known.shape.clone()

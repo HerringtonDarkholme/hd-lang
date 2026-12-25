@@ -7,9 +7,9 @@ and the inliner. What a backend reads is
 TIR itself, its columns, catalog and invariants are
 [crates/hd_tir/DESIGN.md](../../crates/hd_tir/DESIGN.md) §4.13.11
 ([crates/hd_tir/src/ir.rs](../../crates/hd_tir/src/ir.rs)). The
-ownership passes are `crates/hd_tir/src/own.rs` and `own/`; the inliner
+ownership passes are hd, in `selfhost/src/own/`; the inliner
 is `crates/hd_opt/src/inline.rs`; the driver runs both
-(`crates/hd_driver/src/own.rs`).
+(`crates/hd_driver/src/own.rs`, and `opt_stage.rs` for the hd stage).
 
 ## Contents
 
@@ -43,9 +43,9 @@ from types and use sites. The ownership passes keep those marks
 (one exception, below), add the counts and drops, and move a `copy` to
 `move` at its last use, per instance, after the folds and the inliner.
 
-- **Steps.** [The pipeline source](../../crates/hd_tir/src/own.rs)
+- **Steps.** [The pipeline source](../../selfhost/src/own/run.hd)
   lists the complete order. Cleanup scopes and cancel exits are lowered
-  to blocks first (`own/scopes.rs`). Then come returned-loan places,
+  to blocks first (`own/scopes.hd`). Then come returned-loan places,
   local references, struct copies, temporaries, value aliases and
   forwarding, late reads, and insertion. Borrow, move, capture moves,
   known-null and arm drops share one batch. Self-store
@@ -67,6 +67,15 @@ from types and use sites. The ownership passes keep those marks
   order. A generic local function is lifted to its own instance
   (`hd_tir/src/ir/lift.rs`), so no instance body holds a generic
   sub-body.
+- **One job per body.** The driver sends the inlined body to the optimizer
+  stage (`selfhost/src/program/job.hd`), which runs the passes, the proofs,
+  the selects, the verifier, elaboration, the SIMD legalization and the tail
+  marks on it and returns the owned body. The stage asks the driver for a
+  layout, signature or summary fact the first time a body needs it
+  (`crates/hd_driver/src/own_answers.rs`) and keeps the answer. `HD_WORK`'s
+  `stage_fuel` counts the instructions a stage runs, the same on every
+  machine, so a test can bound its growth
+  (`crates/hd_command/tests/all/stage_work.rs`).
 - **`OwnCx` has about 70 methods.** They include release summaries of
   callees, promoted arguments and exclusive copies, so the passes read
   facts of other bodies.
@@ -160,7 +169,7 @@ type, substituted.
 | Tag | Operands | Type | Meaning |
 | --- | --- | --- | --- |
 | `Read` | a: place, b: mode | the place's type | the value at the place. The checker marks it `copy`, `move` or `borrow`; mode `use` is its unmarked state before marking, which the passes refuse |
-| `Store` | a: place, b: value | `void` | replaces the value at the place: the new value moves in, and a `Release` after it drops the old one. A store known to find its place empty drops nothing (`own/overwrites.rs`) |
+| `Store` | a: place, b: value | `void` | replaces the value at the place: the new value moves in, and a `Release` after it drops the old one. A store known to find its place empty drops nothing (`own/overwrites.hd`) |
 | `Ref` | a: place, b: `0` shared or `1` mutable | `&T` or `&mut T` | the address of the place. A local root makes the local addressable: a frame slot or a cell, as the storage pass decides |
 
 **Read modes.** A value produced by `copy` or `move` owns one count of
@@ -195,11 +204,11 @@ The passes write these; the checker writes none but the pointer loans.
 | Tag | Operands | Meaning |
 | --- | --- | --- |
 | `Drop` | a: place | releases the value at the place and leaves it empty. A drop of an empty place does nothing |
-| `Retain`, `Release` | a: the instruction whose value they count, b: a shared count record | a count the passes state: a copy's retain, an overwritten value's release, a borrowed result's retain, an operation's or a boundary's count (`own/counts.rs`) |
+| `Retain`, `Release` | a: the instruction whose value they count, b: a shared count record | a count the passes state: a copy's retain, an overwritten value's release, a borrowed result's retain, an operation's or a boundary's count (`own/counts.hd`) |
 | `FlagSet`, `FlagClear` | a: place, b: local | set and clear the drop flag local b of move path a, a part of a local or a value in place (`own/drop_flags.rs`). Every init of a path sets the flags at and under it, a move or a repeated drop clears them; a `Drop` hook runs when its nearest flag and every flag under it hold. A cell's or frame slot's statement writes the flag slots of its layout instead of b |
 | `Box` | a: local, b: a box word | makes local a's cell where its scope starts (`own::storage::boxes`) |
 | `LoanBegin`, `LoanClose` | a: the loan's site or `LoanBegin` | run-time pointer loans, which the checker places from its lifetime regions (`own/loans.rs`; docs/compiler/ownership.md) |
-| `LoanEnd` | a: place | ends the pointer loans a whole value or local holds, with no release: the `Drop` of a value that holds only references that can own nothing (`own/plain.rs`) |
+| `LoanEnd` | a: place | ends the pointer loans a whole value or local holds, with no release: the `Drop` of a value that holds only references that can own nothing (`own/loan_ends.hd`) |
 | `OwnLoans` | a: place of a counter local | a use of the own-loan counter a closure shares (`own::loans::share_counters`) |
 
 **The exit set.** A body has one exit (`Return` branches to it). Its
@@ -286,7 +295,7 @@ The verifier's invariants are numbered in crates/hd_tir/DESIGN.md
    them as any statement, and the first one names a counter local and
    adds its `OwnLoans` uses where a closure shares a pointer's own loans
    (`own::loans::share_counters`).
-4. **After the passes, ownership balances** (checked by `verify_owned`
+4. **After the passes, ownership balances** (checked by `pkg.tir.owned.verify`
    in debug and checked builds): every owned value has exactly one
    consumer or one `Drop` on each path; no `Read` of a place follows its
    `move` on any path without a `Store` in between; no `borrow` value is
@@ -422,7 +431,7 @@ A cleanup `Scope` lists its suites, and a `Defer` registers one.
 on the binding; the checker's `using.rs` takes a reference to the
 binding, so it gets `Ref` and `Read` like every other site. The first
 ownership pass lowers each cleanup scope to blocks
-(`hd_tir/src/own/scopes.rs`): the scope's end runs a copy of each suite
+(`selfhost/src/own/scopes.hd`): the scope's end runs a copy of each suite
 registered so far, last in, first out, and each way out breaks to a
 chain that runs them before the jump. The later passes see those copies
 as ordinary code.
@@ -462,7 +471,7 @@ optimization does
 
 ## The ownership passes
 
-`hd_tir::own` runs the passes over one body in the order
+`pkg.own.run` runs the passes over one body in the order
 [the summary](#summary) gives. Each pass reads the body and rewrites
 read modes or adds and removes ownership statements; none changes what
 the program computes. The core is insertion, borrow, move and
@@ -540,10 +549,8 @@ The passes follow the body's own layout: flat columns indexed by `u32`
 instruction and local numbers, no pointers between nodes.
 
 - **Dense tables, reused.** Per-instruction and per-local facts are
-  `Vec`s indexed by `Inst` or `LocalId`, owned by one `OwnScratch` per
-  thread that the driver clears per body. A pass
-  allocates nothing per instruction and uses no hash map: every key it
-  has is a dense index.
+  lists indexed by instruction or local. A pass allocates nothing per
+  instruction; only places, which are paths, are hashed.
 - **Bit sets for dataflow.** Liveness, "moved" and "borrowed" are bit
   sets over locals and values, kept at block boundaries and branch
   targets only, in one flat `points x words` array. Inside a block the
@@ -555,7 +562,7 @@ instruction and local numbers, no pointers between nodes.
   (read modes in the data word, `exit_drops`, a `gone` bit set, an
   insertion list of `(before Inst, statement)`), and the body is
   rebuilt at a batch's end with its statements spliced in
-  (`own/splice.rs`). Instructions are never inserted one at a time.
+  (`selfhost/src/tir/splice.hd`). Instructions are never inserted one at a time.
 
 ### The checker marks every read
 
@@ -576,26 +583,26 @@ reads: `&p` and `&mut p` (a `Ref`), and `*r = v` and other writes (a
 `Store`).
 
 The checker's mark is where the passes start, not their answer. They
-rewrite read modes in this order (`hd_tir::own::run`):
+rewrite read modes in this order (`pkg.own.run`):
 
-1. `copy_borrows` (`crates/hd_tir/src/own.rs`): a `borrow` of a value the instance
+1. `own/copy_modes.hd`: a `borrow` of a value the instance
    copies becomes `copy`.
-2. `own/lent_moves.rs`: a `borrow` of a local's or an owned value's
+2. `own/lent_moves.hd`: a `borrow` of a local's or an owned value's
    place that no path touches again becomes `move`.
-3. `own/insert.rs`: a `move` of a non-`Copy` value whose only uses are
+3. `own/insert.hd`: a `move` of a non-`Copy` value whose only uses are
    lent arguments (`Pass::Lent`) becomes `copy`, as does a `move` of a
    `Copy` value. Whether a by-value parameter is lent or owned is the
    passes' choice, as with Swift's guaranteed and owned conventions;
    keeping the `move` would leave a callee that does not own its
    parameter moving out of it (invariant 23).
-4. `own/place_moves.rs`: a `copy` of a place behind a `&mut T` parameter
+4. `own/place_moves.hd`: a `copy` of a place behind a `&mut T` parameter
    that every path overwrites whole becomes `move`.
-5. `own/derive.rs`: a read borrows when its value only lends and
+5. `own/derive.hd`: a read borrows when its value only lends and
    nothing changes its source while it lives.
-6. `own/moves.rs`: a `copy` whose place no path reads again becomes
+6. `own/moves.hd`: a `copy` whose place no path reads again becomes
    `move`.
 
-Before the passes, `hd_opt::clone_copy` turns the builtin `clone` of a
+Before the passes, `selfhost/src/opt/clone_copy.hd` turns the builtin `clone` of a
 `Copy` type into a read of its place.
 
 The checker reports a read after a move of a non-`Copy` place as a
@@ -638,11 +645,11 @@ Insertion is the naive, correct ownership of crates/hd_wasm/DESIGN.md
    into it (`crates/hd_wasm/DESIGN.md` §23.38), and so do a cell local's
    (one a closure captures), since a reference into what the cell holds,
    as a `List` element's, takes no count of the cell
-   (`hd_tir::own::frame` rule 4). Parameters and captures live
+   (`pkg.own.frame` rule 4). Parameters and captures live
    in the sub-body's root block. A `Break` or `Continue` that leaves that block
    before the drop gets a `Drop` before it; the function's exit drops
    the rest through `exit_drops`.
-4. **Cleanup suites.** `own::scopes` has already copied each suite to
+4. **Cleanup suites.** `pkg.own.scopes` has already copied each suite to
    every way out of its scope, so a suite's reads are ordinary uses
    there.
 5. **Collections.** A collection is a std struct, so a change of one is
@@ -738,9 +745,9 @@ after a `Drop`; full after a `Store`. It joins at the ends of `If` and
 4. A `move` whose source is certainly never read or dropped again needs
    no zeroing.
 
-`own/known.rs` builds rules 1 and 3. Rule 2 is `own/overwrites.rs`: a
+`own/known.hd` builds rules 1 and 3. Rule 2 is `own/overwrites.hd`: a
 store known to find its place empty gets no `Release`. Rule 4 applies
-only to a place behind a `&mut` parameter (`own/place_moves.rs`,
+only to a place behind a `&mut` parameter (`own/place_moves.hd`,
 [Moves Out Of A Place](ownership.md#moves-out-of-a-place)), whose
 overwriting stores join rule 2's.
 
@@ -781,12 +788,12 @@ statement is that an LLVM backend could lower it as written.
 - **Phases** (`hd_tir::ir::Phase`). `Checked` is the form the
   ownership passes take: the checker's output, which may name type
   parameters, and an instance body (`hd_mono::instantiate`) keeps it.
-  `Elaborated` is a body after its last lowering (`own::elaborate`):
+  `Elaborated` is a body after its last lowering (`pkg.own.elaborate`):
   what a backend emits. `Lowered` is a body built already lowered, a
   per-type count shim (`hd_layout::shims`), on which no ownership pass
   runs.
 - **The contract** (invariant 25, `owned::lowered`, one walk,
-  O(instructions)). No cleanup scope or `Defer` is left: `own::scopes`
+  O(instructions)). No cleanup scope or `Defer` is left: `pkg.own.scopes`
   turns them into blocks and chains. Every suspension point names its
   cancel block, which holds what cancelling there releases. Every drop
   flag is a `bool` local or cell slot that TIR reads (`own::drop_flags`);
@@ -795,7 +802,7 @@ statement is that an LLVM backend could lower it as written.
 - **Layout** is `hd_layout`, shared by the passes and every backend:
   scalar leaves with offsets, rustc's field order and enum tag or niche
   choice ([lib.rs](../../crates/hd_layout/src/lib.rs)).
-- **Tail calls** (`own::tail`, release only): `Body::tail_calls`
+- **Tail calls** (`pkg.own.tail`, release only): `Body::tail_calls`
   lists the calls whose value the sub-body returns with nothing run
   after it and no argument into the frame; a backend lowers each as a
   jump where its own frame allows (`crates/hd_wasm/DESIGN.md` §23.42).
@@ -870,7 +877,7 @@ One selection rule covers std, `std.rt` included (no
 runtime exception, and no inline hints in `lib/std/rt/`), and user callees:
 a non-recursive callee whose copy fits its site's threshold, as LLVM's
 `InlineCost` decides. The price is the Wasm the backend emits for the
-copy's rows (`hd_wasm::cost`, LLVM's `getInstructionCost`), with
+copy's rows (`selfhost/src/program/cost.hd`, LLVM's `getInstructionCost`), with
 LLVM's call penalty on each call the copy keeps; a cold arm costs its
 call alone. The thresholds are LLVM's 225, 325 for a hinted or derived
 callee, 525 at a locally hot site (two loops deep, by the static

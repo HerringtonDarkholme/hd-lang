@@ -2,7 +2,7 @@
 ## (`pkg.opt.cleanup`).
 use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.CallMemory
-use pkg.emit.cost.Lowered
+use pkg.program.cost.Lowered
 use pkg.inline.driver.Inliner
 use pkg.inline.initializers.fold_initializers
 use pkg.mono.lanes.Shape
@@ -107,14 +107,13 @@ impl Questions for Cleaning:
         since != 0
 
     fn returns_guard(&self, def: u32) -> bool:
-        self.build.item(def).guards()
+        self.build.guards(def)
 
-    fn stream_summary(&self, _callee: &Callee) -> (bool, u64)?:
-        self.build.decline("whether a call appends")
-        .None
+    fn stream_summary(&self, callee: &Callee) -> (bool, u64)?:
+        self.build.stream(callee)
 
     fn declared_write(&self, callee: &Callee) -> bool:
-        self.build.call(callee).writes
+        self.build.may_write(callee)
 
     fn call_memory(&self, callee: &Callee) -> CallMemory:
         self.build.call(callee).memory

@@ -1,0 +1,147 @@
+## Small programs, given by tables, for the adapter's tests.
+use std.ops.FnMut
+use pkg.emit.layout.{Cx, ENUM, NEWTYPE, new_cx, new_env}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.env.BodyRef
+use pkg.mono.instances.FRESH
+use pkg.mono.program.{CallTarget, Collected, Target, TargetKind}
+use pkg.mono.table_env.{Tables, table_env}
+use pkg.own.draft.{Draft, draft}
+use pkg.own.pointer.cases.{begin, close}
+use pkg.own.pointer.decide.Decisions
+use pkg.emit.loan_facts.{Declared, Rows, decide_program}
+use pkg.tir.body.{Body, Place, READ_COPY, word}
+use pkg.tir.tag.REF
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{I32, Pool, VOID, new_pool}
+
+## `struct Cell(n: i32)`, `struct Node(n: i32, next: *Cell)`,
+## `newtype Boxed(*Cell)`, `enum Slot: Empty, Full(i32, *Cell)`, and
+## `*mut`, `&mut` and `&` of them.
+pub struct Types:
+    pub cx: *mut Cx
+    pub cell: u32
+    pub node: u32
+    pub boxed: u32
+    pub slot: u32
+    pub cell_ptr: u32
+    pub node_ptr: u32
+    pub slot_ptr: u32
+    pub cell_ref: u32
+    pub cell_shared: u32
+    pub dyn_ptr: u32
+
+pub let SHOW: u32 = 9
+pub let METHOD: u32 = 60
+
+pub fn types() -> Types:
+    let mut pool = new_pool()
+    declare := fn(pool: &mut Pool, def: u32) -> u32: pool.intern_ty(&.Adt(.Declared(def), 0))
+    cell := declare(&mut pool, 1)
+    node := declare(&mut pool, 2)
+    boxed := declare(&mut pool, 3)
+    slot := declare(&mut pool, 4)
+    to := fn(pool: &mut Pool, t: u32, mutable: bool, counted: bool) -> u32:
+        pool.intern_ty(&.Ref(t, mutable, counted))
+    cell_ptr := to(&mut pool, cell, true, true)
+    node_ptr := to(&mut pool, node, true, true)
+    slot_ptr := to(&mut pool, slot, true, true)
+    cell_ref := to(&mut pool, cell, true, false)
+    cell_shared := to(&mut pool, cell, false, false)
+    shows := pool.intern_ty(&.TraitValue(SHOW, 0, []))
+    dyn_ptr := to(&mut pool, shows, true, true)
+    let mut env = new_env()
+    number := u32(I32)
+    env.add(cell, cell, 0, [], [number])
+    env.add(node, node, 0, [], [number, cell_ptr])
+    env.add(boxed, cell_ptr, NEWTYPE, [], [cell_ptr])
+    env.add(slot, slot, ENUM, [[], [number, cell_ptr]], [])
+    cx := new_cx(pool, env, false)
+    Types {
+        cx: box(cx),
+        cell,
+        node,
+        boxed,
+        slot,
+        cell_ptr,
+        node_ptr,
+        slot_ptr,
+        cell_ref,
+        cell_shared,
+        dyn_ptr,
+    }
+
+## The program of `bodies`, item `k` running body `k`.
+pub struct Case:
+    pub types: Types
+    pub collected: Collected
+    pub bodies: Map[u32, BodyRef] = {}
+    pub order: List[u32] = []
+    pub declared: Declared = Declared {}
+    pub tables: Tables = Tables {}
+
+pub fn case() -> Case:
+    Case { types: types(), collected: Collected {} }
+
+pub fn key(k: u32) -> Hash128:
+    Hash128 { hi: 0, lo: u64(k) + 1 }
+
+pub fn target(k: u32, kind: TargetKind) -> CallTarget:
+    CallTarget { key: key(k), item: k, args: 0, ret: u32(VOID), kind }
+
+impl Case:
+    pub fn add(&mut self, b: Body, calls: Map[u32, Target]) -> void:
+        self.add_sub(b, 0, calls)
+
+    pub fn add_sub(&mut self, b: Body, sub: u16, calls: Map[u32, Target]) -> void:
+        k := word(self.order.len())
+        _ := self.collected.table.push(k, .Body(sub), 0, &[], &[], FRESH, NONE, key(k))
+        self.collected.calls.push(calls)
+        self.bodies[k] = BodyRef { id: k, body: box(b) }
+        self.order.push(k)
+
+    pub fn decided(self) -> (Rows, Decisions):
+        env := table_env(&Paths::new(), &[], self.tables)
+        decide_program(
+            box(self.collected),
+            &self.order,
+            &self.bodies,
+            self.types.cx,
+            env,
+            self.declared,
+        )
+
+    pub fn kept(self) -> List[(u32, u32)]:
+        let (_, d) = self.decided()
+        let mut out: List[(u32, u32)] = []
+        for (row, _, step) in &d.kept:
+            out.push((row, step))
+        out.sort()
+        out
+
+pub let NOTHING: u32 = u32(VOID)
+
+## Lends field 0 of the `*mut Cell` parameter while `during` runs.
+pub fn lending(t: &Types, mut during: impl FnMut(&mut Draft) -> void) -> Body:
+    let mut d = draft()
+    p := d.param(t.cell_ptr)
+    at := d.b.place(&Place { root: .Local(p), proj: [.Deref, .Field(0)] })
+    r := d.b.emit(REF, at, 0, t.cell_shared, 1)
+    l := begin(&mut d, r, 0)
+    during(&mut d)
+    close(&mut d, l, NONE)
+    d.body()
+
+pub fn number(d: &mut Draft) -> u32:
+    d.b.const_value(u32(I32), 1)
+
+## Writes, or reads, the cell of its parameter.
+pub fn touching(t: &Types, writes: bool) -> Body:
+    let mut d = draft()
+    p := d.param(t.cell_ptr)
+    if writes:
+        v := number(&mut d)
+        d.put(p, [.Deref, .Field(0)], v)
+    else:
+        _ := d.part(p, [.Deref, .Field(0)], READ_COPY, u32(I32))
+    d.body()

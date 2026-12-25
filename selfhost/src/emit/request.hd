@@ -12,13 +12,13 @@ use pkg.emit.sym.Reason
 use pkg.emit.unit.{Address, ShimRequest, Unit, decode}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.{Body, PlaceRoot}
-use pkg.tir.wire.read_body
+use pkg.tir.wire.read_body_in
 use pkg.types.intern.Paths
 use pkg.types.pool.new_pool
 use pkg.types.wire.{Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 9
+pub let VERSION: u32 = 10
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -240,7 +240,9 @@ pub struct Link:
     ## The pool, the type answers and the layouts.
     pub cx: Cx
     pub paths: Paths
+    # Each body's bytes, whose rows are in the request's tables.
     bodies: List[List[u8]]
+    tables: Tables
     ## The vtable walks of each body's coercions.
     pub body_paths: List[Walks]
     pub boundaries: List[*Boundary]
@@ -320,6 +322,7 @@ impl Link:
             cx,
             paths,
             bodies: [],
+            tables: Tables { paths: [], syms: [], rows: [], tags: [] },
             body_paths: [],
             boundaries: [],
             callees: [],
@@ -348,8 +351,8 @@ impl Link:
         self.options & option != 0
 
     ## The body of position `at`; `.None` when its bytes are not one.
-    pub fn body(&mut self, at: u32) -> Body?:
-        read_body(self.bodies[usize(at)].clone(), &mut self.cx.pool, &mut self.paths)
+    pub fn body(&self, at: u32) -> Body?:
+        read_body_in(self.bodies[usize(at)].clone(), &self.tables)
 
     pub fn body_count(&self) -> u32:
         u32(self.bodies.len())
@@ -703,6 +706,7 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             cx,
             paths,
             bodies,
+            tables: t,
             body_paths,
             boundaries,
             callees,

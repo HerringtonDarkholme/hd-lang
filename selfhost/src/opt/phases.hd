@@ -1,9 +1,8 @@
 ## The link's Wasm cleanup phases, the `Emit` step of the body table spelled
-## out as one ordered sub-table: a port of `hd_opt::steps::phases`. Each row
-## names its segment, the inputs that gate it, what runs after it when it
-## changed the function, how many times it may run again, and the properties
-## of a function it requires, forbids, establishes and clears, as LLVM's
-## `MachineFunctionProperties` do.
+## out as one ordered sub-table. Each row names its segment, the inputs that
+## gate it, what runs after it when it changed the function, how many times it
+## may run again, and the properties of a function it requires, forbids,
+## establishes and clears, as LLVM's `MachineFunctionProperties` do.
 use std.testing.{assert, assert_equal}
 
 use pkg.opt.pipeline.{F_DOUBLE_ADD, F_EMIT_OPTIMIZED, F_INLINE_COUNTS}

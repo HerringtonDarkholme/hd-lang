@@ -1,6 +1,6 @@
 # @dump: stdout
 # @build: dev | release
-# A `||` or `&&` whose right side `hd_opt::select` runs eagerly gives the
+# A `||` or `&&` whose right side `pkg.opt.select` runs eagerly gives the
 # short-circuit result (#2863), and one whose right side may trap still
 # skips it: `past_or_set`'s `i >= xs.len() || xs[i] > 0` reads at `i`
 # only where the left side is false, so it never panics.

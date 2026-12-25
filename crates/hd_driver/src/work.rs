@@ -8,11 +8,10 @@ use std::cell::Cell;
 thread_local! {
     static ROOT_LOOKUPS: Cell<Option<u64>> = const { Cell::new(None) };
     static INIT_ORDER_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
-    static TARGET_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
-    static TARGET_MISSES: Cell<Option<u64>> = const { Cell::new(None) };
     static LAYOUT_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static EMISSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static EFFECT_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
+    static STAGE_ASKS: Cell<Option<u64>> = const { Cell::new(None) };
     static POSITION_MODULE_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static TYPE_DEF_VISITS: Cell<Option<u64>> = const { Cell::new(None) };
 }
@@ -101,17 +100,13 @@ pub(crate) fn context_graph_step() {}
 #[inline]
 pub(crate) fn context_item_step() {}
 
-/// Ownership trait call target probes and full resolutions, on this thread.
-pub fn count_targets<R>(run: impl FnOnce() -> R) -> (R, u64, u64) {
-    let ((result, probes), misses) = count(&TARGET_MISSES, || count(&TARGET_PROBES, run));
-    (result, probes, misses)
+/// Counts the questions the optimizer's stage asks on this thread.
+pub fn count_stage_asks<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&STAGE_ASKS, run)
 }
 
-pub(crate) fn target_probe(miss: bool) {
-    tally(&TARGET_PROBES, 1);
-    if miss {
-        tally(&TARGET_MISSES, 1);
-    }
+pub(crate) fn stage_ask() {
+    tally(&STAGE_ASKS, 1);
 }
 
 /// Counts the module paths [`crate::Positions`] compares on this thread

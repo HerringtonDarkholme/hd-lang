@@ -1,7 +1,7 @@
 # @dump: stdout
 # @build: v8 release
 # expected: a dispose the release pipeline inlines into its suite is copied whole to
-# each way out: its child blocks once, its labels its own (`own::scopes`)
+# each way out: its child blocks once, its labels its own (`pkg.own.scopes`)
 use std.ops.Disposable
 
 struct R:

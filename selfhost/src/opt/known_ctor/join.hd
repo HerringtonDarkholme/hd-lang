@@ -95,6 +95,11 @@ fn closes_after(
         head = word(closes.len() - 1)
     .Some(head)
 
+## Whether [`producer`] may take value `s`: a constructor, or a join of
+## them.
+pub fn may_join(b: &Body, s: usize) -> bool:
+    b.tags[s] == NEW_VARIANT || b.tags[s] == SCOPE || b.tags[s] == IF
+
 ## The producer of scrutinee `s` of consumer `m`: a join of known
 ## constructors, each reaching the leaf `cases` names for its variant, or
 ## leaf `default`, `NONE` for none; leaf `k` reads the fields `fields[k]`.

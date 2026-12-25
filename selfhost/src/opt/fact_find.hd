@@ -1,5 +1,5 @@
 ## The body of a fact lookup whose slot is proved, with the receiver as the
-## caller passes it: a port of `hd_opt::cleanup::fact_find_tir`.
+## caller passes it.
 ##
 ## Cost: one scan of the template; the body built has a fixed size.
 use std.testing.{assert, assert_equal}

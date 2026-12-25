@@ -1,15 +1,15 @@
-## Frame cells and frame environments (rules 6 and 8 of
-## `hd_tir::own::frame`): the locals a closure of the root shares, and the
-## environments and function objects of closures, that may live in a slot
-## of the frame, because the closure never leaves it.
+## Frame cells and frame environments (rules 6 and 8 of [`pkg.own.frame`]):
+## the locals a closure of the root shares, and the environments and
+## function objects of closures, that may live in a slot of the frame,
+## because the closure never leaves it.
 ##
 ## Cost: one pass to number the candidates, then the worklist of
 ## `pkg.own.reach`: O(candidates a fact holds * (instructions + reads)).
-use pkg.own.addresses.addresses
+use pkg.own.addresses.Shared
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, Mark}
 use pkg.own.origins.{NOWHERE, Origins, origins_below}
-use pkg.own.reach.{Reach, new_reach}
+use pkg.own.reach.{Reach, new_ops, new_reach}
 use pkg.own.shape.{closure_to_frame_fn, is_loan_value}
 use pkg.tir.body.{
     Body,
@@ -253,6 +253,7 @@ pub fn cell_uses(
     topo: &Topology,
     cx: *dyn OwnCx,
     undecided: bool,
+    at: &mut Shared,
     uses: &mut List[FrameUse],
     marks: &mut List[Mark],
 ) -> void:
@@ -281,7 +282,7 @@ pub fn cell_uses(
                 lent_bits = lent_bits.with(t.bit[usize(*l)])
             .None => pass
     t.clear_facts(b)
-    t.at = addresses(b, cx)
+    t.at = at.of(b, cx)
     t.prepare(b, cx)
     t.solve(b, cx)
     kept := origins_below(t.cands.len()).without(&t.out)
@@ -314,10 +315,9 @@ pub fn cell_uses(
     frame := kept.without(&lent_bits).with(staying)
     if frame.is_empty():
         return
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
+    let mut ops = new_ops()
     for i in 0..b.len():
-        let (used, raw) = t.used_at(b, cx, i, &mut scratch, &mut ops)
+        let (used, raw) = t.used_at(b, cx, i, &mut ops)
         for k in used.within(&frame).bits():
             uses.push(
                 FrameUse {

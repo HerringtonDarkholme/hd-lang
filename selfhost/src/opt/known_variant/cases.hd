@@ -1,5 +1,5 @@
-## Bodies the known-variant tests build, as `hd_opt::known_variant`'s own
-## tests do. The enum's type is opaque to the pass: `bool` stands in.
+## Bodies the known-variant tests build. The enum's type is opaque to the
+## pass: `bool` stands in.
 use std.testing.{assert, assert_equal}
 use pkg.opt.known_variant.arguments.counted_arguments
 use pkg.opt.known_variant.run.{counted, projections}

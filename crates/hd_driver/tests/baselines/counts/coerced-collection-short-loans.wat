@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $lookup_size (param $values i32) (param $self i32) (param $gmask i32) (result i32) (local $t0 i32) (local $value i32) (local $t2 i32) (local $index'2 i32) (local $index'1 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $shift i32) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t3 i32) (local $t1 i32)
     ;; 10 |     let readonly: *Map[string, string] = values
     global.get $stack
@@ -518,7 +518,7 @@
           end
           i32.const 1236 ;; &"map found a deleted entry"
           i32.const 25
-          i32.const 4
+          i32.const 5
           call_indirect $table0 (param i32 i32)
           unreachable
         end

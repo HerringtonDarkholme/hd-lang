@@ -273,36 +273,6 @@ pub struct LCodec {
 }
 
 impl LTy {
-    /// Flattened signature width, without allocating values or descending
-    /// through recursive codecs. Record nesting uses an explicit worklist.
-    #[must_use]
-    pub fn value_count(&self) -> usize {
-        self.value_count_with(&mut || {})
-    }
-
-    pub fn value_count_with(&self, visit: &mut impl FnMut()) -> usize {
-        let mut work = vec![self];
-        let mut count = 0;
-        while let Some(ty) = work.pop() {
-            visit();
-            count += match ty {
-                LTy::Void | LTy::Never(_) => 0,
-                LTy::Int { .. } | LTy::Char | LTy::F32 | LTy::F64 | LTy::Object(_) => 1,
-                LTy::Str(_) | LTy::Handle(_) => 2,
-                LTy::Seq(q) => q.held.vals.len(),
-                LTy::Table(t) => t.held.vals.len(),
-                LTy::Record(fields) => {
-                    work.extend(fields);
-                    0
-                }
-                LTy::Enum(enumeration) => enumeration.layout.mem.leaves.len(),
-                LTy::Codec(codec) => codec.vals.len(),
-                LTy::Named(named) => named.vals.len(),
-            };
-        }
-        count
-    }
-
     /// The type's Wasm values (`layout::vals`).
     #[must_use]
     pub fn vals(&self) -> Vec<Val> {
@@ -1849,19 +1819,6 @@ pub enum CallRes {
     /// puts behind its trait value as a decoded handle is
     /// (`wrap_handle`): a C provider's handle (`module.host.package.c-handles`).
     Handle(LHandle),
-}
-
-impl CallRes {
-    #[must_use]
-    pub fn vals(&self) -> Vec<Val> {
-        match self {
-            CallRes::Void => vec![],
-            CallRes::Scalar(v) => vec![*v],
-            CallRes::Usize => vec![Val::I64],
-            CallRes::Buf(b) => b.vals(),
-            CallRes::Handle(h) => vec![h.ptr, h.ptr],
-        }
-    }
 }
 
 /// Length-delimited full nominal identity, independent of dependency aliases.

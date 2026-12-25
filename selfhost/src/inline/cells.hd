@@ -6,14 +6,15 @@ use pkg.opt.static_data.env.{Constant, Environment, Operation}
 use pkg.tir.body.Body
 use pkg.types.pool.Pool
 
-pub struct Cells['a]:
-    pub pool: &'a Pool
+## An answer may add types, so nothing here borrows the pool while it asks.
+pub struct Cells:
+    pub pool: *Pool
     pub env: *dyn Program
     ## Whether built-once bodies are fetched. An index seeded with the
     ## sources it may use fetches no others.
     pub sources: bool
 
-impl['a] Environment for Cells['a]:
+impl Environment for Cells:
     fn wasm64(&self) -> bool:
         self.env.wasm64()
 

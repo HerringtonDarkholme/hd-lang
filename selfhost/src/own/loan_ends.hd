@@ -1,8 +1,7 @@
-## References that count nothing: a port of `hd_tir::own::plain`. A
-## reference owns something only when it is a new object it made, so a
-## `Drop` of a value that holds only references owning nothing has nothing
-## to release. All it still does is end its holder's loans: it becomes a
-## `LoanEnd`.
+## References that count nothing. A reference owns something only when it is
+## a new object it made, so a `Drop` of a value that holds only references
+## owning nothing has nothing to release. All it still does is end its
+## holder's loans: it becomes a `LoanEnd`.
 ##
 ## A value qualifies by where its references come from, since its type
 ## cannot say (`OwnCx.plain_reference` only rules out the rest):

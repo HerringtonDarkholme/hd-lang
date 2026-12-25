@@ -3,14 +3,14 @@
 //! specification says, not that its output equals the Rust stage's.
 //!
 //! ```sh
-//! HD_SELFHOST=opt HD_CONFORMANCE_ONLY=ref. HD_CONFORMANCE_ENGINE=wasmtime-only \
+//! HD_SELFHOST=check HD_CONFORMANCE_ONLY=ref. HD_CONFORMANCE_ENGINE=wasmtime-only \
 //!     cargo test -p hd_command --features stage-conformance --test stage_conformance
 //! ```
 //!
 //! The selection, engine, pipeline and checked-mode variables are the
 //! suite's own (`hd_driver/tests/conformance.rs`). It prints how many jobs
-//! the stage took and why it declined others: a pass says nothing of a body
-//! that the Rust passes took. Without `HD_SELFHOST` it does nothing.
+//! the stages took and how many bodies hd's checker gave: a pass says nothing
+//! of a body that the Rust checker took. Without `HD_SELFHOST` it does nothing.
 use hd_base::work::{Counter, start, totals};
 
 #[allow(dead_code, unused_imports)]
@@ -37,13 +37,10 @@ fn main() {
             .map_or(0, |(_, n)| n)
     };
     println!(
-        "stages: {} calls, {} declined",
+        "stages: {} calls, {} bodies",
         of(Counter::StageCalls),
-        of(Counter::StageDeclined)
+        of(Counter::StageBodies)
     );
-    for (why, n) in hd_driver::opt_stage::declined() {
-        println!("  {n} declined: {why}");
-    }
     if let Err(why) = judged {
         std::panic::resume_unwind(why);
     }

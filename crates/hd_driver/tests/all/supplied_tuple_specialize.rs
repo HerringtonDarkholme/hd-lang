@@ -160,39 +160,3 @@ fn existing_read_only_string_helpers_keep_their_effects() {
         "{owned}"
     );
 }
-
-#[test]
-fn wide_tuple_comparisons_build_with_linear_place_verifier_work() {
-    let mut measured = Vec::new();
-    for width in [2048, 4096] {
-        let fields = vec!["string"; width].join(", ");
-        let text = include_str!("inputs/wide-tuple-comparison.hd").replace("FIELDS", &fields);
-        let mut sources = MemorySources::default();
-        sources.insert("main.hd", &text);
-        let store = MemoryStore::default();
-        let host = hd_testkit::serial_host(&sources, &store);
-        let (out, work) = hd_tir::work::count_empty_place_work(|| {
-            build_packages(
-                &host,
-                "app",
-                &Packages {
-                    build_profile: BuildProfile::Release,
-                    level: OptLevel::Optimized,
-                    verify_own: true,
-                    ..Packages::default()
-                },
-                &Goal::Fixture {
-                    modules: vec!["main".into()],
-                },
-            )
-        });
-        assert!(!out.diags.has_errors(), "{}", out.render());
-        assert!(out.wasm.is_some());
-        eprintln!("tuple width {width}: place-verifier work {work}");
-        measured.push(work);
-    }
-    assert!(
-        measured[0] > 0 && measured[1] * 4 <= measured[0] * 9,
-        "{measured:?}"
-    );
-}

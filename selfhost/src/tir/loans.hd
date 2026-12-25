@@ -18,8 +18,8 @@
 ## instruction looks at the holders it uses; one at a branch, a jump or a
 ## block start reads the state's words, then each candidate's holders.
 use std.collections.Set
-use std.mem.replace
 use std.testing.{assert, assert_equal}
+use pkg.tir.bits.{BitArena, EMPTY}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -32,8 +32,8 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.flow.{Backward, BitArena, backward, flow, row_bit}
-use pkg.tir.slots.{Operand, for_blocks}
+use pkg.tir.flow.{Backward, backward, flow}
+use pkg.tir.slots.for_blocks
 use pkg.tir.splice.{Insert, edits}
 use pkg.tir.tag.{BREAK, CLOSURE, CONTINUE, IF, LOAN_BEGIN, LOAN_CLOSE, READ, REF, RETURN, STORE}
 use pkg.tir.topo.{Topology, csr, runs_blocks, topology, view}
@@ -92,18 +92,17 @@ struct Walk['t]:
     record: bool = false
     # The holders the instruction being walked uses, and the state after it.
     used: List[u32] = []
-    after: List[u64] = []
+    after: u32 = EMPTY
     # The state after each compound instruction, and at each block's
     # start, until the instruction that runs the block is reached.
-    afters: Map[u32, List[u64]] = {}
-    starts: Map[u32, List[u64]] = {}
+    afters: Map[u32, u32] = {}
+    starts: Map[u32, u32] = {}
     # The sites a live holder makes begin.
     begun: List[bool]
     closes: List[Close] = []
     # Per loan, the last `close` call that tested it.
     stamp: List[u32]
     epoch: u32 = 0
-    scratch: List[Operand] = []
     # Holders a close test looked at: the counted tests' work.
     work: usize = 0
 
@@ -165,11 +164,10 @@ pub fn place(b: &mut Body, loans: &Loans) -> Result[void, string]:
     backward(b, &mut s, &mut walk)
     # Nothing is live after a sub-body's end: the loans its root's tail
     # holds end there.
-    none := List::filled(s.arena.words, 0u64)
     for r in &b.sub_root:
         bit := walk.vbit.get(usize(b.b[usize(*r)])).unwrap_or(NONE)
         if bit != NONE:
-            walk.close(END, *r, &[bit], &none, bit)
+            walk.close(&s.arena, END, *r, &[bit], EMPTY, bit)
     let mut batch = edits()
     for ed in walk.inserts(b, &loans.transfers):
         _ := batch.insert(ed)
@@ -192,38 +190,33 @@ fn whole_store(b: &Body, x: usize) -> u32?:
     p := view(b, b.a[x])
     if p.whole(): p.local() else: .None
 
-# The holders live in `before` but not in `after`, by bit.
-fn dropped(before: &List[u64], after: &List[u64]) -> List[u32]:
-    let mut out: List[u32] = []
-    for k in 0..before.len():
-        let w = before[k] & ~after[k]
-        let bit = word(k * 64)
-        while w != 0:
-            if w & 1 != 0:
-                out.push(bit)
-            w = w >> 1
-            bit += 1
-    out
-
 impl['t] Walk['t]:
-    # Whether a holder of loan `s` is live in `row`.
-    fn held(&mut self, s: u32, row: &List[u64]) -> bool:
+    # Whether a holder of loan `s` is live in the set `row`.
+    fn held(&mut self, sets: &BitArena, s: u32, row: u32) -> bool:
         for k in self.holders_at[usize(s)]..self.holders_at[usize(s) + 1]:
             self.work += 1
-            if row_bit(row, self.holders[usize(k)]):
+            if sets.has(row, self.holders[usize(k)]):
                 return true
         false
 
     # Closes at `at` each loan of the holders `from` that no holder in
     # `to` keeps.
-    fn close(&mut self, kind: u8, at: u32, from: &List[u32], to: &List[u64], result: u32) -> void:
+    fn close(
+        &mut self,
+        sets: &BitArena,
+        kind: u8,
+        at: u32,
+        from: &List[u32],
+        to: u32,
+        result: u32,
+    ) -> void:
         self.epoch += 1
         for h in from:
             for k in self.loans_at[usize(*h)]..self.loans_at[usize(*h) + 1]:
                 s := self.loans[usize(k)]
                 if self.stamp[usize(s)] != self.epoch:
                     self.stamp[usize(s)] = self.epoch
-                    if !self.held(s, to):
+                    if !self.held(sets, s, to):
                         self.closes.push(Close { kind, at, site: s, result: *h == result })
 
     fn mark(&mut self, s: &mut BitArena, live: usize, bit: u32) -> void:
@@ -334,10 +327,9 @@ impl['t] Backward for Walk['t]:
     fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
         i := usize(x)
         if self.record:
-            row := s.row(live)
             site := self.site_of[i]
             if site != NONE:
-                held := self.held(site, &row)
+                held := self.held(s, site, s.set_of(live))
                 if held:
                     self.begun[usize(site)] = true
                 else if self.sites[usize(site)].word & LOAN_RESULT != 0:
@@ -346,9 +338,10 @@ impl['t] Backward for Walk['t]:
                     self.closes.push(Close { kind: AFTER, at: x, site, result: false })
             self.used.clear()
             if runs_blocks(b.tags[i]):
-                self.afters[x] = row
+                self.afters[x] = s.hold(live)
             else:
-                self.after = row
+                s.let_go(self.after)
+                self.after = s.hold(live)
         if self.vbit[i] != NONE:
             s.set(live, self.vbit[i], false)
         match whole_store(b, i):
@@ -362,29 +355,33 @@ impl['t] Backward for Walk['t]:
 
     fn enter(&mut self, b: &Body, blk: u32, s: &mut BitArena, live: usize) -> void:
         if self.record && self.topo.owner[usize(blk)] != NONE:
-            self.starts[blk] = s.row(live)
+            self.starts[blk] = s.hold(live)
 
     fn ran(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
         if !self.record || !runs_blocks(b.tags[usize(x)]):
             return
-        decided := s.row(live)
+        decided := s.set_of(live)
         let mut blocks: List[u32] = []
-        for_blocks(b, usize(x), &mut self.scratch, &mut blocks)
+        for_blocks(b, usize(x), &mut blocks)
         # What is live deciding a branch but dead at an arm's start ends
         # there.
         for blk in &blocks:
             match self.starts.remove(blk):
-                .Some(start) => self.close(START, *blk, &dropped(&decided, &start), &start, NONE)
+                .Some(start) =>
+                    gone := s.only(decided, start)
+                    self.close(s, START, *blk, &gone, start, NONE)
+                    s.let_go(start)
                 .None => pass
         let .Some(after) = self.afters.remove(&x) else:
             return
         # What an arm's tail or a fallthrough held, dead after it.
-        let mut from = dropped(&decided, &after)
+        let mut from = s.only(decided, after)
         for blk in &blocks:
             bit := self.vbit.get(usize(b.b[usize(*blk)])).unwrap_or(NONE)
-            if bit != NONE && !row_bit(&after, bit):
+            if bit != NONE && !s.has(after, bit):
                 from.push(bit)
-        self.close(AFTER, x, &from, &after, NONE)
+        self.close(s, AFTER, x, &from, after, NONE)
+        s.let_go(after)
 
     fn reads(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
         i := usize(x)
@@ -398,18 +395,17 @@ impl['t] Backward for Walk['t]:
                 self.mark(s, live, self.lbit[usize(b.cap_local[c])])
         if !self.record || runs_blocks(tag):
             return
-        after := replace(&mut self.after, [])
+        after := self.after
         if tag == BREAK || tag == CONTINUE || tag == RETURN:
             # The result first, so a second holder of its loan does not
             # close it before the transfer.
             result := if tag == RETURN: self.vbit.get(usize(b.a[i])).unwrap_or(NONE) else: NONE
             let mut from: List[u32] = if result == NONE: [] else: [result]
-            from.append(&mut dropped(&s.row(live), &after))
-            self.close(BEFORE, x, &from, &after, result)
+            from.append(&mut s.only(s.set_of(live), after))
+            self.close(s, BEFORE, x, &from, after, result)
         else:
-            gone := self.used.filter(fn(h: &u32) -> bool: !row_bit(&after, *h))
-            self.close(AFTER, x, &gone, &after, NONE)
-        self.after = after
+            gone := self.used.filter(fn(h: &u32) -> bool: !s.has(after, *h))
+            self.close(s, AFTER, x, &gone, after, NONE)
 
 # `loans` references through pointer `$0`, each stored in a local of its
 # own; then `ifs` branches, each reading one of those locals in its arm;

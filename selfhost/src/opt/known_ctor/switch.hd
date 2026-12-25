@@ -10,7 +10,7 @@
 ## Cost: one pass that marks each match's decision; per switch its cases'
 ## members and its producer's exits, each instruction visited by one switch
 ## at most; then one relisting.
-use pkg.opt.known_ctor.join.{Shape, break_rows, evaluation_order, is_inst, producer, push}
+use pkg.opt.known_ctor.join.{Shape, break_rows, evaluation_order, is_inst, may_join, producer, push}
 use pkg.opt.types.Types
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -62,6 +62,12 @@ pub fn to_match[T < Types](
             if k != 0:
                 decision[usize(b.extra[usize(list) + k])] = true
     *work += 3 * n
+    let some = false
+    for i in 0..n:
+        if b.tags[i] == SWITCH_TAG && !decision[i] && b.ty[i] != NEVER && is_inst(b.a[i], n):
+            some = some || may_join(b, usize(b.a[i]))
+    if !some:
+        return .Ok(false)
     shape := Shape { topo: topology(b), uses: use_counts(b, true), breaks: break_rows(b) }
     let mut turns: List[Turn] = []
     for i in 0..n:
@@ -131,7 +137,7 @@ fn turn[T < Types](b: &Body, shape: &Shape, types: &T, i: usize, work: &mut usiz
     if !is_inst(b.a[i], b.len()):
         return .None
     s := usize(b.a[i])
-    if b.tags[s] != NEW_VARIANT && b.tags[s] != SCOPE && b.tags[s] != IF:
+    if !may_join(b, s):
         return .None
     rec := b.record(b.b[i])
     if rec.is_empty():

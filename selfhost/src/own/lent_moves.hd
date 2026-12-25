@@ -1,7 +1,6 @@
-## Borrows at last use (#3095): a port of `hd_tir::own::lent_moves`. The
-## checker's `borrow` of a place in a local or an owned value, after which
-## no path touches that place again, becomes a `move` of the place, as
-## Swift consumes a value at its last use.
+## Borrows at last use (#3095). The checker's `borrow` of a place in a local
+## or an owned value, after which no path touches that place again, becomes
+## a `move` of the place, as Swift consumes a value at its last use.
 ##
 ## A **root** is the place a candidate reads, with no dereference on the
 ## way. A local a closure captures, a reference that may outlive the
@@ -15,9 +14,10 @@
 ## `defer` keeps its borrows.
 use pkg.own.cx.{OwnCx, Tri}
 use pkg.own.shape.{is_borrow, loan_read, owned_value}
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{Body, KIND_DEFAULT, L_PARAM, READ_BORROW, READ_MOVE, is_const, word}
 use pkg.tir.facts.local_in_place
-use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.path_bits.{PathBits, path_bits}
 use pkg.tir.paths.{Paths, ROOT_PATH, paths}
 use pkg.tir.slots.{Operand, Use, operands}

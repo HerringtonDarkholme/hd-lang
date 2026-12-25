@@ -1,7 +1,26 @@
 ## Lent cold frames: a suspending call made cold whose frame only awaits in
 ## the caller's root, so the caller's locals it refers to outlive it and
-## its frame counts none of their objects. A port of `hd_tir::own::lent`,
-## whose module doc states the conditions.
+## its frame counts none of their objects.
+##
+## A `Call` of a suspending item in the root is lent when
+##
+## 1. each argument that may hold a local reference a frame would count
+##    (`OwnCx.may_frame_referent`) is a `Ref` of the storage of a local
+##    of the root (`REF_LOCAL`, no count of its own, no frame slot)
+##    that only this call uses, and at least one is; and
+## 2. its frame value is used only by an `AwaitAll` or `AwaitValue` in the root, or by one `Store` into a bare
+##    local of the root that no closure captures, no `Ref` addresses, and
+##    whose every read is a whole read used only by such an await.
+##
+## A frame in a list (`race!`, `join!` of a list), a returned or passed-on
+## frame, and one a closure awaits keep their counts.
+##
+## Each awaiting instruction is then an access of every local the call's
+## `Ref`s address, so insertion drops those locals after it (rule 3): the
+## frame never outlives them. An await that the caller's cancellation
+## interrupts cancels and drops the frame in its unwind, before the exit
+## drops the locals. A frame dropped unawaited never ran, so its glue reads
+## no referent.
 ##
 ## Cost: one scan of the body, plus one of the uses of each candidate
 ## call's frame value and of a local it is stored in.

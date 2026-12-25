@@ -1,8 +1,23 @@
-## The ownership passes over one body, in order: a port of `hd_tir::own`'s
-## `run`, whose module doc has the pipeline. A structural stage splices its
+## The ownership passes over one body, in order. A structural stage splices its
 ## edits before the next one reads the body; the derivation, the moves, the
 ## known-null values and the arm drops share one batch, and so do the
 ## counts.
+##
+## - **Prepare places and values:** forward returned loans, normalize local
+##   references, expand struct copies, bind temporaries, remove local aliases,
+##   forward values, and place late operand reads. Each structural rewrite
+##   materializes before the next stage reads its changed instructions.
+## - **Insert ownership:** frame/cell analysis and storage planning feed
+##   insertion's initial read modes and lifetime ends.
+## - **Derive and optimize:** moves out of places, which apply their own
+##   edits first, then borrowing, moves, capture moves, known-null and
+##   arm drops share one edit batch. Self-store narrowing and
+##   copied-parameter lending then consume the materialized result, each
+##   applying its own edits when needed.
+## - **Finalize counts:** plain-reference loan ends, overwritten-value
+##   releases, borrowed-result retains, and operation/boundary counts. The
+##   latter three share one splice; stable edit order puts a result's retain
+##   before its operation cleanup. Normalize anchors and check non-Copy reads.
 ##
 ## Cost: each stage's, which its module states: linear in the body, but for
 ## the bit sets of the data flow.
