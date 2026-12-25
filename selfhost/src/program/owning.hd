@@ -20,7 +20,7 @@ use pkg.opt.cleanup.Questions
 use pkg.tir.body.{Body, Callee, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
-use pkg.types.pool.{POISON, TyData, U32}
+use pkg.types.pool.{BOOL, POISON, TyData, U32}
 use pkg.types.wire.{Reader, read_tables, table_writer, writer}
 
 let SUSPENDS: u32 = 1
@@ -120,6 +120,10 @@ pub struct Owning:
     reached: *mut Map[(CallKey, u32), Kept[List[u32]?]]
     items: *mut Map[u32, Kept[OwnItem]]
     params: *mut Map[(u32, u32, u32), Kept[u32]]
+    # By item and type, by initializer and global, and by callee and type.
+    colds: *mut Map[(u32, u32), Kept[bool]]
+    bindings: *mut Map[(u32, u32), Kept[bool]]
+    receivers: *mut Map[(CallKey, u32), Kept[bool]]
     # Whether the release summaries read the body's result, and whether its
     # integer arithmetic panics on overflow.
     summarizes: bool
@@ -136,6 +140,9 @@ pub fn owning(build: &Build, kept: &OwnTypes, summarizes: bool, checked: bool) -
         reached: box({}),
         items: box({}),
         params: box({}),
+        colds: box({}),
+        bindings: box({}),
+        receivers: box({}),
         summarizes,
         checked,
     }
@@ -356,28 +363,33 @@ impl OwnCx for Owning:
         false
 
     fn cold_parameter_transfers(&self, item: u32, ty: u32) -> bool:
+        if ty == POISON:
+            return false
         build := &self.build
+        match build.kept(self.colds, &(item, ty)):
+            .Some(known) => return known
+            .None => pass
         let mut tables = table_writer()
         def := tables.def(&*build.paths, item)
         let .Some(row) = tables.ty(&*build.pool, &*build.paths, ty) else:
             build.decline("a type with no wire form")
             return false
-        let (mut r, _) = build.ask("own_cold", &tables, &[def, row])
+        let (mut r, note) = build.ask("own_cold", &tables, &[def, row])
         found := r.u8() != 0
-        if !r.ok():
-            build.decline("an item the driver does not know")
-        found
+        build.keep(self.colds, (item, ty), found, &r, note, "an item the driver does not know")
 
     fn declares_binding(&self, init: u32, global: u32) -> bool:
         build := &self.build
+        key := (init, global)
+        match build.kept(self.bindings, &key):
+            .Some(known) => return known
+            .None => pass
         let mut tables = table_writer()
         first := tables.def(&*build.paths, init)
         second := tables.def(&*build.paths, global)
-        let (mut r, _) = build.ask("own_binding", &tables, &[first, second])
+        let (mut r, note) = build.ask("own_binding", &tables, &[first, second])
         found := r.u8() != 0
-        if !r.ok():
-            build.decline("an item the driver does not know")
-        found
+        build.keep(self.bindings, key, found, &r, note, "an item the driver does not know")
 
     fn temporary_owner_name(&self) -> u32:
         let mut paths = self.build.paths
@@ -402,7 +414,13 @@ impl OwnCx for Owning:
         self.has(ty, HAS_ROW)
 
     fn dynamic_receiver_may_load(&self, callee: &Callee, receiver: u32) -> bool:
+        if receiver == POISON:
+            return false
         build := &self.build
+        key := (callee_key(callee), receiver)
+        match build.kept(self.receivers, &key):
+            .Some(known) => return known
+            .None => pass
         let mut tables = table_writer()
         row := tables.ty(&*build.pool, &*build.paths, receiver)
         callee := build.callee_words(&mut tables, callee)
@@ -411,11 +429,9 @@ impl OwnCx for Owning:
             return true
         let mut words = [row]
         words.extend(callee)
-        let (mut r, _) = build.ask("own_receiver", &tables, &words)
+        let (mut r, note) = build.ask("own_receiver", &tables, &words)
         found := r.u8() != 0
-        if !r.ok():
-            build.decline("a callee the driver does not know")
-        found
+        build.keep(self.receivers, key, found, &r, note, "a callee the driver does not know")
 
     fn call_has_requirement_context(&self, callee: &Callee) -> bool:
         self.callee(callee).flags & CONTEXT != 0
@@ -738,6 +754,27 @@ tests:
         second := owning(&build, &kept, true, false)
         assert(second.passes(&callee, 0, 2) == .Lent)
         assert_equal(driver.asked, 3)
+
+    it("asks once in a job however often a callee, an item or a binding is used"):
+        driver := box(Counting {})
+        build := new_build(driver, true, false)
+        kept := own_types()
+        def := build.paths.item("app", "main", "f")
+        global := build.paths.item("app", "main", "g")
+        callee := Callee.Item(def, 0)
+        # The questions of a pair differ in one part.
+        for _ in 0..2:
+            before := driver.asked
+            job := owning(&build, &kept, true, false)
+            for _ in 0..100:
+                assert(job.cold_parameter_transfers(def, u32(U32)))
+                assert(job.cold_parameter_transfers(global, u32(U32)))
+                assert(job.declares_binding(def, global))
+                assert(job.declares_binding(global, def))
+                assert(job.dynamic_receiver_may_load(&callee, u32(U32)))
+                assert(job.dynamic_receiver_may_load(&callee, u32(BOOL)))
+            assert_equal(driver.asked - before, 6)
+        assert_equal(build.take_declined(), "")
 
     it("asks once in the stage's life about a function type's inputs"):
         driver := box(Counting {})
