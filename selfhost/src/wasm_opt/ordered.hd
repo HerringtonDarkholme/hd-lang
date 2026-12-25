@@ -2,17 +2,28 @@
 ## locals, which merge and are asked for the entry nearest a position, where
 ## Rust has a `BTreeMap`.
 ##
-## A B-tree of two levels: runs of at most [`FULL`] entries, and the list of
-## the runs. Cost: a lookup is two binary searches; an insertion or a removal
-## moves at most `FULL` entries, and the list of runs once per `FULL / 2` of
-## them.
-use std.mem.replace
+## A B+ tree: the entries stand in leaves of at most [`FULL`], and an inner
+## node keeps a lower bound of each child's keys. A node that empties goes,
+## and no others merge, so the height is logarithmic in the insertions.
+##
+## Cost: a lookup is a binary search per level; an insertion or a removal also
+## moves at most `FULL` entries per level it changes.
+use pkg.wasm_opt.ins.NONE
 
 let FULL: usize = 64
 
+# A leaf's keys and values, or an inner node's children and the bounds of
+# their keys.
+struct Node[V]:
+    keys: List[u64]
+    values: List[V] = []
+    children: List[u32] = []
+
 pub struct Ordered[V]:
-    keys: List[List[u64]] = []
-    values: List[List[V]] = []
+    # The nodes, and those that emptied, to use again.
+    nodes: List[Node[V]] = []
+    free: List[u32] = []
+    root: u32 = 0
     count: usize = 0
 
 pub fn ordered[V]() -> Ordered[V]:
@@ -25,99 +36,182 @@ impl[V] Ordered[V]:
     pub fn is_empty(&self) -> bool:
         self.count == 0
 
-    # The run that holds the greatest key at most `key`, else the first.
-    fn run_of(&self, key: u64) -> usize:
-        n := self.keys.partition_point(fn(run): run[0usize] <= key)
-        if n == 0: 0 else: n - 1
+    fn leaf(&self, at: u32) -> bool:
+        self.nodes[at].children.is_empty()
+
+    # The child of inner node `at` that holds `key` or its place.
+    fn child(&self, at: u32, key: u64) -> usize:
+        self.nodes[at].keys.partition_point(fn(k): *k <= key).saturating_sub(1)
+
+    fn add(&mut self, node: Node[V]) -> u32:
+        match self.free.pop():
+            .Some(at) =>
+                self.nodes[at] = node
+                at
+            .None =>
+                self.nodes.push(node)
+                u32(self.nodes.len() - 1)
+
+    # Takes `key` out below node `at`; whether that leaves the node empty.
+    fn cut(&mut self, at: u32, key: u64) -> bool:
+        if self.leaf(at):
+            node := &mut self.nodes[at]
+            match node.keys.binary_search(&key):
+                .Ok(k) =>
+                    _ := node.keys.remove(k)
+                    _ := node.values.remove(k)
+                    self.count -= 1
+                .Err(_) => pass
+        else:
+            i := self.child(at, key)
+            below := self.nodes[at].children[i]
+            if self.cut(below, key):
+                self.free.push(below)
+                _ := self.nodes[at].keys.remove(i)
+                _ := self.nodes[at].children.remove(i)
+        self.nodes[at].keys.is_empty()
+
+    pub fn remove(&mut self, key: u64) -> void:
+        if self.count == 0:
+            return
+        if self.cut(self.root, key):
+            self.clear()
+            return
+        while self.nodes[self.root].children.len() == 1:
+            self.free.push(self.root)
+            self.root = self.nodes[self.root].children[0usize]
+
+    fn clear(&mut self) -> void:
+        self.nodes = []
+        self.free = []
+        self.root = 0
+        self.count = 0
 
 impl[V < Copy] Ordered[V]:
     ## Sets the value of `key`.
     pub fn insert(&mut self, key: u64, value: V) -> void:
-        if self.keys.is_empty():
-            self.keys.push([key])
-            self.values.push([value])
+        if self.count == 0:
+            self.root = self.add(Node { keys: [key], values: [value] })
             self.count = 1
             return
-        r := self.run_of(key)
-        at := match self.keys[r].binary_search(&key):
-            .Ok(at) =>
-                self.values[r][at] = value
-                return
-            .Err(at) => at
-        self.keys[r].insert(at, key)
-        self.values[r].insert(at, value)
-        self.count += 1
-        if self.keys[r].len() > FULL:
-            upper := self.keys[r].split_off(FULL / 2)
-            self.keys.insert(r + 1, upper)
-            rest := self.values[r].split_off(FULL / 2)
-            self.values.insert(r + 1, rest)
+        match self.put(self.root, key, value):
+            .Some((bound, upper)) =>
+                lower := self.root
+                self.root = self.add(
+                    Node {
+                        keys: [self.nodes[lower].keys[0usize], bound],
+                        children: [lower, upper],
+                    },
+                )
+            .None => pass
 
-    pub fn remove(&mut self, key: u64) -> void:
-        if self.keys.is_empty():
-            return
-        r := self.run_of(key)
-        match self.keys[r].binary_search(&key):
-            .Ok(at) =>
-                _ := self.keys[r].remove(at)
-                _ := self.values[r].remove(at)
-                self.count -= 1
-                if self.keys[r].is_empty():
-                    _ := self.keys.remove(r)
-                    _ := self.values.remove(r)
-            .Err(_) => pass
+    # Sets the value of `key` below node `at`; the upper half of the node, and
+    # the bound of its keys, when it grew too big.
+    fn put(&mut self, at: u32, key: u64, value: V) -> (u64, u32)?:
+        if self.leaf(at):
+            node := &mut self.nodes[at]
+            match node.keys.binary_search(&key):
+                .Ok(k) =>
+                    node.values[k] = value
+                    return .None
+                .Err(k) =>
+                    node.keys.insert(k, key)
+                    node.values.insert(k, value)
+                    self.count += 1
+        else:
+            i := self.child(at, key)
+            below := self.nodes[at].children[i]
+            split := self.put(below, key, value)
+            node := &mut self.nodes[at]
+            if key < node.keys[0usize]:
+                node.keys[0] = key
+            let (bound, upper) = split?
+            node.keys.insert(i + 1, bound)
+            node.children.insert(i + 1, upper)
+        node := &mut self.nodes[at]
+        if node.keys.len() <= FULL:
+            return .None
+        keys := node.keys.split_off(FULL / 2)
+        values := if node.values.is_empty(): [] else: node.values.split_off(FULL / 2)
+        children := if node.children.is_empty(): [] else: node.children.split_off(FULL / 2)
+        bound := keys[0usize]
+        .Some((bound, self.add(Node { keys, values, children })))
+
+    # The first entry below node `at`, or the last.
+    fn end(&self, at: u32, last: bool) -> (u64, V):
+        let at = at
+        while true:
+            node := &self.nodes[at]
+            k := if last: node.keys.len() - 1 else: 0
+            if node.children.is_empty():
+                return (node.keys[k], node.values[k])
+            at = node.children[k]
 
     ## The entry of the greatest key at most `key`.
     pub fn at_most(&self, key: u64) -> (u64, V)?:
-        if self.keys.is_empty():
+        if self.count == 0:
             return .None
-        r := self.run_of(key)
-        n := self.keys[r].partition_point(fn(k): *k <= key)
-        if n == 0: .None else: .Some((self.keys[r][n - 1], self.values[r][n - 1]))
+        let at = self.root
+        # The subtree just before the one the walk is in.
+        let before = NONE
+        while !self.leaf(at):
+            i := self.child(at, key)
+            if i > 0:
+                before = self.nodes[at].children[i - 1]
+            at = self.nodes[at].children[i]
+        node := &self.nodes[at]
+        n := node.keys.partition_point(fn(k): *k <= key)
+        if n > 0:
+            return .Some((node.keys[n - 1], node.values[n - 1]))
+        if before == NONE: .None else: .Some(self.end(before, true))
 
     ## The entry of the least key at least `key`.
     pub fn at_least(&self, key: u64) -> (u64, V)?:
-        if self.keys.is_empty():
+        if self.count == 0:
             return .None
-        r := self.run_of(key)
-        n := self.keys[r].partition_point(fn(k): *k < key)
-        if n < self.keys[r].len():
-            .Some((self.keys[r][n], self.values[r][n]))
-        else if r + 1 < self.keys.len():
-            .Some((self.keys[r + 1][0usize], self.values[r + 1][0usize]))
-        else:
-            .None
+        let at = self.root
+        # The subtree just after the one the walk is in.
+        let after = NONE
+        while !self.leaf(at):
+            i := self.child(at, key)
+            if i + 1 < self.nodes[at].children.len():
+                after = self.nodes[at].children[i + 1]
+            at = self.nodes[at].children[i]
+        node := &self.nodes[at]
+        n := node.keys.partition_point(fn(k): *k < key)
+        if n < node.keys.len():
+            return .Some((node.keys[n], node.values[n]))
+        if after == NONE: .None else: .Some(self.end(after, false))
 
     pub fn first(&self) -> (u64, V)?:
-        if self.keys.is_empty():
-            .None
-        else:
-            .Some((self.keys[0usize][0usize], self.values[0usize][0usize]))
+        if self.count == 0: .None else: .Some(self.end(self.root, false))
 
     pub fn last(&self) -> (u64, V)?:
-        if self.keys.is_empty():
-            return .None
-        r := self.keys.len() - 1
-        n := self.keys[r].len() - 1
-        .Some((self.keys[r][n], self.values[r][n]))
+        if self.count == 0: .None else: .Some(self.end(self.root, true))
 
     ## Every entry in order, which leaves the map empty.
     pub fn take(&mut self) -> List[(u64, V)]:
-        let mut out: List[(u64, V)] = List::with_capacity(self.count)
-        for r in 0..self.keys.len():
-            for k in 0..self.keys[r].len():
-                out.push((self.keys[r][k], self.values[r][k]))
-        self.keys = []
-        self.values = []
-        self.count = 0
+        out := self.entries()
+        self.clear()
         out
 
     ## Every entry in order.
     pub fn entries(&self) -> List[(u64, V)]:
         let mut out: List[(u64, V)] = List::with_capacity(self.count)
-        for r in 0..self.keys.len():
-            for k in 0..self.keys[r].len():
-                out.push((self.keys[r][k], self.values[r][k]))
+        if self.count == 0:
+            return out
+        let mut open = [self.root]
+        while true:
+            let .Some(at) = open.pop() else:
+                break
+            node := &self.nodes[at]
+            if node.children.is_empty():
+                for k in 0..node.keys.len():
+                    out.push((node.keys[k], node.values[k]))
+            let k = node.children.len()
+            while k > 0:
+                k -= 1
+                open.push(node.children[k])
         out
 
 tests:
@@ -148,3 +242,21 @@ tests:
         for (key, value) in map.entries():
             assert_equal(model.get(&key).copied(), .Some(value))
     )
+
+    it("many entries make a shallow tree that empties again"):
+        n := 100_000u64
+        let mut map: Ordered[u32] = ordered()
+        for k in 0..n:
+            map.insert(k * 7919 % n, u32(k))
+        let height: usize = 1
+        let at = map.root
+        while !map.leaf(at):
+            at = map.nodes[at].children[0usize]
+            height += 1
+        # Half-full nodes of 64: 32^3 < 100,000 < 32^4.
+        assert(height <= 4)
+        assert(map.nodes.all(fn(node): node.keys.len() <= FULL))
+        for k in 0..n:
+            assert_equal(map.first().map(fn(e): e._0), .Some(k))
+            map.remove(k)
+        assert(map.is_empty() && map.first().is_none())

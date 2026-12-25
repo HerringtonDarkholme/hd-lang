@@ -19,10 +19,12 @@
 ## probe per class.
 ##
 ## Cost, for a body of `B` instructions, `n` locals, `c` copies and `R`
-## ranges: the liveness pass and its walk; a probe of the smaller bundle per
-## copy and each range moved `log R` times, `O((c + R log R) log R)`; and a
+## ranges: the liveness pass and its walk; each range and each refusal moved
+## `log R` times, `O((R + c) log^2 R)`; a probe of the smaller bundle per pair
+## of bundles that copies join, at most `O(R sqrt(c) log R)`, as `p` pairs of
+## bundles of `s` ranges take `sqrt(p)` bundles and `R >= s sqrt(p)`; and a
 ## pool and heap step per piece, `O(R log n)`.
-use std.collections.Heap
+use std.collections.{Heap, Set}
 use std.mem.{replace, swap}
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
@@ -145,6 +147,13 @@ struct Bundles:
     members: List[List[u32]]
     held: List[Ordered[u32]]
     defs: List[Ordered[Def]]
+    # The pairs of bundles that must stay apart, the lower root first, and
+    # each root's part of them by a member of the other bundle. A bundle that
+    # grows keeps its refusals, so no pair is probed again.
+    refused: Set[u64]
+    against: List[List[u32]]
+    # The ranges and definitions probed, for the tests.
+    probed: usize = 0
 
 impl Bundles:
     fn find(&mut self, x: u32) -> u32:
@@ -178,6 +187,7 @@ impl Bundles:
     # the big side's ranges, and the big side's by a range query per small
     # range.
     fn apart(&mut self, small: u32, big: u32) -> bool:
+        self.probed += self.defs[small].len() + self.held[small].len()
         for (id, def) in self.defs[small].entries():
             at := u32(id >> 32)
             covered := match self.held[big].at_most(u64(at)):
@@ -215,20 +225,39 @@ impl Bundles:
             self.held[big].insert(low, high)
         for (id, def) in self.defs[small].take():
             self.defs[big].insert(id, def)
-        let mut moved: List[u32] = replace(&mut self.members[small], [])
-        self.members[big].append(&mut moved)
+        for x in replace(&mut self.members[small], []):
+            self.members[big].push(x)
         self.root[small] = big
+        for x in replace(&mut self.against[small], []):
+            self.refuse(big, self.find(x))
+
+    # Keeps bundles `x` and `y` apart.
+    fn refuse(&mut self, x: u32, y: u32) -> void:
+        if self.refused.insert(pair(x, y)):
+            self.against[x].push(y)
+            self.against[y].push(x)
 
     fn size(&self, x: u32) -> usize:
-        self.held[x].len() + self.defs[x].len()
+        self.held[x].len() + self.defs[x].len() + self.against[x].len()
+
+fn pair(x: u32, y: u32) -> u64:
+    if x < y: key(x, y) else: key(y, x)
 
 fn bundles(f: &Func, ranges: &List[(u32, u32, u32)], sources: &List[(u32, usize)]) -> Bundles:
     np := f.params.len()
     n := np + f.locals.len()
-    let mut b = Bundles { root: [], members: [], held: [], defs: [] }
+    let mut b = Bundles {
+        root: [],
+        members: [],
+        held: [],
+        defs: [],
+        refused: Set::new(),
+        against: [],
+    }
     for x in 0..n:
         b.root.push(u32(x))
         b.members.push([u32(x)])
+        b.against.push([])
         b.held.push(ordered())
         b.defs.push(ordered())
     for (x, start, end) in ranges:
@@ -260,9 +289,13 @@ fn bundles(f: &Func, ranges: &List[(u32, u32, u32)], sources: &List[(u32, usize)
         y := b.find(u32(copy & 0xFFFF_FFFF))
         if x == y || class_of(f, usize(x)) != class_of(f, usize(y)):
             continue
+        if b.refused.contains(&pair(x, y)):
+            continue
         let (small, big) = if b.size(x) <= b.size(y): (x, y) else: (y, x)
         if b.apart(small, big):
             b.merge(small, big)
+        else:
+            b.refuse(x, y)
     b
 
 pub fn run(f: &mut Func) -> void:
@@ -459,3 +492,19 @@ tests:
             ran(1, 1, "get 0; call 1; Loop; get 1; call 1; get 0; BrIf 0; End"),
             "get 0; call 1; Loop; get 1; call 1; get 0; BrIf 0; End",
         )
+
+    it("bundles that must stay apart are probed once, however many copies join them"):
+        # A chain of copies through `n` locals, and one more local that takes
+        # a copy of each, then outlives a new value in the chain.
+        let before: usize = 0
+        for n in [400, 800, 1600]:
+            chain := [for i in 1..n => "get $i; set ${i + 1}"].join("; ")
+            takes := [for i in 1..=n => "get $i; set ${n + 1}"].join("; ")
+            last := "call 0; set 1; get 1; Drop; get ${n + 1}; Drop"
+            f := case(1, n + 1, "call 0; set 1; $chain; $takes; $last")
+            let .Some(l) = live(&f, .None) else:
+                panic("no liveness")
+            b := bundles(&f, &l.ranges(&f), &copy_sources(&f.body, n + 2))
+            assert_equal(b.refused.len(), 1)
+            assert(before == 0 || b.probed <= 2 * before + 16)
+            before = b.probed

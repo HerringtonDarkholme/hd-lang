@@ -14,7 +14,8 @@
 ##
 ## Cost: a row operation is `words` or one word. An insert or a removal of a
 ## persistent set copies one path, at most 32 nodes; a union, intersection or
-## difference walks only where the two sets differ. The recursion follows
+## difference walks only where the two sets differ, and each two nodes that it
+## meets once in the arena's life. The recursion follows
 ## key bits, so it is at most 32 deep, whatever the body.
 use pkg.wasm_opt.ins.NONE
 
@@ -36,6 +37,16 @@ struct Node:
 pub struct Sets:
     nodes: List[Node] = []
     made: Map[Node, u32] = {}
+    # What each operation on two sets gave: the "computed table" of BDD
+    # packages (Brace, Rudell and Bryant, "Efficient Implementation of a BDD
+    # Package", 1990). A set that a path changed is met again with the same
+    # set only along that path, however their keys interleave.
+    results: Map[(u8, u32, u32), u32] = {}
+
+# The operations that `results` keeps.
+let UNION: u8 = 0
+let INTERSECTION: u8 = 1
+let SUBTRACT: u8 = 2
 
 pub fn sets() -> Sets:
     Sets {}
@@ -130,6 +141,14 @@ impl Sets:
             return self.insert(b, x.prefix)
         if y.bit == 0:
             return self.insert(a, y.prefix)
+        match self.results.get(&(UNION, a, b)):
+            .Some(known) => return *known
+            .None => pass
+        made := self.union_branches(a, b, x, y)
+        self.results[(UNION, a, b)] = made
+        made
+
+    fn union_branches(&mut self, a: u32, b: u32, x: Node, y: Node) -> u32:
         if x.bit == y.bit && x.prefix == y.prefix:
             zero := self.union(x.zero, y.zero)
             one := self.union(x.one, y.one)
@@ -160,6 +179,14 @@ impl Sets:
             return if self.contains(b, x.prefix): a else: EMPTY
         if y.bit == 0:
             return if self.contains(a, y.prefix): b else: EMPTY
+        match self.results.get(&(INTERSECTION, a, b)):
+            .Some(known) => return *known
+            .None => pass
+        made := self.intersection_branches(a, b, x, y)
+        self.results[(INTERSECTION, a, b)] = made
+        made
+
+    fn intersection_branches(&mut self, a: u32, b: u32, x: Node, y: Node) -> u32:
         if x.bit == y.bit && x.prefix == y.prefix:
             zero := self.intersection(x.zero, y.zero)
             one := self.intersection(x.one, y.one)
@@ -182,6 +209,14 @@ impl Sets:
             return if self.contains(b, x.prefix): EMPTY else: a
         if y.bit == 0:
             return self.remove(a, y.prefix)
+        match self.results.get(&(SUBTRACT, a, b)):
+            .Some(known) => return *known
+            .None => pass
+        made := self.subtract_branches(a, b, x, y)
+        self.results[(SUBTRACT, a, b)] = made
+        made
+
+    fn subtract_branches(&mut self, a: u32, b: u32, x: Node, y: Node) -> u32:
         if x.bit == y.bit && x.prefix == y.prefix:
             zero := self.subtract(x.zero, y.zero)
             one := self.subtract(x.one, y.one)
@@ -240,6 +275,11 @@ pub struct Persistent:
 
 pub fn persistent(slots: usize) -> Persistent:
     Persistent { sets: sets(), slots: List::filled(slots, EMPTY) }
+
+impl Persistent:
+    ## What the operations so far cost: the nodes made and the pairs met.
+    pub fn work(&self) -> usize:
+        self.sets.nodes.len() + self.sets.results.len()
 
 impl Slots for Persistent:
     fn difference(&mut self, a: usize, b: usize, out: &mut List[u32], limit: usize) -> void:
@@ -393,3 +433,20 @@ tests:
         assert(s.nodes.len() - before <= 32)
         assert_equal(s.insert(less, 500), all)
         assert_equal(s.subtract(all, less), s.insert(EMPTY, 500))
+
+    # Sets whose keys alternate share no subtree, so a union of them walks
+    # them whole, but only the first of a run of unions with one of them.
+    it("a union with a set that was met before walks what changed"):
+        work := fn(n: u32) -> usize:
+            let mut s = sets()
+            let mut even = EMPTY
+            let mut now = EMPTY
+            for l in 0..n:
+                even = s.insert(even, 2 * l)
+            for l in 0..n:
+                now = s.insert(now, 2 * l + 1)
+                now = s.union(now, even)
+            s.results.len()
+        few := work(200)
+        assert(few > 0)
+        assert(work(800) <= 6 * few, "a union walks the whole sets again")

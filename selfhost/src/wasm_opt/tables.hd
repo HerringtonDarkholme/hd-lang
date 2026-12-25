@@ -209,6 +209,10 @@ struct Choice:
     stride: u32
     align: u32
 
+# A table may hold no more values than the choice has instructions, as LLVM's
+# `shouldBuildLookupTable` (`SimplifyCFG`) refuses a table much larger than
+# its cases: code after an `if` that several arms share would fill a column of
+# each of their rows. It is also what bounds the work here by the code read.
 fn choice(f: &Func, s: &Structure, start: usize) -> Choice?:
     b := &f.body
     let (local, first) = condition(b, start, 0)?
@@ -223,7 +227,12 @@ fn choice(f: &Func, s: &Structure, start: usize) -> Choice?:
     let mut rows: List[List[Entry]] = []
     let mut rest = Line {}
     let current = first
+    size := s.end[first] - start
+    large := fn(rows: &List[List[Entry]]):
+        !rows.is_empty() && rows.len() * rows[0usize].len() > size
     while true:
+        if large(&rows):
+            return .None
         other := s.otherwise(current)?
         close := s.end[current]
         rows.push(row(line(b, current + 1, other, f.memory64)?, &rest, result, &rows)?)
@@ -238,7 +247,7 @@ fn choice(f: &Func, s: &Structure, start: usize) -> Choice?:
         prepend(line(b, s.end[inner] + 1, close, f.memory64)?, &mut rest)
         current = inner
     # One binary choice is a cheap `select` already.
-    if rows.len() < 3 || rows[0usize].is_empty():
+    if rows.len() < 3 || rows[0usize].is_empty() || large(&rows):
         return .None
     let end = s.end[first] + 1
     # A result the next instruction drops needs no column.
@@ -372,6 +381,7 @@ fn record(p: &Choice) -> Static:
     if pointers.is_empty(): .Bytes(bytes, p.align) else: .Record(bytes, p.align, pointers)
 
 tests:
+    use std.text.StringBuilder
     use pkg.wasm_opt.case.{case, text}
 
     # The rewritten body, and each table's bytes.
@@ -415,6 +425,24 @@ tests:
         body := "get 0; I32Eqz; If result 0; i32 9; set 1; i32 5; Else; get 0; i32 1; I32Eq; If result 0; i32 8; set 1; i32 6; Else; i32 7; set 1; i32 7; End; End; Drop"
         let (_, made) = ran(false, body)
         assert_equal(made, [[9, 0, 0, 0, 8, 0, 0, 0, 7, 0, 0, 0]])
+
+    # Each of `n` rows would repeat the `n` sets after the nested choices.
+    it("sets that many rows share do not become columns of each"):
+        shared := fn(n: u32) -> string:
+            let mut sets = StringBuilder::new()
+            for k in 0..n:
+                sets.push("i32 ${k + 7}; set 1; ")
+            shared := sets.build()
+            let mut body = StringBuilder::new()
+            body.push("get 0; I32Eqz; If; ${shared}Else; ")
+            for k in 1..n:
+                body.push("get 0; i32 ${k}; I32Eq; If; Else; ")
+            for _ in 1..n:
+                body.push("End; ")
+            body.push("${shared}End")
+            body.build()
+        assert_equal(ran(false, shared(3))._1.len(), 1)
+        kept(shared(12))
 
     it("two rows, another local, a call or another set of locals stay"):
         kept("get 0; I32Eqz; If result 0; i32 5; Else; i32 6; End; call 1")

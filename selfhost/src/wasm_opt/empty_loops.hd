@@ -3,8 +3,10 @@
 ## N; i32.eqz; br_if 1; i += 1; br 0; end`, where both reads of `i` are the
 ## loop's own. A strict comparison followed by a unit increment reaches its
 ## bound without wrapping, signed or not; a larger step, an inclusive
-## comparison or another backedge has no such proof. This is the local form of
-## LLVM `LoopDeletion`'s finite, side-effect-free loop rule.
+## comparison or another backedge has no such proof. `br_if 1` must land where
+## the deleted loop would fall through: label 1 is a `block` or an `if` of no
+## result, which ends right after the loop. This is the local form of LLVM
+## `LoopDeletion`'s finite, side-effect-free loop rule.
 ##
 ## Cost: O(instructions + locals): a candidate stops at its first control
 ## instruction, so nested loops never read an enclosing body again.
@@ -19,17 +21,24 @@ use pkg.wasm_opt.ins.{
     drop_rows,
     is_void,
     number_const,
+    opens,
     static_const,
     word,
 }
 
 pub fn run(f: &mut Func) -> bool:
     let mut found: List[(u32, usize, usize)] = []
+    let mut open: List[usize] = []
     for at in 0..f.body.len():
-        if code(&f.body[at]) == op.LOOP && is_void(&f.body[at]):
+        c := code(&f.body[at])
+        if c == op.LOOP && is_void(&f.body[at]) && leaves_to_end(&f.body, open.last()):
             match candidate(&f.body, at):
                 .Some((counter, end)) => found.push((counter, at, end))
                 .None => pass
+        if opens(c):
+            open.push(at)
+        else if c == op.END:
+            _ := open.pop()
     if found.is_empty():
         return false
     let (reads, _) = counts(f)
@@ -46,7 +55,15 @@ pub fn run(f: &mut Func) -> bool:
         drop_rows(f, &gone)
     any
 
-# The counter of the loop at `at`, and the position past its `end`.
+# Whether a branch to the construct opened at `around` gives no value and goes
+# on at its `end`.
+fn leaves_to_end(b: &List[Ins], around: usize?) -> bool:
+    match around:
+        .Some(o) => code(&b[o]) != op.LOOP && is_void(&b[o])
+        .None => false
+
+# The counter of the loop at `at`, and the position past its `end`, which is
+# the `end` of the construct around it.
 fn candidate(b: &List[Ins], at: usize) -> (u32, usize)?:
     if code_at(b, at + 1) != op.LOCAL_GET:
         return .None
@@ -75,6 +92,7 @@ fn candidate(b: &List[Ins], at: usize) -> (u32, usize)?:
         if wide: op.I64_ADD else: op.I32_ADD,
         op.LOCAL_SET,
         op.BR,
+        op.END,
         op.END,
     ]
     for k in 0..tail.len():
@@ -110,5 +128,10 @@ tests:
             counted("I32LtU", 2),
             "${counted("I32LtU", 1)}; get 1; Drop",
             counted("I32LtU", 1).replace("get 0", "get 1"),
+            # The branch out skips code after the loop, starts an enclosing
+            # loop again, or returns.
+            counted("I32LtU", 1).replace("End; End", "End; Unreachable; End"),
+            counted("I32LtU", 1).replace("Block", "Loop"),
+            counted("I32LtU", 1).replace("Block; ", "").replace("End; End", "End"),
         ]:
             assert_equal(ran(body), body)

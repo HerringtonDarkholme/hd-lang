@@ -6,7 +6,8 @@
 ## is scanned at the first test that never holds.
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.facts.facts
+use pkg.wasm_opt.facts.{Env, facts}
+use pkg.wasm_opt.frame.{Frame, frame_of}
 use pkg.wasm_opt.ins.{
     GLOBAL_GET,
     arg,
@@ -19,6 +20,7 @@ use pkg.wasm_opt.ins.{
     inverse_compare,
     is_word,
     last_code,
+    moved_offset,
     nonzero_address,
     number_const,
     remap,
@@ -26,7 +28,6 @@ use pkg.wasm_opt.ins.{
     sum,
     take_body,
     void_block,
-    with_offset,
     word,
 }
 use pkg.wasm_opt.structure.{Structure, scan}
@@ -53,12 +54,18 @@ fn tests_word(c: u8) -> bool:
 fn simple_push(c: u8) -> bool:
     c == op.LOCAL_GET || number_const(c) || c == GLOBAL_GET
 
+# What the windows of one function read: its frame, and its block structure
+# once one asks.
+struct Known:
+    frame: Frame?
+    nest: Structure? = .None
+
 ## Rule 7.
-pub fn fold(f: &mut Func) -> bool:
+pub fn fold(f: &mut Func, env: &Env) -> bool:
+    let mut known = Known { frame: frame_of(f, env) }
     let mut origins = remap(f)
     b := take_body(f)
     let mut out: List[Ins] = List::with_capacity(b.len())
-    let mut nest: Structure? = .None
     let changed = false
     let k: usize = 0
     while k < b.len():
@@ -76,7 +83,7 @@ pub fn fold(f: &mut Func) -> bool:
                 changed = true
                 continue
         before := out.len()
-        size := window(&b, k, &f.labels, &mut out, &mut nest)
+        size := window(&b, k, &f.labels, &mut known, &mut out)
         if size == 0:
             out.push(b[k])
             origins.copy(k, k + 1)
@@ -95,8 +102,8 @@ fn window(
     b: &List[Ins],
     k: usize,
     labels: &List[List[u32]],
+    known: &mut Known,
     out: &mut List[Ins],
-    nest: &mut (Structure?),
 ) -> usize:
     c0 := code(&b[k])
     # Each operation by its `i32` form: an address is an `i64` on a 64-bit
@@ -106,9 +113,9 @@ fn window(
     # `c; local.tee t; i32.eqz; if ... end` of a nonzero `c`, with no `else`:
     # the test never holds.
     if c1 == op.LOCAL_TEE && c2 == op.I32_EQZ && code_at(b, k + 3) == op.IF && nonzero(&b[k]):
-        if nest.is_none():
-            *nest = .Some(scan(b, labels))
-        let found: usize? = match &*nest:
+        if known.nest.is_none():
+            known.nest = .Some(scan(b, labels))
+        let found: usize? = match &known.nest:
             .Some(s) => s.plain_end(k + 3)
             .None => .None
         match found:
@@ -154,7 +161,17 @@ fn window(
             .None => pass
     if literal && word(&b[k]) < 0x8000_0000 && k + 2 < b.len():
         if facts(&b[k + 2]).loads():
-            match with_offset(&b[k + 2], arg(&b[k])):
+            by := arg(&b[k])
+            fits := match &known.frame:
+                .Some(frame) =>
+                    n := out.len()
+                    (
+                        by <= frame.size
+                        && last_code(out) == op.LOCAL_GET
+                        && arg(&out[n - 1]) == frame.base
+                    )
+                .None => false
+            match moved_offset(&b[k + 2], by, fits):
                 .Some(load) =>
                     out.push(load)
                     return 3
@@ -363,7 +380,7 @@ tests:
         let mut f = case(params, locals, body)
         let mut again = true
         while again:
-            again = fold(&mut f)
+            again = fold(&mut f, &Env { stack: 9 })
             again = narrow(&mut f) || again
         text(&f)
 
@@ -406,6 +423,24 @@ tests:
             ran(2, 0, "get 0; get 1; i32 255; I32And; I32Store16 0 1 0"),
             "get 0; get 1; i32 255; I32And; I32Store16 0 1 0",
         )
+
+    it("a constant that may wrap stays in the address"):
+        for body in [
+            "get 0; i32 13; I32Add; I32Load 4 2 0",
+            "get 0; i64 13; I64Add; I64Load 4 3 0",
+        ]:
+            assert_equal(ran(1, 0, body), body)
+
+    it("a constant within the frame moves, and one past it stays"):
+        enter := "global.get 9; i32 64; I32Sub; tee 0; global.set 9"
+        assert_equal(
+            ran(0, 1, "$enter; get 0; i32 64; I32Add; I32Load 4 2 0"),
+            "$enter; get 0; I32Load 68 2 0",
+        )
+        past := "$enter; get 0; i32 65; I32Add; I32Load 4 2 0"
+        assert_equal(ran(0, 1, past), past)
+        twice := "$enter; get 0; i32 64; I32Add; I32Load 4 2 0; set 0"
+        assert_equal(ran(0, 1, twice), twice)
 
     it("an i64 word folds as an i32 one does"):
         let mut texts: List[string] = []

@@ -6,7 +6,7 @@
 # functions (`tests/wasm_opt/cases.txt`), and PASS a `+` list of the
 # names in `pkg.wasm_opt.steps`; what precedes a `=` in it only prepares the
 # functions. For each function, or function K alone, it
-# prints a line that `tests/wasm_opt/run.mjs` runs: `K NAME KINDS SIZE SIZE
+# prints a line that `tests/wasm_opt/run.ts` runs: `K NAME KINDS SIZE SIZE
 # BEFORE AFTER`, the instruction counts and the modules in hex. With K it
 # also lists the two bodies, to stderr. Several lists, apart by `,`, each start
 # from the file's functions; then `[PASS]` comes before NAME, and a function

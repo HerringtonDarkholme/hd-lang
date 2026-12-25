@@ -42,17 +42,16 @@ use pkg.wasm_opt.ins.{
 }
 use pkg.wasm_opt.operands.{Producers, Source, producers}
 
-# How far back a value's producer may stand from its taker.
-let PRODUCER_REACH: usize = 128
-
 ## What a value's producer is constant on: never, always, a local's being
-## fixed, or a callee's result's being proved.
+## fixed, a callee's result's being proved, or both arms' values of the `if`
+## that ends at a position.
 @derive(Eq, Debug)
 pub enum Atom:
     Never
     Always
     Local(u32)
     Result(sym: u32, at: u32)
+    Joined(u32)
 
 fn atom(i: &Ins, result: usize) -> Atom:
     c := code(i)
@@ -104,30 +103,14 @@ fn joins(body: &List[Ins]) -> List[usize]:
             exits += 1
     out
 
-# Appends to `out` what the value `depth` places below the stack top before
-# `at` is constant on, its one producer or every arm's of the `if`s it joins;
-# [`Atom.Never`] where the walk cannot tell.
-fn sources(
-    body: &List[Ins],
-    from: &Producers,
-    joined: &List[usize],
-    at: usize,
-    depth: usize,
-    out: &mut List[Atom],
-) -> void:
-    let mut work = [(at, depth)]
-    while true:
-        let .Some((at, depth)) = work.pop() else:
-            break
-        match from.producer(at, depth, PRODUCER_REACH):
-            .Some(.At(p, result)) => out.push(atom(&body[p], result))
-            .Some(.Join(end)) =>
-                if end < joined.len() && joined[end] != NOWHERE:
-                    work.push((joined[end], 0))
-                    work.push((end, 0))
-                else:
-                    out.push(.Never)
-            .None => out.push(.Never)
+# What `value` is constant on: its producer, or the arms of the `if` it
+# joins; [`Atom.Never`] where the walk cannot tell.
+fn source(body: &List[Ins], from: &Producers, joined: &List[usize], value: u32) -> Atom:
+    match from.source(value):
+        .Some(.At(p, result)) => atom(&body[p], result)
+        .Some(.Join(end)) =>
+            if end < joined.len() && joined[end] != NOWHERE: .Joined(u32(end)) else: .Never
+        .None => .Never
 
 ## A fact of one function: a local is fixed, or a value it passes on is
 ## constant. It holds once nothing holds it back.
@@ -140,6 +123,8 @@ enum Goal:
     Argument(sym: u32, at: u32)
     # The operands of the count at an instruction.
     Count(usize)
+    # The value that the `if` that ends at a position gives.
+    Joined(u32)
 
 struct Rule:
     goal: Goal
@@ -159,6 +144,7 @@ pub struct Values:
     # The rules that wait on each local, and on each callee's result.
     on_local: List[List[u32]]
     on_result: Map[(u32, u32), List[u32]]
+    on_join: Map[u32, List[u32]]
     # The functions whose slot or glue it takes: an unknown caller.
     open: List[u32]
     # The rules nothing holds back that the solver has not told of.
@@ -177,9 +163,10 @@ impl Values:
                     waits += 1
                 .Result(sym, at) =>
                     waits += 1
-                    let mut list = self.on_result.remove(&(sym, at)).unwrap_or([])
-                    list.push(id)
-                    self.on_result[(sym, at)] = list
+                    self.on_result.get_or_insert((sym, at), []).push(id)
+                .Joined(end) =>
+                    waits += 1
+                    self.on_join.get_or_insert(end, []).push(id)
         self.rules.push(Rule { goal, waits })
         if waits == 0:
             self.ready.push(id)
@@ -209,6 +196,9 @@ impl Values:
                 .Local(l) =>
                     self.writes[l] -= 1
                     self.fix(l)
+                .Joined(end) =>
+                    waiting := self.on_join.remove(&end).unwrap_or([])
+                    self.satisfy(&waiting)
                 _ => out.push(goal)
 
 ## The summary of `f`, whose own parameters nothing proves yet. With
@@ -225,20 +215,19 @@ pub fn values(f: &Func, env: &Env, counts: bool) -> Values:
         rules: [],
         on_local: [],
         on_result: {},
+        on_join: {},
         open: [],
         ready: [],
     }
     v.on_local.resize(n, [])
     joined := joins(body)
     from := producers(body, env)
-    let mut atoms: List[Atom] = []
     let straight = true
     for at in 0..body.len():
         i := &body[at]
         c := code(i)
         if writes_local(c):
-            atoms.clear()
-            sources(body, &from, &joined, at, 0, &mut atoms)
+            atoms := [source(body, &from, &joined, from.top(at))]
             v.writes[arg(i)] += 1
             v.rule(.Local(arg(i)), &atoms)
         else if c == TABLE_SLOT || c == GLUE || c == DRAIN_GLUE || c == DESCRIPTOR:
@@ -247,12 +236,21 @@ pub fn values(f: &Func, env: &Env, counts: bool) -> Values:
             straight = false
         else if c >= op.BR && c <= op.BR_TABLE:
             straight = false
+        else if c == op.END && at < joined.len() && joined[at] != NOWHERE:
+            # The value of its `else` arm and of its `then` arm.
+            atoms := [
+                source(body, &from, &joined, from.top(at)),
+                source(body, &from, &joined, from.top(joined[at])),
+            ]
+            v.rule(.Joined(u32(at)), &atoms)
         if counts && c == COUNT:
             match i:
                 .CallCount(count, _) =>
-                    atoms.clear()
-                    for depth in 0..usize(count.width):
-                        sources(body, &from, &joined, at, depth, &mut atoms)
+                    let mut atoms: List[Atom] = []
+                    let value = from.top(at)
+                    for _ in 0..count.width:
+                        atoms.push(source(body, &from, &joined, value))
+                        value = from.below(value)
                     v.rule(.Count(at), &atoms)
                 _ => pass
         else if !counts:
@@ -260,19 +258,26 @@ pub fn values(f: &Func, env: &Env, counts: bool) -> Values:
                 .Some(id) =>
                     match env.arity[index_of(id)]:
                         .Some((pops, _)) =>
-                            for k in 0..usize(pops):
-                                atoms.clear()
-                                sources(body, &from, &joined, at, usize(pops) - 1 - k, &mut atoms)
-                                v.rule(.Argument(u32(index_of(id)), u32(k)), &atoms)
+                            # The last argument is on top.
+                            let value = from.top(at)
+                            let k = pops
+                            while k > 0:
+                                k -= 1
+                                atoms := [source(body, &from, &joined, value)]
+                                v.rule(.Argument(u32(index_of(id)), k), &atoms)
+                                value = from.below(value)
                         .None => pass
                 .None => pass
     # A branch, loop, `if` or early return may answer a different value than
     # the body's end, so those results stay unproved.
     if straight && !counts:
-        for k in 0..f.results.len():
-            atoms.clear()
-            sources(body, &from, &joined, body.len(), f.results.len() - 1 - k, &mut atoms)
+        let value = from.top(body.len())
+        let k = f.results.len()
+        while k > 0:
+            k -= 1
+            atoms := [source(body, &from, &joined, value)]
             v.rule(.End(u32(k)), &atoms)
+            value = from.below(value)
     for l in np..n:
         v.fix(u32(l))
     v

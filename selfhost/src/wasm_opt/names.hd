@@ -9,7 +9,7 @@
 use pkg.emit.op
 use pkg.emit.op.Op
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.ins.{Remap, arg, code, code_at, ins1, intern_labels, opens, remap, word}
+use pkg.wasm_opt.ins.{NONE, Remap, arg, code, code_at, ins1, intern_labels, opens, remap, word}
 use pkg.wasm_opt.structure.{FUNC, Structure}
 
 ## Whether a branch to label `name` carries stack values.
@@ -51,8 +51,8 @@ impl Out:
         self.name.push(name)
         self.origins.repeat(origin, 1)
 
-    ## Makes the rebuilt body `f`'s, whose names are positions of a body of
-    ## `size` instructions.
+    ## Makes the rebuilt body `f`'s, whose names are below `size`: positions
+    ## of the old body, and any the rule made up past them.
     pub fn settle(mut self, f: &mut Func, size: usize) -> void:
         let open: u32 = 0
         let mut heights: List[u32] = List::filled(size, 0)
@@ -77,6 +77,45 @@ impl Out:
                 self.ins[k] = .Op(Op { code: c, a: u64(table), b: u64(otherwise), simd: 0 })
         f.body = self.ins
         self.origins.finish(f)
+
+## Parts of a body that a rule rewrites, each wholly inside another or apart
+## from it, for a rebuild that writes the body from ranges of the old one.
+pub struct Regions:
+    # The region that starts at each position, the longest first, and after
+    # each region the next that starts where it does.
+    first: List[u32]
+    next: List[u32]
+    # Each region's last position.
+    to: List[usize]
+
+## The regions `of`, by first and last position, of a body of `size`
+## instructions; a region's number is its index.
+pub fn regions(of: List[(usize, usize)], size: usize) -> Regions:
+    let mut r = Regions {
+        first: List::filled(size, NONE),
+        next: List::filled(of.len(), NONE),
+        to: [for (_, to) in &of => to],
+    }
+    let mut order = [for k in 0..of.len() => (of[k]._1, k)]
+    order.sort()
+    for (_, k) in &order:
+        from := of[k]._0
+        r.next[k] = r.first[from]
+        r.first[from] = u32(k)
+    r
+
+impl Regions:
+    ## The first region wholly in `from..to` and where it starts, which no
+    ## later call gives again. A longer one that starts there and ends past
+    ## the range holds the range, and goes.
+    pub fn take(&mut self, from: usize, to: usize) -> (usize, usize)?:
+        for at in from..to:
+            while self.first[at] != NONE:
+                k := self.first[at]
+                self.first[at] = self.next[k]
+                if self.to[k] < to:
+                    return .Some((at, usize(k)))
+        .None
 
 fn depth(name: u32, open: u32, heights: &List[u32]) -> u32:
     if name == FUNC: open else: open - 1 - heights[name]

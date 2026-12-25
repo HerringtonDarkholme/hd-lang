@@ -39,7 +39,6 @@ use pkg.wasm_opt.ins.{
 }
 use pkg.wasm_opt.operands.lazy
 use pkg.wasm_opt.structure.structure
-use pkg.wasm_opt.threads.OPERAND_REACH
 use pkg.wasm_opt.wide.{number, sized}
 
 # What one local does in the loop that stamps it: its reads, those that are a
@@ -98,14 +97,14 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
             # before the run of a store's value.
             let last = p
             if !facts(&b[p]).loads():
-                match ops.start(b, env, p, OPERAND_REACH):
+                match ops.start(b, env, p):
                     .Some(start) => last = start
                     .None => continue
             if last < at + 3 || code(&b[last - 1]) != sum_of:
                 continue
             sum := last - 1
             # Either operand of the sum may be the base.
-            under := match ops.start(b, env, sum, OPERAND_REACH):
+            under := match ops.start(b, env, sum):
                 .Some(start) if start > at + 1 => start - 1
                 _ => sum - 1
             for g in [sum - 1, under]:
