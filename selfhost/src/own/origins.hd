@@ -4,6 +4,7 @@
 ## independent reference costs one word even in a body with many owners.
 ##
 ## Cost: each operation the words of its operands.
+use pkg.types.intern.NONE
 use std.testing.{assert, assert_equal}
 
 ## A set of candidates. `Wide` holds (word index, word) pairs, sorted, at
@@ -175,15 +176,19 @@ pub let F_LOCAL_DEPENDENCY: u32 = 3
 
 ## A dense work queue of the instruction transfers, with only the
 ## dependencies that were read. A transfer that grows a fact queues each
-## reader once, in the order they first read it.
+## reader and forgets it: the reader runs again, and reads the fact again if
+## it still depends on it. So no read asks whether it is known already, and
+## the readers listed are at most the reads made.
 pub struct Worklist:
     ## Whether a run is on; off, nothing is queued.
     pub on: bool = false
     n: usize = 0
     locals: usize = 0
     current: u32 = 0
-    readers: List[List[u32]] = []
-    edges: Map[(u32, u32), bool] = {}
+    # Per fact, its last reader's row in `reads`, or `NONE`: a transfer, and
+    # the row of the fact's reader before it.
+    last: List[u32] = []
+    reads: List[(u32, u32)] = []
     queue: List[u32] = []
     head: usize = 0
     pending: List[bool] = []
@@ -198,8 +203,8 @@ impl Worklist:
         self.on = true
         self.n = n
         self.locals = locals
-        self.readers = [for _ in 0..2 * (n + locals) => []]
-        self.edges = {}
+        self.last = List::filled(2 * (n + locals), NONE)
+        self.reads.clear()
         self.queue = [for i in 0..n => u32(i)]
         self.head = 0
         self.pending = List::filled(n, true)
@@ -216,14 +221,21 @@ impl Worklist:
     ## The current transfer read a fact.
     pub fn read(&mut self, kind: u32, index: usize) -> void:
         key := self.key(kind, index)
-        i := self.current
-        if self.edges.insert((u32(key), i), true).is_none():
-            self.readers[key].push(i)
+        before := self.last[key]
+        # A transfer often reads one fact twice in a row.
+        if before != NONE && self.reads[usize(before)]._0 == self.current:
+            return
+        self.last[key] = u32(self.reads.len())
+        self.reads.push((self.current, before))
 
     pub fn grew(&mut self, kind: u32, index: usize) -> void:
         key := self.key(kind, index)
-        for k in 0..self.readers[key].len():
-            self.queue_up(self.readers[key][k])
+        let at = self.last[key]
+        self.last[key] = NONE
+        while at != NONE:
+            let (reader, before) = self.reads[usize(at)]
+            self.queue_up(reader)
+            at = before
 
     ## Queues every transfer.
     pub fn wake(&mut self) -> void:

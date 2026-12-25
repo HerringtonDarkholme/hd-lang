@@ -104,7 +104,7 @@ use pkg.own.cx.OwnCx
 use pkg.own.frame_cells.cell_uses
 use pkg.own.origins.{NOWHERE, origins_below, origins_of}
 use pkg.own.places.{read_roots, root_local}
-use pkg.own.reach.{Reach, Reached, new_reach, origin_uses}
+use pkg.own.reach.{Reach, Reached, new_ops, new_reach, origin_uses}
 use pkg.own.shape.{lending_read, lent_values}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -119,7 +119,6 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{in_place, local_in_place}
-use pkg.tir.slots.{Operand, Use}
 use pkg.tir.tag.{C_CLOSURE_TO_FN, CALL, READ, REF}
 use pkg.tir.topo.{Topology, is_await, view}
 use pkg.types.intern.NONE
@@ -290,12 +289,11 @@ pub fn analyze(
     if made.is_empty():
         t.at = addresses(b, cx)
     t.prepare(b, cx)
-    t.solve_in_rounds(b, cx)
+    t.solve(b, cx)
     t.frame = origins_below(t.cands.len()).without(&t.out)
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
+    let mut ops = new_ops()
     for i in 0..n:
-        let (used, raw) = t.used_at(b, cx, i, &mut scratch, &mut ops)
+        let (used, raw) = t.used_at(b, cx, i, &mut ops)
         for k in used.bits():
             uses.push(
                 FrameUse {

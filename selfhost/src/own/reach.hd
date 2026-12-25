@@ -28,7 +28,7 @@ use pkg.own.origins.{
 use pkg.own.shape.{arg_of, keeps_arg, lending_coercion, lending_read, lent_values}
 use pkg.tir.body.{Body, PROJ_DEREF, PROJ_KIND, READ_COPY, READ_MOVE, REF_MUT, is_const, word}
 use pkg.tir.facts.{in_place, local_in_place}
-use pkg.tir.slots.{Operand, Use, operands, slots}
+use pkg.tir.slots.{Operand, Use, for_blocks, operands}
 use pkg.tir.tag.{
     BREAK,
     CALL,
@@ -51,6 +51,24 @@ pub struct Reached:
     pub inst: u32
     pub bit: usize
     pub drop_only: bool
+
+## The operands of the instruction in hand. A transfer reads them for what
+## its value lives on and again for what it points into.
+pub struct Ops:
+    # The instruction loaded, or `NONE`.
+    of: u32 = NONE
+    uses: List[Use] = []
+    blocks: List[u32] = []
+    scratch: List[Operand] = []
+
+pub fn new_ops() -> Ops:
+    Ops {}
+
+impl Ops:
+    fn load(&mut self, b: &Body, i: usize) -> void:
+        if self.of != word(i):
+            self.of = word(i)
+            operands(b, i, &mut self.scratch, &mut self.uses)
 
 # A call-loan row: call, argument, origin.
 type LoanRow = (u32, u32, u32)
@@ -215,11 +233,11 @@ impl Reach:
     # `l` may lie in.
     fn field_mask(&self, b: &Body, l: u32, from: usize, to: usize) -> Origins:
         let mut found: List[usize] = []
-        for k in 0..self.targets.len():
-            let (local, w) = self.targets[k]
-            if local != l:
-                continue
-            q := view(b, w)
+        for k in self.bit[usize(l)].bits():
+            # A value's bit is past the targets'.
+            if k >= self.targets.len():
+                break
+            q := view(b, self.targets[k]._1)
             let same = true
             let i: usize = 0
             while same && from + i < to && q.from + i < q.to:
@@ -437,14 +455,7 @@ impl Reach:
         derived && holds(cx, b.ty[i]) && !self.owns_referents(b, cx, i)
 
     # What the value of `i` lives on.
-    fn depends(
-        &self,
-        b: &Body,
-        cx: *dyn OwnCx,
-        i: usize,
-        scratch: &mut List[Operand],
-        ops: &mut List[Use],
-    ) -> Origins:
+    fn depends(&self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut Ops) -> Origins:
         if self.loans_only && raw_address(cx, b.ty[i]) && !holds(cx, b.ty[i]):
             return NOWHERE
         tag := b.tags[i]
@@ -482,35 +493,28 @@ impl Reach:
             return NOWHERE
         # A value that may hold a reference, made from others, lives on what
         # they live on; so does arithmetic on an address.
-        operands(b, i, scratch, ops)
+        ops.load(b, i)
         let mut m = NOWHERE
-        for k in 0..ops.len():
-            match self.unlent_arg(b, i, &ops[k]):
+        for k in 0..ops.uses.len():
+            match self.unlent_arg(b, i, &ops.uses[k]):
                 .Some(held) => m = m.with(held)
-                .None => m = m.with(self.lives_on(ops[k].value))
+                .None => m = m.with(self.lives_on(ops.uses[k].value))
         m = m.with(self.lent_from(b, cx, i))
-        slots(b, i, scratch)
-        for k in 0..scratch.len():
-            if scratch[k].slot.is_block():
-                m = m.with(self.lives_on(scratch[k].value))
+        ops.blocks.clear()
+        for_blocks(b, i, &mut ops.blocks)
+        for blk in &ops.blocks:
+            m = m.with(self.lives_on(*blk))
         m
 
     ## Runs instruction `i`'s transfer: whether a set grew.
-    pub fn step(
-        &mut self,
-        b: &Body,
-        cx: *dyn OwnCx,
-        i: usize,
-        scratch: &mut List[Operand],
-        ops: &mut List[Use],
-    ) -> bool:
+    pub fn step(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut Ops) -> bool:
         tag := b.tags[i]
         if self.roots:
             if cx.counted_refs_only(b.ty[i]):
                 return false
             if is_call_tag(tag) && cx.counted(b.ty[i]) && !holds(cx, b.ty[i]):
                 return false
-        d := self.depends(b, cx, i, scratch, ops)
+        d := self.depends(b, cx, i, ops)
         let changed = self.grow_fact(F_DEPENDENCY, i, d)
         if tag == BREAK:
             x := b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
@@ -527,17 +531,10 @@ impl Reach:
                     if self.grow_fact(F_LOCAL_DEPENDENCY, usize(l), m):
                         changed = true
                 .None => pass
-        self.points(b, cx, i, scratch, ops) || changed
+        self.points(b, cx, i, ops) || changed
 
     # The rest of the transfer: what a value or a local may point into.
-    fn points(
-        &mut self,
-        b: &Body,
-        cx: *dyn OwnCx,
-        i: usize,
-        scratch: &mut List[Operand],
-        ops: &mut List[Use],
-    ) -> bool:
+    fn points(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut Ops) -> bool:
         a := b.a[i]
         w := b.b[i]
         tag := b.tags[i]
@@ -581,14 +578,14 @@ impl Reach:
             if x == NONE || usize(x) >= self.val.len():
                 return false
             return self.grow_fact(F_VALUE, usize(x), m)
-        operands(b, i, scratch, ops)
+        ops.load(b, i)
         let mut m = NOWHERE
         let mut consumed = NOWHERE
-        for k in 0..ops.len():
-            o := self.of(ops[k].value)
-            if ops[k].role == .Consume:
+        for k in 0..ops.uses.len():
+            o := self.of(ops.uses[k].value)
+            if ops.uses[k].role == .Consume:
                 consumed = consumed.with(o)
-            match self.unlent_arg(b, i, &ops[k]):
+            match self.unlent_arg(b, i, &ops.uses[k]):
                 .Some(held) => m = m.with(held)
                 .None => m = m.with(o)
         # A result that depends on a counted reference the call lends points
@@ -602,23 +599,23 @@ impl Reach:
             return self.escapes(m)
         let changed = false
         if self.cells:
-            changed = self.kept_by(b, cx, i, ops)
-        if call && self.passed(b, cx, i, ops):
+            changed = self.kept_by(b, cx, i, &ops.uses)
+        if call && self.passed(b, cx, i, &ops.uses):
             changed = true
         if !holds(cx, b.ty[i]) || self.owns_referents(b, cx, i):
             if !is_call_tag(tag) && tag != DROP && self.escapes(consumed):
                 changed = true
             return changed
-        slots(b, i, scratch)
-        for k in 0..scratch.len():
-            if scratch[k].slot.is_block():
-                m = m.with(self.of(scratch[k].value))
+        ops.blocks.clear()
+        for_blocks(b, i, &mut ops.blocks)
+        for blk in &ops.blocks:
+            m = m.with(self.of(*blk))
         # A call's result may point wherever its arguments reach, so it
         # takes what the locals it points into hold, to a fixed point.
         if call:
-            for k in 0..ops.len():
-                if self.at.addr[usize(ops[k].value)]:
-                    m = m.with(self.addressed(ops[k].value))
+            for k in 0..ops.uses.len():
+                if self.at.addr[usize(ops.uses[k].value)]:
+                    m = m.with(self.addressed(ops.uses[k].value))
             while true:
                 more := self.holdings(&m).without(&m)
                 if more.is_empty():
@@ -699,25 +696,12 @@ impl Reach:
 
     ## Solves by worklist, then lets what each sub-body returns escape.
     pub fn solve(&mut self, b: &Body, cx: *dyn OwnCx) -> void:
-        let mut scratch: List[Operand] = []
-        let mut ops: List[Use] = []
+        let mut ops = Ops {}
         self.work.begin(b.len(), b.local_ty.len())
         while true:
             let .Some(i) = self.work.next() else:
                 break
-            self.step(b, cx, i, &mut scratch, &mut ops)
-        self.escape_exits(b)
-
-    ## Solves by rounds over the body in order, as `frame::analyze` does.
-    pub fn solve_in_rounds(&mut self, b: &Body, cx: *dyn OwnCx) -> void:
-        let mut scratch: List[Operand] = []
-        let mut ops: List[Use] = []
-        let changed = true
-        while changed:
-            changed = false
-            for i in 0..b.len():
-                if self.step(b, cx, i, &mut scratch, &mut ops):
-                    changed = true
+            self.step(b, cx, i, &mut ops)
         self.escape_exits(b)
 
     # A returned value outlives the body.
@@ -728,14 +712,7 @@ impl Reach:
 
     ## The candidates instruction `i` uses through what may point into
     ## them, and those it reaches through raw addresses alone.
-    pub fn used_at(
-        &self,
-        b: &Body,
-        cx: *dyn OwnCx,
-        i: usize,
-        scratch: &mut List[Operand],
-        ops: &mut List[Use],
-    ) -> (Origins, Origins):
+    pub fn used_at(&self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut Ops) -> (Origins, Origins):
         let mut access = NOWHERE
         let mut raw = NOWHERE
         tag := b.tags[i]
@@ -750,10 +727,10 @@ impl Reach:
                         else:
                             access = access.with(lives)
                 .None => pass
-        operands(b, i, scratch, ops)
-        for k in 0..ops.len():
-            v := usize(ops[k].value)
-            access = access.with(self.of(ops[k].value))
+        ops.load(b, i)
+        for k in 0..ops.uses.len():
+            v := usize(ops.uses[k].value)
+            access = access.with(self.of(ops.uses[k].value))
             lives := self.fact(F_DEPENDENCY, v)
             if lives.is_empty():
                 continue
@@ -810,12 +787,11 @@ pub fn origin_uses(
         t.at = addresses(b, cx)
     t.prepare(b, cx)
     t.solve(b, cx)
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
+    let mut ops = Ops {}
     for i in 0..b.len():
         if b.tags[i] == DROP:
             continue
-        let (used, raw) = t.used_at(b, cx, i, &mut scratch, &mut ops)
+        let (used, raw) = t.used_at(b, cx, i, &mut ops)
         for k in used.bits():
             out.push(Reached { inst: word(i), bit: k, drop_only: raw.contains(k) })
 

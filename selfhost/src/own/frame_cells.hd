@@ -9,7 +9,7 @@ use pkg.own.addresses.addresses
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, Mark}
 use pkg.own.origins.{NOWHERE, Origins, origins_below}
-use pkg.own.reach.{Reach, new_reach}
+use pkg.own.reach.{Reach, new_ops, new_reach}
 use pkg.own.shape.{closure_to_frame_fn, is_loan_value}
 use pkg.tir.body.{
     Body,
@@ -314,10 +314,9 @@ pub fn cell_uses(
     frame := kept.without(&lent_bits).with(staying)
     if frame.is_empty():
         return
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
+    let mut ops = new_ops()
     for i in 0..b.len():
-        let (used, raw) = t.used_at(b, cx, i, &mut scratch, &mut ops)
+        let (used, raw) = t.used_at(b, cx, i, &mut ops)
         for k in used.within(&frame).bits():
             uses.push(
                 FrameUse {
