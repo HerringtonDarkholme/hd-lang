@@ -406,6 +406,22 @@ impl Bounds:
             for b in &gs[k].bounds:
                 self.add_bound(t, *b)
 
+    ## Whether an assumed bound gives `t` the trait `trait_`: one probe.
+    pub fn bounded(&self, t: u32, trait_: u32) -> bool:
+        self.env.first_clause(t, trait_).is_some()
+
+    ## The first argument that each assumed bound of `t` on `trait_` gives the
+    ## trait. Cost: one visit of each bound of `t`.
+    pub fn clause_keys(&mut self, t: u32, trait_: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        match self.env.clauses_of(t):
+            .Some(all) =>
+                for i in all:
+                    if self.env.clause_trait[*i] == trait_:
+                        out.push(self.u.names.pool.list_at(self.env.clause_args[*i], 0))
+            .None => pass
+        out
+
     ## The method `name` that the assumed bounds of `t` give it: the first
     ## clause whose trait declares it, that trait with its arguments, and
     ## the method (`Ck::bound_clause`). Cost: a type's first ask visits
@@ -564,9 +580,15 @@ impl Bounds:
                 .Proves(Proved { choice: (CHOICE_BUILTIN, 1 + BUILTIN_COPY), learned, by: .None })
             _ => .Unsure
 
-    ## The type that the implementation of the proof `p` binds `assoc` to.
+    ## The type that the implementation, or the bound, of the proof `p` binds `assoc` to.
     pub fn binding(&mut self, p: &Proved, assoc: u32) -> u32?:
-        let (row, args) = p.by?
+        let .Some((row, args)) = p.by else:
+            if p.choice._0 != CHOICE_BOUND:
+                return .None
+            for (k, t) in &self.env.clause_bindings[usize(p.choice._1)]:
+                if k == assoc:
+                    return .Some(t)
+            return .None
         table := self.view.units.get(&row.module)?.table
         at := usize(row.row)
         for (k, t) in &table.assoc[at]:

@@ -52,7 +52,7 @@ use pkg.check.report.{REFUSED, Refusal, erring, meet_refused, mismatch, outcome,
 use pkg.resolve.diag.Diags
 use pkg.check.index.{index_expr, index_place, through_index}
 use pkg.check.iterate.{for_expr, range_expr}
-use pkg.check.operate.operation
+use pkg.check.operate.{built_in, operation, read_operand, sign}
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
 use pkg.check.delegate.check_forwarders
 use pkg.check.dependent.dependent
@@ -1531,6 +1531,21 @@ impl Ck:
             .Prim(p) => is_integer(p) || is_float(p) || p == CHAR
             .Infer(_) => self.infer.kind_of(&mut self.names.pool, t).unwrap_or(GENERAL) != GENERAL
             _ => t == NEVER
+
+    # [`Ck.numeric`], or a parameter that a number family bounds, whose
+    # operators are built in too.
+    pub fn number(&mut self, t0: u32) -> bool:
+        if self.numeric(t0):
+            return true
+        t := self.infer.resolve(&mut self.names.pool, t0)
+        let .Param(_, _) = self.names.pool.get(t) else:
+            return false
+        self.assume()
+        known := &self.names.known
+        let mut found = false
+        for family in [known.num, known.integer, known.float]:
+            found = found || self.m.bounds.bounded(t, family)
+        found
 
     # A block whose `using` statements or auto-closing calls register cleanup
     # is a scope over its lines (`flow.cleanup.scopes`). Which calls do is
@@ -3386,6 +3401,9 @@ impl Ck:
     pub fn unary(&mut self, n: usize, e: usize, want: u32?) -> Result[Value, Declined]:
         op := self.src.tkind(self.first(n)).unwrap_or(0)
         let (r, t) = self.expr(e, want)?
+        # `+x`, `-x` and `~x` read what a reference refers to
+        # (`expr.op.ref-read`).
+        let (r, t) = if op == BANG: (r, t) else: read_operand(self, op, (r, t), e)?
         let core = self.unwrapped(e)
         # `-2 ** 2` marks the `2`: the value has its base's type.
         powered := self.src.kind(core) == POWER_EXPR
@@ -3400,11 +3418,13 @@ impl Ck:
             return .Ok((self.b.prim(P_NOT, &[r], t, self.syn(n)), t))
         found := self.shallow(t)
         if op == TILDE:
-            whole := found < u32(CHAR) && is_integer(u8(found))
+            whole := (found < u32(CHAR) && is_integer(u8(found))) || built_in(self, op, true, found)
             if !whole && self.class(found) != INT_LIT && self.class(found) != SIGNED_INT_LIT:
-                return .Err("complement")
+                return if self.numeric(t): .Err("complement") else: sign(self, op, r, t, n)
             return .Ok((self.b.prim(P_NOT, &[r], t, self.syn(n)), t))
-        if !self.numeric(t) || found == u32(CHAR) || found == NEVER:
+        if op == MINUS && !(self.numeric(t) || built_in(self, op, true, found)):
+            return sign(self, op, r, t, n)
+        if !self.number(t) || found == u32(CHAR) || found == NEVER:
             return .Err("operand type")
         if op == PLUS:
             return .Ok((r, t))
@@ -3961,7 +3981,13 @@ impl Ck:
             if prim == P_EQ:
                 return .Ok((v, u32(BOOL)))
             return .Ok((self.b.prim(P_NOT, &[v], u32(BOOL), self.syn(n)), u32(BOOL)))
-        if !(self.numeric(at) || (found == u32(BOOL) && equality)):
+        # Every number has the order that its family's trait does.
+        known := (
+            self.numeric(at)
+            || (compares && self.number(at))
+            || built_in(self, op, false, found)
+        )
+        if !(known || (found == u32(BOOL) && equality)):
             return .Err("operator trait")
         if shift:
             self.unsigned_count(ct, true)?
