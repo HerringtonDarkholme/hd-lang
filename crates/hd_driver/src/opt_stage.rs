@@ -384,7 +384,6 @@ impl Env<'_> {
             read,
         );
         RUNNING.set(false);
-        hd_base::work::add(Counter::StageJobs, 1);
         made
     }
 

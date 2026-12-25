@@ -380,7 +380,9 @@ pub(super) const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
 }
 
 impl Env<'_> {
-    /// Whether arithmetic in a body of `item` checks for overflow.
+    /// Whether integer `+`, `-`, `*` and unary `-` in a body of `item` panic
+    /// on overflow (`types.arith.checked`) rather than wrap: a debug or test
+    /// build, outside the runtime modules, whose arithmetic always wraps.
     pub(super) fn checked_item(&self, item: DefId) -> bool {
         !self.run.gates.reads(Step::Prove, Release)
             && !hd_wasm::runtime_item(&self.run.names().path(item))
@@ -959,6 +961,10 @@ impl OwnCx for Env<'_> {
             return false;
         }
         hd_layout::facts::in_place_parts(&self.run.pool, self, ty, variant, out)
+    }
+
+    fn pool(&self) -> Option<&InternPool> {
+        Some(&self.run.pool)
     }
 
     fn shown(&self, ty: Ty) -> String {
@@ -2023,10 +2029,6 @@ impl hd_opt::whole::MutationEnv for Env<'_> {
 }
 
 impl Env<'_> {
-    pub(super) fn pool(&self) -> &hd_types::InternPool {
-        &self.run.pool
-    }
-
     pub(super) fn lifted_args(
         &self,
         def: DefId,
