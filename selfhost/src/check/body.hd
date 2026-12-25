@@ -5445,7 +5445,11 @@ impl Ck:
             .Ctor(d) => HeadKey.Ctor(d)
             .Prim(p) => .Prim(p)
             .Param => return family_method(self, solved, sym)
-            .Any => return .Err(not_known(self, solved, "receiver", self.at))
+            .Any =>
+                match self.names.pool.get(solved):
+                    # A closure's own type has the methods of its traits.
+                    .Closure(_, _, _, _, _, _) => return .Ok(.None)
+                    _ => return .Err(not_known(self, solved, "receiver", self.at))
             # Only a nominal type is the target of an implementation without
             # a trait (`trait.own.inherent.target-forms`).
             _ => return .Ok(.None)
@@ -6479,8 +6483,6 @@ impl Ck:
             match excused(self, found, n):
                 .Some(v) => return .Ok(v)
                 .None => pass
-            if self.names.pool.has_assoc(found):
-                return .Err("ruled out: call of a type (checked before)")
         .Ok(type_as_value(self, n))
 
     # A call of the item `c`, a function or a type.
@@ -7967,11 +7969,11 @@ impl Ck:
         if unclear:
             return .Err(REFUSED)
         taken.impls = self.prove_owed()?
-        uses.bounds = replace(&mut self.uses.bounds, [])
         if self.unnormal && !erring(self):
             return .Err(UNNORMAL)
         taken.crossing = crossing_subs(self)
         settle_writes(self)?
+        uses.bounds = replace(&mut self.uses.bounds, [])
         self.fallback_rows(&open)
         adapt_rows(self)?
         self.b.body.sub_root[0] = root
