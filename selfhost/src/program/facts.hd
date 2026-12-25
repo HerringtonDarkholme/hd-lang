@@ -9,7 +9,7 @@
 ## declaration depend on them.
 ##
 ## Ids of an answer are rows of the tables before them, `NONE` for none.
-use pkg.emit.cost.{ONE, Size}
+use pkg.program.cost.{ONE, Size}
 use pkg.inline.allocations.CallMemory
 use pkg.inline.program.{Hint, Signature}
 use pkg.mono.lanes.Shape
@@ -40,7 +40,7 @@ pub struct TypeFacts:
     # What the inliner asks.
     layout: u32 = COUNTED_REFERENT
     ## What a value takes to move, and how many captures a call of a closure
-    ## of this type stores (`pkg.emit.cost`).
+    ## of this type stores (`pkg.program.cost`).
     pub size: Size = ONE
     pub closure_image: usize = 0
     ## The referent a copy may take by value, and the one that holds a

@@ -17,6 +17,7 @@ use hd_types::wire::Tables;
 
 use super::Env;
 use super::opt_answers::{flags, opt, read_callee};
+use super::opt_stage::{self, Made};
 
 /// The body the stage's passes made, and what they tell of it.
 pub(super) struct Decided {
@@ -57,10 +58,9 @@ fn arg(k: u32) -> usize {
 }
 
 impl Env<'_> {
-    /// The ownership passes over `body` through the ported stage, when it is
-    /// selected and takes the body: the proofs, the conditional moves and
-    /// the exits as statements are part of it. `returns` is the parameter
-    /// every result is, for the summary.
+    /// The ownership passes over `body`: the proofs, the conditional moves
+    /// and the exits as statements are part of them. `returns` is the
+    /// parameter every result is, for the summary.
     ///
     /// # Errors
     /// [`Env::clean`]'s, and a result that does not read.
@@ -69,17 +69,40 @@ impl Env<'_> {
         body: &mut Body,
         summarize: bool,
         returns: Option<u8>,
-    ) -> StageResult<Option<Decided>> {
+    ) -> StageResult<Decided> {
+        let job = self.own_job(opt_stage::OWN, body);
+        Ok((self.stage(body, job, |r| self.read_decided(r, summarize, returns))?).1)
+    }
+
+    /// The kept bits of `body` by the ownership passes alone, whose output
+    /// is dropped; `None` when they refuse it or it has no summary. A stage
+    /// that fails here fails again, and is reported, when the body is owned.
+    pub(super) fn trial_kept(&self, mut body: Body) -> Option<u64> {
+        self.prepare_owning(&mut body);
+        let job = self.own_job(opt_stage::KEPT, &body);
+        let made = self.staged(&body, job, |r| self.read_decided(r, true, None));
+        match made.ok()? {
+            Made::Done(decided) => decided.summary.map(|s| s.kept),
+            Made::Refused(_) => None,
+        }
+    }
+
+    fn own_job(
+        &self,
+        kind: u8,
+        body: &Body,
+    ) -> impl FnOnce(&mut Writer, &[u8]) -> Option<()> + use<> {
+        let summarizes = OwnCx::summarizes(self);
         let checked = Proof::checked_arithmetic(self, body);
-        let job = |w: &mut Writer, input: &[u8]| {
-            w.u8(super::opt_stage::OWN);
-            w.u8(u8::from(OwnCx::summarizes(self)));
+        let entry = self.entry_root(body.item);
+        move |w, input| {
+            w.u8(kind);
+            w.u8(u8::from(summarizes));
             w.u8(u8::from(checked));
+            w.u8(u8::from(entry));
             w.blob(input);
             Some(())
-        };
-        let made = self.stage(body, job, |r| self.read_decided(r, summarize, returns))?;
-        Ok(made.map(|(_, decided)| decided))
+        }
     }
 
     fn read_decided(
@@ -257,7 +280,6 @@ impl Env<'_> {
                 let item = t.def(r.u32())?;
                 w.u32(flags(&[
                     self.suspending(item),
-                    self.entry_root(item),
                     OwnCx::has_requirement_row(self, item),
                 ]));
                 if let Some(n) = opt(self.parameter_count(item), w) {

@@ -2,7 +2,7 @@
 ## (`pkg.opt.cleanup`).
 use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.CallMemory
-use pkg.emit.cost.Lowered
+use pkg.program.cost.Lowered
 use pkg.inline.driver.Inliner
 use pkg.inline.initializers.fold_initializers
 use pkg.mono.lanes.Shape

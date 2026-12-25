@@ -59,6 +59,10 @@ impl Program {
 
 include!(concat!(env!("OUT_DIR"), "/stages.rs"));
 
+/// The stages that every build of a program runs, since no Rust does their
+/// work, each with its module.
+pub const ALONE: &[(Program, &[u8])] = &[(Program::Syntax, SYNTAX), (Program::Opt, OPT)];
+
 #[cfg(test)]
 mod tests {
     #[test]

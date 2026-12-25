@@ -87,10 +87,22 @@ impl Ported {
         match self {
             Ported::Syntax => true,
             Ported::Resolve => !cfg!(feature = "rust-resolve"),
+            Ported::Opt => true,
             // The Rust checker takes the bodies the stage leaves out.
-            Ported::Check | Ported::Opt => false,
+            Ported::Check => false,
             // The Rust emitter takes the instances the stage refuses.
             Ported::Emit => false,
+        }
+    }
+
+    /// The program in the binary (`hd_stages::ALONE`) that runs the stage
+    /// alone, when it has one.
+    #[must_use]
+    pub fn embedded(self) -> Option<hd_stages::Program> {
+        match self {
+            Ported::Syntax => Some(hd_stages::Program::Syntax),
+            Ported::Opt => Some(hd_stages::Program::Opt),
+            Ported::Resolve | Ported::Check | Ported::Emit => None,
         }
     }
 
@@ -138,14 +150,17 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
     Ok(())
 }
 
-/// Runs the syntax stage of key `syntax` until [`install`]: it parses the
-/// programs of the other stages that `hd` builds, and each one's key holds
-/// this one's ([`identity`]).
+/// Runs `stages`, those with no Rust implementation, until [`install`]:
+/// they build the programs of the other stages, and each one's key holds
+/// these ones' ([`identity`]).
 ///
 /// # Errors
 /// Stages are already selected.
-pub fn install_first(runner: Arc<dyn StageRunner>, syntax: Hash128) -> Result<(), String> {
-    let first = installs(runner, &[(Ported::Syntax, syntax)]);
+pub fn install_first(
+    runner: Arc<dyn StageRunner>,
+    stages: &[(Ported, Hash128)],
+) -> Result<(), String> {
+    let first = installs(runner, stages);
     if INSTALLED.get().is_some() || FIRST.set(first).is_err() {
         return Err("ported stages are already selected for this process".to_owned());
     }
@@ -181,8 +196,16 @@ fn installed() -> Option<&'static Installed> {
     #[cfg(feature = "testing")]
     FIRST.get_or_init(|| {
         hd_stages::testing::install_parser();
-        let (runner, key) = hd_stages::testing::embedded();
-        installs(Arc::clone(runner) as _, &[(Ported::Syntax, *key)])
+        let (runner, keys) = hd_stages::testing::embedded();
+        let mut stages = Vec::new();
+        for (&(program, _), &key) in hd_stages::ALONE.iter().zip(keys) {
+            let runs = Ported::ALL.into_iter();
+            stages.extend(
+                runs.filter(|s| s.embedded() == Some(program))
+                    .map(|s| (s, key)),
+            );
+        }
+        installs(Arc::clone(runner) as _, &stages)
     });
     FIRST.get()
 }
@@ -192,9 +215,13 @@ pub(crate) fn identity() -> Option<&'static str> {
     installed().map(|i| i.identity.as_str())
 }
 
-/// What runs the ported optimizer's stage, when it is selected.
-pub(crate) fn opt() -> Option<&'static dyn StageRunner> {
-    (installed().filter(|i| i.opt)).map(|i| &*i.runner)
+/// What runs the optimizer's stage.
+///
+/// # Errors
+/// A client installed no stage, or none that optimizes.
+pub(crate) fn opt() -> Result<&'static dyn StageRunner, String> {
+    let installed = installed().filter(|i| i.opt);
+    Ok(&*installed.ok_or(NOT_INSTALLED)?.runner)
 }
 
 /// What the ported stages hold for one run of the driver: the front

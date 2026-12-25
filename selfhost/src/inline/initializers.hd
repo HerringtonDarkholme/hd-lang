@@ -87,12 +87,12 @@ pub fn ensure[E < Evaluator](cache: *mut Initializers, roots: &List[Use], work: 
 
 # The environment that notes each source a read of a body reaches, and
 # gives none.
-struct Finder['a]:
-    cells: Cells['a]
+struct Finder:
+    cells: Cells
     edges: *mut List[Use]
     originals: *mut Map[u32, (*Body, Hash128)]
 
-impl['a] Environment for Finder['a]:
+impl Environment for Finder:
     fn wasm64(&self) -> bool:
         self.cells.wasm64()
 
@@ -342,7 +342,7 @@ impl[C < RowCost, 'a] Evaluator for Evaluation[C, 'a]:
                 module := need._1 == NONE
                 let mut steps: usize = 0
                 stores := if module: stored_globals(&job.body, &mut steps) else: Map::new()
-                cells := Cells { pool: &*self.pool, env, sources: false }
+                cells := Cells { pool: self.pool, env, sources: false }
                 source := box(evaluated(&cells, job.body, hash, module, &mut steps))
                 value = .Some(Evaluated { source, stores })
             .None => pass
@@ -393,7 +393,7 @@ pub fn fold_initializers[C < RowCost](
     let .Some((chosen, tree)) = projections(b, fn(c: &Callee) -> bool: env.call_may_write(c)) else:
         return after
     bindings := index.shared_bindings(
-        &Cells { pool: &*pool, env, sources: false },
+        &Cells { pool, env, sources: false },
         b,
         fn(d: u32, j: u32) -> bool: tree.dominates(b, d, j)
     )

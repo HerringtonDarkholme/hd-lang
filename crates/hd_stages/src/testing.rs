@@ -1,9 +1,10 @@
-//! The syntax stage in a test process, for `hd_syntax::parse` and for the
-//! driver (`hd_driver::selfhost`): one Node process, `node` on PATH, which
-//! the first text starts.
+//! The stages every `hd` runs ([`crate::ALONE`]), in a test process, for
+//! `hd_syntax::parse` and for the driver (`hd_driver::selfhost`): Node
+//! processes, `node` on PATH, which the first job starts.
 //!
-//! cost: one start of Node in a test process that parses; per text one
-//! instance of the stage, about 0.5 ms, whose memory goes with it.
+//! cost: one start of Node in a test process that parses, and one per
+//! thread that optimizes at once; per text one instance of the syntax
+//! stage, about 0.5 ms, whose memory goes with it.
 
 use std::ffi::OsStr;
 use std::sync::{Arc, OnceLock};
@@ -15,37 +16,35 @@ use hd_syntax::{Lexed, Lexer, Parse};
 use crate::node::{NodeStages, publish};
 use crate::{Program, StageRunner as _, Texts};
 
-/// The runner of the embedded stage, and the stage's key.
+/// The runner of the embedded stages, and the key of each of
+/// [`crate::ALONE`], in its order.
 ///
 /// # Panics
-/// The stage's file cannot be written.
+/// A stage's file cannot be written.
 #[must_use]
-pub fn embedded() -> &'static (Arc<NodeStages>, Hash128) {
-    static STAGE: OnceLock<(Arc<NodeStages>, Hash128)> = OnceLock::new();
-    STAGE.get_or_init(|| start().unwrap_or_else(|why| panic!("{why}")))
+pub fn embedded() -> &'static (Arc<NodeStages>, Vec<Hash128>) {
+    static STAGES: OnceLock<(Arc<NodeStages>, Vec<Hash128>)> = OnceLock::new();
+    STAGES.get_or_init(|| start().unwrap_or_else(|why| panic!("{why}")))
 }
 
-fn start() -> Result<(Arc<NodeStages>, Hash128), String> {
-    let wasm = crate::SYNTAX;
-    let key = hd_base::hash128(wasm);
+fn start() -> Result<(Arc<NodeStages>, Vec<Hash128>), String> {
     // Every test process shares the files, which their bytes name.
     let dir = std::env::temp_dir().join("hd-test-stages");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let file = |name: &str, wasm: &[u8]| {
-        let module = dir.join(format!("{name}-{:032x}.wasm", hd_base::hash128(wasm).0));
+    let (mut files, mut keys) = (Vec::new(), Vec::new());
+    for &(program, wasm) in crate::ALONE.iter().chain(&[(Program::Lex, crate::LEX)]) {
+        let key = hd_base::hash128(wasm);
+        let module = dir.join(format!("{}-{:032x}.wasm", program.name(), key.0));
         if !module.is_file() {
             publish(&module, wasm)?;
         }
-        Ok::<_, String>(module)
-    };
-    let module = file("syntax", wasm)?;
-    let lexer = file("lex", crate::LEX)?;
-    let modules = [
-        (Program::Syntax, module.as_path()),
-        (Program::Lex, lexer.as_path()),
-    ];
+        files.push((program, module));
+        keys.push(key);
+    }
+    keys.truncate(crate::ALONE.len());
+    let modules: Vec<_> = files.iter().map(|(p, m)| (*p, m.as_path())).collect();
     let stages = NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ());
-    Ok((Arc::new(stages), key))
+    Ok((Arc::new(stages), keys))
 }
 
 static TEXTS: Texts = Texts::new(|| embedded().0.lex());

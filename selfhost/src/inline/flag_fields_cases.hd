@@ -27,7 +27,7 @@ impl Declared for Names:
             4 => .Some("ptr_write")
             _ => .None
 
-    fn fact_source(&self, _pool: &mut Pool, _item: Item) -> Body?:
+    fn fact_source(&self, _item: Item) -> Body?:
         .None
 
 fn folded(b: &mut Body) -> usize:

@@ -37,7 +37,7 @@ use hd_opt::structure_specialize::GeneratedHandle;
 use hd_resolve::AllocKind;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, Tag};
-use hd_tir::own::{CallMemory, OwnCx, OwnScratch, Pass, Summary, Tri, Uncopied};
+use hd_tir::own::{CallMemory, OwnCx, Pass, Summary, Tri, Uncopied};
 use hd_tir::replay::pass;
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, ParamEnv, Selection, SolveCx, Solver, TableSolver, TraitRef,
@@ -280,52 +280,7 @@ impl Summaries {
     }
 }
 
-/// As in rustc’s `SelectionCache`, key the answer by the entire question.
-/// The impl environment is fixed during one body's synchronous passes.
-/// Each body must record its own declaration reads, so even a negative
-/// answer expires before the next body. Restore any outer scope on unwind.
-/// Expected O(1) per probe, O(distinct interned trait calls) space.
-type TargetMap = HashMap<Callee, Option<Node>>;
-
 thread_local! {
-    static TARGETS: RefCell<Option<TargetMap>> = const { RefCell::new(None) };
-}
-
-struct Targets(Option<TargetMap>);
-
-impl Targets {
-    fn enter() -> Self {
-        Self(TARGETS.replace(Some(TargetMap::default())))
-    }
-
-    fn lookup(callee: &Callee, resolve: impl FnOnce() -> Option<Node>) -> Option<Node> {
-        let Some(hit) = TARGETS.with_borrow(|slot| slot.as_ref().map(|m| m.get(callee).copied()))
-        else {
-            return resolve();
-        };
-        crate::work::target_probe(hit.is_none());
-        if let Some(answer) = hit {
-            return answer;
-        }
-        let answer = resolve();
-        TARGETS.with_borrow_mut(|slot| {
-            if let Some(map) = slot {
-                map.insert(callee.clone(), answer);
-            }
-        });
-        answer
-    }
-}
-
-impl Drop for Targets {
-    fn drop(&mut self) {
-        TARGETS.set(self.0.take());
-    }
-}
-
-thread_local! {
-    /// The passes' tables, reused across every body a thread runs them on.
-    static SCRATCH: RefCell<OwnScratch> = RefCell::new(OwnScratch::default());
     /// The rooting step's tables, for the bodies collection generates.
     static ROOTS: RefCell<hd_tir::ir::RootTables> = RefCell::new(hd_tir::ir::RootTables::default());
 }
@@ -2404,110 +2359,37 @@ impl Env<'_> {
         refs
     }
 
-    /// Runs the ownership passes over `body`, then, in checked and debug
-    /// builds, verifies their output and the elaborated form's contract; with
-    /// `summarize`, also returns the body's summary
-    /// (`hd_tir::own::summary`) and its parameter fields. A build that
-    /// does not verify pays one flag test for each.
+    /// Runs the ownership passes over `body`, which verify their output in
+    /// checked and debug builds, then lowers it; with `summarize`, also
+    /// returns the body's summary and its parameter fields.
     pub(super) fn own_passes(&self, mut body: Body, summarize: bool) -> StageResult<Passed> {
+        self.prepare_owning(&mut body);
+        #[cfg(all(feature = "testing", not(target_arch = "wasm32")))]
+        test_hooks::metadata::verify_checked_variants(&self.run.armed, self, &body);
+        let returns = summarize
+            .then(|| hd_tir::own::returned_param(&body))
+            .flatten();
+        let decided = self.own_in_stage(&mut body, summarize, returns)?;
+        if !decided.uncopied.is_empty() {
+            self.uncopied(&body, &decided.uncopied)?;
+        }
+        Ok(Passed {
+            body: self.lowered(body)?,
+            summary: decided.summary,
+            relies: decided.relies,
+            fields: summarize.then_some(decided.fields),
+        })
+    }
+
+    /// What the ownership passes' input needs of the driver first.
+    pub(super) fn prepare_owning(&self, body: &mut Body) {
         // Each instruction names itself until the passes renumber the
         // body, the inliner's copies their call: the line table's anchors
         // stay the `check` entry's.
         if body.anchors.is_empty() {
             body.anchors = (0..hd_tir::ir::u32_of(body.len())).collect();
         }
-        self.root_across_pure_calls(&mut body);
-        #[cfg(all(feature = "testing", not(target_arch = "wasm32")))]
-        test_hooks::metadata::verify_checked_variants(&self.run.armed, self, &body);
-        let returns = summarize
-            .then(|| hd_tir::own::returned_param(&body))
-            .flatten();
-        if let Some(decided) = self.own_in_stage(&mut body, summarize, returns)? {
-            if !decided.uncopied.is_empty() {
-                self.uncopied(&body, &decided.uncopied)?;
-            }
-            return Ok(Passed {
-                body: self.lowered(body)?,
-                summary: decided.summary,
-                relies: decided.relies,
-                fields: summarize.then_some(decided.fields),
-            });
-        }
-        // A body's passes never run another's; the tables are taken out
-        // anyway, so a nested run would only start from empty ones. They
-        // are only reused allocations: what a caller needs of them is
-        // read here, before they go back (#3303).
-        let mut scratch = SCRATCH.with(RefCell::take);
-        // Each type's layout once per run on this thread, not once per
-        // body or per query of it; in the ownership view, even for a body
-        // a link generates ([`Env::owning`]).
-        let gates = self.run.gates;
-        let census = gates.runs(Step::Census);
-        let mut decided = None;
-        let (refused, summary) = self.owning(|| {
-            let _targets = Targets::enter();
-            let refused = hd_tir::own::run(&mut body, self, &mut scratch);
-            if census && refused.is_ok() {
-                decided = Some(hd_tir::own::census::Census::of(&body));
-            }
-            let summary = (summarize && refused.is_ok())
-                .then(|| hd_tir::own::summary(&body, self, &scratch, returns))
-                .flatten();
-            let release = gates.reads(Step::Prove, Flag(flags::RELEASE_PROOFS));
-            let refused = refused.and_then(|()| hd_opt::prove::run(&mut body, self, release));
-            // After the proofs, which read a conditional step as written.
-            let refused = refused.and_then(|()| {
-                if gates.runs(Step::Select) {
-                    let wraps = gates.reads(Step::Select, Release);
-                    pass(
-                        || Some(self.tables()),
-                        "select",
-                        &mut body,
-                        |body, rec| {
-                            rec.given("wraps", wraps);
-                            hd_opt::select::run(body, wraps, self.run.pool.target())
-                        },
-                    )?;
-                }
-                Ok(())
-            });
-            (refused, summary)
-        });
-        let relies = scratch.relies();
-        let uncopied = scratch.uncopied().to_vec();
-        let fields = summarize.then(|| scratch.param_fields());
-        SCRATCH.with(|s| *s.borrow_mut() = scratch);
-        let path = || self.run.names().path(body.item);
-        if let Err(what) = refused {
-            return Err(NotImplemented::bug(
-                Stage::Collect,
-                format!("the ownership passes refused `{}`: {what}", path()),
-            ));
-        }
-        if !uncopied.is_empty() {
-            self.uncopied(&body, &uncopied)?;
-        }
-        if gates.runs(Step::VerifyOwned) {
-            let errs = hd_tir::ir::verify_owned(&body, self);
-            self.verified(&body, "the ownership passes' output", &errs)?;
-        }
-        #[cfg(all(feature = "testing", not(target_arch = "wasm32")))]
-        test_hooks::metadata::verify_fresh(&self.run.armed, self, &body);
-        // Ownership decides every count; the proofs and selection after it
-        // only remove or move them (#3148).
-        if let Some(decided) = &decided {
-            self.removes_only(&body, "the proofs and selection", decided)?;
-        }
-        // The exit set as statements, after the verifier
-        // (`hd_tir::own::elaborate`).
-        hd_tir::own::elaborate(&mut body, self)
-            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        Ok(Passed {
-            body: self.lowered(body)?,
-            summary,
-            relies,
-            fields,
-        })
+        self.root_across_pure_calls(body);
     }
 
     /// An elaborated body as a backend emits it and the store keeps it: its
@@ -3373,30 +3255,28 @@ impl OptEnv for Env<'_> {
         else {
             return None;
         };
-        Targets::lookup(callee, || {
-            let (pool, impl_) = (&self.run.pool, DefId::from_raw(d));
-            // A trait value receiver dispatches through its table, and a
-            // derived newtype impl forwards to its base's, whatever the choice.
-            if hd_mono::dispatches_through_table(pool, self, self_ty, trait_)
-                || self.intrinsic(method).is_some()
-                || self.is_derived_newtype_impl(impl_)
-            {
-                return None;
-            }
-            let items = pool.list_items(targs);
-            let Some(m) = self.impl_method(impl_, method) else {
-                return Some((method, pool.list(&[&[self_ty], items].concat())));
-            };
-            let (trait_args, own) = items.split_at(self.trait_arity(trait_).min(items.len()));
-            let at = self.impl_row(impl_)?;
-            let table = self.impls.table(at.module)?;
-            let types = pool.types();
-            let row = at.row as usize;
-            let mut all =
-                hd_types::solver::impl_args(types, self.impls, table, row, self_ty, trait_args)?;
-            all.extend_from_slice(own);
-            Some((m, pool.list(&all)))
-        })
+        let (pool, impl_) = (&self.run.pool, DefId::from_raw(d));
+        // A trait value receiver dispatches through its table, and a
+        // derived newtype impl forwards to its base's, whatever the choice.
+        if hd_mono::dispatches_through_table(pool, self, self_ty, trait_)
+            || self.intrinsic(method).is_some()
+            || self.is_derived_newtype_impl(impl_)
+        {
+            return None;
+        }
+        let items = pool.list_items(targs);
+        let Some(m) = self.impl_method(impl_, method) else {
+            return Some((method, pool.list(&[&[self_ty], items].concat())));
+        };
+        let (trait_args, own) = items.split_at(self.trait_arity(trait_).min(items.len()));
+        let at = self.impl_row(impl_)?;
+        let table = self.impls.table(at.module)?;
+        let types = pool.types();
+        let row = at.row as usize;
+        let mut all =
+            hd_types::solver::impl_args(types, self.impls, table, row, self_ty, trait_args)?;
+        all.extend_from_slice(own);
+        Some((m, pool.list(&all)))
     }
 
     /// The impl of `trait_` at a concrete receiver and trait arguments, as
@@ -4986,23 +4866,6 @@ impl Env<'_> {
         }
         self.task.assume(HashMap::default());
         assume
-    }
-
-    /// The kept bits of `body` after a run of the passes alone, with no
-    /// verification and nothing recorded ([`Env::component_borrows`]);
-    /// `None` when the passes refuse it or it has no summary.
-    fn trial_kept(&self, mut body: Body) -> Option<u64> {
-        let mut scratch = SCRATCH.with(RefCell::take);
-        if body.anchors.is_empty() {
-            body.anchors = (0..hd_tir::ir::u32_of(body.len())).collect();
-        }
-        self.root_across_pure_calls(&mut body);
-        let kept = hd_layout::cached_for_run(self.run.layout_key, || {
-            hd_tir::own::run(&mut body, self, &mut scratch).ok()?;
-            hd_tir::own::summary(&body, self, &scratch, None).map(|s| s.kept)
-        });
-        SCRATCH.with(|s| *s.borrow_mut() = scratch);
-        kept
     }
 
     /// Read the original checked body once, without entering an ownership

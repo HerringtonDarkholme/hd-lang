@@ -7487,10 +7487,10 @@ fn frame_environments_are_planned_in_work_linear_in_the_call_chain() {
     });
 }
 
-/// Repeating one call adds ownership queries, but only the first query
-/// per body may bind the implementation's arguments (#3345).
+/// Repeating one call asks the driver nothing more: a body's job asks for
+/// each distinct callee once (#3345).
 #[test]
-fn ownership_resolves_a_repeated_trait_call_once_per_body() {
+fn a_repeated_trait_call_asks_the_driver_nothing_more() {
     on_test_stack(|| {
         let goal = Goal::Program {
             entry: "main".into(),
@@ -7498,16 +7498,14 @@ fn ownership_resolves_a_repeated_trait_call_once_per_body() {
         let measure = |n| {
             let source = include_str!("ownership_targets.hd")
                 .replace("    # calls\n", &"    t = t + s.m()\n".repeat(n));
-            let (out, probes, misses) = hd_driver::work::count_targets(|| compile(&source, &goal));
+            let (out, asks) = hd_driver::work::count_stage_asks(|| compile(&source, &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            eprintln!("{n} statements: {probes} probes, {misses} resolutions");
-            (probes, misses)
+            asks
         };
         measure(1);
-        let (small, first) = measure(10);
-        let (large, second) = measure(1000);
-        assert!(small >= 10 && large >= 1000 && large <= 100 * small);
-        assert_eq!((first, second), (1, 1));
+        let (small, large) = (measure(10), measure(1000));
+        assert!(small > 0);
+        assert_eq!(small, large, "questions for 10 and 1,000 calls");
     });
 }
 

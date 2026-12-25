@@ -1,7 +1,7 @@
-//! The optimizer's stage (#3384): the ported inliner, and the ported cleanup
-//! of inlined copies and instances, run in place of `hd_opt`'s when
-//! `HD_SELFHOST` names `opt` (`selfhost/src/program/job.hd` is the other
-//! side, and `opt_answers.rs` what it asks).
+//! The optimizer's stage (#3384): the inliner, the cleanup of inlined copies
+//! and instances, and the ownership passes, all written in hd
+//! (`selfhost/src/program/job.hd` is the other side, and `opt_answers.rs`
+//! what it asks).
 //!
 //! A job is one body in the TIR wire form; its result is the body the passes
 //! made of it. The stage asks what only the build knows, once per distinct
@@ -11,8 +11,7 @@
 //!
 //! An answer never starts a job: a checked callee's guards are one scan of
 //! its body and the rest are declarations and layouts. So jobs do not nest,
-//! and no chain of calls in the input adds an instance or native stack. What
-//! would need another body's result declines the job instead.
+//! and no chain of calls in the input adds an instance or native stack.
 //!
 //! What an answer read of the program is recorded for the body being built
 //! (`own::reuse`), so that a later build knows when to build it again. An
@@ -23,13 +22,12 @@
 //! Every body the stage makes is verified before a Rust pass reads it.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{Hash128, NotImplemented, Stage, StageResult, WasmTarget};
-use hd_opt::cleanup::{Cleanup, CleanupEnv};
+use hd_opt::cleanup::Cleanup;
 use hd_opt::inline::{CopyReads, OptEnv};
 use hd_tir::ir::Body;
 use hd_types::{Ty, TyList};
@@ -41,6 +39,7 @@ use super::selfhost::{self, Front, Given};
 const CLEAN: u8 = 0;
 const INLINE_CALLS: u8 = 1;
 pub(super) const OWN: u8 = 2;
+pub(super) const KEPT: u8 = 3;
 
 /// The instances of one run, each kept between jobs with what it was told.
 /// One is taken per running job, so there are as many as threads that
@@ -61,21 +60,10 @@ thread_local! {
     static RUNNING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The jobs declined in this process, by reason, while work is counted.
-static DECLINED: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
-
-/// The declined jobs so far, by reason.
-#[must_use]
-pub fn declined() -> BTreeMap<String, u64> {
-    (DECLINED.lock().unwrap_or_else(PoisonError::into_inner)).clone()
-}
-
-/// What the stage made of a body.
-enum Made<T> {
-    /// The body, its hash, and what the result says after it.
-    Body(Box<Body>, Hash128, T),
-    Declined(String),
-    /// A pass refused the body, as a Rust pass may.
+/// What the stage made of a job.
+pub(super) enum Made<T> {
+    Done(T),
+    /// A pass refused the body.
     Refused(String),
 }
 
@@ -94,13 +82,11 @@ fn broken(body: &mut Body) -> Option<(u8, String)> {
 }
 
 impl Env<'_> {
-    /// `simplify_inlined` through the ported stage when it is selected and
-    /// takes the body, else through the Rust passes.
+    /// Cleans an inlined copy or an instance.
     ///
     /// # Errors
-    /// The cleanup's own refusal of a body, from either; or a compiler bug
-    /// that no Rust pass may hide: the stage failed, or gave a body that
-    /// breaks an invariant its input held.
+    /// The cleanup refused the body, the stage failed, or it gave a body
+    /// that breaks an invariant its input held: each is a compiler bug.
     pub(super) fn clean(
         &self,
         body: &mut Body,
@@ -124,15 +110,11 @@ impl Env<'_> {
             w.blob(input);
             Some(())
         };
-        if let Some((hash, ())) = self.stage(body, job, |_| Some(()))? {
-            return Ok(hash);
-        }
-        self.simplify_inlined(body, cleanup, hash, &self.run.gates)
+        Ok(self.stage(body, job, |_| Some(()))?.0)
     }
 
-    /// `hd_opt::inline::inline_calls` through the ported stage when it is
-    /// selected and takes the body, else in Rust: each call of a small
-    /// function in `body`, `args`' instance, copied into it.
+    /// Copies each call of a small function in `body`, `args`' instance,
+    /// into it.
     ///
     /// # Errors
     /// [`Self::clean`]'s.
@@ -148,43 +130,38 @@ impl Env<'_> {
             w.blob(input);
             self.write_list(args, w)
         };
-        Ok(match self.stage(body, job, |_| Some(()))? {
-            Some((hash, ())) => hash,
-            None => hd_opt::inline::inline_calls(self, body, args, hash),
-        })
+        Ok(self.stage(body, job, |_| Some(()))?.0)
     }
 
-    /// Runs the job `write` makes of `body`'s wire form when the stage is
-    /// selected, and leaves its result in `body`: the result's hash and what
-    /// `read` makes of the words after it, or `None` where the Rust passes
-    /// run.
+    /// Runs the job `write` makes of `body`'s wire form, and leaves its
+    /// result in `body`: gives the result's hash and what `read` makes of
+    /// the words after it.
     pub(super) fn stage<T>(
         &self,
         body: &mut Body,
         write: impl FnOnce(&mut Writer, &[u8]) -> Option<()>,
         read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
-    ) -> StageResult<Option<(Hash128, T)>> {
-        let Some(runner) = selfhost::opt() else {
-            return Ok(None);
+    ) -> StageResult<(Hash128, T)> {
+        let (hash, made, told) = match self.staged(body, write, |r| {
+            let (hash, bytes) = (r.hash(), r.blob());
+            Some((hash, bytes.to_vec(), read(r)?))
+        })? {
+            Made::Done(done) => done,
+            Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        let made = self.staged(runner, body, write, read).map_err(|why| {
-            let item = self.run.names().path(body.item);
-            let what = format!("the ported `opt` stage failed on {item}: {why}");
-            NotImplemented::bug(Stage::Collect, what)
-        })?;
-        match made {
-            Made::Body(made, hash, told) => {
-                *body = *made;
-                Ok(Some((hash, told)))
-            }
-            Made::Refused(why) => Err(NotImplemented::bug(Stage::Collect, why)),
-            Made::Declined(why) => {
-                hd_base::work::add(Counter::StageDeclined, 1);
-                let mut all = DECLINED.lock().unwrap_or_else(PoisonError::into_inner);
-                *all.entry(why).or_default() += 1;
-                Ok(None)
-            }
-        }
+        *body = self
+            .read_made(body, &made)
+            .map_err(|e| self.failed(body, &e))?;
+        Ok((hash, told))
+    }
+
+    /// The build's internal error for a stage that failed on `body`.
+    fn failed(&self, body: &Body, why: &str) -> NotImplemented {
+        let item = self.run.names().path(body.item);
+        NotImplemented::bug(
+            Stage::Collect,
+            format!("the `opt` stage failed on {item}: {why}"),
+        )
     }
 
     /// The settings an instance starts with; `None` when a type the stage
@@ -207,27 +184,34 @@ impl Env<'_> {
         Some(w.bytes)
     }
 
-    /// Runs one job. Cost: the body's wire form written and read once each
-    /// way, the stage's passes, and the answers it has not had yet.
-    fn staged<T>(
+    /// Runs the job `write` makes of `body`'s wire form, and gives what
+    /// `read` makes of its result. Cost: the wire form written and read once
+    /// each way, the stage's passes, and the answers it has not had yet.
+    pub(super) fn staged<T>(
         &self,
-        runner: &dyn selfhost::StageRunner,
+        body: &Body,
+        write: impl FnOnce(&mut Writer, &[u8]) -> Option<()>,
+        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+    ) -> StageResult<Made<T>> {
+        self.run_job(body, write, read)
+            .map_err(|why| self.failed(body, &why))
+    }
+
+    fn run_job<T>(
+        &self,
         body: &Body,
         write: impl FnOnce(&mut Writer, &[u8]) -> Option<()>,
         read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
     ) -> Result<Made<T>, String> {
+        let runner = selfhost::opt()?;
         if RUNNING.get() {
             return Err("an answer to the stage started another job".to_owned());
         }
         let (pool, paths, syms) = self.tables();
         let mut job = Writer::default();
-        let input = match hd_tir::wire::write_body(body, pool, paths, syms) {
-            Ok(input) => input,
-            Err(why) => return Ok(Made::Declined(format!("a body with no wire form: {why}"))),
-        };
-        if write(&mut job, &input).is_none() {
-            return Ok(Made::Declined("a job with no wire form".to_owned()));
-        }
+        let input = hd_tir::wire::write_body(body, pool, paths, syms)
+            .map_err(|why| format!("its body has no wire form: {why}"))?;
+        write(&mut job, &input).ok_or("its job has no wire form")?;
         let idle = || (self.run.opt.idle.lock()).unwrap_or_else(PoisonError::into_inner);
         let taken = idle().pop();
         let Instance {
@@ -263,16 +247,21 @@ impl Env<'_> {
         }
         idle().push(Instance { stage, notes });
         match r.u8() {
-            0 => return Ok(Made::Declined(r.str().to_owned())),
+            // What an answer did not say, which no pass can go on without.
+            0 => return Err(format!("it has no answer for {}", r.str())),
             1 => {}
             _ => return Ok(Made::Refused(r.str().to_owned())),
         }
-        let hash = r.hash();
-        let bytes = r.blob();
-        let told = read(&mut r).ok_or("its result does not read")?;
+        let done = read(&mut r).ok_or("its result does not read")?;
         if !r.ok() || !r.at_end() {
             return Err("its result does not read".to_owned());
         }
+        Ok(Made::Done(done))
+    }
+
+    /// The body `bytes` hold, which a job made of `body`.
+    fn read_made(&self, body: &Body, bytes: &[u8]) -> Result<Body, String> {
+        let (pool, paths, syms) = self.tables();
         let mut made =
             hd_tir::wire::read_body(bytes, pool, paths, syms).ok_or("its body does not read")?;
         // The ownership passes' output is held to its own rules after them.
@@ -293,7 +282,7 @@ impl Env<'_> {
             let ty = hd_mono::shown_type(pool, self, ty);
             return Err(format!("it left the open type {ty} in a closed body"));
         }
-        Ok(Made::Body(Box::new(made), hash, told))
+        Ok(made)
     }
 
     /// The first open type `body` records, in its columns, then its records.
@@ -320,22 +309,16 @@ impl Env<'_> {
     /// summary that depends on the component being built, so what one body's
     /// answer read is what the next body's would.
     fn noted_answer(&self, request: &str, notes: &mut Vec<CopyReads>) -> Vec<u8> {
+        crate::work::stage_ask();
         self.reads_open();
         // A kept answer is the ownership view's, never a link's.
         let answer = self.owning(|| self.opt_answer(request));
         let reads = self.reads_close();
-        // One that holds for its job alone needs no note: the job's own
-        // frame took its reads in.
-        let once = [
-            "own_item",
-            "own_param",
-            "own_cold",
-            "own_binding",
-            "own_call",
-        ]
-        .iter()
-        .chain(&["own_argument", "own_fields", "own_receiver"])
-        .any(|&kind| request.split_once(' ').is_some_and(|(k, _)| k == kind));
+        // What a summary decides holds for its job alone, so it needs no
+        // note: the job's own frame took its reads in.
+        let kind = request.split_once(' ').map_or(request, |(kind, _)| kind);
+        let once =
+            self.run.summarizes() && matches!(kind, "own_call" | "own_argument" | "own_fields");
         let none = once || (reads.as_deref()).is_some_and(|r| Reader::new(r).count() == 0);
         let mut w = Writer::default();
         w.u32(if none {

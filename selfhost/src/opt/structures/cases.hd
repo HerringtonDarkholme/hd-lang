@@ -131,7 +131,7 @@ struct Factories:
     asked: usize = 0
 
 impl Sources for Factories:
-    fn fact_source(&mut self, _pool: &mut Pool, item: Item) -> Body?:
+    fn fact_source(&mut self, item: Item) -> Body?:
         self.asked += 1
         if item._0 != 80 && item._0 != 81:
             return .None

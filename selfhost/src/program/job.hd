@@ -17,21 +17,21 @@ use pkg.opt.structures.env.Cx
 use pkg.own.cx.OwnCx
 use pkg.own.elaborate.elaborate
 use pkg.own.run.{Owned, run as own_body}
-use pkg.program.owning.{OwnTypes, own_types, owning}
+use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.cleaning.Cleaning
 use pkg.program.env.Env
 use pkg.program.passes.{Copies, Layouts}
-use pkg.emit.cost.Lowered
+use pkg.program.cost.Lowered
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
 use pkg.program.cleaning.Folder
-use pkg.tir.body.{ELABORATED, LOAN_RESULT, Body}
+use pkg.tir.body.{ELABORATED, LOAN_RESULT, READ_COPY, Body, Place}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL}
+use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
 use pkg.tir.wire.{read_body, unwritable, write_body}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, VOID, new_pool, I32, Pool}
@@ -46,6 +46,7 @@ let FAILED: u8 = 2
 let CLEAN: u8 = 0
 let INLINE_CALLS: u8 = 1
 let OWN: u8 = 2
+let KEPT: u8 = 3
 
 ## The stage: its passes, over one build. The inliner keeps its copies from
 ## one body to the next.
@@ -126,6 +127,12 @@ fn owned_by(
     elaborate(b, cx)?
     .Ok(owned)
 
+# What an ownership job says of its body, a byte each.
+fn owned_job(r: &mut Reader) -> Job:
+    summarizes := r.u8() != 0
+    checked := r.u8() != 0
+    Job { summarizes, checked, entry: r.u8() != 0 }
+
 fn flagged(status: u8, why: string) -> List[u8]:
     let mut out = writer()
     out.u8(status)
@@ -147,6 +154,8 @@ impl Stage:
             self.inline(&mut r)
         else if kind == OWN:
             self.own(&mut r)
+        else if kind == KEPT:
+            self.kept(&mut r)
         else:
             flagged(FAILED, "no such job")
         notes := self.build.take_notes()
@@ -177,13 +186,11 @@ impl Stage:
         self.made(&body, .Ok(after))
 
     # The ownership passes, the proofs and the conditional moves over an
-    # instance, then its exits as statements: two bytes, whether the
-    # summaries read its result and whether its arithmetic panics on
-    # overflow, and the body. After the result's body come what the passes
-    # tell of it (`Stage.told`).
+    # instance, then its exits as statements: what the job says of the body
+    # (`owned_job`), and the body. After the result's body come what the
+    # passes tell of it (`Stage.told`).
     fn own(&self, r: &mut Reader) -> List[u8]:
-        summarizes := r.u8() != 0
-        checked := r.u8() != 0
+        job := owned_job(r)
         bytes := r.blob()
         if !r.ok():
             return flagged(FAILED, "the job does not read")
@@ -192,7 +199,7 @@ impl Stage:
         let .Some(taken) = read_body(bytes, &mut *pool, &mut *paths) else:
             return flagged(FAILED, "the job's body does not read")
         let mut body = taken
-        cx := box(owning(&self.build, &self.types, summarizes, checked))
+        cx := box(owning(&self.build, &self.types, job))
         let owned = match owned_by(&mut body, cx, cx, self.build.pool, &*self.cleaner.gates):
             .Ok(owned) => owned
             .Err(why) => return self.refused(why)
@@ -200,6 +207,28 @@ impl Stage:
         if out[0] == MADE:
             out.append(&mut self.told(&owned))
         out
+
+    # What the ownership passes alone tell of an instance, whose body they
+    # make is dropped: `own`'s job, and `told`'s words after no body.
+    fn kept(&self, r: &mut Reader) -> List[u8]:
+        job := owned_job(r)
+        bytes := r.blob()
+        let mut pool = self.build.pool
+        let mut paths = self.build.paths
+        let (.Some(taken), true) = (read_body(bytes, &mut *pool, &mut *paths), r.ok()) else:
+            return flagged(FAILED, "the job does not read")
+        let mut body = taken
+        cx := box(owning(&self.build, &self.types, job))
+        match own_body(&mut body, cx, self.build.pool):
+            .Err(why) => self.refused(why)
+            .Ok(owned) =>
+                unknown := self.build.take_declined()
+                if !unknown.is_empty():
+                    return flagged(DECLINED, unknown)
+                let mut out = writer()
+                out.u8(MADE)
+                out.bytes.append(&mut self.told(&owned))
+                out.bytes
 
     # A body a pass refused; a question with no answer yet explains it first.
     fn refused(&self, why: string) -> List[u8]:
@@ -472,7 +501,60 @@ tests:
             assert_equal(notes, [5])
         assert_equal(table.asked.get(&"body").copied(), .Some(1))
 
-    it("owns a body, asking about its item in each job and its types once"):
+    it("takes a constant's body into the tables of the pass that asks for it"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        origin := paths.item("app", "main", "limit")
+        read := Place { root: .Global(origin, u32(I32)), proj: [] }
+        caller := giving("f", &mut pool, &mut paths, fn(b):
+            at := b.place(&read)
+            b.emit(READ, at, READ_COPY, u32(I32), 0)
+        )
+        theirs := new_pool()
+        let mut their_paths = Paths::new()
+        let mut b = builder(their_paths.item("app", "main", "init"), 0)
+        root := b.open_block()
+        seven := b.const_value(u32(I32), 7)
+        there := their_paths.item("app", "main", "limit")
+        at := b.place(&Place { root: .Global(there, u32(I32)), proj: [] })
+        _ := b.emit(STORE, at, seven, u32(VOID), 0)
+        end := b.close_block(root, NONE, u32(VOID), 0)
+        init := b.finish(end, &[], &[]).unwrap()
+        let mut constant = writer()
+        constant.u8(1)
+        let mut tables = table_writer()
+        row := tables.def(&their_paths, init.item)
+        tables.write(&their_paths, &mut constant)
+        constant.u32(row)
+        constant.u32(seven)
+        let mut code = writer()
+        code.u8(1)
+        code.hash(ZERO)
+        code.blob(&write_body(&init, &theirs, &their_paths).unwrap())
+        table := box(
+            Table {
+                answers: { "item": plain_item(), "constant": constant.bytes, "init": code.bytes },
+            },
+        )
+        let mut w = writer()
+        w.u8(INLINE_CALLS)
+        w.hash(ZERO)
+        w.blob(&write_body(&caller, &pool, &paths).unwrap())
+        let mut lists = table_writer()
+        args := lists.list(&pool, &paths, EMPTY_LIST).unwrap()
+        lists.write(&paths, &mut w)
+        w.u32(args)
+        let (mut r, _) = result(new_stage(table, plain_settings()).run(w.bytes))
+        status := r.u8()
+        if status != MADE:
+            assert_equal(r.str(), "")
+        _ := r.hash()
+        made := read_body(r.blob(), &mut pool, &mut paths).unwrap()
+        # A binding's number stays a read, by the resolver's rule.
+        assert(made.tags.contains(&READ))
+        assert_equal(table.asked.get(&"init").copied(), .Some(1))
+
+    it("owns a body, asking about its item and its types once"):
         let mut pool = new_pool()
         let mut paths = Paths::new()
         body := giving("f", &mut pool, &mut paths, fn(b): b.const_value(u32(I32), 7))
@@ -483,7 +565,7 @@ tests:
         stage := new_stage(table, plain_settings())
         let mut w = writer()
         w.u8(OWN)
-        for _ in 0..2:
+        for _ in 0..3:
             w.u8(1)
         w.blob(&write_body(&body, &pool, &paths).unwrap())
         for _ in 0..2:
@@ -496,8 +578,13 @@ tests:
             assert_equal(made.phase, ELABORATED)
             # It relies on no parameter.
             assert_equal(r.u64(), 0)
-        for (kind, asked) in &table.asked:
-            assert(*asked == 1 || kind.starts_with("own_") && *asked == 2)
+        # A trial tells as much, and gives no body.
+        w.bytes[0] = KEPT
+        let (mut r, _) = result(stage.run(w.bytes.clone()))
+        assert_equal(r.u8(), MADE)
+        assert_equal(r.u64(), 0)
+        for (_, asked) in &table.asked:
+            assert_equal(*asked, 1)
 
     it("cleans a body and asks about each callee once for all its jobs"):
         table := box(Table { answers: { "item": plain_item() } })

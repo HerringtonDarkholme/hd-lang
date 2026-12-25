@@ -309,7 +309,7 @@ tests:
     use pkg.own.draft.{Draft, draft}
     use pkg.own.pointer.cases.{begin, close}
     use pkg.own.pointer.loans.WHOLE_STEP
-    use pkg.own.pointer.program_cases.{
+    use pkg.emit.loan_cases.{
         Case,
         METHOD,
         NOTHING,

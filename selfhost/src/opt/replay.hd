@@ -472,8 +472,8 @@ struct Factories:
     t: *Tape
 
 impl Sources for Factories:
-    fn fact_source(&mut self, pool: &mut Pool, item: Item) -> Body?:
-        self.t.fact_source(pool, item)
+    fn fact_source(&mut self, item: Item) -> Body?:
+        self.t.fact_source(item)
 
 fn run_fact_calls(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
     let mut given = r.answers.given("given")

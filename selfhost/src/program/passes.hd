@@ -2,7 +2,7 @@
 ##
 ## Cost: each pass's own; no question is asked twice in the stage's life
 ## (`pkg.program.build`).
-use pkg.emit.cost.{Size, Sizes}
+use pkg.program.cost.{Size, Sizes}
 use pkg.hash.xxh3.Hash128
 use pkg.inline.flag_fields.{Declared, FactCx, fold, lengths, quiet_address}
 use pkg.inline.program.Passes
@@ -22,7 +22,7 @@ use pkg.tir.body.{Body, Callee}
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, POISON, Pool}
 
-## What the emitter's prices ask (`pkg.emit.cost`).
+## What the emitter's prices ask (`pkg.program.cost`).
 pub struct Layouts:
     pub build: Build
 
@@ -40,12 +40,9 @@ impl Sizes for Layouts:
 struct Factories:
     build: Build
 
-# gap: a factory's body is folded with its own fact calls inlined, which is
-# another job's work: a job that reads one is left to the Rust passes.
 impl Sources for Factories:
-    fn fact_source(&mut self, _pool: &mut Pool, _item: Item) -> Body?:
-        self.build.decline("fact_source")
-        .None
+    fn fact_source(&mut self, item: Item) -> Body?:
+        self.build.factory(item._0, item._1)
 
 ## The passes over one build. The cleanup asks this again for its own
 ## copies: it is set once both are made.
@@ -57,9 +54,8 @@ impl Declared for Copies:
     fn intrinsic(&self, def: u32) -> string?:
         self.build.item(def).intrinsic
 
-    fn fact_source(&self, _pool: &mut Pool, _item: Item) -> Body?:
-        self.build.decline("fact_source")
-        .None
+    fn fact_source(&self, item: Item) -> Body?:
+        self.build.factory(item._0, item._1)
 
 impl Passes for Copies:
     fn instantiate(&self, pool: *mut Pool, def: u32, args: u32, b: &mut Body) -> void:

@@ -61,6 +61,7 @@ pub struct Build:
     constants: *mut Map[u32, Kept[(u32, u32)?]]
     once: *mut Map[(u32, u32), Kept[(*Body, Hash128)?]]
     inert: *mut Map[(u32, u32), Kept[(bool, Hash128)?]]
+    factories: *mut Map[(u32, u32), Kept[(*Body)?]]
     pub reads: *mut Reads
     # Why the running job is declined: the first question with no answer yet.
     declined: *mut string
@@ -87,6 +88,7 @@ pub fn new_build(asker: *mut dyn Asker, release: bool, wasm64: bool) -> Build:
         constants: box({}),
         once: box({}),
         inert: box({}),
+        factories: box({}),
         reads: box(reads()),
         declined: box(""),
         known: box(Known {}),
@@ -466,6 +468,28 @@ impl Build:
             .Some(code) => .Some((box(code.body), code.hash))
             .None => .None
         self.keep(self.once, key, found, &r, note, "an instance the driver does not know")
+
+    ## The body of the metadata factory `def` at its arguments, or none for
+    ## an item that is no factory. A caller edits a copy of it.
+    pub fn factory(&self, def: u32, args: u32) -> Body?:
+        key := (def, args)
+        let made = match self.kept(self.factories, &key):
+            .Some(known) => known
+            .None =>
+                let (tables, words) = self.item_words(def, args)?
+                let (mut r, note) = self.ask("factory", &tables, &words)
+                let found: (*Body)? = match self.hashed(&mut r):
+                    .Some(code) => .Some(box(code.body))
+                    .None => .None
+                self.keep(
+                    self.factories,
+                    key,
+                    found,
+                    &r,
+                    note,
+                    "a factory the driver does not know",
+                )
+        .Some((*made?).clone())
 
     ## A closure's code. After the body: a count, and a byte for each
     ## capture, 1 for one shared through a cell.

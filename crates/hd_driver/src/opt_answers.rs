@@ -207,7 +207,7 @@ impl Env<'_> {
                 self.type_answer(kind, r, &t, &mut w)?;
             }
             "body" | "sole_caller" | "lifted_args" | "lifted" | "once" | "init" | "constant"
-            | "closure" | "closure_shares" => self.body_answer(kind, r, &t, &mut w)?,
+            | "factory" | "closure" | "closure_shares" => self.body_answer(kind, r, &t, &mut w)?,
             "inert_handle" | "supplied" | "counted_build" | "template" => {
                 self.structure_answer(kind, r, &t, &mut w)?;
             }
@@ -492,6 +492,10 @@ impl Env<'_> {
             "once" => {
                 let code = self.once_body(def, t.list(r.u32())?);
                 self.write_code(code.as_ref().map(|(b, h)| (&**b, *h)), w)
+            }
+            "factory" => {
+                let code = self.fact_origin_source(def, t.list(r.u32())?);
+                self.write_code(code.as_ref().map(|b| (b, Hash128(0))), w)
             }
             "init" => {
                 let code = self.init_source(def);

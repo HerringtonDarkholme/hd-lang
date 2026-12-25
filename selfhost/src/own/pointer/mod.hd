@@ -1,2 +1,2 @@
 ## Whole-program pointer-loan decisions: `hd_tir::own::pointer`.
-pub use self.{cases, context, decide, effects, facts, loans, owners, program, program_cases}
+pub use self.{cases, context, decide, effects, facts, loans, owners}

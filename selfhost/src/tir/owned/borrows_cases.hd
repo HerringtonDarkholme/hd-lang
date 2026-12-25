@@ -26,7 +26,7 @@ pub struct Types:
     pub counted: u32
 
 pub fn types() -> Types:
-    pool := box(new_pool())
+    let mut pool = new_pool()
     shared := pool.reference(TEXT, false, false)
     unique := pool.reference(TEXT, true, false)
     counted := pool.reference(TEXT, false, true)

@@ -3,7 +3,7 @@
 //! specification says, not that its output equals the Rust stage's.
 //!
 //! ```sh
-//! HD_SELFHOST=opt HD_CONFORMANCE_ONLY=ref. HD_CONFORMANCE_ENGINE=wasmtime-only \
+//! HD_SELFHOST=emit HD_CONFORMANCE_ONLY=ref. HD_CONFORMANCE_ENGINE=wasmtime-only \
 //!     cargo test -p hd_command --features stage-conformance --test stage_conformance
 //! ```
 //!
@@ -41,9 +41,6 @@ fn main() {
         of(Counter::StageCalls),
         of(Counter::StageDeclined)
     );
-    for (why, n) in hd_driver::opt_stage::declined() {
-        println!("  {n} declined: {why}");
-    }
     if let Err(why) = judged {
         std::panic::resume_unwind(why);
     }

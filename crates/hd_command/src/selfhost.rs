@@ -2,11 +2,11 @@
 //! place of its Rust ones (`hd_driver::selfhost`).
 //!
 //! `HD_SELFHOST` is a comma list of stage names, whose programs are
-//! executables of the one `selfhost` package. `syntax` always runs, from the
-//! module in the binary (`hd_stages`). `resolve` runs
+//! executables of the one `selfhost` package. `syntax` and `opt` always run,
+//! from the modules in the binary (`hd_stages`). `resolve` runs
 //! `front-stage`, which holds the parser too, so `syntax,resolve` runs
-//! that one program; it does `check` too. `check` alone runs `check-stage`,
-//! `opt` runs `opt-stage` and `emit` runs `emit-stage`. The package's other
+//! that one program; it does `check` too. `check` alone runs `check-stage`
+//! and `emit` runs `emit-stage`. The package's other
 //! executables print the views the equivalence harness compares or replay
 //! recorded inputs. The package ships beside `hd` as std does:
 //! `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped executable, else
@@ -19,8 +19,9 @@
 //! a Node process (`hd_stages::node`), and its image is the Wasm.
 //!
 //! A build that leaves the Rust implementation of a stage out
-//! (`Ported::alone`) always runs the ported one. The syntax stage is one, and
-//! it parses the programs of the others, which this `hd` builds as above
+//! (`Ported::alone`) always runs the ported one. The syntax stage and the
+//! optimizer's are two, and they work on the programs of the others, which
+//! this `hd` builds as above
 //! (`hd_driver::selfhost::install_first`). A build without the Rust resolver
 //! can build none of them: each module comes from another `hd`, at
 //! [`built_module`], and only the native image is made here and cached. Wasm,
@@ -28,9 +29,11 @@
 //! Wasmtime.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use hd_driver::selfhost::{Front, Ported};
-use hd_stages::Program;
+use hd_stages::{Program, StageRunner};
+use hd_syntax::columns::Syntax;
 
 use crate::disk;
 use crate::report::Reporter;
@@ -65,16 +68,24 @@ pub(crate) fn install() -> Result<(), String> {
     if !Ported::Resolve.alone()
         && stages
             .iter()
-            .any(|s| program_of(*s, &stages) != Program::Syntax)
+            .any(|s| !matches!(program_of(*s, &stages), Program::Syntax | Program::Opt))
     {
-        let (key, path) = module_image(Program::Syntax, hd_stages::SYNTAX)?;
+        let (syntax, path) = module_image(Program::Syntax, hd_stages::SYNTAX)?;
         let runner = crate::engine::stage_runner(&[(Program::Syntax, &path)], &images_dir())?;
-        hd_driver::selfhost::install_first(runner, key)?;
+        let keys = [
+            (Ported::Syntax, syntax),
+            (Ported::Opt, module_key(hd_stages::OPT)?),
+        ];
+        hd_driver::selfhost::install_first(OptWhenAsked::over(runner), &keys)?;
     }
     // Each program is built once, whichever of its stages are selected.
     let mut images: Vec<(Program, hd_base::Hash128, PathBuf)> = Vec::new();
     let mut keys = Vec::new();
     for stage in &stages {
+        if *stage == Ported::Opt {
+            keys.push((*stage, module_key(hd_stages::OPT)?));
+            continue;
+        }
         let program = program_of(*stage, &stages);
         let known = images.iter().find(|(p, ..)| *p == program);
         let key = if let Some((_, key, _)) = known {
@@ -94,7 +105,60 @@ pub(crate) fn install() -> Result<(), String> {
     }
     let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
     let runner = crate::engine::stage_runner(&paths, &images_dir())?;
-    hd_driver::selfhost::install(runner, &keys)
+    hd_driver::selfhost::install(OptWhenAsked::over(runner), &keys)
+}
+
+/// A runner of the other stages that loads the optimizer's stage when a
+/// build first asks for it: a command that builds nothing (`hd check`)
+/// neither compiles nor maps its image.
+struct OptWhenAsked {
+    others: Arc<dyn StageRunner>,
+    opt: OnceLock<Result<Arc<dyn StageRunner>, String>>,
+}
+
+impl OptWhenAsked {
+    fn over(others: Arc<dyn StageRunner>) -> Arc<dyn StageRunner> {
+        Arc::new(OptWhenAsked {
+            others,
+            opt: OnceLock::new(),
+        })
+    }
+}
+
+impl StageRunner for OptWhenAsked {
+    fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String> {
+        self.others.syntax(source)
+    }
+
+    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        self.others.emit(request)
+    }
+
+    fn front(&self) -> Result<Box<dyn Front>, String> {
+        self.others.front()
+    }
+
+    fn check(&self) -> Result<Box<dyn Front>, String> {
+        self.others.check()
+    }
+
+    /// cost: the first call of a process maps the image, which the first
+    /// process to need this `hd`'s stage compiles.
+    fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        let runner = self.opt.get_or_init(|| {
+            let (_, path) = module_image(Program::Opt, hd_stages::OPT)?;
+            crate::engine::stage_runner(&[(Program::Opt, &path)], &images_dir())
+        });
+        runner.as_ref().map_err(Clone::clone)?.opt(settings)
+    }
+
+    fn format(&self) -> Result<Box<dyn Front>, String> {
+        self.others.format()
+    }
+
+    fn lex(&self) -> Result<Box<dyn Front>, String> {
+        self.others.lex()
+    }
 }
 
 /// The program that runs `stage` when `selected` are selected.
@@ -191,14 +255,19 @@ fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> 
     module_image(program, &wasm)
 }
 
+/// The key of the image of the module `wasm`. cost: one hash of it.
+fn module_key(wasm: &[u8]) -> Result<hd_base::Hash128, String> {
+    let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
+    key.hash(crate::engine::stage_image_key()?);
+    key.hash(hd_base::hash128(wasm));
+    Ok(key.finish())
+}
+
 /// The key and path of the image of `wasm`, the module of `program`.
 ///
 /// cost: one hash of the module; its image is made once per module.
 fn module_image(program: Program, wasm: &[u8]) -> Result<(hd_base::Hash128, PathBuf), String> {
-    let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
-    key.hash(crate::engine::stage_image_key()?);
-    key.hash(hd_base::hash128(wasm));
-    let key = key.finish();
+    let key = module_key(wasm)?;
     let path = image_path(program, key);
     if !crate::engine::has_stage_image(&path, key) {
         publish_image(wasm, key, &path)?;

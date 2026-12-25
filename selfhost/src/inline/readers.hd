@@ -71,12 +71,7 @@ pub fn inline_readers[C < RowCost](
         if memo.recursive.contains(&r.callee):
             continue
         args := b.call_args(r.call)
-        asked := index.immutable_arguments(
-            &Cells { pool: &*pool, env, sources: false },
-            b,
-            &args,
-            r.refs,
-        )
+        asked := index.immutable_arguments(&Cells { pool, env, sources: false }, b, &args, r.refs)
         let .Some(values) = asked else:
             continue
         let mut copy = r.copy.body.clone()

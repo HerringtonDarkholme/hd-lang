@@ -56,7 +56,7 @@ pub trait Declared:
     ## The compiler's name of an intrinsic declaration.
     fn intrinsic(&self, def: u32) -> string?
     ## The body of a compiler-owned metadata factory.
-    fn fact_source(&self, pool: &mut Pool, item: Item) -> Body?
+    fn fact_source(&self, item: Item) -> Body?
 
 ## What the fold asks of the program to know a type's fact list, with the
 ## types of the body's instance.
@@ -74,8 +74,8 @@ struct Factories:
     env: *dyn Declared
 
 impl Sources for Factories:
-    fn fact_source(&mut self, pool: &mut Pool, item: Item) -> Body?:
-        self.env.fact_source(pool, item)
+    fn fact_source(&mut self, item: Item) -> Body?:
+        self.env.fact_source(item)
 
 # The origin of each value of `b`, in `origins`.
 fn prove(cx: &mut FactCx, origins: &mut Origins, b: &Body) -> List[Origin]:
@@ -84,7 +84,7 @@ fn prove(cx: &mut FactCx, origins: &mut Origins, b: &Body) -> List[Origin]:
     prepare_sources(
         origins,
         cx.pool,
-        &*cx.paths,
+        cx.paths,
         cx.canons,
         cx.factory_shape,
         &mut sources,

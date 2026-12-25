@@ -9,7 +9,7 @@ use pkg.mono.table_env.{Tables, table_env}
 use pkg.own.draft.{Draft, draft}
 use pkg.own.pointer.cases.{begin, close}
 use pkg.own.pointer.decide.Decisions
-use pkg.own.pointer.program.{Declared, Rows, decide_program}
+use pkg.emit.loan_facts.{Declared, Rows, decide_program}
 use pkg.tir.body.{Body, Place, READ_COPY, word}
 use pkg.tir.tag.REF
 use pkg.types.intern.{NONE, Paths}
