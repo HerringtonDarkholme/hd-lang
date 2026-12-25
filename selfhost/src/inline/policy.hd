@@ -52,6 +52,7 @@ use pkg.tir.tag.{
     STORE,
 }
 use pkg.tir.topo.{is_await, topology, view}
+use pkg.tir.wire.{reached_words}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, NEVER, POISON as POISON_TY, Pool, VOID}
 use std.cmp.{max, min}
@@ -140,13 +141,25 @@ pub struct Extents:
     pub needs: u64
 
 ## What a body adds to a caller's metadata, when it is within
-## [`COPY_METADATA_BUDGET`]. The lengths reject a large body before any
-## element is read. Cost: a constant, and at most the budget's strings.
+## [`COPY_METADATA_BUDGET`]. Only the `extra` words an instruction reaches
+## count: a rebuild leaves the records it replaced behind, so their length
+## tells how often a body was rewritten, not what a copy of it holds.
+##
+## The lengths reject a large body before any element is read. Cost: at
+## most the budget's strings and rows, with the sort of their records.
+##
+## gap: Rust's `bounded_inline_metadata` charges the whole of `extra`, so a
+## copy it refuses may fit here.
 pub fn bounded_metadata(b: &Body) -> usize?:
+    left := metadata_left(b)?
+    words := reached_words(b, left)?
+    .Some(COPY_METADATA_BUDGET - (left - words))
+
+# What the budget leaves `b`'s records.
+fn metadata_left(b: &Body) -> usize?:
     let left = COPY_METADATA_BUDGET
     for len in [
         b.len(),
-        b.extra.len(),
         b.local_ty.len(),
         b.consts.len(),
         b.sub_root.len(),
@@ -166,10 +179,13 @@ pub fn bounded_metadata(b: &Body) -> usize?:
         left = left.checked_sub(row.path.len())?
     for text in &b.strings:
         left = left.checked_sub(max((text.len() + 3) / 4, 1))?
-    .Some(COPY_METADATA_BUDGET - left)
+    .Some(left)
 
 pub fn metadata_fits(b: &Body) -> bool:
-    bounded_metadata(b).is_some()
+    match metadata_left(b):
+        # Every word fits, so the reached ones do.
+        .Some(left) => b.extra.len() <= left || reached_words(b, left).is_some()
+        .None => false
 
 ## The type of `b`'s root, its result.
 pub fn root_type(b: &Body) -> u32?:
