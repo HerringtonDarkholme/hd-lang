@@ -2767,9 +2767,18 @@ object files.
 - Stored form (`module/wire.rs`): a listing per type of its variants and
   fields, exhaustive in both directions, so a variant the listing lacks is
   a compile error. Types are rows of the program's type tables
-  (`hd_types::wire`), as a TIR body's are. A unit that names a vtable, a
-  recursive boundary codec or a package host interface, which the module
-  numbers, is not stored; nor is one the merge emits again in order.
+  (`hd_types::wire`), as a TIR body's are. A unit that names a recursive
+  boundary codec or a package host interface, which the module numbers, is
+  not stored; nor is one the merge emits again in order.
+- Vtables: a unit holds none. It names the coercion that needs one, the
+  payload's type, and how many symbols and count shims it had named by then
+  (`module::TraitTable`). The merge builds the table between those and the
+  later ones, once per payload representation (`Module::dyn_vtables`), so
+  the module is byte for byte the one a single emission in order makes, and
+  no unit is emitted twice for its vtables. rustc's codegen units and
+  wasm-ld's comdats instead emit a copy each and let the linker keep one.
+  The collected table's number is the link's, so no unit or key holds it.
+  Cost: O(1) in the unit, and one table per representation in the link.
 - Key (`units.rs`): the run's fingerprint (toolchain, pipeline, profile,
   settings; not the program's declarations), the link's
   program-wide facts (flags, runtime, driven methods, addressed bindings,
@@ -3009,10 +3018,17 @@ reaches, and one whose units are all stored makes no call.
   the unit did not use, such as a callee whose call is dead; the unit is
   then made again, never kept stale. A compiler that verifies its cache
   hits emits each reused unit again in Rust and compares it.
-- **Not asked.** An instance that makes a vtable has no stored form, so the
-  Rust emitter makes it in each link.
-- **What stays in Rust**: sharing a dev unit's locals
-  (`Emitted::share_locals`), the merge and every pass after it.
+- **Callees.** The request lists a callee once per instance it calls it
+  at, by its key and its type arguments, and says of the instance itself
+  whether its parameters transfer their count (`Inst.transfers`).
+- **Suspending bodies** (`susp.hd`, `susp_end.hd`, `resident.hd`,
+  `drive.hd`) are §23.21's state machine, frame and `block_on`, with the
+  same frame layout, vtable slots and symbols, so an hd frame is polled,
+  cancelled and dropped by Rust's code and the other way round.
+- **What stays in Rust**: count shims (`emit::shims`), which the link asks
+  for after its instances and never sends, sharing a dev unit's locals
+  (`Emitted::share_locals`), the merge, with the vtables it builds, and
+  every pass after it.
 
 The port computes the range test of a checked operation with a constant
 in saturating 64-bit arithmetic, where Rust uses `i128`. No input gives a

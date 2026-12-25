@@ -394,8 +394,8 @@ pub(crate) struct Remap {
     signatures: Vec<SigId>,
     /// Each static request's module data symbol, by its local number.
     data: Vec<DataId>,
-    /// Each of the unit's static closure objects, by its local number: the
-    /// module's vtable ([`Unit::fn_objects`]).
+    /// Each static object the unit names, by its local number: the
+    /// module's vtable ([`Unit::objects`]).
     vtables: Vec<usize>,
 }
 /// Id `id`, whose bits are `bits`: the module's own, or `table`'s entry.
@@ -560,17 +560,19 @@ impl Symbols {
     pub(crate) fn is_local(&self) -> bool {
         self.0.unit || self.0.base.is_some()
     }
-    /// Interns local view `local`'s entries into this table in their
-    /// first-use order, as the emission would have interned them here:
-    /// an entry the module has keeps its id, and the others are added in
-    /// the order the emission first named them.
+    /// Interns local view `local`'s globals and signatures into this table
+    /// in their first-use order, as the emission would have interned them
+    /// here: an entry the module has keeps its id, and the others are added
+    /// in the order the emission first named them. Its names, in that order
+    /// too, are the caller's to intern, which builds the unit's vtables
+    /// among them ([`Module::merge`]).
     /// Cost: one intern per entry the view holds.
-    pub(crate) fn absorb(&self, local: &Self) -> Remap {
+    fn absorb(&self, local: &Self) -> (Vec<Sym>, Remap) {
         let added = std::mem::take(&mut *local.live_mut());
-        Remap {
+        let remap = Remap {
             data: Vec::new(),
             vtables: Vec::new(),
-            syms: added.names.into_iter().map(|s| self.intern(s)).collect(),
+            syms: Vec::with_capacity(added.names.len()),
             globals: added
                 .globals
                 .into_iter()
@@ -581,7 +583,8 @@ impl Symbols {
                 .into_iter()
                 .map(|(p, r)| self.intern_signature(p, r))
                 .collect(),
-        }
+        };
+        (added.names, remap)
     }
     /// Copies the tables as they stand, so reads of their entries take no
     /// lock. Cost: one copy of the tables, once per module.
@@ -2182,15 +2185,41 @@ struct Unit {
     labels: Vec<(DataAddr, String)>,
     /// Whether the merge emits it again in order ([`Module::in_order`]).
     serial: bool,
-    /// The code of each static closure object it named, by its local
-    /// number, which its `Ins::VTable` holds with [`LOCAL`] set: the merge
-    /// makes each the module's ([`Module::fn_object`]).
-    fn_objects: Vec<SymId>,
-    /// Each code's local number in `fn_objects`.
+    /// The static objects it named, by local number, which its
+    /// `Ins::VTable` holds with [`LOCAL`] set: the merge makes each the
+    /// module's.
+    objects: Vec<Object>,
+    /// Each static closure object's local number in `objects`, by its code.
     fn_object_at: hd_base::HashMap<SymId, usize>,
     /// The instances its emission looked up by key ([`Module::inst`]),
     /// whose content a stored unit's reuse checks again.
     reads: std::cell::RefCell<Vec<Hash128>>,
+}
+
+/// A static object a unit names and the module numbers. A unit holds no
+/// copy of a vtable, as rustc's codegen units and wasm-ld's comdats do,
+/// each of which emits one and lets the linker keep the first: it says
+/// which it needs, and the merge builds each once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Object {
+    /// The closure object of a capture-free code ([`Module::fn_object`]).
+    Code(SymId),
+    /// The vtable of a coercion to a trait value ([`Module::trait_table`]).
+    Table(TraitTable),
+}
+
+/// The vtable instruction `at` of the unit's instance gives a value of type
+/// `from`. Collection's number for it is this link's, so the unit names the
+/// coercion, whose target the merge reads. `names` and `shims` are how many
+/// of its symbols and count shims the unit had named by then: the merge
+/// builds the table between those and the later ones, so every symbol and
+/// shim takes the place it would have had in one module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TraitTable {
+    pub at: u32,
+    pub from: Ty,
+    pub names: u32,
+    pub shims: u32,
 }
 
 /// One instance's emission on a module of its own ([`Module::emit_unit`]):
@@ -2928,10 +2957,12 @@ impl Module {
     /// interns what its view added in first-use order, places its static
     /// data, queues its shims, applies its edits, renumbers what it made
     /// into the module's ids and places the functions it defined, in the
-    /// order it defined them. The module ends as if the emission had
-    /// written straight into it. A unit that made a vtable or a named
-    /// boundary type, whose numbers and caches the module holds, is
-    /// emitted again by `emit` against the module, in order.
+    /// order it defined them. `table` builds a vtable the unit asks for
+    /// ([`Object::Table`]) when the merge reaches the names and shims that
+    /// followed it. The module ends as if the emission had written straight
+    /// into it. A unit that made a named boundary type, whose numbers and
+    /// caches the module holds, is emitted again by `emit` against the
+    /// module, in order.
     /// Cost: one intern per added entry, and one pass over each function
     /// the emission made and over each vtable it added; a unit emitted
     /// again costs its emission twice.
@@ -2940,6 +2971,7 @@ impl Module {
         emitted: Emitted<E>,
         rank: DataRank,
         emit: impl FnOnce(&mut Self) -> Result<Func, E>,
+        mut table: impl FnMut(&mut Self, TraitTable) -> Result<usize, E>,
     ) -> Result<Func, E> {
         let vtables = self.vtables.len();
         let Emitted {
@@ -2961,19 +2993,40 @@ impl Module {
         } else {
             emitted
         };
-        let mut remap = self.symbols.absorb(&symbols);
-        remap.vtables = (unit.fn_objects.iter())
-            .map(|&code| self.module_fn_object(remap.sym(code)))
-            .collect();
+        let mut f = f?;
+        let (names, mut remap) = self.symbols.absorb(&symbols);
+        // The unit's names and count shims, with each vtable it asked for
+        // built where it asked.
+        let mut names = names.into_iter();
+        let mut shims = unit.shim_queue.into_iter();
+        let mut queued = 0;
+        remap.vtables = vec![0; unit.objects.len()];
+        for (k, object) in unit.objects.iter().enumerate() {
+            let Object::Table(ask) = object else { continue };
+            let more = (ask.names as usize).saturating_sub(remap.syms.len());
+            let more = names.by_ref().take(more);
+            remap.syms.extend(more.map(|s| self.symbols.intern(s)));
+            let more = (ask.shims as usize).saturating_sub(queued);
+            for request in shims.by_ref().take(more) {
+                queued += 1;
+                self.queue_shim(request);
+            }
+            remap.vtables[k] = table(self, *ask)?;
+        }
+        remap.syms.extend(names.map(|s| self.symbols.intern(s)));
+        for (k, object) in unit.objects.iter().enumerate() {
+            if let Object::Code(code) = object {
+                remap.vtables[k] = self.module_fn_object(remap.sym(*code));
+            }
+        }
         // The merge's work, which the cost test counts: one intern per
         // entry of the unit's tables, one step per static request, per
-        // static closure object and per instruction remapped.
+        // static object and per instruction remapped.
         let work = remap.syms.len() + remap.globals.len() + remap.signatures.len();
-        let work = work + unit.statics.len() + unit.fn_objects.len();
+        let work = work + unit.statics.len() + unit.objects.len();
         self.data_rank = rank;
         self.place_statics(unit.statics, unit.labels, &mut remap);
         self.data_rank = DataRank::Toolchain;
-        let mut f = f?;
         f.data_rank = rank;
         let work = work
             + f.body.len()
@@ -2983,12 +3036,8 @@ impl Module {
                 .map(|(_, g)| g.body.len())
                 .sum::<usize>();
         crate::work::merge(work);
-        // A shim another unit asked for first is already queued.
-        for (shape, request) in unit.shim_queue {
-            let (_, kind, _, by_value, key) = request;
-            if self.shims.insert((shape, kind, by_value), key).is_none() {
-                self.shim_queue.push(request);
-            }
+        for request in shims {
+            self.queue_shim(request);
         }
         for mut edit in unit.edits {
             if let Edit::Stored(
@@ -3014,6 +3063,14 @@ impl Module {
         f.remap(&remap, &self.symbols);
         Ok(f)
     }
+    /// Queues the count shim a merged unit asked for, unless another unit
+    /// asked for it first.
+    fn queue_shim(&mut self, (shape, request): (Hash128, ShimRequest)) {
+        let (_, kind, _, by_value, key) = request;
+        if self.shims.insert((shape, kind, by_value), key).is_none() {
+            self.shim_queue.push(request);
+        }
+    }
     /// Instance `key`, whose body or facts emission is about to read: a
     /// unit records the read ([`Unit::reads`]), so a stored unit is reused
     /// only while that instance's content is unchanged.
@@ -3031,7 +3088,7 @@ impl Module {
     }
     /// Marks the unit being emitted as one the merge emits again in order
     /// ([`Module::merge`]): it made an entry of a table the module numbers
-    /// and caches by content, the vtables or the named boundary types.
+    /// and caches by content, as the named boundary types.
     pub(crate) fn in_order(&mut self) {
         self.unit.serial |= self.symbols.is_local();
     }
@@ -3448,10 +3505,27 @@ impl Module {
         }
         let unit = &mut self.unit;
         let at = *unit.fn_object_at.entry(code).or_insert_with(|| {
-            unit.fn_objects.push(code);
-            unit.fn_objects.len() - 1
+            unit.objects.push(Object::Code(code));
+            unit.objects.len() - 1
         });
         LOCAL as usize | at
+    }
+
+    /// The vtable index of the table that instruction `at` of the unit's
+    /// instance, a coercion of a value of type `from`, takes, as
+    /// [`Module::fn_object`] numbers a closure object: the unit's own, which
+    /// the merge makes the module's. Cost: O(1).
+    pub(crate) fn trait_table(&mut self, at: u32, from: Ty) -> usize {
+        // ruled out: a unit's symbol table numbers fewer than 2^31 names.
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        let ask = TraitTable {
+            at,
+            from,
+            names: count(self.symbols.live().names.len()),
+            shims: count(self.unit.shim_queue.len()),
+        };
+        self.unit.objects.push(Object::Table(ask));
+        LOCAL as usize | (self.unit.objects.len() - 1)
     }
 
     /// [`Module::fn_object`] of the module's interned `code`.

@@ -6,7 +6,7 @@ use pkg.emit.op
 use pkg.emit.layout.Leaf
 use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.sym.{DataAddr, Global, Helper, Reason, Sym}
-use pkg.emit.unit.{Address, Count, Func, Ins, LOCAL, Of, Site, Static, Unit}
+use pkg.emit.unit.{Address, Count, Func, Ins, LOCAL, Of, Site, Static, TraitTable, Unit}
 
 ## The Wasm value classes, as a leaf's `val` numbers them.
 pub let I32: u8 = 0
@@ -228,11 +228,20 @@ impl Code:
         at := match self.object_at.get(&id):
             .Some(at) => *at
             .None =>
-                at := u64(self.unit.fn_objects.len())
-                self.unit.fn_objects.push(id)
+                at := u64(self.unit.objects.len())
+                self.unit.objects.push(.Code(id))
                 self.object_at[id] = at
                 at
         self.f.body.push(.VTable(u64(LOCAL) | at))
+
+    ## Pushes the address of the vtable that coercion `at` gives a value of
+    ## type `from` (`Module::trait_table`), which the merge builds.
+    pub fn trait_table(&mut self, at: u32, from: u32) -> void:
+        k := u64(self.unit.objects.len())
+        names := u32(self.unit.names.len())
+        shims := u32(self.unit.shims.len())
+        self.unit.objects.push(.Table(TraitTable { at, from, names, shims }))
+        self.f.body.push(.VTable(u64(LOCAL) | k))
 
     ## A call of helper `h` through the function table, for a path a caller
     ## rarely takes: an engine inlines none of it (`Func::cold_helper`).

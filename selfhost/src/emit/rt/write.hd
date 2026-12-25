@@ -275,8 +275,8 @@ impl Asm:
     ## The static closure object of the capture-free function `code`.
     pub fn fn_object(&mut self, code: Sym) -> void:
         id := self.symbol(code)
-        k := self.Code.unit.fn_objects.len()
-        self.Code.unit.fn_objects.push(id)
+        k := self.Code.unit.objects.len()
+        self.Code.unit.objects.push(.Code(id))
         self.Code.f.body.push(.VTable(u64(LOCAL) | u64(k)))
 
     ## Zeroes global `g`, of class `v`.

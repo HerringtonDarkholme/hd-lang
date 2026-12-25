@@ -1069,8 +1069,9 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
         .iter()
         .any(|ins| matches!(ins, Ins::VTable(k) if *k & super::LOCAL as usize == 0))
     {
-        // A vtable's number is the module's ([`super::Module::in_order`]);
-        // a unit's own static closure object's is the unit's.
+        // Another vtable's number is the module's
+        // ([`super::Module::in_order`]); a static object's of the unit's
+        // own ([`super::Object`]) is the unit's.
         o.unstorable = true;
     }
     target.memory64().put(o);
@@ -1140,15 +1141,27 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
     Some(f)
 }
 
+wire_enum!(super::Object {
+    0 => Code(code),
+    1 => Table(ask),
+});
+
+wire_struct!(super::TraitTable {
+    at,
+    from,
+    names,
+    shims
+});
+
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 30;
+const VERSION: u32 = 31;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose
 /// emission failed, or one that names something the module numbers (a
-/// vtable, a recursive boundary codec, a package host interface).
+/// handle's vtable, a recursive boundary codec, a package host interface).
 pub(crate) fn encode<E>(e: &Emitted<E>) -> Option<(Vec<u8>, Vec<Ty>)> {
     let Ok(f) = &e.f else { return None };
     if e.unit.serial {
@@ -1170,7 +1183,7 @@ pub(crate) fn encode<E>(e: &Emitted<E>) -> Option<(Vec<u8>, Vec<Ty>)> {
         statics,
         labels,
         serial: _,
-        fn_objects,
+        objects,
         fn_object_at: _,
         reads: _,
     } = &e.unit;
@@ -1184,7 +1197,7 @@ pub(crate) fn encode<E>(e: &Emitted<E>) -> Option<(Vec<u8>, Vec<Ty>)> {
     edits.put(&mut o);
     statics.put(&mut o);
     labels.put(&mut o);
-    fn_objects.put(&mut o);
+    objects.put(&mut o);
     (!o.unstorable).then_some((o.w.bytes, o.tys))
 }
 
@@ -1240,7 +1253,7 @@ pub(crate) fn decode<E>(bytes: &[u8], tys: &[Ty]) -> Option<Emitted<E>> {
         statics: Wire::get(i)?,
         labels: Wire::get(i)?,
         serial: false,
-        fn_objects: Wire::get(i)?,
+        objects: Wire::get(i)?,
         fn_object_at: hd_base::HashMap::default(),
         reads: std::cell::RefCell::default(),
     };

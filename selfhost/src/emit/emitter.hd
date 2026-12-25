@@ -1438,7 +1438,9 @@ impl Em:
             if kind == tag.C_CLOSURE_TO_FN:
                 return closure.to_fn(self, i, a)
             if kind == tag.C_SUPERTRAIT || kind == tag.C_REF_TO_TRAIT_VALUE:
-                return dyn_value.widen(self, i, a)
+                match self.calls.get(&i):
+                    .Some(.VTable(_)) => return dyn_value.trait_value(self, i, a)
+                    _ => return dyn_value.widen(self, i, a)
             if kind == tag.C_REF_AS_PROVIDER:
                 self.push(a)?
                 return self.store(i)

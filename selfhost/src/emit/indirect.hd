@@ -26,7 +26,7 @@ use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.request.{SUSPENDS, Target}
 use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
 use pkg.emit.unit.Func
-use pkg.emit.value.borrowed_alias
+use pkg.own.shape.borrowed_alias
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.{
     Body,

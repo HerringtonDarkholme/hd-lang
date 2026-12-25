@@ -18,6 +18,7 @@ use pkg.emit.own
 use pkg.emit.place
 use pkg.emit.susp
 use pkg.emit.own.{consume, count_locals, take}
+use pkg.own.shape.borrowed_alias
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -272,27 +273,6 @@ pub fn overlapped(em: &mut Em, t: u32, part: &PlacePart) -> List[u32]:
     out
 
 # Constructions.
-
-## Whether value `v`, a construction or a coercion, only forwards one
-## borrowed read, and so takes no count (`Body::borrowed_alias`).
-pub fn borrowed_alias(b: &Body, v: u32) -> u32?:
-    let x: u32? = if b.same_value_coercion(usize(v)):
-        .Some(b.a[usize(v)])
-    else:
-        b.wrapper_value(usize(v))
-    match x:
-        .Some(r) =>
-            if is_borrow(b, r):
-                return .Some(r)
-        .None => pass
-    match b.forwarded_reads.binary_search_by_key(&v, fn(r): r._0):
-        .Ok(k) =>
-            root := b.forwarded_reads[k]._1
-            if is_borrow(b, root): .Some(root) else: .None
-        .Err(_) => .None
-
-fn is_borrow(b: &Body, v: u32) -> bool:
-    v != NONE && !is_const(v) && b.tags[usize(v)] == tag.READ && b.b[usize(v)] == READ_BORROW
 
 ## `NewStruct` `i` of `fields` (`Em::new_data`).
 pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, string]:

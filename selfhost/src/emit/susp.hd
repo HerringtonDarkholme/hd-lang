@@ -10,7 +10,7 @@
 ##
 ## Cost: the plan is one walk of the body on an explicit stack; a point
 ## writes O(its operands) code, and a block's selector O(its segments).
-use pkg.emit.code.{HEAP, I32, I64}
+use pkg.emit.code.{Code, HEAP, I32, I64}
 use pkg.emit.count.count_address
 use pkg.emit.dyn_value
 use pkg.emit.emitter.{Ctl, Em, Task}
@@ -345,7 +345,7 @@ pub fn resume_list(em: &mut Em, items: &List[u32]) -> void:
     # own selector's.
     in_range(em, ranges[0]._0, ranges[n - 1]._1)
     em.code.if_giving(I32)
-    segment(em, &ranges)
+    segment(&mut em.code, em.susp.pc, &ranges)
     em.code.op(op.ELSE)
     em.code.i32(NONE)
     em.code.op(op.END)
@@ -370,7 +370,7 @@ enum Step:
 
 ## Pushes which of `ranges` holds the resumed state, by halves
 ## (`susp::segment_selector`): code linear in them, run in their logarithm.
-fn segment(em: &mut Em, ranges: &List[(u32, u32)]) -> void:
+fn segment(code: &mut Code, pc: u32, ranges: &List[(u32, u32)]) -> void:
     let mut stack = [Step.Ranges(0, ranges.len())]
     while true:
         let .Some(step) = stack.pop() else:
@@ -378,19 +378,19 @@ fn segment(em: &mut Em, ranges: &List[(u32, u32)]) -> void:
         match step:
             .Ranges(lo, hi) =>
                 if hi - lo == 1:
-                    em.code.i32(u32(lo))
+                    code.i32(u32(lo))
                     continue
                 mid := lo + (hi - lo) / 2
-                em.code.get(em.susp.pc)
-                em.code.i32(ranges[mid]._0)
-                em.code.op(op.I32_LT_U)
-                em.code.if_giving(I32)
+                code.get(pc)
+                code.i32(ranges[mid]._0)
+                code.op(op.I32_LT_U)
+                code.if_giving(I32)
                 stack.push(.End)
                 stack.push(.Ranges(mid, hi))
                 stack.push(.Else)
                 stack.push(.Ranges(lo, mid))
-            .Else => em.code.op(op.ELSE)
-            .End => em.code.op(op.END)
+            .Else => code.op(op.ELSE)
+            .End => code.op(op.END)
 
 # The frame.
 
@@ -1351,3 +1351,125 @@ pub fn release_referent(em: &mut Em, held: u32, conditional: bool) -> void:
     release_ref(em)
     if conditional:
         em.code.op(op.END)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.code.new_code
+    use pkg.emit.emitter.new_em
+    use pkg.emit.facts.facts
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.emit.request.Link
+    use pkg.tir.body.ELABORATED
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{VOID, new_pool}
+
+    fn row(b: &mut Body, t: u8, x: u32, y: u32) -> u32:
+        b.tags.push(t)
+        b.a.push(x)
+        b.b.push(y)
+        b.ty.push(VOID)
+        b.syn.push(NONE)
+        u32(b.tags.len()) - 1
+
+    fn record(b: &mut Body, words: List[u32]) -> u32:
+        at := u32(b.extra.len())
+        b.extra.push(u32(words.len()))
+        b.extra.extend(words)
+        at
+
+    fn block(b: &mut Body, items: List[u32]) -> u32:
+        list := record(b, items)
+        row(b, tag.BLOCK, list, NONE)
+
+    fn waiting(b: &mut Body) -> u32:
+        callee := row(b, tag.UNREACHABLE, NONE, NONE)
+        row(b, tag.AWAIT_VALUE, callee, NONE)
+
+    fn planned(b: Body, root: u32) -> Susp:
+        let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
+        let mut b = b
+        b.sub_root = [root]
+        em.facts = box(facts(&b))
+        em.b = box(b)
+        plan(&mut em, root)
+
+    ## What the selector pushes for state `pc`: a run of its constants,
+    ## unsigned comparisons and two-armed branches.
+    fn selected(code: &Code, pc: u32) -> u32:
+        let mut stack: List[u32] = []
+        # For each open branch, whether it is taken there.
+        let mut taken: List[bool] = []
+        for ins in &code.f.body:
+            let .Op(o) = ins else:
+                panic("an instruction that names a symbol")
+            if o.code == op.ELSE:
+                last := taken.len() - 1
+                taken[last] = !taken[last]
+                continue
+            if o.code == op.END:
+                _ := taken.pop()
+                continue
+            runs := taken.all(fn(t): *t)
+            if o.code == op.IF:
+                taken.push(if runs: stack.pop() == .Some(1) else: false)
+                # An arm of a branch that does not run stays closed.
+                if !runs:
+                    taken[taken.len() - 2] = false
+                continue
+            if !runs:
+                continue
+            if o.code == op.LOCAL_GET:
+                stack.push(pc)
+            else if o.code == op.I32_CONST:
+                stack.push(u32(o.a))
+            else:
+                y := stack.pop().unwrap_or(0)
+                x := stack.pop().unwrap_or(0)
+                stack.push(if x < y: 1 else: 0)
+        stack[0]
+
+    it("selects the segment that holds the resumed state"):
+        let ranges: List[(u32, u32)] = [(1, 1), (2, 5), (6, 6), (7, 9), (12, 12)]
+        let mut code = new_code("select", [I32], [], false)
+        segment(&mut code, 0, &ranges)
+        for k in 0..ranges.len():
+            for pc in ranges[k]._0..ranges[k]._1 + 1:
+                assert_equal(selected(&code, pc), u32(k))
+
+    it("selects among n segments in code linear in them"):
+        for n in [u32(8), 50_000]:
+            let mut code = new_code("select", [I32], [], false)
+            segment(&mut code, 0, &[for k in 0..n => (k + 1, k + 1)])
+            # A constant each, and six instructions a branch.
+            assert_equal(code.f.body.len(), 7 * usize(n) - 6)
+
+    it("numbers the points of a branch in one range, in order"):
+        let mut b = Body { item: 0, kind: 0, phase: ELABORATED }
+        first := waiting(&mut b)
+        second := waiting(&mut b)
+        then := block(&mut b, [second])
+        third := waiting(&mut b)
+        plain := row(&mut b, tag.UNREACHABLE, NONE, NONE)
+        other := block(&mut b, [plain, third])
+        arms := record(&mut b, [then, other])
+        cond := row(&mut b, tag.UNREACHABLE, NONE, NONE)
+        branch := row(&mut b, tag.IF, cond, arms)
+        root := block(&mut b, [first, branch])
+        s := planned(b, root)
+        for (x, state) in [(first, 1), (second, 2), (third, 3)]:
+            assert_equal(s.states.get(&x).copied(), .Some(state))
+        assert_equal(s.ranges.get(&branch).copied(), .Some((2, 3)))
+        assert_equal(s.ranges.get(&other).copied(), .Some((3, 3)))
+        assert_equal(s.ranges.get(&root).copied(), .Some((1, 3)))
+        assert_equal(s.ranges.get(&plain).copied(), .None)
+
+    it("plans a point under 50,000 blocks without recursion"):
+        let mut b = Body { item: 0, kind: 0, phase: ELABORATED }
+        deep := waiting(&mut b)
+        let at = block(&mut b, [deep])
+        for _ in 0..50_000:
+            loop := row(&mut b, tag.LOOP, at, NONE)
+            at = block(&mut b, [loop])
+        s := planned(b, at)
+        assert_equal(s.states.len(), 1)
+        assert_equal(s.ranges.get(&at).copied(), .Some((1, 1)))

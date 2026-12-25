@@ -26,7 +26,8 @@ use pkg.emit.request.Entry
 use pkg.emit.susp
 use pkg.emit.sym.{Counted, Reason}
 use pkg.emit.unit.Ins
-use pkg.emit.value.{PlacePart, borrowed_alias, overlapped, place_part}
+use pkg.emit.value.{PlacePart, overlapped, place_part}
+use pkg.own.shape.{is_loan_value, loan_read}
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -340,19 +341,13 @@ pub fn bind_loans(em: &mut Em) -> Result[void, string]:
         let .Local(l) = p.root else:
             continue
         w := b.b[i]
-        read := if b.tags[usize(w)] == tag.READ:
-            if b.b[usize(w)] != READ_BORROW:
-                continue
-            w
-        else:
-            match borrowed_alias(&*b, w):
-                .Some(r) => r
-                .None => return .Err("a loan of a selection")
-        from := b.a[usize(read)]
-        held := if from & BARE_LOCAL != 0:
-            em.loan_locals.get(&(from & ~BARE_LOCAL)).copied()
-        else:
-            .None
+        if !is_loan_value(&*b, w):
+            continue
+        # A selection of loans has no one read.
+        held := match loan_read(&*b, w).map(fn(r): b.a[usize(r)]):
+            .Some(from) if from & BARE_LOCAL != 0 =>
+                em.loan_locals.get(&(from & ~BARE_LOCAL)).copied()
+            _ => .None
         em.loan_locals[l] = held.unwrap_or(w)
     .Ok(())
 

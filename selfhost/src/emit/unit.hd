@@ -16,7 +16,7 @@ use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 30
+pub let VERSION: u32 = 31
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -65,7 +65,7 @@ pub enum Ins:
     DrainGlue(to: u32)
     Descriptor(to: u32, kind: u8)
     CallIndirect(sig: u32, site: Site)
-    ## The address of one of the unit's function objects.
+    ## The address of one of the unit's static objects.
     VTable(at: u64)
 
 ## What a count at one site does, for the count views.
@@ -171,6 +171,53 @@ pub struct ShimRequest:
     pub by_value: bool
     pub key: Hash128
 
+## A static object a unit names (`module::Object`).
+@derive(Eq, Hash)
+pub enum Object:
+    ## The closure object of a capture-free function.
+    Code(code: u32)
+    ## The vtable of a coercion to a trait value.
+    Table(ask: TraitTable)
+
+## The vtable that coercion `at` gives a value of type `from`. A link
+## numbers its tables, so the unit names the coercion instead. The merge
+## builds the table after the first `names` symbols and `shims` count shims
+## of the unit, those it had named by then.
+@derive(Eq, Hash)
+pub struct TraitTable:
+    pub at: u32
+    pub from: u32
+    pub names: u32
+    pub shims: u32
+
+impl Object:
+    fn text(&self) -> string:
+        match self:
+            .Code(code) => "code ${code & ~LOCAL}"
+            .Table(t) => "table at ${t.at} t${t.from} names ${t.names} shims ${t.shims}"
+
+impl Coded for Object:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Code(code) =>
+                o.w.u8(0)
+                code.put(o)
+            .Table(t) =>
+                o.w.u8(1)
+                t.at.put(o)
+                o.ty(t.from)
+                t.names.put(o)
+                t.shims.put(o)
+
+    fn get(i: &mut In) -> Object?:
+        match i.r.u8():
+            0 => .Some(.Code(read(i)?))
+            1 =>
+                let at: u32 = read(i)?
+                from := i.ty()?
+                .Some(.Table(TraitTable { at, from, names: read(i)?, shims: read(i)? }))
+            _ => .None
+
 ## What one instance's emission made.
 @derive(Eq)
 pub struct Unit:
@@ -184,8 +231,8 @@ pub struct Unit:
     pub edits: List[Edit] = []
     pub statics: List[Static] = []
     pub labels: List[(DataAddr, string)] = []
-    ## The functions that have a static function object.
-    pub fn_objects: List[u32] = []
+    ## The static objects its code names, which the link numbers.
+    pub objects: List[Object] = []
 
 impl Unit:
     ## The unit's stored bytes, and the types they name by index.
@@ -201,7 +248,7 @@ impl Unit:
         self.edits.put(&mut o)
         self.statics.put(&mut o)
         self.labels.put(&mut o)
-        self.fn_objects.put(&mut o)
+        self.objects.put(&mut o)
         (o.w.bytes, o.tys)
 
     ## The unit as text: its tables, then each function's code, a line per
@@ -221,8 +268,10 @@ impl Unit:
         for s in &self.shims:
             out.push("shim ${s.key.hex()} t${s.ty} ${s.kind} ${s.portion} ${s.by_value}\n")
         out.push(
-            "edits ${self.edits.len()} statics ${self.statics.len()} labels ${self.labels.len()} objects ${self.fn_objects.len()}\n",
+            "edits ${self.edits.len()} statics ${self.statics.len()} labels ${self.labels.len()} objects ${self.objects.len()}\n",
         )
+        for object in &self.objects:
+            out.push("object ${object.text()}\n")
         out.join("")
 
 impl Func:
@@ -295,7 +344,7 @@ pub fn decode(bytes: List[u8], tys: List[u32]) -> Unit?:
         edits: read(&mut i)?,
         statics: read(&mut i)?,
         labels: read(&mut i)?,
-        fn_objects: read(&mut i)?,
+        objects: read(&mut i)?,
     }
     if i.r.ok() && i.r.at_end(): .Some(unit) else: .None
 

@@ -302,7 +302,12 @@ pub fn module_at(
                 .Literal(bytes, align) => l.place(bytes, align)
                 .Room(bytes, align) => l.place(bytes, align)
             statics.push(block)
-        objects := [for id in &unit.fn_objects => l.object(table[usize(*id & ~LOCAL)])]
+        let mut objects: List[u32] = []
+        for object in &unit.objects:
+            match object:
+                .Code(id) => objects.push(l.object(table[usize(id & ~LOCAL)]))
+                # No runtime function coerces to a trait value.
+                .Table(_) => return .Err("a runtime function's vtable")
         kinds.push(l.signature(&unit.main.params, &unit.main.results))
         placed := Placed {
             functions,

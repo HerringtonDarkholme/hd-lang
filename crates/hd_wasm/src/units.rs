@@ -702,12 +702,9 @@ fn target_hash(
             h.u8(3);
             h.u64(*bits);
         }
-        Target::VTable(v) => {
-            // A unit that makes a vtable is emitted in order, never
-            // stored; its number keys it within the link.
-            h.u8(4);
-            h.len(v.0);
-        }
+        // The unit names the coercion, and each link's merge builds the
+        // table it takes there (`module::TraitTable`).
+        Target::VTable(_) => h.u8(4),
         Target::Dyn => h.u8(5),
         Target::Closure(k) => {
             h.u8(6);

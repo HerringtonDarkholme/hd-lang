@@ -221,3 +221,103 @@ pub fn resident(
         get(&mut out, temp)
         put(&mut out, store_op(v, at))
     f.body = out
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.code.{Code, F64, I32, I64, new_code}
+
+    fn read(code: &mut Code, l: u32) -> void:
+        code.get(l)
+        code.op(op.DROP)
+
+    fn ops(body: &List[Ins]) -> List[Op]:
+        let mut out: List[Op] = []
+        for ins in body:
+            match ins:
+                .Op(o) => out.push(o)
+                _ => pass
+        out
+
+    fn write(code: &mut Code, l: u32) -> void:
+        code.i32(0)
+        code.set(l)
+
+    it("gives each saved local an aligned slot, and rounds the frame to 8"):
+        let (area, size) = save_area(
+            &[I32, I64, I32, F64, V128],
+            &[true, true, false, true, true],
+            28,
+        )
+        assert_equal(area, [(0, 28, I32), (1, 32, I64), (3, 40, F64), (4, 48, V128)])
+        assert_equal(size, 64)
+        let (none, empty) = save_area(&[I32], &[false], 28)
+        assert_equal(none.len(), 0)
+        assert_equal(empty, 32)
+
+    it("keeps what a resume may read before it writes it"):
+        let mut code = new_code("line", [I32, I32, I32, I32], [], false)
+        read(&mut code, 0)
+        at := code.f.body.len()
+        code.op(LOAD_ALL)
+        write(&mut code, 1)
+        read(&mut code, 1)
+        read(&mut code, 2)
+        # Only one arm writes local 3 before the read.
+        code.get(2)
+        code.block(op.IF)
+        write(&mut code, 3)
+        code.op(op.END)
+        read(&mut code, 3)
+        assert_equal(live_after(&code.f, at), .Some([false, false, true, true]))
+
+    it("carries a loop's reads back to the resume inside it"):
+        let mut code = new_code("loop", [I32, I32, I32, I32], [], false)
+        read(&mut code, 0)
+        code.block(op.LOOP)
+        # Read before the resume, on the next round.
+        read(&mut code, 1)
+        # Written before every read of the next round.
+        write(&mut code, 3)
+        at := code.f.body.len()
+        code.op(LOAD_ALL)
+        read(&mut code, 2)
+        code.get(2)
+        code.op1(op.BR_IF, 0)
+        code.op(op.END)
+        assert_equal(live_after(&code.f, at), .Some([false, true, true, false]))
+
+    it("loads each saved local once in a body that never waits"):
+        let mut code = new_code("initial", [I32, I32], [], false)
+        code.op(LOAD_ALL)
+        read(&mut code, 1)
+        initial(&mut code.f, &[(1, 28, I32)])
+        want := [
+            with(op.LOCAL_GET, 0),
+            mem(op.I32_LOAD, 28, 2, HEAP),
+            with(op.LOCAL_SET, 1),
+            with(op.LOCAL_GET, 1),
+            plain(op.DROP),
+        ]
+        assert(ops(&code.f.body) == want, "one load at the entry")
+
+    it("addresses a frame as wide as the target"):
+        for wide in [false, true]:
+            ptr := if wide: I64 else: I32
+            let mut code = new_code("resident", [ptr, I32], [], wide)
+            base := code.local(ptr)
+            code.op(SPILL_BASE)
+            read(&mut code, 1)
+            resident(&mut code.f, &[(1, 28, I32)], 28, 32, base, 0, 0)
+            start := if wide: op.I64_CONST else: op.I32_CONST
+            other := if wide: op.I32_CONST else: op.I64_CONST
+            all := ops(&code.f.body)
+            want := [
+                with(start, 28),
+                plain(if wide: op.I64_ADD else: op.I32_ADD),
+                with(op.LOCAL_GET, u64(base)),
+                mem(op.I32_LOAD, 0, 2, HEAP),
+                plain(op.DROP),
+            ]
+            assert(all.slice(all.len() - 5, all.len()) == want, "the slot past the frame's start")
+            # Every address constant has the target's width.
+            assert(all.all(fn(o): o.code != other || o.a != 28), "an address of another width")

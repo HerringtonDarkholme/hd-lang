@@ -179,9 +179,13 @@ pub(crate) fn shims(
         let f = match keys {
             Some(keys) => {
                 let emitted = stored_shim(input, m, keys, &request);
-                m.merge(emitted, crate::static_data::DataRank::Toolchain, |m| {
-                    shim(input, m, &request)
-                })?
+                m.merge(
+                    emitted,
+                    crate::static_data::DataRank::Toolchain,
+                    |m| shim(input, m, &request),
+                    // ruled out: a count shim coerces nothing.
+                    |_, _| Err(dyn_value::no_table()),
+                )?
             }
             None => shim(input, m, &request)?,
         };

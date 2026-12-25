@@ -5,9 +5,11 @@
 ## a trait object's out. A call loads the slot past the supertraits' tables
 ## on its way; the walks come with the request, which knows the slots the
 ## program keeps. The tables themselves are the link's, so a coercion that
-## makes one never gets here.
+## makes one names itself, and the merge builds the table there
+## (`unit.TraitTable`).
 ##
 ## Cost: O(1) lookups a value, plus the steps of each walk.
+use pkg.emit.cell
 use pkg.emit.code.{Code, HEAP, I32}
 use pkg.emit.emitter.Em
 use pkg.emit.layout.{COUNTED, TRACKED}
@@ -22,7 +24,7 @@ use pkg.emit.own.{
     retain_copy,
     take,
 }
-use pkg.emit.place.memory
+use pkg.emit.place.{memory, store_src}
 use pkg.emit.provider
 use pkg.emit.request.DynCall
 use pkg.emit.sym.{Helper, TypeIdParts}
@@ -177,12 +179,41 @@ fn copy_once(em: &mut Em, r: u32, child: u32) -> Result[void, string]:
 
 # Coercions and references.
 
+## `Coerce` `i` of value `a` to a trait value of a new vtable
+## (`Em::trait_value`): the vtable, after the data. The data is `a` itself
+## when that is one counted address, zero when `a` has no Wasm values, and
+## else a new object that holds it.
+pub fn trait_value(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
+    from := em.ty_of(a)
+    direct := em.link.cx.direct(from)
+    if direct || em.classes_of(from)?.is_empty():
+        if direct:
+            em.comp(a, 0)?
+        else:
+            em.code.addr(0)
+        em.code.trait_table(i, from)
+        # A trait value made of a local reference borrows its referent too.
+        if direct && !result_retained(em, i) && !em.link.cx.holds(from, COUNTED):
+            em.loans[i] = true
+        return em.store(i)
+    m := memory(em, from)?
+    held := cell.typed_parts(em, from)?
+    cyclic := cell.cyclic_holding(em, from)
+    object := cell.new_object(em, m.size, cell.drop_parts(&m, &held), cyclic, false)
+    store_src(em, object, 0, &m.leaves, &.Ref(a))?
+    if !held.is_empty():
+        em.code.get(object)
+        em.code.helper(.RetainFields(m.leaves.clone(), held))
+    em.code.get(object)
+    em.code.trait_table(i, from)
+    em.store(i)
+
 ## `Coerce` `i` of trait value `a`, perhaps through references, to a
 ## supertrait's (`Em::widen`): the data as it is, and the supertrait's
 ## vtable read off the value's.
 pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     let .Some(path) = em.link.body_paths[usize(em.body_at)].get(&i).map(fn(w): w[0].clone()) else:
-        return .Err("a trait value of a new vtable")
+        return .Err("a widening of no recorded walk")
     from := em.ty_of(a)
     let found: Found? = if is_dyn(em, from): .None else: .Some(reached(em, a)?)
     retained := result_retained(em, i)
