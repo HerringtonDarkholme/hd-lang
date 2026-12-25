@@ -51,6 +51,8 @@ pub struct Known:
     pub fills_defaults: u32
     pub skips: u32
     pub inspectable: u32
+    ## What a provider that is a value moves into an object with.
+    pub host_provider: u32
     pub num: u32
     pub integer: u32
     pub signed: u32
@@ -96,6 +98,7 @@ impl Known:
     ## Interns each known item's path.
     pub fn new(paths: &mut Paths) -> Known:
         core := module_in(paths, "std.core")
+        entry := module_in(paths, "std.rt.entry")
         ops := module_in(paths, "std.ops")
         meta := module_in(paths, "std.meta")
         num := module_in(paths, "std.num")
@@ -148,6 +151,7 @@ impl Known:
             fills_defaults: paths.intern(meta, ITEM, "fills_defaults"),
             skips: paths.intern(meta, ITEM, "skips"),
             inspectable: paths.intern(meta, ITEM, "Inspectable"),
+            host_provider: paths.intern(entry, ITEM, "host_provider"),
             num: paths.intern(num, ITEM, "Num"),
             integer: paths.intern(num, ITEM, "Integer"),
             signed: paths.intern(num, ITEM, "Signed"),
