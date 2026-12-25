@@ -89,7 +89,7 @@ tests:
                 (
                     "expr.update.exact-type",
                     "fn f(p: Pair[i32, i32]) -> User:\n    User { ...p, name: 1 }\n",
-                    "type mismatch",
+                    "type-mismatch: a place without its node",
                 ),
                 (
                     "expr.update.copy-fields",

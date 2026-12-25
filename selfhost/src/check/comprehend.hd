@@ -198,7 +198,7 @@ fn within(
         _ := iterate(ck, (kids[0], kids[1]), c, .None, .None, run)?
         return .Ok(())
     let (test, found) = ck.expr(kids[0], .Some(u32(BOOL)))?
-    ck.expect_ty(found, u32(BOOL))?
+    ck.expect_at(found, u32(BOOL), kids[0])?
     block := ck.b.open_block()
     within(ck, clauses, at + 1, last, built)?
     then := ck.b.close_block(block, NONE, VOID, ck.syn(c))
@@ -227,8 +227,8 @@ tests:
             ("o: Ones", "[for x in o => x]", "taken"),
             ("o: Ones", "[for x in o if x > 0 => x + 1]", "taken"),
             ("o: Ones", "[for x in o for y in Ones { n: x } => y]", "taken"),
-            ("o: Ones", "[for x in o if x => x]", "type mismatch"),
-            ("o: Ones", "[for x in o => true]", "type mismatch"),
+            ("o: Ones", "[for x in o if x => x]", "refused"),
+            ("o: Ones", "[for x in o => true]", "refused"),
             # The name of a clause ends with the comprehension.
             ("o: Ones, x: bool", "[for x in o => x]", "taken"),
         ]:

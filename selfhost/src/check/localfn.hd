@@ -514,9 +514,9 @@ tests:
             ("    fn id[T](x: T) -> T:\n        x\n    id(k)\n", "taken"),
             ("    fn id[T](x: T) -> T:\n        x\n    id::[i32](1)\n", "taken"),
             ("    fn id[T](x: T) -> T:\n        x\n    if id(true): 1 else: id(2)\n", "taken"),
-            ("    fn id[T](x: T) -> T:\n        x\n    id::[bool](1)\n", "type mismatch"),
-            ("    fn id[T](x: T) -> T:\n        x\n    id(true)\n", "type mismatch"),
-            ("    fn id[T](x: T) -> T:\n        1\n    k\n", "type mismatch"),
+            ("    fn id[T](x: T) -> T:\n        x\n    id::[bool](1)\n", "refused"),
+            ("    fn id[T](x: T) -> T:\n        x\n    id(true)\n", "refused"),
+            ("    fn id[T](x: T) -> T:\n        1\n    k\n", "refused"),
             (
                 "    fn id[T](x: T) -> T:\n        x\n    id::[i32, i32](1)\n",
                 "too many type arguments",

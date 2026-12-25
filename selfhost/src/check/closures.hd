@@ -1044,4 +1044,7 @@ tests:
             "taken",
         )
         check("fn f!(g: fn!(i32) -> i32) -> i32:\n    kept := g(5)\n    kept!()\n", "taken")
-        check("fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n", "type mismatch")
+        check(
+            "fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n",
+            "type-mismatch: a place without its node",
+        )
