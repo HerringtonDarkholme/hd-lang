@@ -11,7 +11,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv as _;
 use hd_opt::prove::Cx as Proof;
-use hd_tir::ir::{Body, NONE};
+use hd_tir::ir::{Body, Callee, NONE};
 use hd_tir::own::{OwnCx, ParamFields, ParameterMode, Pass, Summary, Tri, Uncopied};
 use hd_types::Ty;
 use hd_types::wire::{Tables, Told};
@@ -158,11 +158,13 @@ impl Env<'_> {
         let summarizes = OwnCx::summarizes(self);
         let checked = Proof::checked_arithmetic(self, body);
         let entry = self.entry_root(body.item);
+        let rechecks = self.rechecking();
         move |body, w| {
             w.u8(kind);
             w.u8(u8::from(summarizes));
             w.u8(u8::from(checked));
             w.u8(u8::from(entry));
+            w.u8(u8::from(rechecks));
             self.tell_body(body, w)
         }
     }
@@ -366,6 +368,8 @@ impl Env<'_> {
             }
             "own_call" => {
                 let callee = &read_callee(r, t)?;
+                let settled = self.settled(callee);
+                w.u8(u8::from(settled));
                 w.u32(flags(&[
                     self.call_has_requirement_context(callee),
                     self.retains_result(callee),
@@ -384,24 +388,30 @@ impl Env<'_> {
                 w.u8(u8::from(writes.external));
                 w.u64(writes.parameters);
                 w.u64(writes.handles);
+                // A first reading of an argument settles it for every later
+                // caller ([`Env::summary_lends`]), so only a settled callee
+                // gives the answers no pass has asked for yet.
+                let n = if settled { self.call_arity(callee) } else { 0 };
+                w.u32(hd_tir::ir::u32_of(n));
+                for k in 0..n {
+                    let on = (0..STORES).map(|which| self.argument(callee, which, k, n));
+                    w.u32(flags(&on.collect::<Option<Vec<_>>>()?));
+                    w.u64((0..n).fold(0, |mask, from| {
+                        mask | u64::from(self.stores_arg(callee, k, from)) << from
+                    }));
+                }
             }
             "own_argument" => {
                 let (which, k, n) = (r.u32(), arg(r.u32()), arg(r.u32()));
                 let callee = &read_callee(r, t)?;
-                let on = match which {
-                    0 => self.pass(callee, k, n) == Pass::Lent,
-                    1 => self.cold_argument_transfers(callee, k, n),
-                    2 => self.call_argument_may_own(callee, k, n),
-                    3 => self.keeps(callee, k, n),
-                    4 => self.stores_arg(callee, k, n),
-                    _ => return None,
-                };
-                w.u32(u32::from(on));
+                w.u32(u32::from(self.argument(callee, which, k, n)?));
             }
             "own_fields" => {
                 let k = arg(r.u32());
+                let callee = &read_callee(r, t)?;
+                w.u8(u8::from(self.settled(callee)));
                 let mut fields = Vec::new();
-                let known = self.param_fields(&read_callee(r, t)?, k, &mut fields);
+                let known = self.param_fields(callee, k, &mut fields);
                 rows(known.then_some(&fields), w);
             }
             "own_receiver" => {
@@ -413,7 +423,33 @@ impl Env<'_> {
         }
         Some(())
     }
+
+    /// Question `which` of argument `k` of `n` of `callee`.
+    fn argument(&self, callee: &Callee, which: u32, k: usize, n: usize) -> Option<bool> {
+        Some(match which {
+            0 => self.pass(callee, k, n) == Pass::Lent,
+            1 => self.cold_argument_transfers(callee, k, n),
+            2 => self.call_argument_may_own(callee, k, n),
+            3 => self.keeps(callee, k, n),
+            STORES => self.stores_arg(callee, k, n),
+            _ => return None,
+        })
+    }
+
+    /// The arguments a call of `callee` passes, whose answers go in one
+    /// message; 0 for more than its masks have bits, asked one by one.
+    fn call_arity(&self, callee: &Callee) -> usize {
+        let def = match *callee {
+            Callee::Item { def, .. } => def,
+            Callee::TraitMethod { method, .. } => method,
+        };
+        let n = self.sig(def).map_or(0, |sig| self.arity(def, sig));
+        if n > 64 { 0 } else { n }
+    }
 }
+
+/// The question of [`Env::argument`] whose second number is an argument too.
+const STORES: u32 = 4;
 
 fn ty_rows(tables: &mut hd_types::wire::TableWriter<'_>, of: &[Ty]) -> Option<Vec<u32>> {
     of.iter().map(|&ty| tables.ty(ty).ok()).collect()

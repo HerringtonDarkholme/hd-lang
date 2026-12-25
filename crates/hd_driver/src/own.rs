@@ -1859,7 +1859,7 @@ impl Env<'_> {
     /// the hidden call-site record of a `@track_caller` function that reads
     /// it (`fn.caller.site-argument`), which each call passes after the written
     /// arguments. Cost: one item lookup.
-    fn arity(&self, def: DefId, sig: &hd_resolve::FnSig) -> usize {
+    pub(super) fn arity(&self, def: DefId, sig: &hd_resolve::FnSig) -> usize {
         let hidden = self
             .p
             .items
@@ -4392,6 +4392,38 @@ impl Env<'_> {
         Ok((body, k.finish()))
     }
 
+    /// Whether what `callee`'s summary says is final: it has none, or the
+    /// passes over its component are done. Until then a member reads its
+    /// component's assumptions, and the first reading of a parameter
+    /// settles it. A recheck reads what its first run read, so nothing is
+    /// settled for it.
+    pub(super) fn settled(&self, callee: &Callee) -> bool {
+        if !self.run.summarizes() {
+            return true;
+        }
+        if self.rechecking() {
+            return false;
+        }
+        let Some(node) = self.callee_node(&self.chosen(callee)) else {
+            return true;
+        };
+        if self.task.assumed(node).is_some() {
+            return false;
+        }
+        if node.1 == TyList::EMPTY {
+            // How far the walk came is no input of the body that asks.
+            let (lazy, _) = reading(|| self.run.lazy_body(self.p, node.0));
+            lazy.is_some_and(|b| b.owned.get().is_some())
+        } else {
+            lock(&self.run.instances).contains_key(&node)
+        }
+    }
+
+    /// Whether the passes recheck a stored component.
+    pub(super) fn rechecking(&self) -> bool {
+        self.task.rechecks()
+    }
+
     /// Release (`crates/hd_opt/DESIGN.md` §9, "Who reads them"): whether every caller
     /// passes parameter `k` of instance
     /// `node` with no count, as its summary lends it. The first answer
@@ -4581,12 +4613,13 @@ impl Env<'_> {
         if self.p.items.get(def).is_some() {
             return 0;
         }
-        let Some((body, _)) = self.checked_body(def) else {
+        // Whether any other body is a default's is no part of its text, so an
+        // edit to it leaves this answer as it is.
+        let (found, _) = reading(|| self.checked_body(def));
+        let Some((body, _)) = found.filter(|(b, _)| b.kind == hd_tir::BodyKind::Default) else {
             return 0;
         };
-        if body.kind != hd_tir::BodyKind::Default {
-            return 0;
-        }
+        note_reads(&[def]);
         let pool = &self.run.pool;
         hd_tir::own::params(body)
             .iter()

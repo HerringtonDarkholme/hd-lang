@@ -201,7 +201,7 @@ fn each_read_kind_left_out_of_the_record_reuses_a_stale_reader() {
         let Some(e) = edit(kind) else {
             continue;
         };
-        forget_reads(None);
+        forget_reads(&[]);
         let out = warm(&e);
         assert!(out.wasm.is_some(), "{kind:?}: {}", out.render());
         assert!(
@@ -211,9 +211,14 @@ fn each_read_kind_left_out_of_the_record_reuses_a_stale_reader() {
         );
         let cold = build(&MemoryStore::default(), &e.after, e.release);
         assert!(out.wasm == cold.wasm, "{kind:?}: not a cold build's module");
-        forget_reads(Some(kind));
+        // A settled callee's answers go in one message, which reads what it
+        // lends as its mask too: either record finds the edit.
+        forget_reads(match kind {
+            ReadKind::Lends => &[ReadKind::Lends, ReadKind::Lent],
+            _ => std::slice::from_ref(&kind),
+        });
         let stale = warm(&e);
-        forget_reads(None);
+        forget_reads(&[]);
         assert!(
             stale.wasm.is_none() || !made(&stale, &e),
             "{kind:?}: left out of the record, yet {} is made again",
@@ -321,11 +326,11 @@ fn forgotten_thread_guard_reuses_stale_effects() {
         hide_thread_guards(true);
         forget_reads(forget);
         let out = reach(&store, 2, "\"b\"", true);
-        forget_reads(None);
+        forget_reads(&[]);
         hide_thread_guards(false);
         out
     };
-    let warm = edited(None);
+    let warm = edited(&[]);
     assert!(warm.wasm.is_some(), "{}", warm.render());
     assert!(warm.counters.effects_scanned > 1);
     assert!(warm.counters.effects_verified > 0);
@@ -334,7 +339,7 @@ fn forgotten_thread_guard_reuses_stale_effects() {
     let cold = reach(&MemoryStore::default(), 2, "\"b\"", true);
     hide_thread_guards(false);
     assert!(warm.wasm == cold.wasm, "stale effects changed the module");
-    let stale = edited(Some(ReadKind::ThreadGuard));
+    let stale = edited(&[ReadKind::ThreadGuard]);
     assert!(stale.wasm.is_none());
     assert!(
         stale.render().contains("stored reachability effects"),

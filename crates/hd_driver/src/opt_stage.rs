@@ -386,9 +386,9 @@ impl Env<'_> {
 
     /// [`Self::opt_answer`] after the number of its note, or
     /// [`hd_tir::ir::NONE`] when it read nothing a later build must check.
-    /// The questions are of the program or of declarations, never of a
-    /// summary that depends on the component being built, so what one body's
-    /// answer read is what the next body's would.
+    /// The questions are of the program, of declarations or of a settled
+    /// callee, so what one body's answer read is what the next body's would;
+    /// an unsettled callee's answer is kept for its job only.
     fn noted_answer(&self, request: &str, notes: &mut Vec<Note>, told: &mut Told) -> Vec<u8> {
         crate::work::stage_ask();
         reuse::open_frame();
@@ -399,11 +399,15 @@ impl Env<'_> {
         bodies.sort_stable_by_key(|def| def.raw());
         bodies.dedup();
         let asks = self.run.close_frame(self.p).map(Into::into);
-        // What a summary decides holds for its job alone, so it needs no
-        // note: the job's own frame took its reads in.
+        // What an unsettled summary decides holds for its job alone, so it
+        // needs no note: the job's own frame took its reads in.
         let kind = request.split_once(' ').map_or(request, |(kind, _)| kind);
-        let once =
-            self.run.summarizes() && matches!(kind, "own_call" | "own_argument" | "own_fields");
+        let once = self.run.summarizes()
+            && match kind {
+                "own_call" | "own_fields" => answer.as_ref().is_none_or(|a| a.first() != Some(&1)),
+                "own_argument" => true,
+                _ => false,
+            };
         let none = once
             || (bodies.is_empty()
                 && (asks.as_deref()).is_some_and(|r| Reader::new(r).count() == 0));

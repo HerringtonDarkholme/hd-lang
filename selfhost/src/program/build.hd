@@ -9,6 +9,7 @@
 ## a later build knows when to build it again. A kept answer keeps the
 ## driver's note of that, and a job names the notes it used, as rustc's
 ## queries replay a cached answer's edges.
+use std.cmp.max
 use pkg.hash.xxh3.Hash128
 use pkg.inline.program.{ClosureCode, Hashed}
 use pkg.opt.structures.env.{Supplied, Traversal}
@@ -33,13 +34,40 @@ use pkg.tir.body.{CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee, Body}
 use pkg.tir.rechoose.{Chosen}
 use pkg.tir.wire.{read_told_body}
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{POISON, Pool, new_pool}
+use pkg.types.pool.{POISON, Pool, is_local, new_pool}
 use pkg.types.wire.{Reader, TableWriter, Tables, Told, read_told, reader, table_telling, writer}
 
 ## An answer, and the driver's note of what it read, or `NONE`.
+@derive(Clone)
 pub struct Kept[T]:
     value: T
     note: u32
+
+## Kept answers about types. The pool numbers its types from 0, so they are a
+## row each; a body's own types, whose numbers have bit 31 set, are not.
+pub struct ByType[T]:
+    rows: List[Kept[T]?] = []
+    local: Map[u32, Kept[T]] = {}
+
+pub fn by_type[T < Clone]() -> ByType[T]:
+    ByType {}
+
+impl[T < Clone] ByType[T]:
+    fn get(&self, t: u32) -> Kept[T]?:
+        if is_local(t):
+            return match self.local.get(&t):
+                .Some(kept) => .Some(kept.clone())
+                .None => .None
+        if usize(t) < self.rows.len(): self.rows[usize(t)].clone() else: .None
+
+    fn put(&mut self, t: u32, kept: Kept[T]) -> void:
+        if is_local(t):
+            self.local[t] = kept
+            return
+        # cost: amortized, as doubling leaves room for the types interned next.
+        if usize(t) >= self.rows.len():
+            self.rows.resize(max(usize(t) + 1, 2 * self.rows.len()), .None)
+        self.rows[usize(t)] = .Some(kept)
 
 pub struct Build:
     pub pool: *mut Pool
@@ -47,7 +75,7 @@ pub struct Build:
     # The types the driver and this instance told each other.
     pub told: *mut Told
     asker: *mut dyn Asker
-    types: *mut Map[u32, Kept[*TypeFacts]]
+    types: *mut ByType[*TypeFacts]
     parts: *mut Map[(u32, u32, u32), Kept[u32]]
     items: *mut Map[u32, Kept[*ItemFacts]]
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[CallFacts]]
@@ -82,7 +110,7 @@ pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool) -> Build:
         paths: box(Paths::new()),
         told: box(Told::new()),
         asker,
-        types: box({}),
+        types: box(by_type()),
         parts: box({}),
         items: box({}),
         calls: box({}),
@@ -146,6 +174,8 @@ impl Build:
         reads.take()
 
     fn used(&self, note: u32) -> void:
+        if note == NONE:
+            return
         let mut reads = self.reads
         reads.note(note)
 
@@ -173,6 +203,31 @@ impl Build:
             return value
         let mut memo = memo
         memo[key] = Kept { value: value.clone(), note }
+        value
+
+    ## [`Build.kept`] of type `t`.
+    pub fn kept_type[T < Clone](&self, memo: *mut ByType[T], t: u32) -> T?:
+        match memo.get(t):
+            .Some(known) =>
+                self.used(known.note)
+                .Some(known.value)
+            .None => .None
+
+    ## [`Build.keep`] for type `t`.
+    pub fn keep_type[T < Clone](
+        &self,
+        memo: *mut ByType[T],
+        t: u32,
+        value: T,
+        r: &Reader,
+        note: u32,
+        why: string,
+    ) -> T:
+        if !r.ok():
+            self.decline(why)
+            return value
+        let mut memo = memo
+        memo.put(t, Kept { value: value.clone(), note })
         value
 
     ## Tables for a question or a result, which [`TableWriter.tell`] ends.
@@ -214,7 +269,7 @@ impl Build:
         if t == POISON:
             return box(no_value())
         let mut types = self.types
-        match types.get(&t):
+        match types.get(t):
             .Some(known) =>
                 self.used(known.note)
                 return known.value
@@ -231,7 +286,7 @@ impl Build:
         if !r.ok():
             self.decline("a type the driver does not know")
             return box(unknown_type())
-        types[t] = Kept { value: found, note }
+        types.put(t, Kept { value: found, note })
         found
 
     ## The type of field `field` of `t`, at `variant` or `NONE`, else `NONE`.

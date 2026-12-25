@@ -156,7 +156,8 @@ fn owned_by(
 fn owned_job(r: &mut Reader) -> Job:
     summarizes := r.u8() != 0
     checked := r.u8() != 0
-    Job { summarizes, checked, entry: r.u8() != 0 }
+    entry := r.u8() != 0
+    Job { summarizes, checked, entry, rechecks: r.u8() != 0 }
 
 fn flagged(status: u8, why: string) -> List[u8]:
     let mut out = writer()
@@ -707,6 +708,8 @@ tests:
             w.u8(kind)
             for _ in 0..3:
                 w.u8(1)
+            # No recheck.
+            w.u8(0)
             talk.body(&body, &mut w)
             let (mut r, _) = made_by(&stage, w.bytes)
             if kind == OWN:
