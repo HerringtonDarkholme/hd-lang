@@ -210,7 +210,13 @@ pub fn callee(i: &Ins) -> u32?:
 
 ## The symbol that `i` names: a call's callee, or the function whose slot,
 ## glue or descriptor it pushes.
+@inline(.Always)
 pub fn symbol(i: &Ins) -> u32?:
+    match i:
+        .Op(_) => .None
+        _ => link_symbol(i)
+
+fn link_symbol(i: &Ins) -> u32?:
     match i:
         .TableSlot(to) => .Some(to)
         .Glue(to) => .Some(to)
@@ -397,6 +403,11 @@ pub fn intern_labels(f: &mut Func, labels: List[u32]) -> u32:
 ## A call of `to` with no source position.
 pub fn call(to: u32) -> Ins:
     .Call(to, Site { at: .None, tail: false })
+
+## Whether an instruction of code `c` names a branch depth.
+@inline(.Always)
+pub fn branches(c: u8) -> bool:
+    c >= op.BR && c <= op.BR_TABLE
 
 ## `i` with each branch depth `d` it names replaced by `depth(d)`; a branch
 ## table keeps its list when no depth in it moves.

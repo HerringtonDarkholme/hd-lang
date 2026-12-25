@@ -207,42 +207,6 @@ impl CountAction {
     }
 }
 
-pub(crate) fn helper_count_action(s: &crate::module::Sym) -> Option<CountAction> {
-    use crate::{Helper, module::Sym};
-    use CountAction::{Free, Release, Retain};
-    match s {
-        Sym::Helper(Helper::RetainKnown | Helper::RetainFields { .. } | Helper::RetainAny) => {
-            Some(Retain)
-        }
-        Sym::Helper(
-            Helper::ReleaseRef
-            | Helper::ReleaseKnown
-            | Helper::DropParts { .. }
-            | Helper::ReleaseSpilled { .. }
-            | Helper::CycleRelease,
-        ) => Some(Release),
-        Sym::Helper(Helper::CycleFree) => Some(Free),
-        Sym::Shim(_, true, ..) => Some(Retain),
-        Sym::Shim(_, false, ..) => Some(Release),
-        _ => None,
-    }
-}
-
-/// Extra source-map tokens live after the body's real TIR instruction range.
-/// Rewriters already copy these opaque origins; final maps resolve the token
-/// back to the original TIR instruction. Count labels never enter Wasm.
-#[derive(Clone, Debug)]
-pub struct CountOrigin {
-    pub origin: Option<u32>,
-    pub site: u32,
-    pub action: CountAction,
-    pub subject: String,
-    pub reason: hd_tir::own::Reason,
-    /// The instruction is the count, inlined: the store of its fast path
-    /// (`selfhost/src/wasm_opt/counts.hd`).
-    pub inlined: bool,
-}
-
 /// Name the counted parts through the same value paths used by WAT locals.
 pub(crate) fn count_subject(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> String {
     let name = printed_type_name(pool, env, ty);

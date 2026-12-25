@@ -47,7 +47,7 @@ use hd_types::wire::{TableWriter, Tables};
 use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
 
 use crate::emit::{ctx, dyn_value};
-use crate::module::wire::{Out, Wire};
+use crate::module::wire::{Out, Stored, Wire};
 use crate::module::{Address, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
@@ -172,9 +172,9 @@ struct Inst {
     /// ([`crate::module::Facts::init_values`]).
     consts: Vec<(Hash128, Ty, u64)>,
     aggregates: Vec<InitValue>,
-    /// The host leaves its `task_step_frame` calls make, each as a unit
-    /// that names it; `None` for one no unit stores.
-    leaves: Vec<(u32, Option<Unit>)>,
+    /// The host leaves its `task_step_frame` calls make, each stored with the
+    /// types it names; `None` for one that no unit may name.
+    leaves: Vec<(u32, Option<Stored>)>,
     /// What an adapter gives (`selfhost/src/emit/adapter.hd`).
     adapts: Option<Box<Adapts>>,
 }
@@ -436,23 +436,18 @@ impl Making<'_, '_> {
         })
     }
 
-    /// The host leaf `task_step_frame` call `i` of `b` makes, as the one
-    /// helper a unit of its own calls: the leaf holds boundary codecs,
-    /// which are the backend's.
-    fn step_leaf(&self, b: &Body, i: u32) -> Option<Unit> {
+    /// The host leaf `task_step_frame` call `i` of `b` makes, which holds
+    /// boundary codecs. A module of its own takes what the codecs add.
+    fn step_leaf(&self, b: &Body, i: u32) -> Option<Stored> {
         let input = self.input;
         let bytes = b.value_ty(*b.call_args(i as usize).first()?)?;
         let TyData::Adt(_, args) = input.pool.get(b.ty[i as usize]) else {
             return None;
         };
         let answer = *input.pool.list_items(args).first()?;
-        let unit = Module::emit_unit(self.m.shared(), |m| {
-            let leaf = crate::boundary::step_leaf(input, m, bytes, answer)?;
-            let mut f = m.func("", Vec::new(), Vec::new());
-            f.helper(leaf);
-            Ok(f)
-        });
-        crate::module::wire::encode(&unit.ok()?)
+        let mut m = Module::beside(self.m.shared());
+        let leaf = crate::boundary::step_leaf(input, &mut m, bytes, answer).ok()?;
+        crate::module::wire::symbol(&crate::module::Sym::Helper(leaf))
     }
 
     /// The vtable walks of `b`'s coercions between trait values. Cost: one
@@ -1286,10 +1281,10 @@ impl<'a> Link<'a> {
             v.reruns.put(o);
         }
         o.w.len_of(&i.leaves);
-        for (at, unit) in &i.leaves {
+        for (at, leaf) in &i.leaves {
             o.w.u32(*at);
-            unit.is_some().put(o);
-            if let Some((bytes, tys)) = unit {
+            leaf.is_some().put(o);
+            if let Some((bytes, tys)) = leaf {
                 tys.put(o);
                 o.w.blob(bytes);
             }

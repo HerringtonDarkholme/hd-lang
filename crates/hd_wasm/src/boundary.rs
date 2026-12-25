@@ -1563,7 +1563,7 @@ fn handle_vtable_slots(
     // moves into the module.
     drop(tree);
     if let Some(table) = c {
-        m.edit(crate::module::Edit::CTable(table));
+        m.add_c_table(table);
     }
     if let (Some(identity), Some(module)) = (identity, module) {
         record_package_interface(
@@ -1877,16 +1877,11 @@ pub fn package_module(identity: &hd_host_abi::schema::Identity, handle: bool) ->
     format!("hd:pkg:{:032x}", h.finish().0)
 }
 
-/// Records a package host interface once per module ([`Module::edit`]).
-pub fn record_package_interface(m: &mut Module, interface: hd_host_abi::schema::Interface) {
-    m.edit(crate::module::Edit::PackageInterface(interface));
-}
-
-/// [`record_package_interface`]'s write. Its module names its trait's
-/// identity and role (`package_module`), and the trait, its called
+/// Records a package host interface once per module. Its module names its
+/// trait's identity and role (`package_module`), and the trait, its called
 /// methods and their signatures decide the rest, so a second record of
 /// one module is the same interface.
-pub(crate) fn add_package_interface(m: &mut Module, interface: hd_host_abi::schema::Interface) {
+pub fn record_package_interface(m: &mut Module, interface: hd_host_abi::schema::Interface) {
     #[cfg(feature = "testing")]
     {
         m.package_interface_probes += 1;

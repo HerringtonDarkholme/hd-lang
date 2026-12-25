@@ -15,6 +15,7 @@ use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.ins.{
     NOWHERE,
     arg,
+    branches,
     class_of,
     code,
     code_at,
@@ -230,7 +231,7 @@ fn branch_arms(f: &mut Func, group: &Ifs) -> bool:
             made.push(ins1(op.BR_IF, depth(arg(&body[exit]))))
             origins.repeat(origin, 1)
         else if !gone[at]:
-            made.push(relabel(f, body[at], depth))
+            made.push(if branches(c): relabel(f, body[at], depth) else: body[at])
             origins.copy(at, at + 1)
         if c == op.END:
             _ := removed.pop()

@@ -1153,7 +1153,7 @@ fn profile_vtable(
         None => profile_tree(input, m, def, def, key, at, &mut methods)?,
     };
     if let Some(table) = c_table {
-        m.edit(crate::module::Edit::CTable(table));
+        m.add_c_table(table);
     }
     if let (Some(identity), Some(module)) = (package, module) {
         crate::boundary::record_package_interface(

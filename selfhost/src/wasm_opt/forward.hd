@@ -157,18 +157,18 @@ pub fn forward(f: &mut Func, uses: &Uses) -> bool:
     let k = end
     while k > 0:
         k -= 1
-        p := f.body[k]
-        c := code(&p)
+        c := code(&f.body[k])
+        from := arg(&f.body[k])
         if writes_local(c):
-            next_write[arg(&p)] = k
+            next_write[from] = k
         else if c != op.LOCAL_GET:
             if c == GLOBAL_SET:
-                global_writes[arg(&p)] = k
+                global_writes[from] = k
             else if is_call(c):
                 call = k
-            if facts(&p).ends_run():
+            if facts(&f.body[k]).ends_run():
                 boundary = k
-                if c == op.BLOCK && is_void(&p):
+                if c == op.BLOCK && is_void(&f.body[k]):
                     empty_block = k
                 else:
                     hard_boundary = k
@@ -189,9 +189,9 @@ pub fn forward(f: &mut Func, uses: &Uses) -> bool:
             continue
         let clobber = end
         if c == op.LOCAL_GET:
-            clobber = next_write[arg(&p)]
+            clobber = next_write[from]
         else if c == GLOBAL_GET:
-            clobber = global_writes.get(&arg(&p)).copied().unwrap_or(end)
+            clobber = global_writes.get(&from).copied().unwrap_or(end)
             if call < clobber:
                 clobber = call
         if put < clobber && clobber < j:
@@ -203,13 +203,13 @@ pub fn forward(f: &mut Func, uses: &Uses) -> bool:
             width := code(&f.body[after])
             if width != op.MEMORY_COPY && width != op.MEMORY_FILL:
                 continue
-        f.body[j] = p
+        f.body[j] = f.body[k]
         match &mut f.origins:
             .Some(origins) => origins[j] = origins[k].or(origins[put]).or(origins[j])
             .None => pass
         read_at[t] = end
-        if c == op.LOCAL_GET && reads[arg(&p)] == 1:
-            read_at[arg(&p)] = j
+        if c == op.LOCAL_GET && reads[from] == 1:
+            read_at[from] = j
         # This destination had exactly one write, which is now gone.
         next_write[t] = end
         after := next[put]

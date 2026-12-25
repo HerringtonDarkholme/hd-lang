@@ -20,7 +20,6 @@ mod emission;
 mod emit;
 mod layout;
 mod module;
-mod op;
 mod origins;
 pub mod ported;
 mod rt;

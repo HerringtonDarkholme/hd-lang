@@ -9,10 +9,9 @@
 
 use hd_base::{Hash128, InstId, NotImplemented, SliceSort as _, Stage, StageResult};
 
-use super::wire::{self, Out, Wire};
+use super::wire::{self, Emitted, Out, Wire};
 use super::{
-    DataAddr, DescriptorKey, Edit, Emitted, Global, Module, Object, Session, SessionFunction,
-    SessionGlobal, Sym, Val,
+    DataAddr, DescriptorKey, Global, Module, Session, SessionFunction, SessionGlobal, Sym, Val,
 };
 use crate::emission::Made;
 use crate::views::CountOperation;
@@ -78,16 +77,13 @@ pub(crate) fn encode(
     // `address_globals` made them.
     let slots = m.slots.len();
 
-    let mut units = units;
-    let mut asked_tables = Vec::with_capacity(units.len());
-    for Made { id, unit, .. } in &mut units {
-        asked_tables.push(tables(input, m, *id, unit).map_err(|e| failed(*id, e))?);
-        settle(m, unit);
-    }
-    // The units are most of the request's bytes, and each names its own types.
-    let forms = hd_sched::par_map(&units, |made| form(&made.unit));
     o.w.len_of(&units);
-    for ((Made { id, .. }, form), tables) in units.into_iter().zip(forms).zip(asked_tables) {
+    // The units are most of the request's bytes.
+    let size: usize = units.iter().map(|made| made.unit.stored.0.len()).sum();
+    o.w.bytes.reserve(size + size / 8);
+    for Made { id, unit, .. } in units {
+        let tables = tables(input, m, id, &unit).map_err(|e| failed(id, e))?;
+        settle(m, &unit);
         let key = input.collected.table.key[id.idx()];
         let bit = |on: bool, b: u32| if on { b } else { 0 };
         key.put(&mut o);
@@ -97,7 +93,7 @@ pub(crate) fn encode(
             | bit(m.rt_insts.contains(&key), flags::RUNTIME)
             | bit(m.cycle_insts.contains(&key), flags::COLLECTOR))
         .put(&mut o);
-        put_unit(form.map_err(|e| failed(id, e))?, &mut o);
+        put_unit(&unit, &mut o);
         tables.put(&mut o);
     }
     m.init_insts.put(&mut o);
@@ -111,10 +107,10 @@ pub(crate) fn encode(
     let mut made = 0u32;
     while let Some(request) = m.shim_queue.pop() {
         // ruled out: `shim_units` follows every request of every unit.
-        let mut unit = emit::required(shims.remove(&request.4), "a requested count shim");
-        emission::shim_sym(input, &request, unit.f.params.len()).put(&mut o);
-        settle(m, &mut unit);
-        put_unit(form(&unit)?, &mut o);
+        let unit = emit::required(shims.remove(&request.4), "a requested count shim");
+        emission::shim_sym(input, &request, unit.width).put(&mut o);
+        settle(m, &unit);
+        put_unit(&unit, &mut o);
         made += 1;
     }
     let shims = o.w.bytes.split_off(at);
@@ -404,44 +400,21 @@ fn tables(
     id: InstId,
     unit: &Emitted,
 ) -> StageResult<Vec<usize>> {
-    let mut tables = Vec::new();
-    for object in &unit.unit.objects {
-        if let Object::Table(ask) = object {
-            tables.push(emit::dyn_value::trait_table(input, m, id, *ask)?);
-        }
-    }
-    Ok(tables)
+    (unit.tables.iter())
+        .map(|&ask| emit::dyn_value::trait_table(input, m, id, ask))
+        .collect()
 }
 
-/// Gives `m` what the module holds once of `unit`: its shims, and the package
-/// interfaces it names.
-fn settle(m: &mut Module, unit: &mut Emitted) {
-    let edits = std::mem::take(&mut unit.unit.edits);
-    for edit in edits {
-        match edit {
-            Edit::PackageInterface(_) | Edit::CTable(_) => m.edit(edit),
-            _ => unit.unit.edits.push(edit),
-        }
-    }
-    for request in &unit.unit.shim_queue {
+/// Queues the count shims that `unit` asks `m` for.
+fn settle(m: &mut Module, unit: &Emitted) {
+    for request in &unit.shims {
         m.queue_shim(*request);
     }
 }
 
-/// The stored form of `unit`, whose types it numbers itself.
-fn form(unit: &Emitted) -> StageResult<Out> {
-    let mut own = Out::linked();
-    wire::put(unit, &mut own);
-    if own.unstorable {
-        return Err(bug("a unit with no stored form"));
-    }
-    Ok(own)
-}
-
-fn put_unit(own: Out, o: &mut Out) {
-    o.w.blob(&own.w.bytes);
-    o.w.len_of(&own.tys);
-    for t in own.tys {
-        t.put(o);
-    }
+/// Writes `unit` as it is stored: only its types get the request's numbers.
+fn put_unit(unit: &Emitted, o: &mut Out) {
+    let (bytes, tys) = &unit.stored;
+    o.w.blob(bytes);
+    tys.put(o);
 }

@@ -201,7 +201,7 @@ pub struct Em:
     pub code: Code
     pub calls: *Map[u32, Target]
     ## The host leaf that each `task_step_frame` call makes.
-    pub leaves: Map[u32, Unit]
+    pub leaves: Map[u32, Sym]
     ## The vtable walks its calls make beside those of the slots they reach.
     pub paths: Walks
     ## Whether integer arithmetic wraps and shift counts are masked: in the
