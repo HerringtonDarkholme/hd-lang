@@ -23,6 +23,7 @@ mod fix;
 mod fmt_cmd;
 mod formatter;
 mod help;
+mod host_text;
 mod install_cmd;
 mod lint_cmd;
 #[cfg(any(unix, windows))]
@@ -2190,15 +2191,11 @@ fn write_companions(
     // changing portable Wasm (`native-portable-identity`). A build that needs
     // neither removes a stale one.
     let native = match &artifacts {
-        Some(a) if target == hd_base::EngineTarget::Wasmtime => {
-            Some(hd_host_abi::native_rust::generate(&a.contract).map_err(str::to_owned)?)
-        }
+        Some(a) if target == hd_base::EngineTarget::Wasmtime => Some(host_text::native_rust(a)?),
         _ => None,
     };
-    companion(
-        &dir.join(format!("{stem}.host.mjs")),
-        artifacts.map(|a| a.javascript),
-    )?;
+    let glue = artifacts.as_ref().map(host_text::javascript).transpose()?;
+    companion(&dir.join(format!("{stem}.host.mjs")), glue)?;
     companion(&dir.join(format!("{stem}.host.rs")), native)
 }
 
@@ -2326,11 +2323,7 @@ fn write_header(
     package: &str,
     c_tables: &[(String, String, hd_host_abi::c::Table)],
 ) -> Result<(), String> {
-    let tables: Vec<(&str, &str, &hd_host_abi::c::Table)> = c_tables
-        .iter()
-        .map(|(path, library, table)| (path.as_str(), library.as_str(), table))
-        .collect();
-    let text = hd_host_abi::c::header(package, &tables);
+    let text = host_text::c_header(package, c_tables)?;
     let path = header_path(root, package);
     if std::fs::read(&path).is_ok_and(|old| old == text.as_bytes()) {
         return Ok(());

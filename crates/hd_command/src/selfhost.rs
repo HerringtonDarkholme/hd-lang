@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 
 use hd_driver::selfhost::{Front, Ported};
 use hd_stages::Program;
+use hd_stages::host_abi::HostAbi;
 
 use crate::disk;
 use crate::report::Reporter;
@@ -105,6 +106,18 @@ pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
     crate::cache_cap()?;
     let (_, path) = module_image(Program::Format, hd_stages::FMT?)?;
     crate::engine::stage_runner(&[(Program::Format, &path)], &images_dir())?.format()
+}
+
+/// Starts the host bindings' generators (`selfhost/src/host_abi`), whose
+/// module is in the binary (`hd_stages`).
+///
+/// cost: one hash of the module, and its image, made once per module.
+pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
+    crate::cache_cap()?;
+    let (_, path) = module_image(Program::HostAbi, hd_stages::HOST_ABI?)?;
+    crate::engine::stage_runner(&[(Program::HostAbi, &path)], &images_dir())?
+        .host_abi()
+        .map(HostAbi::new)
 }
 
 /// Where the `selfhost` package is.

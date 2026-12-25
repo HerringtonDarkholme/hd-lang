@@ -248,7 +248,9 @@ leave out `hd_run_wasmtime` and the tests that need it. `cargo test --workspace
 Only update checked-in output after reviewing the diff. `HD_BLESS=1` is the
 one variable that accepts new output: stage baselines, `.tree` snapshots
 and the generated host ABI files
-(`cargo test -p hd_host_abi --test abi_model`).
+(`cargo test -p hd_host_abi --test abi_model`, after
+`scripts/build-stages.sh` when their table in
+`selfhost/src/host_abi/table.hd` changed).
 
 ```sh
 HD_BLESS=1 cargo test -p hd_check --test stages

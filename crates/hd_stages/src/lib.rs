@@ -10,6 +10,7 @@
 //! themselves; hd does so for the stages only, since Rust builds the rest.
 
 pub mod columns;
+pub mod host_abi;
 #[cfg(feature = "node")]
 pub mod node;
 mod runner;
@@ -34,6 +35,12 @@ pub enum Program {
     /// The formatter, an instance per command. No
     /// stage of a build, so `HD_SELFHOST` does not name it.
     Format,
+    /// The host bindings' generators, an instance per command that writes
+    /// one. No stage of a build either.
+    HostAbi,
+    /// The program that writes the ABI model's files, which only
+    /// `hd_host_abi`'s test runs.
+    AbiModel,
 }
 
 impl Program {
@@ -47,6 +54,8 @@ impl Program {
             Program::Opt => "opt",
             Program::Emit => "emit",
             Program::Format => "fmt",
+            Program::HostAbi => "host_abi",
+            Program::AbiModel => "abi_model",
         }
     }
 }

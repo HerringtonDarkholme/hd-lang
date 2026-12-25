@@ -37,7 +37,9 @@ Shared base:
 - `hd_types`: the type pool, unification, rows, the trait solver and the
   entry-local tables that carry types into cache entries.
 - `hd_host_abi`: the one host ABI table: capability traits, methods,
-  codecs, wait flags and import names.
+  codecs, wait flags and import names. It is written in hd
+  (`selfhost/src/host_abi/table.hd`), and this crate holds the copy the
+  Rust crates read.
 
 Front half:
 
@@ -95,6 +97,10 @@ Tools and front ends:
 - `hd_deps`: version selection, fetching with `git`, tree hashes, `hd.sum`,
   and lazy native std source loading from its generated manifest.
 - `selfhost/src/fmt`: the formatter, an hd program that `hd_stages` holds.
+- `selfhost/src/host_abi`: the host call table, the program that writes the
+  files of the ABI model from it, and the generators of a package's
+  JavaScript glue, Rust companion and C header, an hd program that
+  `hd_stages` holds.
 - `hd_doc`: documentation pages for `hd doc`.
 - `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.
   [DESIGN.md](../../crates/hd_lsp/DESIGN.md)

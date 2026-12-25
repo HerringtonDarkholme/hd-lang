@@ -226,7 +226,7 @@ fn the_companion_of_a_wasmtime_build_answers_its_guest() {
         .expect("a package host contract");
     assert_eq!(
         written,
-        hd_host_abi::native_rust::generate(&contract).unwrap()
+        hd_testkit::native_companion(&contract.encode()).unwrap()
     );
     let [server] = &contract.interfaces[..] else {
         panic!("one host trait: {contract:?}")
@@ -237,7 +237,7 @@ fn the_companion_of_a_wasmtime_build_answers_its_guest() {
     fixed.interfaces[0].identity.package = "example.org/probe".into();
     fixed.interfaces[0].identity.version = "1.0.0".into();
     fixed.interfaces[0].module = "hd:pkg:server".into();
-    let text = hd_host_abi::native_rust::generate(&fixed).unwrap();
+    let text = hd_testkit::native_companion(&fixed.encode()).unwrap();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/all/native/probe.host.rs");
     if std::env::var_os("HD_BLESS").is_some() {
         std::fs::write(&path, &text).expect("bless");

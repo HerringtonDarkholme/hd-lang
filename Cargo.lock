@@ -927,7 +927,6 @@ dependencies = [
  "hd_base",
  "hd_node",
  "hd_stages",
- "hd_syntax",
 ]
 
 [[package]]

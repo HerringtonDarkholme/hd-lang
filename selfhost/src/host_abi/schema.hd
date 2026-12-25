@@ -1,0 +1,635 @@
+## Package host contracts, toolchain ABI v2 (`module.host.package.*`): the
+## interfaces a program requires of its host, with each method's parameter
+## and result types. `crates/hd_host_abi/src/schema.rs` reads and writes the
+## same `hd.capabilities` section for the runtimes.
+##
+## A contract's types are one list, and a type names its parts by their
+## places in it, a part before the whole. So a walk keeps facts of a type by
+## its place, where the Rust generators keep them by its address; rustc's
+## `IndexVec` arenas do the same.
+##
+## Cost: decoding, validating and encoding are each one pass over the
+## contract. A type nests at most `MAX_DEPTH` deep, so the walks recurse.
+use std.collections.Set
+use pkg.host_abi.bytes.{Reader, Writer}
+use pkg.host_abi.c.{Param, num_of}
+
+pub let VERSION: u32 = 2
+
+## How deep a boundary type nests (`module.host.package.contract`).
+pub let MAX_DEPTH: usize = 32
+
+## The exact selected package, version, and package-relative trait name.
+## Local packages use a directory hash, never an absolute path here.
+@derive(Eq, Hash, Debug)
+pub struct Identity:
+    pub package: string
+    pub version: string
+    pub trait_path: string
+
+impl Identity:
+    ## `package@version/trait_path`, or `package/trait_path` for a local
+    ## package, whose identity has no version
+    ## (`module.host.package.local-identity`).
+    pub fn text(&self) -> string:
+        if self.version.is_empty():
+            "${self.package}/${self.trait_path}"
+        else:
+            "${self.package}@${self.version}/${self.trait_path}"
+
+## A type that crosses, by the places of its parts.
+@derive(Eq, Debug)
+pub enum Value:
+    Void
+    Bool
+    Char
+    Int(bits: u8, signed: bool)
+    F32
+    F64
+    Str
+    Bytes
+    Items(item: usize)
+    Optional(some: usize)
+    Tuple(items: List[usize])
+    Record(name: string, fields: List[Field])
+    Enum(name: string, variants: List[Variant])
+    Outcome(ok: usize, err: usize)
+    ## `Map[K, V]`: its entry count, then each key and value in the order
+    ## the map holds them.
+    Entries(key: usize, value: usize)
+    ## A private-field boundary's Serialize/Deserialize value (typed
+    ## transport).
+    Json
+    ## The import module of a host-returned handle interface.
+    Handle(module: string)
+    ## A recursive struct or enum: `Rec(id, body)` binds `id`, and each
+    ## `Ref` of `id` inside `body` is the whole type again. A `Ref` lies
+    ## under a list, an option, an enum or a result between it and its
+    ## binder, so every value of the type is finite.
+    Rec(id: u32, body: usize)
+    ## The recursive type its enclosing `Rec` of the same id binds.
+    Ref(id: u32)
+    ## A method's whole result `never`: the call never returns, and a
+    ## provider that returns broke its contract
+    ## (`module.boundary.never-result`). No other position holds it.
+    Never
+    ## A local reference a method that returns at once lends its native
+    ## provider (`module.host.package.native-references`): `&T` or `&mut T`
+    ## of a number, or of a list of numbers or an `AsSpan` of them. Only a
+    ## whole parameter holds it.
+    Lent(param: Param)
+
+@derive(Eq, Debug)
+pub struct Field:
+    pub name: string
+    pub value: usize
+
+@derive(Eq, Debug)
+pub struct Variant:
+    pub name: string
+    pub fields: List[Field]
+
+@derive(Eq, Debug)
+pub struct Method:
+    ## Wasm import name, qualified for an inherited method when necessary.
+    pub name: string
+    ## The plain JavaScript method name, independent of import
+    ## qualification.
+    pub member: string
+    pub params: List[Field]
+    pub result: usize
+    pub suspends: bool
+
+@derive(Eq, Debug)
+pub struct Interface:
+    pub identity: Identity
+    pub module: string
+    ## Root-program source paths for explicit registration, not identity.
+    pub selectors: List[string]
+    ## Handles come from provider results, rather than startup registration.
+    pub handle: bool
+    ## Reachable slots only, in source order. Uncalled slots have no import.
+    pub methods: List[Method]
+
+@derive(Eq, Debug)
+pub struct Contract:
+    ## Emission sorts these by nominal identity and role.
+    pub interfaces: List[Interface] = []
+    ## Every type of the contract, a part before the whole.
+    pub values: List[Value] = []
+
+impl Contract:
+    ## Adds a type whose parts are here, and gives its place.
+    pub fn add(&mut self, value: Value) -> usize:
+        self.values.push(value)
+        self.values.len() - 1
+
+    ## A deterministic, length-delimited representation.
+    pub fn encode(&self) -> List[u8]:
+        let mut w = Writer {}
+        for byte in version_bytes():
+            w.byte(byte)
+        w.len(self.interfaces.len())
+        for i in &self.interfaces:
+            w.text(i.identity.package)
+            w.text(i.identity.version)
+            w.text(i.identity.trait_path)
+            w.text(i.module)
+            w.len(i.selectors.len())
+            for selector in &i.selectors:
+                w.text(*selector)
+            w.flag(i.handle)
+            w.len(i.methods.len())
+            for m in &i.methods:
+                w.text(m.name)
+                w.text(m.member)
+                w.flag(m.suspends)
+                self.write_fields(&mut w, &m.params)
+                self.write_value(&mut w, m.result)
+        w.bytes
+
+    fn write_fields(&self, w: &mut Writer, fields: &List[Field]) -> void:
+        w.len(fields.len())
+        for f in fields:
+            w.text(f.name)
+            self.write_value(w, f.value)
+
+    fn write_value(&self, w: &mut Writer, at: usize) -> void:
+        match &self.values[at]:
+            .Void => w.byte(0)
+            .Bool => w.byte(1)
+            .Char => w.byte(2)
+            .Int(bits, signed) =>
+                w.byte(3)
+                w.byte(bits)
+                w.flag(signed)
+            .F32 => w.byte(4)
+            .F64 => w.byte(5)
+            .Str => w.byte(6)
+            .Bytes => w.byte(7)
+            .Items(item) =>
+                w.byte(8)
+                self.write_value(w, item)
+            .Optional(some) =>
+                w.byte(9)
+                self.write_value(w, some)
+            .Tuple(items) =>
+                w.byte(10)
+                w.len(items.len())
+                for item in items:
+                    self.write_value(w, *item)
+            .Record(name, fields) =>
+                w.byte(11)
+                w.text(name)
+                self.write_fields(w, fields)
+            .Enum(name, variants) =>
+                w.byte(12)
+                w.text(name)
+                w.len(variants.len())
+                for variant in variants:
+                    w.text(variant.name)
+                    self.write_fields(w, &variant.fields)
+            .Outcome(ok, err) =>
+                w.byte(13)
+                self.write_value(w, ok)
+                self.write_value(w, err)
+            .Json => w.byte(14)
+            .Handle(module) =>
+                w.byte(15)
+                w.text(module)
+            .Rec(id, body) =>
+                w.byte(16)
+                w.number(id)
+                self.write_value(w, body)
+            .Ref(id) =>
+                w.byte(17)
+                w.number(id)
+            .Entries(key, value) =>
+                w.byte(18)
+                self.write_value(w, key)
+                self.write_value(w, value)
+            .Never => w.byte(19)
+            .Lent(param) =>
+                let (num, mutable, list) = match param:
+                    .Ref(num, mutable) => (num, mutable, false)
+                    .List(num, mutable) => (num, mutable, true)
+                    # ruled out: `validate` admits only these two rows, and
+                    # `decode` makes no other.
+                    _ => panic("only a reference is lent")
+                w.byte(20)
+                w.byte(num.code())
+                w.flag(mutable)
+                w.flag(list)
+
+fn version_bytes() -> List[u8]:
+    [for shift in [0u32, 8, 16, 24] => u8(VERSION >> shift & 0xff)]
+
+## Reads a contract, refusing unknown versions and tags, truncation,
+## trailing bytes, identity collisions, missing handle interfaces, and
+## unbound or too deep types.
+pub fn decode(bytes: List[u8]) -> Result[Contract, string]:
+    let mut r = Reader { bytes }
+    if r.slice(4)? != version_bytes():
+        return .Err("unsupported package host ABI version")
+    let mut contract = Contract {}
+    for _ in 0..r.len()?:
+        identity := Identity { package: r.text()?, version: r.text()?, trait_path: r.text()? }
+        module := r.text()?
+        let mut selectors: List[string] = []
+        for _ in 0..r.len()?:
+            selectors.push(r.text()?)
+        handle := r.flag()?
+        let mut methods: List[Method] = []
+        for _ in 0..r.len()?:
+            name := r.text()?
+            member := r.text()?
+            suspends := r.flag()?
+            params := read_fields(&mut r, &mut contract, 0)?
+            result := read_value(&mut r, &mut contract, 0)?
+            methods.push(Method { name, member, params, result, suspends })
+        contract.interfaces.push(Interface { identity, module, selectors, handle, methods })
+    if !r.at_end():
+        return .Err("trailing package host contract bytes")
+    validate(&contract)?
+    if contract.encode() != r.bytes:
+        return .Err("noncanonical package host contract")
+    .Ok(contract)
+
+fn read_fields(r: &mut Reader, c: &mut Contract, depth: usize) -> Result[List[Field], string]:
+    let mut fields: List[Field] = []
+    for _ in 0..r.len()?:
+        fields.push(Field { name: r.text()?, value: read_value(r, c, depth)? })
+    .Ok(fields)
+
+fn read_value(r: &mut Reader, c: &mut Contract, depth: usize) -> Result[usize, string]:
+    if depth > MAX_DEPTH:
+        return .Err("package host value nesting exceeds the boundary limit")
+    below := depth + 1
+    let value: Value = match r.byte()?:
+        0 => .Void
+        1 => .Bool
+        2 => .Char
+        3 => .Int(r.byte()?, r.flag()?)
+        4 => .F32
+        5 => .F64
+        6 => .Str
+        7 => .Bytes
+        8 => .Items(read_value(r, c, below)?)
+        9 => .Optional(read_value(r, c, below)?)
+        10 =>
+            let mut items: List[usize] = []
+            for _ in 0..r.len()?:
+                items.push(read_value(r, c, below)?)
+            .Tuple(items)
+        11 => .Record(r.text()?, read_fields(r, c, below)?)
+        12 =>
+            name := r.text()?
+            let mut variants: List[Variant] = []
+            for _ in 0..r.len()?:
+                variants.push(Variant { name: r.text()?, fields: read_fields(r, c, below)? })
+            .Enum(name, variants)
+        13 => .Outcome(read_value(r, c, below)?, read_value(r, c, below)?)
+        14 => .Json
+        15 => .Handle(r.text()?)
+        16 => .Rec(r.number()?, read_value(r, c, below)?)
+        17 => .Ref(r.number()?)
+        18 => .Entries(read_value(r, c, below)?, read_value(r, c, below)?)
+        19 => .Never
+        20 =>
+            num := num_of(r.byte()?)?
+            mutable := r.flag()?
+            if r.flag()?: .Lent(.List(num, mutable)) else: .Lent(.Ref(num, mutable))
+        _ => return .Err("unknown package host value codec")
+    .Ok(c.add(value))
+
+## Why a contract is not one a compiler makes, if it is not.
+pub fn validate(c: &Contract) -> Result[void, string]:
+    let mut identities: Set[(Identity, bool)] = Set::new()
+    let mut modules: Set[string] = Set::new()
+    let mut selectors: Set[string] = Set::new()
+    let mut handles: Set[string] = Set::new()
+    for i in &c.interfaces:
+        if i.handle:
+            _ := handles.insert(i.module)
+    for i in &c.interfaces:
+        id := &i.identity
+        if (
+            id.package.is_empty()
+            || id.trait_path.is_empty()
+            || !i.module.starts_with("hd:pkg:")
+            || i.module == "hd:pkg:"
+        ):
+            return .Err("invalid package host identity or namespace")
+        if !identities.insert((id.clone(), i.handle)) || !modules.insert(i.module):
+            return .Err("duplicate package host identity or namespace")
+        for selector in &i.selectors:
+            if i.handle || !is_selector(*selector) || !selectors.insert(*selector):
+                return .Err("invalid or duplicate package host selector")
+        let mut names: Set[string] = Set::new()
+        let mut imports: Set[string] = Set::new()
+        if i.handle:
+            _ := imports.insert("\$release")
+        for m in &i.methods:
+            if m.name.is_empty() || m.member.is_empty() || !names.insert(m.name):
+                return .Err("empty or duplicate package host method")
+            expanded := if m.suspends: ["${m.name}.start", "${m.name}.finish"] else: [m.name]
+            for name in expanded:
+                if !imports.insert(name):
+                    return .Err("colliding package host import names")
+            # A whole parameter may be lent, by a method that returns at
+            # once: a suspending call outlives the frame that lends it.
+            let mut walk = Walk { c, handles: &handles }
+            for p in &m.params:
+                match &c.values[p.value]:
+                    .Lent(param) if m.suspends || !is_reference(param) =>
+                        return .Err("invalid lent package host parameter")
+                    .Lent(_) => pass
+                    _ => walk.value(p.value, 0)?
+            if c.values[m.result] != .Never:
+                walk.value(m.result, 0)?
+    .Ok(())
+
+fn is_reference(param: Param) -> bool:
+    match param:
+        .Ref(_, _) => true
+        .List(_, _) => true
+        _ => false
+
+# `pkg` or `dep`, then one or more names.
+fn is_selector(selector: string) -> bool:
+    parts := selector.split(".").collect::[List[string]]()
+    parts.len() > 1 && (parts[0] == "pkg" || parts[0] == "dep") && !parts.any(fn(p): p.is_empty())
+
+# One parameter or result being validated: the recursive types around the
+# place, outermost first, and how many of them a list, option, enum or
+# result guards.
+struct Walk['a]:
+    c: &'a Contract
+    handles: &'a Set[string]
+    ids: List[u32] = []
+    guarded: usize = 0
+
+impl['a] Walk['a]:
+    fn value(&mut self, at: usize, depth: usize) -> Result[void, string]:
+        if depth > MAX_DEPTH:
+            return .Err("package host value nesting exceeds the boundary limit")
+        # Each of these has a value without the part below it, so a `Ref`
+        # there is a finite value's part: it guards every binder around it.
+        before := self.guarded
+        guards := match &self.c.values[at]:
+            .Items(_) => true
+            .Optional(_) => true
+            .Outcome(_, _) => true
+            .Entries(_, _) => true
+            .Enum(_, variants) => variants.len() > 1
+            _ => false
+        if guards:
+            self.guarded = self.ids.len()
+        self.shape(at, depth + 1)?
+        self.guarded = before
+        .Ok(())
+
+    fn shape(&mut self, at: usize, below: usize) -> Result[void, string]:
+        c := self.c
+        match &c.values[at]:
+            .Int(bits, _) =>
+                if bits != 8 && bits != 16 && bits != 32 && bits != 64:
+                    return .Err("invalid package host integer width")
+            .Never => return .Err("`never` outside a package host method's whole result")
+            .Lent(_) => return .Err("a lent reference outside a package host parameter")
+            .Handle(module) =>
+                if !self.handles.contains(&module):
+                    return .Err("missing package host handle interface")
+            .Items(item) => self.value(item, below)?
+            .Optional(some) => self.value(some, below)?
+            .Outcome(ok, err) =>
+                self.value(ok, below)?
+                self.value(err, below)?
+            .Entries(key, value) =>
+                self.value(key, below)?
+                self.value(value, below)?
+            .Tuple(items) =>
+                for item in items:
+                    self.value(*item, below)?
+            .Record(_, fields) => self.fields(fields, below)?
+            .Enum(_, variants) =>
+                let mut names: Set[string] = Set::new()
+                for variant in variants:
+                    if variant.name.is_empty() || !names.insert(variant.name):
+                        return .Err("empty or duplicate package host variant")
+                    self.fields(&variant.fields, below)?
+            .Rec(id, body) =>
+                named := match &c.values[body]:
+                    .Record(_, _) => true
+                    .Enum(_, _) => true
+                    _ => false
+                if self.ids.contains(&id) || !named:
+                    return .Err("invalid package host recursive type")
+                self.ids.push(id)
+                self.value(body, below)?
+                _ := self.ids.pop()
+            .Ref(id) =>
+                match self.ids.iter().position(fn(b): b == id):
+                    .Some(at) if at < self.guarded => pass
+                    _ => return .Err("unbound or unguarded package host recursive type")
+            _ => pass
+        .Ok(())
+
+    fn fields(&mut self, fields: &List[Field], below: usize) -> Result[void, string]:
+        let mut names: Set[string] = Set::new()
+        for f in fields:
+            if f.name.is_empty() || !names.insert(f.name):
+                return .Err("empty or duplicate package host field")
+            self.value(f.value, below)?
+        .Ok(())
+
+tests:
+    use pkg.host_abi.c.Num
+    use pkg.host_abi.sample.{field, params, sample, tree}
+
+    # The error of a contract that `change` made from the sample, which its
+    # bytes give too.
+    fn refused(change: fn(&mut Contract) -> void) -> string:
+        let mut c = sample()
+        change(&mut c)
+        let .Err(error) = validate(&c) else:
+            return "accepted"
+        assert(decode(c.encode()).is_err())
+        error
+
+    # Reads what it writes. The places of the parts may differ.
+    fn round_trips(c: &Contract) -> void:
+        bytes := c.encode()
+        read := decode(c.encode()).unwrap()
+        assert_equal(read.encode(), bytes)
+
+    # The sample whose first method gives `value`.
+    fn giving(make: fn(&mut Contract) -> Value) -> Contract:
+        let mut c = sample()
+        value := make(&mut c)
+        c.interfaces[0].methods[0].result = c.add(value)
+        c
+
+    it("names a version only when an identity has one"):
+        fetched := Identity {
+            package: "example.org/sdk",
+            version: "1.2.3",
+            trait_path: "server.Server",
+        }
+        assert_equal(fetched.text(), "example.org/sdk@1.2.3/server.Server")
+        local := Identity { package: "local:7269fb96", version: "", trait_path: "main.Server" }
+        assert_equal(local.text(), "local:7269fb96/main.Server")
+
+    it("round trips every form of a type"):
+        round_trips(&sample())
+        round_trips(&Contract {})
+
+    it("binds recursive types, unshadowed and guarded"):
+        nested := giving(fn(c):
+            refs := [c.add(.Ref(0)), c.add(.Ref(1))]
+            inner := tree(c, .Tuple(refs))
+            body := c.add(inner)
+            outer := tree(c, .Rec(1, body))
+            .Rec(0, c.add(outer))
+        )
+        round_trips(&nested)
+        let mut cases = [giving(fn(_c): .Ref(0))]
+        cases.push(
+            giving(fn(c):
+                body := tree(c, .Ref(1))
+                .Rec(0, c.add(body))
+            )
+        )
+        cases.push(
+            giving(fn(c):
+                inner := tree(c, .Ref(0))
+                body := c.add(inner)
+                outer := tree(c, .Rec(0, body))
+                .Rec(0, c.add(outer))
+            )
+        )
+        cases.push(
+            giving(fn(c):
+                item := c.add(.Ref(0))
+                .Rec(0, c.add(.Items(item)))
+            )
+        )
+        # A record or a one-variant enum straight back to itself has no
+        # finite value.
+        cases.push(
+            giving(fn(c):
+                next := field(c, "next", .Ref(0))
+                .Rec(0, c.add(.Record("Sample", [next])))
+            )
+        )
+        cases.push(
+            giving(fn(c):
+                next := field(c, "next", .Ref(0))
+                .Rec(0, c.add(.Enum("Sample", [Variant { name: "Only", fields: [next] }])))
+            )
+        )
+        for c in cases:
+            assert(validate(&c).is_err())
+            assert(decode(c.encode()).is_err())
+
+    it("lends a whole parameter of a method that returns at once, and nothing else"):
+        let mut c = sample()
+        lent := params(
+            &mut c,
+            [.Lent(.List(.U32, false)), .Lent(.Ref(.F64, true)), .Int(32, false)],
+        )
+        c.interfaces[0].methods[0].params = lent
+        c.interfaces[0].methods[0].suspends = false
+        c.interfaces[0].methods[0].result = c.add(.Void)
+        round_trips(&c)
+        c.interfaces[0].methods[0].suspends = true
+        assert_equal(validate(&c), .Err("invalid lent package host parameter"))
+        c.interfaces[0].methods[0].suspends = false
+        c.interfaces[0].methods[0].result = c.add(.Lent(.Ref(.U8, false)))
+        assert_equal(validate(&c), .Err("a lent reference outside a package host parameter"))
+        c.interfaces[0].methods[0].result = c.add(.Void)
+        item := c.add(.Lent(.List(.U8, false)))
+        c.interfaces[0].methods[0].params[2].value = c.add(.Items(item))
+        assert_equal(validate(&c), .Err("a lent reference outside a package host parameter"))
+        c.interfaces[0].methods[0].params[2].value = c.add(.Lent(.Num(.U8)))
+        assert_equal(validate(&c), .Err("invalid lent package host parameter"))
+
+    it("reads no part of a contract whose bytes are wrong"):
+        bytes := sample().encode()
+        for len in 0..bytes.len():
+            assert(decode(bytes.slice(0, len)).is_err(), reason="$len bytes")
+        let mut wrong = bytes.clone()
+        wrong[0] = 255
+        assert_equal(decode(wrong), .Err("unsupported package host ABI version"))
+        let mut longer = bytes.clone()
+        longer.push(0)
+        assert_equal(decode(longer), .Err("trailing package host contract bytes"))
+        assert_equal(decode([2, 0, 0, 0, 128, 0]), .Err("noncanonical package host contract"))
+        assert(decode([2, 0, 0, 0, 255, 255, 255, 255, 15]).is_err())
+
+    it("checks identities, roles, namespaces and handles"):
+        duplicate := "duplicate package host identity or namespace"
+        assert_equal(refused(fn(c): c.interfaces.push(c.interfaces[0].clone())), duplicate)
+        twice := refused(fn(c):
+            c.interfaces[1].module = "hd:pkg:surface"
+            c.interfaces[0].methods[0].result = c.add(.Handle("hd:pkg:surface"))
+        )
+        assert_equal(twice, duplicate)
+        assert_equal(
+            refused(fn(c): _ := c.interfaces.pop()),
+            "missing package host handle interface",
+        )
+        assert_equal(
+            refused(fn(c):
+                width := c.add(.Int(7, false))
+                c.interfaces[0].methods[0].result = width
+            ),
+            "invalid package host integer width",
+        )
+        assert_equal(
+            refused(fn(c):
+                method := c.interfaces[0].methods[0].clone()
+                c.interfaces[0].methods.push(method)
+            ),
+            "empty or duplicate package host method",
+        )
+        # A package and a version are part of an identity.
+        let mut c = sample()
+        for (version, package) in [("1.2.4", "example.org/ui"), ("1.2.4", "example.net/ui")]:
+            let mut other = c.interfaces[0].clone()
+            other.selectors = []
+            other.identity.version = version
+            other.identity.package = package
+            other.module = "hd:pkg:$package"
+            c.interfaces.push(other)
+        round_trips(&c)
+
+    it("refuses selectors and imports that name two things"):
+        selector := "invalid or duplicate package host selector"
+        assert_equal(refused(fn(c): c.interfaces[1].selectors = ["pkg.screen.Surface"]), selector)
+        assert_equal(refused(fn(c): c.interfaces[0].selectors = ["dep..Server"]), selector)
+        import_names := "colliding package host import names"
+        assert_equal(refused(fn(c): c.interfaces[1].methods[0].name = "\$release"), import_names)
+        assert_equal(
+            refused(fn(c):
+                let mut method = c.interfaces[0].methods[0].clone()
+                method.name = "draw.start"
+                method.suspends = false
+                c.interfaces[0].methods.push(method)
+            ),
+            import_names,
+        )
+
+    it("limits the depth of a parameter and of a result alike"):
+        fn deep(depth: usize) -> Contract:
+            let mut c = sample()
+            let value = c.add(.Str)
+            for _ in 0..depth:
+                value = c.add(.Items(value))
+            c.interfaces[0].methods[0].params = [Field { name: "p", value }]
+            c.interfaces[0].methods[0].result = value
+            c
+        round_trips(&deep(MAX_DEPTH))
+        too_deep := "package host value nesting exceeds the boundary limit"
+        assert_equal(validate(&deep(MAX_DEPTH + 1)), .Err(too_deep))
+        assert_equal(decode(deep(MAX_DEPTH + 1).encode()), .Err(too_deep))

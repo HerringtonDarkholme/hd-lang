@@ -1,0 +1,45 @@
+## The files that come from the host call table (`table.hd`) and the source
+## of std, all checked in: the ABI model, both hosts' codecs and method
+## descriptors, the texts that both print, and the table as the Rust crates
+## read it.
+use pkg.host_abi.agrees.agrees
+use pkg.host_abi.model_json.model_json
+use pkg.host_abi.reach.Reach
+use pkg.host_abi.rust_table.rust_table
+use pkg.host_abi.rust_wire.{wasmtime_methods, wire_types}
+use pkg.host_abi.std_decls.Std
+use pkg.host_abi.table.TABLE
+use pkg.host_abi.texts.{check_categories, messages}
+use pkg.host_abi.typescript.typescript
+
+# The language's list of panic categories is in this chapter.
+FLOW := "spec/lang/06-control-flow.md"
+
+## Each generated file's path in the repository and its text, from the files
+## of `lib/std` and the control-flow chapter, each its path and text; or why
+## the table does not fit them.
+##
+## Cost: one parse of each file, and linear in the texts written.
+pub fn generated(sources: &List[(string, string)]) -> Result[List[(string, string)], string]:
+    let mut std = Std {}
+    let flow = ""
+    for (path, text) in sources:
+        if path == FLOW:
+            flow = text
+        else:
+            std.add(path, text)
+    agrees(&TABLE, &std)?
+    check_categories(flow)?
+    reach := Reach::new(&TABLE, &std)?
+    let (rust, ts) = messages()
+    .Ok(
+        [
+            ("host/gen/abi.json", model_json(&TABLE, &reach)),
+            ("host/gen/abi.ts", typescript(&TABLE, &reach)?),
+            ("host/gen/messages.ts", ts),
+            ("crates/hd_host_abi/src/messages.rs", rust),
+            ("crates/hd_host_abi/src/table.rs", rust_table(&TABLE)),
+            ("crates/hd_host_abi/src/wire/types.rs", wire_types(&reach)?),
+            ("crates/hd_run_wasmtime/src/abi.rs", wasmtime_methods(&TABLE)),
+        ],
+    )

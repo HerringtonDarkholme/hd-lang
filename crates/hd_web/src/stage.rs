@@ -52,6 +52,10 @@ impl StageRunner for Page {
     fn format(&self) -> Result<Box<dyn Front>, String> {
         Err(absent("fmt"))
     }
+
+    fn host_abi(&self) -> Result<Box<dyn Front>, String> {
+        Err(absent("host_abi"))
+    }
 }
 
 fn absent(stage: &str) -> String {

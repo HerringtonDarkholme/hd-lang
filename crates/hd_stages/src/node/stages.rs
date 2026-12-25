@@ -125,7 +125,8 @@ impl NodeStages {
         ended.and(given)
     }
 
-    fn jobs(&self, program: Program) -> Result<Box<dyn Front>, String> {
+    /// Starts an instance of `program` that takes jobs.
+    pub(crate) fn jobs(&self, program: Program) -> Result<Box<dyn Front>, String> {
         Ok(Box::new(Running {
             name: program.name(),
             live: Some(self.begin(program)?),
@@ -176,6 +177,10 @@ impl StageRunner for NodeStages {
 
     fn format(&self) -> Result<Box<dyn Front>, String> {
         self.jobs(Program::Format)
+    }
+
+    fn host_abi(&self) -> Result<Box<dyn Front>, String> {
+        self.jobs(Program::HostAbi)
     }
 }
 

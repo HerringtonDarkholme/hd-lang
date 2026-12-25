@@ -36,6 +36,10 @@ pub trait StageRunner: Send + Sync {
 
     /// Starts an instance of the formatter, whose job is a source.
     fn format(&self) -> Result<Box<dyn Front>, String>;
+
+    /// Starts an instance of the host bindings' generators, which
+    /// [`HostAbi`](crate::host_abi::HostAbi) gives its jobs.
+    fn host_abi(&self) -> Result<Box<dyn Front>, String>;
 }
 
 /// One running front stage: an instance that takes jobs, one at a time,
