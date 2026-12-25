@@ -33,6 +33,7 @@ pub struct Edge:
     pub minus: u32 = EMPTY_ROW
 
 ## What a body asks of rows not known while it was checked.
+@derive(Clone)
 pub struct Uses:
     ## The keys and parameters the body itself uses, when it writes no row.
     pub used: RowData = RowData { keys: [], params: [] }

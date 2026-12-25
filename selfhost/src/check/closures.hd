@@ -36,7 +36,7 @@ use pkg.tir.body.{
     is_const,
 }
 use pkg.tir.builder.SubMark
-use pkg.tir.tag.{CALL_VALUE, C_ROW_SUBSUME, CLOSURE, READ}
+use pkg.tir.tag.{CALL_VALUE, COERCE, C_ROW_SUBSUME, CLOSURE, ITEM_REF, READ}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, FIXED, NEVER, NO_DEPS, TUPLE, TyData, VOID}
@@ -233,9 +233,9 @@ fn dependency_map(ck: &mut Ck, types: &List[u32], ret: u32, expected: u32) -> Re
         _ => pass
     .Ok(pool.fn_deps_written(&params, result, &[]))
 
-# A capture that holds a local reference, or may in an instance, needs the
-# rules of a closure's lifetime (`Ck::local_ref_captures`).
-fn captures_nothing_lent(ck: &mut Ck, mark: &SubMark) -> Result[void, Declined]:
+## A capture that holds a local reference, or may in an instance, needs the
+## rules of a closure's lifetime (`Ck::local_ref_captures`).
+pub fn captures_nothing_lent(ck: &mut Ck, mark: &SubMark) -> Result[void, Declined]:
     for l in ck.b.open_captures(mark):
         t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
         if ck.names.pool.ref_slots(t) != 0:
@@ -354,12 +354,23 @@ pub fn bounded(
         return .Ok(v)
     if f.read_only && ck.writing.contains(&r):
         return .Err("closure that changes a capture for an `Fn` bound")
-    if f.read_only && !literal:
+    if f.read_only && !literal && !reads_only(ck, r):
         return .Err("function value for an `Fn` bound")
     out := ck.coerce(r, t, f.ty, e)?
     if literal && open && out == r:
         return .Ok((r, own_type(ck, r, f.ty)))
     .Ok((out, f.ty))
+
+# Whether the function value `r` is a function's name or a closure, not a
+# value of unknown captures (`Ck::check_read_only_fn`).
+fn reads_only(ck: &Ck, r: u32) -> bool:
+    let v = r
+    while !is_const(v) && ck.b.body.tags[usize(v)] == COERCE:
+        v = ck.b.body.a[usize(v)]
+    if is_const(v):
+        return false
+    tag := ck.b.body.tags[usize(v)]
+    tag == ITEM_REF || tag == CLOSURE
 
 ## A call of the function value `f` (`Ck::call_value_form`).
 pub fn call_value(ck: &mut Ck, f0: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
