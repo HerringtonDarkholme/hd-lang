@@ -4,11 +4,23 @@
 use pkg.resolve.src.Span
 use pkg.syntax.lexer.{Edit, Fix}
 
+@derive(Eq, Hash, Debug)
+pub enum Severity:
+    Warning
+    Error
+
+## A second place of a diagnostic, and what it is there.
+pub struct Label:
+    pub span: Span
+    pub message: string
+
 pub struct Diag:
     pub code: string
     pub span: Span
     pub message: string
     pub fixes: List[Fix] = []
+    pub severity: Severity = .Error
+    pub labels: List[Label] = []
 
 pub struct Diags:
     pub rows: List[Diag] = []
@@ -30,6 +42,12 @@ impl Diags:
         self.rows[n - 1].fixes.push(
             Fix { message: title, exact, edits: [Edit { lo: at.lo, hi: at.hi, text }] },
         )
+
+    ## Adds a second place to the last diagnostic (`DiagBuf::add_label`).
+    pub fn add_label(&mut self, span: Span, message: string) -> void:
+        n := self.rows.len()
+        if n != 0:
+            self.rows[n - 1].labels.push(Label { span, message })
 
     pub fn len(&self) -> usize:
         self.rows.len()

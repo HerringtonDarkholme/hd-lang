@@ -140,8 +140,24 @@ No type checking and no cache entries. On std and every fixture,
 `selfhost/src/bin/format.hd` checks that formatting keeps the tree and the
 comments and that a second run changes nothing (`selfhost/src/fmt/verify.hd`).
 
-**Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). `hd check
---fix` and `hd lint --fix` are package mode only; they take
+**Reporting** (`report.rs`). What a command says of a program, as text or
+as JSON lines, is worded by an hd program, `selfhost/src/diag`
+(`src/bin/diag_stage.hd`). `report.rs` sends it diagnostic records in the
+bytes of `hd_driver::diagnostics::encode`, prints what comes back, and
+picks the stream. One instance serves a command, and the first thing to
+report starts it, so a run with nothing to report does not pay for it.
+An error of the cache is itself something to report: with no place to keep
+the program's image, `hd` compiles it in memory. When it cannot run at all,
+as in a build that needs Node and finds none, the messages go to standard
+error without their places, and then why. rustc and Go link their printers
+into the compiler; here the printer is a program beside it until the
+compiler that calls it is one too.
+
+**Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). The same
+program picks the fix-its and runs the rounds (`selfhost/src/diag/fix.hd`).
+It asks `fix.rs` for each check, sending only the texts that changed, and
+for each write, so the package, the disk and the compiler stay on this
+side. `hd check --fix` and `hd lint --fix` are package mode only; they take
 no FILE, no `-p` and no `--format`, as the Commands table and
 `cli.json.commands` leave them out.
 
@@ -154,8 +170,8 @@ no FILE, no `-p` and no `--format`, as the Commands table and
 3. Of each diagnostic, in output order, take its first `Exact` fix-it
    whose edits fit package source files, or a missing-capability fix
    that inserts grants into `hd.toml`. An overlapping edit waits
-   (`cli.check.fix.overlap`); the taken edits are kept per file in order
-   of their start, so each test is O(log n), and a fix-it whose own edits
+   (`cli.check.fix.overlap`); the taken edits are counted by file and
+   start in a Fenwick tree, so each test is O(log n), and a fix-it whose own edits
    overlap is not taken. Other manifest fixes, dependencies and `std` are
    never edited. Capability fixes insert all missing grants together, so
    the round bound does not limit how many capabilities can be listed.

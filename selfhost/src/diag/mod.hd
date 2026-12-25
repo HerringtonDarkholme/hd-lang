@@ -1,0 +1,4 @@
+## How `hd` words what is wrong with a program, and mends it: a port of
+## `crates/hd_diag`, and of the report and the fixes of
+## `crates/hd_command`. `src/bin/diag_stage.hd` runs it for `hd`.
+pub use self.{buf, fix, jobs, lines, record, render, taken}

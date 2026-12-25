@@ -39,6 +39,9 @@ pub enum Program {
     /// The lexer for texts outside a file's parse, an instance per process
     /// ([`Texts`]). No stage of a build either.
     Lex,
+    /// The words of a command's report, and its fixes, an instance per
+    /// command, as the formatter.
+    Diag,
 }
 
 impl Program {
@@ -53,6 +56,7 @@ impl Program {
             Program::Emit => "emit",
             Program::Format => "fmt",
             Program::Lex => "lex",
+            Program::Diag => "diag",
         }
     }
 }

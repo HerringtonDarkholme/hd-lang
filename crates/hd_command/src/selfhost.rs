@@ -36,6 +36,7 @@ use hd_stages::{Program, StageRunner};
 use hd_syntax::columns::Syntax;
 
 use crate::disk;
+use crate::node::exit_unusable;
 use crate::report::Reporter;
 
 /// Selects the stages `HD_SELFHOST` names, and those this build has no
@@ -71,7 +72,8 @@ pub(crate) fn install() -> Result<(), String> {
             .any(|s| !matches!(program_of(*s, &stages), Program::Syntax | Program::Opt))
     {
         let (syntax, path) = module_image(Program::Syntax, hd_stages::SYNTAX)?;
-        let runner = crate::engine::stage_runner(&[(Program::Syntax, &path)], &images_dir())?;
+        let runner =
+            crate::engine::stage_runner(&[(Program::Syntax, &path)], &images_dir(), exit_unusable)?;
         let keys = [
             (Ported::Syntax, syntax),
             (Ported::Opt, module_key(hd_stages::OPT)?),
@@ -104,7 +106,7 @@ pub(crate) fn install() -> Result<(), String> {
         keys.push((*stage, key));
     }
     let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
-    let runner = crate::engine::stage_runner(&paths, &images_dir())?;
+    let runner = crate::engine::stage_runner(&paths, &images_dir(), exit_unusable)?;
     hd_driver::selfhost::install(OptWhenAsked::over(runner), &keys)
 }
 
@@ -147,17 +149,13 @@ impl StageRunner for OptWhenAsked {
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
         let runner = self.opt.get_or_init(|| {
             let (_, path) = module_image(Program::Opt, hd_stages::OPT)?;
-            crate::engine::stage_runner(&[(Program::Opt, &path)], &images_dir())
+            crate::engine::stage_runner(&[(Program::Opt, &path)], &images_dir(), exit_unusable)
         });
         runner.as_ref().map_err(Clone::clone)?.opt(settings)
     }
 
-    fn format(&self) -> Result<Box<dyn Front>, String> {
-        self.others.format()
-    }
-
-    fn lex(&self) -> Result<Box<dyn Front>, String> {
-        self.others.lex()
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
+        self.others.tool(program)
     }
 }
 
@@ -174,22 +172,39 @@ fn program_of(stage: Ported, selected: &[Ported]) -> Program {
     }
 }
 
-/// Starts the formatter, whose module is in the binary (`hd_stages`).
-///
-/// cost: one hash of the module, and its image, made once per module.
+/// Starts the formatter.
 pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Format, hd_stages::FMT)
+}
+
+/// Starts the program that words a command's report. An error of the cache is
+/// one of the errors it words, so without a place to keep its image it runs
+/// from memory, and without a Node to run it on the command goes on.
+pub(crate) fn start_reporter() -> Result<Box<dyn Front>, String> {
+    let module = hd_stages::DIAG;
+    load_tool(Program::Diag, module, |_| ())
+        .or_else(|why| crate::engine::tool_in_memory(Program::Diag, module).map_err(|_| why))
+}
+
+/// Starts a tool's `program`, whose module is in the binary (`hd_stages`).
+fn start_tool(program: Program, module: &[u8]) -> Result<Box<dyn Front>, String> {
     crate::cache_cap()?;
-    let (_, path) = module_image(Program::Format, hd_stages::FMT)?;
-    crate::engine::stage_runner(&[(Program::Format, &path)], &images_dir())?.format()
+    load_tool(program, module, exit_unusable)
+}
+
+/// cost: one hash of the module, and its image, made once per module.
+fn load_tool(
+    program: Program,
+    module: &[u8],
+    unusable: fn(&str),
+) -> Result<Box<dyn Front>, String> {
+    let (_, path) = module_image(program, module)?;
+    crate::engine::stage_runner(&[(program, &path)], &images_dir(), unusable)?.tool(program)
 }
 
 /// The lexer of texts outside a file's parse, whose module is in the binary
 /// too. The first such text starts it.
-static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
-    crate::cache_cap()?;
-    let (_, path) = module_image(Program::Lex, hd_stages::LEX)?;
-    crate::engine::stage_runner(&[(Program::Lex, &path)], &images_dir())?.lex()
-});
+static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Lex, hd_stages::LEX));
 
 /// Where the `selfhost` package is.
 fn package_dir() -> PathBuf {

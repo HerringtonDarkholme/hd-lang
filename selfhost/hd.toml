@@ -47,6 +47,12 @@ module = "bin.fmt_stage"
 name = "lex-stage"
 module = "bin.lex_stage"
 
+# The words of what a command reports, and the fixes of `hd check --fix`,
+# which `hd` runs.
+[[executable]]
+name = "diag-stage"
+module = "bin.diag_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"

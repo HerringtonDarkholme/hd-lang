@@ -12,7 +12,7 @@ use hd_base::lines::LineIndex;
 use hd_project::SourceSet as _;
 
 use crate::formatter::{Formatter, Refused};
-use crate::report::Diag;
+use crate::report::{self, Diag};
 use crate::{HD_FAILURE, disk, fail};
 
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
@@ -90,9 +90,7 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
             Ok(changed) => unformatted |= changed,
             Err(diags) => {
                 failed = true;
-                for d in diags {
-                    eprintln!("{}", d.text());
-                }
+                eprint!("{}", report::lines(&diags, false));
             }
         }
     }

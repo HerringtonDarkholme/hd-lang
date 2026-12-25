@@ -112,7 +112,9 @@ fn a_program_checks_through_the_embedded_syntax_stage() {
     assert!(counter(&report, "stage_calls") > 1, "{report}");
     assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
     // The source in, and the 13 token and 7 tree columns out, for each file.
-    assert_eq!(past_the_parser(&report), (0, 0), "{report}");
+    // Then the program that words the report asks for its job, takes it,
+    // gives the text, and asks for the next.
+    assert_eq!(past_the_parser(&report), (0, 4), "{report}");
 }
 
 /// A parser that declines a file ends the run with an internal error that

@@ -1,0 +1,58 @@
+## Lines and columns of byte offsets (`hd_base::lines`): one pass over a
+## text finds where its lines start and which bytes continue a character,
+## and each place is then two binary searches, as in rustc's `SourceFile`.
+## So `d` places in a text of `n` bytes cost n + d log n.
+
+pub struct LineIndex:
+    ## The offset after each line feed, after a first 0.
+    starts: List[usize]
+    ## The offset of each byte that continues a UTF-8 character: a character
+    ## is its bytes less these.
+    continuations: List[usize]
+
+pub fn line_index(text: string) -> LineIndex:
+    let mut starts: List[usize] = [0]
+    let mut continuations: List[usize] = []
+    let at: usize = 0
+    for b in text.bytes():
+        if b == 0x0A:
+            starts.push(at + 1)
+        else if b & 0xC0 == 0x80:
+            continuations.push(at)
+        at += 1
+    LineIndex { starts, continuations }
+
+impl LineIndex:
+    ## The line and the column, in characters, of byte `offset`, both from
+    ## 1. The text has at least `offset` bytes. A character that `offset`
+    ## splits counts as one.
+    pub fn line_column(&self, offset: usize) -> (usize, usize):
+        line := self.starts.partition_point(fn(s: &usize) -> bool: *s <= offset)
+        start := self.starts[line - 1]
+        (line, offset - start - (self.continued(offset) - self.continued(start)) + 1)
+
+    fn continued(&self, before: usize) -> usize:
+        self.continuations.partition_point(fn(c: &usize) -> bool: *c < before)
+
+# The same place, counted from the start of the text.
+fn scanned(text: string, offset: usize) -> (usize, usize):
+    let line: usize = 1
+    let column: usize = 1
+    let at: usize = 0
+    for c in text.chars():
+        if at >= offset:
+            break
+        at += c.to_string().len()
+        if c == '\n':
+            line += 1
+            column = 1
+        else:
+            column += 1
+    (line, column)
+
+tests:
+    it("places each byte as a scan from the start does"):
+        for text in ["", "\n", "a", "ab\ncd\n\nef", "x = \"été\"\r\n😀 y\n中文z"]:
+            lines := line_index(text)
+            for offset in 0..=text.len():
+                assert_equal(lines.line_column(offset), scanned(text, offset), reason="$offset")

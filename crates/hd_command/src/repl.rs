@@ -813,9 +813,7 @@ impl Repl {
             target,
             &self.metadata,
         );
-        for d in &found {
-            let _ = writeln!(diags, "{}", d.text());
-        }
+        let _ = write!(diags, "{}", report::lines(&found, false));
         let Some(wasm) = wasm else {
             self.program.sources.remove_synthetic(&file);
             return;
@@ -890,9 +888,7 @@ impl Repl {
             if diagnostics.is_empty() {
                 let _ = writeln!(diags, "error: {file} does not replay: {reason}");
             } else {
-                for d in diagnostics {
-                    let _ = writeln!(diags, "{}", d.text());
-                }
+                let _ = write!(diags, "{}", report::lines(diagnostics, false));
             }
             let later = ran.dropped.len() - 1;
             let _ = writeln!(
@@ -929,9 +925,7 @@ impl Repl {
                 return;
             }
         };
-        for d in &program.problems {
-            let _ = writeln!(diags, "{}", d.text());
-        }
+        let _ = write!(diags, "{}", report::lines(&program.problems, false));
         if program.problems.iter().any(report::Diag::is_error) {
             return;
         }
