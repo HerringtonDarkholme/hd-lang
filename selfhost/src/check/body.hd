@@ -311,7 +311,7 @@ use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
 use pkg.check.methods.{ambiguous, sole_trait, opaque_method, family_method, too_deep, undecided}
 use pkg.check.moves.mark_reads
-use pkg.check.literals.{SUFFIX, literal_call}
+use pkg.check.literals.{SUFFIX, literal_call, unmarked}
 use pkg.check.localfn.{
     Form,
     LateCaptures,
@@ -2569,8 +2569,6 @@ impl Ck:
         if self.infer.unify_join(&mut self.names.pool, inner, plain).is_some():
             return .Ok(.None)
         full := self.infer.resolve(&mut self.names.pool, outer)
-        if self.names.pool.has_infer(full):
-            return .Err("open type in a join")
         if has < layers:
             return .Ok(.Some(true))
         # The site widens, and each earlier value is wrapped or equal.
@@ -2700,11 +2698,16 @@ impl Ck:
     ) -> Result[u32, Declined]:
         g := self.shallow(got)
         w := self.shallow(want)
-        if g == NEVER || g == w:
+        if g == NEVER:
+            return .Ok(v)
+        # The place may widen after this value, whose type it has so far.
+        may_widen := w != want && self.joins.contains_key(&want)
+        if g == w && !may_widen:
             return .Ok(v)
         types := &mut self.names.pool
         if (
-            (types.has_infer(g) || types.has_infer(w))
+            !may_widen
+            && (types.has_infer(g) || types.has_infer(w))
             && self.infer.resolve(types, g) == self.infer.resolve(types, w)
         ):
             return .Ok(v)
@@ -4446,7 +4449,7 @@ impl Ck:
         # A variant with a payload meets the expected type before the
         # payload, one that values join included.
         match want:
-            .Some(w) if !args.is_empty() && w != VOID => self.meet(t, w)
+            .Some(w) if !args.is_empty() && w != VOID => self.meet_wanted(t, w)
             _ => self.hint(t, want)
         self.variant(t, name, args, n, want)
 
@@ -4470,7 +4473,9 @@ impl Ck:
     # variable that values join included. An expected trait value reference
     # leaves the parameter to its argument (`ref.box.weaken`).
     pub fn result_hint(&mut self, ret: u32, want: u32?, vars: &List[u32]) -> void:
-        let .Some(w) = want else:
+        let .Some(place) = want else:
+            return
+        let .Some(w) = self.joined_so_far(place) else:
             return
         # What hints is followed once the arguments are known.
         if w == VOID || self.hints.contains_key(&w) || !self.names.pool.has_infer(ret):
@@ -4490,6 +4495,20 @@ impl Ck:
             undo = undo || self.names.pool.trait_value(solved).is_some()
         if undo:
             self.infer.rollback(mark)
+
+    # What the expected type `w` says of the type of a value: of a place where
+    # values join, only the type that they have so far. The place itself may
+    # still widen to an optional type, which the value does not have.
+    fn joined_so_far(&mut self, w: u32) -> u32?:
+        if !self.joins.contains_key(&w):
+            return .Some(w)
+        t := self.infer.resolve(&mut self.names.pool, w)
+        if self.is_open(t) && self.class(t) == GENERAL: .None else: .Some(t)
+
+    # Unifies the type `t` of a value with what the expected type `w` says.
+    fn meet_wanted(&mut self, t: u32, w: u32) -> void:
+        for known in self.joined_so_far(w):
+            self.meet(t, known)
 
     pub fn local_spot(&self, l: u32) -> Spot:
         Spot { root: .Local(l), path: [], ty: self.b.body.local_ty[usize(l)] }
@@ -5933,10 +5952,10 @@ impl Ck:
         let ((r, lt), suffix) = self.number(t, n)?
         if suffix.is_empty():
             return .Ok((r, lt))
-        let .Some(p) = self.primitive(suffix) else:
-            return .Err("literal suffix")
+        let p = self.primitive(suffix).unwrap_or(u32(BOOL))
         if p >= u32(BOOL):
-            return .Err("literal suffix")
+            # `expr.literal-fn.not-marked`: `1char`.
+            return unmarked(self, n, suffix, SUFFIX)
         # `types.literal.primitive.kind`
         self.expect_at(lt, p, n)?
         .Ok((r, p))
@@ -6561,7 +6580,11 @@ impl Ck:
                     return join_tasks(self, args, n)
                 if key == "facts_of":
                     if !c.written.is_empty():
-                        return .Err("form of `facts_of`")
+                        # `facts_of::[fn() -> void](f)`: the type `f` must have.
+                        vars := self.fresh_vars(&sig.generics, c.def, &c.written)?
+                        if args.len() == 1 && !vars.is_empty():
+                            let (r, t) = self.expr(args[0], .Some(vars[0]))?
+                            _ := self.coerce(r, t, vars[0], args[0])?
                     return facts_of_call(self, args, n)
                 if has_form(key):
                     form = .Some(key)
@@ -6728,7 +6751,7 @@ impl Ck:
         if !waits:
             return .Ok(())
         match want:
-            .Some(w) if w != VOID => self.meet(ret, w)
+            .Some(w) if w != VOID => self.meet_wanted(ret, w)
             _ => pass
         .Ok(())
 
