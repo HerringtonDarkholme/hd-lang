@@ -705,6 +705,7 @@ use pkg.types.pool.{
     is_unsigned,
     TyMap,
     RowData,
+    Pool,
 }
 use pkg.types.solver.variables
 use pkg.types.unify.{
@@ -2308,6 +2309,22 @@ pub fn fn_body(
     checked := ck.close(end, uses, taken)?
     m.results[def] = result
     .Ok(checked)
+
+# The variables that `t` holds, those of an opaque type's arguments and of a
+# projection among them.
+fn held_open(pool: &Pool, t: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    let mut seen: Set[u32] = Set::new()
+    let mut work = [t]
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !pool.has_infer(at) || !seen.insert(at):
+            continue
+        match pool.get(at):
+            .Infer(_) => out.push(at)
+            _ => pool.children(at, &mut work)
+    out
 
 impl Ck:
     # The index of the field `name` of struct `def`, whose fields are
@@ -7195,13 +7212,13 @@ impl Ck:
     # literal decides is an `as_`.
     fn carries_with(&mut self, t: u32, as_: u32) -> Result[bool, Declined]:
         mark := self.infer.snapshot()
-        for v in variables(&self.names.pool, &[t]):
-            var := self.names.pool.intern_ty(&.Infer(v))
+        for var in held_open(&self.names.pool, t):
             of := literal_default(self.class(var)).unwrap_or(as_)
             _ := self.infer.unify(&mut self.names.pool, var, of)
         closed := self.infer.resolve(&mut self.names.pool, t)
         self.infer.rollback(mark)
-        self.carry(closed)
+        # An open row takes no type: such a function is as `as_` is.
+        if self.names.pool.has_infer(closed): .Ok(as_ == u32(I32)) else: self.carry(closed)
 
     # Whether a value of type `t` may move: one that would with a part still
     # open is taken out of its place as one that does, which a value that
