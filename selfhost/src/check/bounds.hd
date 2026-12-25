@@ -285,6 +285,11 @@ pub struct Bounds:
     proofs: *mut Proofs
     # What the body being checked assumes of its type parameters.
     env: *mut ParamEnv
+    ## The number of the body being checked, and whether its method bounds
+    ## its owner's parameters (`trait.where.body`), so that a type which
+    ## names one may mean something else in the next body.
+    pub body: usize = 0
+    pub wheres: bool = false
     # The methods the assumed bounds of a type declare, by the type and the
     # name: the first clause that declares each, and the method. A type is
     # indexed when it is first asked about.
@@ -369,6 +374,8 @@ impl Bounds:
     ## `where` conditions.
     pub fn assume(&mut self, def: u32) -> void:
         self.env = box(param_env())
+        self.body += 1
+        self.wheres = false
         self.methods = {}
         self.unclear = Set::new()
         self.indexed = Set::new()
@@ -382,8 +389,14 @@ impl Bounds:
             .Fn(sig, _) => sig.wheres.clone()
             .Method(_, sig, _, _) => sig.wheres.clone()
             _ => []
+        self.wheres = !wheres.is_empty()
         for (t, bound) in &wheres:
             self.add_bound(t, bound)
+
+    ## Whether the body assumes that `t` implements `trait_`. A bound's
+    ## supertraits are assumed with it.
+    pub fn assumes(&self, t: u32, trait_: u32) -> bool:
+        self.env.first_clause(t, trait_).is_some()
 
     # The bounds of `owner`'s parameters. A trait's `Self`, its parameter 0,
     # is bound by the trait over its own parameters, which come after it.

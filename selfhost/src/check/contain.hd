@@ -8,11 +8,12 @@
 ## passed over here.
 ##
 ## Cost: each distinct type that the bodies of a module hold is entered
-## once, with one step for each of its members.
+## once, with one step for each of its members. A type that names a
+## parameter is asked at its instances, so no answer rests on a body.
 use std.collections.Set
 use pkg.check.bounds.Bounds
 use pkg.check.normal.normal_in
-use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
+use pkg.types.pool.{Pool, TYPE_DEPTH}
 
 type Refused = string
 
@@ -33,9 +34,9 @@ impl Contained:
         Contained {}
 
     ## Refuses the solved type `t0` when it, or a type written in it, holds
-    ## itself.
+    ## itself. An open type passes: [`Carried`] refuses it.
     pub fn check(&mut self, b: &mut Bounds, t0: u32) -> Result[void, Refused]:
-        if self.asked.contains(&t0):
+        if self.asked.contains(&t0) || b.u.names.pool.has_infer(t0):
             return .Ok(())
         let mut work = [t0]
         let mut here: Set[u32] = Set::new()
@@ -46,53 +47,51 @@ impl Contained:
                 continue
             self.hold(b, t)?
             b.u.names.pool.children(t, &mut work)
-        for t in &here:
-            if !is_local(*t):
-                _ := self.asked.insert(*t)
+        self.asked.extend(here)
         .Ok(())
 
-    # Refuses `t` when a value of it holds another of its own type. An open
-    # type is asked at its instances.
+    # Refuses `t` when a value of it holds another of its own type.
     fn hold(&mut self, b: &mut Bounds, t: u32) -> Result[void, Refused]:
         let mut steps: List[Step] = [.Enter(t)]
-        # The types that hold the one at hand: for each, outermost first,
-        # whether a projection stands for it, and its place in that order.
-        let mut path: List[bool] = []
+        # The types that hold the one at hand, outermost first: for each, how
+        # many up to it a projection stands for. And the place of each.
+        let mut path: List[usize] = []
         let mut active: Map[u32, usize] = {}
-        let mut done: Set[u32] = Set::new()
         while true:
             let .Some(step) = steps.pop() else:
                 break
             match step:
+                # A cycle that leads back out of a type done here has no
+                # projection, or it was refused: its declarations are in
+                # error, so the type is clean for this question.
                 .Leave(at) =>
                     _ := active.remove(&at)
                     _ := path.pop()
-                    _ := done.insert(at)
+                    _ := self.clean.insert(at)
                 .Enter(raw) =>
                     pool := &b.u.names.pool
                     if pool.has_param(raw) || pool.has_infer(raw) || pool.has_poison(raw):
                         continue
                     projected := pool.has_assoc(raw)
                     at := if projected: normal_in(b, raw, &mut []) else: raw
+                    if self.clean.contains(&at):
+                        continue
+                    above := path.last().unwrap_or(0)
                     match active.get(&at):
                         .Some(k) =>
-                            if projected || path.slice(*k + 1, path.len()).any(fn(p): *p):
+                            b.u.work += 1
+                            if projected || above > path[*k]:
                                 return .Err(CYCLE)
                             continue
                         .None => pass
-                    if self.clean.contains(&at) || done.contains(&at):
-                        continue
                     if b.u.names.pool.depth(at) > TYPE_DEPTH:
                         return .Err("deep type")
                     b.u.work += 1
                     active[at] = path.len()
-                    path.push(projected)
+                    path.push(above + (if projected: 1usize else: 0usize))
                     steps.push(.Leave(at))
                     for m in members(b, at):
                         steps.push(.Enter(m))
-        for x in &done:
-            if !is_local(*x):
-                _ := self.clean.insert(*x)
         .Ok(())
 
 # The types that a value of type `t` holds in place. A reference, a function
@@ -181,6 +180,18 @@ fn make[S < Source]() -> Holder[S]:
 
     it("enters each type once"):
         linear(nest, 1)
+
+    it("compares a type that leads back with its place in one step"):
+        # One step to enter each struct, one for its way back to the first.
+        # The declarations are in error, but a body is still asked.
+        linear(back, 2)
+
+    # A chain of `n` structs, each of which holds the first one too.
+    fn back(n: usize) -> string:
+        let mut out = ""
+        for k in 0..n:
+            out += "struct S$k:\n    a: S${k + 1}\n    b: S0\n\n"
+        "${out}struct S$n:\n    n: i32\n\nfn f(x: &S0) -> i32:\n    y := x\n    1\n"
 
     # `n` structs, each of which holds the one before it twice.
     fn nest(n: usize) -> string:

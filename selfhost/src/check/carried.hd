@@ -7,8 +7,9 @@
 ## post-order: a type that holds itself is met twice and adds nothing.
 ##
 ## Cost: one visit a distinct type a module's bodies mention and the types
-## it holds. The answers of the module tier's types are kept for the
-## module; a body's own types leave the pool with the body.
+## it holds, and one more for each body whose method has `where` bounds. A
+## parameter's own bounds are its declaration's, the same in each body, so
+## an answer is kept for the module unless such a clause may change it.
 use std.collections.Set
 use pkg.check.bounds.Bounds
 use pkg.check.normal.{normal_in, rigid}
@@ -22,6 +23,10 @@ pub struct Carried:
     # Whether a value of each carried type copies.
     known: Map[u32, bool] = {}
     refused: Map[u32, Refused] = {}
+    # The same for the types whose answer rests on the body, and that body.
+    here: Map[u32, bool] = {}
+    refused_here: Map[u32, Refused] = {}
+    body: usize = 0
 
 # Whether `t` is solved, no deeper than the language takes, and names no function or opaque type.
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
@@ -49,20 +54,44 @@ fn reach(from: List[u32], holders: &mut Map[u32, List[u32]]) -> Set[u32]:
             work.extend(holders.remove(&at).unwrap_or([]))
     met
 
+# Whether what `t` holds rests on the body: its method's `where` bounds give
+# `S::Out` a type, or make `T` copy (`trait.where.body`).
+fn rests(b: &Bounds, t: u32) -> bool:
+    is_local(t) || (b.wheres && b.u.names.pool.has_param(t))
+
 impl Carried:
     pub fn new() -> Carried:
         Carried {}
 
+    # The answer kept for `t`, if any.
+    fn kept(&self, b: &Bounds, t: u32) -> Result[bool, Refused]?:
+        let (known, refused) = if rests(b, t):
+            (&self.here, &self.refused_here)
+        else:
+            (&self.known, &self.refused)
+        match known.get(&t):
+            .Some(copies) => return .Some(.Ok(*copies))
+            .None => pass
+        match refused.get(&t):
+            .Some(why) => .Some(.Err(*why))
+            .None => .None
+
+    fn refuse(&mut self, b: &Bounds, t: u32, why: Refused) -> void:
+        if rests(b, t):
+            self.refused_here[t] = why
+        else:
+            self.refused[t] = why
+
     ## Whether a value of the solved type `t` copies, if it is carried. A
     ## walk answers for every type it meets: one that holds a type which does
-    ## not copy does not copy either. An answer that met a projection rests on
-    ## the body's own bounds, `b`'s environment, and is not kept.
+    ## not copy does not copy either.
     pub fn check(&mut self, b: &mut Bounds, t: u32) -> Result[bool, Refused]:
-        match self.known.get(&t):
-            .Some(copies) => return .Ok(*copies)
-            .None => pass
-        match self.refused.get(&t):
-            .Some(why) => return .Err(*why)
+        if self.body != b.body:
+            self.body = b.body
+            self.here = {}
+            self.refused_here = {}
+        match self.kept(b, t):
+            .Some(answer) => return answer
             .None => pass
         # The types met, and for each type the ones that hold it.
         let mut seen: Set[u32] = Set::new()
@@ -70,24 +99,23 @@ impl Carried:
         let mut moving: List[u32] = []
         let mut work = [t]
         let mut parts: List[u32] = []
-        let own_bounds = false
         while true:
             let .Some(at) = work.pop() else:
                 break
-            match self.known.get(&at):
-                .Some(copies) =>
-                    if !*copies:
+            kept := self.kept(b, at)
+            match kept:
+                .Some(.Ok(copies)) =>
+                    if !copies:
                         moving.push(at)
                     continue
-                .None => pass
+                _ => pass
             if !seen.insert(at):
                 continue
             b.u.work += 1
-            own_bounds = own_bounds || b.u.names.pool.has_assoc(at)
             parts.clear()
-            step := match self.refused.get(&at):
-                .Some(why) => Result.Err(*why)
-                .None => self.step(b, at, &mut parts)
+            step := match kept:
+                .Some(.Err(why)) => Result.Err(why)
+                _ => self.step(b, at, &mut parts)
             match step:
                 .Ok(own) =>
                     if !own:
@@ -95,8 +123,7 @@ impl Carried:
                 .Err(why) =>
                     # So is each type that holds it.
                     for x in reach([at], &mut holders):
-                        if !is_local(x) && !own_bounds:
-                            self.refused[x] = why
+                        self.refuse(b, x, why)
                     return .Err(why)
             for p in &parts:
                 match holders.get_mut(p):
@@ -105,7 +132,9 @@ impl Carried:
                 work.push(*p)
         moves := reach(moving, &mut holders)
         for s in &seen:
-            if !is_local(*s) && !own_bounds:
+            if rests(b, *s):
+                self.here[*s] = !moves.contains(s)
+            else:
                 self.known[*s] = !moves.contains(s)
         .Ok(!moves.contains(&t))
 
@@ -120,7 +149,8 @@ impl Carried:
             .Prim(_) => .Ok(true)
             .Never => .Ok(true)
             .Const(_) => .Ok(true)
-            .Param(owner, index) => .Ok(u.param_copies(owner, index))
+            .Param(owner, index) =>
+                .Ok(u.param_copies(owner, index) || b.assumes(t, names.known.copy))
             # A `&mut` does not copy (`ref.move`).
             .Ref(_, mutable, counted) => .Ok(counted || !mutable)
             .Adt(id, args) =>
@@ -188,7 +218,9 @@ impl Carried:
         .Ok(true)
 
 tests:
-    use pkg.check.alone.judge
+    use std.testing.assert_equal
+    use pkg.check.alone.{checked_alone, judge, linear, with_std}
+    use pkg.check.body.Checked
 
     it("moves a value whose type does not copy"):
         judge(
@@ -236,3 +268,70 @@ tests:
                 ),
             ],
         )
+
+    fn sources() -> string:
+        """trait Source:
+    type Out
+    fn get(&self) -> Self::Out
+
+struct W[S < Source]:
+    x: S::Out
+
+struct Cell[T]:
+    v: T
+
+fn take[U](x: U) -> void:
+    pass
+
+"""
+
+    it("keeps no answer that a method's `where` bounds give"):
+        # `W[T]` is one type in both bodies, whichever is checked first.
+        moves := "    fn a(&self, w: W[T]) -> void:\n        take(w)\n        take(w)\n"
+        copies := """    fn b(&self, w: W[T]) -> void where T < Source[Out = i32]:
+        take(w)
+        take(w)
+"""
+        moved := "use-of-moved-value: use of a moved value"
+        for (first, second, says) in [
+            (moves, copies, [moved, "taken"]),
+            (copies, moves, ["taken", moved]),
+        ]:
+            let (bodies, _) = checked_alone("${sources()}impl[T < Source] W[T]:\n$first\n$second")
+            assert_equal(ends(&bodies), says)
+
+    it("copies a parameter that a `where` bound makes `Copy`"):
+        source := """impl[T] Cell[T]:
+    fn a(&self, x: T) -> void where T < Copy:
+        take(x)
+        take(x)
+
+    fn b(&self, x: T) -> void:
+        take(x)
+        take(x)
+"""
+        ends := with_std("use std.core.Copy\n\n${sources()}$source")
+        end := fn(method: string) -> string:
+            ends.get(&"app/impl[T] Cell[T].$method 0").copied().unwrap_or("no body")
+        assert(end("a").contains("app/take"), reason=end("a"))
+        assert_equal(end("b"), "use-of-moved-value: use of a moved value")
+
+    # How the last two bodies ended.
+    fn ends(bodies: &List[Checked]) -> List[string]:
+        [for c in bodies.slice(bodies.len() - 2, bodies.len()) => match &c.body:
+            .Ok(_) => "taken"
+            .Err(why) => why]
+
+    it("walks a type that rests on the body once a body"):
+        # The same work a use, whatever the fields of the type.
+        for fields in [1usize, 100]:
+            linear(fn(n: usize) -> string:
+                let mut s = "${sources()}struct Wide[S < Source]:\n"
+                for k in 0..fields:
+                    s += "    f$k: (S::Out, Cell[(S, u8)])\n"
+                s += "\nimpl[T < Source] Wide[T]:\n"
+                s += "    fn f(&self, w: Wide[T]) -> void where T < Source[Out = i32]:\n"
+                for _ in 0..n:
+                    s += "        _ := &w\n"
+                s
+            , 0)
