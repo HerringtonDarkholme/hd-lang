@@ -34,7 +34,7 @@ use pkg.check.entry.{Entries, entry_point}
 use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
 use pkg.check.fulfil.{check_impl, missing_members}
 use pkg.check.marked.{check_marked, marked}
-use pkg.check.report.in_order
+use pkg.check.report.{TOO_COMPLEX, in_order}
 use pkg.check.optin.opt_in
 use pkg.check.signature.{check_signature, result_paths, row_patterns}
 use pkg.check.stored.stored_references
@@ -144,11 +144,7 @@ impl Heads:
         if self.too_complex:
             return
         self.too_complex = true
-        self.report(
-            0,
-            "item-too-complex",
-            "checking this item needs more steps than the compiler allows; split it into smaller items",
-        )
+        self.report(0, "item-too-complex", TOO_COMPLEX)
 
     ## Notes that the port cannot tell whether an error is there.
     pub fn leave(&mut self, why: string) -> void:

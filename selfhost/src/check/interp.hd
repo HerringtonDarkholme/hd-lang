@@ -526,7 +526,7 @@ pub fn settle_writes(ck: &mut Ck) -> Result[void, Declined]:
 fn unshown[T](ck: &mut Ck, t: u32, n: usize) -> Result[T, Declined]:
     bound := ck.names.pool.bare_trait(ck.names.known.display)
     let mut failed = Failed::new()
-    failed.unmet(ck, (t, bound), (n, .Used))?
+    failed.unmet(ck, (t, bound), (n, .Used, ck.stmt_at))?
     .Err("text of a value without `Display`")
 
 # ---------------------------------------------------------- format specs

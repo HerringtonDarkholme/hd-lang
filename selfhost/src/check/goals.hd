@@ -388,7 +388,7 @@ pub fn settle_choice(ck: &mut Ck, from: usize, n: usize) -> Result[void, Decline
         .Fails(_, _) if trait_ == ck.names.known.iterable && !ck.names.pool.has_infer(goal.args) =>
             bound := ck.names.pool.intern_ty(&.TraitValue(trait_, goal.args, []))
             let mut failed = Failed::new()
-            failed.unmet(ck, (self_ty, bound), (n, .Used))?
+            failed.unmet(ck, (self_ty, bound), (n, .Used, ck.stmt_at))?
             return .Err(REFUSED)
         # The bounds of the body report it.
         .Fails(_, _) if !ck.names.pool.has_infer(goal.args) =>

@@ -30,7 +30,7 @@ use pkg.resolve.item.{DELEGATED, FnSig, Generic}
 use pkg.tir.body.{Body, Callee, L_PARAM, Providers, READ_USE, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.AWAIT
-use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.fuel.fuel
 use pkg.types.intern.{MEMBER, NONE}
 
 # What the methods of one block forward to: the trait and its arguments, and
@@ -89,7 +89,7 @@ pub fn check_forwarders(m: *Module, heads: &List[Head], out: &mut List[Checked])
             let mut taken = Taken {}
             checked := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses, &mut taken)
             names.pool.end_body()
-            let (body, refusal) = outcome(m, def, checked, &mut taken)
+            let (body, refusal) = outcome(m, (def, part.node), checked, &mut taken)
             out.push(Checked { def, node: usize(NONE), body, refusal, uses, taken })
 
 # The index and type of the embedded field `by` of the struct type `t`.
@@ -140,7 +140,7 @@ fn forwarder(
         stmt_at: usize(NONE),
         self_ty: outer.self_ty,
         gn: generic_scope(m, outer, generics, def, &sig.generics),
-        fuel: fuel(BODY_FUEL),
+        fuel: fuel(m.u.r.world.fuel),
     }
     scope_generics(&mut ck, outer, generics, def, &sig.generics)
     ck.rows.push(Frame { kind: DECLARED, row: sig.row })

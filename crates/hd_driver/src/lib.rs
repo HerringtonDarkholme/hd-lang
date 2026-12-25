@@ -6217,6 +6217,9 @@ impl Run<'_> {
         if mods.iter().any(|m| m.4.module) {
             job.extend(unit_stage::host_rows(&self.names(), &self.profile).into_bytes());
         }
+        if let Some(steps) = self.body_fuel.filter(|_| unit.package == 0) {
+            job.extend(format!("fuel {steps}\n").into_bytes());
+        }
         if goal == unit_stage::UnitGoal::Bodies {
             job.extend(self.bound_rows.of(mods.iter().map(|m| m.0)).into_bytes());
         }

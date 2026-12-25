@@ -18,19 +18,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.noted.{Notes, begin_again, bindings_noted, forget_bindings, name_used}
 use pkg.check.args.spread
-use pkg.check.body.{
-    Checked,
-    Ck,
-    Declined,
-    INPUT,
-    Module,
-    NODE_FUEL,
-    PAST_FUEL,
-    SCRIPT,
-    Taken,
-    move_to,
-    see_from,
-}
+use pkg.check.body.{Checked, Ck, Declined, INPUT, Module, SCRIPT, Taken, move_to, see_from}
 use pkg.check.binding.let_pattern
 use pkg.check.earlier.clash
 use pkg.check.deps.escape.{IN_TOP_LEVEL, holds_local_ref, message}
@@ -89,7 +77,7 @@ use pkg.syntax.token.{AMP, EQ, LIFETIME, KW_MUT}
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, is_const, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{CALL, DEFAULT_CALL, ITEM_REF, NEW_TUPLE, NEW_VARIANT, READ, REF, REF_DYN, STORE}
-use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.fuel.fuel
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, STRING, USIZE, VOID, is_float}
 use pkg.types.unify.literal_default
@@ -293,16 +281,13 @@ fn init_steps(
         node: 0,
         self_ty: .None,
         gn: Gen::new(),
-        fuel: fuel(BODY_FUEL),
+        fuel: fuel(m.u.r.world.fuel),
         top: .Some(box(TopLevel {})),
     }
     # `module.init.script-profile`, `module.init.requirement-free.non-script`
     ck.rows.push(Frame { kind: if m.drives(): ANY else: DECLARED, row: EMPTY_ROW })
 
     let failed: Declined? = .None
-    for s in stmts:
-        if !ck.fuel.charge(NODE_FUEL * u64(m.src.end(*s) - *s)):
-            return .Err(PAST_FUEL)
     root := ck.b.open_block()
     let mut first: List[usize] = []
     let .Some(top) = ck.top else:
@@ -920,6 +905,7 @@ pub struct Aside:
     fresh: List[usize]
     excused: bool
     regional: bool
+    spent: bool
     place: u32
 
 ## Stops the check of a body until [`take_back`].
@@ -933,6 +919,7 @@ pub fn set_aside(m: *Module) -> Aside:
         fresh: replace(&mut m.pending.fresh, []),
         excused: replace(&mut m.bounds.excused, false),
         regional: replace(&mut m.bounds.regional, false),
+        spent: replace(&mut m.bounds.spent, false),
         place: m.bounds.seen_from(),
     }
 
@@ -948,6 +935,7 @@ pub fn take_back(ck: &mut Ck, held: Aside) -> void:
     m.pending.fresh = held.fresh
     m.bounds.excused = held.excused
     m.bounds.regional = held.regional
+    m.bounds.spent = held.spent
     see_from(m, held.place)
     if ck.assumes:
         ck.m.bounds.assume(ck.env)

@@ -15,6 +15,7 @@ use pkg.resolve.src.Src
 use pkg.resolve.std_names.std_index
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
 use pkg.syntax.file.File
+use pkg.types.fuel.BODY_FUEL
 use pkg.types.impls.{HeadKey, MemberStep}
 use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader}
@@ -171,6 +172,8 @@ pub struct Answers:
     pub held: bool = false
     ## Each unit an interface may name, by its place in the build's table.
     pub rank: Map[string, usize] = {}
+    ## The most steps that the check of an item may take.
+    pub fuel: u64 = BODY_FUEL
 
 impl Answers:
     fn read(&mut self, module: string) -> void:
@@ -731,6 +734,10 @@ fn read_units(
                 mods[mods.len() - 1].asked = false
             else if v[0] == "host" && v.len() == 3:
                 host.push((v[1], v[2]))
+            else if v[0] == "fuel" && v.len() == 2:
+                let .Ok(steps) = v[1].parse::[u64]() else:
+                    return .Err("bad fuel line '$next'")
+                answers.fuel = steps
             else if v[0] == "bounds" && v.len() == 3:
                 bounds.push((v[1], v[2]))
             else if v[0] == "provides" && v.len() == 4:

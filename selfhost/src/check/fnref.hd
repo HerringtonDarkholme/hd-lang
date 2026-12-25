@@ -334,7 +334,7 @@ fn one_of(ck: &mut Ck, c: &Member, t: u32, n: usize) -> Result[Through?, Decline
         .Fails(_, _) if !asked.iter().any(fn(a): ck.names.pool.has_infer(*(*a))) =>
             bound := ck.names.pool.intern_ty(&.TraitValue(c.owner, goal.args, []))
             let mut failed = Failed::new()
-            failed.unmet(ck, (t, bound), (n, .Used))?
+            failed.unmet(ck, (t, bound), (n, .Used, ck.stmt_at))?
             return .Err(REPORTED)
         _ => pass
     let (choice, value) = choose(ck, goal)?

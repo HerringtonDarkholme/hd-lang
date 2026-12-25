@@ -37,7 +37,7 @@ use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, INSTANTIATIONS, TraitRef}
 use pkg.types.context_map.context_maps
-use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.fuel.fuel
 use pkg.types.impls.{
     ImplOrigin,
     ImplRef,
@@ -369,6 +369,8 @@ pub struct Bounds:
     ## that its region check looks at what each call takes
     ## (`ref.generic.static.impl`).
     pub regional: bool = false
+    ## Whether a goal of the body took more steps than it may.
+    pub spent: bool = false
     # The types whose opaque parts have their bounds as clauses.
     opaques: Set[u32] = Set::new()
     # The steps for each member of the tuple and union templates met so far,
@@ -1318,7 +1320,9 @@ impl Bounds:
                     }
                     grew = self.read_goal(leaf) || grew
                 _ => pass
-            if !grew:
+            # Neither the trait nor the type leads to an implementation that
+            # an input of a REPL session gives those of two others.
+            if !grew && !self.read_universe():
                 return .None
             # Its answers were for the units read before.
             self.global.forget()
@@ -1346,10 +1350,11 @@ impl Bounds:
         self.solves += 1
         self.decls.missing.clear()
         let mut s = solver(self.view, self.decls, self.global, self.proofs)
-        let mut left = fuel(BODY_FUEL)
+        let mut left = fuel(self.u.r.world.fuel)
         let mut pool = self.u.names.pool.take()
         answer := s.solve(&mut pool, &mut *self.env, kind, goal, true, &mut left)
         self.u.names.pool = pool
+        self.spent = self.spent || answer == .OutOfFuel
         answer
 
     # Reads the units that declare what `goal` names; whether one is new.

@@ -55,7 +55,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.builder.builder
 use pkg.tir.tag.{C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, NEW_STRUCT, REF}
-use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.fuel.fuel
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.unify.GENERAL
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, POISON, USIZE, VOID}
@@ -86,7 +86,7 @@ pub fn check_facts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> v
         at := Attached { owner: h.def, node: h.node, label, target: .Function }
         checked := facts_body(m, &at, def, &sig.generics, &sources, &mut uses, &mut taken)
         names.pool.end_body()
-        let (body, refusal) = outcome(m, def, checked, &mut taken)
+        let (body, refusal) = outcome(m, (def, h.node), checked, &mut taken)
         out.push(Checked { def, node: h.node, body, refusal, kind: FACT, part: FACTS, uses, taken })
 
 ## Where the facts of one `Facts` value are written (`FactSource`).
@@ -145,7 +145,7 @@ pub fn checker(
         stmt_at: to.node,
         self_ty: .None,
         gn: generic_scope(m, &outer, &[], to.owner, generics),
-        fuel: fuel(BODY_FUEL),
+        fuel: fuel(m.u.r.world.fuel),
     }
     scope_generics(&mut ck, &outer, &[], to.owner, generics)
     ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })

@@ -660,7 +660,7 @@ use pkg.tir.tag.{
 }
 use pkg.types.answer.NO_PROOF
 use pkg.types.canon.TraitRef
-use pkg.types.fuel.{BODY_FUEL, Fuel, fuel}
+use pkg.types.fuel.{Fuel, fuel}
 use pkg.types.intern.{HIDDEN, MEMBER, NONE}
 use pkg.types.impls.{HeadKey, head_key}
 use pkg.types.pool.{
@@ -984,7 +984,7 @@ pub fn checked_module(
     let mut uses = Uses {}
     let mut taken = Taken {}
     let (init_def, found) = check_init(m, &stmts, &mut uses, &mut taken)
-    let (checked, init_refusal) = outcome(m, init_def, found, &mut taken)
+    let (checked, init_refusal) = outcome(m, (init_def, 0), found, &mut taken)
     init_body := match checked:
         .Ok((body, first)) =>
             starts = first
@@ -1424,7 +1424,7 @@ pub fn conclude(
     taken: Taken,
 ) -> Checked:
     let mut taken = taken
-    let (body, refusal) = outcome(m, def, checked, &mut taken)
+    let (body, refusal) = outcome(m, (def, node), checked, &mut taken)
     told := body.is_ok() || !refusal.is_none()
     if told && m.open_rows.contains(&def) && !m.used_rows.contains_key(&def):
         m.used_rows[def] = uses.clone()
@@ -1581,6 +1581,8 @@ pub struct Owed:
     pub bound: u32
     pub at: usize
     pub why: Owing
+    # The statement that owes it.
+    pub stmt: usize
     # The type parameter that declares it, by its owner and number, and its
     # number among the bounds there.
     pub from: (u32, u16, usize)? = .None
@@ -1635,9 +1637,8 @@ pub struct Member:
     # The type arguments written in the call.
     pub written: List[u32] = []
 
-# The fuel set aside for a node of a body: Rust hd charges one step each
-# time it checks a node, and the goals it asks the trait solver.
-pub let NODE_FUEL: u64 = 64
+## The reason of a body that takes more steps than it may: one for each
+## expression that is checked and for each step of a match's.
 pub let PAST_FUEL: string = "body past the limit of its checks"
 
 # How a call reaches a trait's method (`fnref::Owner::Trait`): the `Self`
@@ -2156,7 +2157,7 @@ pub fn fn_body(
         stmt_at: usize(NONE),
         self_ty: outer.self_ty,
         gn: generic_scope(m, outer, outer_generics, def, &sig.generics),
-        fuel: fuel(BODY_FUEL),
+        fuel: fuel(m.u.r.world.fuel),
         suspends: [sig.suspends],
         in_template: is_template(m, outer.def),
     }
@@ -2169,8 +2170,6 @@ pub fn fn_body(
         .Some(block) =>
             ck.public_ret = public_result(m.u, block, ret).map(fn(public: u32): (ret, public))
         .None => pass
-    if !ck.fuel.charge(NODE_FUEL * u64(src.end(node) - node)):
-        return .Err(PAST_FUEL)
     if !omitted:
         _ := ck.carry(ret)?
     root := ck.b.open_block()
@@ -2246,6 +2245,7 @@ pub fn fn_body(
         unstated(m, node, .Some(result))
     done?
     if erring(&ck):
+        ck.report_owed()
         return .Err(REFUSED)
     _ := ck.carry(result)?
     checked := ck.close(end, uses, taken)?
@@ -3273,12 +3273,19 @@ impl Ck:
                 bound := self.names.pool.subst_owner(gs[k].bounds[i], def, args)
                 from := (def, u16(k), i)
                 self.owed.push(
-                    Owed { t: args[k], bound, at: self.at, why: .Used, from: .Some(from) },
+                    Owed {
+                        t: args[k],
+                        bound,
+                        at: self.at,
+                        why: .Used,
+                        stmt: self.stmt_at,
+                        from: .Some(from),
+                    },
                 )
 
     # Owes that `t` implements `bound`, which the node `n` needs.
     pub fn owe_one(&mut self, t: u32, bound: u32, why: Owing, n: usize) -> void:
-        self.owed.push(Owed { t, bound, at: n, why })
+        self.owed.push(Owed { t, bound, at: n, why, stmt: self.stmt_at })
 
     ## Undoes what a trial owed since number `from`, with the types that stood
     ## for projections there.
@@ -3409,7 +3416,8 @@ impl Ck:
                 continue
             if refuted(self, TraitRef { trait_, self_ty: t, args })?.is_some():
                 plain := self.names.pool.without_bindings(bound)
-                failed.unmet(self, (t, plain), (self.owed[k].at, self.owed[k].why))?
+                of := &self.owed[k]
+                failed.unmet(self, (t, plain), (of.at, of.why, of.stmt))?
         .Ok(())
 
     # Proves the bounds the body owes, each distinct one once, and gives the
@@ -3455,7 +3463,7 @@ impl Ck:
                         else:
                             _ := local.insert(goal)
                     .None if x.why == .Chosen => late.push((goal, x.at))
-                    .None => failed.unmet(self, goal, (x.at, x.why))?
+                    .None => failed.unmet(self, goal, (x.at, x.why, x.stmt))?
             match found.get(&goal):
                 .Some((_, proof)) if proof != NO_PROOF =>
                     self.ask_regions(&x, goal, proof, asked.unwrap_or(x.at))
@@ -3465,7 +3473,7 @@ impl Ck:
                 _ => pass
         if !stops(self):
             for (goal, at) in late:
-                failed.unmet(self, goal, (at, .Chosen))?
+                failed.unmet(self, goal, (at, .Chosen, self.stmt_at))?
         if stops(self):
             return .Err(REFUSED)
         let mut seen: Set[ImplUse] = Set::new()
@@ -3509,7 +3517,7 @@ impl Ck:
                 continue
             if self.m.bounds.taken(of, needs).is_none():
                 # What is not proved either way is no error beside the others.
-                _ := failed.unmet(self, (of, needs), (x.at, x.why))
+                _ := failed.unmet(self, (of, needs), (x.at, x.why, x.stmt))
 
     # Binds the pattern `pat`, a plain name of type `want` if one is
     # written, to `rhs`; `at` is the binding.
@@ -3728,6 +3736,8 @@ impl Ck:
     pub fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         around := replace(&mut self.at, n)
         opened := self.nesting()
+        if !self.fuel.charge(1):
+            return .Err(PAST_FUEL)
         self.open += 1
         self.m.u.deepest = max(self.m.u.deepest, self.open)
         v := self.expr_node(n, want)
