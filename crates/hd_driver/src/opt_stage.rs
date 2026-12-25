@@ -13,6 +13,12 @@
 //! and no chain of calls in the input adds an instance or native stack. What
 //! would need another body's result declines the job instead.
 //!
+//! What an answer read of the program is recorded for the body being built
+//! (`own::reuse`), so that a later build knows when to build it again. An
+//! instance keeps the answer, so it also keeps the answer's note, and names
+//! the notes a job used: their reads are recorded again for that job's body,
+//! as rustc's queries replay a cached answer's edges.
+//!
 //! Every body the stage makes is verified before a Rust pass reads it.
 
 use std::cell::Cell;
@@ -24,7 +30,7 @@ use hd_base::work::Counter;
 use hd_base::{Hash128, NotImplemented, Stage, StageResult, WasmTarget};
 use hd_mono::ProgramEnv;
 use hd_opt::cleanup::{Cleanup, CleanupEnv};
-use hd_opt::inline::OptEnv;
+use hd_opt::inline::{CopyReads, OptEnv};
 use hd_tir::ir::{Body, Callee, ChoiceKind};
 use hd_tir::own::{CallMemory, OwnCx, Tri};
 use hd_types::Ty;
@@ -38,7 +44,13 @@ use super::selfhost::{self, Front, Given};
 /// cleaned a body at once.
 #[derive(Default)]
 pub(crate) struct Instances {
-    idle: Mutex<Vec<Box<dyn Front>>>,
+    idle: Mutex<Vec<Instance>>,
+}
+
+struct Instance {
+    stage: Box<dyn Front>,
+    /// What each noted answer read, by its number.
+    notes: Vec<CopyReads>,
 }
 
 thread_local! {
@@ -65,6 +77,20 @@ enum Made {
 
 fn flags(bits: &[bool]) -> u32 {
     (bits.iter().enumerate()).fold(0, |all, (k, &on)| all | (u32::from(on) << k))
+}
+
+/// The first invariant a body between the inliner and the ownership passes
+/// breaks. Its anchors, which an inlined copy has and a checked body does
+/// not, are one per instruction, and stand aside for the verifier, whose
+/// rule is a checked body's.
+fn broken(body: &mut Body) -> Option<(u8, String)> {
+    if !body.anchors.is_empty() && body.anchors.len() != body.len() {
+        return Some((22, "its anchors are not one per instruction".to_owned()));
+    }
+    let anchors = std::mem::take(&mut body.anchors);
+    let first = hd_tir::ir::verify(body).into_iter().next();
+    body.anchors = anchors;
+    first.map(|e| (e.invariant, e.what))
 }
 
 /// The bytes a request's hexadecimal digits spell.
@@ -171,24 +197,35 @@ impl Env<'_> {
         job.blob(&input);
         let idle = || (self.run.opt.idle.lock()).unwrap_or_else(PoisonError::into_inner);
         let taken = idle().pop();
-        let mut stage = match taken {
-            Some(stage) => stage,
-            None => runner.opt(self.opt_settings())?,
+        let Instance {
+            mut stage,
+            mut notes,
+        } = match taken {
+            Some(instance) => instance,
+            None => Instance {
+                stage: runner.opt(self.opt_settings())?,
+                notes: Vec::new(),
+            },
         };
         RUNNING.set(true);
         let given = stage.run(job.bytes, Given::Unit(Box::default()), &mut |request| {
-            self.opt_answer(request).unwrap_or_default()
+            self.noted_answer(request, &mut notes)
         });
         RUNNING.set(false);
         let Given::Unit(columns) = given? else {
             // ruled out: a job's columns stay the kind it was given.
             return Err("a body's job gave a file".to_owned());
         };
-        idle().push(stage);
         hd_base::work::add(Counter::StageCalls, 1);
         let [result, ..] = *columns;
         let result = result.ok_or("the stage gave no column 1")?;
         let mut r = Reader::new(&result);
+        // The notes of the answers this job read, new and kept.
+        for _ in 0..r.count() {
+            let reads = (notes.get(r.u32() as usize)).ok_or("it names a note no answer had")?;
+            self.reads_note(reads);
+        }
+        idle().push(Instance { stage, notes });
         match r.u8() {
             0 => return Ok(Made::Declined(r.str().to_owned())),
             1 => {}
@@ -199,17 +236,39 @@ impl Env<'_> {
         if !r.ok() || !r.at_end() {
             return Err("its result does not read".to_owned());
         }
-        let made =
+        let mut made =
             hd_tir::wire::read_body(bytes, pool, paths, syms).ok_or("its body does not read")?;
-        let broken = hd_tir::ir::verify(&made);
-        if let Some(first) = broken.first() {
+        if let Some((invariant, what)) = broken(&mut made) {
             // A body that came in broken is not the stage's doing.
-            let before = hd_tir::ir::verify(body);
-            if !before.iter().any(|e| e.invariant == first.invariant) {
-                return Err(format!("invariant {}: {}", first.invariant, first.what));
+            let before = broken(&mut body.clone()).is_some_and(|(first, _)| first == invariant);
+            if !before {
+                return Err(format!("invariant {invariant}: {what}"));
             }
         }
         Ok(Made::Body(Box::new(made), hash))
+    }
+
+    /// [`Self::opt_answer`] after the number of its note, or
+    /// [`hd_tir::ir::NONE`] when it read nothing a later build must check.
+    /// The questions are of the program or of declarations, never of a
+    /// summary that depends on the component being built, so what one body's
+    /// answer read is what the next body's would.
+    fn noted_answer(&self, request: &str, notes: &mut Vec<CopyReads>) -> Vec<u8> {
+        self.reads_open();
+        let answer = self.opt_answer(request);
+        let reads = self.reads_close();
+        let none = (reads.as_deref()).is_some_and(|r| Reader::new(r).count() == 0);
+        let mut w = Writer::default();
+        w.u32(if none {
+            hd_tir::ir::NONE
+        } else {
+            hd_tir::ir::u32_of(notes.len())
+        });
+        if !none {
+            notes.push(reads);
+        }
+        w.bytes.extend(answer.unwrap_or_default());
+        w.bytes
     }
 
     /// The answer to a request of the stage, a kind and the hexadecimal of
