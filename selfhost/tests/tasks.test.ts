@@ -3,10 +3,10 @@
 // cancels, and every codec round-trips, against a model that finds a leak, a
 // double free, a lost wake and a host operation that never ends.
 //
-//     HD=PATH_TO_HD node --test tests/tasks.test.mjs
+//     HD=PATH_TO_HD node --test tests/tasks.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { World as Model, encoder, load } from "./world.mjs";
+import { World as Model, encoder, load } from "./world.ts";
 
 const modules = load("rt-tasks");
 const ALL = ["wasm32", "wasm64", "plain", "threads", "checked"];

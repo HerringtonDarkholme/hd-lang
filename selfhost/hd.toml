@@ -62,7 +62,7 @@ module = "bin.passes"
 name = "opt-stage"
 module = "bin.opt_stage"
 
-# Writes modules of the runtime's functions, which `tests/rt.test.mjs` runs.
+# Writes modules of the runtime's functions, which `tests/rt.test.ts` runs.
 [[executable]]
 name = "rt"
 module = "bin.rt"
