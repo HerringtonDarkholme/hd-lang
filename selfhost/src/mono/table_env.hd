@@ -2,6 +2,7 @@
 ## tests. What a table lacks has the answer of a declaration that has none:
 ## no fields, no impl, no plan.
 use pkg.hash.xxh3.Hash128
+use pkg.mono.declarations.{Declarations, StdKind}
 use pkg.mono.env.{
     CrossingItems,
     FactFold,
@@ -12,7 +13,6 @@ use pkg.mono.env.{
     Picked,
     Planner,
     ProgramEnv,
-    StdKind,
     StepItems,
     Template,
     bug,
@@ -97,12 +97,7 @@ fn arm_calls(item: u32, arms: &List[u32?]) -> Outcome[Body]:
         .Ok(body) => .Ok(body)
         .Err(errs) => bug(errs[0].what)
 
-impl ProgramEnv for TableEnv:
-    fn path_hash(&self, def: u32) -> Hash128:
-        match self.tables.hashes.get(&def):
-            .Some(h) => *h
-            .None => panic("a declaration the test's table lacks: $def")
-
+impl Declarations for TableEnv:
     fn data_fields(&self, def: u32) -> List[u32]?:
         self.tables.fields.get(&def).map(fn(f): f.clone())
 
@@ -127,17 +122,32 @@ impl ProgramEnv for TableEnv:
     fn closure_repr(&self, pool: &mut Pool, t: u32) -> u32?:
         .None
 
-    fn option(&self) -> u32:
-        self.tables.option
-
-    fn suspend_def(&self) -> u32:
-        NONE
-
     fn generics_owner(&self, def: u32) -> u32:
         def
 
     fn parent(&self, def: u32) -> (u32, usize)?:
         self.tables.parents.get(&def).copied()
+
+    fn impl_head(&self, impl_: u32) -> (u32, u32, usize)?:
+        self.tables.heads.get(&impl_).copied()
+
+    fn trait_arity(&self, trait_: u32) -> usize:
+        0
+
+    fn close(&self, pool: &mut Pool, t: u32) -> u32:
+        t
+
+impl ProgramEnv for TableEnv:
+    fn path_hash(&self, def: u32) -> Hash128:
+        match self.tables.hashes.get(&def):
+            .Some(h) => *h
+            .None => panic("a declaration the test's table lacks: $def")
+
+    fn option(&self) -> u32:
+        self.tables.option
+
+    fn suspend_def(&self) -> u32:
+        NONE
 
     fn generic_rows(&self, def: u32) -> List[bool]:
         match self.tables.generics.get(&def):
@@ -150,16 +160,10 @@ impl ProgramEnv for TableEnv:
     fn where_bounded(&self, def: u32) -> bool:
         false
 
-    fn impl_head(&self, impl_: u32) -> (u32, u32, usize)?:
-        self.tables.heads.get(&impl_).copied()
-
     fn trait_methods(&self, trait_: u32) -> List[u32]:
         match self.tables.methods.get(&trait_):
             .Some(m) => m.clone()
             .None => []
-
-    fn trait_arity(&self, trait_: u32) -> usize:
-        0
 
     fn supertraits(&self, trait_: u32) -> List[u32]:
         match self.tables.supers.get(&trait_):
@@ -189,9 +193,6 @@ impl ProgramEnv for TableEnv:
         match self.tables.impls.get(&(trait_, self_ty)):
             .Some((def, given)) => .Some(.Impl(def, given.clone()))
             .None => .None
-
-    fn close(&self, pool: &mut Pool, t: u32) -> u32:
-        t
 
     fn type_name(&self, def: u32) -> string:
         "def$def"

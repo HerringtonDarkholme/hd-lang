@@ -1,11 +1,10 @@
-//! Opt-in counts of the emission's loan queries, for generated scale checks.
+//! Opt-in counts of the loan decisions' queries, for generated scale checks.
 //! Off: one global signal check and one thread-local cell read per charge.
 //! On: constant work per charge; one optional counter per thread, with no
 //! state proportional to program size. Nested measurements restore callers.
 use std::cell::Cell;
 use std::thread::LocalKey;
 thread_local! {
-    static SHORT_ROOT_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static LOAN_SOURCE_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
@@ -39,40 +38,21 @@ fn measure<R>(key: &'static LocalKey<Cell<Option<u64>>>, run: impl FnOnce() -> R
     (result, count)
 }
 
-fn charge(key: &'static LocalKey<Cell<Option<u64>>>, n: usize) {
-    hd_base::work::add(hd_base::work::Counter::UseFacts, n as u64);
-    key.with(|work| {
-        if let Some(count) = work.get() {
-            work.set(Some(count + n as u64));
-        }
-    });
-}
-
-/// Count the instructions the short-loan root search reads to find a
-/// local's store ([`crate::own::short`]) on this thread.
-pub fn count_short_root_work<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    measure(&SHORT_ROOT_STEPS, run)
-}
-
-pub(crate) fn short_root_work(n: usize) {
-    charge(&SHORT_ROOT_STEPS, n);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn nested_measurements_restore_the_outer_count_and_disabled_work_is_ignored() {
-        short_root_work(20);
-        let ((), outer) = count_short_root_work(|| {
-            short_root_work(2);
-            let ((), inner) = count_short_root_work(|| short_root_work(7));
+        loan_source_probes(20);
+        let ((), outer) = count_loan_source_probes(|| {
+            loan_source_probes(2);
+            let ((), inner) = count_loan_source_probes(|| loan_source_probes(7));
             assert_eq!(inner, 7);
-            short_root_work(3);
+            loan_source_probes(3);
         });
         assert_eq!(outer, 5);
-        short_root_work(20);
-        assert_eq!(count_short_root_work(|| ()).1, 0);
+        loan_source_probes(20);
+        assert_eq!(count_loan_source_probes(|| ()).1, 0);
     }
 }

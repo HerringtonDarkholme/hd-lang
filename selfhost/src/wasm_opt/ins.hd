@@ -67,7 +67,16 @@ fn link_code(i: &Ins) -> u8:
         .CallIndirect(_, _) => CALL_INDIRECT
         .VTable(_) => VTABLE
 
+## [`code`] of a Wasm instruction, [`ABSENT`] of any other: for a walk that
+## asks only for Wasm's own.
+@inline(.Always)
+pub fn op_code(i: &Ins) -> u8:
+    match i:
+        .Op(o) => o.code
+        _ => ABSENT
+
 ## The code of instruction `at` of `b`, [`ABSENT`] past its end.
+@inline(.Always)
 pub fn code_at(b: &List[Ins], at: usize) -> u8:
     if at < b.len(): code(&b[at]) else: ABSENT
 
@@ -89,9 +98,15 @@ pub fn word2(i: &Ins) -> u64:
         _ => 0
 
 ## The local, depth, constant bits or id that `i` names.
+@inline(.Always)
 pub fn arg(i: &Ins) -> u32:
     match i:
         .Op(o) => u32(o.a)
+        _ => link_arg(i)
+
+# The number that an instruction of the link names, or 0.
+fn link_arg(i: &Ins) -> u32:
+    match i:
         .Call(to, _) => to
         .CallCount(c, _) => c.to
         .GlobalGet(id) => id
@@ -180,10 +195,10 @@ pub fn is_void(i: &Ins) -> bool:
     word(i) == BLOCK_EMPTY
 
 pub fn void_block(b: &List[Ins], at: usize) -> bool:
-    code_at(b, at) == op.BLOCK && is_void(&b[at])
+    at < b.len() && op_code(&b[at]) == op.BLOCK && is_void(&b[at])
 
 pub fn void_if(b: &List[Ins], at: usize) -> bool:
-    code_at(b, at) == op.IF && is_void(&b[at])
+    at < b.len() && op_code(&b[at]) == op.IF && is_void(&b[at])
 
 ## How many values block instruction `i` leaves; `.None` of a type index.
 pub fn block_results(i: &Ins) -> usize?:
@@ -203,7 +218,13 @@ pub fn callee(i: &Ins) -> u32?:
 
 ## The symbol that `i` names: a call's callee, or the function whose slot,
 ## glue or descriptor it pushes.
+@inline(.Always)
 pub fn symbol(i: &Ins) -> u32?:
+    match i:
+        .Op(_) => .None
+        _ => link_symbol(i)
+
+fn link_symbol(i: &Ins) -> u32?:
     match i:
         .TableSlot(to) => .Some(to)
         .Glue(to) => .Some(to)
@@ -251,10 +272,14 @@ impl Remap:
                     return self.source[k]
         .None
 
+    @inline(.Always)
     pub fn copy(&mut self, from: usize, to: usize) -> void:
         if self.on:
-            for k in from..to:
-                self.output.push(self.source[k])
+            self.rows(from, to)
+
+    fn rows(&mut self, from: usize, to: usize) -> void:
+        for k in from..to:
+            self.output.push(self.source[k])
 
     ## `count` rows that rows `from..to` became.
     pub fn merged(&mut self, from: usize, to: usize, count: usize) -> void:
@@ -341,23 +366,27 @@ impl Edit:
 
 ## Leaves out of `f` each instruction that `gone` marks.
 pub fn drop_rows(f: &mut Func, gone: &List[bool]) -> void:
-    body := take_body(f)
     let mut origins = remap(f)
-    let mut out: List[Ins] = List::with_capacity(body.len())
-    for at in 0..body.len():
+    b := &mut f.body
+    let kept: usize = 0
+    for at in 0..b.len():
         if !gone[at]:
-            out.push(body[at])
+            b[kept] = b[at]
             origins.copy(at, at + 1)
-    f.body = out
+            kept += 1
+    b.truncate(kept)
     origins.finish(f)
 
+## Each local's reads and writes ([`counts`]).
+pub type Uses = (List[u32], List[u32])
+
 ## Each local's reads and writes; a `local.tee` is a write.
-pub fn counts(f: &Func) -> (List[u32], List[u32]):
+pub fn counts(f: &Func) -> Uses:
     n := f.params.len() + f.locals.len()
     let mut reads: List[u32] = List::filled(n, 0)
     let mut writes: List[u32] = List::filled(n, 0)
     for i in &f.body:
-        c := code(i)
+        c := op_code(i)
         if c == op.LOCAL_GET:
             reads[arg(i)] += 1
         else if writes_local(c):
@@ -382,6 +411,11 @@ pub fn intern_labels(f: &mut Func, labels: List[u32]) -> u32:
 ## A call of `to` with no source position.
 pub fn call(to: u32) -> Ins:
     .Call(to, Site { at: .None, tail: false })
+
+## Whether an instruction of code `c` names a branch depth.
+@inline(.Always)
+pub fn branches(c: u8) -> bool:
+    c >= op.BR && c <= op.BR_TABLE
 
 ## `i` with each branch depth `d` it names replaced by `depth(d)`; a branch
 ## table keeps its list when no depth in it moves.

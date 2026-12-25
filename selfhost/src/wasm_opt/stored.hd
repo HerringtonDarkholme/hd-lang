@@ -1,0 +1,394 @@
+## Functions whose code is still stored while the steps on the whole program
+## decide.
+##
+## Those steps read a few instructions of each function (`Func.thin` of
+## `pkg.emit.unit`), so a link reads only these for most of its functions, and
+## writes down what the steps change in the bodies ([`Edits`]). Whoever takes
+## the functions next, a worker of `pkg.wasm_opt.parts`, reads the code, gives
+## it the module's numbers and makes the same changes: LLVM's ThinLTO decides
+## on summaries the same way, and its backends import the bodies.
+##
+## Cost: a function's code is read once, in two walks more.
+use std.mem.replace
+use std.ops.FnMut
+
+use pkg.emit.codec.{Coded, In, Out, new_in, read}
+use pkg.emit.op
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Func, Ins, LOCAL, code_len, next_code}
+use pkg.wasm_opt.ins.{arg, code_at, edit, i32c}
+
+## The module's numbers of one unit's entries.
+pub struct Numbers:
+    pub names: List[u32] = []
+    pub globals: List[u32] = []
+    pub signatures: List[u32] = []
+    pub data: List[u32] = []
+    pub objects: List[u64] = []
+
+fn local(id: u32) -> bool:
+    id & LOCAL != 0
+
+impl Numbers:
+    pub fn at(&self, at: DataAddr) -> DataAddr:
+        if local(at.data):
+            DataAddr { data: self.data[at.data & ~LOCAL], offset: at.offset }
+        else:
+            at
+
+    pub fn name(&self, id: u32) -> u32:
+        if local(id): self.names[id & ~LOCAL] else: id
+
+    fn global(&self, id: u32) -> u32:
+        if local(id): self.globals[id & ~LOCAL] else: id
+
+    ## Gives `f`'s body the module's numbers.
+    pub fn body(&self, f: &mut Func) -> void:
+        for k in 0..f.body.len():
+            f.body[k] = match f.body[k]:
+                .Op(_) => continue
+                .Static(x) => .Static(self.at(x))
+                .Static64(x) => .Static64((self.at(x._0), self.at(x._1)))
+                .Call(to, site) => .Call(self.name(to), site)
+                .CallCount(count, site) =>
+                    let mut count = count
+                    count.to = self.name(count.to)
+                    .CallCount(count, site)
+                .GlobalGet(g) => .GlobalGet(self.global(g))
+                .GlobalSet(g) => .GlobalSet(self.global(g))
+                .TableSlot(to) => .TableSlot(self.name(to))
+                .Glue(to) => .Glue(self.name(to))
+                .DrainGlue(to) => .DrainGlue(self.name(to))
+                .Descriptor(to, kind) => .Descriptor(self.name(to), kind)
+                .CallIndirect(sig, site) =>
+                    .CallIndirect(if local(sig): self.signatures[sig & ~LOCAL] else: sig, site)
+                .VTable(k) =>
+                    .VTable(if k & u64(LOCAL) != 0: self.objects[k & ~u64(LOCAL)] else: k)
+
+    ## Gives `f` the module's numbers, in its body and in the data it lists.
+    pub fn func(&self, f: &mut Func) -> void:
+        self.body(f)
+        for k in 0..f.data_refs.len():
+            f.data_refs[k] = self.at(f.data_refs[k])
+        match &mut f.statics:
+            .Some(statics) =>
+                for k in 0..statics.len():
+                    statics[k] = self.at(statics[k])
+            .None => pass
+
+## What the steps on the whole program change in every body.
+pub struct Edits:
+    ## The descriptor word of each release glue that a mask describes, by glue.
+    pub masks: Map[u32, u32] = {}
+    ## Whether the marks of the glues that a drain calls go.
+    pub drained: bool = false
+    ## The code that stands for a direct call, by callee.
+    pub ways: Map[u32, List[Ins]] = {}
+    ## The constant that each read of a global is, by global.
+    pub values: Map[u32, Ins] = {}
+
+## What the instructions after a descriptor's glue at `k` add to it: one, and
+## the cycle bit when it is set.
+pub fn flags(body: &List[Ins], k: usize) -> u32?:
+    if code_at(body, k + 1) == op.I32_CONST && code_at(body, k + 2) == op.I32_ADD:
+        .Some(arg(&body[k + 1]))
+    else:
+        .None
+
+impl Edits:
+    ## Adds the changes of `more`, of other kinds, which come after these.
+    pub fn join(&mut self, more: Edits) -> void:
+        self.masks.extend(more.masks)
+        self.drained = self.drained || more.drained
+        self.ways.extend(more.ways)
+        self.values.extend(more.values)
+
+    ## Makes the changes in `f`.
+    ##
+    ## Cost: one walk of the body, and one rewrite when it changes.
+    pub fn apply(&self, f: &mut Func) -> void:
+        let any = false
+        # A map is asked only of what its keys can be.
+        let (masks, ways, values) = (
+            !self.masks.is_empty(),
+            !self.ways.is_empty(),
+            !self.values.is_empty(),
+        )
+        for k in 0..f.body.len():
+            match f.body[k]:
+                .Op(_) => pass
+                .GlobalGet(g) if values =>
+                    match self.values.get(&g):
+                        .Some(constant) => f.body[k] = *constant
+                        .None => pass
+                .Call(to, _) if ways => any = any || self.ways.contains_key(&to)
+                .Glue(g) if masks => any = any || self.masks.contains_key(&g)
+                .DrainGlue(g) => any = any || self.drained || self.masks.contains_key(&g)
+                _ => pass
+        if !any:
+            return
+        let mut e = edit(f, 0)
+        for k in 0..e.body.len():
+            match e.body[k]:
+                .Glue(g) if masks =>
+                    let .Some(mask) = self.masks.get(&g).copied() else:
+                        continue
+                    let .Some(added) = flags(&e.body, k) else:
+                        continue
+                    e.upto(k)
+                    # The constant is the glue field's one and the flags.
+                    e.put(&[i32c(mask + added.wrapping_sub(1))], k, k + 3)
+                    e.skip(k + 3)
+                .DrainGlue(g) if self.drained || self.masks.contains_key(&g) =>
+                    e.upto(k)
+                    e.skip(k + 1)
+                .Call(to, site) if ways =>
+                    let .Some(way) = self.ways.get(&to) else:
+                        continue
+                    e.upto(k)
+                    e.skip(k + 1)
+                    for i in way:
+                        let one: Ins = match i:
+                            .CallIndirect(sig, _) => .CallIndirect(sig, site)
+                            _ => *i
+                        e.one(one, k)
+                _ => pass
+        e.finish(f)
+
+## The functions of one unit whose code is stored: its numbers, and each
+## one's symbol and code.
+pub struct Stored:
+    pub numbers: Numbers
+    pub funcs: List[(u32, List[u8])] = []
+    ## The functions' names, when a check of the bodies may say one.
+    pub names: List[string] = []
+
+impl Stored:
+    ## Function `k` with its code read, and changed as `edits` says.
+    pub fn read(&self, k: usize, edits: &Edits) -> Func?:
+        let mut f = next_code(&mut new_in(self.funcs[k]._1.clone(), []))?
+        self.numbers.body(&mut f)
+        edits.apply(&mut f)
+        f.name = self.names.get(k).unwrap_or("")
+        .Some(f)
+
+    ## How many instructions its functions have.
+    pub fn len(&self) -> usize:
+        let n: usize = 0
+        for (_, code) in &self.funcs:
+            n += code_len(code)
+        n
+
+## The functions of a module whose code is stored.
+pub struct Bodies:
+    units: List[Stored] = []
+    # Where each symbol's code is: its unit and its place there.
+    at: Map[u32, (u32, u32)] = {}
+    pub edits: Edits = Edits {}
+
+let FORM: string = "ruled out: a unit's code is of the form it was written in"
+
+pub fn no_bodies() -> Bodies:
+    Bodies {}
+
+impl Bodies:
+    ## Keeps the code of functions `funcs` of a unit whose numbers are `numbers`.
+    pub fn keep(&mut self, numbers: Numbers, funcs: List[(u32, List[u8])]) -> void:
+        for k in 0..funcs.len():
+            self.at[funcs[k]._0] = (u32(self.units.len()), u32(k))
+        self.units.push(Stored { numbers, funcs })
+
+    ## Whether the code of symbol `id` is stored.
+    pub fn holds(&self, id: u32) -> bool:
+        self.at.contains_key(&id)
+
+    ## Forgets the code of `id`, which has another function now.
+    pub fn forget(&mut self, id: u32) -> void:
+        _ := self.at.remove(&id)
+
+    ## Reads the code of symbol `id` into `f`, when it is stored.
+    pub fn open(&mut self, id: u32, f: &mut Func) -> void:
+        match self.at.remove(&id):
+            .Some((unit, k)) =>
+                f.take_code(self.units[unit].read(usize(k), &self.edits).expect(FORM))
+            .None => pass
+
+    ## Gives each datum that the units name the number `to` says.
+    pub fn settle(&mut self, mut to: impl FnMut(u32) -> u32) -> void:
+        for unit in &mut self.units:
+            for k in 0..unit.numbers.data.len():
+                unit.numbers.data[k] = to(unit.numbers.data[k])
+
+    ## Takes out the units, each with the functions that `wanted` names, and
+    ## without those of none.
+    pub fn take(&mut self, mut wanted: impl FnMut(u32) -> bool) -> List[Stored]:
+        let mut out: List[Stored] = []
+        for (n, unit) in replace(&mut self.units, []).into_iter().enumerate():
+            let mut unit = unit
+            let mut funcs: List[(u32, List[u8])] = []
+            for (k, one) in replace(&mut unit.funcs, []).into_iter().enumerate():
+                # Another function may have the symbol now.
+                if self.at.get(&one._0).copied() == .Some((u32(n), u32(k))) && wanted(one._0):
+                    funcs.push(one)
+            if !funcs.is_empty():
+                unit.funcs = funcs
+                out.push(unit)
+        self.at = {}
+        out
+
+impl Coded for Numbers:
+    fn put(&self, o: &mut Out) -> void:
+        self.names.put(o)
+        self.globals.put(o)
+        self.signatures.put(o)
+        self.data.put(o)
+        self.objects.put(o)
+
+    fn get(i: &mut In) -> Numbers?:
+        .Some(
+            Numbers {
+                names: read(i)?,
+                globals: read(i)?,
+                signatures: read(i)?,
+                data: read(i)?,
+                objects: read(i)?,
+            },
+        )
+
+impl Coded for Edits:
+    fn put(&self, o: &mut Out) -> void:
+        [for (g, mask) in &self.masks => (*g, *mask)].put(o)
+        self.drained.put(o)
+        [for (to, way) in &self.ways => (*to, way.clone())].put(o)
+        [for (g, constant) in &self.values => (*g, *constant)].put(o)
+
+    fn get(i: &mut In) -> Edits?:
+        let mut edits = Edits {}
+        for (g, mask) in read::[List[(u32, u32)]](i)?:
+            edits.masks[g] = mask
+        edits.drained = read(i)?
+        for (to, way) in read::[List[(u32, List[Ins])]](i)?:
+            edits.ways[to] = way
+        for (g, constant) in read::[List[(u32, Ins)]](i)?:
+            edits.values[g] = constant
+        .Some(edits)
+
+impl Coded for Stored:
+    fn put(&self, o: &mut Out) -> void:
+        self.numbers.put(o)
+        o.w.len(self.funcs.len())
+        for (id, code) in &self.funcs:
+            id.put(o)
+            o.w.blob(code)
+        self.names.put(o)
+
+    fn get(i: &mut In) -> Stored?:
+        let numbers: Numbers = read(i)?
+        let mut funcs: List[(u32, List[u8])] = []
+        for _ in 0..i.r.count():
+            funcs.push((read(i)?, i.r.blob()))
+        .Some(Stored { numbers, funcs, names: read(i)? })
+
+tests:
+    use pkg.emit.code.{I32, I64}
+    use pkg.emit.codec.new_out
+    use pkg.emit.op.plain
+    use pkg.emit.unit.Site
+    use pkg.wasm_opt.case.{case, text}
+    use std.testing.{assert, assert_equal}
+
+    # A function in its unit's numbers that names one entry of each table.
+    fn sample() -> Func:
+        let mut f = case(1, 2, "get 0; Drop; i32 5; I32Add; Drop")
+        site := Site { at: .Some(3), tail: false }
+        let named: List[Ins] = [
+            .Glue(LOCAL),
+            i32c(1),
+            .Op(plain(op.I32_ADD)),
+            .Glue(LOCAL),
+            i32c(9),
+            .Op(plain(op.DROP)),
+            .DrainGlue(LOCAL | 1),
+            .Descriptor(LOCAL | 1, 2),
+            .Call(LOCAL | 1, site),
+            .GlobalGet(LOCAL),
+            .GlobalSet(LOCAL),
+            .Static(DataAddr { data: LOCAL | 1, offset: 4 }),
+            .CallIndirect(LOCAL, site),
+            .VTable(u64(LOCAL)),
+        ]
+        f.body.extend(named)
+        f.labels = [[0, 1]]
+        f.results = [I64]
+        f.locals = [I32, I64]
+        f.memory64 = true
+        f.coalesced = true
+        f
+
+    fn numbers() -> Numbers:
+        Numbers { names: [10, 11], globals: [20], signatures: [30], data: [40, 41], objects: [50] }
+
+    fn edits() -> Edits:
+        Edits {
+            masks: { 10: 0x100 },
+            drained: true,
+            ways: { 11: [.TableSlot(11), .CallIndirect(31, Site { at: .None, tail: false })] },
+            values: { 20: i32c(7) },
+        }
+
+    fn stored(f: &Func) -> Stored:
+        let mut o = new_out()
+        f.put_code(&mut o)
+        Stored { numbers: numbers(), funcs: [(5, o.w.bytes)] }
+
+    it("a stored function reads back in the module's numbers, with the changes made"):
+        f := sample()
+        one := stored(&f)
+        assert_equal(one.len(), f.body.len())
+        let mut whole = f.clone()
+        numbers().func(&mut whole)
+        assert(one.read(0, &Edits {}).unwrap() == whole)
+        edits().apply(&mut whole)
+        got := one.read(0, &edits()).unwrap()
+        assert(got == whole)
+        assert(
+            text(&got)
+                .ends_with(
+                    "i32 256; glue 10; i32 9; Drop; descriptor 11 2; slot 11; call_indirect 31 at 3; i32 7; global.set 20; static 41+4; call_indirect 30 at 3; object 50",
+                ),
+            text(&got),
+        )
+
+    it("a change of what a link reads of a function is that of the function"):
+        let mut whole = sample()
+        numbers().func(&mut whole)
+        let mut thin = Func { body: whole.thin() }
+        assert(thin.body.len() < whole.body.len())
+        edits().apply(&mut whole)
+        edits().apply(&mut thin)
+        named := fn(f: &Func) -> List[string]:
+            let mut out: List[string] = []
+            for i in &f.body:
+                match i:
+                    .Op(_) => pass
+                    .CallIndirect(_, _) => pass
+                    _ => out.push(i.text())
+            out
+        assert_equal(named(&thin), named(&whole))
+
+    it("the last function that a symbol has is the one that is read"):
+        first := stored(&sample())
+        let mut bodies = no_bodies()
+        bodies.keep(numbers(), first.funcs.clone())
+        bodies.keep(numbers(), first.funcs.clone())
+        bodies.keep(numbers(), [(6, first.funcs[0usize]._1.clone())])
+        assert(bodies.holds(5))
+        bodies.settle(fn(id): id + 1)
+        let mut f = Func { name: "kept" }
+        bodies.open(6, &mut f)
+        assert_equal(f.name, "kept")
+        assert(text(&f).contains("static 42+4"))
+        assert(!bodies.holds(6))
+        units := bodies.take(fn(_id): true)
+        assert_equal(units.len(), 1)
+        assert(!bodies.holds(5))

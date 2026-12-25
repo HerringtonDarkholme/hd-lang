@@ -89,11 +89,11 @@ fn constant(b: &List[Ins], from: usize, to: usize) -> u32?:
 # The short-circuit value whose last instruction is before `to`. A branch to
 # its own `if` comes from `X`, and then there is none.
 fn short(b: &List[Ins], names: &Structure, to: usize) -> Short?:
-    if to == 0 || code(&b[to - 1]) != op.END || names.opener[to - 1] == FUNC:
+    if to == 0 || code(&b[to - 1]) != op.END || names.opener(to - 1) == FUNC:
         return .None
     end := to - 1
-    open := usize(names.opener[end])
-    if code(&b[open]) != op.IF || !gives(&b[open], 0) || names.targeted[open]:
+    open := usize(names.opener(end))
+    if code(&b[open]) != op.IF || !gives(&b[open], 0) || names.targeted(open):
         return .None
     other := names.otherwise(open)?
     k := constant(b, other + 1, end)?
@@ -180,14 +180,14 @@ impl Chains:
         if outer.empty():
             # The test's `if` is void, and keeps its name.
             on_x := if lone(b, inner):
-                branch(names.of[inner.from], negate, false, t.origin)
+                branch(names.of(inner.from), negate, false, t.origin)
             else:
                 Test { ...t, flip: negate, then: inner, other: Arm {} }
             return [self.around(from, v, on_x)]
         on_x := if inner.empty():
             branch(t.name, negate, !is_void(&t.opener), t.origin)
         else if lone(b, inner):
-            branch(names.of[inner.from], negate, false, t.origin)
+            branch(names.of(inner.from), negate, false, t.origin)
         else:
             self.names += 1
             Test {
@@ -334,9 +334,9 @@ fn conditions(f: &Func, group: &Ifs, env: &Env) -> List[Root]:
             .None => .None
         let to = at
         let test: Test = if code(&b[at]) == op.BR_IF:
-            branch(names.of[at], false, takes_values(f, names.of[at]), origin)
+            branch(names.of(at), false, takes_values(f, names.of(at)), origin)
         else if code(&b[at]) == op.IF && word(&b[at]) != op.BLOCK_FUNCTION:
-            to = names.end[at]
+            to = names.end(at)
             let mut then = Arm { from: at + 1, to }
             let other = Arm {}
             match names.otherwise(at):

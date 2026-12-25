@@ -15,7 +15,7 @@ thread_local! {
     /// [`LoanRead`] ([`forget_loan_reads`]).
     static FORGOTTEN_LOANS: Cell<u8> = const { Cell::new(0) };
     static SHIMS_EMITTED: Cell<Option<u64>> = const { Cell::new(None) };
-    static BOUNDARY_PLANS: Cell<Option<u64>> = const { Cell::new(None) };
+    static BODY_CALLS: Cell<Option<u64>> = const { Cell::new(None) };
     static GLOBAL_SCANS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
@@ -52,14 +52,14 @@ pub(crate) fn shim_emitted() {
     add(&SHIMS_EMITTED, 1);
 }
 
-/// Counts the boundaries the link plans on this thread: one per group of
-/// sub-bodies it emits a unit of (`emit::promote::Settle::boundary`).
-pub fn count_boundary_plans<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&BOUNDARY_PLANS, run)
+/// Counts the bodies whose calls the link asks the program about on this
+/// thread: one per body it emits a unit of (`ported::BodyCalls`).
+pub fn count_body_calls<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&BODY_CALLS, run)
 }
 
-pub(crate) fn boundary_plan() {
-    add(&BOUNDARY_PLANS, 1);
+pub(crate) fn body_calls() {
+    add(&BODY_CALLS, 1);
 }
 
 /// An input of an instance's stored loan facts (`emit::loan_facts`): its
@@ -127,8 +127,4 @@ pub fn entry_roots(n: usize) {
 
 pub(crate) fn use_facts(n: usize) {
     hd_base::work::add(hd_base::work::Counter::UseFacts, n as u64);
-}
-
-pub(crate) fn loan_queries(n: usize) {
-    hd_base::work::add(hd_base::work::Counter::LoanQueries, n as u64);
 }

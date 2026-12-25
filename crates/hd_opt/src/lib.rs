@@ -11,7 +11,6 @@ pub mod inline;
 pub mod known_ctor;
 pub mod passes;
 pub mod prove;
-pub mod simd_reference;
 pub mod static_data;
 pub mod steps;
 pub mod value_flow;

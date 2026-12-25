@@ -1,0 +1,46 @@
+## What a type's substitution and layout read of the program: the data
+## types, and whose parameters a declaration's types name. Collection asks
+## more of it (`pkg.mono.env.ProgramEnv`); the ownership passes and the
+## optimizer answer their questions about types from this alone.
+use pkg.types.pool.Pool
+
+## The built-in std types whose values the backend shapes itself.
+@derive(Eq, Debug)
+pub enum StdKind:
+    Suspend
+    Other
+
+pub trait Declarations:
+    ## Data types.
+    ## A data type's field types, over its own parameters.
+    fn data_fields(&self, def: u32) -> List[u32]?
+    ## An enum's payload types as declared, over its own parameters.
+    fn enum_declared(&self, def: u32) -> List[List[u32]]?
+    fn std_kind(&self, def: u32) -> StdKind
+    ## Whether `def` is `std.rt.memory.Buffer`: a type that holds one holds
+    ## values of its argument (`module.rt.buffer.type`).
+    fn raw_buffer(&self, def: u32) -> bool
+    fn is_vector(&self, def: u32) -> bool
+    ## Whether `def` implements `std.rt.Drop` (`module.rt.drop.glue`).
+    fn has_drop(&self, def: u32) -> bool
+    ## The base a nominal newtype erases to, over its own parameters.
+    fn newtype_base(&self, def: u32) -> u32?
+    ## What a closure's own type is at run time: its code's slot and its
+    ## captures as a tuple; `.None` keeps its signature's function value.
+    fn closure_repr(&self, pool: &mut Pool, t: u32) -> u32?
+
+    ## Generics.
+    ## The item whose parameters `def` uses.
+    fn generics_owner(&self, def: u32) -> u32
+    ## The impl or trait `def` is a member of, and its parameter count
+    ## (a trait's counts `Self`).
+    fn parent(&self, def: u32) -> (u32, usize)?
+    ## An impl's self type, trait arguments and parameter count.
+    fn impl_head(&self, impl_: u32) -> (u32, u32, usize)?
+    ## A trait's own parameter count, `Self` left out.
+    fn trait_arity(&self, trait_: u32) -> usize
+
+    ## Projections.
+    ## A concrete type with its opaque results opened and its projections
+    ## normalized; `POISON` when one cannot be.
+    fn close(&self, pool: &mut Pool, t: u32) -> u32

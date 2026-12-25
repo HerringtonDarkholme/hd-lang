@@ -4,6 +4,7 @@ use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.facts
 use pkg.wasm_opt.ins.{
+    op_code,
     DESCRIPTOR,
     GLOBAL_GET,
     GLOBAL_SET,
@@ -11,11 +12,11 @@ use pkg.wasm_opt.ins.{
     NOWHERE,
     STATIC,
     TABLE_SLOT,
+    Uses,
     VTABLE,
     arg,
     code,
     code_at,
-    counts,
     drop_rows,
     ins,
     is_call,
@@ -34,10 +35,13 @@ use pkg.wasm_opt.ins.{
 }
 
 ## Rules 1 to 3: a `local.set` and a `local.get` of one local that follow
-## each other, and writes of a local no instruction reads.
-pub fn pairs(f: &mut Func) -> bool:
+## each other, and writes of a local no instruction reads. `uses` is the
+## body's [`counts`].
+pub fn pairs(f: &mut Func, uses: &Uses) -> bool:
     np := u32(f.params.len())
-    let (reads, _) = counts(f)
+    reads := &uses._0
+    if !has_pair(&f.body, reads):
+        return false
     let mut origins = remap(f)
     body := take_body(f)
     let mut out: List[Ins] = List::with_capacity(body.len())
@@ -85,6 +89,20 @@ pub fn pairs(f: &mut Func) -> bool:
     origins.finish(f)
     changed
 
+# Whether a write is of a local that nothing reads, or a set comes just before
+# a read of its local.
+fn has_pair(b: &List[Ins], reads: &List[u32]) -> bool:
+    for k in 0..b.len():
+        c := op_code(&b[k])
+        if !writes_local(c):
+            continue
+        t := arg(&b[k])
+        if reads[t] == 0:
+            return true
+        if c == op.LOCAL_SET && code_at(b, k + 1) == op.LOCAL_GET && arg(&b[k + 1]) == t:
+            return true
+    false
+
 # Whether code `c` pushes a copy that may move to the one read of the local
 # it is set in.
 fn copies(c: u8) -> bool:
@@ -99,19 +117,32 @@ fn copies(c: u8) -> bool:
         || static_const(c)
     )
 
+# Whether a set gives a copy to a local of one write and one read. The first
+# pair that moves is one: only a move brings others together.
+fn has_copy(b: &List[Ins], np: u32, reads: &List[u32], writes: &List[u32]) -> bool:
+    for put in 1..b.len():
+        if op_code(&b[put]) != op.LOCAL_SET || !copies(code(&b[put - 1])):
+            continue
+        t := arg(&b[put])
+        if t >= np && reads[t] == 1 && writes[t] == 1:
+            return true
+    false
+
 ## Rule 4: moves each copy into a local read once to its read.
 ##
 ## Cost: O(instructions + locals): it indexes uses once, carries the next
 ## clobber and control edge while walking backwards, then compacts once.
-pub fn forward(f: &mut Func) -> bool:
+pub fn forward(f: &mut Func, uses: &Uses) -> bool:
     np := u32(f.params.len())
     end := f.body.len()
     if end < 2:
         return false
-    let (reads, writes) = counts(f)
+    let (reads, writes) = (&uses._0, &uses._1)
+    if !has_copy(&f.body, np, reads, writes):
+        return false
     let mut read_at: List[usize] = List::filled(reads.len(), end)
     for i in 0..end:
-        if code(&f.body[i]) == op.LOCAL_GET:
+        if op_code(&f.body[i]) == op.LOCAL_GET:
             read_at[arg(&f.body[i])] = i
     # The prefix is still intact at each reverse step. Removing its last
     # push/set pair links the preceding position directly to the suffix, so
@@ -127,20 +158,21 @@ pub fn forward(f: &mut Func) -> bool:
     let k = end
     while k > 0:
         k -= 1
-        p := f.body[k]
-        c := code(&p)
+        c := code(&f.body[k])
+        from := arg(&f.body[k])
         if writes_local(c):
-            next_write[arg(&p)] = k
-        else if c == GLOBAL_SET:
-            global_writes[arg(&p)] = k
-        else if is_call(c):
-            call = k
-        if facts(&p).ends_run():
-            boundary = k
-            if c == op.BLOCK && is_void(&p):
-                empty_block = k
-            else:
-                hard_boundary = k
+            next_write[from] = k
+        else if c != op.LOCAL_GET:
+            if c == GLOBAL_SET:
+                global_writes[from] = k
+            else if is_call(c):
+                call = k
+            if facts(&f.body[k]).ends_run():
+                boundary = k
+                if c == op.BLOCK && is_void(&f.body[k]):
+                    empty_block = k
+                else:
+                    hard_boundary = k
         put := next[k]
         if put >= end || code(&f.body[put]) != op.LOCAL_SET:
             continue
@@ -158,9 +190,9 @@ pub fn forward(f: &mut Func) -> bool:
             continue
         let clobber = end
         if c == op.LOCAL_GET:
-            clobber = next_write[arg(&p)]
+            clobber = next_write[from]
         else if c == GLOBAL_GET:
-            clobber = global_writes.get(&arg(&p)).copied().unwrap_or(end)
+            clobber = global_writes.get(&from).copied().unwrap_or(end)
             if call < clobber:
                 clobber = call
         if put < clobber && clobber < j:
@@ -172,13 +204,13 @@ pub fn forward(f: &mut Func) -> bool:
             width := code(&f.body[after])
             if width != op.MEMORY_COPY && width != op.MEMORY_FILL:
                 continue
-        f.body[j] = p
+        f.body[j] = f.body[k]
         match &mut f.origins:
             .Some(origins) => origins[j] = origins[k].or(origins[put]).or(origins[j])
             .None => pass
         read_at[t] = end
-        if c == op.LOCAL_GET && reads[arg(&p)] == 1:
-            read_at[arg(&p)] = j
+        if c == op.LOCAL_GET && reads[from] == 1:
+            read_at[from] = j
         # This destination had exactly one write, which is now gone.
         next_write[t] = end
         after := next[put]
@@ -191,12 +223,24 @@ pub fn forward(f: &mut Func) -> bool:
         drop_rows(f, &[for to in &next => *to == NOWHERE])
     changed
 
+# Whether an `if` with nothing in it is at `at`.
+fn empty_if(b: &List[Ins], at: usize) -> bool:
+    void_if(b, at) && code_at(b, at + 1) == op.END
+
+fn has_drop(b: &List[Ins]) -> bool:
+    for at in 0..b.len():
+        if op_code(&b[at]) == op.DROP || empty_if(b, at):
+            return true
+    false
+
 ## Rule 15: each `drop` takes back what pushed its value while that has no
 ## other effect, so a discarded read leaves no code. An empty `if` goes the
 ## same way, its test dropped.
 ##
 ## Cost: one walk; each instruction is pushed once and popped at most once.
 pub fn drops(f: &mut Func) -> bool:
+    if !has_drop(&f.body):
+        return false
     let mut origins = remap(f)
     b := take_body(f)
     let mut out: List[Ins] = List::with_capacity(b.len())
@@ -205,7 +249,7 @@ pub fn drops(f: &mut Func) -> bool:
     while k < b.len():
         at := k
         k += 1
-        if void_if(&b, at) && code_at(&b, at + 1) == op.END:
+        if empty_if(&b, at):
             # The `end` of an `if` taken for a `drop` goes with it.
             k += 1
             changed = true
@@ -303,14 +347,17 @@ pub fn exits(f: &mut Func) -> bool:
     true
 
 tests:
+    use pkg.wasm_opt.ins.counts
     use pkg.wasm_opt.case.{case, text}
 
     fn ran(params: usize, locals: usize, body: string) -> string:
         let mut f = case(params, locals, body)
         let mut again = true
         while again:
-            again = pairs(&mut f)
-            again = forward(&mut f) || again
+            before := counts(&f)
+            again = pairs(&mut f, &before)
+            after := counts(&f)
+            again = forward(&mut f, &after) || again
             again = drops(&mut f) || again
         text(&f)
 

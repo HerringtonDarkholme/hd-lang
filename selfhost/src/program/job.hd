@@ -233,7 +233,7 @@ impl Stage:
         hash := r.hash()
         shared := r.u8()
         generic := r.u8() != 0
-        let .Some(taken) = self.build.read_body(r) else:
+        let .Some(taken) = self.build.read_checked(r) else:
             return flagged(FAILED, "the job's body does not read")
         let (.Some(args), true) = (self.build.named_list(r), r.ok()) else:
             return flagged(FAILED, "the job does not read")
@@ -541,7 +541,7 @@ fn plain_settings(talk: &Talk) -> List[u8]:
         w.u32(0)
     # It knows nothing by name.
     talk.tell(&table_writer(), &mut w)
-    for _ in 0..17:
+    for _ in 0..21:
         w.u32(NONE)
     w.len(0)
     w.bytes
