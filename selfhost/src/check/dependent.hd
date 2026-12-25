@@ -744,7 +744,7 @@ pub fn dependent(
         && statics.is_empty()
         && ck.keeps.is_empty()
     )
-    if brief && !lends:
+    if brief && !lends && escaping.is_empty():
         return .Ok(no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
     let base = ck.node
@@ -1058,6 +1058,11 @@ tests:
     use std.testing.assert_equal
     use pkg.check.alone.{judge, judge_with_fns, laid_out, linear, told, with_std}
     use pkg.check.report.placed_errors
+
+    it("a function value without a source is refused in a body that keeps no reference"):
+        head := "fn id[T](t: T) -> T: t\n\nfn take[F](f: F) -> void: pass\n\nfn f() -> void:\n    "
+        for line in ["_ := id::[&i32]", "take(id::[&i32])", "_ := (id::[&i32], 1)"]:
+            assert(told([], "$head$line\n").contains("local-reference-escapes"), reason=line)
 
     it("a call without an argument holds what the default borrows"):
         rule := "fn.default.earlier-borrows"
