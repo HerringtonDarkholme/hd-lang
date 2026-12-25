@@ -27,6 +27,8 @@ struct Decided:
 
 pub struct Inlines:
     decided: Map[u32, Decided]
+    ## The types looked at, for the counted test.
+    pub work: usize = 0
 
 # The types that a value of a declaration holds directly.
 fn fields_of(item: &Item) -> List[u32]:
@@ -99,6 +101,7 @@ impl Inlines:
                     break
                 if !seen.insert(t):
                     continue
+                self.work += 1
                 let .Some((def, _)) = pool.adt(t) else:
                     parts(pool, t, .None, &mut work)
                     continue
@@ -149,6 +152,7 @@ impl Inlines:
                 break
             if !seen.insert((i, t)):
                 continue
+            self.work += 1
             let mut below: List[u32] = []
             match pool.get(t):
                 .Param(owner, index) if owner == defs[comp[i]] =>
@@ -216,3 +220,22 @@ tests:
             ("Fine[T]", "refused"),
         ]:
             assert_equal(copies(head, t), says, reason=t)
+
+    it("looks at each type that a field writes twice, in one group too"):
+        # A chain, each struct of which leads back to the first or does not.
+        chain := fn(n: usize, back: string) -> usize:
+            let mut source = ""
+            for k in 0..n:
+                source += "struct S$k:\n    a: S${k + 1}\n    b: $back\n\n"
+            let (unit, _) = std_bodies("${source}struct S$n:\n    n: i32\n")
+            root := unit.names.item("app", "S0")
+            pool := unit.names.pool.take()
+            let mut inlines = Inlines::new()
+            cyclic := inlines.cyclic(unit, &pool, root, box(Set::new()))
+            unit.names.pool = pool
+            assert_equal(cyclic, back == "S0")
+            inlines.work
+        for back in ["S0", "bool"]:
+            works := [for n in [100usize, 200, 400] => chain(n, back)]
+            assert_equal(works[1] - works[0], 4 * 100, reason=back)
+            assert_equal(works[2] - works[1], 4 * 200, reason=back)
