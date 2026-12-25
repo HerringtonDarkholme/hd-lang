@@ -6,6 +6,7 @@ use pkg.resolve.iface.{IfaceOut, write_iface}
 use pkg.resolve.names.Names
 use pkg.types.wire.writer
 use pkg.resolve.src.Src
+use pkg.resolve.state.Unit
 use pkg.resolve.unit.build_unit
 use pkg.resolve.uses.UseRoots
 use pkg.resolve.world.{Answers, Iface, ModIn, UnitIn, decode_iface, new_store}
@@ -71,7 +72,8 @@ fn whole(src: &Src) -> void:
 ## by its path and kind: its text (`tir.view`), or why it was declined.
 pub fn with_std(source: string) -> Map[string, string]:
     let mut out: Map[string, string] = {}
-    let (names, bodies) = std_bodies(source)
+    let (unit, bodies) = std_bodies(source)
+    names := unit.names
     for c in &bodies:
         text := match &c.body:
             .Ok(b) => tir_view.read(write_body(b, &names.pool, &names.paths).unwrap_or([]))
@@ -79,8 +81,9 @@ pub fn with_std(source: string) -> Map[string, string]:
         out["${names.path(c.def)} ${c.kind}"] = text
     out
 
-## Every body of the module `source` over the declarations of [`STD`].
-pub fn std_bodies(source: string) -> (*mut Names, List[Checked]):
+## The unit of the module `source` over the declarations of [`STD`], and
+## every body of it.
+pub fn std_bodies(source: string) -> (*mut Unit, List[Checked]):
     store := new_store()
     for path in ["std", "app"]:
         given := if path == "std": STD.clone() else: [(path, source)]
@@ -109,7 +112,7 @@ pub fn std_bodies(source: string) -> (*mut Names, List[Checked]):
             continue
         built.unit.r.world.live = .Some(from_store(store))
         return (
-            store.names,
+            built.unit,
             check_module(
                 built.unit,
                 unit.mods[0].src,

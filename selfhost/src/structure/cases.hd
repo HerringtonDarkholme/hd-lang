@@ -2,6 +2,7 @@
 ## `std.meta` and a target of each shape.
 use std.collections.Set
 use std.testing.{assert, assert_equal}
+use pkg.resolve.item.{decode_items, encode_items}
 use pkg.resolve.names.{HIDDEN, MEMBER, Names, VARIANT}
 use pkg.resolve.src.Src
 use pkg.resolve.unit.{UnitOut, build_unit}
@@ -498,6 +499,38 @@ tests:
         assert_equal(supplied_root(&cx, hidden_method(names, shared, "handle 0 1")), .Some(walk))
         assert_equal(supplied_root(&cx, hidden_method(names, shared, "members 0")), .Some(build))
         assert_equal(supplied_root(&cx, hidden_method(names, owner, "walk")), .None)
+
+    # The check stage sends them to the Rust checker, which has no
+    # declaration of them.
+    it("writes the hidden methods as items, whose paths are those of the bodies"):
+        unit := built()
+        names := unit.unit.names
+        t := user(names)
+        cx := context(names, fn(d: u32): unit.unit.item(d), &t)
+        let mut asked: Set[u32] = Set::new()
+        for (_, method) in &cx.trait_data(names.known.structure).methods:
+            _ := asked.insert(method)
+        owner := names.item("app", "User")
+        made := derivation(&cx, &t, owner, &asked)
+        items := [for i in &made.items => box(i.clone())]
+        blob := encode_items(names, &items, &[], &[]).expect("a wire form")
+        let (mut records, _) = decode_items(names, blob).expect("items")
+        # A handle or a directory is among them.
+        assert(made.items.len() > asked.len())
+        assert_equal([for b in &made.bodies => b.item], [for i in &made.items => i.def])
+        for given in &made.items:
+            back := records.item(given.def).expect(names.path(given.def))
+            assert_equal((back.def, back.name, back.public), (given.def, given.name, false))
+            match (&back.data, &given.data):
+                (.Method(at, sig, has_body, _), .Method(own, written, _, _)) =>
+                    assert_equal((at, has_body), (own, true))
+                    assert_equal((sig.ret, sig.row), (written.ret, written.row))
+                    assert_equal([for q in &sig.params => q._1], [for q in &written.params => q._1])
+                    assert_equal(
+                        [for g in &sig.generics => g.bounds.clone()],
+                        [for g in &written.generics => g.bounds.clone()],
+                    )
+                _ => panic("a method came back as something else")
 
     it("writes in proportion to the members and the variants, without recursion"):
         u := built()
