@@ -17,7 +17,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, FileId, HashMap, ModuleId, NodeIdx};
 use hd_check::comparison::SourceFacts;
 use hd_check::ported::{
-    Cases, Derivations, Given, Growth, Heading, Hosts, Key, Part, Ported, Refusal, Summary,
+    Cases, Derivations, Given, Heading, Hosts, Joint, Key, Part, Ported, Refusal, Summary,
     read_rows,
 };
 use hd_project::UseRoots;
@@ -466,7 +466,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
             None
         };
         let hosts = Hosts::read(&mut r, &tables)?;
-        let growth = Growth::read(&mut r);
+        let joint = Joint::read(&mut r);
         let summary = Summary::read(r.blob(), &tables)?;
         out.push(Ported::new(Heading {
             errors,
@@ -475,7 +475,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
             cases,
             noted,
             hosts,
-            growth,
+            joint,
             summary,
         }));
     }

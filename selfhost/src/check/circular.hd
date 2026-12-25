@@ -17,18 +17,17 @@
 use std.collections.Set
 use pkg.check.always.signature
 use pkg.check.body.Checked
-use pkg.resolve.diag.Diags
+use pkg.check.joined.Told
 use pkg.resolve.scc.{components, is_cycle}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.state.Unit
 use pkg.tir.opaque.facts
 use pkg.types.intern.NONE
+use pkg.types.pool.Pool
 
 # The hidden type of one opaque type that a result declares.
 struct Site:
     hidden: u32
-    # The value of the body that has it.
-    at: Span
     # The position of each parameter among the arguments of the opaque type.
     params: Map[u32, usize]
     # Whether the hidden type uses each parameter.
@@ -39,45 +38,81 @@ struct Site:
     # The parts of the hidden type that were read.
     seen: Set[u32] = Set::new()
 
-## The errors of the hidden results of the unit `u`, whose modules have the
-## sources and the bodies `modules`, in source order. Each cycle is reported
-## once, at its first function.
-pub fn circular_results(u: *mut Unit, modules: &List[(*Src, &List[Checked])]) -> Diags:
-    let mut errors = Diags::new()
-    let mut sites: List[Site] = []
-    let mut index: Map[(u32, u32), usize] = {}
+## What a body hides at one place of the result that its function declares.
+@derive(Clone)
+pub struct Hides:
+    pub def: u32
+    pub site: u32
+    pub opaque: u32
+    pub hidden: u32
+    pub at: Span
+
+## What the bodies `modules` of the unit `u` hide, for each module, each with
+## its source.
+pub fn hides_of(u: *mut Unit, modules: &List[(*Src, &List[Checked])]) -> List[List[Hides]]:
+    let mut out: List[List[Hides]] = []
     for (src, bodies) in modules:
+        let mut found: List[Hides] = []
+        let mut met: Set[(u32, u32)] = Set::new()
         for c in bodies:
             if c.kind != 0:
                 continue
-            match &c.body:
-                .Ok(body) =>
-                    declared := signature(u, c.def).map(fn(sig): sig.ret)
-                    for fact in &facts(&mut u.names.pool, body, declared):
-                        key := (c.def, fact.site)
-                        if index.contains_key(&key):
-                            continue
-                        index[key] = sites.len()
-                        node := if fact.syn == NONE: c.node else: usize(fact.syn)
-                        sites.push(site(u, fact.opaque, fact.hidden, src.span(node)))
-                # Once its errors are mended, its hidden types are read.
-                .Err(_) => pass
-    edges := named(u, sites, &index)
-    for component in components(&edges.to):
-        if !is_cycle(&edges.to, &component):
-            continue
-        let at = edges.at[component[0]]
-        for k in &component:
-            next := edges.at[*k]
-            if (next.file, next.lo) < (at.file, at.lo):
-                at = next
-        says := "the hidden result type recursively contains itself"
-        errors.error("recursive-value-type", at, says)
-    errors.rows.sort_by_key(fn(d): (d.span.file, d.span.lo))
-    errors
+            # Once the errors of one are mended, its hidden types are read.
+            let .Ok(body) = &c.body else:
+                continue
+            declared := signature(u, c.def).map(fn(sig): sig.ret)
+            for fact in &facts(&mut u.names.pool, body, declared):
+                if met.insert((c.def, fact.site)):
+                    node := if fact.syn == NONE: c.node else: usize(fact.syn)
+                    found.push(
+                        Hides {
+                            def: c.def,
+                            site: fact.site,
+                            opaque: fact.opaque,
+                            hidden: fact.hidden,
+                            at: src.span(node),
+                        },
+                    )
+        out.push(found)
+    out
 
-fn site(u: *mut Unit, opaque: u32, hidden: u32, at: Span) -> Site:
-    pool := &u.names.pool
+## The hidden results of a unit, whose modules hide `parts`, that contain
+## themselves. Each cycle is told once, at its first function: the module, the
+## number of the result there and what is wrong. And the steps taken.
+pub fn circular_results(pool: &Pool, parts: &List[&List[Hides]]) -> (List[Told], usize):
+    let mut sites: List[Site] = []
+    let mut index: Map[(u32, u32), usize] = {}
+    # Where each is: its module, and its number there.
+    let mut place: List[(usize, usize)] = []
+    for (m, part) in parts.iter().enumerate():
+        for (k, x) in part.iter().enumerate():
+            index[(x.def, x.site)] = sites.len()
+            sites.push(site(pool, x.opaque, x.hidden))
+            place.push((m, k))
+    let (to, steps) = named(pool, sites, &index)
+    let mut first: List[(usize, u32)] = []
+    for (m, x) in &place:
+        first.push((m, parts[m][x].at.lo))
+    let mut out: List[Told] = []
+    for component in components(&to):
+        if !is_cycle(&to, &component):
+            continue
+        let least = component[0]
+        for k in &component:
+            if first[*k] < first[least]:
+                least = *k
+        let (m, x) = place[least]
+        out.push(
+            Told {
+                part: m,
+                place: x,
+                code: "recursive-value-type",
+                message: "the hidden result type recursively contains itself",
+            },
+        )
+    (out, steps)
+
+fn site(pool: &Pool, opaque: u32, hidden: u32) -> Site:
     let mut params: Map[u32, usize] = {}
     let count: usize = 0
     match pool.get(opaque):
@@ -86,26 +121,19 @@ fn site(u: *mut Unit, opaque: u32, hidden: u32, at: Span) -> Site:
             for k in 0..count:
                 params[pool.list_at(args, k)] = k
         _ => pass
-    Site {
-        hidden,
-        at,
-        params,
-        used: [for _ in 0..count => false],
-        waits: [for _ in 0..count => []],
-    }
+    Site { hidden, params, used: [for _ in 0..count => false], waits: [for _ in 0..count => []] }
 
-struct Edges:
-    # The sites whose opaque type each site's hidden type holds.
-    to: List[List[usize]]
-    at: List[Span]
-
-# Reads the hidden types of `sites`. The type of a function of another unit
-# is opened by none of them.
-fn named(u: *mut Unit, given: List[Site], index: &Map[(u32, u32), usize]) -> Edges:
+# Reads the hidden types of `sites`: the sites whose opaque type each one's
+# holds, and the steps taken. The type of a function of another unit is opened
+# by none of them.
+fn named(
+    pool: &Pool,
+    given: List[Site],
+    index: &Map[(u32, u32), usize],
+) -> (List[List[usize]], usize):
     let mut sites = given
     let mut to: List[List[usize]] = [for _ in &sites => []]
     let mut work: List[(usize, u32)] = [for (k, s) in sites.iter().enumerate() => (k, s.hidden)]
-    pool := &u.names.pool
     let mut parts: List[u32] = []
     let steps: usize = 0
     while true:
@@ -134,8 +162,7 @@ fn named(u: *mut Unit, given: List[Site], index: &Map[(u32, u32), usize]) -> Edg
                     let .Some(part) = parts.pop() else:
                         break
                     work.push((k, part))
-    u.work += steps
-    Edges { to, at: [for s in &sites => s.at] }
+    (to, steps)
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -154,15 +181,16 @@ tests:
                     .Err(why) if why != "no body" => left.push(why)
                     _ => pass
         assert_equal(left, [], reason=source)
-        before := u.work
-        found := circular_results(u, &[for (src, bodies) in &modules => (src, bodies)])
+        parts := hides_of(u, &[for (src, bodies) in &modules => (src, bodies)])
+        let (found, steps) = circular_results(&u.names.pool, &[for p in &parts => p])
         top := head.split("\n").count() - 1
         let mut got: List[string] = []
-        for d in &found.rows:
-            let lines: List[string] = text.slice(0, usize(d.span.lo)).split("\n").collect()
+        for d in &found:
+            lo := usize(parts[d.part][d.place].at.lo)
+            let lines: List[string] = text.slice(0, lo).split("\n").collect()
             let last = lines.len() - 1
             got.push("${lines.len() - top}:${lines[last].len() + 1} ${d.code}")
-        (got, u.work - before)
+        (got, steps)
 
     it("reports a hidden result that holds itself once (types.opaque.recursive)"):
         one := fn(at: string) -> List[string]: ["$at recursive-value-type"]

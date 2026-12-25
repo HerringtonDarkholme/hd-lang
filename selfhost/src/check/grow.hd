@@ -24,6 +24,7 @@
 ## and that holds a parameter, and a walk over the edges. Each error is written
 ## with the shortest cycle through its call, one more walk.
 use std.collections.Set
+use pkg.check.joined.Told
 use pkg.check.body.Checked
 use pkg.resolve.scc.components
 use pkg.resolve.show.show_ty
@@ -268,14 +269,10 @@ fn bare(pool: &Pool, t: u32) -> Param?:
                 .None
         _ => .None
 
-## An error of the joined parts: the number of its part, that of its call there,
-## and what is wrong.
-pub type Finding = (usize, usize, string)
-
 ## The calls of the parts `parts` of a unit that a cycle makes grow without
 ## end, each once.
-pub fn growing(parts: &List[Part]) -> List[Finding]:
-    if parts.all(fn(p: &Part): p.calls.is_empty()):
+pub fn growing(parts: &List[&Part]) -> List[Told]:
+    if parts.iter().all(fn(p): p.calls.is_empty()):
         return []
     # One number for each node, whichever parts have it.
     let mut ids: Map[string, usize] = {}
@@ -302,7 +299,7 @@ pub fn growing(parts: &List[Part]) -> List[Finding]:
         for v in nodes:
             component[*v] = k
     let mut seen: Set[(usize, u32, u32)] = Set::new()
-    let mut out: List[Finding] = []
+    let mut out: List[Told] = []
     for e in &edges:
         let (from, end, k, call) = *e
         if call == NONE || component[from] != component[end]:
@@ -314,8 +311,15 @@ pub fn growing(parts: &List[Part]) -> List[Finding]:
         for step in path(&edges, &after, end, from):
             cycle.push(names[edges[step]._1])
         whole := cycle.join(" -> ")
-        out.push((k, usize(call), "$message `$whole`: its instantiations grow without end"))
-    out.sort_by_key(fn(x): (x._0, parts[x._0].calls[x._1]._0.lo))
+        out.push(
+            Told {
+                part: k,
+                place: usize(call),
+                code: CODE,
+                message: "$message `$whole`: its instantiations grow without end",
+            },
+        )
+    out.sort_by_key(fn(x): (x.part, parts[x.part].calls[x.place]._0.lo))
     out
 
 # The edges of a shortest path from node `from` to node `to`.
@@ -378,31 +382,6 @@ pub fn read_part(r: &mut Reader) -> Part:
         out.calls.push((Span { file: 0, lo: u32(k), hi: u32(k) }, r.str()))
     out
 
-## The first bytes of a job that asks which calls of a unit grow.
-let JOB: string = "cycles\n"
-
-## Whether `job` is one for [`cycles`].
-pub fn asks_cycles(job: &List[u8]) -> bool:
-    job.starts_with(&JOB.to_utf8())
-
-## Does the job `job`: after its first line a count, and for each module of a
-## unit a blob, what [`write_part`] gave. The answer is a count, and for each
-## call that grows without end the module's number, the call's there, and what
-## is wrong.
-pub fn cycles(job: &List[u8]) -> List[u8]:
-    let mut r = reader(job.slice(JOB.len(), job.len()))
-    let mut parts: List[Part] = []
-    for _ in 0..r.count():
-        parts.push(read_part(&mut reader(r.blob())))
-    found := growing(&parts)
-    let mut out = writer()
-    out.len(found.len())
-    for (part, call, message) in &found:
-        out.len(part)
-        out.len(call)
-        out.str(message)
-    out.bytes
-
 tests:
     use std.testing.assert_equal
     use pkg.check.alone.std_bodies
@@ -415,9 +394,9 @@ tests:
     fn judge(cases: List[(string, List[string])]) -> void:
         for (source, want) in cases:
             p := part(source)
-            got := [for (_, call, message) in growing(
-                &[p.clone()],
-            ) => "${source.slice(0, usize(p.calls[call]._0.lo)).split("\n").count()} $message"]
+            got := [for t in growing(
+                &[&p],
+            ) => "${source.slice(0, usize(p.calls[t.place]._0.lo)).split("\n").count()} ${t.message}"]
             assert_equal(got, want, reason=source)
 
     fn grows(line: usize, arg: string, slot: string, held: string, cycle: string) -> string:
@@ -465,20 +444,13 @@ tests:
             "fn even[T](x: T, n: i32) -> i32:\n    if n == 0: 0 else: odd(x, n)\n\nfn odd[T](x: T, n: i32) -> i32:\n    if n == 0: 1 else: even(.Some(x), n)\n",
         )
         let mut parts: List[Part] = []
-        let mut job = writer()
-        job.bytes = JOB.to_utf8()
-        job.len(whole.edges.len())
         for e in &whole.edges:
             let mut w = writer()
             let mut one = whole.clone()
             one.edges = [e.clone()]
             write_part(&one, &mut w)
-            job.blob(&w.bytes)
             let mut r = reader(w.bytes)
             parts.push(read_part(&mut r))
             assert_equal(r.at_end(), true)
-        assert_equal([for (k, call, _) in growing(&parts) => (k, call)], [(1, 0)])
-        assert_equal(growing(&[parts[0].clone()]), [])
-        assert_equal(asks_cycles(&job.bytes), true)
-        let mut r = reader(cycles(&job.bytes))
-        assert_equal((r.count(), r.u32(), r.u32()), (1, 1, 0))
+        assert_equal([for t in growing(&[for p in &parts => p]) => (t.part, t.place)], [(1, 0)])
+        assert_equal(growing(&[&parts[0]]), [])

@@ -3,10 +3,9 @@
 //! driver keeps of a module is read from the stage's frame, and nothing is
 //! checked beside it.
 
-use hd_base::{DefId, Hash128, HashMap, SliceSort as _, Span, Stage, StageResult};
-use hd_check::crossing::{Reach, ReachRoot};
-use hd_check::init::{InitFacts, InitSummary, InputBinding, StmtSummary};
-use hd_check::ported::{Hosts, Ported, Summary};
+use hd_base::{Span, Stage, StageResult};
+use hd_check::init::{InitSummary, InputBinding};
+use hd_check::ported::{Hosts, Ported};
 use hd_check::results::Inferred;
 use hd_diag::{Code, DiagBuf};
 use hd_project::{Role, Root};
@@ -89,7 +88,14 @@ impl Run<'_> {
             diags,
             derived: whole.derived.items,
             inferred,
-            summary: self.init_summary(m, summary, shared),
+            summary: InitSummary::default(),
+            flow: Some((
+                (summary.bindings.iter())
+                    .filter(|b| !b.mutable() && (b.short() || (!shared && !b.written())))
+                    .map(|b| b.def)
+                    .collect(),
+                summary.flow.clone(),
+            )),
             dbg: (summary.dbg.iter())
                 .map(|&(at, call)| hd_check::DbgRef {
                     span: span(at),
@@ -109,8 +115,8 @@ impl Run<'_> {
                 Vec::new()
             },
             generic_edges: Vec::new(),
-            growth: given.growth().clone(),
-            reach: self.reach_of(summary, span),
+            joint: given.joint().clone(),
+            reach: hd_check::crossing::Reach::default(),
         })
     }
 
@@ -122,157 +128,6 @@ impl Run<'_> {
             diags.error(*code, self.item_span(*def, *slot), message);
         }
         hosts.lent.clone()
-    }
-
-    /// What `InitOrder` reads of module `m`, whose summary is `of`
-    /// (`hd_check::init::summary`). A module cycle never leaves its unit
-    /// (`module.init.use-graph`), so a call out of it is left out. `shared`
-    /// says that a later input may assign its `let` bindings, so none is
-    /// constant. Cost: what the summary holds.
-    fn init_summary(&self, m: usize, of: &Summary, shared: bool) -> InitSummary {
-        let names = self.names();
-        let unit = Some(self.table.modules[m].unit);
-        let within = |facts: &InitFacts| InitFacts {
-            reads: facts.reads.clone(),
-            calls: (facts.calls.iter().copied())
-                .filter(|d| self.item_unit(*d) == unit)
-                .collect(),
-            dispatch: facts.dispatch.clone(),
-            writes: hd_base::HashSet::default(),
-        };
-        let mut out = InitSummary {
-            stmts: (of.stmts.iter())
-                .map(|s| StmtSummary {
-                    facts: within(&s.facts),
-                    ..s.clone()
-                })
-                .collect(),
-            globals: (of.bindings.iter())
-                .filter(|b| !b.constant())
-                .map(|b| (b.def, b.stmt))
-                .collect(),
-            constants: (of.bindings.iter())
-                .filter(|b| !b.mutable() && (b.short() || (!shared && !b.written())))
-                .map(|b| b.def)
-                .collect(),
-            fns: (of.fns.iter())
-                .map(|(d, facts)| (*d, within(facts)))
-                .filter(|(_, f)| {
-                    !f.reads.is_empty() || !f.calls.is_empty() || !f.dispatch.is_empty()
-                })
-                .collect(),
-            dispatch: of.answers.clone(),
-        };
-        out.constants.sort_stable_by_cached_key(|d| names.path(*d));
-        out.fns.sort_stable_by_cached_key(|(d, _)| names.path(*d));
-        out.dispatch
-            .sort_stable_by_cached_key(|(d, _)| names.path(*d));
-        out
-    }
-
-    /// A module's part of the package's reach graph (`fn.crossing.global`,
-    /// `hd_check::crossing::summary`), whose summary is `of`. Cost: what the
-    /// summary holds.
-    fn reach_of(&self, of: &Summary, span: impl Fn((u32, u32)) -> Span) -> Reach {
-        let names = self.names();
-        let hash = |d: DefId| names.path_hash(d);
-        let answers: HashMap<DefId, &[DefId]> = (of.answers.iter())
-            .filter(|(_, methods)| !methods.is_empty())
-            .map(|(key, methods)| (*key, methods.as_slice()))
-            .collect();
-        let edges = |f: &InitFacts| -> (Vec<Hash128>, Vec<Hash128>) {
-            let mut reads: Vec<Hash128> = f.reads.iter().map(|d| hash(*d)).collect();
-            // What a body dispatches on is a node of its own, listed once
-            // below with its methods.
-            let mut calls: Vec<Hash128> = (f.calls.iter())
-                .chain(f.dispatch.iter().filter(|key| answers.contains_key(*key)))
-                .map(|d| hash(*d))
-                .collect();
-            reads.sort_stable();
-            calls.sort_stable();
-            calls.dedup();
-            (reads, calls)
-        };
-        let mut bad: Vec<(Hash128, u8)> = (of.bindings.iter())
-            .map(|b| {
-                let assigned = u8::from(!b.short());
-                (hash(b.def), assigned | (u8::from(b.unshared()) << 1))
-            })
-            .filter(|&(_, why)| why != 0)
-            .collect();
-        bad.sort_stable();
-        let mut bodies: Vec<(Hash128, Vec<Hash128>, Vec<Hash128>)> = (of.fns.iter())
-            .map(|(d, f)| {
-                let (reads, calls) = edges(f);
-                (hash(*d), reads, calls)
-            })
-            .filter(|(_, reads, calls)| !reads.is_empty() || !calls.is_empty())
-            .collect();
-        bodies.extend(answers.iter().map(|(key, methods)| {
-            let mut calls: Vec<Hash128> = methods.iter().map(|d| hash(*d)).collect();
-            calls.sort_stable();
-            (hash(*key), Vec::new(), calls)
-        }));
-        bodies.sort_stable();
-        let roots = (of.roots.iter())
-            .map(|(at, send, f)| {
-                let (reads, callees) = edges(f);
-                ReachRoot {
-                    reads,
-                    callees,
-                    send: *send,
-                    span: span(*at),
-                }
-            })
-            .collect();
-        Reach { bad, bodies, roots }
-    }
-
-    /// Reports the generic calls that grow without end around a cycle of
-    /// several modules (`types.generic.polymorphic-recursion`). The stage
-    /// judged a unit of one module with its bodies. The verdict is of the
-    /// modules' parts, cache hits included, and is never cached under one
-    /// module's key. Cost: nothing for a unit without a growing call; else
-    /// one walk over the unit's generic calls.
-    pub(crate) fn growing_calls(&self) {
-        for unit in &self.table.units {
-            let parts: Vec<_> = (unit.modules.iter())
-                .map(|m| m.idx())
-                .filter(|&m| self.table.modules[m].package == 0 && self.builds_module(m))
-                .filter_map(|m| Some((m, &self.check[m].get()?.as_ref()?.growth)))
-                .filter(|(_, growth)| !growth.part.is_empty())
-                .collect();
-            if parts.iter().all(|(_, growth)| growth.calls.is_empty()) {
-                continue;
-            }
-            let bytes: Vec<&[u8]> = parts.iter().map(|(_, g)| g.part.as_slice()).collect();
-            let found = match self.files.stages.growing_calls(&bytes) {
-                Ok(found) => found,
-                Err(e) => {
-                    self.stage::<()>(Stage::PackageResult, Err(e));
-                    return;
-                }
-            };
-            let mut diags = lock(&self.diags);
-            // A module with a `tests:` block is judged alone too.
-            let told: hd_base::HashSet<_> = (diags.code.iter().zip(&diags.primary))
-                .filter(|(code, _)| **code == Code::InstantiationTooDeep)
-                .map(|(_, at)| (at.file, at.lo, at.hi))
-                .collect();
-            for (part, call, message) in found {
-                let Some((m, growth)) = parts.get(part) else {
-                    continue;
-                };
-                let Some(&(lo, hi)) = growth.calls.get(call) else {
-                    continue;
-                };
-                let file = self.table.modules[*m].file;
-                let at = Span { file, lo, hi };
-                if !told.contains(&(at.file, at.lo, at.hi)) {
-                    diags.error(Code::InstantiationTooDeep, at, &message);
-                }
-            }
-        }
     }
 
     /// The errors of the `tests:` blocks of module `m`, each block at most

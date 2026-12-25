@@ -1842,6 +1842,9 @@ pub struct Ck:
     # The open places where values join into their least common type, by
     # the type variable they join (`types.lct`).
     pub joins: Map[u32, List[Joined]] = {}
+    # The open type that is expected where the values of each variable of
+    # [`Ck.joins`] go, which the body's bounds may solve before they join.
+    pub awaited: Map[u32, u32] = {}
     # The variables whose values were reported to have no common type.
     pub unjoined: Set[u32] = Set::new()
     # Each `?` that returns to an inferred result: that result, whether the
@@ -2447,6 +2450,8 @@ impl Ck:
         v := self.open_join()
         if self.expects_nothing(want):
             _ := self.unhinted.insert(v)
+        for w in want:
+            self.awaited[v] = w
         (v, true)
 
     # Whether no type is expected where `want` is.

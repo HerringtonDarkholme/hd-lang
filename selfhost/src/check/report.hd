@@ -138,6 +138,12 @@ impl Refusal:
     pub fn is_none(&self) -> bool:
         self.rows.is_empty() && self.cause.is_none()
 
+## Whether an error is reported within the node `n`. Cost: one look at each error
+## of the body.
+pub fn told_within(ck: &Ck, n: usize) -> bool:
+    at := ck.src.span(n)
+    ck.m.reports.rows.iter().any(fn(d): at.lo <= d.span.lo && d.span.hi <= at.hi)
+
 ## Reports the error `code` at the node `n`. The caller has made sure of
 ## it, and that no type it names holds `POISON`.
 pub fn report(ck: &mut Ck, code: string, n: usize, message: string) -> void:
@@ -1024,8 +1030,7 @@ impl Failed:
                     return .Ok(())
                 .None => pass
             # Nor does a closure with an error of its own have one more.
-            let (lo, hi) = (ck.src.span(n).lo, ck.src.span(n).hi)
-            if ck.m.reports.rows.iter().any(fn(d): lo <= d.span.lo && d.span.hi <= hi):
+            if told_within(ck, n):
                 return .Ok(())
         let .Some(leaf) = refuted(ck, TraitRef { trait_, self_ty: t, args })? else:
             if !bindings.is_empty():

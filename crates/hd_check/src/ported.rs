@@ -121,7 +121,7 @@ pub struct Heading {
     /// checked, when the job asked for it.
     pub noted: Option<SourceFacts>,
     pub hosts: Hosts,
-    pub growth: Growth,
+    pub joint: Joint,
     pub summary: Summary,
 }
 
@@ -164,44 +164,46 @@ impl Hosts {
     }
 }
 
-/// A module's part of its unit's generic calls (`selfhost/src/check/grow.hd`),
-/// which a `cycles` job judges with the others'.
+/// A module's part of the checks of its unit's modules together
+/// (`selfhost/src/check/joint.hd`), which a `unit` job judges.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Growth {
-    /// Where each call that passes a larger type starts and ends.
-    pub calls: Vec<(u32, u32)>,
-    /// The part, which only that job reads. Empty when no call passes a
-    /// parameter on.
+pub struct Joint {
+    /// Where each place that an error may be at starts and ends.
+    pub places: Vec<(u32, u32)>,
+    /// The part, which only that job reads. Empty when it says nothing.
     pub part: Vec<u8>,
 }
 
-impl Growth {
-    /// Reads what `write_growth` of `selfhost/src/check/give.hd` wrote.
+impl Joint {
+    /// Reads what `write_joint` wrote.
     #[must_use]
-    pub fn read(r: &mut Reader<'_>) -> Growth {
-        Growth {
-            calls: (0..r.count()).map(|_| (r.u32(), r.u32())).collect(),
+    pub fn read(r: &mut Reader<'_>) -> Joint {
+        Joint {
+            places: (0..r.count()).map(|_| (r.u32(), r.u32())).collect(),
             part: r.blob().to_vec(),
         }
     }
 }
 
+/// What the code of a module reads and runs (`selfhost/src/check/joined.hd`),
+/// by which an `order` job orders the statements of a module cycle and a
+/// `reach` job judges the package's crossing closures.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Flow {
+    /// Where each statement is, and where each crossing closure is.
+    pub stmts: Vec<(u32, u32)>,
+    pub roots: Vec<(u32, u32)>,
+    /// The rest, which only the jobs read.
+    pub part: Vec<u8>,
+}
+
 /// What the driver keeps of a module besides its bodies
-/// (`selfhost/src/check/summary.hd`). The calls and reads are of the
-/// module's package.
+/// (`selfhost/src/check/summary.hd`).
 #[derive(Debug, Default)]
 pub struct Summary {
     /// Its top-level bindings, in the order of their statements.
     pub bindings: Vec<Bound>,
-    pub stmts: Vec<StmtSummary>,
-    /// Each body that reads, calls or dispatches on something.
-    pub fns: Vec<(DefId, InitFacts)>,
-    /// Each trait and method of one that some code dispatches on, with the
-    /// module's methods that answer it.
-    pub answers: Vec<(DefId, Vec<DefId>)>,
-    /// Its crossing closures: where each is, whether it is `Send`, and what
-    /// it reaches.
-    pub roots: Vec<((u32, u32), bool, InitFacts)>,
+    pub flow: Flow,
     /// Where it names `dbg`, and whether it calls it there.
     pub dbg: Vec<((u32, u32), bool)>,
     /// The results and rows that its items take from its bodies, and those
@@ -231,22 +233,10 @@ impl Bound {
         self.flags & 2 != 0
     }
 
-    /// It has its value before any statement runs (`module.init.constant`).
-    #[must_use]
-    pub fn constant(self) -> bool {
-        self.flags & 4 != 0
-    }
-
     /// Something else than its own statement stores it.
     #[must_use]
     pub fn written(self) -> bool {
         self.flags & 8 != 0
-    }
-
-    /// Threads may not share its type (`fn.crossing.global.send`).
-    #[must_use]
-    pub fn unshared(self) -> bool {
-        self.flags & 16 != 0
     }
 }
 
@@ -257,17 +247,6 @@ impl Summary {
     pub fn read(bytes: &[u8], tables: &Tables) -> Option<Summary> {
         let r = &mut Reader::new(bytes);
         let def = |r: &mut Reader<'_>| tables.def(r.u32());
-        let defs = |r: &mut Reader<'_>| -> Option<Vec<DefId>> {
-            (0..r.count()).map(|_| tables.def(r.u32())).collect()
-        };
-        let facts = |r: &mut Reader<'_>| -> Option<InitFacts> {
-            Some(InitFacts {
-                reads: defs(r)?.into_iter().collect(),
-                calls: defs(r)?.into_iter().collect(),
-                dispatch: defs(r)?.into_iter().collect(),
-                writes: HashSet::default(),
-            })
-        };
         let mut out = Summary::default();
         for _ in 0..r.count() {
             let def = def(r)?;
@@ -283,24 +262,11 @@ impl Summary {
                 flags: r.u8(),
             });
         }
-        for _ in 0..r.count() {
-            out.stmts.push(StmtSummary {
-                first_inst: r.u32(),
-                lo: r.u32(),
-                hi: r.u32(),
-                facts: facts(r)?,
-            });
-        }
-        for _ in 0..r.count() {
-            out.fns.push((def(r)?, facts(r)?));
-        }
-        for _ in 0..r.count() {
-            out.answers.push((def(r)?, defs(r)?));
-        }
-        for _ in 0..r.count() {
-            let at = (r.u32(), r.u32());
-            out.roots.push((at, r.u8() == 1, facts(r)?));
-        }
+        out.flow = Flow {
+            stmts: (0..r.count()).map(|_| (r.u32(), r.u32())).collect(),
+            roots: (0..r.count()).map(|_| (r.u32(), r.u32())).collect(),
+            part: r.blob().to_vec(),
+        };
         for _ in 0..r.count() {
             let at = (r.u32(), r.u32());
             out.dbg.push((at, r.u8() == 1));
@@ -593,8 +559,8 @@ impl Ported {
     }
 
     #[must_use]
-    pub fn growth(&self) -> &Growth {
-        &self.head.growth
+    pub fn joint(&self) -> &Joint {
+        &self.head.joint
     }
 
     #[must_use]

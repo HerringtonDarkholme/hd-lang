@@ -6,8 +6,9 @@
 ## `hd_check::crossing::summary`.
 ##
 ## Both questions are about several modules, so the driver keeps each
-## module's part and joins them. No other package reaches the bindings that
-## they ask about, so a call of one is left out.
+## module's part, a [`Flow`], and a job joins them (`check.joined`). No other
+## package reaches the bindings that they ask about, so a call of one is left
+## out.
 ##
 ## It also has the results and rows of the callables that write none, which the
 ## module's items take from their bodies (`hd_check::results::inferred`), and
@@ -19,6 +20,7 @@
 use std.collections.Set
 use pkg.check.body.{Checked, Module}
 use pkg.check.init.INIT
+use pkg.check.joined.{CONSTANT, Does, Flow, MUTABLE, SHORT, UNSHARED, WRITTEN, write_flow}
 use pkg.check.late.{Facts, add_facts}
 use pkg.check.part.FUNCTION
 use pkg.check.remote.public_result
@@ -30,17 +32,7 @@ use pkg.tir.body.is_call
 use pkg.tir.tag.{CLOSURE, ITEM_REF}
 use pkg.tir.topo.topology
 use pkg.types.intern.NONE
-use pkg.types.wire.{TableWriter, Writer}
-
-# How a top-level binding is written and what it holds: with `:=`, with
-# `let mut`, by a value and no statement (`module.init.constant`), stored by
-# others than its own statement, and of a type that threads may not share
-# (`fn.crossing.global.send`).
-let SHORT: u8 = 1
-let MUTABLE: u8 = 2
-let CONSTANT: u8 = 4
-let WRITTEN: u8 = 8
-let UNSHARED: u8 = 16
+use pkg.types.wire.{TableWriter, Writer, writer}
 
 struct Binding:
     def: u32
@@ -65,19 +57,36 @@ struct Root:
     send: bool
     part: Part
 
+# The paths that a module's [`Flow`] names, each once.
+struct Paths:
+    names: *mut Names
+    number: Map[u32, u32] = {}
+    list: List[string] = []
+
+impl Paths:
+    fn of(&mut self, def: u32) -> u32:
+        next := u32(self.list.len())
+        k := *self.number.get_or_insert(def, next)
+        if k == next:
+            self.list.push(self.names.path(def))
+        k
+
+    fn all(&mut self, defs: &List[u32]) -> List[u32]:
+        [for d in defs => self.of(*d)]
+
+    fn does(&mut self, part: &Part) -> Does:
+        reads := self.all(&part.reads)
+        calls := self.all(&part.calls)
+        Does { reads, calls, dispatch: self.all(&part.dispatch) }
+
 ## Writes the summary of the module `m`, whose bodies are `bodies`. Each part is
-## a count and its rows, in which a definition or a type is a row of `tables`,
-## and three lists of definitions say what some code reads, runs and
-## dispatches on:
+## a count and its rows, in which a definition or a type is a row of `tables`:
 ##
 ## - the bindings, each a definition, a type or `NONE`, its statement and its
-##   flags;
-## - the statements, each its first instruction, where it is, and three lists;
-## - each body that does one of these, and three lists;
-## - each trait and method of one that some code dispatches on, and the
-##   module's methods that answer it;
-## - the crossing closures, each where it is, whether it is `Send`, and three
-##   lists;
+##   flags ([`Flow.bindings`]);
+## - where each statement is, and where each crossing closure is, by which the
+##   jobs number them;
+## - a blob, its [`Flow`];
 ## - the names of `dbg`, each where it is and whether it is called;
 ## - the callables whose items take a result or a row, each its definition, the
 ##   result or `NONE`, and the row or `NONE`.
@@ -128,23 +137,29 @@ pub fn write_summary(
         w.len(x.stmt)
         w.u8(x.flags)
     w.len(stmts.len())
-    for (k, part) in stmts.iter().enumerate():
-        w.len(gathered.stmts[k]._0)
-        put_span(m.src.span(gathered.stmts[k]._1), w)
-        put_part(names, part, tables, w)
-    w.len(fns.len())
-    for (def, part) in &fns:
-        w.u32(tables.def(&names.paths, def))
-        put_part(names, part, tables, w)
-    w.len(answers.len())
-    for (key, methods) in &answers:
-        w.u32(tables.def(&names.paths, key))
-        put_defs(names, methods, tables, w)
+    for (_, node, _) in &gathered.stmts:
+        put_span(m.src.span(node), w)
     w.len(roots.len())
     for root in &roots:
         put_span(root.at, w)
-        w.u8(if root.send: 1 else: 0)
-        put_part(names, &root.part, tables, w)
+    let mut paths = Paths { names }
+    let mut flow = Flow {}
+    for x in &found:
+        flow.bindings.push((paths.of(x.def), u32(x.stmt), x.flags))
+    for (k, part) in stmts.iter().enumerate():
+        flow.stmts.push((u32(gathered.stmts[k]._0), paths.does(part)))
+    for (def, part) in &fns:
+        name := paths.of(def)
+        flow.fns.push((name, paths.does(part)))
+    for (key, methods) in &answers:
+        name := paths.of(key)
+        flow.answers.push((name, paths.all(methods)))
+    for root in &roots:
+        flow.roots.push((root.send, paths.does(&root.part)))
+    flow.names = paths.list
+    let mut bytes = writer()
+    write_flow(&flow, &mut bytes)
+    w.blob(&bytes.bytes)
     uses := dbg_uses(m, bodies)
     w.len(uses.len())
     for (at, called) in &uses:
@@ -166,16 +181,6 @@ pub fn write_summary(
 fn put_span(at: Span, w: &mut Writer) -> void:
     w.u32(at.lo)
     w.u32(at.hi)
-
-fn put_defs(names: *mut Names, defs: &List[u32], tables: &mut TableWriter, w: &mut Writer) -> void:
-    w.len(defs.len())
-    for d in defs:
-        w.u32(tables.def(&names.paths, *d))
-
-fn put_part(names: *mut Names, part: &Part, tables: &mut TableWriter, w: &mut Writer) -> void:
-    put_defs(names, &part.reads, tables, w)
-    put_defs(names, &part.calls, tables, w)
-    put_defs(names, &part.dispatch, tables, w)
 
 # The top-level bindings of `m`, in the order of their statements, and those
 # of each statement.
@@ -354,16 +359,14 @@ tests:
     use std.testing.assert_equal
     use pkg.check.alone.module_after
     use pkg.resolve.show.show_ty
-    use pkg.types.wire.{Reader, Tables, read_tables, reader, table_writer, writer}
+    use pkg.check.joined.read_flow
+    use pkg.types.wire.{Reader, Tables, read_tables, reader, table_writer}
 
-    # The names of three lists of definitions.
-    fn part(m: *Module, t: &Tables, r: &mut Reader) -> string:
+    # The names of what some code does.
+    fn part(flow: &Flow, of: &Does) -> string:
         let mut out: List[string] = []
-        for _ in 0..3:
-            let mut names: List[string] = []
-            for _ in 0..r.count():
-                names.push(m.u.names.path(t.def(r.u32()).unwrap()))
-            out.push(names.join(" "))
+        for list in [&of.reads, &of.calls, &of.dispatch]:
+            out.push([for k in list => flow.names[usize(*k)]].join(" "))
         out.join(" | ")
 
     fn name(m: *Module, t: &Tables, r: &mut Reader) -> string:
@@ -396,22 +399,20 @@ tests:
             stmt := r.u32()
             # `Send` is not declared here.
             out.push("bind $def $stmt ${r.u8() - UNSHARED}")
-        for _ in 0..r.count():
-            _ := r.u32()
-            at := line(&mut r)
-            out.push("stmt $at ${part(m, &read, &mut r)}")
-        for _ in 0..r.count():
-            def := name(m, &read, &mut r)
-            out.push("body $def ${part(m, &read, &mut r)}")
-        for _ in 0..r.count():
-            let mut row = ["key", name(m, &read, &mut r)]
-            for _ in 0..r.count():
-                row.push(name(m, &read, &mut r))
+        stmts := [for _ in 0..r.count() => line(&mut r)]
+        roots := [for _ in 0..r.count() => line(&mut r)]
+        flow := read_flow(&mut reader(r.blob()))
+        for (k, (_, does)) in flow.stmts.iter().enumerate():
+            out.push("stmt ${stmts[k]} ${part(&flow, does)}")
+        for (def, does) in &flow.fns:
+            out.push("body ${flow.names[usize(def)]} ${part(&flow, does)}")
+        for (key, methods) in &flow.answers:
+            let mut row = ["key", flow.names[usize(key)]]
+            for d in methods:
+                row.push(flow.names[usize(*d)])
             out.push(row.join(" "))
-        for _ in 0..r.count():
-            at := line(&mut r)
-            send := r.u8()
-            out.push("root $at $send ${part(m, &read, &mut r)}")
+        for (k, (send, does)) in flow.roots.iter().enumerate():
+            out.push("root ${roots[k]} $send ${part(&flow, does)}")
         assert_equal(r.count(), 0)
         for _ in 0..r.count():
             def := name(m, &read, &mut r)

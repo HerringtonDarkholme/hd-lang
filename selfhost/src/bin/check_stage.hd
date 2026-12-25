@@ -2,12 +2,12 @@
 # when `HD_SELFHOST` names `check` and not `resolve` (#3384); with both, the
 # front stage does its job. The driver gives a unit as a job and answers
 # what its resolution asks; it runs an instance per unit. Column 1 is the
-# unit's bodies (`pkg.check.give`), or the answer to a job on the generic calls
-# of a unit whose modules are checked (`pkg.check.grow`).
+# unit's bodies (`pkg.check.give`), or the answer to a question about several
+# modules (`pkg.check.joint`).
 #
 # Cost: the unit's resolution, and `checked_bodies`.
 use pkg.check.give.checked_bodies
-use pkg.check.grow.{asks_cycles, cycles}
+use pkg.check.joint.{answer, question}
 use pkg.check.members.{Asks, no_asks}
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
@@ -22,10 +22,9 @@ pub fn main() -> void $ Compiler:
         job := driver.next()
         if job.is_empty():
             return
-        if asks_cycles(&job):
-            compiler.bytes(1, &cycles(&job))
-        else:
-            check(compiler, driver, job, asks)
+        match question(&job):
+            .Some(of) => compiler.bytes(1, &answer(&job, of))
+            .None => check(compiler, driver, job, asks)
 
 # Gives the bodies of the unit in `job`.
 fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8], asks: *mut Asks) -> void:

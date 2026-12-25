@@ -1,0 +1,258 @@
+## The checks of a unit's modules together: whether a generic call grows
+## without end around a cycle of calls (`check.grow`), a hidden result
+## contains itself (`check.circular`), and functions that are always copied call
+## each other (`check.always`).
+##
+## Each is about a cycle, which is within one unit. A unit of one module is
+## judged with its bodies. The modules of another are not always checked in one
+## run, so each gives its part, which the driver keeps with it, and a job judges
+## the parts of them all ([`answer`]). So do the jobs about a module cycle and
+## a package (`check.joined`).
+##
+## Cost: what the parts hold.
+use pkg.check.always.{Marked, copied_around, marked_in}
+use pkg.check.body.{Checked, Module}
+use pkg.check.circular.{Hides, circular_results, hides_of}
+use pkg.check.grow.{Part, growing, no_part, part_of, read_part, write_part}
+use pkg.check.joined.{Flow, Told, order, reached, read_flow}
+use pkg.resolve.diag.Diags
+use pkg.resolve.names.{Names, new_names}
+use pkg.resolve.src.Span
+use pkg.resolve.state.Unit
+use pkg.types.pool.Pool
+use pkg.types.wire.{Reader, Writer, read_tables, reader, table_writer, writer}
+
+## A module's part.
+pub struct Joint:
+    grow: Part
+    hides: List[Hides] = []
+    marked: List[Marked] = []
+
+## The part of a module that says nothing.
+pub fn no_joint() -> Joint:
+    Joint { grow: no_part() }
+
+impl Joint:
+    ## The places that the errors of the part are at, by which [`Told.place`]
+    ## numbers them.
+    pub fn places(&self) -> List[Span]:
+        let mut out = [for (at, _) in &self.grow.calls => at]
+        out.extend([for x in &self.hides => x.at])
+        out.extend([for x in &self.marked => x.at])
+        out
+
+    fn is_empty(&self) -> bool:
+        !self.grow.has_edges() && self.hides.is_empty() && self.marked.is_empty()
+
+## The parts of the modules `modules` of the unit `u`, the errors of the marked
+## functions alone, and why the port leaves one.
+pub fn joints_of(
+    u: *mut Unit,
+    modules: &List[(*Module, List[Checked])],
+) -> (List[Joint], Diags, List[string]):
+    bodies := [for (m, bodies) in modules => (m.src, bodies)]
+    let (marked, errors, left) = marked_in(u, &bodies)
+    hides := hides_of(u, &bodies)
+    let mut out: List[Joint] = []
+    for (k, (m, of)) in modules.iter().enumerate():
+        out.push(
+            Joint {
+                grow: part_of(u, m.src, of),
+                hides: hides[k].clone(),
+                marked: marked[k].clone(),
+            },
+        )
+    (out, errors, left)
+
+## The errors of the unit whose modules' parts are `parts`, whose types `pool`
+## holds.
+pub fn judge(pool: &Pool, parts: &List[Joint]) -> List[Told]:
+    let mut out = growing(&[for p in parts => &p.grow])
+    let (circular, _) = circular_results(pool, &[for p in parts => &p.hides])
+    for t in circular:
+        out.push(Told { ...t, place: t.place + parts[t.part].grow.calls.len() })
+    for t in copied_around(&[for p in parts => &p.marked]):
+        of := &parts[t.part]
+        out.push(Told { ...t, place: t.place + of.grow.calls.len() + of.hides.len() })
+    out
+
+## [`judge`], as errors where their places are, for the module `Span.file`.
+pub fn judged(pool: &Pool, parts: &List[Joint]) -> Diags:
+    let mut out = Diags::new()
+    for t in judge(pool, parts):
+        out.error(t.code, parts[t.part].places()[t.place], t.message)
+    out
+
+## Writes where the errors of `part` are, and then the part itself, as a blob,
+## which is empty when the part says nothing.
+pub fn write_joint(names: *mut Names, part: &Joint, w: &mut Writer) -> void:
+    places := part.places()
+    w.len(places.len())
+    for at in &places:
+        w.u32(at.lo)
+        w.u32(at.hi)
+    let mut out = writer()
+    if !part.is_empty():
+        let mut tables = table_writer()
+        let mut rows = writer()
+        rows.len(part.hides.len())
+        for x in &part.hides:
+            rows.u32(tables.def(&names.paths, x.def))
+            rows.u32(x.site)
+            for t in [x.opaque, x.hidden]:
+                # One that has no wire form holds an error.
+                rows.u32(tables.ty(&names.pool, &names.paths, t).unwrap_or(0xFFFF_FFFF))
+            rows.u32(x.at.lo)
+        rows.len(part.marked.len())
+        for x in &part.marked:
+            rows.u32(tables.def(&names.paths, x.def))
+            rows.u8(if x.bad: 1 else: 0)
+            rows.len(x.calls.len())
+            for d in &x.calls:
+                rows.u32(tables.def(&names.paths, *d))
+        write_part(&part.grow, &mut out)
+        tables.write(&names.paths, &mut out)
+        out.bytes.append(&mut rows.bytes)
+    w.blob(&out.bytes)
+
+# Reads the part that [`write_joint`] wrote. It does not read when it is not
+# of this compiler, whose cache the driver keeps apart.
+fn read_joint(r: &mut Reader, names: *mut Names) -> Joint:
+    if r.at_end():
+        return no_joint()
+    let mut out = Joint { grow: read_part(r) }
+    let .Some(tables) = read_tables(r, &mut names.pool, &mut names.paths, &[]) else:
+        panic("the types of a module's part do not read")
+    none := Span { file: 0, lo: 0, hi: 0 }
+    for _ in 0..r.count():
+        def := tables.def(r.u32()).unwrap()
+        site := r.u32()
+        opaque := tables.ty(r.u32())
+        hidden := tables.ty(r.u32())
+        lo := r.u32()
+        for of in opaque:
+            for t in hidden:
+                out.hides.push(
+                    Hides { def, site, opaque: of, hidden: t, at: Span { file: 0, lo, hi: lo } },
+                )
+    for _ in 0..r.count():
+        def := tables.def(r.u32()).unwrap()
+        bad := r.u8() == 1
+        calls := [for _ in 0..r.count() => tables.def(r.u32()).unwrap()]
+        out.marked.push(Marked { def, at: none, bad, calls })
+    out
+
+# The first line of a job for each question.
+let UNIT: string = "unit\n"
+let ORDER: string = "order\n"
+let REACH: string = "reach\n"
+
+## The question of the job `job`, and where its parts start; `.None` for a job
+## that is no question about several modules.
+pub fn question(job: &List[u8]) -> (string, usize)?:
+    for line in [UNIT, ORDER, REACH]:
+        if job.starts_with(&line.to_utf8()):
+            return .Some((line, line.len()))
+    .None
+
+## Does the job `job` about the question `of` ([`question`]): a count, and for
+## each module a blob, its part.
+##
+## `unit`, for the parts of [`write_joint`], and `reach`, for those of
+## `pkg.check.joined.write_flow`, answer the errors: a count, and for each the
+## module's number, that of the place there, its code and its message.
+##
+## `order`, for the flows of the modules of a cycle, answers 0 and the runs: a
+## count, and for each the module's number, the numbers of its first statement
+## and of the one after its last, and where its instructions start and end,
+## `u32.MAX` when the last statement is in it. Or it answers 1 and an error, whose
+## place is a statement.
+pub fn answer(job: &List[u8], of: (string, usize)) -> List[u8]:
+    let (line, start) = of
+    let mut r = reader(job.slice(start, job.len()))
+    let mut out = writer()
+    if line == UNIT:
+        names := new_names()
+        let mut parts: List[Joint] = []
+        for _ in 0..r.count():
+            parts.push(read_joint(&mut reader(r.blob()), names))
+        write_told(&judge(&names.pool, &parts), &mut out)
+        return out.bytes
+    let mut parts: List[Flow] = []
+    for _ in 0..r.count():
+        parts.push(read_flow(&mut reader(r.blob())))
+    if line == REACH:
+        write_told(&reached(&parts), &mut out)
+        return out.bytes
+    match order(&parts):
+        .Runs(runs) =>
+            out.u8(0)
+            out.len(runs.len())
+            for run in &runs:
+                out.len(run.part)
+                out.len(run.from)
+                out.len(run.to)
+                out.u32(run.first)
+                out.u32(run.end.unwrap_or(0xFFFF_FFFF))
+        .Stuck(told) =>
+            out.u8(1)
+            write_told(&[told], &mut out)
+    out.bytes
+
+fn write_told(found: &List[Told], w: &mut Writer) -> void:
+    w.len(found.len())
+    for t in found:
+        w.len(t.part)
+        w.len(t.place)
+        w.str(t.code)
+        w.str(t.message)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{functions, std_bodies}
+    use pkg.resolve.src.Src
+
+    it("judges the parts of two modules together, as those of one"):
+        let cases: List[(string, string)] = [
+            (
+                "fn even[T](x: T, n: i32) -> i32:\n    if n == 0: 0 else: odd(x, n)\n\nfn odd[T](x: T, n: i32) -> i32:\n    if n == 0: 1 else: even(.Some(x), n)\n",
+                "instantiation-too-deep",
+            ),
+            (
+                "trait Tr:\n    fn go(&self) -> i32\n\nfn a() -> impl Tr: b()\n\nfn b() -> impl Tr: a()\n",
+                "recursive-value-type",
+            ),
+            (
+                "use std.meta.inline\n\n@inline(.Always)\nfn a(x: i32) -> i32: b(x)\n\n@inline(.Always)\nfn b(x: i32) -> i32: a(x)\n",
+                "inline-always-uncopyable",
+            ),
+        ]
+        for (source, code) in cases:
+            let (u, all) = std_bodies(source)
+            bodies := functions(all)
+            src := box(Src::new(0, source.bytes().collect()))
+            names := u.names
+            # The first function is in one module and the second in another.
+            let mut job = writer()
+            job.bytes = UNIT.to_utf8()
+            job.len(2)
+            for k in 0..2:
+                one := [bodies[bodies.len() - 2 + k].clone()]
+                rows := [(src, &one)]
+                part := Joint {
+                    grow: part_of(u, src, &one),
+                    hides: hides_of(u, &rows)[0].clone(),
+                    marked: marked_in(u, &rows)._0[0].clone(),
+                }
+                let mut w = writer()
+                write_joint(names, &part, &mut w)
+                assert_equal(judge(&names.pool, &[part]), [])
+                let mut r = reader(w.bytes)
+                for _ in 0..r.count():
+                    _ := (r.u32(), r.u32())
+                job.blob(&r.blob())
+            of := question(&job.bytes)
+            let mut r = reader(answer(&job.bytes, of.unwrap()))
+            assert_equal(r.count() > 0, true, reason=source)
+            _ := (r.u32(), r.u32())
+            assert_equal(r.str(), code)
