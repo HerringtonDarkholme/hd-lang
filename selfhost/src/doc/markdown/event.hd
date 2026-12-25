@@ -1,0 +1,55 @@
+## What a Markdown document holds, in order: the starts and ends of its
+## blocks and inline spans, and the text between them. The shape is
+## pulldown-cmark's, so a renderer can replace any part of the stream before
+## it is written.
+
+## How a table's column is aligned.
+@derive(Eq, Debug)
+pub enum Align:
+    None
+    Left
+    Center
+    Right
+
+@derive(Eq, Debug)
+pub enum Tag:
+    Paragraph
+    ## A heading of level 1 to 6.
+    Heading(level: usize)
+    Quote
+    ## A code block, with the text after a fence (`.None` when indented).
+    CodeBlock(info: string?)
+    ## Raw HTML that stands as a block.
+    HtmlBlock
+    ## A list, with the number an ordered one starts at.
+    List(start: u64?)
+    Item
+    Table(columns: List[Align])
+    TableHead
+    TableRow
+    TableCell
+    Emphasis
+    Strong
+    Strikethrough
+    Link(target: string, title: string)
+    Image(target: string, title: string)
+
+@derive(Eq, Debug)
+pub enum Event:
+    Start(Tag)
+    End(Tag)
+    Text(string)
+    ## A code span's text.
+    Code(string)
+    ## Raw HTML, inline or a line of a block.
+    Html(string)
+    SoftBreak
+    HardBreak
+    Rule
+
+## An event and the bytes of the document it comes from. The start of a
+## block or a span covers all of it.
+pub struct Spanned:
+    pub event: Event
+    pub lo: usize
+    pub hi: usize

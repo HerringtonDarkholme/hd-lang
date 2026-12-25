@@ -85,18 +85,10 @@ pub fn library() -> Result<&'static hd_driver::StandardLibrary, String> {
     installed().map(|std| &std.library)
 }
 
-/// A std documentation text with each include line replaced by its file
-/// (`cli.doc.include.std`), the view every std page and summary renders.
-/// cost: one line scan; each included file is read and verified once per
-/// process, on its first rendered use.
-pub(crate) fn documentation(text: &str) -> String {
-    match installed() {
-        Ok(std) => std.docs.lock().map_or_else(
-            |_| text.to_owned(),
-            |mut docs| docs.documentation_reading(text),
-        ),
-        Err(_) => text.to_owned(),
-    }
+/// A file that std's documentation includes (`cli.doc.include.std`), by its
+/// path as written. cost: each is read and verified once per process.
+pub(crate) fn included(path: &str) -> Option<std::sync::Arc<str>> {
+    installed().ok()?.docs.lock().ok()?.read_included(path)
 }
 
 /// A std source with each include line replaced by its file's lines as

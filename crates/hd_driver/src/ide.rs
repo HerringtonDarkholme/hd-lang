@@ -113,7 +113,7 @@ pub struct Declared {
 
 /// The byte offset in `text`, the text of a [`Declared`]'s file, of the
 /// declaration its `anchor` names, or for a `field`, of the field so
-/// named within it; what `hd_doc::entry_at` takes. `None` when the text
+/// named within it; what `hd_lsp::documentation::entry_at` takes. `None` when the text
 /// holds no such declaration. Cost: one parse of the text.
 #[must_use]
 pub fn declaration_offset(text: &str, anchor: [u32; 4], field: Option<&str>) -> Option<u32> {

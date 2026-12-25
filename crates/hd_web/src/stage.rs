@@ -1,8 +1,9 @@
-//! The syntax stage of the page's compiler: the module that `hd_stages`
-//! holds, which the page runs beside this one (`compiler-host.ts`), since a
-//! Wasm module cannot run another.
+//! The stages of the page's compiler, for the syntax and for the editor's
+//! documentation: modules that `hd_stages` holds, which the page runs
+//! beside this one (`compiler-host.ts`), since a Wasm module cannot run
+//! another.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
 use hd_stages::Program;
@@ -16,14 +17,42 @@ struct Page {
     run: Run,
 }
 
-/// Selects the stage for the rest of the process.
+/// Selects the syntax stage and the page that runs it for the rest of the
+/// process.
 ///
 /// # Errors
 /// This build has no stage, or one is selected already.
 pub fn install(run: Run) -> Result<(), String> {
     let module = hd_stages::PAGE_SYNTAX?;
     let page = Arc::new(Page { module, run });
+    if !select(run) {
+        return Err("a page is selected already".to_owned());
+    }
     selfhost::install(page, &[(Ported::Syntax, hd_base::hash128(module))])
+}
+
+static RUN: OnceLock<Run> = OnceLock::new();
+
+/// Has `run` run the documentation's stage, unless a page is selected
+/// already. Native tests, whose parser is Rust's, select only this.
+pub fn select(run: Run) -> bool {
+    RUN.set(run).is_ok()
+}
+
+/// The answer of the documentation's stage to `job`
+/// (`hd_lsp::documentation`).
+///
+/// # Errors
+/// This build has no stage, or it failed.
+pub fn documentation(job: &[u8]) -> Result<Vec<u8>, String> {
+    let run = RUN.get().ok_or_else(|| absent("doc"))?;
+    let answer = run(hd_stages::PAGE_DOC?, job);
+    let mut found = None;
+    parts(&answer, |_, _, bytes| {
+        found = Some(bytes.to_vec());
+        Ok(())
+    })?;
+    found.ok_or_else(|| "the documentation's stage gave no answer".to_owned())
 }
 
 impl StageRunner for Page {
@@ -59,21 +88,33 @@ fn absent(stage: &str) -> String {
     format!("the page's compiler has no `{stage}` stage")
 }
 
-/// The columns of an answer (`stageAnswer`'s form), or why the stage failed.
-/// cost: one pass over the answer and one copy of each column.
-fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
+/// Gives `each` the tag, the element width and the bytes of each column of
+/// an answer (`stageAnswer`'s form), or says why the stage failed.
+fn parts(
+    answer: &[u8],
+    mut each: impl FnMut(u32, u32, &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
     let cut = || "the page cut a stage's answer short".to_owned();
     let (&status, mut rest) = answer.split_first().ok_or_else(cut)?;
     if status != 0 {
         return Err(String::from_utf8_lossy(rest).into_owned());
     }
-    let mut columns = Columns::new(source);
     while !rest.is_empty() {
         let (head, after) = rest.split_first_chunk::<12>().ok_or_else(cut)?;
         let (words, _) = head.as_chunks::<4>();
         let [tag, width, len] = [0, 1, 2].map(|k| u32::from_le_bytes(words[k]));
         let (bytes, after) = after.split_at_checked(len as usize).ok_or_else(cut)?;
         rest = after;
+        each(tag, width, bytes)?;
+    }
+    Ok(())
+}
+
+/// The columns of an answer, or why the stage failed.
+/// cost: one pass over the answer and one copy of each column.
+fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
+    let mut columns = Columns::new(source);
+    parts(answer, |tag, width, bytes| {
         let tag = Tag::of(tag)
             .ok_or_else(|| format!("the stage gave column tag {tag}, which is no column"))?;
         let put = match width {
@@ -90,8 +131,8 @@ fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
             }
             _ => return Err(format!("the stage gave a column of width {width}")),
         };
-        put.map_err(|e| e.0)?;
-    }
+        put.map_err(|e| e.0)
+    })?;
     Ok(columns)
 }
 

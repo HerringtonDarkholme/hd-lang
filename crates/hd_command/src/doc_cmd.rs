@@ -1,7 +1,7 @@
 //! `hd doc [--private] [--out DIR] [--site-nav FILE] [--open] [--format json] [-p NAME]`
 //! (`cli.doc.*`): checks the package as `hd check` does, and when that
 //! reports no error writes its documentation pages, HTML and Markdown
-//! together, with `hd_doc`. `hd doc NAME` (`cli.doc.name`) checks the
+//! together, with the documentation's stage (`doc_stage`). `hd doc NAME` (`cli.doc.name`) checks the
 //! package the same way, then prints one item, module or standard library
 //! entry to standard output and writes no file. `hd doc --std`
 //! (`cli.doc.std`) checks std itself and caches the pages by version.
@@ -13,6 +13,9 @@ use std::process::ExitCode;
 use hd_driver::{BuildProfile, Goal, Output};
 use hd_project::{Role, SourceSet as _, module_below, role_of};
 
+use crate::doc_stage::{
+    ASSETS, Bar, BrokenLink, Documentation, Examples, Module, Package, Rendered,
+};
 use crate::report::{Diag, Reporter};
 use crate::{Flag, Flags, build_goal_with, disk, fail, package_of_cwd};
 
@@ -160,51 +163,33 @@ const STD_REPOSITORY: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/tree/HEAD/l
 /// The package's own top bar facts (`cli.doc.top-bar`): its version from
 /// git, and its repository and links from its `hd.toml`, whose values
 /// loading the package already checked.
-#[derive(Default)]
-struct BarFacts {
-    version: Option<String>,
-    repository: Option<String>,
-    links: Vec<(String, String)>,
-}
-
-impl BarFacts {
-    fn of(root: &Path) -> BarFacts {
-        // A version git cannot tell leaves the bar without one.
-        let version = hd_deps::git::Git::new()
-            .package_version(root)
-            .ok()
-            .flatten()
-            .map(|v| v.to_string());
-        let Some(m) = std::fs::read_to_string(root.join("hd.toml"))
-            .ok()
-            .and_then(|text| hd_project::parse_manifest(&text).ok())
-        else {
-            return BarFacts {
-                version,
-                ..BarFacts::default()
-            };
-        };
-        BarFacts {
-            version,
-            repository: m
-                .repository
-                .and_then(|(path, _)| hd_project::host_path(&path?).ok())
-                .map(|h| repository_url(&h)),
-            links: m
-                .doc_links
-                .into_iter()
-                .filter_map(|l| Some((l.name?, l.url?)))
-                .collect(),
-        }
-    }
-
-    fn bar<'a>(&'a self, site_nav: Option<&'a str>) -> hd_doc::Bar<'a> {
-        hd_doc::Bar {
-            site_nav,
-            version: self.version.as_deref(),
-            repository: self.repository.as_deref(),
-            links: &self.links,
-        }
+fn bar_of(root: &Path, site_nav: Option<String>) -> Bar {
+    // A version git cannot tell leaves the bar without one.
+    let version = hd_deps::git::Git::new()
+        .package_version(root)
+        .ok()
+        .flatten()
+        .map(|v| v.to_string());
+    let manifest = std::fs::read_to_string(root.join("hd.toml"))
+        .ok()
+        .and_then(|text| hd_project::parse_manifest(&text).ok());
+    let (repository, links) = manifest.map_or_else(Default::default, |m| {
+        let repository = m
+            .repository
+            .and_then(|(path, _)| hd_project::host_path(&path?).ok())
+            .map(|h| repository_url(&h));
+        let links = m
+            .doc_links
+            .into_iter()
+            .filter_map(|l| Some((l.name?, l.url?)))
+            .collect();
+        (repository, links)
+    });
+    Bar {
+        site_nav,
+        version,
+        repository,
+        links,
     }
 }
 
@@ -239,18 +224,12 @@ fn document(
     // The examples' facts for the data files (#3318): one more check,
     // of the doc tests with the annotate query.
     let examples = crate::doc_facts::package(&program);
-    let facts = BarFacts::of(root);
-    let bar = facts.bar(o.site_nav.as_deref());
+    let bar = bar_of(root, o.site_nav.clone());
     let rendered = with_package(&program, &out, o.private, |p| {
-        hd_doc::render(
-            &hd_doc::Package {
-                examples: Some(&examples),
-                ..*p
-            },
-            &bar,
-        )
+        Documentation::default().pages(p, &bar, &examples)
     })
-    .map_err(|errors| include_errors(rep, &errors))?;
+    .map_err(|errors| include_errors(rep, &errors))?
+    .map_err(|why| rep.fail(&why))?;
 
     // `cli.doc.local.dir`: `build/doc`, or `--out DIR` below the working directory.
     let dir = o
@@ -261,12 +240,12 @@ fn document(
     finish(&dir, o, rep, opener)
 }
 
-fn write_pages(dir: &Path, rendered: &hd_doc::Rendered) -> Result<(), String> {
+fn write_pages(dir: &Path, rendered: &Rendered) -> Result<(), String> {
     for (name, bytes) in rendered
         .files
         .iter()
-        .map(|f| (f.path.as_str(), f.text.as_bytes()))
-        .chain(hd_doc::ASSETS.iter().copied())
+        .map(|(path, text)| (path.as_str(), text.as_bytes()))
+        .chain(ASSETS.iter().copied())
     {
         let path = dir.join(name);
         let written = path
@@ -304,8 +283,8 @@ fn standard(
 fn std_pages(rep: &mut Reporter) -> Result<PathBuf, ExitCode> {
     let cache = crate::cache_root();
     let parent = cache.join("doc").join(env!("CARGO_PKG_VERSION"));
-    // v11 drops what a declaration shows and names modules in full.
-    let dir = parent.join(format!("v11-{:032x}", hd_driver::NATIVE_STD_HASH.0));
+    // v12 is the first of the stage in hd.
+    let dir = parent.join(format!("v12-{:032x}", hd_driver::NATIVE_STD_HASH.0));
     let index = dir.join("index.html");
     if !index.is_file() {
         let scratch = hd_deps::Cache::new(cache)
@@ -322,7 +301,7 @@ fn std_pages(rep: &mut Reporter) -> Result<PathBuf, ExitCode> {
     Ok(dir)
 }
 
-/// The reader `hd_doc::browse` takes for std pages: with `--all`, the
+/// The reader of std's pages for a NAME: with `--all`, the
 /// [cached](std_pages) page set; without, none is read.
 fn std_reader(
     all: bool,
@@ -335,7 +314,7 @@ fn std_reader(
     })
 }
 
-fn render_std(rep: &mut Reporter, site_nav: Option<&str>) -> Result<hd_doc::Rendered, ExitCode> {
+fn render_std(rep: &mut Reporter, site_nav: Option<&str>) -> Result<Rendered, ExitCode> {
     let std = crate::stdlib::library().map_err(|e| rep.fail(&e))?;
     let store = hd_cache::DeferredStore::new(crate::disk_store());
     let host = hd_driver::Host {
@@ -354,37 +333,34 @@ fn render_std(rep: &mut Reporter, site_nav: Option<&str>) -> Result<hd_doc::Rend
     if rep.diags(&crate::report::from_output(&out, None)) {
         return Err(rep.finish(crate::HD_FAILURE));
     }
-    let texts = std_names().map_err(|e| rep.fail(&e))?;
-    let modules: Vec<_> = texts
-        .iter()
-        .map(|(path, text)| hd_doc::Module {
-            path: if path == "mod" { "" } else { path },
-            text,
-        })
-        .collect();
+    let mut modules = std_names().map_err(|e| rep.fail(&e))?;
+    for (path, _) in &mut modules {
+        if path == "mod" {
+            path.clear();
+        }
+    }
     let examples = crate::doc_facts::standard(std);
-    let pages = hd_doc::render(
-        &hd_doc::Package {
-            name: "std",
-            root: "std",
-            modules: &modules,
-            ifaces: &out.ifaces,
-            private: false,
-            doc_pages: &out.doc_pages,
-            scopes: &out.scopes,
-            deps: &[],
-            std: &[],
-            documentation: None,
-            std_documentation: Some(&crate::stdlib::documentation),
-            examples: Some(&examples),
-        },
-        &hd_doc::Bar {
-            site_nav,
-            version: Some(env!("CARGO_PKG_VERSION")),
-            repository: Some(STD_REPOSITORY),
-            links: &[],
-        },
-    );
+    let package = Package {
+        name: "std",
+        root: "std",
+        modules: &modules,
+        ifaces: &out.ifaces,
+        private: false,
+        doc_pages: &out.doc_pages,
+        scopes: &out.scopes,
+        deps: &[],
+        std: &[],
+        include: &crate::stdlib::included,
+    };
+    let bar = Bar {
+        site_nav: site_nav.map(str::to_owned),
+        version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+        repository: Some(STD_REPOSITORY.to_owned()),
+        links: Vec::new(),
+    };
+    let pages = Documentation::default()
+        .pages(&package, &bar, &examples)
+        .map_err(|why| rep.fail(&why))?;
     if !pages.export_errors.is_empty() {
         return Err(rep.fail(&pages.export_errors.join("\n")));
     }
@@ -423,12 +399,8 @@ fn finish(
 
 /// std lookup needs only the installed sources, even outside a package.
 fn std_name(name: &str, all: bool, rep: &mut Reporter) -> Result<(), ExitCode> {
-    let std_names = std_names().map_err(|error| rep.fail(&error))?;
-    let std: Vec<hd_doc::Module<'_>> = std_names
-        .iter()
-        .map(|(path, text)| hd_doc::Module { path, text })
-        .collect();
-    let p = hd_doc::Package {
+    let std = std_names().map_err(|error| rep.fail(&error))?;
+    let p = Package {
         name: "std",
         root: "",
         modules: &[],
@@ -438,12 +410,32 @@ fn std_name(name: &str, all: bool, rep: &mut Reporter) -> Result<(), ExitCode> {
         scopes: &[],
         deps: &[],
         std: &std,
-        documentation: None,
-        std_documentation: Some(&crate::stdlib::documentation),
-        examples: None,
+        include: &|_| None,
     };
     let pages = std_reader(all, rep)?;
-    match hd_doc::browse(&p, name, all, &pages) {
+    print_found(
+        &mut Documentation::default(),
+        &p,
+        name,
+        (name, all),
+        &pages,
+        rep,
+    )
+}
+
+/// Prints what is documented as `path` in `p`, for the NAME of the command.
+fn print_found(
+    stage: &mut Documentation,
+    p: &Package<'_>,
+    path: &str,
+    (name, all): (&str, bool),
+    pages: &dyn Fn(&str) -> Option<String>,
+    rep: &mut Reporter,
+) -> Result<(), ExitCode> {
+    match stage
+        .name(p, path, all, pages)
+        .map_err(|why| rep.fail(&why))?
+    {
         Ok(text) => {
             print!("{text}");
             Ok(())
@@ -459,19 +451,13 @@ fn with_package<R>(
     program: &disk::Program,
     out: &Output,
     private: bool,
-    f: impl FnOnce(&hd_doc::Package<'_>) -> R,
+    f: impl FnOnce(&Package<'_>) -> R,
 ) -> Result<R, Vec<Diag>> {
-    let texts = module_texts(&program.sources, &program.entries, private)?;
-    let modules = modules_of(&texts);
+    let modules = module_texts(&program.sources, &program.entries, private)?;
     let root_ident = hd_project::package_ident(&program.package);
     let deps = dependency_roots(program);
-    let std_names = std_names().map_err(|e| vec![Diag::error(None, &e)])?;
-    let std: Vec<hd_doc::Module<'_>> = std_names
-        .iter()
-        .map(|(path, text)| hd_doc::Module { path, text })
-        .collect();
-    let documentation = |text: &str| program.sources.documentation(text);
-    Ok(f(&hd_doc::Package {
+    let std = std_names().map_err(|e| vec![Diag::error(None, &e)])?;
+    Ok(f(&Package {
         name: &program.package,
         root: &root_ident,
         modules: &modules,
@@ -481,13 +467,11 @@ fn with_package<R>(
         scopes: &out.scopes,
         deps: &deps,
         std: &std,
-        documentation: Some(&documentation),
-        std_documentation: Some(&crate::stdlib::documentation),
-        examples: None,
+        include: &|path| program.sources.included(path),
     }))
 }
 
-/// Documentation-link findings for `hd lint`. `hd_doc` owns link
+/// Documentation-link findings for `hd lint`. The stage owns link
 /// resolution and returns neutral broken-link facts; `hd_lint` owns their
 /// diagnostic message and selected level.
 pub(crate) fn lint_broken_links(
@@ -497,9 +481,10 @@ pub(crate) fn lint_broken_links(
     reached: Option<&[bool]>,
 ) -> Vec<Diag> {
     let rendered = match with_package(program, out, false, |p| {
-        hd_doc::render(p, &hd_doc::Bar::default())
+        Documentation::default().pages(p, &Bar::default(), &Examples::default())
     }) {
-        Ok(rendered) => rendered,
+        Ok(Ok(rendered)) => rendered,
+        Ok(Err(why)) => return vec![Diag::error(None, &why)],
         Err(errors) => return errors,
     };
     let mut findings = Vec::new();
@@ -538,7 +523,7 @@ fn dependency_roots(program: &disk::Program) -> Vec<(String, String)> {
 }
 
 /// The root-package source whose documentation owns a broken link.
-fn broken_link_source(program: &disk::Program, b: &hd_doc::BrokenLink) -> Option<String> {
+fn broken_link_source(program: &disk::Program, b: &BrokenLink) -> Option<String> {
     let root = hd_project::package_ident(&program.package);
     let module = b
         .module
@@ -558,7 +543,7 @@ fn module_texts(
     sources: &disk::DiskSources,
     entries: &[String],
     main: bool,
-) -> Result<Vec<(String, String)>, Vec<Diag>> {
+) -> Result<Vec<Module>, Vec<Diag>> {
     let mut texts = Vec::new();
     for entry in sources.list() {
         let path = &entry.path;
@@ -577,21 +562,20 @@ fn module_texts(
                 Diag::error(None, "cannot be read").at(&sources.display(path), None),
             ]);
         };
-        let expanded = sources
-            .doc_text(path, &String::from_utf8_lossy(&bytes))
-            .map_err(|error| {
-                let mut errors = vec![(*error).clone()];
-                crate::report::relocate(&mut errors, |path| sources.display(path));
-                errors
-            })?;
-        let _ = expanded;
-        texts.push((module, String::from_utf8_lossy(&bytes).into_owned()));
+        let text = String::from_utf8_lossy(&bytes);
+        // It reads the included files, which the pages ask for.
+        sources.doc_text(path, &text).map_err(|error| {
+            let mut errors = vec![(*error).clone()];
+            crate::report::relocate(&mut errors, |path| sources.display(path));
+            errors
+        })?;
+        texts.push((module, text.into()));
     }
     Ok(texts)
 }
 
 /// The distributed std source tree, including its documentation.
-fn std_names() -> Result<Vec<(String, std::sync::Arc<str>)>, String> {
+fn std_names() -> Result<Vec<Module>, String> {
     let std = crate::stdlib::library()?;
     let mut names = Vec::new();
     for entry in std.list() {
@@ -610,24 +594,18 @@ fn std_names() -> Result<Vec<(String, std::sync::Arc<str>)>, String> {
     Ok(names)
 }
 
-fn modules_of(texts: &[(String, String)]) -> Vec<hd_doc::Module<'_>> {
-    texts
-        .iter()
-        .map(|(path, text)| hd_doc::Module { path, text })
-        .collect()
-}
-
 /// `hd doc NAME` (`cli.doc.name`): prints the section, page or entry
 /// NAME names to standard output. A NAME under `dep.KEY.` is looked up in
 /// that dependency's `pub` items only (`cli.doc.name.dependency`).
 fn print_name(
     program: &disk::Program,
-    package: &hd_doc::Package<'_>,
+    package: &Package<'_>,
     out: &hd_driver::Output,
     name: &str,
     all: bool,
     rep: &mut Reporter,
 ) -> Result<(), ExitCode> {
+    let mut stage = Documentation::default();
     if name == "dep" {
         for (key, index) in &program.requires {
             let i = usize::from(*index);
@@ -640,15 +618,14 @@ fn print_name(
                 .and_then(|h| h.versioned_source.as_deref())
                 .and_then(|s| s.rsplit_once('@'))
                 .map_or("local", |(_, v)| v);
-            let summary = dep
-                .sources
-                .read("src/lib.hd")
-                .map_or_else(String::new, |bytes| {
-                    hd_doc::module_summary(
-                        &String::from_utf8_lossy(&bytes),
-                        Some(&|doc| dep.sources.documentation(doc)),
-                    )
-                });
+            let summary = match dep.sources.read("src/lib.hd") {
+                Some(bytes) => stage
+                    .summary(&String::from_utf8_lossy(&bytes), &|path| {
+                        dep.sources.included(path)
+                    })
+                    .map_err(|why| rep.fail(&why))?,
+                None => String::new(),
+            };
             let key = hd_project::package_ident(key);
             if summary.is_empty() {
                 println!("dep.{key}  {version}");
@@ -658,60 +635,48 @@ fn print_name(
         }
         return Ok(());
     }
-    let found = match name.strip_prefix("dep.") {
-        None => hd_doc::browse(package, name, all, &std_reader(all, rep)?),
-        Some(rest) => {
-            let (key, item) = rest.split_once('.').unwrap_or((rest, ""));
-            let Some(dep) = program
-                .requires
-                .iter()
-                .find(|(k, _)| hd_project::package_ident(k) == key)
-                .and_then(|(_, i)| program.deps.get(usize::from(*i).checked_sub(1)?))
-            else {
-                let keys: Vec<String> = program
-                    .requires
-                    .iter()
-                    .map(|(k, _)| format!("dep.{}", hd_project::package_ident(k)))
-                    .collect();
-                return Err(missing(name, &keys, rep));
-            };
-            let texts = module_texts(&dep.sources, &[], false)
-                .map_err(|errors| include_errors(rep, &errors))?;
-            let modules = modules_of(&texts);
-            let root = hd_project::package_ident(&dep.name);
-            let documentation = |text: &str| dep.sources.documentation(text);
-            let dep_package = hd_doc::Package {
-                name: &dep.name,
-                root: &root,
-                modules: &modules,
-                ifaces: &out.ifaces,
-                private: false,
-                doc_pages: &out.doc_pages,
-                scopes: &[],
-                deps: &[(key.to_owned(), root.clone())],
-                std: package.std,
-                documentation: Some(&documentation),
-                std_documentation: package.std_documentation,
-                examples: None,
-            };
-            let head = item.split('.').next().unwrap_or_default();
-            let path = if item.is_empty() {
-                "pkg".to_owned()
-            } else if head == "pkg" || modules.iter().any(|m| m.path == head) {
-                item.to_owned()
-            } else {
-                format!("pkg.{item}")
-            };
-            hd_doc::browse(&dep_package, &path, all, &std_reader(all, rep)?)
-        }
+    let pages = std_reader(all, rep)?;
+    let Some(rest) = name.strip_prefix("dep.") else {
+        return print_found(&mut stage, package, name, (name, all), &pages, rep);
     };
-    match found {
-        Ok(text) => {
-            print!("{text}");
-            Ok(())
-        }
-        Err(candidates) => Err(missing(name, &candidates, rep)),
-    }
+    let (key, item) = rest.split_once('.').unwrap_or((rest, ""));
+    let Some(dep) = program
+        .requires
+        .iter()
+        .find(|(k, _)| hd_project::package_ident(k) == key)
+        .and_then(|(_, i)| program.deps.get(usize::from(*i).checked_sub(1)?))
+    else {
+        let keys: Vec<String> = program
+            .requires
+            .iter()
+            .map(|(k, _)| format!("dep.{}", hd_project::package_ident(k)))
+            .collect();
+        return Err(missing(name, &keys, rep));
+    };
+    let modules =
+        module_texts(&dep.sources, &[], false).map_err(|errors| include_errors(rep, &errors))?;
+    let root = hd_project::package_ident(&dep.name);
+    let dep_package = Package {
+        name: &dep.name,
+        root: &root,
+        modules: &modules,
+        ifaces: &out.ifaces,
+        private: false,
+        doc_pages: &out.doc_pages,
+        scopes: &[],
+        deps: &[(key.to_owned(), root.clone())],
+        std: package.std,
+        include: &|path| dep.sources.included(path),
+    };
+    let head = item.split('.').next().unwrap_or_default();
+    let path = if item.is_empty() {
+        "pkg".to_owned()
+    } else if head == "pkg" || modules.iter().any(|(path, _)| path == head) {
+        item.to_owned()
+    } else {
+        format!("pkg.{item}")
+    };
+    print_found(&mut stage, &dep_package, &path, (name, all), &pages, rep)
 }
 
 /// `cli.doc.name.missing`: the error for a NAME that names nothing, with

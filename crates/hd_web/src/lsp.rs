@@ -49,7 +49,8 @@ pub struct Worker {
 impl Default for Worker {
     fn default() -> Self {
         Worker {
-            server: Server::new(env!("CARGO_PKG_VERSION")),
+            server: Server::new(env!("CARGO_PKG_VERSION"))
+                .with_documentation(Box::new(|job| crate::stage::documentation(&job))),
             files: MemorySources::default(),
             single_file: false,
             open: None,
@@ -118,22 +119,22 @@ impl Worker {
     /// The documentation of the item labelled `label` that the last
     /// completion offered with `key`, as Markdown: what its hover shows.
     /// `None` when the key is not the last completion's or names no
-    /// declaration. Cost: two parses of the declaration's file.
-    #[must_use]
-    pub fn resolve(&self, label: &str, key: &ItemKey) -> Option<String> {
+    /// declaration, `Err` when the documentation's stage failed. Cost: two
+    /// parses of the declaration's file.
+    pub fn resolve(&mut self, label: &str, key: &ItemKey) -> Result<Option<String>, String> {
         let item = CompletionItem {
             label: label.to_owned(),
             kind: key.field.then_some(CompletionItemKind::FIELD),
             ..CompletionItem::default()
         };
-        match self
+        let item = self
             .server
             .completion_resolve(item, Some(key))
-            .documentation?
-        {
-            hd_lsp::types::Documentation::MarkupContent(m) => Some(m.value),
-            hd_lsp::types::Documentation::String(s) => Some(s),
-        }
+            .map_err(|e| e.message)?;
+        Ok(item.documentation.map(|shown| match shown {
+            hd_lsp::types::Documentation::MarkupContent(m) => m.value,
+            hd_lsp::types::Documentation::String(s) => s,
+        }))
     }
 
     /// Runs `request` at a position of `file`, with `files` as the

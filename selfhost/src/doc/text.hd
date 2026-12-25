@@ -1,4 +1,4 @@
-## The text rules of `hd doc` that need no resolution (`crates/hd_doc/src/lib.rs`):
+## The text rules of `hd doc` that need no resolution:
 ## page stems, summaries (`cli.doc.summary`), the compile-fail labels of
 ## examples (`cli.doc.example.compile-fail`) and the module documentation
 ## text (`hd_syntax::module_doc_text`).
@@ -163,21 +163,22 @@ fn included(line: string) -> string?:
     line.trim().strip_prefix("@include(\"")?.strip_suffix("\")")
 
 ## The documentation text with each line holding only `@include("PATH")`
-## replaced by the included file's contents (`cli.doc.include`). `files` holds
-## the readable files by path, relative to the package root or std's root. An
+## replaced by the included file's contents (`cli.doc.include`). `read` gives a
+## readable file by its path below the package root or std's root. An
 ## included file's own `@include` lines stay text
 ## (`cli.doc.include.nested`). A path with no file leaves its line as
 ## written. Cost: one pass over the lines.
-pub fn expand_includes(doc: string, files: &Map[string, string]) -> string:
-    if !doc.contains("@include(") || files.len() == 0:
+pub fn expand_includes(doc: string, read: fn(string) -> string?) -> string:
+    if !doc.contains("@include("):
         return doc
     let mut out: List[string] = []
     for line in doc.lines():
         match included(line):
             .Some(path) =>
-                match files.get(&path):
+                match read(path):
                     .Some(contents) =>
-                        out.push(contents.trim_end_matches("\n"))
+                        let lines: List[string] = contents.lines().collect()
+                        out.push(lines.join("\n"))
                         continue
                     .None => pass
             .None => pass
@@ -185,6 +186,7 @@ pub fn expand_includes(doc: string, files: &Map[string, string]) -> string:
     out.join("\n")
 
 tests:
+    use pkg.doc.exports.get_of
     it("names a module's page stem"):
         assert_equal(page_stem(""), "pkg")
         assert_equal(page_stem("index"), "index/index")
@@ -231,14 +233,20 @@ tests:
         let mut files: Map[string, string] = {}
         files["a.md"] = "Included.\n@include(\"b.md\")\n"
         assert_equal(
-            expand_includes("Top.\n@include(\"a.md\")\nTail.", &files),
+            expand_includes("Top.\n@include(\"a.md\")\nTail.", fn(p): get_of(&files, &p)),
             "Top.\nIncluded.\n@include(\"b.md\")\nTail.",
         )
         assert_equal(
-            expand_includes("@include(\"missing.md\")", &files),
+            expand_includes("@include(\"missing.md\")", fn(p): get_of(&files, &p)),
             "@include(\"missing.md\")",
         )
 
+    it("ends the lines of an included file as the documentation's own"):
+        assert_equal(expand_includes("@include(\"a.md\")", fn(_path): .Some("a\r\nb\r\n")), "a\nb")
+
     it("keeps an include line that is cut short"):
         let files: Map[string, string] = { "a.md": "A\n" }
-        assert_equal(expand_includes("@include(\")\n@include(\"a.md\")", &files), "@include(\")\nA")
+        assert_equal(
+            expand_includes("@include(\")\n@include(\"a.md\")", fn(p): get_of(&files, &p)),
+            "@include(\")\nA",
+        )
