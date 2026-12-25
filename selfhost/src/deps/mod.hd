@@ -1,4 +1,4 @@
 ## The packages a package depends on: which versions, where they are
 ## fetched from, and the lines of `hd.sum` that pin them (`cli.dep.*`,
 ## `cli.sum.*`, `cli.cache.*`).
-pub use self.{change, links, query, sum, tags, target}
+pub use self.{machine, serve}

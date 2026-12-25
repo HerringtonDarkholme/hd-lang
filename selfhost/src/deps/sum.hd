@@ -13,6 +13,7 @@ use pkg.deps.tags.lower_hex
 use pkg.project.version.{Version, host_path}
 use std.cmp.{Eq, Ord, Ordering, PartialOrd}
 use std.crypto.sha256.{Sha256, sha256}
+use std.encoding.Serialize
 use std.encoding.base64.Base64
 use std.encoding.hex.hex_encode
 use std.fs.{EntryKind, FsError, FsRead, list_dir, lstat, read_bytes}
@@ -83,7 +84,7 @@ fn split_key(text: string) -> Key?:
         _ => .Some(Key { text, host, version: Version::parse(tail)?, kind: 0, asset: "" })
 
 ## Why `hd.sum` cannot be read, and the 1-based line it says so at.
-@derive(Eq, Debug)
+@derive(Serialize, Eq, Debug)
 pub struct SumError:
     pub line: usize
     pub message: string

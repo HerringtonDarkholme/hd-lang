@@ -43,6 +43,12 @@ module = "bin.front_stage"
 name = "fmt-stage"
 module = "bin.fmt_stage"
 
+# `hd.toml`, `hd.sum`, the version cache and git, which `hd` runs for its
+# commands (`crates/hd_deps`).
+[[executable]]
+name = "packages-stage"
+module = "bin.packages_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"

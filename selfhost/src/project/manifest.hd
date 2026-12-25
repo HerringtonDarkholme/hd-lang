@@ -7,7 +7,7 @@
 ## key one search of that list.
 use pkg.project.toml.{Doc, Entry, parse, show}
 use pkg.project.version.Version
-use std.encoding.Serialize
+use std.encoding.{Deserialize, Serialize}
 
 ## A parsed `hd.toml`. Every line is 1-based.
 @derive(Serialize)
@@ -137,7 +137,7 @@ pub struct GrantEntry:
     pub line: u32
 
 ## What a grant gives one host capability trait (`cli.cap.value.*`).
-@derive(Serialize, Eq, Debug)
+@derive(Serialize, Deserialize, Eq, Debug)
 pub enum Grant:
     ## `true`: no limit.
     All
