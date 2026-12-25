@@ -7,8 +7,12 @@ use pkg.resolve.unit.build_unit
 use pkg.resolve.uses.UseRoots
 use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
 
-## The bodies of the module `source`, which uses no std item, and what their
-## lookups looked at. Its initialization is not among them.
+## `bodies` without the module's initialization.
+pub fn functions(bodies: List[Checked]) -> List[Checked]:
+    [for c in bodies if c.kind != INIT => c]
+
+## The functions of the module `source`, which uses no std item, and what their
+## lookups looked at.
 pub fn checked_alone(source: string) -> (List[Checked], usize):
     store := new_store()
     src := box(Src::new(0, source.bytes().collect()))
@@ -20,12 +24,8 @@ pub fn checked_alone(source: string) -> (List[Checked], usize):
     built := build_unit(&mut unit, store)
     u := built.unit
     u.work = 0
-    all := check_module(u, src, built.scopes[0].scope, "app", &built.heads[0])
-    (functions(all), u.work)
-
-## `bodies` without the module's initialization.
-pub fn functions(bodies: List[Checked]) -> List[Checked]:
-    [for c in bodies if c.kind != INIT => c]
+    out := functions(check_module(u, src, built.scopes[0].scope, "app", &built.heads[0]))
+    (out, u.work)
 
 ## The work of the bodies of `source(n)`, which are all taken. A trait's
 ## methods are listed too, though these have no body.
@@ -33,7 +33,7 @@ pub fn work_of(source: string) -> usize:
     let (bodies, work) = checked_alone(source)
     for c in &bodies:
         match &c.body:
-            .Err(why) if why != "default method" => assert(false, reason=why)
+            .Err(why) if why != "no body" => assert(false, reason=why)
             _ => pass
     work
 

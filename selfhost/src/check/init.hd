@@ -20,11 +20,17 @@ use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
+use pkg.resolve.item.Field
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.{Src, is_type}
 use pkg.resolve.state.{Gen, top_bindings as constant_bindings}
 use pkg.syntax.kind.{
     ARGUMENT,
+    ARGUMENT_LIST,
+    DEFAULT_VALUE,
+    ENUM_VARIANT,
+    NAMED_ARGUMENT,
+    PARAMETER_LIST,
     ASSIGNMENT_STMT,
     BINDING_EXPR,
     BINDING_PATTERN,
@@ -48,9 +54,9 @@ use pkg.syntax.kind.{
     VARIANT_SHARED_DATA,
 }
 use pkg.syntax.token.{EQ, IDENT, KW_MUT}
-use pkg.tir.body.{BARE_LOCAL, Body, Place, READ_USE, ROOT_GLOBAL, word}
+use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
 use pkg.tir.builder.builder
-use pkg.tir.tag.{CALL, DEFAULT_CALL, READ, REF, STORE}
+use pkg.tir.tag.{CALL, DEFAULT_CALL, READ, REF, REF_DYN, STORE, WITH}
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{EMPTY_ROW, NEVER, STRING, VOID, is_float}
@@ -172,6 +178,8 @@ fn init_steps(
         fuel: fuel(BODY_FUEL),
         top: .Some(box(TopLevel {})),
     }
+    # A module's initialization uses no key
+    # (`module.init.requirement-free.non-script`).
     ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
     let failed: Declined? = .None
     for s in stmts:
@@ -199,6 +207,9 @@ fn init_steps(
         .Some(why) => return .Err(why)
         .None => pass
     end := ck.b.close_block(root, NONE, VOID, NONE)
+    # `module.init.requirement-free.operations`.
+    if ck.b.body.tags.contains(&WITH):
+        return .Err("provider scope at the top level")
     # An init stores its bindings before their types are settled
     # (`global_place_types`).
     let mut seen: Set[u32] = Set::new()
@@ -247,7 +258,7 @@ fn close_literals(ck: &mut Ck, start: usize) -> void:
 fn top_level(ck: &mut Ck, s: usize, start: usize) -> Result[void, Declined]:
     kind := ck.src.kind(s)
     if kind == ENUM_DECL:
-        return .Err("shared constructor data")
+        return shared_init(ck, s)
     if kind == RETURN_STMT || kind == USING_STMT:
         return .Err("statement outside a function")
     kids := ck.parts(s)
@@ -262,6 +273,108 @@ fn top_level(ck: &mut Ck, s: usize, start: usize) -> Result[void, Declined]:
         return top_binding(ck, s, kids[0], ty, kids[rest], start)
     _ := ck.stmt(s, false)?
     .Ok(())
+
+# The shared constructor data of the enum at `s` (`Ck::shared_init`): each
+# variant's constructor call sets one binding per shared parameter
+# (`data.shared.module-init`). Cost: each argument and default once.
+fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
+    let .Some(t) = ck.src.name(s) else:
+        return .Err("shared constructor data")
+    enum_name := ck.src.text(t)
+    let .Some(item) = ck.m.u.item(ck.names.item(ck.m.path, enum_name)) else:
+        return .Err("shared constructor data")
+    let .Enum(shared, variants, _) = &item.data else:
+        return .Err("shared constructor data")
+    let mut by_name: Map[u32, u32] = {}
+    for v in variants:
+        if by_name.insert(v.name, v.def).is_some():
+            return .Err("name bound twice")
+    # Each parameter's default.
+    let mut defaults: List[usize?] = []
+    match ck.src.child(s, PARAMETER_LIST):
+        .Some(list) =>
+            for p in ck.src.children(list):
+                defaults.push(
+                    match ck.src.child(p, DEFAULT_VALUE):
+                        .Some(d) => ck.src.first_child(d)
+                        .None => .None
+                )
+        .None => pass
+    if defaults.len() != shared.len():
+        return .Err("shared constructor data")
+    for v in s..ck.src.end(s):
+        if ck.src.kind(v) != ENUM_VARIANT:
+            continue
+        let .Some(named) = ck.src.name(v) else:
+            return .Err("shared constructor data")
+        let .Some(variant) = by_name.get(&ck.sym(named)).copied() else:
+            return .Err("shared constructor data")
+        let .Some(call) = ck.src.child(v, VARIANT_SHARED_DATA) else:
+            return .Err("variant without shared data")
+        if ck.src.text(ck.first(call)) != enum_name:
+            return .Err("shared data of another enum")
+        values := shared_args(ck, shared, &defaults, call)?
+        for k in 0..shared.len():
+            f := &shared[k]
+            def := ck.names.child(variant, HIDDEN, ck.names.text(f.name))
+            store_global(ck, def, f.ty, values[k], call)
+    .Ok(())
+
+# The value of each shared parameter that the constructor call `call` gives
+# (`Ck::shared_args`): its arguments in order, then each omitted default,
+# checked in place with the parameters before it in scope
+# (`data.shared.default.eval-order`).
+fn shared_args(
+    ck: &mut Ck,
+    shared: &List[Field],
+    defaults: &List[usize?],
+    call: usize,
+) -> Result[List[u32], Declined]:
+    let mut given: List[u32?] = [for _ in shared => .None]
+    let next: usize = 0
+    args := match ck.src.child(call, ARGUMENT_LIST):
+        .Some(list) => ck.src.children(list)
+        .None => []
+    for a in args:
+        let .Some(e) = ck.src.first_child(a) else:
+            return .Err("named argument")
+        if ck.src.kind(e) == SPREAD_EXPR:
+            return .Err("spread argument")
+        let at = next
+        if ck.src.kind(a) == NAMED_ARGUMENT:
+            name := ck.sym(ck.first(a))
+            match shared.iter().position(fn(f): (*f).name == name):
+                .Some(k) => at = k
+                .None => return .Err("named argument")
+        else:
+            next += 1
+        if at >= shared.len() || given[at].is_some():
+            return .Err("argument count")
+        given[at] = .Some(shared_value(ck, e, shared[at].ty)?)
+    let mut out: List[u32] = []
+    for k in 0..shared.len():
+        match given[k]:
+            .Some(v) =>
+                out.push(v)
+                continue
+            .None => pass
+        let .Some(e) = defaults[k] else:
+            return .Err("missing field")
+        ck.scopes.push({})
+        for i in 0..k:
+            l := ck.b.local(shared[i].ty, shared[i].name, L_ASSIGNED, word(e))
+            ck.scopes[ck.scopes.len() - 1][shared[i].name] = l
+            ck.b.set(l, out[i], word(e))
+        v := shared_value(ck, e, shared[k].ty)?
+        _ := ck.scopes.pop()
+        out.push(v)
+    .Ok(out)
+
+fn shared_value(ck: &mut Ck, e: usize, want: u32) -> Result[u32, Declined]:
+    let (v, t) = ck.expr(e, .Some(want))?
+    if ck.shallow(t) == NEVER:
+        return .Err("operand that never completes")
+    ck.coerce(v, t, want, e)
 
 # The name a top-level pattern binds, when it is one plain name.
 fn bound_name(ck: &mut Ck, pat: usize) -> Result[string, Declined]:
@@ -671,6 +784,9 @@ fn facts_of(m: &Module, x: &Index, b: &Body, from: usize, to: usize) -> Facts:
                     f.read(.Some((x.stmts, true)))
                 .None => pass
             f.calls.push(x.through)
+        else if tag == REF_DYN:
+            # Another module may call the methods of the trait value.
+            f.calls.push(x.through)
     f
 
 tests:
@@ -712,6 +828,14 @@ tests:
         v := verdicts("a := b := f()\n\nfn f() -> i32:\n    1\n")
         # The call and its store, the read of `b` and its store, the block.
         assert_equal(v[&"init"], "c0 s5")
+
+    it("sets a binding for each shared parameter of each variant"):
+        v := verdicts("enum E(a: i32, b: i32 = a):\n    X -> E(1)\n    Y -> E(b=2, a=3)\n")
+        # `X` stores `a` in a local, reads it for the default and makes two
+        # stores; `Y` makes two; then the block.
+        assert_equal(v[&"init"], "c0 s7")
+        late := verdicts("enum E(a: i32):\n    X -> E()\n")
+        assert_equal(late[&"init"], "missing field")
 
     it("types a binding from its initializer for the bodies after it"):
         v := verdicts("a := g()\n\nfn g() -> u8:\n    1\n\nfn f() -> u8:\n    a\n")

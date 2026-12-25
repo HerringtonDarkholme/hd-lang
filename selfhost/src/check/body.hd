@@ -820,35 +820,50 @@ pub fn check_fn(m: *Module, def: u32, node: usize, uses: &mut Uses) -> Result[Bo
         return .Err("no item")
     match &item.data:
         .Fn(sig, attrs) =>
+            no_owner := Owner { def: NONE, self_ty: .None }
             # The finished body holds no type of the body's own tier.
             m.u.names.pool.begin_body()
-            checked := fn_body(m, (def, node), sig, &attrs, (NONE, .None, [], &[]), uses)
+            checked := fn_body(m, (def, node), sig, &attrs, &no_owner, &[], uses)
             m.u.names.pool.end_body()
             checked
         .Method(owner, sig, _, call) =>
             let .Some(block) = m.u.item(owner) else:
                 return .Err("no item")
-            let .Impl(data) = &block.data else:
-                return .Err("default method")
             attrs := FnAttrs { call }
-            let self_ty: u32? = data.self_ty
-            match nonconforming(m.u, data, def, item.name, sig):
-                .Some(why) => return .Err(why)
-                .None => pass
-            of := (owner, self_ty, type_params(m, owner, &block.generics), &block.generics)
+            outer := match &block.data:
+                .Impl(data) =>
+                    match nonconforming(m.u, data, def, item.name, sig):
+                        .Some(why) => return .Err(why)
+                        .None => pass
+                    Owner { def: owner, self_ty: .Some(data.self_ty) }
+                # A trait's default method: `Self` is its parameter 0.
+                .Trait(_) =>
+                    if m.src.child(node, BLOCK).is_none():
+                        return .Err("no body")
+                    self_ty := m.u.names.pool.intern_ty(&.Param(owner, 0))
+                    Owner { def: owner, self_ty: .Some(self_ty), first: 1 }
+                _ => return .Err("method of no implementation")
             m.u.names.pool.begin_body()
-            checked := fn_body(m, (def, node), sig, &attrs, of, uses)
+            checked := fn_body(m, (def, node), sig, &attrs, &outer, &block.generics, uses)
             m.u.names.pool.end_body()
             checked
         _ => .Err("not a function")
 
-# The type parameters `gs` of `owner` as a body names them.
-pub fn type_params(m: *Module, owner: u32, gs: &List[Generic]) -> List[TyParam]:
+## What declares a method: an implementation or a trait, its `Self`, and the
+## index of the first of its parameters.
+pub struct Owner:
+    pub def: u32
+    pub self_ty: u32?
+    pub first: usize = 0
+
+# The type parameters `gs` of `owner`, from the index `first` on, as a body
+# names them.
+pub fn type_params(m: *Module, owner: u32, gs: &List[Generic], first: usize) -> List[TyParam]:
     let mut out: List[TyParam] = []
     for k in 0..gs.len():
         g := &gs[k]
         if !g.lifetime && !g.row && g.const_type.is_none():
-            ty := m.u.names.pool.intern_ty(&.Param(owner, u16(k)))
+            ty := m.u.names.pool.intern_ty(&.Param(owner, u16(first + k)))
             out.push(TyParam { name: g.name, ty })
     out
 
@@ -857,14 +872,15 @@ pub fn fn_body(
     at: (u32, usize),
     sig: &FnSig,
     attrs: &FnAttrs,
-    of: (u32, u32?, List[TyParam], &List[Generic]),
+    outer: &Owner,
+    outer_generics: &List[Generic],
     uses: &mut Uses,
 ) -> Result[Body, Declined]:
     src := m.src
-    let (owner, self_ty, outer, outer_generics) = of
+    let (owner, self_ty) = (outer.def, outer.self_ty)
     let (def, node) = at
-    let mut params = outer
-    params.extend(type_params(m, def, &sig.generics))
+    let mut params = type_params(m, owner, outer_generics, outer.first)
+    params.extend(type_params(m, def, &sig.generics, 0))
     let .Some(body) = src.child(node, BLOCK) else:
         return .Err("no body")
     omitted := src.type_child(node).is_none()
@@ -883,13 +899,15 @@ pub fn fn_body(
         return .Err("crossing or variadic parameter")
     let mut gn = Gen::new()
     gn.self_ty = self_ty
+    if outer.first == 1:
+        gn.self_trait = .Some((owner, EMPTY_LIST))
     m.u.work += params.len()
     for p in params:
         _ := gn.tys.push(p)
-    for (of, gs) in [(owner, outer_generics), (def, &sig.generics)]:
+    for (of, gs, first) in [(owner, outer_generics, outer.first), (def, &sig.generics, 0)]:
         for k in 0..gs.len():
             if gs[k].row:
-                _ := gn.rows.push(RowEntry { name: gs[k].name, owner: of, index: u16(k) })
+                _ := gn.rows.push(RowEntry { name: gs[k].name, owner: of, index: u16(first + k) })
     let mut row_owners = [def]
     for g in outer_generics:
         if g.row:
@@ -4052,6 +4070,27 @@ tests:
         ]:
             source := "trait Get:\n    fn get(&self, by: i32) -> i32\n\nstruct S:\n    x: i32\n\n"
             assert_equal(verdict("${source}impl Get for S:\n    $method\n"), says, reason=method)
+
+    it("takes a default method, whose `Self` the trait bounds"):
+        assert_equal(
+            verdict(
+                "trait T:\n    fn one(&self) -> i32\n    fn two(&self) -> i32:\n        self.one()\n",
+            ),
+            "taken",
+        )
+        # A trait's own parameters come after `Self`.
+        assert_equal(
+            verdict(
+                "trait T[A]:\n    fn of(&self, a: A) -> i32\n    fn two(&self, a: A) -> i32:\n        self.of(a)\n",
+            ),
+            "taken",
+        )
+        # A result lasts as long as the trait's lifetime, or it is declined.
+        for (body, says) in [
+            ("fn two(&self, x: &'a i32) -> &'a i32:\n        x", "taken"),
+            ("fn two(&self, x: &i32) -> &'a i32:\n        x", "reference kept where it may not go"),
+        ]:
+            assert_equal(verdict("trait T['a]:\n    $body\n"), says, reason=body)
 
     it("takes a method whose trait bounds it, each condition repeated"):
         bounds := "method with other bounds than the trait's"
