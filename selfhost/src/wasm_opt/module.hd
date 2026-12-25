@@ -169,8 +169,32 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
     # A folded vtable word leaves its vtable unnamed.
     reach(m, settings)
 
+## Shares the locals of each function whose emitter has not.
+pub fn share_locals(m: &mut Module) -> void:
+    for f in &mut m.funcs:
+        match f:
+            .Some(f) if f.raw.is_none() && !f.coalesced => coalesce.run(f)
+            _ => pass
+
 ## The passes on the module's final signatures.
 pub fn finish(m: &mut Module) -> void:
+    env := environment(m)
+    for f in &mut m.funcs:
+        match f:
+            .Some(f) if f.raw.is_none() =>
+                _ := bases.run(f, &env)
+                _ := strides.run(f)
+                _ := blocks.last(f, &env)
+                _ := fill.run(f)
+                _ := rotate.run(f)
+                _ := minmax.run(f)
+            _ => pass
+    jumps(m)
+
+## Makes each call that the program marks as a jump, and that nothing follows,
+## one. A build without the other passes does this too: a program may rest on
+## it to run in bounded stack.
+pub fn jumps(m: &mut Module) -> void:
     env := environment(m)
     let mut results = Results { signatures: m.signatures.clone() }
     for k in 0..m.names.len():
@@ -183,12 +207,6 @@ pub fn finish(m: &mut Module) -> void:
     for k in 0..m.funcs.len():
         match &mut m.funcs[k]:
             .Some(f) if f.raw.is_none() =>
-                _ := bases.run(f, &env)
-                _ := strides.run(f)
-                _ := blocks.last(f, &env)
-                _ := fill.run(f)
-                _ := rotate.run(f)
-                _ := minmax.run(f)
                 _ := tail.run(f, u32(k), &results, &env)
             _ => pass
 

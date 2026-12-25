@@ -66,6 +66,10 @@ pub enum Action:
     Release
     Free
 
+## An empty module for program `p`.
+pub fn new_linker(p: Program) -> Linker:
+    Linker { p }
+
 # The module's numbers of one unit's entries.
 struct Remap:
     names: List[u32] = []

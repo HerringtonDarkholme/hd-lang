@@ -17,13 +17,12 @@ use pkg.hash.xxh3.Hash128
 pub let VERSION: u32 = 1
 
 ## The flags of an instance: a `@cold` function; one whose calls stay
-## (`@inline(.Never)` or `@cold`); one of the runtime's modules; one of the
-## collector; and a module init.
+## (`@inline(.Never)` or `@cold`); one of the runtime's modules; and one of
+## the collector.
 pub let COLD: u32 = 1
 pub let NEVER: u32 = 2
 pub let RUNTIME: u32 = 4
 pub let COLLECTOR: u32 = 8
-pub let INIT: u32 = 16
 
 ## An instance: its key, the rank of its package's data (`pkg.link.data`), its
 ## flags, what its emission made, and the tables that its unit asks for, by
@@ -34,6 +33,11 @@ pub struct Inst:
     pub flags: u32 = 0
     pub unit: Unit
     pub tables: List[u64] = []
+
+## A count shim or a cell's release glue, and what its emission made.
+pub struct Shim:
+    pub sym: Sym
+    pub unit: Unit
 
 ## A trait value's vtable: its slots, the tables of its supertraits, by
 ## number, and its drive slots.
@@ -58,6 +62,10 @@ pub struct Input:
     pub lends: bool = false
     ## The instances, in content order.
     pub insts: List[Inst] = []
+    ## The module inits, in the order they run.
+    pub inits: List[Hash128] = []
+    ## The count shims that the units ask for, and those that these ask for.
+    pub shims: List[Shim] = []
     ## The slots of the bindings that a reference reaches, by size and
     ## alignment: static data 0 and on, which the units name.
     pub slots: List[(u32, u32)] = []
@@ -83,28 +91,43 @@ impl Coded for Table:
     fn get(i: &mut In) -> Table?:
         .Some(Table { slots: read(i)?, parents: read(i)?, drives: read(i)? })
 
+# A unit numbers its own types.
+fn put_unit(unit: &Unit, o: &mut Out) -> void:
+    let (bytes, tys) = unit.encode()
+    bytes.put(o)
+    o.w.len(tys.len())
+    for t in &tys:
+        o.ty(*t)
+
+fn read_unit(i: &mut In) -> Unit?:
+    let bytes: List[u8] = read(i)?
+    let mut tys: List[u32] = []
+    for _ in 0..i.r.count():
+        tys.push(i.ty()?)
+    decode(bytes, tys)
+
+impl Coded for Shim:
+    fn put(&self, o: &mut Out) -> void:
+        self.sym.put(o)
+        put_unit(&self.unit, o)
+
+    fn get(i: &mut In) -> Shim?:
+        let sym: Sym = read(i)?
+        .Some(Shim { sym, unit: read_unit(i)? })
+
 impl Coded for Inst:
     fn put(&self, o: &mut Out) -> void:
         self.key.put(o)
         self.rank.put(o)
         self.flags.put(o)
-        # A unit numbers its own types.
-        let (bytes, tys) = self.unit.encode()
-        bytes.put(o)
-        o.w.len(tys.len())
-        for t in &tys:
-            o.ty(*t)
+        put_unit(&self.unit, o)
         self.tables.put(o)
 
     fn get(i: &mut In) -> Inst?:
         let key: Hash128 = read(i)?
         let rank: u8 = read(i)?
         let flags: u32 = read(i)?
-        let bytes: List[u8] = read(i)?
-        let mut tys: List[u32] = []
-        for _ in 0..i.r.count():
-            tys.push(i.ty()?)
-        unit := decode(bytes, tys)?
+        unit := read_unit(i)?
         .Some(Inst { key, rank, flags, unit, tables: read(i)? })
 
 impl Input:
@@ -123,6 +146,8 @@ impl Input:
         for f in &flags:
             f.put(&mut o)
         self.insts.put(&mut o)
+        self.inits.put(&mut o)
+        self.shims.put(&mut o)
         self.slots.put(&mut o)
         self.ready.put(&mut o)
         self.const_inits.put(&mut o)
@@ -147,6 +172,8 @@ pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
         open: read(&mut i)?,
         lends: read(&mut i)?,
         insts: read(&mut i)?,
+        inits: read(&mut i)?,
+        shims: read(&mut i)?,
         slots: read(&mut i)?,
         ready: read(&mut i)?,
         const_inits: read(&mut i)?,
