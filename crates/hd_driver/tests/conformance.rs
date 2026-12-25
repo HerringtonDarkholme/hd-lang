@@ -87,8 +87,8 @@ use hd_driver::{
 };
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
-use hd_syntax::parse;
 use hd_testkit::known_failures::{self, Outcome};
+use hd_testkit::parse;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {

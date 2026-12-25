@@ -30,7 +30,6 @@ mod lsp_cmd;
 mod native_assets;
 mod new_cmd;
 mod node;
-mod node_job;
 #[cfg(test)]
 mod pipeline_tests;
 mod selfhost;
@@ -2172,30 +2171,7 @@ pub(crate) fn build_stage(
         .map(|(wasm, _)| wasm)
 }
 
-/// Publish a new file: running native images keep their existing mapping.
-pub(crate) fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write as _;
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| e.to_string())?
-        .as_nanos();
-    let temp = path.with_extension(format!("pending-{}-{nanos}-{serial}", std::process::id()));
-    let result = (|| {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)?;
-        file.write_all(bytes)?;
-        drop(file);
-        std::fs::rename(&temp, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    result.map_err(|e| format!("{}: {e}", path.display()))
-}
+pub(crate) use hd_stages::node::publish;
 
 fn write_companions(
     dir: &Path,

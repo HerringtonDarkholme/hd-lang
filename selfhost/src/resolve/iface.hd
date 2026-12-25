@@ -262,6 +262,23 @@ pub fn encode_paths(w: &mut Writer, paths: &List[string]) -> void:
     for p in paths:
         w.str(*p)
 
+## A unit's interface as `decode_iface` reads it and the driver gives it
+## (`encode_dependency`), from its sections, `broken` names and `modules`.
+pub fn encode_dependency(
+    entry: &IfaceOut,
+    broken: &List[(string, string)],
+    modules: &List[string],
+) -> List[u8]:
+    let mut w = writer()
+    w.blob(&entry.blob)
+    w.bytes.extend(entry.private_names.clone())
+    w.bytes.extend(entry.loop_names.clone())
+    w.bytes.extend(encode_names(broken))
+    w.bytes.extend(entry.module_uses.clone())
+    encode_paths(&mut w, modules)
+    w.hash(entry.deep)
+    w.bytes
+
 ## The documentation of `items`, in their order (`encode_docs`): a section
 ## of its own, which no hash covers.
 pub fn encode_docs(items: &List[*Item]) -> List[u8]:
@@ -474,6 +491,7 @@ fn uses_hash(h: Hash128, uses: &List[u8]) -> Hash128:
 pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &(IfaceOut?)) -> Iface:
     let mut i = built.names.iface()
     i.modules = [for m in &unit.mods => m.path]
+    i.module_uses = built.names.module_uses.clone()
     let mut items: List[*Item] = []
     match out:
         .Some(o) =>
@@ -539,6 +557,7 @@ tests:
         w.blob(&encode_items(names, &all, &[], &[]).unwrap())
         for _ in 0..3:
             w.bytes.extend(encode_names(&[("app", "hidden")]))
+        w.bytes.extend(encode_module_uses(&[("app", "local", "std.text")]))
         encode_paths(&mut w, &["app"])
         w.hash(Hash128 { lo: 1, hi: 2 })
         # The driver writes the names of another run.
@@ -551,4 +570,5 @@ tests:
         assert(i.item(other.item("app", "None")).is_none())
         assert_equal(i.items.len(), 1)
         assert(i.broken.contains_key(&("app", "hidden")))
+        assert_equal(&i.module_uses, &[("app", "local", "std.text")])
         assert_equal(i.deep.hex(), Hash128 { lo: 1, hi: 2 }.hex())

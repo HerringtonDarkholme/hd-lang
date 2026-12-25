@@ -1070,7 +1070,7 @@ fn html_pages_have_the_module_sidebar_the_outline_and_highlighted_hd() {
 #[test]
 fn type_offsets_follow_members_and_skip_shadowed_parameters() {
     let text = include_str!("../tests/fixtures/signature.hd");
-    let parse = hd_syntax::parse(text.as_bytes());
+    let parse = hd_testkit::parse(text.as_bytes());
     let items = super::items::linked_items(text, &parse, false, false);
     let names = |it: &super::items::Item| {
         let sig = &it.section.signature;

@@ -23,8 +23,6 @@ use hd_run::{HostSetup, Limits, RunEnd};
 
 pub(crate) use crate::node::{CaseRun, HostCase, PanicInfo, Snapshot};
 
-mod given;
-mod node_stage;
 #[cfg_attr(not(feature = "wasmtime"), path = "engine/no_wasmtime.rs")]
 mod wasmtime;
 #[cfg(feature = "wasmtime")]
@@ -669,7 +667,7 @@ impl ReplSession {
 /// One persistent Node session. Its protocol carries output and guest
 /// reads in order; the real standard input is never the control pipe.
 pub(crate) struct NodeSession {
-    child: crate::node_job::NodeChild,
+    child: hd_stages::node::NodeChild,
     control: std::process::ChildStdin,
     replies: std::io::BufReader<std::process::ChildStdout>,
     scratch: crate::node::Scratch,
@@ -716,7 +714,7 @@ impl NodeSession {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
         // cost: one Node process per persistent session, O(argv/config bytes) setup.
-        let mut child = crate::node_job::spawn(command, false)
+        let mut child = hd_stages::node::spawn(command, false)
             // cost: one Node process per session.
             .map_err(|error| format!("the Node session: {error}"))?;
         let control = child
@@ -1020,14 +1018,15 @@ pub(crate) const STAGE_ENGINE: EngineKind = if STAGES_ON_NODE {
 /// The runner of the ported stages' programs, each its image's path. `dir`
 /// is where the Node host's modules may be written.
 pub(crate) fn stage_runner(
-    stages: &[(crate::selfhost::Program, &Path)],
+    stages: &[(hd_stages::Program, &Path)],
     dir: &Path,
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     if STAGES_ON_NODE {
-        return Ok(std::sync::Arc::new(node_stage::NodeStages::new(
+        return Ok(std::sync::Arc::new(hd_stages::node::NodeStages::new(
             stages,
             dir,
-            node_stage::exit_unusable,
+            crate::node::node_program(),
+            crate::node::exit_unusable,
         )));
     }
     wasmtime::stage_runner(stages)

@@ -1,0 +1,336 @@
+## The level of each lint and how a policy applies to findings
+## (`Policy` of `hd_lint`): the package's `[lint]` table of `hd.toml`
+## (`allow`, `warn` and `deny`, each a list of lint names), then explicit
+## command-line levels over it, then `# lint-allow:` comments.
+use pkg.lint.finding.{Finding, Severity}
+use pkg.lint.rules.{Level, index_of, rules}
+use pkg.lint.source.SourcePolicy
+use pkg.resolve.src.Src
+use pkg.syntax.codes.CODES
+
+## One policy level as written in `[lint]`: `names` is `.None` when the
+## value was not a list holding only strings.
+pub struct LintNames:
+    pub names: List[string]?
+    pub line: u32
+
+## The syntactic contents of a `[lint]` table. `table` is `false` for a
+## value that is not a table, kept for a located error.
+pub struct LintTable:
+    pub table: bool
+    pub line: u32
+    pub allow: LintNames? = .None
+    pub warn: LintNames? = .None
+    pub deny: LintNames? = .None
+
+## An invalid `[lint]` policy value and the manifest line it is on.
+pub struct ManifestPolicyError:
+    pub line: u32
+    pub message: string
+
+## Exact-name command policy, indexed by [`rules`]: `.None` keeps the
+## rule's default level.
+pub struct Policy:
+    pub levels: List[Level?]
+
+impl Policy:
+    ## A policy that sets nothing.
+    pub fn new() -> Policy:
+        Policy { levels: [for _ in rules() => .None] }
+
+    ## Sets one lint's level. A lint set twice to different levels, and a
+    ## name that is no lint, are errors.
+    pub fn set(&mut self, name: string, level: Level) -> Result[void, string]:
+        let .Some(at) = index_of(name) else:
+            return .Err("unknown lint `$name`")
+        match self.levels[at]:
+            .Some(old) =>
+                if old != level:
+                    return .Err("conflicting levels for lint `$name`")
+            .None => pass
+        self.levels[at] = .Some(level)
+        .Ok(())
+
+    ## The selected package's manifest policy, before explicit command-line
+    ## levels are overlaid.
+    pub fn from_manifest(table: LintTable?) -> Result[Policy, ManifestPolicyError]:
+        let mut policy = Policy::new()
+        let .Some(table) = table else:
+            return .Ok(policy)
+        if !table.table:
+            return .Err(
+                ManifestPolicyError { line: table.line, message: "`[lint]` must be a table" },
+            )
+        for (level_name, entry, level) in [
+            ("allow", &table.allow, Level.Allow),
+            ("warn", &table.warn, Level.Warn),
+            ("deny", &table.deny, Level.Deny),
+        ]:
+            let .Some(entry) = entry else:
+                continue
+            let .Some(names) = &entry.names else:
+                return .Err(
+                    ManifestPolicyError {
+                        line: entry.line,
+                        message: "`lint.$level_name` must be a list of strings",
+                    },
+                )
+            for name in names:
+                match policy.set(*name, level):
+                    .Ok(_) => pass
+                    .Err(message) => return .Err(ManifestPolicyError { line: entry.line, message })
+        .Ok(policy)
+
+    ## Explicit command-line levels win over the manifest's for the same
+    ## exact name. Conflicts were already rejected within each source.
+    pub fn overlay(&self, explicit: &Policy) -> Policy:
+        let mut out = self.clone()
+        for k in 0..out.levels.len():
+            if explicit.levels[k].is_some():
+                out.levels[k] = explicit.levels[k]
+        out
+
+    ## Whether no registered rule can report after level policy. Source
+    ## directives still need validation in this state.
+    pub fn all_allow(&self) -> bool:
+        all := rules()
+        for k in 0..all.len():
+            if self.level_at(k) != Level.Allow:
+                return false
+        true
+
+    ## Whether command policy suppresses one registered lint completely.
+    pub fn allows(&self, name: string) -> bool:
+        self.level(name) == Level.Allow
+
+    fn level_at(&self, at: usize) -> Level:
+        match self.levels[at]:
+            .Some(level) => level
+            .None => rules()[at].default
+
+    ## The level of a registered lint; a name outside the registry is a
+    ## bug in the caller.
+    pub fn level(&self, name: string) -> Level:
+        at := index_of(name).expect("lint finding is absent from the registry")
+        self.level_at(at)
+
+    ## Applies level policy to policy-free findings, then source-site
+    ## allows. Compiler errors never enter this path. `file` is the index
+    ## of the module the findings belong to in `source`.
+    pub fn apply(
+        &self,
+        findings: &List[Finding],
+        source: &SourcePolicy,
+        file: usize,
+    ) -> List[Finding]:
+        let mut selected: List[Finding] = []
+        for f in findings:
+            level := self.level(f.code)
+            if level == Level.Allow || source.suppresses(f.code, file, f.lo, f.hi):
+                continue
+            let mut kept = f.clone()
+            kept.severity = if level == Level.Deny: Severity.Error else: Severity.Warning
+            selected.push(kept)
+        selected
+
+## The finding for a documentation link which resolved to no documented
+## item, or `.None` when policy allows it. Link resolution stays with
+## `hd doc`; the lint's code, message and level are here.
+pub fn broken_doc_link(policy: &Policy, name: string, private: bool) -> Finding?:
+    level := policy.level("broken-doc-link")
+    if level == Level.Allow:
+        return .None
+    why := if private: "is private and not documented" else: "names no item"
+    .Some(
+        Finding {
+            code: "broken-doc-link",
+            severity: if level == Level.Deny: Severity.Error else: Severity.Warning,
+            lo: 0,
+            hi: 0,
+            message: "the link `[`$name`]` $why",
+        }
+    )
+
+tests:
+    use pkg.lint.finding.Out
+    use pkg.lint.source.SourcePolicy
+    use std.testing.it_each
+
+    # One finding per rule, each at its own byte.
+    fn policy_free() -> List[Finding]:
+        let mut out = Out {}
+        let all = rules()
+        for k in 0..all.len():
+            out.push(all[k].name.clone(), u32(k), u32(k + 1), all[k].name.clone())
+        out.findings
+
+    fn names(findings: &List[Finding]) -> List[string]:
+        [for f in findings => f.code.clone()]
+
+    fn severity_of(findings: &List[Finding], code: string) -> Severity:
+        for f in findings:
+            if f.code == code:
+                return f.severity
+        panic("no finding `$code`")
+
+    fn wrapped(table: LintTable) -> LintTable?:
+        .Some(table)
+
+    fn absent() -> LintTable?:
+        .None
+
+    fn none() -> SourcePolicy:
+        SourcePolicy {}
+
+    fn set_ok(policy: &mut Policy, name: string, level: Level) -> void:
+        match policy.set(name, level):
+            .Ok(_) => pass
+            .Err(message) => panic(message)
+
+    it("filters and relevels a policy-free buffer by index"):
+        raw := policy_free()
+        defaults := Policy::new().apply(&raw, &none(), 0)
+        assert_equal(defaults.len(), raw.len())
+        for f in &defaults:
+            expected := if f.code == "unbound-disposable": Severity.Error else: Severity.Warning
+            assert_equal(f.severity, expected, reason=f.code)
+        for rule in rules():
+            let mut allow = Policy::new()
+            set_ok(&mut allow, rule.name, Level.Allow)
+            allowed := allow.apply(&raw, &none(), 0)
+            assert_equal(allowed.len(), raw.len() - 1)
+            assert(!names(&allowed).contains(&rule.name), reason=rule.name)
+            let mut deny = Policy::new()
+            set_ok(&mut deny, rule.name, Level.Deny)
+            denied := deny.apply(&raw, &none(), 0)
+            assert_equal(names(&denied), names(&raw))
+            for f in &denied:
+                expected := if f.code == rule.name || f.code == "unbound-disposable":
+                    Severity.Error
+                else:
+                    Severity.Warning
+                assert_equal(f.severity, expected, reason=f.code)
+
+    it("rejects an unknown name and a conflicting level"):
+        let mut policy = Policy::new()
+        assert_equal(policy.set("not-a-lint", Level.Warn), .Err("unknown lint `not-a-lint`"))
+        first := rules()[0].name.clone()
+        assert_equal(policy.set(first, Level.Warn), .Ok(()))
+        assert_equal(policy.set(first, Level.Warn), .Ok(()))
+        assert_equal(policy.set(first, Level.Deny), .Err("conflicting levels for lint `$first`"))
+
+    fn written(names: List[string]?, line: u32) -> LintNames?:
+        match names:
+            .Some(list) => .Some(LintNames { names: .Some(list), line })
+            .None => .None
+
+    fn table(allow: List[string]?, warn: List[string]?, deny: List[string]?) -> LintTable:
+        LintTable {
+            table: true,
+            line: 1,
+            allow: written(allow, 2),
+            warn: written(warn, 3),
+            deny: written(deny, 4),
+        }
+
+    it("reads the manifest policy, then command-line levels overlay it"):
+        manifest := table(
+            .Some(["unused-debug-text"]),
+            .None,
+            .Some(["unsigned-comparison-always"]),
+        )
+        let .Ok(policy) = Policy::from_manifest(wrapped(manifest)) else:
+            panic("a valid table")
+        raw := policy_free()
+        applied := policy.apply(&raw, &none(), 0)
+        assert(!names(&applied).contains(&"unused-debug-text"))
+        assert_equal(severity_of(&applied, "unsigned-comparison-always"), Severity.Error)
+        let mut explicit = Policy::new()
+        set_ok(&mut explicit, "unsigned-comparison-always", Level.Allow)
+        over := policy.overlay(&explicit).apply(&raw, &none(), 0)
+        assert(!names(&over).contains(&"unsigned-comparison-always"))
+        assert(!names(&over).contains(&"unused-debug-text"))
+
+    it("takes no table as no policy"):
+        let .Ok(policy) = Policy::from_manifest(absent()) else:
+            panic("no table is valid")
+        assert_equal(policy.levels.len(), rules().len())
+        assert(!policy.all_allow())
+
+    it("locates an invalid manifest value"):
+        listless := LintTable {
+            table: true,
+            line: 1,
+            allow: .Some(LintNames { names: .None, line: 2 }),
+        }
+        match Policy::from_manifest(wrapped(listless)):
+            .Err(error) =>
+                assert_equal(error.line, 2)
+                assert_equal(error.message, "`lint.allow` must be a list of strings")
+            .Ok(_) => panic("expected an error")
+        unknown := table(.Some(["not-a-lint"]), .None, .None)
+        match Policy::from_manifest(wrapped(unknown)):
+            .Err(error) =>
+                assert_equal(error.line, 2)
+                assert_equal(error.message, "unknown lint `not-a-lint`")
+            .Ok(_) => panic("expected an error")
+        conflict := table(.Some(["unused-debug-text"]), .None, .Some(["unused-debug-text"]))
+        match Policy::from_manifest(wrapped(conflict)):
+            .Err(error) =>
+                assert_equal(error.line, 4)
+                assert_equal(error.message, "conflicting levels for lint `unused-debug-text`")
+            .Ok(_) => panic("expected an error")
+        scalar := LintTable { table: false, line: 7 }
+        match Policy::from_manifest(wrapped(scalar)):
+            .Err(error) =>
+                assert_equal(error.line, 7)
+                assert_equal(error.message, "`[lint]` must be a table")
+            .Ok(_) => panic("expected an error")
+
+    it("warns a lint the manifest sets to warn, over its deny default"):
+        manifest := table(.None, .Some(["unbound-disposable"]), .None)
+        let .Ok(policy) = Policy::from_manifest(wrapped(manifest)) else:
+            panic("a valid table")
+        applied := policy.apply(&policy_free(), &none(), 0)
+        assert_equal(severity_of(&applied, "unbound-disposable"), Severity.Warning)
+
+    it("disables analysis when every registered rule is allowed"):
+        let mut policy = Policy::new()
+        for rule in rules():
+            set_ok(&mut policy, rule.name, Level.Allow)
+        assert(policy.all_allow())
+        assert(policy.allows("deprecated"))
+
+    it("refuses a finding that bypassed registration", expect_panic="explicit-panic"):
+        let mut raw: List[Finding] = []
+        raw.push(Finding { code: "type-mismatch", lo: 0, hi: 1, message: "not a lint" })
+        _ := Policy::new().apply(&raw, &none(), 0)
+
+    it("drops a finding a source allow covers, after level policy"):
+        source := "fn f():\n    # lint-allow: unused-debug-text\n    debug(+1)\n"
+        let files = [Src::new(0, source.to_utf8())]
+        let .Ok(site) = SourcePolicy::from_files(&files, &[true]) else:
+            panic("valid")
+        lo := u32(source.find("debug").expect("a call"))
+        let mut raw: List[Finding] = []
+        raw.push(Finding { code: "unused-debug-text", lo, hi: lo + 9, message: "m" })
+        raw.push(Finding { code: "unused-debug-text", lo: lo + 20, hi: lo + 21, message: "m" })
+        assert_equal(Policy::new().apply(&raw, &site, 0).len(), 1)
+        assert_equal(Policy::new().apply(&raw, &none(), 0).len(), 2)
+
+    it("builds the broken doc link finding from policy"):
+        let mut policy = Policy::new()
+        found := broken_doc_link(&policy, "Thing", false).expect("a finding")
+        assert_equal(found.message, "the link `[`Thing`]` names no item")
+        assert_equal(found.severity, Severity.Warning)
+        private := broken_doc_link(&policy, "Hidden", true).expect("a finding")
+        assert_equal(private.message, "the link `[`Hidden`]` is private and not documented")
+        set_ok(&mut policy, "broken-doc-link", Level.Deny)
+        assert_equal(
+            broken_doc_link(&policy, "Thing", false).expect("a finding").severity,
+            Severity.Error,
+        )
+        set_ok(&mut policy, "unused-debug-text", Level.Allow)
+        let mut silent = Policy::new()
+        set_ok(&mut silent, "broken-doc-link", Level.Allow)
+        assert(broken_doc_link(&silent, "Thing", false).is_none())

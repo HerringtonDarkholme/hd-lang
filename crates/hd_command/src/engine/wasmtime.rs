@@ -351,7 +351,7 @@ impl hd_driver::selfhost::StageRunner for Stages {
 
 #[allow(unsafe_code)]
 pub(crate) fn stage_runner(
-    stages: &[(crate::selfhost::Program, &std::path::Path)],
+    stages: &[(hd_stages::Program, &std::path::Path)],
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     let mut loaded = Stages {
         syntax: None,
@@ -368,22 +368,22 @@ pub(crate) fn stage_runner(
         // publishes a new file for every build, never rewriting a mapped one.
         let image = unsafe { hd_run_wasmtime::Stage::load(stage.name(), &native) }?;
         match stage {
-            crate::selfhost::Program::Syntax => {
+            hd_stages::Program::Syntax => {
                 loaded.syntax = Some(stage::SyntaxStage::new(image)?);
             }
-            crate::selfhost::Program::Emit => {
+            hd_stages::Program::Emit => {
                 loaded.emit = Some(stage::EmitStage::new(image)?);
             }
-            crate::selfhost::Program::Front => {
+            hd_stages::Program::Front => {
                 loaded.front = Some(stage::front::FrontStage::new("front", image)?);
             }
-            crate::selfhost::Program::Check => {
+            hd_stages::Program::Check => {
                 loaded.check = Some(stage::front::FrontStage::new("check", image)?);
             }
-            crate::selfhost::Program::Opt => {
+            hd_stages::Program::Opt => {
                 loaded.opt = Some(stage::front::FrontStage::new("opt", image)?);
             }
-            crate::selfhost::Program::Format => {
+            hd_stages::Program::Format => {
                 loaded.format = Some(stage::front::FrontStage::new("fmt", image)?);
             }
         }

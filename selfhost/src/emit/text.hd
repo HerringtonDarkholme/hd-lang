@@ -329,10 +329,10 @@ pub fn char_from_scalar(em: &mut Em, i: u32, point: u32) -> Result[void, string]
     em.code.op(op.I32_GT_U)
     em.code.op(op.I32_AND)
     em.code.set(ok)
-    flat := flat_of(em, em.b.ty[usize(i)])?
+    flat := flat_of(em, em.ty_of(i))?
     some := making(&flat, 1)
     none := making(&flat, 0)
-    from := From.Local(p)
+    from := From.Locals([p])
     for c in 0..flat.mem.leaves.len():
         push_value(em, &flat, &some, c, &from)?
         push_value(em, &flat, &none, c, &from)?

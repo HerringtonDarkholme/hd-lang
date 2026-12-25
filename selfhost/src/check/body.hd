@@ -4850,10 +4850,9 @@ tests:
     use pkg.check.alone.{checked_alone, functions, linear, verdict, work_of}
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
-    use pkg.resolve.iface.write_iface
+    use pkg.resolve.iface.{encode_dependency, write_iface}
     use pkg.resolve.world.{Answers, ModIn, Questions, UnitIn, new_store}
     use pkg.syntax.file.File
-    use pkg.types.wire.writer
 
     it("negates a literal without a search of the body's others"):
         linear(fn(n: usize) -> string:
@@ -5156,14 +5155,7 @@ tests:
             store,
         ) else:
             panic("no interface")
-        let mut w = writer()
-        w.blob(&iface.blob)
-        for _ in 0..3:
-            w.len(0)
-        w.len(1)
-        w.str(name)
-        w.hash(iface.deep)
-        world.built[name] = w.bytes
+        world.built[name] = encode_dependency(&iface, &[], &[name])
         (out, before)
 
     it("reads the implementation of a trait that only the proof meets"):

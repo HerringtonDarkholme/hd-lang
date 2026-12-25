@@ -858,7 +858,7 @@ pub fn tree(p: &Program) -> String {
             walk(child, depth + 1, parsed, p, out);
         }
     }
-    let parsed = hd_syntax::parse(p.text.as_bytes());
+    let parsed = crate::parse(p.text.as_bytes());
     let mut out = Dump::new(p);
     if !parsed.tree.is_empty() {
         walk(parsed.tree.root(), 0, &parsed, p, &mut out);
