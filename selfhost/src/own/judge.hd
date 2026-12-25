@@ -2,14 +2,10 @@
 ## it is Rust's: the owned verifier over each recorded body, before and
 ## after a pass.
 use pkg.own.cx.{OwnCx, Recorded}
-use pkg.own.moves
 use pkg.own.replay.ported
-use pkg.own.retains
 use pkg.tir.body.Body
 use pkg.tir.owned.verify.each_rule
-use pkg.tir.recording.{Port, Recording}
-use pkg.tir.splice.edits
-use pkg.tir.topo.topology
+use pkg.tir.recording.Recording
 
 ## One rule's word on a pass's output.
 pub enum Word:
@@ -25,28 +21,6 @@ pub enum Judged:
     Rules(changed: bool, words: List[(string, Word)])
     ## The pass did not run: why.
     Declined(why: string)
-
-# The passes that a recording of a longer stage holds a good input of.
-fn alone(name: string) -> Port?:
-    match name:
-        # The derive batch: copies and drops everywhere, no move yet.
-        "own.derive" =>
-            .Some(fn(r, b):
-                topo := topology(b)
-                let mut ed = edits()
-                moves.run(b, &topo, box(Recorded { answers: r.answers }), &mut ed)
-                ed.apply(b, &topo).map(fn(_rows) -> List[u32]: [])
-            )
-        "own.counts" =>
-            .Some(fn(r, b):
-                topo := topology(b)
-                let mut ed = edits()
-                retains.plan(b, box(Recorded { answers: r.answers }), &topo, &mut ed)?
-                _ := ed.apply(b, &topo)?
-                retains.anchor(b)
-                .Ok([])
-            )
-        _ => ported(name)
 
 # One rule's findings in a body, as they read and without their numbers, or
 # the question it asks that the recording does not hold.
@@ -104,7 +78,7 @@ pub fn judge(r: &mut Recording, b: &mut Body, rust: Body?) -> Judged:
     words := b.b.clone()
     let after: List[Found] = []
     let changed = r.changed
-    match alone(r.pass_name):
+    match ported(r.pass_name):
         .Some(run) =>
             match run(r, b):
                 .Ok(_) => pass
