@@ -2,13 +2,14 @@
 //! initialized input modules are imported by later extensions. The host
 //! reports an outcome before the compiler commits an extension's ABI.
 
+use hd_driver::diagnostics::Diag;
 use hd_web::{ReplBuild, ReplError, ReplOutcome, Session};
 
 fn errors(b: &ReplBuild) -> Vec<String> {
     b.diagnostics
         .iter()
         .filter(|d| d.is_error())
-        .map(hd_driver::diagnostics::Diag::text)
+        .map(|d| d.message.clone())
         .collect()
 }
 
@@ -171,9 +172,10 @@ fn a_broken_package_file_stops_only_the_inputs_that_reach_it() {
     joined(&mut s, "n := +3\n");
     let named = s.repl_input("n + secret()\n").expect("input");
     assert!(named.wasm.is_none());
-    let found = errors(&named);
+    let found = &named.diagnostics;
+    let own = |d: &Diag| d.file.as_deref() == Some("src/lib.hd");
     assert!(
-        !found.is_empty() && found.iter().all(|e| e.starts_with("error: src/lib.hd:")),
+        found.iter().any(Diag::is_error) && found.iter().all(own),
         "{found:?}"
     );
     let fixed = "fn secret() -> i32: +7\n";

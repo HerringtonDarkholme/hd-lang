@@ -41,6 +41,9 @@ pub enum Program {
     Lex,
     /// The linter, an instance per command, as the formatter.
     Lint,
+    /// The words of a command's report, and its fixes, an instance per
+    /// command, as the formatter.
+    Diag,
 }
 
 impl Program {
@@ -56,6 +59,7 @@ impl Program {
             Program::Format => "fmt",
             Program::Lex => "lex",
             Program::Lint => "lint",
+            Program::Diag => "diag",
         }
     }
 }

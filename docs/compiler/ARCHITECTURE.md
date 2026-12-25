@@ -33,7 +33,7 @@ Shared base:
 - `hd_base`: IDs, spans, stable hashes, fuel, wire helpers, and the build
   profile, engine target and level. Leaf crate.
 - `hd_intern`: interned strings and stable paths.
-- `hd_diag`: diagnostic codes and records.
+- `hd_diag`: diagnostic codes and records, for the stages still in Rust.
 - `hd_types`: the type pool, unification, rows, the trait solver and the
   entry-local tables that carry types into cache entries.
 - `hd_host_abi`: the one host ABI table: capability traits, methods,
@@ -97,6 +97,8 @@ Tools and front ends:
 - `selfhost/src/fmt` and `selfhost/src/lint`: the formatter and the linter,
   hd programs that `hd_stages` holds. `hd_driver` gives the linter each
   checked module with its facts.
+- `selfhost/src/diag`: the words of what `hd` reports and the rounds of
+  `--fix`, another such program.
 - `hd_doc`: documentation pages for `hd doc`.
 - `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.
   [DESIGN.md](../../crates/hd_lsp/DESIGN.md)

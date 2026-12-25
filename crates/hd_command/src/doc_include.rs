@@ -388,7 +388,7 @@ mod tests {
         assert_eq!(cache.reads, 1, "one read per included file");
         let expanded = cache
             .expand(&root, "time.hd", source)
-            .map_err(|e| e.text())?;
+            .map_err(|e| e.message.clone())?;
         assert_eq!(
             hd_project::doc_tests("src/time.hd", &expanded.text)
                 .iter()
@@ -413,7 +413,7 @@ mod tests {
         assert!(
             cache
                 .expand(&root, "time.hd", source)
-                .is_err_and(|e| e.text().contains("guides/time.md"))
+                .is_err_and(|e| e.message.contains("guides/time.md"))
         );
         assert!(changed.has_read_errors());
         Ok(())
@@ -439,7 +439,7 @@ mod tests {
                 let source = include_str!("doc_include_directive.hd").replace("guide.md", &path);
                 let text = cache
                     .expand(&root, &format!("src/item{i}.hd"), &source)
-                    .map_err(|e| e.text())?;
+                    .map_err(|e| e.message.clone())?;
                 assert_eq!(
                     text.lines.iter().map(|o| o.line).collect::<Vec<_>>(),
                     [1, 2, 2]
@@ -467,7 +467,7 @@ mod tests {
         let source = include_str!("doc_include_marker_string.hd");
         let expanded = cache
             .expand(&root, "src/lib.hd", source)
-            .map_err(|e| e.text())?;
+            .map_err(|e| e.message.clone())?;
         assert_eq!(expanded.text, source);
         assert_eq!(cache.reads, 0);
         Ok(())

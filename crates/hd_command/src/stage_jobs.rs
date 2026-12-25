@@ -1,4 +1,4 @@
-//! A program of a tool, the formatter or the linter, that takes jobs.
+//! A program of a tool, such as the formatter, that takes jobs.
 
 use hd_driver::selfhost::{Front, Given, UnitColumns};
 
@@ -30,12 +30,22 @@ impl Jobs {
     /// cost: the job's own work, and one copy of it in and of its answer
     /// out; the first job loads the program's image.
     pub(crate) fn run(&mut self, job: Vec<u8>) -> Result<UnitColumns, String> {
+        self.serve(job, &mut |_| Vec::new())
+    }
+
+    /// [`Self::run`] of a job that asks: `answer` answers each request, on
+    /// this thread, while the job runs.
+    pub(crate) fn serve(
+        &mut self,
+        job: Vec<u8>,
+        answer: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<UnitColumns, String> {
         let mut running = match self.running.take() {
             Some(running) => running,
             None => (self.start)()?,
         };
         let given = running
-            .run(job, Given::Unit(Box::default()), &mut |_| Vec::new())
+            .run(job, Given::Unit(Box::default()), answer)
             .map_err(|why| self.failed(&why))?;
         self.running = Some(running);
         match given {

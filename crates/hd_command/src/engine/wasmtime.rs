@@ -353,6 +353,17 @@ impl hd_driver::selfhost::StageRunner for Stages {
     }
 }
 
+/// An instance of a tool's `program`, compiled from `wasm` in memory, for an
+/// `hd` that cannot keep an image. cost: one native compile per command.
+pub(crate) fn tool_in_memory(
+    program: hd_stages::Program,
+    wasm: &[u8],
+) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+    let image = hd_run_wasmtime::Stage::compile(program.name(), wasm)?;
+    let stage = stage::front::FrontStage::new(program.name(), image)?;
+    Ok(Box::new(stage.start()?))
+}
+
 #[allow(unsafe_code)]
 pub(crate) fn stage_runner(
     stages: &[(hd_stages::Program, &std::path::Path)],
@@ -387,7 +398,10 @@ pub(crate) fn stage_runner(
             hd_stages::Program::Opt => {
                 loaded.opt = Some(stage::front::FrontStage::new("opt", image)?);
             }
-            hd_stages::Program::Format | hd_stages::Program::Lint | hd_stages::Program::Lex => {
+            hd_stages::Program::Format
+            | hd_stages::Program::Lint
+            | hd_stages::Program::Lex
+            | hd_stages::Program::Diag => {
                 let tool = stage::front::FrontStage::new(stage.name(), image)?;
                 loaded.tool = Some((*stage, tool));
             }
