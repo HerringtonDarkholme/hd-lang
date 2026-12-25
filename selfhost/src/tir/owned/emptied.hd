@@ -15,6 +15,7 @@ use std.collections.Set
 use pkg.own.cx.OwnCx
 use pkg.own.frame.part_loans
 use pkg.own.reach.Reached
+use pkg.tir.bits.{BitArena, EMPTY}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -26,7 +27,7 @@ use pkg.tir.body.{
     REF_TAKES,
     word,
 }
-use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.owned.alias.{Aliases, NOWHERE, Spot}
 use pkg.tir.path_bits.{PathBits, path_bits}
 use pkg.tir.paths.ROOT_PATH
@@ -45,9 +46,9 @@ struct Domain:
     direct: PathBits
     slots: List[List[u32]] = []
     # The places another root may reach, and those that lie behind a
-    # reference, by word.
-    reachable: List[(usize, u64)] = []
-    through: List[(usize, u64)] = []
+    # reference.
+    reachable: List[u32] = []
+    through: List[u32] = []
 
 struct Walk['t]:
     al: &'t Aliases
@@ -55,6 +56,9 @@ struct Walk['t]:
     bit: List[u32]
     domains: List[Domain]
     sub: usize = 0
+    # The walked domain's sets of those names.
+    reachable: u32 = EMPTY
+    through: u32 = EMPTY
     # Each place rooted at an instruction's value, as (value, bit, sub):
     # running it again makes a new value.
     by_value: List[(u32, u32, u32)] = []
@@ -76,15 +80,6 @@ fn empties(b: &Body, i: usize) -> bool:
             .Ptr(_) => false
             _ => true
     tag == DROP || tag == LOAN_END || tag == REF && b.b[i] & REF_TAKES != 0
-
-fn mark(rows: &mut List[(usize, u64)], bit: u32) -> void:
-    at := usize(bit / 64)
-    mask := 1u64 << u64(bit % 64)
-    n := rows.len()
-    if n > 0 && rows[n - 1]._0 == at:
-        rows[n - 1] = (at, rows[n - 1]._1 | mask)
-    else:
-        rows.push((at, mask))
 
 ## Refuses each read of a place that a path emptied before it, and gives
 ## the words and places visited, the counted test's work.
@@ -132,10 +127,14 @@ pub fn emptied(
         if n == 0:
             continue
         w.sub = sub
-        s.arena.words = (n + 63) / 64
+        s.resize(n)
+        w.reachable = s.arena.hold_bits(&w.domains[sub].reachable)
+        w.through = s.arena.hold_bits(&w.domains[sub].through)
         st := s.arena.alloc()
         _ := forward(b, topo, &mut s, &mut w, b.sub_root[sub], st)
         s.arena.free(st)
+        s.arena.let_go(w.reachable)
+        s.arena.let_go(w.through)
     errs.append(&mut w.errs)
     s.arena.work
 
@@ -212,9 +211,9 @@ impl['t] Walk['t]:
             if local && s.path == ROOT_PATH || referent || tracked.contains(&(sub, bit)):
                 continue
             if al.reachable(s):
-                mark(&mut d.reachable, bit)
+                d.reachable.push(bit)
                 if al.through(s):
-                    mark(&mut d.through, bit)
+                    d.through.push(bit)
 
     # Whether emptying `p` at `e` empties what a read of `q` reads.
     fn covers(&self, b: &Body, e: usize, q: usize) -> bool:
@@ -284,19 +283,17 @@ impl['t] Walk['t]:
                 first = .Some(bit)
         if !al.reachable(q):
             return first
-        rows := if al.through(q): &d.reachable else: &d.through
-        if rows.is_empty():
-            return first
-        row := s.row(st)
-        for (at, mask) in rows:
-            let bits = row[at] & mask
-            while bits != 0:
-                bit := word(at * 64) + bits.trailing_zeros()
-                bits &= bits - 1
-                if first.is_some_and(fn(f): f <= bit):
-                    return first
-                if self.covers(b, usize(d.at[usize(bit)]), i):
-                    return .Some(bit)
+        others := if al.through(q): self.reachable else: self.through
+        let at: u32 = 0
+        while true:
+            s.work += 1
+            let .Some(bit) = s.first_common(s.set_of(st), others, at, NONE) else:
+                break
+            if first.is_some_and(fn(f): f <= bit):
+                break
+            if self.covers(b, usize(d.at[usize(bit)]), i):
+                return .Some(bit)
+            at = bit + 1
         first
 
     fn check(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:

@@ -41,6 +41,7 @@ use pkg.own.shape.{
     parameter_join_with,
     provider_ref,
 }
+use pkg.tir.bits.{BitArena, EMPTY, bit_arena}
 use pkg.tir.body.{
     Body,
     KIND_DEFAULT,
@@ -54,7 +55,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{Rows, buckets, in_place, params}
-use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.splice.Edits
 use pkg.tir.tag.{DROP, MATCH, READ, REF, RETURN, STORE}
 use pkg.tir.topo.{Topology, is_await, view}
@@ -75,10 +76,11 @@ pub struct Derived:
 struct Exclusive:
     param: u32
     local: u32
-    every: List[u64]
-    own: List[u64]
+    every: u32
+    own: u32
 
-# The backward walk: which reads lived across what.
+# The backward walk: which reads lived across what, each a set held in
+# `sets` once the walk is over.
 struct Crossing:
     f: Facts
     s: Sources
@@ -87,14 +89,15 @@ struct Crossing:
     # The reads that lived across a call that may write (`kept` without the
     # calls an exclusive reference keeps it from), a write through a
     # reference or through memory, a change of a room, and a suspension.
-    calls: List[u64]
-    kept: List[u64]
-    reached: List[u64]
-    memory: List[u64]
-    rooms: List[u64]
-    suspended: List[u64]
-    single: List[u64]
-    relied: List[u64]
+    calls: u32 = EMPTY
+    kept: u32 = EMPTY
+    reached: u32 = EMPTY
+    memory: u32 = EMPTY
+    rooms: u32 = EMPTY
+    suspended: u32 = EMPTY
+    single: u32
+    relied: u32 = EMPTY
+    sets: BitArena = bit_arena(0)
     exclusive: List[Exclusive] = []
     relies: u64 = 0
     # (bit, what a `Drop` it crossed empties, bindings up): a value, or the
@@ -103,33 +106,25 @@ struct Crossing:
     # Each use of what may point into what a binding holds, as an
     # instruction and a bit: that use keeps the binding's read live.
     root_uses: List[(u32, u32)]
-    mask: List[u64]
     stack: List[(u32, u32)] = []
     n: usize
 
 fn bit_of(k: u32) -> u64:
     1u64 << u64(k % 64)
 
-fn has(words: &List[u64], k: u32) -> bool:
-    k != NONE && words[usize(k / 64)] & bit_of(k) != 0
+fn cut(s: &mut BitArena, at: usize, bit: u32) -> void:
+    if bit != NONE:
+        s.set(at, bit, false)
 
-fn put(words: &mut List[u64], k: u32) -> void:
-    words[usize(k / 64)] |= bit_of(k)
-
-fn cut(words: &mut List[u64], k: u32) -> void:
-    if k != NONE:
-        words[usize(k / 64)] &= ~bit_of(k)
-
-# Everything live and in `mask` has changed.
-fn mark(changed: &mut List[u64], s: &BitArena, live: usize, mask: &List[u64]) -> void:
-    for k in 0..changed.len():
-        changed[k] |= s.word(live, k) & mask[k]
+# The held set `relied`, with what state `live` has of the set `of`.
+fn lives_on(s: &mut BitArena, relied: u32, live: usize, of: u32) -> u32:
+    at := s.alloc_copy(live)
+    s.intersect(at, of)
+    set := s.absorb(relied, at)
+    s.free(at)
+    set
 
 impl Crossing:
-    fn all(&mut self) -> void:
-        for k in 0..self.mask.len():
-            self.mask[k] = ~0u64
-
     # Bit `bit`'s source changed, or crossed the `Drop` of what `dropped`
     # names, `levels` bindings up.
     fn note(&mut self, bit: u32, dropped: u32, levels: u32) -> void:
@@ -154,7 +149,7 @@ impl Crossing:
                 self.stack.push((kid, below))
 
     # What instruction `i` may change, against every live read.
-    fn change_at(&mut self, i: usize, tag: u8, s: &BitArena, live: usize) -> void:
+    fn change_at(&mut self, i: usize, tag: u8, s: &mut BitArena, live: usize) -> void:
         if !self.record:
             return
         let (from, to) = self.writes.of(i)
@@ -162,58 +157,63 @@ impl Crossing:
         if from == to && !e.reach && !e.may && !is_await(tag):
             if self.f.room_reach.at.get(i) != .Some(true):
                 return
-        self.all()
+        # The live reads that the change reaches.
+        left := s.alloc_copy(live)
         for k in from..to:
-            self.meet(i, tag, k, s, live)
+            self.meet(i, tag, k, s, live, left)
         if e.reach:
             # A trivial store overwrites no counted word and releases
             # nothing, so it changes no read of one counted address.
             if e.trivial:
-                for k in 0..self.mask.len():
-                    self.mask[k] &= ~self.single[k]
+                s.subtract(left, self.single)
             if e.through != NONE:
-                cut(&mut self.mask, self.f.v[usize(e.through)].bit)
+                cut(s, left, self.f.v[usize(e.through)].bit)
             # A write through one exclusive reference reaches what no other
             # parameter's does.
             if e.writer != NONE:
                 for x in &self.exclusive:
                     if x.param != e.writer:
-                        for k in 0..self.mask.len():
-                            self.relied[k] |= s.word(live, k) & x.own[k]
-                            self.mask[k] &= ~x.own[k]
-            mark(&mut self.reached, s, live, &self.mask)
+                        self.relied = lives_on(s, self.relied, live, x.own)
+                        s.subtract(left, x.own)
+            self.reached = s.absorb(self.reached, left)
             if e.memory:
-                mark(&mut self.memory, s, live, &self.mask)
+                self.memory = s.absorb(self.memory, left)
         if e.may:
-            self.all()
+            s.copy(left, live)
             callee := if e.callee == NONE: NONE else: self.f.v[usize(e.callee)].bit
             # The call cannot change its own callee; its exclusive copy,
             # which lends it, still relies on the parameter.
             if callee != NONE:
-                cut(&mut self.mask, callee)
+                cut(s, left, callee)
                 for x in &self.exclusive:
-                    if s.get(live, callee) && has(&x.own, callee):
+                    if s.get(live, callee) && s.has(x.own, callee):
                         self.relies |= bit_of(x.param)
-            mark(&mut self.calls, s, live, &self.mask)
+            self.calls = s.absorb(self.calls, left)
             # The call reaches the place only through the reference, so only
             # when it receives the reference itself.
             for x in &self.exclusive:
                 if self.f.receives.binary_search(&(word(i), x.local)).is_ok():
                     continue
-                for k in 0..self.mask.len():
-                    self.relied[k] |= s.word(live, k) & x.every[k] & self.mask[k]
-                    self.mask[k] &= ~x.every[k]
-            mark(&mut self.kept, s, live, &self.mask)
+                self.relied = lives_on(s, self.relied, left, x.every)
+                s.subtract(left, x.every)
+            self.kept = s.absorb(self.kept, left)
         if self.f.room_reach.at.get(i) == .Some(true):
-            self.all()
-            mark(&mut self.rooms, s, live, &self.mask)
+            self.rooms = s.absorb(self.rooms, live)
         if is_await(tag):
-            self.all()
-            mark(&mut self.suspended, s, live, &self.mask)
+            self.suspended = s.absorb(self.suspended, live)
+        s.free(left)
 
     # Write `k` of instruction `i` against each read whose source goes
-    # through the same local or value.
-    fn meet(&mut self, i: usize, tag: u8, k: usize, s: &BitArena, live: usize) -> void:
+    # through the same local or value; `left` loses those it spares.
+    fn meet(
+        &mut self,
+        i: usize,
+        tag: u8,
+        k: usize,
+        s: &mut BitArena,
+        live: usize,
+        left: usize,
+    ) -> void:
         w := self.writes.rows[k]
         capture := self.f.capture_drops.at(i)
         let dropped = NONE
@@ -241,7 +241,7 @@ impl Crossing:
                 # `(*p).a` and `(*p).b` are disjoint, as in rustc's
                 # `places_conflict`: spare this read the store's heap effect.
                 if tag == STORE && !reaches && link.referent && w.direct && w.cut == 0:
-                    cut(&mut self.mask, bit)
+                    cut(s, left, bit)
                 continue
             if local && capture.preserves(link.own > 0 && steps_deref(paths[at])):
                 continue
@@ -317,49 +317,52 @@ pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, pool: *mut Pool) -> De
     let mut s = sources(b, cx, &mut f, &mut w)
     writes := index_writes(b, cx, pool, &f, &mut w, &frame_uses)
     bits := f.bits.len()
-    words := (bits + 63) / 64
-    none := List::filled(words, 0u64)
+    let mut states = flow(bits)
     s.fold_all(&f, &.EveryBinding)
-    let mut exclusive: List[Exclusive] = []
+    # Each exclusive parameter, its local and the reads reached.
+    let mut params: List[(u32, u32)] = []
+    let mut every: List[List[u32]] = []
     for k in 0..bits:
         let (local, param) = s.eff[k].excl
         if param == NONE:
             continue
-        let at = exclusive.len()
-        for i in 0..exclusive.len():
-            if exclusive[i].param == param:
+        let at = params.len()
+        for i in 0..params.len():
+            if params[i]._0 == param:
                 at = i
-        if at == exclusive.len():
-            exclusive.push(Exclusive { param, local, every: none.clone(), own: none.clone() })
-        put(&mut exclusive[at].every, word(k))
+        if at == params.len():
+            params.push((param, local))
+            every.push([])
+        every[at].push(word(k))
     s.fold_all(&f, &.NoBinding)
-    let mut single = none.clone()
+    let mut single: List[u32] = []
     for k in 0..bits:
         if s.single[k]:
-            put(&mut single, word(k))
-        for x in 0..exclusive.len():
-            if has(&exclusive[x].every, word(k)) && s.eff[k].excl._1 != NONE:
-                put(&mut exclusive[x].own, word(k))
+            single.push(word(k))
+    let mut exclusive: List[Exclusive] = []
+    for x in 0..params.len():
+        own := every[x].filter(fn(k: &u32) -> bool: s.eff[usize(*k)].excl._1 != NONE)
+        let (param, local) = params[x]
+        exclusive.push(
+            Exclusive {
+                param,
+                local,
+                every: states.arena.hold_bits(&every[x]),
+                own: states.arena.hold_bits(&own),
+            },
+        )
     let mut walk = Crossing {
         f,
         s,
         writes,
-        calls: none.clone(),
-        kept: none.clone(),
-        reached: none.clone(),
-        memory: none.clone(),
-        rooms: none.clone(),
-        suspended: none.clone(),
-        single,
-        relied: none.clone(),
+        single: states.arena.hold_bits(&single),
         exclusive,
         root_uses,
-        mask: none.clone(),
         n: b.len(),
     }
     if bits > 0:
-        let mut states = flow(bits)
         backward(b, &mut states, &mut walk)
+    walk.sets = states.arena
     solve(b, topo, cx, walk)
 
 # How the caller holds a parameter: the body owns it, or none of it, or none
@@ -424,15 +427,15 @@ impl Solve:
     fn changed(&self, k: u32) -> bool:
         w := &self.w
         e := &w.s.eff[usize(k)]
-        calls := if e.excl._1 != NONE: has(&w.kept, k) else: has(&w.calls, k)
+        calls := if e.excl._1 != NONE: w.sets.has(w.kept, k) else: w.sets.has(w.calls, k)
         level := w.f.bits[usize(k)].levels
         (
             !e.known
             || level != NONE && level <= w.s.levels[usize(k)]
             || e.heap && !e.frozen && calls
-            || (e.heap || e.behind) && !e.frozen && !e.room && has(&w.reached, k)
-            || e.room && (has(&w.memory, k) || has(&w.rooms, k))
-            || !e.frame && has(&w.suspended, k)
+            || (e.heap || e.behind) && !e.frozen && !e.room && w.sets.has(w.reached, k)
+            || e.room && (w.sets.has(w.memory, k) || w.sets.has(w.rooms, k))
+            || !e.frame && w.sets.has(w.suspended, k)
         )
 
     # The state from which the sweeps go down: every read borrows that may
@@ -604,7 +607,11 @@ impl Solve:
             # borrowing read it is a part of, down to one that can move out
             # of what owns it.
             owns = !moves && self.cx.copies(b.ty[r]) != .Yes && self.owned_chain(b, b.a[r])
-        relies := self.w.f.probe && has(&self.w.relied, k) && self.w.s.eff[usize(k)].excl._1 != NONE
+        relies := (
+            self.w.f.probe
+            && self.w.sets.has(self.w.relied, k)
+            && self.w.s.eff[usize(k)].excl._1 != NONE
+        )
         if !moves && !owns && !relies && !self.changed(k) && self.crossed_ok(b, k):
             return false
         self.w.f.v[r].moves = moves
@@ -633,7 +640,7 @@ impl Solve:
         let relies: u64 = 0
         let pays = !self.w.f.probe
         for k in 0..self.w.f.bits.len():
-            if !has(&self.w.relied, word(k)):
+            if !self.w.sets.has(self.w.relied, word(k)):
                 continue
             param := self.w.s.eff[k].excl._1
             if param == NONE || self.changed(word(k)):

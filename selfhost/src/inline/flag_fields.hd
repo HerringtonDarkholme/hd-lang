@@ -3,6 +3,7 @@
 ## `dataflow_const_prop`, it bounds the number of tracked places. The
 ## structured forward walk handles jumps and joins, and runs no callee.
 ## Only `folds.local_only` can authorize dropping the original evaluation.
+use std.cmp.max
 use std.collections.Set
 use pkg.mono.keys.Canons
 use pkg.mono.origins.{
@@ -15,8 +16,9 @@ use pkg.mono.origins.{
     prepare_sources,
 }
 use pkg.mono.scalar.{arithmetic, comparison, primitive}
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{Body, CONST_BIT, is_const, word, Proj}
-use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.nest.nest
 use pkg.tir.splice.push_record
 use pkg.tir.stores.{FieldStores, field_stores, field_stores_with}
@@ -550,7 +552,7 @@ pub fn fold(cx: &mut FactCx, b: &mut Body, facts: bool) -> usize:
                         return 0
             .None => pass
     if !walk.slots.is_empty() || facts:
-        let mut s = flow(64 * walk.slots.len())
+        let mut s = flow(64 * max(walk.slots.len(), 1))
         st := s.arena.alloc()
         s.arena.fill(st, code(NONE))
         _ := forward(b, &topo, &mut s, &mut walk, b.sub_root[0], st)

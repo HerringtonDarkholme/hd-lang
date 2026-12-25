@@ -85,6 +85,7 @@ use pkg.own.frame.{FrameUse, Mark, Query, analyze, part_uses, roots}
 use pkg.own.reach.Reached
 use pkg.own.shape.{closure_to_frame_fn, is_borrow, is_loan_value, loan_read, owned_value, tracked}
 use pkg.resolve.scc.components
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -107,7 +108,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{in_place, local_in_place, only_fields, shares}
-use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.path_bits.path_bits
 use pkg.tir.paths.{ROOT_PATH, paths}
 use pkg.tir.slots.{Operand, Use, operands}

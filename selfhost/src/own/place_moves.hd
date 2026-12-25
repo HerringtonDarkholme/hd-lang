@@ -50,6 +50,7 @@
 ## `pkg.tir.flow` over the bits.
 use pkg.own.cx.OwnCx
 use pkg.own.shape.{arg_of, moves_value}
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     Body,
     L_PARAM,
@@ -64,7 +65,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{Rows, buckets, local_in_place, params, stored_local}
-use pkg.tir.flow.{Backward, BitArena, Forward, Suites, backward, flow, forward}
+use pkg.tir.flow.{Backward, Forward, Suites, backward, flow, forward}
 use pkg.tir.nest.nest
 use pkg.tir.path_bits.{PathBits, path_bits}
 use pkg.tir.paths.{Paths, ROOT_PATH, paths}

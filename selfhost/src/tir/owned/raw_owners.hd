@@ -18,9 +18,10 @@
 ## forward walk with a bit for each owner accessed.
 use std.collections.Set
 use pkg.own.cx.OwnCx
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{Body, is_const, word}
 use pkg.tir.facts.in_place
-use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{BLOCK, BREAK, CALL, COERCE, DROP, OPS_A, OP_PLACE, PRIM, READ, REF, SCOPE, STORE}
 use pkg.tir.topo.{Topology, csr, view}

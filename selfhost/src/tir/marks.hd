@@ -16,6 +16,7 @@
 ## `borrow` read: the instructions times `bits / 64`, and at each access
 ## the bits of its local.
 use std.testing.{assert, assert_equal}
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -29,7 +30,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.paths.{Paths, ROOT_PATH, paths}
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag.{BLOCK, CLOSURE, COPY_STRUCT, READ, REF, STORE}

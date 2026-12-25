@@ -7,9 +7,11 @@
 ## point. Both keep their continuations on the heap, so neither recurses
 ## on the body's depth.
 ##
-## Cost: one transfer an instruction, and one state of `bits / 64` words
-## for each control boundary, or for each round of a loop.
+## Cost: one transfer an instruction, and for each control boundary, or
+## each round of a loop, what the states there differ in, not the facts
+## the body has: the states share their common parts ([`BitArena`]).
 use std.mem.replace
+use pkg.tir.bits.{BitArena, EMPTY, bit_arena}
 use pkg.tir.body.{Body, is_const, word}
 use pkg.tir.slots.{Operand, Role, Use, operands}
 use pkg.tir.tag.{
@@ -34,96 +36,6 @@ use pkg.tir.topo.{Topology, halts, is_await, runs_blocks}
 use pkg.types.intern.NONE
 use pkg.types.room.make_room
 
-## Bitset states of `words` words each in one arena, by start offset,
-## allocated and freed last in, first out.
-pub struct BitArena:
-    pub words: usize
-    cells: List[u64]
-    ## Words copied and bits touched: the counted tests' work.
-    pub work: usize
-
-fn mask(bit: u32) -> u64:
-    1u64 << u64(bit % 64)
-
-## Bit `bit` of a state's words.
-pub fn row_bit(row: &List[u64], bit: u32) -> bool:
-    row[usize(bit / 64)] & mask(bit) != 0
-
-impl BitArena:
-    ## Where the next state goes.
-    pub fn top(&self) -> usize:
-        self.cells.len()
-
-    ## A new empty state.
-    pub fn alloc(&mut self) -> usize:
-        self.work += self.words
-        at := self.cells.len()
-        make_room(&mut self.cells, self.words)
-        self.cells.resize(at + self.words, 0)
-        at
-
-    ## A copy of state `from`.
-    pub fn alloc_copy(&mut self, from: usize) -> usize:
-        at := self.alloc()
-        self.copy(at, from)
-        at
-
-    ## Frees state `at` and every state allocated after it.
-    pub fn free(&mut self, at: usize) -> void:
-        self.cells.truncate(at)
-
-    pub fn copy(&mut self, to: usize, from: usize) -> void:
-        self.work += self.words
-        for k in 0..self.words:
-            self.cells[to + k] = self.cells[from + k]
-
-    pub fn fill(&mut self, at: usize, value: u64) -> void:
-        self.work += self.words
-        for k in 0..self.words:
-            self.cells[at + k] = value
-
-    ## `to |= from`; whether `to` grew.
-    pub fn union(&mut self, to: usize, from: usize) -> bool:
-        self.work += self.words
-        let grew = false
-        for k in 0..self.words:
-            old := self.cells[to + k]
-            new := old | self.cells[from + k]
-            if new != old:
-                grew = true
-                self.cells[to + k] = new
-        grew
-
-    ## Joins `from` into `to`: a copy when `to` holds no path yet.
-    fn join(&mut self, to: usize, any: bool, from: usize) -> void:
-        if any:
-            _ := self.union(to, from)
-        else:
-            self.copy(to, from)
-
-    pub fn set(&mut self, at: usize, bit: u32, on: bool) -> void:
-        self.work += 1
-        k := at + usize(bit / 64)
-        if on:
-            self.cells[k] |= mask(bit)
-        else:
-            self.cells[k] &= ~mask(bit)
-
-    pub fn get(&self, at: usize, bit: u32) -> bool:
-        self.cells[at + usize(bit / 64)] & mask(bit) != 0
-
-    ## Sets word `k` of state `at`.
-    pub fn put(&mut self, at: usize, k: usize, value: u64) -> void:
-        self.work += 1
-        self.cells[at + k] = value
-
-    pub fn word(&self, at: usize, k: usize) -> u64:
-        self.cells[at + k]
-
-    ## State `at`'s words.
-    pub fn row(&self, at: usize) -> List[u64]:
-        self.cells.slice(at, at + self.words)
-
 # The states a `Break` and a `Continue` to a label carry, or `NONE`, each
 # with whether a forward walk's jump reached it yet.
 struct Jumps:
@@ -135,6 +47,8 @@ struct Jumps:
 ## A walk's states: the arena, and what a jump to each open target carries.
 pub struct Flow:
     pub arena: BitArena
+    # What a state holds, which bounds a loop's rounds.
+    bits: usize
     jumps: List[Jumps] = []
     # The open matches' arm states: the first arm's offset and the count,
     # and whether a path reached each arm, innermost last.
@@ -149,12 +63,16 @@ pub struct Flow:
     ops: List[Use] = []
     scratch: List[Operand] = []
 
-## A flow whose states hold `bits` bits, at least one word.
+## A flow whose states hold `bits` bits.
 pub fn flow(bits: usize) -> Flow:
-    words := if bits == 0: 1 else: (bits + 63) / 64
-    Flow { arena: BitArena { words, cells: [], work: 0 } }
+    Flow { arena: bit_arena(bits), bits }
 
 impl Flow:
+    ## Gives the states room for `bits` bits, while none is allocated.
+    pub fn resize(&mut self, bits: usize) -> void:
+        self.arena.resize(bits)
+        self.bits = bits
+
     # Empties what the last walk opened. Cost: the labels it opened.
     fn reset(&mut self, b: &Body) -> void:
         for l in &self.touched:
@@ -212,7 +130,7 @@ impl Flow:
 ## record what it sees while [`Backward.recording`] is on.
 pub trait Backward:
     ## The walk goes into sub-body `sub` next, whose facts may need another
-    ## number of words.
+    ## number of bits ([`BitArena.resize`]).
     fn open(&mut self, sub: usize, s: &mut BitArena) -> void:
         pass
     ## The solver probes each transfer with recording off, then records in
@@ -600,12 +518,11 @@ fn solve[A < Backward](b: &Body, s: &mut Flow, a: &mut A, graph: &Graph) -> void
     s.reset(b)
     s.arena.free(0)
     g := groups(graph)
-    words := s.arena.words
     count := g.ranges.len()
     # Each group's transfer, by probes from no bit and from every bit:
     # `live = generated | (out & keep)`.
-    let mut generated: List[u64] = List::with_capacity(count * words)
-    let mut keep: List[u64] = List::with_capacity(count * words)
+    let mut generated: List[u32] = List::with_capacity(count)
+    let mut keep: List[u32] = List::with_capacity(count)
     at := s.arena.alloc()
     for ones in [false, true]:
         a.recording(false)
@@ -613,49 +530,53 @@ fn solve[A < Backward](b: &Body, s: &mut Flow, a: &mut A, graph: &Graph) -> void
             s.arena.fill(at, if ones: ~0u64 else: 0)
             for k in from..to:
                 graph.apply(graph.catalog[k], b, s, a, at)
-            for k in 0..words:
-                if ones:
-                    keep.push(s.arena.cells[at + k])
-                else:
-                    generated.push(s.arena.cells[at + k])
+            held := s.arena.hold(at)
+            if ones:
+                keep.push(held)
+            else:
+                generated.push(held)
     let mut before: List[List[u32]] = [for _ in 0..count => []]
     for node in 0..count:
         for to in &g.next[node]:
             before[usize(*to)].push(word(node))
     let mut queue = postorder(&g.next)
     let mut queued: List[bool] = List::filled(count, true)
-    let mut live: List[u64] = List::filled(count * words, 0)
+    let mut live: List[u32] = List::filled(count, EMPTY)
+    now := s.arena.alloc()
     let head: usize = 0
     while head < queue.len():
         node := usize(queue[head])
         head += 1
         queued[node] = false
-        s.arena.work += words * (1 + g.next[node].len())
-        let changed = false
-        for k in 0..words:
-            let out: u64 = 0
-            for to in &g.next[node]:
-                out |= live[usize(*to) * words + k]
-            here := node * words + k
-            value := generated[here] | (out & keep[here])
-            if live[here] != value:
-                live[here] = value
-                changed = true
-        if changed:
+        after(s, &g.next[node], &live, at)
+        s.arena.intersect(at, keep[node])
+        _ := s.arena.add(at, generated[node])
+        # What was live stays: a state only grows, and an unchanged one
+        # keeps its set.
+        s.arena.load(now, live[node])
+        if s.arena.union(now, at):
+            s.arena.let_go(live[node])
+            live[node] = s.arena.hold(now)
             for p in &before[node]:
                 if !queued[usize(*p)]:
                     queued[usize(*p)] = true
                     queue.push(*p)
     a.recording(true)
     for node in 0..count:
-        s.arena.fill(at, 0)
-        for to in &g.next[node]:
-            for k in 0..words:
-                s.arena.cells[at + k] |= live[usize(*to) * words + k]
+        after(s, &g.next[node], &live, at)
         let (from, end) = g.ranges[node]
         for k in from..end:
             graph.apply(graph.catalog[k], b, s, a, at)
+    for sets in [&generated, &keep, &live]:
+        for set in sets:
+            s.arena.let_go(*set)
     s.arena.free(0)
+
+# State `at` becomes the union of what is live before each of `next`.
+fn after(s: &mut Flow, next: &List[u32], live: &List[u32], at: usize) -> void:
+    s.arena.load(at, EMPTY)
+    for to in next:
+        _ := s.arena.add(at, live[usize(*to)])
 
 ## Where a forward walk starts the cleanup suites of a `Scope`.
 pub enum Suites:
@@ -879,7 +800,7 @@ pub fn forward[A < Forward](
                     if s.arena.union(frame.head, frame.cont):
                         grew = true
                 frame.round += 1
-                if grew && frame.round < s.arena.words * 64 + 2:
+                if grew && frame.round < s.bits + 2:
                     tasks.push(.LoopNext(frame))
                 else:
                     falls = s.close(topo, frame.x, frame.saved, frame.first, frame.st, false)
@@ -896,7 +817,7 @@ pub fn forward[A < Forward](
                         arm = b.extra[usize(rec) + 2 + frame.next]
                     frame.next += 1
                 if arm != NONE:
-                    at := frame.arms + (frame.next - 1) * s.arena.words
+                    at := frame.arms + frame.next - 1
                     tasks.push(.MatchJoin(frame))
                     tasks.push(.Block(arm, at, true))
                 else:
@@ -905,7 +826,7 @@ pub fn forward[A < Forward](
             .MatchJoin(m) =>
                 let mut frame = m
                 if falls:
-                    at := frame.arms + (frame.next - 1) * s.arena.words
+                    at := frame.arms + frame.next - 1
                     s.arena.join(frame.st, frame.falls, at)
                     frame.falls = true
                 tasks.push(.MatchNext(frame))
@@ -1037,7 +958,7 @@ fn jump[A < Forward](b: &Body, s: &mut Flow, a: &mut A, x: u32, st: usize) -> bo
             .Some((first, count)) =>
                 if p < count:
                     hit := s.hit.len() - count + p
-                    s.arena.join(first + p * s.arena.words, s.hit[hit], st)
+                    s.arena.join(first + p, s.hit[hit], st)
                     s.hit[hit] = true
             .None => pass
         return false
