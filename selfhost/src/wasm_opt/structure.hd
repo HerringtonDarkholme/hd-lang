@@ -1,0 +1,154 @@
+## The nesting of a body's blocks, for one rewrite: `Structure` of
+## `crates/hd_wasm/src/opt/structure.rs`. Like wasmparser's operator
+## validator, it uses the open control stack to resolve a depth at the
+## branch, and keeps instruction indices, so later decisions need no replay
+## of the stack.
+##
+## Cost: O(instructions + branch-table entries), with one stack slot per
+## open block.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.ins.{NONE, NOWHERE, arg, code, word2}
+
+## The function, among block names: `arm`, `opener`, `inner` and a branch's
+## destination are positions of openers.
+pub let FUNC: u32 = 0xFFFF_FFFE
+
+pub struct Structure:
+    ## Each opener's and each `else`'s matching `end`.
+    pub end: List[usize]
+    ## The labels open at each instruction.
+    pub depth: List[u32]
+    ## True for a loop that holds another loop.
+    pub nested: List[bool]
+    ## The arm around each instruction, an opener or an `else`; an `else` and
+    ## an `end` stand outside their construct.
+    pub arm: List[u32]
+    ## The construct an opener, `else` or `end` belongs to.
+    pub opener: List[u32]
+    ## The innermost loop around each instruction.
+    pub inner: List[u32]
+    ## Each `if`'s `else`.
+    other: List[u32]
+    ## An opener's own position, a branch's destination, or a table's index
+    ## into `tables`.
+    pub of: List[u32]
+    pub tables: List[(List[u32], u32)]
+    pub targeted: List[bool]
+    ## Whether every block closes and every depth names one.
+    pub valid: bool
+
+pub fn structure(f: &Func) -> Structure:
+    scan(&f.body, &f.labels)
+
+pub fn scan(body: &List[Ins], labels: &List[List[u32]]) -> Structure:
+    n := body.len()
+    let mut s = Structure {
+        end: List::filled(n, NOWHERE),
+        depth: List::filled(n, 0),
+        nested: List::filled(n, false),
+        arm: List::filled(n, FUNC),
+        opener: List::filled(n, FUNC),
+        inner: List::filled(n, FUNC),
+        other: List::filled(n, FUNC),
+        of: List::filled(n, NONE),
+        tables: [],
+        targeted: List::filled(n, false),
+        valid: true,
+    }
+    let mut open: List[u32] = []
+    let arm = FUNC
+    let inner = FUNC
+    for at in 0..n:
+        c := code(&body[at])
+        k := u32(at)
+        s.depth[at] = u32(open.len())
+        s.arm[at] = arm
+        s.inner[at] = inner
+        if c == op.BLOCK || c == op.LOOP || c == op.IF:
+            if c == op.LOOP:
+                if inner != FUNC:
+                    s.nested[inner] = true
+                inner = k
+            open.push(k)
+            s.opener[at] = k
+            s.of[at] = k
+            arm = k
+        else if c == op.ELSE || c == op.END:
+            let .Some(o) = open.last() else:
+                s.valid = false
+                continue
+            s.opener[at] = o
+            s.arm[at] = s.arm[o]
+            if c == op.ELSE:
+                if code(&body[o]) != op.IF || arm != o:
+                    s.valid = false
+                s.other[o] = k
+                arm = k
+            else:
+                _ := open.pop()
+                s.end[o] = at
+                s.end[arm] = at
+                arm = s.arm[o]
+                inner = s.inner[o]
+        else if c == op.BR || c == op.BR_IF:
+            s.of[at] = s.target(&open, arg(&body[at]))
+        else if c == op.BR_TABLE:
+            let mut list: List[u32] = []
+            for depth in &labels[arg(&body[at])]:
+                list.push(s.target(&open, *depth))
+            default := s.target(&open, u32(word2(&body[at])))
+            s.of[at] = u32(s.tables.len())
+            s.tables.push((list, default))
+    if !open.is_empty():
+        s.valid = false
+    s
+
+impl Structure:
+    # The construct that label `depth` names, marked as a target.
+    fn target(&mut self, open: &List[u32], depth: u32) -> u32:
+        n := open.len()
+        if usize(depth) >= n:
+            if usize(depth) != n:
+                self.valid = false
+            return FUNC
+        o := open[n - 1 - usize(depth)]
+        self.targeted[o] = true
+        o
+
+    ## The `else` of the `if` at `at`.
+    pub fn otherwise(&self, at: usize) -> usize?:
+        e := self.other[at]
+        if e == FUNC: .None else: .Some(usize(e))
+
+    ## Where the arm that starts at `arm` ends: its `else` or its `end`.
+    pub fn close(&self, arm: usize) -> usize:
+        self.otherwise(arm).unwrap_or(self.end[arm])
+
+    ## The `end` of the opener at `at`, when it has no `else`.
+    pub fn plain_end(&self, at: usize) -> usize?:
+        if self.other[at] == FUNC && self.end[at] != NOWHERE: .Some(self.end[at]) else: .None
+
+    ## Where a branch to `name` lands in `body`: past the body for the
+    ## function, a loop's first instruction, or past another block's `end`.
+    pub fn landing(&self, body: &List[Ins], name: u32) -> usize:
+        if name == FUNC:
+            body.len()
+        else if code(&body[name]) == op.LOOP:
+            usize(name) + 1
+        else:
+            self.end[name] + 1
+
+    ## Each construct's number in order, from 1, at its opener, `else` and
+    ## `end`, for a pass that keeps state per label; the function is 0.
+    pub fn frames(&self) -> List[u32]:
+        let mut ids: List[u32] = List::filled(self.opener.len(), 0)
+        let count: u32 = 0
+        for at in 0..ids.len():
+            o := self.opener[at]
+            if o == u32(at):
+                count += 1
+                ids[at] = count
+            else if o != FUNC:
+                ids[at] = ids[o]
+        ids
