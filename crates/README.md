@@ -324,26 +324,27 @@ bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
   `HD_STAGE0_ARCHIVE` to the archive's path; the script's header has the rest.
 - `hd_stages` embeds the modules, so a test binary, `cargo install --path`
   and a shipped `hd` need no other file; a published crate holds them. Its
-  build script warns when one is missing or older than its sources, and
-  fails in CI.
+  build script fails when one is missing or older than its sources: `hd` has
+  no other parser.
 - The code in `selfhost/` and `tools/` must compile with that `hd`: it uses a
   new feature only after a release has it and the pin has moved. CI builds
   every stage with it on each push.
 
 ## Builds Without The Ported Rust
 
-`hd_command`'s default features `rust-syntax` and `rust-resolve` are the
-Rust implementation of the stages ported to hd: the parser, and the unit
-and module resolver. A build without them compiles less Rust and always
-runs the hd stages, with no `HD_SELFHOST`:
+The parser is written in hd alone (`selfhost/src/syntax/`), and every `hd`
+runs its embedded stage. `hd_command`'s default feature `rust-resolve` is the
+Rust implementation of a stage ported to hd: the unit and module resolver. A
+build without it compiles less Rust and always runs the hd resolver, with no
+`HD_SELFHOST`:
 
 ```sh
 (cd selfhost && hd build --release --engine wasmtime --format wasm src/bin/front_stage.hd)
 cargo build -p hd_command --no-default-features --features wasmtime
 ```
 
-- **The stages' module** is built by another `hd`, a released one or a
-  default build, since this one cannot parse without it. This one reads it
+- **The front stage's module** is built by another `hd`, a released one or a
+  default build, since this one cannot resolve without it. This one reads it
   from `selfhost/build/` (or below `HD_SELFHOST_PATH`) and caches its native
   image. A missing module, or one older than a source of `selfhost/`, is an
   error that gives the command.
@@ -353,16 +354,16 @@ cargo build -p hd_command --no-default-features --features wasmtime
   the wide arithmetic that a module for Wasmtime may use.
 - **Nothing stands in for a stage.** What it declines or fails on is an
   internal error that names the stage and the file.
-- **Tools** (`hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests)
-  call `hd_syntax::parse`, which runs the hd parser there.
-- **Tests** in such a build parse with the embedded syntax stage, in one
-  Node process per test process (`hd_stages/src/testing.rs`). The driver
-  starts it by itself; a test that parses without the driver calls
-  `hd_testkit::parse`, or `install_parser` before what it tests.
-- **Test builds** always have both features (`hd_features`). CI lints the
+- **Tools** (`hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests) call
+  `hd_syntax::parse`, which runs the installed stage.
+- **Tests** parse with the embedded syntax stage, in one Node process per
+  test process (`hd_stages/src/testing.rs`). The driver starts it by itself;
+  a test that parses without the driver calls `hd_testkit::parse`, or
+  `install_parser` before what it tests.
+- **Test builds** always have the feature (`hd_features`). CI lints the
   reduced build on each push, and `scripts/reduced-build.sh` builds and runs
   it on the schedule.
-- **Another ported stage** adds a feature beside these two and a line in
+- **Another ported stage** adds a feature beside this one and a line in
   `Ported::alone` (`crates/hd_driver/src/selfhost.rs`).
 
 Still compiled: the lexer and the skims, and in `hd_resolve` what the

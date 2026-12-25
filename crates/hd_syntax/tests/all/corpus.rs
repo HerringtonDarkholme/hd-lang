@@ -4,7 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hd_diag::Code;
-use hd_syntax::{HeaderKind, SyntaxKind, lex, parse, skim};
+use hd_syntax::{HeaderKind, SyntaxKind, lex, skim};
+use hd_testkit::parse;
 
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

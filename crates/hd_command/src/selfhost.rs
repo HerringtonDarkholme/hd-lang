@@ -1,8 +1,9 @@
 //! `HD_SELFHOST` (#3389): the ported compiler stages this `hd` runs in
 //! place of its Rust ones (`hd_driver::selfhost`).
 //!
-//! `HD_SELFHOST` is a comma list of stage names. `syntax` runs the
-//! executable `syntax-stage` of the one `selfhost` package. `resolve` runs
+//! `HD_SELFHOST` is a comma list of stage names, whose programs are
+//! executables of the one `selfhost` package. `syntax` always runs, from the
+//! module in the binary (`hd_stages`). `resolve` runs
 //! `front-stage`, which holds the parser too, so `syntax,resolve` runs
 //! that one program; it does `check` too. `check` alone runs `check-stage`,
 //! `opt` runs `opt-stage` and `emit` runs `emit-stage`. The package's other
@@ -18,9 +19,8 @@
 //! a Node process (`hd_stages::node`), and its image is the Wasm.
 //!
 //! A build that leaves the Rust implementation of a stage out
-//! (`Ported::alone`) always runs the ported one. The syntax stage's module is
-//! in the binary (`hd_stages`, built by the last release), and it parses the
-//! programs of the other stages, which this `hd` builds as above
+//! (`Ported::alone`) always runs the ported one. The syntax stage is one, and
+//! it parses the programs of the others, which this `hd` builds as above
 //! (`hd_driver::selfhost::install_first`). A build without the Rust resolver
 //! can build none of them: each module comes from another `hd`, at
 //! [`built_module`], and only the native image is made here and cached. Wasm,
@@ -58,13 +58,12 @@ pub(crate) fn install() -> Result<(), String> {
         return Ok(());
     }
     // The programs this build compiles need its parser, which is one of them.
-    if Ported::Syntax.alone()
-        && !Ported::Resolve.alone()
+    if !Ported::Resolve.alone()
         && stages
             .iter()
             .any(|s| program_of(*s, &stages) != Program::Syntax)
     {
-        let (key, path) = module_image(Program::Syntax, hd_stages::SYNTAX?)?;
+        let (key, path) = module_image(Program::Syntax, hd_stages::SYNTAX)?;
         let runner = crate::engine::stage_runner(&[(Program::Syntax, &path)], &images_dir())?;
         hd_driver::selfhost::install_first(runner, key)?;
     }
@@ -77,8 +76,8 @@ pub(crate) fn install() -> Result<(), String> {
         let key = if let Some((_, key, _)) = known {
             *key
         } else {
-            let (key, path) = if program == Program::Syntax && Ported::Syntax.alone() {
-                module_image(program, hd_stages::SYNTAX?)?
+            let (key, path) = if program == Program::Syntax {
+                module_image(program, hd_stages::SYNTAX)?
             } else if Ported::Resolve.alone() {
                 given_image(program)?
             } else {
@@ -112,7 +111,7 @@ fn program_of(stage: Ported, selected: &[Ported]) -> Program {
 /// cost: one hash of the module, and its image, made once per module.
 pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
     crate::cache_cap()?;
-    let (_, path) = module_image(Program::Format, hd_stages::FMT?)?;
+    let (_, path) = module_image(Program::Format, hd_stages::FMT)?;
     crate::engine::stage_runner(&[(Program::Format, &path)], &images_dir())?.format()
 }
 

@@ -19,9 +19,9 @@ struct Page {
 /// Selects the stage for the rest of the process.
 ///
 /// # Errors
-/// This build has no stage, or one is selected already.
+/// A stage is selected already.
 pub fn install(run: Run) -> Result<(), String> {
-    let module = hd_stages::PAGE_SYNTAX?;
+    let module = hd_stages::PAGE_SYNTAX;
     let page = Arc::new(Page { module, run });
     selfhost::install(page, &[(Ported::Syntax, hd_base::hash128(module))])
 }

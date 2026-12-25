@@ -5199,7 +5199,7 @@ impl Run<'_> {
                     return Parse::stopped();
                 }
             };
-            let mut p = syntax.into_parse(text.as_bytes());
+            let mut p = syntax.into_parse();
             p.tokens.intern_symbols(&self.texts[m], &self.syms);
             // A query reads the queried module as written, a line half
             // typed included: an item whose parse errors left its tree

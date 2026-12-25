@@ -1,9 +1,9 @@
 //! A file's parse, which every later stage reads: the tokens, the green
-//! tree and what they report. The Rust parser (`crate::parser`) makes it, or a
-//! ported stage's columns do ([`crate::columns`]).
+//! tree and what they report. The parser is written in hd
+//! (`selfhost/src/syntax/`): its stage's columns make it ([`crate::columns`]).
 
-use hd_base::NodeIdx;
 use hd_base::lines::LineIndex;
+use hd_base::{NodeIdx, TokenIdx};
 use hd_diag::{Code, Diagnostic};
 
 use crate::{CommentKind, GreenTree, SyntaxKind, TokenBuf, lex};
@@ -137,8 +137,8 @@ impl Parse {
         })
     }
 
-    /// A parse of a stage's columns (`frame::Syntax::into_parse`): the
-    /// item index is the tree's, as [`parse_lexed`] builds it.
+    /// A parse of a stage's columns ([`crate::columns::Syntax::into_parse`]):
+    /// the item index is built from the tree.
     pub(crate) fn from_parts(
         tokens: TokenBuf,
         tree: GreenTree,
@@ -179,8 +179,7 @@ impl Parse {
     }
 
     /// The parse of a text no parser could take, `why` as its internal error.
-    #[cfg(not(feature = "rust-syntax"))]
-    pub(crate) fn failed(why: &str) -> Parse {
+    fn failed(why: &str) -> Parse {
         let start = hd_base::Span {
             file: hd_base::FileId::from_raw(0),
             lo: 0,
@@ -219,42 +218,33 @@ impl Parse {
     }
 }
 
-/// The parse of `source`: the Rust parser's, or without `rust-syntax` the
-/// one [`install_parser`] gave. One that fails gives a parse whose
-/// diagnostic is an internal error saying why.
+/// The parse of `source`, by the parser that [`install_parser`] gave. One
+/// that fails gives a parse whose diagnostic is an internal error saying why.
 #[must_use]
 pub fn parse(source: &[u8]) -> Parse {
-    #[cfg(feature = "rust-syntax")]
-    {
-        crate::parse_lexed(source, lex(source))
-    }
-    #[cfg(not(feature = "rust-syntax"))]
-    {
-        let text = match core::str::from_utf8(source) {
-            Ok(text) => text,
-            Err(why) => return Parse::failed(&format!("the text to parse is not UTF-8: {why}")),
-        };
-        match PARSER.get().map(|parser| parser(text)) {
-            Some(Ok(parse)) => parse,
-            Some(Err(why)) => Parse::failed(&why),
-            None => Parse::failed("this build has no Rust parser, and no ported one is installed"),
-        }
+    let Ok(text) = core::str::from_utf8(source) else {
+        // The lexer's one diagnostic says so.
+        let lexed = lex(source);
+        let none = vec![TokenIdx::NONE];
+        let root = GreenTree::from_columns(vec![SyntaxKind::Root], none.clone(), none, vec![1]);
+        return Parse::from_parts(lexed.tokens, root, lexed.diagnostics, vec![], vec![]);
+    };
+    match PARSER.get().map(|parser| parser(text)) {
+        Some(Ok(parse)) => parse,
+        Some(Err(why)) => Parse::failed(&why),
+        None => Parse::failed("no parser is installed"),
     }
 }
 
 /// Parses a text, or says why it could not.
 pub type Parser = fn(&str) -> Result<Parse, String>;
 
-#[cfg(not(feature = "rust-syntax"))]
 static PARSER: std::sync::OnceLock<Parser> = std::sync::OnceLock::new();
 
-/// Gives a build without the Rust parser the one [`parse`] calls, for the
-/// rest of the process. The first one stays. A build with it has no use for one.
+/// Gives [`parse`] the parser it calls, for the rest of the process. The
+/// first one stays.
 pub fn install_parser(parser: Parser) {
-    #[cfg(not(feature = "rust-syntax"))]
     let _ = PARSER.set(parser);
-    #[cfg(feature = "rust-syntax")]
-    let _ = parser;
 }
 
 fn build_item_index(tree: &GreenTree) -> Vec<NodeIdx> {

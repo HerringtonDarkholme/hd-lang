@@ -280,21 +280,6 @@ impl TokenBuf {
         &source[start as usize..end as usize]
     }
 
-    /// How a message names the token at `index`: its text in quotes
-    /// (shortened when long), or the end of the file past the last token.
-    pub(crate) fn describe(&self, index: usize, source: &str) -> String {
-        if index >= self.len() {
-            return "the end of the file".to_owned();
-        }
-        let text = &source[self.start[index] as usize..self.end[index] as usize];
-        let first_line = text.lines().next().unwrap_or_default();
-        let mut shown: String = first_line.chars().take(24).collect();
-        if shown.len() < text.len() {
-            shown.push_str("...");
-        }
-        format!("'{shown}'")
-    }
-
     #[must_use]
     pub fn is_line_first(&self, token: TokenIdx) -> bool {
         let raw = token.raw() as usize;

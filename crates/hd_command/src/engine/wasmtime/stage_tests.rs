@@ -64,12 +64,11 @@ fn ported() -> &'static SyntaxStage {
     })
 }
 
-/// The Rust stage's columns for `text`.
-fn rust_columns(text: &str) -> Vec<(Tag, Owned)> {
+/// The columns of `text` that the embedded stage gives on Node
+/// (`hd_testkit::parse`).
+fn embedded_columns(text: &str) -> Vec<(Tag, Owned)> {
     let lexed = hd_syntax::lex(text.as_bytes());
-    let diagnostics = lexed.diagnostics.clone();
-    let parse = hd_syntax::parse_lexed(text.as_bytes(), lexed);
-    columns::export(&diagnostics, &parse)
+    columns::export(&lexed.diagnostics, &hd_testkit::parse(text.as_bytes()))
 }
 
 /// The echo stage's provider: the compiler's, and the `input_*` methods,
@@ -131,7 +130,7 @@ fn echo_dispatch(
     Ok(Answer::Ready(Vec::new()))
 }
 
-/// One echo call on `text`, given back its Rust columns.
+/// One echo call on `text`, given back its columns.
 fn echo_call(
     text: &Arc<str>,
     columns: &Arc<Vec<(Tag, Owned)>>,
@@ -154,12 +153,11 @@ fn echo_call(
 }
 
 #[test]
-fn the_stub_gives_the_rust_stages_columns_for_an_empty_file() {
+fn the_stub_gives_the_parsers_columns_for_an_empty_file() {
     let syntax = stub().syntax(&Arc::from("")).unwrap().expect("columns");
-    assert!(syntax.has_tree(), "the stub parses: no Rust parser runs");
     let lexed = syntax.lexed.diagnostics.clone();
-    let parse = syntax.into_parse(b"");
-    assert_eq!(columns::export(&lexed, &parse), rust_columns(""));
+    let parse = syntax.into_parse();
+    assert_eq!(columns::export(&lexed, &parse), embedded_columns(""));
     assert_eq!(parse.tree.len(), 1);
 }
 
@@ -184,10 +182,9 @@ fn a_stage_whose_columns_make_no_syntax_fails_with_the_reason() {
 #[test]
 fn a_call_copies_the_source_and_each_column_once() {
     let text: Arc<str> = Arc::from(std_text(400));
-    let columns = Arc::new(rust_columns(&text));
+    let columns = Arc::new(embedded_columns(&text));
     let (syntax, cost) = echo_call(&text, &columns);
     let syntax = syntax.expect("the echoed columns");
-    assert!(syntax.has_tree());
     let column_bytes: usize = columns.iter().map(|(_, c)| c.column().bytes()).sum();
     assert_eq!(
         cost.copies,
@@ -195,10 +192,9 @@ fn a_call_copies_the_source_and_each_column_once() {
         "the source, then 13 token and 7 tree columns"
     );
     assert_eq!(cost.bytes, (text.len() + column_bytes) as u64);
-    // The columns are the Rust stage's: exporting them again gives the
-    // same columns.
+    // Exporting what was taken gives the same columns.
     let lexed = syntax.lexed.diagnostics.clone();
-    let parse = syntax.into_parse(text.as_bytes());
+    let parse = syntax.into_parse();
     assert_eq!(columns::export(&lexed, &parse), *columns);
 }
 
@@ -206,11 +202,11 @@ const LEXER_ERRORS: &str = include_str!("../../../tests/all/programs/selfhost/le
 
 const PARSER_ERRORS: &str = include_str!("../../../tests/all/programs/selfhost/parser_errors.hd");
 
-/// The ported lexer and parser, run as the compiler runs them, give the
-/// Rust stage's tokens, tree and diagnostics, their messages and fixes
-/// included, each column lent to the compiler and copied once.
+/// The checkout's parser, which this compiler builds and Wasmtime runs,
+/// gives the columns of the one that stage0 built and Node runs, each lent
+/// to the compiler and copied once.
 #[test]
-fn the_ported_syntax_gives_the_rust_stages_columns_through_lent_lists() {
+fn both_builds_of_the_parser_give_the_same_columns_through_lent_lists() {
     let texts = [
         String::new(),
         std_text(400),
@@ -223,12 +219,11 @@ fn the_ported_syntax_gives_the_rust_stages_columns_through_lent_lists() {
             .call(&text, |call| (Box::new(call), super::dispatch))
             .expect("the stage's call");
         let syntax = syntax.expect("the stage's columns");
-        assert!(syntax.has_tree(), "the stage parses too");
         let lexed = syntax.lexed.diagnostics.clone();
-        let parse = syntax.into_parse(text.as_bytes());
+        let parse = syntax.into_parse();
         assert_eq!(
             columns::export(&lexed, &parse),
-            rust_columns(&text),
+            embedded_columns(&text),
             "the columns of {text:?}"
         );
         assert_eq!(
@@ -237,7 +232,7 @@ fn the_ported_syntax_gives_the_rust_stages_columns_through_lent_lists() {
             "the source, then 13 token and 7 tree columns"
         );
     }
-    let errors = hd_syntax::parse(PARSER_ERRORS.as_bytes()).diagnostics;
+    let errors = hd_testkit::parse(PARSER_ERRORS.as_bytes()).diagnostics;
     assert!(errors.len() > 3, "{errors:?}");
 }
 
@@ -298,21 +293,12 @@ fn measure() {
         median(runs) / 1000
     );
     let text: Arc<str> = Arc::from(std_text(10_000));
-    let columns = Arc::new(rust_columns(&text));
+    let columns = Arc::new(embedded_columns(&text));
     let lex = median(
         (0..N)
             .map(|_| {
                 let at = Instant::now();
                 std::hint::black_box(hd_syntax::lex(text.as_bytes()));
-                nanos(at)
-            })
-            .collect(),
-    );
-    let parse = median(
-        (0..N)
-            .map(|_| {
-                let at = Instant::now();
-                std::hint::black_box(hd_syntax::parse(text.as_bytes()));
                 nanos(at)
             })
             .collect(),
@@ -328,11 +314,10 @@ fn measure() {
         bytes = cost.bytes;
     }
     println!(
-        "10k lines ({} bytes, {} bytes copied out of the stage with the source): Rust lex {} us, Rust lex+parse {} us; echo call {} us (guest run {} us), columns taken in the call",
+        "10k lines ({} bytes, {} bytes copied out of the stage with the source): Rust lex {} us; echo call {} us (guest run {} us), columns taken in the call",
         text.len(),
         bytes,
         lex / 1000,
-        parse / 1000,
         median(echo) / 1000,
         median(guest) / 1000,
     );
@@ -347,9 +332,8 @@ fn measure() {
         guest.push(cost.times.run_ns);
     }
     println!(
-        "10k lines: the ported stage's call {} us (guest run {} us), against the Rust lex+parse {} us",
+        "10k lines: the ported stage's call {} us (guest run {} us)",
         median(real) / 1000,
-        median(guest) / 1000,
-        parse / 1000
+        median(guest) / 1000
     );
 }

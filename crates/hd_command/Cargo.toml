@@ -25,8 +25,7 @@ default = ["rust-stages"]
 # The Rust implementation of every ported stage. `--no-default-features
 # --features wasmtime` leaves them out of the build
 # (crates/README.md, "Builds Without The Ported Rust").
-rust-stages = ["rust-syntax", "rust-resolve"]
-rust-syntax = ["hd_driver/rust-syntax"]
+rust-stages = ["rust-resolve"]
 rust-resolve = ["hd_driver/rust-resolve"]
 # Local release-server hook; enabled by this crate's test-only self dependency.
 testing = []

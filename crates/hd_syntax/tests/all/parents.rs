@@ -1,7 +1,7 @@
 //! `GreenTree::parent`: each node's parent from links built once, the
 //! root's none.
 
-use hd_syntax::parse;
+use hd_testkit::parse;
 
 #[test]
 fn a_declarations_body_is_its_block_child() {

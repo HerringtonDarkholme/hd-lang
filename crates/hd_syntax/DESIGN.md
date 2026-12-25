@@ -66,23 +66,15 @@ At bracket depth zero, Python's indentation stack decides layout. Inside
 brackets, and for same-line suites, only the parser knows that a colon
 opens a suite
 ([`lex.colon.cooperate`](../../spec/lang/01-lexical-structure.md#r-lex.colon.cooperate)).
-So the parser drives a layout cursor (`src/layout.rs`).
+So the parser drives a layout cursor (`selfhost/src/syntax/layout.hd`).
 
-```rust
-pub enum Layout { Newline, Indent, Dedent }
-pub enum TokenOrLayout { Token(TokenIdx), Layout { kind: Layout, at: TokenIdx }, Eof }
-pub enum SuiteKind { SameLine, Indented, Missing }
-
-impl LayoutCursor<'_> {
-    pub fn peek(&mut self) -> TokenOrLayout;   // computes pending layout lazily
-    pub fn bump(&mut self);
-    /// Called right after the parser consumes a suite-introducing `:`.
-    pub fn open_suite(&mut self, closure: bool) -> SuiteKind;
-    /// After a match arm's `=>`: indented, or one statement on the line.
-    pub fn open_arm(&mut self) -> SuiteKind;
-    /// The parser finished a same-line suite body.
-    pub fn close_inline(&mut self);
-}
+```text
+Layout = Newline | Indent | Dedent
+peek() -> a token, a layout mark or the end   # computes pending layout lazily
+bump()
+open_suite(closure) -> SameLine | Indented | Missing   # right after a suite's `:`
+open_arm() -> the same                  # after a match arm's `=>`
+close_inline()                          # a same-line suite's body is finished
 ```
 
 The cursor keeps a stack of blocks (body column, bracket depth, header
@@ -128,7 +120,8 @@ parsing on std, dogfood and example files.
 
 ### 4.4 Parser And Green Tree
 
-**Parser.** `parse` (`src/parser/`) is hand-written recursive descent.
+**Parser.** The parser is an hd program (`selfhost/src/syntax/parser.hd`):
+hand-written recursive descent. `parse` runs it (§4.7).
 It emits events (`Start { kind, forward_parent }`, `Token`, `Finish`,
 `Tombstone`) into one vector and builds the flat tree from it in one
 pass. `precede` wraps a finished node through `forward_parent`;
@@ -184,7 +177,7 @@ pass. `precede` wraps a finished node through `forward_parent`;
   `nesting-too-deep` once, at the first link past it, and skips the rest
   of the chain into an `ERROR` node. Below it, check, fmt and build fit
   `hd_sched::pool::WORKER_STACK`, which `hd` gives its command thread
-  too. The browser build (`target_family = "wasm"`) limits a chain to
+  too. The browser build (`page_syntax_stage.hd`) limits a chain to
   500 links: its frames live on the engine's fixed stack, about 1 MiB
   in V8. A type's `?`
   suffix builds the same left-deep tree in a loop, so `ty` counts its
@@ -280,7 +273,7 @@ private function recompiles every user
 
 ### 4.6 Item Index
 
-`parse` builds `Parse::items` (`src/parser/mod.rs`), the header nodes
+`parse` builds `Parse::items` (`src/parse.rs`), the header nodes
 of top-level items, in source order. The list carries no names, kinds,
 parents, interface records or synthetic impls. Resolution keeps its own
 item tables (`crates/hd_resolve/src/lower.rs`) and reads `Parse::items`
@@ -288,8 +281,8 @@ for a binary search.
 
 ### 4.7 The Stage Frame
 
-A ported syntax stage (#3384, `hd_driver::selfhost`) runs outside this
-crate, as an hd program under Wasmtime, a fresh instance per file, and
+The syntax stage (#3384, `hd_driver::selfhost`) runs outside this
+crate, as an hd program under Wasmtime or Node, a fresh instance per file, and
 hands back the columns this crate builds. `src/columns.rs` holds the
 column tags and the code that takes them. The stage reads its source and gives each column through its
 `@host` trait, whose lists are lent to the compiler's native provider for
@@ -320,10 +313,9 @@ code's name (so a stage never depends on `Code`'s numbering), severity,
 span, message and fixes, each string a little-endian `u32` length and
 UTF-8 bytes (`columns::encode_diagnostics`).
 
-A stage gives the token columns, which the Rust parser then reads; or
-those and the tree columns, which make the whole `Parse` with no Rust
-parser (`Parse::items` is rebuilt from the tree); or none, which declines
-the file to the Rust stage, so a stage can be ported one part at a time.
+A stage gives every column, and they make the whole `Parse`
+(`Parse::items` is rebuilt from the tree); or none, which declines the
+file, an internal error since there is no other parser.
 `Columns::put` copies each column once, from the lent slice into its
 Rust type, and checks each element as it copies: every kind in range,
 every offset inside the source. `Columns::finish` then checks what one
