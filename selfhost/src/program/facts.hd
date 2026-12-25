@@ -88,6 +88,13 @@ impl TypeFacts:
 pub fn unknown_type() -> TypeFacts:
     TypeFacts { flags: DROPS | COUNTED | OPEN | TRACKED | DROP_HOOK }
 
+## The facts of `POISON`, which stands for the type of a word that names no
+## value, as the store that opens a binding its own initializer captures
+## has: there is nothing to count, drop or move. The driver has no layout
+## to answer from.
+pub fn no_value() -> TypeFacts:
+    TypeFacts { flags: COPIES, layout: 0, size: Size { scalars: 0, in_memory: false } }
+
 ## After the lane shape: the layout's flags, the size's count of values and
 ## whether it is in memory, the closure's image, and a byte that is 1 when
 ## tables and the rows of `lent` and `rooted` follow.

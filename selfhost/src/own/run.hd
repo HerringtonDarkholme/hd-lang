@@ -52,7 +52,7 @@ pub struct Owned:
 pub fn derive_modes(
     b: &mut Body,
     cx: *dyn OwnCx,
-    pool: &Pool,
+    pool: *mut Pool,
     empty: &mut List[u32],
 ) -> Result[Derived, string]:
     topo := topology(b)
@@ -80,8 +80,9 @@ pub fn place_drop_flags(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     .Ok(())
 
 ## Runs the passes over every sub-body of `b`. An error is a malformed body
-## or edit, a compiler bug.
-pub fn run(b: &mut Body, cx: *dyn OwnCx, pool: &Pool) -> Result[Owned, string]:
+## or edit, a compiler bug. `cx` may write `pool` to answer, so no pass holds
+## a reference into it across a question.
+pub fn run(b: &mut Body, cx: *dyn OwnCx, pool: *mut Pool) -> Result[Owned, string]:
     copy_borrows(b, cx)?
     lent_moves.run(b, cx)
     lend_places(b)

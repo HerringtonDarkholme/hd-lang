@@ -1,0 +1,399 @@
+## Task frames (`crates/hd_wasm/src/task.rs`): the prefix every frame of
+## suspending code starts with, its flags, and the checks of a poll and of a
+## cancel. The layout is the one place both the emitter's state machines and
+## the runtime's own frames read, as `core::task::RawTask`'s header is in
+## async executors: two function slots, a state, flags, a child.
+##
+## Cost: O(1) code and time a helper; a frame's zeroing is linear in it.
+use pkg.emit.code.{Code, HEAP, I32, I64}
+use pkg.emit.op
+use pkg.emit.op.mem
+use pkg.emit.rt.object.{new_helper, push_kind}
+use pkg.emit.rt.program.{HEADER, Program}
+use pkg.emit.rt.write.Asm
+use pkg.emit.sym.{Global, Helper, Sym}
+use pkg.emit.unit.{Ins, Unit}
+use pkg.hash.xxh3.Hash128
+
+## The poll's and the cancel's table slots.
+pub let F_POLL: u32 = 0
+pub let F_CANCEL: u32 = 4
+## The resume point: 0 before it started.
+pub let F_STATE: u32 = 8
+pub let F_FLAGS: u32 = 12
+## The child it waits on, with a count of its own, or 0.
+pub let F_CHILD: u32 = 16
+## The start of a frame's own fields, 8-aligned.
+pub let F_SAVED: u32 = 24
+
+## Being polled or cancelled.
+pub let ACTIVE: u32 = 1
+## Its poll answered Ready.
+pub let DONE: u32 = 4
+pub let CANCELLED: u32 = 8
+## Cancelled, with its cleanup not ended: a later cancel continues it.
+pub let UNWINDING: u32 = 16
+## Its cleanup was cut short by `abandon()`.
+pub let ABANDONED: u32 = 32
+## Its body left: the save area holds nothing of its own.
+pub let EXITED: u32 = 64
+## Its slots may differ from the running body's locals, so the collector
+## does not enter it. Apart from [`ACTIVE`], so that a direct call does not
+## read as a poll. std's `rt.cycle` reads this bit.
+pub let RUNNING: u32 = 128
+
+## The kinds of a frame and of a cell in the checked build's report.
+pub let FRAME_KIND: u8 = 3
+pub let CELL_KIND: u8 = 4
+
+pub let REENTRANT: string = "suspension-reentrant-poll: a suspension was polled or cancelled while active"
+pub let INVALID: string = "suspension-invalid-state: a completed suspension was polled"
+
+## Pushes the flags of the frame in local `t`.
+pub fn flags(code: &mut Code, t: u32) -> void:
+    code.get(t)
+    code.put(mem(op.I32_LOAD, u64(F_FLAGS), 2, HEAP))
+
+## Sets or clears flags `bits` of the frame in local `t`.
+pub fn mark(code: &mut Code, t: u32, bits: u32, on: bool) -> void:
+    code.get(t)
+    flags(code, t)
+    code.i32(if on: bits else: ~bits)
+    code.op(if on: op.I32_OR else: op.I32_AND)
+    code.put(mem(op.I32_STORE, u64(F_FLAGS), 2, HEAP))
+
+## Pushes the flags of the frame in local `t` that are in `bits`.
+pub fn has(code: &mut Code, t: u32, bits: u32) -> void:
+    flags(code, t)
+    code.i32(bits)
+    code.op(op.I32_AND)
+
+## Adds `by` to the depth of `abandon()`.
+pub fn abandon_by(code: &mut Code, by: u32) -> void:
+    code.global_get(.Aband)
+    code.i32(by)
+    code.op(op.I32_ADD)
+    code.global_set(.Aband)
+
+## Pushes `bits` under `abandon()`, else 0.
+pub fn abandoned(f: &mut Asm) -> void:
+    f.global_get(.Aband)
+    f.op(op.I32_EQZ)
+    f.op(op.I32_EQZ)
+    f.with_i32(op.I32_MUL, ABANDONED)
+
+## A zeroed object of `size` payload bytes: its release glue, whether it
+## takes part in cycle collection, and its kind in the report. `fixed` lets
+## the allocation take the size's class directly.
+pub struct Zeroed:
+    pub size: u32
+    pub glue: Sym?
+    pub cyclic: bool = false
+    pub kind: u8 = FRAME_KIND
+    pub fixed: bool = false
+
+## Makes `z`: a new local with its address. One in cycle collection is
+## tagged, as the collector enters it only while its slots are stable.
+pub fn new_zeroed(f: &mut Asm, p: &Program, z: Zeroed) -> u32:
+    at := f.local(f.ptr())
+    tagged := z.cyclic && z.glue.is_some()
+    let size: u32? = if z.fixed && !p.checked() && z.size + HEADER <= 2048:
+        .Some(z.size)
+    else:
+        .None
+    f.addr(z.size)
+    push_kind(f, p, z.glue, z.cyclic, z.kind)
+    f.run(new_helper(p, size, tagged))
+    f.set(at)
+    if tagged:
+        f.get(at)
+        f.run(.Opaque)
+    f.get(at)
+    f.i32(0)
+    f.addr(z.size)
+    f.fill(HEAP)
+    at
+
+pub fn set_slot(f: &mut Asm, frame: u32, field: u32, to: Sym) -> void:
+    f.get(frame)
+    f.table_slot(to)
+    f.store32(field)
+
+## Sets the cancel of the frame in local `frame`, in a program that can
+## cancel: else nothing calls it, and its body is not linked.
+pub fn set_cancel(f: &mut Asm, p: &Program, frame: u32, to: Sym) -> void:
+    if p.cancellable:
+        set_slot(f, frame, F_CANCEL, to)
+
+pub fn call_cancel(f: &mut Asm, frame: u32) -> void:
+    f.get(frame)
+    f.get(frame)
+    f.load32(F_CANCEL)
+    f.call_indirect([f.ptr()], [])
+
+## Pushes the answer of the poll of the frame in local `frame`: whether it is
+## ready, then its results.
+pub fn call_poll(f: &mut Asm, frame: u32, results: &List[u8]) -> void:
+    f.get(frame)
+    f.get(frame)
+    f.load32(F_POLL)
+    f.call_indirect([f.ptr()], answer(results))
+
+## A poll's results: whether it is ready, then `results`.
+pub fn answer(results: &List[u8]) -> List[u8]:
+    let mut out: List[u8] = [I32]
+    out.extend(results.clone())
+    out
+
+## Returns Pending, with zeros for `results`.
+pub fn pending(f: &mut Asm, results: &List[u8]) -> void:
+    f.i32(0)
+    for v in results:
+        f.push_zero(*v)
+    f.give()
+
+## Answers Pending at once when the frame in local 0 is not to be polled.
+pub fn check_poll(f: &mut Asm, results: &List[u8]) -> void:
+    f.get(0)
+    f.run(.PollCheck)
+    f.then()
+    pending(f, results)
+    f.end()
+
+## Keeps the collector out of local 0's frame while `f` runs, a finished
+## body that may make the frame: a helper inside may already have marked it,
+## so each exit puts the mark back as it was. Cost: one pass over the body.
+pub fn guard(f: &mut Asm) -> void:
+    body := f.Code.f.body.clone()
+    f.Code.f.body = []
+    before := f.local(I32)
+    now := f.local(I32)
+    f.get(0)
+    f.addr_nonzero()
+    f.then()
+    f.get(0)
+    f.get(0)
+    f.load32(F_FLAGS)
+    f.tee(now)
+    f.with_i32(op.I32_AND, RUNNING)
+    f.set(before)
+    f.get(now)
+    f.with_i32(op.I32_OR, RUNNING)
+    f.store32(F_FLAGS)
+    f.end()
+    for ins in &body:
+        match ins:
+            .Op(o) if o.code == op.RETURN => unguard(f, before)
+            _ => pass
+        f.Code.f.body.push(ins.clone())
+    unguard(f, before)
+
+fn unguard(f: &mut Asm, before: u32) -> void:
+    f.get(0)
+    f.addr_nonzero()
+    f.then()
+    f.get(0)
+    has(&mut f.Code, 0, ~RUNNING)
+    f.get(before)
+    f.op(op.I32_OR)
+    f.store32(F_FLAGS)
+    f.end()
+
+## `rt:frame() -> frame`: a new frame of suspending instance `key`. What a
+## body's frame saves is not known here, so it takes part in cycle
+## collection.
+pub fn frame(p: &Program, key: Hash128) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:frame", [], [ptr])
+    size := p.frames.get(&key).copied().unwrap_or(F_SAVED)
+    glue := Sym.Part(key, .Drop)
+    at := new_zeroed(&mut f, p, Zeroed { size, glue: .Some(glue), cyclic: true, fixed: true })
+    set_slot(&mut f, at, F_POLL, .Part(key, .Poll))
+    let cancel: Sym = if p.ready.contains(&key): .Helper(.PendingCancel) else: .Part(key, .Cancel)
+    set_cancel(&mut f, p, at, cancel)
+    f.get(at)
+    f.finish()
+
+## `rt:frame_ensure(frame, base, counted, parked) -> (frame, counted)`: the
+## frame, made if there is none, with the cold call's saved locals moved into
+## it from `base`. A frame made for the slots alone takes their counts only
+## when it leaves the run (`parked`).
+pub fn ensure(p: &Program, key: Hash128) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:frame_ensure", [ptr, ptr, I32, I32], [ptr, I32])
+    match p.frame_spills.get_ref(&key):
+        .Some(spill) =>
+            f.Code.f.names_counts = spill.names_counts
+            f.Code.f.reason = spill.reason.clone()
+            f.get(0)
+            f.on_addr(op.I32_EQZ)
+            f.then()
+            f.run(.Frame(key))
+            f.set(0)
+            mark(&mut f.Code, 0, RUNNING, true)
+            f.get(0)
+            f.addr_add(spill.start)
+            f.get(1)
+            f.addr(spill.size - spill.start)
+            f.copy(HEAP, HEAP)
+            f.i32(1)
+            f.set(2)
+            f.end()
+            f.get(3)
+            f.get(2)
+            f.op(op.I32_AND)
+            f.then()
+            for at in &spill.row:
+                f.get(0)
+                f.load_word(*at)
+                f.retain(p.runtime.retain)
+            f.i32(0)
+            f.set(2)
+            f.end()
+            match &spill.origin:
+                .Some((item, root, sources)) =>
+                    f.Code.f.count_origin_base = .Some(u32(sources))
+                    f.Code.f.origin_item = .Some(item.clone())
+                    f.Code.f.origin_root = .Some(root)
+                    f.Code.f.origin_at = .Some(root)
+                    f.Code.f.origins = .Some(List::filled(f.Code.f.body.len() + 2, .Some(root)))
+                .None => pass
+        .None => pass
+    f.get(0)
+    f.get(2)
+    f.finish()
+
+## `rt:poll_check(frame) -> pending`: whether the poll answers Pending at
+## once. A poll of an active frame or of a completed one panics; of a
+## cancelled one that unwinds it continues the cleanup.
+pub fn poll_check(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:poll_check", [ptr], [I32])
+    refuse(&mut f, 0, false)
+    if !p.cancellable:
+        f.i32(0)
+        return f.finish()
+    has(&mut f.Code, 0, CANCELLED)
+    f.op(op.I32_EQZ)
+    f.then()
+    f.i32(0)
+    f.give()
+    f.end()
+    has(&mut f.Code, 0, UNWINDING)
+    f.then()
+    call_cancel(&mut f, 0)
+    f.end()
+    f.i32(1)
+    f.finish()
+
+## Panics when the frame in local `t` is active, or, for a poll, done.
+pub fn refuse(f: &mut Asm, t: u32, cancels: bool) -> void:
+    has(&mut f.Code, t, ACTIVE)
+    f.then()
+    f.run(.Panic(REENTRANT))
+    f.end()
+    if cancels:
+        return
+    has(&mut f.Code, t, DONE)
+    f.then()
+    f.run(.Panic(INVALID))
+    f.end()
+
+## `rt:cancel_check(frame) -> goes_on`: marks the frame cancelled, and
+## abandoned under `abandon()`. A done frame, or a cancelled one that no
+## longer unwinds, is left as it is.
+pub fn cancel_check(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:cancel_check", [ptr], [I32])
+    refuse(&mut f, 0, true)
+    leave_ended(&mut f, true)
+    f.get(0)
+    flags(&mut f.Code, 0)
+    f.with_i32(op.I32_OR, CANCELLED)
+    abandoned(&mut f)
+    f.op(op.I32_OR)
+    f.store32(F_FLAGS)
+    f.i32(1)
+    f.finish()
+
+## Returns, with 0 when `answers`, from the cancel of a frame in local 0 that
+## is done, or cancelled and no longer unwinding.
+pub fn leave_ended(f: &mut Asm, answers: bool) -> void:
+    has(&mut f.Code, 0, DONE | CANCELLED | UNWINDING)
+    f.with_i32(op.I32_SUB, 1)
+    f.with_i32(op.I32_LT_U, UNWINDING - 1)
+    f.then()
+    if answers:
+        f.i32(0)
+    f.give()
+    f.end()
+
+## Marks the frame in local 0 cancelled, and unwinding while local `wait` is
+## set.
+pub fn mark_cancelled(f: &mut Asm, wait: u32) -> void:
+    f.get(0)
+    has(&mut f.Code, 0, ~UNWINDING)
+    f.i32(CANCELLED)
+    f.get(wait)
+    f.with_i32(op.I32_MUL, UNWINDING)
+    f.op(op.I32_OR)
+    f.op(op.I32_OR)
+    f.store32(F_FLAGS)
+
+## `rt:cancel_enter() -> seen`: opens the bracket around a frame's cancels.
+## [`cancel_leave`] closes it: the frame is abandoned when one of them was,
+## and `AbSeen` holds what was seen before with the frame's own.
+pub fn cancel_enter(p: &Program) -> Unit:
+    let mut f = p.func("rt:cancel_enter", [], [I32])
+    f.global_get(.AbSeen)
+    f.assign(.AbSeen, 0)
+    f.finish()
+
+pub fn cancel_leave(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:cancel_leave", [ptr, I32], [])
+    f.get(0)
+    flags(&mut f.Code, 0)
+    f.global_get(.AbSeen)
+    f.with_i32(op.I32_AND, ABANDONED)
+    f.op(op.I32_OR)
+    f.store32(F_FLAGS)
+    f.get(1)
+    has(&mut f.Code, 0, ABANDONED)
+    f.op(op.I32_OR)
+    f.global_set(.AbSeen)
+    f.finish()
+
+## `rt:cancel_child(frame) -> waits`: cancels the child the frame waits on,
+## if any, in its bracket. A nonzero answer says the child still unwinds.
+pub fn cancel_child(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:cancel_child", [ptr], [I32])
+    seen := f.local(I32)
+    child := f.local(ptr)
+    wait := f.local(I32)
+    f.run(.CancelEnter)
+    f.set(seen)
+    f.get(0)
+    f.load_word(F_CHILD)
+    f.tee(child)
+    f.addr_nonzero()
+    f.then()
+    call_cancel(&mut f, child)
+    has(&mut f.Code, child, UNWINDING)
+    f.set(wait)
+    f.end()
+    f.get(0)
+    f.get(seen)
+    f.run(.CancelLeave)
+    f.get(wait)
+    f.finish()
+
+## `rt:drop_child(frame)`: the glue of a frame whose child is all it counts.
+pub fn child_drop(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:drop_child", [ptr], [])
+    f.get(0)
+    f.load_word(F_CHILD)
+    f.run(.ReleaseRef)
+    f.finish()

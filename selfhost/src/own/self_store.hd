@@ -32,6 +32,7 @@ use pkg.own.values.classify
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
+    L_PARAM,
     PROJ_FIELD,
     PROJ_KIND,
     PROJ_VARIANT,
@@ -50,7 +51,7 @@ use pkg.tir.splice.{Edits, Insert, edits}
 use pkg.tir.tag.{CALL, COPY_STRUCT, DROP, NEW_STRUCT, PRIM, READ, REF, STORE}
 use pkg.tir.topo.{Root, Topology, topology, view}
 use pkg.types.intern.NONE
-use pkg.types.pool.VOID
+use pkg.types.pool.{BOOL, VOID}
 
 # Where a place starts, and its steps below that. `since` is the first
 # snapshot on the way, or `NONE`: the place's contents are as of then.
@@ -441,6 +442,41 @@ tests:
         store(&mut d, l, .Some(0), HOOKED, [kept, v])
         let (b, _) = narrowed(d)
         assert(b.tags.contains(&NEW_STRUCT))
+
+    # `loop: l = P { 0: l.0, 1: v }`, and one whose kept field was read
+    # before the loop, when the first round's store has not run yet.
+    it("narrows a loop's store by what its own round read"):
+        for before in [false, true]:
+            let mut d = draft()
+            l := d.local(PAIR)
+            c := d.b.local(u32(BOOL), NONE, L_PARAM, 1)
+            early := if before: d.part(l, [.Field(0)], READ_COPY, TEXT) else: NONE
+            d.repeat(c, fn(d):
+                kept := if before: early else: d.part(l, [.Field(0)], READ_COPY, TEXT)
+                v := d.make(TEXT)
+                store(d, l, .None, PAIR, [kept, v])
+            )
+            let (b, stores) = narrowed(d)
+            assert_equal(b.tags.contains(&NEW_STRUCT), before)
+            assert_equal(stores.contains(&"[\$0 .1]"), !before)
+
+    # `l.0 = S { 0: l.0.0, 1: l.0.2, 2: l.0.1 }`: both reads run before
+    # either store, so neither takes the other's new value.
+    it("reads fields that trade places before it stores them"):
+        let mut d = draft()
+        l := d.local(HOLDER)
+        reads := [for k in [0u32, 2, 1] => d.part(l, [.Field(0), .Field(k)], READ_COPY, TEXT)]
+        store(&mut d, l, .Some(0), HOOKED, reads)
+        let (b, stores) = narrowed(d)
+        assert(!b.tags.contains(&NEW_STRUCT))
+        for k in [1, 2]:
+            assert(stores.contains(&"[\$0 .0 .$k]"))
+        let mut reading = true
+        for i in 0..b.len():
+            if b.tags[i] == READ && b.b[i] == READ_COPY:
+                assert(reading, "a read after a store")
+            else if b.tags[i] == STORE && b.a[i] & BARE_LOCAL == 0:
+                reading = false
 
     # One chain of `depth` borrows, read by `width` fields and stores.
     it("resolves a deep chain once, however many fields and stores read it"):

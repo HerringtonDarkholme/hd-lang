@@ -9,6 +9,7 @@
 ## kept in locals has at most [`INDIRECT`] values.
 use pkg.emit.cell
 use pkg.emit.code.{Code, F32, F64, I32, V128}
+use pkg.emit.discr.{Making, from_bits, making, meets, to_bits}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
 use pkg.emit.layout.{COUNTED, Disc, Enc, Flat, Leaf}
@@ -265,9 +266,6 @@ pub fn overlapped(em: &mut Em, t: u32, part: &PlacePart) -> List[u32]:
                 break
     out
 
-fn meets(a: &Leaf, b: &Leaf) -> bool:
-    a.offset < b.offset + u32(b.bytes) && b.offset < a.offset + u32(a.bytes)
-
 # Constructions.
 
 ## Whether value `v`, a construction or a coercion, only forwards one
@@ -364,34 +362,6 @@ impl From:
                 em.code.get(l)
                 .Ok(())
 
-## A leaf of the payload being built: leaf `k` of field `f`.
-struct Piece:
-    f: usize
-    k: usize
-    leaf: Leaf
-
-## How the values of one variant are made (`layout::variant_steps`): the
-## payload's leaves, the leaf that each value is, and the value that says
-## the variant with what it holds.
-pub struct Making:
-    own: List[Piece]
-    at: List[usize?]
-    written: (usize, u32)?
-
-pub fn making(flat: &Flat, v: usize) -> Making:
-    let mut own: List[Piece] = []
-    let mut at: List[usize?] = List::filled(flat.mem.leaves.len(), .None)
-    for f in 0..flat.positions[v].len():
-        for k in 0..flat.positions[v][f].len():
-            at[usize(flat.positions[v][f][k])] = .Some(own.len())
-            own.push(Piece { f, k, leaf: flat.leaves[v][f][k].after(0) })
-    # The tag, or the niche value of a tagged variant, in the cell.
-    let written: (usize, u32)? = match &flat.disc:
-        .Cell(d) =>
-            d.enc.raw(u32(v)).map(fn(raw): (usize(d.value), raw))
-        .One(_) => .None
-    Making { own, at, written }
-
 ## Pushes the values of variant `v` with payload `fields`.
 fn push_variant(em: &mut Em, flat: &Flat, v: usize, fields: &List[u32]) -> Result[void, string]:
     m := making(flat, v)
@@ -410,63 +380,18 @@ pub fn push_value(
     from: &From,
 ) -> Result[void, string]:
     s := &flat.mem.leaves[c]
-    match &m.written:
-        .Some((cell, raw)) =>
-            if cell == c && (raw != 0 || m.at[c].is_none()):
-                # An 8-byte cell is an address, whose niche is null.
-                if raw != 0:
-                    em.code.i32(raw)
-                else:
-                    em.code.push_zero(s.val)
-                return .Ok(())
-        .None => pass
-    match m.at[c]:
-        .Some(p) => from.push(em, m.own[p].f, m.own[p].k)
-        .None =>
-            parts := [for p in &m.own if meets(&p.leaf, s) => p]
-            if parts.is_empty():
-                em.code.push_zero(s.val)
-                return .Ok(())
+    match m.value(flat, c):
+        .Zero => em.code.push_zero(s.val)
+        .Raw(raw) => em.code.i32(raw)
+        .Leaf(p) => return from.push(em, m.own[p].f, m.own[p].k)
+        .Bits(pieces) =>
             if s.val == V128:
                 return .Err("a vector")
-            shadow(em, s, &parts, from)
-
-## Pushes value `s`, which another variant holds, as a load of it would
-## read the bytes that `parts` put there (`layout::shadow_steps`).
-fn shadow(em: &mut Em, s: &Leaf, parts: &List[&Piece], from: &From) -> Result[void, string]:
-    for n in 0..parts.len():
-        l := &parts[n].leaf
-        from.push(em, parts[n].f, parts[n].k)?
-        if l.val == I32:
-            if l.signed && l.bytes < 4:
-                em.code.i32(if l.bytes == 1: 0xFF else: 0xFFFF)
-                em.code.op(op.I32_AND)
-            em.code.op(op.I64_EXTEND_I32_U)
-        else if l.val == F32:
-            em.code.op(op.I32_REINTERPRET_F32)
-            em.code.op(op.I64_EXTEND_I32_U)
-        else if l.val == F64:
-            em.code.op(op.I64_REINTERPRET_F64)
-        if l.offset > s.offset:
-            em.code.i64(8 * u64(l.offset - s.offset))
-            em.code.op(op.I64_SHL)
-        else if l.offset < s.offset:
-            em.code.i64(8 * u64(s.offset - l.offset))
-            em.code.op(op.I64_SHR_U)
-        if n > 0:
-            em.code.op(op.I64_OR)
-    if s.bytes < 8:
-        em.code.i64(0xFFFF_FFFF >> u64(32 - 8 * u32(s.bytes)))
-        em.code.op(op.I64_AND)
-    if s.val == I32:
-        em.code.op(op.I32_WRAP_I64)
-        if s.signed && s.bytes == 1:
-            em.code.op(op.I32_EXTEND8_S)
-        else if s.signed && s.bytes == 2:
-            em.code.op(op.I32_EXTEND16_S)
-    else if s.val == F32:
-        em.code.op(op.I32_WRAP_I64)
-        em.code.op(op.F32_REINTERPRET_I32)
-    else if s.val == F64:
-        em.code.op(op.F64_REINTERPRET_I64)
+            for n in 0..pieces.len():
+                p := &m.own[pieces[n]]
+                from.push(em, p.f, p.k)?
+                to_bits(&mut em.code, s, &p.leaf)
+                if n > 0:
+                    em.code.op(op.I64_OR)
+            from_bits(&mut em.code, s)
     .Ok(())

@@ -5,11 +5,11 @@
 # reports the stage's Wasm size and lexer and parser times built by it
 # beside those built by this checkout. Equivalence is always checked
 # against this checkout's Rust stages.
-version = "0.0.13"
-tag = "v0.0.13"
-commit = "6abbdd7e682749192ea559544b03c01d4f39b96c"
+version = "0.0.14"
+tag = "v0.0.14"
+commit = "d25da4f2a44fd67569145fb3cb9509739b7fe172"
 # The release's SHA256SUMS entries, one per archive.
-sha256 = "483ebda0ab7426b713776a2fc6c6bac18b466320edfe3502ab9a691a8a8664d5  hd-aarch64-apple-darwin.tar.gz"
-sha256 = "126fea0f59bdcde0dd2d1ba478130a7dc5ebf59428ce510a92b0f0e24eb4dd9f  hd-aarch64-unknown-linux-gnu.tar.gz"
-sha256 = "13e4d7f5a9421e706002dc2bb50f3804100b1a7ea10487e68791f883ac350bef  hd-x86_64-pc-windows-msvc.zip"
-sha256 = "d22be6a0cf34bd096c6a3ff2c17ab5a0a06a5b428606cc0f550f340050743305  hd-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "6b2c585854ca11374be1b0aa10e547bf13abcecfd95205ccab5c7b11dce52db6  hd-aarch64-apple-darwin.tar.gz"
+sha256 = "4876756e608d74894cad6ad83c2437121837a8123b552f7a1f8ca5b4ac4cb093  hd-aarch64-unknown-linux-gnu.tar.gz"
+sha256 = "f6c3a7cb706e108a9969ce59aefb0439e8d84defdb2a2e36124e434140daf464  hd-x86_64-pc-windows-msvc.zip"
+sha256 = "23efdf26feaf121ad53f9546e0672e3f015131f3b000fd79f1a8107a8c5ff1a4  hd-x86_64-unknown-linux-gnu.tar.gz"

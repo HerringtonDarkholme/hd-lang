@@ -6,6 +6,7 @@
 ## Cost: O(1) a call.
 use pkg.emit.arith.{Num, extend, mask, native, num, operate, wrap_to}
 use pkg.emit.code.{EMPTY_STRING, F32, HEAP, I32, I64}
+use pkg.emit.discr.making
 use pkg.emit.emitter.Em
 use pkg.emit.layout.TRACKED
 use pkg.emit.op
@@ -17,7 +18,7 @@ use pkg.emit.place
 use pkg.emit.request.{THREADS, WIDE_ARITHMETIC}
 use pkg.emit.sym.{Global, Helper}
 use pkg.emit.text
-use pkg.emit.value.{From, making, push_value}
+use pkg.emit.value.{From, push_value}
 use pkg.tir.body.is_const
 use pkg.tir.tag
 use pkg.types.intern.NONE

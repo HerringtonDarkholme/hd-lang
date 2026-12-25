@@ -190,13 +190,19 @@ pub fn ported(name: string) -> Port?:
         "own.derive" =>
             .Some(fn(r, b):
                 let mut empty = r.answers.given("empty_stores").sequence()
-                match derive_modes(b, asked(r), &r.pool, &mut empty):
+                pool := r.lend()
+                done := derive_modes(b, asked(r), pool, &mut empty)
+                r.give(pool)
+                match done:
                     .Ok(_) => .Ok(with_list(r, [1], "empty_stores_out", &empty))
                     .Err(why) => .Err(why)
             )
         "own" =>
             .Some(fn(r, b):
-                match passes(b, asked(r), &r.pool):
+                pool := r.lend()
+                done := passes(b, asked(r), pool)
+                r.give(pool)
+                match done:
                     .Ok(found) =>
                         .Ok(if tells(r, &found): [1] else: [NONE])
                     .Err(why) => .Err(why)

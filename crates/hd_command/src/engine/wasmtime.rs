@@ -299,6 +299,7 @@ struct Stages {
     front: Option<stage::front::FrontStage>,
     check: Option<stage::front::FrontStage>,
     opt: Option<stage::front::FrontStage>,
+    format: Option<stage::front::FrontStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -339,6 +340,13 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         Ok(Box::new(loaded.start_with(settings)?))
     }
+
+    fn format(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some(loaded) = &self.format else {
+            return Err("the formatter is not loaded".to_owned());
+        };
+        Ok(Box::new(loaded.start()?))
+    }
 }
 
 #[allow(unsafe_code)]
@@ -351,6 +359,7 @@ pub(crate) fn stage_runner(
         front: None,
         check: None,
         opt: None,
+        format: None,
     };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
@@ -373,6 +382,9 @@ pub(crate) fn stage_runner(
             }
             crate::selfhost::Program::Opt => {
                 loaded.opt = Some(stage::front::FrontStage::new("opt", image)?);
+            }
+            crate::selfhost::Program::Format => {
+                loaded.format = Some(stage::front::FrontStage::new("fmt", image)?);
             }
         }
     }

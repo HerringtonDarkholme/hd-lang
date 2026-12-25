@@ -30,7 +30,7 @@ them), and there is no document outline and there are no code actions.
 | `hd_lsp/src/handlers/definition.rs` | definition: the reference's declaration |
 | `hd_lsp/src/handlers/completion.rs` | completion: candidates to items with their `ItemKey`s; resolve: a key's declaration through `hover::entry_markdown` |
 | `hd_lsp/src/handlers/references.rs` | references: the uses to locations, `includeDeclaration` applied |
-| `hd_lsp/src/handlers/formatting.rs` | formatting through `hd_fmt::format` |
+| `hd_lsp/src/handlers/formatting.rs` | formatting through the formatter the client gives |
 | `hd_command/src/lsp_cmd.rs` | `hd lsp`: the tower-lsp-server transport and `DiskProjects` |
 | `hd_command/src/repl/lsp.rs` | `ReplAnalysis`: the REPL's Tab completion |
 | `hd_web/src/lsp.rs` | `Worker`: the playground editor's hover and completion over `WebProjects`, asked through the wire's goals 8 to 10 |
@@ -64,7 +64,9 @@ them), and there is no document outline and there are no code actions.
   with a content stamp, as `DiskSources::set_text` lists a text that
   `hd check --fix` tries (gopls overlays). The base set's identity and its
   last-run record are kept, so every other file is a stamp hit.
-- **Formatting.** Format the open text directly through `hd_fmt`. A
+- **Formatting.** Format the open text through the formatter that
+  `Server::with_formatter` took, an hd program that `hd lsp` runs; a server
+  without one does not declare the request. A
   changed buffer gets one whole-document edit ending at the old text's
   end in the negotiated encoding. The client applies the edit. A syntax
   error returns `RequestFailed` and leaves the buffer intact.
@@ -199,8 +201,7 @@ them), and there is no document outline and there are no code actions.
   traits, which only `hd lsp` (tower-lsp-server) calls: the core and the
   playground pass them as Rust values, so the compiler Wasm links no
   serde code (`docs/compiler/design-overview.md` §2.2 rule 4).
-- `hd_doc` gives hover its entries; formatting uses `hd_fmt`. Each must keep
-  the Wasm check passing.
+- `hd_doc` gives hover its entries, and must keep the Wasm check passing.
 - `tower-lsp-server =0.23.0`, only in `hd_command`, on unix and windows.
   It runs on `hd_command`'s tokio 1.53.2, the process helper's, with the
   `io-std` feature for stdio. Its

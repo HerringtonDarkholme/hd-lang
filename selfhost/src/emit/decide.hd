@@ -13,6 +13,7 @@
 ## at most twice the cases or, for a niche, no larger than the compares.
 use pkg.emit.chain.{Chain, plain}
 use pkg.emit.code.{I32, I64}
+use pkg.emit.discr
 use pkg.emit.emitter.{Ctl, Em, Task}
 use pkg.emit.layout.{Discr, Enc, Is}
 use pkg.emit.op
@@ -150,49 +151,9 @@ pub fn cell(em: &mut Em, a: u32, d: &Discr) -> Result[void, string]:
             .Ok(())
         .None => em.comp(a, usize(d.value))
 
-## Turns the niche cell on the stack into its index among the `count`
-## values from `start` (`Is::rel`): past them for any other value.
-fn relative(em: &mut Em, start: u32, count: u32, bytes: u8) -> void:
-    if bytes == 8:
-        em.code.i64(0)
-        em.code.op(op.I64_NE)
-        return
-    max := 0xFFFF_FFFF >> (32 - 8 * u32(bytes))
-    if start != 0:
-        em.code.i32(start)
-        em.code.op(op.I32_SUB)
-    if bytes < 4 && u64(start) + u64(count) > u64(max) + 1:
-        em.code.i32(max)
-        em.code.op(op.I32_AND)
-
-## Turns the cell on the stack into an `i32` that is nonzero exactly when
-## test `is` holds (`Is::ops`).
+## Turns the cell on the stack into whether test `is` holds.
 pub fn holds(em: &mut Em, test: &Is) -> void:
-    match test:
-        .Never =>
-            em.code.op(op.DROP)
-            em.code.i32(0)
-        .Null => em.code.op(op.I64_EQZ)
-        .NonNull =>
-            em.code.i64(0)
-            em.code.op(op.I64_NE)
-        .Eq(raw) => equals(em, raw)
-        .Outside(start, count, bytes) =>
-            if count > 1:
-                relative(em, start, count, bytes)
-                em.code.i32(count - 1)
-                em.code.op(op.I32_GT_U)
-            else if start != 0:
-                em.code.i32(start)
-                em.code.op(op.I32_NE)
-
-## Whether the `i32` on the stack is `raw`.
-fn equals(em: &mut Em, raw: u32) -> void:
-    if raw == 0:
-        em.code.op(op.I32_EQZ)
-    else:
-        em.code.i32(raw)
-        em.code.op(op.I32_EQ)
+    discr.holds(&mut em.code, test)
 
 ## Pushes an `i32` that is nonzero exactly when enum value `a` is variant
 ## `v` (`Em::is_variant`).
@@ -213,27 +174,7 @@ pub fn is_variant(em: &mut Em, a: u32, v: u32) -> Result[void, string]:
 ## Pushes the variant index of the enum whose cell is `d`, that cell's
 ## value in local `raw` (`layout::read_discr`).
 pub fn read_index(em: &mut Em, d: &Discr, raw: u32) -> void:
-    match &d.enc:
-        .Direct => em.code.get(raw)
-        .Niche(untagged, first, last, start, bytes) =>
-            if first == last:
-                em.code.i32(first)
-                em.code.i32(untagged)
-                em.code.get(raw)
-                holds(em, &d.enc.is_of(first))
-                em.code.op(op.SELECT)
-                return
-            rel := em.code.local(I32)
-            em.code.get(raw)
-            relative(em, start, last - first + 1, bytes)
-            em.code.op1(op.LOCAL_TEE, rel)
-            em.code.i32(first)
-            em.code.op(op.I32_ADD)
-            em.code.i32(untagged)
-            em.code.get(rel)
-            em.code.i32(last - first)
-            em.code.op(op.I32_LE_U)
-            em.code.op(op.SELECT)
+    discr.read_index(&mut em.code, d, raw)
 
 # Jump tables.
 
@@ -268,7 +209,8 @@ fn index(em: &mut Em, from: &Index, start: u32, len: u32, out: u32) -> Result[vo
         .Niche(a, d) =>
             cell(em, a, &d)?
             match &d.enc:
-                .Niche(_, first, last, niche, bytes) => relative(em, niche, last - first + 1, bytes)
+                .Niche(_, first, last, niche, bytes) =>
+                    discr.relative(&mut em.code, niche, last - first + 1, bytes)
                 .Direct => pass
             start
     if low != 0:
@@ -324,7 +266,7 @@ fn tables(
                 if table[k] == out:
                     continue
                 em.code.get(key)
-                equals(em, u32(k))
+                discr.equals(&mut em.code, u32(k))
                 em.code.op1(op.BR_IF, table[k])
             em.code.op1(op.BR, out)
         else:
@@ -775,7 +717,7 @@ fn cell_switch(em: &mut Em, i: u32, a: u32, g: &Group) -> Result[void, string]:
         for (l, vs) in &by_label:
             for v in vs:
                 cell(em, a, &g.cell)?
-                equals(em, *v)
+                discr.equals(&mut em.code, *v)
                 em.code.op1(op.BR_IF, l)
         em.code.op1(op.BR, default)
     close_targets(em, &t)
@@ -829,7 +771,7 @@ fn cell_if(em: &mut Em, i: u32, a: u32, g: &Group) -> Result[bool, string]:
         if class[j] != then._0:
             continue
         cell(em, a, &g.cell)?
-        equals(em, v)
+        discr.equals(&mut em.code, v)
         if written > 0:
             em.code.op(op.I32_OR)
         written += 1

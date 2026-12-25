@@ -1,0 +1,81 @@
+# Strings, maps, lists, shared objects, cycles and dynamic calls, for
+# `tests/std.test.ts`. The first argument is the number of rounds.
+use std.cli.{Args, args}
+use std.text.StringBuilder
+
+struct Node:
+    name: string
+    links: List[*mut Node]
+
+trait Shape:
+    fn area(&self) -> f64
+    fn name(&self) -> string
+
+struct Square:
+    side: f64
+
+struct Labelled:
+    inner: *Square
+    label: string
+
+impl Shape for Square:
+    fn area(&self) -> f64:
+        self.side * self.side
+    fn name(&self) -> string:
+        "square"
+
+impl Shape for Labelled:
+    fn area(&self) -> f64:
+        self.inner.area()
+    fn name(&self) -> string:
+        self.label.clone()
+
+## A ring of `count` nodes, each linked to the next and to the first.
+fn ring(count: usize) -> *mut Node:
+    first := box(Node { name: "n0", links: [] })
+    let mut last = first
+    for i in 1..count:
+        next := box(Node { name: "n$i", links: [first] })
+        last.links.push(next)
+        last = next
+    last.links.push(first)
+    first
+
+fn walk(from: *mut Node, steps: usize) -> string:
+    let mut at = from
+    let mut out = StringBuilder::new()
+    for i in 0..steps:
+        out.push(at.name)
+        at = at.links[at.links.len() - 1]
+    out.build()
+
+fn round(i: i64) -> string:
+    let mut counts: Map[string, i64] = Map::new()
+    for word in "the cat and the dog and the $i".split(" "):
+        key := word.to_string()
+        seen := match counts.get(&key):
+            .Some(count) => *count
+            .None => 0
+        counts[key] = seen + 1
+    let mut text = ""
+    for k in 0..i % 7:
+        text = text + "$k,"
+    side := box(Square { side: f64(i % 9) })
+    let shapes: List[*dyn Shape] = [side, box(Labelled { inner: side, label: "label $i" })]
+    adders := [for k in 0..4 => fn(x: i64) -> i64: x + k * i]
+    let mut sum: i64 = 0
+    for k in 0..adders.len():
+        sum = adders[k](sum)
+    the := match counts.get(&"the"):
+        .Some(count) => *count
+        .None => 0
+    let mut area = 0.0
+    let mut names: List[string] = []
+    for shape in &shapes:
+        area += shape.area()
+        names.push(shape.name())
+    "$the $text ${walk(ring(5), 7)} $area ${names[1]} $sum"
+
+pub fn main() -> void $ Args + Console:
+    for i in 0..i64::parse_radix(args()[0], 10).unwrap():
+        println(round(i))
