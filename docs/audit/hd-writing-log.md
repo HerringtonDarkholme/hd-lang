@@ -1862,7 +1862,7 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-25 | self-host diagnostics port (#3384) | panic | `at & (0 - at)` for the lowest set bit of a `usize` | `panic: integer-overflow: integer overflow` | Yes | `at - (at & (at - 1))`. | Opus 5.6 |
 | 2026-12-25 | self-host diagnostics port (#3384) | type | `{for (i, name) in list.enumerate() => name: i}` for a `Map[string, usize]` | `type-mismatch: in field: expected Map[string, usize], found Map[&string, usize]` | Yes | Counted `i` and read `list[i]`. | Opus 5.6 |
 | 2026-12-25 | self-host linker port (#3384) | syntax | `match code:` with arms on constants such as `op.I32_CONST` | Message not kept | - | `if`/`else if` on `==` | Opus 5.6 |
-| 2026-12-25 | self-host linker port (#3384) | syntax | `fn run(h: impl Helpers)` and a `where` clause for a bound | Message not kept | - | `fn run[H < Helpers](...)` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | `fn run(h: impl Helpers)` and a `where` clause for a bound | Message not kept | - | `fn run[H < Helpers](h: H)` | Opus 5.6 |
 | 2026-12-25 | self-host linker port (#3384) | syntax | `impl Asm['_]:` | Message not kept | - | `impl['a] Asm['a]:` | Opus 5.6 |
 | 2026-12-25 | self-host linker port (#3384) | syntax | A pattern in a parameter, `fn((a, b)): ...` | Message not kept | - | One name, then `let (a, b) = pair` or `pair._0` | Opus 5.6 |
 | 2026-12-25 | self-host linker port (#3384) | syntax | `xs: List[u32] = []` and `xs: List[u32] := []` | Message not kept | - | `let xs: List[u32] = []` | Opus 5.6 |

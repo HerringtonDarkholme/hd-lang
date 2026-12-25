@@ -282,8 +282,8 @@ name. Producing it allocates nothing. See
   `v128` and decides nothing.
 - **Target.** Wasm builds assume `simd128`; relaxed SIMD is not used,
   since its results vary by engine. Four byte scans (`bytes_index`,
-  `bytes_index_set`, `bytes_index_pair`, `bytes_mismatch`) stay Rust
-  helpers in [scan.rs](../../crates/hd_wasm/src/scan.rs).
+  `bytes_index_set`, `bytes_index_pair`, `bytes_mismatch`) stay helpers
+  of the emitter, in [scan.hd](../../selfhost/src/emit/rt/scan.hd).
 
 ### Host Handles
 
