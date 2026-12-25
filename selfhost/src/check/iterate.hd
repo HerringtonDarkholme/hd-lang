@@ -488,6 +488,40 @@ tests:
             "taken",
         )
 
+    it("takes from a type with items of several types those that its body uses"):
+        head := """struct Ints: pass
+
+impl Iterator[i32] for Ints:
+    fn next(&mut self) -> i32?: .None
+
+struct Flags: pass
+
+impl Iterator[bool] for Flags:
+    fn next(&mut self) -> bool?: .None
+
+struct Both: pass
+
+impl Iterable[i32] for Both:
+    type IntoIter = Ints
+    fn into_iter(self) -> Ints: Ints {}
+
+impl Iterable[bool] for Both:
+    type IntoIter = Flags
+    fn into_iter(self) -> Flags: Flags {}
+
+"""
+        for (body, says) in [
+            ("for x in Both {}:\n        let y: i32 = x\n        _ := y", "taken"),
+            ("for x in Both {}:\n        let y: bool = x\n        _ := y", "taken"),
+            (
+                "for x in Both {}:\n        let y: string = x\n        _ := y",
+                "unsatisfied-trait-bound",
+            ),
+            ("for x in Both {}:\n        _ := x", "cannot-infer-type"),
+            ("for x in Both {}: pass", "cannot-infer-type"),
+        ]:
+            assert_equal(verdict_of_loop("${head}fn f() -> void:\n    $body\n"), says, reason=body)
+
     it("leaves the items of a type in error to that type's error"):
         assert_equal(
             told(

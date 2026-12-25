@@ -270,6 +270,7 @@ pub fn fitting(ck: &mut Ck, goal: TraitRef) -> List[Head]?:
     let mut found: List[Head] = []
     for h in ck.m.bounds.heads(goal)?:
         mark := ck.infer.snapshot()
+        owed := ck.owed.len()
         let fits = false
         match matched(ck, &h, goal.self_ty, &targs):
             .Some(vars) =>
@@ -280,10 +281,28 @@ pub fn fitting(ck: &mut Ck, goal: TraitRef) -> List[Head]?:
                             .Ok(.Fails(_, _)) => fits = false
                             _ => pass
             .None => pass
+        # What it asked of a projection is of the trial's own types.
+        ck.forgive(owed)
         ck.infer.rollback(mark)
         if fits:
             found.push(h)
     .Some(found)
+
+# Whether several implementations may give `goal`, whose types are open: more
+# than one fits, or the type stands for a projection that waits. What a goal
+# that waits teaches is taken.
+fn several(ck: &mut Ck, goal: TraitRef) -> bool:
+    if open_args(ck, goal) == 0:
+        return false
+    if ck.is_open(goal.self_ty):
+        return ck.stood.contains_key(&ck.infer.resolve(&mut ck.names.pool, goal.self_ty))
+    let learned: List[(u32, u32)] = match judge(ck, goal):
+        .Ok(.Waits(some)) => some
+        .Ok(.Unsure) => []
+        _ => return false
+    if !fitting(ck, goal).is_some_and(fn(found): found.len() > 1):
+        return false
+    ck.infer.unify_batch(&mut ck.names.pool, &learned).is_none()
 
 ## [`choose`] for the form at `n`, which needs `goal`: a trait that the type
 ## lacks is reported there.
@@ -554,7 +573,13 @@ pub fn trait_call(
             _ := ck.infer.unify(&mut ck.names.pool, vars[0], args[0]._1)
     asked := [for v in &vars => ck.infer.resolve(&mut ck.names.pool, *v)]
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&asked) }
-    choice := required(ck, goal, n)?
+    # What the call's result meets chooses among several implementations.
+    choice := if several(ck, goal):
+        bound := ck.names.pool.intern_ty(&.TraitValue(trait_, goal.args, []))
+        ck.owe_one(t, bound, .Used, n)
+        (CHOICE_BUILTIN, PENDING)
+    else:
+        required(ck, goal, n)?
     targs := [for v in &vars => ck.infer.resolve(&mut ck.names.pool, *v)]
     self_ty := ck.infer.resolve(&mut ck.names.pool, t)
     let mut refs = [recv._0]
@@ -618,6 +643,34 @@ tests:
                 says,
                 reason=k,
             )
+
+    it("asks a bound that names another bound's associated type"):
+        source := """trait Layer[W]:
+    type Output
+    fn wrap(self, work: W) -> Self::Output
+
+struct Keep: pass
+
+impl[T] Layer[fn() -> T] for Keep:
+    type Output = fn() -> T
+    fn wrap(self, work: fn() -> T) -> (fn() -> T):
+        work
+
+struct Stack[I, O]:
+    inner: I
+    outer: O
+
+impl[W, I < Layer[W], O < Layer[I::Output]] Layer[W] for Stack[I, O]:
+    type Output = O::Output
+    fn wrap(self, work: W) -> O::Output:
+        self.outer.wrap(self.inner.wrap(work))
+
+pub fn main() -> void:
+    stack := Stack { inner: Keep {}, outer: Keep {} }
+    let empty: fn() -> usize = fn() -> usize: 7
+    x := stack.wrap(empty)
+"""
+        assert_equal(told([], source), "")
 
     # A bound with one implementation, and a function whose argument it types.
     fn one(impls: string, body: string) -> string:

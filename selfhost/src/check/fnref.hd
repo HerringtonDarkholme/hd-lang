@@ -687,7 +687,7 @@ tests:
             assert_equal(verdict("$head$body"), says, reason=body)
 
     it("binds a method to its receiver, which it keeps"):
-        head := "use std.ops.Fn\n\nstruct Num:\n    n: i32\n\nimpl Num:\n    fn get(self) -> i32:\n        self.n\n\n    fn peek(&self) -> i32:\n        self.n\n\n    fn at(&self) -> &i32:\n        &self.n\n\npub fn run[F < Fn() -> i32](g: F) -> i32:\n    g()\n\npub fn hold(g: fn() -> i32) -> i32:\n    g()\n\n"
+        head := "use std.ops.Fn\n\ntrait Say:\n    fn say(&self) -> i32\n\nstruct Num:\n    n: i32\n\nimpl Num:\n    fn get(self) -> i32:\n        self.n\n\n    fn peek(&self) -> i32:\n        self.n\n\n    fn at(&self) -> &i32:\n        &self.n\n\npub fn run[F < Fn() -> i32](g: F) -> i32:\n    g()\n\npub fn hold(g: fn() -> i32) -> i32:\n    g()\n\n"
         for (body, says) in [
             # fn.ref.bound.capture
             (
@@ -697,6 +697,9 @@ tests:
             ("fn f(v: *Num) -> fn() -> i32:\n    v::peek\n", "taken"),
             # ref.local.escape.fn-capture
             ("fn f(v: &Num) -> fn() -> i32:\n    v::peek\n", "local-reference-escapes"),
+            # ref.generic.static.capture
+            ("fn f[T < Say](v: *T) -> fn() -> i32:\n    v::say\n", "local-reference-escapes"),
+            ("fn f[T < Say & 'static](v: *T) -> fn() -> i32:\n    v::say\n", "taken"),
             ("fn f(v: &Num) -> i32:\n    hold(v::peek)\n", "local-reference-escapes"),
             ("fn f(v: &Num) -> i32:\n    g := v::peek\n    g()\n", "local-reference-escapes"),
             # ref.generic.outlives.argument

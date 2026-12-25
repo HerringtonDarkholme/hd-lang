@@ -2044,6 +2044,11 @@ tests:
                 "fn f(n: i32) -> i32:\n    if n > 0:\n        wait(f)\n    n\n",
                 "3:14 type-mismatch: in argument: expected fn!(i32) -> i32, found fn(i32) -> i32",
             ),
+            # A type in it is open where the error is found.
+            (
+                "fn on[T, F < Fn(T) -> i32](x: T, f: F) -> i32: f(x)\n\nfn f() -> i32: on(1, f)\n",
+                "3:22 type-mismatch: in argument: expected fn(usize) -> i32, found fn() -> i32",
+            ),
         ]:
             assert_equal(placed_errors([], head, source), says, reason=source)
 
