@@ -21,7 +21,8 @@ use pkg.check.report.{
     shown,
 }
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Head, Proved, deep_message}
-use pkg.check.normal.{rigid, stood}
+use pkg.check.normal.stood
+use pkg.check.normalize.rigid
 use pkg.resolve.item.FnSig
 use pkg.resolve.lower.outer_args
 use pkg.tir.body.{Callee, Providers}
@@ -821,7 +822,7 @@ fn c(b: &dyn Both) -> string:
 fn d(b: &dyn Both) -> void:
     x := b.get()
 """
-        assert_equal(told([], source), "14 cannot-infer-type")
+        assert_equal(told([], source), "10 ambiguous-method, 14 ambiguous-method")
 
     it("reports a goal that nothing proves"):
         head := "pub trait Show:\n    fn show(&self) -> i32\n\npub trait Size[T]:\n    fn size(&self) -> T\n\npub struct P:\n    pub n: i32\n\npub struct Q[T]:\n    pub t: T\n\nimpl[T < Show] Show for Q[T]:\n    fn show(&self) -> i32: self.t.show()\n\nimpl Size[i32] for P:\n    fn size(&self) -> i32: 1\n\nfn say[T < Show](t: &T) -> i32: 1\n\nfn big[T < Size[bool]](t: &T) -> i32: 1\n\n"

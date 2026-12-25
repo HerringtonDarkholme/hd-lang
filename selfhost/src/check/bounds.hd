@@ -16,7 +16,7 @@
 ## solve for each time a goal needs a unit not read yet.
 use std.collections.Set
 use std.mem.replace
-use pkg.check.normal.rigid
+use pkg.check.normalize.rigid
 use pkg.check.deps.outlives.{Prover, Written, escapes, prover}
 use pkg.check.deps.layout.{Layouts, layouts}
 use pkg.check.contain.{Contained, Holding, contained}
@@ -570,6 +570,17 @@ impl Bounds:
         self.unclear = Set::new()
         self.indexed = Set::new()
         self.numeric = {}
+        self.assume_params(def)
+
+    ## Assumes also what the body of `def` may.
+    pub fn assume_all(&mut self, def: u32) -> void:
+        let owner: u32? = .None
+        for item in self.u.item(def):
+            match &item.data:
+                .Method(of, _, _, _) => owner = .Some(of)
+                _ => pass
+        for of in owner:
+            self.assume_params(of)
         self.assume_params(def)
 
     ## Assumes what the declaration `def` may of its own parameters, for the

@@ -7,7 +7,7 @@
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
 use pkg.check.noted.name_used
-use pkg.check.normal.rigid
+use pkg.check.normalize.rigid
 use pkg.check.facts.no_target
 use pkg.check.cases.is_registration_fn
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT}

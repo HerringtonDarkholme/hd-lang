@@ -13,7 +13,7 @@
 use std.collections.Set
 use pkg.check.bounds.Bounds
 use pkg.check.carried.{DEEP, PART_DEPTH}
-use pkg.check.normal.normal_in
+use pkg.check.normalize.normal_in
 use pkg.types.pool.Pool
 
 type Refused = string

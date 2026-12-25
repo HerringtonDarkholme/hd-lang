@@ -12,7 +12,7 @@
 use std.collections.Set
 use pkg.check.bounds.Bounds
 use pkg.check.by_type.{ByType, by_type}
-use pkg.check.normal.{Normals, normal_with, rigid_past}
+use pkg.check.normalize.{Normals, normal_with, rigid_past}
 use pkg.resolve.state.Unit
 use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
 

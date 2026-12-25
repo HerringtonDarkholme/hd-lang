@@ -305,7 +305,8 @@ use pkg.check.init.{
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr, unshown_values}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
-use pkg.check.normal.{default_projected, stood, normal, rigid}
+use pkg.check.normal.{default_projected, stood, normal}
+use pkg.check.normalize.rigid
 use pkg.check.offered.note_receiver
 use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}

@@ -244,6 +244,13 @@ pub fn with_left(ck: &mut Ck, op: u8, left: Side, r: usize, n: usize) -> Result[
         ck.meet(left.t, right.t)
     if by_ref(op) && !is_equality(op):
         note_comparison(ck, n, left.t, right.t)
+    if !takes.is_empty() && ck.shallow(right.t) == NEVER:
+        # An operand that never completes has the type of the only candidate
+        # (`types.never.assignable`).
+        if takes.len() != 1:
+            return no_operator(ck, op, left.t, NEVER, n)
+        v := ck.coerce(right.v, NEVER, takes[0], r)?
+        return arithmetic(ck, op, &left, &Side { ...right, v, t: takes[0] }, n)
     if !by_ref(op) && by_method(ck, op, left.t, right.t):
         narrow(ck, &takes, right.t)
         fit := applying(ck, op, left.t, &takes, &right)?
@@ -298,7 +305,8 @@ pub fn no_operator(ck: &mut Ck, op: u8, at: u32, ct: u32, n: usize) -> Result[Va
         (ck.names.known.partial_ord, [])
     else:
         (operator_of(ck, op)?._0, [ct])
-    if !unmet(ck, trait_, at, args):
+    # No operand's own type is `never`.
+    if ct != NEVER && !unmet(ck, trait_, at, args):
         return .Err("ruled out: operator trait (std declares it)")
     unanswered(ck, trait_, at, if by_ref(op): "" else: " for this operand", n)
 
@@ -1014,3 +1022,10 @@ tests:
 
     fn said_with_ops(ops: string, cmp: string, source: string) -> string:
         told([("std.ops", ops), ("std.cmp", cmp)], source)
+
+    it("gives an operand that never completes the only type that fits"):
+        ops := "pub trait Add[Rhs = Self]:\n    type Out\n    fn add(self, rhs: Rhs) -> Self::Out\n\npub trait Sub[Rhs = Self]:\n    type Out\n    fn sub(self, rhs: Rhs) -> Self::Out\n"
+        head := "use std.ops.{Add, Sub}\n\nstruct Q:\n    n: i32\n\nimpl Add[bool] for Q:\n    type Out = i32\n    fn add(self, rhs: bool) -> i32: 1\n\nimpl Sub[bool] for Q:\n    type Out = i32\n    fn sub(self, rhs: bool) -> i32: 1\n\nimpl Sub[i32] for Q:\n    type Out = i32\n    fn sub(self, rhs: i32) -> i32: 1\n\n"
+        for (e, says) in [("q + panic(\"\")", ""), ("q - panic(\"\")", "19 type-mismatch")]:
+            source := "${head}fn f(q: Q) -> i32:\n    $e\n"
+            assert_equal(told([("std.ops", ops)], source), says, reason=e)
