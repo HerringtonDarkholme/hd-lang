@@ -395,6 +395,11 @@ tests:
         body := "pub fn main() -> void \$ Vault:\n    _ := \$.use(Vault).keep()\n"
         assert(!frame(broken + body, "").is_empty())
 
+    it("gives a body that omits a type argument whose default has an error"):
+        head := "struct Lru: pass\n\nstruct Slot[T = read, P = Lru]:\n    item: T\n    policy: P\n\n"
+        body := "fn read(slot: Slot) -> i32: 1\n\nfn main() -> i32:\n    read(Slot { item: 4, policy: Lru {} })\n"
+        assert(!frame(head + body, "").is_empty())
+
     it("gives a module's facts only to a job that asks for them"):
         source := "fn f(a: u8) -> u8:\n    let mut b = a\n    b\n"
         plain := frame(source, "")
