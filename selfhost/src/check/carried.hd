@@ -170,3 +170,53 @@ impl Carried:
         for m in &members:
             work.push(pool.subst_owner(*m, def, &types))
         .Ok(true)
+
+tests:
+    use pkg.check.alone.judge
+
+    it("moves a value whose type does not copy"):
+        judge(
+            [
+                (
+                    "ref.move.mut",
+                    "fn f(u: &User) -> i32:\n    a := u\n    look(a) + look(u)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.mut",
+                    "fn f(u: &mut User) -> void:\n    a := u\n    change(a)\n    change(u)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.reborrow.explicit",
+                    "fn f(u: &mut User) -> void:\n    a := &mut *u\n    change(a)\n    change(u)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reborrow.typed",
+                    "fn f(u: &mut User) -> void:\n    let a: &mut User = u\n    change(a)\n    change(u)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reborrow.excl",
+                    "fn f(u: &mut User) -> void:\n    let a: &mut User = u\n    change(u)\n    change(a)\n",
+                    "conflicting use of a borrowed place",
+                ),
+                ("ref.copy.structure", "fn f(v: User) -> i32:\n    take(v)\n    v.name\n", "taken"),
+                (
+                    "ref.copy.generic",
+                    "fn f[T](x: T) -> void:\n    take(x)\n    take(x)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.holds",
+                    "fn f[T](p: Pair[T, i32]) -> void:\n    take(p)\n    take(p)\n",
+                    "use of a moved value",
+                ),
+                (
+                    "ref.move.holds",
+                    "fn f(p: Pair[User, i32]) -> void:\n    take(p)\n    take(p)\n",
+                    "taken",
+                ),
+            ],
+        )

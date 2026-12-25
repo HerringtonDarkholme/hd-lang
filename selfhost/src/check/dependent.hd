@@ -246,3 +246,239 @@ fn direct_site(b: &Body, v: u32, sites: &List[bool]) -> bool:
     match direct(b, v):
         .Some(at) => sites[usize(at)]
         .None => false
+
+tests:
+    use pkg.check.alone.judge
+
+    it("returns only what its source lends"):
+        judge(
+            [
+                ("ref.dep.elide", "fn f(u: &User) -> &i32:\n    &u.name\n", "taken"),
+                (
+                    "ref.dep.return",
+                    "fn f(u: &User) -> &i32:\n    let mut v = User { name: 1, age: 2 }\n    &v.name\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "ref.dep.return",
+                    "fn f(u: &User, v: User) -> &i32:\n    &v.name\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "ref.dep.return",
+                    "fn f(u: &User, c: bool) -> &i32:\n    let mut v = User { name: 1, age: 2 }\n    if c:\n        return &v.name\n    &u.name\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "ref.dep.elide.none",
+                    "fn f(v: User) -> &i32:\n    &v.name\n",
+                    "result with no source for its reference",
+                ),
+                (
+                    "ref.dep.elide.ambiguous",
+                    "fn f(a: &User, b: &User) -> &User:\n    a\n",
+                    "result with no source for its reference",
+                ),
+                (
+                    "ref.lifetime.shared",
+                    "fn f['a](a: &'a User, b: &'a User, c: bool) -> &'a User:\n    if c: a else: b\n",
+                    "taken",
+                ),
+                (
+                    "ref.lifetime.return",
+                    "fn f['a](a: &'a User, b: &User) -> &'a User:\n    b\n",
+                    "reference kept where it may not go",
+                ),
+                ("ref.dep.call", "fn f(u: &User) -> &i32:\n    name(u)\n", "taken"),
+                (
+                    "ref.dep.call.local",
+                    "fn f(u: &User) -> &i32:\n    let mut v = User { name: 1, age: 2 }\n    name(&v)\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "ref.lifetime.call",
+                    "fn f['a](a: &'a User, b: &User) -> &'a User:\n    pick(a, b, true)\n",
+                    "reference kept where it may not go",
+                ),
+                ("ref.generic.call", "fn f(u: &User) -> &User:\n    same(u)\n", "taken"),
+                (
+                    "ref.generic.call",
+                    "fn f(u: &User) -> &User:\n    let mut v = User { name: 1, age: 2 }\n    same(&v)\n",
+                    "reference kept where it may not go",
+                ),
+            ],
+        )
+
+    it("keeps the origins of a value apart by position"):
+        judge(
+            [
+                (
+                    "ref.dep.origin.position.parts",
+                    "fn f(u: &User) -> &User:\n    let mut v = User { name: 1, age: 2 }\n    t := Pair { a: u, b: &v }\n    t.a\n",
+                    "taken",
+                ),
+                (
+                    "ref.dep.origin.position.parts",
+                    "fn f(u: &User) -> &User:\n    let mut v = User { name: 1, age: 2 }\n    t := Pair { a: u, b: &v }\n    t.b\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "ref.dep.origin.position.parts",
+                    "fn f(u: &User) -> &User:\n    let mut v = User { name: 1, age: 2 }\n    m := Maybe.Some(u)\n    match m:\n        .Some(x) => x\n        .None => u\n",
+                    "taken",
+                ),
+                (
+                    "ref.dep.origin.position.parts",
+                    "fn f(u: &User) -> &User:\n    let mut v = User { name: 1, age: 2 }\n    m := Maybe.Some(&v)\n    match m:\n        .Some(x) => x\n        .None => u\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "ref.dep.origin.least",
+                    "fn f(u: &User) -> &User:\n    let mut v = User { name: 1, age: 2 }\n    let r = &v\n    r = u\n    r\n",
+                    "reference kept where it may not go",
+                ),
+            ],
+        )
+
+    it("uses a reference only in the scope of what it points into"):
+        judge(
+            [
+                (
+                    "ref.dep.scope",
+                    "fn f(u: &User, c: bool) -> i32:\n    let r = u\n    if c:\n        v := User { name: 1, age: 2 }\n        r = pick(u, &v, c)\n        look(r)\n    0\n",
+                    "taken",
+                ),
+                (
+                    "ref.dep.scope",
+                    "fn f(u: &User, c: bool) -> i32:\n    let r = u\n    if c:\n        v := User { name: 1, age: 2 }\n        r = pick(u, &v, c)\n    look(r)\n",
+                    "reference used out of scope",
+                ),
+                (
+                    "ref.dep.scope.loop",
+                    "fn f(u: &User, c: bool) -> void:\n    let r = u\n    while c:\n        v := User { name: 1, age: 2 }\n        look(r)\n        r = &v\n",
+                    "reference used out of scope",
+                ),
+                (
+                    "ref.dep.scope.loop",
+                    "fn f(u: &User, c: bool) -> void:\n    let r = u\n    v := User { name: 1, age: 2 }\n    while c:\n        look(r)\n        r = &v\n",
+                    "taken",
+                ),
+            ],
+        )
+
+    it("stores into a place of the caller only what outlives it"):
+        judge(
+            [
+                (
+                    "ref.lifetime.store.field",
+                    "fn f['a](t: &mut Pair[&'a User, i32], u: &'a User) -> void:\n    t.a = u\n",
+                    "taken",
+                ),
+                (
+                    "ref.dep.store",
+                    "fn f['a](t: &mut Pair[&'a User, i32], u: &User) -> void:\n    t.a = u\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "ref.dep.store",
+                    "fn f['a](t: &mut Pair[&'a User, i32]) -> void:\n    let mut v = User { name: 1, age: 2 }\n    t.a = &v\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "ref.lifetime.store.call",
+                    "fn f['a](t: &mut Pair[&'a User, i32], u: &'a User) -> void:\n    put(t, u)\n",
+                    "taken",
+                ),
+                (
+                    "ref.lifetime.store.call",
+                    "fn f['a](t: &mut Pair[&'a User, i32]) -> void:\n    let mut v = User { name: 1, age: 2 }\n    put(t, &v)\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "ref.lifetime.store.field",
+                    "fn f(u: &User, c: bool) -> i32:\n    let mut v = User { name: 1, age: 2 }\n    let mut t = Pair { a: u, b: 1 }\n    if c:\n        w := User { name: 3, age: 4 }\n        put(&mut t, &w)\n    look(t.a)\n",
+                    "reference used out of scope",
+                ),
+            ],
+        )
+
+    it("writes no place that a live reference points into"):
+        judge(
+            [
+                (
+                    "ref.excl.shared",
+                    "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v\n    v.name = 3\n    look(r)\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.live",
+                    "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v\n    n := look(r)\n    v.name = 3\n    n\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.mut",
+                    "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &mut v\n    n := look(&v)\n    change(r)\n    n\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.mut",
+                    "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &mut v\n    change(r)\n    look(&v)\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.mut",
+                    "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    r := &mut v\n    s := &mut v\n    change(r)\n    change(s)\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.place",
+                    "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    r := &mut v.name\n    v.age = 3\n    *r = 4\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.place",
+                    "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    r := &mut v.name\n    v.name = 3\n    *r = 4\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.write",
+                    "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v\n    change(&mut v)\n    look(r)\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.live",
+                    "fn f(c: bool) -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v\n    if c:\n        v.name = 3\n        0\n    else:\n        look(r)\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.live",
+                    "fn f(c: bool) -> void:\n    let mut v = User { name: 1, age: 2 }\n    r := &v\n    while c:\n        look(r)\n        v.name = 3\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.declare",
+                    "fn f(c: bool) -> void:\n    while c:\n        let mut x = User { name: 1, age: 2 }\n        r := &x\n        look(r)\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.reassign",
+                    "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    let mut w = User { name: 3, age: 4 }\n    let r = &v\n    r = &w\n    v.name = 3\n    look(r)\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.reassign",
+                    "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    let mut w = User { name: 3, age: 4 }\n    let r = &v\n    r = &w\n    w.name = 3\n    look(r)\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.move",
+                    "fn f[T](m: Pair[T, i32]) -> i32:\n    r := &m.b\n    take(m)\n    *r\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.move",
+                    "fn f[T](m: Pair[T, i32]) -> i32:\n    r := &m.b\n    n := *r\n    take(m)\n    n\n",
+                    "taken",
+                ),
+            ],
+        )

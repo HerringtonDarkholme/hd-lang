@@ -1653,10 +1653,6 @@ impl Ck:
             return .Err("assignment to a global")
         let .Place(p) = self.place_of(lhs, .None)? else:
             return .Err("assignment to a value")
-        held := self.infer.resolve(&mut self.names.pool, p.ty)
-        match self.names.pool.get(held):
-            .Ref(_, _, false) => return .Err("assignment of a local reference")
-            _ => pass
         match p.root:
             .Local(l) => self.add_flags(l, L_READ)
             .Global(_, _) => return .Err("assignment to a global")

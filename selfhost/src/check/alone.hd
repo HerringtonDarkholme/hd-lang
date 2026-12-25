@@ -49,3 +49,69 @@ pub fn verdict(source: string) -> string:
     match &bodies[bodies.len() - 1].body:
         .Ok(_) => "taken"
         .Err(why) => why
+
+## The types and functions that the programs of [`judge`] use.
+pub let HEAD: string = """struct User:
+    name: i32
+    age: i32
+
+struct Pair[A, B]:
+    a: A
+    b: B
+
+struct View['a]:
+    at: &'a i32
+
+enum Maybe[T]:
+    Some(value: T)
+    None
+
+fn look(u: &User) -> i32:
+    u.name
+
+fn change(u: &mut User) -> void:
+    u.name = 1
+
+fn name(u: &User) -> &i32:
+    &u.name
+
+fn slot(u: &mut User) -> &mut i32:
+    &mut u.name
+
+fn both(a: &mut User, b: &User) -> void:
+    a.name = b.name
+
+fn parts(a: &mut i32, b: &i32) -> void:
+    *a = *b
+
+fn after(a: &User, n: i32) -> void:
+    pass
+
+fn count(u: &mut User) -> i32:
+    u.age += 1
+    u.age
+
+fn pick['a](a: &'a User, b: &'a User, first: bool) -> &'a User:
+    if first: a else: b
+
+fn put['a](t: &mut Pair[&'a User, i32], u: &'a User) -> void:
+    t.a = u
+
+fn same[T](x: T) -> T:
+    x
+
+fn take[T](x: T) -> void:
+    pass
+
+"""
+
+## Checks each case, a rule of the specification, a function that follows
+## [`HEAD`], and what the check says of its last function: every case it
+## judges otherwise is listed.
+pub fn judge(cases: List[(string, string, string)]) -> void:
+    let mut wrong: List[string] = []
+    for (rule, source, says) in cases:
+        found := verdict("$HEAD$source")
+        if found != says:
+            wrong.push("$rule: $found, not $says:\n$source")
+    assert_equal(wrong.join("\n"), "")
