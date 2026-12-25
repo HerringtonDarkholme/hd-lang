@@ -304,7 +304,7 @@ fn by_entry(marks: &mut List[(u32, u32)]) -> void:
 
 ## Reads the body's invariant loads before their loops and decides its
 ## guards. An error is a malformed body, whose splice fails.
-pub fn run(p: &mut Facts) -> Result[void, string]:
+pub fn run(p: &mut Facts) -> Result[bool, string]:
     n := p.b.len()
     let mut c = Census {
         defs: defs(&p.b),
@@ -435,9 +435,10 @@ pub fn run(p: &mut Facts) -> Result[void, string]:
             p.b.a[usize(*g)] = no
     for h in &hoists:
         c.hoist(p, h, &mut ed)
+    changed := !decided.is_empty() || !ed.is_empty()
     if !ed.is_empty():
         _ := ed.apply(&mut p.b, &p.topo)?
-    .Ok(())
+    .Ok(changed)
 
 # The first instruction of the outermost loop around `at` that loop `l` is
 # outside of, or `at`: where a value read at `at` may last have been read

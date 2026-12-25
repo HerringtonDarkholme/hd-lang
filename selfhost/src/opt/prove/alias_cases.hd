@@ -195,7 +195,7 @@ fn hoist(b: &mut Body) -> usize:
     p.count()
     done := loop_loads.run(&mut p)
     swap(b, &mut p.b)
-    assert_equal(done, .Ok(()))
+    assert(done.is_ok())
     *work
 
 # `for i in 0..*xs .0: if i >= *xs .0: panic(); *xs .1`, with a write
