@@ -167,7 +167,9 @@ function run(m, s, kinds, seed, limit) {
   const imports = { t: { t: () => { if (++ticks > limit) throw new Fuel(); } }, f: {}, i: {} };
   for (const { module, field, type } of s.imports) {
     if (module === "t") continue;
-    const what = module === "f" ? names.get(field) : "i";
+    const kind = module === "f" ? names.get(field) : "i";
+    const any = kind === "p" || kind === "m";
+    const what = kind === "p" ? "+" : kind === "m" ? "-" : kind;
     imports[module][field] = (...given) => {
       if (++ticks > limit) throw new Fuel();
       if (what === "q") return undefined;
@@ -175,7 +177,7 @@ function run(m, s, kinds, seed, limit) {
         // The helper itself (`rt:retain_known`, `rt:release_known`): what
         // the inlined fast path leaves to it is part of the trace.
         const p = Number(given[0]);
-        if (p === 0) return undefined;
+        if (p === 0 || (any && p > 0 && p < STATIC_END)) return undefined;
         const view = new DataView(exports.m0.buffer);
         const at = p;
         if (at < 8 || at > SIZE) throw new WebAssembly.RuntimeError("memory access out of bounds");

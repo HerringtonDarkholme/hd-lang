@@ -124,7 +124,6 @@ fn tail(b: &List[Ins], result: bool, n: usize, env: &Env) -> Tail?:
             return .None
         depth = depth - pops + pushes
         at += 1
-    .None
 
 # The test that starts with the block openers at `openers`, if one.
 fn test_at(b: &List[Ins], x: u32?, after: usize, openers: usize) -> Tail?:

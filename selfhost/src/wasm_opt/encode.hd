@@ -422,7 +422,7 @@ impl Solver:
             return true
         let (_, _, typing) = CODES[c]
         let address: u32 = if f.memory64 && memory_of(i) == 0: 1 else: 0
-        let mut gives = false
+        let gives = false
         let mut takes: List[u32] = []
         for ch in typing.bytes():
             let v: u32 = if ch == 62:

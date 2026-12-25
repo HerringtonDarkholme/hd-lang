@@ -81,7 +81,8 @@ pub fn link(bytes: List[u8]) -> Link?:
     .Some(l)
 
 # The symbols that the hand-written functions call, by number: a panic, an
-# effect of one value, a value, a function, a retain and a release, on words
+# effect of one value, a value, a function, a retain and a release of an object,
+# then of an address that may be null or static, on words
 # of class `v`.
 fn stubs(v: u8) -> List[Sym]:
     import_ := fn(params: List[u8], results: List[u8]) -> Sym:
@@ -93,6 +94,8 @@ fn stubs(v: u8) -> List[Sym]:
         import_([v], [v]),
         .Helper(.RetainKnown),
         .Helper(.ReleaseKnown),
+        .Shim(Hash128 { lo: 0, hi: 2 }, true, 1, false),
+        .Helper(.ReleaseRef),
     ]
 
 ## The hand-written functions of `text`, for the passes that emitted code
@@ -326,7 +329,8 @@ impl Link:
 
     ## What a runner must know of what function `k` names, before and after:
     ## `ID:KIND` for each symbol, then each global: `+` and `-` for a count
-    ## taken and given up, `!` for a panic, `q` for a call that does nothing,
+    ## taken and given up, `p` and `m` for one that leaves null and static data
+    ## alone, `!` for a panic, `q` for a call that does nothing,
     ## `s` and `l` for the local stack's pointer and limit, `t` for the
     ## collector's flag, `h` for the heap's first address. Then `1` for each
     ## parameter that holds only constants; `ADDRESS:BYTES` for the vtables and
@@ -343,8 +347,8 @@ impl Link:
                 .CellDrop(_) => "-"
                 .Helper(.RetainKnown) => "+"
                 .Helper(.ReleaseKnown) => "-"
-                .Helper(.ReleaseRef) => "-"
-                .Helper(.ReleaseDrain) => "-"
+                .Helper(.ReleaseRef) => "m"
+                .Helper(.ReleaseDrain) => "m"
                 .Helper(.Panic(_)) => "!"
                 .Helper(.PanicStr) => "!"
                 .Helper(.PanicWith) => "!"
@@ -446,13 +450,18 @@ fn put_word(bytes: &mut List[u8], at: usize, v: u32) -> void:
     for k in 0..4:
         bytes[at + k] = u8(v >> (8 * u32(k)) & 255)
 
-# What each symbol `f` counts with does: `+` or `-`.
+# What each symbol `f` counts with does: `+` or `-`, or `p` and `m` when it
+# may count null or static data, which it leaves alone.
 fn count_kinds(f: &Func) -> Map[u32, string]:
     let mut out: Map[u32, string] = {}
     for i in &f.body:
         match i:
             .CallCount(count, _) =>
-                out[count.to] = if count.retain: "+" else: "-"
+                known := count.of == .Known
+                out[count.to] = if count.retain:
+                    if known: "+" else: "p"
+                else:
+                    if known: "-" else: "m"
             _ => pass
     out
 

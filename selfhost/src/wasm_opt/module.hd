@@ -390,6 +390,20 @@ tests:
         assert_equal(texts(&out)[1usize], "get 0; call 2")
         assert(out.fixed[1usize] == [true])
 
+    it("a function in a vtable may be called with anything"):
+        let mut m = made(
+            [
+                (0, 0, "i32 0; call 1; vtable 0; global.set 0"),
+                (1, 0, "get 0; retain 2; get 0; call 2"),
+                (1, 0, "get 0; Drop; Unreachable"),
+            ],
+            [0],
+        )
+        m.vtables = [VTable { slots: [1] }]
+        out := optimize(m, &Settings {})
+        assert(texts(&out)[1usize].contains("I32Store"))
+        assert(out.fixed[1usize] == [false])
+
     it("a function object is reached only through a function that names it"):
         folds := (0, 0, "vtable 1; I32Load 0 2 0; call 1")
         let mut m = made([folds, (1, 0, "get 0; global.set 0"), (0, 0, ""), (0, 0, "")], [0])
