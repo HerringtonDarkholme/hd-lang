@@ -323,7 +323,7 @@ impl Env<'_> {
             return Err("a body's job gave a file".to_owned());
         };
         hd_base::work::add(Counter::StageCalls, 1);
-        hd_base::work::add(Counter::StageJobs, 1);
+        hd_base::work::add(Counter::StageOptJobs, 1);
         let [result, ..] = *columns;
         let result = result.ok_or("the stage gave no column 1")?;
         let mut r = Reader::new(&result);

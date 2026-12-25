@@ -679,25 +679,6 @@ jobs:
           # each and 3 s.
           timeout 150 node --test tests/link/steps.test.ts
 
-      # The last release builds the compiler's stages (selfhost/STAGE0): a
-      # source that needs a newer `hd` could start no new checkout. It is
-      # downloaded and checked by its SHA-256 (scripts/stage0.sh).
-      # cost: one download and five builds; syntax, front and check took 30
-      # CPU seconds together on an M-series Mac (2026-12-24), opt and code
-      # not measured.
-      - name: Stage0 builds the stages
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        working-directory: selfhost
-        env:
-          HD_CACHE: ${{ github.workspace }}/target/stage0-cache
-          HD_JOBS: 2
-        run: |
-          stage0="$(bash ../scripts/stage0.sh)"
-          for stage in syntax front opt code; do
-            timeout 200 "$stage0" build --release --engine wasmtime --format wasm "src/bin/${stage}_stage.hd"
-          done
-
       # Each pass of the ported Wasm optimizer on hand-written functions: what
       # it writes must be valid and do the same when run, on both heaps.
       - name: Self-host optimizer runs

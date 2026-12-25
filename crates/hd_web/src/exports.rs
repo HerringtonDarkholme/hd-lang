@@ -49,14 +49,6 @@ unsafe extern "C" {
     safe fn start_stage(frame: *const u8, frame_len: usize, at: usize, len: usize) -> u32;
     safe fn run_job(instance: u32, job: *const u8, len: usize) -> usize;
     safe fn end_stage(instance: u32);
-    safe fn stage(
-        frame: *const u8,
-        frame_len: usize,
-        at: usize,
-        len: usize,
-        input: *const u8,
-        input_len: usize,
-    ) -> usize;
     safe fn take_answer(output: *mut u8);
 }
 
@@ -156,16 +148,6 @@ impl Default for State {
             start: |module| start_stage(FRAME.as_ptr(), FRAME.len(), module.start, module.len()),
             job: front_job,
             end: |instance| end_stage(instance),
-            once: |module, input| {
-                taken(stage(
-                    FRAME.as_ptr(),
-                    FRAME.len(),
-                    module.start,
-                    module.len(),
-                    input.as_ptr(),
-                    input.len(),
-                ))
-            },
         };
         crate::stage::install(page).unwrap_or_else(|why| panic!("{why}"));
         Self {

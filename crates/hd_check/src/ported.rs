@@ -983,7 +983,7 @@ pub fn derived(cx: &BodyCx<'_>) -> StageResult<Option<Derived>> {
     let mut out = Derived::default();
     let facts_of_places = (ported.order.iter())
         .filter(|key| key.part == Part::Derived)
-        .filter(|key| matches!(ported.bodies[key], Given::Checked { .. }));
+        .filter(|key| matches!(ported.bodies[*key], Given::Checked { .. }));
     for key in facts_of_places {
         if let Some(b) = facts(cx, *key, None, &mut DiagBuf::default())? {
             out.bodies.push(b);

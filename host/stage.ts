@@ -201,7 +201,7 @@ function instance(
     }
   }
   // A trap in the stage is the error, or what the stage said before it.
-  const guarded = <T>(step: () => T): T => {
+  const guarded = <Outcome>(step: () => Outcome): Outcome => {
     try {
       return step();
     } catch (error) {

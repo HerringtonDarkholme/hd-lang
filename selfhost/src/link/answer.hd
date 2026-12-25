@@ -3,6 +3,7 @@
 use pkg.emit.codec.{Coded, new_in, new_out}
 use pkg.link.input.rest_of
 use pkg.link.link.link
+use pkg.opt.builds.{optimizes, verifies}
 use pkg.wasm_opt.parts.Crew
 
 ## The answer to `request`, which is how many types it names, then its
@@ -19,6 +20,8 @@ pub fn answer(request: List[u8], crew: (*mut dyn Crew)? = .None, workers: usize 
     i.tys = [for t in 0..types => t]
     let .Some(input) = rest_of(&mut i) else:
         return refused("its request is of another form")
+    if input.optimized && !optimizes() || input.verify && !verifies():
+        return refused("this linker makes dev builds alone, and verifies none")
     let mut input = input
     input.crew = crew
     input.workers = workers
