@@ -71,7 +71,7 @@ pub fn live_after(f: &Func, at: usize) -> List[bool]?:
     let mut live: List[bool] = List::filled(f.params.len() + f.locals.len(), false)
     let mut seeds: List[u32?] = List::filled(n, .None)
     let mut headers: Heap[u32] = Heap::new()
-    let mut source: (usize, usize, u32)? = .Some((usize(g.block_of[at]), at + 1, EMPTY))
+    let mut source: (usize, usize, u32)? = .Some((usize(g.block_of(at)), at + 1, EMPTY))
     while true:
         let .Some((first, from, entry)) = source else:
             break

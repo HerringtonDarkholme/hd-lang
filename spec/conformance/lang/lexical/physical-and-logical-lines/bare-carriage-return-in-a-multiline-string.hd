@@ -1,0 +1,4 @@
+# test: a bare carriage return in a multiline string is an error
+# Spec 01 Line Endings: lex.line.bare-cr.
+text := """a
+bc"""  # diagnostic: invalid-token

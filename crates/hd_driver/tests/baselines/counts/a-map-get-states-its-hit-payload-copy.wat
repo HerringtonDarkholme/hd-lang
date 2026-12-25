@@ -14,7 +14,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $unused (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $gmask i32) (param $base i32) (local $t0 i32) (local $t2 i32) (local $index i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $shift i32) (local $ly i64) (local $ll i64) (local $found i32) (local $found_hash i32) (local $t1 i32)
+  (func $unused (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $gmask i32) (param $base i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t1 i32)
     ;; 19 |     _ := values.get(&key)
     global.get $stack
     global.get $stack_limit
@@ -101,7 +101,7 @@
               i32.sub
               i32.const 8
               i32.mul
-              local.set $shift
+              local.set $hasher.bits
               local.get $text.0
               i32.load $heap
               i64.extend_i32_u
@@ -112,7 +112,7 @@
               i32.add
               i32.load $heap
               i64.extend_i32_u
-              local.get $shift
+              local.get $hasher.bits
               i64.extend_i32_u
               i64.shl
               i64.or
@@ -158,9 +158,9 @@
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $text.1
+          local.set $hasher.bits
+          i32.const 64
           local.get $hasher.bits
-          local.get $text.1
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -408,7 +408,7 @@
             i32.mul
             i32.add
             i32.load $heap
-            local.tee $shift
+            local.tee $entry
             i32.const 20
             i32.mul
             i32.add
@@ -445,9 +445,9 @@
                   i32.eq
                   if
                     i32.const 1
-                    local.get $shift
-                    local.set $index
+                    local.get $entry
                     local.set $t2
+                    local.set $t3
                     br 7
                   end
                 end
@@ -480,11 +480,11 @@
     end
     block
       block
-        local.get $t2
+        local.get $t3
         i32.eqz
         br_if 0
         local.get $values.slots.ptr
-        local.get $index
+        local.get $t2
         i32.const 20
         i32.mul
         i32.add
@@ -527,7 +527,7 @@
     i32.add
     global.set $stack
   )
-  (func $lists (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $gmask i32) (param $base i32) (result i32 i32 i32 i32) (local $t0 i32) (local $value i32) (local $t2 i32) (local $index i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $shift i32) (local $ly i64) (local $ll i64) (local $found i32) (local $found_hash i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t1 i32)
+  (func $lists (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $gmask i32) (param $base i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32)
     ;; 11 |     match values.get_ref(&key):
     global.get $stack
     global.get $stack_limit
@@ -614,7 +614,7 @@
               i32.sub
               i32.const 8
               i32.mul
-              local.set $shift
+              local.set $hasher.bits
               local.get $text.0
               i32.load $heap
               i64.extend_i32_u
@@ -625,7 +625,7 @@
               i32.add
               i32.load $heap
               i64.extend_i32_u
-              local.get $shift
+              local.get $hasher.bits
               i64.extend_i32_u
               i64.shl
               i64.or
@@ -671,9 +671,9 @@
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $text.1
+          local.set $hasher.bits
+          i32.const 64
           local.get $hasher.bits
-          local.get $text.1
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -921,7 +921,7 @@
             i32.mul
             i32.add
             i32.load $heap
-            local.tee $shift
+            local.tee $entry
             i32.const 24
             i32.mul
             i32.add
@@ -958,9 +958,9 @@
                   i32.eq
                   if
                     i32.const 1
-                    local.get $shift
-                    local.set $index
+                    local.get $entry
                     local.set $t2
+                    local.set $t3
                     br 7
                   end
                 end
@@ -993,25 +993,25 @@
     end
     block
       block
-        local.get $t2
+        local.get $t3
         i32.eqz
         br_if 0
         local.get $values.slots.ptr
-        local.get $index
+        local.get $t2
         i32.const 24
         i32.mul
         i32.add
-        local.set $value
+        local.set $t4
         block
           block
-            local.get $value
+            local.get $t4
             i32.load $heap
             i32.eqz
             br_if 0
-            local.get $value
+            local.get $t4
             i32.const 12
             i32.add
-            local.set $value
+            local.set $t4
             br 1
           end
           i32.const 404 ;; &"map found a deleted entry"
@@ -1035,17 +1035,17 @@
     block
       block
     ;; 12 |         .Some(found) => .Some(found.clone())
-        local.get $value
+        local.get $t4
         i32.eqz
         br_if 0
         i32.const 1
-        local.get $value
+        local.get $t4
         call $"impl[T < Clone] Clone for List[T].clone[string]"
     ;; 11 |     match values.get_ref(&key):
-        local.set $t3
-        local.set $t4
         local.set $t5
         local.set $t6
+        local.set $t7
+        local.set $t8
         br 1
       end
     end
@@ -1056,16 +1056,16 @@
     local.get $values.used
     local.get $values.seed
     call $rt:release_spilled'2
+    local.get $t8
+    local.get $t7
     local.get $t6
     local.get $t5
-    local.get $t4
-    local.get $t3
     local.get $t0
     i32.const 56
     i32.add
     global.set $stack
   )
-  (func $scalar (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $index i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $shift i32) (local $ly i64) (local $ll i64) (local $found i32) (local $found_hash i32) (local $value i32) (local $t4 i32) (local $t3 i32) (local $t1 i32)
+  (func $scalar (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32)
     ;; 16 |     lookup(values, key)
     global.get $stack
     global.get $stack_limit
@@ -1152,7 +1152,7 @@
               i32.sub
               i32.const 8
               i32.mul
-              local.set $shift
+              local.set $hasher.bits
               local.get $text.0
               i32.load $heap
               i64.extend_i32_u
@@ -1163,7 +1163,7 @@
               i32.add
               i32.load $heap
               i64.extend_i32_u
-              local.get $shift
+              local.get $hasher.bits
               i64.extend_i32_u
               i64.shl
               i64.or
@@ -1209,9 +1209,9 @@
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $text.1
+          local.set $hasher.bits
+          i32.const 64
           local.get $hasher.bits
-          local.get $text.1
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -1459,7 +1459,7 @@
             i32.mul
             i32.add
             i32.load $heap
-            local.tee $shift
+            local.tee $entry
             i32.const 16
             i32.mul
             i32.add
@@ -1496,9 +1496,9 @@
                   i32.eq
                   if
                     i32.const 1
-                    local.get $shift
-                    local.set $index
+                    local.get $entry
                     local.set $t2
+                    local.set $t3
                     br 7
                   end
                 end
@@ -1531,25 +1531,25 @@
     end
     block
       block
-        local.get $t2
+        local.get $t3
         i32.eqz
         br_if 0
         local.get $values.slots.ptr
-        local.get $index
+        local.get $t2
         i32.const 16
         i32.mul
         i32.add
-        local.set $value
+        local.set $t4
         block
           block
-            local.get $value
+            local.get $t4
             i32.load $heap
             i32.eqz
             br_if 0
-            local.get $value
+            local.get $t4
             i32.const 12
             i32.add
-            local.set $value
+            local.set $t4
             br 1
           end
           i32.const 404 ;; &"map found a deleted entry"
@@ -1563,14 +1563,14 @@
     end
     block
       block
-        local.get $value
+        local.get $t4
         i32.eqz
         br_if 0
         i32.const 1
-        local.get $value
+        local.get $t4
         i32.load $heap
-        local.set $t3
-        local.set $t4
+        local.set $t5
+        local.set $t6
         br 1
       end
     end
@@ -1581,14 +1581,14 @@
     local.get $values.used
     local.get $values.seed
     call $rt:release_spilled'3
-    local.get $t4
-    local.get $t3
+    local.get $t6
+    local.get $t5
     local.get $t0
     i32.const 56
     i32.add
     global.set $stack
   )
-  (func $text (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $index i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $shift i32) (local $ly i64) (local $ll i64) (local $found i32) (local $found_hash i32) (local $value i32) (local $t4 i32) (local $t3 i32) (local $t1 i32)
+  (func $text (param $values.slots.ptr i32) (param $values.slots.capacity i32) (param $values.entry_capacity i32) (param $values.size i32) (param $values.used i32) (param $values.seed i64) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $ly i64) (local $ll i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t1 i32)
     ;; 8 |     lookup(values, key)
     global.get $stack
     global.get $stack_limit
@@ -1675,7 +1675,7 @@
               i32.sub
               i32.const 8
               i32.mul
-              local.set $shift
+              local.set $hasher.bits
               local.get $text.0
               i32.load $heap
               i64.extend_i32_u
@@ -1686,7 +1686,7 @@
               i32.add
               i32.load $heap
               i64.extend_i32_u
-              local.get $shift
+              local.get $hasher.bits
               i64.extend_i32_u
               i64.shl
               i64.or
@@ -1732,9 +1732,9 @@
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $text.1
+          local.set $hasher.bits
+          i32.const 64
           local.get $hasher.bits
-          local.get $text.1
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -1982,7 +1982,7 @@
             i32.mul
             i32.add
             i32.load $heap
-            local.tee $shift
+            local.tee $entry
             i32.const 20
             i32.mul
             i32.add
@@ -2019,9 +2019,9 @@
                   i32.eq
                   if
                     i32.const 1
-                    local.get $shift
-                    local.set $index
+                    local.get $entry
                     local.set $t2
+                    local.set $t3
                     br 7
                   end
                 end
@@ -2054,25 +2054,25 @@
     end
     block
       block
-        local.get $t2
+        local.get $t3
         i32.eqz
         br_if 0
         local.get $values.slots.ptr
-        local.get $index
+        local.get $t2
         i32.const 20
         i32.mul
         i32.add
-        local.set $value
+        local.set $t4
         block
           block
-            local.get $value
+            local.get $t4
             i32.load $heap
             i32.eqz
             br_if 0
-            local.get $value
+            local.get $t4
             i32.const 8
             i32.add
-            local.set $value
+            local.set $t4
             br 1
           end
           i32.const 404 ;; &"map found a deleted entry"
@@ -2086,19 +2086,19 @@
     end
     block
       block
-        local.get $value
+        local.get $t4
         i32.eqz
         br_if 0
-        local.get $value
+        local.get $t4
         i32.load $heap
-        local.get $value
+        local.get $t4
         i32.load $heap offset=4
-        local.set $t3
-        local.tee $t4
+        local.set $t5
+        local.tee $t6
         global.get $heap_floor
         i32.ge_u
         if
-          local.get $t4
+          local.get $t6
           call $retain
         end
         br 1
@@ -2111,8 +2111,8 @@
     local.get $values.used
     local.get $values.seed
     call $rt:release_spilled'1
-    local.get $t4
-    local.get $t3
+    local.get $t6
+    local.get $t5
     local.get $t0
     i32.const 56
     i32.add

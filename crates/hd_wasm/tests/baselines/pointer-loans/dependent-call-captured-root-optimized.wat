@@ -144,7 +144,7 @@
     local.get $t0
     i32.load $heap offset=32
     i32.load $heap
-    local.set $block
+    local.tee $block
     ;; 15 |     change()
     i32.const 8
     i32.const 1
@@ -203,7 +203,6 @@
     local.get $t1
     i32.store $heap
     ;; 16 |     *d
-    local.get $block
     i32.load $heap
     local.get $block
     i32.load $heap offset=4

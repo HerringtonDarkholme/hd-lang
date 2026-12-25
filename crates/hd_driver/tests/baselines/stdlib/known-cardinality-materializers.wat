@@ -125,16 +125,20 @@
             unreachable
           end
           local.get $t0
-          i32.load $heap offset=16
+          i32.const 8
+          i32.add
           local.set $t3
           local.get $t0
+          i32.load $heap offset=16
+          local.set $t7
+          local.get $t0
           i32.load $heap offset=12
-          local.get $t3
+          local.get $t7
           i32.le_u
           if
             i32.const 1
             i32.const -1
-            local.get $t3
+            local.get $t7
             i32.sub
             i32.gt_u
             if
@@ -146,31 +150,29 @@
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
-            local.get $t0
-            i32.const 8
-            i32.add
             local.get $t3
+            local.get $t7
             i32.const 1
             i32.add
             call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
           end
           local.get $t0
           i32.load $heap offset=8
-          local.get $t3
+          local.get $t7
           i32.const 12
           i32.mul
           i32.add
-          local.tee $t7
+          local.tee $t3
           local.get $t2
           i32.store $heap
-          local.get $t7
+          local.get $t3
           local.get $t6
           i32.store $heap offset=4
-          local.get $t7
+          local.get $t3
           local.get $t5
           i32.store $heap offset=8
           local.get $t0
-          local.get $t3
+          local.get $t7
           i32.const 1
           i32.add
           i32.store $heap offset=16
@@ -613,16 +615,20 @@
           unreachable
         end
         local.get $t0
-        i32.load $heap offset=16
+        i32.const 8
+        i32.add
         local.set $t4
         local.get $t0
+        i32.load $heap offset=16
+        local.set $t7
+        local.get $t0
         i32.load $heap offset=12
-        local.get $t4
+        local.get $t7
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $t4
+          local.get $t7
           i32.sub
           i32.gt_u
           if
@@ -634,31 +640,29 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t0
-          i32.const 8
-          i32.add
           local.get $t4
+          local.get $t7
           i32.const 1
           i32.add
           call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $t4
+        local.get $t7
         i32.const 12
         i32.mul
         i32.add
-        local.tee $t7
+        local.tee $t4
         local.get $t3
         i32.store $heap
-        local.get $t7
+        local.get $t4
         local.get $t5
         i32.store $heap offset=4
-        local.get $t7
+        local.get $t4
         local.get $t6
         i32.store $heap offset=8
         local.get $t0
-        local.get $t4
+        local.get $t7
         i32.const 1
         i32.add
         i32.store $heap offset=16
@@ -1602,16 +1606,20 @@
             unreachable
           end
           local.get $t0
-          i32.load $heap offset=16
+          i32.const 8
+          i32.add
           local.set $t6
           local.get $t0
+          i32.load $heap offset=16
+          local.set $t7
+          local.get $t0
           i32.load $heap offset=12
-          local.get $t6
+          local.get $t7
           i32.le_u
           if
             i32.const 1
             i32.const -1
-            local.get $t6
+            local.get $t7
             i32.sub
             i32.gt_u
             if
@@ -1623,31 +1631,29 @@
               call_indirect $table0 (param i32 i32 i32 i32)
               unreachable
             end
-            local.get $t0
-            i32.const 8
-            i32.add
             local.get $t6
+            local.get $t7
             i32.const 1
             i32.add
             call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
           end
           local.get $t0
           i32.load $heap offset=8
-          local.get $t6
+          local.get $t7
           i32.const 12
           i32.mul
           i32.add
-          local.tee $t7
+          local.tee $t6
           local.get $t2
           i32.store $heap
-          local.get $t7
+          local.get $t6
           local.get $t4
           i32.store $heap offset=4
-          local.get $t7
+          local.get $t6
           local.get $t5
           i32.store $heap offset=8
           local.get $t0
-          local.get $t6
+          local.get $t7
           i32.const 1
           i32.add
           i32.store $heap offset=16
@@ -2016,16 +2022,20 @@
           unreachable
         end
         local.get $t0
-        i32.load $heap offset=16
+        i32.const 8
+        i32.add
         local.set $t4
         local.get $t0
+        i32.load $heap offset=16
+        local.set $t7
+        local.get $t0
         i32.load $heap offset=12
-        local.get $t4
+        local.get $t7
         i32.le_u
         if
           i32.const 1
           i32.const -1
-          local.get $t4
+          local.get $t7
           i32.sub
           i32.gt_u
           if
@@ -2037,31 +2047,29 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t0
-          i32.const 8
-          i32.add
           local.get $t4
+          local.get $t7
           i32.const 1
           i32.add
           call $"impl[T] List[T].reserve_for[std.collections.span.Span[i32, &()]]"
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $t4
+        local.get $t7
         i32.const 12
         i32.mul
         i32.add
-        local.tee $t7
+        local.tee $t4
         local.get $t2
         i32.store $heap
-        local.get $t7
+        local.get $t4
         local.get $t5
         i32.store $heap offset=4
-        local.get $t7
+        local.get $t4
         local.get $t6
         i32.store $heap offset=8
         local.get $t0
-        local.get $t4
+        local.get $t7
         i32.const 1
         i32.add
         i32.store $heap offset=16

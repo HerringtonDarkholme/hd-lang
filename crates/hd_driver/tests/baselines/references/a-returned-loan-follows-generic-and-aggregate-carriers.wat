@@ -1376,6 +1376,7 @@
     ;; 24 |     match value:
       return
     end
+    ;; 26 |         .None => fallback
     local.get $fallback
   )
   (func $through_generic (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $size i32) (local $t1 i32)

@@ -49,23 +49,21 @@
   )
   (func $sizes (param $u.name.0 i32) (param $u.name.1 i32) (param $u.tags.buffer.ptr i32) (param $u.tags.buffer.capacity i32) (param $u.tags.len i32) (param $u.age i32) (result i32)
     ;; 12 |     match u:
-    local.get $u.name.0
     local.get $u.name.1
     ;; 13 |         User { name, tags } => name.len() + tags.len()
     local.get $u.tags.len
     i32.add
     ;; 12 |     match u:
-    local.set $u.name.1
     local.get $u.tags.buffer.ptr
     local.get $u.tags.buffer.capacity
     local.get $u.tags.len
     call $rt:release_spilled'2
+    local.get $u.name.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $u.name.0
       call $rt:release_ref
     end
-    local.get $u.name.1
   )
 )

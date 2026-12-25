@@ -12,7 +12,7 @@ use std.mem.replace
 use pkg.emit.op
 use pkg.emit.unit.Func
 use pkg.wasm_opt.cfg.Cfg
-use pkg.wasm_opt.ins.{NONE, NOWHERE, arg, code, names_local}
+use pkg.wasm_opt.ins.{op_code, NONE, NOWHERE, arg, code, names_local}
 use pkg.wasm_opt.paths.{Effects, Paths, Solver, solver}
 use pkg.wasm_opt.sets.{Slots, persistent, row_words, rows}
 
@@ -47,7 +47,7 @@ pub fn live(f: &Func, known: Solver?) -> Live?:
     for p in 0..g.blocks():
         at.push(firsts.len())
         for k in g.starts[p]..g.end(p):
-            c := code(&f.body[k])
+            c := op_code(&f.body[k])
             if names_local(c):
                 l := arg(&f.body[k])
                 if met[l] != u32(p):
@@ -122,7 +122,7 @@ impl Live:
             let at = self.g.end(p)
             while at > self.g.starts[p]:
                 at -= 1
-                c := code(&f.body[at])
+                c := op_code(&f.body[at])
                 if !names_local(c):
                     continue
                 l := arg(&f.body[at])
@@ -177,7 +177,7 @@ impl Live:
             end := self.g.end(p)
             let accesses: usize = 0
             for at in start..end:
-                if names_local(code(&f.body[at])):
+                if names_local(op_code(&f.body[at])):
                     accesses += 1
             found.clear()
             s.difference(now, blocks + p, &mut found, accesses)
@@ -193,7 +193,7 @@ impl Live:
             let at = end
             while at > start:
                 at -= 1
-                c := code(&f.body[at])
+                c := op_code(&f.body[at])
                 if !names_local(c):
                     continue
                 x := arg(&f.body[at])

@@ -828,10 +828,10 @@
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $t4 i32) (local $alignment'1 i32) (local $t0 i32) (local $alignment'2 i32) (local $t1 i32) (local $alignment'3 i32) (local $t2 i32) (local $alignment'4 i32) (local $t3 i32) (local $capacity i32) (local $t5 i32) (local $a i32) (local $b i32) (local $c i32) (local $d i32) (local $e i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $t4 i32) (local $alignment'2 i32) (local $t0 i32) (local $alignment'3 i32) (local $t1 i32) (local $alignment'4 i32) (local $t2 i32) (local $capacity'3 i32) (local $alignment'5 i32) (local $t3 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment'1 i32) (local $t5 i32) (local $a i32) (local $b i32)
     ;; ...
     ;; 56 |     for i in 0..n:
-    local.set $capacity
+    local.set $capacity'1
     local.get $n
     local.get $t0
     i32.le_u
@@ -866,19 +866,19 @@
     if
       block
         loop
-          local.get $capacity
+          local.get $capacity'1
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $capacity
-          local.tee $t5
+          local.get $capacity'1
+          local.tee $alignment'1
           i32.const 1
           i32.add
-          local.set $capacity
+          local.set $capacity'1
     ;; 57 |         a += user[i]
           local.get $a
+          local.get $alignment'2
           local.get $alignment'1
-          local.get $t5
           i32.const 4
           i32.mul
           i32.add
@@ -887,8 +887,8 @@
           local.set $a
     ;; 58 |         b += standard[i]
           local.get $b
-          local.get $alignment'2
-          local.get $t5
+          local.get $alignment'3
+          local.get $alignment'1
           i32.const 4
           i32.mul
           i32.add
@@ -896,36 +896,36 @@
           i32.add
           local.set $b
     ;; 59 |         c += wrapper[i]
-          local.get $c
-          local.get $alignment'3
-          local.get $t5
-          i32.const 4
-          i32.mul
-          i32.add
-          i32.load $heap
-          i32.add
-          local.set $c
-    ;; 60 |         d += recursive[i]
-          local.get $d
+          local.get $capacity'2
           local.get $alignment'4
-          local.get $t5
+          local.get $alignment'1
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
           i32.add
-          local.set $d
+          local.set $capacity'2
+    ;; 60 |         d += recursive[i]
+          local.get $t5
+          local.get $alignment'5
+          local.get $alignment'1
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.add
+          local.set $t5
     ;; 61 |         e += growing[i]
-          local.get $e
+          local.get $capacity'3
           local.get $t4
           i32.load $heap offset=8
-          local.get $t5
+          local.get $alignment'1
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
           i32.add
-          local.set $e
+          local.set $capacity'3
     ;; 56 |     for i in 0..n:
           br 0
         end
@@ -933,17 +933,17 @@
     else
       block
         loop
-          local.get $capacity
+          local.get $capacity'1
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $capacity
-          local.tee $t5
+          local.get $capacity'1
+          local.tee $alignment'1
           i32.const 1
           i32.add
-          local.set $capacity
+          local.set $capacity'1
     ;; 57 |         a += user[i]
-          local.get $t5
+          local.get $alignment'1
           local.get $t0
           i32.ge_u
           if
@@ -956,8 +956,8 @@
             unreachable
           end
           local.get $a
+          local.get $alignment'2
           local.get $alignment'1
-          local.get $t5
           i32.const 4
           i32.mul
           i32.add
@@ -965,7 +965,7 @@
           i32.add
           local.set $a
     ;; 58 |         b += standard[i]
-          local.get $t5
+          local.get $alignment'1
           local.get $t1
           i32.ge_u
           if
@@ -978,8 +978,8 @@
             unreachable
           end
           local.get $b
-          local.get $alignment'2
-          local.get $t5
+          local.get $alignment'3
+          local.get $alignment'1
           i32.const 4
           i32.mul
           i32.add
@@ -987,7 +987,7 @@
           i32.add
           local.set $b
     ;; 59 |         c += wrapper[i]
-          local.get $t5
+          local.get $alignment'1
           local.get $t2
           i32.ge_u
           if
@@ -999,17 +999,17 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $c
-          local.get $alignment'3
-          local.get $t5
+          local.get $capacity'2
+          local.get $alignment'4
+          local.get $alignment'1
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
           i32.add
-          local.set $c
+          local.set $capacity'2
     ;; 60 |         d += recursive[i]
-          local.get $t5
+          local.get $alignment'1
           local.get $t3
           i32.ge_u
           if
@@ -1021,17 +1021,17 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $d
-          local.get $alignment'4
           local.get $t5
+          local.get $alignment'5
+          local.get $alignment'1
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
           i32.add
-          local.set $d
+          local.set $t5
     ;; 61 |         e += growing[i]
-          local.get $t5
+          local.get $alignment'1
           local.get $t4
           i32.load $heap offset=16
           i32.ge_u
@@ -1044,16 +1044,16 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $e
+          local.get $capacity'3
           local.get $t4
           i32.load $heap offset=8
-          local.get $t5
+          local.get $alignment'1
           i32.const 4
           i32.mul
           i32.add
           i32.load $heap
           i32.add
-          local.set $e
+          local.set $capacity'3
     ;; 56 |     for i in 0..n:
           br 0
         end

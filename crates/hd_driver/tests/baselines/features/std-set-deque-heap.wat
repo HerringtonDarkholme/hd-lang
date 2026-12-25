@@ -48,24 +48,22 @@
     i32.const 8
     i32.add
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.contains_key[string, ()]"
-    local.set $s
     ;; 12 |     _ := s.insert(a)
     local.get $t0
     i32.load $heap offset=8
-    local.tee $a.0
+    local.tee $s
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $a.0
+      local.get $s
       call $rt:release_ref
     end
-    local.get $s
     local.get $t0
     i32.const 16
     i32.add
     global.set $stack
   )
-  (func $queue (param $q i32) (param $a.0 i32) (param $a.1 i32) (result i32) (local $x.1 i32)
+  (func $queue (param $q i32) (param $a.0 i32) (param $a.1 i32) (result i32) (local $t0 i32)
     ;; 16 |     q.push_back(a)
     local.get $q
     local.get $a.0
@@ -83,8 +81,8 @@
         i32.eqz
         br_if 0
         local.get $q
-        local.set $x.1
     ;; 17 |     match q.pop_front():
+        local.set $t0
         br 1
       end
     end
@@ -96,9 +94,9 @@
       local.get $a.0
       call $rt:release_ref
     end
-    local.get $x.1
+    local.get $t0
   )
-  (func $top (param $h i32) (param $a.0 i32) (param $a.1 i32) (result i32) (local $x.1 i32)
+  (func $top (param $h i32) (param $a.0 i32) (param $a.1 i32) (result i32) (local $t0 i32)
     ;; 22 |     h.push(a)
     local.get $h
     local.get $a.0
@@ -116,8 +114,8 @@
         i32.eqz
         br_if 0
         local.get $h
-        local.set $x.1
     ;; 23 |     match h.pop():
+        local.set $t0
         br 1
       end
     end
@@ -129,6 +127,6 @@
       local.get $a.0
       call $rt:release_ref
     end
-    local.get $x.1
+    local.get $t0
   )
 )

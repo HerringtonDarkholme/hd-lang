@@ -325,24 +325,23 @@
         i32.eqz
         if
           local.get $t2
-          local.tee $t9
           local.get $t1
           i32.const 222 ;; &"\\"
           i32.const 1
           call $"impl string.find"
-          local.get $t9
+          local.get $t2
           local.get $t1
           call $"impl string.len"
           call $"impl[T] T?.unwrap_or[usize]"
-          local.set $t2
-          local.get $t9
+          local.set $t9
+          local.get $t2
           local.get $t1
           i32.const 0
-          local.get $t2
+          local.get $t9
           call $"impl string.slice"
-          local.set $t2
+          local.set $t9
           local.tee $t3
-          local.get $t2
+          local.get $t9
           i32.const 225 ;; &":"
           i32.const 1
           call $"impl string.contains"
@@ -355,9 +354,9 @@
           end
           if (result i32)
             local.get $t1
-            local.set $t2
+            local.set $t9
             i32.const 2
-            local.get $t2
+            local.get $t9
             i32.add
             local.tee $t1
             call $rt:str
@@ -368,23 +367,23 @@
             local.get $t4
             i32.const 2
             i32.add
-            local.get $t9
             local.get $t2
+            local.get $t9
             call $rt:memory_copy/0/0
             local.get $t3
           else
-            local.get $t9
+            local.get $t2
             i32.const 0
-            local.set $t9
+            local.set $t2
           end
-          local.set $t2
-          local.get $t9
+          local.get $t2
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t9
+            local.get $t2
             call $rt:release_known
           end
+          local.set $t2
           br 2
         end
         i32.const 4
@@ -958,14 +957,12 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t4
-          i32.const 1
-          i32.add
-          local.set $t5
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t5
+          local.get $t4
+          i32.const 1
+          i32.add
           call $"impl[T] List[T].reserve_for[(usize, usize)]"
         end
         local.get $t0
@@ -1403,24 +1400,23 @@
         i32.eqz
         if
           local.get $t2
-          local.tee $t9
           local.get $t1
           i32.const 222 ;; &"\\"
           i32.const 1
           call $"impl string.find"
-          local.get $t9
+          local.get $t2
           local.get $t1
           call $"impl string.len"
           call $"impl[T] T?.unwrap_or[usize]"
-          local.set $t2
-          local.get $t9
+          local.set $t9
+          local.get $t2
           local.get $t1
           i32.const 0
-          local.get $t2
+          local.get $t9
           call $"impl string.slice"
-          local.set $t2
+          local.set $t9
           local.tee $t3
-          local.get $t2
+          local.get $t9
           i32.const 225 ;; &":"
           i32.const 1
           call $"impl string.contains"
@@ -1433,9 +1429,9 @@
           end
           if (result i32)
             local.get $t1
-            local.set $t2
+            local.set $t9
             i32.const 2
-            local.get $t2
+            local.get $t9
             i32.add
             local.tee $t1
             call $rt:str
@@ -1446,23 +1442,23 @@
             local.get $t4
             i32.const 2
             i32.add
-            local.get $t9
             local.get $t2
+            local.get $t9
             call $rt:memory_copy/0/0
             local.get $t3
           else
-            local.get $t9
+            local.get $t2
             i32.const 0
-            local.set $t9
+            local.set $t2
           end
-          local.set $t2
-          local.get $t9
+          local.get $t2
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t9
+            local.get $t2
             call $rt:release_known
           end
+          local.set $t2
           br 2
         end
         i32.const 4
@@ -2036,14 +2032,12 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
-          local.get $t4
-          i32.const 1
-          i32.add
-          local.set $t5
           local.get $t0
           i32.const 8
           i32.add
-          local.get $t5
+          local.get $t4
+          i32.const 1
+          i32.add
           call $"impl[T] List[T].reserve_for[(usize, usize)]"
         end
         local.get $t0

@@ -228,14 +228,12 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $alignment
-      i32.const 1
-      i32.add
-      local.set $t1
       local.get $t0
       i32.const 48
       i32.add
-      local.get $t1
+      local.get $alignment
+      i32.const 1
+      i32.add
       call $"impl[T] List[T].reserve_for[i64]"
     end
     local.get $t0
@@ -274,14 +272,12 @@
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
-      local.get $alignment
-      i32.const 1
-      i32.add
-      local.set $t1
       local.get $t0
       i32.const 48
       i32.add
-      local.get $t1
+      local.get $alignment
+      i32.const 1
+      i32.add
       call $"impl[T] List[T].reserve_for[i64]"
     end
     local.get $t0

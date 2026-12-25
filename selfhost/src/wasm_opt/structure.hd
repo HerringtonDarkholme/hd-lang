@@ -3,37 +3,44 @@
 ## and keeps instruction indices, so later decisions need no replay of the
 ## stack.
 ##
+## Only the instructions of control have a row, about one in six: the others
+## stand where the last one before them left off, and hold its row's number.
+##
 ## Cost: O(instructions + branch-table entries), with one stack slot per
-## open block.
+## open block and one word per instruction of no control.
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.ins.{NONE, NOWHERE, arg, code, word2}
+use pkg.wasm_opt.ins.{op_code, NONE, NOWHERE, arg, code, opens, word2}
 
-## The function, among block names: `arm`, `opener`, `inner` and a branch's
+## The function, among block names: an arm, an opener, a loop and a branch's
 ## destination are positions of openers.
 pub let FUNC: u32 = 0xFFFF_FFFE
 
+## An instruction of control: an opener, `else`, `end`, a branch, `return` or
+## `unreachable`.
+pub struct Row:
+    pub at: u32
+    pub code: u8
+    # The labels open at it, the arm around it, and the innermost loop.
+    depth: u32
+    arm: u32
+    inner: u32
+    # The row of the construct that an opener, `else` or `end` belongs to, the
+    # row of an `if`'s `else`, and an opener's and an `else`'s `end`.
+    opener: u32 = NONE
+    other: u32 = NONE
+    end: u32 = NONE
+    # An opener's own position, a branch's destination, or a table's index.
+    pub of: u32 = NONE
+    nested: bool = false
+    targeted: bool = false
+
 pub struct Structure:
-    ## Each opener's and each `else`'s matching `end`.
-    pub end: List[usize]
-    ## The labels open at each instruction.
-    pub depth: List[u32]
-    ## True for a loop that holds another loop.
-    pub nested: List[bool]
-    ## The arm around each instruction, an opener or an `else`; an `else` and
-    ## an `end` stand outside their construct.
-    pub arm: List[u32]
-    ## The construct an opener, `else` or `end` belongs to.
-    pub opener: List[u32]
-    ## The innermost loop around each instruction.
-    pub inner: List[u32]
-    ## Each `if`'s `else`.
-    other: List[u32]
-    ## An opener's own position, a branch's destination, or a table's index
-    ## into `tables`.
-    pub of: List[u32]
+    ## The instructions of control, in order.
+    pub rows: List[Row]
+    # The last row at or before each instruction, or [`NONE`].
+    row: List[u32]
     pub tables: List[(List[u32], u32)]
-    pub targeted: List[bool]
     ## Whether every block closes and every depth names one.
     pub valid: bool
 
@@ -42,83 +49,69 @@ pub fn structure(f: &Func) -> Structure:
 
 pub fn scan(body: &List[Ins], labels: &List[List[u32]]) -> Structure:
     n := body.len()
-    let mut end: List[usize] = List::filled(n, NOWHERE)
-    let mut depth: List[u32] = List::filled(n, 0)
-    let mut nested: List[bool] = List::filled(n, false)
-    let mut arms: List[u32] = List::filled(n, FUNC)
-    let mut opener: List[u32] = List::filled(n, FUNC)
-    let mut loops: List[u32] = List::filled(n, FUNC)
-    let mut other: List[u32] = List::filled(n, FUNC)
-    let mut of: List[u32] = List::filled(n, NONE)
+    let mut row: List[u32] = List::with_capacity(n)
+    let mut open = Open {}
     let mut tables: List[(List[u32], u32)] = []
-    let mut open = Open { targeted: List::filled(n, false) }
-    let height: u32 = 0
+    let last = NONE
     let arm = FUNC
     let inner = FUNC
     for at in 0..n:
-        depth[at] = height
-        arms[at] = arm
-        loops[at] = inner
-        c := code(&body[at])
+        c := op_code(&body[at])
         # The codes are in the order of their names: most end the test here.
-        if c > op.END && c != op.IF && c != op.LOOP:
+        if c > op.END && c != op.IF && c != op.LOOP && c != op.RETURN && c != op.UNREACHABLE:
+            row.push(last)
+            continue
+        if c == op.DROP || c == op.ATOMIC_FENCE:
+            row.push(last)
             continue
         k := u32(at)
-        if c == op.BLOCK || c == op.LOOP || c == op.IF:
+        r := u32(open.rows.len())
+        let mut made = Row { at: k, code: c, depth: u32(open.names.len()), arm, inner }
+        if opens(c):
             if c == op.LOOP:
                 if inner != FUNC:
-                    nested[inner] = true
+                    open.rows[row[inner]].nested = true
                 inner = k
-            open.names.push(k)
-            height += 1
-            opener[at] = k
-            of[at] = k
+            open.names.push(r)
+            made.opener = r
+            made.of = k
             arm = k
         else if c == op.ELSE || c == op.END:
-            let .Some(o) = open.names.last() else:
-                open.valid = false
-                continue
-            opener[at] = o
-            arms[at] = arms[o]
-            if c == op.ELSE:
-                if code(&body[o]) != op.IF || arm != o:
-                    open.valid = false
-                other[o] = k
-                arm = k
-            else:
-                _ := open.names.pop()
-                height -= 1
-                end[o] = at
-                end[arm] = at
-                arm = arms[o]
-                inner = loops[o]
+            match open.names.last():
+                .None => open.valid = false
+                .Some(o) =>
+                    around := open.rows[o].arm
+                    made.opener = o
+                    made.arm = around
+                    if c == op.ELSE:
+                        if open.rows[o].code != op.IF || arm != open.rows[o].at:
+                            open.valid = false
+                        open.rows[o].other = r
+                        arm = k
+                    else:
+                        _ := open.names.pop()
+                        open.rows[o].end = k
+                        open.rows[row[arm]].end = k
+                        arm = around
+                        inner = open.rows[o].inner
         else if c == op.BR || c == op.BR_IF:
-            of[at] = open.target(arg(&body[at]))
+            made.of = open.target(arg(&body[at]))
         else if c == op.BR_TABLE:
             list := [for name in &labels[arg(&body[at])] => open.target(*name)]
             default := open.target(u32(word2(&body[at])))
-            of[at] = u32(tables.len())
+            made.of = u32(tables.len())
             tables.push((list, default))
+        open.rows.push(made)
+        last = r
+        row.push(r)
     valid := open.valid && open.names.is_empty()
-    Structure {
-        end,
-        depth,
-        nested,
-        arm: arms,
-        opener,
-        inner: loops,
-        other,
-        of,
-        tables,
-        targeted: open.targeted,
-        valid,
-    }
+    Structure { rows: open.rows, row, tables, valid }
 
-# The constructs open at an instruction, innermost last, and which of all a
-# branch names.
+# The rows so far, and those of the constructs open at an instruction,
+# innermost last.
 struct Open:
+    rows: List[Row] = []
     names: List[u32] = []
-    targeted: List[bool]
     valid: bool = true
 
 impl Open:
@@ -130,49 +123,176 @@ impl Open:
                 self.valid = false
             return FUNC
         o := self.names[n - 1 - usize(depth)]
-        self.targeted[o] = true
-        o
+        self.rows[o].targeted = true
+        self.rows[o].at
 
 impl Structure:
+    ## The body's length.
+    pub fn size(&self) -> usize:
+        self.row.len()
+
+    ## The row of the instruction at `at`, if it is one of control.
+    pub fn control(&self, at: usize) -> usize?:
+        r := self.row[at]
+        if r != NONE && usize(self.rows[r].at) == at: .Some(usize(r)) else: .None
+
+    # The position of row `r`, or [`FUNC`] of none.
+    fn place(&self, r: u32) -> u32:
+        if r == NONE: FUNC else: self.rows[r].at
+
+    ## An opener's and an `else`'s matching `end`, else [`NOWHERE`].
+    pub fn end(&self, at: usize) -> usize:
+        match self.control(at):
+            .Some(r) if self.rows[r].end != NONE => usize(self.rows[r].end)
+            _ => NOWHERE
+
+    ## The labels open at the instruction at `at`.
+    pub fn depth(&self, at: usize) -> u32:
+        r := self.row[at]
+        if r == NONE:
+            return 0
+        row := &self.rows[r]
+        if usize(row.at) == at:
+            row.depth
+        else if opens(row.code):
+            row.depth + 1
+        else if row.code == op.END && row.opener != NONE:
+            row.depth - 1
+        else:
+            row.depth
+
+    ## The arm around the instruction at `at`, an opener or an `else`; an
+    ## `else` and an `end` stand outside their construct.
+    pub fn arm(&self, at: usize) -> u32:
+        r := self.row[at]
+        if r == NONE:
+            return FUNC
+        row := &self.rows[r]
+        if usize(row.at) != at && (opens(row.code) || row.code == op.ELSE): row.at else: row.arm
+
+    ## The innermost loop around the instruction at `at`.
+    pub fn inner(&self, at: usize) -> u32:
+        r := self.row[at]
+        if r == NONE:
+            return FUNC
+        row := &self.rows[r]
+        if usize(row.at) == at:
+            row.inner
+        else if row.code == op.LOOP:
+            row.at
+        else if row.code == op.END && row.opener != NONE:
+            self.rows[row.opener].inner
+        else:
+            row.inner
+
+    ## The construct that the opener, `else` or `end` at `at` belongs to.
+    pub fn opener(&self, at: usize) -> u32:
+        match self.control(at):
+            .Some(r) => self.place(self.rows[r].opener)
+            .None => FUNC
+
+    ## An opener's own position, a branch's destination, or a table's index
+    ## into `tables`; [`NONE`] of any other instruction.
+    pub fn of(&self, at: usize) -> u32:
+        match self.control(at):
+            .Some(r) => self.rows[r].of
+            .None => NONE
+
+    ## Gives the branch at `at` the destination `to`.
+    pub fn redirect(&mut self, at: usize, to: u32) -> void:
+        match self.control(at):
+            .Some(r) => self.rows[r].of = to
+            .None => pass
+
+    ## Whether a branch names the construct that opens at `at`.
+    pub fn targeted(&self, at: usize) -> bool:
+        match self.control(at):
+            .Some(r) => self.rows[r].targeted
+            .None => false
+
+    ## Whether the instruction at `at` is a loop that holds another.
+    pub fn nested(&self, at: usize) -> bool:
+        match self.control(at):
+            .Some(r) => self.rows[r].nested
+            .None => false
+
     ## The `else` of the `if` at `at`.
     pub fn otherwise(&self, at: usize) -> usize?:
-        e := self.other[at]
-        if e == FUNC: .None else: .Some(usize(e))
+        r := self.control(at)?
+        e := self.rows[r].other
+        if e == NONE: .None else: .Some(usize(self.rows[e].at))
 
     ## Where the arm that starts at `arm` ends: its `else` or its `end`.
     pub fn close(&self, arm: usize) -> usize:
-        self.otherwise(arm).unwrap_or(self.end[arm])
+        self.otherwise(arm).unwrap_or(self.end(arm))
 
     ## The `end` of the opener at `at`, when it has no `else`.
     pub fn plain_end(&self, at: usize) -> usize?:
-        if self.other[at] == FUNC && self.end[at] != NOWHERE: .Some(self.end[at]) else: .None
+        r := self.control(at)?
+        row := &self.rows[r]
+        if row.other == NONE && row.end != NONE: .Some(usize(row.end)) else: .None
 
-    ## Where a branch to `name` lands in `body`: past the body for the
-    ## function, a loop's first instruction, or past another block's `end`.
-    pub fn landing(&self, body: &List[Ins], name: u32) -> usize:
+    ## The row after which a branch to `name` goes on: a loop's own,
+    ## or another block's `end`; `.None` past the body, for the function.
+    pub fn landing(&self, name: u32) -> usize?:
         if name == FUNC:
-            body.len()
-        else if code(&body[name]) == op.LOOP:
-            usize(name) + 1
-        else:
-            self.end[name] + 1
+            return .None
+        r := self.row[name]
+        row := &self.rows[r]
+        .Some(usize(if row.code == op.LOOP: r else: self.row[row.end]))
+
+    ## The row at which the arm that starts in row `r` ends.
+    pub fn close_row(&self, r: usize) -> usize:
+        row := &self.rows[r]
+        usize(if row.other != NONE: row.other else: self.row[row.end])
 
     ## The loops that hold no other loop, in order.
-    pub fn innermost(&self, body: &List[Ins]) -> List[usize]:
-        [for at in 0..body.len() if code(&body[at]) == op.LOOP && !self.nested[at] && self.end[
-            at
-        ] != NOWHERE => at]
+    pub fn innermost(&self) -> List[usize]:
+        [for row in &self.rows if row.code == op.LOOP && !row.nested && row.end != NONE => usize(
+            row.at,
+        )]
 
-    ## Each construct's number in order, from 1, at its opener, `else` and
-    ## `end`, for a pass that keeps state per label; the function is 0.
+    ## Each construct's number in order, from 1, by the row of its opener,
+    ## `else` and `end`, for a pass that keeps state per label; the function
+    ## is 0.
     pub fn frames(&self) -> List[u32]:
-        let mut ids: List[u32] = List::filled(self.opener.len(), 0)
+        let mut ids: List[u32] = List::with_capacity(self.rows.len())
         let count: u32 = 0
-        for at in 0..ids.len():
-            o := self.opener[at]
-            if o == u32(at):
+        for r in 0..self.rows.len():
+            o := self.rows[r].opener
+            if o == u32(r):
                 count += 1
-                ids[at] = count
-            else if o != FUNC:
-                ids[at] = ids[o]
+                ids.push(count)
+            else:
+                ids.push(if o == NONE: 0 else: ids[o])
         ids
+
+tests:
+    use pkg.wasm_opt.case.case
+
+    # The rows are what a pass over the control pays for.
+    it("only control has a row, and the rest reads the one before it"):
+        plain := "get 0; call 0; ".repeat(100)
+        f := case(
+            1,
+            0,
+            "$plain Loop; $plain get 0; If; $plain BrIf 1; Else; $plain End; End; $plain get 0",
+        )
+        s := structure(&f)
+        assert(s.valid)
+        assert_equal(s.rows.len(), 6)
+        loop_at := s.innermost()[0]
+        test := loop_at + 202
+        branch := test + 201
+        other := s.otherwise(test).unwrap()
+        close := s.end(test)
+        assert_equal((loop_at, other, close), (200, branch + 1, branch + 202))
+        assert_equal((s.depth(0), s.arm(0), s.inner(0)), (0, FUNC, FUNC))
+        assert_equal((s.depth(test), s.arm(test), s.inner(test)), (1, 200, 200))
+        assert_equal((s.depth(test + 1), s.arm(test + 1)), (2, u32(test)))
+        assert_equal((s.depth(other), s.arm(other)), (2, 200))
+        assert_equal((s.depth(other + 1), s.arm(other + 1)), (2, u32(other)))
+        assert_equal((s.depth(close), s.depth(close + 1)), (2, 1))
+        assert_equal((s.depth(close + 2), s.arm(close + 2), s.inner(close + 2)), (0, FUNC, FUNC))
+        assert_equal((s.of(branch), s.opener(other), s.end(200)), (200, u32(test), close + 1))
+        assert(s.targeted(200) && !s.targeted(test) && !s.targeted(branch))

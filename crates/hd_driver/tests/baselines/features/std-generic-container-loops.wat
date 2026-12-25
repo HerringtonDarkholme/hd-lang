@@ -555,7 +555,7 @@
     call $"impl[T < Clone] Clone for List[T].clone[string]"
     local.set $a.0
     local.set $a.1
-    local.tee $b.0
+    local.set $b.0
     ;; 49 |     q.settle(0, "z")
     local.get $t0
     i32.const 8
@@ -581,7 +581,6 @@
     local.get $t0
     i32.load $heap offset=8
     i32.load $heap offset=4
-    local.set $b.1
     local.get $t0
     i32.const 8
     i32.add
@@ -598,14 +597,12 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
+    local.get $b.0
     i32.load $heap offset=4
-    local.set $alignment
     local.get $b.0
     local.get $a.1
     local.get $a.0
     call $rt:release_spilled'1
-    local.get $b.1
-    local.get $alignment
     i32.add
     ;; 45 |     let mut q = Queue::[string].new()
     local.get $t0

@@ -148,7 +148,7 @@ fn eqz_end(b: &List[Ins], from: usize) -> usize:
 # nested one is the caller's to rule out by count.
 fn arm(
     b: &List[Ins],
-    ends: &List[usize],
+    names: &Structure,
     from: usize,
     to: usize,
     x: u32?,
@@ -175,7 +175,7 @@ fn arm(
         else if opens(c):
             pops = if c == op.IF: 1 else: 0
             pushes = block_results(&b[at])?
-            at = ends[at]
+            at = names.end(at)
         else if leaves(c):
             return .Some(.Never)
         else if c == op.BR_IF:
@@ -198,9 +198,9 @@ fn arm(
 fn target(b: &List[Ins], names: &Structure, test: usize, eqz: usize, c: u32) -> u32?:
     let v: u32 = if eqz == 0: c else if (c == 0) == (eqz % 2 == 1): 1 else: 0
     if code(&b[test]) == op.BR_IF:
-        return if v != 0: .Some(names.of[test]) else: .None
+        return if v != 0: .Some(names.of(test)) else: .None
     # A `br_table`: its entry for `v`, else its default.
-    let (list, default) = &names.tables[names.of[test]]
+    let (list, default) = &names.tables[names.of(test)]
     .Some(if usize(v) < list.len(): list[v] else: default)
 
 # How an arm that ends as `falls` leaves the site: the label it branches to,
@@ -253,9 +253,9 @@ pub fn run(f: &mut Func, group: &Ifs, env: &Env) -> bool:
                 continue
         let mut wrote: u32 = 0
         let tested: u32? = if result: .None else: tail.x
-        let .Some(first) = arm(b, &names.end, site.open + 1, other, tested, &mut wrote, env) else:
+        let .Some(first) = arm(b, names, site.open + 1, other, tested, &mut wrote, env) else:
             continue
-        let .Some(second) = arm(b, &names.end, other + 1, site.end, tested, &mut wrote, env) else:
+        let .Some(second) = arm(b, names, other + 1, site.end, tested, &mut wrote, env) else:
             continue
         # The arms' top-level writes are the tag's only ones; for an `if
         # (result i32)`, the set in `R` is.
