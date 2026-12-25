@@ -240,4 +240,4 @@ tests:
             verdict_with_lists("${HEAD}fn f(o: $takes) -> void:\n    for _ in o:\n        pass\n")
         assert_equal(over("Ones"), "taken")
         assert_equal(over("&mut Ones"), "taken")
-        assert_equal(over("&Ones"), "loop that advances a shared iterator")
+        assert_equal(over("&Ones"), "not-writable: loop over a shared reference to an iterator")
