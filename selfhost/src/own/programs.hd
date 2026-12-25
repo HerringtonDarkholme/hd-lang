@@ -5,12 +5,11 @@ use std.mem.replace
 use pkg.own.cx.OwnCx
 use pkg.own.draft.{Draft, TEXT, draft}
 use pkg.own.elaborate.elaborate
-use pkg.own.machine.{Setting, run_path}
+use pkg.own.machine.run_path
 use pkg.own.run.run
 use pkg.own.shape.is_borrow
 use pkg.own.test_cx.TestCx
-use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, READ_COPY, REF_LOCAL, word}
-use pkg.tir.count.{AT_ENTRY, read_info}
+use pkg.tir.body.{BARE_LOCAL, Body, READ_COPY, REF_LOCAL, word}
 use pkg.tir.owned.verify.each_rule
 use pkg.tir.tag.{
     BLOCK,
@@ -307,37 +306,6 @@ pub fn damage(b: &mut Body, at: (u32, usize), twice: bool) -> void:
         _ := list.remove(k)
     b.a[usize(block)] = push_record(b, &list)
 
-## The program around a generated body, for [`pkg.own.machine`].
-pub fn setting(world: &World, b: &Body, owns: bool) -> Setting:
-    let mut conds: List[u32] = []
-    let mut params: List[u32] = []
-    for l in 0..b.local_ty.len():
-        if b.local_flags[l] & L_PARAM != 0:
-            if b.local_ty[l] == TEXT:
-                params.push(word(l))
-            else:
-                conds.push(word(l))
-    let copied = false
-    for i in 0..b.len():
-        if b.tags[i] == RETAIN:
-            match read_info(b, i):
-                .Some(info) => copied = copied || info.at == AT_ENTRY
-                .None => pass
-    Setting {
-        roles: { TAKES: .Takes, LOAN: .Lends, VIEW: .Lends },
-        leaves: { TEXT: 1, world.pair: 2, world.hooked: 2, world.holder: 3 },
-        hooks: { world.hooked: [(0, 2)], world.holder: [(0, 2)] },
-        fields: {
-            world.pair: [TEXT, TEXT],
-            world.hooked: [TEXT, TEXT],
-            world.holder: [world.hooked, TEXT],
-        },
-        conds,
-        params,
-        # A parameter with no entry copy is the caller's in every instance.
-        owns: owns && copied,
-    }
-
 ## Its statements, one a line, as rows.
 pub fn dump(b: &Body) -> string:
     let mut out = ""
@@ -399,13 +367,14 @@ tests:
         for seed in 0..300u32:
             let .Ok(b) = finished(world, seed, 14) else:
                 continue
-            for owns in [true, false]:
-                on := setting(world, &b, owns)
+            for lent in [true, false]:
                 for way in 0..8u32:
-                    path := run_path(&b, &on, way.wrapping_mul(40_503))
+                    path := run_path(&b, world.cx, lent, way.wrapping_mul(40_503))
                     steps += path.steps
-                    match path.fault:
-                        .Some(what) => found.push("$seed owns $owns way $way: $what")
+                    match path.stop:
+                        .Some(.Fault(what)) => found.push("$seed lent $lent way $way: $what")
+                        .Some(.Skip(what)) => found.push("$seed is not run: $what")
+                        .Some(.Ends) => pass
                         .None => pass
         let shown = ""
         for k in 0..found.len():
@@ -419,7 +388,6 @@ tests:
         for seed in 0..300u32:
             let .Ok(b) = finished(world, seed, 14) else:
                 continue
-            on := setting(world, &b, false)
             sites := releases(&b)
             at := sites[usize(seed.wrapping_mul(7_919) >> 3) % sites.len()]
             x := b.record(b.a[usize(at._0)])[at._1]
@@ -434,8 +402,8 @@ tests:
             let caught = false
             for way in 0..8u32:
                 pick := way.wrapping_mul(40_503)
-                ran = ran || run_path(&b, &on, pick).ran.contains_key(&x)
-                caught = caught || run_path(&less, &on, pick).fault.is_some()
+                ran = ran || run_path(&b, world.cx, true, pick).ran.contains_key(&x)
+                caught = caught || run_path(&less, world.cx, true, pick).fault().is_some()
             tried += if ran: 1 else: 0
             assert(caught || !ran, "$seed: without %$x")
         assert(tried > 200, "only $tried statements ran")
