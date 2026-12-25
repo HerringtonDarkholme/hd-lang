@@ -10,6 +10,7 @@
 ## Cost: each recorded body is read once, before the pass, so that two
 ## answers with one row are one body.
 use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.mono.declarations.{Declarations, StdKind}
 use pkg.mono.env.{
     BoundaryItems,
     BodyRef,
@@ -22,7 +23,6 @@ use pkg.mono.env.{
     Picked,
     Planner,
     ProgramEnv,
-    StdKind,
     StepItems,
     Template,
     bug,
@@ -143,12 +143,7 @@ impl Recorded:
             0 => .Made(from.word())
             _ => .Param(from.word())
 
-impl ProgramEnv for Recorded:
-    fn path_hash(&self, def: u32) -> Hash128:
-        let mut got = self.of("path_hash", def)
-        lo := got.wide()
-        Hash128 { lo, hi: got.wide() }
-
+impl Declarations for Recorded:
     fn data_fields(&self, def: u32) -> List[u32]?:
         let mut got = self.of("data_fields", def)
         if got.some(): .Some(self.types(&mut got)) else: .None
@@ -178,18 +173,41 @@ impl ProgramEnv for Recorded:
     fn closure_repr(&self, pool: *mut Pool, t: u32) -> u32?:
         self.maybe_type(self.of_type("closure_repr", t))
 
-    fn option(&self) -> u32:
-        self.plain("option").def(&*self.a)
-
-    fn suspend_def(&self) -> u32:
-        self.plain("suspend_def").def(&*self.a)
-
     fn generics_owner(&self, def: u32) -> u32:
         self.of("generics_owner", def).def(&*self.a)
 
     fn parent(&self, def: u32) -> (u32, usize)?:
         let mut got = self.of("parent", def)
         if got.some(): .Some((got.def(&*self.a), usize(got.word()))) else: .None
+
+    fn impl_head(&self, impl_: u32) -> (u32, u32, usize)?:
+        let mut got = self.of("impl_head", impl_)
+        if !got.some():
+            return .None
+        self_ty := got.ty(&*self.a)
+        args := got.list(&*self.a)
+        .Some((self_ty, args, usize(got.word())))
+
+    fn trait_arity(&self, trait_: u32) -> usize:
+        usize(self.of("trait_arity", trait_).word())
+
+    fn close(&self, pool: *mut Pool, t: u32) -> u32:
+        # A recording asks only of a type that closing can change.
+        if !pool.has_opaque(t) && !pool.has_assoc(t):
+            return t
+        self.of_type("close", t).ty(&*self.a)
+
+impl ProgramEnv for Recorded:
+    fn path_hash(&self, def: u32) -> Hash128:
+        let mut got = self.of("path_hash", def)
+        lo := got.wide()
+        Hash128 { lo, hi: got.wide() }
+
+    fn option(&self) -> u32:
+        self.plain("option").def(&*self.a)
+
+    fn suspend_def(&self) -> u32:
+        self.plain("suspend_def").def(&*self.a)
 
     fn generic_rows(&self, def: u32) -> List[bool]:
         self.of("generic_rows", def).flags()
@@ -201,20 +219,9 @@ impl ProgramEnv for Recorded:
     fn where_bounded(&self, def: u32) -> bool:
         self.of("where_bounded", def).flag()
 
-    fn impl_head(&self, impl_: u32) -> (u32, u32, usize)?:
-        let mut got = self.of("impl_head", impl_)
-        if !got.some():
-            return .None
-        self_ty := got.ty(&*self.a)
-        args := got.list(&*self.a)
-        .Some((self_ty, args, usize(got.word())))
-
     fn trait_methods(&self, trait_: u32) -> List[u32]:
         let mut got = self.of("trait_methods", trait_)
         self.defs(&mut got)
-
-    fn trait_arity(&self, trait_: u32) -> usize:
-        usize(self.of("trait_arity", trait_).word())
 
     fn supertraits(&self, trait_: u32) -> List[u32]:
         let mut got = self.of("supertraits", trait_)
@@ -251,12 +258,6 @@ impl ProgramEnv for Recorded:
                 .Some(.Impl(def, self.types(&mut got)))
             2 => .Some(.StructuralClone)
             _ => .Some(.Builtin)
-
-    fn close(&self, pool: *mut Pool, t: u32) -> u32:
-        # A recording asks only of a type that closing can change.
-        if !pool.has_opaque(t) && !pool.has_assoc(t):
-            return t
-        self.of_type("close", t).ty(&*self.a)
 
     fn type_name(&self, def: u32) -> string:
         self.of("type_name", def).text(&*self.a)
