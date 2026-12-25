@@ -789,6 +789,8 @@ pub struct Module:
     pub src: *Src
     pub scope: *ModuleScope
     pub path: string
+    ## The definition that its path names.
+    pub node: u32
     ## [`ModIn.prints`], or its path.
     pub prints: string
     ## [`ModIn.file`], and where the lines of its text start, once a call
@@ -1313,6 +1315,7 @@ fn opened(
         src,
         scope,
         path,
+        node: u.names.module(path),
         prints,
         file,
         lines: box(.None),

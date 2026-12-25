@@ -82,7 +82,7 @@ fn every_derivation(
     out: &mut Derived,
 ) -> Result[void, Declined]:
     names := m.u.names
-    found := m.u.derivations_in(names.module(m.path))
+    found := m.u.derivations_in(m.node)
     if found.is_empty():
         return .Ok(())
     let mut nodes: Map[u32, usize] = {}

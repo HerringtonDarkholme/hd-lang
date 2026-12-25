@@ -380,7 +380,7 @@ pub fn wire_names(h: &mut Held) -> void:
     m := h.m
     names := m.u.names
     let mut shared: Map[u32, Places?] = {}
-    for d in m.u.derivations_in(names.module(m.path)):
+    for d in m.u.derivations_in(m.node):
         let .Impl(data) = &d.data else:
             continue
         if data.trait_def != names.known.serialize && data.trait_def != names.known.deserialize:
