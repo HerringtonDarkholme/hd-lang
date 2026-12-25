@@ -93,6 +93,16 @@ fn usage() -> ExitCode {
 /// which run on this thread, take the chains a worker takes
 /// (`grammar.limit.chain`). A main thread gets 8 MiB from the OS, and a
 /// chain of 10,000 calls needs more. Untouched stack pages cost no memory.
+/// Installs the ported stages `HD_SELFHOST` names, as `hd` does before a
+/// command that compiles, for a test that calls the driver itself.
+///
+/// # Errors
+/// As the command's: an unknown stage, or one that does not build.
+#[cfg(feature = "testing")]
+pub fn install_stages() -> Result<(), String> {
+    selfhost::install()
+}
+
 pub fn main() -> ExitCode {
     let work = work::start();
     let trace = work::start_trace();

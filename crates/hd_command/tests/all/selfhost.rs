@@ -469,8 +469,79 @@ fn an_unknown_stage_name_is_refused() {
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve, check"
+            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve, check, opt"
         ),
         "{out:?}"
     );
+}
+
+/// `hd build --release` of `main` through the ported optimizer's stage on
+/// `jobs` threads: the module, and the work report.
+fn optimized(name: &str, main: &str, jobs: &str) -> (Vec<u8>, String) {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let dir = empty_package(name);
+    std::fs::write(dir.join("src/main.hd"), main).unwrap();
+    let cache = dir.join("cache");
+    crate::own_objects(&cache);
+    let work = dir.join("work.json");
+    let out = crate::hd_cmd(&dir, &cache)
+        .env("HD_SELFHOST", "opt")
+        .env("HD_SELFHOST_PATH", &package)
+        .env("HD_WORK", &work)
+        .env("HD_JOBS", jobs)
+        .args(["build", "--release", "-o", "out.wasm"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let report = std::fs::read_to_string(&work).unwrap();
+    (std::fs::read(dir.join("out.wasm")).unwrap(), report)
+}
+
+/// The optimizer's stage gives a body that no other job shaped: one
+/// instance that takes every body and eight that share them make the same
+/// module, whichever took which.
+#[test]
+fn the_optimizers_stage_makes_the_same_module_on_any_number_of_threads() {
+    use std::fmt::Write as _;
+    let mut main = String::new();
+    for k in 0..40 {
+        writeln!(
+            main,
+            "fn f{k}(items: &List[i32]) -> i32:\n    let mut all = {k}\n    for x in items:\n        all += x * {k}\n    all\n"
+        )
+        .unwrap();
+    }
+    main.push_str("fn main():\n    items := [1, 2, 3]\n");
+    for k in 0..40 {
+        writeln!(main, "    println(f{k}(&items))").unwrap();
+    }
+    let (one, report) = optimized("opt-one", &main, "1");
+    assert!(counter(&report, "stage_calls") > 40, "{report}");
+    let (eight, _) = optimized("opt-eight", &main, "8");
+    assert!(one == eight, "the module depends on the threads");
+}
+
+/// A chain of calls thousands deep starts no job inside another, so it
+/// takes neither native stack nor an instance per link, and its jobs grow
+/// with its functions.
+#[test]
+fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
+    use std::fmt::Write as _;
+    let calls = |depth: usize| {
+        let mut main = String::from("fn f0(n: i32) -> i32: n\n\n");
+        for k in 1..=depth {
+            writeln!(
+                main,
+                "fn f{k}(n: i32) -> i32:\n    if n == {k}: 0 else: f{}(n + 1)\n",
+                k - 1
+            )
+            .unwrap();
+        }
+        writeln!(main, "fn main():\n    println(f{depth}(1))").unwrap();
+        let (_, report) = optimized(&format!("opt-chain-{depth}"), &main, "1");
+        counter(&report, "stage_calls")
+    };
+    let (short, long) = (calls(1000), calls(4000));
+    assert!(short >= 1000, "{short}");
+    assert!(long <= 5 * short, "{short} {long}");
 }
