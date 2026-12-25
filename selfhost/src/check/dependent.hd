@@ -668,6 +668,7 @@ pub fn dependent(
             for p in &sig.paths:
                 names := [for f in &p.fields => ck.names.text(*f)]
                 spelled.push("${ck.names.text(sig.params[usize(p.param)]._0)}.${names.join(".")}")
+            # So does it a step that is private.
             for s in &seen:
                 if !s.open && (public || !ck.declared_here(s.def)):
                     meet_declared(ck)

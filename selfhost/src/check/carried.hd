@@ -19,6 +19,12 @@ use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
 ## Why the port leaves a type to the Rust checker.
 pub type Refused = string
 
+## Why a type is refused with a projection that nothing gives.
+pub let UNNORMAL: string = "projection type"
+
+## Why a type is refused that is past the depth limit.
+pub let DEEP: string = "deep type"
+
 ## Why a type that holds one in error, which a declaration reports, has no
 ## answer.
 pub let IN_ERROR: Refused = "type in error"
@@ -45,13 +51,13 @@ impl Carried:
 # Whether `t` is solved and no deeper than the language takes.
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
     if !rigid(pool, t):
-        return .Err("projection type")
+        return .Err(UNNORMAL)
     if pool.has_poison(t):
         return .Err(IN_ERROR)
     if pool.has_infer(t):
         return .Err("open type")
     if pool.depth(t) > TYPE_DEPTH:
-        return .Err("deep type")
+        return .Err(DEEP)
     .Ok(())
 
 # `from`, and each type that holds one of them, by what holds each. Takes

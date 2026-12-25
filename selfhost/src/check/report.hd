@@ -28,6 +28,9 @@ use pkg.check.converts.changes_elements
 use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT, Taken}
 use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.normal.rigid
+use pkg.check.rows.pending.{named, put_type, unnamed, waits_name}
+use pkg.check.rows.solve.Lacking
+use pkg.types.intern.NONE
 use pkg.resolve.names.Names
 use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.src.Src
@@ -106,6 +109,7 @@ use pkg.types.pool.{
     is_float,
     is_integer,
     is_unsigned,
+    Pool,
 }
 use pkg.types.wire.writer
 use std.collections.Set
@@ -172,7 +176,7 @@ pub fn meet_in(m: *Module) -> void:
 pub fn shown(ck: &mut Ck, t: u32) -> string:
     solved := ck.infer.resolve(&mut ck.names.pool, t)
     if ck.m.pending.in_type(&mut ck.names.pool, solved):
-        ck.m.pending.named = true
+        return unnamed(solved)
     if ck.is_open(solved):
         class := ck.class(solved)
         if class != GENERAL:
@@ -200,11 +204,10 @@ pub fn defaulted(ck: &mut Ck, t: u32) -> u32:
 pub fn shown_pair(ck: &mut Ck, a: u32, b: u32) -> (string, string):
     let x = shown(ck, a)
     let y = shown(ck, b)
-    # A row that is not known yet has no name.
-    if ck.m.pending.named:
-        return (x, y)
     s := ck.infer.resolve(&mut ck.names.pool, a)
     t := ck.infer.resolve(&mut ck.names.pool, b)
+    if waits_name(x) || waits_name(y):
+        return (unnamed(s, t), unnamed(t, s))
     told_apart(ck.names, (s, x), (t, y))
 
 # The two types with their forms, or the longer ones that differ.
@@ -218,6 +221,27 @@ fn told_apart(names: *mut Names, a: (u32, string), b: (u32, string)) -> (string,
         x = show_as(names, s, true, qualified)
         y = show_as(names, t, true, qualified)
     (x, y)
+
+## The errors `rows` with the name of each type that waited for the rows
+## `found`, or `.None` where one lacks a row, or where two types that an error
+## tells apart are one.
+pub fn named_rows(names: *mut Names, rows: List[Diag], found: *List[u32]) -> List[Diag]?:
+    let mut out: List[Diag] = []
+    for d in rows:
+        if !waits_name(d.message):
+            out.push(d)
+            continue
+        message := named(d.message, fn(a, b):
+            x := put_type(&mut names.pool, a, found)?
+            if b == NONE:
+                return .Some(show_ty(names, x))
+            y := put_type(&mut names.pool, b, found)?
+            if x == y:
+                return .None
+            .Some(told_apart(names, (x, show_ty(names, x)), (y, show_ty(names, y)))._0)
+        )?
+        out.push(Diag { ...d, message })
+    .Some(out)
 
 ## What an error says of a value of the type `got` that is none of `want`,
 ## where only the rows inside them may differ.
@@ -246,10 +270,6 @@ pub fn outcome[T](
 fn ended[T](m: *Module, def: u32, body: Result[T, Declined]) -> (Result[T, Declined], Refusal):
     let mut rows = replace(&mut m.reports.rows, [])
     m.pending.end_body()
-    if replace(&mut m.pending.named, false):
-        # Whether the types it compared differ is not known.
-        _ := replace(&mut *m.met, .None)
-        return (.Err("message that names a row not known yet"), Refusal {})
     let cause: u32? = match replace(&mut *m.met, .None):
         .Some(root) =>
             .Some(if root == NONE: def else: root)
@@ -1015,13 +1035,10 @@ impl Failed:
             return .Ok(())
         if !self.first.insert((t, bound)) && why == .Method:
             return .Ok(())
-        let mut message = "${shown(ck, t)} does not implement ${shown(ck, bound)}"
-        if leaf.trait_ != trait_ || leaf.self_ty != t:
-            part := ck.names.pool.intern_ty(&.TraitValue(leaf.trait_, leaf.args, []))
-            message += ", since ${shown(ck, leaf.self_ty)} does not implement ${shown(ck, part)}"
-        match ck.names.pool.get(leaf.self_ty):
-            .Param(_, _) => message += "; declare that bound on ${shown(ck, leaf.self_ty)}"
-            _ => pass
+        let mut message = "${shown(ck, t)} does not implement ${shown(ck, bound)}${since(ck, goal, leaf)}"
+        if trait_ == ck.names.known.fn_trait && changes(&ck.names.pool, t):
+            # `fn.trait.read-only`
+            message = "this value's closure changes a capture, so its type implements only `FnMut`, but the bound is `Fn`; the bound must be `FnMut` to allow it"
         code := match why:
             .Written =>
                 _ := self.written.insert(t)
@@ -1040,8 +1057,39 @@ impl Failed:
             .Identity =>
                 message = "`is` compares two references to one type: $message"
                 "incompatible-identity-operands"
+        pending := &ck.m.pending
+        if pending.in_type(&mut ck.names.pool, t) || pending.in_type(&mut ck.names.pool, bound):
+            # Its row may still give the proof.
+            ck.uses.bounds.push(Lacking { t, bound, node: ck.syn(n), code, message })
+            return .Ok(())
         report(ck, code, n, message)
         .Ok(())
+
+## That nothing proves `goal`, since `leaf`, itself or a bound of the one
+## implementation that fits, does not hold.
+pub fn lacks(ck: &mut Ck, goal: TraitRef, leaf: TraitRef) -> string:
+    bound := ck.names.pool.intern_ty(&.TraitValue(goal.trait_, goal.args, []))
+    said := "${shown(ck, goal.self_ty)} does not implement ${shown(ck, bound)}"
+    "$said${since(ck, (goal.self_ty, bound), leaf)}"
+
+# What a message adds to a type and a bound that it lacks: the goal `leaf` that
+# failed for them.
+fn since(ck: &mut Ck, goal: (u32, u32), leaf: TraitRef) -> string:
+    let mut out = ""
+    asked := ck.names.pool.trait_value(goal._1).map(fn(b): b._0)
+    if asked != .Some(leaf.trait_) || leaf.self_ty != goal._0:
+        part := ck.names.pool.intern_ty(&.TraitValue(leaf.trait_, leaf.args, []))
+        out += ", since ${shown(ck, leaf.self_ty)} does not implement ${shown(ck, part)}"
+    match ck.names.pool.get(leaf.self_ty):
+        .Param(_, _) => out += "; declare that bound on ${shown(ck, leaf.self_ty)}"
+        _ => pass
+    out
+
+# Whether `t` is the type of a closure that changes a capture.
+fn changes(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Closure(_, _, _, _, _, writes) => writes
+        _ => false
 
 # The first closure written at `n` that changes a capture, or the field that
 # it is the value of, and the capture (`fn.trait.read-only.positions`). Cost:

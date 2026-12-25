@@ -44,6 +44,16 @@ pub struct Same:
     pub node: u32
     pub place: string
 
+## The bound `bound` of the type `t`, which hold a row that is not known, and
+## the error at `node` if it has no proof once that is.
+@derive(Clone)
+pub struct Lacking:
+    pub t: u32
+    pub bound: u32
+    pub node: u32
+    pub code: string
+    pub message: string
+
 ## What a body asks of rows not known while it was checked.
 @derive(Clone)
 pub struct Uses:
@@ -63,6 +73,8 @@ pub struct Uses:
     pub fits: List[(u32, u32, u32, string)] = []
     ## The values with a type inside which rows must be the same.
     pub same: List[Same] = []
+    ## The bounds that no proof gives as long as a row in them is not known.
+    pub bounds: List[Lacking] = []
     ## The body's function in the source.
     pub node: u32 = NONE
 

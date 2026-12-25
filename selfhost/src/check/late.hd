@@ -24,13 +24,24 @@ use pkg.tir.body.{BARE_LOCAL, Body, CHOICE_BUILTIN, CHOICE_IMPL, ROOT_GLOBAL, is
 use pkg.tir.tag.{DEFAULT_CALL, ITEM_REF, READ, REF, STORE}
 use pkg.types.intern.{MEMBER, NONE}
 
-# What some instructions read and run, as definitions.
-struct Facts:
-    reads: List[u32] = []
-    calls: List[u32] = []
-    # The traits, and the methods of traits, of which they may run each
-    # implementation in the module.
-    dispatch: List[u32] = []
+## What some instructions read, store and run, as definitions. One may be
+## listed twice.
+@derive(Clone)
+pub struct Facts:
+    pub reads: List[u32] = []
+    pub calls: List[u32] = []
+    ## The traits, and the methods of traits, of which they may run each
+    ## implementation in the module.
+    pub dispatch: List[u32] = []
+    ## The bindings that they store as a whole.
+    pub writes: List[u32] = []
+
+## What each statement and each body of a module reads, stores and runs.
+pub struct Gathered:
+    ## For each statement its first instruction and its facts, those of its own
+    ## bindings among them. Empty when the initialization is not checked.
+    pub stmts: List[(usize, Facts)] = []
+    pub bodies: List[(u32, Facts)] = []
 
 # The latest binding that a body reads: the number of its statement, plus
 # one, and the binding.
@@ -131,10 +142,14 @@ fn take(m: &Module, def: u32, key: u32, only: u32?, f: &mut Facts) -> void:
     let .Impl(data) = &item.data else:
         f.dispatch.push(key)
         return
-    for (name, method) in &data.methods:
-        if only.is_none() || only == .Some(name):
-            f.calls.push(method)
     names := m.u.names
+    # A method that the trait fills has its body there, and one of another
+    # module may call each method of the implementation.
+    filled := !data.methods.any(fn(x: &(u32, u32)): only == .Some(x._0))
+    outside := names.module_node(data.trait_def) != names.module(m.path)
+    for (name, method) in &data.methods:
+        if only.is_none() || only == .Some(name) || filled && outside:
+            f.calls.push(method)
     written := data.kind == WRITTEN || data.kind == ERROR_IMPL
     own := names.module_node(def) == names.module(m.path)
     if written && (own || item.generics.is_empty()):
@@ -149,35 +164,42 @@ fn take(m: &Module, def: u32, key: u32, only: u32?, f: &mut Facts) -> void:
 fn facts_of(m: &Module, b: &Body, from: usize, to: usize) -> Facts:
     let mut f = Facts {}
     for i in from..to:
-        tag := b.tags[i]
-        if tag == READ || tag == REF || tag == STORE:
-            # A bare local has no place record.
-            if b.a[i] & BARE_LOCAL != 0:
-                continue
-            w := usize(b.a[i])
-            # A store of the whole binding reads nothing of it.
-            whole := tag == STORE && b.extra[w] == 3
-            if b.extra[w + 1] == ROOT_GLOBAL && !whole:
-                f.reads.push(b.extra[w + 2])
-        else if tag == DEFAULT_CALL:
-            f.calls.push(b.record(b.a[i])[0])
-        else if tag == ITEM_REF:
-            # A trait's method may be that of any implementation.
-            def := b.record(b.a[i])[0]
-            f.calls.push(def)
-            f.dispatch.push(def)
-        else if is_call(tag):
-            match b.callee(i):
-                .Some(.Item(def, _)) => f.calls.push(def)
-                .Some(.TraitMethod(_, method, _, _, choice, value)) =>
-                    f.calls.push(method)
-                    if choice == CHOICE_IMPL:
-                        name := m.u.item(method).map(fn(it): it.name)
-                        take(m, value, method, name, &mut f)
-                    else if choice != CHOICE_BUILTIN:
-                        f.dispatch.push(method)
-                .None => pass
+        add_facts(m, b, i, &mut f)
     f
+
+## Adds to `f` what the instruction `i` of `b` reads, stores and runs.
+pub fn add_facts(m: &Module, b: &Body, i: usize, f: &mut Facts) -> void:
+    tag := b.tags[i]
+    if tag == READ || tag == REF || tag == STORE:
+        # A bare local has no place record.
+        if b.a[i] & BARE_LOCAL != 0:
+            return
+        w := usize(b.a[i])
+        # A store of the whole binding reads nothing of it.
+        whole := tag == STORE && b.extra[w] == 3
+        if b.extra[w + 1] == ROOT_GLOBAL:
+            if whole:
+                f.writes.push(b.extra[w + 2])
+            else:
+                f.reads.push(b.extra[w + 2])
+    else if tag == DEFAULT_CALL:
+        f.calls.push(b.record(b.a[i])[0])
+    else if tag == ITEM_REF:
+        # A trait's method may be that of any implementation.
+        def := b.record(b.a[i])[0]
+        f.calls.push(def)
+        f.dispatch.push(def)
+    else if is_call(tag):
+        match b.callee(i):
+            .Some(.Item(def, _)) => f.calls.push(def)
+            .Some(.TraitMethod(_, method, _, _, choice, value)) =>
+                f.calls.push(method)
+                if choice == CHOICE_IMPL:
+                    name := m.u.item(method).map(fn(it): it.name)
+                    take(m, value, method, name, f)
+                else if choice != CHOICE_BUILTIN:
+                    f.dispatch.push(method)
+            .None => pass
 
 fn note(m: &Module, taken: &ImplUse, f: &mut Facts) -> void:
     if taken.impl_ == NONE:
@@ -189,13 +211,14 @@ fn note(m: &Module, taken: &ImplUse, f: &mut Facts) -> void:
 ## statements `stmts` that reads a binding before its initialization.
 ## `first` is each statement's first instruction. A body that is left out
 ## adds nothing, so one that the port declines is judged with the rest by
-## Rust hd.
+## Rust hd. Gives what each statement and body reads and runs.
 pub fn refuse_late(
     m: *Module,
     bodies: &mut List[Checked],
     stmts: &List[usize],
     first: &List[usize],
-) -> void:
+) -> Gathered:
+    let mut kept = Gathered {}
     let mut g = Graph { m }
     let mut number: Map[usize, usize] = {}
     for i in 0..stmts.len():
@@ -218,9 +241,10 @@ pub fn refuse_late(
                 for t in &c.taken.impls:
                     note(&*m, t, &mut f)
                 g.add(c.def, &f)
+                kept.bodies.push((c.def, f))
             .Err(_) => pass
     let .Some(k) = init else:
-        return
+        return kept
     let mut errors = Diags::new()
     match &bodies[k].body:
         .Ok(b) =>
@@ -233,6 +257,7 @@ pub fn refuse_late(
                 let mut f = facts_of(&*m, b, first[i], end)
                 for t in &taken[i]:
                     note(&*m, t, &mut f)
+                kept.stmts.push((first[i], f.clone()))
                 # A chain reads back the bindings that it stores.
                 let mut last = g.latest_of(
                     &[for r in &f.reads if g.at.get(r) != .Some(&(i + 1)) => *r],
@@ -252,11 +277,11 @@ pub fn refuse_late(
                     "this statement reads `$name` before its initialization",
                 )
         .Err(_) => pass
-    if errors.rows.is_empty():
-        return
-    c := &mut bodies[k]
-    c.body = .Err(REFUSED)
-    c.refusal = Refusal { rows: errors.rows }
+    if !errors.rows.is_empty():
+        c := &mut bodies[k]
+        c.body = .Err(REFUSED)
+        c.refusal = Refusal { rows: errors.rows }
+    kept
 
 tests:
     use std.testing.assert_equal
@@ -299,6 +324,17 @@ tests:
             "a := g()\n\nfn g() -> i32:\n    1\n\nfn f() -> i32:\n    a + f()\n",
         ]:
             assert_equal(late(source), "", reason=source)
+
+    it("follows what a filled method of another module calls"):
+        # `module.init.definite.implicit`
+        say := "pub trait Say:\n    fn say(&self) -> i32\n    fn twice(&self) -> i32:\n        self.say() + self.say()\n"
+        for (value, wrong) in [("late", true), ("1", false)]:
+            source := "use std.ops.Say\n\nfirst := Tag { n: 1 }.twice()\nlate := two()\n\nfn two() -> i32:\n    2\n\nstruct Tag:\n    n: i32\n\nimpl Say for Tag:\n    fn say(&self) -> i32:\n        $value\n"
+            want := if wrong:
+                "3:1 top-level-read-before-initialization: this statement reads `late` before its initialization"
+            else:
+                ""
+            assert_equal(placed_errors([("std.ops", say)], "", source), want, reason=value)
 
     it("follows each implementation that a call may take"):
         # `module.init.definite.dispatch`, `module.init.definite.implicit`

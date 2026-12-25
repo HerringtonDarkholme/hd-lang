@@ -6,7 +6,7 @@
 ## Cost: one check and one call an argument.
 use pkg.check.body.{Ck, Declined, Spot}
 use pkg.check.lends.Lent
-use pkg.check.report.{error_value, report}
+use pkg.check.report.{error_value, report, spoiled}
 use pkg.syntax.kind.SPREAD_EXPR
 use pkg.tir.body.{L_ASSIGNED, READ_USE}
 use pkg.tir.tag.NEW_TUPLE
@@ -50,7 +50,13 @@ pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u3
             report(ck, "duplicate-argument", e, says)
             return .Ok(error_value(ck, n)._0)
         if spread && i != 0 && (tail == NONE || i != fixed):
-            return .Err("type-mismatch: vararg of values and a spread")
+            # `expr.call.spread.vararg`
+            let (_, given) = ck.expr(ck.parts(e)[0], .None)?
+            if spoiled(ck, given):
+                return .Ok(error_value(ck, n)._0)
+            says := "in spread: the vararg's tuple type has no rest element for a list"
+            report(ck, "type-mismatch", e, says)
+            return .Ok(error_value(ck, n)._0)
         at := if spread: ck.parts(e)[0] else: e
         # The last spread after a tuple's elements is its rest.
         to := if spread:
@@ -132,7 +138,7 @@ tests:
             # expr.tuple.rest.spread
             ("    t := (1, xs...)\n    total(t...)\n", "taken"),
             ("    let t: R = (1, 2, xs...)\n    1\n", "type-mismatch"),
-            ("    t := (1, k...)\n    1\n", "spread of no list"),
+            ("    t := (1, k...)\n    1\n", "type-mismatch"),
             # flow.match.spread
             (
                 "    let t: R = (1, 2)\n    match t:\n        (a, ys...) => total(a, ys...)\n",

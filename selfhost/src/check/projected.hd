@@ -12,6 +12,7 @@
 ## parameter is asked at its instances, so no answer rests on a body.
 use std.collections.Set
 use pkg.check.bounds.Bounds
+use pkg.check.carried.DEEP
 use pkg.check.normal.normal_in
 use pkg.types.pool.{Pool, TYPE_DEPTH}
 
@@ -27,7 +28,11 @@ enum Step:
     Enter(t: u32)
     Leave(t: u32)
 
-let CYCLE: string = "recursive-value-type: type that contains itself by value"
+## Why a type is refused that holds itself.
+pub let CYCLE: string = "recursive-value-type: type that contains itself by value"
+
+## That, as an error says it.
+pub let HOLDS_ITSELF: string = "this instance contains itself by value through an associated payload; use a counted reference (`*`) to break the cycle"
 
 impl Projected:
     ## Forgets the answers, which a local implementation may change.
@@ -90,7 +95,7 @@ impl Projected:
                             continue
                         .None => pass
                     if b.u.names.pool.depth(at) > TYPE_DEPTH:
-                        return .Err("deep type")
+                        return .Err(DEEP)
                     b.u.work += 1
                     active[at] = path.len()
                     path.push(above + (if projected: 1usize else: 0usize))
@@ -129,7 +134,8 @@ fn members(b: &mut Bounds, t: u32) -> List[u32]:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_alone, linear}
+    use pkg.check.alone.linear
+    use pkg.check.report.placed_errors
 
     it("refuses an instance that holds itself through a projection"):
         head := """trait Source:
@@ -173,20 +179,24 @@ fn make[S < Source]() -> Holder[S]:
     .Empty
 
 """
-        cycle := "recursive-value-type: type that contains itself by value"
         for (source, says) in [
-            ("fn f() -> void:\n    x := make::[Provider[i32]]()\n", cycle),
-            ("fn f() -> void:\n    x := (make::[Provider[i32]](), 1)\n", cycle),
-            ("fn f(x: &Pair[Two]) -> i32:\n    y := x\n    1\n", cycle),
-            ("fn f() -> void:\n    x := make::[Plain]()\n", "taken"),
+            (
+                "fn f() -> void:\n    x := make::[Provider[i32]]()\n",
+                "2:10 recursive-value-type: this instance contains itself by value through an associated payload; use a counted reference (`*`) to break the cycle",
+            ),
+            (
+                "fn f() -> void:\n    x := (make::[Provider[i32]](), 1)\n",
+                "2:11 recursive-value-type: this instance contains itself by value through an associated payload; use a counted reference (`*`) to break the cycle",
+            ),
+            (
+                "fn f(x: &Pair[Two]) -> i32:\n    y := x\n    1\n",
+                "1:1 recursive-value-type: this instance contains itself by value through an associated payload; use a counted reference (`*`) to break the cycle",
+            ),
+            ("fn f() -> void:\n    x := make::[Plain]()\n", ""),
             # A counted reference ends what a value holds.
-            ("fn f(x: &Shared[Three]) -> i32:\n    y := x\n    1\n", "taken"),
+            ("fn f(x: &Shared[Three]) -> i32:\n    y := x\n    1\n", ""),
         ]:
-            let (bodies, _) = checked_alone("$head$source")
-            found := match &bodies[bodies.len() - 1].body:
-                .Ok(_) => "taken"
-                .Err(why) => why
-            assert_equal(found, says, reason=source)
+            assert_equal(placed_errors([], head, source), says, reason=source)
 
     it("enters each type once"):
         linear(nest, 1)

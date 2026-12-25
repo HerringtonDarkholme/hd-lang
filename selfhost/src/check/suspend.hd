@@ -15,6 +15,7 @@ use pkg.check.report.{report, error_value, settled_type, shown, spoiled}
 use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.syntax.kind.{
+    NAMED_ARGUMENT,
     CALL_EXPR,
     DECORATOR,
     SPREAD_EXPR,
@@ -119,6 +120,11 @@ pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, De
             report(ck, "type-mismatch", n, says)
             return .Ok(error_value(ck, n))
         return join_list(ck, args, n)
+    for e in args:
+        if ck.src.kind(*e) == NAMED_ARGUMENT:
+            says := "`join` takes its tasks as positional arguments, not named ones"
+            report(ck, "type-mismatch", ck.src.children(*e)[0], says)
+            return .Ok(error_value(ck, n))
     # `req.combinator.join-arity`
     if args.len() > JOIN_CHILDREN:
         says := "`join!` takes at most 31 direct children; use its list form for a larger group"
@@ -447,3 +453,13 @@ tests:
     it("calls a suspending function between parentheses"):
         source := "fn g![T](x: T) -> T:\n    x\n\nfn f!() -> i32:\n    ((g!::[i32]))(1)\n"
         assert_equal(verdict(source), "taken")
+
+    it("reports a join written as no direct call takes it"):
+        # `req.combinator.all-direct`.
+        for (line, says) in [
+            ("join!::[i32, i32](one(), one())", "6 type-mismatch"),
+            ("join!(a=one(), b=one())", "6 type-mismatch"),
+            ("join", "6 type-mismatch"),
+        ]:
+            source := "use std.task.join\n\nfn one!() -> i32: 1\n\nfn f!() -> void:\n    _ := $line\n"
+            assert_equal(told(list_modules(), source), says, reason=line)
