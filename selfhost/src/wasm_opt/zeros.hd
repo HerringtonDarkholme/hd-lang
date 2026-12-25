@@ -13,7 +13,7 @@ use std.cmp.min
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.cfg.Cfg
-use pkg.wasm_opt.ins.{NONE, arg, code, code_at, drop_rows, void_if, word, writes_local}
+use pkg.wasm_opt.ins.{op_code, NONE, arg, code, code_at, drop_rows, void_if, word, writes_local}
 use pkg.wasm_opt.paths.{Effects, Paths, Solver, solver}
 use pkg.wasm_opt.sets.{Slots, persistent, row_words, rows}
 
@@ -41,7 +41,7 @@ pub fn run(f: &mut Func, known: &mut (Solver?)) -> bool:
     for at in 0..n:
         if (
             release_width(&f.body[at]).is_some()
-            || (writes_local(code(&f.body[at])) && at > 0 && zero_constant(&f.body[at - 1]))
+            || (writes_local(op_code(&f.body[at])) && at > 0 && zero_constant(&f.body[at - 1]))
         ):
             candidate = true
             break
@@ -77,7 +77,7 @@ fn asked(f: &Func) -> (List[u32], usize):
     body := &f.body
     let mut place: List[u32] = List::filled(f.params.len() + f.locals.len(), NONE)
     for at in 0..body.len():
-        c := code(&body[at])
+        c := op_code(&body[at])
         match release_width(&body[at]):
             .Some(width) =>
                 for k in 1..=min(width, at):
@@ -111,7 +111,7 @@ fn pushes_zero[S < Slots](s: &S, now: usize, place: &List[u32], i: &Ins) -> bool
 # Carries the facts over instruction `at`. What a write stores is what the
 # instruction just before it pushes, also where a branch may land between.
 fn after[S < Slots](s: &mut S, now: usize, place: &List[u32], body: &List[Ins], at: usize) -> void:
-    if !writes_local(code(&body[at])):
+    if !writes_local(op_code(&body[at])):
         return
     l := place[arg(&body[at])]
     if l == NONE:
@@ -163,7 +163,7 @@ fn writes(f: &Func, g: &Cfg, place: List[u32]) -> Writes:
         begin := w.last.len()
         w.at.push(begin)
         for at in g.starts[b]..g.end(b):
-            if !writes_local(code(&body[at])):
+            if !writes_local(op_code(&body[at])):
                 continue
             l := w.place[arg(&body[at])]
             if l == NONE:
@@ -278,14 +278,14 @@ fn settle[S < Slots](
     guards := void_if(body, at)
     if (
         at == 0
-        || !guards && !writes_local(code(&body[at]))
+        || !guards && !writes_local(op_code(&body[at]))
         || !pushes_zero(s, now, place, &body[at - 1])
     ):
         return
     if guards:
         # A guard on a local proved zero never runs its arm: a frame slot's
         # release where the slot holds nothing.
-        if code(&body[at - 1]) == op.LOCAL_GET:
+        if op_code(&body[at - 1]) == op.LOCAL_GET:
             match g.s.plain_end(at):
                 .Some(end) =>
                     for k in at - 1..=end:

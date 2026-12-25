@@ -22,6 +22,7 @@ use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.ins.{
+    op_code,
     ABSOLUTE,
     NONE,
     NOWHERE,
@@ -171,14 +172,14 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                 },
             )
     for at in 0..n:
-        c := code(&f.body[at])
+        c := op_code(&f.body[at])
         if writes_local(c):
             first[usize(arg(&f.body[at])) + 2] += 1
     for l in 2..first.len():
         first[l] += first[l - 1]
     let mut writes: List[usize] = List::filled(first[first.len() - 1], 0)
     for at in 0..n:
-        if writes_local(code(&f.body[at])):
+        if writes_local(op_code(&f.body[at])):
             l := usize(arg(&f.body[at])) + 1
             writes[first[l]] = at
             first[l] += 1

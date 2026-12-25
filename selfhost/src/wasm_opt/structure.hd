@@ -10,7 +10,7 @@
 ## open block and one word per instruction of no control.
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.ins.{NONE, NOWHERE, arg, code, opens, word2}
+use pkg.wasm_opt.ins.{op_code, NONE, NOWHERE, arg, code, opens, word2}
 
 ## The function, among block names: an arm, an opener, a loop and a branch's
 ## destination are positions of openers.
@@ -56,7 +56,7 @@ pub fn scan(body: &List[Ins], labels: &List[List[u32]]) -> Structure:
     let arm = FUNC
     let inner = FUNC
     for at in 0..n:
-        c := code(&body[at])
+        c := op_code(&body[at])
         # The codes are in the order of their names: most end the test here.
         if c > op.END && c != op.IF && c != op.LOOP && c != op.RETURN && c != op.UNREACHABLE:
             row.push(last)

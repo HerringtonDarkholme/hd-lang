@@ -20,6 +20,7 @@ use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.ins.{
+    op_code,
     GLOBAL_GET,
     GLOBAL_SET,
     NONE,
@@ -87,7 +88,7 @@ pub fn frame_in(b: &List[Ins], params: usize, wide: bool, env: &Env) -> Frame?:
         return .None
     let found: Frame? = .None
     for k in 0..b.len():
-        if !writes_local(code(&b[k])):
+        if !writes_local(op_code(&b[k])):
             continue
         match found:
             .Some(frame) =>
@@ -99,7 +100,7 @@ pub fn frame_in(b: &List[Ins], params: usize, wide: bool, env: &Env) -> Frame?:
     let frame = found?
     # A write before the entry's would be a second one too.
     for k in 0..b.len():
-        if writes_local(code(&b[k])) && arg(&b[k]) == frame.base:
+        if writes_local(op_code(&b[k])) && arg(&b[k]) == frame.base:
             return if reserves(b, k, wide, env): .Some(frame) else: .None
     .None
 
@@ -122,7 +123,7 @@ fn reserves(b: &List[Ins], k: usize, wide: bool, env: &Env) -> bool:
 fn names_slot(f: &Func, env: &Env) -> bool:
     let base = NONE
     for k in 0..f.body.len():
-        c := code(&f.body[k])
+        c := op_code(&f.body[k])
         if c == op.LOCAL_GET:
             if base != NONE && arg(&f.body[k]) == base && adds(f, k):
                 return true
@@ -159,7 +160,7 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
     # The writes of addresses of slots, each with its local.
     let mut found: List[(usize, u32)] = []
     for k in base_at + 1..n.saturating_sub(3):
-        if code(&f.body[k]) != op.LOCAL_GET || arg(&f.body[k]) != base:
+        if op_code(&f.body[k]) != op.LOCAL_GET || arg(&f.body[k]) != base:
             continue
         if !adds(f, k):
             continue
@@ -177,7 +178,7 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
         slots[a] = .Some(Slot { offset: word(&f.body[at - 2]), at, end })
     # Every read must lie in its write's dominated range.
     for k in 0..n:
-        if code(&f.body[k]) == op.LOCAL_GET:
+        if op_code(&f.body[k]) == op.LOCAL_GET:
             a := arg(&f.body[k])
             match slots[a]:
                 .Some(slot) =>
@@ -190,7 +191,7 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
     body := take_body(f)
     let mut out: List[Ins] = List::with_capacity(n)
     for k in 0..n:
-        c := code(&body[k])
+        c := op_code(&body[k])
         let slot: Slot? = if c >= op.LOCAL_GET && c <= op.LOCAL_TEE:
             slots[arg(&body[k])]
         else:

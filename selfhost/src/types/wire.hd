@@ -122,12 +122,6 @@ impl Reader:
             .Some(at) => self.bytes.slice(at, at + n)
             .None => []
 
-    ## The next `n` bytes, to read where they are, and the place of the first,
-    ## moved past; past the end, as [`Reader.skip`].
-    pub fn lend(&mut self, n: usize) -> (&List[u8], usize)?:
-        at := self.take(n)?
-        .Some((&self.bytes, at))
-
     ## A blob that must be UTF-8; else the reader is bad and the text empty.
     pub fn str(&mut self) -> string:
         match string::from_utf8(self.blob()):

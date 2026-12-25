@@ -409,43 +409,28 @@ fn put_triples(w: &mut Writer, rows: &List[(u32, u32, u32)]) -> void:
 
 # The words of a column of `width`-word rows; `.None` when malformed.
 fn get_col(r: &mut Reader, width: usize) -> List[u32]?:
-    n := usize(r.u32())
-    if n == 0:
+    bytes := r.blob()
+    if bytes.is_empty():
         return if r.ok(): .Some([]) else: .None
-    let (bytes, start) = r.lend(n)?
-    if n < 4:
+    if bytes.len() < 4:
         return .None
-    end := start + n
-    count := usize(
-        u32(bytes[start])
-        | u32(bytes[start + 1]) << 8
-        | u32(bytes[start + 2]) << 16
-        | u32(bytes[start + 3]) << 24,
-    )
-    if count > n - 4 || count % width != 0:
+    let mut head = reader(bytes)
+    count := usize(head.u32())
+    if count > head.left() || count % width != 0:
         return .None
-    let at = start + 4
     let mut out: List[u32] = List::with_capacity(count)
     for _ in 0..count:
-        if at >= end:
-            return .None
-        lead := u32(bytes[at])
-        at += 1
-        if lead < 253:
-            out.push(lead)
-            continue
+        lead := head.u8()
         if lead == 253:
             out.push(NONE)
-            continue
-        let size: usize = if lead == 254: 2 else: 4
-        if end - at < size:
-            return .None
-        let v = u32(bytes[at]) | u32(bytes[at + 1]) << 8
-        if size == 4:
-            v |= u32(bytes[at + 2]) << 16 | u32(bytes[at + 3]) << 24
-        out.push(v)
-        at += size
-    if at == end: .Some(out) else: .None
+        else if lead == 254:
+            lo := u32(head.u8())
+            out.push(lo | (u32(head.u8()) << 8))
+        else if lead == 255:
+            out.push(head.u32())
+        else:
+            out.push(u32(lead))
+    if head.ok() && head.at_end(): .Some(out) else: .None
 
 fn get_pairs(r: &mut Reader) -> List[(u32, u32)]?:
     words := get_col(r, 2)?
