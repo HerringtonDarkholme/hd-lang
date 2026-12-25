@@ -1,6 +1,7 @@
-//! The embedded stages in a test process, for `hd_syntax::parse` and for the
-//! driver (`hd_driver::selfhost`): Node processes, `node` on PATH, which
-//! the first text or link starts.
+//! The embedded stages in a test process, each in a Node process, `node` on
+//! PATH, which its first job starts: the syntax and code stages, for
+//! `hd_syntax::parse` and for the driver (`hd_driver::selfhost`), the host
+//! bindings' generators, and the ABI model's program.
 //!
 //! cost: one start of Node in a test process that parses or links, and one
 //! compile of each stage in it; per text one instance of the syntax stage,
@@ -14,6 +15,7 @@ use std::sync::{Arc, OnceLock};
 use hd_base::Hash128;
 use hd_syntax::Parse;
 
+use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
 use crate::{Given, Program, Stage, StageRunner as _};
 
@@ -24,6 +26,8 @@ pub struct Embedded {
     pub code: Hash128,
 }
 
+/// The stages that every link of the driver runs.
+///
 /// # Panics
 /// The build holds no stage (`scripts/build-stages.sh`), or its file cannot
 /// be written.
@@ -48,6 +52,75 @@ fn start() -> Result<Embedded, String> {
     })
 }
 
+/// A runner of the embedded `module` of `program`.
+fn runner(program: Program, module: Stage) -> Result<NodeStages, String> {
+    let (_, module, dir) = written(program, module)?;
+    let modules = [(program, module.as_path())];
+    Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
+}
+
+/// The embedded generators of the host bindings, on a Node process of
+/// their own.
+///
+/// # Panics
+/// As [`embedded`].
+#[must_use]
+pub fn host_abi() -> HostAbi {
+    static STAGE: OnceLock<NodeStages> = OnceLock::new();
+    let stages = STAGE.get_or_init(|| start_on(Program::HostAbi, crate::HOST_ABI));
+    HostAbi::new(
+        stages
+            .tool(Program::HostAbi)
+            .unwrap_or_else(|why| panic!("{why}")),
+    )
+}
+
+fn start_on(program: Program, module: Stage) -> NodeStages {
+    runner(program, module).unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// The files that the ABI model's program writes for `sources`, each a path
+/// and its text (`selfhost/src/bin/abi_model_stage.hd`).
+///
+/// # Errors
+/// The host call table does not fit the sources.
+///
+/// # Panics
+/// As [`embedded`], or the program gives something else.
+pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
+    let mut job = Vec::new();
+    number(&mut job, sources.len());
+    for (path, text) in sources {
+        block(&mut job, path.as_bytes());
+        block(&mut job, text.as_bytes());
+    }
+    let stages = start_on(Program::AbiModel, crate::ABI_MODEL);
+    let answered = answer(&mut *stages.tool(Program::AbiModel)?, job)?;
+    let mut rest = &answered[..];
+    let count = length(&mut rest);
+    let mut text = || {
+        let bytes = length(&mut rest);
+        let (text, after) = rest.split_at(bytes);
+        rest = after;
+        String::from_utf8(text.to_vec()).expect("the program writes UTF-8")
+    };
+    Ok((0..count).map(|_| (text(), text())).collect())
+}
+
+/// The next length of the program's answer: seven bits a byte, low first.
+fn length(rest: &mut &[u8]) -> usize {
+    let (mut value, mut shift) = (0, 0);
+    loop {
+        let (&byte, after) = rest.split_first().expect("a whole length");
+        *rest = after;
+        value |= usize::from(byte & 0x7f) << shift;
+        shift += 7;
+        if byte < 0x80 {
+            return value;
+        }
+    }
+}
+
 /// The documentation stage's answer to `job`, from an instance of its own.
 ///
 /// # Errors
@@ -55,11 +128,7 @@ fn start() -> Result<Embedded, String> {
 pub fn documentation(job: Vec<u8>) -> Result<Vec<u8>, String> {
     static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
     let stages = STAGE
-        .get_or_init(|| {
-            let (_, module, dir) = written(Program::Doc, crate::DOC)?;
-            let modules = [(Program::Doc, module.as_path())];
-            Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
-        })
+        .get_or_init(|| runner(Program::Doc, crate::DOC))
         .as_ref()
         .map_err(Clone::clone)?;
     let none = Given::Unit(Box::default());

@@ -141,6 +141,7 @@ impl NodeStages {
         answer.ok_or_else(|| of(program.name(), "it gave no answer"))
     }
 
+    /// Starts an instance of `program` that takes jobs.
     fn jobs(&self, program: Program) -> Result<Box<dyn Front>, String> {
         Ok(Box::new(Running {
             name: program.name(),

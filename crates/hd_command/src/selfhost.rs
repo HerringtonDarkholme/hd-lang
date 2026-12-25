@@ -36,6 +36,7 @@ use std::sync::Arc;
 
 use hd_driver::selfhost::{Front, Ported, StageRunner};
 use hd_stages::Program;
+use hd_stages::host_abi::HostAbi;
 
 use crate::disk;
 use crate::node::exit_unusable;
@@ -185,6 +186,11 @@ fn load_tool(
 /// Starts the documentation's stage.
 pub(crate) fn start_doc() -> Result<Box<dyn Front>, String> {
     start_tool(Program::Doc, hd_stages::DOC)
+}
+
+/// Starts the host bindings' generators (`selfhost/src/host_abi`).
+pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
+    start_tool(Program::HostAbi, hd_stages::HOST_ABI).map(HostAbi::new)
 }
 
 /// Where the `selfhost` package is.

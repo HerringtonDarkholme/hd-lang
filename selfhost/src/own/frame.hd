@@ -413,3 +413,17 @@ pub fn part_uses(
     let mut t = new_reach()
     origin_uses(b, cx, &mut t, targets, &[], out)
     t.out.first_word()
+
+## [`part_uses`] for the verifier, which asks what a move of a place
+## empties: a number is no address there, since the memory an address names
+## moves with the value (rule 7).
+pub fn part_loans(
+    b: &Body,
+    cx: *dyn OwnCx,
+    targets: List[(u32, u32)],
+    out: &mut List[Reached],
+) -> u64:
+    let mut t = new_reach()
+    t.loans_only = true
+    origin_uses(b, cx, &mut t, targets, &[], out)
+    t.out.first_word()

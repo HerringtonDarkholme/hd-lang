@@ -54,10 +54,11 @@ else
   fi
 fi
 
-# The programs that every link of the driver runs, as cargo embeds them: their
-# lines of selfhost/STAGES name each input, a file or a folder.
+# The programs that every link of the driver runs, and the one that writes the
+# host bindings, as cargo embeds them: their lines of selfhost/STAGES name
+# each input, a file or a folder.
 stages=$(git show "$head:selfhost/STAGES" | awk '
-  $1 == "syntax:" || $1 == "code:" { for (i = 2; i <= NF; i++) print "selfhost/" $i, "selfhost/" $i "/" }
+  $1 == "syntax:" || $1 == "code:" || $1 == "host_abi:" { for (i = 2; i <= NF; i++) print "selfhost/" $i, "selfhost/" $i "/" }
 ' | tr '\n' ' ')
 [ -n "$stages" ] || { echo "ci-scope: selfhost/STAGES lists no stage of the driver" >&2; exit 2; }
 
