@@ -1,0 +1,84 @@
+## Which trait gives a type a method when several in scope declare its name
+## (`crates/hd_check/src/call.rs` `trait_part`, `trait.resolve.ambiguous`).
+##
+## Cost: one solve for each trait in scope that declares the name.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined}
+use pkg.check.goals.{judge, keys, waits}
+use pkg.types.canon.TraitRef
+use pkg.types.unify.GENERAL
+
+## The one of `found`, traits in scope with their methods, that the solved
+## type `t` implements. A trait that the port cannot decide leaves the call to
+## Rust: a second implementation would make it ambiguous.
+pub fn sole_trait(ck: &mut Ck, t: u32, found: &List[(u32, u32)]) -> Result[(u32, u32), Declined]:
+    if ck.names.pool.has_infer(t):
+        return .Err("method of an open type")
+    let one: (u32, u32)? = .None
+    for (trait_, def) in found:
+        let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+            return .Err("trait in scope that cannot be read")
+        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        args := ck.names.pool.list(&vars)
+        match judge(ck, TraitRef { trait_, self_ty: t, args })?:
+            .Fails => continue
+            .Unsure => return .Err("method several traits declare")
+            _ => pass
+        if one.is_some():
+            return .Err("ambiguous method")
+        one = .Some((trait_, def))
+    one.ok_or("method no trait gives the type")
+
+## A call that chooses its trait's instantiation by its arguments
+## (`trait.resolve.applies`) is taken only where no value fits two of them
+## by a conversion, as a `T` fits `T` and `T?` (`trait.resolve.many-apply`).
+## The rest wait for the port of `trial.rs`.
+pub fn one_applies(ck: &mut Ck, trait_: u32, t: u32, choice: u32) -> Result[void, Declined]:
+    if !waits(choice):
+        return .Ok(())
+    let mut seen: Set[u32] = Set::new()
+    each := keys(ck, trait_, t)?
+    for k in &each:
+        plain := match ck.names.pool.get(*k):
+            .Prim(_) => true
+            .Adt(_, _) => ck.option_arg(*k).is_none()
+            _ => false
+        if each.len() > 1 && !(plain && seen.insert(*k)):
+            return .Err("ambiguous-method: instantiations that one argument may fit")
+    .Ok(())
+
+tests:
+    use pkg.check.alone.judge as says
+
+    it("takes the one trait that a type implements"):
+        source := "trait A:\n    fn go(&self) -> i32: 1\n\ntrait B:\n    fn go(&self) -> i32: 2\n\nstruct One: pass\n\nstruct Both: pass\n\nstruct None_: pass\n\nimpl A for One\n\nimpl A for Both\n\nimpl B for Both\n\n"
+        says(
+            [
+                ("trait.method.lookup", "${source}fn f(x: One) -> i32:\n    x.go()\n", "taken"),
+                (
+                    "trait.resolve.ambiguous",
+                    "${source}fn f(x: Both) -> i32:\n    x.go()\n",
+                    "ambiguous method",
+                ),
+                (
+                    "trait.method.lookup",
+                    "${source}fn f(x: None_) -> i32:\n    x.go()\n",
+                    "method no trait gives the type",
+                ),
+            ],
+        )
+
+    it("leaves a call whose argument may fit two instantiations"):
+        head := "trait Take[A]:\n    fn take(&self, a: A) -> i32\n\nstruct X: pass\n\nimpl Take[i32] for X:\n    fn take(&self, a: i32) -> i32: a\n\n"
+        with := fn(other: string) -> string:
+            "${head}impl Take[$other] for X:\n    fn take(&self, a: $other) -> i32: 0\n\nfn f(x: X, k: i32) -> i32:\n    x.take(k)\n"
+        says(
+            [
+                ("trait.resolve.one-applies", with("bool"), "taken"),
+                (
+                    "trait.resolve.many-apply",
+                    with("i32?"),
+                    "ambiguous-method: instantiations that one argument may fit",
+                ),
+            ],
+        )
