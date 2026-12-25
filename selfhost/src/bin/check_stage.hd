@@ -4,8 +4,8 @@
 # runs an instance per unit. The stage gives column 1: for each body it checked, the
 # index of its module in the unit, its node, 0 for the module's
 # initialization (`hd_check::ported::init`), and the length and bytes of
-# its TIR's wire form (`pkg.tir.wire`). The Rust checker takes every body that
-# is not there.
+# the wire forms of its TIR (`pkg.tir.wire`) and of what it has beside it
+# (`write_beside`). The Rust checker takes every body that is not there.
 #
 # Cost: the unit's resolution, one check of each function body, and one
 # write of each body the port accepts.
@@ -16,8 +16,7 @@ use pkg.resolve.unit.build_unit
 use pkg.resolve.world.{new_store, read_job}
 use pkg.tir.body.word
 use pkg.tir.wire.write_body
-use pkg.types.pool.EMPTY_ROW
-use pkg.types.wire.writer
+use pkg.types.wire.{write_beside, writer}
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
@@ -41,14 +40,14 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
         for c in check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k]):
             let .Ok(body) = c.body else:
                 continue
-            # gap: the driver takes the least row of a body in the frame to
-            # be empty, so the Rust checker takes one that uses keys.
-            if c.row != EMPTY_ROW:
-                continue
             # A type with no wire form: the Rust checker takes the body.
             let .Some(bytes) = write_body(&body, &names.pool, &names.paths) else:
+                continue
+            taken := [for x in &c.taken => (x.stmt, x.trait_, x.impl_)]
+            let .Some(beside) = write_beside(c.row, &taken, &names.pool, &names.paths) else:
                 continue
             out.u32(word(k))
             out.u32(word(c.node))
             out.blob(&bytes)
+            out.blob(&beside)
     compiler.bytes(1, &out.bytes)

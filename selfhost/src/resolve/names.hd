@@ -80,6 +80,13 @@ pub struct Known:
     pub wire: u32
     pub remote: u32
     ## What a list and a map literal build through.
+    pub index: u32
+    pub range: u32
+    pub range_from: u32
+    pub range_to: u32
+    pub range_full: u32
+    pub range_iter: u32
+    pub range_from_iter: u32
     pub from_list_literal: u32
     pub from_map_literal: u32
     pub suspend: u32
@@ -180,6 +187,13 @@ impl Known:
             sync: paths.intern(meta, ITEM, "Sync"),
             wire: paths.intern(meta, ITEM, "Wire"),
             remote: paths.intern(remote, ITEM, "Remote"),
+            index: paths.intern(ops, ITEM, "Index"),
+            range: paths.intern(ops, ITEM, "Range"),
+            range_from: paths.intern(ops, ITEM, "RangeFrom"),
+            range_to: paths.intern(ops, ITEM, "RangeTo"),
+            range_full: paths.intern(ops, ITEM, "RangeFull"),
+            range_iter: paths.intern(ops, ITEM, "RangeIter"),
+            range_from_iter: paths.intern(ops, ITEM, "RangeFromIter"),
             from_list_literal: paths.intern(iter, ITEM, "FromListLiteral"),
             from_map_literal: paths.intern(iter, ITEM, "FromMapLiteral"),
             suspend: paths.intern(task, ITEM, "Suspend"),

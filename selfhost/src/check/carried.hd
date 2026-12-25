@@ -26,7 +26,11 @@ let DEPTH: u32 = 32
 
 # Whether `t` is solved, not deep, and names no function or opaque type.
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
-    if pool.has_infer(t) || pool.has_poison(t) || pool.has_assoc(t):
+    if pool.has_assoc(t):
+        return .Err("projection type")
+    if pool.has_poison(t):
+        return .Err("type in error")
+    if pool.has_infer(t):
         return .Err("open type")
     if pool.has_opaque(t) || pool.has_fn(t):
         return .Err("function or opaque type")
