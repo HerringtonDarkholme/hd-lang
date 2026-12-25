@@ -103,6 +103,7 @@ fn define_with<'m>(
             (m, n),
             FuncType::clone(&ty),
             (kind.form(), Data::Exchange(kind.input())),
+            boundary::Parks::Never,
             move |caller, params, out| {
                 // Malformed result shapes are refused before any
                 // provider effect.

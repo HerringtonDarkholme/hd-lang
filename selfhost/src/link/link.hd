@@ -33,6 +33,7 @@ use pkg.link.origins
 use pkg.link.session
 use pkg.link.wide
 use pkg.link.write.{Linked, Options, write}
+use pkg.opt.builds.optimizes
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE}
@@ -99,7 +100,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
                     module.verify(&mut l.m, &"the session's imports")
                 .None => pass
         .None => pass
-    if l.p.optimized:
+    if optimizes() && l.p.optimized:
         module.finish(&mut l.m)
     else:
         module.jumps(&mut l.m)
@@ -239,7 +240,7 @@ fn optimize(l: &mut Linker, settings: &Settings) -> void:
     l.m.roots = [for (_, id) in &l.exports => id]
     l.m.roots.extend(l.retained.clone())
     inits.settle(l, settings)
-    if l.p.optimized:
+    if optimizes() && l.p.optimized:
         next := l.data.len()
         l.m.records = records(next)
         module.passes(&mut l.m, settings)

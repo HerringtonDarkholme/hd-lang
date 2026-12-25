@@ -37,6 +37,10 @@ use crate::disk;
 use crate::node::exit_unusable;
 use crate::report::Reporter;
 
+/// The stages beside the front that have no Rust implementation, so every
+/// build of a program runs them.
+const ALWAYS: [Ported; 2] = [Ported::Opt, Ported::Code];
+
 /// Selects the embedded stages, and then those `HD_SELFHOST` names, building
 /// any whose image is missing. The embedded ones build the others' programs.
 pub(crate) fn install() -> Result<(), String> {
@@ -59,13 +63,12 @@ pub(crate) fn install() -> Result<(), String> {
             named.push(stage);
         }
     }
-    let embedded = [Ported::Opt, Ported::Code];
-    let first = load(&embedded, given_image)?;
+    let first = load(&ALWAYS, given_image)?;
     hd_driver::selfhost::install_first(first.runner, first.front, &first.keys)?;
     if named.is_empty() {
         return Ok(());
     }
-    let mut stages = embedded.to_vec();
+    let mut stages = ALWAYS.to_vec();
     for stage in &named {
         if !stages.contains(stage) {
             stages.push(*stage);

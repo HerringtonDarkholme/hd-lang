@@ -1,5 +1,5 @@
 import { decompress } from "fzstd";
-import { runStage, startStage } from "../../../host/stage.ts";
+import { startStage } from "../../../host/stage.ts";
 import type { ResidentStage, StageCaller } from "../../../host/stage.ts";
 import type { CompilerExports } from "./compiler-wire.ts";
 
@@ -55,12 +55,12 @@ class Answers {
 // The stages, which are written in hd: Rust lends their modules, which its own
 // data holds packed in one frame (`scripts/pack-stage.ts`), and names one by
 // its place in the unpacked frame. The first call unpacks the frame, about
-// 0.15 s, and the first call with a module compiles it. `stage` runs a
-// fresh instance on one job. `start_stage` names an instance that lives
-// until `end_stage` and does a job in each `run_job`, which starts it if none
-// did, so a stage that cannot start fails its job. What a job asks is answered
-// by the compiler, whose call the job is in: `hd_ask` is called inside it.
-// An answer waits here until Rust takes it into a buffer of its length.
+// 0.15 s, and the first call with a module compiles it. `start_stage` names an
+// instance that lives until `end_stage` and does a job in each `run_job`,
+// which starts it if none did, so a stage that cannot start fails its job.
+// What a job asks is answered by the compiler, whose call the job is in:
+// `hd_ask` is called inside it. An answer waits here until Rust takes it into
+// a buffer of its length.
 export function compilerImports(
   getExports: () => Pick<CompilerExports, "memory" | "hd_ask_input" | "hd_ask" | "hd_ask_output">,
 ): WebAssembly.Imports {
@@ -102,22 +102,6 @@ export function compilerImports(
           view(output, bytes.length).set(bytes);
         }
         return bytes.length;
-      },
-      stage(
-        packed: number,
-        packedLength: number,
-        at: number,
-        length: number,
-        input: number,
-        inputLength: number,
-      ): number {
-        const code = compiled(packed, packedLength, at, length);
-        // It asks for its one job, and then for another, which there is not.
-        const jobs = [lent(input, inputLength)];
-        const answers = new Answers();
-        const next: Ask = () => jobs.pop() ?? new Uint8Array(0);
-        answer = answers.of(() => runStage(code, answers.caller(next)));
-        return answer.length;
       },
       start_stage(packed: number, packedLength: number, at: number, length: number): number {
         const code = compiled(packed, packedLength, at, length);

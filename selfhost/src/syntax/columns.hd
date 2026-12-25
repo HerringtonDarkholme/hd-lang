@@ -137,13 +137,12 @@ fn words_of(out: &mut List[u8], column: &List[u32]) -> void:
     for value in column:
         word(out, *value)
 
-## The parse of a file that another instance parsed, from `bytes` at `at`:
-## its text's length and bytes, then its token and tree columns and its
+## The parse of a file that another instance parsed, from `bytes`: its text's length and bytes, then its token and tree columns and its
 ## broken nodes as [`file_columns`] writes them
 ## (`hd_syntax::columns::write_file`). The diagnostics stay with the
 ## compiler, which has reported them. Cost: O(bytes).
-pub fn read_file(bytes: List[u8], at: usize) -> Parse:
-    let mut c = Cursor { bytes, at }
+pub fn read_file(bytes: List[u8]) -> Parse:
+    let mut c = Cursor { bytes, at: 0 }
     source := c.bytes_of()
     tokens := TokenBuf {
         kind: c.bytes_of(),
@@ -253,7 +252,7 @@ tests:
     it("reads a file's columns back as its parse"):
         source := "use std.list\n# note\npub fn f(x: i32) -> i32:\n    x + 1\n\nfn (\n".to_utf8()
         parsed := parse(source.clone())
-        let mut sent: List[u8] = [7]
+        let mut sent: List[u8] = []
         bytes_of(&mut sent, &source)
         columns := file_columns(&parsed, &encode(&[]), &[])
         # The compiler leaves out the diagnostics and the skeleton.
@@ -264,7 +263,7 @@ tests:
                 sent.extend(columns.slice(at, at + n))
             at += n
         assert_equal(at, columns.len())
-        read := read_file(sent, 1)
+        read := read_file(sent)
         assert_equal(&read.source, &parsed.source)
         assert_equal(&read.items, &parsed.items)
         assert_equal(&read.broken, &parsed.broken)
