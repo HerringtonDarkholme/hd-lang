@@ -340,14 +340,29 @@ impl Bounds:
         for (t, bound) in &wheres:
             self.add_bound(t, bound)
 
+    # The bounds of `owner`'s parameters. A trait's `Self`, its parameter 0,
+    # is bound by the trait over its own parameters, which come after it.
     fn assume_params(&mut self, owner: u32) -> void:
         let .Some(item) = self.u.item(owner) else:
             return
         gs := item.own_generics()
+        let first: usize = 0
+        match &item.data:
+            .Trait(_) =>
+                first = 1
+                pool := &mut self.u.names.pool
+                let mut own: List[u32] = []
+                for k in 0..gs.len():
+                    own.push(pool.generic_param(owner, u16(k + 1), gs[k].row))
+                args := pool.list(&own)
+                bound := pool.intern_ty(&.TraitValue(owner, args, []))
+                self_ty := pool.intern_ty(&.Param(owner, 0))
+                self.add_bound(self_ty, bound)
+            _ => pass
         for k in 0..gs.len():
             if gs[k].row || gs[k].lifetime || gs[k].const_type.is_some():
                 continue
-            t := self.u.names.pool.intern_ty(&.Param(owner, u16(k)))
+            t := self.u.names.pool.intern_ty(&.Param(owner, u16(first + k)))
             for b in &gs[k].bounds:
                 self.add_bound(t, *b)
 

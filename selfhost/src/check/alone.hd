@@ -33,7 +33,7 @@ pub fn work_of(source: string) -> usize:
     let (bodies, work) = checked_alone(source)
     for c in &bodies:
         match &c.body:
-            .Err(why) if why != "default method" => assert(false, reason=why)
+            .Err(why) if why != "no body" => assert(false, reason=why)
             _ => pass
     work
 
