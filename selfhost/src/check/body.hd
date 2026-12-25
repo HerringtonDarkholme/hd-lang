@@ -23,6 +23,7 @@ use std.mem.replace
 use std.collections.Set
 use pkg.check.default.check_defaults
 use pkg.check.error.check_errors
+use pkg.check.facts.check_facts
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_TRAIT_VALUE, bounds}
 use pkg.check.carried.Carried
 use pkg.check.conform.nonconforming
@@ -535,6 +536,7 @@ pub fn check_module(
     check_defaults(m, heads, &mut defaults)
     check_errors(m, heads, &mut defaults)
     check_forwarders(m, heads, &mut defaults)
+    check_facts(m, heads, &mut defaults)
     let mut named: Map[u32, usize] = {}
     for c in &defaults:
         named[c.def] = named.get(&c.def).copied().unwrap_or(0) + 1
