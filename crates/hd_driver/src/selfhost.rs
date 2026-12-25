@@ -272,7 +272,8 @@ impl Session {
     /// The front stage's columns for the unit at `path`, or `None` when it
     /// is not selected or declines the unit, which the Rust stage then
     /// resolves; `HD_WORK` counts both as for [`Self::syntax`]. `bundle`
-    /// makes the unit's job, and `serve` answers its requests.
+    /// makes the unit's job, and `serve` answers its requests. The second
+    /// part is std's import index, when a hint made the stage build it.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
@@ -281,7 +282,7 @@ impl Session {
         path: &str,
         bundle: impl FnOnce() -> Vec<u8>,
         serve: &mut dyn FnMut(&str) -> Vec<u8>,
-    ) -> Result<Option<UnitColumns>, NotImplemented> {
+    ) -> Result<(Option<UnitColumns>, Option<Vec<u8>>), NotImplemented> {
         let rust = |why| {
             if Ported::Resolve.alone() {
                 return Err(no_result(Ported::Resolve, Stage::UnitIface, path, why));
@@ -289,16 +290,30 @@ impl Session {
             Ok(None)
         };
         let Some(installed) = INSTALLED.get().filter(|i| i.resolve) else {
-            return rust(NOT_INSTALLED);
+            return rust(NOT_INSTALLED).map(|none| (none, None));
         };
-        let columns = match self.run(installed, bundle(), Given::Unit(Box::default()), serve) {
+        let mut columns = match self.run(installed, bundle(), Given::Unit(Box::default()), serve) {
             Ok(Given::Unit(columns)) => *columns,
             Ok(Given::Syntax(_)) => return Err(resolve_bug(path, "a unit's job gave a file")),
             Err(why) => return Err(resolve_bug(path, &why)),
         };
+        let [.., hints] = &mut columns;
+        let hints = hints.take();
         let given = crate::unit_stage::given(columns);
+        // A job for the index alone gives no other column.
+        if given.is_none() && hints.is_some() {
+            return Ok((None, hints));
+        }
         hd_base::work::add(Counter::StageDeclined, u64::from(given.is_none()));
-        given.map_or_else(|| rust(DECLINED), |given| Ok(Some(given)))
+        given
+            .map_or_else(|| rust(DECLINED), |given| Ok(Some(given)))
+            .map(|given| (given, hints))
+    }
+
+    /// Whether the front stage runs.
+    #[cfg(feature = "rust-resolve")]
+    pub(crate) fn resolves() -> bool {
+        INSTALLED.get().is_some_and(|i| i.resolve)
     }
 
     /// The bodies the ported check stage gives of the unit at `path`, one

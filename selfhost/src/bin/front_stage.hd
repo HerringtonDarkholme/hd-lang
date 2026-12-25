@@ -37,6 +37,7 @@ use pkg.resolve.anchor.encode_diags
 use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
 use pkg.resolve.resolver.bind_scopes
 use pkg.resolve.src.Src
+use pkg.resolve.std_names.index_of
 use pkg.resolve.module.{ModuleOut, Parts, module_out, parts_of}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Goal, Questions, Store, UnitIn, new_store, read_job}
@@ -98,6 +99,9 @@ fn resolve(
     let sources: List[*Src] = [for m in &unit.mods => m.src]
     if goal == .Uses:
         compiler.bytes(13, &encode_diags(&sources, &bind_scopes(&mut unit, store, true).use_diags))
+        return
+    if goal == .Hints:
+        driver.keep_index(box(index_of(&mut unit, new_store())))
         return
     if goal == .Module:
         give_module(compiler, store, units, unit)

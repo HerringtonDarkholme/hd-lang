@@ -338,6 +338,40 @@ fn a_front_stage_that_stops_ends_the_run_with_an_internal_error() {
     assert!(!stderr.contains("panicked at"), "{out:?}");
 }
 
+/// A name no `use` brought in: the front stage builds std's import index
+/// for the resolver's hint, the store keeps it, and the checker's hint
+/// reads it back. A checker that asks first has the stage build it.
+#[test]
+fn a_hint_reads_the_import_index_the_front_stage_built_once() {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let resolver = (
+        include_str!("programs/selfhost/hint_type.hd"),
+        "unknown-type: no type named `StringBuilder`; add `use std.text.StringBuilder`",
+    );
+    let checker = (
+        include_str!("programs/selfhost/hint_value.hd"),
+        "unknown-name: `min` is not defined; add `use std.cmp.min`",
+    );
+    for (name, order) in [
+        ("hint-type", [resolver, checker]),
+        ("hint-value", [checker, resolver]),
+    ] {
+        let dir = empty_package(name);
+        let work = dir.join("work.json");
+        // Std's modules are parsed for the index, in the first run only.
+        for (k, (text, hint)) in order.into_iter().enumerate() {
+            std::fs::write(dir.join("src/main.hd"), text).unwrap();
+            let out = check_stage(&dir, &work, "syntax,resolve", Some(&package));
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(stderr.contains(hint), "{stderr}");
+            let report = std::fs::read_to_string(&work).unwrap();
+            let parses = counter(&report, "stage_parses");
+            assert_eq!(parses > 50, k == 0, "{name} {k}: {report}");
+            assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
+        }
+    }
+}
+
 /// The real check stage: the bodies hd checked are taken in place of the
 /// Rust checker's. The program builds to the bytes it builds to without
 /// the stage, a module's initialization order sees the calls of a ported

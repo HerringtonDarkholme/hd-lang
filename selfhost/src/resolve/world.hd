@@ -13,6 +13,7 @@ use pkg.resolve.item.{Generic, Item, Records, decode_items}
 use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
+use pkg.resolve.std_names.std_index
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
 use pkg.syntax.file.File
 use pkg.types.impls.HeadKey
@@ -83,6 +84,8 @@ pub enum Goal:
     Bodies
     ## One module of it, private items and all (`ModOut`).
     Module
+    ## The import index of its modules, which are all of std's.
+    Hints
 
 ## The driver, asked while a unit is resolved in the compiler. A question
 ## is a bundle's `ask` word, and its answer the bundle's words after the
@@ -95,6 +98,12 @@ pub trait Questions:
     ## The interface of the unit `key`, which `iface` answered `1` for:
     ## what [`decode_iface`] reads.
     fn interface(&mut self, key: string) -> List[u8]
+    ## The import index this run built (`std_index`), and a place to keep
+    ## it. The driver takes its rows.
+    fn held_index(&mut self) -> (*ImportIndex)?:
+        .None
+    fn keep_index(&mut self, index: *ImportIndex) -> void:
+        _ := index
 
 ## The world's answers to one unit's questions.
 pub struct Answers:
@@ -222,13 +231,20 @@ impl Answers:
         a == "1"
 
     ## Where std offers `name`: the rows a bundle lists for it, or those
-    ## the driver's index holds.
+    ## the driver's index holds. The driver answers `?` when it has none
+    ## yet, and the index is then built here, once a run.
     pub fn hint(&mut self, name: string) -> ImportHint:
         match self.live:
             .Some(live) =>
+                match live.held_index():
+                    .Some(index) => return index.hint(name)
+                    .None => pass
                 if !self.hinted.contains_key(&name):
+                    rows := live.ask("hints", name)
+                    if rows == "?":
+                        return std_index(live).hint(name)
                     self.hinted[name] = true
-                    for row in live.ask("hints", name).split("\n"):
+                    for row in rows.split("\n"):
                         self.hints.add_row(words(row))
             .None => pass
         self.hints.hint(name)
@@ -515,6 +531,7 @@ pub fn read_job(names: *mut Names, live: *mut dyn Questions, bytes: List[u8]) ->
         "goal uses" => Goal.Uses
         "goal bodies" => Goal.Bodies
         "goal module" => Goal.Module
+        "goal hints" => Goal.Hints
         _ => panic("expected a goal, found '$line'")
     match read_units(names, &mut c, .Some(live)):
         .Ok(units) =>

@@ -17,11 +17,12 @@ use hd_base::DefId;
 use hd_base::wire::{Reader, Writer};
 use hd_check::ported::Ported;
 use hd_project::UseRoots;
-use hd_resolve::iface::Names;
-use hd_resolve::{BindingKind, SessionScope, UnitIface, World};
+use hd_resolve::iface::{ImportIndex, Names};
+use hd_resolve::{BindingKind, SessionScope, UnitIface};
 
-/// How many columns the stage gives.
-pub const COLUMNS: usize = 13;
+/// How many columns the stage gives: those of a unit's entry, and std's
+/// import index ([`UnitGoal::Hints`]).
+pub const COLUMNS: usize = 14;
 
 /// What one call of the stage gave, by column tag less one.
 pub type Columns = [Option<Vec<u8>>; COLUMNS];
@@ -42,6 +43,10 @@ pub enum UnitGoal {
     /// documentation, its facts (`hd_resolve::module_wire`), and what its
     /// uses and its `tests:` block report.
     Module,
+    /// Std's import index (`selfhost/src/resolve/std_names.hd`), of the
+    /// unit of all std's modules: the last column alone. Any other job may
+    /// give that column too, when a hint made the stage build the index.
+    Hints,
 }
 
 impl UnitGoal {
@@ -51,6 +56,7 @@ impl UnitGoal {
             UnitGoal::Uses => "uses",
             UnitGoal::Bodies => "bodies",
             UnitGoal::Module => "module",
+            UnitGoal::Hints => "hints",
         }
     }
 }
@@ -72,9 +78,9 @@ pub struct UnitEntry {
 }
 
 impl UnitEntry {
-    /// The entry of columns 1 to [`COLUMNS`].
+    /// The entry of every column but the import index.
     pub fn of(columns: Columns) -> Result<UnitEntry, String> {
-        if let Some(k) = columns.iter().position(Option::is_none) {
+        if let Some(k) = columns[..COLUMNS - 1].iter().position(Option::is_none) {
             return Err(format!("the stage gave no column {}", k + 1));
         }
         let [
@@ -91,6 +97,7 @@ impl UnitEntry {
             transitive,
             broken,
             use_diags,
+            _hints,
         ] = columns.map(Option::unwrap_or_default);
         Ok(UnitEntry {
             reads,
@@ -231,10 +238,9 @@ fn session_rows(names: &Names<'_>, session: &SessionScope, out: &mut String) {
 
 /// Std's public exports of `name` and its modules of that name, a row a
 /// line: `home NAME MODULE DECLARED REEXPORT` and `leaf NAME MODULE`.
-pub(crate) fn hint_rows(world: &dyn World, name: &str) -> String {
+pub(crate) fn hint_rows(index: &ImportIndex, name: &str) -> String {
     let mut out = String::new();
-    let hints = world.import_hints();
-    let (homes, modules) = hints.index().candidates(name);
+    let (homes, modules) = index.candidates(name);
     for (module, declared, reexport) in homes {
         let reexport = u8::from(*reexport);
         let _ = writeln!(out, "home {name} {module} {declared} {reexport}");

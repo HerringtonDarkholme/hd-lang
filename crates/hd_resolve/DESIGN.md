@@ -595,6 +595,7 @@ flag `0` or `1`:
 | `interface U` | its item blob, private, looping and broken names, modules and deep hash |
 | `deep U`, `rank U` | its deep hash; its place in the build order |
 | `hints N` | std's exports and modules named `N` |
+| `std names` | the job for std's import index, when `hints` answered `?`: the driver holds none |
 
 A unit's columns of `Compiler.bytes` are, from 1: the read list; the
 entry's ten sections (items, diagnostics, anchors, private names, looping
