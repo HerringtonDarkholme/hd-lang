@@ -58,7 +58,7 @@ impl Questions for Resolved:
         panic("the interface of $key is not resolved")
 
 # The names of the body kinds the port checks, by number.
-let KINDS: List[string] = ["Fn", "Init"]
+let KINDS: List[string] = ["Fn", "Init", "TestCase", "Fact", "Default"]
 
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
@@ -123,7 +123,10 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
         if name.ends_with(" Init"):
             count(&mut declined, "initialization with no statement")
             continue
-        if !name.ends_with(" Fn"):
+        if name.ends_with(" Default") && (name.contains("facts") || name.contains(" check ")):
+            count(&mut declined, "facts of a declaration")
+            continue
+        if !name.ends_with(" Fn") && !name.ends_with(" Default"):
             continue
         # `@error`, `@derive` and `impl T for S by field` write bodies.
         written := !name.contains("/error ") && !name.contains("/derive ") && !name.contains(" by ")

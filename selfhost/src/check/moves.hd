@@ -11,7 +11,8 @@
 ## new object that a reference lends, into which its value moves.
 ##
 ## Cost: the instructions and their operands, once.
-use pkg.tir.body.{Body, READ_BORROW, READ_COPY, READ_MOVE, is_call, is_const, word}
+use pkg.check.default.DEFAULT
+use pkg.tir.body.{Body, L_PARAM, READ_BORROW, READ_COPY, READ_MOVE, is_call, is_const, word}
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag.{COERCE, IF, MATCH, READ, SWITCH_TAG}
 use pkg.tir.topo.{Topology, topology, view}
@@ -83,8 +84,9 @@ fn moved_values(
                     _ => false
     moved
 
-## Whether a read marked `move` takes its value from behind a reference or
-## out of a top-level binding (`ref.move.out-of-place`).
+## Whether a read marked `move` takes its value from behind a reference, out
+## of a top-level binding, or out of a default's parameter
+## (`ref.move.out-of-place`).
 pub fn moves_out_of_place(b: &Body) -> bool:
     # Whether the place of each read keeps its value: the reads it starts
     # from go back to a local or to a computed value. A value is made before
@@ -97,7 +99,9 @@ pub fn moves_out_of_place(b: &Body) -> bool:
         kept[i] = (
             p.has_deref(b)
             || (match p.root:
-                .Local(_) => false
+                # A default borrows its function's earlier arguments
+                # (`fn.default.earlier-borrows`).
+                .Local(l) => b.kind == DEFAULT && b.local_flags[usize(l)] & L_PARAM != 0
                 .Value(v) => !is_const(v) && kept[usize(v)]
                 _ => true)
         )

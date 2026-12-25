@@ -21,6 +21,7 @@
 ## the unifier's work.
 use std.mem.replace
 use std.collections.Set
+use pkg.check.default.check_defaults
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_TRAIT_VALUE, bounds}
 use pkg.check.carried.Carried
 use pkg.check.conform.nonconforming
@@ -195,6 +196,7 @@ use pkg.tir.body.{
     L_CAPTURED,
     L_CAPTURED_ASSIGNED,
     L_MUTATED,
+    L_NOT_YET,
     L_PARAM,
     L_READ,
     L_SHORT,
@@ -518,6 +520,17 @@ pub fn check_module(
     for k in late_reads(&*m, heads, &out, init, &starts, &stmts):
         if out[k].body.is_ok():
             out[k].body = .Err("binding read before its initialization")
+    # A function that each `@cfg` profile declares has a default of one name
+    # for each.
+    let mut defaults: List[Checked] = []
+    check_defaults(m, heads, &mut defaults)
+    let mut named: Map[u32, usize] = {}
+    for c in &defaults:
+        named[c.def] = named.get(&c.def).copied().unwrap_or(0) + 1
+    for c in &mut defaults:
+        if unclear || named.get(&c.def).copied().unwrap_or(1) > 1:
+            c.body = .Err("name declared twice")
+    out.append(&mut defaults)
     settle(m, &mut out)
     out
 
@@ -705,6 +718,8 @@ pub struct Ck:
     pub src: *Src
     pub scope: *ModuleScope
     pub b: TirBuilder
+    # The item whose parameters and bounds are in scope.
+    pub env: u32
     pub infer: InferTable = infer_table()
     # The block scopes, innermost last: a name's symbol to its local.
     pub scopes: List[Map[u32, u32]] = [{}]
@@ -874,6 +889,44 @@ pub fn type_params(m: *Module, owner: u32, gs: &List[Generic], first: usize) -> 
             out.push(TyParam { name: g.name, ty })
     out
 
+## The type and row parameters that a body of `def`, whose own are `own`,
+## names in a type: its owner's before them.
+pub fn generic_scope(
+    m: *Module,
+    outer: &Owner,
+    outer_generics: &List[Generic],
+    def: u32,
+    own: &List[Generic],
+) -> Gen:
+    let mut gn = Gen::new()
+    gn.self_ty = outer.self_ty
+    if outer.first == 1:
+        gn.self_trait = .Some((outer.def, EMPTY_LIST))
+    for (of, gs, first) in [(outer.def, outer_generics, outer.first), (def, own, 0)]:
+        for p in type_params(m, of, gs, first):
+            m.u.work += 1
+            _ := gn.tys.push(p)
+        for k in 0..gs.len():
+            if gs[k].row:
+                _ := gn.rows.push(RowEntry { name: gs[k].name, owner: of, index: u16(first + k) })
+    gn
+
+## The names of the same parameters, which no local may take, and the
+## declarations whose row parameters are the body's own.
+pub fn scope_generics(
+    ck: &mut Ck,
+    outer: &Owner,
+    outer_generics: &List[Generic],
+    def: u32,
+    own: &List[Generic],
+) -> void:
+    ck.row_owners.push(def)
+    if outer_generics.iter().any(fn(g): (*g).row):
+        ck.row_owners.push(outer.def)
+    for gs in [outer_generics, own]:
+        for g in gs:
+            _ := ck.generics.insert(g.name)
+
 pub fn fn_body(
     m: *Module,
     at: (u32, usize),
@@ -884,10 +937,7 @@ pub fn fn_body(
     uses: &mut Uses,
 ) -> Result[Body, Declined]:
     src := m.src
-    let (owner, self_ty) = (outer.def, outer.self_ty)
     let (def, node) = at
-    let mut params = type_params(m, owner, outer_generics, outer.first)
-    params.extend(type_params(m, def, &sig.generics, 0))
     let .Some(body) = src.child(node, BLOCK) else:
         return .Err("no body")
     omitted := src.type_child(node).is_none()
@@ -904,41 +954,23 @@ pub fn fn_body(
         return .Err("function attribute")
     if !sig.crossing.is_empty() || sig.variadic:
         return .Err("crossing or variadic parameter")
-    let mut gn = Gen::new()
-    gn.self_ty = self_ty
-    if outer.first == 1:
-        gn.self_trait = .Some((owner, EMPTY_LIST))
-    m.u.work += params.len()
-    for p in params:
-        _ := gn.tys.push(p)
-    for (of, gs, first) in [(owner, outer_generics, outer.first), (def, &sig.generics, 0)]:
-        for k in 0..gs.len():
-            if gs[k].row:
-                _ := gn.rows.push(RowEntry { name: gs[k].name, owner: of, index: u16(first + k) })
-    let mut row_owners = [def]
-    for g in outer_generics:
-        if g.row:
-            row_owners.push(owner)
-            break
     let mut ck = Ck {
         m,
         names: m.u.names,
         src,
         scope: m.scope,
         b: builder(def, 0),
+        env: def,
         ret: sig.ret,
         fn_body: body,
         node,
-        self_ty,
-        gn,
+        self_ty: outer.self_ty,
+        gn: generic_scope(m, outer, outer_generics, def, &sig.generics),
         fuel: fuel(BODY_FUEL),
-        row_owners,
     }
+    scope_generics(&mut ck, outer, outer_generics, def, &sig.generics)
     base := if m.open_rows.contains(&def): INFERRED else: DECLARED
     ck.rows.push(Frame { kind: base, row: sig.row })
-    for gs in [outer_generics, &sig.generics]:
-        for g in gs:
-            _ := ck.generics.insert(g.name)
     if !ck.fuel.charge(NODE_FUEL * u64(src.end(node) - node)):
         return .Err(PAST_FUEL)
     if !omitted:
@@ -1055,6 +1087,8 @@ impl Ck:
     pub fn bound_local(&self, name: u32) -> Result[u32?, Declined]:
         found := self.find_local(name)
         match found:
+            .Some(l) if self.b.body.local_flags[usize(l)] & L_NOT_YET != 0 =>
+                .Err("later parameter in a default")
             .Some(l) if self.b.body.local_flags[usize(l)] & L_SHORT != 0 && self.paths.skips(l) =>
                 .Err("binding a path may skip")
             _ => .Ok(found)
@@ -1467,7 +1501,7 @@ impl Ck:
     pub fn assume(&mut self) -> void:
         if !self.assumes:
             self.assumes = true
-            self.m.bounds.assume(self.b.body.item)
+            self.m.bounds.assume(self.env)
 
     # Proves the bounds the body owes, each distinct one once. Cost: a
     # solve for each.
@@ -1512,7 +1546,10 @@ impl Ck:
         let .Some(l) = self.find_local(self.sym(self.first(lhs))) else:
             return assign_global(self, s, lhs, rhs)
         flags := self.b.body.local_flags[usize(l)]
-        if flags & L_SHORT != 0 || (flags & L_PARAM != 0 && !self.writable.contains(&l)):
+        if (
+            flags & (L_SHORT | L_NOT_YET) != 0
+            || (flags & L_PARAM != 0 && !self.writable.contains(&l))
+        ):
             return .Err("assignment to a constant binding")
         lt := self.b.body.local_ty[usize(l)]
         v := if self.assign_op(lhs) == EQ:

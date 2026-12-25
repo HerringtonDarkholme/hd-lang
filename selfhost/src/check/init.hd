@@ -169,6 +169,7 @@ fn init_steps(
         src: m.src,
         scope: m.scope,
         b: builder(item, INIT),
+        env: item,
         ret: VOID,
         # No block of a statement is the body's own.
         fn_body: usize(NONE),
