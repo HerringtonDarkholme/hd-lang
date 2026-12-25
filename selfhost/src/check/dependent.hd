@@ -22,7 +22,7 @@ use pkg.check.deps.path.{Named, own_paths}
 use pkg.check.deps.place.{Path, Places, is_mut}
 use pkg.check.deps.regions.{MARKED, STATIC_PARAM, STATIC_PROOF, TOP_LEVEL}
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
-use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
+use pkg.check.deps.sig.{ANY, DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
 use pkg.check.deps.words.{Row, Words, lifetime_names}
 use pkg.check.deps.var.Var
 use pkg.check.default.DEFAULT
@@ -417,9 +417,6 @@ pub fn dependent(
     # The check of the written types has the error (`check.stored`).
     if escaping_types(ck):
         meet_declared(ck)
-    # What this check leaves to the Rust checker, once it has reported the
-    # rest.
-    let undone: Declined? = .None
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
     let mut calls = Calls::new(fn_values(ck, &mut *ls, root)?, ck.m.bounds.prover())
     calls.bounds = ck.fn_bounds.clone()
@@ -466,16 +463,23 @@ pub fn dependent(
             slots := [for k in &lay.tops if !lay.slots[*k].fun => *k]
             statics.push(Static { value: v, slots, cat: TOP_LEVEL })
     if !returns && !found.keeps && !lends && found.closures.is_empty() && statics.is_empty():
-        return ended(undone, no_loans())
+        return .Ok(no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
     let base = ck.node
     let fun: usize? = .None
+    # Whether the result's references are all behind an opaque type.
+    let hides = false
     match signature(ck, ck.b.body.item):
         .Some(declared) =>
             fun = .Some(ck.node)
             let mut sig = declared
-            sig.ret = ret
+            opaque := ck.names.pool.has_opaque(sig.ret)
+            hides = opaque && ck.names.pool.ref_slots(sig.ret) == 0
+            if !opaque:
+                sig.ret = ret
             own = dep_of(&mut *ls, &sig)
+            if opaque:
+                own.open(&mut *ls, ret)
             let mut lives = Lives::new()
             lives.with_wholes(&mut *ls, &mut own)
         .None => base = 0
@@ -486,6 +490,8 @@ pub fn dependent(
         makes = fresh
     let mut errors: List[Row] = []
     let mut ids: List[List[u32]] = []
+    # Whether the resolver has an error of the result.
+    let stated = false
     if default:
         ids = [for l in &own.outs => [*l]]
     else if returns:
@@ -497,7 +503,11 @@ pub fn dependent(
         for k in 0..ids.len():
             keeps := k < lay.tops.len() && lay.slots[lay.tops[k]].fun
             ids[k].retain(fn(l): *l != NO_SOURCE)
-            if ids[k].is_empty() && !keeps:
+            # An opaque type without a source borrows from no parameter
+            # (`types.opaque.borrows.body`).
+            if ids[k].is_empty() && !keeps && hides:
+                ids[k].push(ANY)
+            else if ids[k].is_empty() && !keeps:
                 sourced = false
                 # Nothing is asked of what such a slot holds.
                 ids[k].push(NO_SOURCE)
@@ -509,7 +519,7 @@ pub fn dependent(
             if omitted && ck.names.pool.ref_slots(ret) != 0 && !own.elided.is_one():
                 errors.push((word(ck.node), code, words))
             else:
-                undone = .Some("$code: result with no source for its reference")
+                stated = true
     let mut places = Places::new(b, &ck.names.pool)
     let mut paths: List[Path] = []
     let mut spelled: List[string] = []
@@ -603,20 +613,15 @@ pub fn dependent(
     errors.extend(conflicts(&g, &sol, &words))
     if default && returns:
         errors.extend(borrowed_twice(&g, &sol, &results[0], &copies))
-    if errors.is_empty():
-        return ended(undone, run_loans(&g, &sol))
+    loans := if errors.is_empty(): run_loans(&g, &sol) else: no_loans()
+    if stated:
+        meet_declared(ck)
     for (node, code, text) in errors:
         # A receiver that may not be kept has its error.
         kept := ck.kept_receivers.contains(&ck.src.span(usize(node)).lo)
         if !kept || code != "local-reference-escapes":
             report(ck, code, usize(node), text)
-    ended(undone, no_loans())
-
-# The end of the check, which may have left something `undone`.
-fn ended(undone: Declined?, loans: Loans) -> Result[Loans, Declined]:
-    match undone:
-        .Some(why) => .Err(why)
-        .None => .Ok(loans)
+    .Ok(loans)
 
 # The error of a result slot that depends on no parameter
 # (`ref.dep.elide.none`, `ref.dep.elide.ambiguous`): its code and message.
@@ -786,6 +791,41 @@ tests:
             0,
         )
 
+    it("an opaque result depends on every parameter, or on none"):
+        head := "trait Shown:\n    fn shown(&self) -> i32\n\nstruct At['a]:\n    to: &'a i32\n\nimpl['a] Shown for At['a]:\n    fn shown(&self) -> i32: *self.to\n\nstruct User:\n    name: i32\n\n"
+        for (rule, source, want) in [
+            (
+                "types.opaque.borrows.source",
+                "fn f(a: &User, b: &User, c: bool) -> impl Shown:\n    At { to: if c: &a.name else: &b.name }\n",
+                "",
+            ),
+            (
+                "types.opaque.borrows.source",
+                "fn f(a: &User, b: User, c: bool) -> impl Shown:\n    At { to: if c: &a.name else: &b.name }\n",
+                "14 local-reference-escapes",
+            ),
+            (
+                "types.opaque.borrows.body",
+                "fn f(a: User) -> impl Shown:\n    At { to: &a.name }\n",
+                "14 local-reference-escapes",
+            ),
+        ]:
+            assert_equal(told([], "$head$source"), want, reason="$rule: $source")
+
+    it("names a source for the result of a local function (ref.dep.elide)"):
+        for (source, want) in [
+            ("    fn v(x: &i32) -> &i32:\n        x\n    _ := v(&1)\n", ""),
+            (
+                "    fn v(x: &i32, y: &i32) -> &i32:\n        panic(\"\")\n    pass\n",
+                "2 ambiguous-reference-source",
+            ),
+            (
+                "    fn v(x: i32) -> &i32:\n        panic(\"\")\n    pass\n",
+                "2 reference-result-without-source",
+            ),
+        ]:
+            assert_equal(told([], "fn f() -> void:\n$source"), want, reason=source)
+
     it("a suspension holds what a default made for it"):
         head := "fn wait!(a: i32, b: &i32 = &a) -> i32:\n    a + *b\n\n"
         for (source, want) in [
@@ -814,15 +854,11 @@ tests:
                     "fn f(u: &User, c: bool) -> &i32:\n    let mut v = User { name: 1, age: 2 }\n    if c:\n        return &v.name\n    &u.name\n",
                     "local-reference-escapes",
                 ),
-                (
-                    "ref.dep.elide.none",
-                    "fn f(v: User) -> &i32:\n    &v.name\n",
-                    "reference-result-without-source: result with no source for its reference",
-                ),
+                ("ref.dep.elide.none", "fn f(v: User) -> &i32:\n    &v.name\n", "refused"),
                 (
                     "ref.dep.elide.ambiguous",
                     "fn f(a: &User, b: &User) -> &User:\n    a\n",
-                    "ambiguous-reference-source: result with no source for its reference",
+                    "refused",
                 ),
                 (
                     "ref.lifetime.shared",

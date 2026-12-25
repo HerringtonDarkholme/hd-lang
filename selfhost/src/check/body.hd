@@ -232,6 +232,7 @@ use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.normal.{normal, rigid}
+use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
 use pkg.check.methods.{one_applies, sole_trait, opaque_method, family_method}
 use pkg.check.moves.mark_reads
@@ -519,6 +520,7 @@ use pkg.tir.tag.{
     CLOSURE,
     C_IDENTITY,
     C_ROW_SUBSUME,
+    C_VARIANCE,
     C_SUSPEND_FN_TO_CTOR,
     C_CLOSURE_TO_FN,
     C_WEAKEN,
@@ -2056,10 +2058,18 @@ impl Ck:
             if !failed && kind != needs:
                 no_target(self, optional, joined, n)
         layers := self.option_layers(joined)
+        functions := callable(&self.names.pool.get(joined))
         for x in self.joins.remove(&var).unwrap_or([]):
             wraps := self.option_layers(x.ty) < layers
             widens := !wraps && self.infer.resolve(&mut self.names.pool, x.ty) != joined
-            how := if wraps: C_WRAP_SOME else if widens: C_ROW_SUBSUME else: C_IDENTITY
+            how := if wraps:
+                C_WRAP_SOME
+            else if !widens:
+                C_IDENTITY
+            else if functions:
+                C_ROW_SUBSUME
+            else:
+                C_VARIANCE
             kind := self.b.record(&[how, NONE])
             _ := self.b.fill(x.slot, COERCE, x.value, kind, var, x.syn)
 
@@ -2129,7 +2139,7 @@ impl Ck:
         element := self.infer.resolve(&mut self.names.pool, inner)
         for t in reached:
             found := self.infer.resolve(&mut self.names.pool, t)
-            if found != full && found != element:
+            if found != full && weaker(&mut self.names.pool, found, element) != .Some(element):
                 return .Ok(.None)
         self.infer.rebind(&mut self.names.pool, var, full)
         .Ok(.Some(true))
@@ -2173,9 +2183,20 @@ impl Ck:
         # (`types.lct.conversions`).
         a := self.infer.resolve(&mut self.names.pool, got)
         b := self.infer.resolve(&mut self.names.pool, var)
-        if a != b && self.names.pool.has_ref(a) && self.option_arg(b) != .Some(a):
-            return .Err("references that join")
-        if a != b && (self.names.pool.has_fn(a) || self.names.pool.has_fn(b)):
+        functions := self.names.pool.has_fn(a) || self.names.pool.has_fn(b)
+        if a != b && self.names.pool.has_ref(a) && !functions:
+            # One optional layer less is wrapped, as the type inside.
+            whole := self.option_layers(a) == self.option_layers(b)
+            into := if whole: b else: self.option_arg(b).unwrap_or(b)
+            met := weaker(&mut self.names.pool, a, into)
+            if met.is_none() || (!whole && met != .Some(into)):
+                no_common_type(self, a, b, n)?
+                _ := self.unjoined.insert(var)
+                return stand_in(self, v, var, n)
+            for t in met:
+                if whole && t != b:
+                    self.infer.rebind(&mut self.names.pool, var, t)
+        if a != b && functions:
             if self.option_layers(a) == self.option_layers(b):
                 top := callable(&self.names.pool.get(a)) || callable(&self.names.pool.get(b))
                 # Rows meet only at the top (`types.lct.no-combine`).
