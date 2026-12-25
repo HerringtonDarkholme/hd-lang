@@ -8,7 +8,7 @@
 ## Cost: O(steps) a place, and O(values) a construction or a read. A type
 ## kept in locals has at most [`INDIRECT`] values.
 use pkg.emit.cell
-use pkg.emit.code.{Code, F32, F64, I32, V128}
+use pkg.emit.code.{Code, EMPTY_STRING, F32, F64, I32, V128}
 use pkg.emit.discr.{Making, from_bits, making, meets, to_bits}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
@@ -342,33 +342,31 @@ pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[vo
     if !em.short_origins.contains_key(&i) && borrowed_alias(&*(em.b), i).is_none():
         for r in fields:
             consume(em, *r, i)?
+    variant_from(em, i, v, &From.Fields(fields.clone()))
+
+## Value `i`, variant `v` of its enum, of a payload that counts nothing.
+pub fn variant_from(em: &mut Em, i: u32, v: u32, from: &From) -> Result[void, string]:
     let .Some(.Some(flat)) = em.link.cx.flat(em.ty_of(i)) else:
         return .Err("a variant of no enum")
-    push_variant(em, &flat, usize(v), fields)?
+    m := making(&flat, usize(v))
+    for c in 0..flat.mem.leaves.len():
+        push_value(em, &flat, &m, c, from)?
     em.store(i)
 
-## What a payload's leaves are pushed from: the values of its fields, or one
-## local that holds its only leaf.
+## What a payload's leaves are pushed from: the values of its fields, or the
+## locals that hold the leaves of its one field.
 pub enum From:
     Fields(refs: List[u32])
-    Local(l: u32)
+    Locals(ls: List[u32])
 
 impl From:
     ## Pushes leaf `k` of field `f`.
     fn push(&self, em: &mut Em, f: usize, k: usize) -> Result[void, string]:
         match self:
             .Fields(refs) => em.comp(refs[f], k)
-            .Local(l) =>
-                em.code.get(l)
+            .Locals(ls) =>
+                em.code.get(ls[k])
                 .Ok(())
-
-## Pushes the values of variant `v` with payload `fields`.
-fn push_variant(em: &mut Em, flat: &Flat, v: usize, fields: &List[u32]) -> Result[void, string]:
-    m := making(flat, v)
-    from := From.Fields(fields.clone())
-    for c in 0..flat.mem.leaves.len():
-        push_value(em, flat, &m, c, &from)?
-    .Ok(())
 
 ## Pushes value `c` of the variant that `m` makes, zero where it puts
 ## nothing.
@@ -395,3 +393,15 @@ pub fn push_value(
                     em.code.op(op.I64_OR)
             from_bits(&mut em.code, s)
     .Ok(())
+
+## `RefIdentity` `i` of reference `r`: the `RefId` of the place it names
+## (`Em::ref_identity`), two empty collections around the address.
+pub fn identity(em: &mut Em, i: u32, r: u32) -> Result[void, string]:
+    em.code.addr(0)
+    em.code.addr(0)
+    em.comp(r, 0)?
+    if !em.link.cx.wasm64:
+        em.code.op(op.I64_EXTEND_I32_U)
+    em.code.addr(EMPTY_STRING)
+    em.code.addr(0)
+    em.store(i)

@@ -158,6 +158,28 @@ pub fn operation(em: &Em, target: u32, t: u8, part: u32, index: u32) -> bool:
         k += 1
     false
 
+## Whether a `Retain` right after value `v` says it holds a count
+## (`Em::has_result_retain`).
+pub fn result_retained(em: &Em, v: u32) -> bool:
+    b := em.b
+    blk := em.facts.blk[usize(v)]
+    if blk == NONE:
+        return false
+    list := usize(b.a[usize(blk)])
+    n := b.record_len(u32(list))
+    let k = usize(em.facts.pos[usize(v)]) + 1
+    while k < n:
+        i := usize(b.extra[list + 1 + k])
+        if b.tags[i] != tag.RETAIN && b.tags[i] != tag.RELEASE || b.a[i] != v:
+            return false
+        at := usize(b.b[i])
+        if b.tags[i] == tag.RETAIN:
+            return b.extra[at + 1] == AT_VALUE && b.extra[at + 2] == PART_RESULT
+        if b.extra[at + 1] != AT_OPERATION:
+            return false
+        k += 1
+    false
+
 ## Whether `Store` `i` gives up the count its place holds
 ## (`Em::store_releases`).
 pub fn store_releases(em: &Em, i: u32) -> bool:
@@ -384,7 +406,7 @@ pub fn close_exit(em: &mut Em) -> Result[void, string]:
 ## `Retain [%v]` right after `v` (`Em::own_retain`): a lent value takes no
 ## count.
 pub fn retain(em: &mut Em, v: u32) -> Result[void, string]:
-    if em.loans.contains_key(&v):
+    if em.pre_retained.contains_key(&v) || em.loans.contains_key(&v):
         return .Ok(())
     if indirect.retain(em, v)?:
         return .Ok(())

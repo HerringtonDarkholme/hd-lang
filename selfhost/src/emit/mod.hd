@@ -1,4 +1,5 @@
 pub use self.{
+    adapter,
     arith,
     closure,
     code,
@@ -6,6 +7,7 @@ pub use self.{
     cost,
     count,
     discr,
+    dyn_value,
     emitter,
     encode,
     indirect,
