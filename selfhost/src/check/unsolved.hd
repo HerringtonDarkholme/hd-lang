@@ -209,10 +209,16 @@ fn learn(ck: &mut Ck, t: u32) -> void:
                 .Ok(.Proves(p)) => p.learned.clone()
                 .Ok(.Waits(some)) => some
                 _ => []
-            taken := [for x in learned if !held.contains(&x._0) => x]
+            # One that says what is known already teaches nothing.
+            taken := [for x in learned if !held.contains(&x._0) && !says_known(ck, x) => x]
             if !taken.is_empty() && ck.infer.unify_batch(&mut ck.names.pool, &taken).is_none():
                 again = true
         ck.untaught = left
+
+# Whether the variable of `x` stands for its type already.
+fn says_known(ck: &mut Ck, x: (u32, u32)) -> bool:
+    var := ck.names.pool.intern_ty(&.Infer(x._0))
+    ck.infer.resolve(&mut ck.names.pool, var) == ck.infer.resolve(&mut ck.names.pool, x._1)
 
 # The `@literal_default` implementation of `trait_`, asked for the open `t`.
 fn default_impl(ck: &mut Ck, trait_: u32, t: u32) -> u32?:
@@ -514,6 +520,23 @@ fn holder(src: &Src, around: &Map[usize, usize], n: usize, kinds: List[u16]) -> 
     if kinds.contains(&src.kind(p)): .Some(p) else: .None
 
 tests:
+    use pkg.check.alone.verdict_with_fns
+    it("a field of an unknown receiver asks a bound that teaches nothing once"):
+        source := """use std.ops.FnMut
+
+struct Of[T]:
+    x: T
+
+impl[T] Of[T]:
+    fn map[U, F < FnMut(&T) -> U](&self, mut f: F) -> Of[U]: Of { x: f(&self.x) }
+
+fn keep(v: i32) -> i32: v
+
+fn run(a: Of[i64]) -> i32:
+    a.map(keep).x.name
+"""
+        assert_equal(verdict_with_fns(source), "cannot-infer-type, type-mismatch")
+
     use std.testing.assert_equal
     use pkg.check.alone.{linear, told}
     use pkg.check.report.placed_errors
