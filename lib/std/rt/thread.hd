@@ -5,6 +5,7 @@
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 use std.core.Copy
 use std.rt.unique
+use std.rt.hint.inline
 use std.rt.alloc.{alloc, free_block, retire}
 use std.rt.cycle.{adopt, defer_candidates, detach}
 use std.rt.memory.{
@@ -14,24 +15,50 @@ use std.rt.memory.{
     atomic_load_u32,
     atomic_notify,
     atomic_sub_u32,
-    atomic_swap_u32,
     atomic_wait_u32,
-    load_u32,
+    atomic_swap_usize,
+    load_usize,
     size_of,
     store_u32,
+    store_usize,
+    word,
 }
 
-# A thread's block, as `start_thread` reads it: the top and the limit of
-# its frame region, `run`'s closure object and `exit`'s, the state word,
-# the work's closure object and a free word; then the hand-off word and,
-# 16-aligned, the value the work returns.
-LIMIT := 4
-EXIT := 12
-STATE := 16
-WORK := 20
-HANDOFF := 28
-CANDIDATES := 32
-RESULT := 48
+# A thread's block, as `start_thread` reads it (hd_wasm's `ThreadBlock`),
+# in address words (`word()`, a `usize`'s bytes): the top and the limit of
+# its frame region, `run`'s closure object and `exit`'s, the 32-bit state
+# word, the work's closure object and a free word; then the 32-bit
+# hand-off word, the collector's candidates and, 16-aligned, the value the
+# work returns. On Wasm32 these are the bytes 0, 4, 8, 12, 16, 20, 28, 32
+# and 48.
+@inline(.Always)
+fn limit_of(block: usize) -> usize:
+    block + word()
+
+@inline(.Always)
+fn exit_of(block: usize) -> usize:
+    block + 3 * word()
+
+## The state word of `thread`'s block, which `std.thread` watches.
+@inline(.Always)
+pub fn state_of(thread: usize) -> usize:
+    thread + 4 * word()
+
+@inline(.Always)
+fn work_of(block: usize) -> usize:
+    block + 5 * word()
+
+@inline(.Always)
+fn handoff_of(block: usize) -> usize:
+    block + 7 * word()
+
+@inline(.Always)
+fn candidates_of(block: usize) -> usize:
+    block + 8 * word()
+
+@inline(.Always)
+fn result_of(block: usize) -> usize:
+    block + 8 * word() + 16
 
 # Each thread's frame region: 8 MiB, as the first thread's (#2396).
 FRAMES := 8388608
@@ -60,94 +87,94 @@ pub fn held_locks_add(delta: i32) -> void:
 ## A new thread's block, with two owners, its caller and its thread, for work that returns a `T`; `std.thread` moves the work into it and starts the thread, or runs it here with `run_here`.
 pub fn new_block[T]() -> usize:
     frames := alloc(FRAMES)
-    block := alloc(RESULT + size_of::[T]())
-    store_u32(block, u32(frames + FRAMES))
-    store_u32(block + LIMIT, u32(frames))
-    Ptr::[fn(usize) -> void] { address: block + EXIT }.write(exit)
-    store_u32(block + STATE, 2 * OWNER)
-    store_u32(block + HANDOFF, PENDING)
-    store_u32(block + CANDIDATES, 0)
+    block := alloc(result_of(0) + size_of::[T]())
+    store_usize(block, frames + FRAMES)
+    store_usize(limit_of(block), frames)
+    Ptr::[fn(usize) -> void] { address: exit_of(block) }.write(exit)
+    store_u32(state_of(block), 2 * OWNER)
+    store_u32(handoff_of(block), PENDING)
+    store_usize(candidates_of(block), 0)
     block
 
 ## Runs the work in `block` on this thread, as a thread that ended at once, for a host that starts no threads.
 pub fn run_here[T](block: usize) -> void:
     produce::[T](block)
     isolate_result::[T](block)
-    if atomic_compare_exchange_u32(block + HANDOFF, PENDING, STORED) != PENDING:
+    if atomic_compare_exchange_u32(handoff_of(block), PENDING, STORED) != PENDING:
         discard::[T](block)
     # The inline fallback keeps this instance's existing collector.
     end(block)
 
 ## Waits until the thread of `thread` ends: `true` when its work returned, `false` when the thread stopped first.
 pub fn wait(thread: usize) -> bool:
-    let state = atomic_load_u32(thread + STATE)
+    let state = atomic_load_u32(state_of(thread))
     while state & ENDED == 0:
-        _ := atomic_wait_u32(thread + STATE, state, -1)
-        state = atomic_load_u32(thread + STATE)
+        _ := atomic_wait_u32(state_of(thread), state, -1)
+        state = atomic_load_u32(state_of(thread))
     state & STOPPED == 0
 
 ## The state word of `thread`'s block while its thread runs, which `std.thread` waits to see change; 0 once the thread ended.
 pub fn running(thread: usize) -> u32:
-    state := atomic_load_u32(thread + STATE)
+    state := atomic_load_u32(state_of(thread))
     if state & ENDED == 0: state else: 0
 
 ## The value the work of `thread` returned, once `wait` gave `true`; it is taken once.
 pub fn take[T](thread: usize) -> T:
     # A scope may also wait, but only the result consumer owns its graph.
-    _ := adopt(usize(atomic_swap_u32(thread + CANDIDATES, 0)))
-    store_u32(thread + HANDOFF, TAKEN)
-    Ptr::[T] { address: thread + RESULT }.read()
+    _ := adopt(atomic_swap_usize(candidates_of(thread), 0))
+    store_u32(handoff_of(thread), TAKEN)
+    Ptr::[T] { address: result_of(thread) }.read()
 
 ## Gives up the value of `thread`'s work unless it was taken: it is dropped here when the work returned, else on its thread.
 pub fn abandon[T](thread: usize) -> void:
-    if atomic_compare_exchange_u32(thread + HANDOFF, PENDING, ABANDONED) == STORED:
-        if atomic_compare_exchange_u32(thread + HANDOFF, STORED, TAKEN) == STORED:
+    if atomic_compare_exchange_u32(handoff_of(thread), PENDING, ABANDONED) == STORED:
+        if atomic_compare_exchange_u32(handoff_of(thread), STORED, TAKEN) == STORED:
             # STORED publishes the detached collector as well as the value.
             # No wait for ENDED: cancellation remains nonblocking.
-            _ := adopt(usize(atomic_swap_u32(thread + CANDIDATES, 0)))
+            _ := adopt(atomic_swap_usize(candidates_of(thread), 0))
             discard::[T](thread)
 
 ## Adds an owner to the block of `thread`.
 pub fn share(thread: usize) -> void:
-    _ := atomic_add_u32(thread + STATE, OWNER)
+    _ := atomic_add_u32(state_of(thread), OWNER)
 
 ## Ends one owner of the block of `thread`; the last frees the block and its frame region.
 pub fn release(thread: usize) -> void:
-    if atomic_sub_u32(thread + STATE, OWNER) == OWNER + ENDED:
+    if atomic_sub_u32(state_of(thread), OWNER) == OWNER + ENDED:
         free(thread, false)
 
 ## A new thread's work, which its instance runs on `block`: the call takes the closure's captures (fn.crossing.once), and its value goes to the block unless the block's owner gave it up first. The instance then frees its runtime's tables and calls the block's `exit`.
 pub fn run[T](block: usize) -> void:
     produce::[T](block)
-    if atomic_load_u32(block + HANDOFF) == ABANDONED:
+    if atomic_load_u32(handoff_of(block)) == ABANDONED:
         discard::[T](block)
-        store_u32(block + CANDIDATES, u32(detach()))
+        store_usize(candidates_of(block), detach())
         return
-    store_u32(block + CANDIDATES, u32(detach()))
+    store_usize(candidates_of(block), detach())
     # Release publication: a consumer seeing STORED owns both the value
     # and its detached candidates. The remaining table teardown is raw
     # storage only (hd_wasm::rt::free_tables), with no counted releases.
-    if atomic_compare_exchange_u32(block + HANDOFF, PENDING, STORED) != PENDING:
+    if atomic_compare_exchange_u32(handoff_of(block), PENDING, STORED) != PENDING:
         # Cancellation raced detachment. Restore this collector before
         # dropping the value; publish its resulting garbage for retirement.
-        _ := adopt(usize(atomic_swap_u32(block + CANDIDATES, 0)))
+        _ := adopt(atomic_swap_usize(candidates_of(block), 0))
         discard::[T](block)
-        store_u32(block + CANDIDATES, u32(detach()))
+        store_usize(candidates_of(block), detach())
 
 # Returning from these helpers completes every owned temporary's drop
 # before run detaches or publishes this instance's candidate buffer.
 fn produce[T](block: usize) -> void:
-    code := Ptr::[fn() -> T] { address: block + WORK }.read()
-    Ptr::[T] { address: block + RESULT }.write(code())
+    code := Ptr::[fn() -> T] { address: work_of(block) }.read()
+    Ptr::[T] { address: result_of(block) }.write(code())
 
 # A refused host spawn leaves this instance alive. Separate the result
 # from aliases retained in its garbage before the handle can cross threads.
 # A real worker instead transfers its complete collector, with no result walk.
 fn isolate_result[T](block: usize) -> void:
-    unique(Ptr::[T] { address: block + RESULT }.as_mut())
+    unique(Ptr::[T] { address: result_of(block) }.as_mut())
 
 fn discard[T](block: usize) -> void:
-    _ := Ptr::[T] { address: block + RESULT }.read()
+    _ := Ptr::[T] { address: result_of(block) }.read()
 
 # A thread's last step, once its work returned and its instance freed
 # every table of its runtime, which its start calls through the block:
@@ -165,8 +192,8 @@ fn exit(block: usize) -> void:
 # it touches neither the block nor the frame region, which may be freed.
 fn end(block: usize) -> void:
     # ENDED is clear, so taking OWNER - ENDED sets it as it ends the owner.
-    before := atomic_sub_u32(block + STATE, OWNER - ENDED)
-    _ := atomic_notify(block + STATE, u32(0xffffffff))
+    before := atomic_sub_u32(state_of(block), OWNER - ENDED)
+    _ := atomic_notify(state_of(block), u32(0xffffffff))
     if before == OWNER:
         free(block, true)
 
@@ -174,10 +201,10 @@ fn free(block: usize, ending: bool) -> void:
     # An ended background thread may lose its handle without a wait.
     # Claim before freeing when no consumer took or dropped the result;
     # a prior result consumer already zeroed the word.
-    buffer := usize(atomic_swap_u32(block + CANDIDATES, 0))
+    buffer := atomic_swap_usize(candidates_of(block), 0)
     if ending:
         defer_candidates(buffer)
     else:
         _ := adopt(buffer)
-    free_block(usize(load_u32(block + LIMIT)))
+    free_block(load_usize(limit_of(block)))
     free_block(block)

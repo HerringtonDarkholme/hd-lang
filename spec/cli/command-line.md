@@ -2944,7 +2944,7 @@ the `c` key of the trait's `[host]` entry:
 12. r[cli.host.c.abort] Cancelling a call before the guest takes its result runs its abort slot once, also after the library completed it. The flag `completed` is true when the host accepted a completion.
 13. r[cli.host.c.token] A library completes a token at most once, and uses it only until that completion returns or its abort slot returns.
 14. r[cli.host.c.bytes] `hd_complete_bytes` copies the bytes before it returns, and the guest receives them as a new `List[u8]`.
-15. r[cli.host.c.complete-types] `hd_complete_i32` completes an integer of 32 bits or fewer, `hd_complete_i64` a 64-bit integer, `hd_complete_f64` a float, and `hd_complete_bytes` a `List[u8]`.
+15. r[cli.host.c.complete-types] `hd_complete_i32` completes an integer of 32 bits or fewer, `hd_complete_i64` a 64-bit integer, `hd_complete_f64` a float, and `hd_complete_bytes` a `List[u8]`. Either integer function completes a `usize`. A value past its width fails the call, by [`cli.host.c.complete-kind`](#r-cli.host.c.complete-kind).
 16. r[cli.host.c.complete-kind] A `Result` result also takes `hd_complete_error`, and a completion its result does not take fails the call. Boundary failure: `host-contract`.
 17. r[cli.host.c.handle] A returned handle's trait table comes from the same library's entry `NAME_TRAIT`, checked as a root trait's is. The host calls its `destroy` once at the handle's last release.
 18. r[cli.host.c.test] `hd test` on Wasmtime binds the C providers of a program it runs by name.

@@ -77,9 +77,11 @@ use std.rt.{
     held_locks_add,
     load_u32,
     load_u64,
+    load_usize,
     size_of,
     store_u32,
     store_u64,
+    store_usize,
 }
 
 # The block an `Arc` and its `Weak`s share: the strong count at its
@@ -1039,6 +1041,20 @@ impl[T] AsyncMutex[T]:
 # task that holds the lock or has a node counts in its instance's
 # `held_locks` (module.rt.thread.held), so its stop stops the program,
 # and no hand-off goes to a node whose task is gone.
+# A waiter's node, in address words (`size_of::[usize]()` bytes): its
+# 32-bit state, the next and the previous node, and its wait cell.
+@inline(.Always)
+fn next_of(node: usize) -> usize:
+    node + size_of::[usize]()
+
+@inline(.Always)
+fn prev_of(node: usize) -> usize:
+    node + 2 * size_of::[usize]()
+
+@inline(.Always)
+fn cell_of(node: usize) -> usize:
+    node + 3 * size_of::[usize]()
+
 struct Waiters:
     state: u32
     guard: u32
@@ -1079,12 +1095,12 @@ impl Waiters:
     # with no thread. A cancel leaves the line, or hands on a lock handed
     # to it meanwhile, by `Waiting`.
     fn wait!(&self) -> void:
-        node := alloc(16)
+        node := alloc(cell_of(0) + size_of::[usize]())
         store_u32(node, u32(0))
-        store_u32(node + 4, u32(0))
-        store_u32(node + 8, u32(0))
+        store_usize(next_of(node), 0)
+        store_usize(prev_of(node), 0)
         if !threaded():
-            Ptr::[*mut WaitCell] { address: node + 12 }.write(wait_cell())
+            Ptr::[*mut WaitCell] { address: cell_of(node) }.write(wait_cell())
         if !self.join(node):
             free_node(node)
             return
@@ -1094,7 +1110,7 @@ impl Waiters:
                 let changed: Suspend[void] = word_changed(node, u32(0))
                 changed!()
         else:
-            cell := *Ptr::[*mut WaitCell] { address: node + 12 }.as_ref()
+            cell := *Ptr::[*mut WaitCell] { address: cell_of(node) }.as_ref()
             while load_u32(node) == u32(0):
                 let woken: Suspend[void] = wait_frame(cell)
                 woken!()
@@ -1120,13 +1136,13 @@ impl Waiters:
                         return false
                 else if atomic_compare_exchange_u32(at, u32(1), u32(2)) == u32(1):
                     break
-        last := usize(load_u32(address_of(&self.tail)))
-        store_u32(node + 8, u32(last))
+        last := load_usize(address_of(&self.tail))
+        store_usize(prev_of(node), last)
         if last == 0:
-            store_u32(address_of(&self.head), u32(node))
+            store_usize(address_of(&self.head), node)
         else:
-            store_u32(last + 4, u32(node))
-        store_u32(address_of(&self.tail), u32(node))
+            store_usize(next_of(last), node)
+        store_usize(address_of(&self.tail), node)
         if threaded():
             self.exit()
             held_locks_add(1)
@@ -1142,16 +1158,16 @@ impl Waiters:
                 self.exit()
             self.release()
             return
-        before := usize(load_u32(node + 8))
-        after := usize(load_u32(node + 4))
+        before := load_usize(prev_of(node))
+        after := load_usize(next_of(node))
         if before == 0:
-            store_u32(address_of(&self.head), u32(after))
+            store_usize(address_of(&self.head), after)
         else:
-            store_u32(before + 4, u32(after))
+            store_usize(next_of(before), after)
         if after == 0:
-            store_u32(address_of(&self.tail), u32(before))
+            store_usize(address_of(&self.tail), before)
         else:
-            store_u32(after + 8, u32(before))
+            store_usize(prev_of(after), before)
         if !threaded():
             if before == 0 && after == 0:
                 store_u32(address_of(&self.state), u32(1))
@@ -1170,23 +1186,23 @@ impl Waiters:
     fn hand_on(&self) -> void:
         if threaded():
             self.enter()
-            if load_u32(address_of(&self.head)) == u32(0):
+            if load_usize(address_of(&self.head)) == 0:
                 atomic_store_u32(address_of(&self.state), u32(0))
                 self.exit()
                 held_locks_add(-1)
                 return
-        node := usize(load_u32(address_of(&self.head)))
-        after := usize(load_u32(node + 4))
-        store_u32(address_of(&self.head), u32(after))
+        node := load_usize(address_of(&self.head))
+        after := load_usize(next_of(node))
+        store_usize(address_of(&self.head), after)
         if after == 0:
-            store_u32(address_of(&self.tail), u32(0))
+            store_usize(address_of(&self.tail), 0)
         else:
-            store_u32(after + 8, u32(0))
+            store_usize(prev_of(after), 0)
         if !threaded():
             if after == 0:
                 store_u32(address_of(&self.state), u32(1))
             store_u32(node, u32(1))
-            wait_signal(*Ptr::[*mut WaitCell] { address: node + 12 }.as_ref())
+            wait_signal(*Ptr::[*mut WaitCell] { address: cell_of(node) }.as_ref())
             return
         if after == 0:
             atomic_store_u32(address_of(&self.state), u32(1))
@@ -1211,7 +1227,7 @@ impl Waiters:
 # A waiter's node frees with its wait cell.
 fn free_node(node: usize) -> void:
     if !threaded():
-        _ := Ptr::[*mut WaitCell] { address: node + 12 }.read()
+        _ := Ptr::[*mut WaitCell] { address: cell_of(node) }.read()
     free_block(node)
 
 # The hold of `lock!`, a `using` binding of the lock's own `Waiters`, so

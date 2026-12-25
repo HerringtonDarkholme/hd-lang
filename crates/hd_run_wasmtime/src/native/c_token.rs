@@ -147,7 +147,8 @@ impl Got<'_> {
 /// The exchange-buffer encoding of `got` as the result `expect`, as the
 /// guest decodes it: a `Result` is its variant, then `Ok`'s value or the
 /// error. A 32-bit or narrower integer takes `hd_complete_i32`, cut to its
-/// width as C converts it; a 64-bit one `hd_complete_i64`; a float
+/// width as C converts it; a 64-bit one `hd_complete_i64`; a `usize`,
+/// 32 or 64 bits wide by the module's target, either; a float
 /// `hd_complete_f64`, rounded to an `f32` for one.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn encode(expect: Expect, got: Got<'_>) -> Value {
@@ -172,7 +173,8 @@ fn encode(expect: Expect, got: Got<'_>) -> Value {
         (Want::Num(Num::U16), Got::I32(v)) => e.leb(u64::from(v as u16)),
         (Want::Num(Num::U32 | Num::Usize), Got::I32(v)) => e.leb(u64::from(v.cast_unsigned())),
         (Want::Num(Num::I64), Got::I64(v)) => e.zz(v),
-        (Want::Num(Num::U64), Got::I64(v)) => e.leb(v.cast_unsigned()),
+        // The guest refuses a `usize` past its own width.
+        (Want::Num(Num::U64 | Num::Usize), Got::I64(v)) => e.leb(v.cast_unsigned()),
         (Want::Num(Num::F32), Got::F64(v)) => e.f32(v as f32),
         (Want::Num(Num::F64), Got::F64(v)) => e.f64(v),
         (Want::Bytes, Got::Bytes(bytes)) => e.bytes(bytes),

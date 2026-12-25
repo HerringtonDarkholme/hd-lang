@@ -7,7 +7,7 @@
 //!
 //! Each program is built through the dev and the release pipeline, and the
 //! recordings are added to those in `DIR`, of which each pass keeps a
-//! uniform sample: the lowest input hashes. The settings:
+//! uniform sample: the lowest hashes of a body with its answers. The settings:
 //!
 //! - `HD_STAGE_ONLY` narrows the corpus, as for the stages;
 //! - `HD_PASS_KEEP` is the megabytes a pass keeps of the bodies it changes,
@@ -123,8 +123,8 @@ fn record_corpus(root: &Path, dir: &Path, files: &[String]) {
         let changed = write_side(&folder, "changed", kept.changed, limits[0]);
         let same = write_side(&folder, "same", kept.same, limits[1]);
         println!(
-            "{pass}: changed {changed} ({} of {} met), same {same} ({} of {})",
-            new[0], kept.met[0], new[1], kept.met[1]
+            "{pass}: changed {changed} ({} of {} met), same {same} ({} of {}), {} with another's input",
+            new[0], kept.met[0], new[1], kept.met[1], kept.variants
         );
         for (why, n) in &kept.skipped {
             println!("    {n} not written: {why}");
@@ -169,14 +169,16 @@ fn build(
     hd_driver::build_packages(&host, "app", &packages, &goal).wasm
 }
 
-/// The key a recording is sampled by: its input body's hash and address
-/// width, or `None` when malformed.
+/// The key a recording is sampled by: [`hd_tir::replay::key`] and its
+/// address width, or `None` when malformed.
 fn key(recording: &[u8]) -> Option<(u128, u8)> {
     let mut r = hd_base::wire::Reader::new(recording);
     let _ = (r.str(), r.str());
     let width = r.u8();
     let input = r.blob();
-    r.ok().then(|| (hd_base::hash128(input).0, width))
+    let questions = r.blob();
+    r.ok()
+        .then(|| (hd_tir::replay::key(input, questions), width))
 }
 
 /// Adds one side's recordings to those `folder` holds, and keeps those of

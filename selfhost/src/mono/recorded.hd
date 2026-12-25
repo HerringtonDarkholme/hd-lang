@@ -253,6 +253,9 @@ impl ProgramEnv for Recorded:
             _ => .Some(.Builtin)
 
     fn close(&self, pool: &mut Pool, t: u32) -> u32:
+        # A recording asks only of a type that closing can change.
+        if !pool.has_opaque(t) && !pool.has_assoc(t):
+            return t
         self.of_type("close", t).ty(&*self.a)
 
     fn type_name(&self, def: u32) -> string:

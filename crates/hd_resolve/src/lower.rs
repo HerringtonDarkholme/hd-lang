@@ -1432,10 +1432,11 @@ pub struct ModOut {
     /// The syntax nodes of the module's derivation blocks.
     pub blocks: Vec<hd_base::NodeIdx>,
     /// Each declaration a written type or trait in its headers names, at
-    /// that name: what the `deprecated` lint reads of headers.
+    /// that name, in source order: what the `deprecated` lint reads of
+    /// headers.
     pub uses: Vec<crate::facts::WrittenUse>,
-    /// Each declaration a `use` line imports, at its written name; empty
-    /// unless [`ModIn::imports`].
+    /// Each declaration a `use` line imports, at its written name, in
+    /// source order; empty unless [`ModIn::imports`].
     pub imports: Vec<crate::facts::WrittenUse>,
 }
 
@@ -10003,6 +10004,11 @@ pub fn build_unit(
         {
             o.imports.push(written);
         }
+    }
+    // A chain resolves a header or a `use` before its turn.
+    for o in &mut out.modules {
+        o.uses.sort_stable_by_key(|x| x.span.lo);
+        o.imports.sort_stable_by_key(|x| x.span.lo);
     }
     out
 }

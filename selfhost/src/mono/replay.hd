@@ -7,6 +7,7 @@ use pkg.mono.instance.{close_body, instantiate}
 use pkg.mono.lanes.Shape
 use pkg.mono.recorded.recorded
 use pkg.mono.shown.shown
+use pkg.mono.value.{Defaults, Value}
 use pkg.tir.body.{Body, word}
 use pkg.tir.rechoose.Chosen
 use pkg.tir.recording.{Answers, Port, Recording, question}
@@ -18,6 +19,7 @@ pub fn port(name: string) -> Port?:
     match name:
         "fold" => .Some(folded)
         "specialize" => .Some(specialized)
+        "specialize_defaults" => .Some(specialized_defaults)
         "instantiate" => .Some(instantiated)
         "close_body" => .Some(closed)
         "effects" => .Some(scanned)
@@ -48,6 +50,15 @@ fn folded(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
 
 fn specialized(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
     .Ok(replace(b, specialize(b, &[], r.width == 64)))
+
+fn specialized_defaults(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    let mut row = r.answers.given("defaults")
+    let mut values: Defaults = []
+    for _ in 0..row.word():
+        at := row.word()
+        let value: Value = if row.word() == 0: .Scalar(row.wide()) else: .Variant(row.word())
+        values.push((at, value))
+    .Ok(replace(b, specialize(b, &values, r.width == 64)))
 
 # What collection's own selection chose for a bound call.
 fn pick(a: *mut Answers, trait_: u32, self_ty: u32, targs: u32) -> Chosen?:

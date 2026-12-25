@@ -1,0 +1,4 @@
+use std.rt.memory.probe
+
+pub fn read() -> u64:
+    probe()

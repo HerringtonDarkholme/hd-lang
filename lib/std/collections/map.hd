@@ -54,7 +54,7 @@ use std.rt.{map_hash_seed}
 use std.rt.{Drop, unique}
 use std.rt.{panic_with}
 use std.rt.{hash_key}
-use std.rt.{Buffer, copy_bytes, fill, load_u32, load_u64, size_of, store_u8, store_u32}
+use std.rt.{Buffer, copy_bytes, fill, load_u32, load_u64, room_bytes, size_of, store_u8, store_u32}
 
 enum MapSlot[K < Eq & Hash, V]:
     Deleted
@@ -132,10 +132,14 @@ impl[K < Eq & Hash, V] Map[K, V]:
                     .None =>
                         panic_with("heap-exhausted", "map capacity does not fit the address space")
         # The probe index and slots must fit one buffer, including its header.
+        # `entries` is a power of two, so one within the limit is at most 2^31
+        # and the products after that test do not overflow.
+        entries := u64(room)
         slot_bytes := u64(size_of::[MapSlot[K, V]]())
-        index_bytes := u64(room) * 10
-        slots := u64(room) + (index_bytes + slot_bytes - 1) / slot_bytes
-        if slots * slot_bytes > 0xfffe0000:
+        if (
+            entries > room_bytes()
+            || (entries + (entries * 10 + slot_bytes - 1) / slot_bytes) * slot_bytes > room_bytes()
+        ):
             panic_with("heap-exhausted", "map capacity does not fit the heap")
         Map::[K, V].allocate_seeded(room, seed)
 

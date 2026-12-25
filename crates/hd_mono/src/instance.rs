@@ -8,7 +8,7 @@
 //! witness-method calls devirtualized.
 //!
 //! Cost: at most one clone of the body, one pass over its type columns and
-//! records, and [`subst`] once per distinct type and each distinct type
+//! records, and [`crate::subst`] once per distinct type and each distinct type
 //! list's items once ([`substitute_body`]); one pass over the calls to
 //! rechoose. So an instance costs its body's size plus its distinct
 //! types, never the program's. A further body scan freezes enclosing
@@ -21,13 +21,14 @@ use std::cell::RefCell;
 use hd_base::{DefId, HashMap};
 use hd_tir::inline::{Chosen, rechoose};
 use hd_tir::ir::{Body, u32_of};
+use hd_tir::replay::{pass, recording};
 use hd_types::{ConstValue, InternPool, Prim, Ty, TyData, TyList};
 
-use crate::{ProgramEnv, subst};
+use crate::ProgramEnv;
 
 /// Instance `(item, args)`'s body from `generic`, its item's body as
 /// checked: types
-/// substituted ([`subst`]) and bound calls chosen by `pick`, which answers
+/// substituted ([`crate::subst`]) and bound calls chosen by `pick`, which answers
 /// as collection selects. A non-generic callee copy passes empty `args`;
 /// a non-generic item's own instance body needs no copy. A borrowed template is
 /// cloned once; an already fresh body is consumed without another clone.
@@ -43,14 +44,64 @@ pub fn instantiate(
     // A body with generic local functions instantiates its own part: each
     // function is an instance of its own (`hd_tir::ir::lift`). A malformed
     // body is left as it is, and the owned verifier rejects it.
-    let mut body = match hd_tir::ir::item_template(&generic) {
+    let own_part = |generic: Cow<'_, Body>| match hd_tir::ir::item_template(&generic) {
         Ok(Some(own)) => own,
         _ => generic.into_owned(),
     };
-    substitute_body(pool, &mut body, &mut |t| subst(pool, env, item, args, t));
-    bind_local_arguments(pool, env, item, args, &mut body);
-    rechoose(&mut body, pick);
+    if !recording() {
+        let mut body = own_part(generic);
+        fill(pool, env, item, args, &mut body, pick, &|_, answer| {
+            answer()
+        });
+        return body;
+    }
+    let mut body = generic.into_owned();
+    pass(
+        || env.names(),
+        "instantiate",
+        &mut body,
+        |body, rec| {
+            rec.given("item", item);
+            rec.given("args", args);
+            // What `substitute` asks of the item, whatever its types.
+            let owner = rec.ask("generics_owner", item, || env.generics_owner(item));
+            if let Some((parent, _)) = rec.ask("parent", owner, || env.parent(owner)) {
+                rec.ask("impl_head", parent, || env.impl_head(parent));
+                rec.ask("trait_arity", parent, || env.trait_arity(parent));
+            }
+            let pick = |method: DefId, ty: Ty, targs: TyList| {
+                rec.ask("pick", (method, ty, targs), || pick(method, ty, targs))
+            };
+            *body = own_part(Cow::Borrowed(body));
+            fill(pool, env, item, args, body, &pick, &|t, answer| {
+                rec.ask("close", t, answer)
+            });
+        },
+    );
     body
+}
+
+/// Puts `item`'s arguments in `body`, each type closed by `close` of the
+/// substituted one and what closes it, and picks its trait calls again.
+fn fill(
+    pool: &InternPool,
+    env: &dyn ProgramEnv,
+    item: DefId,
+    args: TyList,
+    body: &mut Body,
+    pick: &dyn Fn(DefId, Ty, TyList) -> Option<Chosen>,
+    close: &dyn Fn(Ty, &dyn Fn() -> Ty) -> Ty,
+) {
+    substitute_body(pool, body, &mut |t| {
+        let t = crate::substitute(pool, env, item, args, t);
+        if pool.has_opaque(t) || pool.has_assoc(t) {
+            close(t, &|| crate::close(pool, env, t))
+        } else {
+            t
+        }
+    });
+    bind_local_arguments(pool, env, item, args, body);
+    rechoose(body, pick);
 }
 
 /// Sorted sparse substitutions carried by a local function value. Slot
@@ -224,15 +275,28 @@ pub fn substitute_body(pool: &InternPool, body: &mut Body, ty: &mut dyn FnMut(Ty
 /// Closes a body that names no type parameter, about to become an
 /// instance body (a non-generic item's own body, a generated one, or a
 /// body the inliner copied callee code into): every opaque result it
-/// records opened and every projection normalized, as [`subst`] closes
+/// records opened and every projection normalized, as [`crate::subst`] closes
 /// a generic instance's types, so no pass after it substitutes
 /// (`docs/future-work/INSTANCE_TIR.md` at 421bcec83, "Passes and emission"). Returns
 /// whether anything was open.
 ///
 /// Cost: one pass over the type columns and record type words, each an
 /// O(1) flag test; only a body with an open type is mapped
-/// ([`substitute_body`]: one [`subst`] per distinct type).
+/// ([`substitute_body`]: one [`crate::subst`] per distinct type).
 pub fn close_body(pool: &InternPool, env: &dyn ProgramEnv, body: &mut Body) -> bool {
+    pass(
+        || env.names(),
+        "close_body",
+        body,
+        |body, rec| {
+            close_types(pool, body, &|t| {
+                rec.ask("close", t, || crate::close(pool, env, t))
+            })
+        },
+    )
+}
+
+fn close_types(pool: &InternPool, body: &mut Body, close: &dyn Fn(Ty) -> Ty) -> bool {
     let open = |t: Ty| pool.has_opaque(t) || pool.has_assoc(t);
     let mut any = body.ty.iter().chain(&body.local_ty).any(|&t| open(t))
         || body.consts.iter().any(|&(t, _)| open(t));
@@ -249,7 +313,7 @@ pub fn close_body(pool: &InternPool, env: &dyn ProgramEnv, body: &mut Body) -> b
         });
     }
     if any {
-        substitute_body(pool, body, &mut |t| crate::close(pool, env, t));
+        substitute_body(pool, body, &mut |t| close(t));
     }
     any
 }
