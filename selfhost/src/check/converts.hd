@@ -8,7 +8,10 @@ use pkg.check.apart.variance
 use pkg.check.body.{Ck, Declined}
 use pkg.check.closures.deps_fit
 use pkg.check.goals.judge
-use pkg.check.needs.{key_among, supplies}
+use pkg.check.needs.{key_among, known_row, supplies}
+use pkg.check.report.position
+use pkg.check.rows.pending.waits
+use pkg.check.rows.solve.Same
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_ROW, RowData, TUPLE, TyData}
@@ -31,9 +34,11 @@ struct Pair:
 ## Whether a value of the type `got` is one of `want` with no step at run time,
 ## which may solve what is open in either; what a failed try solved stays open.
 ## A row that differs at the top is for [`fit_row`] to judge. Cost: each
-## distinct pair of parts once, by an explicit stack.
-pub fn converts(ck: &mut Ck, got: u32, want: u32) -> Result[bool, Declined]:
+## distinct pair of parts once, by an explicit stack. Two rows of which one is
+## not known yet wait for it, for the value at `n`.
+pub fn converts(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[bool, Declined]:
     mark := ck.infer.snapshot()
+    let mut later: List[(u32, u32)] = []
     let mut work = [Pair { from: got, to: want, how: VARIES, top: true }]
     let mut seen: Set[Pair] = Set::new()
     while true:
@@ -43,14 +48,22 @@ pub fn converts(ck: &mut Ck, got: u32, want: u32) -> Result[bool, Declined]:
         to := ck.infer.resolve(&mut ck.names.pool, p.to)
         if from == to || !seen.insert(Pair { from, to, how: p.how, top: p.top }):
             continue
-        if !step(ck, Pair { from, to, how: p.how, top: p.top }, &mut work)?:
+        if !step(ck, Pair { from, to, how: p.how, top: p.top }, &mut work, &mut later)?:
             ck.infer.rollback(mark)
             return .Ok(false)
+    if !later.is_empty():
+        place := position(ck, n)
+        ck.uses.same.push(Same { rows: later, got, want, node: ck.syn(n), place })
     .Ok(true)
 
 # Whether the pair `p`, whose types differ, may fit. Its parts go on `work`,
 # the first on top, so that inference meets them in the order they are written.
-fn step(ck: &mut Ck, p: Pair, work: &mut List[Pair]) -> Result[bool, Declined]:
+fn step(
+    ck: &mut Ck,
+    p: Pair,
+    work: &mut List[Pair],
+    later: &mut List[(u32, u32)],
+) -> Result[bool, Declined]:
     let mut parts: List[Pair] = []
     match (ck.names.pool.get(p.from), ck.names.pool.get(p.to)):
         (.Ref(x, writes, held), .Ref(y, wants, holds)) =>
@@ -69,18 +82,26 @@ fn step(ck: &mut Ck, p: Pair, work: &mut List[Pair]) -> Result[bool, Declined]:
                 parts.push(Pair { from: x, to: y, how: SHARED })
         (.Fn(ps, r, row, waits, ins, deps), .Fn(qs, t, other, awaits, js, wants)) =>
             let (xs, ys) = (ck.names.pool.list_items(ps), ck.names.pool.list_items(qs))
-            if waits != awaits || ins != js || xs.len() != ys.len():
+            # An inputs tuple of unknown arity stands for all the inputs of the
+            # other type (`fn.type.ctor.inputs`).
+            whole := ins != js && (ins == TUPLE || js == TUPLE)
+            if waits != awaits || !whole && (ins != js || xs.len() != ys.len()):
                 return .Ok(false)
             if !deps_fit(&ck.names.pool, deps, wants):
                 return .Ok(false)
             if p.how == SAME && !deps_fit(&ck.names.pool, wants, deps):
                 return .Ok(false)
             # `types.variance.function`
-            if !p.top && !one_row(ck, row, other)?:
+            if !p.top && !one_row(ck, row, other, later)?:
                 return .Ok(false)
             within := if p.how == SAME: SAME else: VARIES
-            for k in 0..xs.len():
-                parts.push(Pair { from: ys[k], to: xs[k], how: within })
+            if whole:
+                takes := ck.names.pool.inputs_tuple(ps, ins)
+                gives := ck.names.pool.inputs_tuple(qs, js)
+                parts.push(Pair { from: gives, to: takes, how: within })
+            else:
+                for k in 0..xs.len():
+                    parts.push(Pair { from: ys[k], to: xs[k], how: within })
             parts.push(Pair { from: r, to: t, how: within })
         (.Adt(d, xs), .Adt(e, ys)) =>
             match (ck.names.pool.product_parts(p.from), ck.names.pool.product_parts(p.to)):
@@ -132,17 +153,18 @@ fn step(ck: &mut Ck, p: Pair, work: &mut List[Pair]) -> Result[bool, Declined]:
 
 ## Whether the rows `a` and `b` of function types inside a type are one row
 ## (`types.variance.function`): the same row parameters, and each one's keys
-## supplied by the other's. A variable in either takes what makes them so.
-fn one_row(ck: &mut Ck, a: u32, b: u32) -> Result[bool, Declined]:
+## supplied by the other's. A variable in either takes what makes them so. Two
+## that hold a row not known yet go to `later`.
+fn one_row(ck: &mut Ck, a: u32, b: u32, later: &mut List[(u32, u32)]) -> Result[bool, Declined]:
     solve_row(ck, a, b)?
-    x := ck.infer.resolve_row(&mut ck.names.pool, a)
-    y := ck.infer.resolve_row(&mut ck.names.pool, b)
+    x := known_row(ck, a)
+    y := known_row(ck, b)
     if x == y:
         return .Ok(true)
     let (left, right) = (ck.names.pool.row_data(x), ck.names.pool.row_data(y))
-    for p in [left.params.clone()..., right.params.clone()...]:
-        if ck.m.pending.edge(&p).is_some():
-            return .Err("row of a group inside a type")
+    if waits(&left.params) || waits(&right.params):
+        later.push((x, y))
+        return .Ok(true)
     if left.params != right.params:
         return .Ok(false)
     .Ok(
@@ -266,3 +288,17 @@ fn inserts(ck: &mut Ck, from0: u32, to0: u32) -> Result[bool, Declined]:
     let .Some(inner) = ck.option_arg(to) else:
         return .Ok(false)
     .Ok(ck.option_layers(from) + 1 == ck.option_layers(to) && meets(ck, from, inner))
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict_with_fns
+
+    it("passes a function where its inputs are one tuple of unknown arity"):
+        # `fn.type.ctor.inputs`
+        head := "use std.ops.{Fn, Tuple}\n\nfn call[Args < Tuple, O](f: Fn[Args, O, \$()], args: Args) -> O:\n    f(args...)\n\n"
+        for (body, says) in [
+            ("fn t(f: fn(string) -> usize) -> usize:\n    call(f, (\"a\",))\n", "taken"),
+            ("fn t(f: fn(i32, bool) -> i32) -> i32:\n    call(f, (1, true))\n", "taken"),
+            ("fn t(f: fn(i32) -> i32) -> i32:\n    call(f, (true,))\n", "type-mismatch"),
+        ]:
+            assert_equal(verdict_with_fns("$head$body"), says, reason=body)

@@ -16,7 +16,8 @@ use pkg.resolve.src.Span
 use pkg.resolve.hints.ImportHint
 use pkg.resolve.scope.{ITEM, POISON as UNUSABLE}
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
-use pkg.syntax.kind.{CALL_EXPR, PAREN_EXPR, TYPE_ARGS_EXPR}
+use pkg.syntax.kind.{CALL_EXPR, PAREN_EXPR, TRAILING_CALL_EXPR, TYPE_ARGS_EXPR}
+use pkg.syntax.token.IDENT
 use pkg.tir.tag.POISON as POISON_TAG
 use pkg.types.intern.NONE
 use pkg.types.pool.{POISON, PRIM_NAMES}
@@ -104,8 +105,15 @@ pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[V
     match uncertain(ck, name, n, role):
         .Some(why) => return .Err(why)
         .None => pass
-    if name == "loop" && role == .Call:
-        return .Err("unknown-name: `loop` for `while true`")
+    first := ck.first(n)
+    if name == "loop" && ck.src.kind(ck.at) == TRAILING_CALL_EXPR && ck.first(ck.at) == first:
+        says := "`loop` is not defined; write 'while true:' for an endless loop"
+        report(ck, "unknown-name", n, says)
+        # A name in backticks is no keyword of another language.
+        if ck.src.tkind(first) == .Some(IDENT):
+            title := "replace `loop:` with `while true:`"
+            ck.m.reports.add_fix(title, true, ck.src.token_span(first), "while true")
+        return .Ok(error_value(ck, n))
     # Std takes no hint from itself.
     hint := if ck.m.path == "std" || ck.m.path.starts_with("std."):
         ImportHint {}
@@ -114,7 +122,6 @@ pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[V
     best := if hint.text.is_empty(): misspelt(ck, name, n, role) else: .None
     report(ck, "unknown-name", n, "`$name` is not defined${hint.text}${did_you_mean(best)}")
     hint.add_fix(ck.src, &mut *ck.m.reports)
-    first := ck.first(n)
     match best:
         .Some(b) if ck.src.text(first) == name =>
             ck.m.reports.add_fix("write `$b`", true, ck.src.token_span(first), b)
@@ -349,6 +356,11 @@ fn f[T](x: T) -> void:
     g = 2
     _ := P
     _ := loop
+    loop:
+        pass
+    loop(1):
+        pass
+    loop()
 """
         assert_equal(
             errors(source),
@@ -360,5 +372,10 @@ fn f[T](x: T) -> void:
 12 unknown-name: `g` is not defined; did you mean `x`?
   fix: x = 2
 13 type-used-as-value: `P` is a type, not a value
-14 unknown-name: `loop` is not defined""",
+14 unknown-name: `loop` is not defined
+15 unknown-name: `loop` is not defined; write 'while true:' for an endless loop
+  fix: while true:
+17 unknown-name: `loop` is not defined; write 'while true:' for an endless loop
+  fix: while true(1):
+19 unknown-name: `loop` is not defined""",
         )

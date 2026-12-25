@@ -12,6 +12,7 @@
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.misuse.waits
 use pkg.check.report.{report, shown, spoiled, error_value}
+use pkg.check.unknown.failed_use
 use pkg.resolve.item.Item
 use pkg.resolve.lower.report_unknown_type
 use pkg.resolve.src.Span
@@ -69,6 +70,42 @@ pub fn unsaturated(ck: &mut Ck, name: u32, count: usize, n: usize) -> Value:
     report(ck, "unsaturated-enum-constructor", n, message)
     error_value(ck, n)
 
+## The declaration whose value a literal of the type `at` builds, with the
+## type arguments that `at` gives; `.None` when nothing declares it. The name
+## is a type's, whatever value has it too (`names.category.syntax.type`), and
+## `Self` and an alias are the type they stand for
+## (`names.self-type.reserved`, `types.alias.same`).
+pub fn data_head(ck: &mut Ck, at: usize) -> Result[(u32, List[u32])?, Declined]:
+    path := named_path(ck, at)
+    let of: (u32, List[u32])? = .None
+    if ck.src.kind(path) == NAME_EXPR:
+        token := ck.first(path)
+        whole := if ck.src.text(token) == "Self": ck.self_ty else: .None
+        match whole:
+            .Some(t) => return .Ok(built(ck, t))
+            .None => pass
+        let .Some(def) = ck.named_item(token) else:
+            return .Ok(.None)
+        written := if path == at: [] else: ck.written_args(ck.parts(at)[1])?
+        of = .Some((def, written))
+    else:
+        of = ck.item_path(at)?
+    let .Some((def, written)) = of else:
+        return .Ok(.None)
+    let .Some(item) = ck.m.u.item(def) else:
+        return .Ok(.Some((def, written)))
+    match &item.data:
+        .Alias(_, _) =>
+            t := ck.alias(item, &written)?
+            # An alias of what has no fields is refused by its own name.
+            .Ok(built(ck, t).or(.Some((def, written))))
+        _ => .Ok(.Some((def, ck.with_outer(&item.generics, def, &written))))
+
+# The declaration of the type `t` and its type arguments.
+fn built(ck: &Ck, t: u32) -> (u32, List[u32])?:
+    let (def, args) = ck.nominal(t)?
+    .Some((def, ck.names.pool.list_items(args)))
+
 ## Reports the literal `n` of the type `at`, which nothing declares.
 pub fn unknown_data(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
     path := named_path(ck, at)
@@ -82,10 +119,9 @@ pub fn unknown_data(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]
         return .Err("literal of an unknown type")
     token := ck.first(path)
     text := ck.src.text(token)
-    if text == "Self" && ck.self_ty.is_some():
-        return .Err("literal of an unknown type")
-    sym := ck.sym(token)
-    if ck.m.locals.at(sym, ck.src.span(n).lo).is_some() || ck.scope.lookup(text).is_some():
+    if failed_use(ck, text):
+        return .Ok(error_value(ck, n))
+    if ck.scope.lookup(text).is_some():
         return .Err("literal of an unknown type")
     if ck.primitive(text).is_some():
         report(ck, "unknown-type", at, "no type named `$text`: not a data type")
@@ -103,8 +139,7 @@ pub fn no_data(ck: &mut Ck, item: *Item, at: usize, n: usize) -> Result[Value, D
     path := path_text(ck, named_path(ck, at))
     primitive := ck.primitive(path).is_some()
     match &item.data:
-        # What an alias stands for, and a type of the language, may have fields.
-        .Alias(_, _) if !primitive => return .Err("literal of no struct")
+        # A type of the language may have fields.
         .Builtin(_) if !primitive => return .Err("literal of no struct")
         _ => pass
     message := "no type named `$path`: not a data type"
@@ -121,6 +156,49 @@ fn path_text(ck: &Ck, path: usize) -> string:
 tests:
     use std.testing.assert_equal
     use pkg.check.report.{errors, errors_after}
+
+    it("builds the struct that a literal's name means as a type"):
+        head := "struct P[T]:\n    x: T\n    y: T\n\n"
+        for (rule, source) in [
+            (
+                "names.self-type.reserved",
+                "impl[T] P[T]:\n    fn new(x: T, y: T) -> P[T]:\n        Self { x, y }\n",
+            ),
+            (
+                "names.category.syntax.type",
+                "fn f() -> P[i32]:\n    P := +4\n    P { x: P, y: 1 }\n",
+            ),
+            ("types.alias.same", "type Q = P[i32]\n\nfn f() -> P[i32]:\n    Q { x: 1, y: 2 }\n"),
+            (
+                "types.alias.same",
+                "type Q[A] = P[A?]\n\nfn f() -> P[i32?]:\n    Q::[i32] { x: .None, y: .Some(2) }\n",
+            ),
+        ]:
+            assert_equal(errors("$head$source"), "", reason=rule)
+
+    it("reports a literal of an alias or `Self` that is no struct"):
+        source := """type Num = i32
+
+enum E:
+    A
+
+impl E:
+    fn f() -> void:
+        _ := Self { x: 1 }
+
+fn f[T]() -> void:
+    _ := Num { x: 1 }
+    _ := T { x: 1 }
+    _ := E { x: 1 }
+"""
+        assert_equal(
+            errors(source),
+            """8 unknown-type: no type named `Self`: not a data type
+11 unknown-type: no type named `Num`: not a data type
+12 unknown-type: no type named `T`; did you mean `E`?
+  fix: _ := E { x: 1 }
+13 unknown-type: no type named `E`: not a data type""",
+        )
 
     it("reports a variant that the expected type has not"):
         source := """enum Shape:

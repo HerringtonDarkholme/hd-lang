@@ -28,6 +28,7 @@ use pkg.check.converts.changes_elements
 use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT, Taken}
 use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.normal.rigid
+use pkg.resolve.names.Names
 use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.src.Src
 use pkg.resolve.show.{show_as, show_ty}
@@ -200,12 +201,25 @@ pub fn shown_pair(ck: &mut Ck, a: u32, b: u32) -> (string, string):
         return (x, y)
     s := ck.infer.resolve(&mut ck.names.pool, a)
     t := ck.infer.resolve(&mut ck.names.pool, b)
+    told_apart(ck.names, (s, x), (t, y))
+
+# The two types with their forms, or the longer ones that differ.
+fn told_apart(names: *mut Names, a: (u32, string), b: (u32, string)) -> (string, string):
+    let (s, x0) = a
+    let (t, y0) = b
+    let (x, y) = (x0, y0)
     for qualified in [false, true]:
         if x.replace("mut ", "") != y.replace("mut ", ""):
             break
-        x = show_as(ck.names, s, true, qualified)
-        y = show_as(ck.names, t, true, qualified)
+        x = show_as(names, s, true, qualified)
+        y = show_as(names, t, true, qualified)
     (x, y)
+
+## What an error says of a value of the type `got` that is none of `want`,
+## where only the rows inside them may differ.
+pub fn unlike(names: *mut Names, got: u32, want: u32, place: string) -> string:
+    let (g, w) = told_apart(names, (got, show_ty(names, got)), (want, show_ty(names, want)))
+    "in $place: expected $w, found $g; convert the value explicitly"
 
 ## Puts errors in source order, each once. The check goes by goals, some of
 ## which wait, so an error may be found after a later one. Cost: one sort.
