@@ -17,13 +17,13 @@ use std.mem.replace
 use pkg.emit.codec.{Coded, In, Out, new_out, read}
 use pkg.emit.layout.Leaf
 use pkg.emit.op
-use pkg.emit.op.Op
+use pkg.emit.op.{Op, next_op}
 use pkg.emit.sym.{Counted, DataAddr, Global, Reason, Sym}
 use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 33
+pub let VERSION: u32 = 34
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -587,23 +587,43 @@ impl Coded for ShimRequest:
         let key: Hash128 = read(i)?
         .Some(ShimRequest { at, ty, kind, portion, by_value, key })
 
+# A symbol's number, small when it is the unit's own ([`LOCAL`]) too.
+fn put_id(o: &mut Out, id: u32) -> void:
+    o.w.small(u64(id.rotate_left(1)))
+
+fn next_id(i: &mut In) -> u32:
+    u32(i.r.small() & 0xFFFF_FFFF).rotate_right(1)
+
+fn put_data(o: &mut Out, at: DataAddr) -> void:
+    put_id(o, at.data)
+    o.w.small(u64(at.offset))
+
+fn next_data(i: &mut In) -> DataAddr:
+    data := next_id(i)
+    DataAddr { data, offset: u32(i.r.small() & 0xFFFF_FFFF) }
+
 impl Coded for Site:
     fn put(&self, o: &mut Out) -> void:
-        self.at.put(o)
-        self.tail.put(o)
+        # An inlined copy's anchor has the top bit.
+        let at: u64 = match self.at:
+            .Some(at) => 1 + u64(at.rotate_left(1))
+            .None => 0
+        o.w.small(at << 1 | (if self.tail: 1 else: 0))
 
     fn get(i: &mut In) -> Site?:
-        .Some(Site { at: read(i)?, tail: read(i)? })
+        x := i.r.small()
+        let at: u32? = if x < 2: .None else: .Some(u32((x >> 1) - 1 & 0xFFFF_FFFF).rotate_right(1))
+        .Some(Site { at, tail: x & 1 != 0 })
 
 impl Coded for Count:
     fn put(&self, o: &mut Out) -> void:
-        self.to.put(o)
+        put_id(o, self.to)
         self.width.put(o)
         self.retain.put(o)
         self.of.put(o)
 
     fn get(i: &mut In) -> Count?:
-        .Some(Count { to: read(i)?, width: read(i)?, retain: read(i)?, of: read(i)? })
+        .Some(Count { to: next_id(i), width: read(i)?, retain: read(i)?, of: read(i)? })
 
 impl Coded for CountOrigin:
     fn put(&self, o: &mut Out) -> void:
@@ -929,66 +949,126 @@ impl Coded for Edit:
             3 => .Some(.FrameSpill(read(i)?, read(i)?))
             _ => .None
 
+# The first of the numbers that stand for an instruction which names what the
+# link numbers: those below are Wasm's ([`Op`]).
+let LINK_FORMS: u8 = 240
+
 impl Coded for Ins:
     fn put(&self, o: &mut Out) -> void:
         match self:
-            .Op(op) =>
-                o.w.u8(0)
-                op.put(o)
+            .Op(op) => op.put(o)
             .Static(at) =>
-                o.w.u8(1)
-                at.put(o)
+                o.w.u8(240)
+                put_data(o, at)
             .Call(to, site) =>
-                o.w.u8(2)
-                to.put(o)
+                o.w.u8(241)
+                put_id(o, to)
                 site.put(o)
             .GlobalGet(id) =>
-                o.w.u8(3)
-                id.put(o)
+                o.w.u8(242)
+                put_id(o, id)
             .GlobalSet(id) =>
-                o.w.u8(4)
-                id.put(o)
+                o.w.u8(243)
+                put_id(o, id)
             .TableSlot(to) =>
-                o.w.u8(5)
-                to.put(o)
+                o.w.u8(244)
+                put_id(o, to)
             .Glue(to) =>
-                o.w.u8(6)
-                to.put(o)
+                o.w.u8(245)
+                put_id(o, to)
             .DrainGlue(to) =>
-                o.w.u8(7)
-                to.put(o)
+                o.w.u8(246)
+                put_id(o, to)
             .Descriptor(to, kind) =>
-                o.w.u8(8)
-                to.put(o)
+                o.w.u8(247)
+                put_id(o, to)
                 kind.put(o)
             .CallIndirect(sig, site) =>
-                o.w.u8(9)
-                sig.put(o)
+                o.w.u8(248)
+                put_id(o, sig)
                 site.put(o)
             .VTable(at) =>
-                o.w.u8(10)
+                o.w.u8(249)
                 at.put(o)
             .Static64(at) =>
-                o.w.u8(13)
-                at.put(o)
+                o.w.u8(250)
+                put_data(o, at._0)
+                put_data(o, at._1)
             .CallCount(count, site) =>
-                o.w.u8(14)
+                o.w.u8(251)
                 count.put(o)
                 site.put(o)
 
     fn get(i: &mut In) -> Ins?:
-        match i.r.u8():
-            0 => .Some(.Op(read(i)?))
-            1 => .Some(.Static(read(i)?))
-            2 => .Some(.Call(read(i)?, read(i)?))
-            3 => .Some(.GlobalGet(read(i)?))
-            4 => .Some(.GlobalSet(read(i)?))
-            5 => .Some(.TableSlot(read(i)?))
-            6 => .Some(.Glue(read(i)?))
-            7 => .Some(.DrainGlue(read(i)?))
-            8 => .Some(.Descriptor(read(i)?, read(i)?))
-            9 => .Some(.CallIndirect(read(i)?, read(i)?))
-            10 => .Some(.VTable(read(i)?))
-            13 => .Some(.Static64(read(i)?))
-            14 => .Some(.CallCount(read(i)?, read(i)?))
+        c := i.r.u8()
+        if c < LINK_FORMS:
+            return .Some(.Op(next_op(c, i)?))
+        match c:
+            240 => .Some(.Static(next_data(i)))
+            241 => .Some(.Call(next_id(i), read(i)?))
+            242 => .Some(.GlobalGet(next_id(i)))
+            243 => .Some(.GlobalSet(next_id(i)))
+            244 => .Some(.TableSlot(next_id(i)))
+            245 => .Some(.Glue(next_id(i)))
+            246 => .Some(.DrainGlue(next_id(i)))
+            247 => .Some(.Descriptor(next_id(i), read(i)?))
+            248 => .Some(.CallIndirect(next_id(i), read(i)?))
+            249 => .Some(.VTable(read(i)?))
+            250 => .Some(.Static64((next_data(i), next_data(i))))
+            251 => .Some(.CallCount(read(i)?, read(i)?))
             _ => .None
+
+tests:
+    use std.num.Integer
+    use pkg.emit.codec.new_in
+    use pkg.emit.op.{BLOCK_FUNCTION, BLOCK_RESULT, mem, plain, with}
+
+    it("reads each form of instruction as it was written"):
+        own := LOCAL | 70000
+        inlined := Site { at: .Some(0x8000_0007), tail: true }
+        plain_site := Site { at: .Some(0), tail: false }
+        let body: List[Ins] = [
+            .Op(plain(op.I32_ADD)),
+            .Op(with(op.LOCAL_GET, 300)),
+            .Op(with(op.I32_CONST, 0xFFFF_FFFF)),
+            .Op(with(op.I64_CONST, u64::max_value())),
+            .Op(with(op.F64_CONST, 0x7FF8_0000_0000_0000)),
+            .Op(mem(op.I32_LOAD, 1 << 40, 2, 5)),
+            .Op(mem(op.I64_STORE, 0, 3, 0)),
+            .Op(Op { code: op.BLOCK, a: BLOCK_RESULT, b: 3, simd: 0 }),
+            .Op(Op { code: op.IF, a: BLOCK_FUNCTION, b: 1000, simd: 0 }),
+            .Op(Op { code: op.LOOP, a: 0, b: 0, simd: 0 }),
+            .Op(Op { code: op.V128_CONST, a: 1, b: u64::max_value(), simd: 0 }),
+            .Static(DataAddr { data: own, offset: 9 }),
+            .Static64((DataAddr { data: 1, offset: 0 }, DataAddr { data: LOCAL, offset: 4 })),
+            .Call(own, inlined),
+            .Call(3, plain_site),
+            .CallIndirect(LOCAL, Site { at: .None, tail: true }),
+            .CallCount(Count { to: own, width: 2, retain: true, of: .Fresh }, plain_site),
+            .GlobalGet(LOCAL),
+            .GlobalSet(7),
+            .TableSlot(own),
+            .Glue(1),
+            .DrainGlue(2),
+            .Descriptor(own, 5),
+            .VTable(u64(LOCAL)),
+        ]
+        let mut o = new_out()
+        body.put(&mut o)
+        let mut i = new_in(o.w.bytes.clone(), [])
+        let made: List[Ins]? = read(&mut i)
+        assert(made == .Some(body))
+        assert(i.r.at_end())
+
+    # A link writes and reads each instruction a few times.
+    it("a common instruction takes two or three bytes"):
+        for (i, size) in [
+            (Ins.Op(with(op.LOCAL_GET, 100)), 2usize),
+            (Ins.Op(plain(op.I32_ADD)), 1),
+            (Ins.Op(mem(op.I32_LOAD, 16, 2, 0)), 3),
+            (Ins.GlobalGet(LOCAL | 3), 2),
+            (Ins.Call(LOCAL | 40, Site { at: .Some(20), tail: false }), 3),
+        ]:
+            let mut o = new_out()
+            i.put(&mut o)
+            assert_equal(o.w.bytes.len(), size)

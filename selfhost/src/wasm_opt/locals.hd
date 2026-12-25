@@ -41,17 +41,19 @@ impl Settled:
 pub fn run(f: &mut Func, env: &Env) -> void:
     sweeps(f, env, fn(_f): false)
 
-## [`run`], with `between` run on the body between the two sweeps.
+## [`run`], with `between` run on the body once, in the second sweep after the
+## frame's rules: these show the literals that the first sweep brought to the
+## tests of a slot's header.
 pub fn sweeps(f: &mut Func, env: &Env, between: impl Fn(&mut Func) -> bool) -> void:
     let mut settled = Settled { clean: List::filled(10, NONE) }
     for sweep in 0..2:
         before := settled.edits
-        if sweep == 1 && between(f):
-            settled.edits += 1
         # Zero's blocks serve Live when Zero leaves the body as it is.
         let mut blocks: Solver? = .None
         let mut uses: Uses? = .None
         for k in 0..10:
+            if sweep == 1 && k == 1 && between(f):
+                settled.edits += 1
             if !settled.open(k):
                 continue
             changed := match k:

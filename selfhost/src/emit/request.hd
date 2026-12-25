@@ -6,6 +6,8 @@
 ##
 ## Cost: linear in the blob, plus one intern per type row. A body is read
 ## when an instance first asks for it.
+use std.mem.replace
+
 use pkg.emit.codec.{In, new_in, read}
 use pkg.emit.layout.{Cx, new_cx, new_env}
 use pkg.emit.sym.{Reason, Sym}
@@ -349,9 +351,10 @@ impl Link:
     pub fn on(&self, option: u32) -> bool:
         self.options & option != 0
 
-    ## The body of position `at`; `.None` when its bytes are not one.
-    pub fn body(&self, at: u32) -> Body?:
-        read_body_in(self.bodies[usize(at)].clone(), &self.tables)
+    ## The body of position `at`, whose bytes it takes out; `.None` when they
+    ## are not one, or gone.
+    pub fn take_body(&mut self, at: u32) -> Body?:
+        read_body_in(replace(&mut self.bodies[usize(at)], []), &self.tables)
 
     pub fn body_count(&self) -> u32:
         u32(self.bodies.len())

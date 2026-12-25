@@ -109,7 +109,7 @@ impl Written:
 ## A constant: a number, or an address or a table slot the link fixes.
 pub fn literal(i: &Ins) -> bool:
     c := code(i)
-    number_const(c) || c == VTABLE || c == TABLE_SLOT || static_const(c)
+    if c < STATIC: number_const(c) else: static_const(c) || c == VTABLE || c == TABLE_SLOT
 
 ## A vtable or function object of the static data: `i32` words, its functions'
 ## table slots, then its parents' addresses, then the slots of its drives.
@@ -157,20 +157,22 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
     # Each local's writes in walk order: those of `l` are
     # `writes[first[l]..first[l + 1]]`.
     let mut first: List[usize] = List::filled(np + f.locals.len() + 2, 0)
-    for at in 0..n:
-        c := code(&f.body[at])
-        if opens(c):
+    for row in &s.rows:
+        if opens(row.code):
+            at := usize(row.at)
             frames.push(
                 Frame {
                     start: at,
                     end: s.end(at),
-                    is_loop: c == op.LOOP,
-                    plain: c == op.BLOCK,
+                    is_loop: row.code == op.LOOP,
+                    plain: row.code == op.BLOCK,
                     targeted: s.targeted(at),
                     other: s.otherwise(at),
                 },
             )
-        else if writes_local(c):
+    for at in 0..n:
+        c := code(&f.body[at])
+        if writes_local(c):
             first[usize(arg(&f.body[at])) + 2] += 1
     for l in 2..first.len():
         first[l] += first[l - 1]
@@ -356,6 +358,9 @@ fn folded(
     if n == 0 || c >= STATIC:
         return .None
     last := &out[n - 1]
+    # Every rule here reads a literal, on top or just below it.
+    if !literal(last) && (n < 2 || !literal(&out[n - 2])):
+        return .None
     match last:
         # A load from immutable static data at a constant address is the word
         # stored there: a closure object's code, a vtable's slot or parent.
