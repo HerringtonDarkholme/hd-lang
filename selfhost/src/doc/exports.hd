@@ -1,5 +1,5 @@
-## The re-export index (`cli.doc.reexport.link`, `module.pub-use.identity`),
-## as `crates/hd_doc/src/exports.rs`: each module's `pub use` names, read
+## The re-export index (`cli.doc.reexport.link`, `module.pub-use.identity`):
+## each module's `pub use` names, read
 ## once per command through `pkg.resolve.uses.use_decls`, and the
 ## declaration a public name reaches. Item lookup, links and module pages
 ## all follow it, so a module's names are its own declarations and its
@@ -7,14 +7,15 @@
 ## of a private item and links to the others; hd chooses one public home
 ## per hidden declaration so additional aliases can link to it too.
 use std.collections.{Deque, Set}
+use pkg.doc.html.{Site, href}
 use pkg.doc.items.{ImplHead, Item, Lifecycle, Reader, declared, items, reader}
 use pkg.doc.md.badge_of
 use pkg.doc.text.{expand_includes, module_doc_text, shown_name, summary}
 use pkg.resolve.src.Src
 use pkg.resolve.uses.{ROOT_OK, UseRoots, use_decls}
 
-# The value under `key`, cloned.
-fn get_of[K < Eq & Hash, V < Clone](map: &Map[K, V], key: &K) -> V?:
+## The value under `key`, cloned.
+pub fn get_of[K < Eq & Hash, V < Clone](map: &Map[K, V], key: &K) -> V?:
     match map.get(key):
         .Some(v) => .Some(v.clone())
         .None => .None
@@ -25,8 +26,10 @@ pub struct Module:
     pub path: string
     pub text: string
 
-## What `hd doc` documents (`hd_doc::Package`), without the unit
-## interfaces: the trait implementations a type has come in `impls`.
+fn no_file(_path: string) -> string?:
+    .None
+
+## What `hd doc` documents.
 pub struct Package:
     ## The package's name, as its manifest gives it.
     pub name: string
@@ -43,12 +46,32 @@ pub struct Package:
     ## The standard library's modules, `text` for `std.text`.
     pub std: List[Module] = []
     ## The trait implementations of each type, by (module path, type name),
-    ## as `impls::impl_lines` reads them from the unit interfaces.
+    ## as `pkg.doc.impls` reads them from the unit interfaces.
     pub impls: Map[(string, string), List[ImplHead]] = {}
-    ## The files the package's documentation includes, by path below its
-    ## root (`cli.doc.include`), and the same for std.
-    pub includes: Map[string, string] = {}
-    pub std_includes: Map[string, string] = {}
+    ## Reads a file that the package's documentation includes, by its path
+    ## below the package's root (`cli.doc.include`), and the same for std.
+    pub include: fn(string) -> string? = no_file
+    pub std_include: fn(string) -> string? = no_file
+    ## The scope of each module, by its full path: what `` [`NAME`] ``
+    ## links resolve in (`cli.doc.link.scope`). Without scopes nothing is
+    ## linked, and names are those the sources declare.
+    pub scopes: List[(string, List[(string, Named)])] = []
+    ## The public items of the dependencies, for the check of links into
+    ## them.
+    pub outside: Outside = Outside {}
+
+## What a name in scope is bound to.
+@derive(Eq, Debug)
+pub enum Named:
+    Module(path: string)
+    Item(module: string, name: string)
+
+## The modules, the public items (`module.name`, `module.name.member`) and
+## the re-exports of the dependencies.
+pub struct Outside:
+    pub modules: Set[string] = Set.new()
+    pub items: Set[string] = Set.new()
+    pub exports: Map[(string, string), (string, string)] = {}
 
 ## A module's full path: the package's `root` for the root module.
 pub fn module_path(p: &Package, path: string) -> string:
@@ -80,6 +103,9 @@ pub struct Descriptions:
     ## Each item's badge and summary.
     pub summaries: Map[string, (string, string)]
     pub marks: Map[string, List[Lifecycle]]
+    ## The anchor each name means: an item's or a member's own, and the
+    ## first member of a short name.
+    pub references: Map[string, string]
 
 ## A re-export row: public name, declaring module, name there, and whether
 ## this command holds the declaring source.
@@ -90,7 +116,7 @@ pub struct Reexport:
     pub found: bool
 
 ## The shown items of one module and their index by anchor
-## (`directory::Interface`).
+## (`hd doc NAME`).
 pub struct Interface:
     pub entries: List[Item]
     pub index: Map[string, usize]
@@ -116,16 +142,17 @@ pub struct Exports:
     descriptions: Map[string, *Descriptions]
     public_names: Map[(string, string), string]
     inline: Map[string, *Inlined]
-    ## The documentation of an item with its `@include` lines expanded
-    ## (`cli.doc.include.readers`), for packages and std alike.
-    includes: Map[string, string]
-    ## The same for the standard library's own includes
-    ## (`cli.doc.include.std`).
-    std_includes: Map[string, string]
+    # Reads an included file of the package, and one of std.
+    include: fn(string) -> string?
+    std_include: fn(string) -> string?
     ## Whether this index serves `hd doc NAME`, which reads each module's
     ## shown items instead of its declarations.
     browse: bool
     interfaces: Map[string, *Interface]
+    # Whether the signatures say where their types are, for the HTML pages.
+    linked: bool
+    # The std modules with an `impl NAME` block, by NAME, at the first use.
+    builtins: Map[string, List[string]]? = .None
 
 ## The index of `p`, with the homes of hidden declarations chosen unless
 ## `browse` (`cli.doc.reexport.inline`).
@@ -152,13 +179,52 @@ pub fn exports(p: &Package, browse: bool) -> *mut Exports:
         descriptions: {},
         public_names: {},
         inline: {},
-        includes: p.includes.clone(),
-        std_includes: p.std_includes.clone(),
+        include: p.include,
+        std_include: p.std_include,
         browse,
         interfaces: {},
+        linked: !browse && !p.scopes.is_empty(),
     }
     ex.publish(p, browse)
     box(ex)
+
+# The std modules that open an `impl NAME` block, by NAME, in path order.
+# Cost: one scan of the texts.
+fn impl_modules(texts: &Map[string, string]) -> Map[string, List[string]]:
+    let mut paths: List[string] = [for (m, _) in texts if in_std(m.clone()) => m.clone()]
+    paths.sort()
+    let mut out: Map[string, List[string]] = {}
+    for path in paths:
+        for line in texts[&path].lines():
+            let .Some(rest) = line.strip_prefix("impl ") else:
+                continue
+            name := rest.split(" ").next().unwrap_or("").trim_end_matches(":")
+            homes := out.get_or_insert(name, [])
+            if homes.is_empty() || homes[homes.len() - 1] != path:
+                homes.push(path.clone())
+    out
+
+## Whether `module` is `std` or one of its modules.
+pub fn in_std(module: string) -> bool:
+    module == "std" || module.starts_with("std.")
+
+# The site that publishes the standard library's pages.
+let SITE: string = "https://herringtondarkholme.github.io/hd-lang"
+
+## The published page of std module `module` (`std.text`), at `anchor`: the
+## page `hd doc --std` writes for it. An anchor of an item of kind `kind`
+## is on the item's own page (`cli.doc.item-page`).
+pub fn std_url(module: string, anchor: string?, kind: string?) -> string:
+    stem := match module.strip_prefix("std."):
+        .Some(rest) => rest.replace(".", "/")
+        .None => "index"
+    "$SITE/std/${href(stem, anchor, kind, &Site { module, dir: "", here: .None, ext: "html" })}"
+
+## The published form of a link into the specification, with the same rule
+## anchor: a page of its own cannot reach the repository's file.
+pub fn published_spec(reference: string) -> string:
+    path := reference.replacen("spec/lang/", "spec/", 1).replacen(".md", ".html", 1)
+    "$SITE/$path"
 
 impl Exports:
     ## Only the checker decides which modules external importers can name.
@@ -220,16 +286,16 @@ impl Exports:
             .Some(r) => return .Some(r)
             .None => pass
         text := get_of(&self.texts, &module)?
-        r := box(reader(Src::new(0, text.to_utf8()), false))
+        r := box(reader(Src::new(0, text.to_utf8()), self.linked))
         self.readers[module] = r
         .Some(r)
 
     ## A documentation text with its `@include` lines expanded.
     pub fn expand_doc(&self, module: string, text: string) -> string:
         if module == "std" || module.starts_with("std."):
-            expand_includes(text, &self.std_includes)
+            expand_includes(text, self.std_include)
         else:
-            expand_includes(text, &self.includes)
+            expand_includes(text, self.include)
 
     ## The `hd doc` name of a module (`cli.doc.name.form`): `pkg` for the
     ## root, `dep.KEY` for a dependency's.
@@ -248,7 +314,7 @@ impl Exports:
         module
 
     ## A documentation name as the command line takes it
-    ## (`markup::plain`'s resolver).
+    ## (`pkg.doc.md.plain`'s resolver).
     pub fn source_name(&mut self, module: string, name: string) -> string?:
         if name.starts_with("std.") || name.starts_with("dep."):
             return .Some(name)
@@ -439,9 +505,18 @@ impl Exports:
             module_marks: r.marks(0),
             summaries: {},
             marks: {},
+            references: {},
         }
         for it in &mut found:
             s := &it.section
+            d.references[s.anchor.clone()] = s.anchor.clone()
+            for m in &it.members:
+                match m.anchor.split_once("."):
+                    .Some((_, short)) =>
+                        if !d.references.contains_key(&short):
+                            d.references[short] = m.anchor.clone()
+                    .None => pass
+                d.references[m.anchor.clone()] = m.anchor.clone()
             if s.marks.len() > 0:
                 d.marks[s.anchor.clone()] = s.marks.clone()
             d.summaries[s.anchor.clone()] = (
@@ -451,6 +526,80 @@ impl Exports:
         boxed := box(d)
         self.descriptions[module] = boxed
         .Some(boxed)
+
+    ## The std module that documents `member` of built-in type `ty`: the
+    ## one whose `impl ty` block declares it, as `std.text` declares
+    ## `string.split`. The compiler declares a built-in type, so its
+    ## methods have no module of their own to name them through. Cost: one
+    ## scan of std's texts for the command, then the modules that have such
+    ## a block.
+    pub fn builtin_home(&mut self, ty: string, member: string) -> string?:
+        homes := match &self.builtins:
+            .Some(all) => get_of(all, &ty)
+            .None =>
+                all := impl_modules(&self.texts)
+                found := get_of(&all, &ty)
+                self.builtins = .Some(all)
+                found
+        for home in homes.unwrap_or([]):
+            if self.documents(home, "$ty.$member"):
+                return .Some(home)
+        .None
+
+    ## Whether std module `module` documents `item` (`name` or
+    ## `Type.member`) itself.
+    pub fn documents(&mut self, module: string, item: string) -> bool:
+        match self.describe(module):
+            .Some(d) => d.references.contains_key(&item)
+            .None => false
+
+    ## The published std page and anchor of `name`, as named through
+    ## `module`: its declaring module's page when that module has one, else
+    ## the page that inlines it (`cli.doc.reexport.inline`).
+    pub fn reference(&mut self, module: string, name: string) -> string?:
+        let (home, local) = self.resolve_item(module, name).unwrap_or((module, name))
+        anchor := get_of(&self.describe(home)?.references, &local)?
+        # The item's kind names its page; a member's is its owner's.
+        head := match anchor.split_once("."):
+            .Some((h, _)) => h
+            .None => anchor
+        let kind: string? = .None
+        match self.summary_of(home, head):
+            .Some((badge, _)) if badge != "item" => kind = .Some(badge)
+            _ => pass
+        if self.std_page(home):
+            return .Some(std_url(home, .Some(anchor), kind))
+        page := if self.std_page(module): module else: self.std_page_of(home)?
+        # The inlining page anchors the item by the name it publishes.
+        let mut public = anchor
+        if page == module:
+            match (name.split_once("."), anchor.split_once(".")):
+                (.Some((first, _)), .Some((_, rest))) => public = "$first.$rest"
+                (.None, .None) => public = name
+                _ => pass
+        .Some(std_url(page, .Some(public), kind))
+
+    # The page that shows std module `module`: its own, or else its nearest
+    # ancestor's.
+    fn std_page_of(&mut self, module: string) -> string?:
+        let mut at = module
+        while !self.std_page(at):
+            at = at.rsplit_once(".")?._0
+        .Some(at)
+
+    # Whether std module `module` has its own page: its parent re-exports it
+    # as a module (`pub use std.{fs}`, `pub use std.encoding.{json}`).
+    fn std_page(&mut self, module: string) -> bool:
+        let .Some((parent, child)) = module.rsplit_once(".") else:
+            return false
+        if !self.texts.contains_key(&module):
+            return false
+        let .Some(facts) = self.facts(parent) else:
+            return false
+        for e in &facts.exports:
+            if e.module == parent && e.name == child:
+                return true
+        false
 
     ## The badge and summary of item `name` of `module`.
     pub fn summary_of(&mut self, module: string, name: string) -> (string, string)?:
@@ -481,3 +630,47 @@ impl Exports:
                 t
         i := table.index.get(&name).copied()?
         .Some(table.items[i].clone())
+
+tests:
+    fn std(modules: List[(string, string)]) -> *mut Exports:
+        exports(
+            &Package {
+                name: "outside",
+                root: "",
+                modules: [],
+                doc_pages: [],
+                std: [for (path, text) in modules => Module { path, text }],
+            },
+            true,
+        )
+
+    # The modules that `ex` has read declarations from.
+    fn read(ex: *mut Exports) -> List[string]:
+        let mut names = [for (m, _) in &ex.descriptions => m.clone()]
+        names.sort()
+        names
+
+    it("names a built-in type's method through the module whose impl declares it"):
+        ex := std(
+            [
+                ("text", "impl string:\n    pub fn split(self) -> i32: 1\n"),
+                ("text.case", "impl string:\n    pub fn lower(self) -> i32: 1\n"),
+                ("list", "pub fn split() -> i32: 1\n"),
+            ],
+        )
+        assert_equal(ex.builtin_home("string", "split"), .Some("std.text"))
+        assert_equal(ex.builtin_home("string", "lower"), .Some("std.text.case"))
+        assert_equal(ex.builtin_home("string", "upper"), .None)
+        # A module with no block of the type is not read.
+        assert_equal(read(ex), ["std.text", "std.text.case"])
+
+    it("reads each module once, at its first use"):
+        ex := std([("mod", "pub use std.{a}\n"), ("a", "pub fn f() -> i32: 1\n"), ("b", "")])
+        assert(ex.facts.is_empty())
+        assert_equal(ex.resolve("std.a", "f"), .Some(("std.a", "f")))
+        assert_equal(ex.resolve("std.a", "f"), .Some(("std.a", "f")))
+        assert_equal([for (m, _) in &ex.facts => m.clone()], ["std.a"])
+
+    it("publishes a std name at the site's page and anchor"):
+        assert_equal(std_url("std.text", .None, .None), "$SITE/std/text.html")
+        assert_equal(published_spec("spec/lang/types.md#lang.x"), "$SITE/spec/types.html#lang.x")

@@ -93,6 +93,15 @@ module = "bin.passes"
 name = "opt-stage"
 module = "bin.opt_stage"
 
+# The documentation's stage, and the page's, which answers a hover only.
+[[executable]]
+name = "doc-stage"
+module = "bin.doc_stage"
+
+[[executable]]
+name = "page-doc-stage"
+module = "bin.page_doc_stage"
+
 # Writes modules of the runtime's functions, which `tests/rt.test.ts` runs.
 [[executable]]
 name = "rt"
@@ -124,9 +133,3 @@ FsWrite = true
 
 [dev-capabilities]
 FsRead = true
-
-# `hd doc NAME` over the standard library's source (#3384): prints what the
-# Rust `hd_doc::browse` prints, for the comparison in `selfhost/tests`.
-[[executable]]
-name = "doc"
-module = "bin.doc_cmd"

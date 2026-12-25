@@ -50,7 +50,7 @@ export type TokenClass =
   | "operator"
   | "plain";
 
-/** The same classes that hd_doc::markup::highlight emits. */
+/** The same classes that selfhost/src/doc/html.hd's `highlight` emits. */
 const TOKEN_NAMES: Readonly<Record<string, string>> = {
   keyword: "kw",
   type: "ty",

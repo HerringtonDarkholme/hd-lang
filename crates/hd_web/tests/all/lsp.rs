@@ -7,13 +7,20 @@ const MAIN: &str = include_str!("inputs/lsp_hover.hd");
 const LIB: &str = include_str!("inputs/lsp_lib.hd");
 const SHAPES: &str = include_str!("inputs/lsp_shapes.hd");
 
+/// A session with a Node process in place of the page that runs its
+/// documentation's stage.
+fn session() -> Session {
+    hd_web::stage::select(hd_stages::testing::page_documentation);
+    Session::new(crate::std_fixture::std().clone())
+}
+
 fn files(text: &str) -> Vec<(String, String)> {
     vec![("src/main.hd".to_owned(), text.to_owned())]
 }
 
 #[test]
 fn hover_in_the_playground_shows_a_functions_signature_and_doc() {
-    let mut s = Session::new(crate::std_fixture::std().clone());
+    let mut s = session();
     // `area` in `println(area(3)...)`.
     let shown = s
         .hover(&files(MAIN), "src/main.hd", (5, 12))
@@ -34,7 +41,7 @@ fn hover_in_the_playground_shows_a_functions_signature_and_doc() {
 
 #[test]
 fn a_hover_reads_the_other_files_as_given_not_as_last_hovered() {
-    let mut s = Session::new(crate::std_fixture::std().clone());
+    let mut s = session();
     let mut files = vec![
         ("src/lib.hd".to_owned(), LIB.to_owned()),
         ("src/shapes.hd".to_owned(), SHAPES.to_owned()),
@@ -61,7 +68,7 @@ const MEMBER: &str = include_str!("inputs/lsp_member.hd");
 
 #[test]
 fn completion_in_the_playground_offers_a_receivers_members() {
-    let mut s = Session::new(crate::std_fixture::std().clone());
+    let mut s = session();
     let files = vec![("src/main.hd".to_owned(), MEMBER.to_owned())];
     // After `p.` in `println(p.)`.
     let items = s.complete(&files, "src/main.hd", (10, 14)).expect("loads");

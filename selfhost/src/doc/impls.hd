@@ -1,0 +1,191 @@
+## What the units' interfaces say that a source does not: the trait
+## implementations of each type, derived ones among them
+## (`cli.doc.impls.blocks`), and the public items of the dependencies, for
+## the check of links into them (`cli.doc.link.external`).
+use std.collections.Set
+use pkg.doc.exports.{Exports, Outside, in_std}
+use pkg.doc.items.{ImplHead, Written}
+use pkg.resolve.item.{
+    DERIVATION,
+    DERIVED,
+    TEMPLATE,
+    TUPLE_TEMPLATE,
+    UNION_TEMPLATE,
+    Decoded,
+    Item,
+    decode_items,
+}
+use pkg.resolve.names.{Names, new_names}
+use pkg.resolve.show.show_ty_full
+use pkg.types.intern.NONE
+
+## A type or a trait: its module and its name there.
+pub type Symbol = (string, string)
+
+## The implementations of each type, the written ones first.
+pub type ImplLines = Map[Symbol, List[ImplHead]]
+
+## Reads the interfaces of a command's units, by unit path: the package's
+## implementations, and what its dependencies publish. Cost: one read of
+## each record.
+pub fn read_units(root: string, units: &List[(string, List[u8])]) -> (ImplLines, Outside):
+    names := new_names()
+    below := "$root."
+    let mut written: ImplLines = {}
+    let mut derived: ImplLines = {}
+    let mut seen: Set[(u32, ImplHead)] = Set.new()
+    let mut outside = Outside {}
+    for (unit, blob) in units:
+        own := unit == root || unit.starts_with(below)
+        if !own && in_std(unit):
+            continue
+        let .Some(decoded) = decode_items(names, blob.clone()) else:
+            continue
+        let mut decoded = decoded
+        if !own:
+            publish(names, &mut decoded, &mut outside)
+            continue
+        for def in decoded.of_traits.clone():
+            let .Some((owner, head)) = (
+                decoded.records.item(def)
+                    .and_then(fn(it): head_of(names, root, &it))
+            ) else:
+                continue
+            if !seen.insert((owner, head.clone())):
+                continue
+            key := (names.module_of(owner), names.display_name(owner))
+            lines := if head.derived: &mut derived else: &mut written
+            lines.get_or_insert(key, []).push(head)
+    for (key, lines) in derived:
+        written.get_or_insert(key, []).extend(lines)
+    (written, outside)
+
+# The type that `it` implements a trait for, and the implementation's head;
+# none for a template and for a type with no declaration.
+fn head_of(names: *mut Names, root: string, it: &Item) -> (u32, ImplHead)?:
+    let .Impl(data) = &it.data else:
+        return .None
+    kind := data.kind
+    if (
+        data.trait_def == NONE
+        || kind == TEMPLATE
+        || kind == TUPLE_TEMPLATE
+        || kind == UNION_TEMPLATE
+    ):
+        return .None
+    let .Adt(.Declared(owner), _) = names.pool.get(data.self_ty) else:
+        return .None
+    args := [for a in names.pool.list_items(data.trait_args) => show_ty_full(names, a)]
+    trait_module := names.module_of(data.trait_def)
+    trait_name := names.display_name(data.trait_def)
+    trait_path := if trait_module == root:
+        "pkg.$trait_name"
+    else if trait_module.starts_with("$root."):
+        "pkg${trait_module.slice(root.len(), trait_module.len())}.$trait_name"
+    else:
+        "$trait_module.$trait_name"
+    .Some(
+        (
+            owner,
+            ImplHead {
+                module: names.module_of(it.def),
+                trait_module,
+                trait_name,
+                trait_path,
+                args: if args.is_empty(): "" else: "[${args.join(", ")}]",
+                self_ty: show_ty_full(names, data.self_ty),
+                derived: kind == DERIVED || kind == DERIVATION,
+            }
+        )
+    )
+
+# Adds a dependency's public items, their public members and its
+# re-exports.
+fn publish(names: *mut Names, unit: &mut Decoded, out: &mut Outside) -> void:
+    found := unit.records.defs()
+        .iter()
+        .filter_map(fn(def): unit.records.item(*def))
+        .collect::[List[Item]]()
+    let mut public: Set[u32] = Set.new()
+    for it in &found:
+        if it.public:
+            public.insert(it.def)
+    for it in &found:
+        if !it.public:
+            continue
+        module := names.module_of(it.def)
+        key := "$module.${names.display_name(it.def)}"
+        out.modules.insert(module)
+        for m in members(it):
+            out.items.insert("$key.${names.text(m)}")
+        match &it.data:
+            .Impl(data) if data.trait_def == NONE =>
+                match names.pool.get(data.self_ty):
+                    .Adt(.Declared(owner), _) =>
+                        ty := "${names.module_of(owner)}.${names.display_name(owner)}"
+                        for (name, method) in &data.methods:
+                            if public.contains(&method):
+                                out.items.insert("$ty.${names.text(name)}")
+                    _ => pass
+            _ => pass
+        out.items.insert(key)
+    for e in &unit.exports:
+        out.modules.insert(e.module.clone())
+        out.exports[(e.module.clone(), e.name.clone())] = (
+            names.module_of(e.def),
+            names.display_name(e.def),
+        )
+
+# The names of the members that others may name.
+fn members(it: &Item) -> List[u32]:
+    match &it.data:
+        .Struct(fields, _) => [for f in fields if f.public => f.name]
+        .Enum(shared, variants, _) =>
+            let mut out = [for f in shared if f.public => f.name]
+            for v in variants:
+                out.push(v.name)
+            out
+        .Trait(data) =>
+            let mut out = [for m in &data.methods => m._0]
+            for a in &data.assoc:
+                out.push(a._0)
+            out
+        _ => []
+
+## The implementations as their sources write them, and those of each
+## trait.
+pub struct Index:
+    # By module, and by the trait and the target as written without white
+    # space, which name one specialization.
+    source: Map[(string, string, string), *Written] = {}
+    ## The types that implement each trait, in the types' order.
+    pub implementors: Map[Symbol, List[(Symbol, ImplHead)]] = {}
+
+fn compact(text: string) -> string:
+    text.split_whitespace().collect::[List[string]]().join("")
+
+impl Index:
+    pub fn new() -> Index:
+        Index {}
+
+    pub fn add(&mut self, tr: string, ty: string, w: Written) -> void:
+        name := match tr.rsplit_once("."):
+            .Some((_, name)) => name
+            .None => tr
+        self.source[(w.module.clone(), compact(name), compact(ty))] = box(w)
+
+    pub fn written(&self, h: &ImplHead) -> (*Written)?:
+        name := compact("${h.trait_name}${h.args}")
+        self.source.get(&(h.module.clone(), name, compact(h.self_ty))).copied()
+
+    ## Lists the types of each trait. A type with no page is left out.
+    ## Cost: a sort of the types and a visit to each implementation.
+    pub fn reverse(&mut self, lines: &ImplLines, ex: &Exports) -> void:
+        let mut types: List[Symbol] = [for (key, _) in lines => key.clone()]
+        types.sort()
+        for ty in types:
+            if !ex.published(ty._0) && ex.home(ty._0, ty._1).is_none():
+                continue
+            for h in &lines[&ty]:
+                key := (h.trait_module.clone(), h.trait_name.clone())
+                self.implementors.get_or_insert(key, []).push((ty.clone(), h.clone()))

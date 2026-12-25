@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-include = ["/src/**", "/build.rs"]
+include = ["/src/**", "/build.rs", "/doc-ui/templates/*.html", "/doc-ui/style.css", "/doc-ui/assets/doc.js", "/doc-ui/static/theme.css", "/doc-ui/static/fonts/*"]
 description = "The `hd` command as a library: commands, disk sources and cache, the Node engine and the REPL (hd compiler internals, no stable API; install `hd-lang`)"
 
 [[bin]]
@@ -49,7 +49,6 @@ hd_check = { workspace = true }
 hd_lsp = { workspace = true }
 hd_deps = { workspace = true }
 hd_diag = { workspace = true }
-hd_doc = { workspace = true }
 hd_driver = { workspace = true, features = ["threads", "checked-report", "analysis"] }
 # `native-rust`: the Rust companion of `hd build --engine wasmtime`.
 hd_host_abi = { workspace = true, features = ["native-rust"] }

@@ -154,6 +154,11 @@ fn load_tool(
     runner(&[(program, &path)], unusable)?.tool(program)
 }
 
+/// Starts the documentation's stage.
+pub(crate) fn start_doc() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Doc, hd_stages::DOC)
+}
+
 /// The lexer of texts outside a file's parse, whose module is in the binary
 /// too. The first such text starts it.
 static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Lex, hd_stages::LEX));
