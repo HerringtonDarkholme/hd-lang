@@ -73,7 +73,7 @@ fn an_unavailable_fixture_reports_its_missing_feature() {
         "app",
         &Packages::default(),
         &Goal::Fixture {
-            module: "main".into(),
+            modules: vec!["main".into()],
         },
     );
     assert!(out.wasm.is_none());

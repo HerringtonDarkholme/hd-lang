@@ -17,6 +17,7 @@
 ## Cost: each unit's implementations once, the solver's work, and one more
 ## solve for each time a goal needs a unit not read yet.
 use std.collections.Set
+use pkg.check.deps.layout.{Layouts, layouts}
 use pkg.resolve.item.{
     DELEGATED,
     DERIVATION,
@@ -307,6 +308,8 @@ pub struct Bounds:
     # The units read, and each definition a goal named.
     read: Set[string] = Set::new()
     named: Set[u32] = Set::new()
+    # The origin slots of the types a proof about `'static` is asked for.
+    slots: Layouts
     ## The solves so far, for cost tests.
     pub solves: usize = 0
 
@@ -356,6 +359,7 @@ pub fn bounds(u: *mut Unit) -> Bounds:
             .None
     }
     Bounds {
+        slots: layouts(u, known.suspend),
         u,
         view: box(view),
         decls: box(Decls { u, traits, missing: box(Set::new()) }),
@@ -477,7 +481,7 @@ impl Bounds:
     # The clause of a declared bound, then those of its supertraits, depth
     # first in declared order (`add_bound`). A header's bounds carry their
     # default arguments. Cost: a clause for each trait the bound reaches.
-    fn add_bound(&mut self, t: u32, bound: u32) -> void:
+    pub fn add_bound(&mut self, t: u32, bound: u32) -> void:
         let mut work = [bound]
         while true:
             let .Some(at) = work.pop() else:
@@ -520,6 +524,8 @@ impl Bounds:
             .Impl(row, _) =>
                 table := self.view.units.get(&row.module)?.table
                 .Some((CHOICE_IMPL, table.def[usize(row.row)]))
+            .Bound(_, _, index) => .Some((CHOICE_BOUND, u32(index)))
+            .TraitValue(def) => .Some((CHOICE_TRAIT_VALUE, def))
             # A type that copies clones by copying.
             .Builtin(.Copy) => .Some((CHOICE_BUILTIN, 1 + BUILTIN_COPY))
             _ => .None
@@ -646,7 +652,9 @@ impl Bounds:
                 grew = self.read_unit(*d) || grew
             match answer:
                 .Holds(obligations, evidence, learned) if missing.is_empty() =>
-                    if obligations != NO_PROOF || !learned.is_empty() || evidence == .Poison:
+                    if !learned.is_empty() || evidence == .Poison:
+                        return .None
+                    if obligations != NO_PROOF && self.has_origins(goal):
                         return .None
                     return .Some(evidence)
                 .Fails(info) =>
@@ -662,6 +670,16 @@ impl Bounds:
             # Its answers were for the units read before.
             self.global.forget()
         .None
+
+    # Whether a type of `goal` may hold origins, which a proof about
+    # `'static` then has something to say of (`ref.generic.static.no-local`).
+    fn has_origins(&mut self, goal: TraitRef) -> bool:
+        if self.slots.of(goal.self_ty).width != 0:
+            return true
+        for a in self.u.names.pool.list_items(goal.args):
+            if self.slots.of(a).width != 0:
+                return true
+        false
 
     # One solve, with the pool out of the names. Nothing between the take
     # and the return leaves the function.

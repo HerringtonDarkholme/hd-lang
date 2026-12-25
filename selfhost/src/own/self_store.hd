@@ -1,0 +1,461 @@
+## A store of a struct that keeps fields of the place it replaces
+## (`p.item = Item { ...p.item, n: 1 }`) writes only the fields it changes:
+## a port of `hd_tir::own::self_store`. A kept field takes no count and no
+## write, and no part of the old value gains a second owner.
+##
+## This rests on a value's fact that its source doesn't change while it
+## lives, carried up to the store: a kept read's chain up to the place is
+## all borrows, which the derivation settled, and nothing from the first
+## kept read to the store can write. A chain may also start at a
+## **snapshot**, a `copy` read of the place whose only uses are the kept
+## reads of its fields and its `Drop`, as a spread of a local's own part
+## gets. Nothing writes the place from the snapshot to the store, so it goes
+## with its `Drop` and its kept reads.
+##
+## The changed fields' old values end one by one instead of together. No
+## program sees that: only std types implement `Drop`, and none of theirs
+## reads another place.
+##
+## Every read's place is resolved once, in instruction order, to its root
+## and an interned path (`pkg.tir.paths`, after rustc's `MovePathLookup`),
+## so two places compare in O(1). Rust follows each chain again for each
+## field. The walk back from a store ends at the store before it, so all of
+## them together are one pass. Cost: the body, its place steps, and the
+## records written, which are at most one body's worth of words.
+use std.cmp.min
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{Draft, HOLDER, HOOKED, PAIR, TEXT, draft, facts}
+use pkg.own.places.field_place
+use pkg.own.values.classify
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    PROJ_FIELD,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    Place,
+    Proj,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.paths.{Paths, ROOT_PATH, paths}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Edits, Insert, edits}
+use pkg.tir.tag.{CALL, COPY_STRUCT, DROP, NEW_STRUCT, PRIM, READ, REF, STORE}
+use pkg.tir.topo.{Root, Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+# Where a place starts, and its steps below that. `since` is the first
+# snapshot on the way, or `NONE`: the place's contents are as of then.
+@derive(Eq)
+struct Spot:
+    root: Root
+    path: u32
+
+struct Resolved:
+    spot: Spot
+    since: u32
+
+struct Facts:
+    # Per value: its uses but for a `Drop`, and its last `Drop`.
+    uses: List[u32]
+    drops: List[u32]
+    # Per value: whether every use of it is a read rooted at it, and it has
+    # at most one `Drop`, of all of it.
+    snapshots: List[bool]
+    # The one `Store` of all of each local that is a binding, or `NONE`.
+    bound: List[u32]
+    # Each borrowed read's and snapshot's place.
+    places: List[Resolved?]
+    paths: Paths
+    # Place steps taken and instructions walked back: the counted test's.
+    work: usize = 0
+
+fn borrowed_read(b: &Body, v: u32) -> bool:
+    b.tags[usize(v)] == READ && b.b[usize(v)] == READ_BORROW
+
+fn facts_of(b: &Body, topo: &Topology) -> Facts:
+    n := b.len()
+    let mut f = Facts {
+        uses: List::filled(n, 0),
+        drops: List::filled(n, NONE),
+        snapshots: [for i in 0..n => b.tags[i] == READ && b.b[i] == READ_COPY],
+        bound: List::filled(b.local_ty.len(), NONE),
+        places: List::with_capacity(n),
+        paths: paths(),
+    }
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == DROP:
+            p := view(b, b.a[i])
+            match p.value():
+                .Some(v) =>
+                    if f.drops[usize(v)] != NONE || !p.whole():
+                        f.snapshots[usize(v)] = false
+                    f.drops[usize(v)] = word(i)
+                .None => pass
+            continue
+        operands(b, i, &mut scratch, &mut ops)
+        if ops.is_empty():
+            continue
+        read := if tag == READ: view(b, b.a[i]).value() else: .None
+        for op in &ops:
+            f.uses[usize(op.value)] += 1
+            if read != .Some(op.value):
+                f.snapshots[usize(op.value)] = false
+    classes := classify(b)
+    for i in 0..n:
+        if b.tags[i] != STORE || is_const(b.b[i]):
+            continue
+        p := view(b, b.a[i])
+        match p.local():
+            .Some(l) if p.whole() && classes[usize(l)] == 1 && borrowed_read(b, b.b[i]) =>
+                f.bound[usize(l)] = word(i)
+            _ => pass
+    # A chain leads to earlier instructions only, so each place is its
+    # root's, known by now, and its own steps.
+    for i in 0..n:
+        let mut at: Resolved? = .None
+        if borrowed_read(b, word(i)) || f.snapshots[i]:
+            at = .Some(f.resolve(b, topo, b.a[i], i))
+        f.places.push(at)
+    f
+
+impl Facts:
+    # Where place `w`, which instruction `at` names, starts. Only links in
+    # `at`'s own block count: all of them ran in the same pass through it.
+    fn resolve(&mut self, b: &Body, topo: &Topology, w: u32, at: usize) -> Resolved:
+        p := view(b, w)
+        let link: u32? = .None
+        match p.root:
+            .Value(v) => link = .Some(v)
+            .Local(l) =>
+                s := self.bound[usize(l)]
+                if s != NONE && usize(s) < at && topo.blk[usize(s)] == topo.blk[at]:
+                    link = .Some(b.b[usize(s)])
+            _ => pass
+        let mut out = Resolved { spot: Spot { root: p.root, path: ROOT_PATH }, since: NONE }
+        match link:
+            .Some(v) if usize(v) < at && topo.blk[usize(v)] == topo.blk[at] =>
+                match self.places[usize(v)]:
+                    .Some(from) =>
+                        out = from
+                        if self.snapshots[usize(v)]:
+                            out.since = min(out.since, v)
+                    .None => pass
+            _ => pass
+        self.work += 1 + p.to - p.from
+        for k in p.from..p.to:
+            step := b.extra[k]
+            # A variant's payload is there only while the variant is.
+            if step & PROJ_KIND == PROJ_VARIANT:
+                out.spot.root = .Other
+            out.spot.path = self.paths.push(out.spot.path, step)
+        out
+
+    # Whether one use takes all value `v` is.
+    fn used_once(&self, v: usize) -> bool:
+        self.uses[v] == 1 && self.drops[v] == NONE
+
+    # The snapshot read `r` is rooted at.
+    fn snapshot_of(&self, b: &Body, r: usize) -> u32?:
+        v := view(b, b.a[r]).value()?
+        if self.snapshots[usize(v)]: .Some(v) else: .None
+
+# One store's rewrite: the changed (field, value) pairs, and the reads and
+# drops that go.
+struct Narrowed:
+    changed: List[(u32, u32)]
+    gone: List[u32]
+
+# The (field, value) pairs of a struct's construction.
+fn parts(b: &Body, a: usize) -> List[(u32, u32)]:
+    words := b.record(b.b[a])
+    if b.tags[a] == NEW_STRUCT:
+        return [for k in 0..words.len() => (word(k), words[k])]
+    [for k in 0..words.len() / 2 => (words[2 * k], words[2 * k + 1])]
+
+# Whether instruction `i` leaves every place as it is. Anything not named
+# here may write the store's.
+fn leaves(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == READ:
+        return b.b[i] != READ_MOVE
+    if tag == REF:
+        return b.b[i] & REF_MUT == 0
+    if tag == CALL:
+        return b.callee(i).is_some_and(fn(c): !cx.may_write(&c))
+    tag == PRIM || tag == NEW_STRUCT || tag == COPY_STRUCT
+
+# The struct store `s` constructs.
+fn constructed(b: &Body, s: usize) -> usize?:
+    if b.tags[s] != STORE || is_const(b.b[s]):
+        return .None
+    a := usize(b.b[s])
+    if b.tags[a] == COPY_STRUCT || b.tags[a] == NEW_STRUCT: .Some(a) else: .None
+
+# The rewrite of store `s`, if it keeps a counted field of its own place.
+fn rewrite(b: &Body, cx: *dyn OwnCx, topo: &Topology, f: &mut Facts, s: usize) -> Narrowed?:
+    a := constructed(b, s)?
+    if !f.used_once(a) || topo.blk[a] != topo.blk[s] || !cx.in_place_struct(b.ty[a]):
+        return .None
+    target := f.resolve(b, topo, b.a[s], s)
+    match target.spot.root:
+        .Local(_) => pass
+        .Value(_) => pass
+        _ => return .None
+    let first = min(word(s), target.since)
+    let counts = false
+    # A spread's base supplies every field it doesn't list, so it must be
+    # the place too, and what it supplies is kept.
+    if b.tags[a] == COPY_STRUCT:
+        base := b.a[a]
+        if is_const(base) || !borrowed_read(b, base) || topo.blk[usize(base)] != topo.blk[s]:
+            return .None
+        from := f.places[usize(base)]?
+        if from.spot != target.spot:
+            return .None
+        first = min(first, min(base, from.since))
+        counts = cx.counted(b.ty[a])
+    # The kept reads, each with the snapshot it is rooted at: a move out of
+    # one is kept as a copy of the place is.
+    let mut kept: List[(u32, u32, u32?)] = []
+    let mut changed: List[(u32, u32)] = []
+    let mut reads: Map[u32, u32] = {}
+    for (field, value) in parts(b, a):
+        r := usize(value)
+        if is_const(value) || b.tags[r] != READ || !f.used_once(r) || topo.blk[r] != topo.blk[s]:
+            changed.push((field, value))
+            continue
+        of := f.snapshot_of(b, r)
+        if b.b[r] != READ_COPY && !(b.b[r] == READ_MOVE && of.is_some()):
+            changed.push((field, value))
+            continue
+        from := f.resolve(b, topo, b.a[r], r)
+        want := Spot {
+            root: target.spot.root,
+            path: f.paths.push(target.spot.path, PROJ_FIELD | field),
+        }
+        if from.spot != want:
+            changed.push((field, value))
+            continue
+        kept.push((field, value, of))
+        first = min(first, min(value, from.since))
+        match of:
+            .Some(v) => *reads.get_or_insert(v, 0) += 1
+            .None => pass
+    # A snapshot goes whole: its uses are the kept reads of it, and its one
+    # `Drop` lies between it and the store. One that something else reads
+    # stays, and the fields read out of it are changed ones.
+    let mut gone: List[u32] = []
+    let mut stays: Set[u32] = Set::new()
+    for (v, n) in &reads:
+        drop := f.drops[usize(*v)]
+        if (
+            f.uses[usize(*v)] != *n
+            || (drop != NONE && (usize(drop) > s || topo.blk[usize(drop)] != topo.blk[s]))
+        ):
+            _ := stays.insert(*v)
+            continue
+        gone.push(*v)
+        if drop != NONE:
+            gone.push(drop)
+    for (field, r, of) in &kept:
+        if of.is_some_and(fn(v): stays.contains(&v)):
+            changed.push((field, r))
+            continue
+        counts = counts || cx.counted(b.ty[usize(r)])
+        gone.push(r)
+    if !counts || changed.is_empty():
+        return .None
+    let mut going: Set[u32] = Set::new()
+    for x in &gone:
+        _ := going.insert(*x)
+    let i = s
+    while i > usize(first):
+        i -= 1
+        f.work += 1
+        if !leaves(b, cx, i) && !going.contains(&word(i)):
+            return .None
+    .Some(Narrowed { changed, gone })
+
+## Whether `b` stores a struct it constructs, the only stores [`run`] reads.
+pub fn applies(b: &Body) -> bool:
+    for s in 0..b.len():
+        if constructed(b, s).is_some():
+            return true
+    false
+
+# Narrows each such store, as edits: the kept reads and the construction
+# go, and each changed field gets a `Store` of its own, whose old value the
+# overwrite plan then ends. Gives the work done.
+fn plan(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> usize:
+    let mut f = facts_of(b, topo)
+    # A wide change of a deep place must not write width times depth words:
+    # a store past the budget stays whole.
+    let budget = b.len() + b.extra.len()
+    for s in 0..b.len():
+        a := match constructed(b, s):
+            .Some(a) => a
+            .None => continue
+        let .Some(found) = rewrite(b, cx, topo, &mut f, s) else:
+            continue
+        w := b.a[s]
+        size := found.changed.len() * (if w & BARE_LOCAL != 0: 4 else: b.record_len(w) + 2)
+        if size > budget:
+            continue
+        budget -= size
+        ed.remove(word(a))
+        for r in &found.gone:
+            ed.remove(*r)
+        for k in 0..found.changed.len():
+            let (field, value) = found.changed[k]
+            narrow := field_place(b, w, field)
+            if k == 0:
+                b.a[s] = narrow
+                b.b[s] = value
+                continue
+            _ := ed.insert(
+                Insert {
+                    block: topo.blk[s],
+                    pos: topo.pos[s],
+                    tag: STORE,
+                    a: narrow,
+                    b: value,
+                    ty: b.ty[s],
+                    syn: b.syn[s],
+                },
+            )
+    f.work
+
+## Narrows the stores of `b`, and renumbers `empty`, the stores known to
+## find their places empty. An error is a compiler bug.
+pub fn run(b: &mut Body, cx: *dyn OwnCx, empty: &mut List[u32]) -> Result[void, string]:
+    if !applies(b):
+        return .Ok(())
+    topo := topology(b)
+    let mut ed = edits()
+    _ := plan(b, cx, &topo, &mut ed)
+    if ed.is_empty():
+        return .Ok(())
+    numbers := ed.apply(b, &topo)?
+    let mut out: List[u32] = []
+    for i in &*empty:
+        if numbers[usize(*i)] != NONE:
+            out.push(numbers[usize(*i)])
+    *empty = out
+    .Ok(())
+
+# A new struct of type `ty` with fields `values`, stored into local `l` or
+# its field `field`.
+fn store(d: &mut Draft, l: u32, field: u32?, ty: u32, values: List[u32]) -> void:
+    r := d.b.record(&values)
+    made := d.b.emit(NEW_STRUCT, NONE, r, ty, 1)
+    let steps: List[Proj] = match field:
+        .Some(k) => [.Field(k)]
+        .None => []
+    at := d.b.place(&Place { root: .Local(l), proj: steps })
+    _ := d.b.emit(STORE, at, made, u32(VOID), 1)
+
+fn assign(d: &mut Draft, l: u32, field: u32, v: u32) -> void:
+    at := d.b.place(&Place { root: .Local(l), proj: [.Field(field)] })
+    _ := d.b.emit(STORE, at, v, u32(VOID), 1)
+
+# The body after the pass, and its stores' places.
+fn narrowed(d: Draft) -> (Body, List[string]):
+    let mut b = d.body()
+    let mut empty: List[u32] = []
+    match run(&mut b, facts(), &mut empty):
+        .Ok(_) => pass
+        .Err(why) => panic(why)
+    let mut out: List[string] = []
+    for i in 0..b.len():
+        if b.tags[i] == STORE:
+            out.push(b.decode_place(b.a[i]).map(fn(p) -> string: p.text()).unwrap_or("?"))
+    (b, out)
+
+tests:
+    it("stores only the field a struct's own update changes"):
+        let mut d = draft()
+        l := d.local(PAIR)
+        base := d.part(l, [], READ_BORROW, PAIR)
+        kept := d.of(base, [.Field(0)], READ_COPY, TEXT)
+        v := d.make(TEXT)
+        store(&mut d, l, .None, PAIR, [kept, v])
+        let (b, stores) = narrowed(d)
+        assert(!b.tags.contains(&NEW_STRUCT))
+        assert_equal(stores, ["[\$0]", "[\$0 .1]"])
+
+    it("keeps a whole store when something writes the place after a kept read"):
+        for late in [false, true]:
+            let mut d = draft()
+            l := d.local(PAIR)
+            other := d.make(TEXT)
+            v := d.make(TEXT)
+            if late:
+                assign(&mut d, l, 0, other)
+            base := d.part(l, [], READ_BORROW, PAIR)
+            kept := d.of(base, [.Field(0)], READ_COPY, TEXT)
+            if !late:
+                assign(&mut d, l, 0, other)
+            store(&mut d, l, .None, PAIR, [kept, v])
+            let (b, _) = narrowed(d)
+            assert_equal(b.tags.contains(&NEW_STRUCT), !late)
+
+    it("takes a snapshot with its drop, unless something else reads it"):
+        for read in [false, true]:
+            let mut d = draft()
+            l := d.local(HOLDER)
+            snap := d.part(l, [.Field(0)], READ_COPY, HOOKED)
+            kept := d.of(snap, [.Field(0)], READ_COPY, TEXT)
+            if read:
+                _ := d.of(snap, [.Field(1)], READ_COPY, TEXT)
+            v := d.make(TEXT)
+            _ := d.drop_value(snap)
+            store(&mut d, l, .Some(0), HOOKED, [kept, v])
+            let (b, stores) = narrowed(d)
+            assert_equal(b.tags.contains(&NEW_STRUCT), read)
+            assert_equal(b.tags.contains(&DROP), read)
+            assert_equal(stores.len(), 2)
+
+    # `snap = l; l.0 = other; l.0 = S { 0: snap.0.0, 1: v }`: the kept field
+    # is the old object's.
+    it("reads a snapshot's contents as of the snapshot"):
+        let mut d = draft()
+        l := d.local(HOLDER)
+        snap := d.part(l, [], READ_COPY, HOLDER)
+        inner := d.of(snap, [.Field(0)], READ_BORROW, HOOKED)
+        other := d.make(HOOKED)
+        assign(&mut d, l, 0, other)
+        kept := d.of(inner, [.Field(0)], READ_COPY, TEXT)
+        v := d.make(TEXT)
+        store(&mut d, l, .Some(0), HOOKED, [kept, v])
+        let (b, _) = narrowed(d)
+        assert(b.tags.contains(&NEW_STRUCT))
+
+    # One chain of `depth` borrows, read by `width` fields and stores.
+    it("resolves a deep chain once, however many fields and stores read it"):
+        for (depth, width) in [(1usize, 1usize), (1, 1000), (1000, 1), (1000, 1000)]:
+            let mut d = draft()
+            l := d.local(PAIR)
+            let base = d.part(l, [], READ_BORROW, PAIR)
+            for _ in 0..depth:
+                base = d.of(base, [], READ_BORROW, PAIR)
+            for _ in 0..width:
+                kept := d.of(base, [.Field(0)], READ_COPY, TEXT)
+                v := d.make(TEXT)
+                store(&mut d, l, .None, PAIR, [kept, v])
+            let mut b = d.body()
+            topo := topology(&b)
+            let mut ed = edits()
+            work := plan(&mut b, facts(), &topo, &mut ed)
+            assert(work <= 4 * b.len(), reason="$depth x $width: $work for ${b.len()}")

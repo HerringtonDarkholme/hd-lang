@@ -59,7 +59,7 @@ fn downcast(cx: &Cx, raw: &Body) -> (usize, Callee, u32)?:
 ## generic lookup in place.
 pub fn fact_find(
     cx: &Cx,
-    pool: &mut Pool,
+    pool: *mut Pool,
     names: &Names,
     def: u32,
     args: u32,
@@ -155,13 +155,13 @@ let HOLDER: u32 = 56
 # A lookup over a list of facts: `find[I32](&holder)`, whose template asks
 # one element for its cast to type list `wanted`.
 struct Case:
-    pool: Pool
+    pool: *mut Pool
     cx: Cx
     names: Names
     args: u32
 
 fn case(reads: bool, cast_wrong: bool, casts: bool) -> Case:
-    let mut pool = new_pool()
+    let pool: *mut Pool = box(new_pool())
     elem := pool.applied(ELEM, u32(I32))
     items := pool.applied(LIST, elem)
     holder := pool.applied(HOLDER, u32(I32))
@@ -196,7 +196,7 @@ fn case(reads: bool, cast_wrong: bool, casts: bool) -> Case:
     }
 
 fn made(c: &mut Case, slot: usize?, by_value: bool) -> Body?:
-    match fact_find(&c.cx, &mut c.pool, &c.names, FIND, c.args, slot, by_value):
+    match fact_find(&c.cx, c.pool, &c.names, FIND, c.args, slot, by_value):
         .Some((b, _)) => .Some(b)
         .None => .None
 
@@ -245,5 +245,5 @@ tests:
         let mut other = case(true, true, true)
         assert(made(&mut other, .Some(0), false).is_none())
         c := &mut other
-        gone := fact_find(&c.cx, &mut c.pool, &c.names, FIND + 1, c.args, .None, false)
+        gone := fact_find(&c.cx, c.pool, &c.names, FIND + 1, c.args, .None, false)
         assert(gone.is_none())

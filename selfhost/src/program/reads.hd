@@ -1,0 +1,98 @@
+## The notes of the driver's answers that work read, by frame: a port of
+## `hd_driver::reuse`'s frames. A copy the inliner keeps is read again by
+## each caller that takes it, so its frame closes to a number that stands for
+## its notes and the frames inside it. Rustc's dependency graph names a
+## query's reads by one node for the same reason.
+##
+## Cost: a note is a set insertion; a frame closes in its own notes; and a
+## job's notes are one walk of the frames it reaches, each once.
+use std.collections.Set
+use std.testing.assert_equal
+use pkg.types.intern.NONE
+
+# What a closed frame read: its own notes, and the frames inside it.
+struct Frame:
+    notes: Set[u32]
+    inner: Set[u32]
+
+fn frame() -> Frame:
+    Frame { notes: Set::new(), inner: Set::new() }
+
+pub struct Reads:
+    closed: List[Frame] = []
+    # The open frames, the job's own first.
+    open: List[Frame]
+
+pub fn reads() -> Reads:
+    Reads { open: [frame()] }
+
+impl Reads:
+    ## Notes one answer's reads in the innermost frame, or none for `NONE`.
+    pub fn note(&mut self, note: u32) -> void:
+        if note != NONE:
+            last := self.open.len() - 1
+            _ := self.open[last].notes.insert(note)
+
+    pub fn begin(&mut self) -> void:
+        self.open.push(frame())
+
+    ## Closes the innermost frame, which the enclosing one takes in too, and
+    ## gives its number.
+    pub fn end(&mut self) -> u32:
+        if self.open.len() < 2:
+            return NONE
+        let .Some(done) = self.open.pop() else:
+            return NONE
+        id := u32(self.closed.len())
+        self.closed.push(done)
+        self.take_in(id)
+        id
+
+    ## Notes what frame `id` read in the innermost frame.
+    pub fn take_in(&mut self, id: u32) -> void:
+        if id != NONE:
+            last := self.open.len() - 1
+            _ := self.open[last].inner.insert(id)
+
+    ## The notes of the job that ends here, in order. A frame left open by a
+    ## pass that stopped is part of it.
+    pub fn take(&mut self) -> List[u32]:
+        while self.open.len() > 1:
+            _ := self.end()
+        let .Some(job) = self.open.pop() else:
+            return []
+        self.open.push(frame())
+        let mut notes = job.notes
+        let mut seen: Set[u32] = Set::new()
+        let mut left = [for id in &job.inner => *id]
+        while true:
+            let .Some(id) = left.pop() else:
+                break
+            if !seen.insert(id):
+                continue
+            at := &self.closed[usize(id)]
+            for n in &at.notes:
+                _ := notes.insert(*n)
+            for inner in &at.inner:
+                left.push(*inner)
+        let mut out = [for n in &notes => *n]
+        out.sort()
+        out
+
+tests:
+    it("gives a job the notes of each copy it takes"):
+        let mut r = reads()
+        r.note(9)
+        r.begin()
+        r.note(4)
+        r.begin()
+        r.note(2)
+        inner := r.end()
+        outer := r.end()
+        assert_equal(r.take(), [2, 4, 9])
+        # A later job that takes only the kept copy read what it read.
+        r.take_in(outer)
+        assert_equal(r.take(), [2, 4])
+        r.take_in(inner)
+        assert_equal(r.take(), [2])
+        assert_equal(r.take(), [])

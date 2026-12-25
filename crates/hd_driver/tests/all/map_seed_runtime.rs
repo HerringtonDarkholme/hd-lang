@@ -132,7 +132,7 @@ fn compiled_maps_refresh_only_on_empty_transitions_and_replay_seeds()
         "app",
         &Packages::default(),
         &Goal::Fixture {
-            module: "main".into(),
+            modules: vec!["main".into()],
         },
     );
     assert!(!fixture.diags.has_errors(), "{}", fixture.render());

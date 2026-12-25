@@ -1,0 +1,1623 @@
+## The names an emitted unit defines and calls: instances, count shims,
+## runtime helpers, imports and globals (`Sym`, `Helper` and `Global` of
+## `crates/hd_wasm`), with their stored forms (`module/wire.rs`). A
+## variant's tag is its number there; a retired number is not reused.
+##
+## A helper names what the linker writes for it, so an equal helper is one
+## function of the module: each type here compares and hashes by content.
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.emit.layout.{Flat, Leaf}
+use pkg.hash.xxh3.Hash128
+
+## An address in the static data: a block and an offset in it.
+@derive(Eq, Hash, Debug)
+pub struct DataAddr:
+    pub data: u32
+    pub offset: u32
+
+impl Coded for DataAddr:
+    fn put(&self, o: &mut Out) -> void:
+        self.data.put(o)
+        self.offset.put(o)
+
+    fn get(i: &mut In) -> DataAddr?:
+        let data: u32 = read(i)?
+        let offset: u32 = read(i)?
+        .Some(DataAddr { data, offset })
+
+## How a value of a type counts: not at all, by one address among its
+## values (`known` when that is a payload's start), or by its count shims.
+@derive(Eq, Hash, Debug)
+pub enum Counted:
+    None
+    Address(index: u32, known: bool)
+    Optional(index: u32, known: bool)
+    Shims(*ShimSyms)
+
+impl Coded for Counted:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .None => o.w.u8(0)
+            .Address(index, known) =>
+                o.w.u8(1)
+                index.put(o)
+                known.put(o)
+            .Optional(index, known) =>
+                o.w.u8(3)
+                index.put(o)
+                known.put(o)
+            .Shims(x) =>
+                o.w.u8(4)
+                x.put(o)
+
+    fn get(i: &mut In) -> Counted?:
+        match i.r.u8():
+            0 => .Some(.None)
+            1 => .Some(.Address(read(i)?, read(i)?))
+            3 => .Some(.Optional(read(i)?, read(i)?))
+            4 => .Some(.Shims(read(i)?))
+            _ => .None
+
+## A type's count shims by key, and the shortcuts a count may take:
+## whether the release runs a hook, shims by address, a hook run in place,
+## the few addresses a small value counts, and a test that skips them.
+@derive(Eq, Hash, Debug)
+pub struct ShimSyms:
+    pub retain: Hash128
+    pub release: Hash128
+    pub retain_value: Hash128
+    pub release_value: Hash128
+    pub width: u32
+    pub hooked: bool
+    pub release_at: bool
+    pub retain_at: bool
+    pub in_place: (*(u32, List[Leaf]))?
+    pub small: List[Counted]?
+    pub skip: Skip?
+
+impl Coded for ShimSyms:
+    fn put(&self, o: &mut Out) -> void:
+        self.retain.put(o)
+        self.release.put(o)
+        self.retain_value.put(o)
+        self.release_value.put(o)
+        self.width.put(o)
+        self.hooked.put(o)
+        self.release_at.put(o)
+        self.retain_at.put(o)
+        self.in_place.put(o)
+        self.small.put(o)
+        self.skip.put(o)
+
+    fn get(i: &mut In) -> ShimSyms?:
+        let retain: Hash128 = read(i)?
+        let release: Hash128 = read(i)?
+        let retain_value: Hash128 = read(i)?
+        let release_value: Hash128 = read(i)?
+        let width: u32 = read(i)?
+        let hooked: bool = read(i)?
+        let release_at: bool = read(i)?
+        let retain_at: bool = read(i)?
+        let in_place: (*(u32, List[Leaf]))? = read(i)?
+        let small: List[Counted]? = read(i)?
+        let skip: Skip? = read(i)?
+        .Some(
+            ShimSyms {
+                retain,
+                release,
+                retain_value,
+                release_value,
+                width,
+                hooked,
+                release_at,
+                retain_at,
+                in_place,
+                small,
+                skip,
+            },
+        )
+
+## A test of one cell that says a count has nothing to do.
+@derive(Eq, Hash, Debug)
+pub struct Skip:
+    pub cell: u32
+    pub leaf: Leaf
+    pub lo: u32
+    pub mask: u64
+    pub then: (*(u32, Skip))?
+
+impl Coded for Skip:
+    fn put(&self, o: &mut Out) -> void:
+        self.cell.put(o)
+        self.leaf.put(o)
+        self.lo.put(o)
+        self.mask.put(o)
+        self.then.put(o)
+
+    fn get(i: &mut In) -> Skip?:
+        let cell: u32 = read(i)?
+        let leaf: Leaf = read(i)?
+        let lo: u32 = read(i)?
+        let mask: u64 = read(i)?
+        let then: (*(u32, Skip))? = read(i)?
+        .Some(Skip { cell, leaf, lo, mask, then })
+
+## An element of a run in memory: its layout and how it counts.
+@derive(Eq, Hash, Debug)
+pub struct Elem:
+    pub size: u32
+    pub leaves: List[Leaf]
+    pub counted: Counted
+    pub parts: List[(u32, Counted)]
+    pub cyclic: bool
+    pub leaf: bool
+
+impl Coded for Elem:
+    fn put(&self, o: &mut Out) -> void:
+        self.size.put(o)
+        self.leaves.put(o)
+        self.counted.put(o)
+        self.parts.put(o)
+        self.cyclic.put(o)
+        self.leaf.put(o)
+
+    fn get(i: &mut In) -> Elem?:
+        let size: u32 = read(i)?
+        let leaves: List[Leaf] = read(i)?
+        let counted: Counted = read(i)?
+        let parts: List[(u32, Counted)] = read(i)?
+        let cyclic: bool = read(i)?
+        let leaf: bool = read(i)?
+        .Some(Elem { size, leaves, counted, parts, cyclic, leaf })
+
+## A value read through a reference: its layout and how it counts.
+@derive(Eq, Hash, Debug)
+pub struct RefLayout:
+    pub size: u32
+    pub leaves: List[Leaf]
+    pub counted: Counted
+
+impl Coded for RefLayout:
+    fn put(&self, o: &mut Out) -> void:
+        self.size.put(o)
+        self.leaves.put(o)
+        self.counted.put(o)
+
+    fn get(i: &mut In) -> RefLayout?:
+        let size: u32 = read(i)?
+        let leaves: List[Leaf] = read(i)?
+        let counted: Counted = read(i)?
+        .Some(RefLayout { size, leaves, counted })
+
+## What a vtable slot reads before it calls a by-value target.
+@derive(Eq, Hash, Debug)
+pub struct RefRead:
+    pub value: RefLayout
+
+impl Coded for RefRead:
+    fn put(&self, o: &mut Out) -> void:
+        self.value.put(o)
+
+    fn get(i: &mut In) -> RefRead?:
+        let value: RefLayout = read(i)?
+        .Some(RefRead { value })
+
+## The key ids a vtable slot looks up in its context.
+@derive(Eq, Hash, Debug)
+pub struct SlotCtx:
+    pub ids: List[u64]
+    pub forward: bool
+
+impl Coded for SlotCtx:
+    fn put(&self, o: &mut Out) -> void:
+        self.ids.put(o)
+        self.forward.put(o)
+
+    fn get(i: &mut In) -> SlotCtx?:
+        let ids: List[u64] = read(i)?
+        let forward: bool = read(i)?
+        .Some(SlotCtx { ids, forward })
+
+## A host provider of an entry: its key, its supertraits by path, its
+## vtable, and the instance that wraps it.
+@derive(Eq, Hash, Debug)
+pub struct RootProvider:
+    pub key: u64
+    pub supers: List[(u64, List[u32])]
+    pub vtable: u64
+    pub wrap: Hash128?
+    pub owned: bool
+
+impl Coded for RootProvider:
+    fn put(&self, o: &mut Out) -> void:
+        self.key.put(o)
+        self.supers.put(o)
+        self.vtable.put(o)
+        self.wrap.put(o)
+        self.owned.put(o)
+
+    fn get(i: &mut In) -> RootProvider?:
+        let key: u64 = read(i)?
+        let supers: List[(u64, List[u32])] = read(i)?
+        let vtable: u64 = read(i)?
+        let wrap: Hash128? = read(i)?
+        let owned: bool = read(i)?
+        .Some(RootProvider { key, supers, vtable, wrap, owned })
+
+## A test program's modules and the modules each one needs.
+@derive(Eq, Hash, Debug)
+pub struct TestGraph:
+    pub at: DataAddr
+    pub unit_offsets: u32
+    pub units: u32
+    pub scratch: DataAddr
+
+impl Coded for TestGraph:
+    fn put(&self, o: &mut Out) -> void:
+        self.at.put(o)
+        self.unit_offsets.put(o)
+        self.units.put(o)
+        self.scratch.put(o)
+
+    fn get(i: &mut In) -> TestGraph?:
+        let at: DataAddr = read(i)?
+        let unit_offsets: u32 = read(i)?
+        let units: u32 = read(i)?
+        let scratch: DataAddr = read(i)?
+        .Some(TestGraph { at, unit_offsets, units, scratch })
+
+## A type's identity key and its printed name.
+@derive(Eq, Hash, Debug)
+pub struct TypeIdParts:
+    pub name: string
+    pub shown: string
+
+impl Coded for TypeIdParts:
+    fn put(&self, o: &mut Out) -> void:
+        self.name.put(o)
+        self.shown.put(o)
+
+    fn get(i: &mut In) -> TypeIdParts?:
+        let name: string = read(i)?
+        let shown: string = read(i)?
+        .Some(TypeIdParts { name, shown })
+
+## The arguments a host call lends, and those it takes.
+@derive(Eq, Hash, Debug)
+pub struct HostCounts:
+    pub borrowed: List[(u32, Counted)]
+    pub owned: List[(u32, Counted)]
+
+impl Coded for HostCounts:
+    fn put(&self, o: &mut Out) -> void:
+        self.borrowed.put(o)
+        self.owned.put(o)
+
+    fn get(i: &mut In) -> HostCounts?:
+        let borrowed: List[(u32, Counted)] = read(i)?
+        let owned: List[(u32, Counted)] = read(i)?
+        .Some(HostCounts { borrowed, owned })
+
+## One key of a row adapter: the wanted key, the supplier and the path
+## to the wanted supertrait.
+@derive(Eq, Hash, Debug)
+pub struct RowEntry:
+    pub required: u64
+    pub supplier: u64
+    pub projection: List[u32]
+
+impl Coded for RowEntry:
+    fn put(&self, o: &mut Out) -> void:
+        self.required.put(o)
+        self.supplier.put(o)
+        self.projection.put(o)
+
+    fn get(i: &mut In) -> RowEntry?:
+        let required: u64 = read(i)?
+        let supplier: u64 = read(i)?
+        let projection: List[u32] = read(i)?
+        .Some(RowEntry { required, supplier, projection })
+
+## A function value's evidence wrapper between two rows.
+@derive(Eq, Hash, Debug)
+pub struct RowAdapter:
+    pub params: List[u8]
+    pub results: List[u8]
+    pub entries: List[RowEntry]
+    pub open: bool
+    pub code: Hash128?
+
+impl Coded for RowAdapter:
+    fn put(&self, o: &mut Out) -> void:
+        self.params.put(o)
+        self.results.put(o)
+        self.entries.put(o)
+        self.open.put(o)
+        self.code.put(o)
+
+    fn get(i: &mut In) -> RowAdapter?:
+        let params: List[u8] = read(i)?
+        let results: List[u8] = read(i)?
+        let entries: List[RowEntry] = read(i)?
+        let open: bool = read(i)?
+        let code: Hash128? = read(i)?
+        .Some(RowAdapter { params, results, entries, open, code })
+
+## A value at a host or wire boundary. A handle and a recursive codec are
+## numbered by the module, so a stored unit names neither (tags 11, 13).
+@derive(Eq, Hash, Debug)
+pub enum LTy:
+    Void
+    Int(bits: u8, signed: bool)
+    Char
+    F32
+    F64
+    Str(u8)
+    Record(List[LTy])
+    Enum(*LEnum)
+    Codec(*LCodec)
+    Never(string)
+    Object(*LObject)
+    Seq(*LSeq)
+    Table(*LTable)
+
+impl Coded for LTy:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Void => o.w.u8(0)
+            .Int(bits, signed) =>
+                o.w.u8(1)
+                bits.put(o)
+                signed.put(o)
+            .Char => o.w.u8(2)
+            .F32 => o.w.u8(3)
+            .F64 => o.w.u8(4)
+            .Str(x) =>
+                o.w.u8(5)
+                x.put(o)
+            .Record(x) =>
+                o.w.u8(9)
+                x.put(o)
+            .Enum(x) =>
+                o.w.u8(10)
+                x.put(o)
+            .Codec(x) =>
+                o.w.u8(12)
+                x.put(o)
+            .Never(x) =>
+                o.w.u8(15)
+                x.put(o)
+            .Object(x) =>
+                o.w.u8(16)
+                x.put(o)
+            .Seq(x) =>
+                o.w.u8(17)
+                x.put(o)
+            .Table(x) =>
+                o.w.u8(18)
+                x.put(o)
+
+    fn get(i: &mut In) -> LTy?:
+        match i.r.u8():
+            0 => .Some(.Void)
+            1 => .Some(.Int(read(i)?, read(i)?))
+            2 => .Some(.Char)
+            3 => .Some(.F32)
+            4 => .Some(.F64)
+            5 => .Some(.Str(read(i)?))
+            9 => .Some(.Record(read(i)?))
+            10 => .Some(.Enum(read(i)?))
+            12 => .Some(.Codec(read(i)?))
+            15 => .Some(.Never(read(i)?))
+            16 => .Some(.Object(read(i)?))
+            17 => .Some(.Seq(read(i)?))
+            18 => .Some(.Table(read(i)?))
+            _ => .None
+
+## An enum at a boundary: its layout and its variants' payloads.
+@derive(Eq, Hash, Debug)
+pub struct LEnum:
+    pub layout: *Flat
+    pub variants: List[List[LTy]]
+
+impl Coded for LEnum:
+    fn put(&self, o: &mut Out) -> void:
+        self.layout.put(o)
+        self.variants.put(o)
+
+    fn get(i: &mut In) -> LEnum?:
+        let layout: *Flat = read(i)?
+        let variants: List[List[LTy]] = read(i)?
+        .Some(LEnum { layout, variants })
+
+## A type with a generated codec.
+@derive(Eq, Hash, Debug)
+pub struct LCodec:
+    pub vals: List[u8]
+    pub size: u32
+    pub leaves: List[Leaf]
+    pub codec: Hash128
+
+impl Coded for LCodec:
+    fn put(&self, o: &mut Out) -> void:
+        self.vals.put(o)
+        self.size.put(o)
+        self.leaves.put(o)
+        self.codec.put(o)
+
+    fn get(i: &mut In) -> LCodec?:
+        let vals: List[u8] = read(i)?
+        let size: u32 = read(i)?
+        let leaves: List[Leaf] = read(i)?
+        let codec: Hash128 = read(i)?
+        .Some(LCodec { vals, size, leaves, codec })
+
+## A collection at a boundary: its own values and layout.
+@derive(Eq, Hash, Debug)
+pub struct LHeld:
+    pub vals: List[u8]
+    pub size: u32
+    pub leaves: List[Leaf]
+
+impl Coded for LHeld:
+    fn put(&self, o: &mut Out) -> void:
+        self.vals.put(o)
+        self.size.put(o)
+        self.leaves.put(o)
+
+    fn get(i: &mut In) -> LHeld?:
+        let vals: List[u8] = read(i)?
+        let size: u32 = read(i)?
+        let leaves: List[Leaf] = read(i)?
+        .Some(LHeld { vals, size, leaves })
+
+## A list or set at a boundary.
+@derive(Eq, Hash, Debug)
+pub struct LSeq:
+    pub held: LHeld
+    pub size: u32
+    pub align: u32
+    pub leaves: List[Leaf]
+    pub ty: LTy?
+    pub span: (Hash128, Hash128)?
+    pub build: (*LBuild)?
+
+impl Coded for LSeq:
+    fn put(&self, o: &mut Out) -> void:
+        self.held.put(o)
+        self.size.put(o)
+        self.align.put(o)
+        self.leaves.put(o)
+        self.ty.put(o)
+        self.span.put(o)
+        self.build.put(o)
+
+    fn get(i: &mut In) -> LSeq?:
+        let held: LHeld = read(i)?
+        let size: u32 = read(i)?
+        let align: u32 = read(i)?
+        let leaves: List[Leaf] = read(i)?
+        let ty: LTy? = read(i)?
+        let span: (Hash128, Hash128)? = read(i)?
+        let build: (*LBuild)? = read(i)?
+        .Some(LSeq { held, size, align, leaves, ty, span, build })
+
+## How the decoder builds a sequence.
+@derive(Eq, Hash, Debug)
+pub struct LBuild:
+    pub calls: (Hash128, Hash128, Hash128, Hash128)
+    pub run: List[u8]
+    pub left: Counted
+
+impl Coded for LBuild:
+    fn put(&self, o: &mut Out) -> void:
+        self.calls.put(o)
+        self.run.put(o)
+        self.left.put(o)
+
+    fn get(i: &mut In) -> LBuild?:
+        let calls: (Hash128, Hash128, Hash128, Hash128) = read(i)?
+        let run: List[u8] = read(i)?
+        let left: Counted = read(i)?
+        .Some(LBuild { calls, run, left })
+
+## A map at a boundary.
+@derive(Eq, Hash, Debug)
+pub struct LTable:
+    pub held: LHeld
+    pub key: LTy
+    pub val: LTy
+    pub walk: (*LWalk)?
+    pub build: (*LFill)?
+
+impl Coded for LTable:
+    fn put(&self, o: &mut Out) -> void:
+        self.held.put(o)
+        self.key.put(o)
+        self.val.put(o)
+        self.walk.put(o)
+        self.build.put(o)
+
+    fn get(i: &mut In) -> LTable?:
+        let held: LHeld = read(i)?
+        let key: LTy = read(i)?
+        let val: LTy = read(i)?
+        let walk: (*LWalk)? = read(i)?
+        let build: (*LFill)? = read(i)?
+        .Some(LTable { held, key, val, walk, build })
+
+## How the encoder walks a map.
+@derive(Eq, Hash, Debug)
+pub struct LWalk:
+    pub cursor: LHeld
+    pub calls: (Hash128, Hash128, Hash128)
+    pub next: *Flat
+    pub some: u32
+    pub key_leaves: List[Leaf]
+    pub val_leaves: List[Leaf]
+    pub cursor_counted: Counted
+
+impl Coded for LWalk:
+    fn put(&self, o: &mut Out) -> void:
+        self.cursor.put(o)
+        self.calls.put(o)
+        self.next.put(o)
+        self.some.put(o)
+        self.key_leaves.put(o)
+        self.val_leaves.put(o)
+        self.cursor_counted.put(o)
+
+    fn get(i: &mut In) -> LWalk?:
+        let cursor: LHeld = read(i)?
+        let calls: (Hash128, Hash128, Hash128) = read(i)?
+        let next: *Flat = read(i)?
+        let some: u32 = read(i)?
+        let key_leaves: List[Leaf] = read(i)?
+        let val_leaves: List[Leaf] = read(i)?
+        let cursor_counted: Counted = read(i)?
+        .Some(LWalk { cursor, calls, next, some, key_leaves, val_leaves, cursor_counted })
+
+## How the decoder fills a map.
+@derive(Eq, Hash, Debug)
+pub struct LFill:
+    pub calls: (Hash128, Hash128)
+    pub left: (Counted, Counted)
+
+impl Coded for LFill:
+    fn put(&self, o: &mut Out) -> void:
+        self.calls.put(o)
+        self.left.put(o)
+
+    fn get(i: &mut In) -> LFill?:
+        let calls: (Hash128, Hash128) = read(i)?
+        let left: (Counted, Counted) = read(i)?
+        .Some(LFill { calls, left })
+
+## A counted object at a boundary.
+@derive(Eq, Hash, Debug)
+pub struct LObject:
+    pub ptr: u8
+    pub elem: Elem
+    pub recursive: bool
+    pub tracked: bool
+    pub ty: LTy
+
+impl Coded for LObject:
+    fn put(&self, o: &mut Out) -> void:
+        self.ptr.put(o)
+        self.elem.put(o)
+        self.recursive.put(o)
+        self.tracked.put(o)
+        self.ty.put(o)
+
+    fn get(i: &mut In) -> LObject?:
+        let ptr: u8 = read(i)?
+        let elem: Elem = read(i)?
+        let recursive: bool = read(i)?
+        let tracked: bool = read(i)?
+        let ty: LTy = read(i)?
+        .Some(LObject { ptr, elem, recursive, tracked, ty })
+
+## An argument of a host call.
+@derive(Eq, Hash, Debug)
+pub enum HostArg:
+    Str
+    Scalar(u8)
+    Buf(LTy)
+    Span((Hash128, Hash128))
+    Usize
+
+impl Coded for HostArg:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Str => o.w.u8(0)
+            .Scalar(x) =>
+                o.w.u8(1)
+                x.put(o)
+            .Buf(x) =>
+                o.w.u8(2)
+                x.put(o)
+            .Span(x) =>
+                o.w.u8(4)
+                x.put(o)
+            .Usize => o.w.u8(5)
+
+    fn get(i: &mut In) -> HostArg?:
+        match i.r.u8():
+            0 => .Some(.Str)
+            1 => .Some(.Scalar(read(i)?))
+            2 => .Some(.Buf(read(i)?))
+            4 => .Some(.Span(read(i)?))
+            5 => .Some(.Usize)
+            _ => .None
+
+## The result of a host call that may wait.
+@derive(Eq, Hash, Debug)
+pub enum HostRes:
+    Void
+    Tags
+    Buf(LTy)
+
+impl Coded for HostRes:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Void => o.w.u8(0)
+            .Tags => o.w.u8(1)
+            .Buf(x) =>
+                o.w.u8(2)
+                x.put(o)
+
+    fn get(i: &mut In) -> HostRes?:
+        match i.r.u8():
+            0 => .Some(.Void)
+            1 => .Some(.Tags)
+            2 => .Some(.Buf(read(i)?))
+            _ => .None
+
+## The result of a host call that never waits; a handle is not stored.
+@derive(Eq, Hash, Debug)
+pub enum CallRes:
+    Void
+    Scalar(u8)
+    Buf(LTy)
+    Usize
+
+impl Coded for CallRes:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Void => o.w.u8(0)
+            .Scalar(x) =>
+                o.w.u8(1)
+                x.put(o)
+            .Buf(x) =>
+                o.w.u8(2)
+                x.put(o)
+            .Usize => o.w.u8(4)
+
+    fn get(i: &mut In) -> CallRes?:
+        match i.r.u8():
+            0 => .Some(.Void)
+            1 => .Some(.Scalar(read(i)?))
+            2 => .Some(.Buf(read(i)?))
+            4 => .Some(.Usize)
+            _ => .None
+
+## A function the linker writes: the runtime's entries, allocation and
+## counting, vtable slots, scans, host calls and task frames. Each variant
+## is documented where Rust declares it (`rt.rs`, `Helper`).
+@derive(Eq, Hash, Debug)
+pub enum Helper:
+    MemoryCopy(source: u32, dest: u32)
+    MemoryFill(u32)
+    CanCancel
+    CancellationRoot
+    EntryInit(inits: List[(Hash128, bool)])
+    EntryPoll(
+        main: Hash128,
+        providers: List[RootProvider],
+        results: u32,
+        report: Hash128?,
+        then: List[(Hash128, bool)],
+        bang: List[u8]?,
+        context: List[RootProvider]?,
+    )
+    CheckedPoll(poll: *Helper, audit: Hash128)
+    CollectPoll(poll: *Helper)
+    TestPoll(polls: List[Helper], reinit: List[Hash128])
+    TestInit(inits: List[List[(Hash128, bool)]])
+    TestPollPart(polls: List[Helper])
+    TestInitWalk(inits: List[List[(Hash128, bool)]], graph: TestGraph)
+    TestInitPart(inits: List[List[(Hash128, bool)]])
+    EntryReset
+    Teardown
+    Collect
+    CycleTrace
+    CycleRelease
+    CycleFree
+    Opaque
+    Panic(string)
+    PanicStr
+    PanicWith
+    ToBuf
+    Alloc
+    New
+    NewFixed(size: u32)
+    AllocClass(class: u32, bytes: u32)
+    FreeClass
+    FreeClassLoaded
+    FreeFrame
+    Str
+    ReleaseRef
+    ReleaseDrain
+    RetainKnown
+    ReleaseKnown
+    RetainFields(leaves: List[Leaf], parts: List[(u32, Counted)])
+    ReleaseSpilled(size: u32, leaves: List[Leaf], shim: Hash128)
+    DropParts(leaves: List[Leaf], parts: List[(u32, Counted)])
+    ListBuf(elem: Elem)
+    DropElems(elem: Elem)
+    CtxFind
+    CtxNew
+    RowAdapter(RowAdapter)
+    CopyElems(elem: Elem)
+    MapSeed
+    DynSlot(
+        target: Hash128,
+        body: bool,
+        retained_result: Counted,
+        leaves: List[Leaf]?,
+        table: u64?,
+        params: List[u8],
+        results: List[u8],
+        receiver: Counted,
+        own: List[(u32, Counted)],
+        given: List[(u32, RefLayout)],
+        ctx: SlotCtx?,
+    )
+    DynRead(
+        target: Hash128,
+        retained_result: Counted,
+        read: RefRead,
+        params: List[u8],
+        results: List[u8],
+        receiver: Counted,
+        own: List[(u32, Counted)],
+        given: List[(u32, RefLayout)],
+        ctx: SlotCtx?,
+    )
+    TypeIdOf(TypeIdParts)
+    TypeInfo(TypeIdParts)
+    RuntimeType(TypeIdParts)
+    DynTrap(params: List[u8], results: List[u8])
+    StrAppend
+    FmtInt(signed: bool)
+    StrEq
+    BytesIndexSet((u64, u64, u64, u64)?)
+    BytesIndex
+    BytesIndexPair
+    BytesMismatch
+    HostPrim(name: string, result: u8?)
+    ForbidCheck
+    HostCold(
+        module: string,
+        method: string,
+        args: List[HostArg],
+        area: Elem,
+        counts: *HostCounts,
+        res: HostRes,
+    )
+    HostPoll(
+        blocking: bool,
+        module: string,
+        method: string,
+        args: List[HostArg],
+        area: Elem,
+        res: HostRes,
+    )
+    HostCancel
+    HostDrive(
+        blocking: bool,
+        module: string,
+        method: string,
+        args: List[HostArg],
+        area: Elem,
+        counts: *HostCounts,
+        res: HostRes,
+    )
+    Drive(blocking: bool, cold: *Helper, params: List[u8], results: List[u8])
+    HostCall(module: string, method: string, args: List[HostArg], result: CallRes, owned: Elem?)
+    HandleSlot(inner: *Helper, params: List[u8], ctx: bool, results: List[u8])
+    PackageHandleRelease(module: string)
+    Fit
+    LebPut
+    LebGet
+    Enc(LTy)
+    Dec(LTy)
+    Frame(Hash128)
+    FrameEnsure(Hash128)
+    PollCheck
+    CancelCheck
+    CancelEnter
+    CancelLeave
+    CancelChild
+    WakeMark
+    WakeTake
+    WakeSlot
+    WakeRegister
+    WakeRemove
+    WakeSignal
+    WakerNew
+    WakerParent
+    WakerSlot
+    WakerLive
+    WakerDrop
+    WakeLink
+    WakeNotify
+    EntryCancel(abandon: bool)
+    EntryCall(func: Hash128)
+    RetainAny
+    ChildDrop
+    CleanupCold
+    CleanupPoll
+    CleanupCancel
+    PendingCold(results: List[u8])
+    PendingPoll(results: List[u8])
+    PendingCancel
+    WaitCell
+    WaitCold
+    WaitPoll
+    WaitSignal
+    IdleHook
+    IdleWake
+    ThreadStart
+    IdleBlock
+    Race(part: u8, results: List[u8], counted: Counted)
+    RaceDrop(results: List[u8], counted: Counted)
+    All(part: u8, elem: Elem)
+    PathIsWindows
+    NewCycle
+    NewFixedCycle(size: u32)
+    StepForeign
+
+impl Coded for Helper:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .MemoryCopy(source, dest) =>
+                o.w.u8(0)
+                source.put(o)
+                dest.put(o)
+            .MemoryFill(x) =>
+                o.w.u8(1)
+                x.put(o)
+            .CanCancel => o.w.u8(2)
+            .CancellationRoot => o.w.u8(3)
+            .EntryInit(inits) =>
+                o.w.u8(4)
+                inits.put(o)
+            .EntryPoll(main, providers, results, report, then, bang, context) =>
+                o.w.u8(5)
+                main.put(o)
+                providers.put(o)
+                results.put(o)
+                report.put(o)
+                then.put(o)
+                bang.put(o)
+                context.put(o)
+            .CheckedPoll(poll, audit) =>
+                o.w.u8(6)
+                poll.put(o)
+                audit.put(o)
+            .CollectPoll(poll) =>
+                o.w.u8(7)
+                poll.put(o)
+            .TestPoll(polls, reinit) =>
+                o.w.u8(8)
+                polls.put(o)
+                reinit.put(o)
+            .TestInit(inits) =>
+                o.w.u8(9)
+                inits.put(o)
+            .TestPollPart(polls) =>
+                o.w.u8(10)
+                polls.put(o)
+            .TestInitWalk(inits, graph) =>
+                o.w.u8(11)
+                inits.put(o)
+                graph.put(o)
+            .TestInitPart(inits) =>
+                o.w.u8(12)
+                inits.put(o)
+            .EntryReset => o.w.u8(13)
+            .Teardown => o.w.u8(14)
+            .Collect => o.w.u8(15)
+            .CycleTrace => o.w.u8(16)
+            .CycleRelease => o.w.u8(17)
+            .CycleFree => o.w.u8(18)
+            .Opaque => o.w.u8(19)
+            .Panic(x) =>
+                o.w.u8(20)
+                x.put(o)
+            .PanicStr => o.w.u8(21)
+            .PanicWith => o.w.u8(24)
+            .ToBuf => o.w.u8(25)
+            .Alloc => o.w.u8(26)
+            .New => o.w.u8(27)
+            .NewFixed(size) =>
+                o.w.u8(28)
+                size.put(o)
+            .AllocClass(class, bytes) =>
+                o.w.u8(29)
+                class.put(o)
+                bytes.put(o)
+            .FreeClass => o.w.u8(30)
+            .FreeClassLoaded => o.w.u8(31)
+            .FreeFrame => o.w.u8(32)
+            .Str => o.w.u8(33)
+            .ReleaseRef => o.w.u8(34)
+            .ReleaseDrain => o.w.u8(35)
+            .RetainKnown => o.w.u8(36)
+            .ReleaseKnown => o.w.u8(37)
+            .RetainFields(leaves, parts) =>
+                o.w.u8(40)
+                leaves.put(o)
+                parts.put(o)
+            .ReleaseSpilled(size, leaves, shim) =>
+                o.w.u8(41)
+                size.put(o)
+                leaves.put(o)
+                shim.put(o)
+            .DropParts(leaves, parts) =>
+                o.w.u8(42)
+                leaves.put(o)
+                parts.put(o)
+            .ListBuf(elem) =>
+                o.w.u8(43)
+                elem.put(o)
+            .DropElems(elem) =>
+                o.w.u8(44)
+                elem.put(o)
+            .CtxFind => o.w.u8(45)
+            .CtxNew => o.w.u8(46)
+            .RowAdapter(x) =>
+                o.w.u8(47)
+                x.put(o)
+            .CopyElems(elem) =>
+                o.w.u8(48)
+                elem.put(o)
+            .MapSeed => o.w.u8(52)
+            .DynSlot(
+                target,
+                body,
+                retained_result,
+                leaves,
+                table,
+                params,
+                results,
+                receiver,
+                own,
+                given,
+                ctx,
+            ) =>
+                o.w.u8(62)
+                target.put(o)
+                body.put(o)
+                retained_result.put(o)
+                leaves.put(o)
+                table.put(o)
+                params.put(o)
+                results.put(o)
+                receiver.put(o)
+                own.put(o)
+                given.put(o)
+                ctx.put(o)
+            .DynRead(target, retained_result, read, params, results, receiver, own, given, ctx) =>
+                o.w.u8(63)
+                target.put(o)
+                retained_result.put(o)
+                read.put(o)
+                params.put(o)
+                results.put(o)
+                receiver.put(o)
+                own.put(o)
+                given.put(o)
+                ctx.put(o)
+            .TypeIdOf(x) =>
+                o.w.u8(68)
+                x.put(o)
+            .TypeInfo(x) =>
+                o.w.u8(69)
+                x.put(o)
+            .RuntimeType(x) =>
+                o.w.u8(70)
+                x.put(o)
+            .DynTrap(params, results) =>
+                o.w.u8(71)
+                params.put(o)
+                results.put(o)
+            .StrAppend => o.w.u8(74)
+            .FmtInt(signed) =>
+                o.w.u8(75)
+                signed.put(o)
+            .StrEq => o.w.u8(76)
+            .BytesIndexSet(x) =>
+                o.w.u8(77)
+                x.put(o)
+            .BytesIndex => o.w.u8(78)
+            .BytesIndexPair => o.w.u8(79)
+            .BytesMismatch => o.w.u8(80)
+            .HostPrim(name, result) =>
+                o.w.u8(82)
+                name.put(o)
+                result.put(o)
+            .ForbidCheck => o.w.u8(83)
+            .HostCold(module, method, args, area, counts, res) =>
+                o.w.u8(84)
+                module.put(o)
+                method.put(o)
+                args.put(o)
+                area.put(o)
+                counts.put(o)
+                res.put(o)
+            .HostPoll(blocking, module, method, args, area, res) =>
+                o.w.u8(85)
+                blocking.put(o)
+                module.put(o)
+                method.put(o)
+                args.put(o)
+                area.put(o)
+                res.put(o)
+            .HostCancel => o.w.u8(86)
+            .HostDrive(blocking, module, method, args, area, counts, res) =>
+                o.w.u8(87)
+                blocking.put(o)
+                module.put(o)
+                method.put(o)
+                args.put(o)
+                area.put(o)
+                counts.put(o)
+                res.put(o)
+            .Drive(blocking, cold, params, results) =>
+                o.w.u8(88)
+                blocking.put(o)
+                cold.put(o)
+                params.put(o)
+                results.put(o)
+            .HostCall(module, method, args, result, owned) =>
+                o.w.u8(89)
+                module.put(o)
+                method.put(o)
+                args.put(o)
+                result.put(o)
+                owned.put(o)
+            .HandleSlot(inner, params, ctx, results) =>
+                o.w.u8(90)
+                inner.put(o)
+                params.put(o)
+                ctx.put(o)
+                results.put(o)
+            .PackageHandleRelease(module) =>
+                o.w.u8(91)
+                module.put(o)
+            .Fit => o.w.u8(92)
+            .LebPut => o.w.u8(93)
+            .LebGet => o.w.u8(94)
+            .Enc(x) =>
+                o.w.u8(95)
+                x.put(o)
+            .Dec(x) =>
+                o.w.u8(96)
+                x.put(o)
+            .Frame(x) =>
+                o.w.u8(97)
+                x.put(o)
+            .FrameEnsure(x) =>
+                o.w.u8(98)
+                x.put(o)
+            .PollCheck => o.w.u8(99)
+            .CancelCheck => o.w.u8(100)
+            .CancelEnter => o.w.u8(101)
+            .CancelLeave => o.w.u8(102)
+            .CancelChild => o.w.u8(103)
+            .WakeMark => o.w.u8(104)
+            .WakeTake => o.w.u8(105)
+            .WakeSlot => o.w.u8(106)
+            .WakeRegister => o.w.u8(107)
+            .WakeRemove => o.w.u8(108)
+            .WakeSignal => o.w.u8(109)
+            .WakerNew => o.w.u8(110)
+            .WakerParent => o.w.u8(111)
+            .WakerSlot => o.w.u8(112)
+            .WakerLive => o.w.u8(113)
+            .WakerDrop => o.w.u8(114)
+            .WakeLink => o.w.u8(115)
+            .WakeNotify => o.w.u8(116)
+            .EntryCancel(abandon) =>
+                o.w.u8(117)
+                abandon.put(o)
+            .EntryCall(func) =>
+                o.w.u8(118)
+                func.put(o)
+            .RetainAny => o.w.u8(119)
+            .ChildDrop => o.w.u8(120)
+            .CleanupCold => o.w.u8(121)
+            .CleanupPoll => o.w.u8(122)
+            .CleanupCancel => o.w.u8(123)
+            .PendingCold(results) =>
+                o.w.u8(124)
+                results.put(o)
+            .PendingPoll(results) =>
+                o.w.u8(125)
+                results.put(o)
+            .PendingCancel => o.w.u8(126)
+            .WaitCell => o.w.u8(127)
+            .WaitCold => o.w.u8(128)
+            .WaitPoll => o.w.u8(129)
+            .WaitSignal => o.w.u8(130)
+            .IdleHook => o.w.u8(131)
+            .IdleWake => o.w.u8(132)
+            .ThreadStart => o.w.u8(133)
+            .IdleBlock => o.w.u8(134)
+            .Race(part, results, counted) =>
+                o.w.u8(135)
+                part.put(o)
+                results.put(o)
+                counted.put(o)
+            .RaceDrop(results, counted) =>
+                o.w.u8(136)
+                results.put(o)
+                counted.put(o)
+            .All(part, elem) =>
+                o.w.u8(137)
+                part.put(o)
+                elem.put(o)
+            .PathIsWindows => o.w.u8(138)
+            .NewCycle => o.w.u8(139)
+            .NewFixedCycle(size) =>
+                o.w.u8(140)
+                size.put(o)
+            .StepForeign => o.w.u8(143)
+
+    fn get(i: &mut In) -> Helper?:
+        match i.r.u8():
+            0 => .Some(.MemoryCopy(read(i)?, read(i)?))
+            1 => .Some(.MemoryFill(read(i)?))
+            2 => .Some(.CanCancel)
+            3 => .Some(.CancellationRoot)
+            4 => .Some(.EntryInit(read(i)?))
+            5 =>
+                .Some(
+                    .EntryPoll(
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                    ),
+                )
+            6 => .Some(.CheckedPoll(read(i)?, read(i)?))
+            7 => .Some(.CollectPoll(read(i)?))
+            8 => .Some(.TestPoll(read(i)?, read(i)?))
+            9 => .Some(.TestInit(read(i)?))
+            10 => .Some(.TestPollPart(read(i)?))
+            11 => .Some(.TestInitWalk(read(i)?, read(i)?))
+            12 => .Some(.TestInitPart(read(i)?))
+            13 => .Some(.EntryReset)
+            14 => .Some(.Teardown)
+            15 => .Some(.Collect)
+            16 => .Some(.CycleTrace)
+            17 => .Some(.CycleRelease)
+            18 => .Some(.CycleFree)
+            19 => .Some(.Opaque)
+            20 => .Some(.Panic(read(i)?))
+            21 => .Some(.PanicStr)
+            24 => .Some(.PanicWith)
+            25 => .Some(.ToBuf)
+            26 => .Some(.Alloc)
+            27 => .Some(.New)
+            28 => .Some(.NewFixed(read(i)?))
+            29 => .Some(.AllocClass(read(i)?, read(i)?))
+            30 => .Some(.FreeClass)
+            31 => .Some(.FreeClassLoaded)
+            32 => .Some(.FreeFrame)
+            33 => .Some(.Str)
+            34 => .Some(.ReleaseRef)
+            35 => .Some(.ReleaseDrain)
+            36 => .Some(.RetainKnown)
+            37 => .Some(.ReleaseKnown)
+            40 => .Some(.RetainFields(read(i)?, read(i)?))
+            41 => .Some(.ReleaseSpilled(read(i)?, read(i)?, read(i)?))
+            42 => .Some(.DropParts(read(i)?, read(i)?))
+            43 => .Some(.ListBuf(read(i)?))
+            44 => .Some(.DropElems(read(i)?))
+            45 => .Some(.CtxFind)
+            46 => .Some(.CtxNew)
+            47 => .Some(.RowAdapter(read(i)?))
+            48 => .Some(.CopyElems(read(i)?))
+            52 => .Some(.MapSeed)
+            62 =>
+                .Some(
+                    .DynSlot(
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                    ),
+                )
+            63 =>
+                .Some(
+                    .DynRead(
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                    ),
+                )
+            68 => .Some(.TypeIdOf(read(i)?))
+            69 => .Some(.TypeInfo(read(i)?))
+            70 => .Some(.RuntimeType(read(i)?))
+            71 => .Some(.DynTrap(read(i)?, read(i)?))
+            74 => .Some(.StrAppend)
+            75 => .Some(.FmtInt(read(i)?))
+            76 => .Some(.StrEq)
+            77 => .Some(.BytesIndexSet(read(i)?))
+            78 => .Some(.BytesIndex)
+            79 => .Some(.BytesIndexPair)
+            80 => .Some(.BytesMismatch)
+            82 => .Some(.HostPrim(read(i)?, read(i)?))
+            83 => .Some(.ForbidCheck)
+            84 => .Some(.HostCold(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?))
+            85 => .Some(.HostPoll(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?))
+            86 => .Some(.HostCancel)
+            87 =>
+                .Some(
+                    .HostDrive(
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                        read(i)?,
+                    ),
+                )
+            88 => .Some(.Drive(read(i)?, read(i)?, read(i)?, read(i)?))
+            89 => .Some(.HostCall(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?))
+            90 => .Some(.HandleSlot(read(i)?, read(i)?, read(i)?, read(i)?))
+            91 => .Some(.PackageHandleRelease(read(i)?))
+            92 => .Some(.Fit)
+            93 => .Some(.LebPut)
+            94 => .Some(.LebGet)
+            95 => .Some(.Enc(read(i)?))
+            96 => .Some(.Dec(read(i)?))
+            97 => .Some(.Frame(read(i)?))
+            98 => .Some(.FrameEnsure(read(i)?))
+            99 => .Some(.PollCheck)
+            100 => .Some(.CancelCheck)
+            101 => .Some(.CancelEnter)
+            102 => .Some(.CancelLeave)
+            103 => .Some(.CancelChild)
+            104 => .Some(.WakeMark)
+            105 => .Some(.WakeTake)
+            106 => .Some(.WakeSlot)
+            107 => .Some(.WakeRegister)
+            108 => .Some(.WakeRemove)
+            109 => .Some(.WakeSignal)
+            110 => .Some(.WakerNew)
+            111 => .Some(.WakerParent)
+            112 => .Some(.WakerSlot)
+            113 => .Some(.WakerLive)
+            114 => .Some(.WakerDrop)
+            115 => .Some(.WakeLink)
+            116 => .Some(.WakeNotify)
+            117 => .Some(.EntryCancel(read(i)?))
+            118 => .Some(.EntryCall(read(i)?))
+            119 => .Some(.RetainAny)
+            120 => .Some(.ChildDrop)
+            121 => .Some(.CleanupCold)
+            122 => .Some(.CleanupPoll)
+            123 => .Some(.CleanupCancel)
+            124 => .Some(.PendingCold(read(i)?))
+            125 => .Some(.PendingPoll(read(i)?))
+            126 => .Some(.PendingCancel)
+            127 => .Some(.WaitCell)
+            128 => .Some(.WaitCold)
+            129 => .Some(.WaitPoll)
+            130 => .Some(.WaitSignal)
+            131 => .Some(.IdleHook)
+            132 => .Some(.IdleWake)
+            133 => .Some(.ThreadStart)
+            134 => .Some(.IdleBlock)
+            135 => .Some(.Race(read(i)?, read(i)?, read(i)?))
+            136 => .Some(.RaceDrop(read(i)?, read(i)?))
+            137 => .Some(.All(read(i)?, read(i)?))
+            138 => .Some(.PathIsWindows)
+            139 => .Some(.NewCycle)
+            140 => .Some(.NewFixedCycle(read(i)?))
+            143 => .Some(.StepForeign)
+            _ => .None
+
+## A function of an instance beside its own symbol.
+@derive(Eq, Hash, Debug)
+pub enum Part:
+    Body
+    Poll
+    Cancel
+    Drop
+    Lent
+    Indirect
+
+impl Coded for Part:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Body => o.w.u8(0)
+            .Poll => o.w.u8(1)
+            .Cancel => o.w.u8(2)
+            .Drop => o.w.u8(3)
+            .Lent => o.w.u8(4)
+            .Indirect => o.w.u8(5)
+
+    fn get(i: &mut In) -> Part?:
+        match i.r.u8():
+            0 => .Some(.Body)
+            1 => .Some(.Poll)
+            2 => .Some(.Cancel)
+            3 => .Some(.Drop)
+            4 => .Some(.Lent)
+            5 => .Some(.Indirect)
+            _ => .None
+
+## A function the host provides.
+@derive(Eq, Hash, Debug)
+pub struct Import:
+    pub module: string
+    pub name: string
+    pub params: List[u8]
+    pub results: List[u8]
+
+impl Coded for Import:
+    fn put(&self, o: &mut Out) -> void:
+        self.module.put(o)
+        self.name.put(o)
+        self.params.put(o)
+        self.results.put(o)
+
+    fn get(i: &mut In) -> Import?:
+        let module: string = read(i)?
+        let name: string = read(i)?
+        let params: List[u8] = read(i)?
+        let results: List[u8] = read(i)?
+        .Some(Import { module, name, params, results })
+
+## What a function is, by its instance or content, not by its number.
+@derive(Eq, Hash, Debug)
+pub enum Sym:
+    Inst(Hash128)
+    Shim(Hash128, bool, u32, bool)
+    CellDrop(Hash128)
+    Part(Hash128, Part)
+    Helper(Helper)
+    Import(Import)
+
+impl Coded for Sym:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Inst(x) =>
+                o.w.u8(0)
+                x.put(o)
+            .Shim(x, y, z, w) =>
+                o.w.u8(1)
+                x.put(o)
+                y.put(o)
+                z.put(o)
+                w.put(o)
+            .CellDrop(x) =>
+                o.w.u8(2)
+                x.put(o)
+            .Part(x, y) =>
+                o.w.u8(3)
+                x.put(o)
+                y.put(o)
+            .Helper(x) =>
+                o.w.u8(4)
+                x.put(o)
+            .Import(x) =>
+                o.w.u8(5)
+                x.put(o)
+
+    fn get(i: &mut In) -> Sym?:
+        match i.r.u8():
+            0 => .Some(.Inst(read(i)?))
+            1 => .Some(.Shim(read(i)?, read(i)?, read(i)?, read(i)?))
+            2 => .Some(.CellDrop(read(i)?))
+            3 => .Some(.Part(read(i)?, read(i)?))
+            4 => .Some(.Helper(read(i)?))
+            5 => .Some(.Import(read(i)?))
+            _ => .None
+
+## Why the code counts or releases there (`hd_tir::own::Reason`).
+@derive(Eq, Hash, Debug)
+pub enum Reason:
+    Stored
+    SecondOwner
+    LastUse
+    Overwritten
+    Cancelled
+    PointerLoan
+    ByDesign
+    Conservative(string)
+
+impl Coded for Reason:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Stored => o.w.u8(0)
+            .SecondOwner => o.w.u8(1)
+            .LastUse => o.w.u8(2)
+            .Overwritten => o.w.u8(3)
+            .Cancelled => o.w.u8(4)
+            .PointerLoan => o.w.u8(6)
+            .ByDesign => o.w.u8(7)
+            .Conservative(x) =>
+                o.w.u8(8)
+                x.put(o)
+
+    fn get(i: &mut In) -> Reason?:
+        match i.r.u8():
+            0 => .Some(.Stored)
+            1 => .Some(.SecondOwner)
+            2 => .Some(.LastUse)
+            3 => .Some(.Overwritten)
+            4 => .Some(.Cancelled)
+            6 => .Some(.PointerLoan)
+            7 => .Some(.ByDesign)
+            8 => .Some(.Conservative(read(i)?))
+            _ => .None
+
+## The module's Wasm globals.
+@derive(Eq, Hash, Debug)
+pub enum Global:
+    Forbid
+    HeapTop
+    HeapEnd
+    HashSeed
+    HashSeedReady
+    MapSeedCounter
+    Aband
+    AbSeen
+    Rewake
+    IdleHook
+    Root
+    Owner
+    WakeTab
+    WakeCap
+    BlockingWakes
+    NodeTab
+    NodeCap
+    NodeLen
+    NodeFree
+    Waker
+    WakeBit
+    AllPolls
+    ReleaseHead
+    Releasing
+    Tracing
+    Stack
+    StackLimit
+    SessionData
+    Binding(Hash128)
+    Storage(Hash128, u32, u8)
+    PathDialect
+    HeldLocks
+    StepRoots
+    HeapFloor
+    LoanResult
+
+impl Coded for Global:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Forbid => o.w.u8(0)
+            .HeapTop => o.w.u8(1)
+            .HeapEnd => o.w.u8(2)
+            .HashSeed => o.w.u8(3)
+            .HashSeedReady => o.w.u8(4)
+            .MapSeedCounter => o.w.u8(5)
+            .Aband => o.w.u8(6)
+            .AbSeen => o.w.u8(7)
+            .Rewake => o.w.u8(8)
+            .IdleHook => o.w.u8(9)
+            .Root => o.w.u8(11)
+            .Owner => o.w.u8(12)
+            .WakeTab => o.w.u8(13)
+            .WakeCap => o.w.u8(14)
+            .BlockingWakes => o.w.u8(15)
+            .NodeTab => o.w.u8(16)
+            .NodeCap => o.w.u8(17)
+            .NodeLen => o.w.u8(18)
+            .NodeFree => o.w.u8(19)
+            .Waker => o.w.u8(23)
+            .WakeBit => o.w.u8(24)
+            .AllPolls => o.w.u8(25)
+            .ReleaseHead => o.w.u8(26)
+            .Releasing => o.w.u8(27)
+            .Tracing => o.w.u8(28)
+            .Stack => o.w.u8(29)
+            .StackLimit => o.w.u8(30)
+            .SessionData => o.w.u8(31)
+            .Binding(x) =>
+                o.w.u8(32)
+                x.put(o)
+            .Storage(x, y, z) =>
+                o.w.u8(33)
+                x.put(o)
+                y.put(o)
+                z.put(o)
+            .PathDialect => o.w.u8(34)
+            .HeldLocks => o.w.u8(35)
+            .StepRoots => o.w.u8(36)
+            .HeapFloor => o.w.u8(37)
+            .LoanResult => o.w.u8(38)
+
+    fn get(i: &mut In) -> Global?:
+        match i.r.u8():
+            0 => .Some(.Forbid)
+            1 => .Some(.HeapTop)
+            2 => .Some(.HeapEnd)
+            3 => .Some(.HashSeed)
+            4 => .Some(.HashSeedReady)
+            5 => .Some(.MapSeedCounter)
+            6 => .Some(.Aband)
+            7 => .Some(.AbSeen)
+            8 => .Some(.Rewake)
+            9 => .Some(.IdleHook)
+            11 => .Some(.Root)
+            12 => .Some(.Owner)
+            13 => .Some(.WakeTab)
+            14 => .Some(.WakeCap)
+            15 => .Some(.BlockingWakes)
+            16 => .Some(.NodeTab)
+            17 => .Some(.NodeCap)
+            18 => .Some(.NodeLen)
+            19 => .Some(.NodeFree)
+            23 => .Some(.Waker)
+            24 => .Some(.WakeBit)
+            25 => .Some(.AllPolls)
+            26 => .Some(.ReleaseHead)
+            27 => .Some(.Releasing)
+            28 => .Some(.Tracing)
+            29 => .Some(.Stack)
+            30 => .Some(.StackLimit)
+            31 => .Some(.SessionData)
+            32 => .Some(.Binding(read(i)?))
+            33 => .Some(.Storage(read(i)?, read(i)?, read(i)?))
+            34 => .Some(.PathDialect)
+            35 => .Some(.HeldLocks)
+            36 => .Some(.StepRoots)
+            37 => .Some(.HeapFloor)
+            38 => .Some(.LoanResult)
+            _ => .None
+
+impl Sym:
+    ## The name as a listing prints it.
+    pub fn text(&self) -> string:
+        debug(self)
+
+impl Global:
+    pub fn text(&self) -> string:
+        debug(self)
+
+impl Reason:
+    pub fn text(&self) -> string:
+        debug(self)

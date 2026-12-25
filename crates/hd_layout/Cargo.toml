@@ -8,6 +8,11 @@ repository.workspace = true
 include.workspace = true
 description = "Target-independent type layout: sizes, offsets, niches, enum encodings and the type facts the ownership passes and every backend read (hd compiler internals, no stable API; install `hd-lang`)"
 
+[features]
+# The link recorder of `src/replay.rs`, for the self-host harness
+# (#3384); off in every shipped build.
+testing = []
+
 [dependencies]
 hd_base = { workspace = true }
 hd_types = { workspace = true }

@@ -9,13 +9,13 @@
 ## calls; and one sorted merge per distinct enclosing context of the
 ## generic local functions it instantiates. So an instance costs its
 ## body's size plus its distinct types, never the program's.
-use std.ops.FnMut
+use std.ops.{FnMut, Fn}
 use pkg.mono.env.ProgramEnv
-use pkg.mono.subst.{close, subst}
+use pkg.mono.subst.{close, subst, Scope, substitute_in}
 use pkg.mono.templates.item_template
 use pkg.tir.body.{Body, word}
 use pkg.tir.rechoose.{Chosen, rechoose}
-use pkg.tir.retype.{is_open, substitute_body}
+use pkg.tir.retype.{is_open, substitute_body, open_types}
 use pkg.types.pool.{EMPTY_LIST, Pool, TyData, U32}
 
 ## Instance `(item, args)`'s body, made in place from `b`, its item's own
@@ -39,6 +39,33 @@ pub fn instantiate[F < FnMut(&mut Pool, u32, u32, u32) -> Chosen?](
         owner := env.generics_owner(item)
         _ := bind_local_arguments(pool, owner, env.parent(owner), args, b)
     _ := rechoose(b, fn(trait_, self_ty, targs): pick(pool, trait_, self_ty, targs))
+
+## [`instantiate`] where the answers read tables into the same pool, so no
+## step holds it while one is asked: the scope is given, each distinct type
+## with an opaque result or a projection is closed by `close` once, and the
+## trait calls are chosen last.
+pub fn instantiate_asking(
+    pool: *mut Pool,
+    scope: &Scope,
+    args: u32,
+    b: &mut Body,
+    close: impl Fn(u32) -> u32,
+    pick: impl Fn(u32, u32, u32) -> Chosen?,
+) -> void:
+    match item_template(b):
+        .Ok(.Some(own)) => *b = own
+        _ => pass
+    substitute_body(pool, b, fn(p: &mut Pool, t: u32): substitute_in(p, scope, args, t))
+    let mut closed: Map[u32, u32] = {}
+    for t in open_types(pool, b, true):
+        closed[t] = close(t)
+    if !closed.is_empty():
+        substitute_body(pool, b, fn(_p, t): closed.get(&t).copied().unwrap_or(t))
+    if args != EMPTY_LIST:
+        up := (scope.up, scope.count)
+        let parent: (u32, usize)? = if scope.up == NONE: .None else: .Some(up)
+        _ := bind_local_arguments(pool, scope.own, parent, args, b)
+    _ := rechoose(b, fn(trait_, self_ty, targs): pick(trait_, self_ty, targs))
 
 ## The sorted sparse substitutions a local function value carries: pairs of
 ## an index constant and a type, so the type mapper sees every bound type
@@ -175,6 +202,7 @@ fn instantiations(pool: &mut Pool, width: usize, previous: u32) -> Body:
 
 use pkg.tir.body.KIND_FN
 use pkg.tir.tag.CLOSURE
+use pkg.types.intern.{NONE}
 use pkg.types.pool.{BOOL, VOID}
 
 tests:

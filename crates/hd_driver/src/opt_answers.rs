@@ -1,0 +1,565 @@
+//! The driver's answers to the optimizer's stage ([`crate::opt_stage`]):
+//! what the build knows of a type, an item and a callee, one answer for all
+//! of each, and the checked bodies the inliner copies
+//! (`selfhost/src/program/facts.hd` and `build.hd` read them).
+//!
+//! Every answer is a function of the program alone, never of a summary the
+//! walk is still making, so an instance may keep it. One that reads a
+//! checked body notes that body, by which a later build knows when to build
+//! what used it again.
+
+use hd_base::wire::{Reader, Writer};
+use hd_base::{DefId, Hash128, PathId};
+use hd_mono::ProgramEnv;
+use hd_mono::facts::SourceEnv;
+use hd_opt::cleanup::CleanupEnv;
+use hd_opt::inline::{InlineHint, OptEnv};
+use hd_opt::structure_specialize::Traversal;
+use hd_resolve::ItemData;
+use hd_structure::GeneratedBody;
+use hd_tir::inline::Chosen;
+use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
+use hd_tir::own::{CallMemory, OwnCx, Tri};
+use hd_types::wire::{TableWriter, Tables};
+use hd_types::{Ty, TyList};
+
+use super::Env;
+
+/// One word, a bit for each of `bits` in order.
+pub(super) fn flags(bits: &[bool]) -> u32 {
+    (bits.iter().enumerate()).fold(0, |all, (k, &on)| all | (u32::from(on) << k))
+}
+
+/// Writes whether there is a `value`, and gives it back.
+pub(super) fn opt<T>(value: Option<T>, w: &mut Writer) -> Option<T> {
+    w.u8(u8::from(value.is_some()));
+    value
+}
+
+/// The bytes a request's hexadecimal digits spell.
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    let digit = |b: u8| {
+        char::from(b)
+            .to_digit(16)
+            .and_then(|d| u8::try_from(d).ok())
+    };
+    let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
+        return None;
+    };
+    (pairs.iter())
+        .map(|&[high, low]| Some(digit(high)? * 16 + digit(low)?))
+        .collect()
+}
+
+/// A callee, as `Build.callee_words` writes one.
+pub(super) fn read_callee(r: &mut Reader<'_>, t: &Tables) -> Option<Callee> {
+    if r.u32() == 0 {
+        return Some(Callee::Item {
+            def: t.def(r.u32())?,
+            targs: t.list(r.u32())?,
+        });
+    }
+    let trait_ = t.def(r.u32())?;
+    let method = t.def(r.u32())?;
+    let self_ty = t.ty(r.u32())?;
+    let targs = t.list(r.u32())?;
+    let kind = match r.u32() {
+        0 => ChoiceKind::Impl,
+        1 => ChoiceKind::Bound,
+        2 => ChoiceKind::TraitValue,
+        3 => ChoiceKind::Builtin,
+        _ => return None,
+    };
+    let value = r.u32();
+    let value = if matches!(kind, ChoiceKind::Impl | ChoiceKind::TraitValue) {
+        t.def_or_none(value)?.raw()
+    } else {
+        value
+    };
+    Some(Callee::TraitMethod {
+        trait_,
+        method,
+        self_ty,
+        targs,
+        choice: (kind, value),
+    })
+}
+
+impl Env<'_> {
+    pub(super) fn blank(&self) -> TableWriter<'_> {
+        let (pool, paths, syms) = self.tables();
+        TableWriter::new(pool, paths, syms)
+    }
+
+    /// Tables, then item `def`'s row.
+    fn write_def(&self, def: DefId, w: &mut Writer) {
+        let mut tables = self.blank();
+        let row = row_of(&mut tables, def);
+        tables.write(w);
+        w.u32(row);
+    }
+
+    /// Tables, then `ty`'s row; `None` for a type with no wire form.
+    pub(super) fn write_ty(&self, ty: Ty, w: &mut Writer) -> Option<()> {
+        let mut tables = self.blank();
+        let row = tables.ty(ty).ok()?;
+        tables.write(w);
+        w.u32(row);
+        Some(())
+    }
+
+    /// Tables, then `args`' row.
+    pub(super) fn write_list(&self, args: TyList, w: &mut Writer) -> Option<()> {
+        let mut tables = self.blank();
+        let row = tables.list(args).ok()?;
+        tables.write(w);
+        w.u32(row);
+        Some(())
+    }
+
+    /// Tables, then an instance's item and arguments.
+    fn write_node(&self, (def, args): (DefId, TyList), w: &mut Writer) -> Option<()> {
+        let mut tables = self.blank();
+        let row = tables.def(def);
+        let list = tables.list(args).ok()?;
+        tables.write(w);
+        w.u32(row);
+        w.u32(list);
+        Some(())
+    }
+
+    /// Whether there is a body, then its hash and wire form.
+    fn write_code(&self, code: Option<(&Body, Hash128)>, w: &mut Writer) -> Option<()> {
+        if let Some((body, hash)) = opt(code, w) {
+            let (pool, paths, syms) = self.tables();
+            w.hash(hash);
+            w.blob(&hd_tir::wire::write_body(body, pool, paths, syms).ok()?);
+        }
+        Some(())
+    }
+
+    /// What the stage knows by name (`pkg.program.facts.read_known`).
+    /// `None` when a type of it has no wire form.
+    pub(super) fn known_names(&self, w: &mut Writer) -> Option<()> {
+        let known = &self.run.known;
+        let mut tables = self.blank();
+        let (into_iter, next) = self.list_iteration();
+        let defs = [
+            known.copy,
+            self.index_method(),
+            into_iter,
+            next,
+            self.source_trait(),
+            self.describer_trait(),
+            self.walker_trait(),
+            self.walker_data_variant(),
+            self.walker_data_member(),
+        ];
+        let mut words: Vec<u32> = defs.iter().map(|&d| row_of(&mut tables, d)).collect();
+        for ty in [self.fact_items_type(), self.fact_value_type()] {
+            words.push(match ty {
+                Some(ty) => tables.ty(ty).ok()?,
+                None => NONE,
+            });
+        }
+        let forwards = if let Some(b) = self.fact_builder() {
+            words.push(row_of(&mut tables, b.start));
+            words.push(row_of(&mut tables, b.push));
+            self.fact_start_forwards()
+        } else {
+            words.extend([NONE, NONE]);
+            std::sync::Arc::new([])
+        };
+        let forwards = (forwards.iter())
+            .map(|&(def, args)| Some([tables.def(def), tables.list(args).ok()?]))
+            .collect::<Option<Vec<_>>>()?;
+        tables.write(w);
+        for word in words {
+            w.u32(word);
+        }
+        w.len_of(&forwards);
+        for word in forwards.into_iter().flatten() {
+            w.u32(word);
+        }
+        Some(())
+    }
+
+    /// The answer to a request of the stage, a kind and the hexadecimal of
+    /// its tables and words; `None` for one that does not read, which the
+    /// stage takes as an answer that does not.
+    ///
+    /// Cost: the answer's own query and the wire form of what it names. A
+    /// kept answer is asked for once in an instance's life.
+    pub(super) fn opt_answer(&self, request: &str) -> Option<Vec<u8>> {
+        let (kind, words) = request.split_once(' ')?;
+        let bytes = unhex(words)?;
+        let (pool, paths, syms) = self.tables();
+        let r = &mut Reader::new(&bytes);
+        let t = Tables::read(r, pool, paths, syms)?;
+        let mut w = Writer::default();
+        match kind {
+            "type" => self.type_facts(t.ty(r.u32())?, &mut w)?,
+            "item" => self.item_facts(t.def(r.u32())?, &mut w)?,
+            "call" => self.call_facts(&read_callee(r, &t)?, &mut w)?,
+            "effects" => self.effect_facts(&read_callee(r, &t)?, &mut w),
+            "buffer" => self.write_def(self.run.known.buffer, &mut w),
+            "part" | "close" | "reveal" | "choice" | "directory" => {
+                self.type_answer(kind, r, &t, &mut w)?;
+            }
+            "body" | "sole_caller" | "lifted_args" | "lifted" | "once" | "init" | "constant"
+            | "closure" | "closure_shares" => self.body_answer(kind, r, &t, &mut w)?,
+            "inert_handle" | "supplied" | "counted_build" | "template" => {
+                self.structure_answer(kind, r, &t, &mut w)?;
+            }
+            _ => return None,
+        }
+        r.ok().then_some(w.bytes)
+    }
+
+    fn type_facts(&self, ty: Ty, w: &mut Writer) -> Option<()> {
+        let open = self.is_open(ty);
+        w.u32(flags(&[
+            self.holds_drop(ty) != Tri::No,
+            OwnCx::counted(self, ty),
+            OwnCx::copies(self, ty) == Tri::Yes,
+            open,
+            OwnCx::tracked(self, ty),
+            !open && self.own_drop(ty) != Tri::No,
+        ]));
+        let variants = OptEnv::logical_variants(self, ty).and_then(|n| u32::try_from(n).ok());
+        if let Some(n) = opt(variants, w) {
+            w.u32(n);
+        }
+        if let Some(s) = opt(self.lane_shape(ty), w) {
+            w.u8(s.lane as u8);
+            w.u32(s.lanes);
+            w.u8(u8::from(s.mask));
+        }
+        // An open type has no layout: one value in a local, no referent.
+        let (by_address, contains_memory) = self.memory_value(ty);
+        w.u32(flags(&[
+            !open && OptEnv::reference(self, ty),
+            by_address,
+            contains_memory,
+            open || self.counted_referent(ty),
+            self.fact_handle_type(ty),
+        ]));
+        let (scalars, in_memory, closure_image) = self.with_lowered(|l| {
+            let shape = (l.shape)(ty);
+            (shape.scalars, shape.in_memory, (l.closure_image)(ty))
+        });
+        w.u32(u32::try_from(scalars).ok()?);
+        w.u8(u8::from(in_memory));
+        w.u32(u32::try_from(closure_image).ok()?);
+        let referents = [Self::lent_referent, Self::rooted_referent]
+            .map(|of| if open { None } else { of(self, ty) });
+        if let Some(referents) = opt(
+            referents.iter().any(Option::is_some).then_some(referents),
+            w,
+        ) {
+            let mut tables = self.blank();
+            let mut rows = [NONE; 2];
+            for (row, ty) in rows.iter_mut().zip(referents) {
+                if let Some(ty) = ty {
+                    *row = tables.ty(ty).ok()?;
+                }
+            }
+            tables.write(w);
+            w.u32(rows[0]);
+            w.u32(rows[1]);
+        }
+        Some(())
+    }
+
+    fn item_facts(&self, def: DefId, w: &mut Writer) -> Option<()> {
+        let data = |d: DefId| self.p.items.get(d).map(|i| &i.data);
+        if data(def).is_none() {
+            // A default's signature is its checked body's.
+            self.reads_bodies(&[def]);
+        }
+        let owner = self.generics_owner(def);
+        let up = self.parent(owner);
+        let in_impl = up.is_some_and(|(up, _)| self.impl_head(up).is_some());
+        let generated = hd_structure::generated_body(&self.run.names(), def);
+        let trait_method = matches!(data(def), Some(ItemData::Method { owner, .. })
+            if matches!(data(*owner), Some(ItemData::Trait(_))));
+        let signature = self.signature(def);
+        let of_signature =
+            |on: fn(&(Vec<Ty>, bool, bool)) -> bool| signature.as_ref().is_some_and(on);
+        w.u32(flags(&[
+            self.returns_guard(def),
+            self.facts_factory(def),
+            self.reads_fact(def),
+            self.frees(def),
+            self.generated_structure_handle(def).is_some(),
+            self.list_is_empty(def),
+            self.generated_structure_walk(def),
+            generated == Some(GeneratedBody::Build),
+            generated == Some(GeneratedBody::Describe),
+            self.derived_method(def),
+            self.cold_item(def),
+            self.fresh_allocator(def),
+            trait_method,
+            signature.is_some(),
+            ProgramEnv::suspends(self, def),
+            of_signature(|s| s.2),
+            self.generic_rows(owner).contains(&true),
+            in_impl,
+        ]));
+        if let Some(name) = opt(ProgramEnv::intrinsic(self, def), w) {
+            w.str(&name);
+        }
+        w.u8(match self.inline_hint(def) {
+            InlineHint::Default => 0,
+            InlineHint::Auto => 1,
+            InlineHint::Always => 2,
+            // ruled out: a declaration never says these two; the inliner
+            // decides them for a call.
+            InlineHint::Shared | InlineHint::Single(_) | InlineHint::Never => 3,
+        });
+        let arity = |(up, _)| if in_impl { 0 } else { self.trait_arity(up) };
+        w.u32(u32::try_from(up.map_or(0, |(_, count)| count)).ok()?);
+        w.u32(u32::try_from(up.map_or(0, arity)).ok()?);
+        let mut tables = self.blank();
+        let owner = tables.def(owner);
+        let up = up.map_or(NONE, |(up, _)| tables.def(up));
+        let result = match OptEnv::result(self, def) {
+            Some(ty) => tables.ty(ty).ok()?,
+            None => NONE,
+        };
+        let params = (signature.iter().flat_map(|s| &s.0))
+            .map(|&ty| tables.ty(ty).ok())
+            .collect::<Option<Vec<_>>>()?;
+        tables.write(w);
+        for word in [owner, up, result] {
+            w.u32(word);
+        }
+        w.len_of(&params);
+        for row in params {
+            w.u32(row);
+        }
+        Some(())
+    }
+
+    fn call_facts(&self, callee: &Callee, w: &mut Writer) -> Option<()> {
+        w.u8(u8::from(self.declared_write(callee)));
+        let (kind, k) = match self.call_memory(callee) {
+            CallMemory::None => (0, 0),
+            CallMemory::Allocate => (1, 0),
+            CallMemory::Derive(k) => (2, k),
+            CallMemory::Write(k) => (3, k),
+            CallMemory::Load(k) => (4, k),
+            CallMemory::Address(k) => (5, k),
+        };
+        w.u8(kind);
+        w.u8(k);
+        if let Some(node) = opt(OptEnv::impl_target(self, callee), w) {
+            self.write_node(node, w)?;
+        }
+        w.u32(u32::try_from(self.retained_call_cost(callee)).ok()?);
+        Some(())
+    }
+
+    /// What a call does by its callee's body and all it calls: the resolved
+    /// effects, a function of the program (#3037).
+    fn effect_facts(&self, callee: &Callee, w: &mut Writer) {
+        w.u8(u8::from(self.call_may_write(callee)));
+        if let Some(reads) = opt(ProgramEnv::call_reads(self, callee), w) {
+            w.u64(reads);
+        }
+        let closed =
+            |args: TyList| (self.run.pool.list_items(args).iter()).all(|&t| !self.is_open(t));
+        let (lends, quiet) = match *callee {
+            Callee::Item { def, targs } if closed(targs) => (
+                self.declared_lends((def, targs)),
+                self.quiet_item(def, targs),
+            ),
+            _ => (0, false),
+        };
+        w.u64(lends);
+        w.u8(u8::from(quiet));
+    }
+
+    /// The answers a type gives.
+    fn type_answer(
+        &self,
+        kind: &str,
+        r: &mut Reader<'_>,
+        t: &Tables,
+        w: &mut Writer,
+    ) -> Option<()> {
+        match kind {
+            "part" => {
+                let ty = t.ty(r.u32())?;
+                let variant = Some(r.u32()).filter(|&v| v != NONE);
+                if let Some(ty) = opt(self.field_part(ty, variant, r.u32()), w) {
+                    self.write_ty(ty, w)?;
+                }
+            }
+            "close" => {
+                let ty = hd_mono::close(&self.run.pool, self, t.ty(r.u32())?);
+                if let Some(ty) = opt((ty != Ty::POISON).then_some(ty), w) {
+                    self.write_ty(ty, w)?;
+                }
+            }
+            "reveal" => {
+                let ty = hd_mono::reveal(&self.run.pool, self, t.ty(r.u32())?);
+                if let Some(ty) = opt(ty, w) {
+                    self.write_ty(ty, w)?;
+                }
+            }
+            "choice" => {
+                let (trait_, self_ty) = (t.def(r.u32())?, t.ty(r.u32())?);
+                match self.select_choice(trait_, self_ty, t.list(r.u32())?) {
+                    None => w.u8(0),
+                    Some(Chosen::Impl(def)) => {
+                        w.u8(1);
+                        self.write_def(def, w);
+                    }
+                    Some(Chosen::Builtin(word)) => {
+                        w.u8(2);
+                        w.u32(word);
+                    }
+                }
+            }
+            "directory" => {
+                let (def, receiver) = (t.def(r.u32())?, t.ty(r.u32())?);
+                let names = self.run.names();
+                let on = (self.p.items.get(def))
+                    .is_some_and(|i| self.directory_method(def, names.text(i.name), receiver));
+                w.u8(u8::from(on));
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// The answers a checked body gives.
+    fn body_answer(
+        &self,
+        kind: &str,
+        r: &mut Reader<'_>,
+        t: &Tables,
+        w: &mut Writer,
+    ) -> Option<()> {
+        if let "closure" | "closure_shares" = kind {
+            let closure = t.ty(r.u32())?;
+            if let hd_types::TyData::Closure { item, .. } = self.run.pool.get(closure) {
+                self.reads_bodies(&[item]);
+            }
+            if kind == "closure_shares" {
+                w.u8(u8::from(self.closure_shares(closure)));
+                return Some(());
+            }
+            let code = self.closure_body(closure);
+            self.write_code(code.as_ref().map(|(b, h, _)| (b, *h)), w)?;
+            if let Some((.., shared)) = code {
+                w.len_of(&shared);
+                for on in shared {
+                    w.u8(u8::from(on));
+                }
+            }
+            return Some(());
+        }
+        let def = t.def(r.u32())?;
+        if kind == "sole_caller" {
+            self.write_def(self.sole_caller(def).unwrap_or(DefId::NONE), w);
+            return Some(());
+        }
+        self.reads_bodies(&[def]);
+        match kind {
+            "body" => {
+                let code = OptEnv::checked_body(self, def);
+                self.write_code(code.map(|(b, h)| (b, *h)), w)
+            }
+            "lifted_args" => {
+                let args = t.list(r.u32())?;
+                let (sub, first) = (r.u32(), r.u32());
+                let (own, context) = (t.list(r.u32())?, t.list(r.u32())?);
+                let made = [sub, first, own.0, context.0];
+                if let Some(args) = opt(self.lifted_args(def, args, made), w) {
+                    self.write_list(args, w)?;
+                }
+                Some(())
+            }
+            "lifted" => {
+                let code = self.lifted_body(def, t.list(r.u32())?);
+                self.write_code(code.as_ref().map(|(b, h)| (b, *h)), w)
+            }
+            "once" => {
+                let code = self.once_body(def, t.list(r.u32())?);
+                self.write_code(code.as_ref().map(|(b, h)| (&**b, *h)), w)
+            }
+            "init" => {
+                let code = self.init_source(def);
+                self.write_code(code.map(|(b, h, _)| (&**b, *h)), w)
+            }
+            "constant" => {
+                if let Some((init, value)) = opt(self.stored_constant(def), w) {
+                    self.write_def(init, w);
+                    w.u32(value);
+                }
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
+    /// The answers the structure generator gives.
+    fn structure_answer(
+        &self,
+        kind: &str,
+        r: &mut Reader<'_>,
+        t: &Tables,
+        w: &mut Writer,
+    ) -> Option<()> {
+        match kind {
+            "inert_handle" => {
+                let def = t.def(r.u32())?;
+                let args = t.list(r.u32())?;
+                if let Some((inert, hash)) = opt(self.inert_handle(def, args), w) {
+                    self.reads_bodies(&[def]);
+                    w.u8(u8::from(inert));
+                    w.hash(hash);
+                }
+            }
+            "supplied" => {
+                let origin = t.def(r.u32())?;
+                let found = self.supplied_traversal(origin, &read_callee(r, t)?);
+                self.write_code(found.as_ref().map(|(b, h, ..)| (b, *h)), w)?;
+                if let Some((.., args, kind)) = found {
+                    self.write_list(args, w)?;
+                    w.u8(match kind {
+                        Traversal::Walk => 0,
+                        Traversal::Build => 1,
+                        Traversal::Describe => 2,
+                    });
+                }
+            }
+            "counted_build" => {
+                let method = t.def(r.u32())?;
+                let args = t.list(r.u32())?;
+                let (cursor, sequential) = (r.u32(), r.u32() != 0);
+                let subject = Some(r.u32()).filter(|&s| s != NONE);
+                let body = self.counted_build(method, args, cursor, sequential, subject);
+                self.write_code(body.as_ref().map(|b| (b, Hash128::default())), w)?;
+            }
+            "template" => {
+                if let Some(node) = opt(self.private_template(&read_callee(r, t)?), w) {
+                    self.write_node(node, w)?;
+                }
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+}
+
+/// `def`'s row, or [`NONE`] for no item.
+fn row_of(tables: &mut TableWriter<'_>, def: DefId) -> u32 {
+    if def == DefId::NONE {
+        NONE
+    } else {
+        tables.path(PathId::from_raw(def.raw()))
+    }
+}

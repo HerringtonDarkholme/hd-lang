@@ -1425,6 +1425,32 @@ impl ImportIndex {
         out
     }
 
+    /// The index of `rows`, as the front stage writes it
+    /// (`ImportIndex.rows` in `selfhost/src/resolve/hints.hd`), a row a
+    /// line: `home NAME MODULE DECLARED REEXPORT` or `leaf NAME MODULE`.
+    /// `None` when a row is neither. Cost: one pass over the rows.
+    #[must_use]
+    pub fn from_rows(rows: &str) -> Option<ImportIndex> {
+        let mut out = ImportIndex::default();
+        for row in rows.lines() {
+            let words: Vec<&str> = row.split(' ').collect();
+            match words[..] {
+                ["home", name, module, declared, reexport @ ("0" | "1")] => out
+                    .by_name
+                    .entry(name.to_owned())
+                    .or_default()
+                    .push((module.to_owned(), declared.to_owned(), reexport == "1")),
+                ["leaf", name, module] => out
+                    .by_leaf
+                    .entry(name.to_owned())
+                    .or_default()
+                    .push(module.to_owned()),
+                _ => return None,
+            }
+        }
+        Some(out)
+    }
+
     /// The rows a hint for `name` reads: each std export of it (its
     /// module, its item's declaring module, and whether that path is a
     /// re-export), and the std modules of that name.

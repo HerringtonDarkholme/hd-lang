@@ -514,7 +514,7 @@ tests:
         made := derivation(&cx, &t, owner, &asked)
         items := [for i in &made.items => box(i.clone())]
         blob := encode_items(names, &items, &[], &[]).expect("a wire form")
-        let (mut records, _) = decode_items(names, blob).expect("items")
+        let mut records = decode_items(names, blob).expect("items").records
         # A handle or a directory is among them.
         assert(made.items.len() > asked.len())
         assert_equal([for b in &made.bodies => b.item], [for i in &made.items => i.def])

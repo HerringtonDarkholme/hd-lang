@@ -14,10 +14,11 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.args.spread
 use pkg.check.body.{Ck, Declined, Member, Value}
+use pkg.check.callable.apply_call
 use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.check.deps.fn_flows.scoped_generic
 use pkg.check.lends.Lent
-use pkg.check.localfn.Form
+use pkg.check.localfn.{Form, Template}
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.resolve.item.{FnSig, Generic, Item}
@@ -40,8 +41,13 @@ use pkg.tir.body.{
     L_READ,
     L_SHORT,
     L_VIEW,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_KIND,
     READ_MOVE,
     READ_USE,
+    ROOT_LOCAL,
+    ROOT_VALUE,
     is_const,
 }
 use pkg.tir.builder.SubMark
@@ -82,6 +88,9 @@ pub struct Parts:
     pub upto: usize? = .None
     ## A local function's name is never assigned.
     pub fixed: bool = false
+    ## The type parameters of a generic local function, and the number of
+    ## the first.
+    pub generic: (List[Generic], usize)? = .None
 
 # How a closure's body sees a parameter: as its own, or as a default sees
 # the ones before its own, lent unless copied
@@ -268,6 +277,16 @@ pub fn closure_value(
         ck.scopes[around_params][p.name] = own
     mark := ck.b.open_sub(&locals)
     ck.subs.push(OpenSub { mark, base, own })
+    match &p.generic:
+        .Some((gs, first)) =>
+            # What a call in its own body instantiates.
+            ck.templates[own] = Template {
+                sub: mark.sub,
+                gs: gs.clone(),
+                first,
+                ty: ck.b.body.local_ty[usize(own)],
+            }
+        .None => pass
     outer := replace(&mut ck.ret, ret)
     around := replace(&mut ck.loops, [])
     let mut decides = Frame { kind: INFERRED }
@@ -298,6 +317,14 @@ pub fn closure_value(
         return .Err("closure form")
     row := if frame.kind == INFERRED: ck.names.pool.row(&frame.used) else: written
     sig := signature(ck, &types, ret, row, suspends, &wanted)?
+    recurs := match ck.templates.get(&own):
+        .Some(made) => made.used
+        .None => false
+    if recurs:
+        if p.ret.is_none():
+            return .Err("recursive closure without a result type")
+        if ck.b.body.local_ty[usize(own)] != sig:
+            return .Err("recursive closure whose row is inferred")
     if own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0:
         # It calls itself, by the type its name had
         # (`fn.closure.recursive-result`).
@@ -416,7 +443,9 @@ fn dependency_map(
     deps := pool.fn_deps_written(&params, result, &[])
     match pool.deps_of(deps):
         .Some((_, outs)) if outs.contains(&0) =>
-            return .Err("closure result with no source for its reference")
+            return .Err(
+                "reference-result-without-source: closure result with no source for its reference",
+            )
         _ => pass
     .Ok(deps)
 
@@ -429,7 +458,7 @@ pub fn captures_nothing_lent(ck: &mut Ck, mark: &SubMark) -> Result[void, Declin
     for l in ck.b.open_captures(mark):
         t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
         if holds_local_ref(&mut ck.names.pool, t, &mut memo):
-            return .Err("capture of a local reference")
+            return .Err("local-reference-escapes: capture of a local reference")
         if ck.names.pool.has_param(t):
             ck.assume()
             bound := ck.names.pool.bare_trait(ck.names.known.static_bound)
@@ -477,8 +506,14 @@ fn own_args(ck: &mut Ck) -> u32:
             sig.generics.len()
         .Fn(sig, _) => sig.generics.len()
         _ => item.generics.len()
-    for i in 0..declared:
-        out.push(ck.names.pool.intern_ty(&.Param(owner, u16(i))))
+    # Those of the generic local functions around it come after, and a gap
+    # holds the place of the others'.
+    last := match ck.ranges.last():
+        .Some((_, to)) => to
+        .None => 0
+    for i in 0..(if last > declared: last else: declared):
+        seen := i < declared || ck.ranges.iter().any(fn(r): i >= r._0 && i < r._1)
+        out.push(if seen: ck.names.pool.intern_ty(&.Param(owner, u16(i))) else: VOID)
     ck.names.pool.list(&out)
 
 ## Whether an argument of a call of `c` takes the function type of its
@@ -523,6 +558,9 @@ fn bounds_of(ck: &Ck, owner: u32, index: usize) -> List[u32]:
         .Fn(sig, _) => sig.generics.clone()
         .Method(_, sig, _, _) => sig.generics.clone()
         _ => item.generics.clone()
+    if owner == ck.b.body.item && index >= gs.len():
+        k := index - gs.len()
+        return if k < ck.added.len(): ck.added[k].bounds.clone() else: []
     if index < gs.len(): gs[index].bounds.clone() else: []
 
 # The function type that the `Fn` or `FnMut` bound among `bounds` gives.
@@ -579,6 +617,14 @@ pub fn bounded(
         return .Err("closure that changes a capture for an `Fn` bound")
     if f.read_only && !literal && !reads_only(ck, r):
         return .Err("function value for an `Fn` bound")
+    # A suspending closure keeps its type: its lowered constructor meets the
+    # bound (`fn.trait.suspend-weaken`).
+    if literal && open && ck.src.kind(e) != BLOCK:
+        match lowered(ck, t, f.ty):
+            .Some(made) =>
+                ck.expect_ty(made, f.ty)?
+                return .Ok((r, own_type(ck, r, ck.infer.resolve(&mut ck.names.pool, t))))
+            .None => pass
     # A type parameter of the bound's result, as `R` of `F < Fn(T) -> R`,
     # that the closure's borrowing result solves gives the bound's map the
     # result's slots (`fn.closure.lifetime.return.scoped`).
@@ -650,7 +696,8 @@ pub fn call_with(
                     t = u
                 _ => pass
         .None => pass
-    let sig = ck.infer.resolve(&mut ck.names.pool, t)
+    whole_ty := ck.infer.resolve(&mut ck.names.pool, t)
+    let sig = whole_ty
     let own = false
     let held = false
     match ck.names.pool.get(sig):
@@ -668,23 +715,24 @@ pub fn call_with(
                         changed_callee(ck, f)?
                     sig = found.ty
                     held = true
+                    ck.fn_bounds[whole_ty] = sig
                 .None => pass
         _ => pass
     let .Fn(params, result, row, suspends, inputs, _) = ck.names.pool.get(sig) else:
-        return .Err("call of a value that is no function")
+        return apply_call(ck, (f, t), args, n)
     formals := ck.names.pool.list_items(params)
     if inputs == REST:
         return .Err("call of a function value with a vararg")
     let mut refs: List[u32] = []
     whole := args.len() == 1 && ck.src.kind(args[0]) == SPREAD_EXPR
     if form.is_some():
-        refs = form.unwrap().placed(ck, &formals, args, n)?
+        refs = form.unwrap().placed(ck, &formals, result, args, n)?
     else if inputs == TUPLE:
         if !whole:
             return .Err("inputs of an unknown arity")
         refs = spread_inputs(ck, args[0], formals[0])?
     else if whole:
-        refs = spread(ck, args[0], &formals)?
+        refs = spread(ck, args[0], &formals, false)?
     else:
         if formals.len() != args.len():
             return .Err("argument count")
@@ -693,7 +741,11 @@ pub fn call_with(
             if ck.shallow(at) == NEVER || ck.shallow(at) == VOID:
                 return .Err("argument without a value")
             refs.push(ck.coerce(r, at, formals[k], args[k])?)
-    check_row(ck, row)?
+    # Its arguments may have solved what its row names.
+    solved := ck.infer.resolve(&mut ck.names.pool, sig)
+    match ck.names.pool.get(solved):
+        .Fn(_, _, now, _, _, _) => check_row(ck, now)?
+        _ => check_row(ck, row)?
     let callee = f
     # A value that does not copy is read where it is called
     # (`Ck::late_callee`).
@@ -716,6 +768,16 @@ pub fn call_with(
     if suspends && awaits(ck, n):
         return await_cold(ck, v, result, n)
     .Ok((v, ret))
+
+## The type `fn(A) -> Suspend[T] $ R` of the suspending function type `got`,
+## `fn!(A) -> T $ R`, where `want` is an ordinary function type
+## (`fn.type.suspend.weaken`, `Ck::suspend_ctor`).
+pub fn lowered(ck: &mut Ck, got: u32, want: u32) -> u32?:
+    match (ck.shape(got), ck.shape(want)):
+        (.Fn(params, result, row, true, inputs, deps), .Fn(_, _, _, false, _, _)) =>
+            held := cold(ck, result)
+            .Some(ck.names.pool.intern_ty(&.Fn(params, held, row, false, inputs, deps)))
+        _ => .None
 
 ## The function value `v`, whose type `got` has met `want`, as a value of
 ## `want` (`Ck::coerce`): a row it does not need widens its own
@@ -820,12 +882,36 @@ pub fn union_rows(ck: &mut Ck, var: u32, types: (u32, u32)) -> Result[void, Decl
 # A closure that changes a capture is called through a place that may change
 # (`Ck::fn_mut_callee`).
 fn changed_callee(ck: &mut Ck, f: u32) -> Result[void, Declined]:
+    # A new value has a place of its own.
     if is_const(f) || ck.b.body.tags[usize(f)] != READ:
         return .Ok(())
-    at := ck.b.body.a[usize(f)]
-    if at & BARE_LOCAL == 0 || !ck.writable.contains(&(at & ~BARE_LOCAL)):
+    let l = f
+    while true:
+        if is_const(l) || ck.b.body.tags[usize(l)] != READ:
+            return .Err("call of a closure that changes a capture")
+        at := ck.b.body.a[usize(l)]
+        if at & BARE_LOCAL != 0:
+            l = at & ~BARE_LOCAL
+            break
+        n := usize(ck.b.body.extra[usize(at)])
+        words := ck.b.body.extra.slice(usize(at) + 1, usize(at) + 1 + n)
+        l = words[1]
+        behind := words[0] == ROOT_VALUE && n > 2 && words[2] == PROJ_DEREF
+        for w in words.slice(if behind: 3usize else: 2usize, n):
+            if w & PROJ_KIND != PROJ_FIELD:
+                return .Err("call of a closure that changes a capture")
+        if behind:
+            # A field that a `&mut` reaches. In a closure the reference may be
+            # a capture, which the call then changes.
+            return match ck.names.pool.get(ck.b.body.ty[usize(l)]):
+                .Ref(_, true, _) if ck.subs.is_empty() => .Ok(())
+                _ => .Err("call of a closure that changes a capture")
+        if words[0] == ROOT_LOCAL:
+            break
+        if words[0] != ROOT_VALUE:
+            return .Err("call of a closure that changes a capture")
+    if !ck.writable.contains(&l):
         return .Err("call of a closure that changes a capture")
-    l := at & ~BARE_LOCAL
     _ := ck.changed.insert(l)
     for k in 0..ck.subs.len():
         if l < ck.subs[k].base:
@@ -906,7 +992,7 @@ tests:
     it("holds a function argument to its `Fn` or `FnMut` bound"):
         head := (
             "use std.ops.{Fn, FnMut}\n\nfn read[F < Fn(i32) -> i32](f: F) -> i32:\n    f(1)\n\n"
-            + "fn change[F < FnMut(i32) -> i32](mut f: F) -> i32:\n    f(1)\n\n"
+            + "fn change[F < FnMut(i32) -> i32](mut f: F) -> i32:\n    f(1)\n\nstruct Has[F]:\n    g: F\n\n"
         )
         for (body, says) in [
             # fn.trait.read-only
@@ -933,7 +1019,29 @@ tests:
                 "call of a closure that changes a capture",
             ),
             ("fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    read(g)\n", "unproved bound"),
+            # fn.trait.mut.call
+            ("fn f[F < FnMut(i32) -> i32](h: &mut Has[F]) -> i32:\n    (h.g)(1)\n", "taken"),
+            (
+                "fn f[F < FnMut(i32) -> i32](h: &Has[F]) -> i32:\n    (h.g)(1)\n",
+                "call of a closure that changes a capture",
+            ),
+            ("fn f[F < FnMut(i32) -> i32](mut h: Has[F]) -> i32:\n    (h.g)(1)\n", "taken"),
+            (
+                "fn f[F < FnMut(i32) -> i32](h: Has[F]) -> i32:\n    (h.g)(1)\n",
+                "call of a closure that changes a capture",
+            ),
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    change(g)\n", "taken"),
-            ("fn f[F](g: F) -> i32:\n    g(1)\n", "call of a value that is no function"),
+            ("fn f[F](g: F) -> i32:\n    g(1)\n", "argument count"),
         ]:
             assert_equal(verdict_with_fns("$head$source"), says, reason=source)
+
+    it("lets a suspending function meet a bound whose result is its suspension"):
+        head := "use std.ops.Fn\nfn id[F < Fn(i32) -> Suspend[i32]](f: F) -> F: f\n"
+        check := fn(text: string, want: string) -> void:
+            assert_equal(verdict_with_fns(head + text), want, reason=text)
+        check(
+            "fn f!(k: i32) -> i32:\n    kept := id(fn!(v: i32) -> i32: v + k)\n    kept!(1)\n",
+            "taken",
+        )
+        check("fn f!(g: fn!(i32) -> i32) -> i32:\n    kept := g(5)\n    kept!()\n", "taken")
+        check("fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n", "type mismatch")

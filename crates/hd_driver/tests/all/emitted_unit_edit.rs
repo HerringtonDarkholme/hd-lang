@@ -883,7 +883,7 @@ fn a_release_module_is_the_same_at_any_thread_count() {
         include_str!("programs/emitted_unit_edit/pointer_calls.hd"),
     );
     let goal = Goal::Fixture {
-        module: "main".into(),
+        modules: vec!["main".into()],
     };
     let build = |threads| build_release(&MemoryStore::default(), (&src, &goal), None, threads);
     let serial = build(None);
