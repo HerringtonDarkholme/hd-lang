@@ -31,6 +31,10 @@ pub struct TestCx:
     pub returns_loan: Map[u32, u32] = {}
     pub returns_view: Map[u32, u32] = {}
     pub retained: List[u32] = []
+    ## Callees that view their first argument's memory, and that write
+    ## through it.
+    pub views: List[u32] = []
+    pub pokes: List[u32] = []
     ## Trait values, conversions that load an erased owner, and function
     ## types that suspend.
     pub traits: List[u32] = []
@@ -150,7 +154,7 @@ impl OwnCx for TestCx:
         false
 
     fn raw_addresses(&self, callee: &Callee) -> u32:
-        0
+        if self.pokes.contains(&def_of(callee)): 1 else: 0
 
     fn passes(&self, callee: &Callee, k: usize, n: usize) -> Pass:
         if self.takes.contains(&def_of(callee)): .Owned else: .Lent
@@ -180,7 +184,7 @@ impl OwnCx for TestCx:
         Writes { external: self.may_write(callee) }
 
     fn call_memory(&self, callee: &Callee) -> CallMemory:
-        .Nothing
+        if self.views.contains(&def_of(callee)): .Derive(0) else: .Nothing
 
     fn local_ref_param(&self, item: u32, k: usize, n: usize) -> bool:
         self.ref_params

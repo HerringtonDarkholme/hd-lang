@@ -21,7 +21,6 @@ pub use self.{
     match_reads,
     moves,
     moves_cases,
-    neutral,
     origins,
     parts,
     place_moves,

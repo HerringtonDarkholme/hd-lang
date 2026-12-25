@@ -33,7 +33,8 @@ pub fn taking() -> *dyn OwnCx:
     cx.types[(MAYBE, 1)] = []
     box(cx)
 
-fn table() -> TestCx:
+## The facts themselves, to change.
+pub fn table() -> TestCx:
     TestCx {
         counted: [TEXT, PAIR, MAYBE, HOOKED, HOLDER, POINTER, ONCE],
         unique: [ONCE],

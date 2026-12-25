@@ -232,33 +232,44 @@ pub fn frame_reference_origins(b: &Body, forwarding: &List[u32]) -> FrameOrigins
     mutable.truncate(n)
     FrameOrigins { roots, mutable }
 
-## Per instruction: a `Store` that changes no count, reference or `Drop`
-## obligation.
-pub fn count_neutral_stores(b: &Body, cx: *dyn OwnCx) -> List[bool]:
-    let mut known: Map[(u32, u32), bool] = {}
-    let mut out: List[bool] = List::filled(b.len(), false)
-    for i in 0..b.len():
+## Which stores change no count, reference or `Drop`: neither the stored
+## type nor that of the place's root holds a hook, since the root's hook
+## reads the part a store writes. Each pair of stored and root type is
+## asked for once.
+pub struct NeutralStores:
+    known: Map[(u32, u32), bool] = {}
+
+pub fn neutral_stores() -> NeutralStores:
+    NeutralStores {}
+
+impl NeutralStores:
+    ## Whether instruction `i` is such a store.
+    pub fn has(&mut self, b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
         if b.tags[i] != STORE:
-            continue
+            return false
         let .Some(ty) = b.value_ty(b.b[i]) else:
-            continue
+            return false
         root := match view(b, b.a[i]).root:
             .Local(l) => b.local_ty[usize(l)]
             .Value(v) => b.ty[usize(v)]
             _ => NONE
-        key := (ty, root)
-        match known.get(&key):
-            .Some(found) => out[i] = *found
-            .None =>
-                out[i] = (
-                    !cx.counted(ty)
-                    && !cx.holds_ref(ty)
-                    && cx.holds_drop(ty) == .No
-                    && cx.copies(ty) == .Yes
-                    && (root == NONE || cx.holds_drop(root) == .No)
-                )
-                known[key] = out[i]
-    out
+        match self.known.get(&(ty, root)).copied():
+            .Some(neutral) => return neutral
+            .None => pass
+        neutral := (
+            !cx.counted(ty)
+            && !cx.holds_ref(ty)
+            && cx.holds_drop(ty) == .No
+            && cx.copies(ty) == .Yes
+            && (root == NONE || cx.holds_drop(root) == .No)
+        )
+        self.known[(ty, root)] = neutral
+        neutral
+
+## The same, per instruction.
+pub fn count_neutral_stores(b: &Body, cx: *dyn OwnCx) -> List[bool]:
+    let mut stores = neutral_stores()
+    [for i in 0..b.len() => stores.has(b, cx, i)]
 
 # What one type's values may refer to: whether they hold a reference, and
 # whether each they hold is counted.

@@ -27,7 +27,7 @@
 ## local and taken part of its own sub-body alone. A part taken costs the
 ## parts of its root.
 use pkg.own.cx.OwnCx
-use pkg.own.neutral.{NeutralStores, neutral_stores}
+use pkg.own.frame_lends.{NeutralStores, neutral_stores}
 use pkg.own.parts.{EmptyVariants, Slots, empty_variants, part_slots, takes}
 use pkg.own.shape.{is_loan_value, takes_counts, tracked}
 use pkg.tir.body.{BARE_LOCAL, Body, READ_MOVE, REF_TAKES, is_const, word}

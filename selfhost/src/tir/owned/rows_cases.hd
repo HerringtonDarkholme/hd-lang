@@ -1,0 +1,151 @@
+## Bodies and small asks for the tests of the rules that need no walk.
+use std.testing.assert_equal
+use pkg.own.draft.{PAIR, TEXT, draft, facts}
+use pkg.own.forwards.index_forwarded_reads
+use pkg.tir.body.{BARE_LOCAL, Body, ELABORATED, L_PARAM, READ_BORROW, READ_COPY, READ_MOVE, word}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.owned.rows.{closed, decided, lowered, wrappers}
+use pkg.tir.tag.{BREAK, C_IDENTITY, INTRINSIC, I_EMPTY, RETURN, SCOPE}
+use pkg.tir.topo.topology
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, Pool, VOID}
+
+let NOTHING: u32 = u32(VOID)
+
+fn texts(errs: List[VerifyError]) -> List[string]:
+    [for e in errs => e.what]
+
+pub fn of_rows(b: &Body) -> List[string]:
+    let mut errs: List[VerifyError] = []
+    decided(b, &topology(b), &mut errs)
+    texts(errs)
+
+pub fn of_lowered(b: &Body) -> List[string]:
+    let mut errs: List[VerifyError] = []
+    lowered(b, &topology(b), &mut errs)
+    texts(errs)
+
+pub fn of_wrappers(b: &Body) -> List[string]:
+    let mut errs: List[VerifyError] = []
+    wrappers(b, facts(), &mut errs)
+    texts(errs)
+
+pub fn of_closed(b: &Body, pool: &Pool) -> List[string]:
+    let mut errs: List[VerifyError] = []
+    closed(b, pool, &mut errs)
+    texts(errs)
+
+pub fn accept(found: List[string]) -> void:
+    assert_equal(found, [])
+
+## The first finding says `what`.
+pub fn refuse(found: List[string], what: string) -> void:
+    first := found.get(0).unwrap_or("nothing").clone()
+    assert_equal(if first.contains(what): what else: first, what)
+
+## [`refuse`], or [`accept`] when `what` is empty.
+pub fn rejects(found: List[string], what: string) -> void:
+    if what.is_empty():
+        accept(found)
+    else:
+        refuse(found, what)
+
+## A body that suspends once, with an empty cancel block there.
+pub fn waiting() -> Body:
+    let mut d = draft()
+    d.wait()
+    point := word(d.b.body.len()) - 1
+    mark := d.b.open_block()
+    blk := d.b.close_block(mark, NONE, NOTHING, 1)
+    let mut b = d.body()
+    b.cancel.push((point, blk))
+    b
+
+## A move of a whole local, with its `Empty` after it or not.
+pub fn moving(empties: bool) -> Body:
+    let mut d = draft()
+    l := d.local(TEXT)
+    x := d.b.get(l, READ_MOVE, TEXT, 1)
+    if empties:
+        k := d.b.const_value(u32(BOOL), 0)
+        at := d.b.record(&[k])
+        _ := d.b.emit(INTRINSIC, I_EMPTY, at, NOTHING, 1)
+    d.eat(x)
+    d.body()
+
+## Two exit chain nodes, the second going on to the first, and a `Return`
+## that enters at the second.
+pub fn chained() -> Body:
+    let mut d = draft()
+    let mut nodes: List[u32] = []
+    for _ in 0..2:
+        mark := d.b.open_block()
+        nodes.push(d.b.close_block(mark, NONE, NOTHING, 1))
+    leaves := d.b.emit(RETURN, NONE, 0, u32(NEVER), 1)
+    let mut b = d.body()
+    b.phase = ELABORATED
+    b.exit_tree = [(0, nodes[0], NONE), (0, nodes[1], 0)]
+    b.exits = [(leaves, 1)]
+    b
+
+fn finish(b: TirBuilder, mark: usize) -> Body:
+    let mut b = b
+    root := b.close_block(mark, NONE, NOTHING, 1)
+    match b.finish(root, &[], &[22]):
+        .Ok(body) =>
+            let mut out = body
+            out.instance = true
+            out
+        .Err(errs) => panic(errs[0].what)
+
+## `fn f(x: t): g[t](x)`, as an instance.
+pub fn instance(pool: &mut Pool, t: u32) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    x := b.local(t, NONE, L_PARAM, 1)
+    v := b.get(x, READ_COPY, t, 1)
+    args := pool.list(&[t])
+    _ := b.call(&.Item(2, args), &[v], &.None, t, 1)
+    finish(b, root)
+
+## `fn f(x: t): x.m()`, a trait call chosen as `choice` says.
+pub fn trait_call(t: u32, choice: u32) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    x := b.local(t, NONE, L_PARAM, 1)
+    v := b.get(x, READ_COPY, t, 1)
+    _ := b.call(&.TraitMethod(5, 6, t, 0, choice, 0), &[v], &.None, NOTHING, 1)
+    finish(b, root)
+
+## A borrow that leaves its wrapper scope by a `Break`, and by a second
+## one before it if `twice`.
+pub fn by_two_breaks(twice: bool) -> Body:
+    let mut d = draft()
+    l := d.local(PAIR)
+    label := d.b.open_loop()
+    mark := d.b.open_block()
+    lent := d.part(l, [.Field(0)], READ_BORROW, TEXT)
+    if twice:
+        _ := d.b.emit(BREAK, label, lent, u32(NEVER), 1)
+    _ := d.b.emit(BREAK, label, lent, u32(NEVER), 1)
+    blk := d.b.close_block(mark, NONE, TEXT, 1)
+    d.b.body.label_inst[usize(label)] = blk
+    none := d.b.record(&[])
+    out := d.b.emit(SCOPE, blk, none, TEXT, 1)
+    d.look(out)
+    d.body()
+
+## A borrow through two conversions: the body, the last, and the read its
+## row names.
+pub fn forwarded() -> (Body, u32, u32):
+    let mut d = draft()
+    l := d.param(TEXT)
+    read := d.part(l, [], READ_BORROW, TEXT)
+    first := d.coerce(C_IDENTITY, read, TEXT)
+    second := d.coerce(C_IDENTITY, first, TEXT)
+    d.look(second)
+    let mut b = d.body()
+    constructors := List::filled(b.len(), NONE)
+    index_forwarded_reads(&mut b, &constructors)
+    (b, second, read)

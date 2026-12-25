@@ -1,0 +1,87 @@
+## Verifies a body after the ownership passes, or after elaboration and the
+## lowerings after it (`hd_tir::ir::verify_owned`): the invariants of every
+## body, 10 and 23 to 25.
+use std.ops.FnMut
+use pkg.own.cx.OwnCx
+use pkg.tir.body.{Body, CHECKED, ELABORATED}
+use pkg.tir.owned.balance.balance
+use pkg.tir.owned.raw_owners.raw_owners
+use pkg.tir.owned.rows.{closed, decided, lowered, wrappers}
+use pkg.tir.topo.topology
+use pkg.tir.verify.{VerifyError, verify_structure}
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+## Every finding in `b`, with the facts the passes had.
+pub fn verify_owned(b: &Body, cx: *dyn OwnCx, pool: &Pool) -> List[VerifyError]:
+    let mut out: List[VerifyError] = []
+    each_rule(b, cx, pool, fn(_rule, errs):
+        let mut errs = errs
+        out.append(&mut errs)
+    )
+    out
+
+## Gives `found` each rule's findings, by the rule's name. The walks read a
+## body as its shape and rows promise, so a finding there ends the check,
+## as LLVM's verifier stops at a broken block.
+pub fn each_rule(
+    b: &Body,
+    cx: *dyn OwnCx,
+    pool: &Pool,
+    mut found: impl FnMut(string, List[VerifyError]) -> void,
+) -> void:
+    let mut errs = verify_structure(b)
+    for (parameter, argument) in &b.inlined.borrowed:
+        if argument == NONE && b.phase == CHECKED:
+            what := "unbound inlined borrowed parameter $parameter after ownership"
+            errs.push(VerifyError { invariant: 10, inst: NONE, what })
+    broken := !errs.is_empty()
+    found("structure", errs)
+    if broken:
+        return
+    topo := topology(b)
+    let mut errs: List[VerifyError] = []
+    decided(b, &topo, &mut errs)
+    rows_broken := errs.iter().any(fn(e): e.inst == NONE)
+    found("rows", errs)
+    if rows_broken:
+        return
+    let mut errs: List[VerifyError] = []
+    if b.phase == ELABORATED:
+        lowered(b, &topo, &mut errs)
+    closed(b, pool, &mut errs)
+    found("lowered", errs)
+    let mut errs: List[VerifyError] = []
+    wrappers(b, cx, &mut errs)
+    found("wrappers", errs)
+    let mut errs: List[VerifyError] = []
+    raw_owners(b, &topo, cx, &mut errs)
+    found("raw_owners", errs)
+    let mut errs: List[VerifyError] = []
+    balance(b, &topo, cx, &mut errs)
+    found("balance", errs)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{TEXT, draft, taking}
+    use pkg.types.pool.new_pool
+
+    it("a sound body has no finding, and a leak has one"):
+        for drops in [true, false]:
+            let mut d = draft()
+            v := d.make(TEXT)
+            if drops:
+                _ := d.drop_value(v)
+            errs := verify_owned(&d.body(), taking(), &new_pool())
+            assert_equal([for e in errs => e.invariant], if drops: [] else: [23])
+
+    it("a row that names no local ends the check"):
+        let mut d = draft()
+        _ := d.make(TEXT)
+        let mut b = d.body()
+        b.exit_drops = [(0, 9)]
+        errs := verify_owned(&b, taking(), &new_pool())
+        assert_equal(
+            [for e in errs => e.what],
+            ["an exit row names sub-body 0 or local 9, which the body lacks"],
+        )
