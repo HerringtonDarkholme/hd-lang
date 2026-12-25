@@ -1,0 +1,297 @@
+## Rules 5, 6, 19 and 24: rewrites each `if` of those shapes (`shapes` of
+## `crates/hd_wasm/src/opt.rs` and `opt/branch_shapes.rs`). Each round reads
+## the body's `if`s once and rewrites every site of one rule in one rebuild:
+## rule 5's branch-only arms, then rule 24 ([`pkg.wasm_opt.threads`]), before
+## rule 6 joins a tag's two writes into a value, then rule 6, then rule 19
+## ([`pkg.wasm_opt.chains`]). A rewrite can make a new site (the inner `&&` of
+## `a && b && c` feeds the branch once the outer one does), so rounds repeat
+## until none rewrites. Each rewrite removes an `if` or a test, or turns a
+## void `if` into a valued one, so the rounds are bounded.
+##
+## Cost: linear in the body per round; a rule's sites go in one rebuild, so
+## the rounds are the nesting of sites and not their number.
+use pkg.emit.op
+use pkg.emit.op.{BLOCK_RESULT, Op}
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.chains
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.{
+    NOWHERE,
+    arg,
+    class_of,
+    code,
+    code_at,
+    counts,
+    ins,
+    ins1,
+    is_void,
+    leaves,
+    opens,
+    relabel,
+    remap,
+    take_body,
+}
+use pkg.wasm_opt.structure.{FUNC, Structure, structure}
+use pkg.wasm_opt.threads
+
+## An `if`: where it opens, its `else`, its `end`, and whether a branch names
+## it.
+pub struct Site:
+    pub open: usize
+    pub other: usize?
+    pub end: usize
+    pub targeted: bool
+
+## One body's `if`s, in the order they end, which the shape rules share until
+## one edits the body.
+pub struct Ifs:
+    pub names: Structure
+    pub items: List[Site]
+
+pub fn ifs(f: &Func) -> Ifs:
+    names := structure(f)
+    let mut items: List[Site] = []
+    for i in 0..f.body.len():
+        if code(&f.body[i]) == op.END && names.opener[i] != FUNC:
+            open := usize(names.opener[i])
+            if code(&f.body[open]) == op.IF:
+                items.push(
+                    Site {
+                        open,
+                        other: names.otherwise(open),
+                        end: i,
+                        targeted: names.targeted[open],
+                    },
+                )
+    Ifs { names, items }
+
+pub fn run(f: &mut Func, env: &Env) -> bool:
+    let changed = false
+    while true:
+        sites := ifs(f)
+        if !(
+            branch_arms(f, &sites)
+            || threads.run(f, &sites, env)
+            || value_arms(f, &sites.items)
+            || chains.run(f, &sites, env)
+        ):
+            break
+        changed = true
+    changed
+
+## Rule 6 at every site in one rebuild: `if; A; local.set x; else; B;
+## local.set x; end; local.get x`, where `x` is a local past the parameters
+## read once and written twice and no branch targets the `if`, becomes `if
+## (result t); A; else; B; end`. A rewrite keeps every label, and changes only
+## `x`'s counts, which belong to its site alone: the sites that hold in this
+## body hold together, and their edits never share an instruction.
+fn value_arms(f: &mut Func, sites: &List[Site]) -> bool:
+    np := f.params.len()
+    let (reads, writes) = counts(f)
+    b := &f.body
+    # The sites that hold, by their `if`, and what goes.
+    let mut at_if: List[(usize, usize)] = []
+    let mut gone: List[bool] = List::filled(b.len(), false)
+    for i in 0..sites.len():
+        site := &sites[i]
+        let .Some(other) = site.other else:
+            continue
+        if site.targeted || !is_void(&b[site.open]) || site.end + 1 >= b.len():
+            continue
+        if (
+            code(&b[other - 1]) != op.LOCAL_SET
+            || code(&b[site.end - 1]) != op.LOCAL_SET
+            || code(&b[site.end + 1]) != op.LOCAL_GET
+        ):
+            continue
+        x := arg(&b[site.end + 1])
+        if (
+            arg(&b[other - 1]) == x
+            && arg(&b[site.end - 1]) == x
+            && usize(x) >= np
+            && reads[x] == 1
+            && writes[x] == 2
+        ):
+            at_if.push((site.open, i))
+            gone[other - 1] = true
+            gone[site.end - 1] = true
+            gone[site.end + 1] = true
+    if at_if.is_empty():
+        return false
+    at_if.sort()
+    let mut origins = remap(f)
+    body := take_body(f)
+    let mut made: List[Ins] = List::with_capacity(body.len())
+    let next: usize = 0
+    for at in 0..body.len():
+        if next < at_if.len() && at_if[next]._0 == at:
+            site := &sites[at_if[next]._1]
+            next += 1
+            x := arg(&body[site.end + 1])
+            made.push(
+                .Op(Op { code: op.IF, a: BLOCK_RESULT, b: u64(class_of(f, usize(x))), simd: 0 }),
+            )
+            other := site.other.unwrap_or(site.end)
+            origin := origins.first(at, at + 1)
+                .or(origins.first(other - 1, other))
+                .or(origins.first(site.end - 1, site.end))
+                .or(origins.first(site.end + 1, site.end + 2))
+            origins.repeat(origin, 1)
+        else if !gone[at]:
+            made.push(body[at])
+            origins.copy(at, at + 1)
+    f.body = made
+    origins.finish(f)
+    true
+
+# A site of rule 5: its `if`, the lone `br` out of its `else` arm and out of
+# its `then` arm, and whether the `then` arm reaches its end.
+struct Arms:
+    site: Site
+    other: usize?
+    then: usize?
+    runs_on: bool
+
+# The position of the `br` out of the `if` that is all of arm `from..to`.
+fn lone(b: &List[Ins], from: usize, to: usize) -> usize?:
+    if to == from + 1 && code(&b[from]) == op.BR && arg(&b[from]) >= 1: .Some(from) else: .None
+
+## Rule 5 at every site in one rebuild: `if A else br N end` is `i32.eqz;
+## br_if N-1; A` unless `A` runs on and the `br` stays in the innermost loop
+## around the `if` ([`stays_in_loop`]), and `if br N else A end` (or no
+## `else`) is `br_if N-1; A`.
+fn branch_arms(f: &mut Func, group: &Ifs) -> bool:
+    b := &f.body
+    let mut candidates: List[Arms] = []
+    for site in &group.items:
+        if site.targeted || !is_void(&b[site.open]):
+            continue
+        close := site.other.unwrap_or(site.end)
+        then := lone(b, site.open + 1, close)
+        let other: usize? = .None
+        match site.other:
+            .Some(e) => other = lone(b, e + 1, site.end)
+            .None => pass
+        if then.is_some() || other.is_some():
+            candidates.push(
+                Arms { site: *site, other, then, runs_on: !leaves(code(&b[close - 1])) },
+            )
+    # The branch out of each site to rewrite, by its `if`, and whether the
+    # test is negated. The `else` arm's `br` goes first, unless it stays in
+    # the loop while the `then` arm runs on; then the `then` arm's.
+    let mut replace: List[(usize, bool)] = List::filled(b.len(), (NOWHERE, false))
+    let mut gone: List[bool] = List::filled(b.len(), false)
+    let mut fate: List[u8] = []
+    let any = false
+    for c in &candidates:
+        let plan: (usize, bool)? = .None
+        match c.other:
+            .Some(exit) =>
+                if c.runs_on && fate.is_empty():
+                    fate = fates(b, &group.names)
+                if !(c.runs_on && stays_in_loop(b, &group.names, &fate, c.site.open, exit)):
+                    plan = .Some((exit, true))
+            .None =>
+                plan = c.then.map(fn(exit): (exit, false))
+        let .Some((exit, negate)) = plan else:
+            continue
+        any = true
+        replace[c.site.open] = (exit, negate)
+        gone[c.site.open] = true
+        gone[exit] = true
+        gone[c.site.end] = true
+        match c.site.other:
+            .Some(e) => gone[e] = true
+            .None => pass
+    if !any:
+        return false
+    let mut origins = remap(f)
+    body := take_body(f)
+    let mut made: List[Ins] = List::with_capacity(body.len())
+    # The labels removed up to each open one; entry 0 is outside every
+    # explicit label, the function's.
+    let mut removed: List[u32] = [0]
+    for at in 0..body.len():
+        c := code(&body[at])
+        if opens(c):
+            removed.push(removed[removed.len() - 1] + (if gone[at]: 1 else: 0))
+        open := removed.len() - 1
+        depth := fn(d: u32): d - (removed[open] - removed[open.saturating_sub(usize(d))])
+        let (exit, negate) = replace[at]
+        if exit != NOWHERE:
+            origin := origins.first(at, at + 1).or(origins.first(exit, exit + 1))
+            if negate:
+                made.push(ins(op.I32_EQZ))
+                origins.repeat(origin, 1)
+            made.push(ins1(op.BR_IF, depth(arg(&body[exit]))))
+            origins.repeat(origin, 1)
+        else if !gone[at]:
+            made.push(relabel(f, body[at], depth))
+            origins.copy(at, at + 1)
+        if c == op.END:
+            _ := removed.pop()
+    f.body = made
+    origins.finish(f)
+    true
+
+# Where the code at a position goes first, read along its fall-through path,
+# relative to the innermost loop around it: back to that loop's header, out
+# of the loop (a branch out, a `return`, a trap or the loop's own `end`), or
+# into another loop or a branch table first.
+let BACK: u8 = 0
+let LEAVES: u8 = 1
+let UNKNOWN: u8 = 2
+
+# Each position's fate. Every move below goes forward, so one backward pass
+# settles each position from those after it.
+fn fates(b: &List[Ins], s: &Structure) -> List[u8]:
+    n := b.len()
+    let mut fate: List[u8] = List::filled(n + 1, LEAVES)
+    let at = n
+    while at > 0:
+        at -= 1
+        c := code(&b[at])
+        inner := s.inner[at]
+        t := s.of[at]
+        if c == op.LOOP || c == op.BR_TABLE:
+            fate[at] = UNKNOWN
+        else if c == op.RETURN || c == op.UNREACHABLE:
+            fate[at] = LEAVES
+        else if c == op.END && s.opener[at] == inner:
+            fate[at] = LEAVES
+        # The `then` arm falls past its `else` to the `if`'s `end`.
+        else if c == op.ELSE:
+            fate[at] = fate[s.end[at] + 1]
+        else if c == op.BR:
+            # A branch to a label around the innermost loop leaves it;
+            # openers are positions, so an outer one is smaller.
+            if t == FUNC || inner == FUNC || t < inner:
+                fate[at] = LEAVES
+            else if t == inner:
+                fate[at] = BACK
+            else:
+                fate[at] = fate[s.end[t] + 1]
+        else:
+            fate[at] = fate[at + 1]
+    fate
+
+# For the `if A else br N end` at `at`, whose `br` is at `exit`, whether `br
+# N` targets a `block` or an `if` inside the innermost loop around the `if`
+# whose code goes on to that loop's backedge: then both arms meet before the
+# backedge.
+#
+# Rule 5 keeps such an `if`. Cranelift lays out a function's blocks in the
+# reverse postorder of a depth-first walk that visits a branch's first
+# successor first: the second successor's own code follows the branch, and
+# the first successor's comes last, next to where the two meet. An `if`'s
+# first successor is its `then` arm: `A` falls through to the join. A
+# `br_if`'s first successor is its target, so `i32.eqz; br_if` puts the
+# target's code between `A` and the join, and `A`, the arm that continues,
+# ends in a jump over it on every round (#3040). Where the `br`'s code leaves
+# the loop instead, the two never meet there and the shorter `br_if` stays.
+# LLVM's `MachineBlockPlacement` chooses such a layout from branch
+# probabilities, which hd's Wasm does not carry.
+fn stays_in_loop(b: &List[Ins], s: &Structure, fate: &List[u8], at: usize, exit: usize) -> bool:
+    t := s.of[exit]
+    inner := s.inner[at]
+    t != FUNC && inner != FUNC && t > inner && code(&b[t]) != op.LOOP && fate[s.end[t] + 1] == BACK

@@ -1,1 +1,22 @@
-pub use self.{cfg, coalesce, facts, ins, live, live_rules, operands, structure, zeros}
+pub use self.{
+    blocks,
+    cfg,
+    chains,
+    coalesce,
+    constant,
+    facts,
+    fold,
+    forward,
+    frame,
+    ins,
+    live,
+    live_rules,
+    locals,
+    names,
+    operands,
+    schedule,
+    shapes,
+    structure,
+    threads,
+    zeros,
+}

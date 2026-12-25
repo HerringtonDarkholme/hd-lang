@@ -7,6 +7,7 @@
 ## code is one byte, so a window of instructions is a few byte compares.
 use std.mem.replace
 use std.num.Integer
+use std.ops.FnMut
 use pkg.emit.op
 use pkg.emit.op.{BLOCK_EMPTY, BLOCK_FUNCTION, BLOCK_RESULT, Op, plain, with}
 use pkg.emit.sym.DataAddr
@@ -295,3 +296,115 @@ pub fn intern_labels(f: &mut Func, labels: List[u32]) -> u32:
 ## A call of `to` with no source position.
 pub fn call(to: u32) -> Ins:
     .Call(to, Site { at: .None, tail: false })
+
+## `i` with each branch depth `d` it names replaced by `depth(d)`; a branch
+## table keeps its list when no depth in it moves.
+pub fn relabel(f: &mut Func, i: Ins, mut depth: impl FnMut(u32) -> u32) -> Ins:
+    c := code(&i)
+    if c == op.BR || c == op.BR_IF:
+        ins1(c, depth(arg(&i)))
+    else if c == op.BR_TABLE:
+        let mut list: List[u32] = []
+        let moved = false
+        for d in &f.labels[arg(&i)]:
+            to := depth(*d)
+            moved = moved || to != *d
+            list.push(to)
+        default := depth(u32(word2(&i)))
+        table := if moved: intern_labels(f, list) else: arg(&i)
+        .Op(Op { code: c, a: u64(table), b: u64(default), simd: 0 })
+    else:
+        i
+
+## The block, loop or `if` of code `c` and of `like`'s type.
+pub fn typed(c: u8, like: &Ins) -> Ins:
+    .Op(Op { code: c, a: word(like), b: word2(like), simd: 0 })
+
+## A constant of one word: a number, or an address inside a symbol.
+pub fn is_word(i: &Ins) -> bool:
+    c := code(i)
+    c == op.I32_CONST || c == STATIC
+
+## `a + b` of two constant words, `a - b` with `negate`, as LLVM folds a
+## `GlobalValue` plus an offset: an address and a number are an address, two
+## numbers a number, and two addresses of one symbol subtract to a number.
+pub fn sum(a: &Ins, b: &Ins, negate: bool) -> Ins?:
+    match a:
+        .Static(at) =>
+            match b:
+                .Static(other) =>
+                    if negate && at.data == other.data:
+                        .Some(i32c(at.offset.wrapping_sub(other.offset)))
+                    else:
+                        .None
+                _ =>
+                    if code(b) != op.I32_CONST:
+                        return .None
+                    n := arg(b)
+                    offset := if negate: at.offset.wrapping_sub(n) else: at.offset.wrapping_add(n)
+                    .Some(.Static(DataAddr { data: at.data, offset }))
+        _ =>
+            if code(a) != op.I32_CONST:
+                return .None
+            n := arg(a)
+            match b:
+                .Static(at) =>
+                    if negate:
+                        .None
+                    else:
+                        .Some(
+                            .Static(DataAddr { data: at.data, offset: at.offset.wrapping_add(n) }),
+                        )
+                _ =>
+                    if code(b) != op.I32_CONST:
+                        return .None
+                    m := arg(b)
+                    .Some(i32c(if negate: n.wrapping_sub(m) else: n.wrapping_add(m)))
+
+## Load or store `i` with `by` more on its offset; `.None` for any other
+## instruction, or an offset past 32 bits.
+pub fn with_offset(i: &Ins, by: u32) -> Ins?:
+    match i:
+        .Op(o) =>
+            if !moves_word(o.code):
+                return .None
+            offset := o.a.checked_add(u64(by))?
+            if offset > 0xFFFF_FFFF:
+                return .None
+            .Some(.Op(Op { code: o.code, a: offset, b: o.b, simd: o.simd }))
+        _ => .None
+
+# Whether code `c` is a load or store of one number.
+fn moves_word(c: u8) -> bool:
+    (
+        (c >= op.I32_LOAD && c <= op.I32_LOAD8_U)
+        || (c >= op.I32_STORE && c <= op.I32_STORE8)
+        || c == op.I64_LOAD
+        || c == op.I64_STORE
+        || c == op.F32_LOAD
+        || c == op.F32_STORE
+        || c == op.F64_LOAD
+        || c == op.F64_STORE
+    )
+
+let INVERSE: List[(u8, u8)] = [
+    (op.I32_EQ, op.I32_NE),
+    (op.I32_LT_S, op.I32_GE_S),
+    (op.I32_LT_U, op.I32_GE_U),
+    (op.I32_GT_S, op.I32_LE_S),
+    (op.I32_GT_U, op.I32_LE_U),
+    (op.I64_EQ, op.I64_NE),
+    (op.I64_LT_S, op.I64_GE_S),
+    (op.I64_LT_U, op.I64_GE_U),
+    (op.I64_GT_S, op.I64_LE_S),
+    (op.I64_GT_U, op.I64_LE_U),
+]
+
+## The integer comparison that holds exactly where `c` does not.
+pub fn inverse_compare(c: u8) -> u8?:
+    for (a, b) in &INVERSE:
+        if c == a:
+            return .Some(b)
+        if c == b:
+            return .Some(a)
+    .None

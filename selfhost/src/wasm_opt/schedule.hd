@@ -1,0 +1,255 @@
+## Rules 8 and 9: a value set aside only to push another first swaps their
+## order on the stack, and an address's added constant moves into the offset
+## of the load or store that takes it (`schedule` of
+## `crates/hd_wasm/src/opt.rs`). Both read straight-line stack effects; the
+## single-use locals go first, so the store walk sees the stack order they
+## leave.
+##
+## Cost: linear in the body: each instruction adds at most one stack boundary
+## and one offset, each popped once, and the edits are links committed in one
+## walk.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.{Env, facts, stack}
+use pkg.wasm_opt.ins.{
+    GLOBAL_GET,
+    GLOBAL_SET,
+    NOWHERE,
+    arg,
+    code,
+    code_at,
+    counts,
+    is_call,
+    remap,
+    static_const,
+    with_offset,
+    writes_local,
+}
+
+pub fn run(f: &mut Func, env: &Env) -> bool:
+    locals := schedule_locals(f, env)
+    stores := schedule_stores(f, env)
+    locals || stores
+
+# A push that starts a value: its instruction, and the original position of
+# the first instruction of its run. Only pure pushes move, so that remains
+# the cut for earlier writes.
+struct Boundary:
+    depth: usize
+    at: usize
+    before: usize
+
+# The last boundary at each still reachable depth of a straight-line run. A
+# multi-result instruction can skip depths, so only the boundaries that
+# occurred are here.
+struct StackStarts:
+    depth: usize = 0
+    starts: List[Boundary] = []
+
+impl StackStarts:
+    fn advance(&mut self, i: usize, effect: (usize, usize)?) -> void:
+        let .Some((pops, pushes)) = effect else:
+            self.depth = 0
+            self.starts.clear()
+            return
+        below := self.depth.saturating_sub(pops)
+        if pops > self.depth:
+            self.starts.clear()
+        self.depth = below + pushes
+        while true:
+            let .Some(last) = self.starts.last() else:
+                break
+            if last.depth <= below && last.depth != self.depth:
+                break
+            _ := self.starts.pop()
+        if pops == 0 && pushes != 0:
+            self.starts.push(Boundary { depth: below, at: i, before: i })
+
+    fn single_result(&self) -> Boundary?:
+        last := self.starts.last()?
+        if last.depth + 1 == self.depth: .Some(last) else: .None
+
+    fn moved_push(&mut self, at: usize, start: Boundary) -> void:
+        n := self.starts.len()
+        self.starts[n - 1].at = at
+        self.starts.push(Boundary { depth: self.depth, at: start.at, before: start.before })
+        self.depth += 1
+
+# The body's order as links, while instruction indices stay stable. The
+# sentinel, the body's length, is both the predecessor of the first and the
+# successor of the last. Empty until an edit.
+struct Order:
+    prev: List[usize] = []
+    next: List[usize] = []
+
+impl Order:
+    fn start(&mut self, n: usize) -> void:
+        if self.next.is_empty():
+            self.prev = [for i in 0..=n => if i == 0: n else: i - 1]
+            self.next = [for i in 0..=n => if i == n: 0 else: i + 1]
+
+    fn remove(&mut self, i: usize) -> void:
+        prev := self.prev[i]
+        next := self.next[i]
+        self.next[prev] = next
+        self.prev[next] = prev
+
+    fn move_before(&mut self, i: usize, before: usize) -> void:
+        self.remove(i)
+        prev := self.prev[before]
+        self.prev[i] = prev
+        self.next[i] = before
+        self.next[prev] = i
+        self.prev[before] = i
+
+    fn finish(&self, f: &mut Func) -> bool:
+        if self.next.is_empty():
+            return false
+        n := f.body.len()
+        let mut out: List[Ins] = List::with_capacity(n)
+        let mut origins = remap(f)
+        let i = self.next[n]
+        while i != n:
+            out.push(f.body[i])
+            origins.copy(i, i + 1)
+            i = self.next[i]
+        f.body = out
+        origins.finish(f)
+        true
+
+fn schedule_locals(f: &mut Func, env: &Env) -> bool:
+    np := f.params.len()
+    let (reads, writes) = counts(f)
+    n := f.body.len()
+    let mut stack_ = StackStarts {}
+    let mut local_write: List[usize] = List::filled(reads.len(), NOWHERE)
+    let mut global_write: Map[u32, usize] = {}
+    let call = NOWHERE
+    let mut order = Order {}
+    let i: usize = 0
+    while i < n:
+        c := code(&f.body[i])
+        if c == op.LOCAL_SET && code_at(&f.body, i + 2) == op.LOCAL_GET:
+            a := arg(&f.body[i])
+            if a == arg(&f.body[i + 2]) && usize(a) >= np && reads[a] == 1 && writes[a] == 1:
+                match stack_.single_result():
+                    .Some(start) =>
+                        push := code(&f.body[i + 1])
+                        what := arg(&f.body[i + 1])
+                        let movable = true
+                        if push == op.LOCAL_GET:
+                            movable = precedes(local_write[what], start.before)
+                        else if push == GLOBAL_GET:
+                            movable = (
+                                precedes(
+                                    global_write.get(&what).copied().unwrap_or(NOWHERE),
+                                    start.before,
+                                )
+                                && precedes(call, start.before)
+                            )
+                        else:
+                            movable = (
+                                push == op.I32_CONST
+                                || push == op.I64_CONST
+                                || static_const(push)
+                            )
+                        if movable:
+                            order.start(n)
+                            order.move_before(i + 1, start.at)
+                            order.remove(i)
+                            order.remove(i + 2)
+                            stack_.moved_push(i + 1, start)
+                            i += 3
+                            continue
+                    .None => pass
+        if writes_local(c):
+            local_write[arg(&f.body[i])] = i
+        else if c == GLOBAL_SET:
+            global_write[arg(&f.body[i])] = i
+        else if is_call(c):
+            call = i
+        stack_.advance(i, stack(&f.body[i], env))
+        i += 1
+    order.finish(f)
+
+# Whether the last write at `at`, if any, comes before `start`.
+fn precedes(at: usize, start: usize) -> bool:
+    at == NOWHERE || at < start
+
+# A constant added to an address: where its `i32.const` stands, and the
+# offset the address below it already had.
+struct Offset:
+    at: usize
+    addend: u32
+    parent: usize?
+
+fn schedule_stores(f: &mut Func, env: &Env) -> bool:
+    let depth: usize = 0
+    # The live sums, by stack depth, and their offsets.
+    let mut active: List[(usize, usize)] = []
+    let mut offsets: List[Offset] = []
+    let mut order = Order {}
+    n := f.body.len()
+    for i in 0..n:
+        let .Some((pops, pushes)) = stack(&f.body[i], env) else:
+            depth = 0
+            active.clear()
+            continue
+        # An offset candidate lives at the address's depth until the first
+        # consumer reaches it. One intervening value above the address makes
+        # that consumer eligible when it is a store. Markers have distinct
+        # increasing depths, and only the top value's marker can stand above
+        # the address's, so the last two are enough.
+        let address: usize? = .None
+        if pops == 2:
+            for back in 1..3:
+                if back <= active.len():
+                    let (d, id) = active[active.len() - back]
+                    if d + 1 == depth:
+                        address = .Some(id)
+        # The top value's candidate: a load's address, or an addition's right
+        # operand.
+        let top: usize? = match active.last():
+            .Some((d, id)) if pops > 0 && d == depth => .Some(id)
+            _ => .None
+        below := depth.saturating_sub(pops)
+        while true:
+            let .Some((d, _)) = active.last() else:
+                break
+            if d <= below:
+                break
+            _ := active.pop()
+        depth = below + pushes
+        c := code(&f.body[i])
+        if (
+            c == op.I32_ADD
+            && i > 0
+            && code(&f.body[i - 1]) == op.I32_CONST
+            && arg(&f.body[i - 1]) < 0x8000_0000
+        ):
+            active.push((depth, offsets.len()))
+            offsets.push(Offset { at: i - 1, addend: arg(&f.body[i - 1]), parent: address })
+        else if c == op.I32_ADD:
+            # `x + c + y` is `x + y + c`: the constant goes on to the load or
+            # store of the sum.
+            match address.or(top):
+                .Some(id) => active.push((depth, id))
+                .None => pass
+        else if with_offset(&f.body[i], 0).is_some():
+            let from = if facts(&f.body[i]).loads(): top else: address
+            while true:
+                let .Some(id) = from else:
+                    break
+                sum := offsets[id]
+                let .Some(moved) = with_offset(&f.body[i], sum.addend) else:
+                    break
+                f.body[i] = moved
+                order.start(n)
+                order.remove(sum.at)
+                order.remove(sum.at + 1)
+                match &mut f.origins:
+                    .Some(origins) =>
+                        origins[i] = origins[sum.at].or(origins[sum.at + 1]).or(origins[i])
+                    .None => pass
+                from = sum.parent
+    order.finish(f)
