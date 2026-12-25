@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::cache::{Scratch, remove_tree, set_read_only};
 use crate::process::{Failed, run_bounded};
 
-const DONE: u8 = 1;
+pub(crate) const DONE: u8 = 1;
 const MISSING: u8 = 0;
 const FAILED: u8 = 2;
 
@@ -141,40 +141,64 @@ pub(crate) struct Served {
     pub(crate) reads: bool,
 }
 
-impl Machine {
-    pub(crate) fn serve(&mut self, request: &[u8]) -> Served {
-        // JSON text holds no newline of its own.
-        let end = request.iter().position(|b| *b == b'\n');
-        let (line, payload) = end.map_or((request, &[][..]), |at| {
-            (&request[..at], &request[at + 1..])
-        });
-        let ask = match serde_json::from_slice::<Ask>(line) {
-            Ok(ask) => ask,
-            Err(e) => {
-                let why = format!("the machine does not know this request: {e}");
-                return Served {
-                    answer: [&[FAILED], why.as_bytes()].concat(),
-                    reads: false,
-                };
-            }
-        };
-        let reads = matches!(
-            ask,
+impl Ask {
+    /// Whether it only reads the machine.
+    fn reads(&self) -> bool {
+        matches!(
+            self,
             Ask::Read { .. }
                 | Ask::List { .. }
                 | Ask::Kind { .. }
                 | Ask::Canonicalize { .. }
                 | Ask::Variable { .. }
-        );
-        let answer = match self.done(ask, payload) {
+        )
+    }
+}
+
+/// A request's words, and the bytes after them.
+fn parts(request: &[u8]) -> (serde_json::Result<Ask>, &[u8]) {
+    // JSON text holds no newline of its own.
+    let end = request.iter().position(|b| *b == b'\n');
+    let (line, payload) = end.map_or((request, &[][..]), |at| {
+        (&request[..at], &request[at + 1..])
+    });
+    (serde_json::from_slice(line), payload)
+}
+
+impl Machine {
+    pub(crate) fn serve(&mut self, request: &[u8]) -> Served {
+        let (ask, payload) = parts(request);
+        match ask {
+            Ok(ask) => Served {
+                reads: ask.reads(),
+                answer: self.answer(ask, payload),
+            },
+            Err(e) => {
+                let why = format!("the machine does not know this request: {e}");
+                Served {
+                    answer: [&[FAILED], why.as_bytes()].concat(),
+                    reads: false,
+                }
+            }
+        }
+    }
+
+    /// The answer to a `request` that only reads; any other is not served.
+    pub(crate) fn read(&mut self, request: &[u8]) -> Option<Vec<u8>> {
+        let (ask, payload) = parts(request);
+        let ask = ask.ok().filter(Ask::reads)?;
+        Some(self.answer(ask, payload))
+    }
+
+    fn answer(&mut self, ask: Ask, payload: &[u8]) -> Vec<u8> {
+        match self.done(ask, payload) {
             Ok(mut answer) => {
                 answer.insert(0, DONE);
                 answer
             }
             Err(Fault::Missing) => vec![MISSING],
             Err(Fault::Because(why)) => [&[FAILED], why.as_bytes()].concat(),
-        };
-        Served { answer, reads }
+        }
     }
 
     fn done(&mut self, ask: Ask, payload: &[u8]) -> Result<Vec<u8>, Fault> {

@@ -177,8 +177,9 @@ impl Remote {
             if !entry.ok() {
                 return None;
             }
-            let now = self.machine.serve(request);
-            if !now.reads || hash128(&now.answer) != then {
+            // The store's entry may be damaged, or not of this `hd`: it may
+            // make the command read, and nothing else.
+            if hash128(&self.machine.read(request)?) != then {
                 return None;
             }
         }
@@ -445,5 +446,49 @@ impl FetchedSource {
     #[must_use]
     pub fn package(&self) -> &crate::Package {
         &self.selection.packages[self.first]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hd_base::wire::Writer;
+    use hd_base::{Hash128, hash128};
+    use hd_testkit::Scratch;
+
+    use super::Remote;
+    use crate::machine::DONE;
+
+    /// A kept entry of one request, which gave `then`, and the answer `ok`.
+    fn entry(request: &[u8], then: Hash128) -> Vec<u8> {
+        let mut entry = Writer::default();
+        entry.len_of(&[()]);
+        entry.blob(request);
+        entry.hash(then);
+        entry.blob(b"ok");
+        entry.bytes
+    }
+
+    #[test]
+    fn a_kept_entry_makes_the_command_do_nothing_but_read() {
+        let target = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp");
+        let dir = Scratch::new(target, "hd-deps-damaged-entry");
+        let file = dir.join("file");
+        let path = serde_json::to_string(&file).unwrap();
+        let mut remote = Remote::new(dir.join("cache"));
+        // What a write that succeeds gives.
+        let done = hash128(&[DONE]);
+
+        let write = format!("{{\"Write\":{{\"path\":{path}}}}}\ntext");
+        assert_eq!(remote.unchanged(&entry(write.as_bytes(), done)), None);
+        assert!(!file.exists(), "it wrote");
+
+        std::fs::write(&file, "text").unwrap();
+        let deletion = format!("{{\"RemoveTree\":{{\"path\":{path}}}}}");
+        assert_eq!(remote.unchanged(&entry(deletion.as_bytes(), done)), None);
+        assert!(file.exists(), "it removed the file");
+
+        let read = format!("{{\"Read\":{{\"path\":{path}}}}}");
+        let kept = entry(read.as_bytes(), hash128(&[&[DONE][..], b"text"].concat()));
+        assert_eq!(remote.unchanged(&kept), Some(&b"ok"[..]));
     }
 }
