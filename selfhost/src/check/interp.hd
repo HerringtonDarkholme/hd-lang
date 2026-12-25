@@ -544,7 +544,7 @@ fn unshown[T](ck: &mut Ck, t: u32, written: Written, n: usize) -> Result[T, Decl
     bound := ck.names.pool.bare_trait(ck.names.known.display)
     let mut failed = Failed::new()
     told := ck.m.reports.rows.len()
-    failed.unmet(ck, (t, bound), (n, .Used))?
+    failed.unmet(ck, (t, bound), (n, .Used, ck.stmt_at))?
     if ck.m.reports.rows.len() == told + 1:
         optional_text(ck, t, written.at, written.short)
     .Err("text of a value without `Display`")

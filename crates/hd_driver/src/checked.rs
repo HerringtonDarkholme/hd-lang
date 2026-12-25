@@ -8,8 +8,8 @@ use hd_check::init::{InitSummary, InputBinding};
 use hd_check::ported::{Hosts, Ported};
 use hd_check::results::Inferred;
 use hd_diag::{Code, DiagBuf};
-use hd_project::{Role, Root};
 use hd_iface::{Lookup, ModOut, Src};
+use hd_project::{Role, Root};
 
 use crate::{BodyOut, Run, lock};
 

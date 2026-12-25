@@ -126,22 +126,27 @@ records checked supertrait suppliers without changing row inference.
 
 **The Check Stage Frame.** A ported check stage (#3384,
 `hd_driver::selfhost`) stands in for `check_fn_body` one body at a time.
-It is a job of the front stage (`selfhost/src/front.hd`). The first module
-of a unit that reaches its body stage calls it once for the whole unit,
-through the frame of
+It is a job of the front stage (`selfhost/src/front.hd`), the job
+`goal bodies` of the frame of
 [crates/hd_iface/DESIGN.md §4.13](../hd_iface/DESIGN.md#413-the-stage-frame),
-as the job `goal bodies`, and gives it no other input. The program is its
-own, with an instance for each unit.
+which gets no other input. Each module that reaches its body stage calls it
+for itself, on its own thread, so the modules of a unit are checked at once
+however long their cycle is. Two kinds of module of a unit share one call
+(`Run::checked_together`): files of one path, which are one module to the
+stage, and those whose text holds `Always`, because a cycle of
+`@inline(.Always)` calls may cross them. The
+program is its own, with an instance for each call that runs, and an instance
+that built the module's unit checks it from what it holds.
 
 - **Output.** Column 1 of `Compiler.bytes`: the wire tables that hold the
-  path of each body's definition, then for each module of the unit the
+  path of each body's definition, then for each module of the job the
   length and bytes of its errors that belong to no body (the errors of its
   declarations; with one, the module is refused, whatever its bodies are),
   what its derivations add, a method and its finished TIR each
   (`hd_check::ported::Derivations`), or why the Rust checker makes them, and
   for a module whose job line is `facts 0` what the linter reads of it
   (`SourceFacts::read`), then for each body its
-  module's index in the unit, the row of its definition, a byte that says
+  module's index in the job, the row of its definition, a byte that says
   what it is of that, its node or `NONE`, and a byte that says how it ended:
   - *Checked* (0): the lengths and bytes of its finished TIR
     (`hd_tir::wire`), of what it has beside it (`hd_types::wire::Beside`:

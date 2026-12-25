@@ -1928,6 +1928,7 @@ pub fn ty_at(l: &mut Lower, n: usize, referent: bool) -> u32:
     fn_from := l.fn_written.len()
     if marks.is_empty():
         t := form(l, n, k, referent)
+        l.fn_written.settle(fn_from, l.names.pool.fn_written_slots(t))
         match from:
             .Some(slot) => place_slots(l, n, slot, t, false)
             .None => pass

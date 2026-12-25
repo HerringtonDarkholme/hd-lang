@@ -35,7 +35,10 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
                 match applying(ck, trait_, t)?:
                     .Some(all) if all.is_empty() => continue
                     .Some(all) if all.len() == 1 => written = .Some(all[0])
-                    _ => return .Err("method of a reference to a trait value with several implementations")
+                    _ =>
+                        return .Err(
+                            "method of a reference to a trait value with several implementations",
+                        )
             .Proves(_) => pass
             _ if applying(ck, trait_, t)?.is_some_and(fn(all): all.is_empty()) => continue
             # What is open of the type decides about a bound of it later.

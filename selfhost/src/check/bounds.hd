@@ -37,9 +37,10 @@ use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, INSTANTIATIONS, TraitRef}
 use pkg.types.context_map.context_maps
-use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.fuel.{Fuel, fuel}
 use pkg.types.impls.{
     ImplOrigin,
+    HeadKey,
     ImplRef,
     ImplRow,
     ImplTable,
@@ -56,9 +57,9 @@ use pkg.types.impls.{
 use pkg.types.intern.NONE
 use pkg.types.param_env.{ParamEnv, param_env}
 use pkg.types.projection.{reads, self_fixed_args}
-use pkg.types.pool.{EMPTY_LIST, POISON, Pool}
+use pkg.types.pool.{EMPTY_LIST, POISON, Pool, is_local}
 use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl, may_copy}
-use pkg.types.solver.{GlobalMemo, global_memo, solver}
+use pkg.types.solver.{GlobalMemo, Solver, global_memo, solver}
 
 # The declarations a solve reads. None goes through the names' pool, which
 # is out: the methods that read a type take the pool.
@@ -343,6 +344,12 @@ pub struct Bounds:
     global: *mut GlobalMemo
     # The proofs that the kept answers name.
     proofs: *mut Proofs
+    # The solver of the body being checked, whose memo holds the goals with
+    # an open type; the fuel that the body has left; and the pool's local tier
+    # that holds the types of both.
+    solver: *mut Solver
+    pub left: Fuel
+    tier: usize = 0
     # What the body being checked assumes of its type parameters.
     env: *mut ParamEnv
     ## The number of the body being checked, and whether its method bounds
@@ -369,6 +376,8 @@ pub struct Bounds:
     ## that its region check looks at what each call takes
     ## (`ref.generic.static.impl`).
     pub regional: bool = false
+    ## Whether a goal of the body took more steps than it may.
+    pub spent: bool = false
     # The types whose opaque parts have their bounds as clauses.
     opaques: Set[u32] = Set::new()
     # The steps for each member of the tuple and union templates met so far,
@@ -376,14 +385,21 @@ pub struct Bounds:
     # answer is not known to hold.
     plans: *mut Map[u32, List[MemberStep]]
     unplanned: *mut Set[u32]
-    # Each definition whose unit a lookup of implementations asked for.
+    # Each definition whose unit a lookup of implementations asked for, and
+    # that no goal named before.
     asked: *mut Set[u32]
     # Whether the units that own an implementation only through a trait's
     # argument, or not at all, are read.
     universe: bool = false
-    # The units read, and each definition a goal named.
+    # The units read, and each definition a goal named, whose unit is read
+    # if it can be.
     read: Set[string] = Set::new()
-    named: Set[u32] = Set::new()
+    named: *mut Set[u32]
+    # The types that every body has, and the heads, of the goals so far: the
+    # units that declare each are read.
+    walked: Set[u32] = Set::new()
+    heads: Set[HeadKey] = Set::new()
+    holds_any: Map[u32, bool] = {}
     # The origin slots of the types a proof about `'static` is asked for.
     pub slots: Layouts
     ## The solves so far, for cost tests.
@@ -421,8 +437,10 @@ pub fn bounds(u: *mut Unit) -> Bounds:
     let plans: *mut Map[u32, List[MemberStep]] = box({})
     let unplanned: *mut Set[u32] = box(Set::new())
     let asked: *mut Set[u32] = box(Set::new())
+    let named: *mut Set[u32] = box(Set::new())
     module_of := fn(d: u32) -> u32:
-        _ := asked.insert(d)
+        if !named.contains(&d):
+            _ := asked.insert(d)
         u.names.module_node(d)
     view := ImplView {
         module_of,
@@ -442,17 +460,23 @@ pub fn bounds(u: *mut Unit) -> Bounds:
                     _ := unplanned.insert(d)
                     .None
     }
+    let shared: *mut ImplView = box(view)
+    decls := box(Decls { u, traits, missing: box(Set::new()), contained: box(contained()) })
+    let (global, kept) = (box(global_memo()), box(proofs()))
     Bounds {
         slots: layouts(u, known.suspend),
         u,
-        view: box(view),
-        decls: box(Decls { u, traits, missing: box(Set::new()), contained: box(contained()) }),
-        global: box(global_memo()),
-        proofs: box(proofs()),
+        view: shared,
+        decls,
+        global,
+        proofs: kept,
+        solver: box(solver(shared, decls, global, kept)),
+        left: fuel(u.r.world.fuel),
         env: box(param_env()),
         plans,
         unplanned,
         asked,
+        named,
     }
 
 impl Bounds:
@@ -463,7 +487,7 @@ impl Bounds:
         if extents.is_empty() && self.view.hidden.extents.is_empty():
             return
         self.view.hidden.extents = extents
-        self.global.forget()
+        self.forget()
 
     ## Moves to the byte `at` of the module. [`Bounds.forget`] is owed when
     ## that one sees other local implementations.
@@ -477,6 +501,14 @@ impl Bounds:
     ## Forgets what was proved.
     pub fn forget(&mut self) -> void:
         self.global.forget()
+        self.new_body()
+
+    # What the body's memo holds is of its own types, and names the answers
+    # that `global` holds.
+    fn new_body(&mut self) -> void:
+        self.solver.end_body()
+        self.left = fuel(self.u.r.world.fuel)
+        self.tier = self.u.names.pool.tier
 
     ## Whether the local implementation `def` is not seen here.
     pub fn hides(&self, def: u32) -> bool:
@@ -793,7 +825,7 @@ impl Bounds:
             if !self.read_missing():
                 return found
             # Its answers were for the units read before.
-            self.global.forget()
+            self.forget()
         .None
 
     ## The decisions that [`Bounds.holding`] keeps.
@@ -894,6 +926,16 @@ impl Bounds:
             .Overflow => .Deep
             _ => .Unsure
 
+    # Whether an implementation of the types with the head `d` may hold any
+    # member. Cost: one search a declaration.
+    fn may_hold_any(&mut self, d: u32) -> bool:
+        match self.holds_any.get(&d):
+            .Some(known) => return *known
+            .None => pass
+        found := self.u.poisons(.Ctor(d))
+        self.holds_any[d] = found
+        found
+
     # Whether a type that `goal` names has the head of one that may have any
     # trait. Cost: a visit of each part, when a proof fails.
     fn may_have_any(&mut self, goal: TraitRef) -> bool:
@@ -910,7 +952,7 @@ impl Bounds:
             if self.poisoned.contains(&head_of(pool, t)):
                 return true
             match head_key(pool, t):
-                .Ctor(d) if self.u.poisons(.Ctor(d)) => return true
+                .Ctor(d) if self.may_hold_any(d) => return true
                 _ => pass
             self.u.names.pool.children(t, &mut work)
         false
@@ -990,7 +1032,7 @@ impl Bounds:
             return .Some(false)
         wanted := [for d in &*self.unplanned => *d]
         self.unplanned.clear()
-        self.global.forget()
+        self.forget()
         for d in wanted:
             # The check of a template asks for goals of its own, amid this
             # body's.
@@ -1010,7 +1052,7 @@ impl Bounds:
         grew = self.read_universe() || grew
         while true:
             if grew:
-                self.global.forget()
+                self.forget()
             answer := self.ask(kind, goal)
             match self.planned()?:
                 true =>
@@ -1035,7 +1077,7 @@ impl Bounds:
             if self.u.held_item(*d)._0:
                 grew = true
         if !missing.is_empty() && !grew:
-            self.global.forget()
+            self.forget()
         grew
 
     # Reads the units that lookups asked for; whether one is new.
@@ -1325,10 +1367,12 @@ impl Bounds:
                     }
                     grew = self.read_goal(leaf) || grew
                 _ => pass
-            if !grew:
+            # Neither the trait nor the type leads to an implementation that
+            # an input of a REPL session gives those of two others.
+            if !grew && !self.read_universe():
                 return .None
             # Its answers were for the units read before.
-            self.global.forget()
+            self.forget()
         .None
 
     # Whether the proof `obligations` of `goal` asks for a lifetime that is
@@ -1352,14 +1396,16 @@ impl Bounds:
     fn ask(&mut self, kind: u8, goal: TraitRef) -> Answer:
         self.solves += 1
         self.decls.missing.clear()
-        let mut s = solver(self.view, self.decls, self.global, self.proofs)
-        let mut left = fuel(BODY_FUEL)
+        if self.tier != self.u.names.pool.tier:
+            self.new_body()
         let mut pool = self.u.names.pool.take()
-        answer := s.solve(&mut pool, &mut *self.env, kind, goal, true, &mut left)
+        answer := self.solver.solve(&mut pool, &mut *self.env, kind, goal, true, &mut self.left)
         self.u.names.pool = pool
+        self.spent = self.spent || answer == .OutOfFuel
         answer
 
-    # Reads the units that declare what `goal` names; whether one is new.
+    # Reads the units that declare what `goal` names; whether one is new. Cost:
+    # each part of the run's types once, and of the body's once a goal.
     fn read_goal(&mut self, goal: TraitRef) -> bool:
         let grew = self.read_unit(goal.trait_)
         let mut work = self.u.names.pool.list_items(goal.args)
@@ -1368,15 +1414,16 @@ impl Bounds:
         while true:
             let .Some(t) = work.pop() else:
                 break
-            if !seen.insert(t):
+            if !(if is_local(t): seen.insert(t) else: self.walked.insert(t)):
                 continue
             head := head_key(&self.u.names.pool, t)
-            match head:
-                .Ctor(d) => grew = self.read_unit(d) || grew
-                _ => pass
-            match self.u.home_of(head):
-                .Some(d) => grew = self.read_unit(d) || grew
-                .None => pass
+            if self.heads.insert(head.clone()):
+                match head:
+                    .Ctor(d) => grew = self.read_unit(d) || grew
+                    _ => pass
+                match self.u.home_of(head):
+                    .Some(d) => grew = self.read_unit(d) || grew
+                    .None => pass
             self.u.names.pool.children(t, &mut work)
         grew
 
@@ -1389,7 +1436,7 @@ impl Bounds:
             _ := self.poisoned.insert(head_of(&self.u.names.pool, t))
         let grew = false
         for unit in self.u.universe():
-            grew = self.read_impls(self.u.impls_in(unit)) || grew
+            grew = self.read_impls(unit) || grew
         grew
 
     ## The traits that some implementation in the units read gives a type with
@@ -1398,7 +1445,7 @@ impl Bounds:
         let grew = self.read_universe()
         if all:
             for unit in self.u.closure():
-                grew = self.read_impls(self.u.impls_in(unit)) || grew
+                grew = self.read_impls(unit) || grew
         k := head_key(&self.u.names.pool, t)
         match k:
             .Ctor(d) => grew = self.read_unit(d) || grew
@@ -1407,7 +1454,7 @@ impl Bounds:
             .Some(d) => grew = self.read_unit(d) || grew
             .None => pass
         if grew:
-            self.global.forget()
+            self.forget()
         let mut out: List[u32] = []
         for (_, unit) in &self.view.units:
             unit.table.traits_at(k, &mut out)
@@ -1422,22 +1469,41 @@ impl Bounds:
         if d == NONE || !self.named.insert(d):
             return false
         let (known, _) = self.u.held_item(d)
-        grew := self.read_impls(self.u.trait_impls(d))
+        grew := match self.u.declaring(d):
+            .Some(unit) => self.read_impls(unit)
+            .None => false
         grew || (!known && self.u.held_item(d)._0)
 
-    # Reads the implementations of one unit; whether they are new.
-    fn read_impls(&mut self, found: (string, List[u32], List[*Item])?) -> bool:
-        let .Some((unit, modules, impls)) = found else:
+    # Reads the implementations of the unit `unit`; whether they are new.
+    fn read_impls(&mut self, unit: string) -> bool:
+        if self.read.contains(&unit):
             return false
-        if !self.read.insert(unit):
+        let .Some(found) = self.u.impls_in(unit) else:
             return false
+        _ := self.read.insert(unit)
         id := u32(self.read.len() - 1)
         view := &mut *self.view
-        for m in &modules:
+        for m in &found.modules:
             view.owners.insert(*m, id)
-        table := table_of(&*self.u, &impls)
         names := &self.u.names
+        table := match found.table:
+            .Some(table) => table
+            .None => box(table_of(&*self.u, &found.impls))
+        found.table = .Some(table)
         rows := unit_impls(id, table, &names.pool, &names.paths, &view.owners)
         view.extra.add(&mut *view.maps, id, &rows)
         view.units[id] = rows
         true
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.proof_steps
+
+    it("proves a bound once for a body, however many calls ask for it"):
+        steps := fn(n: usize) -> u64:
+            head := "trait Show:\n    fn show(&self) -> i32\n\nstruct Wrap[T]:\n    v: T\n\nimpl[T < Show] Show for Wrap[T]:\n    fn show(&self) -> i32: 1\n\nfn need[X < Show](x: &X) -> void: pass\n\nfn f[T < Show](w: &Wrap[T]) -> void:\n"
+            calls := [for _ in 0..n => "    need(w)\n"].join("")
+            proof_steps("$head$calls")
+        once := steps(1)
+        assert(once > 0)
+        assert_equal(steps(40), once)

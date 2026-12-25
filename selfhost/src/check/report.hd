@@ -26,7 +26,7 @@ use pkg.check.alone.checked_after
 use pkg.check.apart.apart
 use pkg.check.converts.changes_elements
 use pkg.check.escapes.not_static
-use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT, Taken}
+use pkg.check.body.{Ck, Declined, Literal, Module, PAST_FUEL, SCRIPT, Taken}
 use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.normal.rigid
 use pkg.check.repair.{boxed, made_at, missing_else, one_element, other_family, void_try}
@@ -120,6 +120,9 @@ use std.mem.replace
 
 ## The reason of a body that is refused, where a `Declined` stands.
 pub let REFUSED: string = "refused"
+
+## What `item-too-complex` says.
+pub let TOO_COMPLEX: string = "checking this item needs more steps than the compiler allows; split it into smaller items"
 
 ## The reason of an expression that has no value because of an error in it
 ## that is reported: `Ck.expr` gives such a one the value of an error, so the
@@ -273,19 +276,33 @@ pub fn in_order(rows: &mut List[Diag]) -> void:
     rows.sort_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
     rows.dedup_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
 
-## Ends the check of the body of `def`: `body` as it came out, and its
-## refusal when it has an error. `taken` gets what the linter reads of it.
+## Ends the check of a body, given by its definition and the node of its item:
+## `body` as it came out, and its refusal when it has an error. `taken` gets
+## what the linter reads of it.
 pub fn outcome[T](
     m: *Module,
-    def: u32,
+    of: (u32, usize),
     body: Result[T, Declined],
     taken: &mut Taken,
 ) -> (Result[T, Declined], Refusal):
-    let (ended, refusal) = ended(m, def, body)
+    let (ended, refusal) = ended(m, of, body)
     taken.facts = end_notes(m, ended.is_ok())
     (ended, refusal)
 
-fn ended[T](m: *Module, def: u32, body: Result[T, Declined]) -> (Result[T, Declined], Refusal):
+fn ended[T](
+    m: *Module,
+    of: (u32, usize),
+    body: Result[T, Declined],
+) -> (Result[T, Declined], Refusal):
+    let (def, node) = of
+    why := match &body:
+        .Err(why) => why
+        .Ok(_) => ""
+    # `fn.limit.complexity.error`: the errors before that stay.
+    past := why == PAST_FUEL || (why != "" && m.bounds.spent)
+    m.bounds.spent = false
+    if past:
+        m.reports.error("item-too-complex", m.src.span(node), TOO_COMPLEX)
     let mut rows = replace(&mut m.reports.rows, [])
     m.pending.end_body()
     let cause: u32? = match replace(&mut *m.met, .None):
@@ -296,14 +313,14 @@ fn ended[T](m: *Module, def: u32, body: Result[T, Declined]) -> (Result[T, Decli
     # refused for that one (`grammar.recovery.item`).
     excused := replace(&mut m.bounds.excused, false)
     m.bounds.regional = false
-    if excused && cause.is_none() && body.is_err():
+    # So is one refused without an error of its own, whose declaration has
+    # one.
+    if cause.is_none() && ((excused && why != "") || (why == REFUSED && rows.is_empty())):
         cause = .Some(def)
     if rows.is_empty() && cause.is_none():
         return (body, Refusal {})
     in_order(&mut rows)
-    let partial: Declined? = match &body:
-        .Err(why) if why != REFUSED => .Some(why)
-        _ => .None
+    let partial: Declined? = if why == "" || why == REFUSED || past: .None else: .Some(why)
     let cause = if rows.is_empty(): cause else: .None
     match cause:
         .Some(root) => m.roots[def] = root
@@ -987,26 +1004,28 @@ pub struct Failed:
     told: Set[(usize, u32)] = Set::new()
     # Each failed bound of a type, the first time.
     first: Set[(u32, u32)] = Set::new()
-    # The types that a written type may not have as arguments. What is made at
-    # such a type owes the same bounds and repeats nothing.
-    written: Set[u32] = Set::new()
+    # The types that a type written in a statement may not have as arguments.
+    # What that statement makes at such a type owes the same bounds and repeats
+    # nothing.
+    written: Set[(usize, u32)] = Set::new()
 
 impl Failed:
     pub fn new() -> Failed:
         Failed {}
 
     ## The bound `goal`, a solved type and a trait value, which nothing is
-    ## known to prove, is owed at the node `at`. Reports that the type lacks
-    ## the trait, or declines what may be another error or a bound that this
-    ## port does not prove. Cost: one solve, which the solver remembers.
+    ## known to prove, is owed at the node `at`, in the statement it names.
+    ## Reports that the type lacks the trait, or declines what may be another
+    ## error or a bound that this port does not prove. Cost: one solve, which
+    ## the solver remembers.
     pub fn unmet(
         &mut self,
         ck: &mut Ck,
         goal: (u32, u32),
-        at: (usize, Owing),
+        at: (usize, Owing, usize),
     ) -> Result[void, Declined]:
         let (t, bound) = goal
-        let (n, why) = at
+        let (n, why, stmt) = at
         if why == .Projected:
             return .Ok(())
         let .TraitValue(trait_, args, bindings) = ck.names.pool.get(bound) else:
@@ -1035,7 +1054,8 @@ impl Failed:
             if !bindings.is_empty():
                 return .Err("unsatisfied-trait-bound: bound with a binding")
             return .Err("unproved bound")
-        if self.written.contains(&t) || !self.told.insert((n, t)):
+        told := why != .Written && self.written.contains(&(stmt, t))
+        if told || !self.told.insert((n, t)):
             return .Ok(())
         if !self.first.insert((t, bound)) && why == .Method:
             return .Ok(())
@@ -1045,7 +1065,7 @@ impl Failed:
             message = "this value's closure changes a capture, so its type implements only `FnMut`, but the bound is `Fn`; the bound must be `FnMut` to allow it"
         code := match why:
             .Written =>
-                _ := self.written.insert(t)
+                _ := self.written.insert((stmt, t))
                 "unsatisfied-trait-bound"
             .Used => "unsatisfied-trait-bound"
             .Method => "unsatisfied-trait-bound"

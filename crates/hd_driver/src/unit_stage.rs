@@ -211,9 +211,6 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
             if check.noted {
                 head.push_str("facts 0\n");
             }
-            if check.left_out {
-                head.push_str("skip\n");
-            }
             for (module, name) in &check.binds {
                 let _ = writeln!(head, "binds {module} {name}");
             }
@@ -376,9 +373,6 @@ pub(crate) struct Checking {
     /// The capabilities that the test runner binds for its test cases, each
     /// a module and a name; none when the job does not ask for them.
     pub binds: Vec<(String, String)>,
-    /// Whether the job leaves out its bodies: another gives them, with
-    /// those of its `tests:` block.
-    pub left_out: bool,
 }
 
 /// What a check stage gave of a unit of `modules`
@@ -391,7 +385,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
     let mut r = Reader::new(bytes);
     let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
     let mut out = Vec::with_capacity(modules.len());
-    for m in modules.iter().filter(|m| !m.left_out) {
+    for m in modules {
         let errors = read_rows(r.blob())?;
         let left = Some(r.str().to_owned()).filter(|why| !why.is_empty());
         let derived = match r.str() {
@@ -464,18 +458,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         return None;
     }
     Ported::settle(&mut out);
-    // One for each module of the unit: a module left out has nothing.
-    let mut given = out.into_iter();
-    modules
-        .iter()
-        .map(|m| {
-            if m.left_out {
-                Some(Ported::default())
-            } else {
-                given.next()
-            }
-        })
-        .collect()
+    Some(out)
 }
 
 #[cfg(test)]
@@ -547,7 +530,6 @@ mod tests {
             file: FileId::from_raw(raw),
             noted: false,
             binds: Vec::new(),
-            left_out: false,
         };
         let both = [module(0), module(1)];
         let one = frame(&[0]);

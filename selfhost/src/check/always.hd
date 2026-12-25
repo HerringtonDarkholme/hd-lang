@@ -4,8 +4,9 @@
 ## requirement row, and its body registers no cleanup, makes no closure and
 ## provides nothing. No cycle of calls runs through such functions alone.
 ##
-## A call within a cycle is within one unit, so a unit's bodies decide its
-## functions.
+## A call within a cycle is within one unit, and each call from a module into
+## the next is of a marked function that is public there, so the bodies of the
+## unit's modules with such a function decide them all.
 ##
 ## Cost: one pass over the bodies of the marked functions, and one walk over
 ## the calls between them.
@@ -33,11 +34,12 @@ pub struct Marked:
     pub bad: bool = false
     pub calls: List[u32] = []
 
-## The marked functions of each module of the unit `u`, whose modules have the
-## bodies `modules`, each with its source; the errors of each function alone, in
-## source order; and why the port leaves one.
+## The marked functions `sites`, each with its decorator, by module of the unit
+## `u`, whose modules have the bodies `modules`, each with its source; the
+## errors of each function alone, in source order; and why the port leaves one.
 pub fn marked_in(
     u: *mut Unit,
+    sites: List[(u32, Span)],
     modules: &List[(*Src, &List[Checked])],
 ) -> (List[List[Marked]], Diags, List[string]):
     let mut errors = Diags::new()
@@ -45,8 +47,8 @@ pub fn marked_in(
     let mut out: List[List[Marked]] = [for _ in modules => []]
     # Where the mark of each is.
     let mut marks: Map[u32, Span] = {}
-    for (def, at) in &u.inline_sites:
-        marks[*def] = *at
+    for (def, at) in sites:
+        marks[def] = at
     if marks.is_empty():
         return (out, errors, left)
     for (m, (src, bodies)) in modules.iter().enumerate():
@@ -162,6 +164,7 @@ tests:
             let (u, bodies) = std_bodies(text)
             let (marked, errors, left) = marked_in(
                 u,
+                [for (def, at) in &u.inline_sites => (*def, *at)],
                 &[(box(Src::new(0, text.bytes().collect())), &bodies)],
             )
             line := fn(at: Span) -> usize: text.slice(0, usize(at.lo)).split("\n").count() - 1

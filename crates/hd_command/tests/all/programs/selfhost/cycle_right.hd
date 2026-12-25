@@ -1,0 +1,14 @@
+use std.meta.inline
+use pkg.left.{Left, twice}
+use pkg.middle.count
+
+pub trait Named:
+    fn name(&self) -> string
+
+impl Named for Left[i32]:
+    fn name(&self) -> string: "right"
+
+@inline(.Always)
+pub fn thrice(n: i32) -> i32: twice(n)
+
+pub fn some(n: i32) -> i32: count(n)

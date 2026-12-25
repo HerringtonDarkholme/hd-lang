@@ -39,6 +39,17 @@ fn run_stage(
     package: Option<&Path>,
     args: &[&str],
 ) -> std::process::Output {
+    run_jobs(dir, work, (stage, package), args, "1")
+}
+
+/// [`run_stage`] on `jobs` threads.
+fn run_jobs(
+    dir: &Path,
+    work: &Path,
+    (stage, package): (&str, Option<&Path>),
+    args: &[&str],
+    jobs: &str,
+) -> std::process::Output {
     // Its own object store: the toolchain key differs anyway, and the work
     // report counts this run's calls, serially (`hd_base::work::uncounted`
     // is process-wide).
@@ -54,7 +65,7 @@ fn run_stage(
     }
     command
         .env("HD_WORK", work)
-        .env("HD_JOBS", "1")
+        .env("HD_JOBS", jobs)
         .args(args)
         .output()
         .unwrap()
@@ -514,13 +525,50 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
     assert_eq!(ported.status.code(), rust.status.code());
     let report = std::fs::read_to_string(&work).unwrap();
-    // `through` and `limit`, and `wrong`, whose error hd reports.
-    assert_eq!(counter(&report, "stage_bodies"), 3, "{report}");
+    // `through`, `limit`, `wrong` and the module's initialization, whose
+    // errors hd reports.
+    assert_eq!(counter(&report, "stage_bodies"), 4, "{report}");
+}
+
+/// Each module of an import cycle is checked by its own job, on one thread or
+/// several, with its `tests:` block or without: an overlap of two modules'
+/// implementations is the later one's error, once, and a cycle of calls
+/// through `@inline(.Always)` functions of two modules is found though each
+/// has bodies of its own.
+#[test]
+fn the_modules_of_a_cycle_are_checked_apart() {
+    let dir = empty_package("cycle");
+    for (file, text) in [
+        ("left", include_str!("programs/selfhost/cycle_left.hd")),
+        ("middle", include_str!("programs/selfhost/cycle_middle.hd")),
+        ("right", include_str!("programs/selfhost/cycle_right.hd")),
+    ] {
+        std::fs::write(dir.join("src").join(file).with_extension("hd"), text).unwrap();
+    }
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let cycle = "inline-always-uncopyable: `@inline(.Always)` functions cannot form a call cycle";
+    let found = [
+        &format!("src/left.hd:10:1: {cycle}"),
+        "src/middle.hd:3:35: type-mismatch",
+        "src/right.hd:8:1: overlapping-impl: conflicting `Named` implementations for Left[i32]",
+        &format!("src/right.hd:11:1: {cycle}"),
+    ];
+    for jobs in ["1", "4"] {
+        for args in [&["check"][..], &["check", "--tests"]] {
+            let stage = ("check", Some(package.as_path()));
+            let out = run_jobs(&dir, &dir.join("work.json"), stage, args, jobs);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            for error in found {
+                assert_eq!(stderr.matches(error).count(), 1, "{error}\n{stderr}");
+            }
+            assert_eq!(stderr.matches("error: ").count(), 4, "{stderr}");
+        }
+    }
 }
 
 /// A match just under `MATCH_WORK` is the port's and builds to the same
-/// bytes; with one arm more it is `match-too-complex`, which the Rust
-/// checker reports. 500 guarded arms and `arms` arms `(0, k, _)` before a
+/// bytes; with one arm more it is `match-too-complex`, which each of the two
+/// reports in the same words. 500 guarded arms and `arms` arms `(0, k, _)` before a
 /// final `_` take `1009 * arms + 4016` steps: `match_of_work` of
 /// `crates/hd_driver/tests/all/match_work.rs`, for these numbers.
 #[test]
@@ -563,8 +611,7 @@ fn a_match_at_the_work_limit_is_the_ported_checkers() {
     assert!(stderr.contains("match-too-complex"), "{stderr}");
     assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
     assert_eq!(ported.status.code(), rust.status.code());
-    // `main` calls `pick`, whose requirements Rust infers, so it is left too.
-    assert_eq!(taken(&work), 0);
+    assert_eq!(taken(&work), 2);
 }
 
 /// The one Wasm module `hd build` left in `dir`.

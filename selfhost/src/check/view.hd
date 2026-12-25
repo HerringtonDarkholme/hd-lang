@@ -27,7 +27,7 @@ use pkg.resolve.iface.{unit_iface, write_iface}
 use pkg.resolve.names.Names
 use pkg.resolve.state.MemberPlans
 use pkg.resolve.unit.{UnitOut, build_unit}
-use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
+use pkg.resolve.world.{Place, Questions, Store, UnitIn, read_bundle}
 use pkg.syntax.file.File
 use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_IMPL, CHOICE_NAMES, CHOICE_TRAIT_VALUE, is_call}
 use pkg.tir.verify.verify_checked
@@ -64,14 +64,16 @@ struct Resolved:
 
 impl Questions for Resolved:
     fn ask(&mut self, question: string, key: string) -> string:
-        if question == "unit":
-            return self.holder.get(&key).copied().unwrap_or("-")
         # Every unit there is: more than a run in the compiler gives.
         if question == "universe" || question == "closure":
             let mut names = [for u in &self.units => *u]
             names.sort()
             return names.join(",")
         if question == "iface" && self.units.contains(&key): "1" else: "0"
+
+    fn place(&mut self, module: string) -> *Place:
+        unit := self.holder.get(&module).copied()
+        box(Place { unit, usable: false, test: false, published: .Some(false), outside: .None })
 
     fn file(&mut self, key: string, module: string) -> *File:
         panic("the file $key of $module is not in the bundle")
@@ -204,7 +206,8 @@ pub fn view(input: List[u8], store: *mut Store, asks: *mut Asks) -> Result[strin
             let (m, bodies) = checked_module(built.unit, at, &built.scopes[k], &built.heads[k])
             asks.read(m, &bodies)
             checked.push((m, bodies))
-        let (parts, always, kept) = joints_of(built.unit, &checked)
+        sites := [for (def, at) in &built.unit.inline_sites => (*def, *at)]
+        let (parts, always, kept) = joints_of(built.unit, sites, &checked)
         for d in [always.rows..., judged(&names.pool, &parts).rows...]:
             m := &u.mods[d.span.file]
             at := place(m.src, d.span.lo)

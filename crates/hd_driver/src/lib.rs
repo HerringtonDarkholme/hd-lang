@@ -2074,12 +2074,11 @@ struct Run<'a> {
     /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
     /// each module scope once.
     use_found: Vec<Mutex<Option<DiagBuf>>>,
-    /// Per unit: what the ported check stage gave of each of its modules
-    /// ([`Run::ported_bodies`]).
+    /// Per module: what the ported check stage gave of it and of those it is
+    /// checked with, whose first it is ([`Run::ported_bodies`]).
     ported: Vec<OnceLock<Result<Vec<Ported>, NotImplemented>>>,
-    /// Per module: the same of one that is checked with its `tests:` block,
-    /// alone ([`Run::checked_with_tests`]).
-    ported_tests: Vec<OnceLock<Result<Vec<Ported>, NotImplemented>>>,
+    /// Per unit: its modules that one job checks ([`Run::checked_together`]).
+    together: Vec<OnceLock<Vec<ModuleId>>>,
     /// The first body found to hold poison when no error was reported yet
     /// ([`Run::settle_poison`]).
     unexplained_poison: Mutex<Option<String>>,
@@ -3837,8 +3836,8 @@ fn run_setup<'r>(
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
-        ported: (0..nf).map(|_| OnceLock::new()).collect(),
-        ported_tests: (0..n).map(|_| OnceLock::new()).collect(),
+        ported: (0..n).map(|_| OnceLock::new()).collect(),
+        together: (0..nf).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
         resolve_traces: packages.resolve_trace.then(Default::default),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
@@ -6197,18 +6196,20 @@ impl Run<'_> {
         let lines = mods
             .iter()
             .enumerate()
-            .map(|(k, (m, roots, session, key, entering))| unit_stage::ModLines {
-                path: &self.table.modules[m.idx()].path,
-                tests,
-                roots,
-                session: session.as_deref(),
-                source: unit_stage::Source::Key {
-                    key,
-                    asked: self.queried(m.idx()),
+            .map(
+                |(k, (m, roots, session, key, entering))| unit_stage::ModLines {
+                    path: &self.table.modules[m.idx()].path,
+                    tests,
+                    roots,
+                    session: session.as_deref(),
+                    source: unit_stage::Source::Key {
+                        key,
+                        asked: self.queried(m.idx()),
+                    },
+                    entering,
+                    check: checks.get(k),
                 },
-                entering,
-                check: checks.get(k),
-            });
+            );
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
         if self.resolve_traces.is_some() {
             job.extend_from_slice(b"forget\n");
@@ -6216,6 +6217,9 @@ impl Run<'_> {
         job.extend(unit_stage::bundle(&unit.path, lines));
         if mods.iter().any(|m| m.4.module) {
             job.extend(unit_stage::host_rows(&self.names(), &self.profile).into_bytes());
+        }
+        if let Some(steps) = self.body_fuel.filter(|_| unit.package == 0) {
+            job.extend(format!("fuel {steps}\n").into_bytes());
         }
         if goal == unit_stage::UnitGoal::Bodies {
             job.extend(self.bound_rows.of(mods.iter().map(|m| m.0)).into_bytes());
@@ -9087,38 +9091,43 @@ impl Run<'_> {
     }
 
     /// The bodies of module `m` that the ported check stage gives, when
-    /// one is selected. The stage checks a unit's modules in one call, on
-    /// the first module that asks: a module that waits here for another's
-    /// call runs nothing meanwhile, and the call waits on no other task.
+    /// one is selected. Each module has its own call, so a unit of many is
+    /// checked by as many threads as are free; those that must be checked
+    /// together ([`Self::checked_together`]) have one, on the first that
+    /// asks: a module that waits here for another's call runs nothing
+    /// meanwhile, and the call waits on no other task.
     fn ported_bodies(&self, m: usize) -> Result<Option<&Ported>, NotImplemented> {
         if !selfhost::checks() {
             return Ok(None);
         }
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
-        // The modules of a unit do not see each other's `tests:` blocks, so
-        // one with a block is checked alone.
         let alone = [ModuleId::from_raw(u32_of(m))];
         let with_tests = self.checked_with_tests(m);
-        let (held, modules) = if with_tests {
-            (&self.ported_tests[m], &alone[..])
-        } else {
-            (&self.ported[fi], unit.modules.as_slice())
-        };
-        let given = held.get_or_init(|| {
+        let mut modules = self.checked_together(fi);
+        // The modules of a unit do not see each other's `tests:` blocks, so
+        // one with a block is checked alone.
+        if with_tests || !modules.contains(&alone[0]) {
+            modules = &alone;
+        }
+        let given = self.ported[modules[0].idx()].get_or_init(|| {
             let asks: Vec<_> = modules
                 .iter()
                 .map(|m| self.stage_asks(m.idx(), with_tests))
                 .collect();
             let goal = unit_stage::UnitGoal::Bodies;
             let job = self.modules_job(fi, modules, goal, with_tests, &asks);
-            self.serving((fi, Reads::Every), &mut |_, _| {}, |instance, serve| {
+            let near = self.files.parsed_by(m);
+            let mut instance = self.files.stages.hold(Some(unit.id), near)?;
+            let reads = (fi, Reads::Every);
+            self.answering(reads, &mut instance, &mut |_, _| {}, |instance, serve| {
                 let mut serve = |request: &[u8]| {
                     // The unit as this module's check sees it, which has what
                     // its `tests:` block uses.
                     match str::from_utf8(request).ok().and_then(|r| r.split_once(' ')) {
                         Some((question @ ("universe" | "closure"), key)) if key == unit.path => {
-                            self.closure_answer(question, self.module_units(m)).into_bytes()
+                            self.closure_answer(question, self.module_units(m))
+                                .into_bytes()
                         }
                         _ => serve(request),
                     }
@@ -9135,14 +9144,33 @@ impl Run<'_> {
         }
     }
 
+    /// The modules of unit `fi` that one job checks: the files of one path,
+    /// which are one module to the stage (`module.path.no-root-mod`).
+    fn checked_together(&self, fi: usize) -> &[ModuleId] {
+        self.together[fi].get_or_init(|| {
+            let modules = &self.table.units[fi].modules;
+            if modules.len() < 2 {
+                return Vec::new();
+            }
+            let path = |m: &ModuleId| self.table.modules[m.idx()].path.as_str();
+            let mut files: HashMap<&str, usize> = HashMap::default();
+            for m in modules {
+                *files.entry(path(m)).or_default() += 1;
+            }
+            (modules.iter().copied())
+                .filter(|m| files[path(m)] > 1 && !self.checked_with_tests(m.idx()))
+                .collect()
+        })
+    }
+
     /// Whether the check stage checks module `m` alone, with its `tests:`
     /// block (`names.tests.module-items`).
     fn checked_with_tests(&self, m: usize) -> bool {
         self.role(m) == "test" && self.skim_of(m).file.has_tests_block
     }
 
-    /// What the job for the bodies of module `m` asks of it: with its
-    /// `tests:` block, or among those of its unit.
+    /// What the job for the bodies of module `m` asks of it, with its
+    /// `tests:` block or without.
     fn stage_asks(&self, m: usize, with_tests: bool) -> unit_stage::Checking {
         // A test module registers its cases at its top level, in every role.
         let registers = with_tests || self.table.modules[m].role == Role::Test;
@@ -9159,7 +9187,6 @@ impl Run<'_> {
             file: FileId::from_raw(u32_of(m)),
             noted: self.stage_notes(m),
             binds,
-            left_out: !with_tests && self.checked_with_tests(m),
         }
     }
 

@@ -256,6 +256,10 @@ pub fn solver(
     }
 
 impl Solver:
+    ## Ends the body whose goals the memo holds.
+    pub fn end_body(&mut self) -> void:
+        self.memo = body_memo()
+
     ## Answers one goal of `kind` in `env`, charging `fuel`. `memo` is
     ## false for a goal with bindings: they do not reach the answer yet,
     ## and the memo's key leaves them out.

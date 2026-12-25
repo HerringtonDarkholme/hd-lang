@@ -26,7 +26,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.loans.{Holder, Loans, Site}
 use pkg.tir.tag.{READ, REF, STORE}
-use pkg.tir.topo.{PlaceView, topology, view}
+use pkg.tir.topo.{PlaceView, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, STRING}
 
@@ -232,7 +232,7 @@ fn by_region(
     held: &mut Held,
 ) -> Set[u32]:
     # A value holds the loans that its own sub-body takes.
-    sub := topology(g.f.b).sub
+    sub := &g.f.topo.sub
     let mut by_comp: Map[u32, *List[u32]] = {}
     let mut transfers: Set[u32] = Set::new()
     # A task holds no run-time loan: a suspending call's argument loans end

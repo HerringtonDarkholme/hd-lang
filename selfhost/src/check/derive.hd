@@ -17,7 +17,7 @@ use pkg.check.body.{Checked, Declined, Module, Taken, seen_at}
 use pkg.check.facts.{Attached, FACT, FactTarget, Source, facts_body}
 use pkg.check.layers.{BLOCK_FACTS, Earlier, above, earlier_type, layer_bodies}
 use pkg.check.part.DERIVED
-use pkg.check.report.outcome
+use pkg.check.report.{REFUSED, Refusal, outcome}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.decorators.{fact_lines, never_a_list}
 use pkg.resolve.checks.is_traitless
@@ -168,12 +168,13 @@ fn every_place(
         names.pool.end_body()
         # The check of the declaration reports the errors of its facts
         # (`check.declared`), once whatever derives from it.
-        let (body, _) = outcome(m, at, checked, &mut taken)
+        let (body, _) = outcome(m, (at, node), checked, &mut taken)
         taken.facts = SourceFacts {}
         let why: Declined? = match &body:
             .Ok(_) => .None
             .Err(w) => .Some(w.clone())
-        made.push(Checked { def: at, node, body, kind: FACT, part: DERIVED, uses, taken })
+        refusal := Refusal { cause: if why == .Some(REFUSED): .Some(at) else: .None }
+        made.push(Checked { def: at, node, body, refusal, kind: FACT, part: DERIVED, uses, taken })
         match why:
             .Some(w) => .Err(w)
             .None => .Ok(.Some(at))

@@ -11,8 +11,8 @@ use hd_check::comparison::SourceFacts;
 use hd_diag::{Code, DiagBuf};
 use hd_iface::Src;
 use hd_iface::facts::{DeclView, WrittenUse};
-use hd_project::MainSite;
 use hd_iface::{Lookup, ModuleScope, Names};
+use hd_project::MainSite;
 
 use crate::{Lines, Reader, Run, Writer, diag_rows, u32_of};
 

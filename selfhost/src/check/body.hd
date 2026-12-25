@@ -257,6 +257,8 @@ use pkg.check.operate.{Side, built_in, no_operator, operation, read_operand, sig
 use pkg.check.decide.{Arm, Ask, Part, Pattern, Twin, What, decision}
 use pkg.check.guards.GuardView
 use pkg.check.delegate.check_forwarders
+use pkg.check.deps.call.{Known, known}
+use pkg.check.deps.layout.layouts
 use pkg.check.dependent.dependent
 use pkg.check.earlier.{Before, Earlier, after}
 use pkg.check.deps.asked.RegionUse
@@ -604,7 +606,7 @@ use pkg.tir.body.{
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.finish.finish_places
 use pkg.tir.loans.local_read
-use pkg.tir.topo.view
+use pkg.tir.topo.{topology, view}
 use pkg.tir.wire.erase_deps
 use pkg.tir.tag.{
     SCOPE,
@@ -664,7 +666,7 @@ use pkg.tir.tag.{
 }
 use pkg.types.answer.NO_PROOF
 use pkg.types.canon.TraitRef
-use pkg.types.fuel.{BODY_FUEL, Fuel, fuel}
+use pkg.types.fuel.{Fuel, fuel}
 use pkg.types.intern.{HIDDEN, MEMBER, NONE}
 use pkg.types.impls.{HeadKey, head_key}
 use pkg.types.pool.{
@@ -809,6 +811,10 @@ pub struct Module:
     # The types whose values a body may hold.
     pub carried: *mut Carried
     pub projected: *mut Projected
+    # What the calls of its bodies ask of their callees.
+    pub known: *mut Known
+    # By token, the symbol of its text, or `NONE` until a body asks.
+    pub symbols: *mut List[u32]
     # The bounds proved for the module's bodies.
     pub bounds: *mut Bounds
     # The methods of the traits in the module's scope, by name: each trait
@@ -988,7 +994,7 @@ pub fn checked_module(
     let mut uses = Uses {}
     let mut taken = Taken {}
     let (init_def, found) = check_init(m, &stmts, &mut uses, &mut taken)
-    let (checked, init_refusal) = outcome(m, init_def, found, &mut taken)
+    let (checked, init_refusal) = outcome(m, (init_def, 0), found, &mut taken)
     init_body := match checked:
         .Ok((body, first)) =>
             starts = first
@@ -1287,6 +1293,8 @@ fn opened(
         results,
         carried: box(Carried::new()),
         projected: box(Projected::new()),
+        known: box(known(layouts(u, u.names.known.suspend))),
+        symbols: box(List::filled(src.parse.tokens.kind.len(), NONE)),
         bounds: solver,
         by_method,
         knows_traits,
@@ -1428,7 +1436,7 @@ pub fn conclude(
     taken: Taken,
 ) -> Checked:
     let mut taken = taken
-    let (body, refusal) = outcome(m, def, checked, &mut taken)
+    let (body, refusal) = outcome(m, (def, node), checked, &mut taken)
     told := body.is_ok() || !refusal.is_none()
     if told && m.open_rows.contains(&def) && !m.used_rows.contains_key(&def):
         m.used_rows[def] = uses.clone()
@@ -1587,6 +1595,8 @@ pub struct Owed:
     pub bound: u32
     pub at: usize
     pub why: Owing
+    # The statement that owes it.
+    pub stmt: usize
     # The type parameter that declares it, by its owner and number, and its
     # number among the bounds there.
     pub from: (u32, u16, usize)? = .None
@@ -1641,9 +1651,8 @@ pub struct Member:
     # The type arguments written in the call.
     pub written: List[u32] = []
 
-# The fuel set aside for a node of a body: Rust hd charges one step each
-# time it checks a node, and the goals it asks the trait solver.
-pub let NODE_FUEL: u64 = 64
+## The reason of a body that takes more steps than it may: one for each
+## expression that is checked and for each step of a match's.
 pub let PAST_FUEL: string = "body past the limit of its checks"
 
 # How a call reaches a trait's method (`fnref::Owner::Trait`): the `Self`
@@ -1999,8 +2008,9 @@ pub fn check_fn(
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
     m := seen_at(of, node)
+    # A declaration that is refused gives its unit no item.
     let .Some(item) = m.u.item(def) else:
-        return .Err("no item")
+        return .Err(REFUSED)
     match &item.data:
         .Fn(sig, attrs) =>
             no_owner := Owner { def: NONE, self_ty: .None }
@@ -2011,7 +2021,7 @@ pub fn check_fn(
             checked
         .Method(owner, sig, _, call) =>
             let .Some(block) = m.u.item(owner) else:
-                return .Err("no item")
+                return .Err(REFUSED)
             attrs := FnAttrs { call }
             outer := match &block.data:
                 # Whether it is the trait's method is its declaration's
@@ -2161,7 +2171,7 @@ pub fn fn_body(
         stmt_at: usize(NONE),
         self_ty: outer.self_ty,
         gn: generic_scope(m, outer, outer_generics, def, &sig.generics),
-        fuel: fuel(BODY_FUEL),
+        fuel: fuel(m.u.r.world.fuel),
         suspends: [sig.suspends],
         in_template: is_template(m, outer.def),
     }
@@ -2174,8 +2184,6 @@ pub fn fn_body(
         .Some(block) =>
             ck.public_ret = public_result(m.u, block, ret).map(fn(public: u32): (ret, public))
         .None => pass
-    if !ck.fuel.charge(NODE_FUEL * u64(src.end(node) - node)):
-        return .Err(PAST_FUEL)
     if !omitted:
         _ := ck.carry(ret)?
     root := ck.b.open_block()
@@ -2251,6 +2259,7 @@ pub fn fn_body(
         unstated(m, node, .Some(result))
     done?
     if erring(&ck):
+        ck.report_owed()
         return .Err(REFUSED)
     _ := ck.carry(result)?
     checked := ck.close(end, uses, taken)?
@@ -2357,9 +2366,15 @@ impl Ck:
     pub fn first(&self, n: usize) -> u32:
         self.src.span_tokens(n)._0
 
+    ## The symbol of token `t`'s text, which one search finds for the file.
     pub fn sym(&self, t: u32) -> u32:
-        text := self.src.text(t)
-        self.names.sym(text)
+        k := usize(t)
+        known := self.m.symbols[k]
+        if known != NONE:
+            return known
+        found := self.names.sym(self.src.text(t))
+        self.m.symbols[k] = found
+        found
 
     pub fn find_local(&self, name: u32) -> u32?:
         let k = self.scopes.len()
@@ -3281,12 +3296,19 @@ impl Ck:
                 bound := self.names.pool.subst_owner(gs[k].bounds[i], def, args)
                 from := (def, u16(k), i)
                 self.owed.push(
-                    Owed { t: args[k], bound, at: self.at, why: .Used, from: .Some(from) },
+                    Owed {
+                        t: args[k],
+                        bound,
+                        at: self.at,
+                        why: .Used,
+                        stmt: self.stmt_at,
+                        from: .Some(from),
+                    },
                 )
 
     # Owes that `t` implements `bound`, which the node `n` needs.
     pub fn owe_one(&mut self, t: u32, bound: u32, why: Owing, n: usize) -> void:
-        self.owed.push(Owed { t, bound, at: n, why })
+        self.owed.push(Owed { t, bound, at: n, why, stmt: self.stmt_at })
 
     ## Undoes what a trial owed since number `from`, with the types that stood
     ## for projections there.
@@ -3417,7 +3439,8 @@ impl Ck:
                 continue
             if refuted(self, TraitRef { trait_, self_ty: t, args })?.is_some():
                 plain := self.names.pool.without_bindings(bound)
-                failed.unmet(self, (t, plain), (self.owed[k].at, self.owed[k].why))?
+                of := &self.owed[k]
+                failed.unmet(self, (t, plain), (of.at, of.why, of.stmt))?
         .Ok(())
 
     # Proves the bounds the body owes, each distinct one once, and gives the
@@ -3463,7 +3486,7 @@ impl Ck:
                         else:
                             _ := local.insert(goal)
                     .None if x.why == .Chosen => late.push((goal, x.at))
-                    .None => failed.unmet(self, goal, (x.at, x.why))?
+                    .None => failed.unmet(self, goal, (x.at, x.why, x.stmt))?
             match found.get(&goal):
                 .Some((_, proof)) if proof != NO_PROOF =>
                     self.ask_regions(&x, goal, proof, asked.unwrap_or(x.at))
@@ -3473,7 +3496,7 @@ impl Ck:
                 _ => pass
         if !stops(self):
             for (goal, at) in late:
-                failed.unmet(self, goal, (at, .Chosen))?
+                failed.unmet(self, goal, (at, .Chosen, self.stmt_at))?
         if stops(self):
             return .Err(REFUSED)
         let mut seen: Set[ImplUse] = Set::new()
@@ -3517,7 +3540,7 @@ impl Ck:
                 continue
             if self.m.bounds.taken(of, needs).is_none():
                 # What is not proved either way is no error beside the others.
-                _ := failed.unmet(self, (of, needs), (x.at, x.why))
+                _ := failed.unmet(self, (of, needs), (x.at, x.why, x.stmt))
 
     # Binds the pattern `pat`, a plain name of type `want` if one is
     # written, to `rhs`; `at` is the binding.
@@ -3739,6 +3762,8 @@ impl Ck:
     pub fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         around := replace(&mut self.at, n)
         opened := self.nesting()
+        if !self.fuel.charge(1):
+            return .Err(PAST_FUEL)
         self.open += 1
         self.m.u.deepest = max(self.m.u.deepest, self.open)
         v := self.expr_node(n, want)
@@ -6371,7 +6396,7 @@ impl Ck:
         # Whether the record holds the arguments' texts.
         let texts = false
         let closes = false
-        let (sig, call) = match &item.data:
+        let (sig, intrinsic) = match &item.data:
             .Fn(sig, attrs) =>
                 closes = attrs.auto_closing
                 if closes && self.direct != .Some(n):
@@ -6381,10 +6406,10 @@ impl Ck:
                 tracked = takes_site(&attrs)
                 texts = attrs.reads_args
                 must_use = attrs.must_use.is_some()
-                (sig, attrs.call.clone())
-            .Method(_, sig, _, call) => (sig, call.clone())
+                (sig, attrs.call.intrinsic)
+            .Method(_, sig, _, call) => (sig, call.intrinsic)
             _ => return .Err("call of another item")
-        accessor := call.intrinsic.map(fn(k): self.names.text(k))
+        accessor := intrinsic.map(fn(k): self.names.text(k))
             .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
         # A member's handle relates the type of the fact it reads to its own
         # (`annot.handle.fact.typed`).
@@ -6393,7 +6418,7 @@ impl Ck:
             && self.names.text(item.name) == "fact"
             && self.names.module_of(c.def) == "std.meta"
         )
-        if c.def == self.names.item("std.task", "race"):
+        if c.def == self.names.known.race:
             if args.is_empty():
                 says := "`race` needs at least one task, and this call passes none"
                 report(self, "argument-count", n, says)
@@ -6418,13 +6443,13 @@ impl Ck:
             "a module's initialization"
         else:
             ""
-        if within != "" && self.subs.is_empty() && c.def == self.names.item("std.task", "block_on"):
+        if within != "" && self.subs.is_empty() && c.def == self.names.known.block_on:
             why := "`block_on` cannot be called directly in $within"
             report(self, "suspension-forbidden-context", n, why)
-        serves := c.def == self.names.item("std.remote", "handle_call")
+        serves := c.def == self.names.known.handle_call
         # The intrinsic whose call has a form of its own.
         let form: string? = .None
-        boxes := match call.intrinsic:
+        boxes := match intrinsic:
             .Some(k) =>
                 key := self.names.text(k)
                 if key == "task_all":
@@ -6482,7 +6507,7 @@ impl Ck:
             .Some(h) => hints_of(self, ret, &formals, h)
             .None => []
         inputs := Formals {
-            sig: sig.clone(),
+            sig: self.m.known.declared(c.def, sig),
             vars: vars.clone(),
             types: formals,
             open,
@@ -7707,14 +7732,17 @@ impl Ck:
         for x in &ck.lent:
             if x.excl:
                 lends[(x.call, x.arg)] = true
-        moved := mark_reads(&mut ck.b.body, ck.m.u, ck.src, &copied, &lends)
+        # From here on the passes change what the instructions say and not
+        # where they are, so they read one block structure.
+        topo := box(topology(&ck.b.body))
+        moved := mark_reads(&mut ck.b.body, &*topo, ck.m.u, ck.src, &copied, &lends)
         # A crossing closure moves what it captures where it is made.
         crossing := crossing_modes(&mut ck)?
         ck.b.body.cap_mode = [for m in &crossing => m.unwrap_or(CAP_SHARED)]
         # Each pass from here on reports all it finds and lets the next one
         # run; the body is refused after the last.
         life := capture_life(&mut ck)
-        moves_out_of_place(&mut ck, &life)?
+        moves_out_of_place(&mut ck, &*topo, &life)?
         once := mark_once(&mut ck)
         moved_uses(&mut ck, life)?
         unmark(&mut ck, &once)
@@ -7724,8 +7752,8 @@ impl Ck:
         viewed_in_guards(&mut ck, &matched)
         _ := unread_suspension(&mut ck)
         ret := ck.zonk(ck.ret)?
-        markers := unregistered(&mut ck, root)
-        loans := dependent(&mut ck, root, ret, moved, markers)?
+        markers := unregistered(&mut ck, &*topo, root)
+        loans := dependent(&mut ck, topo, root, ret, moved, markers)?
         settle_notes(&mut ck)
         if erring(&ck):
             return .Err(REFUSED)
@@ -7764,7 +7792,7 @@ tests:
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.iface.{encode_dependency, write_iface}
-    use pkg.resolve.world.{Answers, Questions, UnitIn, new_store}
+    use pkg.resolve.world.{Answers, Place, Questions, UnitIn, new_store}
     use pkg.syntax.file.File
 
     it("negates a literal without a search of the body's others"):
@@ -7817,10 +7845,9 @@ tests:
             source := "fn g($params) -> void:\n    pass\n\nfn f() -> void:\n$lets    g($args)\n"
             work := work_of(source)
             # The windows between each argument and the call, whose accesses
-            # are the arguments after it, the types `i32` and `&mut i32`, once
-            # for whether each copies and once for what it holds, and each
-            # function's row.
-            assert_equal(work, n + n * (n - 1) / 2 + 6)
+            # are the arguments after it, the types `i32` and `&mut i32` for
+            # whether each copies, and each function's row.
+            assert_equal(work, n + n * (n - 1) / 2 + 4)
 
     it("compares an access only with the loans live there"):
         linear(fn(n: usize) -> string:
@@ -8022,9 +8049,9 @@ tests:
     it("calls a trait's method only when one trait in scope declares it"):
         source := "trait A:\n    fn go(&self) -> i32\n\nstruct S:\n    x: i32\n\nimpl A for S:\n    fn go(&self) -> i32:\n        self.x\n\nfn f(s: &S) -> i32:\n    s.go()\n"
         let (one, _) = checked_alone(source)
-        assert(one[2].body.is_ok(), reason=one[2].body.clone().err().unwrap_or(""))
+        assert(one[1].body.is_ok(), reason=one[1].body.clone().err().unwrap_or(""))
         let (two, _) = checked_alone(source + "\ntrait B:\n    fn go(&self) -> i32\n")
-        assert_equal(two[2].body.clone().err(), .None)
+        assert_equal(two[1].body.clone().err(), .None)
 
     # Units built one after another, each reading the interfaces of those
     # before it as the driver gives them.
@@ -8039,13 +8066,22 @@ tests:
         fn ask(&mut self, question: string, key: string) -> string:
             unit := key.split(".").next().unwrap_or("")
             has := self.built.contains_key(&unit)
-            match question:
-                "place" =>
-                    usable := if key == unit: 1 else: 0
-                    if has: "$unit $usable 0 1 -" else: "- 0 0 0 -"
-                "iface" =>
-                    if has: "1" else: "0"
-                _ => ""
+            if question != "iface":
+                return ""
+            if has: "1" else: "0"
+
+        fn place(&mut self, module: string) -> *Place:
+            unit := module.split(".").next().unwrap_or("")
+            has := self.built.contains_key(&unit)
+            box(
+                Place {
+                    unit: if has: .Some(unit) else: .None,
+                    usable: has && module == unit,
+                    test: false,
+                    published: .Some(has),
+                    outside: .None,
+                }
+            )
 
         fn file(&mut self, key: string, module: string) -> *File:
             panic("no file $key of $module")

@@ -11,7 +11,7 @@ use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.resolve.item.{Field, Generic}
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.intern.NONE
-use pkg.types.pool.{Pool, VOID}
+use pkg.types.pool.{Pool, VOID, is_local}
 
 ## The most origin slots a type may have (`hd_base::limits::REFERENCES`).
 let REFERENCES: u32 = 1024
@@ -145,8 +145,10 @@ pub struct FieldMap:
     ## The field is written `&'static T`.
     pub statik: bool
 
-## The slot layouts of the types one check meets, and the slot maps of the
-## fields it projects, each made once.
+## The slot layouts of the types that a module's checks meet, the slot maps
+## of the fields they project, and how the types of its calls line up with the
+## declared ones, each made once. An open type's is made for each question,
+## for the next body gives its number to another.
 pub struct Layouts:
     pub u: *mut Unit
     suspend: u32
@@ -157,12 +159,15 @@ pub struct Layouts:
     own_projs: Map[u32, bool] = {}
     escapes: Escapes = {}
     fields: Map[(u32, u32, u32), (*FieldMap)?] = {}
+    lined: Map[(u32, u32, bool), (*List[Key])?] = {}
+    ## Whether each type asked about is past the limit of slots.
+    pub counts: SlotCounts
     ## The types entered, for cost tests.
     pub work: usize = 0
 
 ## A `Layouts` for the unit `u`, whose suspension type is `suspend`.
 pub fn layouts(u: *mut Unit, suspend: u32) -> Layouts:
-    Layouts { u, suspend }
+    Layouts { u, suspend, counts: SlotCounts::new(suspend) }
 
 pub fn is_dyn(pool: &Pool, t: u32) -> bool:
     match pool.get(t):
@@ -321,7 +326,8 @@ impl Layouts:
         else:
             0
         l := box(Layout { slots, tops, width })
-        self.types[t] = l
+        if !is_local(t):
+            self.types[t] = l
         l
 
     ## Whether a value of type `t` may have origins.
@@ -482,9 +488,19 @@ impl Layouts:
     ## a `call`'s argument or result (`ref.generic.call`), a projection of a
     ## type parameter keys as [`Key.AllOf`].
     ##
-    ## Each distinct pair is checked once; another use replays its keys with
-    ## the declared slots moved to the current position.
-    pub fn line_up(&mut self, d: u32, t: u32, call: bool) -> List[Key]?:
+    ## Two types are lined up once.
+    pub fn line_up(&mut self, d: u32, t: u32, call: bool) -> (*List[Key])?:
+        match self.lined.get(&(d, t, call)):
+            .Some(known) => return *known
+            .None => pass
+        found := self.lined_up(d, t, call).map(fn(keys: List[Key]) -> *List[Key]: box(keys))
+        if !is_local(d) && !is_local(t):
+            self.lined[(d, t, call)] = found
+        found
+
+    # Each distinct pair of their parts is checked once; another use replays
+    # its keys with the declared slots moved to the current position.
+    fn lined_up(&mut self, d: u32, t: u32, call: bool) -> List[Key]?:
         let mut memo: Map[(u32, u32), Lined] = {}
         let next: usize = 0
         let mut keys: List[Key] = []
@@ -670,7 +686,8 @@ impl Layouts:
             .Some(known) => return *known
             .None => pass
         made := self.field_map(t, variant, usize(j))
-        self.fields[key] = made
+        if !is_local(t):
+            self.fields[key] = made
         made
 
     # The first slot of element `k` among consecutive `parts`.

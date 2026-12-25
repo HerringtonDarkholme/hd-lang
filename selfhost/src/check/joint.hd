@@ -44,14 +44,16 @@ impl Joint:
     fn is_empty(&self) -> bool:
         !self.grow.has_edges() && self.hides.is_empty() && self.marked.is_empty()
 
-## The parts of the modules `modules` of the unit `u`, the errors of the marked
+## The parts of the modules `modules` of the unit `u`, whose functions marked
+## `@inline(.Always)` are `sites`, each with its decorator, the errors of the marked
 ## functions alone, and why the port leaves one.
 pub fn joints_of(
     u: *mut Unit,
+    sites: List[(u32, Span)],
     modules: &List[(*Module, List[Checked])],
 ) -> (List[Joint], Diags, List[string]):
     bodies := [for (m, bodies) in modules => (m.src, bodies)]
-    let (marked, errors, left) = marked_in(u, &bodies)
+    let (marked, errors, left) = marked_in(u, sites, &bodies)
     hides := hides_of(u, &bodies)
     let mut out: List[Joint] = []
     for (k, (m, of)) in modules.iter().enumerate():
@@ -242,7 +244,9 @@ tests:
                 part := Joint {
                     grow: part_of(u, src, &one),
                     hides: hides_of(u, &rows)[0].clone(),
-                    marked: marked_in(u, &rows)._0[0].clone(),
+                    marked: marked_in(u, [for (def, at) in &u.inline_sites => (*def, *at)], &rows)
+                        ._0[0]
+                        .clone(),
                 }
                 let mut w = writer()
                 write_joint(names, &part, &mut w)

@@ -20,21 +20,24 @@
 ## instance, when the run ends. Its requests and columns are in
 ## `crates/hd_iface/DESIGN.md` §4.13.
 ##
-## A module comes from the build of its unit. When the run reused the
-## unit's interface, or wants the module's tests, the one module is lowered
-## over that interface, never the unit again. The bodies of a module with its
-## `tests:` block are checked over it too.
+## A module comes from the build of its unit. When this instance did not build
+## the unit, or the run wants the module's tests, the one module is lowered
+## over the unit's interface, never the unit again. So are the bodies of
+## modules checked: in their unit's build where it is, and elsewhere over its
+## interface, so that the modules of a large unit are checked side by side.
 ##
 ## Cost: one parse per file, one resolution per unit, one lowering per
 ## module asked for of a reused interface, one question per module or unit
 ## asked about, and one read of the tables of each cached interface it
 ## opens; an item of one is decoded when it is asked for. Memory: the trees
 ## and texts of the run's files and the items of its units.
+use std.collections.Set
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.anchor.encode_diags
+use pkg.resolve.diag.Diags
 use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
-use pkg.resolve.resolver.{bind_scopes, use_paths}
+use pkg.resolve.resolver.{Exports, bind_scopes, use_paths}
 use pkg.resolve.src.Src
 use pkg.resolve.std_names.index_of
 use pkg.resolve.module.{ModuleOut, Parts, module_out, parts_of}
@@ -54,29 +57,54 @@ struct Held:
 impl Held:
     # The unit's module at `path`.
     fn module(&mut self, path: string) -> ModuleOut:
+        self.share()
+        parts := self.parts.as_ref().expect("the build was shared out")
+        module_out(&self.unit, &self.built, parts, self.place(path))
+
+    # The modules that the job `asked` for bodies names, with what it asks of
+    # each, and what the build has of them. Cost: linear in them.
+    fn part(&mut self, asked: UnitIn) -> (UnitIn, UnitOut):
+        self.share()
+        let mut asked = asked
+        asked.whole = asked.mods.len() == self.unit.mods.len()
+        whole := &self.built
+        let mut built = UnitOut {
+            modules: [],
+            scopes: [],
+            heads: [],
+            names: Exports { exports: [], private_names: [], loop_names: [], broken_names: [] },
+            anchors: [],
+            diags: whole.diags.clone(),
+            use_diags: Diags::new(),
+            test_diags: [],
+            blocks: [],
+            unit: whole.unit,
+            missing: [],
+        }
+        for m in &mut asked.mods:
+            k := self.place(m.path)
+            m.src = self.unit.mods[k].src
+            built.modules.push(whole.modules[k].clone())
+            built.scopes.push(whole.scopes[k].clone())
+            built.heads.push(whole.heads[k].clone())
+            built.anchors.push(whole.anchors[k].clone())
+        (asked, built)
+
+    # Shares out what the build recorded, once.
+    fn share(&mut self) -> void:
         if self.parts.is_none():
             self.parts = .Some(parts_of(&self.built))
             for (k, m) in self.unit.mods.iter().enumerate():
                 self.at[m.path] = k
-        parts := self.parts.as_ref().expect("the build was shared out")
-        k := self.at.get(&path).copied().expect("the driver asks for a module of another unit")
-        module_out(&self.unit, &self.built, parts, k)
 
-    # What the job `asked` for the unit's bodies asks of its modules.
-    fn ask(&mut self, asked: &UnitIn) -> void:
-        for k in 0..self.unit.mods.len():
-            m := &mut self.unit.mods[k]
-            m.asked = asked.mods[k].asked
-            m.facts = asked.mods[k].facts
-            m.binds = asked.mods[k].binds.clone()
-        self.unit.host = asked.host.clone()
-        self.unit.bounds = asked.bounds.clone()
-        self.unit.provided = asked.provided.clone()
+    fn place(&self, path: string) -> usize:
+        self.at.get(&path).copied().expect("the driver asks for a module of another unit")
 
 type Built = Map[string, *mut Held]
 
-## What checks the bodies of a unit, given its build: the answer to its job.
-pub type Bodies = fn(&UnitIn, &UnitOut, *mut Store) -> List[u8]
+## What checks the bodies of modules, given what the build of their unit has of
+## them: the answer to their job.
+pub type Bodies = fn(&UnitIn, &UnitOut, &Parts, *mut Store) -> List[u8]
 
 ## One run of the driver, whose jobs come one at a time.
 pub struct Front:
@@ -126,21 +154,17 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
         give_module(compiler, store, units, unit)
         return
     if goal == .Bodies:
-        if unit.mods.iter().any(fn(m): m.with_tests):
-            # Its interface is the one of the build without the blocks.
-            unit.over = true
-            built := build_unit(&mut unit, store)
-            compiler.bytes(1, &(front.bodies)(&unit, &built, store))
-            return
         match units.get(&unit.path):
-            .Some(held) =>
-                held.ask(&unit)
-                compiler.bytes(1, &(front.bodies)(&held.unit, &held.built, store))
-            # The run reused its interface, so no job built it.
-            .None =>
+            # Two files of one module have one place in the build.
+            .Some(held) if alone(&unit) =>
+                let (asked, built) = held.part(unit)
+                parts := held.parts.as_ref().expect("the build was shared out")
+                compiler.bytes(1, &(front.bodies)(&asked, &built, parts, store))
+            _ =>
+                unit.over = true
+                unit.whole = false
                 built := build_unit(&mut unit, store)
-                compiler.bytes(1, &(front.bodies)(&unit, &built, store))
-                units[unit.path] = box(Held { unit, built })
+                compiler.bytes(1, &(front.bodies)(&unit, &built, &parts_of(&built), store))
         return
     built := build_unit(&mut unit, store)
     r := built.unit.r
@@ -160,6 +184,12 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
     compiler.bytes(13, &encode_diags(&sources, &built.use_diags))
     store.add(unit.path, unit_iface(&unit, &built, &entry))
     units[unit.path] = box(Held { unit, built })
+
+# Whether the build of the unit without its `tests:` blocks has each module of
+# `asked`, one file each, as the job takes it.
+fn alone(asked: &UnitIn) -> bool:
+    let mut paths: Set[string] = Set::new()
+    asked.mods.all(fn(m): !m.with_tests && paths.insert(m.path))
 
 # Gives the only module of `asked`: from its unit's build, or lowered over
 # the unit's interface.

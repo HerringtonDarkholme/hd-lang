@@ -1,4 +1,4 @@
-## A unit's checked bodies as the driver takes them (`goal bodies`,
+## The checked bodies of some of a unit's modules as the driver takes them (`goal bodies`,
 ## `crates/hd_tir/DESIGN.md` §4.13.1): the wire tables (`pkg.types.wire`)
 ## that hold the path of each body's definition, then for each module its
 ## errors that belong to no body (`encode_rows`), why the Rust checker
@@ -15,7 +15,7 @@
 ## its whole unit: its errors are then among its own. Last a blob, its summary
 ## (`check.summary`).
 ##
-## Then for each body the index of its module in the unit, the row of its
+## Then for each body the index of its module in the job, the row of its
 ## definition, what it is of that (`pkg.check.part`) in a byte, its node or
 ## `NONE`, and how it ended, in a byte:
 ##
@@ -68,7 +68,9 @@ use pkg.check.report.{encode_rows, in_order}
 use pkg.resolve.diag.Diags
 use pkg.check.summary.write_summary
 use pkg.resolve.item.encode_items
+use pkg.resolve.module.Parts
 use pkg.resolve.names.Names
+use pkg.resolve.src.Span
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.{Store, UnitIn}
 use pkg.tir.body.word
@@ -82,9 +84,10 @@ let CHECKED: u8 = 0
 let REFUSED: u8 = 1
 let DECLINED: u8 = 2
 
-## The bodies of `unit`, whose build is `built`, made with `store`.
-##
-## The frame has only the modules that are asked for ([`ModIn.asked`]).
+## The bodies of the modules of `unit`, whose build is `built`, made with
+## `store`, and what the build recorded of them, `parts`. They may be some of
+## the unit's: then no other holds a public function that is always copied
+## while one of these does (`check.always`).
 ##
 ## `asks` keeps what the templates of the run's units ask, across its units.
 ##
@@ -92,11 +95,12 @@ let DECLINED: u8 = 2
 pub fn checked_bodies(
     unit: &UnitIn,
     built: &UnitOut,
+    parts: &Parts,
     store: *mut Store,
     asks: *mut Asks,
 ) -> List[u8]:
     names := store.names
-    let mut facts = header_facts(unit, built)
+    let mut facts = header_facts(unit, built, parts)
     let mut tables = table_writer()
     # The bodies, which follow the tables that they add to.
     let mut rows = writer()
@@ -110,27 +114,18 @@ pub fn checked_bodies(
     built.unit.plans = .Some(box(plans_of([(unit, built)], unit.answers.live, store)))
     for k in 0..unit.mods.len():
         m := &unit.mods[k]
-        heads := if files[&m.path] > 1 || !m.asked: [] else: built.heads[k].clone()
+        heads := if files[&m.path] > 1: [] else: built.heads[k].clone()
         let (module, checked) = checked_module(built.unit, m, &built.scopes[k], &heads)
         asks.read(module, &checked)
         modules.push((module, checked))
-    let (errors, derived, found) = unit_rows(unit, built, store, asks, &modules)
-    let mut parts = found
-    # Of a module with its `tests:` block, the unit's others are not here.
-    if parts.len() == 1 && !unit.over:
-        parts[0] = no_joint()
+    let (errors, derived, joints) = unit_rows(unit, built, parts, store, asks, &modules)
     # It holds the unit.
     built.unit.plans = .None
-    let given: u32 = 0
     for k in 0..unit.mods.len():
-        if !unit.mods[k].asked:
-            continue
-        module := given
-        given += 1
         if files[&unit.mods[k].path] > 1:
             continue
         for c in &modules[k]._1:
-            rows.u32(module)
+            rows.u32(u32(k))
             rows.u32(tables.def(&names.paths, c.def))
             rows.u8(c.part)
             rows.u32(word(c.node))
@@ -163,8 +158,6 @@ pub fn checked_bodies(
     let mut out = writer()
     tables.write(&names.paths, &mut out)
     for k in 0..unit.mods.len():
-        if !unit.mods[k].asked:
-            continue
         # The two files have one name for each declaration of both.
         twice := files[&unit.mods[k].path] > 1
         if twice:
@@ -181,7 +174,7 @@ pub fn checked_bodies(
         if unit.mods[k].facts.is_some():
             out.blob(&noted[k])
         out.bytes.extend(hosts[k].clone())
-        write_joint(names, &parts[k], &mut out)
+        write_joint(names, &joints[k], &mut out)
         out.blob(&summaries[k])
     out.bytes.append(&mut rows.bytes)
     out.bytes
@@ -192,25 +185,35 @@ pub fn checked_bodies(
 fn unit_rows(
     unit: &UnitIn,
     built: &UnitOut,
+    parts: &Parts,
     store: *mut Store,
     asks: *mut Asks,
     modules: &List[(*Module, List[Checked])],
 ) -> (List[Declared], List[Derived], List[Joint]):
     let mut derived: List[Derived] = []
     let mut out = unit_errors(built, &unit.mods, entries_of(store.names, unit))
-    let (parts, always, kept) = joints_of(built.unit, modules)
+    let mut sites: List[(u32, Span)] = []
+    let mut place: Map[usize, usize] = {}
+    for k in 0..unit.mods.len():
+        file := unit.mods[k].src.file
+        place[file] = k
+        sites.extend(parts.always_in(file))
+    let (found, always, kept) = joints_of(built.unit, sites, modules)
+    # A module that is its whole unit has no other to be judged with.
     let mut together = Diags::new()
-    if parts.len() == 1:
-        together = judged(&store.names.pool, &parts)
+    let mut joints = found
+    if unit.whole && joints.len() == 1:
+        together = judged(&store.names.pool, &joints)
+        joints[0] = no_joint()
     for d in [always.rows..., together.rows...]:
-        out[d.span.file].rows.push(d)
+        out[place[&d.span.file]].rows.push(d)
     for k in 0..out.len():
         let (m, _) = &modules[k]
         read_templates(m, unit, store, asks)
         held := fact_errors(m, built, k, asks)
         out[k].rows.extend(held.rows)
         out[k].left.extend(held.left)
-        # Which of the unit's marked functions one names is not kept.
+        # Which of the marked functions one names is not kept.
         out[k].left.extend(kept.clone())
         in_order(&mut out[k].rows)
         # The Rust check of a derivation makes its bodies too.
@@ -219,7 +222,7 @@ fn unit_rows(
                 .Some(why) => Derived { left: .Some(why) }
                 .None => derived_bodies(m, &built.heads[k], asks)
         )
-    (out, derived, parts)
+    (out, derived, joints)
 
 # Writes the methods `derived` with their bodies, or why the Rust checker makes
 # them.
@@ -329,6 +332,7 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.check.alone.deriving
     use pkg.check.members.no_asks
+    use pkg.resolve.module.parts_of
     use pkg.resolve.unit.build_unit
     use pkg.resolve.world.{new_store, read_bundle}
     use pkg.resolve.item.decode_items
@@ -375,7 +379,7 @@ tests:
             .Err(message) => panic(message)
         let mut unit = units[0].clone()
         built := build_unit(&mut unit, store)
-        checked_bodies(&unit, &built, store, box(no_asks()))
+        checked_bodies(&unit, &built, &parts_of(&built), store, box(no_asks()))
 
     it("gives a module's facts only to a job that asks for them"):
         source := "fn f(a: u8) -> u8:\n    let mut b = a\n    b\n"
@@ -389,12 +393,6 @@ tests:
         gone := frame(broken, "")
         assert_equal(frame(broken, "facts 0\n").len() - gone.len(), 4 + 8 * 4)
         assert_equal(frame(broken, "facts 1\n").len() - gone.len(), 4 + 8 * 4 + 21)
-
-    it("gives nothing of a module that another job checks"):
-        source := "fn f(a: u8) -> u8:\n    let mut b = a\n    c\n"
-        assert_equal(frame(source, "skip\n"), frame("", "skip\n"))
-        assert(frame(source, "").len() > frame("", "").len())
-        assert(frame("", "").len() > frame("", "skip\n").len())
 
     it("gives the test cases only to a job that says what the runner binds"):
         source := "fn f(a: u8) -> u8: a\n"

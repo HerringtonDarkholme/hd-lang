@@ -4,14 +4,16 @@
 ## heads overlap when they unify, and no bound tells them apart
 ## (`trait.overlap.no-bounds`).
 ##
-## A unit is checked against the units it can name: an overlap is an error of
-## the later implementation, one of this unit, where each implementation of
-## another unit counts as earlier. The placement rules (`trait.own.*`) put
+## Some modules of a unit are checked at a time, against the rest of it and the
+## units it can name: an overlap is an error of the later implementation, one
+## of this unit, where each implementation of another unit counts as earlier.
+## The unit's own order decides between two of its modules, whether one check
+## has both or each has its own. The placement rules (`trait.own.*`) put
 ## the implementations of a trait in the trait's module or in the module of
 ## a type its head names, so those units are read, and std's core, which
 ## owns the language's types.
 ##
-## Cost: the heads of the traits the unit implements, once; a head is unified
+## Cost: the heads of the traits the modules implement, once; a head is unified
 ## only with the earlier ones whose target and first trait argument have its
 ## constructors.
 use std.collections.Set
@@ -30,14 +32,15 @@ use pkg.resolve.item.{
 use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
 use pkg.resolve.state.Unit
+use pkg.resolve.world.Implemented
 use pkg.resolve.unify.{Head, HeadKey, common, head_key}
 use pkg.types.intern.NONE
 use pkg.types.pool.{NO_DEPS, TUPLE, TyData}
 
-# An implementation of the unit: the module that holds it, and its place in
-# the order that errors go by.
+# An implementation of the unit: the module that holds it, `.None` for one that
+# is not checked now, and its place in the order that errors go by.
 struct Own:
-    module: usize
+    module: usize?
     item: *Item
     order: (u8, string, u32, u32, u32)
 
@@ -47,26 +50,23 @@ struct Read:
     names: *mut Names
     units: Set[string] = Set::new()
     asked: Set[u32] = Set::new()
-    by_trait: Map[u32, List[*Item]] = {}
+    found: List[*mut Implemented] = []
+    # The unit's own, and which of them the checked modules hold.
+    home: (*mut Implemented)?
+    given: Set[u32]
 
 impl Read:
     # Reads the implementations of the unit that declares `d`.
     fn unit_of(&mut self, d: u32) -> void:
         if self.asked.insert(d):
-            self.note(self.u.trait_impls(d))
+            for unit in self.u.declaring(d):
+                self.note(unit)
 
-    fn note(&mut self, found: (string, List[u32], List[*Item])?) -> void:
-        let .Some((unit, _, impls)) = found else:
-            return
+    fn note(&mut self, unit: string) -> void:
         # This unit's own are given apart, in their order.
-        if unit == self.u.r.unit || !self.units.insert(unit):
+        if unit == self.u.r.home || !self.units.insert(unit):
             return
-        for it in impls:
-            let .Impl(data) = &it.data else:
-                continue
-            if self.u.own.contains_key(&it.def):
-                continue
-            self.by_trait.get_or_insert(data.trait_def, []).push(it)
+        self.found.extend(self.u.impls_in(unit))
 
     # The units that may implement a trait for the type `t`: those of each
     # constructor from the outside in through references
@@ -80,8 +80,18 @@ impl Read:
                 .Ref(inner, _, _) => at = inner
                 _ => return
 
+    # The implementations of `trait_` in the other units read.
     fn of(&self, trait_: u32) -> List[*Item]:
-        self.by_trait.get(&trait_).map(fn(l: &List[*Item]): l.clone()).unwrap_or([])
+        let mut out: List[*Item] = []
+        for unit in &self.found:
+            out.extend(unit.of(trait_))
+        out
+
+    # Those in the unit's modules that are not checked now.
+    fn beside(&self, trait_: u32) -> List[*Item]:
+        match self.home:
+            .Some(home) => [for it in home.of(trait_) if !self.given.contains(&it.def) => it]
+            .None => []
 
 # How the implementations of one place in a file are ordered: those that
 # `@error` writes, the written ones, those that `@derive` asks for, and the
@@ -93,14 +103,15 @@ fn rank(kind: u8) -> u8:
         return 2
     if kind == DERIVATION: 3 else: 1
 
-## The overlaps that the implementations of a unit's modules are to blame
-## for, each with the index of its module, one for each implementation.
+## The overlaps that the implementations of `modules`, some of a unit's, are to
+## blame for, each with the index of its module, one for each implementation.
 pub fn overlaps(
     u: *mut Unit,
     modules: &List[List[*Item]],
     anchors: &List[List[AnchorRow]],
 ) -> List[(usize, Fault)]:
     let mut own: Map[u32, List[Own]] = {}
+    let mut given: Set[u32] = Set::new()
     for k in 0..modules.len():
         let mut at: Map[u32, (u32, u32, u32)]? = .None
         for it in &modules[k]:
@@ -120,18 +131,25 @@ pub fn overlaps(
                 .None => pass
             let (decl, member, tok) = place
             order := (rank(data.kind), u.names.module_of(it.def), decl, member, tok)
-            own.get_or_insert(data.trait_def, []).push(Own { module: k, item: *it, order })
+            _ := given.insert(it.def)
+            own.get_or_insert(data.trait_def, []).push(Own { module: .Some(k), item: *it, order })
     let mut out: List[(usize, Fault)] = []
     if own.is_empty():
         return out
-    let mut read = Read { u, names: u.names }
+    let mut read = Read { u, names: u.names, home: u.impls_in(u.r.home), given }
     # gap: two units, neither of which can name the other, may each implement a
     # third one's trait for its type with an argument of its own and a parameter
     # for the other's. Only a check of the whole program sees both.
     read.unit_of(u.names.known.copy)
     for unit in u.universe():
-        read.note(u.impls_in(unit))
+        read.note(unit)
     for (trait_, list) in &mut own:
+        for it in read.beside(*trait_):
+            let .Impl(data) = &it.data else:
+                continue
+            # Of another module, so its path tells the two apart.
+            order := (rank(data.kind), u.names.module_of(it.def), 0u32, 0u32, 0u32)
+            list.push(Own { module: .None, item: it, order })
         list.sort_by_key(fn(o: &Own): o.order)
         one_trait(&mut read, *trait_, list, &mut out)
     out
@@ -143,6 +161,8 @@ fn one_trait(read: &mut Read, trait_: u32, own: &List[Own], out: &mut List[(usiz
     for o in own:
         let .Impl(data) = &o.item.data else:
             continue
+        if o.module.is_none():
+            continue
         read.owners(data.self_ty)
         for t in names.pool.list_items(data.trait_args):
             read.owners(t)
@@ -151,7 +171,7 @@ fn one_trait(read: &mut Read, trait_: u32, own: &List[Own], out: &mut List[(usiz
         return
     let mut all: List[(*Item, usize?)] = [for it in others => (it, .None)]
     for o in own:
-        all.push((o.item, .Some(o.module)))
+        all.push((o.item, o.module))
     let mut reported: Set[u32] = Set::new()
     # Whether an implementation for every tuple, or every union, is there
     # (`annot.template.tuple.overlap`).
@@ -266,9 +286,8 @@ fn family(read: &mut Read, it: &Item, data: &ImplData, own: &List[Own]) -> (usiz
         let mut members: List[u32] = []
         # The sealed trait's own unit may be the one that is checked.
         let mut from = read.of(bound)
-        for (_, i) in &read.u.own:
-            if i.of_trait():
-                from.push(*i)
+        for home in read.home:
+            from.extend(home.of(bound))
         for i in &from:
             match &i.data:
                 .Impl(d) if d.trait_def == bound && !names.pool.has_param(d.self_ty) =>
