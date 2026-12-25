@@ -1,0 +1,60 @@
+# Tasks that wait, race, join and pass values, for `tests/std.test.mjs`: each
+# round cancels two slow tasks and drops a cycle. The first argument is the
+# number of rounds.
+use std.cli.{Args, args}
+use std.task.{channel, join, map_join, race, Receiver, Sender}
+use std.time.{Clock, ms, sleep}
+
+struct Cell:
+    name: string
+    next: (*mut Cell)?
+
+fn step!(name: string, wait: i64) -> string $ Clock:
+    sleep!(ms(wait))
+    "$name$wait"
+
+fn chain!(name: string, count: i64) -> List[string] $ Clock:
+    let mut out: List[string] = []
+    for i in 0..count:
+        out.push(step!("$name.", i % 3))
+    out
+
+fn quiet!(input: Receiver[i64]) -> string:
+    match input.recv!():
+        .Some(value) => "got $value"
+        .None => "closed"
+
+fn produce!(output: Sender[i64], count: i64) -> void $ Clock:
+    for i in 0..count:
+        if i % 5 == 0:
+            sleep!(ms(1))
+        output.send!(i)
+    output.close()
+
+fn total!(input: Receiver[i64]) -> i64:
+    let sum: i64 = 0
+    while true:
+        match input.recv!():
+            .Some(value) => sum += value
+            .None => break
+    sum
+
+fn ring(name: string) -> *mut Cell:
+    first := box(Cell { name, next: .None })
+    second := box(Cell { name: "other", next: .Some(first) })
+    first.next = .Some(second)
+    first
+
+fn round!(i: i64) -> string $ Clock:
+    let (_, silent) = channel::[i64](capacity=1)
+    first := race!(step("slow", 40), step("fast", 1), quiet(silent))
+    let (lhs, rhs) = join!(chain("a", 4), chain("b", 3))
+    let (source, sink) = channel::[i64](capacity=3)
+    sum := join!(produce(source, 20), total(sink))._1
+    all := map_join!([for k in 0..i % 40 => k], 4, fn(k): step("k", k % 2))
+    held := ring("r$i")
+    "$first ${lhs.len()} ${rhs[2]} $sum ${all.len()} ${held.name}"
+
+pub fn main!() -> void $ Args + Clock + Console:
+    for i in 0..i64::parse_radix(args()[0], 10).unwrap():
+        println(round!(i))

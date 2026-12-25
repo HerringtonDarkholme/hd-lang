@@ -656,6 +656,8 @@ jobs:
           timeout 30 hd fmt --check
           # One cold release build of the whole port, about 100 s and growing.
           timeout 280 hd test --release --engine wasmtime
+          timeout 60 node --test tests/rt.test.mjs tests/tasks.test.mjs
+          timeout 60 node --test tests/std.test.mjs
 
       - name: Check formatting
         if: ${{ !cancelled() }}

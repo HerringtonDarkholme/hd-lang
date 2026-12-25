@@ -1,0 +1,396 @@
+## A module of runtime functions alone, for an engine to validate and run
+## (`selfhost/rt.test.mjs`): the functions asked for and every one they call.
+## std's functions, a program's instances and its shims are imports, which
+## the test provides. The compiler's own link does not come through here.
+use std.console.{Console, eprintln, print}
+
+use pkg.emit.code.{ABSOLUTE, I32, I64}
+use pkg.emit.encode.{Placed, body, class, leb, sleb}
+use pkg.emit.rt.helper
+use pkg.emit.rt.program.{Checked, Program, Runtime}
+use pkg.emit.sym.{Global, Helper, Sym}
+use pkg.emit.unit.{LOCAL, Unit}
+use pkg.hash.xxh3.Hash128
+
+## A function the test provides: its name and signature.
+pub struct Given:
+    pub sym: Sym
+    pub name: string
+    pub params: List[u8]
+    pub results: List[u8]
+
+## The instance numbered `n`.
+pub fn key(n: u64) -> Hash128:
+    Hash128 { lo: n, hi: 0 }
+
+## std's functions as the test numbers them.
+pub fn runtime(checked: bool) -> Runtime:
+    let audit: Checked? = if checked:
+        .Some(
+            Checked {
+                audit: key(18),
+                observe_unique: key(19),
+                drain_quarantine: key(20),
+                collected: .Some(key(21)),
+            },
+        )
+    else:
+        .None
+    Runtime {
+        alloc: key(1),
+        free: key(2),
+        retain: key(3),
+        release: key(4),
+        retain_known: key(5),
+        release_known: key(6),
+        block_of: key(7),
+        block_bytes: key(8),
+        collect: key(9),
+        adopt_deferred: key(10),
+        due: key(11),
+        opaque: key(12),
+        visit: key(13),
+        cycle_release: key(14),
+        raw_free: key(15),
+        small_metadata: key(16),
+        small_alloc: key(17),
+        checked: audit,
+    }
+
+## The imports for `functions`, each an instance's number, name and signature.
+pub fn instances(functions: &List[(u64, string, List[u8], List[u8])]) -> List[Given]:
+    [for (n, name, params, results) in functions => Given {
+        sym: .Inst(key(n)),
+        name: name.clone(),
+        params: params.clone(),
+        results: results.clone(),
+    }]
+
+pub fn std_given(ptr: u8) -> List[Given]:
+    instances(
+        &[
+            (1, "alloc", [ptr], [ptr]),
+            (2, "free", [ptr], []),
+            (3, "retain", [ptr], []),
+            (4, "release", [ptr], [ptr]),
+            (5, "retain_known", [ptr], []),
+            (6, "release_known", [ptr], [ptr]),
+            (7, "block_of", [ptr], [ptr]),
+            (8, "block_bytes", [ptr], [ptr]),
+            (9, "collect", [ptr, ptr, ptr], []),
+            (10, "adopt_deferred", [], [ptr]),
+            (11, "due", [], [I32]),
+            (12, "opaque", [ptr], []),
+            (13, "visit", [ptr], [I32]),
+            (14, "cycle_release", [ptr], [ptr]),
+            (15, "raw_free", [ptr], []),
+            (16, "small_metadata", [], [ptr]),
+            (17, "small_alloc", [ptr, ptr], [ptr]),
+            (18, "audit", [ptr], []),
+            (19, "observe_unique", [I32], [I32]),
+            (20, "drain_quarantine", [], []),
+            (21, "collected", [ptr], []),
+        ],
+    )
+
+## Prints the line `NAME HEX` of a module, or why there is none.
+pub fn show(name: &string, module: Result[List[u8], string]) -> bool $ Console:
+    match module:
+        .Ok(bytes) =>
+            let digits: List[u8] = "0123456789abcdef".bytes().collect()
+            let mut hex: List[u8] = List::with_capacity(2 * bytes.len())
+            for b in &bytes:
+                hex.push(digits[usize(*b >> 4)])
+                hex.push(digits[usize(*b & 15)])
+            print("$name ${string::from_utf8(hex).unwrap()}\n")
+            true
+        .Err(error) =>
+            eprintln("$name: $error")
+            false
+
+## Where the static data starts, past the one empty string.
+let STATICS: u32 = 1024
+
+## Where a module's own static data and its own table slots start.
+pub struct Base:
+    pub statics: u32 = STATICS
+    pub slot: u32 = 0
+
+struct Link:
+    base: Base
+    imports: List[(string, string, u32)] = []
+    import_of: Map[Sym, u32] = {}
+    ## The functions written, in the order first named.
+    units: List[Unit] = []
+    defined_of: Map[Sym, u32] = {}
+    types: List[(List[u8], List[u8])] = []
+    type_of: Map[(List[u8], List[u8]), u32] = {}
+    globals: List[Global] = []
+    global_of: Map[Global, u32] = {}
+    slots: List[Sym] = []
+    slot_of: Map[Sym, u32] = {}
+    data: List[u8] = []
+    ## Function objects: the slot and the address of each.
+    object_of: Map[u32, u32] = {}
+
+## The class of global `g` (`Global::val`).
+fn global_class(g: &Global, memory64: bool) -> u8:
+    ptr := if memory64: I64 else: I32
+    match g:
+        .Storage(_, _, v) => v
+        .HashSeed => I64
+        .MapSeedCounter => I64
+        .Forbid => I32
+        .HashSeedReady => I32
+        .PathDialect => I32
+        .HeldLocks => I32
+        .Aband => I32
+        .AbSeen => I32
+        .Rewake => I32
+        .Owner => I32
+        .WakeCap => I32
+        .NodeCap => I32
+        .NodeLen => I32
+        .NodeFree => I32
+        .WakeBit => I32
+        .AllPolls => I32
+        .Releasing => I32
+        .Tracing => I32
+        _ => ptr
+
+impl Link:
+    fn signature(&mut self, params: &List[u8], results: &List[u8]) -> u32:
+        key := (params.clone(), results.clone())
+        match self.type_of.get(&key).copied():
+            .Some(at) => at
+            .None =>
+                at := u32(self.types.len())
+                self.types.push(key.clone())
+                self.type_of[key] = at
+                at
+
+    ## Writes or imports what `s` names, once.
+    fn need(&mut self, s: &Sym, p: &Program, given: &List[Given]) -> Result[void, string]:
+        if self.import_of.contains_key(s) || self.defined_of.contains_key(s):
+            return .Ok(())
+        match s:
+            .Import(i) =>
+                t := self.signature(&i.params, &i.results)
+                self.import(s, i.module.clone(), i.name.clone(), t)
+                return .Ok(())
+            _ => pass
+        for g in given:
+            if g.sym == *s:
+                t := self.signature(&g.params, &g.results)
+                self.import(s, "std", g.name.clone(), t)
+                return .Ok(())
+        match s:
+            .Helper(h) =>
+                self.defined_of[s.clone()] = u32(self.units.len())
+                self.units.push(helper(h, p))
+                .Ok(())
+            _ => .Err("no import for ${s.text()}")
+
+    fn import(&mut self, s: &Sym, module: string, name: string, t: u32) -> void:
+        self.import_of[s.clone()] = u32(self.imports.len())
+        self.imports.push((module, name, t))
+
+    fn function(&self, s: &Sym) -> u32:
+        match self.import_of.get(s).copied():
+            .Some(at) => at
+            .None => u32(self.imports.len()) + self.defined_of[s]
+
+    fn slot(&mut self, s: &Sym) -> u32:
+        match self.slot_of.get(s).copied():
+            .Some(at) => at
+            .None =>
+                at := self.base.slot + u32(self.slots.len())
+                self.slots.push(s.clone())
+                self.slot_of[s.clone()] = at
+                at
+
+    fn global(&mut self, g: &Global) -> u32:
+        match self.global_of.get(g).copied():
+            .Some(at) => at
+            .None =>
+                at := u32(self.globals.len())
+                self.globals.push(g.clone())
+                self.global_of[g.clone()] = at
+                at
+
+    ## Room for `bytes` in the static data, aligned to `align`.
+    fn place(&mut self, bytes: &List[u8], align: u32) -> u32:
+        while u32(self.data.len()) % align != 0:
+            self.data.push(0)
+        at := self.base.statics + u32(self.data.len())
+        self.data.extend(bytes.clone())
+        at
+
+    ## The static closure object of the function in slot `slot`.
+    fn object(&mut self, slot: u32) -> u32:
+        match self.object_of.get(&slot).copied():
+            .Some(at) => at
+            .None =>
+                let mut bytes: List[u8] = List::filled(16, 0)
+                for k in 0u32..4:
+                    bytes[usize(8 + k)] = u8(slot >> (8 * k) & 0xFF)
+                at := self.place(&bytes, 8) + 8
+                self.object_of[slot] = at
+                at
+
+fn section(out: &mut List[u8], id: u8, content: &List[u8]) -> void:
+    out.push(id)
+    leb(out, u64(content.len()))
+    out.extend(content.clone())
+
+fn name(out: &mut List[u8], text: &string) -> void:
+    leb(out, u64(text.len()))
+    for b in text.bytes():
+        out.push(b)
+
+## The module of `roots`, each exported by its name, over program `p`. Every
+## global is exported by its name in a listing, the heap as `heap`, the
+## exchange buffer as `buffer` and the table as `table`; `slots` get a table
+## slot each, from 0 on. `vtables` are addresses
+## below the static data, which the test fills.
+pub fn module(
+    p: &Program,
+    given: &List[Given],
+    roots: &List[(string, Helper)],
+    slots: &List[Sym],
+    vtables: &List[u32],
+) -> Result[List[u8], string]:
+    module_at(p, given, roots, slots, vtables, Base {})
+
+## [`module`], to be linked into another module past what that one has at
+## `base`: its table starts there, and holds null before.
+pub fn module_at(
+    p: &Program,
+    given: &List[Given],
+    roots: &List[(string, Helper)],
+    slots: &List[Sym],
+    vtables: &List[u32],
+    base: Base,
+) -> Result[List[u8], string]:
+    let mut l = Link { base }
+    for (_, h) in roots:
+        l.need(&.Helper(h.clone()), p, given)?
+    for s in slots:
+        l.need(s, p, given)?
+        _ := l.slot(s)
+    # The units grow as each names functions not yet written.
+    let mut at: usize = 0
+    while at < l.units.len():
+        for s in &l.units[at].names.clone():
+            l.need(s, p, given)?
+        at += 1
+    let mut bodies: List[List[u8]] = []
+    let mut kinds: List[u32] = []
+    for k in 0..l.units.len():
+        unit := l.units[k].clone()
+        names := &unit.names
+        functions := [for s in names => l.function(s)]
+        table := [for s in names => l.slot(s)]
+        globals := [for g in &unit.globals => l.global(g)]
+        types := [for (a, b) in &unit.signatures => l.signature(a, b)]
+        let mut statics: List[u32] = []
+        for s in &unit.statics:
+            block := match s:
+                .Bytes(bytes, align) => l.place(bytes, align)
+                .Record(bytes, align, _) => l.place(bytes, align)
+                .Slot(size, align) => l.place(&List::filled(usize(size), 0), align)
+                .Literal(bytes, align) => l.place(bytes, align)
+                .Room(bytes, align) => l.place(bytes, align)
+            statics.push(block)
+        objects := [for id in &unit.fn_objects => l.object(table[usize(*id & ~LOCAL)])]
+        kinds.push(l.signature(&unit.main.params, &unit.main.results))
+        placed := Placed {
+            functions,
+            slots: table,
+            globals,
+            types,
+            statics,
+            objects,
+            vtables: vtables.clone(),
+        }
+        bodies.push(body(&unit.main, &placed))
+    let mut out: List[u8] = [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0]
+    let mut types: List[u8] = []
+    leb(&mut types, u64(l.types.len()))
+    for (params, results) in &l.types:
+        types.push(0x60)
+        for list in &[params.clone(), results.clone()]:
+            leb(&mut types, u64(list.len()))
+            for v in list:
+                types.push(class(*v))
+    section(&mut out, 1, &types)
+    let mut imports: List[u8] = []
+    leb(&mut imports, u64(l.imports.len()))
+    for (from, what, t) in &l.imports:
+        name(&mut imports, &from)
+        name(&mut imports, &what)
+        imports.push(0)
+        leb(&mut imports, u64(t))
+    section(&mut out, 2, &imports)
+    let mut declared: List[u8] = []
+    leb(&mut declared, u64(kinds.len()))
+    for t in &kinds:
+        leb(&mut declared, u64(*t))
+    section(&mut out, 3, &declared)
+    let mut table: List[u8] = [1, 0x70, 0]
+    leb(&mut table, u64(base.slot) + u64(l.slots.len()))
+    section(&mut out, 4, &table)
+    # The heap, of enough pages for the data and as many more, and a buffer
+    # of no page.
+    let mut memories: List[u8] = [2, if p.memory64: 4 else: 0]
+    leb(&mut memories, u64((usize(base.statics) + l.data.len()) / 65536 + 2))
+    memories.push(0)
+    memories.push(0)
+    section(&mut out, 5, &memories)
+    let mut globals: List[u8] = []
+    leb(&mut globals, u64(l.globals.len()))
+    for g in &l.globals:
+        v := global_class(g, p.memory64)
+        globals.push(class(v))
+        globals.push(1)
+        globals.push(0x41 + v)
+        globals.push(0)
+        globals.push(0x0B)
+    section(&mut out, 6, &globals)
+    let mut exports: List[u8] = []
+    leb(&mut exports, u64(roots.len() + l.globals.len() + 3))
+    for (what, h) in roots:
+        name(&mut exports, &what)
+        exports.push(0)
+        leb(&mut exports, u64(l.function(&.Helper(h.clone()))))
+    for k in 0..l.globals.len():
+        name(&mut exports, &l.globals[k].text())
+        exports.push(3)
+        leb(&mut exports, u64(k))
+    name(&mut exports, &"heap")
+    exports.extend([2u8, 0])
+    name(&mut exports, &"buffer")
+    exports.extend([2u8, 1])
+    name(&mut exports, &"table")
+    exports.extend([1u8, 0])
+    section(&mut out, 7, &exports)
+    let mut elements: List[u8] = [1, 0, 0x41]
+    sleb(&mut elements, u64(base.slot))
+    elements.push(0x0B)
+    leb(&mut elements, u64(l.slots.len()))
+    for s in &l.slots:
+        leb(&mut elements, u64(l.function(s)))
+    section(&mut out, 9, &elements)
+    let mut code: List[u8] = []
+    leb(&mut code, u64(bodies.len()))
+    for b in &bodies:
+        leb(&mut code, u64(b.len()))
+        code.extend(b.clone())
+    section(&mut out, 10, &code)
+    let mut data: List[u8] = [1, 0, if p.memory64: 0x42 else: 0x41]
+    sleb(&mut data, u64(base.statics))
+    data.push(0x0B)
+    leb(&mut data, u64(l.data.len()))
+    data.extend(l.data.clone())
+    section(&mut out, 11, &data)
+    .Ok(out)

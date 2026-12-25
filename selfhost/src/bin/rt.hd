@@ -1,0 +1,296 @@
+# The runtime's functions as modules an engine can run (#3384).
+#
+#     rt
+#
+# prints a line `NAME HEX` a module, one for each kind of program. The test
+# `tests/rt.test.mjs` gives each module std's functions and the program's.
+use std.console.Console
+use std.process.ExitCode
+use pkg.emit.code.{ABSOLUTE, I32, I64}
+use pkg.emit.layout.Leaf
+use pkg.emit.rt.probe.{Given, instances, key, module, runtime, show, std_given}
+use pkg.emit.rt.program.{ConstInit, Masks, Program}
+use pkg.emit.sym.{
+    Counted,
+    DataAddr,
+    Elem,
+    Helper,
+    RefLayout,
+    RefRead,
+    RootProvider,
+    RowAdapter,
+    RowEntry,
+    SlotCtx,
+    Sym,
+    TestGraph,
+    TypeIdParts,
+}
+use pkg.emit.unit.StoredBinding
+
+let CASES: u64 = 300
+
+fn given(ptr: u8) -> List[Given]:
+    let mut out = std_given(ptr)
+    let functions: List[(u64, string, List[u8], List[u8])] = [
+        (30, "slot_target", [ptr, ptr, ptr, I64, ptr, ptr], [ptr, ptr]),
+        (31, "read_target", [ptr, ptr, I64], [I64]),
+        (32, "row_target", [ptr, I64, ptr], [I64]),
+        (33, "main", [ptr, ptr, ptr, ptr, ptr], []),
+        (34, "wrap", [ptr, ptr], [ptr, ptr]),
+        (35, "init", [], []),
+        (37, "thread_body", [ptr, ptr, ptr], []),
+    ]
+    out.extend(instances(&functions))
+    out.push(
+        Given { sym: .Shim(key(36), false, 1, true), name: "hook", params: [ptr], results: [] },
+    )
+    for k in 0..CASES:
+        out.push(Given { sym: .Inst(key(1000 + k)), name: "case$k", params: [], results: [] })
+    out
+
+fn leaf(offset: u32, val: u8) -> Leaf:
+    Leaf { offset, val, bytes: if val == I64: 8 else: 4, signed: false }
+
+fn roots(p: &Program) -> List[(string, Helper)]:
+    ptr := if p.memory64: I64 else: I32
+    word := p.word()
+    let text: List[Leaf] = [leaf(0, ptr), leaf(word, ptr)]
+    texts := Elem {
+        size: 2 * word,
+        leaves: text.clone(),
+        counted: .Address(0, false),
+        parts: [],
+        cyclic: false,
+        leaf: true,
+    }
+    nodes := Elem {
+        size: word,
+        leaves: [leaf(0, ptr)],
+        counted: .Optional(0, true),
+        parts: [],
+        cyclic: true,
+        leaf: false,
+    }
+    ints := Elem {
+        size: 4,
+        leaves: [leaf(0, I32)],
+        counted: .None,
+        parts: [],
+        cyclic: false,
+        leaf: false,
+    }
+    # A provider of key 3, whose supertrait 7 is a word into its vtable, and
+    # one of key 5 that an adapter wraps, in a context; the root takes two of
+    # other keys, as each key is in its table once.
+    plain := RootProvider { key: 3, supers: [(7, [4])], vtable: 0, wrap: .None, owned: false }
+    wrapped := RootProvider {
+        key: 5,
+        supers: [(8, [0])],
+        vtable: 1,
+        wrap: .Some(key(34)),
+        owned: true,
+    }
+    poll := Helper.EntryPoll(
+        key(33),
+        [
+            RootProvider { ...plain.clone(), key: 1, supers: [] },
+            RootProvider { ...wrapped.clone(), key: 2, supers: [] },
+        ],
+        0,
+        .None,
+        [(key(35), true)],
+        .None,
+        .Some([plain, wrapped]),
+    )
+    cases := [for k in 0..CASES => Helper.EntryPoll(key(1000 + k), [], 0, .None, [], .None, .None)]
+    inits := [for k in 0..CASES => [(key(1000 + k), k % 2 == 1)]]
+    graph := TestGraph {
+        at: DataAddr { data: ABSOLUTE, offset: 256 },
+        unit_offsets: 3,
+        units: 5,
+        scratch: DataAddr { data: ABSOLUTE, offset: 448 },
+    }
+    entries := [
+        RowEntry { required: 7, supplier: 3, projection: [4] },
+        RowEntry { required: 3, supplier: 3, projection: [] },
+        RowEntry { required: 9, supplier: 0xFFFF_FFFF_FFFF_FFF0, projection: [] },
+        RowEntry { required: 5, supplier: 5, projection: [] },
+    ]
+    adapter := RowAdapter {
+        params: [ptr, I64, ptr],
+        results: [I64],
+        entries,
+        open: true,
+        code: .Some(key(32)),
+    }
+    closed := RowAdapter { ...adapter.clone(), open: false, code: .None }
+    value := RefLayout { size: 2 * word, leaves: text.clone(), counted: .Address(0, false) }
+    digits := (0x03FF_0000_0000_0000, 0, 0, 0)
+    # A set no four tests cover.
+    scattered := (0x1111_0000_0101_0401, 0x0400_1010_0200_0021, 0x8000_0000_0000_0001, 0x40)
+    parts := TypeIdParts { name: "app.Point", shown: "Point" }
+    [
+        ("rt_alloc", .Alloc),
+        ("new", .New),
+        ("new_cycle", .NewCycle),
+        ("new_24", .NewFixed(24)),
+        ("new_24_cycle", .NewFixedCycle(24)),
+        ("new_large", .NewFixed(4000)),
+        ("release_ref", .ReleaseRef),
+        ("release_known_ref", .ReleaseKnown),
+        ("retain_ref", .RetainKnown),
+        ("retain_any", .RetainAny),
+        ("free_frame", .FreeFrame),
+        ("free_class", .FreeClass),
+        ("collect_all", .Collect),
+        ("opaque_ref", .Opaque),
+        (
+            "retain_node",
+            .RetainFields(
+                [leaf(0, ptr), leaf(word, ptr), leaf(2 * word, ptr)],
+                [(0, .Optional(0, true)), (1, .Address(0, false))],
+            ),
+        ),
+        ("release_spilled", .ReleaseSpilled(2 * word, text.clone(), key(36))),
+        ("texts", .ListBuf(texts.clone())),
+        ("copy_texts", .CopyElems(texts)),
+        ("nodes", .ListBuf(nodes)),
+        ("ints", .ListBuf(ints)),
+        ("str", .Str),
+        ("append", .StrAppend),
+        ("str_eq", .StrEq),
+        ("fmt_i64", .FmtInt(true)),
+        ("fmt_u64", .FmtInt(false)),
+        ("to_buf", .ToBuf),
+        ("panic", .Panic("it broke")),
+        ("panic_str", .PanicStr),
+        ("panic_with", .PanicWith),
+        ("prim_text", .HostPrim("echo", .None)),
+        ("prim_int", .HostPrim("count", .Some(I32))),
+        ("map_seed", .MapSeed),
+        ("path_is_windows", .PathIsWindows),
+        ("copy", .MemoryCopy(0, 0)),
+        ("copy_out", .MemoryCopy(0, 1)),
+        ("fill", .MemoryFill(0)),
+        ("index_digits", .BytesIndexSet(.Some(digits))),
+        ("index_scattered", .BytesIndexSet(.Some(scattered))),
+        ("index_set", .BytesIndexSet(.None)),
+        ("index", .BytesIndex),
+        ("index_pair", .BytesIndexPair),
+        ("mismatch", .BytesMismatch),
+        ("ctx_new", .CtxNew),
+        ("ctx_find", .CtxFind),
+        ("adapt", .RowAdapter(adapter)),
+        ("adapt_closed", .RowAdapter(closed)),
+        ("step_foreign", .StepForeign),
+        ("poll", poll.clone()),
+        ("collect_poll", .CollectPoll(box(poll.clone()))),
+        ("checked_poll", .CheckedPoll(box(poll), key(18))),
+        ("test_poll", .TestPoll(cases, [key(35)])),
+        ("test_init", .TestInit(inits.clone())),
+        ("test_init_walk", .TestInitWalk(inits.slice(0, 5), graph)),
+        ("init", .EntryInit([(key(35), true), (key(1000), false)])),
+        ("reset", .EntryReset),
+        ("teardown", .Teardown),
+        ("thread", .ThreadStart),
+        ("handle_release", .PackageHandleRelease("app/handles")),
+        ("forbid_check", .ForbidCheck),
+        ("can_cancel", .CanCancel),
+        ("cancellation_root", .CancellationRoot),
+        (
+            "slot",
+            .DynSlot(
+                key(30),
+                false,
+                .Address(0, false),
+                .Some(text.clone()),
+                .Some(1),
+                [I64, ptr, ptr],
+                [ptr, ptr],
+                .Address(0, false),
+                [(1, .None), (2, .Address(0, false))],
+                [],
+                .None,
+            ),
+        ),
+        (
+            "read",
+            .DynRead(
+                key(31),
+                .None,
+                RefRead { value },
+                [I64],
+                [I64],
+                .None,
+                [(1, .None)],
+                [],
+                .None,
+            ),
+        ),
+        ("dyn_trap", .DynTrap([ptr], [I64])),
+        ("type_id", .TypeIdOf(parts.clone())),
+        ("runtime_type", .RuntimeType(parts)),
+    ]
+
+fn build(p: &Program) -> Result[List[u8], string]:
+    ptr := if p.memory64: I64 else: I32
+    word := p.word()
+    # A node's payload is an optional next node, then a text.
+    node := Helper.DropParts(
+        [leaf(0, ptr), leaf(word, ptr), leaf(2 * word, ptr)],
+        [(0, .Optional(0, true)), (1, .Address(0, false))],
+    )
+    # Only Wasm32 has the inline classes, so no Wasm64 program asks for them.
+    wanted := [for (name, h) in roots(p) if !p.memory64 || !name.starts_with(
+        "new_24",
+    ) && name != "new_large" && name != "free_class" => (name, h)]
+    module(
+        p,
+        &given(ptr),
+        &wanted,
+        &[Sym.Helper(node), .Inst(key(32)), .Inst(key(37))],
+        &[512, 544],
+    )
+
+fn program(checked: bool) -> Program:
+    ptr := I32
+    Program {
+        runtime: runtime(checked),
+        fixed_allocations: !checked,
+        optimized: !checked,
+        step_keys: .Some([(3, "Three"), (5, "Five"), (9, "Nine")]),
+        inits: [key(35)],
+        stored: [
+            (key(50), StoredBinding { vals: [ptr, ptr], counted: .Address(0, false), slot: .None }),
+        ],
+        const_inits: [ConstInit { key: key(51), val: I32, bits: 7, reset: true }],
+    }
+
+pub fn main() -> ExitCode $ Console:
+    wide := StoredBinding { vals: [I64, I64], counted: .Address(0, false), slot: .None }
+    programs := [
+        ("wasm32", program(false)),
+        (
+            "wasm64",
+            Program {
+                ...program(false),
+                memory64: true,
+                fixed_allocations: false,
+                stored: [(key(50), wide)],
+            },
+        ),
+        (
+            "acyclic",
+            Program {
+                ...program(false),
+                acyclic: true,
+                masks: Masks { unrolled: [0x8001], walked: true, traced: false },
+            },
+        ),
+        ("threads", Program { ...program(false), threads: true, wakers: true, cancellable: true }),
+        ("checked", program(true)),
+    ]
+    for (name, p) in &programs:
+        if !show(&name, build(p)):
+            return ExitCode(1)
+    ExitCode(0)
