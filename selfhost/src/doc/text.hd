@@ -158,6 +158,28 @@ pub fn module_doc_text(text: string, toks: &TokenBuf) -> string:
         lines.push(line)
     lines.join("\n")
 
+## The documentation text with each line holding only `@include("PATH")`
+## replaced by the included file's contents (`cli.doc.include`). `files` holds
+## the readable files by path, relative to the package root or std's root. An
+## included file's own `@include` lines stay text
+## (`cli.doc.include.nested`). A path with no file leaves its line as
+## written. Cost: one pass over the lines.
+pub fn expand_includes(doc: string, files: &Map[string, string]) -> string:
+    if !doc.contains("@include(") || files.len() == 0:
+        return doc
+    let mut out: List[string] = []
+    for line in doc.lines():
+        t := line.trim()
+        if t.starts_with("@include(\"") && t.ends_with("\")"):
+            path := t.slice(10, t.len() - 2)
+            match files.get(&path):
+                .Some(contents) =>
+                    out.push(contents.trim_end_matches("\n"))
+                    continue
+                .None => pass
+        out.push(line)
+    out.join("\n")
+
 tests:
     it("names a module's page stem"):
         assert_equal(page_stem(""), "pkg")
@@ -200,3 +222,12 @@ tests:
         )
         plain := "```hd\nx := 1\n```"
         assert_equal(with_examples(plain), plain)
+
+    it("expands an include line once, leaving nested includes as text"):
+        let mut files: Map[string, string] = {}
+        files["a.md"] = "Included.\n@include(\"b.md\")\n"
+        assert_equal(
+            expand_includes("Top.\n@include(\"a.md\")\nTail.", &files),
+            "Top.\nIncluded.\n@include(\"b.md\")\nTail.",
+        )
+        assert_equal(expand_includes("@include(\"missing.md\")", &files), "@include(\"missing.md\")")

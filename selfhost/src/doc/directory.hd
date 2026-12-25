@@ -1,0 +1,388 @@
+## One level of the public interface per query, like Go cmd/doc's
+## `packageDoc` and `typeDoc` (`crates/hd_doc/src/directory.rs`): what `hd
+## doc NAME` prints. Keeps names usable as follow-up CLI arguments.
+use std.collections.{Deque, Set}
+use pkg.doc.build.render_in
+use pkg.doc.exports.{Exports, Module, Package, exports, module_path}
+use pkg.doc.items.{Item, Section}
+use pkg.doc.lookup.{Found, lookup, rank}
+use pkg.doc.md.{Cx, Page, lines_inclusive, plain, shown_in_declaration}
+use pkg.doc.text.{module_doc_text, page_stem, summary}
+use pkg.syntax.lexer.lex
+
+## The summary of a module's text without parsing it: only the leading
+## comments can be module documentation. The first declaration line is
+## included so a doc comment attached to it stays attached.
+pub fn module_summary(text: string, expand: fn(string) -> string) -> string:
+    let mut end: usize = 0
+    for line in text.split("\n"):
+        end += line.len() + 1
+        t := line.trim_start()
+        if t != "" && !t.starts_with("#") && !t.starts_with("@"):
+            break
+    if end > text.len():
+        end = text.len()
+    head := text.slice(0, end)
+    lexed := lex(head.to_utf8())
+    summary(expand(module_doc_text(head, &lexed.tokens)))
+
+# One listing row: the name, then the signature and the summary when they
+# are not empty, two spaces apart.
+fn row(name: string, sig: string, doc: string) -> string:
+    let mut out = name
+    if sig != "":
+        out += "  $sig"
+    if doc != "":
+        out += "  $doc"
+    out + "\n"
+
+fn one_line(text: string) -> string:
+    let mut parts: List[string] = []
+    for line in text.lines():
+        t := line.trim()
+        if t != "":
+            parts.push(t)
+    parts.join(" ")
+
+# The documentation summary of a section, as a row shows it.
+fn doc_of(ex: *mut Exports, module: string, s: &Section) -> string:
+    doc := ex.expand_doc(module.clone(), s.doc.clone())
+    render_in(ex, module, summary(doc))
+
+# The row of one section under `path`.
+fn entry(ex: *mut Exports, module: string, path: string, s: &Section) -> string:
+    text := s.signature.text
+    head := match text.split_once(":\n"):
+        .Some((h, _)) => h
+        .None => text
+    row(path, one_line(head), doc_of(ex, module, s))
+
+fn in_child(arg: string, name: string) -> string?:
+    if name.starts_with("std.") || name.starts_with("dep."):
+        .Some(name)
+    else:
+        .Some("$arg.$name")
+
+fn child_rows(ex: *mut Exports, module: string) -> string:
+    let mut out = ""
+    for child in ex.children(module):
+        match ex.source(child.clone()):
+            .Some(text) =>
+                expand := fn(t: string) -> string: ex.expand_doc(child.clone(), t)
+                doc := module_summary(text, expand)
+                let arg = ex.argument(child.clone())
+                shown := plain(doc, fn(name): in_child(arg, name))
+                out += row(arg, "", shown)
+            .None => pass
+    out
+
+## The listing of a module: its summary, child modules and shown items
+## (`cli.doc.name.module`). Cost: each interface and its grouped exports are
+## indexed once; a parent needs only the leading comment of each child
+## module.
+pub fn listing(ex: *mut Exports, module: string) -> string:
+    let mut out = ""
+    if module != "std":
+        match ex.source(module.clone()):
+            .Some(text) =>
+                expand := fn(t: string) -> string: ex.expand_doc(module.clone(), t)
+                intro := module_summary(text, expand)
+                out += "# Module `${ex.argument(module.clone())}`\n\n"
+                if intro != "":
+                    out += render_in(ex, module.clone(), intro) + "\n\n"
+            .None => pass
+    out += child_rows(ex, module.clone())
+    if module == "std":
+        return out
+    name := ex.argument(module.clone())
+    match ex.interface(module.clone()):
+        .Some(data) =>
+            for it in &data.entries:
+                out += entry(ex, module.clone(), "$name.${it.section.anchor}", &it.section)
+        .None => pass
+    for e in ex.items(module.clone()):
+        path := "$name.${e.public}"
+        let mut done = false
+        match ex.interface(e.module.clone()):
+            .Some(data) =>
+                match data.index.get(&e.name).copied():
+                    .Some(i) =>
+                        ex.remember(e.module.clone(), e.name.clone(), path.clone())
+                        out += entry(ex, e.module.clone(), path.clone(), &data.entries[i].section)
+                        done = true
+                    .None => pass
+            .None => pass
+        if !done:
+            out += row(path, "", "re-export of ${ex.argument(e.module.clone())}.${e.name}")
+    out
+
+# The detail of one item or one of its members: its declaration and
+# documentation, then its members as rows, or in full with `all`.
+fn detail(ex: *mut Exports, source: string, path: string, it: &Item, member: string?, all: bool) -> string?:
+    anchor := it.section.anchor
+    let mut page = Page {}
+    cx := Cx { render: fn(t): render_in(ex, source.clone(), t) }
+    let section = fn(page: &mut Page, level: usize, s: &Section) -> void:
+        let mut s = s.clone()
+        s.doc = ex.expand_doc(source.clone(), s.doc.clone())
+        _ := page.section(level, &s, &cx)
+    match member:
+        .Some(key) =>
+            wanted := "$anchor.$key"
+            for s in &it.members:
+                if s.anchor == wanted:
+                    section(&mut page, 3, s)
+            if page.md == "":
+                let mut at: (usize, usize)? = .None
+                for entry in &it.section.signature.inline:
+                    if entry._1 == key:
+                        at = .Some(entry._0)
+                        break
+                let (lo, hi) = at?
+                _ := page.heading(3, wanted)
+                page.md += "```hd\n${it.section.signature.text.slice(lo, hi).trim()}\n```\n"
+        .None =>
+            section(&mut page, 2, &it.section)
+            let block: usize? = .None
+            for s in &it.members:
+                if shown_in_declaration(s):
+                    continue
+                if s.block != block:
+                    block = s.block
+                    match block:
+                        .Some(b) =>
+                            if b < it.blocks.len():
+                                let mut head = it.blocks[b].clone()
+                                head.doc = ex.expand_doc(source.clone(), head.doc.clone())
+                                page.block_head(&head, it, &cx)
+                        .None => pass
+                if all:
+                    section(&mut page, 3, s)
+                else:
+                    page.md += entry(ex, source.clone(), "$path${s.anchor.slice(anchor.len(), s.anchor.len())}", s)
+    .Some(page.md.trim_end() + "\n")
+
+# The detail of `item` (`name` or `Type.name`) of `module`.
+fn item_detail(ex: *mut Exports, module: string, item: string, all: bool) -> string?:
+    let mut head = item
+    let mut member: string? = .None
+    match item.split_once("."):
+        .Some((a, b)) =>
+            head = a
+            member = .Some(b)
+        .None => pass
+    let (source, local) = match ex.resolve(module.clone(), head):
+        .Some(found) => found
+        .None => (module.clone(), head)
+    data := ex.interface(source.clone())?
+    path := "${ex.argument(module)}.$head"
+    match data.index.get(&local).copied():
+        .Some(i) =>
+            ex.remember(source.clone(), local, path.clone())
+            return detail(ex, source, path, &data.entries[i], member, all)
+        .None => pass
+    if member.is_some():
+        return .None
+    suffix := ".$head"
+    let mut matches: List[usize] = []
+    for i in 0..data.entries.len():
+        let mut holds = false
+        for s in &data.entries[i].members:
+            if s.anchor.ends_with(suffix):
+                holds = true
+                break
+        if holds:
+            matches.push(i)
+    if matches.len() == 1:
+        return detail(ex, source, path, &data.entries[matches[0]], .Some(head), all)
+    .None
+
+# Every documented name that ends in `.wanted`, and every name seen
+# (`only`: restricted to one module). Cost: enumerates public modules once,
+# following only re-exported children. A re-export of an existing
+# declaration is the same hit.
+fn names(ex: *mut Exports, p: &Package, wanted: string, only: string?) -> (List[string], List[string]):
+    let mut pending: Deque[string] = Deque::new()
+    match only:
+        .Some(module) => pending.push_back(module)
+        .None =>
+            for m in &p.modules:
+                full := module_path(p, m.path)
+                if ex.published(full.clone()):
+                    pending.push_back(full)
+            if ex.source("std").is_some():
+                pending.push_back("std")
+    let mut owner: string? = .None
+    match wanted.rsplit_once("."):
+        .Some((parent, _)) => owner = .Some(".$parent")
+        .None => pass
+    let mut seen: Set[string] = Set::new()
+    let mut visited: Set[(string, string)] = Set::new()
+    let mut hit_keys: List[(string, string)] = []
+    let mut hit_names: Map[(string, string), string] = {}
+    let mut found: List[string] = []
+    suffix := ".$wanted"
+    while !pending.is_empty():
+        let .Some(module) = pending.pop_front() else:
+            break
+        if !seen.insert(module.clone()):
+            continue
+        if only.is_none() && (module == "std" || module.starts_with("std.")):
+            for c in ex.children(module.clone()):
+                pending.push_back(c)
+        if module == "std":
+            continue
+        prefix := ex.argument(module.clone())
+        # Records one name; a name that ends in the wanted one is a hit.
+        let mut sources: List[(string, Item)] = []
+        match ex.interface(module.clone()):
+            .Some(data) =>
+                add_name(module.clone(), prefix.clone(), "", &suffix, &mut hit_keys, &mut hit_names, &mut found)
+                for it in &data.entries:
+                    visit(module.clone(), it.section.anchor.clone(), it, &prefix, &owner, &suffix, &mut visited, &mut hit_keys, &mut hit_names, &mut found)
+            .None => add_name(module.clone(), prefix.clone(), "", &suffix, &mut hit_keys, &mut hit_names, &mut found)
+        for e in ex.items(module.clone()):
+            match ex.interface(e.module.clone()):
+                .Some(data) =>
+                    match data.index.get(&e.name).copied():
+                        .Some(i) => visit(e.module.clone(), e.public.clone(), &data.entries[i], &prefix, &owner, &suffix, &mut visited, &mut hit_keys, &mut hit_names, &mut found)
+                        .None => pass
+                .None => pass
+    let mut hits: List[string] = [for k in &hit_keys => hit_names.get(k).unwrap().clone()]
+    hits.sort()
+    (hits, found)
+
+fn add_name(
+    source: string,
+    name: string,
+    local: string,
+    suffix: &string,
+    keys: &mut List[(string, string)],
+    hit_names: &mut Map[(string, string), string],
+    found: &mut List[string],
+) -> void:
+    if name.ends_with(*suffix):
+        id := (source, local)
+        if !hit_names.contains_key(&id):
+            hit_names[id.clone()] = name.clone()
+            keys.push(id)
+    found.push(name)
+
+fn visit(
+    source: string,
+    head: string,
+    it: &Item,
+    prefix: &string,
+    owner: &(string?),
+    suffix: &string,
+    visited: &mut Set[(string, string)],
+    keys: &mut List[(string, string)],
+    hit_names: &mut Map[(string, string), string],
+    found: &mut List[string],
+) -> void:
+    base := "$prefix.$head"
+    add_name(source.clone(), base.clone(), it.section.anchor.clone(), suffix, keys, hit_names, found)
+    # Several public paths may expose the same type. Visits its members once
+    # for an unqualified member search.
+    let skip = false
+    match owner:
+        .Some(tail) => skip = !base.ends_with(tail)
+        .None => pass
+    if skip || !visited.insert((source.clone(), it.section.anchor.clone())):
+        return
+    for s in &it.members:
+        add_name(source.clone(), "$base${s.anchor.slice(it.section.anchor.len(), s.anchor.len())}", s.anchor.clone(), suffix, keys, hit_names, found)
+    for entry in &it.section.signature.inline:
+        add_name(source.clone(), "$base.${entry._1}", "${it.section.anchor}.${entry._1}", suffix, keys, hit_names, found)
+
+# The module and the item part of `name`: at most a module, a declaration
+# and one member (`cli.doc.name.form`).
+fn split(ex: *mut Exports, p: &Package, name: string) -> (string, string)?:
+    let mut path = name
+    for _ in 0..3:
+        module := if path.starts_with("std."):
+            path
+        else if path == "pkg":
+            p.root.clone()
+        else:
+            "${p.root}.$path"
+        if ex.source(module.clone()).is_some() && (module.starts_with("std.") || ex.published(module.clone())):
+            return .Some((module, name.slice(path.len(), name.len()).trim_start_matches(".")))
+        let .Some((parent, _)) = path.rsplit_once(".") else:
+            return .None
+        path = parent
+    .None
+
+# `hd doc --all std.NAME`: the page `hd doc --std` writes for the module at
+# `stem`, or the section of its item `item`, from its ``## `item` `` heading
+# to the next second-level heading outside a code block. Cost: one page
+# read and one scan of its lines.
+fn std_section(stem: string, item: string, std_page: fn(string) -> string?) -> string?:
+    md := std_page(stem)?
+    if item == "":
+        return .Some(md.trim_end() + "\n")
+    head := "## `$item`"
+    let mut start: usize? = .None
+    let mut at: usize = 0
+    let mut fenced = false
+    for line in lines_inclusive(md):
+        text := line.trim_end()
+        if text.trim_start().starts_with("```"):
+            fenced = !fenced
+        else if !fenced && text.starts_with("## "):
+            if start.is_some():
+                break
+            if text == head:
+                start = .Some(at)
+        at += line.len()
+    .Some(md.slice(start?, at).trim_end() + "\n")
+
+## What `hd doc NAME` prints (`cli.doc.name`): one level of documentation,
+## or `Missing` with the names to suggest (`cli.doc.name.missing`).
+## `std_page` reads a page of the `hd doc --std` set by its stem, for
+## `--all` on a std module or type.
+pub fn browse(p: &Package, name: string, all: bool, std_page: fn(string) -> string?) -> Found:
+    ex := exports(p, true)
+    if name == "std":
+        return .Text(listing(ex, "std"))
+    let mut query = name
+    let mut depends_on_self = false
+    for (_, r) in &p.deps:
+        depends_on_self = depends_on_self || r == p.root
+    if split(ex, p, name).is_none() && !name.starts_with("std.") && !name.starts_with("pkg.") && !depends_on_self:
+        let (hits, found) = names(ex, p, name, .None)
+        if hits.len() == 0:
+            return .Missing(rank(found, name))
+        if hits.len() == 1:
+            query = hits[0]
+        else:
+            return .Text(hits.join("\n") + "\n")
+    let .Some((module, item)) = split(ex, p, query) else:
+        return lookup(p, query)
+    if all && !item.contains("."):
+        # A std module with no page of its own in the set gets its page
+        # from its source alone.
+        match module.strip_prefix("std."):
+            .Some(path) =>
+                match std_section(page_stem(path), item, std_page):
+                    .Some(text) => return .Text(text)
+                    .None => pass
+            .None => pass
+        return lookup(p, query)
+    if item == "":
+        return .Text(listing(ex, module))
+    match item_detail(ex, module.clone(), item.clone(), all):
+        .Some(text) => return .Text(text)
+        .None => pass
+    let (hits, found) = names(ex, p, item, .Some(module))
+    if hits.len() == 1:
+        match split(ex, p, hits[0]):
+            .Some((m, local)) =>
+                if local != item:
+                    match item_detail(ex, m, local, all):
+                        .Some(text) => return .Text(text)
+                        .None => pass
+            .None => pass
+    if hits.len() > 1:
+        return .Text(hits.join("\n") + "\n")
+    .Missing(rank(found, item))

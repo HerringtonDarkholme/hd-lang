@@ -9,7 +9,7 @@
 use std.collections.{Deque, Set}
 use pkg.doc.items.{ImplHead, Item, Lifecycle, Reader, declared, items, reader}
 use pkg.doc.md.badge_of
-use pkg.doc.text.{module_doc_text, shown_name, summary}
+use pkg.doc.text.{expand_includes, module_doc_text, shown_name, summary}
 use pkg.resolve.src.Src
 use pkg.resolve.uses.{ROOT_OK, UseRoots, use_decls}
 
@@ -45,6 +45,10 @@ pub struct Package:
     ## The trait implementations of each type, by (module path, type name),
     ## as `impls::impl_lines` reads them from the unit interfaces.
     pub impls: Map[(string, string), List[ImplHead]] = {}
+    ## The files the package's documentation includes, by path below its
+    ## root (`cli.doc.include`), and the same for std.
+    pub includes: Map[string, string] = {}
+    pub std_includes: Map[string, string] = {}
 
 ## A module's full path: the package's `root` for the root module.
 pub fn module_path(p: &Package, path: string) -> string:
@@ -88,6 +92,12 @@ pub struct Reexport:
     pub name: string
     pub found: bool
 
+## The shown items of one module and their index by anchor
+## (`directory::Interface`).
+pub struct Interface:
+    pub entries: List[Item]
+    pub index: Map[string, usize]
+
 ## The items of a hidden module, for the entries a page inlines.
 pub struct Inlined:
     pub items: List[Item]
@@ -111,11 +121,18 @@ pub struct Exports:
     inline: Map[string, *Inlined]
     ## The documentation of an item with its `@include` lines expanded
     ## (`cli.doc.include.readers`), for packages and std alike.
-    expand: fn(string) -> string
+    includes: Map[string, string]
+    ## The same for the standard library's own includes
+    ## (`cli.doc.include.std`).
+    std_includes: Map[string, string]
+    ## Whether this index serves `hd doc NAME`, which reads each module's
+    ## shown items instead of its declarations.
+    browse: bool
+    interfaces: Map[string, *Interface]
 
 ## The index of `p`, with the homes of hidden declarations chosen unless
 ## `browse` (`cli.doc.reexport.inline`).
-pub fn exports(p: &Package, browse: bool, expand: fn(string) -> string) -> *mut Exports:
+pub fn exports(p: &Package, browse: bool) -> *mut Exports:
     let mut texts: Map[string, string] = {}
     for m in &p.modules:
         texts[module_path(p, m.path)] = m.text.clone()
@@ -138,7 +155,10 @@ pub fn exports(p: &Package, browse: bool, expand: fn(string) -> string) -> *mut 
         descriptions: {},
         public_names: {},
         inline: {},
-        expand,
+        includes: p.includes.clone(),
+        std_includes: p.std_includes.clone(),
+        browse,
+        interfaces: {},
     }
     ex.publish(p, browse)
     box(ex)
@@ -208,8 +228,11 @@ impl Exports:
         .Some(r)
 
     ## A documentation text with its `@include` lines expanded.
-    pub fn expand_doc(&self, text: string) -> string:
-        (self.expand)(text)
+    pub fn expand_doc(&self, module: string, text: string) -> string:
+        if module == "std" || module.starts_with("std."):
+            expand_includes(text, &self.std_includes)
+        else:
+            expand_includes(text, &self.includes)
 
     ## The `hd doc` name of a module (`cli.doc.name.form`): `pkg` for the
     ## root, `dep.KEY` for a dependency's.
@@ -280,8 +303,16 @@ impl Exports:
         for i in 0..exports.len():
             by_name[exports[i].public.clone()] = i
         let mut declared_names: Set[string] = Set::new()
-        for d in declared(&*r):
-            declared_names.insert(d.name)
+        if self.browse:
+            entries := items(&*r, self.private && !std, std)
+            let mut index: Map[string, usize] = {}
+            for i in 0..entries.len():
+                index[entries[i].section.anchor.clone()] = i
+                declared_names.insert(entries[i].section.anchor.clone())
+            self.interfaces[module.clone()] = box(Interface { entries, index })
+        else:
+            for d in declared(&*r):
+                declared_names.insert(d.name)
         facts := box(Facts { declared: declared_names, exports, by_name })
         self.facts[module] = facts
         .Some(facts)
@@ -375,6 +406,12 @@ impl Exports:
                     out.push(child)
         out
 
+    ## The shown items of a module, read at the first query that needs them
+    ## (`hd doc NAME`).
+    pub fn interface(&mut self, module: string) -> (*Interface)?:
+        _ := self.facts(module.clone())?
+        get_of(&self.interfaces, &module)
+
     ## The descriptions of `module`: its source's items indexed once.
     pub fn describe(&mut self, module: string) -> (*Descriptions)?:
         match self.descriptions.get(&module).copied():
@@ -385,7 +422,7 @@ impl Exports:
         let mut found = items(&*r, false, std)
         doc := module_doc_text(r.src.text, &r.src.parse.tokens)
         let mut d = Descriptions {
-            module: summary((self.expand)(doc)),
+            module: summary(self.expand_doc(module.clone(), doc)),
             module_marks: r.marks(0),
             summaries: {},
             marks: {},
@@ -394,7 +431,7 @@ impl Exports:
             s := &it.section
             if s.marks.len() > 0:
                 d.marks[s.anchor.clone()] = s.marks.clone()
-            d.summaries[s.anchor.clone()] = (badge_of(s.signature.text), summary((self.expand)(s.doc.clone())))
+            d.summaries[s.anchor.clone()] = (badge_of(s.signature.text), summary(self.expand_doc(module.clone(), s.doc.clone())))
         boxed := box(d)
         self.descriptions[module] = boxed
         .Some(boxed)

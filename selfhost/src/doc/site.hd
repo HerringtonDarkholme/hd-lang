@@ -1,0 +1,89 @@
+## The Markdown half of the output files of `hd doc` (`cli.doc.files`):
+## each module's Markdown page, `index.md`, `llms.txt` and `llms-full.txt`
+## (`crates/hd_doc/src/lib.rs` `render`).
+use pkg.doc.build.{module_markdown, render_in}
+use pkg.doc.exports.{Module, Package, exports, module_path}
+use pkg.doc.text.{module_doc_text, page_stem}
+
+## One output file, by its path below the output directory.
+pub struct DocFile:
+    pub path: string
+    pub text: string
+
+## The Markdown files of the package's documentation, in the order they
+## are written: each published module's page (the root module first, the
+## others in path order), then `index.md`, `llms.txt` and `llms-full.txt`
+## (`cli.doc.llms`, `cli.doc.llms-full`).
+pub fn markdown_files(p: &Package) -> List[DocFile]:
+    ex := exports(p, false)
+    # `cli.doc.llms-full`: the root module first, the others in path order.
+    let mut paths: List[(usize, string)] = []
+    for m in &p.modules:
+        if ex.published(module_path(p, m.path)):
+            paths.push((if m.path == "": 0usize else: 1usize, m.path.clone()))
+    paths.sort()
+    let mut files: List[DocFile] = []
+    let mut llms_modules = ""
+    let mut full = ""
+    let mut root_summary = ""
+    let mut entries = ""
+    for (_, path) in &paths:
+        module := module_path(p, path)
+        built := module_markdown(ex, p, module.clone(), false)
+        sum := render_in(ex, module.clone(), built.summary)
+        if path == "":
+            root_summary = sum.clone()
+        argument := ex.argument(module)
+        llms_modules += "- $argument: $sum\n"
+        # Nested pages live on their parent and in the flat llms index.
+        if !path.contains("."):
+            entries += "- `$argument`"
+            if sum != "":
+                entries += ": $sum"
+            entries += "\n"
+        if full != "":
+            full += "\n"
+        full += built.page.md
+        files.push(DocFile { path: "${page_stem(path)}.md", text: built.page.md.clone() })
+    files.push(DocFile { path: "index.md", text: "# ${p.name}\n\n$entries\n" })
+    let mut llms = "# ${p.name}\n\n"
+    if root_summary != "":
+        llms += "> $root_summary\n\n"
+    llms += "## Modules\n$llms_modules"
+    files.push(DocFile { path: "llms.txt", text: llms })
+    files.push(DocFile { path: "llms-full.txt", text: full })
+    files
+
+LIB := """@@ Tools for the shop.
+
+pub use pkg.{text}
+
+@@ A cart's line.
+pub struct Line:
+    @@ The product.
+    pub name: string
+
+fn helper() -> i32: 1
+""".replace("@@", "##")
+
+TEXT := "## Text helpers.\n\n## Turns a title into a slug.\npub fn slugify(title: string) -> string:\n    title\n"
+
+fn shop() -> Package:
+    Package {
+        name: "shop",
+        root: "shop",
+        modules: [Module { path: "text", text: TEXT }, Module { path: "", text: LIB }],
+        doc_pages: ["shop", "shop.text"],
+    }
+
+tests:
+    it("writes the page set, the index and the agent files"):
+        files := markdown_files(&shop())
+        assert_equal([for f in &files => f.path.clone()], ["pkg.md", "text.md", "index.md", "llms.txt", "llms-full.txt"])
+        assert_equal(
+            files[3].text,
+            "# shop\n\n> Tools for the shop.\n\n## Modules\n- pkg: Tools for the shop.\n- text: Text helpers.\n",
+        )
+        assert_equal(files[2].text, "# shop\n\n- `pkg`: Tools for the shop.\n- `text`: Text helpers.\n\n")
+        assert(files[4].text.starts_with("# Module `pkg`\n"), reason=files[4].text)
+        assert(files[4].text.contains("\n# Module `text`\n"), reason=files[4].text)

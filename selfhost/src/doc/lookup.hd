@@ -71,7 +71,7 @@ fn item_section(page: &Page, item: string) -> string?:
 ## What `hd doc NAME` prints for `name` in the package `p`
 ## (`cli.doc.name.form`, `cli.doc.name.module`, `cli.doc.name.std`).
 pub fn lookup(p: &Package, name: string) -> Found:
-    ex := exports(p, false, fn(t): t)
+    ex := exports(p, false)
     if name == "std":
         return std_page(ex, p, "")
     match name.strip_prefix("std."):
