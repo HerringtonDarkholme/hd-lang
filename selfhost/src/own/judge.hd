@@ -1,6 +1,7 @@
 ## Judges the ownership passes by what their output means, not by whether
 ## it is Rust's: the owned verifier over each recorded body, before and
 ## after a pass.
+use std.mem.replace
 use pkg.own.cx.{OwnCx, Recorded}
 use pkg.own.replay.ported
 use pkg.tir.body.Body
@@ -30,19 +31,21 @@ struct Found:
     shapes: List[string]
     asks: string?
 
-fn findings(r: &Recording, b: &Body) -> List[Found]:
+fn findings(r: &mut Recording, b: &Body) -> List[Found]:
     let mut out: List[Found] = []
     answers := r.answers
     answers.missing.clear()
     let cx: *dyn OwnCx = box(Recorded { answers })
-    each_rule(b, cx, &r.pool, fn(rule, errs):
+    pool := r.lend()
+    each_rule(b, cx, pool, fn(rule, errs):
         asks := answers.missing.get(0).map(fn(q) -> string: q.clone())
         shapes := [for e in &errs => shape(e.what)]
         whats := [for e in errs => e.what]
         out.push(Found { rule, whats, shapes, asks })
         answers.missing.clear()
     )
-    out
+    r.give(pool)
+    replace(&mut out, [])
 
 fn word_of(now: &Found, before: &List[Found]) -> Word:
     match &now.asks:

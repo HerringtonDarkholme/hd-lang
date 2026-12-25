@@ -186,7 +186,7 @@ pub fn facts_of(
     b: &Body,
     topo: &Topology,
     cx: *dyn OwnCx,
-    pool: &Pool,
+    pool: *mut Pool,
     constructors: &List[u32],
 ) -> Facts:
     let mut f = Facts {

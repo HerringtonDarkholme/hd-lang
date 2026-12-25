@@ -24,7 +24,7 @@ pub fn derefs(b: &Body, p: &PlaceView) -> usize:
     n
 
 ## Whether `ty` is a local reference, `&T` or `&mut T`.
-pub fn local_reference(pool: &Pool, ty: u32) -> bool:
+pub fn local_reference(pool: *mut Pool, ty: u32) -> bool:
     match pool.get(ty):
         .Ref(_, _, counted) => !counted
         _ => false
@@ -173,7 +173,7 @@ pub fn reference_origins(b: &Body, rooms: &List[u32]) -> Origins:
 ## `caller_held`, only storage this body can never release passes.
 pub fn holder_origin(
     b: &Body,
-    pool: &Pool,
+    pool: *mut Pool,
     origins: &Origins,
     from: &Root,
     caller_held: bool,
@@ -228,7 +228,7 @@ pub fn holder_origin(
     false
 
 # The local reference value a whole `Drop` ends, or `NONE`.
-fn ended_value(b: &Body, pool: &Pool, i: usize) -> u32:
+fn ended_value(b: &Body, pool: *mut Pool, i: usize) -> u32:
     if b.tags[i] != DROP:
         return NONE
     p := view(b, b.a[i])
@@ -242,7 +242,7 @@ fn ended_value(b: &Body, pool: &Pool, i: usize) -> u32:
 pub fn silent_ends(
     b: &Body,
     cx: *dyn OwnCx,
-    pool: &Pool,
+    pool: *mut Pool,
     origins: &Origins,
     owned: &Rooms,
 ) -> List[bool]:
