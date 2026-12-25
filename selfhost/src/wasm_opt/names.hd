@@ -39,10 +39,10 @@ impl Out:
         for at in from..to:
             self.ins.push(body[at])
             if code(&body[at]) == op.BR_TABLE:
-                self.tables.push(names.tables[names.of[at]].clone())
+                self.tables.push(names.tables[names.of(at)].clone())
                 self.name.push(u32(self.tables.len() - 1))
             else:
-                self.name.push(names.of[at])
+                self.name.push(names.of(at))
         self.origins.copy(from, to)
 
     ## A new instruction named `name`, from `origin`.

@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $result_try (param $path.0 i32) (param $path.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $result_try (param $path.0 i32) (param $path.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 23 |     text := read(path)?
     block
       block
@@ -57,9 +57,10 @@
       call $rt:release_known
     end
     i32.const 0
+    ;; 23 |     text := read(path)?
     local.get $t0
   )
-  (func $converted (param $path.0 i32) (param $path.1 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+  (func $converted (param $path.0 i32) (param $path.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 27 |     text := read(path)?
     block
       block
@@ -110,6 +111,7 @@
       call $rt:release_known
     end
     i32.const 0
+    ;; 27 |     text := read(path)?
     local.get $t0
   )
   (func $read (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)

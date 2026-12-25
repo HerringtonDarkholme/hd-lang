@@ -48,10 +48,8 @@ fn place_receiver(s: string) -> i64:
 
 fn mut_self(v: Vec2, n: string) -> usize:
     w := v.renamed(n)
-> app/main/mut_self
->   retain app.main.Vec2 [name.0] (stored)
->   release string (overwritten)
     w.name.len() + v.name.len()
+> app/main/mut_self
 >   release string (last use)
 >   release string (last use)
 

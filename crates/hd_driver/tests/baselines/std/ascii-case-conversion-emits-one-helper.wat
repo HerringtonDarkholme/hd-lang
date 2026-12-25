@@ -9,9 +9,8 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32)
-    ;; 9 |     text := "AbC_09"
-    i32.const 345 ;; &"AbC_09"
     ;; 10 |     println(text.lower())
+    i32.const 345 ;; &"AbC_09"
     i32.const 6
     i32.const 0
     call $ascii_case
@@ -182,9 +181,7 @@
                 v128.const i32x4 0x80808080 0x80808080 0x80808080 0x80808080
                 i8x16.lt_u
                 i8x16.bitmask
-                if
-                  br 6
-                end
+                br_if 5
                 local.get $t2
                 i32.const 16
                 i32.add

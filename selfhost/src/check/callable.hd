@@ -171,7 +171,7 @@ pub fn call_indexed(
     args: &List[usize],
     n: usize,
 ) -> Result[Value, Declined]:
-    base := ck.parts(path)[0]
+    base := ck.part(path, 0)
     token := ck.first(base)
     if ck.src.kind(base) == NAME_EXPR && ck.find_local(ck.sym(token)).is_none():
         name := ck.src.text(token)

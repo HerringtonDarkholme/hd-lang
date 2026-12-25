@@ -307,7 +307,7 @@ fn takes_literal(ck: &mut Ck, i: usize) -> bool:
 fn calls_by_name(ck: &mut Ck, n: usize) -> bool:
     if ck.src.kind(n) != CALL_EXPR:
         return false
-    callee := ck.parts(n)[0]
+    callee := ck.part(n, 0)
     ck.src.idents(callee).any(fn(t): ck.src.text(*t) == "into_iter")
 
 # The arguments of `trait_` in each implementation for the known `t` that
@@ -348,13 +348,13 @@ pub fn choices(ck: &mut Ck, trait_: u32, method: u32, fit: &List[u32], n: usize)
     of := ck.names.display_name(trait_)
     let mut callee = ck.callee_of(n)
     while ck.src.kind(callee) == SUSPEND_EXPR || ck.src.kind(callee) == TYPE_ARGS_EXPR:
-        callee = ck.parts(callee)[0]
+        callee = ck.part(callee, 0)
     dot := ck.src.direct_token(callee, DOT)
     let (.Some(dot), .Some(list)) = (dot, ck.src.child(n, ARGUMENT_LIST)) else:
         return "write `$of::[..]::${ck.names.display_name(method)}(..)` to choose one"
     source := ck.src.text
     text := fn(lo: u32, hi: u32) -> string: source.slice(usize(lo), usize(hi))
-    recv := ck.src.span(ck.parts(callee)[0])
+    recv := ck.src.span(ck.part(callee, 0))
     whole := ck.src.span(ck.callee_of(n))
     span := ck.src.span(list)
     given := text(span.lo + 1, span.hi - 1)

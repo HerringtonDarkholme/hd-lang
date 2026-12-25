@@ -214,9 +214,6 @@ pub fn main!() -> void $ Console:
     println("$a $first $b $second")
 >   release string (last use)
 >   release string (last use)
->   release string (last use)
->   release string (last use)
->   release string (last use)
 == @build: release checked
 # @dump: stdout counts wat
 # @build: dev | checked | release | release checked
@@ -284,8 +281,5 @@ pub fn main!() -> void $ Console:
 >   release counted reference (last use)
 >   release string (last use)
     println("$a $first $b $second")
->   release string (last use)
->   release string (last use)
->   release string (last use)
 >   release string (last use)
 >   release string (last use)

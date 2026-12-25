@@ -7,7 +7,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $call_receiver (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (local $t0 i32) (local $t1 i32)
+  (func $call_receiver (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (local $t0 i32)
     ;; 19 |     pick(xs, 0).name = s
     local.get $xs.buffer.ptr
     i32.const 0
@@ -35,12 +35,11 @@
       end
     end
     local.get $t0
-    local.tee $t1
     i32.load $heap
-    local.get $t1
+    local.get $t0
     local.get $s.0
     i32.store $heap
-    local.get $t1
+    local.get $t0
     local.get $s.1
     i32.store $heap offset=4
     local.tee $s.0

@@ -1,7 +1,6 @@
 pub use self.{
     answer,
     canon,
-    context_map,
     fuel,
     impls,
     intern,

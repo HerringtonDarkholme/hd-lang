@@ -83,7 +83,7 @@ fn last_layer(m: *Module, data: u32) -> (*Layer)?:
     names := m.u.names
     session := m.u.r.sessions.get(&m.path)?.clone()
     home := names.module_node(data)
-    if home == names.module(m.path) || !session.contains(&home):
+    if home == m.node || !session.contains(&home):
         return .None
     let (dm, nodes) = read_module(m, home)?
     item := dm.u.item(data)?
@@ -160,7 +160,7 @@ fn session_blocks(m: *Module, session: &List[u32]) -> Map[u32, u32]:
     u := &mut *m.u
     let mut out: Map[u32, u32] = {}
     for node in session:
-        if *node == names.module(m.path):
+        if *node == m.node:
             continue
         let .Some(unit) = u.r.world.module_unit(names.module_of(*node)) else:
             continue

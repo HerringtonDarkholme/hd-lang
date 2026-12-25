@@ -142,7 +142,7 @@ pub fn main() -> void $ Console:
 >   local $20 alignment: usize [read]
 >   local $23 items: List[i32] [read assigned mutated]
 >   %0 = Call app/main/word[] (7:i32) : string
->   %1 = Box #0 #255 : ()
+>   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
 >   %36 = Box #2 #1 : ()
 >   %203 = Block - : ()
@@ -178,7 +178,7 @@ pub fn main() -> void $ Console:
 >   %27 = Retain %26 Operation operand 0 #0 : ()
 >   %28 = Drop [%24] : ()
     println(read(&original))
->   %29 = Ref local frame promoted [$0] : &string
+>   %29 = Ref local frame [$0] : &string
 >   %30 = Call app/main/read[] (%29) : usize
 >   %31 = LoanEnd [%29] : ()
 >   %32 = Call std/console/println[usize] (%30) : ()
@@ -358,5 +358,5 @@ pub fn main() -> void $ Console:
 >   %200 = Call std/console/println[string] (%198) : ()
 >   %201 = Retain %200 Operation operand 0 #0 : ()
 >   %202 = Drop [%198] : ()
->   storage sub 0: $2 cell, $23 slot
+>   storage sub 0: $0 slot, $2 cell, $23 slot
 >   summary kept [] writes

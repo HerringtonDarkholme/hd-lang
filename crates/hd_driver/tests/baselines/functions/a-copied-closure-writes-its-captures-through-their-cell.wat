@@ -1136,13 +1136,15 @@
     local.get $f.0
     local.get $f.1
   )
-  (func $escaping#1 (param $env i32) (param $x i64) (param $ctx i32)
+  (func $escaping#1 (param $env i32) (param $x i64) (param $ctx i32) (local $t0 i64)
     ;; 48 |     let mut held = keep(fn(x: i64): count += x + 1)
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    local.get $env
     i64.load $heap
+    local.set $t0
+    local.get $env
+    local.get $t0
     local.get $x
     i64.const 1
     i64.add
@@ -1191,13 +1193,15 @@
     i32.add
     i32.store $heap
   )
-  (func $shared_by_two#1 (param $env i32) (param $x i64) (param $ctx i32)
+  (func $shared_by_two#1 (param $env i32) (param $x i64) (param $ctx i32) (local $t0 i64)
     ;; 43 |     alternate(fn(x: i64): count += x, fn(x: i64): count *= 2, 3)
     local.get $env
     i32.load $heap offset=4
     local.tee $env
-    local.get $env
     i64.load $heap
+    local.set $t0
+    local.get $env
+    local.get $t0
     local.get $x
     i64.add
     i64.store $heap
@@ -1244,7 +1248,7 @@
     i32.add
     global.set $stack
   )
-  (func $sum_bumped (param $seen i32) (param $t1 i32) (param $t2 i32) (result i64 i32) (local $t0 i32) (local $t3 i64)
+  (func $sum_bumped (param $seen i32) (param $t1 i32) (param $t2 i32) (result i64 i32) (local $t0 i32)
     ;; 73 |     let mut seen: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -1315,7 +1319,6 @@
     i32.const 7
     local.get $seen
     call $"total_of[sum_bumped#closure1]"
-    local.set $t3
     local.get $seen
     if
       local.get $seen
@@ -1338,7 +1341,6 @@
     ;; 78 |     (total, seen)
     local.get $seen
     i32.load $heap
-    local.set $t1
     local.get $seen
     if
       local.get $seen
@@ -1354,8 +1356,6 @@
     else
       call $skipped_test
     end
-    local.get $t3
-    local.get $t1
     ;; 73 |     let mut seen: usize = 0
     local.get $t0
     i32.const 40

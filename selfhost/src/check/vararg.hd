@@ -85,13 +85,13 @@ pub fn vararg(
             return .Ok(error_value(ck, n)._0)
         if spread && takes.misplaced(i, args.len()):
             # `expr.call.spread.vararg`
-            let (_, given) = ck.expr(ck.parts(e)[0], .None)?
+            let (_, given) = ck.expr(ck.part(e, 0), .None)?
             if spoiled(ck, given):
                 return .Ok(error_value(ck, n)._0)
             says := "in spread: the vararg's tuple type has no rest element for a list"
             report(ck, "type-mismatch", e, says)
             return .Ok(error_value(ck, n)._0)
-        at := if spread: ck.parts(e)[0] else: e
+        at := if spread: ck.part(e, 0) else: e
         to := takes.at(i, spread)
         from := ck.b.here()
         let (r, t) = match first.early.remove(&at):

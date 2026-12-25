@@ -179,7 +179,7 @@ fn operand(ck: &mut Ck, op: u8, n: usize, left: u32?, want: u32?) -> Result[Side
 # Whether `n` is a variant that takes its type from the other operand.
 fn contextual(ck: &Ck, n: usize) -> bool:
     kind := ck.src.kind(n)
-    kind == VARIANT_EXPR || (kind == CALL_EXPR && ck.src.kind(ck.parts(n)[0]) == VARIANT_EXPR)
+    kind == VARIANT_EXPR || (kind == CALL_EXPR && ck.src.kind(ck.part(n, 0)) == VARIANT_EXPR)
 
 ## `l op r` at the node `n`, with no logical operator; `checked` is the left
 ## operand's value when the walk has it.

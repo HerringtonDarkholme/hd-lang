@@ -28,6 +28,7 @@ use std.mem.{replace, swap}
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.ins.{
+    op_code,
     NONE,
     NOWHERE,
     arg,
@@ -266,7 +267,7 @@ fn bundles(f: &Func, ranges: &List[(u32, u32, u32)], sources: &List[(u32, usize)
     # The copies between two locals, the copied one second.
     let mut copies: List[u64] = []
     for at in 0..f.body.len():
-        if !writes_local(code(&f.body[at])):
+        if !writes_local(op_code(&f.body[at])):
             continue
         x := arg(&f.body[at])
         let (y, read) = sources[at]
@@ -356,7 +357,7 @@ fn rename(f: &mut Func, to: &List[u32], sources: &List[(u32, usize)]) -> void:
     for x in 0..to.len():
         renamed = renamed || to[x] != u32(x)
     for at in 0..f.body.len():
-        c := code(&f.body[at])
+        c := op_code(&f.body[at])
         if names_local(c):
             f.body[at] = ins1(c, to[arg(&f.body[at])])
     gone := if renamed:
@@ -448,7 +449,7 @@ pub fn renumber(f: &mut Func) -> void:
     np := f.params.len()
     let mut used: List[bool] = List::filled(f.locals.len(), false)
     for i in &f.body:
-        if names_local(code(i)) && usize(arg(i)) >= np:
+        if names_local(op_code(i)) && usize(arg(i)) >= np:
             used[usize(arg(i)) - np] = true
     if !used.contains(&false):
         return
@@ -459,7 +460,7 @@ pub fn renumber(f: &mut Func) -> void:
         if used[j]:
             kept.push(f.locals[j])
     for at in 0..f.body.len():
-        c := code(&f.body[at])
+        c := op_code(&f.body[at])
         if names_local(c):
             f.body[at] = ins1(c, to[arg(&f.body[at])])
     match &f.local_names:

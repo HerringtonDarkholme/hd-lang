@@ -219,7 +219,7 @@ pub fn loop_site(
 ) -> Result[Value, Declined]:
     let .Some(clause) = ck.src.child(n, ELSE_CLAUSE) else:
         return run(ck, n, .None)
-    suite := ck.parts(clause)[0]
+    suite := ck.part(clause, 0)
     let (site, closes) = ck.join_target(want)
     out := run(ck, n, .Some((suite, site)))?
     if closes:
@@ -263,7 +263,7 @@ pub fn while_loop(ck: &mut Ck, e: usize, els: Els?) -> Result[Value, Declined]:
     let (cond, body) = (kids[0], kids[1])
     let lit = cond
     while ck.src.kind(lit) == PAREN_EXPR:
-        lit = ck.parts(lit)[0]
+        lit = ck.part(lit, 0)
     # `flow.while.infinite`
     forever := (
         ck.src.kind(lit) == LITERAL_EXPR

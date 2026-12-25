@@ -26,8 +26,8 @@
         local.get $t0
         i32.eqz
         br_if 0
-    ;; 18 |             if v > 100:
         local.get $h.1
+    ;; 18 |             if v > 100:
         i64.const 100
         i64.gt_s
         if

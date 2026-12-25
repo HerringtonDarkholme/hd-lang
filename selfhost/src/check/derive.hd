@@ -333,7 +333,7 @@ fn strongest(members: &List[Mem]) -> u32:
 ## and once for each derivation with lines.
 pub fn check_derivations(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
     names := m.u.names
-    found := m.u.derivations_in(names.module(m.path))
+    found := m.u.derivations_in(m.node)
     if found.is_empty():
         return
     let mut nodes: Map[u32, usize] = {}

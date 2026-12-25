@@ -6,7 +6,7 @@
 ## each component's set once, in topological order (`ref.dep.origin.set`), as
 ## rustc's NLL region inference does.
 use std.mem.replace
-use pkg.check.deps.loan_set.{Builder, LoanSet}
+use pkg.check.deps.loan_set.{Builder, LoanSet, Members}
 
 ## Why an edge exists (`Category`). [`FLOW`] edges only propagate; every
 ## other category is a checked edge, whose source's loans must all be
@@ -236,7 +236,7 @@ impl Constraints:
 
 impl Solution:
     ## The loans region `r` may point into, in increasing order.
-    pub fn loans(&self, r: u32) -> List[u32]:
+    pub fn loans['a](&'a self, r: u32) -> Members['a]:
         self.values[usize(self.comp[usize(r)])].members()
 
     ## Whether region `r` points into no loan.
@@ -270,11 +270,11 @@ tests:
         c.outlives(3, 2, 2)
         c.check(2, 4, 9, RESULT, 0)
         s := c.solve(6)
-        assert_equal(s.loans(1), [2, 7])
+        assert_equal([for l in s.loans(1) => l], [2, 7])
         assert(s.same(1, 2) && !s.same(0, 1))
-        assert_equal(s.loans(0), [7])
-        assert_equal(s.loans(4), [2, 7])
-        assert_equal(s.loans(5), [])
+        assert_equal([for l in s.loans(0) => l], [7])
+        assert_equal([for l in s.loans(4) => l], [2, 7])
+        assert_equal([for l in s.loans(5) => l], [])
 
     fn chain_work(n: u32) -> usize:
         let mut c = Constraints::new()

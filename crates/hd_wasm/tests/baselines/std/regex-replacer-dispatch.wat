@@ -420,14 +420,12 @@
                     call_indirect $table0 (param i32 i32 i32 i32)
                     unreachable
                   end
-                  local.get $t12
-                  i32.const 1
-                  i32.add
-                  local.set $t9
                   local.get $t0
                   i32.const 88
                   i32.add
-                  local.get $t9
+                  local.get $t12
+                  i32.const 1
+                  i32.add
                   call $"impl[T] List[T].reserve_for[u64]"
                 end
                 local.get $t0
@@ -1237,14 +1235,12 @@
                       call_indirect $table0 (param i32 i32 i32 i32)
                       unreachable
                     end
-                    local.get $t12
-                    i32.const 1
-                    i32.add
-                    local.set $t9
                     local.get $t0
                     i32.const 88
                     i32.add
-                    local.get $t9
+                    local.get $t12
+                    i32.const 1
+                    i32.add
                     call $"impl[T] List[T].reserve_for[u64]"
                   end
                   local.get $t0
@@ -1691,7 +1687,7 @@
     i32.const 0
     return_call $"impl Regex.replacing[string]"
   )
-  (func $callback#1 (param $env i32) (param $c i32) (param $ctx i32) (result i32 i32) (local $value.text.0 i32) (local $t0 i32)
+  (func $callback#1 (param $env i32) (param $c i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 13 |     regex.replace_all(text, fn(c): c.get(0).expect("whole").text + "!")
     local.get $c
     i32.const 0
@@ -1699,10 +1695,10 @@
     drop
     drop
     local.set $ctx
-    local.set $value.text.0
+    local.set $t0
     block
       block
-        local.get $value.text.0
+        local.get $t0
         i32.eqz
         br_if 0
         br 1
@@ -1719,20 +1715,20 @@
     local.tee $env
     call $rt:str
     local.tee $c
-    local.tee $t0
-    local.get $value.text.0
+    local.tee $t1
+    local.get $t0
     local.get $ctx
     call $rt:memory_copy/0/0
-    local.get $t0
+    local.get $t1
     local.get $ctx
     i32.add
     i32.const 33
     i32.store8 $heap
-    local.get $value.text.0
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.text.0
+      local.get $t0
       call $rt:release_ref
     end
     local.get $c

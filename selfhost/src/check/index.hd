@@ -59,7 +59,7 @@ pub fn element_step(
     n: usize,
 ) -> Result[Operand, Declined]:
     let (mutable, read) = how
-    let (base, key) = (ck.parts(n)[0], ck.parts(n)[1])
+    let (base, key) = (ck.part(n, 0), ck.part(n, 1))
     sliced := ck.src.kind(key) == RANGE_EXPR
     let (t, lent, k) = match (of, &b):
         (.Some(t), .Place(p)) =>
@@ -137,7 +137,7 @@ fn shared(ck: &mut Ck, r: u32, t: u32, syn: u32) -> u32:
 pub fn through_index(ck: &Ck, n: usize) -> bool:
     let at = n
     while ck.src.kind(at) == FIELD_EXPR || ck.src.kind(at) == PAREN_EXPR:
-        at = ck.parts(at)[0]
+        at = ck.part(at, 0)
     ck.src.kind(at) == INDEX_EXPR
 
 # The key of a string's byte, a `usize`: a narrower unsigned one widens, and a

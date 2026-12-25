@@ -4672,6 +4672,8 @@ lang/lexical/whitespace-and-indentation/no-final-line-ending.hd	runtime	accept	l
 lang/lexical/whitespace-and-indentation/tab-only-as-content.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.tab.content
 lang/lexical/physical-and-logical-lines/bare-carriage-return.hd	parse	reject	lang/01-lexical-structure.md#r-lex.line.bare-cr
 lang/lexical/physical-and-logical-lines/a-bare-carriage-return-in-a-multiline-literal.hd	parse	reject	lang/01-lexical-structure.md#r-lex.line.bare-cr
+lang/lexical/physical-and-logical-lines/bare-carriage-return-in-a-multiline-string.hd	parse	reject	lang/01-lexical-structure.md#r-lex.line.bare-cr
+lang/lexical/physical-and-logical-lines/bare-carriage-return-in-a-prefixed-string.hd	parse	reject	lang/01-lexical-structure.md#r-lex.line.bare-cr
 lang/lexical/identifiers/non-nfc-identifier.hd	parse	reject	lang/01-lexical-structure.md#r-lex.ident.non-nfc
 lang/lexical/processing-model/bom-inside-comment.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.encoding.stray-bom
 lang/lexical/physical-and-logical-lines/implicit-continuation-in-delimiters.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.continue.delimiters
@@ -8104,6 +8106,8 @@ lang/lexical/format-specs/an-empty-spec-is-invalid.hd	parse	reject	lang/01-lexic
 lang/lexical/format-specs/parts-out-of-order-are-an-invalid-spec.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.grammar
 lang/lexical/format-specs/a-brace-is-no-fill.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.fill
 lang/lexical/format-specs/a-literal-width-fits-in-32-bits.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.count
+lang/lexical/format-specs/a-literal-precision-longer-than-any-integer.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.count
+lang/lexical/format-specs/a-literal-width-longer-than-any-integer.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.count
 lang/lexical/format-specs/a-literal-precision-above-100-is-invalid.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.precision-max
 lang/lexical/format-specs/a-spec-never-crosses-a-line.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.raw
 lang/expressions/format-specs/fill-align-and-width-pad-every-type.hd	runtime	accept	lang/05-expressions.md#r-expr.interp.spec.pad

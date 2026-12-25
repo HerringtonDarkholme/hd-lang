@@ -1407,7 +1407,6 @@ fn clause_param(pool: &Pool, t: u32) -> (u32, u16)?:
 
 tests:
     use pkg.types.answer.Builtin
-    use pkg.types.context_map.context_maps
     use pkg.types.fuel.fuel
     use pkg.types.impls.{
         ImplRow,
@@ -1518,7 +1517,6 @@ tests:
             own: .None,
             units,
             universe: 0,
-            maps: box(context_maps()),
             extra: universe_impls(),
             arity: fn(d: u32) -> usize: 0,
             hidden: box(unseen()),

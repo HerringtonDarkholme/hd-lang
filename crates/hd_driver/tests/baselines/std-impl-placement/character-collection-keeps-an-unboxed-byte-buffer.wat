@@ -92,18 +92,19 @@
             i32.eqz
             br_if 0
             local.get $t1
+            local.tee $t2
             i32.const 128
             i32.lt_u
             if (result i32)
               i32.const 1
             else
-              local.get $t1
+              local.get $t2
               i32.const 2048
               i32.lt_u
               if (result i32)
                 i32.const 2
               else
-                local.get $t1
+                local.get $t2
                 i32.const 65536
                 i32.lt_u
                 local.set $t2
@@ -149,21 +150,21 @@
           i32.const 32
           i32.add
           call $"impl ByteBuffer for List[u8].take_text"
-          local.set $t1
-          local.set $t2
           local.get $t0
           i32.load $heap offset=8
-          local.tee $t3
+          local.tee $t1
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t3
+            local.get $t1
             call $rt:release_ref
           end
           local.get $t0
           i32.const 32
           i32.add
           call $"release_value[List[u8]]"
+          local.set $t1
+          local.set $t2
           br 2
         end
         br 0
@@ -292,18 +293,19 @@
             i32.eqz
             br_if 0
             local.get $t1
+            local.tee $t2
             i32.const 128
             i32.lt_u
             if (result i32)
               i32.const 1
             else
-              local.get $t1
+              local.get $t2
               i32.const 2048
               i32.lt_u
               if (result i32)
                 i32.const 2
               else
-                local.get $t1
+                local.get $t2
                 i32.const 65536
                 i32.lt_u
                 local.set $t2
@@ -349,15 +351,13 @@
           i32.const 32
           i32.add
           call $"impl ByteBuffer for List[u8].take_text"
-          local.set $t1
-          local.set $t2
           local.get $t0
           i32.load $heap offset=8
-          local.tee $t3
+          local.tee $t1
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t3
+            local.get $t1
             call $rt:release_ref
           else
             call $skipped_test
@@ -366,6 +366,8 @@
           i32.const 32
           i32.add
           call $"release_value[List[u8]]"
+          local.set $t1
+          local.set $t2
           br 2
         end
         br 0

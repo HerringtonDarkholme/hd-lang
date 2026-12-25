@@ -109,12 +109,10 @@
     local.get $t0
     i32.add
   )
-  (func $check (param $node i32) (result i64) (local $left i32) (local $t0 i64) (local $t1 i64)
+  (func $check (param $node i32) (result i64) (local $left i32) (local $t0 i64)
     ;; 23 |     match node.left:
     block (result i64)
       loop (result i64)
-        i64.const 0
-        local.set $t0
         local.get $node
         i32.load $heap
         local.set $left
@@ -128,7 +126,7 @@
     ;; 23 |     match node.left:
           end
           i64.const 1
-          local.get $t1
+          local.get $t0
           i64.add
           return
         end
@@ -138,43 +136,38 @@
         local.set $node
         block
           block
-            block
     ;; 27 |                 .None => 1 + check(left)
-              local.get $node
-              i32.eqz
-              br_if 0
-              br 1
-    ;; 26 |             match node.right:
-            end
-    ;; 27 |                 .None => 1 + check(left)
-            i64.const 1
-            local.get $left
-            local.set $node
-            local.get $t1
-            i64.add
-            local.set $t1
-            br 2
+            local.get $node
+            i32.eqz
+            br_if 0
+            br 1
     ;; 26 |             match node.right:
           end
-    ;; 28 |                 .Some(right) => check(left) + check(right) + 1
-          local.get $left
-          call $check
-          local.get $node
-          local.set $node
+    ;; 27 |                 .None => 1 + check(left)
           i64.const 1
+          local.get $left
+          local.set $node
+          local.get $t0
           i64.add
-          local.get $t1
-          i64.add
-          local.set $t1
+          local.set $t0
           br 1
     ;; 26 |             match node.right:
         end
-    ;; 23 |     match node.left:
+    ;; 28 |                 .Some(right) => check(left) + check(right) + 1
+        local.get $left
+        call $check
+        local.get $node
+        local.set $node
+        i64.const 1
+        i64.add
         local.get $t0
+        i64.add
+        local.set $t0
+        br 0
       end
     end
     ;; (no span)
-    local.get $t1
+    local.get $t0
     i64.add
   )
   (func $count (param $n i32) (result i32) (local $t0 i32)

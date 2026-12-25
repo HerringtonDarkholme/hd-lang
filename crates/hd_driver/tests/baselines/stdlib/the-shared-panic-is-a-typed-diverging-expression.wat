@@ -1672,10 +1672,10 @@
       call $rt:release_ref
     end
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
-    i32.const 368 ;; &vtable[main#1]
-    local.set $actual.1
     block
       block
+        i32.const 368 ;; &vtable[main#1]
+        local.set $actual.1
         br 1
       end
       unreachable

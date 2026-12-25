@@ -158,6 +158,7 @@
       local.get $t.0
       call $rt:release_known
     end
+    ;; 21 |     t.len()
     local.get $t.1
   )
   (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $t0 i32) (local $t1 i32)

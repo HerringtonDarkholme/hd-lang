@@ -34,7 +34,6 @@ use pkg.resolve.show.show_ty
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, INSTANTIATIONS, TraitRef}
-use pkg.types.context_map.context_maps
 use pkg.types.fuel.{Fuel, fuel}
 use pkg.types.impls.{
     ImplOrigin,
@@ -465,7 +464,6 @@ pub fn bounds(u: *mut Unit, holding: *mut Contained = box(contained())) -> Bound
         own: .None,
         units: {},
         universe: 0,
-        maps: box(context_maps()),
         extra: universe_impls(),
         # A projection's arguments are always written out.
         arity: fn(d: u32) -> usize: 0,
@@ -1632,7 +1630,7 @@ impl Bounds:
             .None => box(table_of(&*self.u, &found.impls))
         found.table = .Some(table)
         rows := unit_impls(id, table, &names.pool, &names.paths, &view.owners)
-        view.extra.add(&mut *view.maps, id, &rows)
+        view.extra.add(id, &rows)
         view.units[id] = rows
         true
 

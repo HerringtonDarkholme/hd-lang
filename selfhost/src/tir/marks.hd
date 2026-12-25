@@ -35,7 +35,7 @@ use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.paths.{Paths, ROOT_PATH, paths}
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag.{BLOCK, CLOSURE, COPY_STRUCT, READ, REF, STORE}
-use pkg.tir.topo.{topology, view}
+use pkg.tir.topo.{Topology, topology, view}
 use pkg.tir.verify.VerifyError
 use pkg.types.intern.NONE
 use pkg.types.pool.{I32, VOID}
@@ -341,9 +341,10 @@ struct Walked:
 ## The uses of moved values in `b`, by instruction. Whether a read's value
 ## copies is taken from its mark. `closure_uses` holds, by instruction, the
 ## locals that a closure it uses shares, which the closure then uses.
+## `topo` is the block structure of `b`.
 ## `.None` when a borrowed value is used after its place changed.
-pub fn reuses(b: &Body, closure_uses: Map[u32, List[u32]]) -> List[Reuse]?:
-    seen := walked(b, closure_uses)
+pub fn reuses(b: &Body, topo: &Topology, closure_uses: Map[u32, List[u32]]) -> List[Reuse]?:
+    seen := walked(b, topo, closure_uses)
     let mut out: List[Reuse] = []
     let .Some(walk) = &seen.walk else:
         return .Some(out)
@@ -384,14 +385,14 @@ pub fn verify_marks(b: &Body, copies: fn(u32) -> bool) -> List[VerifyError]:
             if !last._1:
                 what := "a `copy` read of a type that does not copy"
                 errs.push(VerifyError { invariant: INVARIANT, inst: word(i), what })
-    for (l, inst, broken) in &walked(b, {}).found:
+    for (l, inst, broken) in &walked(b, &topology(b), {}).found:
         what := match broken:
             .Moved(_) => "a use of `\$$l` after a `move` of it"
             .Changed(v) => "a use of `borrow` read %$v after its place `\$$l` changed"
         errs.push(VerifyError { invariant: INVARIANT, inst, what })
     errs
 
-fn walked(b: &Body, closure_uses: Map[u32, List[u32]]) -> Walked:
+fn walked(b: &Body, topo: &Topology, closure_uses: Map[u32, List[u32]]) -> Walked:
     n := b.len()
     let mut table = paths()
     acc := accesses(b, &mut table)
@@ -430,7 +431,6 @@ fn walked(b: &Body, closure_uses: Map[u32, List[u32]]) -> Walked:
     let mut borrows_of: Map[u32, List[u32]] = {}
     for k in 0..borrows.len():
         row_push(&mut borrows_of, borrows[k]._0, word(k))
-    topo := topology(b)
     let mut s = flow(moves.len() + borrows.len())
     let mut walk = Walk {
         table,
@@ -452,7 +452,7 @@ fn walked(b: &Body, closure_uses: Map[u32, List[u32]]) -> Walked:
     for root in &b.sub_root:
         if b.tags.get(usize(*root)) == .Some(BLOCK):
             st := s.arena.alloc()
-            _ := forward(b, &topo, &mut s, &mut walk, *root, st)
+            _ := forward(b, topo, &mut s, &mut walk, *root, st)
             s.arena.free(st)
     let mut found: List[(u32, u32, Broken)] = [for (l, at) in &walk.found => (*l, at._0, at._1)]
     found.sort_by_key(fn(f: &(u32, u32, Broken)) -> (u32, u32): (f._1, f._0))
@@ -486,7 +486,8 @@ tests:
         assert(verify_marks(&reads(&[READ_MOVE, READ_COPY], 0), yes).is_empty())
 
     it("names the moves that reach a use"):
-        found := reuses(&reads(&[READ_MOVE, READ_MOVE, READ_COPY], 9), {}).unwrap()
+        b := reads(&[READ_MOVE, READ_MOVE, READ_COPY], 9)
+        found := reuses(&b, &topology(&b), {}).unwrap()
         assert_equal([for r in &found => (r.inst, r.local)], [(1, 0)])
         assert_equal(&found[0].sites, &[0, 1])
         assert(found[0].part == .Whole && !found[0].by_closure)

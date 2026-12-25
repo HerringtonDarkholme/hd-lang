@@ -77,7 +77,6 @@
     local.get $t2
     local.get $t1
     call $"impl Joiner.join"
-    local.set $t1
     local.get $t2
     global.get $heap_floor
     i32.ge_u
@@ -89,7 +88,6 @@
     i32.const 8
     i32.add
     call $"release_value[Joiner]"
-    local.get $t1
     local.get $t0
     i32.const 48
     i32.add

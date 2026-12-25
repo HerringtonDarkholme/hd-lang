@@ -94,7 +94,9 @@
         br_if 1
     ;; 20 |         n += f.len()
         local.get $n
+    ;; 19 |     for f in line.split(","):
         local.get $line.0
+    ;; 20 |         n += f.len()
         i32.add
         local.set $n
     ;; 19 |     for f in line.split(","):

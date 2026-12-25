@@ -391,10 +391,12 @@
     i32.mul
     i32.add
     local.tee $tape
-    local.get $tape
     i32.load $heap
     local.get $amount
     i32.add
+    local.set $amount
+    local.get $tape
+    local.get $amount
     i32.store $heap
   )
 )

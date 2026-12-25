@@ -82,7 +82,6 @@ use pkg.check.rows.solve.{
     least_rows,
     through,
 }
-use pkg.resolve.assoc.with_super_bindings
 use pkg.resolve.decorators.cfg_profile
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
@@ -1294,7 +1293,7 @@ pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
     found := ck.lowered(n, fn(l, at) -> u32:
         let .Some(t) = key_value(l, at) else:
             return NONE
-        if rejects_key(l, t, at): NONE else: with_super_bindings(l.names, l.u, t)
+        if rejects_key(l, t, at): NONE else: l.u.full_key(t)
     )?
     if found == NONE:
         # Its trait's declaration has the error, unless the key has one.
@@ -1390,7 +1389,7 @@ pub fn context_expr(ck: &mut Ck, n: usize, wanted: u32?) -> Result[Value, Declin
     if form == "context":
         # A context has one provider for each key its entries bind
         # (`req.context.create`, `req.context.row`).
-        let (pairs, bound) = provider_entries(ck, ck.parts(n)[0], false)?
+        let (pairs, bound) = provider_entries(ck, ck.part(n, 0), false)?
         let .Some(keys) = bound else:
             return .Ok(error_value(ck, n))
         t := ck.names.pool.intern_ty(&.Context(ck.names.pool.row(&RowData { keys, params: [] })))
@@ -1513,7 +1512,7 @@ fn provider_entries(
             continue
         kids := ck.parts(entry)
         added := if ck.src.kind(kids[0]) == SPREAD_EXPR:
-            context_spread(ck, ck.parts(kids[0])[0], &mut pairs)?
+            context_spread(ck, ck.part(kids[0], 0), &mut pairs)?
         else if kids.len() == 2:
             provider_entry(ck, kids[0], kids[1], &mut pairs)?
         else:
@@ -1700,7 +1699,7 @@ pub fn converted(ck: &mut Ck, v: Value, into0: u32, n: usize) -> Result[u32, Dec
     from := ck.infer.resolve(&mut ck.names.pool, error)
     if !ck.names.pool.has_poison(from) && !ck.names.pool.has_poison(into):
         if let_in(ck, from, into)?:
-            at := ck.parts(n)[0]
+            at := ck.part(n, 0)
             value := if ck.ref_inner(from).is_some():
                 v
             else:
@@ -1992,7 +1991,7 @@ pub fn dyn_method(
         report(ck, "not-writable", n, says)
         callee := if ck.src.kind(n) == CALL_EXPR: ck.src.first_child(n).unwrap_or(n) else: n
         if ck.src.kind(callee) == FIELD_EXPR:
-            writable_dyn(ck, ck.parts(callee)[0])
+            writable_dyn(ck, ck.part(callee, 0))
         return .Err(REPORTED)
     if counted && !held:
         # `fn.method.counted-self.local-receiver`
