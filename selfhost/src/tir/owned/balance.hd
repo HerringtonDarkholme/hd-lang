@@ -27,7 +27,7 @@
 ## local and taken part of its own sub-body alone. A part taken costs the
 ## parts of its root.
 use pkg.own.cx.OwnCx
-use pkg.own.neutral.neutral_stores
+use pkg.own.neutral.{NeutralStores, neutral_stores}
 use pkg.own.parts.{EmptyVariants, Slots, empty_variants, part_slots, takes}
 use pkg.own.shape.{is_loan_value, takes_counts, tracked}
 use pkg.tir.body.{BARE_LOCAL, Body, READ_MOVE, REF_TAKES, is_const, word}
@@ -66,7 +66,7 @@ struct Domain:
 
 struct Balance:
     cx: *dyn OwnCx
-    neutral: List[bool]
+    neutral: NeutralStores = neutral_stores()
     domains: List[Domain]
     domain: usize = 0
     # Each value's and local's number in the domain, or `NONE`; per root,
@@ -185,7 +185,6 @@ fn new_balance(b: &Body, topo: &Topology, cx: *dyn OwnCx, locals: &SubLocals) ->
                 domain.parts += 1
     Balance {
         cx,
-        neutral: neutral_stores(b, cx),
         domains,
         num: List::filled(n, NONE),
         local_num: List::filled(b.local_ty.len(), NONE),
@@ -432,7 +431,7 @@ impl Balance:
                     self.used(x, v, consumed, s, st)
 
     # What `x` does to the locals, after its operands.
-    fn stores(&self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+    fn stores(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
         i := usize(x)
         a := b.a[i]
         tag := b.tags[i]
@@ -440,7 +439,9 @@ impl Balance:
             # A binding a borrow fills holds no count. A store through the
             # local, into what it refers to, leaves it as it was, and so
             # does one of a value with no count beside a moved field.
-            if is_loan_value(b, b.b[i]) || self.neutral[i] && !view(b, a).whole():
+            if is_loan_value(b, b.b[i]):
+                return
+            if !view(b, a).whole() && self.neutral.has(b, self.cx, i):
                 return
             match local_in_place(b, a):
                 .Some(l) =>

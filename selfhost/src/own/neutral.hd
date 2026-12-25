@@ -5,32 +5,36 @@ use pkg.tir.tag.STORE
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 
-## Per instruction, whether it is a store whose value changes no count,
-## reference or `Drop`: neither the stored type nor that of the place's
-## root holds a hook, since the root's hook reads the part it writes.
-## Cost: one pass, and one query for each pair of stored and root type.
-pub fn neutral_stores(b: &Body, cx: *dyn OwnCx) -> List[bool]:
-    let mut out: List[bool] = List::filled(b.len(), false)
-    let mut known: Map[(u32, u32), bool] = {}
-    for i in 0..b.len():
+## Which stores change no count, reference or `Drop`: neither the stored
+## type nor that of the place's root holds a hook, since the root's hook
+## reads the part a store writes. Each pair of stored and root type is
+## asked for once.
+pub struct NeutralStores:
+    known: Map[(u32, u32), bool] = {}
+
+pub fn neutral_stores() -> NeutralStores:
+    NeutralStores {}
+
+impl NeutralStores:
+    ## Whether instruction `i` is such a store.
+    pub fn has(&mut self, b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
         if b.tags[i] != STORE:
-            continue
+            return false
         let .Some(ty) = b.value_ty(b.b[i]) else:
-            continue
+            return false
         root := match view(b, b.a[i]).root:
             .Local(l) => b.local_ty[usize(l)]
             .Value(v) => b.ty[usize(v)]
             _ => NONE
-        out[i] = match known.get(&(ty, root)).copied():
-            .Some(neutral) => neutral
-            .None =>
-                neutral := (
-                    !cx.counted(ty)
-                    && !cx.holds_ref(ty)
-                    && cx.holds_drop(ty) == .No
-                    && cx.copies(ty) == .Yes
-                    && (root == NONE || cx.holds_drop(root) == .No)
-                )
-                known[(ty, root)] = neutral
-                neutral
-    out
+        match self.known.get(&(ty, root)).copied():
+            .Some(neutral) => return neutral
+            .None => pass
+        neutral := (
+            !cx.counted(ty)
+            && !cx.holds_ref(ty)
+            && cx.holds_drop(ty) == .No
+            && cx.copies(ty) == .Yes
+            && (root == NONE || cx.holds_drop(root) == .No)
+        )
+        self.known[(ty, root)] = neutral
+        neutral

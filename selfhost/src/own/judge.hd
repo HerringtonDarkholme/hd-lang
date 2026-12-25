@@ -1,0 +1,100 @@
+## Judges the ownership passes by what their output means, not by whether
+## it is Rust's: the owned verifier over each recorded body, before and
+## after a pass.
+use pkg.own.cx.{OwnCx, Recorded}
+use pkg.own.moves
+use pkg.own.replay.ported
+use pkg.own.retains
+use pkg.tir.body.Body
+use pkg.tir.owned.balance.balance
+use pkg.tir.recording.{Port, Recording}
+use pkg.tir.splice.edits
+use pkg.tir.topo.topology
+use pkg.tir.verify.VerifyError
+
+pub enum Judged:
+    ## The verifier finds nothing in the output, which the pass changed or
+    ## not.
+    Holds(changed: bool)
+    ## It finds nothing in the input, and this in the output.
+    Broken(what: string)
+    ## No verdict: why.
+    Open(why: string)
+
+# The passes that a recording of a longer stage holds a good input of.
+fn alone(name: string) -> Port?:
+    match name:
+        # The derive batch: copies and drops everywhere, no move yet.
+        "own.derive" =>
+            .Some(fn(r, b):
+                topo := topology(b)
+                let mut ed = edits()
+                moves.run(b, &topo, box(Recorded { answers: r.answers }), &mut ed)
+                ed.apply(b, &topo).map(fn(_rows) -> List[u32]: [])
+            )
+        "own.counts" =>
+            .Some(fn(r, b):
+                topo := topology(b)
+                let mut ed = edits()
+                retains.plan(b, box(Recorded { answers: r.answers }), &topo, &mut ed)?
+                _ := ed.apply(b, &topo)?
+                retains.anchor(b)
+                .Ok([])
+            )
+        _ => ported(name)
+
+fn first_finding(r: &Recording, b: &Body) -> Result[string?, string]:
+    let cx: *dyn OwnCx = box(Recorded { answers: r.answers })
+    let mut errs: List[VerifyError] = []
+    balance(b, &topology(b), cx, &mut errs)
+    match r.answers.missing.get(0):
+        .Some(q) => .Err("the verifier asks $q, not recorded")
+        .None =>
+            .Ok(errs.get(0).map(fn(e) -> string: e.what.clone()))
+
+## Runs `r`'s pass on `b`, its input. A pass with no port is judged by the
+## recorded output `rust`, which tests the verifier. An output that breaks
+## a rule its input breaks already, as one from before the drops are
+## placed does, says nothing of the pass.
+pub fn judge(r: &mut Recording, b: &mut Body, rust: Body?) -> Judged:
+    before := first_finding(r, b)
+    r.answers.missing.clear()
+    tags := b.tags.clone()
+    words := b.b.clone()
+    let found: Judged = .Open("the output does not read")
+    match alone(r.pass_name):
+        .Some(run) =>
+            match run(r, b):
+                .Ok(_) => pass
+                .Err(why) => return .Open("declined: $why")
+            match r.answers.missing.get(0):
+                .Some(q) => return .Open("the pass asks $q, not recorded")
+                .None => found = verdict(first_finding(r, b), b.tags != tags || b.b != words)
+        .None =>
+            match rust:
+                .Some(out) => found = verdict(first_finding(r, &out), r.changed)
+                .None => pass
+    match (&found, before):
+        (.Broken(_), .Ok(.Some(what))) => .Open("the input: ${shape(what)}")
+        (.Broken(_), .Err(why)) => .Open(why)
+        _ => found
+
+fn verdict(found: Result[string?, string], changed: bool) -> Judged:
+    match found:
+        .Ok(.None) => .Holds(changed)
+        .Ok(.Some(what)) => .Broken(what)
+        .Err(why) => .Open(why)
+
+# A finding without its numbers, to count by kind.
+fn shape(what: string) -> string:
+    let mut out = ""
+    let digit = false
+    for c in what.chars():
+        if c >= '0' && c <= '9':
+            if !digit:
+                out += "N"
+            digit = true
+        else:
+            digit = false
+            out += "$c"
+    out

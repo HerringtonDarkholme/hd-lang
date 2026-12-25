@@ -1,6 +1,6 @@
 # Runs the ported passes on recorded ones (#3384, `hd_tir::replay`).
 #
-#     passes [--texts] PATH...
+#     passes [--texts | --judge] PATH...
 #
 # Each PATH is a recording file, or a directory whose `.rec` files are read
 # in order. `cargo test -p hd_driver --test selfhost` with
@@ -14,6 +14,10 @@
 # With `--texts` the first difference is shown as three whole bodies: the
 # input, Rust's output and hd's.
 #
+# With `--judge` the owned verifier (`pkg.tir.owned`) judges what the pass
+# gives, whether or not it is Rust's: the outputs in which it finds nothing,
+# how many of those the pass changed, and those it refuses.
+#
 # To add a pass, name it in a `ported` function: one that runs it on `b`,
 # asking `r.answers`, and gives its value's words.
 use std.cli.{Args, args}
@@ -23,6 +27,7 @@ use std.path.Path
 use std.process.ExitCode
 use pkg.layout.replay as layout
 use pkg.mono.replay as mono
+use pkg.own.judge.judge
 use pkg.own.replay as own
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording, read_recording}
@@ -41,12 +46,16 @@ fn ported(name: string) -> Port?:
 # What a replay of one recording found.
 enum Outcome:
     Same
+    Holds(changed: bool)
     Differs(what: string)
     Declined(why: string)
     Unported(same: bool)
 
 struct Tally:
     same: usize = 0
+    # Outputs the verifier accepts, and those of them the pass changed.
+    holds: usize = 0
+    changed: usize = 0
     differs: usize = 0
     declined: usize = 0
     unported: usize = 0
@@ -114,12 +123,27 @@ fn replay(r: &mut Recording, texts: bool) -> Outcome:
         return .Differs("the value: rust ${debug(&recorded)}, hd ${debug(&value)}")
     .Same
 
+# The verifier's word on what the pass gives for one recording.
+fn verdict(r: &mut Recording) -> Outcome:
+    let .Some(b) = read_body(r.input.clone(), &mut r.pool, &mut r.paths) else:
+        return .Differs("the input does not read")
+    let mut b = b
+    rust := read_body(r.output.clone(), &mut r.pool, &mut r.paths)
+    match judge(r, &mut b, rust):
+        .Holds(changed) => .Holds(changed)
+        .Broken(what) => .Differs(what)
+        .Open(why) => .Declined(why)
+
 fn add(tallies: &mut Map[string, Tally], r: &Recording, found: Outcome) -> void:
     if !tallies.contains_key(&r.pass_name):
         tallies[r.pass_name] = Tally {}
     t := &mut tallies[&r.pass_name]
     match found:
         .Same => t.same += 1
+        .Holds(changed) =>
+            t.holds += 1
+            if changed:
+                t.changed += 1
         .Differs(what) =>
             if t.differs == 0:
                 t.first = "${r.item}, wasm${r.width}, $what"
@@ -138,6 +162,10 @@ fn report(name: string, t: &Tally) -> void $ Console:
     if t.unported > 0:
         println(
             "$name: not ported, ${t.unported} read, ${t.differs} with a body that differs when written back",
+        )
+    else if t.holds > 0:
+        println(
+            "$name: ${t.holds} hold, ${t.changed} of them changed, ${t.differs} refused, ${t.declined} with no verdict",
         )
     else:
         println("$name: ${t.same} identical, ${t.differs} different, ${t.declined} declined")
@@ -167,9 +195,10 @@ fn files_of!(path: string) -> Result[List[string], string] $ FsRead:
 
 pub fn main!() -> ExitCode $ Args + Console + FsRead:
     texts := args().contains(&"--texts")
-    let values: List[string] = args().filter(fn(a: &string) -> bool: *a != "--texts")
+    judges := args().contains(&"--judge")
+    let values: List[string] = args().filter(fn(a: &string) -> bool: !a.starts_with("--"))
     if values.is_empty():
-        eprintln("usage: passes [--texts] PATH...")
+        eprintln("usage: passes [--texts | --judge] PATH...")
         return ExitCode(2)
     let mut tallies: Map[string, Tally] = {}
     let malformed: usize = 0
@@ -191,7 +220,10 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
                 match read_recording(one):
                     .Some(recording) =>
                         let mut recording = recording
-                        found := replay(&mut recording, texts)
+                        found := if judges:
+                            verdict(&mut recording)
+                        else:
+                            replay(&mut recording, texts)
                         add(&mut tallies, &recording, found)
                     .None => malformed += 1
     let differs: usize = 0
