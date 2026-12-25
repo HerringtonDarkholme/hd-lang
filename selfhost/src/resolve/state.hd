@@ -16,7 +16,16 @@ use pkg.resolve.generic_scope.{Entry, Scoped}
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.ImportHint
 use pkg.resolve.inherent.{builtin_home, by_head, by_name}
-use pkg.resolve.item.{AliasUse, DERIVED, Generic, Item, POISON_IMPL, ResultPath, is_poisoned}
+use pkg.resolve.item.{
+    AliasUse,
+    DERIVED,
+    Generic,
+    Item,
+    ModuleMark,
+    POISON_IMPL,
+    ResultPath,
+    is_poisoned,
+}
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.resolver.{Res, Resolver, Written}
@@ -139,6 +148,12 @@ pub struct Unit:
     pub work: usize = 0
     ## What the headers' written paths name (`ModOut::uses`).
     pub written: List[Written] = []
+    ## The lifecycle lines of the unit's modules.
+    pub module_marks: List[ModuleMark] = []
+    # The marked members of the declarations and modules asked of so far, the
+    # empty path for the declaration itself, and the units whose modules are.
+    marked: Map[u32, Set[List[u32]]] = {}
+    marks_read: Set[string] = Set::new()
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
     # Each module's top-level bindings and what was read of them.
@@ -286,6 +301,39 @@ impl Unit:
         match self.store.units.get_mut(&unit):
             .Some(i) => i.item(d)
             .None => .None
+
+    ## Whether a lifecycle line marks `d`, an item or a module's path, or its
+    ## member `member`, by its names below `d` (`Lookup::marks_of`). Cost: the
+    ## first ask of an item reads its lines once, and the first of a module
+    ## those of its unit's modules.
+    pub fn is_marked(&mut self, d: u32, member: &List[u32]) -> bool:
+        if !self.marked.contains_key(&d):
+            let mut of: Set[List[u32]] = Set::new()
+            match self.item(d):
+                .Some(it) =>
+                    self.work += it.marks.len()
+                    for m in &it.marks:
+                        _ := of.insert(m.member.clone())
+                .None => self.read_module_marks(d)
+            if !self.marked.contains_key(&d):
+                self.marked[d] = of
+        self.marked.get(&d).is_some_and(fn(of: &Set[List[u32]]): of.contains(member))
+
+    # Reads the lines of every module of the unit that holds the module `d`.
+    fn read_module_marks(&mut self, d: u32) -> void:
+        let .Some(unit) = self.unit_of(self.names.module_node(d)) else:
+            return
+        if !self.marks_read.insert(unit):
+            return
+        lines := if unit == self.r.unit:
+            self.module_marks.clone()
+        else if self.store.open(&mut self.r.world, unit):
+            self.store.units.get(&unit).map(fn(i): i.module_marks.clone()).unwrap_or([])
+        else:
+            []
+        self.work += lines.len()
+        for m in lines:
+            _ := self.marked.get_or_insert(m.module, Set::new()).insert(m.mark.member)
 
     ## Whether the nominal type `d` implements the trait `trait_def` in the
     ## unit that declares it, where an implementation of a foreign trait

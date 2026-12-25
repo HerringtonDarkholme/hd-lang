@@ -9,7 +9,7 @@ use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.hints.{Home, ImportHint, ImportIndex}
 use pkg.resolve.inherent.by_head
-use pkg.resolve.item.{Generic, Item, Records, decode_items}
+use pkg.resolve.item.{Generic, Item, ModuleMark, Records, decode_items}
 use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
@@ -42,6 +42,9 @@ pub struct ModIn:
     ## Its file, as the record of a call site names it
     ## (`fn.caller.record`).
     pub file: string = ""
+    ## Whether the check records what the linter reads (`check.noted`), and
+    ## then whether it keeps that of a body with an error too.
+    pub facts: bool? = .None
 
 ## What a REPL input sees besides its own names (`SessionScope`):
 ## `src/lib.hd`'s scope, its private declarations included, with each
@@ -333,6 +336,8 @@ pub struct Iface:
     pub module_uses: List[(string, string, string)] = []
     ## The unit's modules, in order.
     pub modules: List[string] = []
+    ## The lifecycle lines of those modules.
+    pub module_marks: List[ModuleMark] = []
     ## Its deep hash (`UnitIface::deep_hash`).
     pub deep: Hash128 = Hash128 { lo: 0, hi: 0 }
     ## The answers of [`Iface.implementers`], by trait.
@@ -450,6 +455,7 @@ pub fn decode_iface(names: *mut Names, bytes: List[u8]) -> Iface?:
         of_traits: decoded.of_traits,
         without_trait: decoded.without_trait,
         templates: decoded.templates,
+        module_marks: decoded.module_marks,
     }
     for e in &decoded.exports:
         i.exports[(e.module, e.name)] = (e.def, e.kind)
@@ -689,6 +695,9 @@ fn read_units(
             else if v[0] == "at" && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].file = rest(next, 1)
+            else if v[0] == "facts" && v.len() == 2 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].facts = .Some(v[1] == "1")
             else if v[0] == "host" && v.len() == 3:
                 host.push((v[1], v[2]))
             else if v[0] == "dep" && v.len() == 3 && !mods.is_empty():
