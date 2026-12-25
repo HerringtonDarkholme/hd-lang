@@ -2709,16 +2709,8 @@ impl OptEnv for Env<'_> {
         }
     }
 
-    fn inline_work(&self, work: hd_opt::inline::InlineWork) {
-        let mut counters = lock(&self.run.counters);
-        let total = &mut counters.inline_work;
-        total.preparations += work.preparations;
-        total.simplified += work.simplified;
-        total.polls += work.polls;
-        total.rows += work.rows;
-        total.ancestor_queries += work.ancestor_queries;
-        total.depth = total.depth.max(work.depth);
-    }
+    // The stage tells what the build's inliner did (`Env::inline`).
+    fn inline_work(&self, _: hd_opt::inline::InlineWork) {}
 
     fn pool(&self) -> &hd_types::InternPool {
         &self.run.pool

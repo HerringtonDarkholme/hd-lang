@@ -80,6 +80,20 @@ impl PipelineReport {
     }
 }
 
+/// What the inliner did, as its jobs tell it (`selfhost/src/inline/driver.hd`,
+/// `Work`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct InlineWork {
+    /// The copies asked for that no earlier one answered.
+    pub preparations: usize,
+    /// Of those, the ones given their instance's cleanup.
+    pub simplified: usize,
+    /// The rows judged as call sites.
+    pub rows: usize,
+    /// The most copies in progress at once, one inside another.
+    pub depth: usize,
+}
+
 /// What one run did: tasks, cache hits and misses per entry kind, and the
 /// units it recomputed. Stage times come from the caller's clock.
 #[derive(Default, Debug, Clone)]
@@ -163,8 +177,8 @@ pub struct Counters {
     /// The type rows a dev link's declaration graph wrote to fingerprint
     /// the program's declarations, each distinct type once (#2423).
     pub decl_rows: usize,
-    /// Work performed by the inliner's explicit callee-preparation stack.
-    pub inline_work: hd_opt::inline::InlineWork,
+    /// The work of the inliner's callee preparation.
+    pub inline_work: InlineWork,
     /// Generic instance bodies built (`hd_mono::instantiate`): one per
     /// distinct item and type arguments the run owns.
     pub instances_built: usize,

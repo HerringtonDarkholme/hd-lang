@@ -130,7 +130,23 @@ impl Env<'_> {
             w.blob(input);
             self.write_list(args, w)
         };
-        Ok(self.stage(body, job, |_| Some(()))?.0)
+        let told = |r: &mut Reader<'_>| {
+            let mut n = || usize::try_from(r.u64()).ok();
+            Some(super::InlineWork {
+                preparations: n()?,
+                simplified: n()?,
+                rows: n()?,
+                depth: n()?,
+            })
+        };
+        let (hash, work) = self.stage(body, job, told)?;
+        let mut counters = (self.run.counters.lock()).unwrap_or_else(PoisonError::into_inner);
+        let total = &mut counters.inline_work;
+        total.preparations += work.preparations;
+        total.simplified += work.simplified;
+        total.rows += work.rows;
+        total.depth = total.depth.max(work.depth);
+        Ok(hash)
     }
 
     /// Runs the job `write` makes of `body`'s wire form, and leaves its

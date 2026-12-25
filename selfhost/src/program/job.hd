@@ -4,6 +4,7 @@
 ##
 ## Cost: the body's passes, one read and one write of its wire form, and the
 ## questions no earlier job of the instance asked (`pkg.program.build`).
+use std.mem.replace
 use std.testing.{assert, assert_equal}
 
 use pkg.mono.stable.ZERO
@@ -26,7 +27,7 @@ use pkg.program.env.Env
 use pkg.program.passes.{Copies, Layouts}
 use pkg.program.cost.Lowered
 use pkg.hash.xxh3.{Hash128}
-use pkg.inline.driver.{inliner as inliner_of}
+use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
 use pkg.program.cleaning.Folder
 use pkg.tir.body.{ELABORATED, LOAN_RESULT, READ_COPY, Body, Place}
@@ -167,7 +168,8 @@ impl Stage:
         out.bytes
 
     # The body the inliner copies calls into: its hash and wire form, then
-    # tables and the row of its instance's arguments.
+    # tables and the row of its instance's arguments. After the result's body
+    # comes the work this job did (`pkg.inline.driver.Work`).
     fn inline(&self, r: &mut Reader) -> List[u8]:
         hash := r.hash()
         bytes := r.blob()
@@ -183,7 +185,16 @@ impl Stage:
         after := match &mut *cell:
             .Some(inliner) => inliner.inline_calls(self.build.pool, &mut body, args, hash)
             .None => hash
-        self.made(&body, .Ok(after))
+        let mut out = self.made(&body, .Ok(after))
+        match &mut *cell:
+            .Some(inliner) if out[0] == MADE =>
+                work := replace(&mut inliner.work, Work {})
+                let mut told = writer()
+                for n in [work.preparations, work.simplified, work.rows, work.depth]:
+                    told.u64(u64(n))
+                out.append(&mut told.bytes)
+            _ => pass
+        out
 
     # The ownership passes, the proofs and the conditional moves over an
     # instance, then its exits as statements: what the job says of the body

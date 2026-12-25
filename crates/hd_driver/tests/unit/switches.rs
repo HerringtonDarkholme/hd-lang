@@ -143,8 +143,9 @@ fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
         sources.insert("main.hd", &text);
         let store = warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
-        // The optimizer plans each match (`hd_opt::tag_map`), and the
-        // emitter writes a plan's table.
+        // The optimizer plans each match, in work its own test counts
+        // (`selfhost/src/opt/tag_map.hd`). The emitter plans again one
+        // whose value it writes, and writes a plan's table.
         let ((out, emitted), planned) = hd_opt::tag_map::count_plans(|| {
             hd_wasm::work::count_switches(|| {
                 build_packages(
@@ -163,8 +164,8 @@ fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
         });
         let work = planned + emitted;
         assert!(!out.diags.has_errors(), "{}", out.render());
-        // Three matches of 40 arms per copy.
-        let arms = u64::from(copies * 3 * 40);
+        // One of a copy's three matches keeps its table, of 40 arms.
+        let arms = u64::from(copies * 40);
         eprintln!("switch values x{copies}: {arms} arms, {work} work");
         assert!(work >= arms, "{work} < {arms}");
         measured.push(work);

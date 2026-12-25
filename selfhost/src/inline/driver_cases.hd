@@ -140,8 +140,8 @@ tests:
         let (made, depth, rows) = deep(1000)
         let (more, deeper, further) = deep(10_000)
         assert_equal((made, more), (999, 9999))
-        # The last function is a leaf, whose copy waits for nothing.
-        assert_equal((depth, deeper), (998, 9998))
+        # Each copy is in progress inside the one before, the leaf's too.
+        assert_equal((depth, deeper), (999, 9999))
         assert(rows <= 5 * 1000 && further <= 5 * 10_000, reason="$rows rows, then $further")
 
     it("makes each callee once for a wide caller"):

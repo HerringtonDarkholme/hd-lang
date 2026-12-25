@@ -85,8 +85,13 @@ pub let MAX_ROUNDS: usize = 4
 
 ## What the runs did, for the cost tests.
 pub struct Work:
+    ## The rows judged as call sites.
     pub rows: usize = 0
+    ## The copies asked for that no earlier one answered.
     pub preparations: usize = 0
+    ## Of those, the ones given their instance's cleanup.
+    pub simplified: usize = 0
+    ## The most copies in progress at once, one inside another.
     pub depth: usize = 0
 
 # One round over a body: the rows left to judge, last first, and what it
@@ -276,6 +281,7 @@ impl[C < RowCost] Inliner[C]:
                     if release:
                         self.policy.env.reads_open()
                     self.work.preparations += 1
+                    self.work.depth = max(self.work.depth, tasks.len() + 1)
                     key = wanted.clone()
                     next = self.prepare(pool, active, wanted)
                 .None =>
@@ -290,7 +296,6 @@ impl[C < RowCost] Inliner[C]:
                         _ := self.direct_item_calls(pool, &mut task.into.body)
                         _ := self.call_forwarded(pool, &mut task.into, .None)
                     tasks.push(task)
-                    self.work.depth = max(self.work.depth, tasks.len())
                 .Made(copy) =>
                     if release:
                         reads := self.policy.env.reads_close()
@@ -713,6 +718,7 @@ impl[C < RowCost] Inliner[C]:
                     || (!key.local() && self.policy.structure_method(key.def))
                 )
                 let mut body = task.into.body
+                self.work.simplified += 1
                 let nested: Hashed? = match self.policy.passes.simplify(
                     pool,
                     &mut body,
