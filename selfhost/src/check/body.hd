@@ -257,8 +257,8 @@ use pkg.check.operate.{Side, built_in, no_operator, operation, read_operand, sig
 use pkg.check.decide.{Arm, Ask, Part, Pattern, Twin, What, decision}
 use pkg.check.guards.GuardView
 use pkg.check.delegate.check_forwarders
-use pkg.check.deps.call.{Known, known}
-use pkg.check.deps.layout.layouts
+use pkg.check.deps.call.Known
+use pkg.check.told.{Told, nothing_told}
 use pkg.check.dependent.dependent
 use pkg.check.earlier.{Before, Earlier, after}
 use pkg.check.deps.asked.RegionUse
@@ -292,6 +292,7 @@ use pkg.check.fnref.{
     trait_named,
 }
 use pkg.check.init.{
+    assign_elsewhere,
     INIT,
     TopLevel,
     assign_global,
@@ -968,9 +969,10 @@ pub fn checked_module(
     at: &ModIn,
     scopes: &ModScopes,
     heads: &List[Head],
+    told: *mut Told = box(nothing_told()),
 ) -> (*Module, List[Checked]):
     src := at.src
-    let (m, bodies, first) = entered(u, at, scopes, heads)
+    let (m, bodies, first) = entered(u, at, scopes, heads, told)
     ask_notes(m, at.facts)
     let mut out: List[Checked] = []
     # The top-level statements come before each body that reads what they
@@ -1058,6 +1060,7 @@ fn entered(
     at: &ModIn,
     scopes: &ModScopes,
     heads: &List[Head],
+    told: *mut Told,
 ) -> (*Module, List[(u32, usize)], List[List[(u32, usize)]]):
     let before = Before {}
     let scope = scopes.scope
@@ -1079,6 +1082,7 @@ fn entered(
         heads,
         (start, at.prints.unwrap_or(at.path), at.file),
         before,
+        told,
     )
 
 ## The module `path`, which another job checks, as its own check reads it, over
@@ -1097,7 +1101,13 @@ pub fn read_module(
     built := build_unit(&mut of, store)
     built.unit.plans = plans
     scopes := ModScopes { scope: built.scopes[0].scope, test_scope: .None }
-    let (m, _, first) = entered(built.unit, &of.mods[0], &scopes, &built.heads[0])
+    let (m, _, first) = entered(
+        built.unit,
+        &of.mods[0],
+        &scopes,
+        &built.heads[0],
+        box(nothing_told()),
+    )
     m.reads.bodies = Bodies::new(m.src, &first)
     (m, built.heads[0].clone(), first)
 
@@ -1185,7 +1195,9 @@ pub fn checked_templates(
     heads: &List[Head],
 ) -> (*Module, List[Checked]):
     scopes := ModScopes { scope, test_scope: .None }
-    let (m, _, first) = opened(u, src, &scopes, path, heads, (ORDINARY, path, ""), Before {})
+    let told: *mut Told = box(nothing_told())
+    entering := (ORDINARY, path, "")
+    let (m, _, first) = opened(u, src, &scopes, path, heads, entering, Before {}, told)
     (m, template_bodies(m, heads, first))
 
 ## The bodies of the derive templates among the declarations `heads` of `m`,
@@ -1217,6 +1229,7 @@ fn opened(
     heads: &List[Head],
     entering: (u8, string, string),
     before: Before,
+    told: *mut Told,
 ) -> (*Module, List[(u32, usize)], List[List[(u32, usize)]]):
     let (start, prints, file) = entering
     scope := scopes.scope
@@ -1264,7 +1277,7 @@ fn opened(
     for d in &named:
         _ := open_rows.remove(d)
     locals := box(Locals::new(u.names, heads))
-    solver := box(bounds(u))
+    solver := box(bounds(u, told.contained))
     solver.hide(locals.impls.clone())
     let (by_method, knows_traits) = trait_methods(u, scope)
     let mut bodies: List[(u32, usize)] = []
@@ -1296,7 +1309,7 @@ fn opened(
         results,
         carried: box(Carried::new()),
         projected: box(Projected::new()),
-        known: box(known(layouts(u, u.names.known.suspend))),
+        known: told.known(u),
         symbols: box(List::filled(src.parse.tokens.kind.len(), NONE)),
         bounds: solver,
         by_method,
@@ -2307,6 +2320,9 @@ impl Ck:
     # depth limit (`types.limit.type-size.error`), is the error of the node at
     # hand, once.
     pub fn carry(&mut self, t: u32) -> Result[bool, Declined]:
+        match self.m.carried.settled(t):
+            .Some(copies) => return .Ok(copies)
+            .None => pass
         if t == VOID || t == NEVER || spoiled(self, t):
             return .Ok(true)
         if self.names.pool.has_poison(t):
@@ -2324,7 +2340,10 @@ impl Ck:
                 return .Ok(true)
             .Err(why) if why == CYCLE => ("recursive-value-type", HOLDS_ITSELF)
             .Err(why) if why == DEEP => ("type-too-large", TOO_DEEP)
-            _ => return self.excused_part(found, true)
+            .Err(_) => return self.excused_part(found, true)
+            .Ok(copies) =>
+                self.m.carried.settle(&*self.m.bounds, t, copies)
+                return .Ok(copies)
         if !erring(self):
             report(self, code, self.at, says)
         .Ok(true)
@@ -3598,6 +3617,8 @@ impl Ck:
     # field of a place.
     pub fn assign(&mut self, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
         if self.src.kind(lhs) != NAME_EXPR:
+            for (def, _) in self.module_binding(lhs):
+                return assign_elsewhere(self, def, lhs, rhs)
             return self.assign_place(s, lhs, rhs)
         let .Some(l) = self.find_local(self.sym(self.first(lhs))) else:
             return assign_global(self, s, lhs, rhs)
@@ -4076,6 +4097,10 @@ impl Ck:
             at = link
         .Ok(v)
 
+    # Whether a `.name` after `base` names an item of a module or of a type.
+    pub fn names_part(&mut self, base: usize) -> Result[bool, Declined]:
+        .Ok(self.module_named(base).is_some() || self.named_type(base)?.is_some())
+
     # Whether a `.name` after `base` names an item of a module or a member of
     # a type, not a field of a value.
     pub fn names_member(&mut self, base: usize) -> Result[bool, Declined]:
@@ -4260,9 +4285,13 @@ impl Ck:
     pub fn exported(&mut self, module: string, name: u32, n: usize) -> Result[u32?, Declined]:
         text := self.src.text(name)
         match self.m.u.export(module, text):
-            .Found(def, kind) if kind != BINDING =>
-                module_used(self, module, self.src.span_tokens(n)._0)
-                name_used(self, def, name)
+            .Found(def, kind) if kind == BINDING && self.declared_here(def) =>
+                # A binding of this module is one of its names, and this one is
+                # not visible here (`names.scope.not-in-initializer`).
+                _ := unknown_name(self, text, n, .Value)?
+                .Ok(.None)
+            .Found(def, _) =>
+                self.read_elsewhere(n, def)
                 .Ok(.Some(def))
             .Failed(code) if code == "unknown-import" =>
                 report(self, code, n, "`$module` declares no `$text`")
@@ -4270,16 +4299,10 @@ impl Ck:
             .Failed(code) if code == "private-import" =>
                 report(self, code, n, "`$module` declares `$text` without `pub`")
                 .Ok(.None)
-            .Found(def, _) if self.declared_here(def) =>
-                # A binding of this module is one of its names, and this one is
-                # not visible here (`names.scope.not-in-initializer`).
-                _ := unknown_name(self, text, n, .Value)?
-                .Ok(.None)
             # The `use` that names the module has the error.
             .Failed(_) =>
                 meet_declared(self)
                 .Ok(.None)
-            _ => .Err("member of a module")
 
     # The type the alias `item`, which `head` names, stands for, at new
     # variables.
@@ -4455,12 +4478,38 @@ impl Ck:
                 return .Ok(.Value(v, t))
             match self.global(self.src.text(self.first(n)))?:
                 .Some((def, ty)) =>
-                    # The check of the read leaves one behind.
-                    _ := self.b.read_global(def, READ_USE, ty, self.syn(n))
                     return .Ok(.Place(Spot { root: .Global(def, ty), path: [], ty }))
                 .None => pass
+        match self.module_binding(n):
+            .Some((def, ty)) =>
+                self.read_elsewhere(n, def)
+                return .Ok(.Place(Spot { root: .Global(def, ty), path: [], ty }))
+            .None => pass
         let (v, t) = self.expr(n, want)?
         .Ok(.Value(v, t))
+
+    # The public binding of another module that `n` names through the module,
+    # `codes.EXIT_OK` or `codes::EXIT_OK`, with its type. It is the place that
+    # its name is where a `use` binds that (`module.vis.pub.binding.uses`).
+    pub fn module_binding(&mut self, n: usize) -> (u32, u32)?:
+        kind := self.src.kind(n)
+        if kind != FIELD_EXPR && kind != PATH_EXPR:
+            return .None
+        module := self.module_named(self.parts(n)[0])?
+        match self.m.u.export(module, self.src.text(self.src.span_tokens(n)._1)):
+            .Found(def, kind) if kind == BINDING && !self.declared_here(def) =>
+                match &self.m.u.item(def)?.data:
+                    .Binding(ty) => .Some((def, ty))
+                    _ => .None
+            # The check of the value has the error of another.
+            _ => .None
+
+    # Notes that `n` reads `def` through the name of its module.
+    fn read_elsewhere(&mut self, n: usize, def: u32) -> void:
+        let (from, name) = self.src.span_tokens(n)
+        for module in self.module_named(self.parts(n)[0]):
+            module_used(self, module, from)
+        name_used(self, def, name)
 
     # The field `name` of an operand (`Ck::field_step`): it extends a place
     # of a struct or tuple, starts one behind a reference, and is a value
@@ -4766,6 +4815,11 @@ impl Ck:
             .Some(module) =>
                 let .Some(def) = self.exported(module, name, callee)? else:
                     return .Ok(error_value(self, n))
+                if self.m.u.kind_of(def) == .Some(BINDING):
+                    # A binding that holds a function value
+                    # (`module.vis.pub.binding.uses`).
+                    f := declaration(self, def, written, .None, callee)?
+                    return call_value(self, f, args, n)
                 c := Member { def, written }
                 return self.call_item(&c, args, n, want)
             .None => pass
@@ -7789,7 +7843,15 @@ pub fn fits(t: u32, bits: u64, below: bool) -> bool:
 
 tests:
     use pkg.check.report.errors
-    use pkg.check.alone.{checked_alone, functions, linear, verdict, verdict_with_lists, work_of}
+    use pkg.check.alone.{
+        checked_alone,
+        functions,
+        linear,
+        told,
+        verdict,
+        verdict_with_lists,
+        work_of,
+    }
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.iface.{encode_dependency, write_iface}
@@ -7803,6 +7865,24 @@ tests:
                 s += "    _ := -${k + 1}\n"
             s
         , 1)
+
+    it("takes a binding of another module through the module's name as the place that it is"):
+        codes := "pub struct Pt:\n    pub x: i32\n\npub let OK: i32 = 1\npub let PT: Pt = Pt { x: 1 }\npub let NEXT: fn(i32) -> i32 = fn(x: i32) -> i32: x\nlet HID: i32 = 2\n\npub fn see(p: &Pt) -> void: pass\n"
+        for (body, says) in [
+            ("_ := codes.OK + codes::OK", ""),
+            ("_ := codes.PT.x", ""),
+            ("codes.see(&codes.PT)", ""),
+            ("_ := codes.NEXT(2) + codes::NEXT(2)", ""),
+            ("codes.OK = 2", "4 not-writable"),
+            ("codes.OK += 2", "4 not-writable"),
+            ("codes.PT.x = 2", "4 not-writable"),
+            ("_ := &mut codes.PT", "4 not-writable"),
+            ("_ := codes.OK::[i32]", "4 argument-count"),
+            ("_ := codes.HID", "4 unknown-import"),
+            ("_ := codes", "4 unknown-name"),
+        ]:
+            source := "use std.codes\n\nfn f() -> void:\n    $body\n"
+            assert_equal(told([("std.codes", codes)], source), says, reason=body)
 
     it("finds a method by name without a search of the type's others"):
         linear(fn(n: usize) -> string:

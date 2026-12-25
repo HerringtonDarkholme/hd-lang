@@ -291,7 +291,7 @@ fn chained(
             base := ck.parts(at)[0]
             links.push((at, .Part(base)))
             at = base
-        else if !whole && kind == FIELD_EXPR && ck.named_type(ck.parts(at)[0])?.is_none():
+        else if !whole && kind == FIELD_EXPR && !ck.names_part(ck.parts(at)[0])?:
             base := ck.parts(at)[0]
             links.push((at, .Field(base, for_)))
             at = base

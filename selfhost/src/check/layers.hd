@@ -142,6 +142,13 @@ fn read_module(m: *Module, module: u32) -> (*Module, *Map[u32, usize])?:
     m.layers.modules[module] = found
     found
 
+## Whether another module of the session of `m` has the block with no trait of
+## the type `data`.
+pub fn other_block(m: *Module, data: u32) -> bool:
+    match m.u.r.sessions.get(&m.path).map(fn(s): s.clone()):
+        .Some(session) => no_trait_block(m, &session, data).is_some()
+        .None => false
+
 # The block with no trait of `data` in the other modules of `session`.
 fn no_trait_block(m: *Module, session: &List[u32], data: u32) -> u32?:
     if m.layers.blocks.is_none():

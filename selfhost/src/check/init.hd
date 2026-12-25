@@ -30,6 +30,7 @@ use pkg.check.rows.solve.Uses
 use pkg.resolve.diag.Diag
 use pkg.types.pool.OpenBody
 use pkg.check.unknown.{Role, names_global, unknown_name}
+use pkg.check.writable.write_elsewhere
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.Field
@@ -204,8 +205,12 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
     match ck.m.tops.get(&name).copied():
         .Some(stmt) => short = ck.src.kind(stmt) != LET_STMT
         .None if earlier.is_none() =>
-            if !imported_write(ck, name, lhs):
-                _ := unknown_name(ck, name, lhs, Role.Binding)?
+            local := ck.m.locals.at(ck.names.sym(name), ck.src.span(lhs).lo).is_some()
+            if !local && names_global(ck, name):
+                for b in ck.scope.lookup(name):
+                    name_used(ck, b.value, ck.first(lhs))
+                    return assign_elsewhere(ck, b.value, lhs, rhs)
+            _ := unknown_name(ck, name, lhs, Role.Binding)?
             return .Ok(VOID)
         .None => pass
     if short:
@@ -227,17 +232,12 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
     store_global(ck, def, ty, v, s, true)
     .Ok(VOID)
 
-# Whether `name`, which the assignment to `lhs` writes, is a public binding of
-# another module, and its error: only its module writes one
-# (`module.vis.pub.binding.read-only`).
-fn imported_write(ck: &mut Ck, name: string, lhs: usize) -> bool:
-    if ck.m.locals.at(ck.names.sym(name), ck.src.span(lhs).lo).is_some() || !names_global(ck, name):
-        return false
-    for of in ck.scope.lookup(name):
-        module := ck.names.module_of(of.value)
-        says := "`$name` is a public binding of `$module`, which only its module writes; call a function of that module that changes it"
-        report(ck, "not-writable", lhs, says)
-    true
+## `X = e` and `X op= e` for `def`, a public binding of another module, which
+## `lhs` names: an error.
+pub fn assign_elsewhere(ck: &mut Ck, def: u32, lhs: usize, rhs: usize) -> Result[u32, Declined]:
+    write_elsewhere(ck, def, lhs)
+    _ := ck.expr(rhs, .None)?
+    .Ok(VOID)
 
 ## Checks the statements `stmts` of the module as its `Init` body, and
 ## records the type of each binding they make. With the body come its

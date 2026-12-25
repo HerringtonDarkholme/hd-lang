@@ -34,6 +34,10 @@ pub struct EngineConfig {
     /// of the compiler registers none ([`crate::Stage`]): `HD_PROFILE` asks
     /// about the program, and a host may have no such profiler.
     pub profiler: Option<hd_run::NativeProfiler>,
+    /// Whether compiled code counts the instructions it runs
+    /// (`Config::consume_fuel`), so that a stage's work can be reported
+    /// (`HD_WORK`'s `stage_fuel`). It is part of the same hash.
+    pub metered: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -62,6 +66,7 @@ impl EngineConfig {
             max_wasm_stack: 16 << 20,
             epochs: true,
             profiler: hd_run::NativeProfiler::from_env(),
+            metered: false,
         }
     }
 }
@@ -349,6 +354,7 @@ pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
         // not the proposal is on, so this changes no machine code.
         .wasm_tail_call(true)
         .epoch_interruption(config.epochs)
+        .consume_fuel(config.metered)
         // Guest faults use signal handlers on macOS too, as on Linux. The
         // Mach-port handler thread aborts the process when any handled
         // signal (tokio's SIGCHLD for `Process.run!`, Ctrl-C) lands on it

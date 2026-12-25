@@ -421,24 +421,29 @@ pub fn too_deep(ck: &mut Ck, of: TraitRef) -> void:
 ## `trait_` with the first arguments `args`. False also where a derived one
 ## lacks a bound: an error of its own (`trait.derive.bound-unmet`).
 pub fn unmet(ck: &mut Ck, trait_: u32, t0: u32, args: List[u32]) -> bool:
+    lacked(ck, trait_, t0, args).is_some()
+
+## The trait that is lacked where [`unmet`] holds: `trait_`, or that of a bound
+## of the one implementation that would give it.
+pub fn lacked(ck: &mut Ck, trait_: u32, t0: u32, args: List[u32]) -> u32?:
     let mut asked: List[u32] = []
     for t in [t0, args...]:
         match settled_type(ck, t):
             .Ok(at) if at != NEVER => asked.push(at)
-            .Ok(_) => return false
+            .Ok(_) => return .None
             # What is open in it may be all that is not known.
             .Err(_) =>
                 at := ck.infer.resolve(&mut ck.names.pool, t)
                 if is_unknown(ck, at) || ck.names.pool.has_poison(at):
-                    return false
+                    return .None
                 asked.push(at)
     self_ty := asked.remove(0)
     arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
     while asked.len() < arity:
         asked.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     match judge(ck, TraitRef { trait_, self_ty, args: ck.names.pool.list(&asked) }):
-        .Ok(.Fails(_, derived)) => !derived
-        _ => false
+        .Ok(.Fails(leaf, false)) => .Some(leaf.trait_)
+        _ => .None
 
 ## The first trait argument of each implementation that a declared type `t`
 ## may have of `trait_`, open where `t` fixes no part of it: a key's or a

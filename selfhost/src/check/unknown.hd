@@ -14,7 +14,7 @@ use pkg.check.caller.place
 use pkg.check.report.{error_value, meet_declared, report}
 use pkg.resolve.src.Span
 use pkg.resolve.hints.ImportHint
-use pkg.resolve.scope.{ITEM, POISON as UNUSABLE}
+use pkg.resolve.scope.{ITEM, MODULE, POISON as UNUSABLE}
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
 use pkg.syntax.kind.{CALL_EXPR, PAREN_EXPR, TRAILING_CALL_EXPR, TYPE_ARGS_EXPR}
 use pkg.syntax.token.IDENT
@@ -48,7 +48,9 @@ fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
         return .None
     if ck.m.locals.at(sym, ck.src.span(n).lo).is_some():
         return .Some("name of an item")
-    if ck.scope.lookup(name).is_some() || names_builtin(ck, name):
+    # A module is no value, and its name means nothing without a member's.
+    declared := ck.scope.lookup(name).is_some_and(fn(b): b.kind != MODULE)
+    if declared || names_builtin(ck, name):
         return .Some("name of an item")
     .None
 

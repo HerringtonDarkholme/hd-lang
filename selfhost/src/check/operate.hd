@@ -24,7 +24,7 @@ use pkg.check.report.{
 }
 use pkg.check.converts.assignable
 use pkg.check.unsolved.choices
-use pkg.check.goals.{keys, prove, trait_call, unmet}
+use pkg.check.goals.{keys, lacked, prove, trait_call, unmet}
 use pkg.syntax.kind.{CALL_EXPR, VARIANT_EXPR}
 use pkg.syntax.token.{
     AMP,
@@ -408,9 +408,10 @@ fn fitting(ck: &mut Ck, takes: &List[u32], t: u32) -> List[u32]:
 ## Whether it is certain that no implementation of `trait_`, whose first
 ## argument is the type of a key or an operand, takes one of type `key` for
 ## the type `t` (`expr.index.trait.no-read`). A literal that several take has
-## its default type (`trait.resolve.literal-arg.no-apply`).
+## its default type (`trait.resolve.literal-arg.no-apply`). An implementation
+## that takes the key and whose own bound does not hold has that error.
 pub fn untaken(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> bool:
-    if unmet(ck, trait_, t, [key]):
+    if lacked(ck, trait_, t, [key]) == .Some(trait_):
         return true
     if !ck.open_within(key) || !ck.literals_only(key):
         return false

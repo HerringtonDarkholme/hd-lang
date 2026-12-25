@@ -22,7 +22,8 @@ use pkg.check.declared.decorated
 use pkg.check.derive.{Place, Places, declared_places, edit, member_lines, member_sites}
 use pkg.check.facts.{Attached, FactTarget, Source, fact_type}
 use pkg.check.header.{Declared, Derivable, derivable}
-use pkg.check.layers.{Layer, above, earlier_type}
+use pkg.check.earlier.clashes
+use pkg.check.layers.{Layer, above, earlier_type, other_block}
 use pkg.check.members.{Asks, markers, members_owed}
 use pkg.check.report.in_order
 use pkg.check.results.template_results
@@ -279,8 +280,9 @@ pub fn opaque(src: &Src, place: &Place) -> bool:
                     return true
     false
 
-## The errors of the facts that the declarations of the module `m` hold, and
-## of what its derivations owe their templates, whose bodies ask `asks`. The
+## The errors of the facts that the declarations of the module `m` hold, of
+## what its derivations owe their templates, whose bodies ask `asks`, and of
+## the names that an earlier input of its session binds ([`clashes`]). The
 ## module is the unit `built`'s module `k`, and its bodies are checked.
 pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declared:
     heads := &built.heads[k]
@@ -332,6 +334,7 @@ pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declar
     markers(&mut held, heads, asks)
     members_owed(&mut held, asks, &mut places(m.src, &built.anchors[k]))
     let mut rows = held.errors.rows
+    rows.extend(clashes(m, heads).rows)
     in_order(&mut rows)
     let mut left = [for why in &held.left => *why]
     left.sort()
@@ -401,6 +404,9 @@ fn block_repeats(held: &mut Held, h: &Head, data: &ImplData) -> void:
     if lines.is_empty():
         return
     let .Some((def, args)) = names.pool.adt(data.self_ty) else:
+        return
+    # A second block of the type is an error of its own (`annot.no-trait.unique`).
+    if data.trait_def == NONE && other_block(m, def):
         return
     let .Some(it) = m.u.item(def) else:
         return

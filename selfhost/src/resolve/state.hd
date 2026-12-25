@@ -142,6 +142,9 @@ pub struct Unit:
     own_derivations: Map[u32, List[*Item]]? = .None
     # The unit's own derive templates, by the trait each is for.
     templates: Map[u32, u32]? = .None
+    # By trait, its template in another unit, and how many units were open
+    # when they were asked: one opened since may have it.
+    beyond: Map[u32, (u32?, usize)] = {}
     ## Which declarations of the unit's closure name each other.
     pub mutual: *mut Mutual
     # The answers of [`Unit.inherent_of`], by the methods' names.
@@ -463,7 +466,8 @@ impl Unit:
     ## own, else that of the unit that declares the trait, else that of an
     ## open unit of its package, through which a derivation names the trait.
     ## Cost: the first ask of a unit reads its items once, and the first of
-    ## another unit its templates; each later one is a probe.
+    ## another unit its templates; each later one is a probe, until another
+    ## unit is open.
     pub fn template_of(&mut self, trait_def: u32) -> u32?:
         if self.templates.is_none():
             own := [for (_, it) in &self.own if it.is_template() => *it]
@@ -471,7 +475,12 @@ impl Unit:
         match self.templates.as_ref()?.get(&trait_def).copied():
             .Some(own) => return .Some(own)
             .None => pass
-        self.template_beyond(trait_def)
+        match self.beyond.get(&trait_def).copied():
+            .Some((found, asked)) if asked == self.store.units.len() => return found
+            _ => pass
+        found := self.template_beyond(trait_def)
+        self.beyond[trait_def] = (found, self.store.units.len())
+        found
 
     ## Whether an implementation of the types `head` is broken, so that it may
     ## hold any member (`grammar.recovery.item`); its error is reported where
@@ -492,6 +501,7 @@ impl Unit:
         for (path, _) in &self.store.units:
             if *path != home && path.split(".").next() == package:
                 asked.push(*path)
+        self.work += asked.len()
         for path in &asked:
             match self.store.units.get_mut(path):
                 .Some(i) =>

@@ -78,8 +78,10 @@ fn prime(dir: &Path, stage: &str, package: &Path) {
     std::fs::create_dir_all(primer.join("src")).unwrap();
     std::fs::write(primer.join("hd.toml"), "[package]\nname = \"primer\"\n").unwrap();
     std::fs::write(primer.join("src/main.hd"), "").unwrap();
-    // Its result is the test's to judge: a broken stage fails here too.
+    // Its result is the test's to judge: a broken stage fails here too. A run
+    // that counts its work has stage images of its own.
     crate::hd_cmd(&primer, &dir.join("cache-primer"))
+        .env("HD_WORK", primer.join("work.json"))
         .env("HD_SELFHOST", stage)
         .env("HD_SELFHOST_PATH", package)
         .arg("check")
@@ -174,10 +176,56 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
         assert!(ported.status.success(), "{ported:?}");
         assert_eq!(String::from_utf8_lossy(&ported.stdout), "216 14 -3 17\n");
         let report = std::fs::read_to_string(&work).unwrap();
-        // One call for its units and one for its module.
+        // An instance for the units and one for the module.
         assert_eq!(counter(&report, "stage_calls"), 2, "{report}");
         assert!(counter(&report, "stage_units") > 0, "{report}");
     }
+}
+
+/// A link runs in as many instances of the code stage as the build has
+/// threads for, and its module is the same with one: a program this long is
+/// emitted in more than one request, and its functions are optimized in parts.
+#[test]
+fn a_link_gives_the_same_module_on_any_number_of_threads() {
+    let dir = empty_package("threads");
+    let step = include_str!("programs/selfhost/long_step.hd");
+    let call = "    stepNUMBER(&mut all)\n";
+    let numbered = |text: &str| -> String {
+        (0..600)
+            .map(|k| text.replace("NUMBER", &k.to_string()))
+            .collect()
+    };
+    let main = include_str!("programs/selfhost/long_main.hd");
+    assert!(main.contains(call));
+    let main = main.replace(call, &numbered(call)) + "\n" + &numbered(step);
+    std::fs::write(dir.join("src/main.hd"), main).unwrap();
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"long\"\n\n[capabilities]\nConsole = true\n",
+    )
+    .unwrap();
+    let [alone, shared] = ["1", "4"].map(|threads| {
+        let cache = dir.join(format!("cache-{threads}"));
+        crate::own_objects(&cache);
+        let trace = dir.join("trace.json");
+        let built = crate::hd_cmd(&dir, &cache)
+            .env("HD_JOBS", threads)
+            .env("HD_TRACE", &trace)
+            .args(["build", "--release", "--engine=node", "--format=wasm"])
+            .output()
+            .unwrap();
+        assert!(built.status.success(), "{built:?}");
+        let trace = std::fs::read_to_string(&trace).unwrap();
+        let spans = |name: &str| trace.matches(name).count();
+        (
+            std::fs::read(dir.join("build/release/long.wasm")).unwrap(),
+            spans("link: emit batch"),
+            spans("link: a part"),
+        )
+    });
+    assert_eq!((alone.1, alone.2), (1, 0));
+    assert!(shared.1 > 1 && shared.2 > 1, "{} {}", shared.1, shared.2);
+    assert!(alone.0 == shared.0, "the module depends on the threads");
 }
 
 /// A rebuild asks the code stage for the units an edit reaches, not for the

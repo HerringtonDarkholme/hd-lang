@@ -75,9 +75,7 @@ pub fn place_writable(ck: &mut Ck, p: &Spot, change: Change, at: usize) -> bool:
                 .Receiver(_) => true
                 _ => false
             if !own && !is_call:
-                # `module.vis.pub.binding.read-only`
-                says := "`$name` is a public binding of `${ck.names.module_of(def)}`, which only its module writes; call a function of that module that changes it"
-                report(ck, "not-writable", at, says)
+                write_elsewhere(ck, def, at)
                 return false
             stmt := ck.m.tops.get(&name).copied()
             short := own && earlier.unwrap_or(stmt.is_some_and(fn(s): ck.src.kind(s) != LET_STMT))
@@ -85,6 +83,13 @@ pub fn place_writable(ck: &mut Ck, p: &Spot, change: Change, at: usize) -> bool:
             blocked(ck, name, kind, &change, at)
         .Deref(_, t) => read_only(ck, t, &change, at)
     false
+
+## Reports that `at` writes `def`, a public binding of another module
+## (`module.vis.pub.binding.read-only`).
+pub fn write_elsewhere(ck: &mut Ck, def: u32, at: usize) -> void:
+    name := ck.names.display_name(def)
+    says := "`$name` is a public binding of `${ck.names.module_of(def)}`, which only its module writes; call a function of that module that changes it"
+    report(ck, "not-writable", at, says)
 
 ## Reports that `change` reaches its place at `at` through the read-only
 ## reference type `t` (`ref.write.field`).
