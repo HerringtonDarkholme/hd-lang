@@ -872,18 +872,8 @@ fn capture_moves(b: &mut Body, topo: &Topology, t: &Moves, ed: &mut Edits) -> vo
             .None => pass
 
 tests:
-    use pkg.own.moves_cases.{
-        HOLDER,
-        HOOKED,
-        MAYBE,
-        ONCE,
-        PAIR,
-        POINTER,
-        TEXT,
-        draft,
-        facts,
-        loop_reads,
-    }
+    use pkg.own.draft.{HOLDER, HOOKED, MAYBE, ONCE, PAIR, POINTER, TEXT, draft, facts}
+    use pkg.own.moves_cases.{loop_reads, moved}
     use pkg.tir.body.READ_BORROW
     use pkg.tir.topo.topology
 
@@ -898,7 +888,7 @@ tests:
         d.b.set(l, v, 1)
         again := d.copy(l, TEXT)
         d.eat(again)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal(m.word(first), READ_COPY)
         assert_equal(m.word(last), READ_MOVE)
         assert_equal(m.word(again), READ_MOVE)
@@ -912,7 +902,7 @@ tests:
         d.eat(b1)
         b2 := d.part(l, [.Field(1)], READ_COPY, TEXT)
         d.eat(b2)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal([m.word(a), m.word(b1), m.word(b2)], [READ_MOVE, READ_COPY, READ_MOVE])
 
     it("a part stays while its whole is read later"):
@@ -922,7 +912,7 @@ tests:
         d.eat(a)
         all := d.copy(l, PAIR)
         d.eat(all)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal([m.word(a), m.word(all)], [READ_COPY, READ_MOVE])
 
     it("a part of a value with a drop of its own is copied out"):
@@ -932,7 +922,7 @@ tests:
         h := d.local(HOLDER)
         inner := d.part(h, [.Field(0), .Field(1)], READ_COPY, TEXT)
         beside := d.part(h, [.Field(1)], READ_COPY, TEXT)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal([m.word(a), m.word(inner), m.word(beside)], [READ_COPY, READ_COPY, READ_MOVE])
 
     it("a temporary moves only when its drop goes with it"):
@@ -941,14 +931,14 @@ tests:
         held := d.of(v, [], READ_COPY, TEXT)
         d.eat(held)
         dropped := d.make(TEXT)
-        moved := d.of(dropped, [], READ_COPY, TEXT)
+        given := d.of(dropped, [], READ_COPY, TEXT)
         _ := d.drop_value(dropped)
-        d.eat(moved)
+        d.eat(given)
         part := d.make(PAIR)
         field := d.of(part, [.Field(0)], READ_COPY, TEXT)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal(
-            [m.word(held), m.word(moved), m.word(field)],
+            [m.word(held), m.word(given), m.word(field)],
             [READ_COPY, READ_MOVE, READ_MOVE],
         )
 
@@ -964,7 +954,7 @@ tests:
             kept := d.drop_local(local)
             if suspends:
                 d.wait()
-            m := d.done(facts())
+            m := moved(d, facts())
             assert_equal(m.word(first), 0)
             assert_equal(m.word(last), if suspends: 0 else: REF_TAKES)
             assert_equal(m.removed(dropped), !suspends)
@@ -979,7 +969,7 @@ tests:
         gone := d.drop_local(taken)
         v := d.copy(read, TEXT)
         d.eat(v)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal(m.modes.clone(), [CAP_MOVE, CAP_COPY])
         assert(m.removed(gone))
 
@@ -989,7 +979,7 @@ tests:
         d.closure([l])
         d.same_closure()
         kept := d.drop_local(l)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal(m.modes.clone(), [CAP_COPY])
         assert(!m.removed(kept))
 
@@ -1003,7 +993,7 @@ tests:
         d.eat(first)
         last := d.copy(x, TEXT)
         d.eat(last)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal([m.word(first), m.word(last)], [READ_COPY, READ_MOVE])
         # The copy reads its binding again; the move reads the payload.
         assert_equal(m.places[usize(first)], "[\$$x]")
@@ -1021,7 +1011,7 @@ tests:
         d.eat(read)
         d.look(v)
         last := d.copy(l, TEXT)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal([m.word(read), m.word(last)], [READ_COPY, READ_MOVE])
 
     it("a binding of either of two places keeps both"):
@@ -1035,7 +1025,7 @@ tests:
         b := d.part(l, [.Field(1)], READ_COPY, TEXT)
         used := d.part(x, [], READ_BORROW, TEXT)
         d.look(used)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal([m.word(a), m.word(b)], [READ_COPY, READ_COPY])
 
     it("a value no instance copies moves from a cell, by its fields"):
@@ -1044,7 +1034,7 @@ tests:
         _ := d.reference(l, REF_LOCAL)
         last := d.copy(l, ONCE)
         d.eat(last)
-        m := d.done(facts())
+        m := moved(d, facts())
         assert_equal(m.word(last), READ_MOVE)
 
     it("reads in a loop stay, those after it move, in linear work"):

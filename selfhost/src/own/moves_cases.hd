@@ -1,155 +1,19 @@
-## Small bodies for the move pass's tests.
+## What the move pass's tests ask of it.
 use pkg.own.cx.OwnCx
+use pkg.own.draft.{Draft, TEXT}
 use pkg.own.moves.run
-use pkg.own.test_cx.TestCx
-use pkg.tir.body.{BARE_LOCAL, Body, CAP_COPY, L_PARAM, Place, Proj, READ_COPY}
-use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.body.{Body, L_PARAM, READ_COPY}
+use pkg.tir.builder.builder
 use pkg.tir.splice.edits
-use pkg.tir.tag.{AWAIT, BREAK, CLOSURE, DROP, IF, READ, REF}
+use pkg.tir.tag.{BREAK, IF, READ}
 use pkg.tir.topo.topology
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, NEVER, STRING, VOID}
+use pkg.types.pool.{BOOL, NEVER, VOID}
 
-pub let TEXT: u32 = u32(STRING)
 let NOTHING: u32 = u32(VOID)
-## A struct of two strings, an enum with a string payload, and a type no
-## instance copies.
-pub let PAIR: u32 = 1_000_000
-pub let MAYBE: u32 = 1_000_001
-pub let ONCE: u32 = 1_000_002
-## A pair with a `Drop` of its own, and a struct that holds one.
-pub let HOOKED: u32 = 1_000_003
-pub let HOLDER: u32 = 1_000_004
-pub let POINTER: u32 = 1_000_005
 
-pub fn facts() -> *dyn OwnCx:
-    box(
-        TestCx {
-            counted: [TEXT, PAIR, MAYBE, HOOKED, HOLDER, POINTER, ONCE],
-            unique: [ONCE],
-            hooked: [HOOKED, HOLDER],
-            own_hook: [HOOKED],
-            pointers: [POINTER],
-            types: {
-                (PAIR, NONE): [TEXT, TEXT],
-                (HOOKED, NONE): [TEXT, TEXT],
-                (HOLDER, NONE): [HOOKED, TEXT],
-            },
-        },
-    )
-
-## An open function body: its builder, its root block and the locals it
-## owns.
-pub struct Draft:
-    pub b: TirBuilder
-    root: usize
-    owned: List[u32] = []
-    closed: u32 = NONE
-
-pub fn draft() -> Draft:
-    let mut b = builder(4, 0)
-    root := b.open_block()
-    Draft { b, root }
-
-impl Draft:
-    ## A local of type `ty` that holds a fresh value.
-    pub fn local(&mut self, ty: u32) -> u32:
-        l := self.empty(ty)
-        v := self.make(ty)
-        self.b.set(l, v, 1)
-        l
-
-    ## A local the body owns and nothing has stored yet.
-    pub fn empty(&mut self, ty: u32) -> u32:
-        l := self.b.local(ty, NONE, 0, 1)
-        self.owned.push(l)
-        l
-
-    ## A local that binds loans.
-    pub fn binding(&mut self, ty: u32) -> u32:
-        self.b.local(ty, NONE, 0, 1)
-
-    ## A call's fresh value.
-    pub fn make(&mut self, ty: u32) -> u32:
-        self.b.call(&.Item(7, 0), &[], &.None, ty, 1)
-
-    pub fn eat(&mut self, v: u32) -> void:
-        _ := self.b.call(&.Item(9, 0), &[v], &.None, NOTHING, 1)
-
-    pub fn copy(&mut self, l: u32, ty: u32) -> u32:
-        self.b.get(l, READ_COPY, ty, 1)
-
-    ## A read of the part of local `l` at `proj`.
-    pub fn part(&mut self, l: u32, proj: List[Proj], mode: u32, ty: u32) -> u32:
-        at := self.b.place(&Place { root: .Local(l), proj })
-        self.b.emit(READ, at, mode, ty, 1)
-
-    ## The same of value `v`.
-    pub fn of(&mut self, v: u32, proj: List[Proj], mode: u32, ty: u32) -> u32:
-        at := self.b.place(&Place { root: .Value(v), proj })
-        self.b.emit(READ, at, mode, ty, 1)
-
-    pub fn drop_value(&mut self, v: u32) -> u32:
-        at := self.b.place(&Place { root: .Value(v), proj: [] })
-        self.drop(at)
-
-    pub fn drop_local(&mut self, l: u32) -> u32:
-        self.drop(BARE_LOCAL | l)
-
-    fn drop(&mut self, w: u32) -> u32:
-        self.b.emit(DROP, w, NONE, NOTHING, 1)
-
-    ## A counted reference to all of local `l`, or one with `flags`.
-    pub fn reference(&mut self, l: u32, flags: u32) -> u32:
-        self.b.emit(REF, BARE_LOCAL | l, flags, POINTER, 1)
-
-    ## A use of `v` that takes nothing.
-    pub fn look(&mut self, v: u32) -> void:
-        _ := self.b.call(&.Item(8, 0), &[v], &.None, NOTHING, 1)
-
-    pub fn wait(&mut self) -> void:
-        c := self.b.record(&[0, 7, 0])
-        a := self.b.call_args_record(&[], &.None)
-        _ := self.b.emit(AWAIT, c, a, NOTHING, 1)
-
-    ## A closure that copies `locals`.
-    pub fn closure(&mut self, locals: List[u32]) -> void:
-        m := self.b.open_sub(&[])
-        for l in &locals:
-            self.b.capture(&m, *l)
-        inner := self.b.open_block()
-        root := self.b.close_block(inner, NONE, NOTHING, 1)
-        self.closed = self.b.close_sub(&m, root, POINTER, 1)
-
-    ## Another closure over the captures of the last one.
-    pub fn same_closure(&mut self) -> void:
-        i := usize(self.closed)
-        a := self.b.body.a[i]
-        w := self.b.body.b[i]
-        _ := self.b.emit(CLOSURE, a, w, POINTER, 1)
-
-    ## The body, with what the pass made of it: each instruction's data word
-    ## 1 and whether it is still there, in the draft's numbering.
-    pub fn done(self, cx: *dyn OwnCx) -> Moved:
-        let mut b = self.b
-        root := b.close_block(self.root, NONE, NOTHING, 1)
-        let modes: List[u8] = List::filled(b.body.cap_local.len(), CAP_COPY)
-        let mut body = match b.finish(root, &modes, &[22]):
-            .Ok(body) => body
-            .Err(errs) => panic("${errs[0].what}")
-        for l in &self.owned:
-            body.exit_drops.push((0, *l))
-        topo := topology(&body)
-        let mut ed = edits()
-        run(&mut body, &topo, cx, &mut ed)
-        words := body.b.clone()
-        captures := body.cap_mode.clone()
-        places := [for i in 0..body.len() => place_text(&body, i)]
-        rows := match ed.apply(&mut body, &topo):
-            .Ok(rows) => rows
-            .Err(why) => panic(why)
-        Moved { words, places, modes: captures, rows }
-
+## A body as the pass left it, in the draft's numbering: each instruction's
+## data word 1, its place, its new number, and the capture modes.
 pub struct Moved:
     pub words: List[u32]
     pub places: List[string]
@@ -162,6 +26,19 @@ impl Moved:
 
     pub fn removed(&self, i: u32) -> bool:
         self.rows[usize(i)] == NONE
+
+## Runs the pass over a draft's body.
+pub fn moved(d: Draft, cx: *dyn OwnCx) -> Moved:
+    let mut body = d.body()
+    topo := topology(&body)
+    let mut ed = edits()
+    run(&mut body, &topo, cx, &mut ed)
+    words := body.b.clone()
+    captures := body.cap_mode.clone()
+    places := [for i in 0..body.len() => place_text(&body, i)]
+    match ed.apply(&mut body, &topo):
+        .Ok(rows) => Moved { words, places, modes: captures, rows }
+        .Err(why) => panic(why)
 
 fn place_text(b: &Body, i: usize) -> string:
     if b.tags[i] != READ:

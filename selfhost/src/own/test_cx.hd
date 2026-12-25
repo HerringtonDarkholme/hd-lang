@@ -26,8 +26,16 @@ pub struct TestCx:
     ## Callees that take their arguments' counts, and that write memory.
     pub takes: List[u32] = []
     pub writes: List[u32] = []
-    ## Callees that return a loan of an argument.
+    ## Callees that return a loan of an argument, that return a view of one,
+    ## and whose result needs a stated count.
     pub returns_loan: Map[u32, u32] = {}
+    pub returns_view: Map[u32, u32] = {}
+    pub retained: List[u32] = []
+    ## Trait values, conversions that load an erased owner, and function
+    ## types that suspend.
+    pub traits: List[u32] = []
+    pub widens: List[(u32, u32)] = []
+    pub suspending: List[u32] = []
     ## Parameters the body borrows, and whether they are references.
     pub lent_params: List[usize] = []
     pub ref_params: bool = false
@@ -67,7 +75,7 @@ impl OwnCx for TestCx:
         if self.own_hook.contains(&ty): .Yes else: .No
 
     fn function_suspends(&self, ty: u32) -> bool:
-        false
+        self.suspending.contains(&ty)
 
     fn function_has_requirement_row(&self, ty: u32) -> bool:
         false
@@ -85,10 +93,10 @@ impl OwnCx for TestCx:
         self.returns_loan.get(&def_of(callee)).copied()
 
     fn retains_result(&self, callee: &Callee) -> bool:
-        false
+        self.retained.contains(&def_of(callee))
 
     fn shared_argument(&self, callee: &Callee) -> u32?:
-        self.returned_loan(callee)
+        self.returned_loan(callee).or_else(fn(): self.returns_view.get(&def_of(callee)).copied())
 
     fn call_reads_storage_only(&self, callee: &Callee) -> bool:
         false
@@ -109,7 +117,7 @@ impl OwnCx for TestCx:
         self.targets.get(&ty).copied()
 
     fn trait_value_widens(&self, from: u32, to: u32) -> bool:
-        false
+        self.widens.contains(&(from, to))
 
     fn plain_reference(&self, ty: u32) -> bool:
         self.local_refs.contains(&ty)
@@ -181,7 +189,7 @@ impl OwnCx for TestCx:
         false
 
     fn trait_value(&self, ty: u32) -> bool:
-        false
+        self.traits.contains(&ty)
 
     fn received(&self, item: u32, k: usize, n: usize) -> Pass:
         if self.lent_params.contains(&k): .Lent else: .Owned
