@@ -295,34 +295,17 @@ fn the_host_is_written_whole_once() {
 fn no_file_of_the_repository_is_declined() {
     let stages = runner(module(), &folder("repository"));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut pending: Vec<PathBuf> = [
-        "spec",
-        "crates",
-        "lib",
-        "selfhost/src",
-        "selfhost/tests",
-        "tools",
-        "examples",
-        "bench",
-        "website",
-        "docs",
-    ]
-    .iter()
-    .map(|d| root.join(d))
-    .filter(|d| d.exists())
-    .collect();
+    // cost: the whole repository; an ignored test, run by hand.
+    let listed = std::process::Command::new("git")
+        .args(["ls-files", "-z", "*.hd"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(listed.status.success(), "{listed:?}");
+    let listed = String::from_utf8(listed.stdout).unwrap();
     let (mut files, mut errors, mut bad) = (0, 0, Vec::new());
-    while let Some(path) = pending.pop() {
-        if path.is_dir() {
-            if !path.ends_with("node_modules") && !path.ends_with("build") {
-                // cost: the whole repository; an ignored test, run by hand.
-                pending.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
-            }
-            continue;
-        }
-        if path.extension().is_none_or(|e| e != "hd") {
-            continue;
-        }
+    for path in listed.split_terminator('\0') {
+        let path = root.join(path);
         let Ok(text) = std::fs::read_to_string(&path) else {
             println!("not UTF-8: {}", path.display());
             continue;
