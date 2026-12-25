@@ -502,33 +502,45 @@ fn value_at(b: &Body, x: usize, role: Role, out: &mut List[Use]) -> void:
 ## hold one operand or a place, all of [`slots`].
 pub fn record_words(b: &Body, i: usize, out: &mut List[(usize, usize, usize)]) -> void:
     tag := usize(b.tags[i])
-    for (w, layout) in [(b.a[i], &LAYOUT_A[tag]), (b.b[i], &LAYOUT_B[tag])]:
-        if w == NONE:
-            continue
-        from := usize(w) + 1
-        n := usize(b.at(usize(w)).unwrap_or(0))
-        match layout:
-            .EachLend => out.push((from, from + n, 1))
-            .EachConsume => out.push((from, from + n, 1))
-            .EachBlock => out.push((from, from + n, 1))
-            .EachInst => out.push((from, from + n, 1))
-            .PairsConsume => out.push((from + 1, from + n, 2))
-            .PairsProvider => out.push((from + 1, from + n, 2))
-            .Cases =>
-                out.push((from + 1, from + n, 2))
-                if n % 2 == 1:
-                    out.push((from + n - 1, from + n, 1))
-            .CallArgs =>
-                match b.call_footer(i):
-                    .Some(footer) =>
-                        out.push((from, footer, 1))
-                        match b.call_providers(i):
-                            .Pairs(start, len) =>
-                                out.push((usize(start) + 1, usize(start) + usize(len), 2))
-                            .Context(_) => out.push((footer + 1, footer + 2, 1))
-                            .None => pass
-                    .None => pass
-            _ => pass
+    if HOLDS_A[tag] == HOLDS_RECORD:
+        words_of(b, i, b.a[i], LAYOUT_A[tag], out)
+    if HOLDS_B[tag] == HOLDS_RECORD:
+        words_of(b, i, b.b[i], LAYOUT_B[tag], out)
+
+# The words of the record `w`, a data word of `i` laid out so.
+fn words_of(
+    b: &Body,
+    i: usize,
+    w: u32,
+    layout: Layout,
+    out: &mut List[(usize, usize, usize)],
+) -> void:
+    if w == NONE:
+        return
+    from := usize(w) + 1
+    n := usize(b.at(usize(w)).unwrap_or(0))
+    match layout:
+        .EachLend => out.push((from, from + n, 1))
+        .EachConsume => out.push((from, from + n, 1))
+        .EachBlock => out.push((from, from + n, 1))
+        .EachInst => out.push((from, from + n, 1))
+        .PairsConsume => out.push((from + 1, from + n, 2))
+        .PairsProvider => out.push((from + 1, from + n, 2))
+        .Cases =>
+            out.push((from + 1, from + n, 2))
+            if n % 2 == 1:
+                out.push((from + n - 1, from + n, 1))
+        .CallArgs =>
+            match b.call_footer(i):
+                .Some(footer) =>
+                    out.push((from, footer, 1))
+                    match b.call_providers(i):
+                        .Pairs(start, len) =>
+                            out.push((usize(start) + 1, usize(start) + usize(len), 2))
+                        .Context(_) => out.push((footer + 1, footer + 2, 1))
+                        .None => pass
+                .None => pass
+        _ => pass
 
 # The uses found of one instruction.
 struct Uses:
