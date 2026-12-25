@@ -17,4 +17,4 @@
 ## the last one's `else`; here the tests open in one loop and close in
 ## another. It also scans a type's documentation for each member, which here
 ## is a map. Cost: linear in the variants and members, a method.
-pub use self.{cases, gen, methods, target}
+pub use self.{cases, gen, methods, selfref, target}
