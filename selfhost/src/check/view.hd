@@ -10,9 +10,10 @@
 ##
 ## Cost: the units' resolution, one check and one write of each body.
 use std.collections.Set
-use pkg.check.body.checked_module
+use pkg.check.body.{Checked, Module, checked_module}
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
+use pkg.check.members.no_asks
 use pkg.check.report.{REFUSED, Refusal}
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src
@@ -164,22 +165,28 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             declared(&u, &built, &mut out)
         resolved.push((u, built))
     world := from_store(store)
+    # What the templates checked so far ask, whichever unit has them.
+    let mut asks = no_asks()
     for (u, built) in &resolved:
         built.unit.r.world.live = .Some(world)
         errors := unit_errors(built, &u.mods)
+        let mut checked: List[(*Module, List[Checked])] = []
         for k in 0..u.mods.len():
-            src := u.mods[k].src
-            scope := built.scopes[k].scope
-            module := names.module(u.mods[k].path)
+            at := &u.mods[k]
+            module := names.module(at.path)
             _ := modules.insert(names.path(module))
             let (m, bodies) = checked_module(
                 built.unit,
-                src,
-                scope,
-                u.mods[k].path,
+                at.src,
+                built.scopes[k].scope,
+                at.path,
                 &built.heads[k],
             )
-            held := fact_errors(m, &built.heads[k])
+            asks.read(m, &bodies)
+            checked.push((m, bodies))
+        for (k, (m, bodies)) in checked.into_iter().enumerate():
+            src := u.mods[k].src
+            held := fact_errors(m, built, k, &asks)
             for own in [&errors[k], &held]:
                 for d in &own.rows:
                     at := place(src, d.span.lo)

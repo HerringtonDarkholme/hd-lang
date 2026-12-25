@@ -4,12 +4,14 @@
 ## (`annot.derive.other`, `annot.block.template`), an omitted member has a
 ## default (`annot.omit.no-default`), and each member that a derived
 ## comparison or `Hash` covers implements the trait
-## (`trait.derive.field-missing-trait`).
+## (`trait.derive.field-missing-trait`). What another template asks of the
+## members is a bound of the walker, describer or source that its body passes,
+## so it waits for the bodies ([`pkg.check.members`]).
 ##
 ## Cost: a goal for each member of each derived comparison, and one pass over
 ## the lines of a block.
 use std.collections.Set
-use pkg.check.derive.{member_lines, shown}
+use pkg.check.derive.{member_lines, members_covered}
 use pkg.check.header.{Fault, Heads}
 use pkg.check.written.fails
 use pkg.resolve.item.{DERIVATION, DERIVED, Field, ImplData, Item}
@@ -55,10 +57,6 @@ pub fn opt_in(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
         let span: Span? = if block: node.map(fn(n): src.span(n)) else: .None
         h.found.push(Fault { item: it.def, slot: 0, code: "underivable-trait", message: why, span })
         return
-    # What a method of a template asks of a member's type is a bound of the
-    # walker, describer or source it passes, by its own body.
-    if !compares:
-        h.leave("member-not-derivable: what a template asks of the members")
     match (&target.data, node):
         (.Struct(fields, _), .Some(at)) if block => omitted(h, src, at, it.def, fields)
         _ => pass
@@ -84,24 +82,10 @@ fn omitted(h: &mut Heads, src: &Src, block: usize, item: u32, fields: &List[Fiel
 fn covered(h: &mut Heads, target: &Item, data: &ImplData) -> void:
     bound := h.names.pool.intern_ty(&.TraitValue(data.trait_def, data.trait_args, []))
     args := h.names.pool.adt(data.self_ty).map(fn(a): h.names.pool.list_items(a._1)).unwrap_or([])
-    # Each member's name in a message, its type, and its slot.
-    let mut members: List[(string, u32, u32)] = []
-    match &target.data:
-        .Struct(fields, _) =>
-            for k in 0..fields.len():
-                members.push((shown(h.names.text(fields[k].name)), fields[k].ty, u32(k + 1)))
-        .Enum(shared, variants, _) =>
-            let slot = u32(shared.len())
-            for v in variants:
-                for f in &v.fields:
-                    slot += 1
-                    label := "${h.names.text(v.name)}.${shown(h.names.text(f.name))}"
-                    members.push((label, f.ty, slot))
-        _ => pass
-    for (label, declared, slot) in members:
-        t := h.names.pool.subst_owner(declared, target.def, &args)
-        if h.uncovered.contains(&(target.def, slot)) || !fails(h, t, bound, slot):
+    for m in &members_covered(h.names, target, &args):
+        slot := m.slot
+        if h.uncovered.contains(&(target.def, slot)) || !fails(h, m.ty, bound, slot):
             continue
         _ := h.uncovered.insert((target.def, slot))
-        message := "the member `$label` of type ${h.show(t)} does not implement ${h.show(bound)}, so ${h.show(data.self_ty)} cannot derive ${h.names.display_name(data.trait_def)}"
+        message := "the member `${m.label}` of type ${h.show(m.ty)} does not implement ${h.show(bound)}, so ${h.show(data.self_ty)} cannot derive ${h.names.display_name(data.trait_def)}"
         h.found.push(Fault { item: target.def, slot, code: "derive-field-missing-trait", message })

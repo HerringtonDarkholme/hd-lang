@@ -21,9 +21,11 @@ use pkg.check.body.Module
 use pkg.check.declared.decorated
 use pkg.check.derive.{Places, declared_places, edit, member_lines}
 use pkg.check.facts.{Attached, Source, fact_type}
-use pkg.check.header.Declared
+use pkg.check.header.{Declared, derivable}
+use pkg.check.members.{Asks, markers, members_owed}
 use pkg.check.report.in_order
 use pkg.check.tagging.{tags, wire_names}
+use pkg.resolve.anchor.places
 use pkg.resolve.checks.is_traitless
 use pkg.resolve.decorators.fact_lines
 use pkg.resolve.diag.Diags
@@ -33,6 +35,7 @@ use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
 use pkg.resolve.src.Span
 use pkg.resolve.state.Lower
+use pkg.resolve.unit.UnitOut
 use pkg.syntax.kind.{LIST_EXPR, SPREAD_EXPR}
 use pkg.types.intern.NONE
 
@@ -56,6 +59,10 @@ pub struct Held:
     ## The `Serialize` and `Deserialize` blocks of each type, each with its
     ## node.
     pub views: Map[u32, List[(u32, usize)]]
+    ## Whether `Structure` names std's here, and where the derivation blocks
+    ## that placement rejects start.
+    pub structured: bool
+    pub rejected: Set[u32]
     types: Map[(usize, bool), u32?] = {}
     # The facts whose type the port cannot tell.
     dark: Set[(usize, bool)] = Set::new()
@@ -165,9 +172,11 @@ impl Held:
                 message := "this place already holds a fact of the type $shown; a second one is a duplicate"
                 self.error("duplicate-fact", f.node, message)
 
-## The errors of the facts that the declarations `heads` of the module `m`
-## hold, whose bodies are checked.
-pub fn fact_errors(m: *Module, heads: &List[Head]) -> Declared:
+## The errors of the facts that the declarations of the module `m` hold, and
+## of what its derivations owe their templates, whose bodies ask `asks`. The
+## module is the unit `built`'s module `k`, and its bodies are checked.
+pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declared:
+    heads := &built.heads[k]
     names := m.u.names
     let mut nodes: Map[u32, usize] = {}
     let mut traitless: Map[u32, u32] = {}
@@ -187,7 +196,8 @@ pub fn fact_errors(m: *Module, heads: &List[Head]) -> Declared:
                         views.get_or_insert(def, []).push((h.def, h.node))
                 _ => pass
     l := Lower::new(m.u, m.src, m.path, m.scope, m.locals)
-    let mut held = Held { m, l, nodes, traitless, views }
+    let (structured, rejected) = derivable(built, k)
+    let mut held = Held { m, l, nodes, traitless, views, structured, rejected }
     for h in heads:
         # A name declared twice is one definition, whose item is one of the
         # two declarations.
@@ -205,6 +215,8 @@ pub fn fact_errors(m: *Module, heads: &List[Head]) -> Declared:
         if h.kind == ENUM:
             tags(&mut held, h, &*it)
     wire_names(&mut held)
+    markers(&mut held, heads, asks)
+    members_owed(&mut held, asks, &mut places(m.src, &built.anchors[k]))
     let mut rows = held.errors.rows
     in_order(&mut rows)
     let mut left = [for why in &held.left => *why]

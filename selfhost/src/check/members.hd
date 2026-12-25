@@ -1,0 +1,663 @@
+## What a derive template asks of the members of the types that derive with it
+## (`crates/hd_check/src/derive.rs`, annotations, "Walkers, Describers, and
+## Sources").
+##
+## A template's body is checked once for every `T < Structure`. Only a target
+## says which types the members have, and generated code calls the `member[F]`
+## of the walker, describer or source that the body passes once a member, with
+## `F` the member's type. So the type of each member meets the bounds of that
+## `member` (`annot.walker.obligation`). The walker's type is the one the body's
+## check gives the argument, wherever its value came from.
+##
+## Rust hd checks the body again for each derivation to find these calls. What
+## a call asks is the same for every target, so it is read here once from the
+## checked body, over the template's `T`, and each derivation puts its target
+## in. rustc instead generates a body for each `derive`, whose errors point
+## into code that nobody wrote.
+##
+## Cost: one pass over each template's checked body, and for each derivation a
+## goal for each member and each different bound of the calls.
+use std.collections.Set
+use pkg.check.body.{Checked, Module}
+use pkg.check.bounds.{CHOICE_BOUND, CHOICE_IMPL}
+use pkg.check.derive.{Covered, Places, edit, member_lines, members_covered}
+use pkg.check.held.{Held, declaration}
+use pkg.resolve.anchor.Places as Spans
+use pkg.resolve.heads.{Head, IMPL}
+use pkg.resolve.item.{DERIVATION, DERIVED, ImplData, Item, is_template}
+use pkg.resolve.names.Names
+use pkg.resolve.show.show_ty
+use pkg.resolve.src.Span
+use pkg.syntax.kind.{LIST_EXPR, SPREAD_EXPR}
+use pkg.tir.body.{Body, Callee, KIND_FN}
+use pkg.tir.tag.{AWAIT, CALL}
+use pkg.types.canon.TraitRef
+use pkg.types.intern.{MEMBER, NONE}
+use pkg.types.pool.{EMPTY_LIST, VOID}
+
+## What one `walk`, `describe` or `build` call asks of each member: the bounds
+## on the first parameter of the chosen implementation's `member`, over the
+## template's parameters, and that parameter's owner.
+@derive(Clone)
+struct Asked:
+    owner: u32
+    bounds: List[u32]
+    # Those that a struct's member owes, which `data_member` takes when the
+    # implementation has one.
+    data_owner: u32
+    data_bounds: List[u32]
+    builds: bool
+    ## Whether a member with a default owes nothing
+    ## (`annot.impl-fact.fills-defaults.exempt`).
+    fills_defaults: bool
+    ## The fact types that omit a member (`annot.impl-fact.skips`).
+    skips: List[u32]
+
+# What a template's method does with `Structure`: whether it calls `walk`,
+# `describe` or `build`, and what its calls ask.
+struct Reads:
+    calls: bool
+    asked: List[Asked]
+
+## What the bodies of the templates' methods ask, by method: `.Err` for one
+## whose body the port does not check, with the reason. A derivation reads
+## those of its trait's template, which may be another module's.
+pub struct Asks:
+    of: Map[u32, Result[Reads, string]] = {}
+
+## No template's body read yet.
+pub fn no_asks() -> Asks:
+    Asks {}
+
+impl Asks:
+    ## Reads the methods of the templates among `bodies`, the checked bodies
+    ## of the module `m`.
+    pub fn read(&mut self, m: *Module, bodies: &List[Checked]) -> void:
+        for c in bodies:
+            if c.kind != KIND_FN || self.of.contains_key(&c.def):
+                continue
+            let .Some(owner) = template_method(m, c.def) else:
+                continue
+            self.of[c.def] = match &c.body:
+                .Ok(body) => asked(m, owner, c.def, body)
+                .Err(why) => .Err(why.clone())
+
+# The template whose method `def` is.
+fn template_method(m: *Module, def: u32) -> u32?:
+    item := m.u.item(def)?
+    let .Method(owner, _, _, _) = &item.data else:
+        return .None
+    data := m.u.item(owner)?
+    match &data.data:
+        .Impl(d) if is_template(d.kind) => .Some(owner)
+        _ => .None
+
+# What each call of `Structure` in `body` asks, the method `def` of the
+# template `owner`.
+fn asked(m: *Module, owner: u32, def: u32, body: &Body) -> Result[Reads, string]:
+    names := m.u.names
+    known := names.known.structure
+    let mut calls: List[(u32, bool, u32)] = []
+    for i in 0..body.tags.len():
+        if body.tags[i] != CALL && body.tags[i] != AWAIT:
+            continue
+        let .Some(.TraitMethod(trait_, method, _, targs, _, _)) = body.callee(i) else:
+            continue
+        if trait_ != known:
+            continue
+        for (name, protocol) in [
+            ("walk", names.known.walker),
+            ("describe", names.known.describer),
+            ("build", names.known.source),
+        ]:
+            if method != names.child(known, MEMBER, name):
+                continue
+            let .Some(w) = names.pool.list_items(targs).first() else:
+                return .Err("a call of `$name` without its type")
+            calls.push((protocol, name == "build", w))
+    if calls.is_empty():
+        return .Ok(Reads { calls: false, asked: [] })
+    m.bounds.assume(def)
+    let mut out: List[Asked] = []
+    let mut seen: Set[(u32, u32)] = Set::new()
+    for (protocol, builds, w) in calls:
+        if !seen.insert((protocol, w)):
+            continue
+        match one_call(m, owner, (protocol, builds), w)?:
+            .Some(a) => out.push(a)
+            .None => pass
+    .Ok(Reads { calls: true, asked: out })
+
+# What a call that passes a `w` as its `protocol` asks: nothing for a `w` that
+# is a parameter, whose `member` is the trait's and bounds nothing
+# (`annot.walker.generic-member-hook-call`).
+fn one_call(m: *Module, template: u32, protocol: (u32, bool), w: u32) -> Result[Asked?, string]:
+    names := m.u.names
+    let (trait_, builds) = protocol
+    let mut args = [names.pool.intern_ty(&.Param(template, 0))]
+    # The walked value's lifetime, whose choice changes no implementation.
+    if trait_ == names.known.walker:
+        args.push(names.pool.reference(VOID, false, false))
+    goal := TraitRef { trait_, self_ty: w, args: names.pool.list(&args) }
+    let .Proves(p) = m.bounds.judge(goal) else:
+        return .Err("the implementation of a walker, describer or source")
+    if p.choice._0 == CHOICE_BOUND:
+        return .Ok(.None)
+    if p.choice._0 != CHOICE_IMPL:
+        return .Err("the implementation of a walker, describer or source")
+    def := p.choice._1
+    own := m.bounds.impl_args(&p)
+    let .Some(it) = m.u.item(def) else:
+        return .Err("an implementation without its item")
+    let .Impl(data) = &it.data else:
+        return .Err("an implementation without its item")
+    let .Some((owner, bounds)) = hook(m, data, "member", &own) else:
+        return .Err("a walker, describer or source without `member`")
+    let (data_owner, data_bounds) = match hook(m, data, "data_member", &own):
+        .Some(found) => found
+        .None => (owner, bounds.clone())
+    .Ok(
+        .Some(
+            Asked {
+                owner,
+                bounds,
+                data_owner,
+                data_bounds,
+                builds,
+                fills_defaults: builds && data.fills_defaults,
+                skips: data.skips.clone(),
+            },
+        ),
+    )
+
+# The method `name` of the implementation `data`, and the bounds of its first
+# parameter at the implementation's arguments `args`.
+fn hook(m: *Module, data: &ImplData, name: string, args: &List[u32]) -> (u32, List[u32])?:
+    names := m.u.names
+    for (sym, def) in &data.methods:
+        if names.text(sym) != name:
+            continue
+        item := m.u.item(def)?
+        let .Method(owner, _, _, _) = &item.data else:
+            return .None
+        g := item.own_generics().first()?
+        let mut bounds: List[u32] = []
+        for b in &g.bounds:
+            bounds.push(names.pool.subst_owner(*b, owner, args))
+        return .Some((def, bounds))
+    .None
+
+## Checks that each template among the declarations of the module has a method
+## that calls `walk`, `describe` or `build` (`annot.template.body`).
+pub fn markers(h: &mut Held, heads: &List[Head], asks: &Asks) -> void:
+    for head in heads:
+        let .Some(it) = h.m.u.item(head.def) else:
+            continue
+        let .Impl(data) = &it.data else:
+            continue
+        if head.kind != IMPL || !is_template(data.kind):
+            continue
+        let reads = false
+        let unknown: string? = .None
+        for (_, method) in &data.methods:
+            match asks.of.get(&method):
+                .Some(.Ok(r)) => reads = reads || r.calls
+                .Some(.Err(why)) => unknown = .Some(why.clone())
+                .None => pass
+        if reads:
+            continue
+        match unknown:
+            .Some(why) => _ := h.left.insert("marker-template: a template's body: $why")
+            .None =>
+                why := "a template must have a body that calls `walk`, `describe`, or `build`"
+                h.error("marker-template", head.node, why)
+
+# --- What a derivation owes ---
+
+## Checks each derivation of the module against what its template asks: a
+## member that does not meet it (`annot.walker.obligation.error`), and one
+## that `build` skips and has no default for
+## (`annot.impl-fact.skips.no-default`).
+pub fn members_owed(h: &mut Held, asks: &Asks, at: &mut Spans) -> void:
+    m := h.m
+    names := m.u.names
+    for it in &m.u.derivations_in(names.module(m.path)):
+        let .Impl(data) = &it.data else:
+            continue
+        if data.trait_def == NONE || data.kind != DERIVED && data.kind != DERIVATION:
+            continue
+        # `check.optin` has the members that a comparison or `Hash` covers.
+        known := &names.known
+        if [known.eq, known.partial_ord, known.ord, known.hash].contains(&data.trait_def):
+            continue
+        # A misplaced block, or one whose `Structure` names nothing, has its
+        # error and derives nothing.
+        rejects := match h.nodes.get(&it.def).copied():
+            .Some(node) => !h.structured || h.rejected.contains(&m.src.span(node).lo)
+            .None => false
+        if rejects:
+            continue
+        let .Some(template) = m.u.template_of(data.trait_def) else:
+            continue
+        match one_derivation(h, asks, *it, data, template, at):
+            .Ok(_) => pass
+            .Err(why) => _ := h.left.insert("member-not-derivable: $why")
+
+# A member that a derivation covers, with the facts it sees there: their
+# types, and whether some fact is known only when the program runs.
+struct Member:
+    covered: Covered
+    facts: List[u32] = []
+    opaque: bool = false
+
+# The members of the struct or enum `def`, whose item is `target`, that the
+# derivation `it` covers: those that no line of its block omits
+# (`annot.bound.omitted`). With `reads`, also the facts of each; an error when
+# the port cannot tell the type of one.
+fn covered(
+    h: &mut Held,
+    it: &Item,
+    def: u32,
+    target: &Item,
+    args: &List[u32],
+    reads: bool,
+) -> Result[List[Member], void]:
+    m := h.m
+    names := m.u.names
+    lines := match h.nodes.get(&it.def).copied():
+        .Some(block) => member_lines(m.src, block)
+        .None => []
+    let mut omitted: Set[string] = Set::new()
+    for line in &lines:
+        if line.list.is_none():
+            _ := omitted.insert(line.name)
+    # A type of another module declares its facts there.
+    let mut places: Places? = if reads: declaration(h, def, target) else: .None
+    let mut blocks = [it.def]
+    blocks.extend(h.traitless.get(&def).copied())
+    match places.as_mut():
+        .Some(ps) => edit(m, target, ps, &lines, true)
+        .None => pass
+    let mut out: List[Member] = []
+    for x in members_covered(names, target, args):
+        let (v, i) = x.place
+        if omitted.contains(&x.label):
+            continue
+        let mut member = Member { covered: x }
+        for ps in places.as_ref():
+            sources := &ps.members[v][i].sources
+            for s in sources:
+                match s:
+                    .Facts(list) =>
+                        plain := m.src.kind(list) == LIST_EXPR
+                        spread := m.src.children(list)
+                            .iter()
+                            .any(fn(e): m.src.kind(*(*e)) == SPREAD_EXPR)
+                        member.opaque = member.opaque || !plain || spread
+                    .Value(_) => pass
+            for f in h.written(sources, def, &blocks):
+                match h.type_of(&f):
+                    .Some(own) =>
+                        t := if f.owner == it.def:
+                            own
+                        else:
+                            names.pool.subst_owner(own, f.owner, args)
+                        member.facts.push(t)
+                    .None if h.unknown(&f) => return .Err(())
+                    .None => pass
+        out.push(member)
+    .Ok(out)
+
+# One derivation, with what its messages name.
+struct Derives:
+    it: *Item
+    template: u32
+    target: u32
+    is_struct: bool
+    members: List[Member]
+    shown: string
+    trait_: string
+    span: Span
+
+fn one_derivation(
+    h: &mut Held,
+    asks: &Asks,
+    it: *Item,
+    data: &ImplData,
+    template: u32,
+    at: &mut Spans,
+) -> Result[void, string]:
+    m := h.m
+    names := m.u.names
+    let .Some((def, args)) = names.pool.adt(data.self_ty) else:
+        return .Ok(())
+    let .Some(target) = m.u.item(def) else:
+        return .Err("a type that cannot be read")
+    is_struct := match &target.data:
+        .Struct(_, _) => true
+        .Enum(_, _, _) => false
+        _ => return .Ok(())
+    calls := calls_of(m, asks, data, template)
+    # Derived JSON reads the facts of its members, whatever its walkers skip.
+    known := [names.known.serialize, names.known.deserialize].contains(&data.trait_def)
+    skips := match &calls:
+        .Ok(found) =>
+            found.iter().any(fn(c): !c._1.skips.is_empty())
+        .Err(_) => false
+    let .Ok(members) = covered(
+        h,
+        &*it,
+        def,
+        &*target,
+        &names.pool.list_items(args),
+        known || skips,
+    ) else:
+        return .Err("a fact whose type the port cannot tell")
+    d := Derives {
+        it,
+        template,
+        target: data.self_ty,
+        is_struct,
+        members,
+        shown: show_ty(names, data.self_ty),
+        trait_: names.display_name(data.trait_def),
+        span: at.at(it.def, 0).unwrap_or(m.src.root_span()),
+    }
+    let mut failed: List[string?] = [for _ in &d.members => .None]
+    if known:
+        shapes(names, &d, data.trait_def == names.known.serialize, &mut failed)
+    let skipped: List[bool] = match &calls:
+        .Ok(found) =>
+            # A member that one call skips is omitted from the whole
+            # derivation (`annot.impl-fact.skips.exempt`).
+            out := [for x in &d.members => found.iter().any(fn(c): skips_one(&c._1, x))]
+            unmet(h, &d, found, &out, &mut failed)
+            out
+        .Err(_) => []
+    for why in &failed:
+        for message in why.as_ref():
+            h.error_at("member-not-derivable", d.span, *message)
+    for c in calls?:
+        if c._1.builds:
+            no_defaults(h, &d, &skipped, data.trait_def == names.known.deserialize)
+            break
+    .Ok(())
+
+fn skips_one(a: &Asked, x: &Member) -> bool:
+    a.skips.iter().any(fn(s): x.facts.contains(*s))
+
+# The calls of the template's methods that the derivation does not write
+# itself (`annot.block.methods`), each with its method.
+fn calls_of(
+    m: *Module,
+    asks: &Asks,
+    data: &ImplData,
+    template: u32,
+) -> Result[List[(u32, Asked)], string]:
+    let mut written: Set[u32] = Set::new()
+    for (name, _) in &data.methods:
+        _ := written.insert(name)
+    let .Some(from) = m.u.item(template) else:
+        return .Err("a template that cannot be read")
+    let .Impl(shape) = &from.data else:
+        return .Err("a template that cannot be read")
+    let mut calls: List[(u32, Asked)] = []
+    for (name, method) in &shape.methods:
+        if written.contains(&name):
+            continue
+        match asks.of.get(&method):
+            .Some(.Ok(found)) =>
+                for a in &found.asked:
+                    calls.push((method, a.clone()))
+            .Some(.Err(why)) => return .Err("a template's body: $why")
+            .None => return .Err("the bodies of a template of another package")
+    .Ok(calls)
+
+# The members whose types do not meet a bound of `calls`, those `skipped`
+# aside: `failed` gets a message for the first bound that each misses.
+fn unmet(
+    h: &mut Held,
+    d: &Derives,
+    calls: &List[(u32, Asked)],
+    skipped: &List[bool],
+    failed: &mut List[string?],
+) -> void:
+    m := h.m
+    names := m.u.names
+    let from_method: u32? = .None
+    let mut asked: Set[(usize, u32)] = Set::new()
+    for (method, a) in calls:
+        # A bound may name a parameter of the template's method.
+        if from_method != .Some(method):
+            from_method = .Some(method)
+            m.bounds.assume(d.it.def)
+            m.bounds.assume_also(method)
+        let (owner, bounds) = if d.is_struct:
+            (a.data_owner, &a.data_bounds)
+        else:
+            (a.owner, &a.bounds)
+        for k in 0..d.members.len():
+            x := &d.members[k].covered
+            if failed[k].is_some() || skipped[k] || (a.fills_defaults && x.has_default):
+                continue
+            if names.pool.has_poison(x.ty):
+                continue
+            for b in bounds:
+                mine := names.pool.subst_owner(*b, owner, &[x.ty])
+                bound := names.pool.subst_owner(mine, d.template, &[d.target])
+                let .Some((trait_, args)) = names.pool.trait_value(bound) else:
+                    continue
+                if !asked.insert((k, bound)):
+                    continue
+                match m.bounds.judge(TraitRef { trait_, self_ty: x.ty, args }):
+                    .Fails =>
+                        failed[k] = .Some(
+                            "the member `${x.label}` of type ${show_ty(names, x.ty)} does not implement ${show_ty(names, bound)}, so ${d.shown} cannot derive ${d.trait_}",
+                        )
+                        break
+                    .Unsure =>
+                        _ := h.left.insert("member-not-derivable: a goal the port cannot tell")
+                    _ => pass
+
+# What JSON writes for a payload without a name has one shape, so no fact
+# whose value the program finds may change it (`std-serde.skip-none.positional-error`,
+# `std-serde.skip.positional-opaque-error`).
+fn shapes(names: *mut Names, d: &Derives, writes: bool, failed: &mut List[string?]) -> void:
+    for k in 0..d.members.len():
+        x := &d.members[k]
+        if !x.covered.positional:
+            continue
+        for t in &x.facts:
+            for (def, _) in names.pool.adt(*t):
+                if writes && def == names.known.skip_none:
+                    failed[k] = .Some(
+                        "the positional member `${x.covered.label}` carries `SkipNone`, whose presence varies per value, so ${d.shown} cannot derive Serialize",
+                    )
+        if x.opaque:
+            failed[k] = .Some(
+                "the positional member `${x.covered.label}` carries an opaque fact list or spread whose shape-changing facts cannot be known at derive time, so ${d.shown} cannot derive ${d.trait_}",
+            )
+
+# The members that `build` skips and has no value for: their declared
+# default, or with `by_type`, for `Deserialize`, the `Default` of an unnamed
+# payload's type (`std-serde.skip.positional-read-default`).
+fn no_defaults(h: &mut Held, d: &Derives, skipped: &List[bool], by_type: bool) -> void:
+    m := h.m
+    names := m.u.names
+    m.bounds.assume(d.it.def)
+    for k in 0..d.members.len():
+        x := &d.members[k].covered
+        if !skipped[k]:
+            continue
+        if !by_type || !x.positional:
+            if !x.has_default:
+                why := "the member `${x.label}` is skipped but declares no default for `build` to use, so ${d.shown} cannot derive ${d.trait_}"
+                h.error_at("omitted-member-without-default", d.span, why)
+            continue
+        if names.pool.has_poison(x.ty):
+            continue
+        goal := TraitRef { trait_: names.known.default, self_ty: x.ty, args: EMPTY_LIST }
+        match m.bounds.judge(goal):
+            .Fails =>
+                why := "the positional member `${x.label}` is skipped but its type ${show_ty(names, x.ty)} does not implement `Default`, so `build` has no value to use and ${d.shown} cannot derive ${d.trait_}; implement `Default` for that type"
+                h.error_at("omitted-member-without-default", d.span, why)
+            .Unsure =>
+                _ := h.left.insert("omitted-member-without-default: a goal the port cannot tell")
+            _ => pass
+
+tests:
+    use pkg.check.alone.judge_facts as judge
+
+    # A trait `Show` that `i64` has, and its template, which passes the walker
+    # that `made` gives to `walk`.
+    fn shown_by(member: string, made: string) -> string:
+        "use std.meta.{Field, Structure, Variant, Walker, skips}\n\ntrait Show:\n    fn show(&self) -> i64\n\nimpl Show for i64:\n    fn show(&self) -> i64: *self\n\nstruct One: pass\n\nfn one() -> One: One {}\n\nstruct Shower:\n    n: i64\n\nfn shower() -> Shower: Shower { n: 0 }\n\n${member}\n\nimpl[T] Show for T by Structure:\n    fn show(&self) -> i64:\n        let mut w = $made\n        _ := T::walk(self, &mut w)\n        w.n\n\n"
+
+    # The walker, whose `member` or `data_member` is written by `hooks`.
+    fn walker(hooks: string, fact: string = "") -> string:
+        "${fact}impl[S, 's] Walker[S, 's] for Shower:\n    type Error = never\n    fn variant(&mut self, v: Variant[S]) -> Result[void, never]: .Ok(())\n$hooks"
+
+    fn member_shows() -> string:
+        "    fn member[F < Show](&mut self, h: Field[S, F], value: &'s F) -> Result[void, never]: .Ok(())\n"
+    fn member_any() -> string:
+        "    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, never]: .Ok(())\n"
+    fn data_shows() -> string:
+        "    fn data_member[F < Show](&mut self, h: Field[S, F], value: &'s F) -> Result[void, never]: .Ok(())\n"
+
+    fn misses(source: string, member: string, ty: string, target: string) -> string:
+        before := source.slice(0, source.find("@derive(").unwrap_or(0))
+        line := before.split("\n").count()
+        "member-not-derivable $line the member `$member` of type $ty does not implement Show, so $target cannot derive Show"
+
+    it("each member meets the bounds of the walker's `member` (annot.walker.obligation)"):
+        head := shown_by(walker(member_shows()), "Shower { n: 0 }")
+        for (rest, member, ty, target) in [
+            ("@derive(Show)\nstruct P:\n    a: i64\n", "", "", ""),
+            ("@derive(Show)\nstruct P:\n    a: i64\n    b: string\n", "b", "string", "P"),
+            (
+                "@derive(Show)\nenum E:\n    A(i64)\n    B(i64, string)\n    C\n",
+                "B._1",
+                "string",
+                "E",
+            ),
+            ("@derive(Show)\nenum E:\n    A(n: i64, t: string)\n", "A.t", "string", "E"),
+            # Each parameter of a derived implementation has the trait.
+            ("@derive(Show)\nstruct P[T]:\n    a: T\n", "", "", ""),
+            ("@derive(Show)\nstruct P[T]:\n    a: T?\n", "a", "T?", "P[T]"),
+            # A type that derives the trait has it, itself among them.
+            (
+                "@derive(Show)\nstruct P:\n    a: Q\n\n@derive(Show)\nstruct Q:\n    a: i64\n",
+                "",
+                "",
+                "",
+            ),
+        ]:
+            source := head + rest
+            judge([(source, if member == "": [] else: [misses(source, member, ty, target)])])
+
+    it("the walker's type is found wherever its value was made (annot.walker.obligation)"):
+        head := shown_by(walker(member_shows()), "shower()")
+        source := "${head}@derive(Show)\nstruct P:\n    b: string\n"
+        judge([(source, [misses(source, "b", "string", "P")])])
+
+    it("a struct's member goes to `data_member` where the walker has one"):
+        bad := "@derive(Show)\nstruct P:\n    b: string\n"
+        payload := "@derive(Show)\nenum E:\n    B(string)\n"
+        strict := shown_by(walker(data_shows() + member_any()), "shower()")
+        loose := shown_by(walker(member_any()), "shower()")
+        judge(
+            [
+                (strict + bad, [misses(strict + bad, "b", "string", "P")]),
+                (strict + payload, []),
+                (loose + bad, []),
+            ],
+        )
+
+    it("a block's own method, and a member it omits, owe nothing (annot.bound.omitted)"):
+        head := shown_by(walker(member_shows()), "shower()")
+        judge(
+            [
+                (
+                    "${head}struct P:\n    b: string = \"\"\n\nimpl Show for P by Structure:\n    b = pass\n",
+                    [],
+                ),
+                (
+                    "${head}struct P:\n    b: string\n\nimpl Show for P by Structure:\n    fn show(&self) -> i64: 1\n",
+                    [],
+                ),
+            ],
+        )
+
+    it("a member with a fact that the walker skips owes nothing (annot.impl-fact.skips)"):
+        head := shown_by(walker(member_shows(), "@skips::[One]()\n"), "shower()")
+        plain := "${head}@derive(Show)\nstruct P:\n    b: string\n    @one()\n    c: string\n"
+        judge(
+            [
+                (plain, [misses(plain, "b", "string", "P")]),
+                (
+                    "${head}struct P:\n    b: string\n\nimpl Show for P by Structure:\n    b = [one()]\n",
+                    [],
+                ),
+            ],
+        )
+
+    # A trait `Zero`, whose template builds from a source with `fact`.
+    fn zero_by(fact: string) -> string:
+        "use std.meta.{Field, Key, Members, Source, Structure, Variant, fills_defaults, skips}\n\ntrait Zero:\n    fn zero() -> Self\n\nimpl Zero for i64:\n    fn zero() -> i64: 0\n\nstruct One: pass\n\nfn one() -> One: One {}\n\nstruct Zeroes: pass\n\n${fact}impl[S] Source[S] for Zeroes:\n    type Error = never\n    fn variant(&mut self, choices: i32) -> Result[Variant[S], never]: panic(\"\")\n    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, never]: .Ok(.None)\n    fn member[F < Zero](&mut self, h: Field[S, F], previous: F?) -> Result[F, never]: .Ok(F::zero())\n    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, never]: panic(\"\")\n\nimpl[T] Zero for T by Structure:\n    fn zero() -> T:\n        let mut s = Zeroes {}\n        match T::build(&mut s):\n            .Ok(value) => value\n            .Err(_) => panic(\"\")\n\n"
+
+    it("a source may fill each default (annot.impl-fact.fills-defaults.exempt)"):
+        rest := "@derive(Zero)\nstruct P:\n    b: string = \"\"\n"
+        judge(
+            [
+                (zero_by("@fills_defaults()\n") + rest, []),
+                (
+                    zero_by("") + rest,
+                    [
+                        "member-not-derivable 29 the member `b` of type string does not implement Zero, so P cannot derive Zero",
+                    ],
+                ),
+            ],
+        )
+
+    it("`build` has a default for what it skips (annot.impl-fact.skips.no-default)"):
+        head := zero_by("@skips::[One]()\n")
+        judge(
+            [
+                ("${head}@derive(Zero)\nstruct P:\n    @one()\n    b: string = \"\"\n", []),
+                (
+                    "${head}@derive(Zero)\nstruct P:\n    @one()\n    b: string\n",
+                    [
+                        "omitted-member-without-default 30 the member `b` is skipped but declares no default for `build` to use, so P cannot derive Zero",
+                    ],
+                ),
+            ],
+        )
+
+    it("a template has a body that reads the members (annot.template.body)"):
+        head := "use std.meta.Structure\n\ntrait Tagged:\n    fn tag(&self) -> string:\n        \"\"\n    fn build() -> i32: 0\n\n"
+        marker := "marker-template 8 a template must have a body that calls `walk`, `describe`, or `build`"
+        judge(
+            [
+                ("${head}impl[T] Tagged for T by Structure\n", [marker]),
+                (
+                    "${head}impl[T] Tagged for T by Structure:\n    fn tag(&self) -> string: Structure::name()\n",
+                    [marker],
+                ),
+                # Not `Structure`'s `build`.
+                (
+                    "${head}fn build() -> i32: 1\n\nimpl[T] Tagged for T by Structure:\n    fn build() -> i32: build()\n",
+                    [marker.replace(" 8 ", " 10 ")],
+                ),
+            ],
+        )
+
+    it("leaves a template whose body is another package's"):
+        judge(
+            [
+                (
+                    "use std.core.Listed\n\n@derive(Listed)\nstruct P:\n    a: i32\n",
+                    ["left member-not-derivable: the bodies of a template of another package"],
+                ),
+            ],
+            alone=true,
+        )

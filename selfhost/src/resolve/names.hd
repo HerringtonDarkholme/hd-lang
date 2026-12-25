@@ -83,6 +83,7 @@ pub struct Known:
     pub serialize: u32
     pub deserialize: u32
     pub serde_skip: u32
+    pub skip_none: u32
     pub serde_flatten: u32
     pub serde_rest: u32
     pub enum_tagging: u32
@@ -209,6 +210,7 @@ impl Known:
             serialize: paths.intern(serde, ITEM, "Serialize"),
             deserialize: paths.intern(serde, ITEM, "Deserialize"),
             serde_skip: paths.intern(serde, ITEM, "Skip"),
+            skip_none: paths.intern(serde, ITEM, "SkipNone"),
             serde_flatten: paths.intern(serde, ITEM, "Flatten"),
             serde_rest: paths.intern(serde, ITEM, "Rest"),
             enum_tagging: paths.intern(serde, ITEM, "EnumTagging"),

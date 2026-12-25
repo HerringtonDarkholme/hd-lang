@@ -510,6 +510,50 @@ pub fn edit(
         place.sources.push(.Facts(list))
         place.edited = place.edited || own
 
+## One member that a derivation of a struct or enum covers
+## (`data.derive.members`; an enum's shared data is none,
+## `data.derive.shared`): how a message names it, its type, the slot of that
+## type in the declaration, and its variant and place there.
+@derive(Clone)
+pub struct Covered:
+    pub label: string
+    pub ty: u32
+    pub slot: u32
+    pub place: (usize, usize)
+    pub positional: bool
+    pub has_default: bool
+
+## The members of the struct or enum `item` at the arguments `args`.
+pub fn members_covered(names: *mut Names, item: &Item, args: &List[u32]) -> List[Covered]:
+    let mut found: List[(string, (usize, usize), &Field)] = []
+    let slot: u32 = 0
+    match &item.data:
+        .Struct(fields, _) =>
+            for i in 0..fields.len():
+                found.push(("", (0, i), &fields[i]))
+        .Enum(shared, variants, _) =>
+            slot = u32(shared.len())
+            for k in 0..variants.len():
+                v := &variants[k]
+                for i in 0..v.fields.len():
+                    found.push(("${names.text(v.name)}.", (k, i), &v.fields[i]))
+        _ => pass
+    let mut out: List[Covered] = []
+    for (variant, place, f) in found:
+        slot += 1
+        name := names.text(f.name)
+        out.push(
+            Covered {
+                label: "$variant${shown(name)}",
+                ty: names.pool.subst_owner(f.ty, item.def, args),
+                slot,
+                place,
+                positional: is_positional(name),
+                has_default: f.has_default,
+            },
+        )
+    out
+
 ## How a handle names the member declared as `name`: an unnamed payload
 ## parameter is `_0`, `_1`... (`annot.member.positional`).
 pub fn shown(name: string) -> string:

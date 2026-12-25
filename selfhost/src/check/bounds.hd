@@ -404,6 +404,14 @@ impl Bounds:
         for (t, bound) in &wheres:
             self.add_bound(t, bound)
 
+    ## Assumes also the bounds of the parameters of `def` alone, which stands
+    ## for a body that is judged where another declaration is assumed.
+    pub fn assume_also(&mut self, def: u32) -> void:
+        self.methods = {}
+        self.unclear = Set::new()
+        self.indexed = Set::new()
+        self.assume_params(def)
+
     ## Assumes what the declaration `def` may of its own parameters, for the
     ## check of its header (`header::environment`). An alias's body names them
     ## by position.
@@ -717,6 +725,12 @@ impl Bounds:
             .Builtin(.Copy) =>
                 .Proves(Proved { choice: (CHOICE_BUILTIN, 1 + BUILTIN_COPY), learned, by: .None })
             _ => .Unsure
+
+    ## The arguments of the implementation that the proof `p` names.
+    pub fn impl_args(&self, p: &Proved) -> List[u32]:
+        match p.by:
+            .Some((_, args)) => self.u.names.pool.list_items(args)
+            .None => []
 
     ## The type that the implementation, or the bound, of the proof `p` binds `assoc` to.
     pub fn binding(&mut self, p: &Proved, assoc: u32) -> u32?:

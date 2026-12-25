@@ -185,13 +185,7 @@ pub fn unit_errors(built: &UnitOut, mods: &List[ModIn]) -> List[Declared]:
     let mut out: List[Declared] = []
     for k in 0..mods.len():
         given := replace(&mut clashes[k], [])
-        structured := match built.scopes[k].scope.lookup("Structure"):
-            .Some(b) => b.kind == ITEM && b.value == u.names.known.structure
-            .None => false
-        let mut rejected: Set[u32] = Set::new()
-        for d in &built.diags.rows:
-            if d.code == "misplaced-derivation" && d.span.file == k:
-                _ := rejected.insert(d.span.lo)
+        let (structured, rejected) = derivable(built, k)
         out.push(
             module_errors(
                 u,
@@ -209,6 +203,19 @@ pub fn unit_errors(built: &UnitOut, mods: &List[ModIn]) -> List[Declared]:
             ),
         )
     out
+
+## Whether `Structure` names std's in the module `k` of the unit `built`
+## (`annot.block.structure-use`), and where the derivation blocks that
+## placement rejects start. The others have their errors and derive nothing.
+pub fn derivable(built: &UnitOut, k: usize) -> (bool, Set[u32]):
+    structured := match built.scopes[k].scope.lookup("Structure"):
+        .Some(b) => b.kind == ITEM && b.value == built.unit.names.known.structure
+        .None => false
+    let mut rejected: Set[u32] = Set::new()
+    for d in &built.diags.rows:
+        if d.code == "misplaced-derivation" && d.span.file == k:
+            _ := rejected.insert(d.span.lo)
+    (structured, rejected)
 
 fn module_errors(
     u: *mut Unit,
@@ -648,14 +655,12 @@ tests:
                     "${head}struct P:\n    pub x: i32\n\nimpl Eq for P by Structure\n\nimpl Listed for P by Structure\n",
                     [
                         "underivable-trait 7 `Eq` is derived only with `@derive`, so a derivation block cannot derive it",
-                        "left member-not-derivable: what a template asks of the members",
                     ],
                 ),
                 (
                     "${head}struct P:\n    pub x: i32 = 1\n    pub y: i32\n\nimpl Listed for P by Structure:\n    x = pass\n    y = pass\n",
                     [
                         "omitted-member-without-default 10 `y` is omitted but declares no default for `build` to use",
-                        "left member-not-derivable: what a template asks of the members",
                     ],
                 ),
                 (

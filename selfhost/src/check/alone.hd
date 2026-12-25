@@ -1,8 +1,9 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
-use pkg.check.body.{Checked, check_module, checked_module}
+use pkg.check.body.{Checked, Module, check_module, checked_module}
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
+use pkg.check.members.no_asks
 use pkg.check.view.from_store
 use pkg.resolve.iface.{IfaceOut, write_iface}
 use pkg.resolve.names.Names
@@ -31,7 +32,7 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.meta",
-        "use std.collections.list.List\n\npub trait Marker\n\npub trait Send < Marker\n\npub trait Sync < Marker\n\npub trait Wire < Marker\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n\npub struct Variant[S]: pass\n\npub struct Field[S, F]: pass\n\npub trait Describer[S]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]\n",
+        "use std.collections.list.List\n\npub trait Marker\n\npub trait Send < Marker\n\npub trait Sync < Marker\n\npub trait Wire < Marker\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n\npub struct Variant[S]: pass\n\npub struct Field[S, F]: pass\n\npub trait Describer[S]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]\n\npub trait Walker[S, 's]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn data_member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]:\n        self.member(h, value)\n    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]\n\npub struct Key[S]: pass\n\npub struct Members[S]: pass\n\npub trait Source[S]:\n    type Error\n    fn variant(&mut self, choices: i32) -> Result[Variant[S], Self::Error]\n    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]\n    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]\n    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]\n\npub struct FillsDefaults: pass\n\npub fn fills_defaults() -> FillsDefaults: FillsDefaults {}\n\npub struct Skips[F]: pass\n\npub fn skips[F]() -> Skips[F]: Skips::[F] {}\n",
     ),
     (
         "std.error",
@@ -91,7 +92,12 @@ fn whole(src: &Src) -> void:
 # The module `source`, whose path is `home`, resolved over the few declarations
 # of [`STD`], and what resolving it reports.
 fn over_std(source: string, home: string) -> (UnitIn, UnitOut):
+    beside_std(source, home)._1
+
+# [`over_std`], after std's own unit.
+fn beside_std(source: string, home: string) -> ((UnitIn, UnitOut), (UnitIn, UnitOut)):
     store := new_store()
+    let mut std: List[(UnitIn, UnitOut)] = []
     for path in ["std", home]:
         given := if path == "std": STD.clone() else: [(path, source)]
         let mut mods: List[ModIn] = []
@@ -116,9 +122,10 @@ fn over_std(source: string, home: string) -> (UnitIn, UnitOut):
             r := built.unit.r
             iface := write_iface(&unit, &built, &mut r.world, store)
             store.add(path, read_back(store.names, iface))
-            continue
         built.unit.r.world.live = .Some(from_store(store))
-        return (unit, built)
+        match std.pop():
+            .Some(first) => return (first, (unit, built))
+            .None => std.push((unit, built))
     panic("no module is checked")
 
 ## The errors of the module `source`, whose path is `home`, that belong to no
@@ -138,22 +145,33 @@ pub fn declarations(source: string, home: string = "app") -> (List[string], usiz
     (out, found[0].work)
 
 ## The errors of the facts that the declarations of the module `source` hold,
-## as [`declarations`] gives them.
-pub fn judge_facts(cases: List[(string, List[string])]) -> void:
+## as [`declarations`] gives them. `alone` leaves the bodies of std's templates
+## unread.
+pub fn judge_facts(cases: List[(string, List[string])], alone: bool = false) -> void:
     for (source, want) in cases:
-        let (unit, built) = over_std(source, "app")
+        let (std, (unit, built)) = beside_std(source, "app")
         assert_equal([for d in &built.diags.rows => d.message], [])
         assert_equal([for d in &built.use_diags.rows => d.message], [])
+        let mut asks = no_asks()
+        if !alone:
+            for k in 0..std._0.mods.len():
+                let (m, bodies) = checked_in(&std._0, &std._1, k)
+                asks.read(m, &bodies)
         src := unit.mods[0].src
-        heads := &built.heads[0]
-        let (m, _) = checked_module(built.unit, src, built.scopes[0].scope, "app", heads)
-        found := fact_errors(m, heads)
+        let (m, bodies) = checked_in(&unit, &built, 0)
+        asks.read(m, &bodies)
+        found := fact_errors(m, &built, 0, &asks)
         let mut got: List[string] = []
         for d in &found.rows:
             line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
             got.push("${d.code} $line ${d.message}")
         got.extend([for why in &found.left => "left $why"])
         assert_equal(got, want, reason=source)
+
+# The module `k` of `unit` and its checked bodies.
+fn checked_in(unit: &UnitIn, built: &UnitOut, k: usize) -> (*Module, List[Checked]):
+    at := &unit.mods[k]
+    checked_module(built.unit, at.src, built.scopes[k].scope, at.path, &built.heads[k])
 
 ## Each case is a source, and the errors of its declarations as [`declarations`]
 ## gives them. A fault it does not name is a failure.
