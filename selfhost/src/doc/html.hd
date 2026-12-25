@@ -64,7 +64,12 @@ pub struct Span:
     pub class: Class
 
 fn is_ascii_punctuation(b: u8) -> bool:
-    (b >= 0x21 && b <= 0x2F) || (b >= 0x3A && b <= 0x40) || (b >= 0x5B && b <= 0x60) || (b >= 0x7B && b <= 0x7E)
+    (
+        (b >= 0x21 && b <= 0x2F)
+        || (b >= 0x3A && b <= 0x40)
+        || (b >= 0x5B && b <= 0x60)
+        || (b >= 0x7B && b <= 0x7E)
+    )
 
 ## The coloured spans of `line`, ordered and disjoint, as byte ranges, with
 ## the multi-character punctuation in source order so renderers can keep it
@@ -75,7 +80,9 @@ pub fn spans(line: string, operators: &mut List[(usize, usize)]) -> List[Span]:
     toks := &lexed.tokens
     let mut comments: List[Span] = []
     for c in 0..toks.com_start.len():
-        comments.push(Span { lo: usize(toks.com_start[c]), hi: usize(toks.com_end[c]), class: Class.Comment })
+        comments.push(
+            Span { lo: usize(toks.com_start[c]), hi: usize(toks.com_end[c]), class: Class.Comment },
+        )
     let mut found: List[Span] = []
     for i in 0..toks.len():
         lo := usize(toks.start[i])
@@ -94,7 +101,12 @@ pub fn spans(line: string, operators: &mut List[(usize, usize)]) -> List[Span]:
             # An unterminated string is an error token that runs to the end
             # of the line.
             string_spans(STRING, lo, text, &mut found)
-        else if kind == KW_TRUE || kind == KW_FALSE || kind == KW_SELF_VALUE || kind == KW_SELF_TYPE:
+        else if (
+            kind == KW_TRUE
+            || kind == KW_FALSE
+            || kind == KW_SELF_VALUE
+            || kind == KW_SELF_TYPE
+        ):
             found.push(Span { lo, hi, class: Class.Literal })
         else if kind == IDENT:
             match word_class(line, lo, hi):
@@ -157,7 +169,10 @@ fn string_spans(kind: u8, base: usize, text: string, found: &mut List[Span]) -> 
             let len: usize = 0
             if name <= body.len():
                 for (j, n) in body.slice(name, body.len()).char_indices():
-                    ok := if j == 0: n.is_alphabetic() || n == '_' else: n.is_alphanumeric() || n == '_'
+                    ok := if j == 0:
+                        n.is_alphabetic() || n == '_'
+                    else:
+                        n.is_alphanumeric() || n == '_'
                     if !ok:
                         break
                     len = j + n.to_string().len()
@@ -279,15 +294,27 @@ pub fn highlight(code: string) -> string:
 
 fn tok_class(class: Class) -> string:
     name := class.name()
-    if name == "keyword": return "kw"
-    if name == "type": return "ty"
-    if name == "function": return "call"
-    if name == "string": return "str"
-    if name == "number": return "num"
-    if name == "literal": return "self"
+    if name == "keyword":
+        return "kw"
+    if name == "type":
+        return "ty"
+    if name == "function":
+        return "call"
+    if name == "string":
+        return "str"
+    if name == "number":
+        return "num"
+    if name == "literal":
+        return "self"
     name
 
-fn gap(line: string, from: usize, to: usize, operators: &List[(usize, usize)], next: &mut usize) -> string:
+fn gap(
+    line: string,
+    from: usize,
+    to: usize,
+    operators: &List[(usize, usize)],
+    next: &mut usize,
+) -> string:
     let mut out = ""
     let mut from = from
     while *next < operators.len() && operators[*next]._0 < to:
@@ -355,9 +382,12 @@ pub fn example(code: string) -> string:
             first = .Some(i)
         last = .Some(i)
         w := line.len() - line.trim_start().len()
-        indent = .Some(match indent:
-            .Some(m) => if w < m: w else: m
-            .None => w)
+        indent = .Some(
+            match indent:
+                .Some(m) =>
+                    if w < m: w else: m
+                .None => w
+        )
     ind := indent.unwrap_or(0)
     let mut any_hidden = false
     for l in &lines:
@@ -386,7 +416,10 @@ pub fn example(code: string) -> string:
         if omitted:
             body += "</span>"
     more := if toggle: ALLCODE else: ""
-    fill("<div class=\"example\"><pre><code>{{code}}</code></pre>{{more}}</div>", [("code", body), ("more", more)])
+    fill(
+        "<div class=\"example\"><pre><code>{{code}}</code></pre>{{more}}</div>",
+        [("code", body), ("more", more)],
+    )
 
 ## Fills the named slots of a template. Only the template is scanned for
 ## slots: a value (already escaped or rendered markup) cannot introduce a
@@ -488,13 +521,20 @@ tests:
         )
 
     it("hides the use header with no marker and shows all code on request"):
-        html := example("use std.fs.{MemoryFs}\nuse std.testing.{assert_equal}\n\nfs := MemoryFs::new()\nassert_equal(1, 1)")
+        html := example(
+            "use std.fs.{MemoryFs}\nuse std.testing.{assert_equal}\n\nfs := MemoryFs::new()\nassert_equal(1, 1)",
+        )
         assert(html.contains("<label class=\"allcode\">"), reason=html)
-        assert(html.starts_with("<div class=\"example\"><pre><code><span class=\"omitted\">"), reason=html)
+        assert(
+            html.starts_with("<div class=\"example\"><pre><code><span class=\"omitted\">"),
+            reason=html,
+        )
         assert(!html.contains("\\"), reason=html)
 
     it("hides marked lines and dedents the rest"):
-        html := example("use pkg.{go}\n\nfn shown() -> i32: 1\n\n\\ $.with(A=1):\n\\     go(shown())\n\\")
+        html := example(
+            "use pkg.{go}\n\nfn shown() -> i32: 1\n\n\\ $.with(A=1):\n\\     go(shown())\n\\",
+        )
         assert(html.contains("allcode"), reason=html)
         indented := example("\\ $.with(A=1):\n    go()\n    stop()")
         assert(indented.contains("--i:4ch;--short:0ch"), reason=indented)
@@ -509,7 +549,10 @@ tests:
     it("links pages relatively"):
         site := Site { module: "shop", dir: "", here: .None, ext: "html" }
         assert_equal(href("pkg", .Some("Line"), .Some("struct"), &site), "pkg/struct.Line.html")
-        assert_equal(href("shop/cart", .Some("Cart.add"), .Some("struct"), &site), "shop/cart/struct.Cart.html#Cart.add")
+        assert_equal(
+            href("shop/cart", .Some("Cart.add"), .Some("struct"), &site),
+            "shop/cart/struct.Cart.html#Cart.add",
+        )
         nested := Site { module: "shop", dir: "shop/cart", here: .None, ext: "html" }
         assert_equal(href("pkg", .None, .None, &nested), "../../pkg.html")
         own := Site { module: "shop", dir: "pkg", here: .Some("pkg/struct.Line"), ext: "html" }

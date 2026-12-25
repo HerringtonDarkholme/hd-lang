@@ -59,7 +59,14 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
     modules!(Path(values[1]), "", &mut std)
     let mut includes: Map[string, string] = {}
     markdown!(Path(values[1]), "", &mut includes)
-    package := Package { name: "std", root: "std", modules: [], doc_pages: [], std, std_includes: includes }
+    package := Package {
+        name: "std",
+        root: "std",
+        modules: [],
+        doc_pages: [],
+        std,
+        std_includes: includes,
+    }
     match browse(&package, values[2], false, fn(stem): none_page(stem)):
         .Text(text) =>
             print(text)

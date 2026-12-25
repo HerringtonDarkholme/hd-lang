@@ -230,4 +230,7 @@ tests:
             expand_includes("Top.\n@include(\"a.md\")\nTail.", &files),
             "Top.\nIncluded.\n@include(\"b.md\")\nTail.",
         )
-        assert_equal(expand_includes("@include(\"missing.md\")", &files), "@include(\"missing.md\")")
+        assert_equal(
+            expand_includes("@include(\"missing.md\")", &files),
+            "@include(\"missing.md\")",
+        )

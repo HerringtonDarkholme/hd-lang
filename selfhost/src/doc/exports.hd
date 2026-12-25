@@ -52,10 +52,7 @@ pub struct Package:
 
 ## A module's full path: the package's `root` for the root module.
 pub fn module_path(p: &Package, path: string) -> string:
-    if path == "":
-        p.root.clone()
-    else:
-        "${p.root}.$path"
+    if path == "": p.root.clone() else: "${p.root}.$path"
 
 ## The full path of a module of `Package.std`; `mod` is std's root.
 pub fn std_path(path: string) -> string:
@@ -280,7 +277,12 @@ impl Exports:
         r := self.reader_of(module.clone())?
         let std = module == "std" || module.starts_with("std.")
         pkg := if std: "std" else: self.root.clone()
-        roots := UseRoots { pkg: pkg.clone(), base: module.clone(), floor: pkg, deps: self.deps.clone() }
+        roots := UseRoots {
+            pkg: pkg.clone(),
+            base: module.clone(),
+            floor: pkg,
+            deps: self.deps.clone(),
+        }
         let mut exports: List[Export] = []
         for u in use_decls(&r.src, &roots):
             if !u.public || u.root_error != ROOT_OK:
@@ -298,7 +300,9 @@ impl Exports:
                     names.push((last, u.alias.clone()))
             from := path.join(".")
             for (name, alias) in names:
-                exports.push(Export { public: alias.unwrap_or(name.clone()), module: from.clone(), name })
+                exports.push(
+                    Export { public: alias.unwrap_or(name.clone()), module: from.clone(), name },
+                )
         let mut by_name: Map[string, usize] = {}
         for i in 0..exports.len():
             by_name[exports[i].public.clone()] = i
@@ -373,7 +377,8 @@ impl Exports:
                 continue
             path := "${e.module}.${e.name}"
             match self.describe(path.clone()):
-                .Some(d) => out.push((e.public.clone(), path, d.module.clone(), d.module_marks.clone()))
+                .Some(d) =>
+                    out.push((e.public.clone(), path, d.module.clone(), d.module_marks.clone()))
                 .None => pass
         out
 
@@ -387,10 +392,18 @@ impl Exports:
             return out
         for e in &facts.exports:
             match self.resolve(e.module.clone(), e.name.clone()):
-                .Some((m, n)) => out.push(Reexport { public: e.public.clone(), module: m, name: n, found: true })
+                .Some((m, n)) =>
+                    out.push(Reexport { public: e.public.clone(), module: m, name: n, found: true })
                 .None =>
                     if !self.texts.contains_key(&e.module):
-                        out.push(Reexport { public: e.public.clone(), module: e.module.clone(), name: e.name.clone(), found: false })
+                        out.push(
+                            Reexport {
+                                public: e.public.clone(),
+                                module: e.module.clone(),
+                                name: e.name.clone(),
+                                found: false,
+                            },
+                        )
         out
 
     ## The child modules of `module` that have a source here, as full
@@ -431,7 +444,10 @@ impl Exports:
             s := &it.section
             if s.marks.len() > 0:
                 d.marks[s.anchor.clone()] = s.marks.clone()
-            d.summaries[s.anchor.clone()] = (badge_of(s.signature.text), summary(self.expand_doc(module.clone(), s.doc.clone())))
+            d.summaries[s.anchor.clone()] = (
+                badge_of(s.signature.text),
+                summary(self.expand_doc(module.clone(), s.doc.clone())),
+            )
         boxed := box(d)
         self.descriptions[module] = boxed
         .Some(boxed)

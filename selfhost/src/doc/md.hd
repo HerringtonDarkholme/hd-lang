@@ -62,10 +62,7 @@ fn heading_level(line: string) -> usize?:
         level += 1
     if level < 1 || level > 6:
         return .None
-    if line.slice(level, line.len()).starts_with(" "):
-        .Some(level)
-    else:
-        .None
+    if line.slice(level, line.len()).starts_with(" "): .Some(level) else: .None
 
 ## `md` with each ATX heading outside code fences moved `by` levels down,
 ## at most to level 6, so a documentation text's `# Examples` sits under
@@ -153,8 +150,19 @@ fn plain_line(line: string, resolve: fn(string) -> string?) -> string:
                 continue
             # `[` + code span + `]` is a shortcut.
             name := line.slice(run, close - width)
-            if i > at && bytes[i - 1] == 0x5B && close < bytes.len() && bytes[close] == 0x5D && width == 1:
-                if !name.contains(" ") && !name.contains("[") && !name.contains("]") && !name.contains("`"):
+            if (
+                i > at
+                && bytes[i - 1] == 0x5B
+                && close < bytes.len()
+                && bytes[close] == 0x5D
+                && width == 1
+            ):
+                if (
+                    !name.contains(" ")
+                    && !name.contains("[")
+                    && !name.contains("]")
+                    && !name.contains("`")
+                ):
                     out += line.slice(at, i - 1)
                     shown := resolve(name).unwrap_or(name)
                     out += "`$shown`"
@@ -269,7 +277,14 @@ pub fn badge_of(signature: string) -> string:
     if word != "":
         words.push(word)
     for w in &words:
-        if *w == "struct" || *w == "enum" || *w == "type" || *w == "trait" || *w == "fn" || *w == "let":
+        if (
+            *w == "struct"
+            || *w == "enum"
+            || *w == "type"
+            || *w == "trait"
+            || *w == "fn"
+            || *w == "let"
+        ):
             return w.clone()
     "item"
 
@@ -388,8 +403,13 @@ tests:
     use pkg.resolve.src.Src
 
     it("shows each example whole, without hidden-line markers"):
-        got := unmark("Text with a \\ backslash.\n\n```hd\nuse a.b\n\\ x := 1\n\\\ngo(x)\n```\n\n```sh\n\\ kept\n```\n")
-        assert_equal(got, "Text with a \\ backslash.\n\n```hd\nuse a.b\nx := 1\n\ngo(x)\n```\n\n```sh\n\\ kept\n```\n")
+        got := unmark(
+            "Text with a \\ backslash.\n\n```hd\nuse a.b\n\\ x := 1\n\\\ngo(x)\n```\n\n```sh\n\\ kept\n```\n",
+        )
+        assert_equal(
+            got,
+            "Text with a \\ backslash.\n\n```hd\nuse a.b\nx := 1\n\ngo(x)\n```\n\n```sh\n\\ kept\n```\n",
+        )
 
     it("nests documentation headings under their item"):
         doc := "Reads.\n\n# Errors\n\n```hd\n# a comment, not a heading\n```\n\n##### Deep"
@@ -397,12 +417,18 @@ tests:
             nest_headings(doc, 2),
             "Reads.\n\n### Errors\n\n```hd\n# a comment, not a heading\n```\n\n###### Deep",
         )
-        assert_equal(nest_headings("#hashtag and # not a heading", 1), "#hashtag and # not a heading")
+        assert_equal(
+            nest_headings("#hashtag and # not a heading", 1),
+            "#hashtag and # not a heading",
+        )
 
     it("drops link destinations and names shortcuts in full"):
         names := fn(name: string) -> string?:
             if name == "total": .Some("pkg.total") else: .None
-        assert_equal(plain("See [`total`] and [the guide](g.md) and [`nope`].", names), "See `pkg.total` and the guide and `nope`.")
+        assert_equal(
+            plain("See [`total`] and [the guide](g.md) and [`nope`].", names),
+            "See `pkg.total` and the guide and `nope`.",
+        )
         assert_equal(plain("```hd\n[`total`](x)\n```\n", names), "```hd\n[`total`](x)\n```\n")
         assert_equal(plain("not `[`plain`]` here", names), "not `[`plain`]` here")
 
@@ -433,7 +459,15 @@ tests:
                 derived: true,
             },
         )
-        page := module_page("pkg", "Tools for the shop.", &[], &found, &impls, &Cx { render: fn(s): s }, &[Cx { render: fn(s): s }, Cx { render: fn(s): s }])
+        page := module_page(
+            "pkg",
+            "Tools for the shop.",
+            &[],
+            &found,
+            &impls,
+            &Cx { render: fn(s): s },
+            &[Cx { render: fn(s): s }, Cx { render: fn(s): s }]
+        )
         want := [
             "# Module `pkg`\n\nTools for the shop.\n\n",
             "## `Line`\n\n```hd\npub struct Line:\n    pub name: string\n    # private fields omitted\n```\n\nA cart's line.\n\n",

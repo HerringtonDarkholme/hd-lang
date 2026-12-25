@@ -58,10 +58,7 @@ fn entry(ex: *mut Exports, module: string, path: string, s: &Section) -> string:
     row(path, one_line(head), doc_of(ex, module, s))
 
 fn in_child(arg: string, name: string) -> string?:
-    if name.starts_with("std.") || name.starts_with("dep."):
-        .Some(name)
-    else:
-        .Some("$arg.$name")
+    if name.starts_with("std.") || name.starts_with("dep."): .Some(name) else: .Some("$arg.$name")
 
 fn child_rows(ex: *mut Exports, module: string) -> string:
     let mut out = ""
@@ -118,7 +115,14 @@ pub fn listing(ex: *mut Exports, module: string) -> string:
 
 # The detail of one item or one of its members: its declaration and
 # documentation, then its members as rows, or in full with `all`.
-fn detail(ex: *mut Exports, source: string, path: string, it: &Item, member: string?, all: bool) -> string?:
+fn detail(
+    ex: *mut Exports,
+    source: string,
+    path: string,
+    it: &Item,
+    member: string?,
+    all: bool,
+) -> string?:
     anchor := it.section.anchor
     let mut page = Page {}
     cx := Cx { render: fn(t): render_in(ex, source.clone(), t) }
@@ -159,7 +163,12 @@ fn detail(ex: *mut Exports, source: string, path: string, it: &Item, member: str
                 if all:
                     section(&mut page, 3, s)
                 else:
-                    page.md += entry(ex, source.clone(), "$path${s.anchor.slice(anchor.len(), s.anchor.len())}", s)
+                    page.md += entry(
+                        ex,
+                        source.clone(),
+                        "$path${s.anchor.slice(anchor.len(), s.anchor.len())}",
+                        s,
+                    )
     .Some(page.md.trim_end() + "\n")
 
 # The detail of `item` (`name` or `Type.name`) of `module`.
@@ -201,7 +210,12 @@ fn item_detail(ex: *mut Exports, module: string, item: string, all: bool) -> str
 # (`only`: restricted to one module). Cost: enumerates public modules once,
 # following only re-exported children. A re-export of an existing
 # declaration is the same hit.
-fn names(ex: *mut Exports, p: &Package, wanted: string, only: string?) -> (List[string], List[string]):
+fn names(
+    ex: *mut Exports,
+    p: &Package,
+    wanted: string,
+    only: string?,
+) -> (List[string], List[string]):
     let mut pending: Deque[string] = Deque::new()
     match only:
         .Some(module) => pending.push_back(module)
@@ -237,15 +251,55 @@ fn names(ex: *mut Exports, p: &Package, wanted: string, only: string?) -> (List[
         let mut sources: List[(string, Item)] = []
         match ex.interface(module.clone()):
             .Some(data) =>
-                add_name(module.clone(), prefix.clone(), "", &suffix, &mut hit_keys, &mut hit_names, &mut found)
+                add_name(
+                    module.clone(),
+                    prefix.clone(),
+                    "",
+                    &suffix,
+                    &mut hit_keys,
+                    &mut hit_names,
+                    &mut found,
+                )
                 for it in &data.entries:
-                    visit(module.clone(), it.section.anchor.clone(), it, &prefix, &owner, &suffix, &mut visited, &mut hit_keys, &mut hit_names, &mut found)
-            .None => add_name(module.clone(), prefix.clone(), "", &suffix, &mut hit_keys, &mut hit_names, &mut found)
+                    visit(
+                        module.clone(),
+                        it.section.anchor.clone(),
+                        it,
+                        &prefix,
+                        &owner,
+                        &suffix,
+                        &mut visited,
+                        &mut hit_keys,
+                        &mut hit_names,
+                        &mut found,
+                    )
+            .None =>
+                add_name(
+                    module.clone(),
+                    prefix.clone(),
+                    "",
+                    &suffix,
+                    &mut hit_keys,
+                    &mut hit_names,
+                    &mut found,
+                )
         for e in ex.items(module.clone()):
             match ex.interface(e.module.clone()):
                 .Some(data) =>
                     match data.index.get(&e.name).copied():
-                        .Some(i) => visit(e.module.clone(), e.public.clone(), &data.entries[i], &prefix, &owner, &suffix, &mut visited, &mut hit_keys, &mut hit_names, &mut found)
+                        .Some(i) =>
+                            visit(
+                                e.module.clone(),
+                                e.public.clone(),
+                                &data.entries[i],
+                                &prefix,
+                                &owner,
+                                &suffix,
+                                &mut visited,
+                                &mut hit_keys,
+                                &mut hit_names,
+                                &mut found,
+                            )
                         .None => pass
                 .None => pass
     let mut hits: List[string] = [for k in &hit_keys => hit_names.get(k).unwrap().clone()]
@@ -281,7 +335,15 @@ fn visit(
     found: &mut List[string],
 ) -> void:
     base := "$prefix.$head"
-    add_name(source.clone(), base.clone(), it.section.anchor.clone(), suffix, keys, hit_names, found)
+    add_name(
+        source.clone(),
+        base.clone(),
+        it.section.anchor.clone(),
+        suffix,
+        keys,
+        hit_names,
+        found,
+    )
     # Several public paths may expose the same type. Visits its members once
     # for an unqualified member search.
     let skip = false
@@ -291,9 +353,25 @@ fn visit(
     if skip || !visited.insert((source.clone(), it.section.anchor.clone())):
         return
     for s in &it.members:
-        add_name(source.clone(), "$base${s.anchor.slice(it.section.anchor.len(), s.anchor.len())}", s.anchor.clone(), suffix, keys, hit_names, found)
+        add_name(
+            source.clone(),
+            "$base${s.anchor.slice(it.section.anchor.len(), s.anchor.len())}",
+            s.anchor.clone(),
+            suffix,
+            keys,
+            hit_names,
+            found,
+        )
     for entry in &it.section.signature.inline:
-        add_name(source.clone(), "$base.${entry._1}", "${it.section.anchor}.${entry._1}", suffix, keys, hit_names, found)
+        add_name(
+            source.clone(),
+            "$base.${entry._1}",
+            "${it.section.anchor}.${entry._1}",
+            suffix,
+            keys,
+            hit_names,
+            found,
+        )
 
 # The module and the item part of `name`: at most a module, a declaration
 # and one member (`cli.doc.name.form`).
@@ -306,7 +384,10 @@ fn split(ex: *mut Exports, p: &Package, name: string) -> (string, string)?:
             p.root.clone()
         else:
             "${p.root}.$path"
-        if ex.source(module.clone()).is_some() && (module.starts_with("std.") || ex.published(module.clone())):
+        if (
+            ex.source(module.clone()).is_some()
+            && (module.starts_with("std.") || ex.published(module.clone()))
+        ):
             return .Some((module, name.slice(path.len(), name.len()).trim_start_matches(".")))
         let .Some((parent, _)) = path.rsplit_once(".") else:
             return .None
@@ -349,7 +430,12 @@ pub fn browse(p: &Package, name: string, all: bool, std_page: fn(string) -> stri
     let mut depends_on_self = false
     for (_, r) in &p.deps:
         depends_on_self = depends_on_self || r == p.root
-    if split(ex, p, name).is_none() && !name.starts_with("std.") && !name.starts_with("pkg.") && !depends_on_self:
+    if (
+        split(ex, p, name).is_none()
+        && !name.starts_with("std.")
+        && !name.starts_with("pkg.")
+        && !depends_on_self
+    ):
         let (hits, found) = names(ex, p, name, .None)
         if hits.len() == 0:
             return .Missing(rank(found, name))
@@ -386,3 +472,41 @@ pub fn browse(p: &Package, name: string, all: bool, std_page: fn(string) -> stri
     if hits.len() > 1:
         return .Text(hits.join("\n") + "\n")
     .Missing(rank(found, item))
+
+LIB := "## Tools.\n\n## A line.\npub struct Line:\n    ## The product.\n    pub name: string\n\nimpl Line:\n    ## Makes a line.\n    pub fn new(name: string) -> Line:\n        Line { name: name }\n\n## Sums.\npub fn total(prices: List[i32]) -> i32: 0\n\nfn helper() -> i32: 1\n"
+
+fn tools() -> Package:
+    Package {
+        name: "tools",
+        root: "tools",
+        modules: [Module { path: "", text: LIB }],
+        doc_pages: ["tools"],
+    }
+
+fn shown(name: string) -> string:
+    match browse(&tools(), name, false, fn(stem): none_stem(stem)):
+        .Text(t) => t
+        .Missing(names) => "missing: ${names.join(",")}"
+
+fn none_stem(stem: string) -> string?:
+    .None
+
+tests:
+    it("lists a module, its items and their one-line signatures"):
+        assert_equal(
+            shown("pkg"),
+            "# Module `pkg`\n\nTools.\n\npkg.Line  pub struct Line  A line.\npkg.total  pub fn total(prices: List[i32]) -> i32  Sums.\n",
+        )
+
+    it("prints a type with its members as rows"):
+        got := shown("pkg.Line")
+        assert(got.starts_with("## `Line`\n\n```hd\npub struct Line:"), reason=got)
+        assert(
+            got.contains("pkg.Line.new  pub fn new(name: string) -> Line  Makes a line.\n"),
+            reason=got,
+        )
+
+    it("finds a unique short name and lists ambiguous or missing ones"):
+        assert(shown("Line.new").starts_with("### `Line.new`"))
+        assert_equal(shown("helper"), "missing: ")
+        assert_equal(shown("pkg.totl"), "missing: pkg.total")

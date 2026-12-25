@@ -131,10 +131,7 @@ impl ImplHead:
 
     ## The head as a Markdown list line, derived ones marked.
     pub fn line(&self) -> string:
-        if self.derived:
-            "`${self.head()}` (derived)"
-        else:
-            "`${self.head()}`"
+        if self.derived: "`${self.head()}` (derived)" else: "`${self.head()}`"
 
 ## One heading of a module page: an item (level 2) or a member (level 3).
 pub struct Section:
@@ -206,7 +203,14 @@ fn lower_bound(ranges: &List[(usize, usize)], at: usize) -> usize:
 
 # Whether syntax kind `k` is a declaration `Decl::cast` accepts.
 fn is_decl(k: u16) -> bool:
-    k == FN_DECL || k == STRUCT_DECL || k == ENUM_DECL || k == TRAIT_DECL || k == TYPE_DECL || k == IMPL_DECL
+    (
+        k == FN_DECL
+        || k == STRUCT_DECL
+        || k == ENUM_DECL
+        || k == TRAIT_DECL
+        || k == TYPE_DECL
+        || k == IMPL_DECL
+    )
 
 ## One module's source as the item reader walks it.
 pub struct Reader:
@@ -405,7 +409,8 @@ impl Reader:
         colon := self.src.direct_token(node, COLON)
         let end = self.end(self.src.span_tokens(node)._1)
         match colon:
-            .Some(c) => end = if with_colon: self.end(c) else: self.start(c)
+            .Some(c) =>
+                end = if with_colon: self.end(c) else: self.start(c)
             .None => pass
         lo := self.start(head)
         let mut sig = self.slice(lo, end)
@@ -823,16 +828,26 @@ pub fn fact_note(fact: &Signature, decl: &Signature) -> string:
     out
 
 fn kind_name(word: string) -> string:
-    if word == "Fn": return "functions"
-    if word == "Data": return "structs"
-    if word == "Enum": return "enums"
-    if word == "Newtype": return "newtypes"
-    if word == "Field": return "fields"
-    if word == "Variant": return "variants"
-    if word == "Param": return "parameters"
-    if word == "Trait": return "traits"
-    if word == "Impl": return "`impl` blocks"
-    if word == "Method": return "methods"
+    if word == "Fn":
+        return "functions"
+    if word == "Data":
+        return "structs"
+    if word == "Enum":
+        return "enums"
+    if word == "Newtype":
+        return "newtypes"
+    if word == "Field":
+        return "fields"
+    if word == "Variant":
+        return "variants"
+    if word == "Param":
+        return "parameters"
+    if word == "Trait":
+        return "traits"
+    if word == "Impl":
+        return "`impl` blocks"
+    if word == "Method":
+        return "methods"
     word
 
 # The index of the `]` or `)` that closes a `[` just before `text`.
@@ -936,7 +951,10 @@ tests:
     it("reads the public items, their members and their methods"):
         r := read(LIB, false)
         found := items(&r, false, false)
-        assert_equal([for i in &found => i.section.anchor.clone()], ["Line", "Show", "total", "Price"])
+        assert_equal(
+            [for i in &found => i.section.anchor.clone()],
+            ["Line", "Show", "total", "Price"],
+        )
         line := &found[0]
         assert_equal(
             line.section.signature.text,
@@ -946,8 +964,14 @@ tests:
         assert_equal([for m in &line.members => m.anchor.clone()], ["Line.name", "Line.new"])
         assert_equal(line.members[1].signature.text, "pub fn new(name: string) -> Line")
         assert_equal(line.members[1].block, .Some(0))
-        assert_equal(found[1].section.signature.text, "pub trait Show:\n    fn show(self) -> string")
-        assert_equal(found[2].section.signature.text, "pub fn total(\n    prices: List[i32],\n) -> i32")
+        assert_equal(
+            found[1].section.signature.text,
+            "pub trait Show:\n    fn show(self) -> string",
+        )
+        assert_equal(
+            found[2].section.signature.text,
+            "pub fn total(\n    prices: List[i32],\n) -> i32",
+        )
         assert_equal(found[2].section.doc, "Adds the prices\nof a cart.")
         assert_equal(found[3].section.signature.text, "pub type Price = i32")
 
@@ -957,7 +981,10 @@ tests:
         assert_equal(found.len(), 5)
         assert_equal(found[4].section.signature.text, "fn helper() -> i32")
         line := &found[0]
-        assert_equal(line.section.signature.text, "pub struct Line:\n    pub name: string\n    price: i32")
+        assert_equal(
+            line.section.signature.text,
+            "pub struct Line:\n    pub name: string\n    price: i32",
+        )
         assert_equal(line.members.len(), 3)
         assert_equal(line.members[2].anchor, "Line.secret")
 
@@ -967,7 +994,10 @@ tests:
         line := &declared[0]
         assert_equal(line.name, "Line")
         assert(line.public)
-        assert_equal(&line.members, &[("name", true), ("price", false), ("new", true), ("secret", false)])
+        assert_equal(
+            &line.members,
+            &[("name", true), ("price", false), ("new", true), ("secret", false)],
+        )
 
     it("records the named types of a signature, not the bound parameters"):
         text := "pub fn pick[T](a: T, b: Other) -> Out: a\n"

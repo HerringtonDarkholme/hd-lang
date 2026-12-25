@@ -42,7 +42,10 @@ pub fn module_markdown(ex: *mut Exports, p: &Package, full: string, foreign: boo
     let .Some(r) = ex.reader_of(full.clone()) else:
         return Built { page: Page {}, summary: "" }
     let std = foreign || p.root == "std"
-    let mut listed: List[(string, Item)] = [for it in items(&*r, p.private, std) => (full.clone(), it)]
+    let mut listed: List[(string, Item)] = [for it in items(&*r, p.private, std) => (
+        full.clone(),
+        it,
+    )]
     for entry in ex.items(full.clone()):
         match ex.home(entry.module.clone(), entry.name.clone()):
             .Some((at, alias)) =>
@@ -59,7 +62,10 @@ pub fn module_markdown(ex: *mut Exports, p: &Package, full: string, foreign: boo
                             listed.push((entry.module.clone(), it))
                         .None => pass
             .None => pass
-    let mut module_doc = ex.expand_doc(full.clone(), module_doc_text(r.src.text, &r.src.parse.tokens))
+    let mut module_doc = ex.expand_doc(
+        full.clone(),
+        module_doc_text(r.src.text, &r.src.parse.tokens),
+    )
     for entry in &mut listed:
         entry._1.section.doc = ex.expand_doc(entry._0.clone(), entry._1.section.doc.clone())
         for b in &mut entry._1.blocks:

@@ -42,9 +42,12 @@ pub fn rank(names: List[string], wanted: string) -> List[string]:
         if !holds && distance.is_none():
             continue
         outside := match &parent:
-            .Some(p) => if name.contains(p): 0usize else: 1usize
+            .Some(p) =>
+                if name.contains(p): 0usize else: 1usize
             .None => 0usize
-        best.push((outside, if holds: 0usize else: 1usize, distance.unwrap_or(limit + 1), name.clone()))
+        best.push(
+            (outside, if holds: 0usize else: 1usize, distance.unwrap_or(limit + 1), name.clone())
+        )
     best.sort()
     best.dedup()
     if best.len() > 0 && best[0]._0 == 0:
@@ -358,7 +361,10 @@ tests:
             let .Some(found) = pkg.slice(at, pkg.len()).find(*w) else:
                 panic("missing after $at: $w in\n$pkg")
             at += found + w.len()
-        assert(!pkg.contains("fn helper") && !pkg.contains("secret") && !pkg.contains("sum + price"), reason=pkg)
+        assert(
+            !pkg.contains("fn helper") && !pkg.contains("secret") && !pkg.contains("sum + price"),
+            reason=pkg,
+        )
         assert(!pkg.contains("`impl Line`"), reason=pkg)
         # Kind groups order the page: structs, traits, type aliases, functions.
         assert(pkg.find("## `Show`").unwrap() < pkg.find("## `Price`").unwrap())
@@ -389,7 +395,9 @@ tests:
     it("prints a std entry through the module that declares the impl"):
         split := printed(false, "std.text.split")
         assert(
-            split.starts_with("```hd\npub fn split(self, separator: string) -> Split\n```\n\nIterates the pieces between each occurrence of `separator`, in order.\n\n"),
+            split.starts_with(
+                "```hd\npub fn split(self, separator: string) -> Split\n```\n\nIterates the pieces between each occurrence of `separator`, in order.\n\n",
+            ),
             reason=split,
         )
         assert(!split.contains("]("))

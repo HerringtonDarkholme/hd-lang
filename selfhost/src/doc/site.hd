@@ -79,11 +79,17 @@ fn shop() -> Package:
 tests:
     it("writes the page set, the index and the agent files"):
         files := markdown_files(&shop())
-        assert_equal([for f in &files => f.path.clone()], ["pkg.md", "text.md", "index.md", "llms.txt", "llms-full.txt"])
+        assert_equal(
+            [for f in &files => f.path.clone()],
+            ["pkg.md", "text.md", "index.md", "llms.txt", "llms-full.txt"],
+        )
         assert_equal(
             files[3].text,
             "# shop\n\n> Tools for the shop.\n\n## Modules\n- pkg: Tools for the shop.\n- text: Text helpers.\n",
         )
-        assert_equal(files[2].text, "# shop\n\n- `pkg`: Tools for the shop.\n- `text`: Text helpers.\n\n")
+        assert_equal(
+            files[2].text,
+            "# shop\n\n- `pkg`: Tools for the shop.\n- `text`: Text helpers.\n\n",
+        )
         assert(files[4].text.starts_with("# Module `pkg`\n"), reason=files[4].text)
         assert(files[4].text.contains("\n# Module `text`\n"), reason=files[4].text)
