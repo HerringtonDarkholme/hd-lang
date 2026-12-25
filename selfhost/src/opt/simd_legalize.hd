@@ -16,7 +16,6 @@
 ## per operation, O(pieces) instructions, O(pieces^2) for `swizzle_dyn`, at
 ## most 32 pieces (`Simd[u64, 64]`), and one splice of the body.
 use std.ops.Fn
-use pkg.emit.layout.{Cx, VectorShape}
 use pkg.tir.body.{Body, PROJ_FIELD, READ_COPY, ROOT_VALUE, is_const, word}
 use pkg.tir.splice.{Edits, Insert, edits, push_record}
 use pkg.tir.tag.{
@@ -71,6 +70,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.topology
 use pkg.types.intern.NONE
+use pkg.types.vectors.{VectorShape, vector_shape}
 use pkg.types.pool.{ConstValue, F32, F64, I16, I32, I64, I8, Pool, TyData, U16, U32, U64, U8, USIZE}
 
 let ALL_ONES: u64 = 0xFFFF_FFFF_FFFF_FFFF
@@ -80,12 +80,13 @@ pub struct Vectors:
     pub simd: u32
     pub mask: u32
 
-## Why a body was refused, and the instruction, when one operation's own
-## types are at fault.
+## Why a body was refused: the instruction, when one operation's own types
+## are at fault, or the vector type, when it has no lanes to legalize.
 @derive(Debug)
 pub struct Refused:
     pub what: string
     pub at: usize? = .None
+    pub ty: u32 = NONE
 
 fn refused[T](what: string) -> Result[T, Refused]:
     .Err(Refused { what })
@@ -108,16 +109,16 @@ pub fn vector_at(b: &Body, pool: &Pool, vectors: Vectors, i: usize) -> bool:
 
 ## Legalizes `b`'s vector operations for Wasm SIMD128: the count of the
 ## instructions it added.
-pub fn simd_legalize(b: &mut Body, cx: &mut Cx, vectors: Vectors) -> Result[usize, Refused]:
+pub fn simd_legalize(b: &mut Body, pool: &mut Pool, vectors: Vectors) -> Result[usize, Refused]:
     n := b.len()
     let mut ops: List[usize] = []
     for i in 0..n:
-        if vector_at(b, &cx.pool, vectors, i):
+        if vector_at(b, &*pool, vectors, i):
             ops.push(i)
     if ops.is_empty():
         return .Ok(0)
     topo := topology(b)
-    let mut lz = Lz { b, cx, vectors, ins: edits(), old: word(n) }
+    let mut lz = Lz { b, pool, vectors, ins: edits(), old: word(n) }
     for i in &ops:
         lz.blk = topo.blk[*i]
         lz.pos = topo.pos[*i]
@@ -138,7 +139,7 @@ pub fn simd_legalize(b: &mut Body, cx: &mut Cx, vectors: Vectors) -> Result[usiz
 # The insertions before one instruction, after all those before it.
 struct Lz['a]:
     b: &'a mut Body
-    cx: &'a mut Cx
+    pool: &'a mut Pool
     vectors: Vectors
     ins: Edits
     old: u32
@@ -307,8 +308,8 @@ impl['a] Lz['a]:
         pt := self.piece_ty(t)?
         xs := self.pieces(x, t)?
         ys := self.pieces(y, t)?
-        two := self.cx.pool.list(&[pt, pt])
-        pair := self.cx.pool.intern_ty(&.Adt(.Product(false), two))
+        two := self.pool.list(&[pt, pt])
+        pair := self.pool.intern_ty(&.Adt(.Product(false), two))
         let mut out: List[u32] = []
         for k in 0..xs.len():
             z := self.vop(V_INTERLEAVE, &[xs[k], ys[k]], pair)
@@ -648,7 +649,7 @@ impl['a] Lz['a]:
     fn args_of(&self, t: u32) -> (u32, u32)?:
         if t == NONE:
             return .None
-        match self.cx.pool.get(t):
+        match self.pool.get(t):
             .Adt(.Declared(d), args) =>
                 if d == self.vectors.simd || d == self.vectors.mask: .Some((d, args)) else: .None
             _ => .None
@@ -656,9 +657,11 @@ impl['a] Lz['a]:
     fn shape(&self, t: u32) -> Result[VectorShape, Refused]:
         let .Some((def, args)) = self.args_of(t) else:
             return refused("a vector of no vector type")
-        match self.cx.vector_of(def == self.vectors.mask, args):
+        # A closed type's lane is a primitive: no `Lane` is a newtype.
+        lane := if self.pool.list_len(args) == 0: NONE else: self.pool.list_at(args, 0)
+        match vector_shape(&*self.pool, def == self.vectors.mask, lane, args):
             .Ok(s) => .Ok(s)
-            .Err(e) => refused(e.what)
+            .Err(what) => .Err(Refused { what, ty: t })
 
     # The size of a vector of type `t`.
     fn bytes(&self, t: u32) -> Result[u32, Refused]:
@@ -675,31 +678,32 @@ impl['a] Lz['a]:
         per := self.shape(t)?.pieces()._1
         let .Some((def, args)) = self.args_of(t) else:
             return refused("a vector of no vector type")
-        lane := self.cx.pool.list_at(args, 0)
+        lane := self.pool.list_at(args, 0)
         .Ok(self.with(def, lane, per))
 
     # `t`'s vector type of `def` (`Simd` or `Mask`) with its lanes.
     fn retag(&mut self, t: u32, def: u32) -> u32:
         match self.args_of(t):
-            .Some((_, args)) => self.cx.pool.intern_ty(&.Adt(.Declared(def), args))
+            .Some((_, args)) => self.pool.intern_ty(&.Adt(.Declared(def), args))
             .None => t
 
     fn vec_ty(&mut self, def: u32, lane: u8, n: u32) -> u32:
         self.with(def, u32(lane), n)
 
     fn with(&mut self, def: u32, lane: u32, n: u32) -> u32:
-        count := self.cx.pool.intern_ty(&.Const(.Int(USIZE, u64(n))))
-        args := self.cx.pool.list(&[lane, count])
-        self.cx.pool.intern_ty(&.Adt(.Declared(def), args))
+        count := self.pool.intern_ty(&.Const(.Int(USIZE, u64(n))))
+        args := self.pool.list(&[lane, count])
+        self.pool.intern_ty(&.Adt(.Declared(def), args))
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.layout.simd_cases.{added, cx, operation, vector}
+    use pkg.opt.simd_cases.{added, operation, vector}
+    use pkg.types.pool.new_pool
 
     use pkg.types.pool.BOOL
 
     it("an operation SIMD128 has is left alone"):
-        let mut c = cx()
+        let mut c = new_pool()
         v := vector(&mut c, false, U8, 16)
         wide := vector(&mut c, false, U32, 16)
         assert_equal(added(&mut c, VECTOR, V_REVERSE, &[v], v, 3), 0)
@@ -707,7 +711,7 @@ tests:
         assert_equal(added(&mut c, PRIM, P_ADD, &[wide, wide], wide, 3), 0)
 
     it("a cross-lane operation costs its pieces, each time the same"):
-        let mut c = cx()
+        let mut c = new_pool()
         v := vector(&mut c, false, U16, 32)
         m := vector(&mut c, false, U8, 32)
         for n in &[usize(1), 10, 40]:
@@ -717,14 +721,14 @@ tests:
             assert_equal(added(&mut c, VECTOR, V_REDUCE_MIN, &[v], u32(U16), *n), 22 * *n)
 
     it("every lane and width legalizes to a body that verifies"):
-        let mut c = cx()
+        let mut c = new_pool()
         for lane in &[I8, U8, I16, U16, I32, U32, I64, U64, F32, F64]:
             for n in &[u32(1), 2, 4, 8, 16, 32, 64]:
                 v := vector(&mut c, false, *lane, *n)
                 m := vector(&mut c, true, *lane, *n)
                 bytes := vector(&mut c, false, U8, *n)
-                pair := c.pool.list(&[v, v])
-                both := c.pool.intern_ty(&.Adt(.Product(false), pair))
+                pair := c.list(&[v, v])
+                both := c.intern_ty(&.Adt(.Product(false), pair))
                 scalar := u32(*lane)
                 for op in &[P_ADD, P_MUL, P_DIV, P_MIN, P_MAX, P_SAT_ADD, P_SAT_SUB]:
                     _ := added(&mut c, PRIM, *op, &[v, v], v, 1)
@@ -743,7 +747,7 @@ tests:
                     _ := added(&mut c, PRIM, P_CONV, &[v], w, 1)
 
     it("a `bitcast` that changes the size is refused at its instruction"):
-        let mut c = cx()
+        let mut c = new_pool()
         v := vector(&mut c, false, U8, 16)
         w := vector(&mut c, false, U8, 32)
         let mut b = operation(VECTOR, V_BITCAST, &[v], w, 1)

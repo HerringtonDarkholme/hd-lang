@@ -107,7 +107,8 @@ pub fn verify_checked(b: &Body) -> List[VerifyError]:
         v.checked(i)
     v.errs
 
-fn tag_name(t: u8) -> string:
+## The name of tag `t`.
+pub fn tag_name(t: u8) -> string:
     TAG_NAMES[usize(t)]
 
 impl['a] Verifier['a]:

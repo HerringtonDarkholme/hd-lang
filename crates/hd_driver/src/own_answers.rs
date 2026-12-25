@@ -7,8 +7,9 @@
 //! the stage asks anew in each job, and these answers have no note: what
 //! they read is recorded for the job's body as they are made.
 
-use hd_base::StageResult;
 use hd_base::wire::{Reader, Writer};
+use hd_base::{NotImplemented, Stage, StageResult};
+use hd_mono::ProgramEnv as _;
 use hd_opt::prove::Cx as Proof;
 use hd_tir::ir::{Body, NONE};
 use hd_tir::own::{OwnCx, ParamFields, ParameterMode, Pass, Summary, Tri, Uncopied};
@@ -25,6 +26,14 @@ pub(super) struct Decided {
     pub(super) relies: u64,
     pub(super) fields: ParamFields,
     pub(super) uncopied: Vec<Uncopied>,
+}
+
+/// Why an owned body did not lower: the instruction or the vector type at
+/// fault.
+struct Unlowered {
+    what: String,
+    at: Option<u32>,
+    ty: Option<Ty>,
 }
 
 fn tri(t: Tri) -> u8 {
@@ -58,8 +67,9 @@ fn arg(k: u32) -> usize {
 }
 
 impl Env<'_> {
-    /// The ownership passes over `body`: the proofs, the conditional moves
-    /// and the exits as statements are part of them. `returns` is the
+    /// The ownership passes over `body`: the proofs, the conditional moves,
+    /// the exits as statements, the vectors' legal forms and the tail calls
+    /// are part of them. `returns` is the
     /// parameter every result is, for the summary.
     ///
     /// # Errors
@@ -71,7 +81,57 @@ impl Env<'_> {
         returns: Option<u8>,
     ) -> StageResult<Decided> {
         let job = self.own_job(opt_stage::OWN, body);
-        Ok((self.stage(body, job, |r| self.read_decided(r, summarize, returns))?).1)
+        let (_, (decided, unlowered)) = self.stage(body, job, |r| {
+            Some((
+                self.read_decided(r, summarize, returns)?,
+                self.read_unlowered(r)?,
+            ))
+        })?;
+        match unlowered {
+            Some(why) => Err(self.unlowered(body, why)),
+            None => Ok(decided),
+        }
+    }
+
+    /// Holds `body`, in the form the store keeps, to the owned verifier:
+    /// its first finding.
+    pub(super) fn verify_elaborated(&self, body: &Body) -> StageResult<Option<String>> {
+        let job = self.own_job(opt_stage::VERIFY, body);
+        Ok(match self.staged(body, job, |_| Some(()))? {
+            Made::Done(()) => None,
+            Made::Refused(why) => Some(why),
+        })
+    }
+
+    /// `None` for a body that lowered.
+    fn read_unlowered(&self, r: &mut Reader<'_>) -> Option<Option<Unlowered>> {
+        let what = r.str().to_owned();
+        let at = Some(r.u32()).filter(|&at| at != NONE);
+        let (pool, paths, syms) = self.tables();
+        let tables = Tables::read(r, pool, paths, syms)?;
+        let ty = match r.u32() {
+            NONE => None,
+            row => Some(tables.ty(row)?),
+        };
+        Some((!what.is_empty()).then_some(Unlowered { what, at, ty }))
+    }
+
+    /// The error of a vector the target has no form for, which only an
+    /// instance's types show: the program's, or the compiler's own.
+    fn unlowered(&self, body: &Body, why: Unlowered) -> NotImplemented {
+        let shape = |ty| hd_layout::vector_shape(&self.run.pool, self, ty);
+        if let Some(Err(e)) = why.ty.and_then(shape) {
+            return e;
+        }
+        let Some(at) = why.at else {
+            return NotImplemented::bug(Stage::Emit, why.what);
+        };
+        let e = NotImplemented::limit(Stage::Emit, hd_base::Limit::BitcastSize, why.what);
+        let at = hd_tir::ir::SourceAt::of(body.item, body, at as usize);
+        match self.source_span(at) {
+            Some(span) => e.at(span),
+            None => e,
+        }
     }
 
     /// The kept bits of `body` by the ownership passes alone, whose output

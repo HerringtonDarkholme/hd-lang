@@ -1,24 +1,20 @@
 ## What [`simd_legalize`]'s tests run: a body of one vector operation over
 ## its parameters, legalized and verified.
 use std.testing.assert_equal
-use pkg.emit.layout.{Cx, new_cx, new_env}
-use pkg.layout.simd_legalize.{Vectors, simd_legalize}
+use pkg.opt.simd_legalize.{Vectors, simd_legalize}
 use pkg.tir.body.{Body, L_PARAM, READ_COPY}
 use pkg.tir.builder.builder
 use pkg.tir.splice.push_record
 use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
-use pkg.types.pool.{USIZE, VOID, new_pool}
+use pkg.types.pool.{Pool, USIZE, VOID}
 
 let VECTORS: Vectors = Vectors { simd: 900, mask: 901 }
 
-pub fn cx() -> Cx:
-    new_cx(new_pool(), new_env(), false)
-
-pub fn vector(cx: &mut Cx, mask: bool, lane: u8, n: u32) -> u32:
-    count := cx.pool.intern_ty(&.Const(.Int(USIZE, u64(n))))
-    args := cx.pool.list(&[u32(lane), count])
-    cx.pool.intern_ty(&.Adt(.Declared(if mask: VECTORS.mask else: VECTORS.simd), args))
+pub fn vector(pool: &mut Pool, mask: bool, lane: u8, n: u32) -> u32:
+    count := pool.intern_ty(&.Const(.Int(USIZE, u64(n))))
+    args := pool.list(&[u32(lane), count])
+    pool.intern_ty(&.Adt(.Declared(if mask: VECTORS.mask else: VECTORS.simd), args))
 
 ## A body that runs operation `op` of `tag` `times` times over parameters of
 ## types `tys`, each result of type `to`.
@@ -39,10 +35,10 @@ pub fn operation(tag: u8, op: u32, tys: &List[u32], to: u32, times: usize) -> Bo
 
 ## How many instructions legalizing [`operation`] adds; the body it leaves
 ## verifies.
-pub fn added(cx: &mut Cx, tag: u8, op: u32, tys: &List[u32], to: u32, times: usize) -> usize:
+pub fn added(pool: &mut Pool, tag: u8, op: u32, tys: &List[u32], to: u32, times: usize) -> usize:
     let mut b = operation(tag, op, tys, to, times)
     before := b.len()
-    n := match simd_legalize(&mut b, cx, VECTORS):
+    n := match simd_legalize(&mut b, pool, VECTORS):
         .Ok(n) => n
         .Err(e) => panic(e.what)
     assert_equal(b.len(), before + n)

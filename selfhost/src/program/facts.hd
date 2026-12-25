@@ -301,6 +301,9 @@ pub struct Known:
     pub walker: u32 = NONE
     pub data_variant: u32 = NONE
     pub data_member: u32 = NONE
+    ## `std.simd.Simd` and `std.simd.Mask`.
+    pub simd: u32 = NONE
+    pub mask: u32 = NONE
     ## The fact types a body's proof reads, and a metadata factory's.
     pub shape: Shapes = Shapes {}
     pub factory_shape: Shapes = Shapes { factory: true }
@@ -318,6 +321,8 @@ pub fn read_known(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> Known?:
         walker: t.def_or_none(r.u32())?,
         data_variant: t.def_or_none(r.u32())?,
         data_member: t.def_or_none(r.u32())?,
+        simd: t.def_or_none(r.u32())?,
+        mask: t.def_or_none(r.u32())?,
     }
     known.shape = read_shape(r, &t)?
     let mut factory = known.shape.clone()

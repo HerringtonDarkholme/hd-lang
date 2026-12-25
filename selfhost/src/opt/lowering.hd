@@ -1,0 +1,68 @@
+## An elaborated body as a backend emits it and the store keeps it: its
+## vectors legalized and its tail calls marked.
+use pkg.opt.census.{added, census}
+use pkg.opt.simd_legalize.{Refused, Vectors, simd_legalize, vector_at}
+use pkg.opt.steps.{CENSUS, Gates, H_VECTORS, SIMD_LEGALIZE, TAIL_CALLS, VERIFY_ELABORATED}
+use pkg.own.cx.OwnCx
+use pkg.own.tail.mark
+use pkg.tir.body.Body
+use pkg.tir.owned.verify.verify_owned
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+## Why a body did not lower: a check of the compiler's own failed, or the
+## program asks for a vector no target has.
+pub enum Unlowered:
+    Broken(why: string)
+    Refused(refused: Refused)
+
+## The first of a verifier's findings in the form `what` names.
+pub fn finding(what: string, errs: &List[VerifyError]) -> string?:
+    e := errs.get(0)?
+    at := if e.inst == NONE: "" else: " at %${e.inst}"
+    .Some("$what breaks invariant ${e.invariant}$at: ${e.what} (${errs.len()} findings)")
+
+pub fn lowering(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    pool: *mut Pool,
+    vectors: Vectors,
+    gates: &Gates,
+) -> Result[void, Unlowered]:
+    let mut pool = pool
+    checks := gates.runs(CENSUS)
+    decided := if checks: census(b) else: Map::new()
+    # A body with no vector pays one scan, a type test per `Prim`.
+    has := vectors_in(b, &*pool, vectors)
+    if gates.runs_on(SIMD_LEGALIZE, if has: H_VECTORS else: 0):
+        match simd_legalize(b, &mut *pool, vectors):
+            .Ok(_) => pass
+            .Err(why) => return .Err(.Refused(why))
+    # Last, as every statement after a call is final (#2422).
+    if gates.runs(TAIL_CALLS):
+        _ := mark(b, cx, gates.reads(TAIL_CALLS, .Release))
+    # Held to the owned verifier as the passes' output is, so a lowering that
+    # breaks an invariant fails the cold build, not only a warm one that takes
+    # the body from the store (#2860, #2861).
+    if gates.runs(VERIFY_ELABORATED):
+        match finding("the elaborated form", &verify_owned(b, cx, pool)):
+            .Some(why) => return .Err(.Broken(why))
+            .None => pass
+    if checks:
+        match added(&decided, &census(b)):
+            .Some(what) =>
+                return .Err(
+                    .Broken(
+                        "vector legalization and tail calls added count statements after "
+                        + "ownership: $what",
+                    ),
+                )
+            .None => pass
+    .Ok(())
+
+fn vectors_in(b: &Body, pool: &Pool, vectors: Vectors) -> bool:
+    for i in 0..b.len():
+        if vector_at(b, pool, vectors, i):
+            return true
+    false

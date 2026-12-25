@@ -1,0 +1,100 @@
+## The count statements of a body, by kind, for a checked build's test that
+## a pass after ownership only removes them (#3148): ownership decides every
+## `Retain`, `Release` and `Drop`, and a later pass may delete one or move
+## it, never add one.
+##
+## A statement's key is what it counts, not where it is: its tag, the type it
+## counts, where it runs and, for a `Drop`, the field path from its place's
+## root. A pass renumbers rows and locals but keeps those. One that deletes a
+## statement and adds another of the same key moves a count, which this test
+## does not see. Cost: O(rows + place steps).
+use std.testing.{assert, assert_equal}
+
+use pkg.own.run.run
+use pkg.own.test_cx.TestCx
+use pkg.tir.body.{Body, L_PARAM, READ_COPY}
+use pkg.tir.builder.builder
+use pkg.tir.count.read_info
+use pkg.tir.tag.{DROP, RELEASE, RETAIN}
+use pkg.tir.splice.{Insert, edits}
+use pkg.tir.topo.{topology, view}
+use pkg.tir.verify.tag_name
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, STRING, VOID, new_pool}
+
+type Key = (u8, u32, u32, List[u32])
+
+## How many count statements of each kind `b` holds.
+pub fn census(b: &Body) -> Map[Key, usize]:
+    let mut out: Map[Key, usize] = {}
+    for i in 0..b.len():
+        match key(b, i):
+            .Some(k) => out[k.clone()] = out.get(&k).copied().unwrap_or(0) + 1
+            .None => pass
+    out
+
+## The first kind of statement `later` holds more of than `before`, as
+## `tag type at: before, then after`: what a pass between the two added.
+pub fn added(before: &Map[Key, usize], later: &Map[Key, usize]) -> string?:
+    for (k, n) in later:
+        was := before.get(k).copied().unwrap_or(0)
+        if *n > was:
+            return .Some("`${tag_name(k._0)}` of type ${k._1} at ${k._2}: $was, then $n")
+    .None
+
+fn key(b: &Body, i: usize) -> Key?:
+    tag := b.tags[i]
+    if tag == RETAIN || tag == RELEASE:
+        at := match read_info(b, i):
+            .Some(info) => info.at
+            .None => NONE
+        return .Some((tag, b.ty.get(usize(b.a[i])).unwrap_or(VOID), at, []))
+    if tag != DROP:
+        return .None
+    place := view(b, b.a[i])
+    ty := match place.root:
+        .Local(l) => b.local_ty.get(usize(l)).unwrap_or(VOID)
+        .Value(v) => b.ty.get(usize(v)).unwrap_or(VOID)
+        .Ptr(v) => b.ty.get(usize(v)).unwrap_or(VOID)
+        .Global(_, ty) => ty
+        _ => VOID
+    .Some((tag, ty, NONE, [for k in place.from..place.to => b.extra[k]]))
+
+# Two reads of a string parameter given to a call that takes each, owned: a
+# `Retain` for the first.
+fn owned() -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    text := b.local(u32(STRING), 0, L_PARAM, 0)
+    for _ in 0..2:
+        read := b.get(text, READ_COPY, u32(STRING), 0)
+        _ := b.call(&.Item(9, EMPTY_LIST), &[read], &.None, VOID, 0)
+    end := b.close_block(root, NONE, VOID, 0)
+    let mut body = b.finish(end, &[], &[]).unwrap()
+    match run(&mut body, box(TestCx {}), box(new_pool())):
+        .Ok(_) => body
+        .Err(why) => panic(why)
+
+tests:
+    it("a second copy of a count is an addition and a deletion is not"):
+        body := owned()
+        decided := census(&body)
+        assert_equal(added(&decided, &decided), .None)
+        i := body.tags.iter().position(fn(t): t == RETAIN || t == RELEASE || t == DROP).unwrap()
+        topo := topology(&body)
+        let mut more = body.clone()
+        again := Insert {
+            block: topo.blk[i],
+            pos: topo.pos[i] + 1,
+            tag: body.tags[i],
+            a: body.a[i],
+            b: body.b[i],
+            ty: body.ty[i],
+            syn: body.syn[i],
+        }
+        let mut made = edits()
+        made.inserts.push(again)
+        _ := made.apply(&mut more, &topo).unwrap()
+        found := added(&decided, &census(&more)).unwrap()
+        assert(found.starts_with("`${tag_name(body.tags[i])}`"), reason=found)
+        assert_equal(added(&census(&more), &decided), .None)

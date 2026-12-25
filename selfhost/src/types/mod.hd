@@ -16,6 +16,7 @@ pub use self.{
     solve_replay,
     solver,
     unify,
+    vectors,
     view,
     walk_memo,
     wire,

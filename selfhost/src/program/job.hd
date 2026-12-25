@@ -12,6 +12,8 @@ use pkg.opt.cleanup.{Cleaner, Cleanup}
 use pkg.opt.pipeline.{Knobs, Pipeline}
 use pkg.opt.sroa.ColdSpill
 use pkg.opt.steps.{Gates, VERIFY_OWNED, gates}
+use pkg.opt.lowering.{finding, lowering}
+use pkg.opt.simd_legalize.{Refused, Vectors}
 use pkg.opt.stage.after_own
 use pkg.opt.prove.cx.Cx as Proof
 use pkg.opt.structures.env.Cx
@@ -30,7 +32,7 @@ use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
 use pkg.program.cleaning.Folder
-use pkg.tir.body.{ELABORATED, LOAN_RESULT, READ_COPY, Body, Place}
+use pkg.tir.body.{ELABORATED, LOAN_RESULT, READ_COPY, Body, Place, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
 use pkg.tir.wire.{read_body, unwritable, write_body}
@@ -48,6 +50,7 @@ let CLEAN: u8 = 0
 let INLINE_CALLS: u8 = 1
 let OWN: u8 = 2
 let KEPT: u8 = 3
+let VERIFY: u8 = 4
 
 ## The stage: its passes, over one build. The inliner keeps its copies from
 ## one body to the next.
@@ -120,11 +123,9 @@ fn owned_by(
         return .Ok(owned)
     after_own(b, proof, gates)?
     if gates.runs(VERIFY_OWNED):
-        for e in verify_owned(b, cx, pool):
-            at := if e.inst == NONE: "" else: " at %${e.inst}"
-            return .Err(
-                "the ownership passes' output breaks invariant ${e.invariant}$at: ${e.what}",
-            )
+        match finding("the ownership passes' output", &verify_owned(b, cx, pool)):
+            .Some(why) => return .Err(why)
+            .None => pass
     elaborate(b, cx)?
     .Ok(owned)
 
@@ -157,6 +158,8 @@ impl Stage:
             self.own(&mut r)
         else if kind == KEPT:
             self.kept(&mut r)
+        else if kind == VERIFY:
+            self.verify(&mut r)
         else:
             flagged(FAILED, "no such job")
         notes := self.build.take_notes()
@@ -214,10 +217,57 @@ impl Stage:
         let owned = match owned_by(&mut body, cx, cx, self.build.pool, &*self.cleaner.gates):
             .Ok(owned) => owned
             .Err(why) => return self.refused(why)
+        let mut stopped = Refused { what: "" }
+        # A copy that should not be is reported by its row, so none moves.
+        if owned.uncopied.is_empty():
+            known := &self.build.known
+            vectors := Vectors { simd: known.simd, mask: known.mask }
+            match lowering(&mut body, cx, self.build.pool, vectors, &*self.cleaner.gates):
+                .Ok(_) => pass
+                .Err(.Broken(why)) => return self.refused(why)
+                .Err(.Refused(why)) => stopped = why
         let mut out = self.made(&body, .Ok(ZERO))
         if out[0] == MADE:
             out.append(&mut self.told(&owned))
+            out.append(&mut self.unlowered(&stopped))
         out
+
+    # Why the body did not lower, or an empty text: then its row at fault,
+    # and its vector type, or `NONE` each.
+    fn unlowered(&self, why: &Refused) -> List[u8]:
+        let mut out = writer()
+        out.str(why.what)
+        out.u32(
+            match why.at:
+                .Some(at) => word(at)
+                .None => NONE
+        )
+        let mut tables = table_writer()
+        row := if why.ty == NONE:
+            NONE
+        else:
+            tables.ty(&*self.build.pool, &*self.build.paths, why.ty).unwrap_or(NONE)
+        tables.write(&*self.build.paths, &mut out)
+        out.u32(row)
+        out.bytes
+
+    # The owned verifier alone, on a body read back from the store: `own`'s
+    # job, and no words when it holds.
+    fn verify(&self, r: &mut Reader) -> List[u8]:
+        job := owned_job(r)
+        bytes := r.blob()
+        let mut pool = self.build.pool
+        let mut paths = self.build.paths
+        let (.Some(body), true) = (read_body(bytes, &mut *pool, &mut *paths), r.ok()) else:
+            return flagged(FAILED, "the job does not read")
+        cx := box(owning(&self.build, &self.types, job))
+        match finding("the stored form", &verify_owned(&body, cx, self.build.pool)):
+            .Some(why) => self.refused(why)
+            .None =>
+                unknown := self.build.take_declined()
+                if !unknown.is_empty():
+                    return flagged(DECLINED, unknown)
+                [MADE]
 
     # What the ownership passes alone tell of an instance, whose body they
     # make is dropped: `own`'s job, and `told`'s words after no body.
@@ -357,7 +407,7 @@ fn plain_settings() -> List[u8]:
         w.u32(0)
     # It knows nothing by name.
     table_writer().write(&Paths::new(), &mut w)
-    for _ in 0..13:
+    for _ in 0..15:
         w.u32(NONE)
     w.len(0)
     w.bytes

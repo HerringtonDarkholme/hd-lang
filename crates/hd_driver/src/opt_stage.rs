@@ -26,7 +26,7 @@ use std::sync::{Mutex, PoisonError};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
-use hd_base::{Hash128, NotImplemented, Stage, StageResult, WasmTarget};
+use hd_base::{Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
 use hd_opt::cleanup::Cleanup;
 use hd_opt::inline::{CopyReads, OptEnv};
 use hd_tir::ir::Body;
@@ -40,6 +40,7 @@ const CLEAN: u8 = 0;
 const INLINE_CALLS: u8 = 1;
 pub(super) const OWN: u8 = 2;
 pub(super) const KEPT: u8 = 3;
+pub(super) const VERIFY: u8 = 4;
 
 /// The instances of one run, each kept between jobs with what it was told.
 /// One is taken per running job, so there are as many as threads that
@@ -52,7 +53,17 @@ pub(crate) struct Instances {
 struct Instance {
     stage: Box<dyn Front>,
     /// What each noted answer read, by its number.
-    notes: Vec<CopyReads>,
+    notes: Vec<Note>,
+}
+
+/// What an answer read of the program. A job that uses a kept answer reads
+/// it all again, as the one that asked did.
+struct Note {
+    /// The queries, each with its answer (`own::reuse`).
+    asks: CopyReads,
+    /// The items outside std whose bodies it looked up, which a dev build
+    /// records by themselves (`super::own::reading`).
+    bodies: Vec<hd_base::DefId>,
 }
 
 thread_local! {
@@ -258,8 +269,9 @@ impl Env<'_> {
         let mut r = Reader::new(&result);
         // The notes of the answers this job read, new and kept.
         for _ in 0..r.count() {
-            let reads = (notes.get(r.u32() as usize)).ok_or("it names a note no answer had")?;
-            self.reads_note(reads);
+            let note = (notes.get(r.u32() as usize)).ok_or("it names a note no answer had")?;
+            self.reads_note(&note.asks);
+            self.reads_bodies(&note.bodies);
         }
         idle().push(Instance { stage, notes });
         match r.u8() {
@@ -324,18 +336,24 @@ impl Env<'_> {
     /// The questions are of the program or of declarations, never of a
     /// summary that depends on the component being built, so what one body's
     /// answer read is what the next body's would.
-    fn noted_answer(&self, request: &str, notes: &mut Vec<CopyReads>) -> Vec<u8> {
+    fn noted_answer(&self, request: &str, notes: &mut Vec<Note>) -> Vec<u8> {
         crate::work::stage_ask();
         self.reads_open();
         // A kept answer is the ownership view's, never a link's.
         let answer = self.owning(|| self.opt_answer(request));
-        let reads = self.reads_close();
+        let mut bodies = super::own::peek_reads();
+        bodies.retain(|&def| !self.run.is_std_def(def));
+        bodies.sort_stable_by_key(|def| def.raw());
+        bodies.dedup();
+        let asks = self.reads_close();
         // What a summary decides holds for its job alone, so it needs no
         // note: the job's own frame took its reads in.
         let kind = request.split_once(' ').map_or(request, |(kind, _)| kind);
         let once =
             self.run.summarizes() && matches!(kind, "own_call" | "own_argument" | "own_fields");
-        let none = once || (reads.as_deref()).is_some_and(|r| Reader::new(r).count() == 0);
+        let none = once
+            || (bodies.is_empty()
+                && (asks.as_deref()).is_some_and(|r| Reader::new(r).count() == 0));
         let mut w = Writer::default();
         w.u32(if none {
             hd_tir::ir::NONE
@@ -343,7 +361,7 @@ impl Env<'_> {
             hd_tir::ir::u32_of(notes.len())
         });
         if !none {
-            notes.push(reads);
+            notes.push(Note { asks, bodies });
         }
         w.bytes.extend(answer.unwrap_or_default());
         w.bytes

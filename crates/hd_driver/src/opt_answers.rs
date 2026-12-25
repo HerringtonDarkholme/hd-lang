@@ -154,6 +154,8 @@ impl Env<'_> {
             self.walker_trait(),
             self.walker_data_variant(),
             self.walker_data_member(),
+            known.simd,
+            known.mask,
         ];
         let mut words: Vec<u32> = defs.iter().map(|&d| row_of(&mut tables, d)).collect();
         for ty in [self.fact_items_type(), self.fact_value_type()] {

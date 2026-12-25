@@ -2360,7 +2360,7 @@ impl Env<'_> {
     }
 
     /// Runs the ownership passes over `body`, which verify their output in
-    /// checked and debug builds, then lowers it; with `summarize`, also
+    /// checked and debug builds, and lower it; with `summarize`, also
     /// returns the body's summary and its parameter fields.
     pub(super) fn own_passes(&self, mut body: Body, summarize: bool) -> StageResult<Passed> {
         self.prepare_owning(&mut body);
@@ -2373,8 +2373,11 @@ impl Env<'_> {
         if !decided.uncopied.is_empty() {
             self.uncopied(&body, &decided.uncopied)?;
         }
+        if self.run.gates.runs(Step::VerifyElaborated) {
+            lock(&self.run.counters).elaborated_verified += 1;
+        }
         Ok(Passed {
-            body: self.lowered(body)?,
+            body,
             summary: decided.summary,
             relies: decided.relies,
             fields: summarize.then_some(decided.fields),
@@ -2390,83 +2393,6 @@ impl Env<'_> {
             body.anchors = (0..hd_tir::ir::u32_of(body.len())).collect();
         }
         self.root_across_pure_calls(body);
-    }
-
-    /// An elaborated body as a backend emits it and the store keeps it: its
-    /// vectors legalized and its tail calls marked.
-    fn lowered(&self, mut body: Body) -> StageResult<Body> {
-        let gates = self.run.gates;
-        let elaborated = (gates.runs(Step::Census)).then(|| hd_tir::own::census::Census::of(&body));
-        // The Wasm table's vector legalization (`hd_layout::simd_legalize`):
-        // a body with no vector pays one scan, a type test per `Prim`.
-        let vectors = (0..body.len())
-            .any(|i| hd_layout::simd_legalize::vector_at(&body, &self.run.pool, self, i));
-        if gates.runs_on(Step::SimdLegalize, if vectors { fact::VECTORS } else { 0 }) {
-            let known = &self.run.names().known;
-            let target = hd_layout::simd_legalize::Target {
-                pool: &self.run.pool,
-                env: self,
-                simd: known.simd,
-                mask: known.mask,
-            };
-            hd_layout::simd_legalize::simd_legalize(&mut body, &target)?;
-        }
-        // The calls a release build may lower as tail calls, last: every
-        // statement after a call is final (`hd_tir::own::tail`, #2422).
-        if gates.runs(Step::TailCalls) {
-            hd_tir::own::tail::mark(&mut body, self, gates.reads(Step::TailCalls, Release));
-        }
-        // The form a backend emits and the store keeps, held to the owned
-        // verifier as the passes' output is, with the elaborated phase's
-        // own contract, invariant 25: a lowering that breaks either fails
-        // the cold build, not only a warm one that takes the body from the
-        // store (#2860, #2861).
-        if gates.runs(Step::VerifyElaborated) {
-            let errs = hd_tir::ir::verify_owned(&body, self);
-            self.verified(&body, "the elaborated form", &errs)?;
-            lock(&self.run.counters).elaborated_verified += 1;
-        }
-        if let Some(elaborated) = &elaborated {
-            self.removes_only(&body, "vector legalization and tail calls", elaborated)?;
-        }
-        Ok(body)
-    }
-
-    /// The build's internal error when `body` holds a count statement of
-    /// some kind more often than `before` did: one the passes `what` names
-    /// added after ownership decided the counts (#3148).
-    fn removes_only(
-        &self,
-        body: &Body,
-        what: &str,
-        before: &hd_tir::own::census::Census,
-    ) -> StageResult<()> {
-        let added = before.added(&hd_tir::own::census::Census::of(body));
-        if added.is_empty() {
-            return Ok(());
-        }
-        Err(NotImplemented::bug(
-            Stage::Collect,
-            format!(
-                "`{}`: {what} added count statements after ownership:\n{}",
-                self.run.names().path(body.item),
-                added.join("\n")
-            ),
-        ))
-    }
-
-    /// A verifier's first finding `errs` in `body`, the form `what`
-    /// names, as the build's internal error.
-    fn verified(
-        &self,
-        body: &Body,
-        what: &str,
-        errs: &[hd_tir::ir::VerifyError],
-    ) -> StageResult<()> {
-        match finding(&self.run.names().path(body.item), what, errs) {
-            Some(text) => Err(NotImplemented::bug(Stage::Collect, text)),
-            None => Ok(()),
-        }
     }
 
     /// The copy verifier's findings in `body` (#1295): the build fails on
@@ -5289,7 +5215,7 @@ fn note_reads(defs: &[DefId]) {
 }
 
 /// The bodies the innermost [`reading`] frame has read so far.
-fn peek_reads() -> Vec<DefId> {
+pub(super) fn peek_reads() -> Vec<DefId> {
     READS.with(|r| r.borrow().last().cloned().unwrap_or_default())
 }
 
@@ -6499,10 +6425,13 @@ impl Run<'_> {
         // would (#2861); `Collect` fails with the first finding.
         let verify = self.verifies_cache_hits() || (self.verifies_own() && !self.is_std_def(n.0));
         if armed || verify {
-            let errs = self.with_env(p, |env| hd_tir::ir::verify_owned(&body, env));
-            let path = self.names().path(body.item);
-            if let Some(text) = finding(&path, "the stored form", &errs) {
-                lock(&p.bodies.own_error).get_or_insert(text);
+            let found = match self.with_env(p, |env| env.verify_elaborated(&body)) {
+                Ok(found) => found,
+                Err(e) => Some(e.what),
+            };
+            if let Some(found) = found {
+                let path = self.names().path(body.item);
+                lock(&p.bodies.own_error).get_or_insert(format!("`{path}`: {found}"));
             }
             lock(&self.counters).stored_verified += 1;
         }
@@ -6641,19 +6570,6 @@ struct OwnedProbe {
 }
 
 /// A stored owned form: the body, its hash, and its bytes' [`Named`].
-/// A verifier's first finding of `errs` in the body at `path`, the form
-/// `what` names, as an internal error's text; `None` without one.
-fn finding(path: &str, what: &str, errs: &[hd_tir::ir::VerifyError]) -> Option<String> {
-    let e = errs.first()?;
-    Some(format!(
-        "{what} for `{path}` fails invariant {} at %{}: {} ({} findings)",
-        e.invariant,
-        e.inst,
-        e.what,
-        errs.len()
-    ))
-}
-
 pub(super) type Stored = (Body, Hash128, Named);
 
 /// An owned form's wire content hash (`hd_tir::wire::content_hash`) and
