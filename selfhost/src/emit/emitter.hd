@@ -1464,6 +1464,9 @@ impl Em:
         a := self.b.a[at]
         w := self.b.b[at]
         self.work.push(.EndInst(i, self.here()))
+        # A guard that two ways of its match reach is written once for each,
+        # and each has values of its own to move.
+        _ := self.moved.remove(&i)
         self.anchor_at(i)
         if self.code.f.names_counts:
             self.code.f.reason = own.reason_at(self, i)
