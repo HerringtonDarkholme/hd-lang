@@ -115,9 +115,7 @@ impl Carried:
         let .Ref(inner, mutable, false) = pool.get(t) else:
             return self.check(u, t)
         closed(pool, inner)?
-        match pool.get(inner):
-            .TraitValue(_, _, _) => .Err("trait value")
-            _ => .Ok(!mutable)
+        .Ok(!mutable)
 
     # Whether `t` copies by itself, if it is carried; `work` gets the types
     # it holds by value.
@@ -133,9 +131,7 @@ impl Carried:
             .Ref(inner, _, counted) =>
                 if !counted:
                     return .Err("local reference type")
-                match pool.get(inner):
-                    .TraitValue(_, _, _) => .Err("trait value")
-                    _ => .Ok(true)
+                .Ok(true)
             .Adt(id, args) =>
                 match id:
                     .Declared(def) => self.declared(u, def, args, work)

@@ -16,6 +16,8 @@
 use std.cmp.max
 use std.collections.Set
 use pkg.check.body.{Checked, Ck, Declined, Module, NODE_FUEL, PAST_FUEL}
+use pkg.check.needs.{DECLARED, Frame, taken_uses}
+use pkg.check.rows.solve.Uses
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.scope.ITEM
@@ -48,10 +50,10 @@ use pkg.syntax.kind.{
 use pkg.syntax.token.{EQ, IDENT, KW_MUT}
 use pkg.tir.body.{BARE_LOCAL, Body, Place, READ_USE, ROOT_GLOBAL, word}
 use pkg.tir.builder.builder
-use pkg.tir.tag.{CALL, DEFAULT_CALL, READ, REF, STORE}
+use pkg.tir.tag.{CALL, DEFAULT_CALL, READ, REF, REF_DYN, STORE, WITH}
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
-use pkg.types.pool.{NEVER, STRING, VOID, is_float}
+use pkg.types.pool.{EMPTY_ROW, NEVER, STRING, VOID, is_float}
 use pkg.types.unify.literal_default
 
 ## The body kind of a module's initialization (`BodyKind::Init`).
@@ -140,12 +142,12 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
 pub fn check_init(
     m: *Module,
     stmts: &List[usize],
-    assumed: &mut List[u32],
+    uses: &mut Uses,
 ) -> (u32, Result[(Body, List[usize]), Declined]):
     names := m.u.names
     item := names.child(names.item(m.path, "init"), HIDDEN, "init")
     names.pool.begin_body()
-    out := init_steps(m, item, stmts, assumed)
+    out := init_steps(m, item, stmts, uses)
     names.pool.end_body()
     (item, out)
 
@@ -153,7 +155,7 @@ fn init_steps(
     m: *Module,
     item: u32,
     stmts: &List[usize],
-    assumed: &mut List[u32],
+    uses: &mut Uses,
 ) -> Result[(Body, List[usize]), Declined]:
     let mut ck = Ck {
         m,
@@ -170,6 +172,9 @@ fn init_steps(
         fuel: fuel(BODY_FUEL),
         top: .Some(box(TopLevel {})),
     }
+    # A module's initialization uses no key
+    # (`module.init.requirement-free.non-script`).
+    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
     let failed: Declined? = .None
     for s in stmts:
         if !ck.fuel.charge(NODE_FUEL * u64(m.src.end(*s) - *s)):
@@ -196,6 +201,9 @@ fn init_steps(
         .Some(why) => return .Err(why)
         .None => pass
     end := ck.b.close_block(root, NONE, VOID, NONE)
+    # `module.init.requirement-free.operations`.
+    if ck.b.body.tags.contains(&WITH):
+        return .Err("provider scope at the top level")
     # An init stores its bindings before their types are settled
     # (`global_place_types`).
     let mut seen: Set[u32] = Set::new()
@@ -214,8 +222,7 @@ fn init_steps(
         last.push((*name, g.def, g.ty))
     for (name, def, ty) in last:
         m.globals[name] = .Some((def, ck.zonk(ty)?))
-    for d in &ck.assumed:
-        assumed.push(*d)
+    *uses = taken_uses(&mut ck)?
     .Ok((ck.finish(end)?, first))
 
 # Records the types that statement `i` decided. One still open is not a
@@ -668,6 +675,9 @@ fn facts_of(m: &Module, x: &Index, b: &Body, from: usize, to: usize) -> Facts:
                     f.default = true
                     f.read(.Some((x.stmts, true)))
                 .None => pass
+            f.calls.push(x.through)
+        else if tag == REF_DYN:
+            # Another module may call the methods of the trait value.
             f.calls.push(x.through)
     f
 
