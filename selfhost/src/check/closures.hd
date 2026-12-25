@@ -14,10 +14,11 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.lends.Lent
-use pkg.check.needs.{Frame, INFERRED, check_row}
-use pkg.resolve.item.{Generic, Item}
+use pkg.check.needs.{Frame, INFERRED, check_row, fit_row}
+use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.ty as lower_ty
 use pkg.resolve.src.is_type
+use pkg.resolve.state.FN_PARAMS
 use pkg.syntax.kind.{BLOCK, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW}
 use pkg.syntax.token.{BANG, KW_MUT, LIFETIME}
 use pkg.tir.body.{
@@ -35,7 +36,7 @@ use pkg.tir.body.{
     is_const,
 }
 use pkg.tir.builder.SubMark
-use pkg.tir.tag.{CALL_VALUE, CLOSURE, READ}
+use pkg.tir.tag.{CALL_VALUE, C_ROW_SUBSUME, CLOSURE, READ}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, FIXED, NEVER, NO_DEPS, TUPLE, TyData, VOID}
@@ -143,6 +144,8 @@ fn closure_value(ck: &mut Ck, n: usize, want: u32?, name: u32?) -> Result[(Value
                     return .Err("closure parameter form")
                 parameter(ck, p, &formals, &mut locals, &mut types)?
         .None => pass
+    if locals.len() > FN_PARAMS:
+        return .Err("closure with too many parameters")
     let (ret, joins) = match ret_at:
         .Some(at) => (ck.written_ty(at)?, false)
         .None => ck.join_target(expected_ret)
@@ -194,7 +197,7 @@ fn parameter(
             if ck.src.tkind(x) == LIFETIME:
                 return .Err("lifetime of a closure parameter")
         t = ck.lowered(c, lower_ty)?
-        _ := ck.carry_lent(t)?
+        _ := ck.carry(t)?
         ck.owe_within(t)?
     if t == NONE:
         if locals.len() >= formals.len():
@@ -283,6 +286,22 @@ fn own_args(ck: &mut Ck) -> u32:
     for i in 0..declared:
         out.push(ck.names.pool.intern_ty(&.Param(owner, u16(i))))
     ck.names.pool.list(&out)
+
+## Whether an argument of a call of `c` takes the function type of its
+## parameter's bound, so that the expected result comes first
+## (`fn.closure.type.fixed`).
+pub fn takes_closure(ck: &Ck, c: &Member, sig: &FnSig) -> bool:
+    known := &ck.names.known
+    for (_, t) in &sig.params:
+        let .Param(owner, index) = ck.names.pool.get(t) else:
+            continue
+        if owner != c.def || usize(index) >= sig.generics.len():
+            continue
+        for b in &sig.generics[usize(index)].bounds:
+            match ck.names.pool.trait_value(*b):
+                .Some((d, _)) if d == known.fn_trait || d == known.fn_mut_trait => return true
+                _ => pass
+    false
 
 ## The function type that the bound of the bare parameter `t` of the callee
 ## `c` gives its argument (`fn_bound_want`); `.None` for any other parameter.
@@ -397,6 +416,34 @@ pub fn call_value(ck: &mut Ck, f0: Value, args: &List[usize], n: usize) -> Resul
                 _ => pass
     .Ok((v, result))
 
+## The function value `v`, whose type `got` has met `want`, as a value of
+## `want` (`Ck::coerce`): a row it does not need widens its own
+## (`req.row.subsume`). Any other difference of the two types, which they may
+## only have inside, is left to Rust hd.
+pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32, Declined]:
+    let g = ck.infer.resolve(&mut ck.names.pool, got)
+    let w = ck.infer.resolve(&mut ck.names.pool, want)
+    if g == w || (!ck.names.pool.has_fn(g) && !ck.names.pool.has_fn(w)):
+        return .Ok(v)
+    let (.Fn(_, _, from, _, _, _), .Fn(_, _, to, _, _, _)) = (
+        ck.names.pool.get(g),
+        ck.names.pool.get(w),
+    ) else:
+        return .Err("row inside a type")
+    fit_row(ck, from, to)?
+    g = ck.infer.resolve(&mut ck.names.pool, got)
+    w = ck.infer.resolve(&mut ck.names.pool, want)
+    if g == w:
+        return .Ok(v)
+    match (ck.names.pool.get(g), ck.names.pool.get(w)):
+        (.Fn(p, r, _, s, i, d), .Fn(q, t, _, u, j, e)) =>
+            if (p, r, s, i, d) != (q, t, u, j, e):
+                return .Err("function type of another variance")
+        _ => pass
+    if ck.names.pool.has_infer(g) || ck.names.pool.has_infer(w):
+        return .Err("function type still open")
+    .Ok(ck.b.coerce(C_ROW_SUBSUME, NONE, v, want, ck.syn(n)))
+
 # A closure that changes a capture is called through a place that may change
 # (`Ck::fn_mut_callee`).
 fn changed_callee(ck: &mut Ck, f: u32) -> Result[void, Declined]:
@@ -439,3 +486,42 @@ pub fn capture_modes(ck: &mut Ck) -> Result[List[u8], Declined]:
             .Local(l) if captured.contains(&l) => return .Err("move of a captured value")
             _ => pass
     .Ok(modes)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{checked_alone, verdict}
+
+    # How each sub-body of the last body of `source` takes its captures.
+    fn captures(source: string) -> string:
+        let (bodies, _) = checked_alone(source)
+        match &bodies[bodies.len() - 1].body:
+            .Ok(b) =>
+                modes := [for m in &b.cap_mode => if *m == CAP_COPY: "copy" else: "shared"]
+                modes.join(" ")
+            .Err(why) => why
+
+    it("copies a capture that nothing changes, through each closure it crosses"):
+        head := "fn f(n: i32) -> i32:\n"
+        for (body, says) in [
+            ("    (fn(x: i32): x + n)(1)\n", "copy"),
+            ("    (fn(x: i32): (fn(): x + n)())(1)\n", "copy copy copy"),
+            ("    let k = n\n    (fn() -> void: k = k + 1)()\n    k\n", "shared"),
+            ("    let k = n\n    k = 2\n    (fn(): k)()\n", "shared"),
+        ]:
+            assert_equal(captures("$head$body"), says, reason=body)
+
+    it("leaves what breaks a closure's rules to Rust hd"):
+        for (source, says) in [
+            ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1)\n", "taken"),
+            ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1, 2)\n", "argument count"),
+            ("fn f() -> i32:\n    g := fn(x): x\n    1\n", "closure parameter without a type"),
+            (
+                "fn f(n: i32) -> i32:\n    g := fn(x: i32) -> i32: g(x)\n    g(n)\n",
+                "call of a value that is no function",
+            ),
+            (
+                "fn f(n: i32) -> i32:\n    let k = n\n    g := fn() -> void: k = 1\n    g()\n    k\n",
+                "call of a closure that changes a capture",
+            ),
+        ]:
+            assert_equal(verdict(source), says, reason=source)

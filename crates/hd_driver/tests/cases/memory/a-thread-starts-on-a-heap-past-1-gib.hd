@@ -1,0 +1,21 @@
+# @dump: stdout
+# @build: dev | release
+# A new thread's heap (module.rt.thread.alloc) starts on the pages the
+# shared heap grows then, past every other thread's. The list reserves
+# 2 GiB and touches almost none of it, so the thread's page table must
+# have entries for pages past 1 GiB, more than one page of it holds.
+use std.thread.{Scope, scope}
+
+fn made(n: usize) -> List[string]:
+    [for i in 0..n => "item ${i} " + "x".repeat(i % 40)]
+
+pub fn main() -> void $ Console:
+    let first: List[u8] = List::with_capacity(2147483648)
+    total := scope(fn(s: &mut Scope) -> usize:
+        handles := [for k in 0..3 => s.spawn(fn() -> List[string]: made(2000 + k))]
+        let mut sum: usize = 0
+        for handle in handles:
+            sum += handle.join().len()
+        sum
+    )
+    println("total ${total} reserved ${first.capacity() >= 2147483648}")

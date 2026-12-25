@@ -28,10 +28,11 @@
       local.get $t2
       i32.const 1073741823
       i32.and
-      local.set $t1
+      local.tee $t1
+      local.set $t2
       i32.const 1024
       i32.const 4
-      local.get $t1
+      local.get $t2
       i32.mul
       i32.add
       i32.load $heap

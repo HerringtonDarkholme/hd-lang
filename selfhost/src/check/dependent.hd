@@ -1,0 +1,238 @@
+## What the references of a finished body may point into: a port of
+## `Ck::check_dependent_results`. It gives the body the arguments that its
+## calls' results hold and its run-time loans, and leaves a body that breaks
+## a rule of chapter 13 to the Rust checker, which reports it.
+##
+## Cost: the body's instructions and the slots of their types, then for a
+## body that keeps or lends a reference the constraints' solve (`deps/`).
+use std.collections.Set
+use pkg.check.body.{Ck, Declined}
+use pkg.check.deps.bound.Lives
+use pkg.check.deps.call.{CallSig, Calls}
+use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in}
+use pkg.check.deps.exclusive.conflicts
+use pkg.check.deps.gen.{Facts, Gen, direct}
+use pkg.check.deps.layout.{SlotCounts, Layouts, layouts}
+use pkg.check.deps.place.{Places, is_mut}
+use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
+use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, dep_of}
+use pkg.check.deps.var.Var
+use pkg.check.deps.verdict.{misplaced, unscoped}
+use pkg.check.moves.Moved
+use pkg.resolve.item.FnSig
+use pkg.tir.body.{Body, LoanSlot, is_const, takes_call_loans, word}
+use pkg.tir.loans.Loans
+use pkg.tir.tag.{
+    BLOCK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    INTRINSIC,
+    LOOP,
+    NEW_STRUCT,
+    NEW_VARIANT,
+    READ,
+    REF,
+    RETURN,
+    STORE,
+}
+use pkg.types.intern.NONE
+use pkg.tir.topo.view
+use pkg.types.pool.{Pool, VOID}
+
+# Whether a call checks an argument at `'static` (`CallSig::passes_static`).
+fn passes_static(sig: &CallSig) -> bool:
+    let statik = fn(v: &Var) -> bool: v == .Life(STATIC)
+    sig.params.any(fn(p): p._1.any(statik)) || sig.links.any(fn(l): statik(&l._1))
+
+fn is_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, _, _) => true
+        _ => false
+
+# The values that the body returns: its root block's, and each `Return`'s.
+fn returned(b: &Body, root: u32) -> List[u32]:
+    let mut out: List[u32] = [for i in 0..b.len() if b.tags[i] == RETURN => b.a[i]]
+    out.push(b.b[usize(root)])
+    [for v in out if v != NONE => v]
+
+# The calls' maps, and whether an instruction keeps a reference past the call
+# that takes it, so that the regions must be solved.
+struct Scan:
+    calls: Map[u32, CallSig] = {}
+    keeps: bool = false
+
+fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[Scan, Declined]:
+    let mut out = Scan {}
+    let first_held = NONE
+    b := &ck.b.body
+    for i in 0..b.len():
+        tag := b.tags[i]
+        at := word(i)
+        if takes_call_loans(tag):
+            let omitted: u32? = .None
+            if tag == CALL:
+                match b.callee(i):
+                    .Some(.Item(def, _)) => omitted = ck.m.results.get(&def).copied()
+                    _ => pass
+            match calls.of(ls, b, i, omitted)?:
+                .Some(sig) =>
+                    lay := ls.of(b.ty[i])
+                    held := (
+                        sig.result
+                        && lay.slots.any(fn(s): s.hold || (sig.guard && s.top && !s.fun))
+                    )
+                    if sig.store || held || sig.passes_own() || passes_static(&sig):
+                        out.keeps = true
+                    out.calls[at] = sig
+                .None => pass
+            # A call that takes a reference beside another argument
+            # (`ref.excl.args`), or that may hand its loan to its result.
+            let n: usize = 0
+            let refs = false
+            for v in b.call_args(i):
+                if !is_const(v) && usize(v) < i:
+                    n += 1
+                    refs = refs || is_ref(&ls.u.names.pool, b.ty[usize(v)])
+            out.keeps = out.keeps || (refs && n > 1)
+            if refs && first_held == NONE && ls.count(b.ty[i]) != 0:
+                first_held = at
+        if out.keeps:
+            continue
+        writes := tag == STORE || ((tag == REF || tag == READ) && is_mut(&ls.u.names.pool, b.ty[i]))
+        if first_held < at && writes:
+            out.keeps = true
+        else if (tag == BLOCK || tag == LOOP) && at != root:
+            # Its value may leave a local's scope.
+            out.keeps = ls.holds(b.ty[i])
+        else if tag == STORE:
+            out.keeps = !is_const(b.b[i]) && ls.holds(b.ty[usize(b.b[i])])
+        else if tag == INTRINSIC:
+            for v in b.record(b.b[i]):
+                if !is_const(v) && ls.holds(b.ty[usize(v)]):
+                    out.keeps = true
+        else if tag == NEW_STRUCT || tag == NEW_VARIANT:
+            parts := b.record(b.b[i])
+            for j in 0..parts.len():
+                v := parts[j]
+                if is_const(v) || !is_ref(&ls.u.names.pool, b.ty[usize(v)]):
+                    continue
+                match ls.field(b.ty[i], if tag == NEW_VARIANT: b.a[i] else: NONE, word(j)):
+                    .Some(f) if f.statik => out.keeps = true
+                    _ => pass
+    .Ok(out)
+
+# Whether a value or a local has a type that keeps a local reference where
+# none may stand (`Ck::check_local_ref_types`).
+fn escapes(b: &Body, pool: &mut Pool) -> bool:
+    let mut memo: Escapes = {}
+    for i in 0..b.len():
+        if pool.has_ref(b.ty[i]) && escape_in(pool, b.ty[i], true, &mut memo) != NOWHERE:
+            return true
+    for t in &b.local_ty:
+        if pool.has_ref(*t) && escape_in(pool, *t, true, &mut memo) != NOWHERE:
+            return true
+    false
+
+fn signature(ck: &Ck) -> FnSig?:
+    item := ck.m.u.item(ck.b.body.item)?
+    match &item.data:
+        .Fn(sig, _) => .Some(sig.clone())
+        .Method(_, sig, _, _) => .Some(sig.clone())
+        _ => .None
+
+## The run-time loans of the finished body whose root block is `root` and
+## whose result has type `ret`.
+pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans, Declined]:
+    let mut slots = SlotCounts::new(ck.names.known.suspend)
+    for t in &ck.b.body.ty:
+        if ck.names.pool.has_ref(*t) && slots.over(&ck.names.pool, *t):
+            return .Err("type with too many references")
+    if escapes(&ck.b.body, &mut ck.names.pool):
+        return .Err("escaping local reference")
+    ls := box(layouts(ck.m.u, ck.names.known.suspend))
+    let mut calls = Calls::new()
+    found := scan(ck, &mut *ls, &mut calls, root)?
+    let mut held: List[(u32, u32)] = []
+    let mut rows: List[LoanSlot] = []
+    for (call, sig) in &found.calls:
+        for a in &sig.held:
+            held.push((*call, *a))
+        rows.extend(sig.loan_slots.clone())
+    held.sort()
+    held.dedup()
+    rows.sort_by_key(fn(r: &LoanSlot): (r.call, r.arg, r.origin))
+    ck.b.body.held_args = held
+    ck.b.body.loan_slots = rows
+    b := &ck.b.body
+    runtime := runtime_sites(b, &ck.names.pool)
+    let mut lent: List[(u32, bool, u32)] = []
+    for x in &ck.lent:
+        if direct_site(b, x.arg, &runtime):
+            lent.push((x.arg, x.excl, if x.excl && x.receiver: x.call else: NONE))
+    let lends = !lent.is_empty()
+    for i in 0..b.len():
+        lends = lends || (runtime[i] && b.tags[i] == REF)
+    returns := ls.holds(ret)
+    if !returns && !found.keeps && !lends:
+        return .Ok(no_loans())
+    # gap: the regions have no constraints of a closure's captures or of a
+    # function value's call yet.
+    if b.tags.contains(&CLOSURE) || b.tags.contains(&CALL_VALUE):
+        return .Err("regions of a body with a closure")
+    let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
+    let base = ck.node
+    match signature(ck):
+        .Some(declared) =>
+            if !declared.paths.is_empty() || !declared.crossing.is_empty():
+                return .Err("result that names a path")
+            let mut sig = declared
+            sig.ret = ret
+            own = dep_of(&mut *ls, &sig)
+            let mut lives = Lives::new()
+            lives.with_wholes(&mut *ls, &mut own)
+        .None =>
+            # A top-level binding holds only static references
+            # (`ref.static.top-level`).
+            base = 0
+            for i in 0..b.len():
+                if b.tags[i] != STORE || is_const(b.b[i]) || !ls.holds(b.ty[usize(b.b[i])]):
+                    continue
+                match view(b, b.a[i]).root:
+                    .Global(_, _) => return .Err("reference in a top-level binding")
+                    _ => pass
+    let mut ids: List[List[u32]] = []
+    if returns:
+        ids = own.result_ids(&mut *ls, ret)
+        if ids.any(fn(l): l.is_empty() || l.contains(&NO_SOURCE)):
+            return .Err("result with no source for its reference")
+    facts := Facts {
+        b,
+        src: ck.src,
+        places: Places::new(b, &ck.names.pool),
+        calls: found.calls,
+        own,
+        reborrows: moved.reborrows,
+        moves: moved.moves,
+        lent,
+        runtime,
+    }
+    let mut g = Gen::new(facts, ls)
+    values := if returns: returned(b, root) else: []
+    sol := g.run(&values, &ids)
+    if misplaced(&g, &sol, &ids):
+        return .Err("reference kept where it may not go")
+    let mut skip: Set[u32] = Set::new()
+    _ := skip.insert(root)
+    for v in &values:
+        _ := skip.insert(*v)
+    if unscoped(&g, &sol, &skip, base):
+        return .Err("reference used out of scope")
+    if conflicts(&g, &sol):
+        return .Err("conflicting use of a borrowed place")
+    .Ok(run_loans(&g, &sol))
+
+fn direct_site(b: &Body, v: u32, sites: &List[bool]) -> bool:
+    match direct(b, v):
+        .Some(at) => sites[usize(at)]
+        .None => false

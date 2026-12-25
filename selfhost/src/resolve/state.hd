@@ -331,11 +331,19 @@ impl Unit:
         found
 
     ## Whether a value of parameter `index` of the function or type `owner`
-    ## copies: a bound of it implies `Copy` (`ref.copy.generic.explicit`).
+    ## copies: a bound of it implies `Copy` (`ref.copy.generic.explicit`). A
+    ## trait's `Self`, its parameter 0, is bound by the trait.
     pub fn param_copies(&mut self, owner: u32, index: u16) -> bool:
         let .Some(it) = self.item(owner) else:
             return false
-        let .Some(g) = it.own_generics().get(usize(index)) else:
+        let mut at = usize(index)
+        match &it.data:
+            .Trait(_) =>
+                if at == 0:
+                    return self.trait_implies(owner, self.names.known.copy)
+                at -= 1
+            _ => pass
+        let .Some(g) = it.own_generics().get(at) else:
             return false
         for b in &g.bounds:
             match self.names.pool.trait_value(*b):
