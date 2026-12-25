@@ -656,6 +656,7 @@ jobs:
           timeout 30 hd fmt --check
           timeout 100 hd test --release --engine wasmtime
           timeout 60 node --test tests/rt.test.mjs tests/tasks.test.mjs
+          timeout 60 node --test tests/std.test.mjs
 
       - name: Check formatting
         if: ${{ !cancelled() }}

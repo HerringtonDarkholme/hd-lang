@@ -111,7 +111,13 @@ pub fn show(name: &string, module: Result[List[u8], string]) -> bool $ Console:
 ## Where the static data starts, past the one empty string.
 let STATICS: u32 = 1024
 
+## Where a module's own static data and its own table slots start.
+pub struct Base:
+    pub statics: u32 = STATICS
+    pub slot: u32 = 0
+
 struct Link:
+    base: Base
     imports: List[(string, string, u32)] = []
     import_of: Map[Sym, u32] = {}
     ## The functions written, in the order first named.
@@ -198,7 +204,7 @@ impl Link:
         match self.slot_of.get(s).copied():
             .Some(at) => at
             .None =>
-                at := u32(self.slots.len())
+                at := self.base.slot + u32(self.slots.len())
                 self.slots.push(s.clone())
                 self.slot_of[s.clone()] = at
                 at
@@ -216,7 +222,7 @@ impl Link:
     fn place(&mut self, bytes: &List[u8], align: u32) -> u32:
         while u32(self.data.len()) % align != 0:
             self.data.push(0)
-        at := STATICS + u32(self.data.len())
+        at := self.base.statics + u32(self.data.len())
         self.data.extend(bytes.clone())
         at
 
@@ -254,7 +260,19 @@ pub fn module(
     slots: &List[Sym],
     vtables: &List[u32],
 ) -> Result[List[u8], string]:
-    let mut l = Link {}
+    module_at(p, given, roots, slots, vtables, Base {})
+
+## [`module`], to be linked into another module past what that one has at
+## `base`: its table starts there, and holds null before.
+pub fn module_at(
+    p: &Program,
+    given: &List[Given],
+    roots: &List[(string, Helper)],
+    slots: &List[Sym],
+    vtables: &List[u32],
+    base: Base,
+) -> Result[List[u8], string]:
+    let mut l = Link { base }
     for (_, h) in roots:
         l.need(&.Helper(h.clone()), p, given)?
     for s in slots:
@@ -320,12 +338,12 @@ pub fn module(
         leb(&mut declared, u64(*t))
     section(&mut out, 3, &declared)
     let mut table: List[u8] = [1, 0x70, 0]
-    leb(&mut table, u64(l.slots.len()))
+    leb(&mut table, u64(base.slot) + u64(l.slots.len()))
     section(&mut out, 4, &table)
     # The heap, of enough pages for the data and as many more, and a buffer
     # of no page.
     let mut memories: List[u8] = [2, if p.memory64: 4 else: 0]
-    leb(&mut memories, u64(l.data.len() / 65536 + 2))
+    leb(&mut memories, u64((usize(base.statics) + l.data.len()) / 65536 + 2))
     memories.push(0)
     memories.push(0)
     section(&mut out, 5, &memories)
@@ -356,7 +374,9 @@ pub fn module(
     name(&mut exports, &"table")
     exports.extend([1u8, 0])
     section(&mut out, 7, &exports)
-    let mut elements: List[u8] = [1, 0, 0x41, 0, 0x0B]
+    let mut elements: List[u8] = [1, 0, 0x41]
+    sleb(&mut elements, u64(base.slot))
+    elements.push(0x0B)
     leb(&mut elements, u64(l.slots.len()))
     for s in &l.slots:
         leb(&mut elements, u64(l.function(s)))
@@ -368,7 +388,7 @@ pub fn module(
         code.extend(b.clone())
     section(&mut out, 10, &code)
     let mut data: List[u8] = [1, 0, if p.memory64: 0x42 else: 0x41]
-    sleb(&mut data, u64(STATICS))
+    sleb(&mut data, u64(base.statics))
     data.push(0x0B)
     leb(&mut data, u64(l.data.len()))
     data.extend(l.data.clone())
