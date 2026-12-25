@@ -1,0 +1,443 @@
+## Rule 19 at every site in one rebuild (#1978): a short-circuit value `T; if
+## (result i32) X else i32.const K end` (`&&` for K = 0, `||` for K = 1) whose
+## result only feeds a branch becomes a chain of branches. The value form makes
+## a backend join the two arms and test the joined value, which Cranelift does
+## not thread.
+##
+## The test after the value, flipped by each `i32.eqz` before it, is one of:
+## - `br_if d`: when K takes the branch, `T; i32.eqz; br_if d; X` and the
+##   test; else `T; if; X` and the test to `d+1`, then `end`;
+## - `if A else B end`: the arm K picks (`Outer`) is reached from two places
+##   and the other (`Inner`) from one, so `Inner` nests inside the test of
+##   `X`: `T; if; X; if Inner end; end` when `Outer` is empty, else `block; T;
+##   if; X; if Inner; br 2; end; end; Outer; end`. The `block` ends where the
+##   test's `if` ended, so it takes that `if`'s name.
+##
+## Either way `T` and `X` each feed a test again, so `a && b && c` unfolds from
+## the branch inward: this is the jumping code of a condition (Aho, Lam, Sethi
+## and Ullman, "Compilers", 6.6), which Clang emits with
+## `EmitBranchOnBoolExpr`. A list of the steps still to write holds the tests
+## on their way in, so no operand waits for another rebuild and no depth of
+## nesting recurses.
+##
+## Cost: a sort of the conditions taken, and one rebuild that writes each
+## instruction once and at most seven more per value: linear in the body.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.{NONE, arg, code, gives, ins, ins1, is_void, leaves, take_body, typed, word}
+use pkg.wasm_opt.names.{Out, Regions, out, regions, takes_values}
+use pkg.wasm_opt.operands.lazy
+use pkg.wasm_opt.shapes.Ifs
+use pkg.wasm_opt.structure.{FUNC, Structure}
+
+# An arm of a test: instructions `from..to` of the old body, whose value feeds
+# test `test` unless that is [`NONE`], then a branch to `out` unless that is.
+struct Arm:
+    from: usize = 0
+    to: usize = 0
+    test: u32 = NONE
+    out: u32 = NONE
+
+impl Arm:
+    fn empty(&self) -> bool:
+        self.from == self.to && self.test == NONE && self.out == NONE
+
+# What takes a condition: a `br_if` to `name`, or an `if` of this name and
+# the type of `opener`, on the condition or, with `flip`, on its negation.
+struct Test:
+    branch: bool
+    name: u32
+    flip: bool
+    # Whether a branch to `name` carries stack values.
+    carries: bool
+    opener: Ins
+    then: Arm = Arm {}
+    other: Arm = Arm {}
+    origin: u32?
+
+# What is still to write.
+enum Step:
+    Range(from: usize, to: usize)
+    # The code `from..to`, whose value feeds a test, and the test.
+    Value(from: usize, to: usize, test: u32)
+    Arm(arm: Arm)
+    Add(i: Ins, name: u32, origin: u32?)
+
+# A condition to rewrite: from its first instruction to its test's last, the
+# test and its position.
+struct Root:
+    from: usize
+    to: usize
+    at: usize
+    test: Test
+
+# A short-circuit value: its `if`, `else` and `end`, and K.
+struct Short:
+    open: usize
+    other: usize
+    end: usize
+    k: u32
+
+# K of a short-circuit value's `else` arm `i32.const K`, K 0 or 1.
+fn constant(b: &List[Ins], from: usize, to: usize) -> u32?:
+    if to == from + 1 && code(&b[from]) == op.I32_CONST && arg(&b[from]) <= 1:
+        .Some(arg(&b[from]))
+    else:
+        .None
+
+# The short-circuit value whose last instruction is before `to`. A branch to
+# its own `if` comes from `X`, and then there is none.
+fn short(b: &List[Ins], names: &Structure, to: usize) -> Short?:
+    if to == 0 || code(&b[to - 1]) != op.END || names.opener[to - 1] == FUNC:
+        return .None
+    end := to - 1
+    open := usize(names.opener[end])
+    if code(&b[open]) != op.IF || !gives(&b[open], 0) || names.targeted[open]:
+        return .None
+    other := names.otherwise(open)?
+    k := constant(b, other + 1, end)?
+    .Some(Short { open, other, end, k })
+
+# The arms of `if` test `t`, on its condition's negation with `flip`: the one
+# that K reaches, from two places, and the other.
+fn arms(v: &Short, t: &Test, flip: bool) -> (Arm, Arm):
+    if (v.k == 1) == flip: (t.other, t.then) else: (t.then, t.other)
+
+# Whether `v` stays a value where it feeds `t`, or its negation with `flip`.
+fn stays(v: &Short, t: &Test, flip: bool) -> bool:
+    if t.branch:
+        # Inside the new `if`, the branch reaches no stack values.
+        (v.k == 1) == flip && t.carries
+    else:
+        t.then.empty() && t.other.empty()
+
+# The `br_if` to `name`.
+fn branch(name: u32, flip: bool, carries: bool, origin: u32?) -> Test:
+    Test { branch: true, name, flip, carries, opener: ins(op.IF), origin }
+
+# Whether `arm` is one `br`.
+fn lone(b: &List[Ins], arm: Arm) -> bool:
+    arm.test == NONE && arm.to == arm.from + 1 && code(&b[arm.from]) == op.BR
+
+struct Chains:
+    steps: List[Step] = []
+    fed: List[Test] = []
+    roots: List[Root] = []
+    regions: Regions
+    # The names taken: the old body's positions, then the new `if`s.
+    names: u32
+    # The steps taken, for the tests.
+    count: usize = 0
+
+impl Chains:
+    # Code `from..to`, whose value feeds `test`.
+    fn value(&mut self, from: usize, to: usize, test: Test) -> Step:
+        self.fed.push(test)
+        .Value(from, to, u32(self.fed.len() - 1))
+
+    # Code `from..` up to the `if` of `v`, whose value now feeds a void `if`
+    # around `X`, whose value feeds `on_x`.
+    fn around(&mut self, from: usize, v: &Short, on_x: Test) -> Step:
+        self.fed.push(on_x)
+        then := Arm { from: v.open + 1, to: v.other, test: u32(self.fed.len() - 1) }
+        self.value(
+            from,
+            v.open,
+            Test {
+                branch: false,
+                name: u32(v.open),
+                flip: false,
+                carries: false,
+                opener: ins(op.IF),
+                then,
+                origin: on_x.origin,
+            },
+        )
+
+    # The steps for `v`, whose condition starts at `from` and which feeds
+    # `t`, or its negation with `flip`, and does not stay.
+    fn unfold(
+        &mut self,
+        b: &List[Ins],
+        names: &Structure,
+        from: usize,
+        v: &Short,
+        t: Test,
+        flip: bool,
+    ) -> List[Step]:
+        if t.branch:
+            on_x := Test { ...t, flip }
+            # K takes the branch exactly when K, flipped, is nonzero.
+            if (v.k == 1) != flip:
+                on_t := self.value(from, v.open, Test { ...t, flip: true })
+                return [on_t, self.value(v.open + 1, v.other, on_x)]
+            return [self.around(from, v, on_x)]
+        let (outer, inner) = arms(v, &t, flip)
+        # `X` decides as the value did, so K = 0 leaves for `Inner` when `X`
+        # is nonzero.
+        negate := v.k == 1
+        if outer.empty():
+            # The test's `if` is void, and keeps its name.
+            on_x := if lone(b, inner):
+                branch(names.of[inner.from], negate, false, t.origin)
+            else:
+                Test { ...t, flip: negate, then: inner, other: Arm {} }
+            return [self.around(from, v, on_x)]
+        on_x := if inner.empty():
+            branch(t.name, negate, !is_void(&t.opener), t.origin)
+        else if lone(b, inner):
+            branch(names.of[inner.from], negate, false, t.origin)
+        else:
+            self.names += 1
+            Test {
+                branch: false,
+                name: self.names - 1,
+                flip: negate,
+                carries: false,
+                opener: ins(op.IF),
+                then: Arm { ...inner, out: t.name },
+                origin: t.origin,
+            }
+        # The block ends where the test's `if` ended: a branch to that `if`
+        # from `Inner` or `Outer` reaches it.
+        [
+            .Add(typed(op.BLOCK, &t.opener), t.name, t.origin),
+            self.around(from, v, on_x),
+            .Arm(outer),
+            .Add(ins(op.END), NONE, t.origin),
+        ]
+
+    # Writes `steps` next, in order.
+    fn next(&mut self, steps: &List[Step]) -> void:
+        let at = steps.len()
+        while at > 0:
+            at -= 1
+            self.steps.push(steps[at])
+
+    # Copies `from..to` up to the first condition in it, which goes next.
+    fn range(
+        &mut self,
+        o: &mut Out,
+        b: &List[Ins],
+        names: &Structure,
+        from: usize,
+        to: usize,
+    ) -> void:
+        let .Some((at, k)) = self.regions.take(from, to) else:
+            o.copy(b, names, from, to)
+            self.count += to - from
+            return
+        o.copy(b, names, from, at)
+        self.count += at - from
+        root := self.roots[k]
+        self.steps.push(.Range(root.to + 1, to))
+        step := self.value(root.from, root.at, root.test)
+        self.steps.push(step)
+
+    # The code `from..to` and the test `id` that its value feeds.
+    fn feed(
+        &mut self,
+        o: &Out,
+        b: &List[Ins],
+        names: &Structure,
+        from: usize,
+        to: usize,
+        id: u32,
+    ) -> void:
+        t := self.fed[id]
+        let at = to
+        let flip = t.flip
+        while at > from && code(&b[at - 1]) == op.I32_EQZ:
+            at -= 1
+            flip = !flip
+        self.count += to - at
+        match short(b, names, at):
+            .Some(v) if v.open >= from && !stays(&v, &t, flip) =>
+                steps := self.unfold(b, names, from, &v, t, flip)
+                self.next(&steps)
+                return
+            _ => pass
+        let mut steps: List[Step] = [.Range(from, at)]
+        if flip:
+            steps.push(.Add(ins(op.I32_EQZ), NONE, t.origin))
+        if t.branch:
+            steps.push(.Add(ins1(op.BR_IF, 0), t.name, t.origin))
+        else:
+            own := o.origins.first(usize(t.name), usize(t.name) + 1)
+            steps.push(.Add(t.opener, t.name, own.or(t.origin)))
+            steps.push(.Arm(t.then))
+            if !t.other.empty():
+                steps.push(.Add(ins(op.ELSE), NONE, t.origin))
+                steps.push(.Arm(t.other))
+            steps.push(.Add(ins(op.END), NONE, t.origin))
+        self.next(&steps)
+
+    # Writes every step.
+    fn write(&mut self, o: &mut Out, b: &List[Ins], names: &Structure) -> void:
+        while true:
+            let .Some(step) = self.steps.pop() else:
+                return
+            self.count += 1
+            match step:
+                .Range(from, to) => self.range(o, b, names, from, to)
+                .Value(from, to, test) => self.feed(o, b, names, from, to, test)
+                .Add(i, name, origin) => o.add(i, name, origin)
+                .Arm(arm) =>
+                    ends := arm.from < arm.to && leaves(code(&b[arm.to - 1]))
+                    if arm.out != NONE && !(arm.test == NONE && ends):
+                        self.steps.push(.Add(ins1(op.BR, 0), arm.out, .None))
+                    if arm.test == NONE:
+                        self.steps.push(.Range(arm.from, arm.to))
+                    else:
+                        self.steps.push(.Value(arm.from, arm.to, arm.test))
+
+## Whether it rewrote a site of `group`.
+pub fn run(f: &mut Func, group: &Ifs, env: &Env) -> bool:
+    rewrite(f, group, env) > 0
+
+# Rewrites every site; the steps it took, 0 when there was none.
+fn rewrite(f: &mut Func, group: &Ifs, env: &Env) -> usize:
+    roots := conditions(f, group, env)
+    if roots.is_empty():
+        return 0
+    let mut made = out(f, 7 * roots.len())
+    let mut c = Chains {
+        regions: regions([for r in &roots => (r.from, r.to)], f.body.len()),
+        roots,
+        names: u32(f.body.len()),
+    }
+    body := take_body(f)
+    c.steps.push(.Range(0, body.len()))
+    c.write(&mut made, &body, &group.names)
+    made.settle(f, usize(c.names))
+    c.count
+
+# The short-circuit values that feed a branch and do not stay.
+fn conditions(f: &Func, group: &Ifs, env: &Env) -> List[Root]:
+    names := &group.names
+    b := &f.body
+    let mut roots: List[Root] = []
+    let mut ops = lazy()
+    for site in &group.items:
+        if !gives(&b[site.open], 0):
+            continue
+        let .Some(v) = short(b, names, site.end + 1) else:
+            continue
+        let at = v.end + 1
+        while at < b.len() && code(&b[at]) == op.I32_EQZ:
+            at += 1
+        if at == b.len():
+            continue
+        let origin: u32? = match &f.origins:
+            .Some(origins) => origins[v.open].or(origins[v.end + 1]).or(origins[at])
+            .None => .None
+        let to = at
+        let test: Test = if code(&b[at]) == op.BR_IF:
+            branch(names.of[at], false, takes_values(f, names.of[at]), origin)
+        else if code(&b[at]) == op.IF && word(&b[at]) != op.BLOCK_FUNCTION:
+            to = names.end[at]
+            let mut then = Arm { from: at + 1, to }
+            let other = Arm {}
+            match names.otherwise(at):
+                .Some(e) =>
+                    then.to = e
+                    # A nested short-circuit value is a value use: it stays,
+                    # until what it feeds takes both.
+                    if !is_void(&b[at]) && constant(b, e + 1, to).is_some():
+                        continue
+                    other = Arm { from: e + 1, to }
+                .None => pass
+            Test {
+                branch: false,
+                name: u32(at),
+                flip: false,
+                carries: false,
+                opener: b[at],
+                then,
+                other,
+                origin,
+            }
+        else:
+            continue
+        if stays(&v, &test, (at - v.end - 1) % 2 == 1):
+            continue
+        match ops.start(b, env, v.open):
+            .Some(from) => roots.push(Root { from, to, at, test })
+            .None => pass
+    roots
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.shapes.ifs
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        group := ifs(&f)
+        _ := run(&mut f, &group, &Env {})
+        text(&f)
+
+    it("`a && b` feeding a branch is two branches"):
+        assert_equal(
+            ran(
+                2,
+                0,
+                "Block; get 0; If result 0; get 1; Else; i32 0; End; I32Eqz; BrIf 0; get 0; call 0; End",
+            ),
+            "Block; get 0; I32Eqz; BrIf 0; get 1; I32Eqz; BrIf 0; get 0; call 0; End",
+        )
+
+    it("a value the label takes too keeps the join"):
+        assert_equal(
+            ran(
+                2,
+                0,
+                "Block result 0; i32 5; get 0; If result 0; get 1; Else; i32 0; End; BrIf 0; End",
+            ),
+            "Block result 0; i32 5; get 0; If result 0; get 1; Else; i32 0; End; BrIf 0; End",
+        )
+
+    # `a && b || c && ..` of `n` operands, from the left with `right` false,
+    # else from the right: `k` holds the K after every other operand.
+    fn condition(n: usize, right: bool, k: (u32, u32)) -> string:
+        ks := [k._0, k._1]
+        at := fn(i: usize) -> u32: ks[i % 2]
+        let mut parts: List[string] = []
+        if right:
+            for i in 0..n - 1:
+                parts.push("get 0; If result 0")
+            parts.push("get 1")
+            for i in 0..n - 1:
+                parts.push("Else; i32 ${at(n - 2 - i)}; End")
+        else:
+            parts.push("get 0")
+            for i in 0..n - 1:
+                parts.push("If result 0; get 1; Else; i32 ${at(i)}; End")
+        parts.join("; ")
+
+    it("a chain of any length and mix is all branches, in linear steps"):
+        for k in [(0u32, 0u32), (1, 1), (0, 1)]:
+            for right in [false, true]:
+                for test in [
+                    "I32Eqz; BrIf 0; get 0; call 0",
+                    "BrIf 0; get 0; call 0",
+                    "If; get 0; call 0; Else; get 1; call 0; End",
+                    "I32Eqz; If; get 0; call 0; End",
+                ]:
+                    let before: usize = 0
+                    for n in [500, 1000]:
+                        let mut f = case(2, 0, "Block; ${condition(n, right, k)}; $test; End")
+                        group := ifs(&f)
+                        steps := rewrite(&mut f, &group, &Env {})
+                        assert(before == 0 || steps <= 2 * before + 16)
+                        before = steps
+                        assert(f.body.all(fn(i): !gives(i, 0) || code(i) != op.IF))
+                        assert(f.body.len() <= 10 * n)
+
+    it("a condition inside another's operand and arm goes in the same rebuild"):
+        both := fn(test: string) -> string: "get 0; If result 0; get 1; Else; i32 0; End; $test"
+        inner := both("If; get 0; call 0; End")
+        assert_equal(
+            ran(2, 0, "get 0; If result 0; $inner; get 1; Else; i32 0; End; If; $inner; End"),
+            "get 0; If; get 0; If; get 1; If; get 0; call 0; End; End; get 1; If; get 0; If; get 1; If; get 0; call 0; End; End; End; End",
+        )

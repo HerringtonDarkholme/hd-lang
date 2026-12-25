@@ -1,10 +1,9 @@
-## Counts of fresh allocations: a port of `crates/hd_wasm/src/emit/payload.rs`.
-## A counted address may be the start of a new allocation though its type
-## admits a view into the middle of one. This follows each value from the
-## allocator through the function's locals, as Swift's Ownership SSA
-## follows forwarding uses, and a count whose every source is an
-## allocation, or the empty value, needs no search for the block's start.
-## An offset, a load or any other call breaks the proof.
+## Counts of fresh allocations. A counted address may be the start of a new
+## allocation though its type admits a view into the middle of one. This
+## follows each value from the allocator through the function's locals, as
+## Swift's Ownership SSA follows forwarding uses, and a count whose every
+## source is an allocation, or the empty value, needs no search for the
+## block's start. An offset, a load or any other call breaks the proof.
 ##
 ## Cost: O(instructions + locals). Each local write is one edge and each
 ## join of an `if`'s values two; a node leaves the worklist at most once,
@@ -68,8 +67,8 @@ struct Open:
     other: u32
     exits: usize
 
-## The `else` of each `end` whose value is one of its two arms': no code
-## in them leaves (`opt::constant_joins`). Empty when no `if` gives a value.
+## The `else` of each `end` whose value is one of its two arms': no code in
+## them leaves. Empty when no `if` gives a value.
 fn joins(body: &List[Ins]) -> List[u32]:
     let any = false
     for ins in body:

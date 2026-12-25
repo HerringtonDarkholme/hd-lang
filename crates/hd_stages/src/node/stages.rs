@@ -125,6 +125,22 @@ impl NodeStages {
         ended.and(given)
     }
 
+    /// `program`'s answer to `request`: its one column, the first.
+    fn answer(&self, program: Program, request: &[u8]) -> Result<Vec<u8>, String> {
+        let none = Given::Unit(Box::default());
+        let Given::Unit(columns) = self.once(program, request, none)? else {
+            unreachable!("ruled out: the call began with a unit's columns");
+        };
+        let [answer, rest @ ..] = *columns;
+        if rest.iter().any(Option::is_some) {
+            return Err(of(
+                program.name(),
+                "it gave a column that is not its answer",
+            ));
+        }
+        answer.ok_or_else(|| of(program.name(), "it gave no answer"))
+    }
+
     /// Starts an instance of `program` that takes jobs.
     fn jobs(&self, program: Program) -> Result<Box<dyn Front>, String> {
         Ok(Box::new(Running {
@@ -155,17 +171,8 @@ impl StageRunner for NodeStages {
         }
     }
 
-    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        let none = Given::Unit(Box::default());
-        let Given::Unit(columns) = self.once(Program::Emit, request, none)? else {
-            unreachable!("ruled out: the call began with a unit's columns");
-        };
-        // Its one column, the first: the link's units.
-        let [answer, rest @ ..] = *columns;
-        if rest.iter().any(Option::is_some) {
-            return Err(of("emit", "it gave a column that is not its answer"));
-        }
-        answer.ok_or_else(|| of("emit", "it gave no answer"))
+    fn code(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        self.answer(Program::Code, request)
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {

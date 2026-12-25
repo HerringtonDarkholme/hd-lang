@@ -5,7 +5,7 @@
   (import "fixture" "hd:rt/thread_spawn" (func $hd:rt/thread_spawn (param i32) (result i32)))
   (import "fixture" "run_here[bool]" (func $"run_here[bool]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "detach" (func $detach (result i32)))
   (import "fixture" "adopt" (func $adopt (param i32) (result i32)))
   (import "fixture" "scope[bool, std.rt_tests.stage_case.run#closure1]" (func $"scope[bool, std.rt_tests.stage_case.run#closure1]" (param i32) (result i32)))
@@ -87,7 +87,9 @@
   (func $"run[bool]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; (no span)
     local.get $t0
-    i32.load $heap offset=20
+    i32.const 20
+    i32.add
+    i32.load $heap
     local.get $t0
     i32.const 48
     i32.add
@@ -106,7 +108,7 @@
       i32.load $heap
       if
         local.get $t2
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t1
@@ -120,13 +122,17 @@
     i32.eq
     if
       local.get $t0
+      i32.const 32
+      i32.add
       call $detach
-      i32.store $heap offset=32
+      i32.store $heap
       return
     end
     local.get $t0
+    i32.const 32
+    i32.add
     call $detach
-    i32.store $heap offset=32
+    i32.store $heap
     local.get $t0
     i32.const 28
     i32.add
@@ -142,8 +148,10 @@
       call $adopt
       drop
       local.get $t0
+      i32.const 32
+      i32.add
       call $detach
-      i32.store $heap offset=32
+      i32.store $heap
     end
   )
   (func $run (result i32)

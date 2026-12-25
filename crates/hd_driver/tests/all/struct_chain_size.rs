@@ -237,12 +237,14 @@ fn moved_fields_linear(local: bool) {
     let worker = std::thread::Builder::new()
         .stack_size(hd_sched::pool::WORKER_STACK)
         .spawn(move || {
-            let ((), small) = hd_wasm::work::count_moved_paths(|| {
-                build_bytes(&moved_fields_program(40, local));
-            });
-            let ((), large) = hd_wasm::work::count_moved_paths(|| {
-                build_bytes(&moved_fields_program(400, local));
-            });
+            let steps = |fields| {
+                hd_wasm::work::count_emission(|| {
+                    build_bytes(&moved_fields_program(fields, local));
+                })
+                .1
+            };
+            let base = steps(1);
+            let (small, large) = (steps(40) - base, steps(400) - base);
             eprintln!("moved field work (local {local}): F=40 {small}, F=400 {large}");
             assert!(small >= 40, "F=40 {small}");
             assert!(large <= small * 12, "F=40 {small}, F=400 {large}");

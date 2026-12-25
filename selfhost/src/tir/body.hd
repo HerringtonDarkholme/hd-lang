@@ -513,6 +513,11 @@ impl Body:
         let (_, bits) = self.consts.get(c)?
         if bits > 0xFFFFFFFF: .None else: .Some((c, u32(bits)))
 
+    ## The instruction of the checker's body that instruction `i` came from,
+    ## or `NONE`.
+    pub fn anchor(&self, i: u32) -> u32:
+        if self.anchors.is_empty(): i else: self.anchors.get(usize(i)).unwrap_or(NONE)
+
     ## The callee, its body's instruction and the call that anchor `a`
     ## names, when it is an inlined copy's.
     pub fn inlined_frame(&self, a: u32) -> (u32, u32, u32)?:

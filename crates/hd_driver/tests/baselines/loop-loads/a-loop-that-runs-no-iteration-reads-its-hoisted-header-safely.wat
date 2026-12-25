@@ -5,7 +5,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -141,8 +141,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -166,7 +165,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
     end
     i32.const 8
     local.set $alignment
@@ -377,8 +376,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -402,7 +400,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 80

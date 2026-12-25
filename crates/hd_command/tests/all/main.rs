@@ -13,22 +13,28 @@ use std_lines::normalize_std_lines;
 /// Only compiled, content-addressed objects are shared, as in `cli_conformance`,
 /// so std is prepared once instead of once per test. A test that reads the store
 /// calls `own_objects` first. A cache that cannot hold the link keeps its own store.
+/// They share the stages' native images too, which a fresh cache would spend
+/// about 4 CPU seconds on: an image is named by its module and the engine.
 fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
-    static OBJECTS: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    let objects = OBJECTS.get_or_init(|| {
+    static SHARED: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let shared = SHARED.get_or_init(|| {
         let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("hd-shared-objects");
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("shared object store");
+        for name in ["obj", "native/stages"] {
+            std::fs::create_dir_all(dir.join(name)).expect("shared object store");
+        }
         dir
     });
-    let obj = cache.as_ref().join("obj");
-    if std::fs::symlink_metadata(&obj).is_err() {
-        let _ = std::fs::create_dir_all(cache.as_ref());
-        #[cfg(unix)]
-        let _ = std::os::unix::fs::symlink(objects, obj);
-        // A Windows account without the right to make links keeps its own store.
-        #[cfg(windows)]
-        let _ = std::os::windows::fs::symlink_dir(objects, obj);
+    for name in ["obj", "native/stages"] {
+        let link = cache.as_ref().join(name);
+        if std::fs::symlink_metadata(&link).is_err() {
+            let _ = std::fs::create_dir_all(link.parent().expect("a cache's entry"));
+            #[cfg(unix)]
+            let _ = std::os::unix::fs::symlink(shared.join(name), link);
+            // A Windows account without the right to make links keeps its own store.
+            #[cfg(windows)]
+            let _ = std::os::windows::fs::symlink_dir(shared.join(name), link);
+        }
     }
     cache
 }

@@ -1,0 +1,84 @@
+# The Wasm optimizer's functions as modules to run (#3384), a test tool.
+#
+#     wasm-opt PASS[,PASS..] FILE [K]
+#
+# FILE is a link's recording, as `layout` reads it, or a `.txt` of hand-written
+# functions (`tests/wasm_opt/cases.txt`), and PASS a `+` list of the
+# names in `pkg.wasm_opt.steps`; what precedes a `=` in it only prepares the
+# functions. For each function, or function K alone, it
+# prints a line that `tests/wasm_opt/run.ts` runs: `K NAME KINDS SIZE SIZE
+# BEFORE AFTER`, the instruction counts and the modules in hex. With K it
+# also lists the two bodies, to stderr. Several lists, apart by `,`, each start
+# from the file's functions; then `[PASS]` comes before NAME, and a function
+# that a list leaves alone has no line.
+use std.cli.{Args, args}
+use std.console.{eprintln, println}
+use std.encoding.hex.hex_encode
+use std.fs.{FsRead, read_bytes}
+use std.path.Path
+use std.process.ExitCode
+use pkg.emit.unit.{Func, Unit}
+use pkg.wasm_opt.steps
+use pkg.wasm_opt.subject.{Link, link, written}
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead:
+    values := args()
+    if values.len() < 2:
+        eprintln("usage: wasm-opt PASS FILE [K]")
+        return ExitCode(2)
+    bytes := match read_bytes!(Path(values[1])):
+        .Ok(bytes) => bytes
+        .Err(error) =>
+            eprintln("${values[1]}: $error")
+            return ExitCode(1)
+    found := if values[1].ends_with(".txt"):
+        string::from_utf8(bytes).ok().map(fn(text): written(text))
+    else:
+        link(bytes)
+    let .Some(l) = found else:
+        eprintln("${values[1]}: malformed")
+        return ExitCode(1)
+    lists := values[0].split(",").collect::[List[string]]()
+    let only: usize? = if values.len() > 2: values[2].parse::[usize]().ok() else: .None
+    for list in &lists:
+        compare(l.clone(), *list, only, lists.len() > 1)
+    eprintln("refused ${l.refused}")
+    ExitCode(0)
+
+# Runs the passes `list` on `l`, and prints the functions before and after
+# them; only those they changed when it is one list of several.
+fn compare(l: Link, list: string, only: usize?, several: bool) -> void $ Console:
+    let mut l = l
+    let mut before = l.funcs.clone()
+    for name in list.split("+"):
+        if name == "=":
+            before = l.funcs.clone()
+        else:
+            steps.apply(name, &mut l)
+    types := l.types()
+    let untyped: usize = 0
+    let dropped: usize = 0
+    for k in 0..l.funcs.len():
+        if only.unwrap_or(k) != k:
+            continue
+        if k < l.dropped.len() && l.dropped[k]:
+            dropped += 1
+            continue
+        after := l.funcs[k].clone()
+        if several && after.body == before[k].body:
+            continue
+        if only.is_some():
+            eprintln("--- before\n${listing(&before[k])}--- after\n${listing(&after)}")
+        let .Some((a, b)) = l.encode(k, &before[k], &after, &types) else:
+            untyped += 1
+            continue
+        mark := if several: "[$list]" else: ""
+        name := after.name.replace(" ", "_")
+        sizes := "${before[k].body.len()} ${after.body.len()}"
+        println(
+            "$k $mark$name ${l.kinds(k, &before[k], &after)} $sizes ${hex_encode(&a)} ${hex_encode(&b)}",
+        )
+    eprintln("$list: not typed $untyped, dropped $dropped")
+
+fn listing(f: &Func) -> string:
+    Unit { main: f.clone() }.listing()

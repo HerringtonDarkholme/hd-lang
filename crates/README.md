@@ -334,9 +334,10 @@ bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
 ## Builds Without The Ported Rust
 
 `hd_command`'s default features `rust-syntax` and `rust-resolve` are the
-Rust implementation of the stages ported to hd: the parser, and the unit
-and module resolver. A build without them compiles less Rust and always
-runs the hd stages, with no `HD_SELFHOST`:
+Rust implementation of the parser and of the unit and module resolver, which
+are ported to hd. The emitter, the optimizer and the linker have none: every
+build runs the embedded hd ones. A build without them compiles less Rust and
+always runs the hd stages, with no `HD_SELFHOST`:
 
 ```sh
 (cd selfhost && hd build --release --engine wasmtime --format wasm src/bin/front_stage.hd)

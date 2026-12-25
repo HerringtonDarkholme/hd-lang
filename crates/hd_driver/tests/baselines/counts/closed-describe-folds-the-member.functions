@@ -37,24 +37,24 @@ std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-rt:memory_copy/0/0
-rt:memory_copy/0/1
-rt:memory_fill/0/0
-rt:entry_init
-rt:entry_poll
-rt:collect_poll
 rt:panic#0
-rt:panic#1
-rt:panic#2
-rt:panic#3
 rt:panic_with
-rt:to_buf
-rt:new
+rt:release_spilled
+rt:str
+rt:release_ref
+rt:release_known
+rt:panic#1
 rt:new/class-6
+rt:entry_init
+rt:collect_poll
+rt:entry_poll
+rt:release_drain
+rt:to_buf
+rt:panic#2
+rt:new
+rt:panic#3
 rt:alloc_class/6
 rt:free_class_loaded
-rt:str
-rt:release_ref#0
-rt:release_drain
-rt:release_ref#1
-rt:release_spilled
+rt:memory_fill/0/0
+rt:memory_copy/0/0
+rt:memory_copy/0/1

@@ -2,7 +2,7 @@
 == @build: dev
 (module
   (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "crossing_number[fn((i32)) -> i32]" (func $"crossing_number[fn((i32)) -> i32]" (param i64 i32) (result i64)))
@@ -59,7 +59,7 @@
         local.set $t3
       end
       local.get $ctx
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $ctx
     end
@@ -126,7 +126,7 @@
 == @build: checked
 (module
   (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "crossing_number[fn((i32)) -> i32]" (func $"crossing_number[fn((i32)) -> i32]" (param i64 i32) (result i64)))
@@ -183,7 +183,7 @@
         local.set $t3
       end
       local.get $ctx
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $ctx
     end
@@ -250,7 +250,7 @@
 == @build: release
 (module
   (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "crossing_number[fn((i32)) -> i32]" (func $"crossing_number[fn((i32)) -> i32]" (param i64 i32) (result i64)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
@@ -308,7 +308,7 @@
       i32.or
       if
         local.get $ctx
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t2
@@ -353,7 +353,7 @@
 == @build: release checked
 (module
   (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "crossing_number[fn((i32)) -> i32]" (func $"crossing_number[fn((i32)) -> i32]" (param i64 i32) (result i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -412,7 +412,7 @@
       i32.or
       if
         local.get $ctx
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end

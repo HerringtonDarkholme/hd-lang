@@ -14,8 +14,6 @@
 
 use hd_base::{BuildProfile, Hash128, StableHasher};
 
-pub mod phases;
-
 use crate::passes::{Knobs, Pipeline, flags};
 
 /// A build input a step's gate or its output reads, besides its body.
@@ -241,10 +239,11 @@ steps! {
     FactProofs: Collect, gate [Flag(flags::FACT_PROOFS)], reads [], Always;
     /// Small read-only reference arguments passed by value.
     ArgPromote: Collect, gate [Flag(flags::ARG_PROMOTE)], reads [], Always;
-    /// Emission, with its optimized forms and its arithmetic.
+    /// Emission and the link's optimizer, with their optimized forms and
+    /// arithmetic.
     Emit: Link, gate [],
         reads [Flag(flags::EMIT_OPTIMIZED), Flag(flags::MUL_DIVIDE),
-            Release, Checked],
+            Flag(flags::INLINE_COUNTS), Flag(flags::DOUBLE_ADD), Release, Checked],
         Always;
 }
 
@@ -269,7 +268,7 @@ pub struct Gates {
 
 /// The version of what the steps do: bump it with a change to a step's
 /// output that the table does not show.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 impl Gates {
     #[must_use]
@@ -311,25 +310,6 @@ impl Gates {
     #[must_use]
     pub fn verifies(&self) -> bool {
         self.verify
-    }
-
-    /// Whether link phase `phase` runs in this build.
-    #[must_use]
-    pub fn runs_phase(&self, phase: phases::Phase) -> bool {
-        phase.info().gate.iter().all(|&i| self.input(i))
-    }
-
-    /// Input `i`, which link phase `phase` declares among its gate or its
-    /// reads.
-    #[must_use]
-    pub fn phase_reads(&self, phase: phases::Phase, i: Input) -> bool {
-        let info = phase.info();
-        debug_assert!(
-            info.gate.contains(&i) || info.reads.contains(&i),
-            "phase {} reads {i:?}, which its row does not declare",
-            info.name
-        );
-        self.input(i)
     }
 
     /// Whether `step` runs in this build.
@@ -394,23 +374,6 @@ impl Gates {
             };
             h.u8(tag);
             h.u16(mask);
-        }
-        for p in phases::PHASES {
-            h.str(p.name);
-            h.u8(p.segment as u8);
-            for list in [p.gate, p.reads] {
-                h.len(list.len());
-                for &i in list {
-                    hash_input(&mut h, i);
-                }
-            }
-            h.len(p.then.len());
-            for &t in p.then {
-                h.u8(t as u8);
-            }
-            for word in [p.rounds, p.requires, p.forbids, p.establishes, p.clears] {
-                h.u8(word);
-            }
         }
         let Self {
             flags,
@@ -510,46 +473,9 @@ mod tests {
                 gate.contains(&Input::Flag(f)) || reads.contains(&Input::Flag(f))
             };
             assert!(
-                STEPS.iter().any(|s| named(s.gate, s.reads))
-                    || phases::PHASES.iter().any(|p| named(p.gate, p.reads)),
+                STEPS.iter().any(|s| named(s.gate, s.reads)),
                 "flag {f} is no step's input"
             );
         }
-    }
-
-    /// Every pipeline's gates, checked and not, meet each phase's
-    /// requirements in the table's order.
-    #[test]
-    fn the_phase_order_meets_every_requirement() {
-        use crate::passes::{DEV, DEV_WASMTIME, OPTIMIZED};
-        for p in [&DEV, &DEV_WASMTIME, &OPTIMIZED, &OPTIMIZED_WASMTIME] {
-            for profile in [BuildProfile::Checked, BuildProfile::Release] {
-                for checked in [false, true] {
-                    let gates = Gates::new(p, profile, checked, true);
-                    if let Err(e) = phases::order(&gates) {
-                        panic!("{}: {e}", p.name);
-                    }
-                }
-            }
-        }
-    }
-
-    /// The properties follow the order: wide lowering before the fills
-    /// it adds, and the tail calls last.
-    #[test]
-    fn properties_follow_the_order() {
-        use phases::{Phase, prop};
-        let gates = Gates::new(&DEV, BuildProfile::Checked, false, true);
-        let order = phases::order(&gates);
-        let Ok(order) = order else {
-            panic!("the dev order: {order:?}")
-        };
-        assert_eq!(
-            order.before(Phase::BulkLowerFill) & prop::WIDE_LOWERED,
-            prop::WIDE_LOWERED
-        );
-        assert_eq!(order.before(Phase::WideLower) & prop::WIDE_LOWERED, 0);
-        assert_eq!(order.after(Phase::WideLower) & prop::BULK_LOWERED, 0);
-        assert_eq!(order.after(Phase::TailCalls) & prop::FINAL, prop::FINAL);
     }
 }

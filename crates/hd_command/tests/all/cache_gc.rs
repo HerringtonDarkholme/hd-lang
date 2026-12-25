@@ -725,7 +725,7 @@ fn a_hundred_edits_keep_the_cache_under_its_cap() {
         let r = hd(&pkg, &cache, cap, &["check"]);
         assert_eq!(r.code, Some(0), "{}", r.err);
         // The package stage's image is no entry: the cap leaves it out.
-        tree(&cache) - tree(&cache.join("obj/stages"))
+        tree(&cache) - tree(&cache.join("native/stages"))
     };
     let first = check(0, None);
     let grown = check(1, None) - first;

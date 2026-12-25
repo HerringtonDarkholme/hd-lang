@@ -5,7 +5,7 @@
 ##
 ## Cost: O(1) a test or a read; a variant's values are one pass over its
 ## leaves a value they overlap.
-use pkg.emit.code.{Code, F32, F64, I32}
+use pkg.emit.code.{Code, F32, F64, I32, V128, vector_word}
 use pkg.emit.layout.{Discr, Flat, Is, Leaf}
 use pkg.emit.op
 
@@ -138,6 +138,11 @@ pub fn meets(a: &Leaf, b: &Leaf) -> bool:
 ## `s`, which another variant holds, as an `i64` (`layout::shadow_steps`).
 ## Several are or-ed together, and [`from_bits`] ends them.
 pub fn to_bits(code: &mut Code, s: &Leaf, l: &Leaf) -> void:
+    if l.val == V128:
+        # The 8 bytes of a vector part that hold `s`.
+        let lane: u32 = if s.offset >= l.offset + 8: 1 else: 0
+        code.put(vector_word(lane))
+        return shift_bits(code, s.offset, l.offset + 8 * lane)
     if l.val == I32:
         if l.signed && l.bytes < 4:
             code.i32(if l.bytes == 1: 0xFF else: 0xFFFF)
@@ -148,11 +153,15 @@ pub fn to_bits(code: &mut Code, s: &Leaf, l: &Leaf) -> void:
         code.op(op.I64_EXTEND_I32_U)
     else if l.val == F64:
         code.op(op.I64_REINTERPRET_F64)
-    if l.offset > s.offset:
-        code.i64(8 * u64(l.offset - s.offset))
+    shift_bits(code, s.offset, l.offset)
+
+## The bits on the stack, which lie at offset `from`, as those at `to`.
+fn shift_bits(code: &mut Code, to: u32, from: u32) -> void:
+    if from > to:
+        code.i64(8 * u64(from - to))
         code.op(op.I64_SHL)
-    else if l.offset < s.offset:
-        code.i64(8 * u64(s.offset - l.offset))
+    else if from < to:
+        code.i64(8 * u64(to - from))
         code.op(op.I64_SHR_U)
 
 ## Turns the bits on the stack into value `s`, as a load of it would read

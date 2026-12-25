@@ -35,6 +35,8 @@ use pkg.tir.tag.{
     CLOSURE,
     COERCE,
     CONTEXT_NEW,
+    C_CLOSURE_TO_FN,
+    C_WRAP_SOME,
     DEFAULT_CALL,
     HOLE,
     ITEM_REF,
@@ -589,8 +591,9 @@ pub fn write_body_knowing(b: &Body, pool: &Pool, paths: &Paths, known: &List[u32
 # columns.
 fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, known: &List[u32]) -> List[u8]?:
     for i in 0..b.len():
-        # Only `RowAdapt` evidence has a wire form.
-        if b.tags[i] == COERCE && b.row_adaptation(i).is_none():
+        # `RowAdapt` evidence is remapped, and an in-frame closure's is a flag
+        # that names nothing. Other evidence has no wire form.
+        if b.tags[i] == COERCE && b.row_adaptation(i).is_none() && !b.closure_in_frame(i):
             if b.record_len(b.b[i]) < 2 || b.extra[usize(b.b[i]) + 2] != NONE:
                 return .None
     let mut t = table_writer()
@@ -854,3 +857,19 @@ tests:
         owned := write_body(&b, &pool, &paths).unwrap()
         assert_equal(tir_hash(&owned).hex(), tir_hash(&moved).hex())
         assert(content_hash(&owned).hex() != content_hash(&moved).hex())
+
+    it("writes an in-frame closure's evidence and refuses other evidence"):
+        let mut paths = Paths::new()
+        let mut pool = new_pool()
+        let mut b = call_body(&mut paths, 0)
+        b.tags = [COERCE]
+        b.a = [NONE]
+        b.b = [0]
+        b.extra = [2, C_CLOSURE_TO_FN, 1]
+        first := write_body(&b, &pool, &paths).unwrap()
+        back := read_body(first.clone(), &mut pool, &mut paths).unwrap()
+        assert(back.closure_in_frame(0))
+        assert_equal(write_body(&back, &pool, &paths).unwrap(), first)
+        for (kind, evidence) in [(C_CLOSURE_TO_FN, 2u32), (C_WRAP_SOME, 1)]:
+            b.extra = [2, kind, evidence]
+            assert(write_body(&b, &pool, &paths).is_none())

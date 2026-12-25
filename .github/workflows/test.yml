@@ -680,7 +680,7 @@ jobs:
       # source that needs a newer `hd` could start no new checkout. It is
       # downloaded and checked by its SHA-256 (scripts/stage0.sh).
       # cost: one download and five builds; syntax, front and check took 30
-      # CPU seconds together on an M-series Mac (2026-12-24), opt and emit
+      # CPU seconds together on an M-series Mac (2026-12-24), opt and code
       # not measured.
       - name: Stage0 builds the stages
         if: ${{ !cancelled() }}
@@ -691,9 +691,20 @@ jobs:
           HD_JOBS: 2
         run: |
           stage0="$(bash ../scripts/stage0.sh)"
-          for stage in syntax front check opt emit; do
+          for stage in syntax front check opt code; do
             timeout 200 "$stage0" build --release --engine wasmtime --format wasm "src/bin/${stage}_stage.hd"
           done
+
+      # Each pass of the ported Wasm optimizer on hand-written functions: what
+      # it writes must be valid and do the same when run, on both heaps.
+      - name: Self-host optimizer runs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          HD_JOBS: 2
+        run: timeout 200 node tests/wasm_opt/all.ts --engine wasmtime
 
       - name: Check formatting
         if: ${{ !cancelled() }}

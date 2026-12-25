@@ -320,8 +320,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -377,8 +376,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end

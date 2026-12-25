@@ -9,7 +9,7 @@
 use pkg.emit.codec.{In, read}
 use pkg.emit.layout.{Cx, new_cx, new_env}
 use pkg.emit.sym.Reason
-use pkg.emit.unit.{Address, Unit, decode}
+use pkg.emit.unit.{Address, ShimRequest, Unit, decode}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.{Body, PlaceRoot}
 use pkg.tir.wire.read_body
@@ -18,7 +18,7 @@ use pkg.types.pool.new_pool
 use pkg.types.wire.{Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 6
+pub let VERSION: u32 = 9
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -32,6 +32,9 @@ pub let OPEN_WORLD: u32 = 128
 pub let WIDE_ARITHMETIC: u32 = 256
 pub let LENDS: u32 = 512
 pub let RETURNED_LOANS: u32 = 1024
+## Development tools ask for each instruction's place in the source and for
+## the names of counts and locals.
+pub let ORIGINS: u32 = 2048
 
 ## The bits of an instance's or a callee's flags word
 ## (`hd_wasm::ported::flags`).
@@ -199,9 +202,12 @@ pub struct Inst:
     pub boundary: u32?
     pub ret: u32
     pub args: List[u32]
+    ## With [`ORIGINS`], each argument's printed name.
+    pub shown_args: List[string]
     pub row: List[u32]
-    ## As [`Callee.by_address`].
+    ## As [`Callee.by_address`] and [`Callee.transfers`].
     pub by_address: List[bool]
+    pub transfers: List[bool]
     pub calls: Map[u32, Target]
     pub paths: Walks
     ## The pointer loans elision keeps: the instruction that takes one, and
@@ -215,6 +221,14 @@ pub struct Inst:
     ## The host leaf each `task_step_frame` call makes, as a unit that
     ## names it.
     pub leaves: Map[u32, Unit]
+
+## What development tools call the counts of a type, and each of its values
+## by its path in the value (`hd_layout::value_paths`).
+pub struct Shown:
+    ## Its printed name.
+    pub name: string
+    pub subject: string
+    pub paths: List[string]
 
 ## One link's request.
 pub struct Link:
@@ -252,11 +266,23 @@ pub struct Link:
     ## The name of each type a type test or a `TypeId` names, and the name
     ## it shows.
     pub type_ids: Map[u32, (string, string)]
+    ## In a build that names its counts, by body, why each value read as a
+    ## copy is copied; and with [`ORIGINS`], by type, how tools show it.
+    pub copy_reasons: List[*Map[u32, Reason]]
+    pub shown: Map[u32, *Shown]
     ## The runtime's test for a collection that traces a frame.
     pub marking: Hash128
     pub insts: List[Inst]
     ## What each adapter among them gives, by its position.
     pub adapts: Map[usize, Adapts]
+    ## The count shims to make after them, the names of the functions that
+    ## retain and release a value, and each type's `Drop` hook: its item
+    ## and type arguments, and by those its row among the callees and the
+    ## parameters it takes lent.
+    pub shims: List[ShimRequest]
+    pub shim_items: List[u32]
+    pub hooks: Map[u32, (u32, u32)]
+    pub hook_at: Map[(u32, u32), (u32, u64)]
 
 impl Inst:
     ## An instance of body `body` with nothing to say about it.
@@ -271,8 +297,10 @@ impl Inst:
             boundary: .None,
             ret,
             args: [],
+            shown_args: [],
             row: [],
             by_address: [],
+            transfers: [],
             calls: {},
             paths: {},
             kept: [],
@@ -305,9 +333,15 @@ impl Link:
             fn_rows: {},
             key_ids: {},
             type_ids: {},
+            copy_reasons: [],
+            shown: {},
             marking: Hash128 { lo: 0, hi: 0 },
             insts: [],
             adapts: {},
+            shims: [],
+            shim_items: [0, 0],
+            hooks: {},
+            hook_at: {},
         }
 
     pub fn on(&self, option: u32) -> bool:
@@ -316,6 +350,9 @@ impl Link:
     ## The body of position `at`; `.None` when its bytes are not one.
     pub fn body(&mut self, at: u32) -> Body?:
         read_body(self.bodies[usize(at)].clone(), &mut self.cx.pool, &mut self.paths)
+
+    pub fn body_count(&self) -> u32:
+        u32(self.bodies.len())
 
 ## The blob's reader past its tables: its types by position are `In`'s, and
 ## its declarations are `defs`.
@@ -474,8 +511,10 @@ impl Asked:
         let boundary: u32? = read(&mut self.i)?
         ret := self.i.ty()?
         args := self.tys()?
+        let shown_args: List[string] = read(&mut self.i)?
         row := self.tys()?
         by_address := self.flags()
+        transfers := self.flags()
         let mut calls: Map[u32, Target] = {}
         for _ in 0..self.i.r.count():
             at := self.i.r.u32()
@@ -515,8 +554,10 @@ impl Asked:
                 boundary,
                 ret,
                 args,
+                shown_args,
                 row,
                 by_address,
+                transfers,
                 calls,
                 paths,
                 kept,
@@ -617,6 +658,19 @@ pub fn read_link(bytes: List[u8]) -> Link?:
         t := a.i.ty()?
         name := a.i.r.str()
         type_ids[t] = (name, a.i.r.str())
+    let mut copy_reasons: List[*Map[u32, Reason]] = []
+    for _ in 0..a.i.r.count():
+        let mut reasons: Map[u32, Reason] = {}
+        for _ in 0..a.i.r.count():
+            value := a.i.r.u32()
+            reasons[value] = read(&mut a.i)?
+        copy_reasons.push(box(reasons))
+    let mut shown: Map[u32, *Shown] = {}
+    for _ in 0..a.i.r.count():
+        t := a.i.ty()?
+        name := a.i.r.str()
+        subject := a.i.r.str()
+        shown[t] = box(Shown { name, subject, paths: read(&mut a.i)? })
     marking := a.i.r.hash()
     let mut insts: List[Inst] = []
     let mut adapts: Map[usize, Adapts] = {}
@@ -624,6 +678,20 @@ pub fn read_link(bytes: List[u8]) -> Link?:
         insts.push(a.inst()?)
         if a.i.r.u8() != 0:
             adapts[k] = a.adapts()?
+    let mut shims: List[ShimRequest] = []
+    for _ in 0..a.i.r.count():
+        shims.push(read(&mut a.i)?)
+    shim_items := [a.def()?, a.def()?]
+    let mut hooks: Map[u32, (u32, u32)] = {}
+    let mut hook_at: Map[(u32, u32), (u32, u64)] = {}
+    for _ in 0..a.i.r.count():
+        t := a.i.ty()?
+        at := a.i.r.u32()
+        lends := a.i.r.u64()
+        of := callees.get_ref(usize(at))?
+        hook := (of.item, pool.list(&of.args))
+        hooks[t] = hook
+        hook_at[hook] = (at, lends)
     if !a.i.r.ok() || !a.i.r.at_end():
         return .None
     cx := new_cx(pool, env, options & WASM64 != 0)
@@ -648,8 +716,14 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             fn_rows,
             key_ids,
             type_ids,
+            copy_reasons,
+            shown,
             marking,
             insts,
             adapts,
+            shims,
+            shim_items,
+            hooks,
+            hook_at,
         },
     )

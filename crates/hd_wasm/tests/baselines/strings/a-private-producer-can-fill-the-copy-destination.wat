@@ -10,8 +10,8 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
@@ -265,8 +265,7 @@
                     i64.const 10
                     i64.div_u
                     local.tee $remaining
-                    i64.const 0
-                    i64.eq
+                    i64.eqz
                     br_if 1
                     br 0
                   end
@@ -338,7 +337,7 @@
             i32.ge_u
             if
               local.get $t5
-              call $rt:release_ref'1
+              call $rt:release_ref
             end
             br 1
           end
@@ -354,7 +353,7 @@
       i32.load $heap
       if
         local.get $out
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
   )
@@ -420,8 +419,7 @@
               i64.const 10
               i64.div_u
               local.tee $remaining
-              i64.const 0
-              i64.eq
+              i64.eqz
               br_if 1
               br 0
             end
@@ -570,7 +568,7 @@
           i32.ge_u
           if
             local.get $part.0
-            call $rt:release_ref'2
+            call $rt:release_known
           end
           br 1
         end
@@ -691,8 +689,7 @@
                   i64.const 10
                   i64.div_u
                   local.tee $remaining
-                  i64.const 0
-                  i64.eq
+                  i64.eqz
                   br_if 1
                   br 0
                 end
@@ -777,8 +774,7 @@
             i64.const 10
             i64.div_u
             local.tee $remaining
-            i64.const 0
-            i64.eq
+            i64.eqz
             br_if 1
             br 0
           end
@@ -858,7 +854,7 @@
         i32.ge_u
         if
           local.get $part.0
-          call $rt:release_ref'2
+          call $rt:release_known
         end
         local.get $total
         local.get $part.1
@@ -960,7 +956,7 @@
           i32.ge_u
           if
             local.get $text.0'1
-            call $rt:release_ref'1
+            call $rt:release_ref
           end
           local.get $t4
           local.get $t1
@@ -992,8 +988,7 @@
               i64.const 10
               i64.div_u
               local.tee $remaining
-              i64.const 0
-              i64.eq
+              i64.eqz
               br_if 1
               br 0
             end
@@ -1061,7 +1056,7 @@
           i32.ge_u
           if
             local.get $text.0'2
-            call $rt:release_ref'2
+            call $rt:release_known
           end
           br 1
         end
@@ -1110,7 +1105,7 @@
       i32.load $heap
       if
         local.get $self
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
   )
@@ -1275,8 +1270,7 @@
                     i64.const 10
                     i64.div_u
                     local.tee $value'3
-                    i64.const 0
-                    i64.eq
+                    i64.eqz
                     br_if 1
                     br 0
                   end
@@ -1465,7 +1459,7 @@
         i32.ge_u
         if
           local.get $labels.buffer.capacity
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
         br 0
       end
@@ -1623,8 +1617,7 @@
                   i64.const 10
                   i64.div_u
                   local.tee $remaining
-                  i64.const 0
-                  i64.eq
+                  i64.eqz
                   br_if 1
                   br 0
                 end
@@ -1644,7 +1637,7 @@
           i32.ge_u
           if
             local.get $t2
-            call $rt:release_ref'1
+            call $rt:release_ref
           end
           br 1
         end
@@ -1783,8 +1776,7 @@
                   i64.const 10
                   i64.div_u
                   local.tee $remaining
-                  i64.const 0
-                  i64.eq
+                  i64.eqz
                   br_if 1
                   br 0
                 end
@@ -1806,7 +1798,7 @@
             i32.load $heap
             if
               local.get $self
-              call $rt:release_ref'2
+              call $rt:release_known
             end
           end
     ;; 22 |     for value in 0..count:
@@ -1968,8 +1960,7 @@
                     i64.const 10
                     i64.div_u
                     local.tee $remaining
-                    i64.const 0
-                    i64.eq
+                    i64.eqz
                     br_if 1
                     br 0
                   end
@@ -1989,7 +1980,7 @@
             i32.ge_u
             if
               local.get $t2
-              call $rt:release_ref'1
+              call $rt:release_ref
             end
             br 1
           end

@@ -7,7 +7,7 @@
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32)))
@@ -28,11 +28,8 @@
       block
         local.get $t0
         i64.extend_i32_u
-        i64.const 1
-        i64.mul
         local.tee $t3
-        i64.const 0
-        i64.eq
+        i64.eqz
         if
           br 1
         end
@@ -157,7 +154,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -210,8 +207,10 @@
     ;; 18 |     room.at(63).write(91)
     local.get $t0
     i32.load $heap offset=8
+    i32.const 63
+    i32.add
     i32.const 91
-    i32.store8 $heap offset=63
+    i32.store8 $heap
     ;; 19 |     room.grow(128)
     local.get $t0
     i32.const 8
@@ -221,7 +220,9 @@
     ;; 20 |     room.at(63).read()
     local.get $t0
     i32.load $heap offset=8
-    i32.load8_u $heap offset=63
+    i32.const 63
+    i32.add
+    i32.load8_u $heap
     ;; 17 |     let mut room = Buffer::[u8].new(64)
     local.get $t0
     i32.const 8
@@ -292,11 +293,8 @@
     block
       local.get $t2
       i64.extend_i32_u
-      i64.const 1
-      i64.mul
       local.tee $t4
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end

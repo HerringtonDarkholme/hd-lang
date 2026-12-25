@@ -24,7 +24,7 @@
   (import "fixture" "Iterator.enumerate[Walk[i32, &()], &i32]" (func $"Iterator.enumerate[Walk[i32, &()], &i32]" (param i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -521,15 +521,11 @@
               i32.add
               local.set $self'3
               local.get $self'2
-              i32.const 12
-              i32.add
+              i32.load $heap offset=12
               local.set $t3
-              local.get $t3
-              i32.load $heap
-              local.set $t4
-              local.get $t3
+              local.get $self'2
               local.get $self'3
-              i32.store $heap
+              i32.store $heap offset=12
               local.get $self'2
               i32.load $heap
               local.get $self'2
@@ -973,15 +969,11 @@
               i32.add
               local.set $self'3
               local.get $self'1
-              i32.const 12
-              i32.add
+              i32.load $heap offset=12
               local.set $t3
-              local.get $t3
-              i32.load $heap
-              local.set $self'5
-              local.get $t3
+              local.get $self'1
               local.get $self'3
-              i32.store $heap
+              i32.store $heap offset=12
               local.get $self'1
               i32.load $heap
               local.get $self'1
@@ -1146,15 +1138,11 @@
               i32.add
               local.set $self'1
               local.get $self'2
-              i32.const 20
-              i32.add
-              local.set $self'2
-              local.get $self'2
-              i32.load $heap
+              i32.load $heap offset=20
               local.set $t3
               local.get $self'2
               local.get $self'1
-              i32.store $heap
+              i32.store $heap offset=20
               local.get $self'3
               local.get $at
               local.set $self'2
@@ -1463,15 +1451,11 @@
           i32.add
           local.set $self'3
           local.get $self'2
-          i32.const 12
-          i32.add
+          i32.load $heap offset=12
           local.set $t3
-          local.get $t3
-          i32.load $heap
-          local.set $self'5
-          local.get $t3
+          local.get $self'2
           local.get $self'3
-          i32.store $heap
+          i32.store $heap offset=12
           local.get $self'2
           i32.load $heap
           local.get $self'2
@@ -1668,7 +1652,7 @@
       i32.const 0
       local.set $values
       local.get $f
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $at
     local.get $t0
@@ -1686,7 +1670,7 @@
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -1915,8 +1899,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -1951,8 +1934,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2004,8 +1986,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2028,7 +2009,7 @@
     i32.ge_u
     if
       local.get $t5
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 72
@@ -2425,7 +2406,7 @@
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
@@ -2634,8 +2615,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2670,8 +2650,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2723,8 +2702,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2747,7 +2725,7 @@
     i32.ge_u
     if
       local.get $t5
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end

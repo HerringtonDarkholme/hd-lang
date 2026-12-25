@@ -53,7 +53,7 @@ fn measure(source: &str) -> u64 {
     sources.insert("main.hd", source);
     let store = crate::warm_store();
     let host = hd_testkit::serial_host(&sources, &store);
-    let (out, work) = hd_wasm::work::count_loan_queries(|| {
+    let (out, work) = hd_wasm::work::count_emission(|| {
         build(
             &host,
             "app",

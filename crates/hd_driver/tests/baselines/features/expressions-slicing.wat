@@ -62,10 +62,12 @@
     i32.const 0
     local.get $t1
     call $"impl[T < Clone] List[T] #2.slice[string]"
+    local.set $t1
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[string]]"
+    local.get $t1
     local.get $t0
     i32.const 40
     i32.add
@@ -286,10 +288,12 @@
     i32.const 1
     local.get $t1
     call $"impl[T < Clone] List[T] #2.slice[string]"
+    local.set $t1
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[string]]"
+    local.get $t1
     local.get $t0
     i32.const 40
     i32.add

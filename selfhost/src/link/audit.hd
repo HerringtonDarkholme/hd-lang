@@ -1,0 +1,295 @@
+## The count audit of a checked build: std's hooks around each count, each load
+## and each store of a word on the heap, so its report can say which counts
+## changed nothing that the program saw (`crates/hd_wasm/src/count_audit.rs`).
+##
+## It instruments the final code, after the last pass that removes a count. The
+## program holds only each site's number: what a site is goes in the section
+## `hd.count.anchors`, whose anchors the compiler resolves to lines after the
+## link, so no stored code holds a line.
+##
+## Cost: linear in the code.
+use pkg.emit.codec.{Coded, In, Out, new_out, read}
+use pkg.emit.code.{HEAP, I32, I64}
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins, Site}
+use pkg.hash.xxh3.Hash128
+use pkg.link.linker.Linker
+use pkg.link.origins.{count_note, reason_text, source_origin}
+use pkg.wasm_opt.ins.{
+    arg,
+    call_anchor,
+    code,
+    edit,
+    get,
+    i32c,
+    i64c,
+    ins,
+    new_local,
+    set,
+    tee,
+    word,
+    word2,
+}
+
+## std's hooks (`std/rt.checked`). Each gives back the value it is told of, or
+## takes what the code no longer needs.
+@derive(Eq)
+pub struct Hooks:
+    ## Makes a site the one that counts are laid to, and gives the last one:
+    ## a source call, and a count that no source has.
+    pub mark: Hash128
+    pub generated: Hash128
+    ## A reference stored in a global.
+    pub observe: Hash128
+    ## The address, offset and width of a load.
+    pub header: Hash128
+    pub escape: Hash128
+    ## The address and length of a write.
+    pub escape_range: Hash128
+
+impl Hooks:
+    pub fn keys(&self) -> List[Hash128]:
+        [self.mark, self.generated, self.observe, self.header, self.escape, self.escape_range]
+
+impl Coded for Hooks:
+    fn put(&self, o: &mut Out) -> void:
+        for key in self.keys():
+            key.put(o)
+
+    fn get(i: &mut In) -> Hooks?:
+        .Some(
+            Hooks {
+                mark: read(i)?,
+                generated: read(i)?,
+                observe: read(i)?,
+                header: read(i)?,
+                escape: read(i)?,
+                escape_range: read(i)?,
+            },
+        )
+
+# The functions of the hooks.
+struct Calls:
+    mark: u32
+    generated: u32
+    observe: u32
+    header: u32
+    escape_range: u32
+
+# What takes counts itself: its own loads and stores are no program's.
+fn is_runtime(item: &string) -> bool:
+    (
+        item.starts_with("std/rt.checked")
+        || item.starts_with("std/rt.alloc")
+        || item.starts_with("std/rt.memory")
+    )
+
+## Instruments every function, and gives the bytes of `hd.count.anchors`.
+pub fn run(l: &mut Linker, hooks: &Hooks) -> List[u8]:
+    calls := Calls {
+        mark: l.name(&.Inst(hooks.mark)),
+        generated: l.name(&.Inst(hooks.generated)),
+        observe: l.name(&.Inst(hooks.observe)),
+        header: l.name(&.Inst(hooks.header)),
+        escape_range: l.name(&.Inst(hooks.escape_range)),
+    }
+    let mut sites = new_out()
+    sites.w.u8(1)
+    let next: u32 = 1
+    for id in 0..l.m.funcs.len():
+        let .Some(f) = l.m.funcs[id].take() else:
+            continue
+        let mut f = f
+        let skipped = f.raw.is_some() || f.body.is_empty()
+        match &f.origin_item:
+            .Some(item) => skipped = skipped || is_runtime(&item)
+            .None => pass
+        if !skipped:
+            next = instrument(&mut f, l, &calls, next, &mut sites)
+        l.m.funcs[id] = .Some(f)
+    sites.w.bytes
+
+# How many bytes of the heap a load of `i` reads.
+fn load_width(i: &Ins) -> u32?:
+    c := code(i)
+    let width: u32 = if c == op.I32_LOAD || c == op.F32_LOAD:
+        4
+    else if c == op.I32_LOAD8_U || c == op.I32_LOAD8_S:
+        1
+    else if c == op.I32_LOAD16_U || c == op.I32_LOAD16_S:
+        2
+    else if c == op.I64_LOAD || c == op.F64_LOAD:
+        8
+    else:
+        return .None
+    if on_heap(i): .Some(width) else: .None
+
+# Whether a load or a store is of the heap, at an offset that a hook can take.
+fn on_heap(i: &Ins) -> bool:
+    word2(i) >> 32 == u64(HEAP) && word(i) <= 0xFFFF_FFFF
+
+fn instrument(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mut Out) -> u32:
+    let next = next
+    p := if f.memory64: I64 else: I32
+    # The hooks take sites, addresses, offsets and widths as addresses are.
+    number := fn(n: u64) -> Ins:
+        if p == I64: i64c(n) else: i32c(u32(n))
+    add := ins(if p == I64: op.I64_ADD else: op.I32_ADD)
+    generated := f.origin_item.is_none()
+    saved := new_local(f, p)
+    value := new_local(f, I32)
+    wide := new_local(f, I64)
+    address := new_local(f, p)
+    source := new_local(f, p)
+    length := new_local(f, p)
+    # The exchange buffer is a 32-bit memory, so a copy from it has an `i32`
+    # source and length.
+    short_source := if p == I64: new_local(f, I32) else: source
+    short_length := if p == I64: new_local(f, I32) else: length
+    let mut e = edit(f, 0)
+    for k in 0..e.body.len():
+        i := e.body[k]
+        at := call_anchor(&i)
+        hook := fn(to: u32) -> Ins: .Call(to, Site { at, tail: false })
+        # A plain call can count too, in what the link writes for its callee.
+        let count = false
+        let calling = false
+        match i:
+            .Call(to, _) =>
+                count = l.action(to).is_some()
+                calling = true
+            .CallIndirect(_, _) => calling = true
+            _ => pass
+        c := code(&i)
+        if count || calling && !generated:
+            origin := match &f.origins:
+                .Some(all) => all[k]
+                .None => .None
+            sites.w.u32(next)
+            name := f.name.strip_suffix("#0").unwrap_or(f.name.clone())
+            item := f.origin_item.clone().unwrap_or("")
+            reason := match count_note(f, origin):
+                .Some(note) => reason_text(&note.reason)
+                .None => "source call"
+            sites.w.str(name)
+            sites.w.str(item)
+            sites.w.u32(source_origin(f, origin).or(f.origin_root).unwrap_or(0xFFFF_FFFF))
+            sites.w.str(reason)
+            e.upto(k)
+            enter := hook(if generated: calls.generated else: calls.mark)
+            e.put(&[number(u64(next)), enter, set(saved)], k, k + 1)
+            e.upto(k + 1)
+            e.put(&[get(saved), hook(calls.mark), ins(op.DROP)], k, k + 1)
+            next += 1
+        else if c == op.I32_STORE || c == op.I64_STORE:
+            # Any word may be an address: taking a number for one can hide a
+            # count that does nothing, and never reports one that does.
+            if on_heap(&i):
+                held := if c == op.I64_STORE: wide else: value
+                bytes := if c == op.I64_STORE: 8u64 else: 4
+                e.upto(k)
+                e.put(&[set(held), tee(address), get(held)], k, k + 1)
+                e.upto(k + 1)
+                e.put(
+                    &[get(address), number(word(&i)), add, number(bytes), hook(calls.escape_range)],
+                    k,
+                    k + 1,
+                )
+        else if c == op.MEMORY_COPY:
+            if word2(&i) == u64(HEAP):
+                short := arg(&i) != HEAP
+                from := if short: short_source else: source
+                n := if short: short_length else: length
+                e.upto(k)
+                e.put(&[set(n), set(from), tee(address), get(from), get(n)], k, k + 1)
+                e.upto(k + 1)
+                e.put(&[get(address), get(n)], k, k + 1)
+                if n != length:
+                    e.put(&[ins(op.I64_EXTEND_I32_U)], k, k + 1)
+                e.put(&[hook(calls.escape_range)], k, k + 1)
+        else:
+            match load_width(&i):
+                .Some(width) =>
+                    e.upto(k)
+                    e.put(&[number(word(&i)), number(u64(width)), hook(calls.header)], k, k + 1)
+                .None => pass
+            match i:
+                .GlobalSet(g) =>
+                    match &l.m.globals[g]:
+                        # An address is 64 bits wide on wasm64, where a 32-bit
+                        # global can't hold one.
+                        .Storage(_, _, v) if v == p =>
+                            e.upto(k)
+                            e.put(&[hook(calls.observe)], k, k + 1)
+                        _ => pass
+                _ => pass
+    e.finish(f)
+    next
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.emit.sym.Global
+    use pkg.link.probe.{body, made}
+    use std.testing.assert_equal
+
+    fn hooks() -> Hooks:
+        Hooks {
+            mark: key(1),
+            generated: key(2),
+            observe: key(3),
+            header: key(4),
+            escape: key(5),
+            escape_range: key(6),
+        }
+
+    # The body of a function of source `item`, once hooked, among the hooks'.
+    fn hooked(item: string?, text: string) -> string:
+        hooked_among(item, text, [], false)
+
+    # `hooked` in a module of `globals`, on `memory64` or not.
+    fn hooked_among(item: string?, text: string, globals: List[Global], memory64: bool) -> string:
+        let mut l = made(
+            &[(0, 1, text), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, "")],
+        )
+        l.m.globals = globals
+        match &mut l.m.funcs[0]:
+            .Some(f) =>
+                f.origin_item = item
+                f.memory64 = memory64
+            .None => pass
+        _ := run(&mut l, &hooks())
+        body(&l, 0)
+
+    it("a source call has a site, and a call that no source made has none"):
+        assert_equal(
+            hooked(.Some("main.f"), "call 5"),
+            "i32 1; call 1; set 1; call 5; get 1; call 1; Drop",
+        )
+        assert_equal(hooked(.None, "call 5"), "call 5")
+
+    it("a load reports its address, and a store what it wrote"):
+        assert_equal(
+            hooked(.None, "get 0; I32Load16U 8 1 0; set 0"),
+            "get 0; i32 8; i32 2; call 4; I32Load16U 8 1 0; set 0",
+        )
+        assert_equal(
+            hooked(.None, "get 0; i64 5; I64Store 8 3 0"),
+            "get 0; i64 5; set 3; tee 4; get 3; I64Store 8 3 0; get 4; i32 8; I32Add; i32 8; call 6",
+        )
+
+    it("a global that can hold an address reports it, whatever an address's width"):
+        globals := fn() -> List[Global]: [.Storage(key(7), 0, I32), .Storage(key(8), 0, I64)]
+        stores := "i32 0; global.set 0; i64 0; global.set 1"
+        assert_equal(
+            hooked_among(.None, stores, globals(), false),
+            "i32 0; call 3; global.set 0; i64 0; global.set 1",
+        )
+        assert_equal(
+            hooked_among(.None, stores, globals(), true),
+            "i32 0; global.set 0; i64 0; call 3; global.set 1",
+        )
+
+    it("the exchange buffer and the runtime's own code are not hooked"):
+        text := "get 0; I32Load 8 2 1; set 0"
+        assert_equal(hooked(.None, text), text)
+        assert_equal(hooked(.Some("std/rt.alloc.free"), "call 5"), "call 5")

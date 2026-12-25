@@ -1,14 +1,19 @@
-## Equality chains on one integer (#2912): a port of
-## `crates/hd_wasm/src/emit/int_switch.rs`, whose head explains the rule
-## and its measurements. A `match` on literals, an `if`/`else if` chain and
-## a run of `if x == C: return` branch once on the value, by LLVM's test
-## for a jump table: enough cases, filling enough of their span.
+## Equality chains on one integer (#2912). A `match` on literals, an
+## `if`/`else if` chain and a run of `if x == C: return` branch once on the
+## value, by LLVM's test for a jump table: enough cases, filling enough of
+## their span.
+##
+## A chain with no table keeps its compares. LLVM makes a balanced search of
+## a sparse one; each level of that search is a branch an unpredictable value
+## mispredicts half the time, where the chain mispredicts once, so it was
+## slower on random input at every width measured (16 to 128 cases).
 ##
 ## Cost: each test is walked once, and a table is linear in its cases and
 ## its span, which the density bounds by 2.5 times the cases.
 use pkg.emit.arith.num
 use pkg.emit.code.{I32, I64}
 use pkg.emit.emitter.Em
+use pkg.emit.susp
 use pkg.emit.text
 use pkg.tir.body.{Body, READ_MOVE, is_const}
 use pkg.tir.slots.{Operand, slots}
@@ -16,9 +21,20 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool
 
-## The fewest cases a chain branches once on, and the least share of a
-## table's entries that are cases, in percent.
+## The fewest cases a chain branches once on. Measured on chains of 4 to 128
+## dense cases, on random, cyclic and skewed (7 in 8 the first case) input,
+## against the compares. On Wasmtime the table is slower through 32 cases
+## (+1.5% at 32 on random input, +21% at 16 on a cycle) and faster from 40
+## (-2% random, -26% cyclic, -4% skewed) to 128 (-40% random, -72% cyclic).
+## V8 crosses at about 32; at 40 it is -3% random, -16% cyclic and +3% skewed.
 let TABLE_MIN: usize = 40
+
+## The least share, in percent, of a table's entries that are cases. A
+## compare costs about eight bytes of Wasm and of machine code per case, an
+## entry one byte of Wasm and four of Cranelift's table, so a table of at
+## least 40% cases is no larger than the chain on either side: LLVM's
+## optimize-for-size density. Speed does not depend on it: 64 cases at 14%
+## ran as fast as 64 dense ones.
 let DENSITY: usize = 40
 
 ## A test of `x` against the constant `bits` by comparison `cmp`, and the
@@ -83,6 +99,7 @@ pub fn uses(em: &mut Em, v: u32) -> u32:
     uses := count_uses(&*(em.b))
     n := uses[usize(v)]
     em.uses_of[em.body_at] = uses
+    em.steps += u64(em.b.len())
     n
 
 ## The words of the place that value `x` reads, when it is a read that
@@ -134,9 +151,9 @@ fn test_of(em: &mut Em, i: u32) -> Test?:
         return .None
     let (_, raw) = b.const_of(k)?
     let bits = raw
-    if vs == [I32]:
+    if *vs == [I32]:
         bits = raw & 0xFFFF_FFFF
-    else if vs != [I64]:
+    else if *vs != [I64]:
         return .None
     .Some(Test { place: read_words(&*b, x), x, cmp, bits })
 
@@ -152,13 +169,16 @@ pub fn own_test(em: &mut Em, head: &Test, t: &Test) -> List[u32]?:
         return .Some([t.x, t.cmp])
     .None
 
-## Whether block `blk` may be skipped or entered as a target.
+## Whether block `blk` may be skipped or entered as a target: no label and
+## no suspension point inside.
 pub fn plain(em: &Em, blk: u32) -> bool:
-    blk != NONE && em.b.tags[usize(blk)] == tag.BLOCK && !em.is_label(blk)
+    if blk == NONE || em.b.tags[usize(blk)] != tag.BLOCK || em.is_label(blk):
+        return false
+    susp.range(em, blk).is_none()
 
 ## The chain from `If` `i`: each `else` that holds only the next test.
 pub fn chain(em: &mut Em, i: u32) -> Chain?:
-    if em.chains.walked.contains_key(&i):
+    if susp.range(em, i).is_some() || em.chains.walked.contains_key(&i):
         return .None
     em.chains.walked[i] = true
     head := test_of(em, i)?
@@ -168,6 +188,7 @@ pub fn chain(em: &mut Em, i: u32) -> Chain?:
     let cur = i
     let bits = head.bits
     while true:
+        em.steps += 1
         let (then, other) = arms(&*(em.b), cur)
         if !seen.contains_key(&bits):
             seen[bits] = true
@@ -197,7 +218,7 @@ fn link(em: &mut Em, head: &Test, e: u32, ty: u32) -> (u32, u64)?:
 
 ## `If` `i` as a test whose `then` leaves and that has no `else`.
 fn leaves(em: &mut Em, i: u32) -> Test?:
-    if em.b.tags[usize(i)] != tag.IF:
+    if em.b.tags[usize(i)] != tag.IF || susp.range(em, i).is_some():
         return .None
     let (then, other) = arms(&*(em.b), i)
     if other != NONE || !plain(em, then) || !em.diverges(then):

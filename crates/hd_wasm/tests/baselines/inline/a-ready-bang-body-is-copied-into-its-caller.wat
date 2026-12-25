@@ -3,7 +3,7 @@
   ;; @helper app/main/caller: inlined or removed by this build
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -105,7 +105,7 @@
       i32.or
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     ;; 16 |     println(caller!(41))

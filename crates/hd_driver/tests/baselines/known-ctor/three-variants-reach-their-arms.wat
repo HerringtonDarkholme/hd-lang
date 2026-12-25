@@ -7,7 +7,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -20,8 +20,7 @@
           block
             block
               local.get $k
-              i64.const 0
-              i64.eq
+              i64.eqz
               br_if 1
               local.get $k
               i64.const 10
@@ -159,8 +158,7 @@
               block
                 block
                   local.get $k
-                  i64.const 0
-                  i64.eq
+                  i64.eqz
                   br_if 1
                   local.get $k
                   i64.const 10
@@ -370,8 +368,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -423,8 +420,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -484,8 +480,7 @@
         i64.const 10
         i64.div_u
         local.tee $n
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -545,8 +540,7 @@
         i64.const 10
         i64.div_u
         local.tee $n
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -570,7 +564,7 @@
     i32.ge_u
     if
       local.get $t10
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
     i32.const 24
@@ -580,8 +574,7 @@
   (func $pick (param $k i64) (result i32 i64 i64) (local $t0 i64)
     ;; 16 |     if k == 0:
     local.get $k
-    i64.const 0
-    i64.eq
+    i64.eqz
     if
     ;; 17 |         return .Dot
       i32.const 0

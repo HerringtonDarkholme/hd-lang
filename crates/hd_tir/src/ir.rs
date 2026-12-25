@@ -1544,16 +1544,6 @@ impl Body {
         }
     }
 
-    /// A number past every instruction of the checker's body that an
-    /// instruction of this one comes from ([`Body::anchor`]): at least the
-    /// body's length, and more when a rebuild before the passes deleted
-    /// some (`root_places`).
-    #[must_use]
-    pub fn anchor_len(&self) -> usize {
-        let named = self.anchors.iter().filter(|&&a| a != NONE).max();
-        named.map_or(0, |&a| a as usize + 1).max(self.len())
-    }
-
     /// Whether instruction `i` is a `Coerce` that keeps its operand's
     /// values as they are (`Weaken`, `Variance`, `RowSubsume`,
     /// `SuspendFnToCtor`, `Identity`, `ProviderAsRef`): its value is its
@@ -2076,13 +2066,6 @@ impl Body {
         }
         let n = self.extra[at as usize] as usize;
         &self.extra[at as usize + 1..at as usize + 1 + n]
-    }
-
-    /// Whether wrapper `Scope` `i` runs a cleanup suite: a dispose
-    /// suite's copy (`own::scopes`), whose suites word is `NONE`.
-    #[must_use]
-    pub fn is_suite(&self, i: u32) -> bool {
-        self.tags.get(i as usize) == Some(&Tag::Scope) && self.data[i as usize][1] == NONE
     }
 
     /// Suspension point `at`'s cancel block ([`Body::cancel`]): one probe.

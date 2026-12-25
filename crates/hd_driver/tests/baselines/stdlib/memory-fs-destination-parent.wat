@@ -3,12 +3,12 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl MemoryFs.new" (func $"impl MemoryFs.new" (result i32)))
   (import "fixture" "impl FsWrite for MemoryFs.write_text" (func $"impl FsWrite for MemoryFs.write_text" (param i32 i32 i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T, E] Result[T, E].is_err[(), std.fs.FsError]" (func $"impl[T, E] Result[T, E].is_err[(), std.fs.FsError]" (param i32) (result i32)))
   (import "fixture" "release_value[Result[(), std.fs.FsError]]" (func $"release_value[Result[(), std.fs.FsError]]" (param i32 i32 i32)))
   (import "fixture" "println[bool]" (func $"println[bool]" (param i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "parent" (func $parent (param i32 i32) (result i32 i32)))
@@ -62,7 +62,7 @@
       local.tee $files
       local.set $files
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_known
       i32.const 0
       local.set $t1
     ;; 9 |     files := MemoryFs::new()
@@ -221,13 +221,13 @@
     end
     local.get $t0
     i32.load $heap offset=24
-    call $rt:release_ref'2
+    call $rt:release_ref
     local.get $t0
     i32.load $heap offset=16
     if
       local.get $t0
       i32.load $heap offset=16
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
   )
   (func $main'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
@@ -321,7 +321,7 @@
         br 0
       end
       local.get $t5
-      call $rt:release_ref'2
+      call $rt:release_ref
       i32.const 0
       local.set $t5
       i32.const 0
