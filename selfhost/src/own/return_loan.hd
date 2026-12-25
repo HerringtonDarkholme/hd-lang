@@ -184,3 +184,59 @@ pub fn verify_result(
         if b.b[i] != expected:
             what := "a return's ownership mode differs from its function result"
             errs.push(VerifyError { invariant: 23, inst: word(i), what })
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{ONCE, TEXT, draft, facts}
+    use pkg.tir.body.READ_COPY
+    use pkg.tir.tag.C_IDENTITY
+    use pkg.tir.topo.topology
+
+    # `return p`, through `links` conversions, with another use of `p` or
+    # of its read.
+    fn passes_on(links: usize, ty: u32, reads_again: bool, uses_again: bool) -> Body:
+        let mut d = draft()
+        p := d.param(ty)
+        let v = d.b.get(p, READ_COPY, ty, 1)
+        if uses_again:
+            d.look(v)
+        for _ in 0..links:
+            v = d.coerce(C_IDENTITY, v, ty)
+        if reads_again:
+            d.look(d.copy(p, ty))
+        _ := d.b.emit(RETURN, v, NONE, u32(NEVER), 1)
+        let mut b = d.body()
+        b.b[usize(b.sub_root[0])] = NONE
+        b.ty[usize(b.sub_root[0])] = u32(NEVER)
+        b
+
+    fn marked(b: Body, body: bool, returns: bool) -> List[string]:
+        let mut b = b
+        if body:
+            b.sub_flags[0] |= S_BORROWED_RESULT
+        for i in 0..b.len():
+            if b.tags[i] == RETURN && returns:
+                b.b[i] = RETURN_BORROWED
+        let mut errs: List[VerifyError] = []
+        verify_result(&b, &topology(&b), facts(), &mut errs)
+        [for e in errs => e.what]
+
+    it("a result forwards a parameter that nothing else uses"):
+        for links in [0, 1, 40]:
+            for other in [0, 1, 2]:
+                b := passes_on(links, TEXT, other == 1, other == 2)
+                found := forwarded_parameter(&b, &topology(&b))
+                assert(found.is_some() == (other == 0), "$links links, use $other")
+
+    it("a borrowed result has its marker on the body and its returns"):
+        sound := fn(): passes_on(1, TEXT, false, false)
+        assert_equal(marked(sound(), true, true), [])
+        assert_equal(marked(sound(), false, false), [])
+        differs := ["a return's ownership mode differs from its function result"]
+        assert_equal(marked(sound(), true, false), differs.clone())
+        assert_equal(marked(sound(), false, true), differs)
+
+    it("a borrowed result is a parameter that copies"):
+        why := ["a borrowed result does not forward a counted `Copy` parameter without `Drop`"]
+        assert_equal(marked(passes_on(1, ONCE, false, false), true, true), why.clone())
+        assert_equal(marked(passes_on(1, TEXT, true, false), true, true), why)
