@@ -6408,6 +6408,7 @@ impl Run<'_> {
                     asked: self.queried(m.idx()),
                 },
                 entering,
+                noted: goal == unit_stage::UnitGoal::Bodies && self.stage_notes(m.idx()),
             });
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
         job.extend(unit_stage::bundle(&unit.path, lines));
@@ -6539,6 +6540,7 @@ impl Run<'_> {
                 session: None,
                 source: unit_stage::Source::Key { key, asked: false },
                 entering: &entering,
+                noted: false,
             });
         let mut job = format!("goal {}\n", unit_stage::UnitGoal::Hints.word()).into_bytes();
         job.extend(unit_stage::bundle("std", lines));
@@ -9326,10 +9328,16 @@ impl Run<'_> {
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
         let given = self.ported[fi].get_or_init(|| {
+            let modules: Vec<_> = (unit.modules.iter())
+                .map(|m| unit_stage::Checking {
+                    file: FileId::from_raw(m.raw()),
+                    noted: self.stage_notes(m.idx()),
+                })
+                .collect();
             self.files.stages.check(
                 &self.names(),
                 &unit.path,
-                unit.modules.len(),
+                &modules,
                 || self.unit_job(fi, unit_stage::UnitGoal::Bodies),
                 &mut |request| self.unit_answer(fi, request),
             )
@@ -9342,6 +9350,12 @@ impl Run<'_> {
             }
             Err(e) => Err(e.clone()),
         }
+    }
+
+    /// Whether a check stage notes the linter's facts of module `m`: it gives
+    /// neither a completion's members nor every written name.
+    fn stage_notes(&self, m: usize) -> bool {
+        self.collect_checked_facts(m) && !self.probing(m) && !self.records_uses(m)
     }
 
     /// Whether the check stage judges the declarations of the module of
@@ -9871,7 +9885,11 @@ impl Run<'_> {
             }
             let derived = derived_of.get(&h.def).into_iter().flatten().copied();
             match hd_check::newtype::derived_newtype_findings(
-                &cx, h.def, derived, h.node, &mut declared,
+                &cx,
+                h.def,
+                derived,
+                h.node,
+                &mut declared,
             ) {
                 Ok(findings) => {
                     for f in findings {
@@ -10069,7 +10087,19 @@ impl Run<'_> {
             return;
         }
         if failed.is_none() {
-            derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut declared);
+            // The stage reads no `tests:` block, whose types may derive too.
+            let stage = if tests && !blocks.is_empty() {
+                Ok(None)
+            } else {
+                hd_check::ported::derived(&cx)
+            };
+            match stage {
+                Ok(Some(made)) => derived = made,
+                Ok(None) => {
+                    derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut declared);
+                }
+                Err(e) => failed = Some(e),
+            }
         }
         // What the check stage judges is not said twice. It reads no
         // `tests:` block.
@@ -10090,6 +10120,9 @@ impl Run<'_> {
             self.stage::<()>(Stage::Body, Err(e));
             let _ = self.body[m].set(None);
             return;
+        }
+        if let (Some(facts), Some(noted)) = (&cx.source_facts, ported.and_then(Ported::noted)) {
+            facts.borrow_mut().extend(noted.clone());
         }
         if !diags.has_errors() {
             self.lint_module(m, &cx, &lowered.blocks, &lowered.uses);

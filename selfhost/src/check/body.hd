@@ -1917,6 +1917,8 @@ pub fn fn_body(
         ret: sig.ret,
         fn_body: body,
         node,
+        at: node,
+        stmt_at: node,
         self_ty: outer.self_ty,
         gn: generic_scope(m, outer, outer_generics, def, &sig.generics),
         fuel: fuel(BODY_FUEL),

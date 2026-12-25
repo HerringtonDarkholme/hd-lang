@@ -503,7 +503,7 @@ pub fn fact_bodies(
                     part: crate::ported::Part::Derived,
                     node: decl.index(),
                 };
-                let body = match crate::ported::facts(cx, key, label, &mut scratch) {
+                let body = match crate::ported::facts(cx, key, Some(label), &mut scratch) {
                     Ok(Some(body)) => Ok(body),
                     Ok(None) => check_fact_list(
                         cx,

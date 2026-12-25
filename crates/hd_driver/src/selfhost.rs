@@ -329,7 +329,7 @@ impl Session {
     }
 
     /// The bodies the ported check stage gives of the unit at `path`, one
-    /// table for each of its `modules` modules, or `None` when no such stage
+    /// table for each of its `modules`, or `None` when no such stage
     /// is selected. The front stage gives them when it runs, from the build
     /// it holds of the unit; else an instance of the check stage does. The
     /// Rust checker takes every body a table leaves out; `HD_WORK`'s
@@ -341,7 +341,7 @@ impl Session {
         &self,
         names: &Names<'_>,
         path: &str,
-        modules: usize,
+        modules: &[crate::unit_stage::Checking],
         bundle: impl FnOnce() -> Vec<u8>,
         serve: &mut dyn FnMut(&str) -> Vec<u8>,
     ) -> Result<Option<Vec<hd_check::ported::Ported>>, NotImplemented> {

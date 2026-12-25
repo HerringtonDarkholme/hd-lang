@@ -14,8 +14,9 @@
 use std::fmt::Write as _;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, NodeIdx};
-use hd_check::ported::{Given, Key, Part, Ported, Refusal, read_rows};
+use hd_base::{DefId, FileId, NodeIdx};
+use hd_check::comparison::SourceFacts;
+use hd_check::ported::{Derivations, Given, Heading, Key, Part, Ported, Refusal, read_rows};
 use hd_project::UseRoots;
 #[cfg(feature = "rust-resolve")]
 use hd_resolve::BindingKind;
@@ -116,6 +117,8 @@ pub(crate) struct ModLines<'a> {
     pub session: Option<Session<'a>>,
     pub source: Source<'a>,
     pub entering: &'a Entering,
+    /// Whether the check stage gives the linter's facts of the module.
+    pub noted: bool,
 }
 
 /// What of a module depends on the program that a run starts, which only
@@ -207,6 +210,9 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
         }
         if !file.is_empty() {
             let _ = writeln!(head, "at {file}");
+        }
+        if m.noted {
+            head.push_str("facts 0\n");
         }
         roots(m.roots, &mut head);
         match m.session {
@@ -348,21 +354,45 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
     w.bytes
 }
 
-/// What a check stage gave of a unit of `modules` modules: the tables of its
-/// bodies' definitions' paths, the errors of each module that belong to no
-/// body (`read_rows`) and why some of its declarations are not judged, empty
-/// when all are, then for each body its module's index in the
-/// unit, its key ([`Key`]) and how it ended ([`Given`])
-/// (`selfhost/src/check/give.hd`). `None` when they do not read, when
-/// two have one key, or when a body is refused and no error says why.
-pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: usize) -> Option<Vec<Ported>> {
+/// A module of a [`UnitGoal::Bodies`] job.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Checking {
+    pub file: FileId,
+    /// Whether the job asks for the linter's facts of it.
+    pub noted: bool,
+}
+
+/// What a check stage gave of a unit of `modules`
+/// (`selfhost/src/check/give.hd`): the tables of its bodies' definitions'
+/// paths, for each module what is not a body ([`Heading`]), then for each
+/// body its module's index in the unit, its key ([`Key`]) and how it ended
+/// ([`Given`]). `None` when they do not read, when two have one key, or when
+/// a body is refused and no error says why.
+pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> Option<Vec<Ported>> {
     let mut r = Reader::new(bytes);
     let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
-    let mut out = Vec::with_capacity(modules);
-    for _ in 0..modules {
+    let mut out = Vec::with_capacity(modules.len());
+    for m in modules {
         let errors = read_rows(r.blob())?;
         let left = Some(r.str().to_owned()).filter(|why| !why.is_empty());
-        out.push(Ported::new(errors, left));
+        let derived = match r.str() {
+            "" => Derivations::Made {
+                items: r.blob().to_vec(),
+                bodies: (0..r.count()).map(|_| r.blob().to_vec()).collect(),
+            },
+            why => Derivations::Left(why.to_owned()),
+        };
+        let noted = if m.noted {
+            Some(SourceFacts::read(r.blob(), &tables, names.syms, m.file)?)
+        } else {
+            None
+        };
+        out.push(Ported::new(Heading {
+            errors,
+            left,
+            derived,
+            noted,
+        }));
     }
     while !r.at_end() {
         let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());
@@ -449,6 +479,7 @@ mod tests {
             for errors in [&no_rows, &error] {
                 w.blob(errors);
                 w.str("");
+                w.str("no derivations");
             }
             for &(of, part, end) in ends {
                 w.u32(1);
@@ -469,22 +500,32 @@ mod tests {
             let ends: Vec<_> = parts.iter().map(|&part| (0, part, checked)).collect();
             frame_of(&ends)
         };
+        let module = |raw| Checking {
+            file: FileId::from_raw(raw),
+            noted: false,
+        };
+        let both = [module(0), module(1)];
         let one = frame(&[0]);
-        assert_eq!(bodies(&names, &one, 2).unwrap().len(), 2);
-        assert!(bodies(&names, &one, 1).is_none());
-        assert!(bodies(&names, &one[..one.len() - 1], 2).is_none());
+        assert_eq!(bodies(&names, &one, &both).unwrap().len(), &both);
+        assert!(bodies(&names, &one, &both[..1]).is_none());
+        assert!(bodies(&names, &one[..one.len() - 1], &both).is_none());
         // A definition has a body of each part, and one of each.
-        assert!(bodies(&names, &frame(&[0, 7]), 2).is_some());
-        assert!(bodies(&names, &frame(&[0, 0]), 2).is_none());
-        assert!(bodies(&names, &frame(&[9]), 2).is_some());
-        assert!(bodies(&names, &frame(&[10]), 2).is_none());
+        assert!(bodies(&names, &frame(&[0, 7]), &both).is_some());
+        assert!(bodies(&names, &frame(&[0, 0]), &both).is_none());
+        assert!(bodies(&names, &frame(&[9]), &both).is_some());
+        assert!(bodies(&names, &frame(&[10]), &both).is_none());
 
         let declined: End = |w, _| {
             w.u8(2);
             w.str("type-mismatch: two references");
         };
         // A name declared twice is declined twice.
-        let twice = bodies(&names, &frame_of(&[(0, 0, declined), (0, 0, declined)]), 2).unwrap();
+        let twice = bodies(
+            &names,
+            &frame_of(&[(0, 0, declined), (0, 0, declined)]),
+            &both,
+        )
+        .unwrap();
         let key = Key {
             def,
             part: Part::Function,
@@ -494,7 +535,14 @@ mod tests {
             twice[1].declined(key),
             Some("type-mismatch: two references")
         );
-        assert!(bodies(&names, &frame_of(&[(0, 0, declined), (0, 0, checked)]), 2).is_none());
+        assert!(
+            bodies(
+                &names,
+                &frame_of(&[(0, 0, declined), (0, 0, checked)]),
+                &both
+            )
+            .is_none()
+        );
 
         let erring: End = |w, _| {
             w.u8(1);
@@ -517,10 +565,17 @@ mod tests {
             w.u32(rows[0]);
         };
         let shown = frame_of(&[(0, 0, erring), (1, 0, tainted)]);
-        assert!(bodies(&names, &shown, 2).is_some());
-        assert!(bodies(&names, &shown[..shown.len() - 1], 2).is_none());
+        assert!(bodies(&names, &shown, &both).is_some());
+        assert!(bodies(&names, &shown[..shown.len() - 1], &both).is_none());
         // A refusal that no error explains is a bug of the stage.
-        assert!(bodies(&names, &frame_of(&[(0, 0, checked), (1, 0, tainted)]), 2).is_none());
+        assert!(
+            bodies(
+                &names,
+                &frame_of(&[(0, 0, checked), (1, 0, tainted)]),
+                &both
+            )
+            .is_none()
+        );
     }
 
     #[test]
