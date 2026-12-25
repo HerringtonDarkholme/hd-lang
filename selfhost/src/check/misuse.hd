@@ -9,7 +9,7 @@
 ## with each field of the struct (`suggest.near`).
 use pkg.check.body.{Ck, Declined}
 use pkg.check.normal.rigid
-use pkg.check.report.{REPORTED, meet_declared, report, shown}
+use pkg.check.report.{REPORTED, need_known, meet_declared, report, shown}
 use pkg.resolve.item.{Field, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Span
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
@@ -238,6 +238,14 @@ pub fn unknown_receiver(ck: &mut Ck, t: u32, name: u32, n: usize, called: bool) 
     _ := ck.infer.unify(&mut ck.names.pool, t, POISON)
     REPORTED
 
+## The type `t` of the value at `n`, a `what`, whose type says how it is used:
+## a literal takes its default type, and a type that is unknown is an error,
+## even if a later use fixes it (`trait.resolve.lookup.unknown-receiver`).
+pub fn known_here(ck: &mut Ck, t: u32, what: string, n: usize) -> Result[u32, Declined]:
+    need_known(ck, t, what, n)?
+    ck.settle_literal(t)?
+    .Ok(ck.infer.resolve(&mut ck.names.pool, t))
+
 ## Reports a store at `n` to a field of a struct or tuple value that is no
 ## place (`types.value.write.other-holder`).
 pub fn no_variable(ck: &mut Ck, n: usize) -> void:
@@ -349,7 +357,7 @@ pub fn no_trailing(ck: &mut Ck, name: string, n: usize) -> void:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.library
+    use pkg.check.alone.{library, told}
     use pkg.check.report.{errors, placed_errors}
 
     fn head() -> string:
@@ -988,3 +996,54 @@ tests:
                 says,
                 reason=body,
             )
+
+    it("asks for a type that nothing tells where an index, a store, a loop or a spread needs it"):
+        # trait.resolve.lookup.unknown-receiver
+        head := "struct Cell[T]:\n    v: T\n\nfn make[T]() -> *mut Cell[T]: panic(\"\")\n\nfn f() -> void:\n    c := make()\n"
+        for (body, says) in [
+            ("_ := c.v[0]", "8 cannot-infer-type"),
+            ("c.v[0] = 1", "8 cannot-infer-type"),
+            ("for x in c.v: pass", "8 cannot-infer-type"),
+            ("1.5[0]", "8 type-mismatch"),
+            ("for x in panic(\"\"): pass", "8 unsatisfied-trait-bound"),
+            ("for x in (): pass", "8 unsatisfied-trait-bound"),
+        ]:
+            assert_equal(told([], "$head    $body\n    c.v = [1]\n"), says, reason=body)
+
+    it("reports a field of a type that has none, and takes one of what diverges"):
+        head := "trait Shape:\n    type Out\n    fn out(&self) -> Self::Out\n\n"
+        for (line, says) in [
+            ("_ := t.out().zork", "6:10 unknown-field: no field `zork` on T::Out"),
+            ("_ := ().zork", "6:10 unknown-field: no field `zork` on ()"),
+            (
+                "g := fn(x: i32): x\n    _ := g.zork",
+                "7:10 unknown-field: no field `zork` on closure fn(i32) -> i32",
+            ),
+            ("_ := (3, 4).zork", "6:10 unknown-field: no field `zork` on (usize, usize)"),
+            ("_ := panic(\"\").zork", ""),
+            (
+                "panic(\"\").zork = 3",
+                "6:5 not-writable: `\$ref` is not `let mut`, so it may only be reassigned as a whole; bind it with `let mut` to change a field",
+            ),
+            ("n.zork = 3", ""),
+            ("_ := n.zork.fly", ""),
+        ]:
+            source := "${head}fn f[T < Shape](t: T, n: *mut never) -> void:\n    $line\n"
+            assert_equal(placed_errors([], "", source), says, reason=line)
+
+    it("calls an associated function through its type or trait alone"):
+        # fn.method.associated, trait.decl.associated-fn
+        head := "trait Made:\n    fn made() -> i32\n\nstruct P:\n    x: i32\n\nimpl P:\n    fn own() -> i32: 1\n\nimpl Made for P:\n    fn made() -> i32: 1\n\n"
+        for (line, says) in [
+            ("P::own()", ""),
+            ("P::made()", ""),
+            ("p.own()", "2:5 unknown-method: `own` is an associated function, not a method"),
+            ("p.made()", "2:5 unknown-method: `made` is an associated function, not a method"),
+            ("t.made()", "2:5 unknown-method: `made` is an associated function, not a method"),
+        ]:
+            source := "fn f[T < Made](p: P, t: T) -> i32:\n    $line\n"
+            assert_equal(placed_errors([], head, source), says, reason=line)
+
+    it("says nothing of a field of a type whose name another declaration has"):
+        source := "trait Cell:\n    fn c(&self) -> i32\n\nstruct Cell:\n    x: i32\n\nfn f(c: Cell) -> i32: c.x\n"
+        assert_equal(told([], source), "")

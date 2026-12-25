@@ -564,8 +564,8 @@ fn argument(
             t = own
         .None => pass
     # A value that never comes leaves the type that it is of to the others.
-    if open_ && ck.shallow(t) == NEVER:
-        ck.opens.nevers.push(formal)
+    if ck.shallow(t) == NEVER:
+        ck.opens.nevers.extend(open_parts(ck, &[ck.infer.resolve(&mut ck.names.pool, formal)]))
     # A literal takes the solved type (`types.generic.infer.join.literal`).
     # One that never completes is of every type.
     if open_ && written != LITERAL_EXPR && written != STRING_EXPR && ck.shallow(t) != NEVER:
@@ -910,3 +910,15 @@ fn both[T](a: T, b: T) -> T: a
             "${waiting()}fn f() -> void:\n    _ := $out\n"
         works := [for n in [5usize, 10, 20] => work_of(nest(n))]
         assert_equal(works[2] - works[1], 2 * (works[1] - works[0]))
+
+    it("takes `never` for a parameter that only a value that never comes meets"):
+        # `types.lct.never.infer`
+        head := "struct Cell[T]:\n    v: T\n\nfn take[T](c: *mut Cell[T], d: Cell[T]) -> void: pass\n\n"
+        assert_equal(
+            verdict("${head}fn f(d: Cell[i32]) -> void:\n    take(panic(\"\"), d)\n"),
+            "taken",
+        )
+        assert_equal(
+            verdict("${head}fn f() -> void:\n    take(panic(\"\"), panic(\"\"))\n"),
+            "taken",
+        )

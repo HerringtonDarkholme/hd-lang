@@ -94,6 +94,7 @@ pub fn operators(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     let at = n
     let wants = want
     let v: Value = (0, 0)
+    opened := ck.nesting()
     while true:
         kind := ck.src.kind(at)
         if !is_link(kind) || ck.parked.contains_key(&at):
@@ -124,7 +125,7 @@ pub fn operators(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
                 made := match ck.place_for(operand, wants, use_):
                     .Ok(spot) => ck.reference_to(at, spot, mutable)
                     .Err(why) => .Err(why)
-                v = ck.settled(at, made)?
+                v = ck.settled(&opened, at, made)?
                 break
             links.push((at, .Ref(mutable)))
         else:
@@ -135,7 +136,7 @@ pub fn operators(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
                 wants = .None
             else:
                 let .Some(takes) = exponent_of(ck, t) else:
-                    v = ck.settled(at, power_base(ck, t, at))?
+                    v = ck.settled(&opened, at, power_base(ck, t, at))?
                     break
                 wants = match takes:
                     .Count => .Some(u32(U32))
@@ -150,7 +151,7 @@ pub fn operators(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         let .Some((link, waits)) = links.pop() else:
             break
         ck.at = link
-        v = ck.settled(link, finish(ck, link, waits, v))?
+        v = ck.settled(&opened, link, finish(ck, link, waits, v))?
     .Ok(v)
 
 # The value of the link `n`, whose operand is `v`.
@@ -313,6 +314,7 @@ fn chained(
         Operand.Value(v, t)
     else:
         ck.place_root(at, wants)?
+    opened := ck.nesting()
     while true:
         let .Some((link, goes)) = links.pop() else:
             break
@@ -326,7 +328,7 @@ fn chained(
                 name := ck.src.span_tokens(link)._1
                 let (v, t) = ck.operand_value(b, base)
                 found := ck.field_of(v, t, name, (base, link))
-                let (v, t) = ck.settled(link, found)?
+                let (v, t) = ck.settled(&opened, link, found)?
                 .Value(v, t)
             .Referent =>
                 v := ck.operand_value(b, ck.parts(link)[0])
@@ -428,3 +430,7 @@ tests:
             ("fn f(x: *Node) -> *Node:\n    x@\n", ".same()", 2),
         ]:
             linear(fn(n: usize) -> string: program(form, link, n), steps)
+
+    it("goes on after a link that ends at an error with a block open"):
+        source := "struct E:\n    n: i32\n\nimpl Lost for E:\n    fn f(&self) -> i32: 1\n\nfn g() -> Result[i32, bool]: .Ok(1)\n\nfn f() -> Result[i32, E]:\n    x := g()?\n    let b: bool = 3\n    .Ok(g()? + g()?)\n"
+        assert_equal(told([], source), "11 type-mismatch")

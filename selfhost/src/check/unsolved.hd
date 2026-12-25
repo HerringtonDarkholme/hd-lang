@@ -9,11 +9,11 @@
 ##
 ## Cost: a lookup for each argument that a call leaves open. A body that has
 ## an unsolved one is walked once more, and its errors are sorted.
-use pkg.check.body.Ck
+use pkg.check.body.{Ck, Declined}
 use pkg.check.binds.unpicked
 use pkg.check.goals.{PENDING, judge, meet_all, open_parts}
 use pkg.check.normal.unstood
-use pkg.check.report.{is_unknown, report, shown}
+use pkg.check.report.{erring, is_unknown, report, shown, spoiled}
 use pkg.resolve.src.Src
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
@@ -91,15 +91,18 @@ pub struct Opens:
     pub nevers: List[u32] = []
 
 ## Keeps what the call `n` leaves open of `vars` for the end of the body. One
-## with an argument that is an error or does not return asks nothing more:
-## that argument stands for the whole call.
-pub fn open_call(ck: &mut Ck, vars: &List[u32], refs: &List[u32], n: usize) -> void:
-    for r in refs:
-        if r == NONE:
-            return
-        t := ck.b.ty_of(*r)
-        if t == NEVER || ck.names.pool.has_poison(t):
-            return
+## with an argument in error, as where `broken`, or one that does not return
+## asks nothing more: that argument stands for the whole call.
+pub fn open_call(ck: &mut Ck, vars: &List[u32], refs: &List[u32], broken: bool, n: usize) -> void:
+    types := [for r in refs if r != NONE => ck.b.ty_of(*r)]
+    if broken || types.iter().any(fn(t): ck.names.pool.has_poison(*(*t))):
+        for v in vars:
+            if is_unknown(ck, *v):
+                _ := ck.infer.unify(&mut ck.names.pool, *v, POISON)
+                _ := spoiled(ck, *v)
+        return
+    if types.len() < refs.len() || types.contains(&NEVER):
+        return
     for v in vars:
         if is_unknown(ck, *v):
             ck.opens.calls.push(Open { var: *v, at: n })
@@ -183,7 +186,7 @@ pub fn still_unknown(ck: &mut Ck, t: u32) -> bool:
 # (`types.generic.infer.bound`).
 #
 # Cost: a solve for each bound that is open still; one that is solved is not
-# asked again.
+# asked again. Each turn but the last solves or narrows a type.
 fn learn(ck: &mut Ck, t: u32) -> void:
     for k in ck.taught..ck.owed.len():
         ck.untaught.push(k)
@@ -208,8 +211,13 @@ fn learn(ck: &mut Ck, t: u32) -> void:
                 .Ok(.Waits(some)) => some
                 _ => []
             taken := [for x in learned if !held.contains(&x._0) => x]
-            if !taken.is_empty() && ck.infer.unify_batch(&mut ck.names.pool, &taken).is_none():
-                again = true
+            open := [for x in &taken => ck.names.pool.intern_ty(&.Infer(x._0))]
+            before := [for v in &open => (ck.shallow(*v), ck.class(*v))]
+            if ck.infer.unify_batch(&mut ck.names.pool, &taken).is_some():
+                continue
+            # The type of an error's value fits any, and solves none.
+            for k in 0..open.len():
+                again = again || (ck.shallow(open[k]), ck.class(open[k])) != before[k]
         ck.untaught = left
 
 # The `@literal_default` implementation of `trait_`, asked for the open `t`.
@@ -416,6 +424,20 @@ pub fn untyped(ck: &mut Ck) -> void:
         else:
             report(ck, "cannot-infer-type", n, UNTYPED)
 
+## The type `t` of a value that is checked on its own, as a fact is, with an
+## error where nothing tells a part of it. The value began when the body owed
+## `owed` bounds.
+pub fn decided(ck: &mut Ck, t: u32, owed: usize) -> Result[u32, Declined]:
+    before := ck.m.reports.len()
+    settle_names(ck, 0, owed, before)
+    settle_calls(ck)
+    found := ck.infer.resolve(&mut ck.names.pool, t)
+    if undecided(ck, found):
+        if !erring(ck):
+            untyped(ck)
+        return .Ok(POISON)
+    ck.zonk(found)
+
 # Whether a part of `t` is open that no literal's default decides.
 fn undecided(ck: &mut Ck, t: u32) -> bool:
     if !ck.names.pool.has_infer(t):
@@ -469,7 +491,7 @@ fn holder(src: &Src, around: &Map[usize, usize], n: usize, kinds: List[u16]) -> 
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{linear, told}
+    use pkg.check.alone.{FN_TRAITS, linear, told}
     use pkg.check.report.placed_errors
 
     fn head() -> string:
@@ -571,3 +593,30 @@ tests:
                 s += "    x$k := same(P { n: 1 })\n    _y$k := x$k.n()\n"
             s
         , 1)
+
+    it("learns nothing from the value of an error"):
+        # The closure's result is an error's, so the bound solves no `R`.
+        head := "use std.ops.Fn\n\nfn run[R, F < Fn(i32) -> R](f: F) -> R: f(1)\n\n"
+        source := "fn f() -> usize:\n    name := run(fn(_k): missing)\n    name.len()\n"
+        assert_equal(
+            placed_errors([("std.ops", FN_TRAITS)], head, source),
+            "2:25 unknown-name: `missing` is not defined",
+        )
+
+    it("asks nothing of a call with an argument in error"):
+        head := "struct Cell[T]:\n    v: T\n\nfn take[T](c: *mut Cell[Lost]) -> T: panic(\"\")\n\n"
+        assert_equal(told([], "${head}fn f(c: *mut Cell[i32]) -> void:\n    take(c)\n"), "")
+        assert_equal(
+            told(
+                [],
+                "${head}fn f(c: *mut Cell[i32]) -> void:\n    x := take(c)\n    let b: bool = 3\n",
+            ),
+            "8 type-mismatch",
+        )
+        assert_equal(
+            told(
+                [],
+                "fn two[A, B](a: &A) -> B: panic(\"\")\n\nfn f() -> void:\n    x := two(3)\n    let b: bool = 3\n",
+            ),
+            "4 type-mismatch, 5 type-mismatch",
+        )

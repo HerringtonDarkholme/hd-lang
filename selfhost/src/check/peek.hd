@@ -143,7 +143,7 @@ fn step(ck: &mut Ck, n: usize, of: u32) -> Result[u32?, Declined]:
         for f in shared_param(ck, whole, ck.src.span_tokens(n)._1):
             return .Ok(.Some(f.ty))
         path := ck.field_path(t, ck.src.span_tokens(n)._1, n)?
-        found := path[path.len() - 1]._1
+        found := path.last().map(fn(step): step._1).unwrap_or(t)
         # A projection whose base is known is read as what it is.
         return .Ok(.Some(if ck.names.pool.has_assoc(found): ck.normal(found) else: found))
     # An element of a list or a value of a map.

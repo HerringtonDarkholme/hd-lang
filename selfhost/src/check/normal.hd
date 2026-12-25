@@ -8,8 +8,7 @@
 ## parameter that no bound binds stays, as rustc's placeholder projections
 ## do. One whose bindings need it again, or are too many, is an error and has
 ## no type ([`Bounds.unsettled`]). One whose own type is
-## still open stays too: writeback asks again, and what is left then is left
-## to the Rust checker (`Carried`).
+## still open stays too: writeback asks again.
 ##
 ## Cost: each distinct part that holds a projection once per depth it is
 ## reached at, and one solve for each projection of a type that is no
@@ -17,7 +16,7 @@
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.bounds.Bounds
-use pkg.check.goals.{judge, one_impl, open_parts}
+use pkg.check.goals.{one_impl, open_parts}
 use pkg.check.report.{meet_declared, report, shown}
 use pkg.check.written.unsettled_message
 use pkg.types.canon.TraitRef
@@ -33,17 +32,9 @@ enum Step:
     Keep(t: u32, depth: u32)
 
 ## Whether each projection in `t` is one of a type parameter or an opaque
-## type, which no implementation gives.
+## type, which no implementation gives. Cost: each distinct part with a
+## projection once.
 pub fn rigid(pool: &Pool, t: u32) -> bool:
-    stuck(pool, t).is_empty()
-
-# The projections in `t` of a type that is no parameter, projection or opaque
-# type, each as its trait, the type and the trait's arguments. Cost: each
-# distinct part with a projection once.
-fn stuck(pool: &Pool, t: u32) -> List[(u32, u32, u32)]:
-    let mut out: List[(u32, u32, u32)] = []
-    if !pool.has_assoc(t):
-        return out
     let mut work = [t]
     let mut seen: Set[u32] = Set::new()
     while true:
@@ -52,16 +43,16 @@ fn stuck(pool: &Pool, t: u32) -> List[(u32, u32, u32)]:
         if !pool.has_assoc(at) || !seen.insert(at):
             continue
         match pool.get(at):
-            .Assoc(_, trait_, base, args) =>
+            .Assoc(_, _, base, args) =>
                 match pool.get(base):
                     .Assoc(_, _, _, _) => pass
                     .Param(_, _) => pass
                     .Opaque(_, _, _, _, _) => pass
-                    _ => out.push((trait_, base, args))
+                    _ => return false
                 work.push(base)
                 work.extend(pool.list_items(args))
             _ => pool.children(at, &mut work)
-    out
+    true
 
 ## The resolved type `t0` with its projections normalized as far as they are
 ## known; `learned` gets what a proof fixes of the open types. The bounds'
@@ -166,19 +157,12 @@ pub fn normal(ck: &mut Ck, t0: u32) -> u32:
             t = out
             break
         t = out
-    if ck.names.pool.has_infer(t) || !baseless(ck, t):
+    if ck.names.pool.has_infer(t) || rigid(&ck.names.pool, t):
         return t
+    # A solved type that lacks the trait, or whose implementation binds no such
+    # type, is an error where the projection or the implementation is written.
     meet_declared(ck)
     POISON
-
-# Whether a projection in the solved type `t` is of a type that lacks its
-# trait. Cost: a solve for each that no parameter or opaque type has.
-fn baseless(ck: &mut Ck, t: u32) -> bool:
-    for (trait_, self_ty, args) in stuck(&ck.names.pool, t):
-        match judge(ck, TraitRef { trait_, self_ty, args }):
-            .Ok(.Fails(_, _)) => return true
-            _ => pass
-    false
 
 enum Part:
     Enter(t: u32)
@@ -483,3 +467,7 @@ fn read[S < Source](s: &S) -> S::Out:
         signature := source.replace("(_value: T) -> void", "(_value: T, _b: T::Out) -> void")
             .replace("    let _b: T::Out = none()\n    let _c: T::Out = none()\n", "")
         assert_equal(told([], signature), "")
+
+    it("gives what an implementation without the type leaves out no error of its own"):
+        source := "trait Made:\n    type Out\n    fn made(&self) -> Self::Out\n\nstruct S:\n    x: i32\n\nimpl Made for S:\n    fn made(&self) -> i32: 1\n\nfn f(s: S) -> i32:\n    x := s.made()\n    x.lost()\n    _ := x.lost\n    let b: bool = 3\n    x\n"
+        assert_equal(told([], source), "15 type-mismatch")

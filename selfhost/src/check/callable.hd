@@ -6,11 +6,11 @@
 ## Cost: that of the one or two calls.
 use pkg.check.body.{Ck, Declined, Spot, Value, is_plain}
 use pkg.check.closures.call_value
-use pkg.check.goals.{judge, trait_call}
+use pkg.check.goals.{judge, proofless, trait_call}
 use pkg.check.misuse.is_function
 use pkg.check.unknown.type_as_value
 use pkg.check.writable.{no_receiver_place, place_writable, read_only_receiver}
-use pkg.check.report.{error_value, is_unknown, report, shown, spoiled}
+use pkg.check.report.{error_value, in_error, is_unknown, report, shown, spoiled}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.Span
 use pkg.syntax.kind.{
@@ -36,11 +36,11 @@ fn callable(ck: &mut Ck, t: u32, name: string) -> Result[bool, Declined]:
     let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
         return .Err("call of a value that is no function")
     vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
-    match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
+    goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) }
+    match judge(ck, goal)?:
         .Fails(_, _) => .Ok(false)
-        .Proves(_) => .Ok(true)
-        .Waits(_) => .Ok(true)
-        _ => .Err("call of a value that is no function")
+        .Unsure => .Err(proofless(ck, goal))
+        _ => .Ok(true)
 
 # Reports the call `n` of a value of the unknown type `t`, which is an error's
 # from here on (`expr.call.callee-unknown`).
@@ -56,31 +56,18 @@ pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result
         return uncallable(ck, args, n)
     ck.settle_literal(f._1)?
     t := ck.infer.resolve(&mut ck.names.pool, f._1)
-    if spoiled(ck, t):
+    if in_error(ck, t):
         return uncallable(ck, args, n)
-    if ck.names.pool.has_opaque(t):
-        return .Err("call of a value that is no function")
-    let through = t
-    let mut steps = [t]
-    while ck.ref_inner(through).is_some():
-        through = ck.ref_inner(through).unwrap_or(POISON)
-        steps.push(through)
-    if ck.is_open(through) || ck.names.pool.trait_value(through).is_some():
-        return .Err("call of a value that is no function")
-    for k in 0..steps.len():
-        if t == VOID || t == NEVER || !callable(ck, steps[k], "Apply")?:
-            continue
-        if k > 0:
-            return .Err("call of a reference to a callable value")
-        # `expr.call.apply.arguments`
-        if !args.is_empty():
-            report(ck, "argument-count", n, "a callable value takes no arguments")
-            return .Ok(error_value(ck, n))
-        made := trait_call(ck, ck.names.item("std.ops", "Apply"), "apply", (f._0, t), &[], n)?
-        return .Ok((made.value, made.ty))
     # `expr.call.apply.not-callable`
-    report(ck, "not-callable", n, "${shown(ck, t)} is not a function")
-    .Ok(error_value(ck, n))
+    if t == VOID || t == NEVER || !callable(ck, t, "Apply")?:
+        report(ck, "not-callable", n, "${shown(ck, t)} is not a function")
+        return .Ok(error_value(ck, n))
+    # `expr.call.apply.arguments`
+    if !args.is_empty():
+        report(ck, "argument-count", n, "a callable value takes no arguments")
+        return .Ok(error_value(ck, n))
+    made := trait_call(ck, ck.names.item("std.ops", "Apply"), "apply", (f._0, t), &[], n)?
+    .Ok((made.value, made.ty))
 
 # The call `n` of an error's value, whose arguments are still checked.
 fn uncallable(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
@@ -244,7 +231,7 @@ fn names_item(ck: &mut Ck, n: usize) -> Result[bool, Declined]:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.verdict_after
+    use pkg.check.alone.{told, verdict_after}
 
     it("calls a value whose type implements `Apply`"):
         ops := "pub trait Apply:\n    type Out\n    fn apply(self) -> Self::Out\n\npub trait Update[V]:\n    fn update(&mut self, value: V) -> void\n"
@@ -303,3 +290,15 @@ tests:
         ]:
             says := verdict_after([("std.ops", ops)], "$head$body")
             assert_equal(says, "invalid-assignment-target", reason=body)
+
+    it("calls no trait value, no reference and nothing in error"):
+        # expr.call.apply.not-callable
+        ops := "pub trait Apply:\n    type Out\n    fn apply(self) -> Self::Out\n"
+        head := "trait E:\n    fn e(&self) -> i32\n\nfn two[A, B](a: A) -> List[B]: []\n\n"
+        for (f, says) in [
+            ("fn f(e: &dyn E) -> void:\n    e()\n", "7 not-callable"),
+            ("fn f[F](g: &F) -> void:\n    g()\n", "7 not-callable"),
+            ("fn f[F < Lost](g: F) -> void:\n    g()\n", ""),
+            ("fn f() -> void:\n    two()()\n", "7 argument-count"),
+        ]:
+            assert_equal(told([("std.ops", ops)], head + f), says, reason=f)

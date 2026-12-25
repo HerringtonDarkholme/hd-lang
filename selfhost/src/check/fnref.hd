@@ -25,7 +25,7 @@ use pkg.check.lends.Lent
 use pkg.check.needs.{dyn_method, row_at, unavailable}
 use pkg.check.unknown.item_as_value
 use pkg.check.instantiate.candidates
-use pkg.check.goals.{PENDING, choose, judge, lacking, meet_all}
+use pkg.check.goals.{PENDING, judge, lacking, meet_all, required}
 use pkg.check.report.{Failed, erring, REPORTED, error_value, is_unknown, report, shown, spoiled}
 use pkg.check.results.result_of
 use pkg.resolve.item.{FnSig, is_template}
@@ -235,12 +235,7 @@ pub fn member_of_trait(
         args.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     let .Trait(data) = &item.data else:
         return .Err("trait that cannot be read")
-    known := &ck.names.known
-    if trait_ == known.walker || trait_ == known.describer || trait_ == known.source:
-        return .Err("method of a structure protocol")
     target := template_self(ck, trait_)
-    if target.is_none() && trait_ == known.structure:
-        return .Err("structure-outside-template")
     sym := ck.sym(name)
     for (at, def) in &data.methods:
         if at == sym:
@@ -337,7 +332,7 @@ fn one_of(ck: &mut Ck, c: &Member, t: u32, n: usize) -> Result[Through?, Decline
             failed.unmet(ck, (t, bound), (n, .Used))?
             return .Err(REPORTED)
         _ => pass
-    let (choice, value) = choose(ck, goal)?
+    let (choice, value) = required(ck, goal, n)?
     if value == PENDING:
         one_fits(ck, c, t)
     .Ok(.Some(Through { self_ty: t, choice, value }))
@@ -725,3 +720,9 @@ tests:
             ("fn f[T < Mix[bool]](v: T) -> i32:\n    Mix::[bool]::mix(v, true)\n", "taken"),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)
+
+    it("reports a trait's function at arguments its type does not take"):
+        # `trait.bound.unsatisfied`
+        for types in ["(bool,)) -> i32", "(i32,)) -> bool"]:
+            source := "use std.ops.Fn\n\nfn f() -> void:\n    let call: fn(&(fn(i32) -> i32), $types = Fn::call\n"
+            assert_equal(verdict_with_fns(source), "unsatisfied-trait-bound", reason=types)

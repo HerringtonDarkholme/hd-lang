@@ -4,8 +4,7 @@
 ## (`type-used-as-value`).
 ##
 ## The use goes on as a value of the type `POISON`, of which nothing more is
-## reported (`check.report`). A name that may be declared in a way this port
-## does not follow is declined instead.
+## reported (`check.report`).
 ##
 ## Cost: nothing for a name that is found. An error costs one pass over the
 ## names in scope.
@@ -34,24 +33,6 @@ pub enum Role:
 # of its own.
 let REGISTER: List[string] = ["it", "it_each", "it_prop"]
 
-# Why nothing certain can be said of `name` at the node `n`, which no local,
-# top-level binding or item of the scope has; `.None` when nothing declares
-# it.
-fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
-    sym := ck.names.sym(name)
-    # `Self` may build a newtype. A constant parameter is no value
-    # (`types.generic.const.no-runtime-value`).
-    if name == "Self" && ck.self_ty.is_some():
-        return .Some("unknown-name: `Self` as a value")
-    # An assignment sees bindings only.
-    if role == .Binding && !names_global(ck, name):
-        return .None
-    if ck.m.locals.at(sym, ck.src.span(n).lo).is_some():
-        return .Some("name of an item")
-    if ck.scope.lookup(name).is_some() || names_builtin(ck, name):
-        return .Some("name of an item")
-    .None
-
 ## Whether a `use` that failed is all that the scope has for `name`. The
 ## `use` has an error of its own, for which the body is refused, and nothing
 ## more is reported of the name.
@@ -73,18 +54,11 @@ pub fn names_global(ck: &mut Ck, name: string) -> bool:
                 .None => true
         _ => false
 
-# Whether `name` is a type of the language.
-fn names_builtin(ck: &Ck, name: string) -> bool:
-    name == "never" || name == "void" || ck.primitive(name).is_some()
-
 ## Reports that nothing declares `name`, which `$name` writes at `at` in the
 ## string literal `n`. The literal goes on without it.
 pub fn unknown_in_literal(ck: &mut Ck, name: string, n: usize, at: Span) -> Result[void, Declined]:
     if failed_use(ck, name):
         return .Ok(())
-    match uncertain(ck, name, n, .Value):
-        .Some(why) => return .Err(why)
-        .None => pass
     best := misspelt(ck, name, n, .Binding)
     report(ck, "unknown-name", n, "`$name` is not defined${did_you_mean(best)}")
     match best:
@@ -110,9 +84,9 @@ fn tests_ended(ck: &mut Ck, name: string, n: usize) -> usize?:
 pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[Value, Declined]:
     if failed_use(ck, name):
         return .Ok(error_value(ck, n))
-    match uncertain(ck, name, n, role):
-        .Some(why) => return .Err(why)
-        .None => pass
+    # `Self` is a type inside a trait or an `impl` (`names.type-as-value`).
+    if name == "Self" && ck.self_ty.is_some() && role != .Binding:
+        return .Ok(type_as_value(ck, n))
     first := ck.first(n)
     for line in tests_ended(ck, name, n):
         says := "`$name` is not defined here; this line is outside the `tests:` block, which ended at line $line"
@@ -405,3 +379,30 @@ fn f[T](x: T) -> void:
   fix: while true(1):
 19 unknown-name: `loop` is not defined""",
         )
+
+    it("builds a newtype by the name `Self`, which is no value itself"):
+        # names.self-type.impl, names.type-as-value
+        head := "type Wrap(i32)\n\nstruct P:\n    x: i32\n\n"
+        for (of, body, says) in [
+            ("Wrap", "Self(3)", ""),
+            ("Wrap", "Self(true)", "7 type-mismatch: in argument: expected i32, found bool"),
+            ("Wrap", "Self", "7 type-used-as-value: `Self` is a type, not a value"),
+            ("P", "Self(3)", "7 type-used-as-value: `Self` is a type, not a value"),
+            ("P", "Self { x: 3 }", ""),
+        ]:
+            source := "${head}impl $of:\n    fn other(&self) -> $of: $body\n"
+            assert_equal(errors(source), says, reason=body)
+
+    it("reports a name of a type in a string or in a list of type arguments"):
+        for (line, says) in [
+            (
+                "_ := size::[n]()",
+                "7 unknown-type: no type named `n`; did you mean `P`?\n  fix: _ := size::[P]()",
+            ),
+            (
+                "_ := \"\$P\"",
+                "7 unknown-name: `P` is not defined; did you mean `n`?\n  fix: _ := \"\$n\"",
+            ),
+        ]:
+            source := "struct P:\n    x: i32\n\nfn size[T]() -> i32: 1\n\nfn f(n: i32) -> void:\n    $line\n"
+            assert_equal(errors(source), says, reason=line)

@@ -889,7 +889,7 @@ impl Bounds:
 
     # Whether a type that `goal` names has the head of one that may have any
     # trait. Cost: a visit of each part, when a proof fails.
-    fn may_have_any(&mut self, goal: TraitRef) -> bool:
+    pub fn may_have_any(&mut self, goal: TraitRef) -> bool:
         if self.poisoned.contains(&NONE):
             return true
         let mut work = [goal.self_ty, self.u.names.pool.list_items(goal.args)...]

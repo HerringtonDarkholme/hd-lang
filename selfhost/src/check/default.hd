@@ -15,6 +15,7 @@ use pkg.check.body.{
     Owner,
     PAST_FUEL,
     generic_scope,
+    itemless,
     scope_generics,
     move_to,
     Taken,
@@ -107,13 +108,13 @@ fn default_body(
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
     let .Some(item) = m.u.item(slots.owner) else:
-        return .Err("no item")
+        return .Err(itemless(m))
     let mut outer = Owner { def: NONE, self_ty: .None }
     let mut outer_generics: List[Generic] = []
     match &item.data:
         .Method(owner, _, _, _) =>
             let .Some(block) = m.u.item(owner) else:
-                return .Err("no item")
+                return .Err(itemless(m))
             match &block.data:
                 .Impl(data) => outer = Owner { def: owner, self_ty: .Some(data.self_ty) }
                 .Trait(_) =>

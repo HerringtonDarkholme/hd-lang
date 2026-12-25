@@ -11,6 +11,7 @@
 ## Cost: one solve a goal, which the solver remembers by its canonical form.
 use pkg.check.body.{Ck, Declined}
 use pkg.check.report.{
+    in_error,
     Failed,
     Owing,
     REFUSED,
@@ -18,7 +19,7 @@ use pkg.check.report.{
     lacks,
     meet_declared,
     report,
-    settled_type,
+    whole_type,
     shown,
 }
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Head, Proved, deep_message}
@@ -49,12 +50,19 @@ pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
 ## Why `goal` has no one proof: a bound in error may be the one that proves it,
 ## which that bound's own check reports.
 pub fn proofless(ck: &mut Ck, goal: TraitRef) -> Declined:
-    # A supertrait in error gives its type every trait.
-    any := ck.m.bounds.clause_of(goal.self_ty, NONE).is_some()
+    if goal_in_error(ck, goal):
+        return REPORTED
+    # A supertrait in error gives its type every trait, as an implementation
+    # in error does.
+    any := ck.m.bounds.clause_of(goal.self_ty, NONE).is_some() || ck.m.bounds.may_have_any(goal)
     if !any && (!ck.m.bounds.breaks() || !in_param(ck, goal)):
         return UNPROVED
     meet_declared(ck)
     REPORTED
+
+# Whether a type of `goal` is in error, which nothing is said of.
+fn goal_in_error(ck: &mut Ck, goal: TraitRef) -> bool:
+    [goal.self_ty, ck.names.pool.list_items(goal.args)...].iter().any(fn(t): in_error(ck, *(*t)))
 
 ## Takes the types of the one implementation that alone can satisfy `goal`
 ## (`Ck::single_impl_fixes`, `types.literal.local.obligation.one-impl`): an
@@ -198,11 +206,7 @@ pub fn required(ck: &mut Ck, goal: TraitRef, n: usize) -> Result[(u32, u32), Dec
 ## implementation gives it, a derived one lacks a bound
 ## (`trait.derive.bound-unmet`).
 pub fn lacking(ck: &mut Ck, goal: TraitRef, n: usize) -> Result[Declined, Declined]:
-    if (
-        ck.names.pool.has_poison(goal.self_ty)
-        || ck.names.pool.list_items(goal.args).iter().any(fn(a): ck.names.pool.has_poison(*(*a)))
-    ):
-        meet_declared(ck)
+    if goal_in_error(ck, goal):
         return .Ok(REPORTED)
     if ck.names.pool.has_opaque(goal.self_ty):
         return .Ok(UNPROVED)
@@ -304,9 +308,8 @@ pub fn too_deep(ck: &mut Ck, of: TraitRef) -> void:
 pub fn unmet(ck: &mut Ck, trait_: u32, t0: u32, args: List[u32]) -> bool:
     let mut asked: List[u32] = []
     for t in [t0, args...]:
-        found := settled_type(ck, t)
-        match found:
-            .Ok(at) if at != NEVER => asked.push(at)
+        match whole_type(ck, t):
+            .Some(at) if at != NEVER => asked.push(at)
             _ => return false
     self_ty := asked.remove(0)
     arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
@@ -601,3 +604,7 @@ tests:
             ),
         ]:
             assert_equal(placed_errors([], head, source), says, reason=source)
+
+    it("refuses a goal of a type that an implementation in error may give any trait"):
+        source := "struct P:\n    n: i32\n\nimpl Lost for P:\n    fn f(&self) -> i32: 1\n\nfn same[T < Eq](a: T) -> T: a\n\nfn f(p: P) -> void:\n    let a: bool = 3\n    _ := same(p)\n    let b: bool = p == p\n    let c: bool = 3\n"
+        assert_equal(told([], source), "10 type-mismatch")

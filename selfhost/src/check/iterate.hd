@@ -7,7 +7,10 @@
 ##
 ## Cost: two solves of the loop's goals, two more when the source holds open
 ## literals, and the pattern's match.
-use pkg.check.report.{REPORTED, error_value, meet_declared, wrong_value, report, shown, spoiled}
+use std.mem.replace
+use pkg.check.misuse.known_here
+use pkg.check.report.{REPORTED, error_value, is_unknown, meet_declared, report, shown, spoiled}
+use pkg.check.report.wrong_value
 use pkg.check.body.{Ck, Declined, Patterns, Value}
 use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.comprehend.Builder
@@ -20,7 +23,7 @@ use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_COPY, READ_USE}
 use pkg.tir.tag.{BREAK, IF, MATCH, NEW_STRUCT}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{MEMBER, NONE}
-use pkg.types.pool.{BOOL, CHAR, NEVER, USIZE, VOID}
+use pkg.types.pool.{BOOL, CHAR, NEVER, POISON, USIZE, VOID}
 use pkg.types.solver.variables
 use pkg.types.unify.{GENERAL, literal_default}
 
@@ -52,21 +55,37 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         .None => pass
     element := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     let mut values: List[u32] = []
+    let broken = false
     for k in &kids:
         let (r, t) = ck.expr(*k, .Some(element))?
+        broken = broken || spoiled(ck, t)
         values.push(ck.coerce(r, t, element, *k)?)
     match hint:
         .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL => ck.expect_ty(element, h)?
         _ => pass
-    if !takes_range(ck, element):
-        # `expr.range.bound.numeric`
-        return wrong_value(ck, element, "a range's bounds are integers or floats", kids[0])
+    if broken && is_unknown(ck, element):
+        _ := ck.infer.unify(&mut ck.names.pool, element, POISON)
+    else if is_unknown(ck, element):
+        ck.ranged.push((element, kids[0]))
+    else if !takes_range(ck, element):
+        return wrong_bound(ck, element, kids[0])
     if of != names.known.range_from:
         inclusive := ck.src.direct_token(n, DOT_DOT_EQ).is_some()
         values.push(ck.b.const_value(u32(BOOL), if inclusive: 1 else: 0))
     t := ck.applied(of, ck.names.pool.list(&[element]))
     record := ck.b.record(&values)
     .Ok((ck.b.emit(NEW_STRUCT, NONE, record, t, ck.syn(n)), t))
+
+fn wrong_bound(ck: &mut Ck, t: u32, n: usize) -> Result[Value, Declined]:
+    # `expr.range.bound.numeric`
+    wrong_value(ck, t, "a range's bounds are integers or floats", n)
+
+## Checks the bounds whose type was not known at their range.
+pub fn late_bounds(ck: &mut Ck) -> Result[void, Declined]:
+    for (t, n) in replace(&mut ck.ranged, []):
+        if !is_unknown(ck, t) && !takes_range(ck, t):
+            _ := wrong_bound(ck, t, n)?
+    .Ok(())
 
 # Whether a range may have bounds of the type `t`: a number, or a parameter
 # that `Integer` or `Float` bounds.
@@ -107,7 +126,7 @@ fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
         _ if ck.names.pool.has_poison(goal.self_ty) =>
             meet_declared(ck)
             .Err(REPORTED)
-        _ => .Err("loop over an open type")
+        _ => .Ok(.Waits)
 
 # The open literals of `t`, each with the default type it takes.
 fn open_literals(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
@@ -286,14 +305,13 @@ pub fn iterate(
 ) -> Result[Value, Declined]:
     let (pattern, source) = of
     let (sr, found) = ck.expr(source, .None)?
-    st := ck.infer.resolve(&mut ck.names.pool, found)
-    if spoiled(ck, st):
+    if spoiled(ck, found):
         return .Err(REPORTED)
-    # No implementation is for a number, whichever type a literal has.
-    if st != NEVER && st != VOID && ck.is_open(st) && ck.class(st) != GENERAL:
-        return no_items(ck, st, source)
-    if st == NEVER || st == VOID || ck.is_open(st):
-        return .Err("loop over an open type")
+    # No implementation is for a number, whichever type a literal has, nor for
+    # a value that never comes.
+    if ck.is_open(found) && ck.class(found) != GENERAL || ck.shallow(found) == NEVER:
+        return no_items(ck, found, source)
+    st := known_here(ck, found, "loop's source", source)?
     names := ck.names
     let cursor = sr
     let cursor_ty = st
@@ -659,3 +677,19 @@ fn f() -> usize:
     n
 """
         assert_equal(verdict_of_loop(source), "taken")
+
+    it("checks the bounds of a range once their type is known"):
+        # `expr.range.bound.numeric`
+        ops := "pub struct RangeTo[T]:\n    pub end: T\n    pub inclusive: bool\n"
+        head := "struct Cell[T]:\n    v: T?\n\nfn cell[T]() -> Cell[T]: Cell { v: .None }\n\nfn take[T](c: Cell[T]) -> T: panic(\"\")\n\nfn put[T](c: Cell[T], v: T) -> void: pass\n\nfn call[A, B](f: fn(A) -> B) -> void: pass\n\nfn f() -> void:\n    c := cell()\n"
+        for (body, says) in [
+            ("    r := ..take(c)\n    put(c, 3u8)\n", ""),
+            ("    r := ..take(c)\n    put(c, \"s\")\n", "14 type-mismatch"),
+            ("    put(c, 1)\n    r := ..panic(\"\")\n", "15 cannot-infer-type"),
+            ("    put(c, 1)\n    call(fn(a): ..a)\n", "15 cannot-infer-type"),
+            (
+                "    put(c, 1)\n    r := lost..lost\n    let b: bool = 3\n",
+                "15 unknown-name, 15 unknown-name, 16 type-mismatch",
+            ),
+        ]:
+            assert_equal(told([("std.ops", ops)], head + body), says, reason=body)

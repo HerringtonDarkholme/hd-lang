@@ -7,6 +7,7 @@
 use pkg.check.body.{Ck, Declined, Operand, PlaceUse, Spot, Value}
 use pkg.check.goals.{judge, keys, trait_call}
 use pkg.check.operate.{narrow, untaken}
+use pkg.check.misuse.known_here
 use pkg.check.report.{REPORTED, error_value, report, shown, spoiled}
 use pkg.check.store.operands
 use pkg.check.writable.{no_receiver_place, place_writable, read_only_receiver}
@@ -43,7 +44,7 @@ pub fn indexed(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[(usize, u32?, bo
         return .Ok((kids[0], .None, mutable))
     if ck.ref_inner(found).is_some():
         return .Ok((kids[0], .None, mutable))
-    t := ck.infer.resolve(&mut ck.names.pool, found)
+    t := known_here(ck, found, "indexed value", kids[0])?
     if spoiled(ck, t):
         return .Err(REPORTED)
     # A byte is read from the string's value.
@@ -72,7 +73,7 @@ pub fn element_step(
         (.None, _) =>
             let (r, found) = ck.operand_value(b, base)
             whole := ck.infer.resolve(&mut ck.names.pool, found)
-            t := ck.ref_inner(whole).unwrap_or(whole)
+            t := known_here(ck, ck.ref_inner(whole).unwrap_or(whole), "indexed value", base)?
             if t == u32(STRING) && !sliced && !spoiled(ck, whole):
                 text := if t == whole: r else: ck.deref(r, whole, ck.syn(base))._0
                 return byte(ck, text, key, n)
@@ -165,8 +166,6 @@ fn key_value(ck: &mut Ck, key: usize) -> Result[u32, Declined]:
 
 # The key written at `key` of a value of type `t`: its value, type and node.
 pub fn key_of(ck: &mut Ck, t: u32, key: usize) -> Result[(u32, u32, usize), Declined]:
-    if ck.is_open(t):
-        return .Err("index of an open type")
     let want: u32? = .None
     if t == u32(STRING):
         range := ck.names.known.range
@@ -230,7 +229,8 @@ pub fn literal_key(ck: &mut Ck, index: u32, t: u32, key: u32) -> Result[void, De
         match judge(ck, asked)?:
             .Proves(_) => return ck.expect_ty(key, *d)
             .Fails(_, _) => pass
-            _ => return .Err("index several implementations may take")
+            # The call of the implementation says what is wrong.
+            _ => return .Ok(())
     .Ok(())
 
 tests:
@@ -258,3 +258,8 @@ tests:
         ]:
             source := "${head}fn f(r: Rows, k: usize, s: string, i: i32) -> void:\n    _x := $e\n"
             assert_equal(told([("std.ops", ops)], source), says, reason=e)
+
+    it("says nothing of a key of what holds a type in error"):
+        ops := "pub trait Index[K]:\n    type Out\n    fn index(&self, key: K) -> &Self::Out\n"
+        source := "use std.ops.Index\n\nstruct Rows[T]:\n    n: T\n\nimpl[T] Index[usize] for Rows[T]:\n    type Out = T\n    fn index(&self, key: usize) -> &T: &self.n\n\nimpl[T] Index[u8] for Rows[T]:\n    type Out = T\n    fn index(&self, key: u8) -> &T: &self.n\n\nfn f(r: Rows[Lost], s: Rows[i32]) -> void:\n    r[0]\n    s[0]\n    let b: bool = 3\n"
+        assert_equal(told([("std.ops", ops)], source), "17 type-mismatch")

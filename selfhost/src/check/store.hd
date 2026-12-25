@@ -13,6 +13,7 @@
 use pkg.check.body.{Ck, Declined, PlaceUse, Value, compound_op}
 use pkg.check.goals.{UNPROVED, choose, lacking, projected, trait_call}
 use pkg.check.index.{key_of, literal_key, place_receiver, writable}
+use pkg.check.misuse.known_here
 use pkg.check.operate.untaken
 use pkg.check.peek.keep_link
 use pkg.check.report.{REPORTED, no_deref, report, shown, spoiled}
@@ -69,7 +70,7 @@ fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]
     let .At(found, _) = reach(ck, base, .Write)? else:
         _ := ck.expr(key, .None)?
         return no_place(ck, rhs)
-    t := referent(ck, found)
+    t := referent(ck, found, base)?
     if spoiled(ck, t):
         _ := ck.expr(key, .None)?
         return no_place(ck, rhs)
@@ -152,9 +153,9 @@ fn key_at(ck: &mut Ck, t: u32, key: usize) -> Result[(u32, u32, usize), Declined
     .Ok(k)
 
 # The type `found` as it is solved, or behind a reference what it refers to.
-fn referent(ck: &mut Ck, found: u32) -> u32:
+fn referent(ck: &mut Ck, found: u32, n: usize) -> Result[u32, Declined]:
     whole := ck.infer.resolve(&mut ck.names.pool, found)
-    ck.ref_inner(whole).unwrap_or(whole)
+    known_here(ck, ck.ref_inner(whole).unwrap_or(whole), "stored-to value", n)
 
 # Reports that no store reaches the element that `n` indexes of a value of
 # the type `t`, where `lent` says that it needs `IndexMut`: a byte of a string
@@ -214,7 +215,7 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
     while true:
         let .Some(link) = links.pop() else:
             break
-        t := referent(ck, found)
+        t := referent(ck, found, link)?
         if ck.src.kind(link) == FIELD_EXPR:
             if !spoiled(ck, found):
                 found = ck.field_named(t, ck.src.span_tokens(link)._1, link)?._1

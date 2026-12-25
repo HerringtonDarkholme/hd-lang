@@ -24,8 +24,8 @@ tests:
         only := "impl Point:\n    fn only(&self) -> i32:\n        3\n"
         tag := "impl Tag for Point:\n    fn tag(&self) -> i32:\n        4\n"
         for (line, beside, says) in [
-            ("self.x", "", "field"),
-            ("self.only()", only, "method of a template's type"),
+            ("self.x", "", "unknown-field"),
+            ("self.only()", only, "unknown-method"),
             ("self.tag()", tag, "goal with no one proof"),
             (
                 "if *self == *self: 1 else: 2",
@@ -58,9 +58,6 @@ tests:
         for bound in ["K := 1\n", "let K: i32 = 1\n"]:
             assert_equal(told("K", bound), "template-names-binding", reason=bound)
 
-    it("leaves a call of `Structure` outside a template"):
+    it("asks for the type of a call of `Structure` outside a template"):
         bodies := with_std("use std.meta.Structure\n\nfn f() -> string:\n    Structure::name()\n")
-        assert_equal(
-            bodies.get(&"app/f 0").map(fn(t): t.clone()),
-            .Some("structure-outside-template"),
-        )
+        assert_equal(bodies.get(&"app/f 0").map(fn(t): t.clone()), .Some("cannot-infer-type"))

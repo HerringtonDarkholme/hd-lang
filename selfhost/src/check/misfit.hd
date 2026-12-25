@@ -13,7 +13,7 @@ use pkg.check.body.{Ck, Declined, Patterns}
 use pkg.check.decide.What
 use pkg.check.misuse.{meant, respell, variants_of}
 use pkg.check.naming.check_bindable
-use pkg.check.report.{report, settled_type, shown}
+use pkg.check.report.{in_error, report, value_type, shown}
 use pkg.resolve.src.Span
 use pkg.resolve.item.Field
 use pkg.resolve.suggest.did_you_mean
@@ -21,7 +21,6 @@ use pkg.syntax.kind.{BINDING_PATTERN, DATA_PATTERN_FIELD, SPREAD_PATTERN}
 use pkg.tir.body.L_ASSIGNED
 use pkg.types.intern.NONE
 use pkg.types.pool.{POISON, TyData, VOID}
-use pkg.types.unify.GENERAL
 
 ## Rejects the pattern at `p`, whose error is reported, and binds the names
 ## it holds.
@@ -101,10 +100,7 @@ pub fn unknown_variant(
     seen: &mut Patterns,
 ) -> Result[What, Declined]:
     text := ck.src.text(name)
-    if ck.names.pool.has_infer(t):
-        # A bound still to prove, or the values of a join, may decide it.
-        if !ck.is_open(t) || ck.class(t) != GENERAL || !ck.owed.is_empty() || ck.joins.len() != 0:
-            return .Err("unknown variant of an open type")
+    if ck.is_open(t):
         report(
             ck,
             "cannot-infer-type",
@@ -114,7 +110,7 @@ pub fn unknown_variant(
         # The match's other patterns share the cause.
         _ := ck.infer.unify(&mut ck.names.pool, t, u32(POISON))
         return reject(ck, p, seen)
-    if ck.declared_type(t).is_none():
+    if ck.names.pool.adt(t).is_none():
         message := "`.$text` needs an enum subject, not ${shown(ck, t)}"
         report(ck, "missing-contextual-enum-type", p, message)
         return reject(ck, p, seen)
@@ -180,7 +176,9 @@ pub fn tuple_shape(
     written: (usize, bool),
     seen: &mut Patterns,
 ) -> Result[What, Declined]:
-    t := settled_type(ck, t0)?
+    if in_error(ck, t0):
+        return reject(ck, p, seen)
+    t := value_type(ck, t0, "value", p)?
     let (count, spread) = written
     of := shown(ck, t)
     # `void` is the tuple of no elements.
@@ -206,7 +204,9 @@ pub fn tuple_shape(
 ## Reports the spread pattern `p` that no tuple pattern ends with, for a value
 ## of the type `t0` (`flow.match.spread.fixed-tuple`).
 pub fn stray_spread(ck: &mut Ck, p: usize, t0: u32, seen: &mut Patterns) -> Result[What, Declined]:
-    t := settled_type(ck, t0)?
+    if in_error(ck, t0):
+        return reject(ck, p, seen)
+    t := value_type(ck, t0, "value", p)?
     of := shown(ck, t)
     report(ck, "type-mismatch", p, "a spread pattern needs a tuple with a rest element, not $of")
     reject(ck, p, seen)
@@ -276,7 +276,7 @@ pub fn pattern_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[(u32, u
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.checked_after
+    use pkg.check.alone.{checked_after, told}
     use pkg.check.report.{errors, errors_after}
 
     it("reads the variants of an enum once for all the names of one"):
@@ -529,3 +529,38 @@ fn h() -> i32:
             """6 cannot-infer-type: the type of the matched value is not known here; annotate it so `.Some` can be checked
 11 cannot-infer-type: the type of the matched value is not known here; annotate it so `.Some` can be checked""",
         )
+
+    it("holds the type a pattern names to that of the value"):
+        # flow.match.data.nominal, flow.match.variant.shorthand
+        head := "enum E:\n    A\n    B(n: i32)\n\nenum G:\n    A\n\ntype Same = E\n\nstruct P:\n    a: i32\n\nstruct Q:\n    a: i32\n\nfn f(e: E, p: P) -> void:\n"
+        for (body, says) in [
+            ("    match e:\n        Same.A => pass\n        E.B(n) => lost\n", "19 unknown-name"),
+            (
+                "    match e:\n        G.A => pass\n        E.B(n) => lost\n",
+                "18 type-mismatch, 19 unknown-name",
+            ),
+            ("    match e:\n        i32.A => pass\n        E.B(n) => pass\n", "18 type-mismatch"),
+            ("    match e:\n        Lost.A => pass\n        E.B(n) => pass\n", "18 unknown-type"),
+            (
+                "    match e:\n        no.home.A => pass\n        E.B(n) => pass\n",
+                "18 unknown-name",
+            ),
+            ("    let Q { a } = p\n    let b: bool = a\n", "17 type-mismatch"),
+            (
+                "    match 3:\n        Q {} => pass\n        _ => lost\n",
+                "18 type-mismatch, 19 unknown-name",
+            ),
+        ]:
+            assert_equal(told([], head + body), says, reason=body)
+
+    it("asks for the type of a value whose pattern names a variant of an unknown one"):
+        for (value, says) in [
+            ("1.5", "3 cannot-infer-type, 3 unknown-name"),
+            ("+1", "3 cannot-infer-type, 3 unknown-name"),
+            (
+                "(1, 2)",
+                "3 missing-contextual-enum-type, 3 unknown-name, 4 missing-contextual-enum-type",
+            ),
+        ]:
+            source := "fn f() -> void:\n    match $value:\n        .Some(x) => lost\n        .None => pass\n"
+            assert_equal(told([], source), says, reason=value)

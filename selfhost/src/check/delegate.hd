@@ -234,5 +234,5 @@ tests:
         found := [for c in &bodies => match &c.body:
             .Ok(_) => "taken"
             .Err(why) => why]
-        # The trait's method, the part's and the forwarding one.
-        assert_equal(found, ["no body", "taken", "taken", "taken"])
+        # The part's methods and the forwarding one.
+        assert_equal(found, ["taken", "taken", "taken"])

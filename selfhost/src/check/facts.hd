@@ -10,7 +10,17 @@
 ## Cost: each decorator's expression once, and a call for each.
 use pkg.check.noted.name_used
 use pkg.check.fnref.{member_of_trait, member_of_type, trait_named}
-use pkg.check.report.{REPORTED, error_value, outcome, report, settled_type, shown, spoiled}
+use pkg.check.report.{
+    REPORTED,
+    error_value,
+    need_known,
+    outcome,
+    report,
+    settled_type,
+    shown,
+    spoiled,
+}
+use pkg.check.unsolved.decided
 use pkg.check.body.{
     Checked,
     Ck,
@@ -57,7 +67,6 @@ use pkg.tir.builder.builder
 use pkg.tir.tag.{C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, NEW_STRUCT, REF}
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
-use pkg.types.unify.GENERAL
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, POISON, USIZE, VOID}
 
 ## The kind of a facts body (`BodyKind::Fact`). Rust hd checks it as a
@@ -237,8 +246,7 @@ fn fact_list(ck: &mut Ck, e: usize, items: u32, code: string) -> Result[u32?, De
     let (r, t) = ck.expr(e, .Some(items))?
     found := ck.shallow(t)
     if found != NEVER && !spoiled(ck, found):
-        if ck.is_open(found) && ck.class(found) == GENERAL:
-            return .Err("list of facts of an open type")
+        need_known(ck, found, "value", e)?
         if ck.names.pool.adt(found).is_none_or(fn(a): a._0 != ck.names.known.list):
             # `annot.line.right.not-list`
             _ := settled_type(ck, found)?
@@ -285,17 +293,20 @@ fn one_fact(
     erased: u32,
 ) -> Result[u32?, Declined]:
     ck.node = e
+    owed := ck.owed.len()
     let (r, t) = match typed_fact(ck, to, generics, e, single)?:
         .Is(v) => v
         .Untyped => fact_value(ck, e, single, .None)?
         _ => return .Ok(.None)
     found := ck.shallow(t)
-    if found == NEVER || found == VOID:
-        return .Err("fact without a value")
+    if found == NEVER:
+        return .Ok(.Some(r))
+    inner := decided(ck, t, owed)?
+    if spoiled(ck, inner):
+        return .Ok(.None)
     spot := ck.hold(r, t, word(e))
     object := ck.make_ref(&spot, false, true, word(e))
     shared := ck.b.body.ty[usize(object)]
-    inner := ck.zonk(t)?
     if ck.names.pool.trait_value(inner).is_some() || ck.names.pool.ref_slots(inner) != 0:
         return .Ok(.Some(as_dyn(ck, (object, shared), tv, erased, .Used, e)?))
     # Its type need not be inspectable, as one with a type parameter is not:
@@ -357,10 +368,10 @@ fn typed(
     ck.node = e
     _ := ck.b.open_block()
     match typed_fact(&mut ck, to, generics, e, single)?:
-        .Is((_, t)) => ck.zonk(t)
+        .Is((_, t)) => decided(&mut ck, t, 0)
         .Untyped =>
             let (_, t) = fact_value(&mut ck, e, single, .None)?
-            ck.zonk(t)
+            decided(&mut ck, t, 0)
         _ => .Ok(POISON)
 
 # The `Facts` of type `ty` that shares the list `list` of type `items`
@@ -462,9 +473,9 @@ fn function(ck: &mut Ck, def: u32, e: usize) -> u32?:
     no_target(ck, e, "this name is not a function")
     .None
 
-# Whether the token `token` names a type that is no declaration: a type of
-# the language, a type parameter or `Self`.
-fn is_type(ck: &Ck, token: u32) -> bool:
+## Whether the token `token` names a type that is no declaration: a type of
+## the language, a type parameter or `Self`.
+pub fn is_type(ck: &Ck, token: u32) -> bool:
     name := ck.src.text(token)
     sym := ck.sym(token)
     (
@@ -575,8 +586,9 @@ tests:
     it("has no body without a line that attaches a value"):
         assert_equal(made("@track_caller\nfn f() -> void: pass\n"), ["no body"])
 
-    it("leaves a line that gives no value"):
-        assert_equal(made("@none()\nfn f() -> void: pass\n"), ["fact without a value"])
+    it("attaches `()`, and what diverges, as any value (annot.metadata.value)"):
+        for (line, calls) in [("@none()", 3), ("@pass", 2), ("@()", 2)]:
+            assert_equal(made("$line\nfn f() -> void: pass\n").len(), calls, reason=line)
 
     # The body of `g` in a module where `f` has the facts of `lines`.
     fn read(lines: string, body: string) -> string:
@@ -675,4 +687,11 @@ tests:
                 ("$head    a = many()\n", []),
                 ("$head    a = [many()..., tag(1)]\n", []),
             ],
+        )
+
+    it("reports what a fact leaves open"):
+        source := "enum E[T]:\n    A\n    B(x: T)\n\n@(E.A)\nfn f() -> void: pass\n"
+        assert_equal(
+            placed_errors(library(), "", source),
+            "5:3 cannot-infer-type: annotate this value's type",
         )

@@ -21,7 +21,7 @@ use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, at_args}
 use pkg.resolve.state.Unit
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, Pool, RowData, RowParam}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, Pool, RowData, RowParam}
 
 # The first of the owners of pending rows, past every definition.
 let FIRST: u32 = 0xF0000000
@@ -72,6 +72,36 @@ impl Pending:
     ## of the pending rows of `t` too, whose substitution waits for the rows.
     ## Cost: a visit to each distinct part of `t` and of those arguments.
     pub fn put(&mut self, pool: &mut Pool, t: u32, with_: fn(u32, u16) -> u32?) -> u32:
+        self.rebuild(pool, t, {}, with_)
+
+    ## `t`, which nothing solves further, with the type that `known` gives in
+    ## place of each argument of its pending rows. Cost: as [`Pending.put`].
+    pub fn closed(&mut self, pool: &mut Pool, t: u32, known: Map[u32, u32]) -> u32:
+        self.rebuild(pool, t, known, fn(_owner: u32, _index: u16) -> u32?: .None)
+
+    ## The arguments of the pending rows of `t`, and of those that they hold.
+    pub fn args_in(&self, pool: &mut Pool, t: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        let mut met: Set[usize] = Set::new()
+        let mut work = self.in_types(pool, &[t])
+        while true:
+            let .Some(k) = work.pop() else:
+                break
+            if !met.insert(k):
+                continue
+            e := self.edges[k].clone()
+            out.extend(pool.list_items(e.args))
+            out.extend(pool.list_items(e.owner_args))
+            work.extend(self.held(pool, &e))
+        out
+
+    fn rebuild(
+        &mut self,
+        pool: &mut Pool,
+        t: u32,
+        known: Map[u32, u32],
+        with_: fn(u32, u16) -> u32?,
+    ) -> u32:
         let made: *mut Map[usize, u32] = box({})
         if !self.edges.is_empty():
             let mut met: Set[usize] = Set::new()
@@ -93,8 +123,8 @@ impl Pending:
                     else:
                         with_(owner, index)
                 let mut now = e.clone()
-                now.args = put_list(pool, e.args, own)
-                now.owner_args = put_list(pool, e.owner_args, own)
+                now.args = put_list(pool, e.args, &known, own)
+                now.owner_args = put_list(pool, e.owner_args, &known, own)
                 now.minus = pool.subst_row(e.minus, own)
                 if now != e:
                     row := self.stand(pool, now)
@@ -219,11 +249,12 @@ pub fn waits(params: &List[RowParam]) -> bool:
 pub fn is_local(callee: u32) -> bool:
     callee >= LOCAL && callee < FIRST
 
-# The types of `list`, each with what `with_` gives for its parameters.
-fn put_list(pool: &mut Pool, list: u32, with_: fn(u32, u16) -> u32?) -> u32:
+# The types of `list`, each as `known` has it and with what `with_` gives for
+# its parameters.
+fn put_list(pool: &mut Pool, list: u32, known: &Map[u32, u32], with_: fn(u32, u16) -> u32?) -> u32:
     let mut out: List[u32] = []
     for t in pool.list_items(list):
-        out.push(pool.subst(t, with_))
+        out.push(pool.subst(known.get(&t).copied().unwrap_or(t), with_))
     pool.list(&out)
 
 fn number(owner: u32, index: u16) -> usize:
@@ -302,6 +333,14 @@ pub fn put_type(pool: &mut Pool, t: u32, found: *List[u32]) -> u32?:
     lacks := box(false)
     made := pool.subst(t, fn(owner: u32, index: u16) -> u32?: argument(found, owner, index, lacks))
     if *lacks: .None else: .Some(made)
+
+## The type `t` with the rows `found` in place of the pending ones, and with
+## no row for one that an error left unknown, as a message names it.
+pub fn put_known(pool: &mut Pool, t: u32, found: *List[u32]) -> u32:
+    empty := pool.intern_ty(&.Row(EMPTY_ROW))
+    pool.subst(t, fn(owner: u32, index: u16) -> u32?:
+        if owner < FIRST: .None else: argument(found, owner, index, box(false)).or(.Some(empty))
+    )
 
 ## `row` with the rows `found` in place of the pending ones; `.None` when one
 ## of them was not found.

@@ -542,6 +542,12 @@ fn trait_head(l: &mut Lower, tn: usize, self_ty: u32, poisoned: &mut bool) -> Tr
         *poisoned = true
         return .None
     span := l.src.span(tn)
+    if segs.is_empty():
+        # A type that has no name, such as `&Show`, where a trait's goes
+        # (`grammar.impl.trait`).
+        l.error("unknown-trait", span, "no trait named `${l.src.node_text(tn)}`: not a trait")
+        *poisoned = true
+        return .None
     found := find_path(l, &segs, span)
     # `Suspend[T]` is the compiler's suspension type, not a trait
     # (`req.protocol.builtin`).

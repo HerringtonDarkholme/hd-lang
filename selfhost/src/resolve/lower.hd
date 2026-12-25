@@ -216,7 +216,8 @@ fn note_written(l: &mut Lower, segs: &Segs, def: u32) -> void:
         .None => pass
     written(l, def, segs[segs.len() - 1]._1)
 
-fn path_target(l: &mut Lower, segs: &Segs, span: Span) -> Found:
+## The declaration that `segs` reach, which notes no use of it.
+pub fn path_target(l: &mut Lower, segs: &Segs, span: Span) -> Found:
     if segs.is_empty():
         return .Missing
     let (first, token) = segs[0]
@@ -687,10 +688,9 @@ pub fn fill_type_args(
     for k in args.len()..gs.len():
         let .Some(d) = gs[k].default else:
             break
-        if names.pool.has_poison(d):
-            break
-        t := names.pool.subst_owner(d, owner, &v)
-        v.push(t)
+        # One in error is the error's in each use, so every use has all of
+        # its arguments.
+        v.push(names.pool.subst_owner(d, owner, &v))
     v
 
 ## The alias body `body` with its positional parameters replaced by

@@ -8,11 +8,11 @@
 ##
 ## Cost: one visit a node, as the loops it stands for.
 use pkg.check.apart.apart
-use pkg.check.report.{mismatch, no_common_type, spoiled, wrong_value}
+use pkg.check.report.{mismatch, need_known, no_common_type, spoiled, wrong_value}
 use pkg.check.bounds.{CHOICE_IMPL, Head}
 use pkg.check.body.{Ck, Declined, Joined, Spot, Value}
 use pkg.check.closures.union_rows
-use pkg.check.goals.{UNPROVED, choose, judge, matched, trait_call}
+use pkg.check.goals.{UNPROVED, choose, judge, matched, trait_call, waits}
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent
 use pkg.syntax.kind.{COMPREHENSION_FOR, COMPREHENSION_IF, MAP_ENTRY}
@@ -133,8 +133,7 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
         whole := ck.names.pool.list(&[elem])
         of := ck.applied(ck.names.known.list, whole)
         return .Ok(Spread { value: ck.coerce(value, NEVER, of, e)?, ty: of, item: elem, at: e })
-    if ck.is_open(ty) && ck.class(ty) == GENERAL:
-        return .Err("spread of an unknown type")
+    need_known(ck, ty, "spread's operand", e)?
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     args := ck.names.pool.list(&[item])
     goal := TraitRef { trait_: ck.names.known.iterable, self_ty: ty, args }
@@ -233,6 +232,11 @@ pub fn prepared(ck: &mut Ck, n: usize, map: bool, want: u32?) -> Result[Builder,
                 _ =>
                     match builds(ck, trait_, t, arity)?:
                         .Some((targs, choice)) =>
+                            if waits(choice._1):
+                                # What the type turns out to be may lack it.
+                                list := ck.names.pool.list(&targs)
+                                bound := ck.names.pool.intern_ty(&.TraitValue(trait_, list, []))
+                                ck.owe_one(t, bound, .Chosen, n)
                             local := ck.b.local(t, ck.names.sym("\$ref"), L_ASSIGNED, ck.syn(n))
                             return .Ok(Builder { local, ty: t, targs, map, choice })
                         .None => pass
@@ -373,3 +377,7 @@ tests:
         for (first, says) in [("+1", "taken"), (".Some(+1)", "type-mismatch")]:
             source := "${head}fn f(b: bool) -> Bucket[impl Shown]:\n    if b:\n        return [$first]\n    [+2]\n"
             assert_equal(verdict_with_lists(source), says, reason=first)
+
+    it("holds the type that a literal builds to the bound once it is known"):
+        source := "trait Shelf:\n    type Item\n    fn make(&self) -> Self::Item\n\nfn put[T](d: &mut T, x: T) -> void: pass\n\nfn f[S < Shelf](s: &S) -> void:\n    put([], s.make())\n"
+        assert_equal(verdict_with_lists(source), "unsatisfied-trait-bound")
