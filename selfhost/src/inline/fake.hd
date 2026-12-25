@@ -3,6 +3,7 @@
 ## change nothing.
 use pkg.hash.xxh3.Hash128
 use pkg.inline.program.{ClosureCode, Hashed, Hint, Passes, Program, Signature}
+use pkg.own.writes.{Writes, writes_at}
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.rechoose.Chosen
 use pkg.types.pool.Pool
@@ -212,30 +213,14 @@ impl Passes for Fake:
     fn quiet_address(&self, _b: &Body, _i: usize) -> bool:
         false
 
-    fn writes(&self, b: &Body) -> List[bool]:
-        [for i in 0..b.len() => self.written.contains(&i)]
-
-    fn inline_args(
-        &self,
-        _b: &Body,
-        _writes: &List[bool],
-        _c: usize,
-        _counted: u64,
-        _writing: bool,
-    ) -> u64:
-        0
-
-    fn lent_shared_args(&self, _b: &Body, _c: usize) -> u64:
-        0
+    fn writes(&self, b: &Body) -> Writes:
+        writes_at(b.len(), &self.written)
 
     fn read_only_params(&self, _b: &Body, mask: u64) -> u64:
         self.read_only & mask
 
     fn read_through_params(&self, _b: &Body, mask: u64) -> u64:
         self.read_through & mask
-
-    fn promotable_ref(&self, _b: &Body, _i: usize, _user: usize) -> bool:
-        false
 
     fn promote(&self, _pool: &mut Pool, b: &Body, _mask: u64) -> Body:
         b.clone()

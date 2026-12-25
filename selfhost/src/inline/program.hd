@@ -4,6 +4,7 @@
 ## second is the passes other modules own, which the inliner runs on its
 ## copies.
 use pkg.hash.xxh3.Hash128
+use pkg.own.writes.Writes
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.rechoose.Chosen
 use pkg.types.pool.Pool
@@ -197,29 +198,13 @@ pub trait Passes:
     fn quiet_address(&self, b: &Body, i: usize) -> bool
 
     ## Ownership facts of a body before the passes (`own`, `own::promote`).
-    ## Per instruction, whether it may write memory.
-    fn writes(&self, b: &Body) -> List[bool]
-    ## The arguments of call `c` a copy may take by value: `counted` marks
-    ## those whose referents hold counted parts, `writing` that the copy
-    ## writes. `writes` is `b`'s.
-    fn inline_args(
-        &self,
-        b: &Body,
-        writes: &List[bool],
-        c: usize,
-        counted: u64,
-        writing: bool,
-    ) -> u64
-    ## The arguments of call `c` that are shared references already lent.
-    fn lent_shared_args(&self, b: &Body, c: usize) -> u64
+    ## Which rows of `b` may write memory it does not own.
+    fn writes(&self, b: &Body) -> Writes
     ## The parameters among `mask` that `b` only reads through, by the
     ## callees' own reads.
     fn read_only_params(&self, b: &Body, mask: u64) -> u64
     ## As `read_only_params`, their elements included.
     fn read_through_params(&self, b: &Body, mask: u64) -> u64
-    ## Whether `Ref` `i` is a read-only part of an uncaptured local that
-    ## only `user` uses.
-    fn promotable_ref(&self, b: &Body, i: usize, user: usize) -> bool
     ## `b` with the parameters in `mask` taking their referents' values.
     fn promote(&self, pool: &mut Pool, b: &Body, mask: u64) -> Body
     ## The parameter every result of `b` is.

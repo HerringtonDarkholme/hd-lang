@@ -512,11 +512,13 @@ impl[C < RowCost] Policy[C]:
     ## Whether `copy` may write memory a call argument could lend: any
     ## write but one through a bound capture cell.
     pub fn writes_beyond_cells(&self, pool: &Pool, copy: &Body) -> bool:
-        writes := self.passes.writes(copy)
+        env := self.env
+        let mut writes = self.passes.writes(copy)
         writes_beyond_cells(
             copy,
-            fn(i: usize) -> bool: writes[i],
-            fn(t: u32) -> bool: is_cell_ref(pool, t)
+            fn(i: usize) -> bool:
+                writes.at(copy, i, fn(c: &Callee): env.call_may_write(c))
+            , fn(t: u32) -> bool: is_cell_ref(pool, t)
         )
 
     ## Whether a small release copy may keep its reference parameters: it
@@ -689,11 +691,13 @@ impl[C < RowCost] Policy[C]:
         # A forwarder's parameters bound as values.
         moved := if forwarder: self.forwarded_values(pool, copy, &ordinal, outer)? else: 0u64
         walk := derive_uses(copy, &ordinal, forwarder)?
-        writes := self.passes.writes(copy)
+        let mut writes = self.passes.writes(copy)
         let written = NONE
-        for i in 0..copy.len():
-            if writes[i]:
-                written = word(i)
+        let last = copy.len()
+        while last > 0 && written == NONE:
+            last -= 1
+            if writes.at(copy, last, fn(c: &Callee): self.env.call_may_write(c)):
+                written = word(last)
         let mut out = Extents { refs: 0, needs: 0 }
         for (k, _) in &refs:
             if has(moved, k):

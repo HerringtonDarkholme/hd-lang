@@ -30,11 +30,19 @@ use pkg.inline.substitute.{
     substitute_fields,
 }
 use pkg.mono.folds.{collapse, fold}
-use pkg.tir.body.{Body, KIND_INIT}
+use pkg.own.promote.{Census}
+use pkg.own.promote.{Census, census}
+use pkg.own.writes.Writes
+use pkg.tir.body.{Body, KIND_INIT, Callee}
 use pkg.tir.stores.{FieldStores, field_stores_for_lends}
 use pkg.tir.topo.topology
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, Pool}
+
+# Which rows of the caller write, and the uses of its references.
+struct Effects:
+    writes: Writes
+    census: Census
 
 ## The caller's analyses, each built on first use in a round, as LLVM's
 ## analysis manager does. A list with no row is one not built yet.
@@ -42,7 +50,7 @@ pub struct Facts:
     pub loop_of: List[u32] = []
     pub sub: List[u32] = []
     cold: List[bool] = []
-    writes: List[bool] = []
+    effects: Effects? = .None
     loans: List[bool] = []
     origins: List[Origin?]? = .None
     uses: List[u32]? = .None
@@ -58,9 +66,9 @@ impl Facts:
             self.loop_of = t.loop_of.clone()
             self.sub = t.sub.clone()
 
-    fn need_writes[C < RowCost](&mut self, p: &Policy[C], b: &Body) -> void:
-        if self.writes.is_empty():
-            self.writes = p.passes.writes(b)
+    fn need_effects[C < RowCost](&mut self, p: &Policy[C], b: &Body) -> void:
+        if self.effects.is_none():
+            self.effects = .Some(Effects { writes: p.passes.writes(b), census: census(b) })
 
 ## A call a round asks a copy for.
 pub struct Asking:
@@ -150,9 +158,19 @@ fn bind_references[C < RowCost](
     mask := whole & ~kept
     let args: u64 = 0
     if promote.is_some():
-        facts.need_writes(p, b)
+        facts.need_effects(p, b)
         writing := p.writes_beyond_cells(pool, copy)
-        args = p.passes.inline_args(b, &facts.writes, c, counted, writing)
+        match &mut facts.effects:
+            .Some(e) =>
+                args = e.census.inline_args(
+                    b,
+                    &mut e.writes,
+                    c,
+                    counted,
+                    writing,
+                    fn(f: &Callee): p.env.call_may_write(f)
+                )
+            .None => pass
     else if writer_refs.is_some():
         if facts.uses.is_none():
             facts.uses = .Some(writer_uses(b))
@@ -167,14 +185,17 @@ fn bind_references[C < RowCost](
     let bindings: u64 = 0
     if reads:
         args |= captured_read_args(b, c)
-        passes := p.passes
         references = reference_read_args(b, c)
-        weakened := weakened_read_args(
-            b,
-            c,
-            fn(b: &Body, i: usize, user: usize) -> bool: passes.promotable_ref(b, i, user)
-        )
-        bindings = weakened | passes.lent_shared_args(b, c)
+        facts.need_effects(p, b)
+        match &facts.effects:
+            .Some(e) =>
+                weakened := weakened_read_args(
+                    b,
+                    c,
+                    fn(b: &Body, i: usize, user: usize) -> bool: e.census.promotable_ref(b, i, user)
+                )
+                bindings = weakened | e.census.lent_shared_args(b, c)
+            .None => pass
     if promote.is_none():
         if !release:
             return .None
