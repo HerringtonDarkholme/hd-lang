@@ -18,7 +18,8 @@ use std.console.{eprintln, println}
 use std.fs.{FsRead, list_dir, read_bytes, stat}
 use std.path.Path
 use std.process.ExitCode
-use pkg.mono.replay.port
+use pkg.layout.replay as layout
+use pkg.mono.replay as mono
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording, read_recording}
 use pkg.tir.render.{TYPE_BYTES, render}
@@ -29,7 +30,7 @@ use pkg.types.wire.reader
 
 # The ported passes, by the recorder's name for each.
 fn ported(name: string) -> Port?:
-    port(name)
+    mono.port(name).or_else(fn(): layout.port(name))
 
 # What a replay of one recording found.
 enum Outcome:
