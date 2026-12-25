@@ -1904,6 +1904,7 @@ struct Run<'a> {
     /// path ([`Packages::profile`]).
     profile: Vec<DefId>,
     boundary_traits: HashSet<DefId>,
+    bound_rows: unit_stage::BoundRows,
     host_packages: Vec<HostPackage>,
     /// Each `[host]` entry that names a C provider, built once from
     /// `host_packages` ([`HostIndex`]).
@@ -3629,10 +3630,21 @@ fn run_setup<'r>(
         let (module, name) = path.rsplit_once('.')?;
         Some(names.item(module, name))
     };
-    let boundary_traits = profile
-        .iter()
-        .filter_map(|p| def(hd_host_abi::provider_bridge(p).map_or(p.as_str(), |b| b.wire_path)))
-        .collect();
+    let wire_path = |p: &'_ String| {
+        hd_host_abi::provider_bridge(p).map_or_else(|| p.clone(), |b| b.wire_path.to_owned())
+    };
+    let bound: Vec<String> = profile.iter().map(wire_path).collect();
+    let boundary_traits = bound.iter().filter_map(|p| def(p)).collect();
+    let bound_rows = unit_stage::BoundRows::new(
+        |path| table.module(path),
+        bound.iter().map(String::as_str),
+        packages.host_packages.iter().flat_map(|p| {
+            let root = &table.roots[usize::from(p.package)];
+            (p.declarations.iter())
+                .flat_map(|d| d.providers.iter().flatten())
+                .map(move |e| (format!("{root}.{}", e.trait_path), e.c.as_deref()))
+        }),
+    );
     let profile = profile.iter().filter_map(|p| def(p)).collect();
     let root_settings = root_settings_key(packages.profile.as_deref());
     let check_package = root_package_key(package, packages.profile.as_deref());
@@ -3702,6 +3714,7 @@ fn run_setup<'r>(
         check_package,
         host_reads,
         boundary_traits,
+        bound_rows,
         profile,
         host_packages: packages.host_packages.clone(),
         host_index: HostIndex::new(&packages.host_packages),
@@ -6379,6 +6392,9 @@ impl Run<'_> {
         job.extend(unit_stage::bundle(&unit.path, lines));
         if mods.iter().any(|m| m.4.module) {
             job.extend(unit_stage::host_rows(&self.names(), &self.profile).into_bytes());
+        }
+        if goal == unit_stage::UnitGoal::Bodies {
+            job.extend(self.bound_rows.of(mods.iter().map(|m| m.0)).into_bytes());
         }
         job.extend_from_slice(b"end\n");
         job
@@ -10179,7 +10195,14 @@ impl Run<'_> {
         // checked after the first sweep took the module's reports.
         diags.append(&hd_check::results::module_diags(&cx));
         self.private_headers(&cx, &lowered.anchors, &mut declared);
-        let c_spans = self.host_boundaries(&cx, &heads, &mut diags);
+        let c_spans = if let Some(hosts) = ported.and_then(Ported::hosts) {
+            for (def, slot, code, message) in &hosts.elsewhere {
+                diags.error(*code, self.item_span(*def, *slot), message);
+            }
+            hosts.lent.clone()
+        } else {
+            self.host_boundaries(&cx, &heads, &mut diags)
+        };
         self.entry_points(m, &cx, &heads, &mut declared);
         // Each derivation opt-in checks its template's instance
         // (spec 14 `annot.template.checked`, `crates/hd_tir/DESIGN.md` §4.13.9),

@@ -55,7 +55,7 @@ use pkg.types.impls.{
 }
 use pkg.types.intern.NONE
 use pkg.types.param_env.{ParamEnv, param_env}
-use pkg.types.projection.reads
+use pkg.types.projection.{reads, self_fixed_args}
 use pkg.types.pool.{EMPTY_LIST, POISON, Pool}
 use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl, may_copy}
 use pkg.types.solver.{GlobalMemo, global_memo, solver}
@@ -924,6 +924,16 @@ impl Bounds:
             first := self.u.names.pool.list_items(c.args).first()?
             out.push((def, self.u.names.pool.list_items(c.impl_args).len(), first))
         .Some(out)
+
+    ## The arguments that the implementations of `trait_` for `self_ty` fix from
+    ## the type alone (`module.boundary.sequence`), a list, and `.None` in it
+    ## when they fix none. `.None` when the port cannot tell.
+    pub fn fixed_args(&mut self, trait_: u32, self_ty: u32) -> (u32?)?:
+        _ := self.settle(INSTANTIATIONS, TraitRef { trait_, self_ty, args: EMPTY_LIST })?
+        let mut pool = self.u.names.pool.take()
+        found := self_fixed_args(&mut pool, self.view, trait_, self_ty)
+        self.u.names.pool = pool
+        .Some(found)
 
     ## The heads of the implementations of the goal's trait that its types may
     ## have: those of the units its answer reads, by the solver's own index.

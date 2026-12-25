@@ -14,9 +14,9 @@
 use std::fmt::Write as _;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, FileId, NodeIdx};
+use hd_base::{DefId, FileId, HashMap, ModuleId, NodeIdx};
 use hd_check::comparison::SourceFacts;
-use hd_check::ported::{Cases, Derivations, Given, Heading, Key, Part, Ported, Refusal, read_rows};
+use hd_check::ported::{Cases, Derivations, Given, Heading, Hosts, Key, Part, Ported, Refusal, read_rows};
 use hd_project::UseRoots;
 #[cfg(feature = "rust-resolve")]
 use hd_resolve::BindingKind;
@@ -257,6 +257,58 @@ pub(crate) fn host_rows(names: &Names<'_>, profile: &[DefId]) -> String {
     out
 }
 
+/// What a unit's job says of the hosts of the traits that its modules `mods`
+/// declare (`selfhost/src/check/boundary.hd`): a `bounds MODULE NAME` row for
+/// each host capability trait of the run's profile among them, and only when
+/// there is one a `provides MODULE NAME LIBRARY` row for each trait of a
+/// package's `[host]` table, `-` for one that no C library provides.
+pub(crate) struct BoundRows {
+    /// The first rows, by the module that declares the traits.
+    by_module: HashMap<ModuleId, String>,
+    provided: String,
+}
+
+impl BoundRows {
+    /// The rows of the profile's traits `bound`, each a module and a name,
+    /// and of the packages' traits `provided`, each its path and its library.
+    pub(crate) fn new<'a>(
+        module: impl Fn(&str) -> Option<ModuleId>,
+        bound: impl Iterator<Item = &'a str>,
+        provided: impl Iterator<Item = (String, Option<&'a str>)>,
+    ) -> Self {
+        let mut by_module = HashMap::<ModuleId, String>::default();
+        for path in bound {
+            if let Some((at, name)) = path.rsplit_once('.')
+                && let Some(m) = module(at)
+            {
+                let _ = writeln!(by_module.entry(m).or_default(), "bounds {at} {name}");
+            }
+        }
+        let mut rows = String::new();
+        for (path, library) in provided {
+            if let Some((at, name)) = path.rsplit_once('.') {
+                let library = library.unwrap_or("-");
+                let _ = writeln!(rows, "provides {at} {name} {library}");
+            }
+        }
+        Self {
+            by_module,
+            provided: rows,
+        }
+    }
+
+    /// The rows of a job of the modules `mods`.
+    pub(crate) fn of(&self, mods: impl Iterator<Item = ModuleId>) -> String {
+        let mut out: String = mods
+            .filter_map(|m| self.by_module.get(&m).map(String::as_str))
+            .collect();
+        if !out.is_empty() {
+            out.push_str(&self.provided);
+        }
+        out
+    }
+}
+
 /// What the roots of a module's use paths name: a `roots` row, then a
 /// `dep` or `dev` row per dependency.
 fn roots(r: &UseRoots, out: &mut String) {
@@ -419,7 +471,14 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
             derived,
             cases,
             noted,
+            hosts: Hosts::read(&mut r, &tables)?,
         }));
+        // The module's part of the unit's generic calls (`write_growth`),
+        // which the driver still finds by itself.
+        for _ in 0..r.count() {
+            let _ = (r.u32(), r.u32());
+        }
+        let _ = r.blob();
     }
     while !r.at_end() {
         let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());

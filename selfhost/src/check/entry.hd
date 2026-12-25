@@ -9,6 +9,7 @@
 ##
 ## Cost: one goal an entry point, and one lookup a key of its row.
 use std.collections.Set
+use pkg.check.boundary.{Hosts, hosts_of}
 use pkg.check.header.Heads
 use pkg.check.written.fails
 use pkg.resolve.item.{Item, ItemData}
@@ -24,6 +25,8 @@ use pkg.types.pool.POISON
 pub struct Entries:
     pub modules: Set[string] = Set::new()
     pub host: Set[u32] = Set::new()
+    ## The traits that a host binds (`module.boundary.*`).
+    pub hosts: *Hosts = box(Hosts {})
 
 ## The entries of `unit`.
 pub fn entries_of(names: *mut Names, unit: &UnitIn) -> *Entries:
@@ -33,6 +36,7 @@ pub fn entries_of(names: *mut Names, unit: &UnitIn) -> *Entries:
             _ := out.modules.insert(m.path)
     for (module, name) in &unit.host:
         _ := out.host.insert(names.item(module, name))
+    out.hosts = box(hosts_of(names, unit))
     box(out)
 
 ## Checks the entry point `it`, declared at `node`.
