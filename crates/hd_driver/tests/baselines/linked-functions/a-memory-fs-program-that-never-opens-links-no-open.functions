@@ -29,6 +29,7 @@ std/fs/impl FsRead for MemoryFs.read_text#0
 std/meta/Structure.structure tuple.structure handle 0 5#0 [std.fs.StoredFile, std.time.Timestamp?]
 std/rt.cycle/scan#0
 std/rt.memory/impl[T] Buffer[T].new#0 [u8]
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [string]
 std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
@@ -353,6 +354,7 @@ std/path_windows_internal/ranges#0
 std/text/impl string.upper#0
 std/text/impl string.starts_with#0
 std/option/impl[T] T?.map#0 [usize, usize, std.text.replace_text#closure1]
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/core/impl[T < Clone] Clone for T?.clone#0 [std.time.Timestamp]
 std/option/impl[T] T? #2.unwrap#0 [*std.fs.StoredFile]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [u64, *std.fs.StoredFile]
