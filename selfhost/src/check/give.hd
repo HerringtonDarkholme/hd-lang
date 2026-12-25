@@ -49,6 +49,7 @@
 use pkg.check.always.always_errors
 use pkg.check.body.{Checked, Declined, Module, checked_module}
 use pkg.check.cases.Cases
+use pkg.check.circular.circular_results
 use pkg.check.entry.entries_of
 use pkg.check.facts_wire.write_facts
 use pkg.check.header.{Declared, unit_errors}
@@ -176,7 +177,11 @@ fn unit_rows(
     let mut derived: List[Derived] = []
     let mut out = unit_errors(built, &unit.mods, entries_of(store.names, unit))
     let (always, kept) = always_errors(built.unit, &[for (_, bodies) in modules => bodies])
-    for d in always.rows:
+    circular := circular_results(
+        built.unit,
+        &[for (k, (_, bodies)) in modules.iter().enumerate() => (unit.mods[k].src, bodies)],
+    )
+    for d in [always.rows..., circular.rows...]:
         out[d.span.file].rows.push(d)
     for k in 0..out.len():
         let (m, _) = &modules[k]

@@ -81,8 +81,8 @@ pub fn always_errors(u: *mut Unit, modules: &List[&List[Checked]]) -> (Diags, Li
     errors.rows.sort_by_key(fn(d): (d.span.file, d.span.lo))
     (errors, left)
 
-# The signature of `def`; none for one that each `@cfg` profile declares.
-fn signature(u: *mut Unit, def: u32) -> FnSig?:
+## The signature of `def`; none for one that each `@cfg` profile declares.
+pub fn signature(u: *mut Unit, def: u32) -> FnSig?:
     let .Some(item) = u.item(def) else:
         return .None
     match &item.data:

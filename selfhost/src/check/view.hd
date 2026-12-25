@@ -14,6 +14,7 @@ use std.collections.Set
 use pkg.check.always.always_errors
 use pkg.check.body.{Checked, Module, checked_module}
 use pkg.check.bounds.BY_BOUND
+use pkg.check.circular.circular_results
 use pkg.check.entry.entries_of
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
@@ -205,7 +206,11 @@ pub fn view(input: List[u8], store: *mut Store, asks: *mut Asks) -> Result[strin
             asks.read(m, &bodies)
             checked.push((m, bodies))
         let (always, kept) = always_errors(built.unit, &[for (_, b) in &checked => b])
-        for d in &always.rows:
+        circular := circular_results(
+            built.unit,
+            &[for (k, (_, b)) in checked.iter().enumerate() => (u.mods[k].src, b)],
+        )
+        for d in [always.rows..., circular.rows...]:
             m := &u.mods[d.span.file]
             at := place(m.src, d.span.lo)
             out.push("report ${d.code} ${m.path}:$at ${d.message}\n")

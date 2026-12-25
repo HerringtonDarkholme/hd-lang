@@ -1,0 +1,222 @@
+## Hidden results that contain themselves (`types.opaque.recursive`,
+## `hd_check::package::check_opaque_cycles`). A body fixes the hidden type of
+## each `impl Trait` of its result, which may name the opaque type of another
+## function; a type that would hold itself through them is an error.
+##
+## The checker of a body finds a result that only its own calls give a value
+## (`check.opaque`), so what is left runs through several functions. A cycle
+## of functions is within one unit, so a unit's bodies decide it, but for an
+## argument of a function of another unit, whose use this does not see. An argument
+## of an opaque type is part of its hidden type only when that type uses the
+## parameter: `f(g())` holds what `g` hides when `f` returns its argument,
+## and not when it drops it.
+##
+## Cost: one pass over the bodies; then each part of a hidden type once for
+## its function, however often the type repeats it, and one walk over what
+## the hidden types name.
+use std.collections.Set
+use pkg.check.always.signature
+use pkg.check.body.Checked
+use pkg.resolve.diag.Diags
+use pkg.resolve.scc.{components, is_cycle}
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.state.Unit
+use pkg.tir.opaque.facts
+use pkg.types.intern.NONE
+
+# The hidden type of one opaque type that a result declares.
+struct Site:
+    hidden: u32
+    # The value of the body that has it.
+    at: Span
+    # The position of each parameter among the arguments of the opaque type.
+    params: Map[u32, usize]
+    # Whether the hidden type uses each parameter.
+    used: List[bool]
+    # What waits for the use of each parameter: the argument at its place, and
+    # the site that holds it.
+    waits: List[List[(usize, u32)]]
+    # The parts of the hidden type that were read.
+    seen: Set[u32] = Set::new()
+
+## The errors of the hidden results of the unit `u`, whose modules have the
+## sources and the bodies `modules`, in source order. Each cycle is reported
+## once, at its first function.
+pub fn circular_results(u: *mut Unit, modules: &List[(*Src, &List[Checked])]) -> Diags:
+    let mut errors = Diags::new()
+    let mut sites: List[Site] = []
+    let mut index: Map[(u32, u32), usize] = {}
+    for (src, bodies) in modules:
+        for c in bodies:
+            if c.kind != 0:
+                continue
+            match &c.body:
+                .Ok(body) =>
+                    declared := signature(u, c.def).map(fn(sig): sig.ret)
+                    for fact in &facts(&mut u.names.pool, body, declared):
+                        key := (c.def, fact.site)
+                        if index.contains_key(&key):
+                            continue
+                        index[key] = sites.len()
+                        node := if fact.syn == NONE: c.node else: usize(fact.syn)
+                        sites.push(site(u, fact.opaque, fact.hidden, src.span(node)))
+                # Once its errors are mended, its hidden types are read.
+                .Err(_) => pass
+    edges := named(u, sites, &index)
+    for component in components(&edges.to):
+        if !is_cycle(&edges.to, &component):
+            continue
+        let at = edges.at[component[0]]
+        for k in &component:
+            next := edges.at[*k]
+            if (next.file, next.lo) < (at.file, at.lo):
+                at = next
+        says := "the hidden result type recursively contains itself"
+        errors.error("recursive-value-type", at, says)
+    errors.rows.sort_by_key(fn(d): (d.span.file, d.span.lo))
+    errors
+
+fn site(u: *mut Unit, opaque: u32, hidden: u32, at: Span) -> Site:
+    pool := &u.names.pool
+    let mut params: Map[u32, usize] = {}
+    let count: usize = 0
+    match pool.get(opaque):
+        .Opaque(_, _, _, args, _) =>
+            count = pool.list_len(args)
+            for k in 0..count:
+                params[pool.list_at(args, k)] = k
+        _ => pass
+    Site {
+        hidden,
+        at,
+        params,
+        used: [for _ in 0..count => false],
+        waits: [for _ in 0..count => []],
+    }
+
+struct Edges:
+    # The sites whose opaque type each site's hidden type holds.
+    to: List[List[usize]]
+    at: List[Span]
+
+# Reads the hidden types of `sites`. The type of a function of another unit
+# is opened by none of them.
+fn named(u: *mut Unit, given: List[Site], index: &Map[(u32, u32), usize]) -> Edges:
+    let mut sites = given
+    let mut to: List[List[usize]] = [for _ in &sites => []]
+    let mut work: List[(usize, u32)] = [for (k, s) in sites.iter().enumerate() => (k, s.hidden)]
+    pool := &u.names.pool
+    let mut parts: List[u32] = []
+    let steps: usize = 0
+    while true:
+        let .Some((k, t)) = work.pop() else:
+            break
+        steps += 1
+        if !(pool.has_opaque(t) || pool.has_param(t)) || !sites[k].seen.insert(t):
+            continue
+        for p in sites[k].params.get(&t).copied():
+            if !sites[k].used[p]:
+                sites[k].used[p] = true
+                work.append(&mut sites[k].waits[p])
+        match pool.get(t):
+            .Opaque(owner, at, _, args, _) =>
+                for callee in index.get(&(owner, at)).copied():
+                    to[k].push(callee)
+                    for p in 0..pool.list_len(args):
+                        part := (k, pool.list_at(args, p))
+                        if sites[callee].used[p]:
+                            work.push(part)
+                        else:
+                            sites[callee].waits[p].push(part)
+            _ =>
+                pool.children(t, &mut parts)
+                while true:
+                    let .Some(part) = parts.pop() else:
+                        break
+                    work.push((k, part))
+    u.work += steps
+    Edges { to, at: [for s in &sites => s.at] }
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.unit_bodies
+
+    # The lines and columns of the errors in `source`, whose line 1 comes after
+    # the declarations of the trait, and the steps taken.
+    fn read(others: List[(string, string)], source: string) -> (List[string], usize):
+        head := "trait Display:\n    fn shown(&self) -> i32\n\nimpl Display for i32:\n    fn shown(&self) -> i32:\n        *self\n\nimpl[A < Display, B < Display] Display for (A, B):\n    fn shown(&self) -> i32:\n        2\n\n"
+        text := "$head$source"
+        let (u, modules) = unit_bodies(others, text)
+        let mut left: List[string] = []
+        for (_, bodies) in &modules:
+            for c in bodies:
+                match &c.body:
+                    .Err(why) if why != "no body" => left.push(why)
+                    _ => pass
+        assert_equal(left, [], reason=source)
+        before := u.work
+        found := circular_results(u, &[for (src, bodies) in &modules => (src, bodies)])
+        top := head.split("\n").count() - 1
+        let mut got: List[string] = []
+        for d in &found.rows:
+            let lines: List[string] = text.slice(0, usize(d.span.lo)).split("\n").collect()
+            let last = lines.len() - 1
+            got.push("${lines.len() - top}:${lines[last].len() + 1} ${d.code}")
+        (got, u.work - before)
+
+    it("reports a hidden result that holds itself once (types.opaque.recursive)"):
+        one := fn(at: string) -> List[string]: ["$at recursive-value-type"]
+        let cases: List[(string, List[string])] = [
+            ("fn a() -> impl Display:\n    b()\n\nfn b() -> impl Display:\n    a()\n", one("2:5")),
+            # Whichever function is reached first.
+            (
+                "fn c() -> impl Display:\n    a()\n\nfn a() -> impl Display:\n    (b(), +1)\n\nfn b() -> impl Display:\n    (+1, a())\n",
+                one("5:5"),
+            ),
+            # No cycle: the functions name each other in one direction.
+            (
+                "fn a() -> impl Display:\n    (b(), b())\n\nfn b() -> impl Display:\n    c()\n\nfn c() -> impl Display:\n    +1\n",
+                [],
+            ),
+            # A call whose value is dropped is no part of the result.
+            (
+                "fn a() -> impl Display:\n    _ := b()\n    +1\n\nfn b() -> impl Display:\n    a()\n",
+                [],
+            ),
+            # An argument is a part of the result that gives it back.
+            (
+                "fn same[T < Display](x: T) -> impl Display:\n    x\n\nfn a() -> impl Display:\n    same(b())\n\nfn b() -> impl Display:\n    a()\n",
+                one("5:5"),
+            ),
+            (
+                "fn drop[T < Display](x: T) -> impl Display:\n    +1\n\nfn a() -> impl Display:\n    drop(b())\n\nfn b() -> impl Display:\n    a()\n",
+                [],
+            ),
+            # Through another function that gives it back.
+            (
+                "fn a() -> impl Display:\n    twice(b())\n\nfn b() -> impl Display:\n    a()\n\nfn twice[T < Display](x: T) -> impl Display:\n    same((+1, x))\n\nfn same[T < Display](x: T) -> impl Display:\n    x\n",
+                one("2:5"),
+            ),
+            # Methods, and two occurrences of which one is circular.
+            (
+                "struct S: pass\n\nimpl S:\n    fn a(&self) -> impl Display:\n        self.b()\n\n    fn b(&self) -> impl Display:\n        self.a()\n",
+                one("5:9"),
+            ),
+            (
+                "fn a() -> (impl Display, impl Display):\n    (+1, b()._1)\n\nfn b() -> (impl Display, impl Display):\n    (a()._0, a()._1)\n",
+                one("2:5"),
+            ),
+        ]
+        for (source, want) in &cases:
+            let (got, _) = read([], source)
+            assert_equal(&got, want, reason=source)
+
+    it("reads each part of a hidden type once"):
+        steps := fn(n: usize) -> usize:
+            let mut text = "fn same[T < Display](x: T) -> impl Display:\n    x\n\nfn f0() -> impl Display:\n    +1\n"
+            for k in 1..n:
+                text += "\nfn f$k() -> impl Display:\n    same((f${k - 1}(), f${k - 1}()))\n"
+            let (got, work) = read([], text)
+            assert_equal(got, [])
+            work
+        assert_equal(steps(80) - steps(40), 2 * (steps(40) - steps(20)))
