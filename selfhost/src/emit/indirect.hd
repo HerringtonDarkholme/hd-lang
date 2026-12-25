@@ -34,18 +34,7 @@ use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
 use pkg.emit.unit.Func
 use pkg.own.shape.borrowed_alias
 use pkg.hash.xxh3.Hash128
-use pkg.tir.body.{
-    Body,
-    CONST_BIT,
-    Place,
-    PlaceRoot,
-    Proj,
-    READ_BORROW,
-    READ_COPY,
-    READ_MOVE,
-    is_const,
-}
-use pkg.tir.slots.{Operand, slots}
+use pkg.tir.body.{Body, Place, PlaceRoot, Proj, READ_BORROW, READ_COPY, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
@@ -116,31 +105,8 @@ fn copy(em: &mut Em, to: (u32, u32), from: (u32, u32), size: u32) -> void:
     em.code.op1(op.MEMORY_COPY, HEAP)
 
 ## How often value `v` is an operand, its `Drop`s among them.
-fn uses(em: &mut Em, v: u32) -> u32:
-    at := used_at(&*(em.b), v)
-    match em.operands_of.get(&em.body_at):
-        .Some(counts) => return counts[at]
-        .None => pass
-    counts := value_uses(&*(em.b))
-    n := counts[at]
-    em.operands_of[em.body_at] = counts
-    em.steps += u64(em.b.len())
-    n
-
-## Where [`value_uses`] counts value `v`: the constants follow the
-## instructions.
-fn used_at(b: &Body, v: u32) -> usize:
-    if is_const(v): b.len() + usize(v & ~CONST_BIT) else: usize(v)
-
-fn value_uses(b: &Body) -> List[u32]:
-    let mut out: List[u32] = List::filled(b.len() + b.consts.len(), 0)
-    let mut words: List[Operand] = []
-    for i in 0..b.len():
-        slots(b, i, &mut words)
-        for w in &words:
-            if w.slot.is_value() && w.value != NONE:
-                out[used_at(b, w.value)] += 1
-    out
+fn uses(em: &Em, v: u32) -> u32:
+    em.facts.uses(&*(em.b), v)
 
 fn is_inst(v: u32) -> bool:
     v != NONE && !is_const(v)
@@ -507,6 +473,9 @@ pub fn frame_locals(em: &mut Em) -> Result[void, string]:
             continue
         let .Local(l) = p.root else:
             continue
+        # Every other local lives in locals or in a cell.
+        if !em.link.cx.by_address(b.local_ty[usize(l)]):
+            continue
         let mut s = seen.remove(&l).unwrap_or(Seen { stores: 0, value: NONE })
         path := place.fields(&p.proj)
         if !s.ok:
@@ -527,6 +496,8 @@ pub fn frame_locals(em: &mut Em) -> Result[void, string]:
         else:
             s.ok = false
         seen[l] = s
+    if seen.is_empty():
+        return .Ok(())
     # A move that passes a field not kept by address rules its local out.
     let mut far: Map[u32, bool] = {}
     for (l, i, path) in &moves:
@@ -566,8 +537,6 @@ pub fn frame_locals(em: &mut Em) -> Result[void, string]:
         ):
             continue
         t := b.local_ty[usize(l)]
-        if !em.link.cx.by_address(t):
-            continue
         single := uses(em, v) == 1
         mode := b.b[usize(v)]
         if (
@@ -613,7 +582,8 @@ pub fn frame_locals(em: &mut Em) -> Result[void, string]:
         em.homes.block = .Some((base, size))
     .Ok(())
 
-## Plans `v`, which `Store` `i` declares slot local `l` with, in the slot.
+## Plans `v`, which `Store` `i` declares slot local `l`, kept by address,
+## with, in the slot.
 fn slot_store(em: &mut Em, l: u32, i: u32, v: u32) -> Result[void, string]:
     let .Some(off) = em.slots.get(&l).copied() else:
         return .Ok(())
@@ -622,7 +592,7 @@ fn slot_store(em: &mut Em, l: u32, i: u32, v: u32) -> Result[void, string]:
     t := em.b.tags[usize(v)]
     if t != tag.CALL && t != tag.NEW_STRUCT && t != tag.NEW_TUPLE && t != tag.SCOPE:
         return .Ok(())
-    if own.store_releases(em, i) || !em.link.cx.by_address(em.b.local_ty[usize(l)]):
+    if own.store_releases(em, i):
         return .Ok(())
     base := cell.frame_base(em)?
     em.homes.copies.push(v)

@@ -899,7 +899,7 @@ tests:
         let mut found: List[Reached] = []
         let mut t = new_reach()
         t.whole = true
-        origin_uses(&d.body(), box(cx), &mut t, &mut unfound(), targets, &[], &mut found)
+        origin_uses(&d.body(), box(cx), &mut t, &mut unfound(), &targets, &[], &mut found)
         found.any(fn(u: &Reached) -> bool: u.inst == read + 1 && u.bit == 0)
 
     it("follows a store through a reference only into a local solved for beside"):

@@ -88,7 +88,9 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
 /// #1969: the scale check runs each shape in a fresh directory with a
 /// copy of one warm cache. Two such runs of one program count the same
 /// work, allocations included: the cache store's own work, whose pack
-/// names follow the clock and the process id, is not counted.
+/// names follow the clock and the process id, is not counted. The stages'
+/// instructions are left out: a map's hash seed is new in each run
+/// (`std.rt.map_hash_seed`), so a lookup's steps differ a little.
 #[test]
 fn two_runs_from_copies_of_one_warm_cache_count_the_same_work() {
     let warm = package("work-repeat-warm");
@@ -112,7 +114,10 @@ fn two_runs_from_copies_of_one_warm_cache_count_the_same_work() {
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        std::fs::read_to_string(&work).expect("report")
+        let report = std::fs::read_to_string(&work).expect("report");
+        let fuel = format!("\"stage_fuel\":{},", counter(&report, "stage_fuel"));
+        assert!(report.contains(&fuel), "{report}");
+        report.replace(&fuel, "")
     };
     // Without the fix one run in three or four differed: four runs.
     let first = run("work-repeat-0");

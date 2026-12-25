@@ -1013,6 +1013,7 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
         raw,
         at,
         inlined,
+        frame_paths,
         coalesced,
     } = f;
     if body
@@ -1047,6 +1048,7 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
     raw.put(o);
     at.put(o);
     inlined.put(o);
+    frame_paths.put(o);
     coalesced.put(o);
 }
 
@@ -1083,6 +1085,7 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
         raw: Wire::get(i)?,
         at: Wire::get(i)?,
         inlined: Wire::get(i)?,
+        frame_paths: Wire::get(i)?,
         coalesced: Wire::get(i)?,
     };
     f.rebuild_callees();
@@ -1104,7 +1107,7 @@ wire_struct!(super::TraitTable {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 31;
+const VERSION: u32 = 32;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that names something the module numbers (a handle's vtable, a recursive

@@ -35,7 +35,7 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
     caller that keeps the value then pays a retain.
   - **Forward borrow inference:** explicit `&` already avoids the copies.
     This means inferring `&` parameters. A local copy that only lends
-    borrows its source (#3379), which is the read rule below.
+    borrows its source, which is the read rule below.
   - **Runtime counting schemes** (deferred, coalesced, biased): counts
     stay exact and non-atomic.
 
@@ -170,7 +170,7 @@ writes.
 an owned value parameter is part of that local's storage. Its room
 pointer is read with no dereference (`[$xs .buffer .ptr]`), and a room has
 one owner (`module.rt.buffer.not-copyable`). So `key := keys[i]`, used
-only by reference, borrows the element as `&keys[i]` would (#3379). These
+only by reference, borrows the element as `&keys[i]` would. These
 change the room while the copy lives:
 
 - a write, drop, move or `&mut` loan of the owner, which the read's
