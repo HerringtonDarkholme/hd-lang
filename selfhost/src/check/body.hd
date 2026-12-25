@@ -58,10 +58,12 @@ use pkg.check.fnref.{
     chosen,
     declaration,
     explicit,
+    is_member_hook,
     member_of_trait,
     member_of_type,
     path_value,
     registers,
+    template_self,
     trait_named,
 }
 use pkg.check.init.{
@@ -2769,10 +2771,12 @@ impl Ck:
         self.assume()
         let .Some((clause, trait_, args, def)) = self.m.bounds.bound_method(solved, sym) else:
             return .Err("method of a parameter no bound declares")
-        # Only generated code calls the hooks of a structure's members.
-        known := &self.names.known
-        if trait_ == known.walker || trait_ == known.describer || trait_ == known.source:
-            return .Err("method of a structure protocol")
+        # A hook's default body calls the hooks beside it.
+        own := self.names.pool.get(solved) == .Param(trait_, 0)
+        if !own && is_member_hook(self, trait_, def):
+            return .Err("generic-member-call")
+        if trait_ == self.names.known.structure && template_self(self, trait_).is_none():
+            return .Err("structure-outside-template")
         .Ok(
             Member {
                 def,
@@ -2930,6 +2934,7 @@ impl Ck:
                     return .Err("private field")
                 types := self.names.pool.list_items(args)
                 .Ok((k, self.names.pool.subst_owner(f.ty, def, &types)))
+            .Param(_, _) => .Err("unknown-field")
             _ => .Err("field")
 
     # Whether this module may use the field `f` of `def`.
@@ -3607,9 +3612,8 @@ impl Ck:
             .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
         if self.names.module_of(c.def) == "std.meta":
             # A handle's `fact` relates its member's type to the fact's
-            # (`annot.handle.fact.typed`), and what a template walks,
-            # describes or builds is read again where a type opts in.
-            if self.names.text(item.name) == "fact" || c.owner == self.names.known.structure:
+            # (`annot.handle.fact.typed`).
+            if self.names.text(item.name) == "fact":
                 return .Err("call of a structure's handle")
         if c.def == self.names.item("std.task", "race"):
             if args.is_empty():

@@ -17,9 +17,9 @@ use pkg.tir.wire.write_body
 let STD: List[(string, string)] = [
     (
         "std.core",
-        "use std.meta.Structure\n\npub trait Copy: pass\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq: pass\n\npub trait Hash: pass\n",
+        "use std.meta.Structure\n\npub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq:\n    fn eq(&self, other: &Self) -> bool\n\npub trait Hash\n",
     ),
-    ("std.num", "pub trait Num: pass\n"),
+    ("std.num", "pub trait Num\n"),
     ("std.option", "pub struct Home: pass\n"),
     ("std.text", "pub struct Home: pass\n"),
     (
@@ -28,14 +28,14 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.meta",
-        "use std.collections.list.List\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n",
+        "use std.collections.list.List\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n\npub struct Variant[S]: pass\n\npub struct Field[S, F]: pass\n\npub trait Describer[S]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]\n",
     ),
     (
         "std.error",
         "use std.format.Display\nuse std.meta.Inspectable\n\npub trait Error < Display & Inspectable:\n    fn source(&self) -> (&dyn Error)?:\n        .None\n",
     ),
     ("std.convert", "pub trait From[T]:\n    fn from(value: T) -> Self\n"),
-    ("std.collections", "pub use std.collections.list.List\n"),
+    ("std.collections", "pub use std.collections.list.{List}\n"),
     (
         "std.collections.list",
         "use std.core.Copy\n\npub struct List[T]:\n    len: usize\n\nimpl[T] !Copy for List[T]\n",
@@ -61,6 +61,12 @@ fn read_back(names: *mut Names, out: IfaceOut?) -> Iface:
     w.hash(iface.deep)
     decode_iface(names, w.bytes).expect("the interface of std is malformed")
 
+# A declaration that does not parse is left out of its module, so a test's
+# source would silently say less than it reads.
+fn whole(src: &Src) -> void:
+    broken := [for n in &src.broken => src.node_text(*n)]
+    assert_equal(broken, [])
+
 ## Every body of the module `source` over the few declarations of [`STD`],
 ## by its path and kind: its text (`tir.view`), or why it was declined.
 pub fn with_std(source: string) -> Map[string, string]:
@@ -72,6 +78,7 @@ pub fn with_std(source: string) -> Map[string, string]:
         let mut answers = Answers {}
         for (at, text) in &given:
             src := box(Src::new(0, text.bytes().collect()))
+            whole(src)
             roots := UseRoots { pkg: path, base: path, floor: path }
             mods.push(ModIn { path: at, with_tests: false, src, roots })
             answers.unit[at] = path
@@ -130,6 +137,7 @@ pub fn checked_after(others: List[(string, string)], source: string) -> (List[Ch
     let mut answers = Answers {}
     for (path, text) in [others..., ("app", source)]:
         src := box(Src::new(mods.len(), text.bytes().collect()))
+        whole(src)
         roots := UseRoots { pkg: "app", base: "app", floor: "app" }
         mods.push(ModIn { path, with_tests: false, src, roots })
         answers.unit[path] = "app"

@@ -156,6 +156,11 @@ pub let DELEGATED: u8 = 1
 pub let TEMPLATE: u8 = 2
 pub let TUPLE_TEMPLATE: u8 = 3
 pub let UNION_TEMPLATE: u8 = 4
+
+## Whether an implementation of the kind `kind` is a template
+## (`annot.template.form`), of declared types, tuples or unions.
+pub fn is_template(kind: u8) -> bool:
+    kind == TEMPLATE || kind == TUPLE_TEMPLATE || kind == UNION_TEMPLATE
 pub let DERIVATION: u8 = 5
 pub let DERIVED: u8 = 6
 pub let ERROR_IMPL: u8 = 7
