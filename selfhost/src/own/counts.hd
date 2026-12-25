@@ -1,0 +1,477 @@
+## The count statements of operations and function boundaries, as written
+## instructions: a port of `hd_tir::own::counts` and its producers. What
+## each operation or boundary counts is read off the body and the build's
+## facts ([`expected`]); [`run`] writes what is missing, and the verifier
+## asks for the same list. Value counts are `own.retains`'s and old values
+## `own.overwrites`'s.
+##
+## Swift's `OwnershipModelEliminator` and Perceus write every count too, so
+## that one pass after them may move or delete a pair. hd keeps a boundary's
+## counts as one packet that the backend lowers by the concrete ABI, since a
+## generic body does not know which fields count.
+##
+## Cost: a few passes of the instructions, their operands and the captures
+## each closure names; each statement is looked up in a hash set.
+use std.collections.Set
+use std.testing.assert_equal
+use pkg.own.call_row
+use pkg.own.call_row.{Wanted, wanted}
+use pkg.own.cold
+use pkg.own.cold.sub_bodies
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{TEXT, draft, facts}
+use pkg.own.retains
+use pkg.own.shape.consumers
+use pkg.tir.body.{
+    Body,
+    KIND_DEFAULT,
+    KIND_DERIVE_INSTANCE,
+    KIND_FACT,
+    KIND_FN,
+    KIND_HANDLE,
+    READ_COPY,
+    S_FRAME_ENV,
+    S_ONCE,
+    is_call,
+    is_const,
+    word,
+}
+use pkg.tir.count.{
+    AT_CACHE_READ,
+    AT_CACHE_WRITE,
+    AT_COLD,
+    AT_ENTRY,
+    AT_EXIT,
+    AT_FRAME_DROP,
+    AT_MATERIALIZE,
+    AT_OPERATION,
+    AT_VALUE,
+    Info,
+    PART_ARGUMENTS,
+    PART_CAPTURES,
+    PART_CHILD,
+    PART_DYNAMIC_RECEIVER,
+    PART_LOCAL,
+    PART_OPERAND,
+    PART_REFERENT,
+    PART_RESULT,
+    PART_RESULTS,
+    PART_ROW,
+    PART_WAKER,
+    R_LAST_USE,
+    member,
+    read_info,
+}
+use pkg.tir.facts.{params, recursive_bindings, shares}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Edits, Insert, edits}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    CONTEXT_NEW,
+    COPY_STRUCT,
+    INTRINSIC,
+    I_STR_CONCAT,
+    READ,
+    RELEASE,
+    RETAIN,
+}
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.{POISON, VOID}
+
+# The reason of a count that ends a frame's saved referent (`own::reason`).
+let R_SAVED: u32 = 8
+
+# The words a statement is known by.
+fn key(tag: u8, target: u32, info: &Info) -> (u32, u32, u32, u32):
+    (target, u32(tag), info.at << 8 | info.part << 4 | info.reason, info.index)
+
+## Every operation and boundary count `b` must state, in the order they
+## are written.
+pub fn expected(b: &Body, cx: *dyn OwnCx, topo: &Topology) -> List[Wanted]:
+    root := b.sub_root[0]
+    let mut out: List[Wanted] = []
+    for l in &received(b, cx):
+        out.push(wanted(RELEASE, root, AT_EXIT, PART_LOCAL, *l, R_LAST_USE))
+    for (at_root, l) in cold.parameters(b, cx):
+        for at in [AT_COLD, AT_ENTRY]:
+            out.push(wanted(RETAIN, at_root, at, PART_LOCAL, l, 0))
+    suspended := sub_bodies(b, cx)
+    for sub in &suspended:
+        # A closure always passes one caller context, even with no keys.
+        if *sub == 0 && !cx.has_requirement_row(b.item):
+            continue
+        at_root := b.sub_root[usize(*sub)]
+        for at in [AT_COLD, AT_MATERIALIZE]:
+            out.push(wanted(RETAIN, at_root, at, PART_ROW, 0, 0))
+        out.push(wanted(RELEASE, at_root, AT_FRAME_DROP, PART_ROW, 0, R_LAST_USE))
+    if (b.kind == KIND_FACT || b.kind == KIND_HANDLE) && cx.counted(b.ty[usize(root)]):
+        # A hit copies the cache's value; a fresh one is copied into it.
+        for at in [AT_CACHE_READ, AT_CACHE_WRITE]:
+            out.push(wanted(RETAIN, root, at, PART_RESULT, 0, 0))
+    referents(b, cx, &suspended, &mut out)
+    captures(b, cx, &mut out)
+    call_row.counts(b, cx, topo, &mut out)
+    kept_arguments(b, cx, topo, &mut out)
+    appends(b, cx, &mut out)
+    lent_parameters(b, cx, &suspended, &mut out)
+    copied_structs(b, cx, &mut out)
+    children(b, topo, &suspended, &mut out)
+    for i in 0..b.len():
+        operation(b, cx, i, &mut out)
+    out
+
+# The root parameters whose declarations may supply a count the body does
+# not own itself. Closures and suspensions have an ABI of their own, and a
+# default argument has no item signature.
+fn received(b: &Body, cx: *dyn OwnCx) -> List[u32]:
+    if b.kind != KIND_FN && b.kind != KIND_DERIVE_INSTANCE && b.kind != KIND_DEFAULT:
+        return []
+    ps := params(b)
+    if b.kind != KIND_DEFAULT:
+        if cx.suspending(b.item) || cx.parameter_count(b.item) != .Some(ps.len()):
+            return []
+    let mut dropped: Set[u32] = Set::new()
+    for (sub, l) in &b.exit_drops:
+        if sub == 0:
+            _ := dropped.insert(l)
+    let mut out: List[u32] = []
+    for k in 0..ps.len():
+        l := ps[k]
+        if (
+            cx.counted(b.local_ty[usize(l)])
+            && cx.received(b.item, k, ps.len()) == .Owned
+            && !dropped.contains(&l)
+        ):
+            out.push(l)
+    out
+
+# A cold frame's saved count of a local reference's object that a parameter
+# holds: the live slot is released on exit, and by teardown if the body
+# never got there.
+fn referents(b: &Body, cx: *dyn OwnCx, suspended: &List[u32], out: &mut List[Wanted]) -> void:
+    for sub in suspended:
+        root := b.sub_root[usize(*sub)]
+        for l in &cold.locals(b, *sub):
+            if cx.may_frame_referent(b.local_ty[usize(*l)]):
+                out.push(wanted(RETAIN, root, AT_COLD, PART_REFERENT, *l, R_SAVED))
+                out.push(wanted(RELEASE, root, AT_FRAME_DROP, PART_REFERENT, *l, R_LAST_USE))
+                out.push(wanted(RELEASE, root, AT_EXIT, PART_REFERENT, *l, R_SAVED))
+
+# A closure's packets: a fresh environment copies the owned edges captured
+# into it; its cold frame copies the fields its environment keeps; and its
+# body takes copies of the ones it owns on entry. The last two are stated
+# once for a sub-body, however many closures share it, and a body that runs
+# once takes its environment's counts instead.
+fn captures(b: &Body, cx: *dyn OwnCx, out: &mut List[Wanted]) -> void:
+    if !b.tags.contains(&CLOSURE):
+        return
+    recursive := recursive_bindings(b)
+    n := b.sub_root.len()
+    let mut stated_cold: List[bool] = List::filled(n, false)
+    let mut stated_entry: List[bool] = List::filled(n, false)
+    let mut colds: List[Wanted] = []
+    let mut entries: List[Wanted] = []
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE:
+            continue
+        at := usize(b.b[i])
+        own := recursive.self_local(i)
+        let copies = false
+        let keeps = own.is_some()
+        for c in usize(b.extra[at + 1])..usize(b.extra[at + 1] + b.extra[at + 2]):
+            l := b.cap_local[c]
+            if shares(b.cap_mode[c]) || cx.counted(b.local_ty[usize(l)]):
+                keeps = true
+                if own != .Some(l):
+                    copies = true
+        sub := usize(b.a[i])
+        flags := b.sub_flags.get(sub).unwrap_or(0)
+        if copies && flags & S_FRAME_ENV == 0:
+            out.push(wanted(RETAIN, word(i), AT_OPERATION, PART_CAPTURES, 0, 0))
+        if sub == 0 || flags & S_ONCE != 0 || !keeps:
+            continue
+        root := b.sub_root[sub]
+        if !stated_cold[sub] && cx.function_suspends(b.ty[i]):
+            stated_cold[sub] = true
+            colds.push(wanted(RETAIN, root, AT_COLD, PART_CAPTURES, 0, 0))
+        if !stated_entry[sub]:
+            stated_entry[sub] = true
+            entries.push(wanted(RETAIN, root, AT_ENTRY, PART_CAPTURES, 0, 0))
+    out.append(&mut colds)
+    out.append(&mut entries)
+
+# An argument the ABI owns while the caller keeps its value, such as one a
+# default argument reads again: the call copies it.
+fn kept_arguments(b: &Body, cx: *dyn OwnCx, topo: &Topology, out: &mut List[Wanted]) -> void:
+    let mut takers: List[u32]? = .None
+    for i in 0..b.len():
+        # A split module initializer keeps the other steps' columns: only
+        # what stands in this body's blocks runs here.
+        if topo.blk[i] == NONE || !is_call(b.tags[i]):
+            continue
+        callee := match b.callee(i):
+            .Some(callee) => callee
+            .None => continue
+        args := b.call_args(i)
+        for k in 0..args.len():
+            v := args[k]
+            if v == NONE || is_const(v) || !cx.counted(b.ty[usize(v)]):
+                continue
+            owns := (
+                cx.cold_argument_transfers(&callee, k, args.len())
+                || (b.tags[i] == CALL && cx.call_argument_may_own(&callee, k, args.len()))
+            )
+            if !owns:
+                continue
+            if takers.is_none():
+                takers = .Some(consumers(b, topo, cx))
+            taken := match &takers:
+                .Some(rows) => rows[usize(v)] == word(i)
+                .None => false
+            if !taken:
+                out.push(wanted(RETAIN, word(i), AT_OPERATION, PART_OPERAND, word(k), 0))
+
+# An append may take its place's owner instead of the copy it read, whose
+# end is then a statement of its own.
+fn appends(b: &Body, cx: *dyn OwnCx, out: &mut List[Wanted]) -> void:
+    let mut found: List[(usize, usize)] = []
+    for i in 0..b.len():
+        if b.tags[i] != INTRINSIC || b.a[i] != I_STR_CONCAT || b.record_len(b.b[i]) != 2:
+            continue
+        left := usize(b.extra[usize(b.b[i]) + 1])
+        if (
+            left < b.len()
+            && b.tags[left] == READ
+            && b.b[left] == READ_COPY
+            && cx.counted(b.ty[left])
+        ):
+            found.push((i, left))
+    if found.is_empty():
+        return
+    let mut uses: List[u32] = List::filled(b.len(), 0)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if op.role != .Dropped && !is_const(op.value):
+                uses[usize(op.value)] += 1
+    for (i, left) in found:
+        if uses[left] == 1:
+            out.push(wanted(RELEASE, word(i), AT_OPERATION, PART_OPERAND, 0, R_LAST_USE))
+
+# The copy a body that does not suspend owns of a parameter that arrives
+# lent: its exit set says it owns one. The concrete ABI supplies the count
+# or lowers this copy.
+fn lent_parameters(b: &Body, cx: *dyn OwnCx, suspended: &List[u32], out: &mut List[Wanted]) -> void:
+    if b.exit_drops.is_empty():
+        return
+    let mut waits: List[bool] = List::filled(b.sub_root.len(), false)
+    for sub in suspended:
+        waits[usize(*sub)] = true
+    let mut dropped: Set[(u32, u32)] = Set::new()
+    for (sub, l) in &b.exit_drops:
+        _ := dropped.insert((sub, l))
+    for sub in 0..waits.len():
+        if waits[sub]:
+            continue
+        for l in &cold.locals(b, word(sub)):
+            ty := b.local_ty[usize(*l)]
+            if (
+                dropped.contains(&(word(sub), *l))
+                && cx.counted(ty)
+                && (sub != 0 || cx.holds_drop(ty) != .Yes)
+            ):
+                out.push(wanted(RETAIN, b.sub_root[sub], AT_ENTRY, PART_LOCAL, *l, 0))
+
+# A struct copied with fields replaced copies the counted ones it keeps.
+fn copied_structs(b: &Body, cx: *dyn OwnCx, out: &mut List[Wanted]) -> void:
+    for i in 0..b.len():
+        if b.tags[i] != COPY_STRUCT || b.a[i] == NONE || is_const(b.a[i]):
+            continue
+        fields := match cx.struct_fields(b.ty[i]):
+            .Some(fields) => fields
+            .None => continue
+        let mut kept: List[bool] = List::filled(fields.len(), true)
+        pairs := b.record(b.b[i])
+        for k in 0..pairs.len() / 2:
+            f := usize(pairs[2 * k])
+            if f < kept.len():
+                kept[f] = false
+        for f in 0..kept.len():
+            if kept[f] && cx.counted(fields[f]):
+                out.push(wanted(RETAIN, word(i), AT_OPERATION, PART_OPERAND, 0, 0))
+                break
+
+# A waiting parent's count of its child frame: an await takes the child's
+# first count, and one of a stored suspension takes its own. A frame that
+# may wait on a child names that owner for its teardown too. A join keeps
+# its children in the waker.
+fn children(b: &Body, topo: &Topology, suspended: &List[u32], out: &mut List[Wanted]) -> void:
+    let mut waits: List[bool] = List::filled(b.sub_root.len(), false)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != AWAIT && tag != AWAIT_VALUE:
+            continue
+        sub := usize(topo.sub[i])
+        if sub < waits.len():
+            waits[sub] = true
+        out.push(wanted(RELEASE, word(i), AT_OPERATION, PART_CHILD, 0, R_LAST_USE))
+        if tag == AWAIT_VALUE:
+            out.push(wanted(RETAIN, word(i), AT_OPERATION, PART_CHILD, 0, 0))
+    for sub in suspended:
+        if waits[usize(*sub)]:
+            root := b.sub_root[usize(*sub)]
+            out.push(wanted(RELEASE, root, AT_FRAME_DROP, PART_CHILD, 0, R_LAST_USE))
+
+# What instruction `i` counts by itself.
+fn operation(b: &Body, cx: *dyn OwnCx, i: usize, out: &mut List[Wanted]) -> void:
+    tag := b.tags[i]
+    at := word(i)
+    if tag == CONTEXT_NEW:
+        # A new context copies the entries it spreads and takes the ones it
+        # is given: a given one that a later entry shadows is released.
+        pairs := b.record(b.a[i])
+        if !pairs.is_empty():
+            out.push(wanted(RETAIN, at, AT_OPERATION, PART_ROW, 0, 0))
+        for k in 0..pairs.len() / 2:
+            if cx.trait_value(pairs[2 * k]):
+                out.push(wanted(RELEASE, at, AT_OPERATION, PART_OPERAND, word(k), R_LAST_USE))
+    else if tag == CALL_VALUE:
+        # The callback takes the parts of an owned argument, and the call
+        # still holds the carrier of its borrowed counts.
+        ty := b.value_ty(b.a[i]).unwrap_or(u32(POISON))
+        n := b.call_args(i).len()
+        for k in 0..n:
+            if cx.pass_value(ty, k, n) == .Owned && cx.function_lends_counts(ty, k, n):
+                out.push(wanted(RELEASE, at, AT_OPERATION, PART_ARGUMENTS, 0, R_LAST_USE))
+                break
+    else if tag == AWAIT_ALL:
+        # The done children's results, and the node, each until its end.
+        if cx.counted(b.ty[i]):
+            out.push(wanted(RELEASE, at, AT_OPERATION, PART_RESULTS, 0, R_LAST_USE))
+        out.push(wanted(RELEASE, at, AT_OPERATION, PART_WAKER, 0, R_LAST_USE))
+    if !is_call(tag):
+        return
+    match b.callee(i):
+        .Some(callee) =>
+            args := b.call_args(i)
+            if args.is_empty() || args[0] == NONE || is_const(args[0]):
+                return
+            if cx.dynamic_receiver_may_load(&callee, b.ty[usize(args[0])]):
+                out.push(wanted(RETAIN, at, AT_OPERATION, PART_DYNAMIC_RECEIVER, 0, 1))
+                out.push(wanted(RELEASE, at, AT_OPERATION, PART_DYNAMIC_RECEIVER, 0, R_LAST_USE))
+        .None => pass
+
+## Writes the counts `b` does not state yet, together with the edits
+## already in `ed`: a borrowed result's retain, queued before, stays ahead
+## of its operation's cleanup at the same place.
+pub fn run(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: Edits) -> Result[void, string]:
+    let mut ed = ed
+    all := expected(b, cx, topo)
+    let mut stated: Set[(u32, u32, u32, u32)] = Set::new()
+    if !all.is_empty():
+        for i in 0..b.len():
+            match read_info(b, i):
+                .Some(info) =>
+                    if info.at != AT_VALUE:
+                        _ := stated.insert(key(b.tags[i], b.a[i], &info))
+                .None => pass
+    for w in &all:
+        if stated.contains(&key(w.tag, w.target, &w.info)):
+            continue
+        t := usize(w.target)
+        let block = w.target
+        let pos: u32 = 0
+        if w.info.at == AT_OPERATION:
+            block = topo.blk[t]
+            pos = topo.pos[t] + 1
+            # A borrowed result is owned before a cleanup may end its source.
+            match member(b, block, pos):
+                .Some(next) =>
+                    if (
+                        b.tags[usize(next)] == RETAIN
+                        && b.a[usize(next)] == w.target
+                        && read_info(b, usize(next)).is_some_and(fn(c): c.at == AT_VALUE)
+                    ):
+                        pos += 1
+                .None => pass
+        syn := if w.info.part == PART_LOCAL || w.info.part == PART_REFERENT:
+            b.local_syn[usize(w.info.index)]
+        else:
+            b.syn[t]
+        record := w.info.write(b)
+        _ := ed.insert(Insert { block, pos, tag: w.tag, a: w.target, b: record, ty: VOID, syn })
+    _ := ed.apply(b, topo)?
+    retains.anchor(b)
+    if !b.anchors.is_empty():
+        for i in 0..b.len():
+            match read_info(b, i):
+                .Some(info) =>
+                    if info.at == AT_OPERATION:
+                        b.anchors[i] = b.anchors[usize(b.a[i])]
+                .None => pass
+    .Ok(())
+
+# A body that waits twice and makes a closure over a text, twice over.
+fn waiting() -> Body:
+    let mut d = draft()
+    l := d.local(TEXT)
+    d.wait()
+    d.closure([l])
+    d.same_closure()
+    d.wait()
+    d.body()
+
+fn counted(b: &mut Body) -> void:
+    topo := topology(b)
+    run(b, facts(), &topo, edits()).unwrap()
+
+fn stated(b: &Body) -> List[(u8, u32, u32)]:
+    let mut out: List[(u8, u32, u32)] = []
+    for i in 0..b.len():
+        match read_info(b, i):
+            .Some(info) => out.push((b.tags[i], info.at, info.part))
+            .None => pass
+    out
+
+tests:
+    it("each wait ends its child, each closure copies, and a shared body enters once"):
+        let mut b = waiting()
+        counted(&mut b)
+        let mut found = stated(&b)
+        found.sort()
+        let mut all = [
+            (RETAIN, AT_OPERATION, PART_CAPTURES),
+            (RETAIN, AT_OPERATION, PART_CAPTURES),
+            (RETAIN, AT_ENTRY, PART_CAPTURES),
+            (RELEASE, AT_OPERATION, PART_CHILD),
+            (RELEASE, AT_OPERATION, PART_CHILD),
+        ]
+        all.sort()
+        assert_equal(found, all)
+
+    it("a second run finds every count stated"):
+        let mut b = waiting()
+        counted(&mut b)
+        n := b.len()
+        counted(&mut b)
+        assert_equal(b.len(), n)
+
+    it("an operation's count stands right after it"):
+        let mut b = waiting()
+        counted(&mut b)
+        topo := topology(&b)
+        for i in 0..b.len():
+            match read_info(&b, i):
+                .Some(info) =>
+                    if info.at == AT_OPERATION:
+                        t := usize(b.a[i])
+                        assert_equal((topo.blk[i], topo.pos[i]), (topo.blk[t], topo.pos[t] + 1))
+                .None => pass
