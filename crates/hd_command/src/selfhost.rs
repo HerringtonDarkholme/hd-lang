@@ -247,6 +247,7 @@ fn module_image(program: Program, wasm: &[u8]) -> Result<(hd_base::Hash128, Path
         .parent()
         .and_then(|dir| std::fs::create_dir_all(dir).ok())
         .and_then(|()| std::fs::File::create(path.with_extension("lock")).ok())
+        .map(hd_cache::LockFile::from)
         .filter(|file| file.lock().is_ok());
     if first.is_some() && crate::engine::has_stage_image(&path, key) {
         return Ok((key, path));

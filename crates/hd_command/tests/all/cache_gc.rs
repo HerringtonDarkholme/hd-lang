@@ -704,7 +704,7 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
         files.retain(|name| !name.ends_with("stalls"));
     }
     let mut want = shape(&alone);
-    want.dedup_by(|a, b| a == b && a.ends_with(".pack"));
+    want.dedup_by(|a, b| a == b && a.starts_with("obj/pack-v3/*."));
     assert_eq!(files, want);
 }
 

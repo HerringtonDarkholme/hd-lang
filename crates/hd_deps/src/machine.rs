@@ -8,12 +8,12 @@
 //!
 //! cost: per request, the system's work and one copy of its bytes.
 
-use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
+use hd_base::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::cache::{Scratch, remove_tree, set_read_only};

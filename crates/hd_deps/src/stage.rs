@@ -42,6 +42,9 @@ pub struct Setup {
     pub kept: Option<fn() -> Box<dyn CacheStore>>,
 }
 
+/// Hears of a request, its answer and whether it only read.
+type Seen<'a> = dyn FnMut(&[u8], &[u8], bool) + 'a;
+
 static INSTALLED: OnceLock<fn() -> Setup> = OnceLock::new();
 
 /// Says how this process runs the stage: `setup` is called by the first job.
@@ -205,11 +208,7 @@ impl Remote {
 
     /// Runs `job`, telling `seen` each request, its answer and whether it
     /// only read.
-    fn answer(
-        &mut self,
-        job: Vec<u8>,
-        seen: &mut dyn FnMut(&[u8], &[u8], bool),
-    ) -> Result<Vec<u8>, String> {
+    fn answer(&mut self, job: Vec<u8>, seen: &mut Seen<'_>) -> Result<Vec<u8>, String> {
         let setup = setup()?;
         let mut front = match self.front.take() {
             Some(front) => front,
