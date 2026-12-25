@@ -13,7 +13,7 @@ use pkg.check.body.{Ck, Declined, Patterns}
 use pkg.check.decide.What
 use pkg.check.misuse.{meant, respell, variants_of}
 use pkg.check.naming.check_bindable
-use pkg.check.report.{in_error, report, value_type, shown}
+use pkg.check.report.{in_error, need_known, report, value_type, shown}
 use pkg.resolve.src.Span
 use pkg.resolve.item.Field
 use pkg.resolve.suggest.did_you_mean
@@ -239,8 +239,7 @@ pub fn unknown_payload(ck: &mut Ck, of: (u32, u32), fields: &List[Field], n: usi
 ## module is an error, and matched all the same
 ## (`flow.match.data.public`).
 pub fn pattern_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[(u32, u32)?, Declined]:
-    if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t) || ck.is_open(t):
-        return .Err("struct pattern of a type still open")
+    need_known(ck, t, "matched value", n)?
     let mut names: List[string] = []
     match ck.names.pool.get(t):
         .Adt(.Declared(def), args) =>
@@ -260,12 +259,8 @@ pub fn pattern_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[(u32, u
                             return .Ok(.Some((k, ck.names.pool.subst_owner(f.ty, def, &types))))
                         .None => pass
                     names = [for f in fields if ck.visible(def, f) => ck.names.text(f.name)]
-                .Enum(shared, _, _) if shared.is_empty() => pass
-                _ => return .Err("struct pattern")
-        .Param(_, _) => return .Err("struct pattern")
-        .Prim(_) => pass
-        .Adt(.Product(_), _) => pass
-        _ => return .Err("struct pattern")
+                _ => pass
+        _ => pass
     text := ck.src.text(name)
     best := meant(text, &names)
     report(ck, "unknown-field", n, "no field `$text` on ${shown(ck, t)}${did_you_mean(best)}")
@@ -564,3 +559,31 @@ fn h() -> i32:
         ]:
             source := "fn f() -> void:\n    match $value:\n        .Some(x) => lost\n        .None => pass\n"
             assert_equal(told([], source), says, reason=value)
+
+    it("reads a pattern of fields against a value of any type"):
+        head := "struct P:\n    x: i32\n\nstruct C[T]:\n    v: T\n\ntrait Tr:\n    fn it(&self) -> i32\n\nenum E:\n    A\n\ntype Two = (i32, i32)\n\ntype Fn = fn() -> i32\n\ntype Any = &dyn Tr\n\nfn make[T]() -> T: panic(\"\")\n\n"
+        for (body, says) in [
+            # `flow.match.data.fields.unknown`
+            ("fn f(p: P) -> void:\n    let P { y } = p", "22 unknown-field"),
+            ("fn f(p: i32) -> void:\n    let i32 { y } = p", "22 unknown-field"),
+            ("fn f(p: E) -> void:\n    let E { y } = p", "22 unknown-field"),
+            ("fn f(p: Two) -> void:\n    let Two { y } = p", "22 unknown-field"),
+            ("fn f(p: Fn) -> void:\n    let Fn { y } = p", "22 unknown-field"),
+            ("fn f(p: Any) -> void:\n    let Any { y } = p", "22 unknown-field"),
+            ("fn f[T](p: T) -> void:\n    let T { y } = p", "22 unknown-field"),
+            ("fn f() -> void:\n    let P { y } = make()", "22 cannot-infer-type"),
+            (
+                "fn f() -> void:\n    let P { x } = make()\n    let b: bool = x",
+                "22 cannot-infer-type",
+            ),
+            (
+                "fn f() -> void:\n    let C { v } = make()\n    let b: bool = v",
+                "22 cannot-infer-type",
+            ),
+            ("fn f() -> void:\n    let P { y } = lost", "22 unknown-name"),
+            (
+                "fn f(p: C[P]) -> void:\n    let C { v } = p\n    let P { x } = v\n    let P { z } = v",
+                "24 unknown-field",
+            ),
+        ]:
+            assert_equal(told([], "${head}$body\n"), says, reason=body)

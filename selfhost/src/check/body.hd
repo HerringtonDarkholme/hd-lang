@@ -216,7 +216,7 @@ use pkg.check.report.{
     Failed,
     Owing,
 }
-use pkg.check.writable.{place_writable, read_only_receiver, read_only_upgrade}
+use pkg.check.writable.{place_writable, read_only, read_only_receiver, read_only_upgrade}
 use pkg.check.unsolved.{
     ambiguous_calls,
     Opens,
@@ -318,10 +318,12 @@ use pkg.check.localfn.{
     settle_instances,
 }
 use pkg.check.needs.{
+    Awaited,
     DECLARED,
     Frame,
     INFERRED,
     as_dyn,
+    awaited_keys,
     call_needs,
     context_expr,
     converted,
@@ -546,6 +548,7 @@ use pkg.syntax.token.{
     GT_EQ,
     KW_FALSE,
     KW_MUT,
+    KW_SELF_TYPE,
     KW_SELF_VALUE,
     KW_PASS,
     KW_TRUE,
@@ -1728,6 +1731,8 @@ pub struct Ck:
     # whose row parameters are the body's own, and what the body needs of
     # rows that are found with its own.
     pub rows: List[Frame] = []
+    ## The keys whose type arguments a later use tells.
+    pub awaited: List[Awaited] = []
     # Whether the next call is that of a statement that registers a test case
     # (`pkg.check.cases`), and the function value that a case calls.
     pub registering: bool = false
@@ -3668,6 +3673,20 @@ impl Ck:
                 says := "`${self.src.text(name)}` of ${shown(self, whole)} cannot be assigned"
                 report(self, "invalid-assignment-target", lhs, says)
                 return .Ok(error_value(self, s)._0)
+            # What no store may change is not asked for its field. The last
+            # of several references says it (`ref.write.field`).
+            let last = self.shallow(of)
+            while true:
+                let .Some(next) = self.ref_inner(last) else:
+                    break
+                if self.ref_inner(next).is_none():
+                    break
+                last = next
+            match self.names.pool.get(last):
+                .Ref(_, false, _) =>
+                    read_only(self, last, &.Field, lhs)
+                    return .Ok(error_value(self, s)._0)
+                _ => pass
             # The base's node reads it (`Ck::field_store`).
             self.field_step(b, name, base, base, .Write)?
         else:
@@ -3684,6 +3703,8 @@ impl Ck:
                         report(self, "invalid-assignment-target", lhs, NO_TARGET)
                 return .Ok(error_value(self, s)._0)
         stored := self.infer.resolve(&mut self.names.pool, p.ty)
+        if spoiled(self, stored):
+            return .Ok(error_value(self, s)._0)
         if self.names.pool.trait_value(stored).is_some():
             # `trait.dyn.ref.no-store`
             whole := match p.root:
@@ -5700,6 +5721,7 @@ impl Ck:
             let (site, closes) = sites[arity - 1 - i]
             if closes:
                 self.close_join(site)
+                # The items' type is none that the literal's own takes.
                 self.expect_ty(built.targs[arity - 1 - i], site)?
         for i in 0..items.len():
             match lists.get(&i):
@@ -6212,8 +6234,6 @@ impl Ck:
             match excused(self, found, n):
                 .Some(v) => return .Ok(v)
                 .None => pass
-            if self.names.pool.has_assoc(found):
-                return .Err("call of a type")
         .Ok(type_as_value(self, n))
 
     # A call of the item `c`, a function or a type (`Ck::call_item`).
@@ -7280,7 +7300,8 @@ impl Ck:
             return unknown_variant(self, p, name, t, seen)
         token := idents[idents.len() - 1]
         # `flow.match.variant.shorthand`
-        if idents.len() > 1 && !self.names_subject(&idents.slice(0, idents.len() - 1), t, p)?:
+        names := self.type_names(p)
+        if names.len() > 1 && !self.names_subject(&names.slice(0, names.len() - 1), t, p)?:
             return reject(self, p, seen)
         sym := self.sym(token)
         let .Some(found) = self.variant_index(def, variants, sym) else:
@@ -7341,6 +7362,12 @@ impl Ck:
             parts[i].pattern = self.pattern(usize(parts[i].at), ty, below, seen)?
         .Ok(.Variant(word(k), variants.len(), word(fields.len()), parts))
 
+    # The tokens of the path that the pattern `p` begins with. `Self` is one.
+    fn type_names(&self, p: usize) -> List[u32]:
+        let mut out = self.src.direct_tokens(p)
+        out.retain(fn(t): self.src.is_ident(*t) || self.src.tkind(*t) == .Some(KW_SELF_TYPE))
+        out
+
     # Whether the type written by the tokens `names` in the pattern `p` is that
     # of the matched value, `t`; reports one that is not
     # (`flow.match.data.nominal`).
@@ -7350,8 +7377,11 @@ impl Ck:
         let of = NONE
         if names.len() == 1 && names_a_type(self, names[0]):
             if text == "Self":
-                for whole in self.self_ty:
-                    of = self.nominal(whole).map(fn(x: (u32, u32)) -> u32: x._0).unwrap_or(NONE)
+                let .Some(whole) = self.self_ty else:
+                    says := "no type named `Self` here: `Self` names the implementing type inside a trait or impl"
+                    report(self, "unknown-type", p, says)
+                    return .Ok(false)
+                of = self.nominal(whole).map(fn(x: (u32, u32)) -> u32: x._0).unwrap_or(NONE)
         else if failed_use(self, text):
             return .Ok(false)
         else:
@@ -7404,7 +7434,7 @@ impl Ck:
                     .Some(item) =>
                         match &item.data:
                             .Struct(fields, _) =>
-                                if !self.names_subject(&self.src.idents(p), t, p)?:
+                                if !self.names_subject(&self.type_names(p), t, p)?:
                                     return reject(self, p, seen)
                                 .Some(fields.len())
                             _ => .None
@@ -7439,7 +7469,7 @@ impl Ck:
             # error.
             .None if !named.is_empty() => .Ok(.Wild)
             .None =>
-                _ := self.names_subject(&self.src.idents(p), t, p)?
+                _ := self.names_subject(&self.type_names(p), t, p)?
                 reject(self, p, seen)
 
     # Whether a `break` leaves the loop whose body is `n`.
@@ -7602,6 +7632,7 @@ impl Ck:
             ambiguous_calls(self)
         settle_names(self, 0, 0, 0)
         settle_calls(self)
+        awaited_keys(self)?
         if !erring(self):
             untyped(self)
         if stops(self):
@@ -8325,3 +8356,38 @@ fn f[T](n: i32, t: T) -> i32:
             ("fn f(r: &P) -> i32:\n    g := r::take\n    g()", "13 unknown-method"),
         ]:
             assert_equal(told([], "$head$body\n"), says, reason=body)
+
+    it("reads `Self` as a pattern's type, and only where it names one"):
+        head := "enum E:\n    A(n: i32)\n    B\n\nstruct P:\n    x: i32\n\n"
+        for (body, says) in [
+            (
+                "impl P:\n    fn g(&self) -> i32:\n        match *self:\n            Self { x } => x",
+                "",
+            ),
+            (
+                "impl E:\n    fn g(&self) -> i32:\n        match self:\n            Self.A(n) => n\n            Self.B => 0",
+                "",
+            ),
+            (
+                "impl E:\n    fn g(p: P) -> i32:\n        match p:\n            Self { x } => x",
+                "11 type-mismatch",
+            ),
+            ("fn g(p: P) -> i32:\n    match p:\n        Self { x } => x", "10 unknown-type"),
+        ]:
+            assert_equal(told([], "$head$body\n"), says, reason=body)
+
+    it("says one thing of a store that a reference does not allow"):
+        head := "struct P:\n    x: i32\n    n: i32\n\n"
+        for (body, says) in [
+            ("fn f(p: &P) -> void:\n    p.x = 1", "6 not-writable"),
+            # What no store may change is not asked for its field.
+            ("fn f(p: &P) -> void:\n    p.lost = 1", "6 not-writable"),
+            ("fn f(p: &mut P) -> void:\n    p.lost = 1", "6 unknown-field"),
+            ("fn f(p: &P) -> void:\n    p.x += 1", "6 not-writable"),
+            ("fn f(p: &*mut P) -> void:\n    p.x = 1", ""),
+            ("fn f(p: &mut *P) -> void:\n    p.x = 1", "6 not-writable"),
+            ("fn f(p: &*mut P) -> void:\n    p.lost = 1", "6 unknown-field"),
+            ("fn f(p: &P) -> void:\n    p.x = lost", "6 not-writable"),
+            ("fn f(p: &mut P) -> void:\n    p.lost = lost", "6 unknown-field"),
+        ]:
+            assert_equal(told([], "${head}$body\n"), says, reason=body)

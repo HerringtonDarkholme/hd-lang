@@ -9,7 +9,16 @@
 ## literals, and the pattern's match.
 use std.mem.replace
 use pkg.check.misuse.known_here
-use pkg.check.report.{REPORTED, error_value, is_unknown, meet_declared, report, shown, spoiled}
+use pkg.check.report.{
+    REPORTED,
+    error_value,
+    is_unknown,
+    meet_declared,
+    need_known,
+    report,
+    shown,
+    spoiled,
+}
 use pkg.check.report.wrong_value
 use pkg.check.body.{Ck, Declined, Patterns, Value}
 use pkg.check.bounds.CHOICE_BUILTIN
@@ -389,6 +398,7 @@ pub fn iterate(
                                 &[],
                                 source,
                             )?
+                            need_known(ck, made.ty, "loop's source", source)?
                             cursor = made.value
                             cursor_ty = made.ty
                             item = made.args[0]
@@ -693,3 +703,14 @@ fn f() -> usize:
             ),
         ]:
             assert_equal(told([("std.ops", ops)], head + body), says, reason=body)
+
+    it("asks for the type of a source that no use tells"):
+        head := "trait Tr:\n    fn it(&self) -> i32\n\nfn make[T]() -> T: panic(\"\")\n\nfn id[T](t: T) -> T: t\n\n"
+        for (body, says) in [
+            ("fn f() -> void:\n    for x in id: pass", "cannot-infer-type"),
+            ("fn f() -> void:\n    for x in make(): pass", "cannot-infer-type"),
+            ("fn f() -> void:\n    for x in lost: pass", "unknown-name"),
+            ("fn f(k: i32) -> void:\n    for x in k: pass", "unsatisfied-trait-bound"),
+            ("fn f[T](k: T) -> void:\n    for x in k: pass", "unsatisfied-trait-bound"),
+        ]:
+            assert_equal(verdict_of_loop("$head$body\n"), says, reason=body)

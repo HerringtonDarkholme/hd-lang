@@ -8,7 +8,7 @@
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
 use pkg.check.noted.name_used
-use pkg.check.normal.rigid
+use pkg.check.normal.{rigid, stood}
 use pkg.check.facts.no_target
 use pkg.check.cases.is_registration_fn
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT}
@@ -397,7 +397,10 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     let mut params: List[u32] = []
     for k in skip..sig.params.len():
         params.push(ck.instance(c, sig.params[k]._1, &vars))
-    result := ck.instance(c, ret, &vars)
+    # `Self::Item` of a `Self` that is still open is a type of its own until
+    # the value's use tells it.
+    params = [for t in params => stood(ck, t, ck.at)]
+    result := stood(ck, ck.instance(c, ret, &vars), ck.at)
     row := row_at(ck, c, &vars, sig.row)
     deps := if ck.names.pool.ref_slots(ret) == 0:
         NO_DEPS
@@ -666,7 +669,7 @@ fn bound(
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{verdict, verdict_with_fns}
+    use pkg.check.alone.{told, verdict, verdict_with_fns}
 
     it("takes a function's name once its type is known"):
         head := "fn one(x: i32) -> i32:\n    x\n\nfn same[T](x: T) -> T:\n    x\n\n"
@@ -726,3 +729,16 @@ tests:
         for types in ["(bool,)) -> i32", "(i32,)) -> bool"]:
             source := "use std.ops.Fn\n\nfn f() -> void:\n    let call: fn(&(fn(i32) -> i32), $types = Fn::call\n"
             assert_equal(verdict_with_fns(source), "unsatisfied-trait-bound", reason=types)
+
+    it("learns the type whose member a function of a trait is from the place it goes to"):
+        head := "trait Tr:\n    fn it(&self) -> i32\n\nstruct P:\n    x: i32\n\nimpl Tr for P:\n    fn it(&self) -> i32: self.x\n\nstruct Q:\n    x: i32\n\nfn two[T](a: T, b: T) -> void: pass\n\n"
+        for (body, says) in [
+            # `fn.type.generic.unsolved`
+            ("fn f() -> void:\n    two(Tr::it, P::it)", ""),
+            ("fn f() -> void:\n    two(P::it, Tr::it)", ""),
+            ("fn f() -> i32:\n    let g: fn(&P) -> i32 = Tr::it\n    g(&P { x: 1 })", ""),
+            ("fn f() -> void:\n    let g: fn(&Q) -> i32 = Tr::it", "18 unsatisfied-trait-bound"),
+            ("fn f() -> void:\n    let g: fn(&P) -> bool = Tr::it", "18 type-mismatch"),
+            ("fn f() -> void:\n    g := Tr::it", "18 cannot-infer-type"),
+        ]:
+            assert_equal(told([], "${head}$body\n"), says, reason=body)

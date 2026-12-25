@@ -10,9 +10,9 @@
 use pkg.check.noted.note_using
 use pkg.check.body.{ABSENT, Ck, Declined, Member, Spot, Through}
 use pkg.check.bounds.Found
-use pkg.check.goals.{UNPROVED, derived_lacks, judge, prove, unmet}
+use pkg.check.goals.{UNPROVED, derived_lacks, judge, proofless, prove, unmet}
 use pkg.check.needs.{call_needs, dyn_method}
-use pkg.check.report.{REPORTED, report, shown, spoiled}
+use pkg.check.report.{REPORTED, need_known, report, shown, spoiled}
 use pkg.check.suspend.bang_context
 use pkg.check.writable.read_only_receiver
 use pkg.syntax.kind.{BINDING_PATTERN, CALL_EXPR, PAREN_EXPR, TRAILING_CALL_EXPR}
@@ -86,6 +86,7 @@ fn goal(ck: &mut Ck, t: u32, name: string) -> TraitRef:
 # The method `dispose` of the std trait `name` for a value of the solved
 # type `t`. The trait's row argument is what its implementation fixes.
 fn disposal(ck: &mut Ck, t: u32, name: string, s: usize) -> Result[Member, Declined]:
+    need_known(ck, t, "value", s)?
     asked := goal(ck, t, name)
     let (trait_, args) = (asked.trait_, asked.args)
     p := match prove(ck, asked):
@@ -107,7 +108,9 @@ fn unprovided(ck: &mut Ck, asked: TraitRef, name: string, s: usize) -> Result[De
     match judge(ck, asked)?:
         .Fails(leaf, true) => derived_lacks(ck, leaf, s)
         .Fails(_, false) => undisposable(ck, shown(ck, asked.self_ty), name, s)
-        _ => return .Ok(UNPROVED)
+        _ =>
+            if proofless(ck, asked) != REPORTED:
+                undisposable(ck, shown(ck, asked.self_ty), name, s)
     .Ok(REPORTED)
 
 # Reports that the value of the statement `s`, a `shown`, lacks the protocol

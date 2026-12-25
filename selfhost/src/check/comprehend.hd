@@ -12,7 +12,7 @@ use pkg.check.report.{mismatch, need_known, no_common_type, spoiled, wrong_value
 use pkg.check.bounds.{CHOICE_IMPL, Head}
 use pkg.check.body.{Ck, Declined, Joined, Spot, Value}
 use pkg.check.closures.union_rows
-use pkg.check.goals.{UNPROVED, choose, judge, matched, trait_call, waits}
+use pkg.check.goals.{UNPROVED, choose, judge, matched, proofless, trait_call, waits}
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent
 use pkg.syntax.kind.{COMPREHENSION_FOR, COMPREHENSION_IF, MAP_ENTRY}
@@ -141,15 +141,21 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
     if ck.is_open(ty):
         let (v, t) = wrong_value(ck, ty, NEEDS_ITEMS, e)?
         return .Ok(Spread { value: v, ty: t, item: t, at: e })
-    match judge(ck, goal)?:
-        .Proves(p) =>
-            if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
-                return .Err(UNPROVED)
-        # `expr.list.spread.type`
-        .Fails(_, _) =>
-            let (v, t) = wrong_value(ck, ty, NEEDS_ITEMS, e)?
-            return .Ok(Spread { value: v, ty: t, item: t, at: e })
-        _ => return .Err("spread of no iterable value")
+    learned := match judge(ck, goal)?:
+        .Proves(p) => p.learned.clone()
+        .Waits(some) => some
+        .Fails(_, _) => []
+        _ => return .Err(proofless(ck, goal))
+    if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
+        return .Err(UNPROVED)
+    # `expr.list.spread.type`
+    told := match ck.names.pool.get(item):
+        .Infer(v) =>
+            learned.iter().any(fn(l): l._0 == v)
+        _ => true
+    if !told:
+        let (v, t) = wrong_value(ck, ty, NEEDS_ITEMS, e)?
+        return .Ok(Spread { value: v, ty: t, item: t, at: e })
     if joins:
         # It contributes its item type (`expr.list.spread.inferred`).
         match ck.join_type(item, elem, e)?:
@@ -381,3 +387,23 @@ tests:
     it("holds the type that a literal builds to the bound once it is known"):
         source := "trait Shelf:\n    type Item\n    fn make(&self) -> Self::Item\n\nfn put[T](d: &mut T, x: T) -> void: pass\n\nfn f[S < Shelf](s: &S) -> void:\n    put([], s.make())\n"
         assert_equal(verdict_with_lists(source), "unsatisfied-trait-bound")
+
+    it("spreads only what gives items"):
+        head := "trait Tr:\n    fn it(&self) -> i32\n\nfn make[T]() -> T: panic(\"\")\n\nfn id[T](t: T) -> T: t\n\n"
+        for (body, says) in [
+            # `expr.list.spread`
+            ("fn f(k: i32) -> void:\n    _ := [1, k...]", "type-mismatch"),
+            ("fn f(k: i32) -> List[i32]:\n    [k...]", "type-mismatch"),
+            ("fn f(k: &dyn Tr) -> void:\n    _ := [1, k...]", "type-mismatch"),
+            ("fn f[T](k: T) -> void:\n    _ := [1, k...]", "type-mismatch"),
+            ("fn f() -> void:\n    _ := [1, id...]", "type-mismatch"),
+            ("fn f() -> void:\n    _ := [1, make()...]", "cannot-infer-type"),
+            ("fn f() -> void:\n    _ := [1, lost...]", "unknown-name"),
+            ("fn f(k: List[i32]) -> List[i32]:\n    [1, k...]", "taken"),
+            ("fn f(k: List[bool]) -> List[i32]:\n    [1, k...]", "type-mismatch"),
+        ]:
+            assert_equal(
+                verdict_with_lists("use std.collections.List\n\n$head$body\n"),
+                says,
+                reason=body,
+            )

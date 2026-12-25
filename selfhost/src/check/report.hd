@@ -396,6 +396,9 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
     if in_error(ck, got) || in_error(ck, want):
         return .Ok(())
     let (g, w) = (named_type(ck, got)?, named_type(ck, want)?)
+    # A projection that an implementation may still give is not known to differ.
+    if !(rigid(&ck.names.pool, g) && rigid(&ck.names.pool, w)) && !apart(ck, g, w):
+        return .Err("type-mismatch: projection still open")
     what := position(ck, n)
     operand := what == "operand" || what == "range bound"
     # What a value is, by its head alone: two of different heads differ
@@ -444,8 +447,6 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
                     convert_fix(ck, w, n, true)
                     return .Ok(())
                 .Unrelated => pass
-        (.TraitValue(_, _, _), _) => return .Err("type-mismatch: trait value")
-        (_, .TraitValue(_, _, _)) => return .Err("type-mismatch: trait value")
         # A closure's type is its own, so no other value has it
         # (`fn.closure.type.distinct`).
         (_, .Closure(_, _, _, sig, _, _)) =>
@@ -539,15 +540,12 @@ pub fn value_type(ck: &mut Ck, t: u32, what: string, n: usize) -> Result[u32, De
     need_known(ck, t, what, n)?
     settled_type(ck, t)
 
-# The type `t` as it is solved, when it says what a value is: one with a
-# projection that an implementation may still give is not known to differ
-# from another, nor is one with an error.
+# The type `t` as it is solved, when it says what a value is: one with an
+# error does not.
 fn named_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
     let found = ck.infer.resolve(&mut ck.names.pool, t)
     if ck.names.pool.has_assoc(found):
         found = ck.normal(found)
-        if !rigid(&ck.names.pool, found):
-            return .Err("type-mismatch: projection still open")
     if ck.names.pool.has_poison(found):
         return .Err(IN_ERROR)
     .Ok(found)
@@ -566,6 +564,8 @@ pub fn settled_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
 ## The type `t` when nothing of it is open but its numbers, nor in error.
 pub fn whole_type(ck: &mut Ck, t: u32) -> u32?:
     found := named_type(ck, t).ok()?
+    if !rigid(&ck.names.pool, found):
+        return .None
     for v in variables(&ck.names.pool, &[found]):
         part := ck.names.pool.intern_ty(&.Infer(v))
         if ck.class(part) == GENERAL:
@@ -856,11 +856,9 @@ pub fn no_common_type(ck: &mut Ck, got: u32, var: u32, n: usize) -> Result[void,
             return .Ok(())
         _ => pass
     for t in [here, before]:
-        if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t):
-            return .Err("no-common-type: projection or opaque type")
+        opens := ck.names.pool.has_infer(t) && !(ck.is_open(t) && ck.class(t) != GENERAL)
         if (
-            ck.names.pool.has_infer(t)
-            && !(ck.is_open(t) && ck.class(t) != GENERAL)
+            (opens || ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t))
             && !(apart(ck, here, before) && apart(ck, before, here))
         ):
             return .Err("no-common-type: type still open")
