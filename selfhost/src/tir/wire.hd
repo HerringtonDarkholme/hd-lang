@@ -35,6 +35,8 @@ use pkg.tir.tag.{
     CLOSURE,
     COERCE,
     CONTEXT_NEW,
+    C_CLOSURE_TO_FN,
+    C_WEAKEN,
     DEFAULT_CALL,
     HOLE,
     ITEM_REF,
@@ -571,6 +573,40 @@ fn write_owned(b: &Body, e: &mut Enc, w: &mut Writer) -> void:
     if tail >= 5:
         put_pairs(w, &b.exit_empty)
 
+# Whether instruction `i` is no coercion or its evidence has a wire form: a
+# row adapter's type list, which is remapped, the plain word of a closure's
+# object in the frame, or none.
+fn evidence_writes(b: &Body, i: usize) -> bool:
+    if b.tags[i] != COERCE || b.row_adaptation(i).is_some() || b.closure_in_frame(i):
+        return true
+    b.record_len(b.b[i]) >= 2 && b.extra[usize(b.b[i]) + 2] == NONE
+
+## What in `b` has no wire form, for the message of a body [`write_body`]
+## refuses: the first instruction whose records or type it does not map, or
+## the first such type of another column. Cost: one walk of the body.
+pub fn unwritable(b: &Body, pool: &Pool, paths: &Paths) -> string:
+    let mut t = table_writer()
+    for i in 0..b.len():
+        name := TAG_NAMES[usize(b.tags[i])]
+        let mut refs = Refs {}
+        if !refs.inst(b, i) || refs.ids.any(fn(id): id._1 >= b.extra.len()):
+            return "the records of `$name` %$i"
+        if !evidence_writes(b, i):
+            return "the evidence of `$name` %$i"
+        if t.ty(pool, paths, b.ty[i]).is_none():
+            return "the type of `$name` %$i"
+        for (kind, at) in &refs.ids:
+            known := match kind:
+                .Def => true
+                .Ty => t.ty(pool, paths, b.extra[at]).is_some()
+                .List => t.list(pool, paths, b.extra[at]).is_some()
+            if !known:
+                return "a type `$name` %$i names"
+    for l in 0..b.local_ty.len():
+        if t.ty(pool, paths, b.local_ty[l]).is_none():
+            return "the type of local $l"
+    "a type of its constants or closures"
+
 ## Encodes a body, with only the `extra` records it reaches; `.None` for a
 ## body whose records or types have no wire form.
 pub fn write_body(b: &Body, pool: &Pool, paths: &Paths) -> List[u8]?:
@@ -589,10 +625,8 @@ pub fn write_body_knowing(b: &Body, pool: &Pool, paths: &Paths, known: &List[u32
 # columns.
 fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, known: &List[u32]) -> List[u8]?:
     for i in 0..b.len():
-        # Only `RowAdapt` evidence has a wire form.
-        if b.tags[i] == COERCE && b.row_adaptation(i).is_none():
-            if b.record_len(b.b[i]) < 2 || b.extra[usize(b.b[i]) + 2] != NONE:
-                return .None
+        if !evidence_writes(b, i):
+            return .None
     let mut t = table_writer()
     t.knowing(known)
     let mut extra = b.extra.clone()
@@ -854,3 +888,32 @@ tests:
         owned := write_body(&b, &pool, &paths).unwrap()
         assert_equal(tir_hash(&owned).hex(), tir_hash(&moved).hex())
         assert(content_hash(&owned).hex() != content_hash(&moved).hex())
+
+    it("writes a closure's object in the frame, and says which evidence it refuses"):
+        let mut paths = Paths::new()
+        let mut pool = new_pool()
+        item := paths.item("app", "main", "f")
+        coerced := fn(kind: u32, evidence: u32) -> Body:
+            Body {
+                item,
+                kind: 0,
+                sub_root: [0],
+                sub_params: [(0, 0)],
+                sub_flags: [0],
+                extra: [2, kind, evidence],
+                tags: [COERCE],
+                a: [0],
+                b: [0],
+                ty: [VOID],
+                syn: [0],
+            }
+        for evidence in [NONE, 1]:
+            b := coerced(C_CLOSURE_TO_FN, evidence)
+            bytes := write_body(&b, &pool, &paths).unwrap()
+            back := read_body(bytes, &mut pool, &mut paths).unwrap()
+            assert_equal(back.closure_in_frame(0), evidence == 1)
+            assert_equal(back.extra, [2, C_CLOSURE_TO_FN, evidence])
+        for (kind, evidence) in [(C_CLOSURE_TO_FN, 2u32), (C_WEAKEN, 1)]:
+            b := coerced(kind, evidence)
+            assert(write_body(&b, &pool, &paths).is_none())
+            assert_equal(unwritable(&b, &pool, &paths), "the evidence of `Coerce` %0")

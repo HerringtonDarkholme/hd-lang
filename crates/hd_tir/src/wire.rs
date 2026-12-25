@@ -511,9 +511,11 @@ fn encode(
     let mut extra = b.extra.clone();
     for i in 0..b.len() {
         if b.tags[i] == Tag::Coerce {
-            // RowAdapt evidence is remapped by tag_ids. Other coercions
-            // still carry no evidence.
+            // RowAdapt evidence is remapped by tag_ids, and that of a
+            // closure's object in the frame is a plain word. Other
+            // coercions carry no evidence.
             if b.row_adaptation(i).is_none()
+                && !b.closure_to_frame_fn(i)
                 && b.record(b.data[i][1]).get(1).copied() != Some(crate::ir::NONE)
             {
                 return Err(NotImplemented::new(
@@ -1431,6 +1433,31 @@ mod tests {
         assert_eq!(vector.map(|i| back.data[i][0]), Some(splat));
         assert_eq!(tir_hash(&bytes), tir_hash(&again));
         assert_eq!(back.item, paths2.item("app", "main", "f"));
+    }
+
+    #[test]
+    fn a_closure_object_in_the_frame_round_trips_and_other_evidence_is_refused() {
+        use crate::ir::{CLOSURE_IN_FRAME, Coercion, NONE};
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let mut b = TirBuilder::new(paths.item("app", "main", "f"), BodyKind::Fn);
+        let n = NodeIdx::from_raw(0);
+        let blk = b.open_block();
+        let one = b.const_value(Ty::I32, 1);
+        b.coerce(Coercion::ClosureToFn, NONE, one, Ty::I32, n);
+        let root = b.close_block(blk, None, Ty::VOID, n);
+        let mut body = b.finish(root, &[]).expect("verifies");
+        let i = (body.tags.iter().position(|&t| t == Tag::Coerce)).expect("a coercion");
+        body.set_closure_in_frame(i);
+        let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
+        let back = read_body(&bytes, &pool, &paths, &syms).expect("read");
+        assert!(back.closure_to_frame_fn(i));
+        let at = body.data[i][1] as usize + 2;
+        body.extra[at] = CLOSURE_IN_FRAME + 1;
+        assert!(write_body(&body, &pool, &paths, &syms).is_err());
     }
 
     #[test]

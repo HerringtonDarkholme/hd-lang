@@ -32,7 +32,7 @@ use pkg.program.cleaning.Folder
 use pkg.tir.body.{ELABORATED, LOAN_RESULT, Body}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL}
-use pkg.tir.wire.{read_body, write_body}
+use pkg.tir.wire.{read_body, unwritable, write_body}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, VOID, new_pool, I32, Pool}
 use pkg.types.wire.{Reader, reader, table_writer, writer}
@@ -272,8 +272,11 @@ impl Stage:
         match made:
             .Err(why) => flagged(FAILED, why)
             .Ok(hash) =>
-                let .Some(bytes) = write_body(body, &*self.build.pool, &*self.build.paths) else:
-                    return flagged(DECLINED, "a body with no wire form")
+                pool := &*self.build.pool
+                paths := &*self.build.paths
+                let .Some(bytes) = write_body(body, pool, paths) else:
+                    what := unwritable(body, pool, paths)
+                    return flagged(DECLINED, "a body with no wire form: $what")
                 let mut out = writer()
                 out.u8(MADE)
                 out.hash(hash)
