@@ -46,7 +46,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.count.{AT_VALUE, Info, PART_RESULT, boundary, member, read_info}
 use pkg.tir.facts.{recursive_bindings, shares, starts_deref, stored_local}
-use pkg.tir.nest.nest
+use pkg.tir.nest.entries
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.splice.{Edits, Insert}
 use pkg.tir.tag.{
@@ -626,7 +626,7 @@ fn shared_ends(
     let (holds, mut ends) = local_holds(b, cx, found)
     let mut lives = value_lives(b, cx, found)
     writes := may_write_behind(b, cx)
-    entry := nest(b, topo).entry
+    entry := entries(b, topo)
     for (_, x) in &ends:
         # An unlisted statement has no place in the order.
         if topo.blk[usize(x)] == NONE:
