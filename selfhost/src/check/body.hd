@@ -5966,6 +5966,9 @@ impl Ck:
                     .Some(l) if self.templates.contains_key(&l) =>
                         return call_instance(self, (l, inner), written, args, n, want)
                     _ => pass
+            match self.grouped_function(path, &written)?:
+                .Some((of, given)) => return self.call_args(of, given, args, n, want)
+                .None => pass
             if !written.is_empty():
                 report(self, "argument-count", targs, NO_TYPES)
             f := self.expr(path, .None)?
@@ -6003,6 +6006,34 @@ impl Ck:
                     .Some(to) => self.type_call(to, args, n, want)
                     # The arguments of a call of nothing are not checked.
                     .None => unknown_name(self, text, path, .Call)
+
+    # The function that the callee `path` names in parentheses, which change
+    # nothing (`expr.paren.group`): the node of its name, and the type
+    # arguments of its call, `written` or those beside the name.
+    fn grouped_function(
+        &mut self,
+        path: usize,
+        written: &List[u32],
+    ) -> Result[(usize, List[u32])?, Declined]:
+        core := self.unwrapped(path)
+        listed := self.src.kind(core) == TYPE_ARGS_EXPR
+        # One list of arguments is the function's; another is an error.
+        if core == path || (listed && !written.is_empty()):
+            return .Ok(.None)
+        head := if listed: self.parts(core)[0] else: core
+        let names = self.src.kind(head) == PATH_EXPR
+        if !names:
+            for (def, _) in self.item_path(head)?:
+                names = match self.m.u.item(def):
+                    .Some(item) =>
+                        match &item.data:
+                            .Fn(_, _) => true
+                            _ => false
+                    .None => false
+        if !names:
+            return .Ok(.None)
+        given := if listed: self.written_args(self.parts(core)[1])? else: written.clone()
+        .Ok(.Some((head, given)))
 
     # Whether the cast to `name` has the one argument it takes
     # (`types.cast.argument`). Reports it otherwise.
