@@ -12,6 +12,7 @@
 ## an answer is kept for the module unless such a clause may change it.
 use std.collections.Set
 use pkg.check.bounds.Bounds
+use pkg.check.by_type.{ByType, by_type}
 use pkg.check.normal.{normal_in, rigid}
 use pkg.resolve.state.Unit
 use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
@@ -39,12 +40,30 @@ pub struct Carried:
     here: Map[u32, bool] = {}
     refused_here: Map[u32, Refused] = {}
     body: usize = 0
+    # By type, whether it copies, once a value of it is known to have no
+    # error: `MOVES` or `COPIES`. A body asks this of each of its values.
+    settled: ByType[u8] = by_type(0)
+
+let MOVES: u8 = 1
+let COPIES: u8 = 2
 
 impl Carried:
+    ## Whether the type `t` copies, when [`Carried.settle`] was told so.
+    pub fn settled(&self, t: u32) -> bool?:
+        k := self.settled.get(t)
+        if k == 0: .None else: .Some(k == COPIES)
+
+    ## Notes that a value of `t` has no error, whichever body asks, and
+    ## whether it copies.
+    pub fn settle(&mut self, b: &Bounds, t: u32, copies: bool) -> void:
+        if !b.u.names.pool.has_param(t):
+            self.settled.set(t, if copies: COPIES else: MOVES)
+
     ## Forgets the answers, which a local implementation may change.
     pub fn forget(&mut self) -> void:
         self.known = {}
         self.refused = {}
+        self.settled = by_type(0)
         self.here = {}
         self.refused_here = {}
 

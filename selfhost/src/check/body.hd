@@ -257,8 +257,8 @@ use pkg.check.operate.{Side, built_in, no_operator, operation, read_operand, sig
 use pkg.check.decide.{Arm, Ask, Part, Pattern, Twin, What, decision}
 use pkg.check.guards.GuardView
 use pkg.check.delegate.check_forwarders
-use pkg.check.deps.call.{Known, known}
-use pkg.check.deps.layout.layouts
+use pkg.check.deps.call.Known
+use pkg.check.told.{Told, nothing_told}
 use pkg.check.dependent.dependent
 use pkg.check.earlier.{Before, Earlier, after}
 use pkg.check.deps.asked.RegionUse
@@ -969,9 +969,10 @@ pub fn checked_module(
     at: &ModIn,
     scopes: &ModScopes,
     heads: &List[Head],
+    told: *mut Told = box(nothing_told()),
 ) -> (*Module, List[Checked]):
     src := at.src
-    let (m, bodies, first) = entered(u, at, scopes, heads)
+    let (m, bodies, first) = entered(u, at, scopes, heads, told)
     ask_notes(m, at.facts)
     let mut out: List[Checked] = []
     # The top-level statements come before each body that reads what they
@@ -1059,6 +1060,7 @@ fn entered(
     at: &ModIn,
     scopes: &ModScopes,
     heads: &List[Head],
+    told: *mut Told,
 ) -> (*Module, List[(u32, usize)], List[List[(u32, usize)]]):
     let before = Before {}
     let scope = scopes.scope
@@ -1080,6 +1082,7 @@ fn entered(
         heads,
         (start, at.prints.unwrap_or(at.path), at.file),
         before,
+        told,
     )
 
 ## The module `path`, which another job checks, as its own check reads it, over
@@ -1098,7 +1101,13 @@ pub fn read_module(
     built := build_unit(&mut of, store)
     built.unit.plans = plans
     scopes := ModScopes { scope: built.scopes[0].scope, test_scope: .None }
-    let (m, _, first) = entered(built.unit, &of.mods[0], &scopes, &built.heads[0])
+    let (m, _, first) = entered(
+        built.unit,
+        &of.mods[0],
+        &scopes,
+        &built.heads[0],
+        box(nothing_told()),
+    )
     m.reads.bodies = Bodies::new(m.src, &first)
     (m, built.heads[0].clone(), first)
 
@@ -1186,7 +1195,9 @@ pub fn checked_templates(
     heads: &List[Head],
 ) -> (*Module, List[Checked]):
     scopes := ModScopes { scope, test_scope: .None }
-    let (m, _, first) = opened(u, src, &scopes, path, heads, (ORDINARY, path, ""), Before {})
+    let told: *mut Told = box(nothing_told())
+    entering := (ORDINARY, path, "")
+    let (m, _, first) = opened(u, src, &scopes, path, heads, entering, Before {}, told)
     (m, template_bodies(m, heads, first))
 
 ## The bodies of the derive templates among the declarations `heads` of `m`,
@@ -1218,6 +1229,7 @@ fn opened(
     heads: &List[Head],
     entering: (u8, string, string),
     before: Before,
+    told: *mut Told,
 ) -> (*Module, List[(u32, usize)], List[List[(u32, usize)]]):
     let (start, prints, file) = entering
     scope := scopes.scope
@@ -1265,7 +1277,7 @@ fn opened(
     for d in &named:
         _ := open_rows.remove(d)
     locals := box(Locals::new(u.names, heads))
-    solver := box(bounds(u))
+    solver := box(bounds(u, told.contained))
     solver.hide(locals.impls.clone())
     let (by_method, knows_traits) = trait_methods(u, scope)
     let mut bodies: List[(u32, usize)] = []
@@ -1297,7 +1309,7 @@ fn opened(
         results,
         carried: box(Carried::new()),
         projected: box(Projected::new()),
-        known: box(known(layouts(u, u.names.known.suspend))),
+        known: told.known(u),
         symbols: box(List::filled(src.parse.tokens.kind.len(), NONE)),
         bounds: solver,
         by_method,
@@ -2308,6 +2320,9 @@ impl Ck:
     # depth limit (`types.limit.type-size.error`), is the error of the node at
     # hand, once.
     pub fn carry(&mut self, t: u32) -> Result[bool, Declined]:
+        match self.m.carried.settled(t):
+            .Some(copies) => return .Ok(copies)
+            .None => pass
         if t == VOID || t == NEVER || spoiled(self, t):
             return .Ok(true)
         if self.names.pool.has_poison(t):
@@ -2325,7 +2340,10 @@ impl Ck:
                 return .Ok(true)
             .Err(why) if why == CYCLE => ("recursive-value-type", HOLDS_ITSELF)
             .Err(why) if why == DEEP => ("type-too-large", TOO_DEEP)
-            _ => return self.excused_part(found, true)
+            .Err(_) => return self.excused_part(found, true)
+            .Ok(copies) =>
+                self.m.carried.settle(&*self.m.bounds, t, copies)
+                return .Ok(copies)
         if !erring(self):
             report(self, code, self.at, says)
         .Ok(true)

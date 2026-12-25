@@ -1,0 +1,35 @@
+## A small value for each type of the program, which most values of a body are
+## asked for: one read of a row, where a map hashes. A type of a body's own
+## tier has none, and neither has one that nothing was told of.
+use pkg.types.pool.is_local
+
+pub struct ByType[T < Copy]:
+    none: T
+    rows: List[T] = []
+
+## No type has a value yet: each reads as `none`.
+pub fn by_type[T < Copy](none: T) -> ByType[T]:
+    ByType { none, rows: [] }
+
+impl[T < Copy] ByType[T]:
+    pub fn get(&self, t: u32) -> T:
+        self.rows.get(usize(t)).unwrap_or(self.none)
+
+    ## Cost: one step, and room for twice the types once it is short.
+    pub fn set(&mut self, t: u32, value: T) -> void:
+        if is_local(t):
+            return
+        if usize(t) >= self.rows.len():
+            more := (usize(t) + 1) * 2 - self.rows.len()
+            self.rows.append(&mut List::filled(more, self.none))
+        self.rows[usize(t)] = value
+
+tests:
+    use pkg.types.pool.LOCAL
+
+    it("keeps nothing of a body's own type"):
+        let mut m = by_type(0)
+        m.set(3, 2)
+        m.set(LOCAL + 3, 1)
+        m.set(9, 4)
+        assert_equal([for k in [3, 4, 9, 900, LOCAL + 3] => m.get(k)], [2, 0, 4, 0, 0])

@@ -96,9 +96,10 @@ pub struct Words['a]:
     b: &'a Body
     names: *mut Names
     own: &'a DepSig
-    ## The function in a message, and its lifetimes.
+    ## The function in a message, and its node.
     this: string
-    lifetimes: List[string]
+    src: *Src
+    fun: usize?
     ## The body's result paths as written.
     paths: List[string]
 
@@ -108,7 +109,7 @@ impl['a] Words['a]:
         b: &'a Body,
         names: *mut Names,
         own: &'a DepSig,
-        src: &Src,
+        src: *Src,
         fun: usize?,
         paths: List[string],
     ) -> Words['a]:
@@ -118,10 +119,7 @@ impl['a] Words['a]:
         this := match name:
             .Some(t) => "`${src.text(t)}`"
             .None => "this function"
-        lifetimes := match fun:
-            .Some(n) => lifetime_names(src, n)
-            .None => []
-        Words { b, names, own, this, lifetimes, paths }
+        Words { b, names, own, this, src, fun, paths }
 
     fn local(&self, l: u32) -> string:
         self.names.text(self.b.local_name[usize(l)])
@@ -135,7 +133,9 @@ impl['a] Words['a]:
 
     # The written lifetime numbered `l`.
     fn lifetime(&self, l: u32) -> string?:
-        if l == 0 || l >= ANON: .None else: self.lifetimes.get(usize(l) - 1)
+        if l == 0 || l >= ANON:
+            return .None
+        lifetime_names(self.src, self.fun?).get(usize(l) - 1)
 
     # Whether a slot of parameter `p` has lifetime `id`.
     fn carries(&self, p: usize, id: u32) -> bool:
