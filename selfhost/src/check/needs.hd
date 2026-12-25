@@ -13,10 +13,20 @@ use pkg.check.bounds.CHOICE_TRAIT_VALUE
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
 use pkg.resolve.assoc.with_super_bindings
-use pkg.resolve.item.Generic
+use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
+use pkg.resolve.item.{Generic, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.lower.trait_value
+use pkg.resolve.scope.{ITEM, ModuleScope}
+use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
-use pkg.syntax.kind.{CONTEXT_ENTRY, CONTEXT_EXPR, SPREAD_EXPR}
+use pkg.syntax.kind.{
+    BINDING_PATTERN,
+    CONTEXT_ENTRY,
+    CONTEXT_EXPR,
+    NAME_EXPR,
+    PARAMETER,
+    SPREAD_EXPR,
+}
 use pkg.tir.body.{Callee, L_ASSIGNED, L_CAPTURED, L_READ, Providers, READ_USE}
 use pkg.tir.tag.{
     C_PROVIDER_AS_REF,
@@ -55,6 +65,43 @@ fn owns(ck: &Ck, owner: u32) -> bool:
 fn supplies(ck: &mut Ck, row: u32, want: u32) -> bool:
     index := ck.m.keys.index(&mut *ck.m.u, row)
     index.supplier(&ck.names.pool, want).is_some()
+
+## The items of the module that the body of a template's method names
+## (`module.package.template-private`), unless the body binds the name
+## itself. One that writes no row has the empty one. Cost: two passes over
+## the templates' nodes.
+pub fn template_named(u: *mut Unit, src: *Src, scope: *ModuleScope, heads: &List[Head]) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    for h in heads:
+        if h.kind != IMPL_HEAD:
+            continue
+        kind := match u.item(h.def):
+            .Some(item) =>
+                match &item.data:
+                    .Impl(data) => data.kind
+                    _ => 0
+            .None => 0
+        if kind != TEMPLATE && kind != TUPLE_TEMPLATE && kind != UNION_TEMPLATE:
+            continue
+        for (_, node) in body_nodes(u.names, src, h):
+            let mut bound: Set[string] = Set::new()
+            for k in node..src.end(node):
+                if src.kind(k) == BINDING_PATTERN || src.kind(k) == PARAMETER:
+                    match src.first_ident(k):
+                        .Some(t) => _ := bound.insert(src.text(t))
+                        .None => pass
+            for k in node..src.end(node):
+                if src.kind(k) != NAME_EXPR:
+                    continue
+                let .Some(t) = src.first_ident(k) else:
+                    continue
+                name := src.text(t)
+                if bound.contains(&name):
+                    continue
+                match scope.lookup(name):
+                    .Some(b) if b.kind == ITEM => _ := out.insert(b.value)
+                    _ => pass
+    out
 
 ## The key `key` must be available (`req.row.set.call`,
 ## `Ck::require_key`).
@@ -516,6 +563,8 @@ fn install(ck: &mut Ck, v: Value, key: u32, def: u32, n: usize) -> Result[u32, D
     mutable := trait_is_mutable(ck, def)
     if ck.ref_inner(t).is_none() && !mutable:
         inner := ck.zonk(t)?
+        if ck.names.pool.ref_slots(inner) != 0:
+            return .Err("provider that holds a reference")
         ck.owed.push((inner, key))
         ret := ck.names.pool.reference(inner, true, true)
         list := ck.names.pool.list(&[inner])
@@ -541,7 +590,6 @@ pub fn dyn_ref(ck: &mut Ck, src: u32, src_ty: u32, tv: u32, to: u32, kind: u32, 
     syn := ck.syn(n)
     l := ck.b.local(src_ty, ck.names.sym("\$ref"), L_ASSIGNED, syn)
     ck.b.set(l, src, syn)
-    _ := ck.held.insert(l)
     block := ck.b.open_block()
     ck.add_flags(l, L_READ)
     s := ck.b.get(l, READ_USE, src_ty, syn)
@@ -553,9 +601,7 @@ pub fn dyn_ref(ck: &mut Ck, src: u32, src_ty: u32, tv: u32, to: u32, kind: u32, 
         ck.b.coerce(C_REF_TO_TRAIT_VALUE, NONE, s, tv, syn)
     addr := ck.b.close_block(block, v, tv, syn)
     ck.add_flags(l, L_CAPTURED)
-    made := ck.b.emit(REF_DYN, addr, NONE, to, syn)
-    ck.dyns[made] = (src, l)
-    made
+    ck.b.emit(REF_DYN, addr, NONE, to, syn)
 
 ## The reference `v` as one of type `to`, which refers to the trait value
 ## `tv` (`Ck::convert_to_dyn_ref`): the value it refers to is shared
@@ -593,6 +639,10 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
         r = ck.b.coerce(C_WEAKEN, NONE, r, got, ck.syn(n))
     if ck.names.pool.trait_value(inner).is_none():
         ck.owed.push((inner, tv))
+        # What a trait value holds must outlive the object that a counted
+        # reference shares (`ref.dep.trait`).
+        if counted && ck.names.pool.ref_slots(inner) != 0:
+            return .Err("trait value that holds a reference")
         return .Ok(dyn_ref(ck, r, got, tv, to, C_REF_TO_TRAIT_VALUE, n))
     if !ck.m.keys.supers_of(&mut *ck.m.u, inner).contains(&tv):
         return .Err("widening of a trait value")

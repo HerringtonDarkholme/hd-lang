@@ -141,7 +141,7 @@ fn default_body(
     if slots.sees:
         for i in 0..slots.all.len():
             let (name, t) = slots.all[i]
-            _ := ck.carry_lent(t)?
+            _ := ck.carry(t)?
             # The parameter itself and the later ones are named, but not
             # visible (`fn.default.later-parameter`).
             l := ck.b.local(t, name, if i < k: L_PARAM else: L_NOT_YET, word(e))

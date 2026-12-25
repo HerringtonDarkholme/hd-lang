@@ -1,0 +1,1014 @@
+## The region constraints of one body (`docs/compiler/checker`, `hd_check`'s
+## DESIGN.md, "Dependent results"): a port of `dep_results/constraints.rs`.
+##
+## Each value and each local has a region variable per slot of its type.
+## Each instruction adds the outlives constraints of what it does, once, in
+## order, and one solve (`regions.hd`) gives every variable the origins it
+## may hold, as in rustc's NLL without locations. An edge that must hold
+## something has a category, and is read against the solution afterwards.
+##
+## Two values whose slots do not line up are related through one hub each
+## for their top slots and for the others, so a relation costs the slots of
+## both, never their product.
+##
+## Cost: linear in the instructions, their operands' slots and the calls'
+## maps, then the solve's.
+use std.collections.Set
+use pkg.check.deps.call.{CallSig, arg_ty}
+use pkg.check.deps.layout.{Layout, Layouts, is_dyn, local_ref, referent}
+use pkg.check.deps.origin.Origin
+use pkg.check.deps.place.{Places, is_counted, is_mut, is_uncounted}
+use pkg.check.deps.regions.{
+    BOUND,
+    CALLER_PLACE,
+    Constraints,
+    Edge,
+    FLOW,
+    RESULT,
+    RegionTable,
+    STATIC_VALUE,
+    Solution,
+}
+use pkg.check.deps.sig.{ANY, DepSig, STATIC}
+use pkg.check.deps.var.{Link, Var}
+use pkg.resolve.src.Src
+use pkg.tir.body.{Body, L_PARAM, Place, PlaceRoot, Proj, Slot, is_const, takes_call_loans, word}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    C_PROVIDER_AS_REF,
+    CLOSURE,
+    COERCE,
+    CONTEXT_NEW,
+    INTRINSIC,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    PROVIDER_GET,
+    READ,
+    REF,
+    REF_DYN,
+    STORE,
+    WITH,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## The regions of a value or a part of one, one per slot of its type.
+pub struct View:
+    pub r: List[u32]
+    pub ty: u32
+
+impl View:
+    fn copy(&self) -> View:
+        View { r: self.r.clone(), ty: self.ty }
+
+# Regions by whether their slot is a top one.
+struct Split:
+    top: List[u32] = []
+    inner: List[u32] = []
+
+# Whether a place is read, so that its parts take what the whole holds, and
+# whether it is written, so that the whole takes what its parts do.
+struct Way:
+    reads: bool
+    writes: bool
+
+let READS: Way = Way { reads: true, writes: false }
+let WRITES: Way = Way { reads: false, writes: true }
+let LOOKS: Way = Way { reads: false, writes: false }
+
+# Where a place's storage lies.
+enum At:
+    On(o: Origin)
+    # What a reference value refers to.
+    Behind(v: u32)
+    Unknown
+
+## What a body gives the generator besides its instructions.
+pub struct Facts['a]:
+    pub b: &'a Body
+    pub src: *Src
+    pub places: Places
+    ## The maps of the calls that pass or return origins.
+    pub calls: Map[u32, CallSig]
+    ## The function's own map.
+    pub own: DepSig
+    ## The reads of a `&mut` that a binding or a field reborrows
+    ## (`ref.move.reborrow.excl`).
+    pub reborrows: Set[u32]
+    ## The reads that move a binding or a part of it.
+    pub moves: List[u32]
+    ## Each argument a call lends to a local-reference parameter: whether as
+    ## `&mut`, and the call when it is a `&mut self` receiver, shared until
+    ## the call starts, else `NONE`.
+    pub lent: List[(u32, bool, u32)]
+    ## Whether each instruction may take a run-time loan.
+    pub runtime: List[bool]
+
+impl['a] Facts['a]:
+    pub fn ty(&self, v: u32) -> u32?:
+        if is_const(v): .None else: self.b.ty.get(usize(v))
+
+    pub fn runtime_site(&self, v: u32) -> bool:
+        match direct(self.b, v):
+            .Some(at) => self.runtime[usize(at)]
+            .None => false
+
+## The instruction whose value `v` is, through conversions that keep it.
+pub fn direct(b: &Body, v: u32) -> u32?:
+    let at = v
+    while !is_const(at):
+        if !b.same_value_coercion(usize(at)):
+            return .Some(at)
+        at = b.a[usize(at)]
+    .None
+
+pub struct Gen['a]:
+    pub f: Facts['a]
+    pub ls: *mut Layouts
+    pub t: RegionTable = RegionTable::new()
+    pub c: Constraints = Constraints::new()
+    ## The origins, by loan number.
+    pub loans: List[Origin] = []
+    pub ids: Map[Origin, u32] = {}
+    pub locals: u32
+    # The instruction whose constraints are being made.
+    at: u32 = 0
+    ## The region of what must be static.
+    pub stat: u32 = 0
+    ## The parts of the values that references hide, by the `Ref`.
+    pub hidden: Map[u32, View] = {}
+    ## The region of each top result slot that is checked, or `NONE`.
+    pub results: List[u32] = []
+    ## The regions of the body's own lifetimes that a call writes.
+    pub owns: Map[u32, u32] = {}
+
+## Whether a write through slot `k` of layout `l` reaches storage that
+## another holder sees: it lies behind a `&mut` or a `*mut`.
+fn under_mut(ls: &Layouts, l: &Layout, k: usize) -> bool:
+    if k >= l.slots.len():
+        return false
+    if l.slots[k].shared_mut:
+        return true
+    for j in 0..k:
+        if l.slots[j].end > k && is_mut(&ls.u.names.pool, l.slots[j].ty):
+            return true
+    false
+
+# The variables that `links` make one with those of `from`, `from` included.
+fn linked(links: &List[Link], from: List[Var]) -> Set[Var]:
+    let mut out: Set[Var] = Set::new()
+    if from.is_empty():
+        return out
+    let mut near: Map[Var, List[Var]] = {}
+    for (a, b) in links:
+        for (x, y) in [(a, b), (b, a)]:
+            match near.get_mut(&x):
+                .Some(list) => list.push(y)
+                .None => near[x] = [y]
+    let mut work = from
+    while true:
+        let .Some(v) = work.pop() else:
+            break
+        if out.insert(v):
+            match near.get(&v):
+                .Some(list) => work.extend(list.clone())
+                .None => pass
+    out
+
+# The regions of one call's variables.
+struct Vars:
+    of: Map[Var, u32] = {}
+
+impl Vars:
+    fn region(&mut self, t: &mut RegionTable, v: Var) -> u32:
+        match self.of.get(&v):
+            .Some(r) => return *r
+            .None => pass
+        r := t.fresh(1)
+        self.of[v] = r
+        r
+
+impl['a] Gen['a]:
+    ## The generator with a variable per slot of each local and value.
+    pub fn new(f: Facts['a], ls: *mut Layouts) -> Gen['a]:
+        locals := word(f.b.local_ty.len())
+        let mut g = Gen { f, ls, locals }
+        for l in 0..g.f.b.local_ty.len():
+            g.t.push(g.width(g.f.b.local_ty[l]))
+        for i in 0..g.f.b.len():
+            n := g.width(g.f.b.ty[i])
+            g.t.push(if n == 0 && g.f.b.tags[i] == REF: 1 else: n)
+        g.stat = g.t.fresh(1)
+        g
+
+    ## The constraints of the whole body, solved; `ret` holds the lifetimes
+    ## each top slot of the result may depend on.
+    pub fn run(&mut self, values: &List[u32], ret: &List[List[u32]]) -> Solution:
+        for l in 0..self.locals:
+            if self.f.b.local_flags[usize(l)] & L_PARAM != 0:
+                self.param(l)
+        for i in 0..self.f.b.len():
+            self.at = word(i)
+            self.step(i)
+        self.call_loans()
+        self.results = [for ids in ret => if ids.is_empty(): NONE else: self.t.fresh(1)]
+        for v in values:
+            self.returned(*v)
+        self.c.solve(self.t.len)
+
+    ## The number of origin `o`'s loan.
+    pub fn loan(&mut self, o: Origin) -> u32:
+        match self.ids.get(&o):
+            .Some(l) => return *l
+            .None => pass
+        l := word(self.loans.len())
+        self.loans.push(o)
+        self.ids[o] = l
+        l
+
+    fn seed(&mut self, r: u32, o: Origin) -> void:
+        l := self.loan(o)
+        self.c.seed(r, l)
+
+    fn flow(&mut self, a: u32, b: u32) -> void:
+        self.c.outlives(a, b, self.at, FLOW)
+
+    fn equal(&mut self, a: u32, b: u32) -> void:
+        self.c.equal(a, b, self.at)
+
+    fn checked(&mut self, from: u32, to: u32, cat: u8) -> void:
+        self.c.outlives(from, to, self.at, cat)
+
+    fn regions(&self, key: usize) -> List[u32]:
+        let (start, end) = self.t.slots(key)
+        [for r in start..end => r]
+
+    ## The regions of value `v`; `.None` for a constant.
+    pub fn val(&self, v: u32) -> View?:
+        ty := self.f.ty(v)?
+        .Some(View { r: self.regions(usize(self.locals) + usize(v)), ty })
+
+    ## The regions of local `l`.
+    pub fn local(&self, l: u32) -> View:
+        View { r: self.regions(usize(l)), ty: self.f.b.local_ty[usize(l)] }
+
+    # The first region of value `v`, which has one.
+    fn top(&self, v: u32) -> u32?:
+        if is_const(v):
+            return .None
+        let (start, end) = self.t.slots(usize(self.locals) + usize(v))
+        if start == end: .None else: .Some(start)
+
+    fn width(&self, t: u32) -> usize:
+        l := self.ls.of(t)
+        n := l.slots.len()
+        if n == 0 && l.width > 0: 1 else: n
+
+    fn split(&self, v: &View) -> Split:
+        l := self.ls.of(v.ty)
+        let mut out = Split {}
+        for k in 0..v.r.len():
+            top := if k < l.slots.len(): l.slots[k].top else: k == 0
+            if top:
+                out.top.push(v.r[k])
+            else:
+                out.inner.push(v.r[k])
+        out
+
+    ## The regions of the top slots of `v`.
+    pub fn tops(&self, v: &View) -> List[u32]:
+        self.split(v).top
+
+    # Every region of `from` flows into every one of `to`, through a hub.
+    fn each_into(&mut self, from: &List[u32], to: &List[u32]) -> void:
+        if from.is_empty() || to.is_empty():
+            return
+        h := self.t.fresh(1)
+        for f in from:
+            self.flow(*f, h)
+        for t in to:
+            self.flow(h, *t)
+
+    fn hubs(&mut self, a: &Split, b: &Split) -> void:
+        self.each_into(&a.top, &b.top)
+        self.each_into(&a.inner, &b.inner)
+
+    # `a` flows into `b`, and back where `inv` or where another holder may
+    # write `b`. With `merge` they are values of other shapes, as an element
+    # and its list.
+    fn relate(&mut self, a: &View, b: &View, inv: bool, merge: bool) -> void:
+        la := self.ls.of(a.ty)
+        lb := self.ls.of(b.ty)
+        if !merge && a.r.len() == b.r.len() && la.tops == lb.tops:
+            for k in 0..a.r.len():
+                if inv || under_mut(&*self.ls, &*lb, k):
+                    self.equal(a.r[k], b.r[k])
+                else:
+                    self.flow(a.r[k], b.r[k])
+            return
+        sa := self.split(a)
+        sb := self.split(b)
+        self.hubs(&sa, &sb)
+        if inv:
+            self.hubs(&sb, &sa)
+
+    # The part of `v` that field `at` of type `ty` is: the slots `at` maps
+    # it to, or new ones that take what the whole holds, or give it.
+    fn field(
+        &mut self,
+        v: &View,
+        ty: u32,
+        at: &(List[usize]?),
+        written: &List[usize],
+        way: &Way,
+    ) -> View:
+        lc := self.ls.of(ty)
+        n := self.width(ty)
+        if v.r.len() == 1 && self.ls.count(v.ty) == 0:
+            return View { r: List::filled(n, v.r[0]), ty }
+        let mut slots: List[usize]? = .None
+        match at:
+            .Some(map) if map.len() == n && lc.tops.all(fn(k): map[*k] < v.r.len()) =>
+                slots = .Some(map.clone())
+            _ => pass
+        let mut fresh = Split {}
+        let mut stored = Split {}
+        let mut out: List[u32] = []
+        for k in 0..n:
+            capture := written.contains(&k)
+            let mapped: u32? = match &slots:
+                .Some(map) => v.r.get(map[k])
+                .None => .None
+            match mapped:
+                .Some(r) if !capture =>
+                    out.push(r)
+                    continue
+                _ => pass
+            r := self.t.fresh(1)
+            out.push(r)
+            top := if k < lc.slots.len(): lc.slots[k].top else: true
+            if top:
+                stored.top.push(r)
+                if !capture:
+                    fresh.top.push(r)
+            else:
+                stored.inner.push(r)
+                if !capture:
+                    fresh.inner.push(r)
+        parent := self.split(v)
+        if way.reads:
+            self.hubs(&parent, &fresh)
+        if way.writes:
+            self.hubs(&stored, &parent)
+        View { r: out, ty }
+
+    # Whether `t` is a pointer whose referent holds a slot.
+    fn counted_holding(&self, t: u32) -> bool:
+        match local_ref(&self.ls.u.names.pool, t):
+            .Some((true, false)) => self.ls.count(t) != 0
+            _ => false
+
+    fn project(&mut self, from: View, proj: &List[Proj], limit: usize, way: &Way) -> View:
+        let mut v = from
+        let variant = NONE
+        for i in 0..proj.len():
+            if i >= limit:
+                break
+            match &proj[i]:
+                .Variant(k) => variant = k
+                .Field(j) =>
+                    match self.ls.field(v.ty, variant, j):
+                        .Some(f) => v = self.field(&v, f.ty, &f.at, &f.written, way)
+                        .None => break
+                    variant = NONE
+                .Deref =>
+                    inner := referent(&self.ls.u.names.pool, v.ty)
+                    let steps = false
+                    match local_ref(&self.ls.u.names.pool, v.ty):
+                        .Some((false, d)) => steps = !d || self.ls.count(inner) != 0
+                        _ => pass
+                    if steps:
+                        v = View {
+                            r: v.r.slice(if v.r.is_empty(): 0 else: 1, v.r.len()),
+                            ty: inner,
+                        }
+                    else if self.counted_holding(v.ty):
+                        v = View { r: v.r, ty: inner }
+                    else:
+                        break
+        v
+
+    # The regions of the first `limit` steps of a place.
+    fn place(&mut self, p: &Place, limit: usize, way: &Way) -> View?:
+        root := match &p.root:
+            .Local(l) => self.local(l)
+            .Value(v) =>
+                if starts_deref(p):
+                    t := self.f.ty(v)?
+                    if !is_uncounted(&self.ls.u.names.pool, t) && !self.counted_holding(t):
+                        return .None
+                self.val(v)?
+            _ => return .None
+        .Some(self.project(root, &p.proj, limit, way))
+
+    fn place_at(&mut self, word: u32, way: &Way) -> View?:
+        p := self.f.b.decode_place(word)?
+        self.place(&p, p.proj.len(), way)
+
+    # Where the storage of the place of instruction `i` lies.
+    fn lies(&self, i: u32, place: u32) -> At:
+        b := self.f.b
+        let at = i
+        let w = place
+        while true:
+            let .Some(p) = b.decode_place(w) else:
+                return .Unknown
+            match &p.root:
+                .Local(l) => return .On(.Local(l))
+                .Global(d, _) => return .On(.Global(d))
+                .Ptr(_) => return .Unknown
+                .Value(v) =>
+                    if !starts_deref(&p):
+                        if is_const(v) && p.proj.is_empty():
+                            return .On(.Literal)
+                        return .On(.Hidden(at))
+                    let .Some(t) = self.f.ty(v) else:
+                        return .On(.Hidden(v))
+                    if is_uncounted(&self.ls.u.names.pool, t):
+                        return .Behind(v)
+                    if b.tags[usize(v)] != READ:
+                        return .On(.Hidden(v))
+                    at = v
+                    w = b.a[usize(v)]
+        .Unknown
+
+    ## The locals and temporaries that the place of instruction `i` lies in,
+    ## or that the reference it starts from may point into, by the solution.
+    pub fn storages(&self, i: u32, place: u32, sol: &Solution) -> List[Origin]:
+        let at = self.lies(i, place)
+        match at:
+            .On(o) => [o]
+            .Behind(v) =>
+                let mut out: List[Origin] = []
+                match self.val(v):
+                    .Some(whole) =>
+                        for r in self.tops(&whole):
+                            for l in sol.loans(r):
+                                match &self.loans[usize(l)]:
+                                    .Local(x) => out.push(.Local(x))
+                                    .Hidden(x) => out.push(.Hidden(x))
+                                    _ => pass
+                    .None => pass
+                out
+            .Unknown => []
+
+    fn lies_in(&mut self, at: &At, r: u32) -> void:
+        match at:
+            .On(o) => self.seed(r, o)
+            .Behind(v) =>
+                match self.top(v):
+                    .Some(from) => self.flow(from, r)
+                    .None => pass
+            .Unknown => pass
+
+    # The pointer value that the place starts by going through.
+    fn through_pointer(&self, w: u32) -> u32?:
+        p := view(self.f.b, w)
+        v := p.value()?
+        t := self.f.ty(v)?
+        if p.first_is_deref(self.f.b) && is_counted(&self.ls.u.names.pool, t): .Some(v) else: .None
+
+    fn param(&mut self, l: u32) -> void:
+        v := self.local(l)
+        lay := self.ls.of(v.ty)
+        for k in 0..v.r.len():
+            if k >= lay.slots.len() || !lay.slots[k].fun || lay.slots[k].hold:
+                self.seed(v.r[k], .Param(l, k))
+
+    # The region of the body's own lifetime `l`.
+    fn own_lifetime(&mut self, l: u32) -> u32:
+        match self.owns.get(&l):
+            .Some(r) => return *r
+            .None => pass
+        r := self.t.fresh(1)
+        self.owns[l] = r
+        let mut named: List[Origin] = []
+        for p in 0..self.f.own.params.len():
+            ids := &self.f.own.params[p]._1
+            for k in 0..ids.len():
+                if ids[k] == l:
+                    named.push(.Param(word(p), k))
+        for o in named:
+            self.seed(r, o)
+        r
+
+    fn flow_into(&mut self, from: u32, to: u32, cat: u8) -> void:
+        if cat == FLOW:
+            self.flow(from, to)
+        else:
+            self.checked(from, to, cat)
+
+    # What the read, conversion or construction `a` lends as a reference
+    # lies where its parts do.
+    fn lend(&mut self, a: u32, r: u32) -> void:
+        b := self.f.b
+        let mut work = [a]
+        let mut ops: List[Operand] = []
+        while true:
+            let .Some(from) = work.pop() else:
+                break
+            let at = from
+            while (
+                !is_const(at)
+                && b.tags[usize(at)] == COERCE
+                && b.row_adaptation(usize(at)).is_none()
+                && !is_const(b.a[usize(at)])
+            ):
+                at = b.a[usize(at)]
+            if is_const(at):
+                continue
+            v := usize(at)
+            tag := b.tags[v]
+            if tag == NEW_VARIANT || tag == NEW_STRUCT || tag == NEW_TUPLE:
+                slots(b, v, &mut ops)
+                for op in &ops:
+                    match op.slot:
+                        .Consume => work.push(op.value)
+                        _ => pass
+                continue
+            if tag != READ:
+                self.seed(r, .Hidden(at))
+                continue
+            p := view(b, b.a[v])
+            match p.value():
+                .Some(x) if !p.first_is_deref(b) && self.is_read(x) =>
+                    work.push(x)
+                    continue
+                _ => pass
+            found := self.lies(at, b.a[v])
+            self.lies_in(&found, r)
+
+    # Whether `v` is a read, or a conversion of one.
+    fn is_read(&self, v: u32) -> bool:
+        b := self.f.b
+        let at = v
+        while !is_const(at) && b.tags[usize(at)] == COERCE && b.row_adaptation(usize(at)).is_none():
+            at = b.a[usize(at)]
+        !is_const(at) && b.tags[usize(at)] == READ
+
+    # The regions of argument `a` at the type `at`: its own, or for an
+    # address of a temporary, its own and those of what it refers to.
+    fn arg(&mut self, a: u32, at: u32) -> View:
+        let mut v = self.val(a).unwrap_or(View { r: [], ty: at })
+        if at == v.ty:
+            return v
+        pool := self.ls
+        if is_dyn(&pool.u.names.pool, v.ty) && referent(&pool.u.names.pool, at) == v.ty:
+            return self.dyn_arg(a, &v.r, at)
+        let mut r = v.r.slice(0, if v.r.is_empty(): 0 else: 1)
+        match self.place_at(self.f.b.a[usize(a)], &READS):
+            .Some(p) => r.extend(p.r)
+            .None => pass
+        View { r, ty: at }
+
+    # Trait value argument `a`, whose regions are `held`, lent as the
+    # reference `at` to it (`ref.dep.trait`): the slots of the local
+    # reference it was read through. Otherwise the reference's own slot holds
+    # what `held` holds, and its lifetime arguments nothing.
+    fn dyn_arg(&mut self, a: u32, held: &List[u32], at: u32) -> View:
+        b := self.f.b
+        n := self.width(at)
+        if b.tags[usize(a)] == READ:
+            match b.decode_place(b.a[usize(a)]):
+                .Some(p) if !p.proj.is_empty() && p.proj[p.proj.len() - 1] == .Deref =>
+                    match self.place(&p, p.proj.len() - 1, &READS):
+                        .Some(from) if from.r.len() == n =>
+                            if local_ref(&self.ls.u.names.pool, from.ty) == .Some((false, true)):
+                                return View { r: from.r, ty: at }
+                        _ => pass
+                _ => pass
+        own := self.t.fresh(1)
+        for r in held:
+            self.flow(*r, own)
+        rest := self.t.fresh(if n == 0: 0 else: n - 1)
+        let mut r = [own]
+        for k in 1..n:
+            r.push(rest + word(k) - 1)
+        View { r, ty: at }
+
+    # The local reference that a trait value reference is made from, through
+    # its block and the conversion to the trait value.
+    fn dyn_source(&self, v: u32) -> View?:
+        b := self.f.b
+        let at = v
+        while !is_const(at):
+            i := usize(at)
+            if b.tags[i] == BLOCK:
+                at = b.b[i]
+            else if b.tags[i] == COERCE && b.row_adaptation(i).is_none():
+                from := b.a[i]
+                t := self.f.ty(from)?
+                if local_ref(&self.ls.u.names.pool, t) == .Some((false, false)):
+                    return self.val(from)
+                at = from
+            else:
+                return .None
+        .None
+
+    fn call(&mut self, i: usize, me: &View) -> void:
+        let .Some(sig) = self.f.calls.remove(&word(i)) else:
+            return
+        self.call_with(&sig, i, me)
+        self.f.calls[word(i)] = sig
+
+    fn call_with(&mut self, sig: &CallSig, i: usize, me: &View) -> void:
+        flows := sig.result || sig.store
+        let base: u8 = if sig.store: CALLER_PLACE else: FLOW
+        let mut vars = Vars {}
+        # The variables of the body's own lifetimes and of `'static`, and
+        # those the links make one with them.
+        let mut fixed: List[Var] = []
+        let mut statics: List[Var] = [.Life(STATIC)]
+        let mut every: List[Var] = []
+        for (_, vs) in &sig.params:
+            every.extend(vs.clone())
+        for vs in &sig.outs:
+            every.extend(vs.clone())
+        for (x, y) in &sig.links:
+            every.push(x)
+            every.push(y)
+        for v in every:
+            match v:
+                .Own(l) =>
+                    if l == STATIC:
+                        statics.push(v)
+                    else if !vars.of.contains_key(&v):
+                        vars.of[v] = self.own_lifetime(l)
+                        fixed.push(v)
+                _ => pass
+        of_own := linked(&sig.links, fixed)
+        of_static := linked(&sig.links, statics)
+        for (x, y) in &sig.links:
+            rx := vars.region(&mut self.t, x)
+            ry := vars.region(&mut self.t, y)
+            self.equal(rx, ry)
+        any := sig.result && sig.outs.any(fn(o): o.contains(&.Life(ANY)))
+        held := sig.result && sig.outs.any(fn(o): o.contains(&.Held))
+        args := self.f.b.call_args(i)
+        for p in 0..sig.params.len():
+            let (pt, vs) = &sig.params[p]
+            let .Some(a) = args.get(p) else:
+                continue
+            let .Some(at) = arg_ty(&mut self.ls.u.names.pool, self.f.b, a, pt) else:
+                continue
+            checks := vs.any(fn(v): of_own.contains(v) || of_static.contains(v))
+            if !flows && !checks:
+                continue
+            if self.f.b.tags[usize(a)] != REF && !self.ls.holds(at):
+                h := self.t.fresh(1)
+                self.lend(a, h)
+                if self.f.places.loan[usize(a)]._0 != NONE:
+                    self.seed(h, .Site(a))
+                else if is_uncounted(&self.ls.u.names.pool, pt) && self.f.runtime_site(a):
+                    self.seed(h, .Lent(a))
+                let mut into: List[Var] = vs.clone()
+                if any:
+                    into.push(.Life(ANY))
+                for v in into:
+                    if !flows && !of_own.contains(&v) && !of_static.contains(&v):
+                        continue
+                    r := vars.region(&mut self.t, v)
+                    if of_static.contains(&v):
+                        self.checked(h, r, STATIC_VALUE)
+                    else if base == FLOW && of_own.contains(&v):
+                        self.checked(h, r, BOUND)
+                    else:
+                        self.flow_into(h, r, base)
+                continue
+            v := self.arg(a, at)
+            lay := self.ls.of(at)
+            if any:
+                r := vars.region(&mut self.t, .Life(ANY))
+                self.each_into(&v.r, &[r])
+            if held:
+                r := vars.region(&mut self.t, .Held)
+                self.each_into(&v.r, &[r])
+            for k in 0..vs.len():
+                if k >= v.r.len():
+                    break
+                id := vs[k]
+                if !flows && !of_own.contains(&id) && !of_static.contains(&id):
+                    continue
+                r := vars.region(&mut self.t, id)
+                is_static := of_static.contains(&id)
+                bound := base == FLOW && of_own.contains(&id)
+                end := if k < lay.slots.len(): lay.slots[k].end else: k + 1
+                if under_mut(&*self.ls, &*lay, k):
+                    self.equal(v.r[k], r)
+                else if !is_static && !bound:
+                    self.flow_into(v.r[k], r, base)
+                if is_static:
+                    self.flow(v.r[k], r)
+                    self.checked(v.r[k], self.stat, STATIC_VALUE)
+                    continue
+                if bound:
+                    self.checked(v.r[k], r, BOUND)
+                # What lies behind the slot outlives it.
+                for j in k + 1..end:
+                    if j < v.r.len():
+                        self.flow_into(v.r[j], r, if bound: BOUND else: base)
+        if !sig.result:
+            return
+        lay := self.ls.of(me.ty)
+        if lay.tops.is_empty():
+            let mut from: List[u32] = []
+            for v in &sig.bare:
+                from.push(vars.region(&mut self.t, *v))
+            self.each_into(&from, &me.r)
+            return
+        for k in 0..me.r.len():
+            if k >= sig.outs.len():
+                break
+            lent := under_mut(&*self.ls, &*lay, k)
+            let dependent = false
+            for v in &sig.outs[k]:
+                match v:
+                    .Life(l) if l != STATIC => dependent = true
+                    _ => pass
+                r := vars.region(&mut self.t, *v)
+                if lent:
+                    self.equal(r, me.r[k])
+                else:
+                    self.flow(r, me.r[k])
+            if dependent:
+                self.seed(me.r[k], .Dependent)
+        if sig.guard:
+            for s in &lay.tops:
+                if !lay.slots[*s].fun:
+                    self.seed(me.r[*s], .Lent(word(i)))
+
+    # Each argument that is a loan's own site gives its value the loan.
+    fn call_loans(&mut self) -> void:
+        for c in 0..self.f.b.len():
+            if !takes_call_loans(self.f.b.tags[c]):
+                continue
+            for v in self.f.b.call_args(c):
+                if is_const(v) || self.f.places.loan[usize(v)]._0 == NONE:
+                    continue
+                match self.top(v):
+                    .Some(r) => self.seed(r, .Site(v))
+                    .None => pass
+
+    # `[place] = v`: the place takes the value, and one the caller owns only
+    # what outlives it (`ref.lifetime.store`).
+    fn store(&mut self, w: u32, value: &View) -> void:
+        let .Some(p) = self.f.b.decode_place(w) else:
+            return
+        n := p.proj.len()
+        match self.place(&p, n, &WRITES):
+            .Some(to) => self.relate(value, &to, false, false)
+            .None => pass
+        if !starts_deref(&p):
+            return
+        match &p.root:
+            .Global(_, _) => return
+            _ => pass
+        let .Some(to) = self.place(&p, n, &LOOKS) else:
+            return
+        from := self.tops(value)
+        into := self.tops(&to)
+        if from.len() == into.len() && self.ls.of(value.ty).tops.len() == from.len():
+            for k in 0..from.len():
+                self.checked(from[k], into[k], CALLER_PLACE)
+            return
+        if from.is_empty():
+            return
+        h := self.t.fresh(1)
+        for f in &from:
+            self.flow(*f, h)
+        for r in &into:
+            self.checked(h, *r, CALLER_PLACE)
+
+    # Whether the place is a field written `&'static T`.
+    fn static_field(&mut self, w: u32) -> bool:
+        let .Some(p) = self.f.b.decode_place(w) else:
+            return false
+        n := p.proj.len()
+        if n == 0:
+            return false
+        let .Field(last) = &p.proj[n - 1] else:
+            return false
+        let t = match &p.root:
+            .Local(l) => self.f.b.local_ty[usize(l)]
+            .Global(_, t) => t
+            .Value(v) =>
+                match self.f.ty(v):
+                    .Some(t) => t
+                    .None => return false
+            .Ptr(_) => return false
+        let variant = NONE
+        for k in 0..n - 1:
+            match &p.proj[k]:
+                .Field(j) =>
+                    let .Some(f) = self.ls.field(t, variant, j) else:
+                        return false
+                    t = f.ty
+                    variant = NONE
+                .Deref => t = referent(&self.ls.u.names.pool, t)
+                .Variant(k) => variant = k
+        match self.ls.field(t, variant, last):
+            .Some(f) => f.statik
+            .None => false
+
+    fn static_value(&mut self, v: u32) -> void:
+        match self.top(v):
+            .Some(r) => self.checked(r, self.stat, STATIC_VALUE)
+            .None => pass
+
+    fn step(&mut self, i: usize) -> void:
+        b := self.f.b
+        at := word(i)
+        let .Some(me) = self.val(at) else:
+            return
+        tag := b.tags[i]
+        a := b.a[i]
+        pool := self.ls
+        if !me.r.is_empty():
+            passes := self.f.places.is_reborrow(
+                b,
+                &pool.u.names.pool,
+                self.f.reborrows.contains(&at),
+                i,
+            )
+            if passes:
+                self.seed(me.r[0], .Site(at))
+        if tag == REF_DYN:
+            match self.dyn_source(a):
+                .Some(from) =>
+                    self.relate(&from, &me, false, false)
+                    return
+                .None => pass
+        # `$.use(K)` lends the provider the body received, which lies in no
+        # parameter (`req.use.value.local`).
+        if provider_ref(b, i):
+            for r in self.tops(&me):
+                self.seed(r, .Hidden(at))
+        if tag == STORE:
+            v := b.b[i]
+            if self.static_field(a):
+                self.static_value(v)
+            match self.val(v):
+                .Some(from) => self.store(a, &from)
+                .None => pass
+        else if tag == INTRINSIC:
+            for v in b.record(b.b[i]):
+                match self.val(v):
+                    .Some(from) => self.relate(&from, &me, false, true)
+                    .None => pass
+        else if tag == BREAK:
+            if b.b[i] != NONE:
+                match (self.val(b.b[i]), self.val(b.label_inst[usize(a)])):
+                    (.Some(from), .Some(to)) => self.relate(&from, &to, false, false)
+                    _ => pass
+        else if tag == REF:
+            self.reference(i, &me)
+        else if tag == READ:
+            match self.place_at(a, &READS):
+                .Some(from) => self.relate(&from, &me, false, false)
+                .None if is_dyn(&pool.u.names.pool, me.ty) =>
+                    # A trait value through a counted reference has the
+                    # origins of the place that reference was read from.
+                    found := self.lies(at, a)
+                    match &found:
+                        .On(.Global(_)) => pass
+                        _ =>
+                            for r in &me.r:
+                                self.lies_in(&found, *r)
+                .None => pass
+        else if takes_call_loans(tag):
+            self.call(i, &me)
+        else if tag == COERCE:
+            match self.val(a):
+                .Some(from) => self.relate(&from, &me, false, false)
+                .None => pass
+            # A pointer passed as a local reference.
+            from := match self.f.ty(a):
+                .Some(t) => is_counted(&pool.u.names.pool, t)
+                .None => false
+            if from && is_uncounted(&pool.u.names.pool, me.ty) && !me.r.is_empty():
+                self.lend(at, me.r[0])
+        else if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE:
+            variant := if tag == NEW_VARIANT: a else: NONE
+            parts := b.record(b.b[i])
+            for j in 0..parts.len():
+                self.part(&me, variant, word(j), parts[j])
+        else:
+            let mut ops: List[Operand] = []
+            slots(b, i, &mut ops)
+            for op in &ops:
+                joins := match op.slot:
+                    .Block => true
+                    .Tail => true
+                    .Consume => true
+                    _ => false
+                if joins:
+                    match self.val(op.value):
+                        .Some(from) => self.relate(&from, &me, false, false)
+                        .None => pass
+
+    # Value `v` becomes part `j` of the construction `me`.
+    fn part(&mut self, me: &View, variant: u32, j: u32, v: u32) -> void:
+        let .Some(from) = self.val(v) else:
+            return
+        match self.ls.field(me.ty, variant, j):
+            .Some(f) =>
+                if f.statik:
+                    self.static_value(v)
+                to := self.field(me, f.ty, &f.at, &[], &WRITES)
+                self.relate(&from, &to, false, false)
+            .None => self.relate(&from, me, false, false)
+
+    # `&p` or `&mut p`: the reference points where the place lies, and what
+    # it refers to holds what the place does.
+    fn reference(&mut self, i: usize, me: &View) -> void:
+        place := self.f.b.a[i]
+        if self.counted_holding(me.ty):
+            match self.place_at(place, &READS):
+                .Some(p) => self.relate(&p, me, false, false)
+                .None => pass
+            return
+        if me.r.is_empty():
+            return
+        h := word(i)
+        pool := self.ls
+        inv := is_mut(&pool.u.names.pool, me.ty)
+        at := self.lies(h, place)
+        held := self.place_at(place, &Way { reads: true, writes: inv })
+        self.lies_in(&at, me.r[0])
+        if self.f.places.is_site(self.f.b, &pool.u.names.pool, &*self.f.src, i):
+            self.seed(me.r[0], .Site(h))
+        else if self.f.runtime_site(h):
+            self.seed(me.r[0], .Lent(h))
+        match self.through_pointer(place):
+            .Some(p) => self.seed(me.r[0], .Through(p))
+            .None => pass
+        inner := View { r: me.r.slice(1, me.r.len()), ty: referent(&pool.u.names.pool, me.ty) }
+        let from: View? = .None
+        match &at:
+            .On(.Local(l)) =>
+                from = .Some(self.local(l))
+                match &held:
+                    .Some(p) if p.ty == inner.ty => from = .Some(p.copy())
+                    _ => pass
+            .Behind(v) =>
+                match held:
+                    .Some(p) if p.ty == inner.ty => from = .Some(p)
+                    _ =>
+                        match self.val(v):
+                            .Some(whole) =>
+                                way := Way { reads: true, writes: inv }
+                                from = .Some(self.project(whole, &[.Deref], 1, &way))
+                            .None => pass
+            .On(.Hidden(x)) if x == h =>
+                match held:
+                    .Some(p) =>
+                        n := self.width(inner.ty)
+                        first := self.t.fresh(n)
+                        part := View { r: [for k in 0..n => first + word(k)], ty: inner.ty }
+                        self.relate(&p, &part, false, false)
+                        self.hidden[h] = part.copy()
+                        from = .Some(part)
+                    .None => pass
+            _ => pass
+        match from:
+            .Some(p) => self.relate(&p, &inner, inv, p.ty != inner.ty)
+            .None => pass
+
+    # The body returns `v`: each top slot of the result holds only what the
+    # signature lets it (`ref.dep.return`).
+    fn returned(&mut self, v: u32) -> void:
+        let .Some(view) = self.val(v) else:
+            return
+        self.at = v
+        let mut from = self.tops(&view)
+        n := self.results.len()
+        if from.len() != n:
+            h := self.t.fresh(1)
+            for r in &from:
+                self.flow(*r, h)
+            from = List::filled(n, h)
+        for k in 0..n:
+            if self.results[k] != NONE:
+                self.checked(from[k], self.results[k], RESULT)
+
+# Whether value `i` is the reference to a provider that the body received.
+fn provider_ref(b: &Body, i: usize) -> bool:
+    if b.tags[i] != COERCE || is_const(b.a[i]):
+        return false
+    b.coercion(i) == C_PROVIDER_AS_REF && b.tags[usize(b.a[i])] == PROVIDER_GET
+
+fn starts_deref(p: &Place) -> bool:
+    !p.proj.is_empty() && p.proj[0] == .Deref

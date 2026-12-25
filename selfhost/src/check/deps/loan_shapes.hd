@@ -1,0 +1,143 @@
+## Where the local references of a value lie in it (`dep_results/loan_shapes.rs`):
+## the path of fields to each, and the origin slots it holds. The layout
+## supplies the slots; a later stage supplies the physical positions.
+##
+## Cost: one visit a distinct type, plus the shapes it holds.
+use std.collections.Set
+use pkg.check.deps.layout.Layouts
+use pkg.types.intern.NONE
+
+pub struct Shape:
+    ## The steps to the reference: a variant (`true`) or a field.
+    pub path: List[(bool, u32)]
+    ## Its origin slots; `.None` for the value's whole origin set, as for an
+    ## open `T`.
+    pub slots: List[usize]?
+    pub expand: bool
+
+pub struct Shapes:
+    done: Map[u32, *List[Shape]] = {}
+
+# A field of a type: its type, its path, and where its slots lie.
+struct Part:
+    ty: u32
+    path: List[(bool, u32)]
+    slots: List[usize]?
+
+impl Shapes:
+    pub fn new() -> Shapes:
+        Shapes {}
+
+    pub fn of(&mut self, ls: &mut Layouts, root: u32) -> *List[Shape]:
+        let mut pending: List[(u32, List[Part]?)] = [(root, .None)]
+        let mut active: Set[u32] = Set::new()
+        while true:
+            let .Some((ty, entered)) = pending.pop() else:
+                break
+            match entered:
+                .Some(parts) =>
+                    _ := active.remove(&ty)
+                    made := self.joined(ls, ty, &parts)
+                    self.done[ty] = box(made)
+                    continue
+                .None => pass
+            if self.done.contains_key(&ty):
+                continue
+            match leaf(ls, ty):
+                .Some(shapes) =>
+                    self.done[ty] = box(shapes)
+                    continue
+                .None => pass
+            if !active.insert(ty):
+                # A cycle by value is boxed: its contents are no part of this
+                # value's holders.
+                self.done[ty] = box([])
+                continue
+            parts := parts_of(ls, ty)
+            types := [for p in &parts => p.ty]
+            pending.push((ty, .Some(parts)))
+            let k = types.len()
+            while k > 0:
+                k -= 1
+                pending.push((types[k], .None))
+        self.done.get(&root).copied().unwrap_or(box([]))
+
+    fn joined(&self, ls: &mut Layouts, ty: u32, parts: &List[Part]) -> List[Shape]:
+        count := ls.count(ty)
+        let mut out: List[Shape] = []
+        for part in parts:
+            let .Some(shapes) = self.done.get(&part.ty).copied() else:
+                continue
+            for child in &*shapes:
+                let mut path = part.path.clone()
+                for step in &child.path:
+                    path.push(*step)
+                out.push(
+                    Shape {
+                        path,
+                        slots: mapped(&child.slots, &part.slots, count),
+                        expand: child.expand,
+                    },
+                )
+        out
+
+# The slots `inner` of a field in its parent, whose slot `outer` has for each,
+# when every one is one of the parent's `count`.
+fn mapped(inner: &(List[usize]?), outer: &(List[usize]?), count: usize) -> List[usize]?:
+    let .Some(from) = inner else:
+        return .None
+    let mut out: List[usize] = []
+    for slot in from:
+        let .Some(to) = outer else:
+            return .None
+        s := to.get(*slot)?
+        if s >= count:
+            return .None
+        out.push(s)
+    .Some(out)
+
+fn leaf(ls: &mut Layouts, ty: u32) -> List[Shape]?:
+    match ls.u.names.pool.get(ty):
+        .Ref(_, _, counted) =>
+            return .Some(
+                if counted: [] else: [Shape { path: [], slots: .Some([0]), expand: false }]
+            )
+        .Fn(_, _, _, _, _, _) => return .Some([])
+        .Closure(_, _, _, _, _, _) => return .Some([])
+        _ => pass
+    if !ls.holds(ty):
+        return .Some([])
+    open := match ls.u.names.pool.get(ty):
+        .Param(_, _) => true
+        .Assoc(_, _, _, _) => true
+        .Opaque(_, _, _, _, _) => true
+        _ => false
+    if open: .Some([Shape { path: [], slots: .None, expand: true }]) else: .None
+
+# The fields of `ty`, by variant for an enum.
+fn parts_of(ls: &mut Layouts, ty: u32) -> List[Part]:
+    let mut groups: List[(u32, usize)] = []
+    match ls.u.names.pool.get(ty):
+        .Adt(.Product(_), args) => groups.push((NONE, ls.u.names.pool.list_len(args)))
+        .Adt(.Declared(def), _) =>
+            match ls.u.item(def):
+                .Some(item) =>
+                    match &item.data:
+                        .Struct(fields, _) => groups.push((NONE, fields.len()))
+                        .Enum(shared, variants, _) if shared.is_empty() =>
+                            for k in 0..variants.len():
+                                groups.push((u32(k), variants[k].fields.len()))
+                        _ => pass
+                .None => pass
+        _ => pass
+    let mut out: List[Part] = []
+    for (variant, count) in groups:
+        for j in 0..count:
+            let .Some(m) = ls.field(ty, variant, u32(j)) else:
+                continue
+            let mut path: List[(bool, u32)] = []
+            if variant != NONE:
+                path.push((true, variant))
+            path.push((false, u32(j)))
+            out.push(Part { ty: m.ty, path, slots: m.at.clone() })
+    out

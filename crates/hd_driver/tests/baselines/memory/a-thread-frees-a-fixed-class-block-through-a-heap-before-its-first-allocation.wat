@@ -3,12 +3,10 @@
   (import "fixture" "scope[bool, std.rt_tests.stage_case.run#closure1]" (func $"scope[bool, std.rt_tests.stage_case.run#closure1]" (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl['s] Scope['s].spawn[bool]" (func $"impl['s] Scope['s].spawn[bool]" (param i32 i32) (result i32)))
-  (import "fixture" "adopt" (func $adopt (param i32) (result i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
+  (import "fixture" "impl[T < Send] Handle[T].join[bool]" (func $"impl[T < Send] Handle[T].join[bool]" (param i32) (result i32)))
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "std/rt.alloc/table" (global $std/rt.alloc/table (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 6 funcref))
   (func $run (param $n i32) (result i32)
     ;; 14 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: n > 0).join())
     i32.const 3
@@ -48,59 +46,7 @@
     i32.store $heap offset=4
     local.get $s
     call $"impl['s] Scope['s].spawn[bool]"
-    local.tee $env
-    local.tee $s
-    i32.const 16
-    i32.add
-    i32.atomic.load $heap
-    local.set $ctx
-    block
-      loop
-        local.get $ctx
-        i32.const 1
-        i32.and
-        br_if 1
-        local.get $s
-        i32.const 16
-        i32.add
-        local.get $ctx
-        i64.const -1
-        memory.atomic.wait32 $heap
-        drop
-        local.get $s
-        i32.const 16
-        i32.add
-        i32.atomic.load $heap
-        local.set $ctx
-        br 0
-      end
-    end
-    local.get $ctx
-    i32.const 2
-    i32.and
-    if
-      i32.const 387 ;; &"thread-stopped"
-      i32.const 14
-      i32.const 483 ;; &"a thread stopped before its closure returned"
-      i32.const 44
-      i32.const 2
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $env
-    i32.const 32
-    i32.add
-    i32.const 0
-    i32.atomic.rmw.xchg
-    call $adopt
-    drop
-    local.get $env
-    i32.const 3
-    i32.store $heap offset=28
-    local.get $env
-    i32.load8_u $heap offset=48
-    local.get $env
-    call $rt:release_spilled
+    return_call $"impl[T < Send] Handle[T].join[bool]"
   )
   (func $rt:free_class_loaded (param $t2 i32) (param $t1 i32) (param $t0 i32)
     ;; (no span)

@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::Reads as _;
-use hd_base::{Hash128, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, NotImplemented, Stage, StageResult, WasmTarget};
 use hd_opt::steps::Gates;
 use hd_opt::steps::{
     Input::Flag,
@@ -60,15 +60,40 @@ pub const STATIC_BASE: u32 = 16;
 pub const EMPTY: u32 = STATIC_BASE;
 
 /// A shared heap, the import of a program that starts threads
-/// (`module.rt.thread.heap`): one page at first, the host's, and at most the
-/// 4 GiB an unshared heap may grow to.
-const SHARED_HEAP: MemoryType = MemoryType {
-    minimum: 1,
-    maximum: Some(1 << 16),
-    memory64: false,
-    shared: true,
-    page_size_log2: None,
-};
+/// (`module.rt.thread.heap`): one page at first, the host's. A shared
+/// memory must declare its maximum, and an engine refuses to compile a
+/// module whose maximum passes its own limit. So the maximum is the most
+/// every engine hd runs on allows: 65,536 pages on Wasm32
+/// (`module.rt.memory.pages.wasm32`), and 262,144 pages (16 GiB) on Wasm64.
+/// That is the limit of V8 and of Firefox's engine for a 64-bit memory, a host's
+/// lower limit by `module.rt.memory.pages.wasm64`. A shared memory cannot
+/// move, so its host reserves what it allows up front and may allow less
+/// (Wasmtime: its memory reservation, 4 GiB by default).
+const fn shared_heap(target: WasmTarget) -> MemoryType {
+    MemoryType {
+        minimum: 1,
+        maximum: Some(shared_heap_pages(target)),
+        memory64: target.memory64(),
+        shared: true,
+        page_size_log2: None,
+    }
+}
+
+/// The most pages a shared heap declares ([`shared_heap`]). The owner table
+/// of std's allocator has an entry for each (`shared_pages` in
+/// `std.rt.alloc`); a test in `hd_driver` compares the two.
+#[must_use]
+pub const fn shared_heap_pages(target: WasmTarget) -> u64 {
+    match target {
+        WasmTarget::Wasm32 => 1 << 16,
+        WasmTarget::Wasm64 => 1 << 18,
+    }
+}
+
+/// The custom section, with no bytes, of a Wasm64 module that imports its
+/// shared heap: a JavaScript host must make the heap a 64-bit memory before
+/// it instantiates the module, and the JS API shows no import's type.
+pub const MEMORY64_SECTION: &str = "hd.memory64";
 
 /// The word below static data that the first instance on a shared heap
 /// sets (`heap_start`).
@@ -77,24 +102,34 @@ const HEAP_READY: u32 = 8;
 /// The start function of a program on a shared heap: the first instance to
 /// run it (the word at [`HEAP_READY`] was 0) grows the heap to `pages` and
 /// copies the passive segments of `ranges` to their addresses; a thread's
-/// instance finds the word set and leaves the heap alone. Cost: one atomic
-/// step per instance, and one `memory.init` per segment once.
-fn heap_start(ranges: &[std::ops::Range<usize>], pages: u32) -> wasm_encoder::Function {
+/// instance finds the word set and leaves the heap alone. Addresses and
+/// the page delta are `target`'s address class (a memory64 heap indexes
+/// with an `i64`); a segment's offset and length stay `i32`. Cost: one
+/// atomic step per instance, and one `memory.init` per segment once.
+fn heap_start(
+    ranges: &[std::ops::Range<usize>],
+    pages: u32,
+    target: WasmTarget,
+) -> wasm_encoder::Function {
     use wasm_encoder::{Instruction as I, MemArg};
     let word = MemArg {
         offset: 0,
         align: 2,
         memory_index: HEAP,
     };
+    let addr = |v: u32| match target {
+        WasmTarget::Wasm32 => I::I32Const(v.cast_signed()),
+        WasmTarget::Wasm64 => I::I64Const(i64::from(v)),
+    };
     let mut f = wasm_encoder::Function::new([]);
-    f.instruction(&I::I32Const(HEAP_READY.cast_signed()))
+    f.instruction(&addr(HEAP_READY))
         .instruction(&I::I32Const(0))
         .instruction(&I::I32Const(1))
         .instruction(&I::I32AtomicRmwCmpxchg(word))
         .instruction(&I::I32Eqz)
         .instruction(&I::If(wasm_encoder::BlockType::Empty));
     if pages > 1 {
-        f.instruction(&I::I32Const((pages - 1).cast_signed()))
+        f.instruction(&addr(pages - 1))
             .instruction(&I::MemoryGrow(HEAP))
             .instruction(&I::Drop);
     }
@@ -102,7 +137,7 @@ fn heap_start(ranges: &[std::ops::Range<usize>], pages: u32) -> wasm_encoder::Fu
         // ruled out: static data fits the 32-bit heap (`Module::static_end`).
         let fits = |n: usize| crate::emit::required(u32::try_from(n).ok(), "static data fits");
         let (at, len) = (fits(range.start) + STATIC_BASE, fits(range.len()));
-        f.instruction(&I::I32Const(at.cast_signed()))
+        f.instruction(&addr(at))
             .instruction(&I::I32Const(0))
             .instruction(&I::I32Const(len.cast_signed()))
             .instruction(&I::MemoryInit {
@@ -5184,7 +5219,11 @@ impl Module {
             import_sec.import(&im.module, &im.name, EntityType::Function(t));
         }
         if self.threads {
-            import_sec.import("hd:rt", "heap", EntityType::Memory(SHARED_HEAP));
+            import_sec.import(
+                "hd:rt",
+                "heap",
+                EntityType::Memory(shared_heap(self.target)),
+            );
         }
         if let Some(previous) = previous {
             for g in ordered_globals.iter().filter(|g| imported_global(g)) {
@@ -5639,7 +5678,7 @@ impl Module {
         } else if self.threads {
             let ranges = crate::static_data::segments(&layout.bytes, &layout.chunks, &mut || {});
             funcs.function(ty(&[], &[], &mut types));
-            code.function(&heap_start(&ranges, heap_pages));
+            code.function(&heap_start(&ranges, heap_pages, self.target));
             own.push((heap_init, "rt:heap_init".to_owned()));
             crate::static_data::write(&layout.bytes, &ranges, true, self.target)
         } else {
@@ -5650,6 +5689,12 @@ impl Module {
             name: hd_host_abi::schema::BUILD_SECTION.into(),
             data: std::borrow::Cow::Borrowed(if self.optimized() { &[1, 1] } else { &[1, 0] }),
         });
+        if self.threads && self.target.memory64() {
+            module.section(&wasm_encoder::CustomSection {
+                name: MEMORY64_SECTION.into(),
+                data: std::borrow::Cow::Borrowed(&[]),
+            });
+        }
         if !self.package_contract.interfaces.is_empty() {
             self.package_contract
                 .interfaces
