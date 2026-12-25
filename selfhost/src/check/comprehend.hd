@@ -165,7 +165,7 @@ pub fn prepared(ck: &mut Ck, n: usize, map: bool, want: u32?) -> Result[Builder,
             .Some(block) =>
                 owed := ck.owed.len()
                 ck.owe(&block.generics, block.def, &targs)
-                ck.owed_by_call(owed)
+                ck.owed_by_call(owed, .None)
             .None => return .Err("literal of another collection")
     local := ck.b.local(ty, ck.names.sym("\$ref"), L_ASSIGNED, ck.syn(n))
     .Ok(Builder { local, ty, targs, map, choice })
@@ -246,8 +246,8 @@ tests:
             ("o: Ones", "[for x in o => x]", "taken"),
             ("o: Ones", "[for x in o if x > 0 => x + 1]", "taken"),
             ("o: Ones", "[for x in o for y in Ones { n: x } => y]", "taken"),
-            ("o: Ones", "[for x in o if x => x]", "refused"),
-            ("o: Ones", "[for x in o => true]", "refused"),
+            ("o: Ones", "[for x in o if x => x]", "type-mismatch"),
+            ("o: Ones", "[for x in o => true]", "type-mismatch"),
             # The name of a clause ends with the comprehension.
             ("o: Ones, x: bool", "[for x in o => x]", "taken"),
         ]:
@@ -265,11 +265,11 @@ tests:
         for (body, says) in [
             # expr.list.spread.type; the test's `List` has no loop to insert it
             ("_x := [1, xs...]", "callee"),
-            ("_x := [1, k...]", "refused"),
-            ("_x := [true, xs...]", "refused"),
+            ("_x := [1, k...]", "type-mismatch"),
+            ("_x := [true, xs...]", "no-common-type"),
             # types.lct.no-common
-            ("_x := [if b: 1 else: true]", "refused"),
-            ("_x := [1, true]", "refused"),
+            ("_x := [if b: 1 else: true]", "no-common-type"),
+            ("_x := [1, true]", "no-common-type"),
         ]:
             source := "use std.collections.List\n\nfn f(k: i32, b: bool, xs: List[i32]) -> void:\n    $body\n"
             assert_equal(verdict_with_lists(source), says, reason=body)

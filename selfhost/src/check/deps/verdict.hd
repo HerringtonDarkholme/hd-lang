@@ -1,10 +1,13 @@
-## Whether a solved body keeps its references where they may go: a port of
-## `Gen::verdicts` and `scoped_uses`. The port answers only whether a rule is
-## broken; the Rust checker takes a body that breaks one, for its message.
+## Whether a solved body keeps its references where they may go, and the
+## error of each that does not: a port of `Gen::verdicts`, `verdict_list`
+## and `scoped_uses`.
 ##
-## Cost: the checked edges times their sources' loans, and for the scope
-## check a constant for each use of a value whose origins are all in scope,
-## as each component's origins are summed up once.
+## Cost: the checked edges, and once for each source component and target
+## with one rule, the source's loans; for the scope check a constant for
+## each use of a value whose origins are all in scope, as each component's
+## origins are summed up once. A body with an error sorts its broken edges
+## and its uses, and descends once to the part of a value that an error is
+## about.
 use std.collections.Set
 use pkg.check.deps.gen.{Gen, Results}
 use pkg.check.deps.layout.{Layouts, referent}
@@ -14,7 +17,6 @@ use pkg.check.deps.regions.{
     BOUND,
     CALLER_PLACE,
     Edge,
-    FLOW,
     RESULT,
     SCOPED_STATIC,
     STATIC_PARAM,
@@ -24,9 +26,11 @@ use pkg.check.deps.regions.{
     TOP_LEVEL,
 }
 use pkg.check.deps.scope.{Nodes, Scope, within}
-use pkg.check.deps.sig.{DepSig, PATH, STATIC}
+use pkg.check.deps.sig.{DepSig, NO_SOURCE, PATH, STATIC, within as slots_within}
+use pkg.check.deps.words.{CALLER_PLACE_MESSAGE, Row, Words, kept_message}
 use pkg.tir.body.{Body, L_PARAM, is_const, word}
-use pkg.tir.tag.{INTRINSIC, READ, REF, STORE}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{AWAIT, CALL, COERCE, INTRINSIC, READ, REF, STORE}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 
@@ -41,10 +45,28 @@ struct Rules['a]:
     # Of each result region: its result, and the number of its slot.
     results: Map[u32, (usize, usize)] = {}
     given: &'a List[Results]
+    # By component: the calls whose lifetimes a later call of the function
+    # value they returned names, and the body's own lifetimes that those
+    # calls passed at them.
+    made: Map[u32, Set[u32]] = {}
+    passed: Map[u32, List[u32]] = {}
 
 fn own_allows(ls: *mut Layouts, own: &DepSig, o: &Origin, l: u32) -> bool:
     match o:
         .Param(p, s) => own.allows(&mut *ls, usize(p), s, l)
+        _ => false
+
+# Whether `o` lives as long as the body's own lifetime `l`: what a parameter
+# slot of `l`, or one behind it, refers to, of the function or of a closure
+# whose annotation writes `l` (`fn.type.lifetime.call.written.closure`).
+fn outlives(g: &Gen, o: &Origin, l: u32) -> bool:
+    if own_allows(g.ls, &g.f.own, o, l):
+        return true
+    match o:
+        .Param(p, s) =>
+            match g.f.annotated.get(&p):
+                .Some(ids) => slots_within(&mut *g.ls, g.f.b.local_ty[usize(p)], ids, s, l)
+                .None => false
         _ => false
 
 impl['a] Rules['a]:
@@ -74,18 +96,50 @@ impl['a] Rules['a]:
         for x in 0..g.results.len():
             for k in 0..g.results[x].len():
                 out.results[g.results[x][k]] = (x, k)
+        for (call, regions) in &g.lifetimes:
+            for (_, r) in regions:
+                c := sol.component(r)
+                if !out.made.contains_key(&c):
+                    out.passed[c] = lifetimes_at(g, sol, r)
+                _ := out.made.get_or_insert(c, Set::new()).insert(*call)
         out
 
     fn statik(&self, o: &Origin) -> bool:
         match o:
             .Literal => true
+            .Static(_) => true
             _ => own_allows(self.g.ls, &self.g.f.own, o, STATIC)
 
     fn owned(&self, e: &Edge, o: &Origin) -> bool:
         match self.owns.get(&self.sol.component(e.to)):
             .Some(ls) =>
-                ls.all(fn(l): own_allows(self.g.ls, &self.g.f.own, o, *l))
+                ls.all(fn(l): outlives(self.g, o, *l))
             .None => true
+
+    # Whether `o` outlives the body's own lifetimes that the lifetime of a call
+    # at the target of `e` holds. The call that made it passes its own
+    # arguments at it, which only make it longer.
+    fn outlives_passed(&self, e: &Edge, o: &Origin) -> bool:
+        c := self.sol.component(e.to)
+        match (self.made.get(&c), self.passed.get(&c)):
+            (.Some(calls), .Some(ls)) =>
+                calls.contains(&e.inst) || ls.all(fn(l): outlives(self.g, o, *l))
+            _ => true
+
+    # Whether slot `j` of closure parameter `q` is at a call's lifetime and `o`
+    # outlives that call: a place or a temporary that the closure's own body
+    # does not declare, which its call keeps alive as a capture
+    # (`fn.closure.lifetime.call`).
+    fn outlives_call(&self, q: u32, j: usize, o: &Origin) -> bool:
+        let .Some(nodes) = self.g.bound.get(&(q, j)) else:
+            return false
+        b := self.g.f.b
+        at := match o:
+            .Param(l, _) => b.local_syn[usize(l)]
+            .Local(l) => b.local_syn[usize(l)]
+            .Hidden(h) => b.syn[usize(h)]
+            _ => return false
+        at != NONE && !within(*nodes, at)
 
     # Whether the target of edge `e` may hold loan `l`.
     fn allowed(&self, e: &Edge, l: u32) -> bool:
@@ -143,26 +197,29 @@ impl['a] Rules['a]:
             call := tag != STORE && tag != INTRINSIC
             fits := match self.caller.get(&self.sol.component(e.to)):
                 .Some(slots) =>
-                    slots.all(fn(at): (call && of_param(o, at._0)) || self.takes(at._0, at._1, o))
+                    slots.all(
+                        fn(at):
+                            (
+                                (call && of_param(o, at._0))
+                                || self.takes(at._0, at._1, o)
+                                || self.outlives_call(at._0, at._1, o)
+                            )
+                    )
                 .None => true
             return fits && (global || self.owned(e, o))
+        # A call's lifetime is at least each of the body's own that the call
+        # passed a parameter's slot at, whatever function value its result
+        # holds (`fn.type.lifetime.call.written`).
         if cat == BOUND:
-            return global || self.owned(e, o)
+            return global || (self.owned(e, o) && self.outlives_passed(e, o))
         global
-
-    # Whether the target of `e` is written `&'static` (`ref.static.form`).
-    fn wants_static(&self, e: &Edge) -> bool:
-        if e.cat == STATIC_VALUE:
-            return true
-        if e.cat != RESULT:
-            return false
-        match self.results.get(&e.to).copied():
-            .Some((x, k)) => self.given[x].dep.is_none() && self.given[x].ids[k].contains(&STATIC)
-            .None => false
 
     # Whether the result region `r` of a scoped closure may hold loan `l`, as
     # the closure's value holds it.
     fn captured(&self, of: &Results, r: u32, l: u32) -> bool:
+        match self.g.reported.get(&of.sub):
+            .Some(held) if self.sol.holds(*held, l) => return true
+            _ => pass
         if !self.g.opened.contains(&r):
             return false
         let .Some((literal, _)) = &of.scoped else:
@@ -219,30 +276,267 @@ impl['a] Rules['a]:
             return own_allows(self.g.ls, own, o, l)
         false
 
+# The body's own lifetimes of the parameter slots that region `r` holds.
+fn lifetimes_at(g: &Gen, sol: &Solution, r: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    for l in sol.loans(r):
+        match &g.loans[usize(l)]:
+            .Param(p, s) =>
+                match g.f.lifetime_of(p, s):
+                    .Some(l) => out.push(l)
+                    .None => pass
+            _ => pass
+    out.sort()
+    out.dedup()
+    out
+
 fn of_param(o: &Origin, q: u32) -> bool:
     match o:
         .Param(p, _) => p == q
         _ => false
 
-## The error where a checked edge's source holds what its target may not:
-## the diagnostic's code, then what it is about.
-pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results]) -> string?:
+# What decides a checked edge's answer: its source's component, its target's
+# region or component, its category, whether the target is a region, and
+# whether a call makes it.
+type Rule = (u32, u32, u8, bool, bool)
+
+# A checked edge that is not allowed: its edge, its node, and which list of
+# [`Judged`] holds the loans of its source that its target may not hold.
+struct Broken:
+    edge: Edge
+    node: u32
+    bad: usize
+
+# The bad loans of each rule that is broken.
+struct Judged:
+    broken: List[Broken] = []
+    bad: List[List[u32]] = []
+
+impl['a] Rules['a]:
+    # The edges whose source holds what the target may not, by instruction,
+    # then in the order they were made.
+    fn judged(&self) -> Judged:
+        let mut out = Judged {}
+        let mut known: Map[Rule, usize?] = {}
+        b := self.g.f.b
+        for c in &self.g.c.checks:
+            e := c.edge
+            # A returned slot and `'static` are regions of their own.
+            exact := e.cat == RESULT || e.to == self.g.stat
+            to := if exact: e.to else: self.sol.component(e.to)
+            tag := b.tags[usize(e.inst)]
+            call := tag != STORE && tag != INTRINSIC
+            rule := (self.sol.component(e.from), to, e.cat, exact, call)
+            let at: usize? = .None
+            match known.get(&rule):
+                .Some(found) => at = *found
+                .None =>
+                    let mut bad: List[u32] = []
+                    for l in self.sol.loans(e.from):
+                        if !self.allowed(&e, l):
+                            bad.push(l)
+                    if !bad.is_empty():
+                        at = .Some(out.bad.len())
+                        out.bad.push(bad)
+                    known[rule] = at
+            match at:
+                .Some(k) => out.broken.push(Broken { edge: e, node: c.node, bad: k })
+                .None => pass
+        out.broken.sort_by_key(fn(x: &Broken): x.edge.inst)
+        out
+
+    # The least origin among `bad` that `told` does not hold.
+    fn least(&self, bad: &List[u32], told: &Set[u32]) -> u32?:
+        let out: u32? = .None
+        for l in bad:
+            if told.contains(l):
+                continue
+            match out:
+                .Some(m) if self.g.loans[usize(m)] <= self.g.loans[usize(*l)] => pass
+                _ => out = .Some(*l)
+        out
+
+    # The first of the body's own lifetimes at region `to` that `o` does not
+    # outlive.
+    fn missed(&self, to: u32, o: &Origin) -> u32:
+        match self.owns.get(&self.sol.component(to)):
+            .Some(ls) =>
+                for l in ls:
+                    if !outlives(self.g, o, *l):
+                        return *l
+            .None => pass
+        NO_SOURCE
+
+    # Whether a top slot of value `v` holds loan `l`.
+    fn has(&self, v: u32, l: u32) -> bool:
+        match self.g.val(v):
+            .Some(view) =>
+                for r in self.g.tops(&view):
+                    if self.sol.holds(r, l):
+                        return true
+            .None => pass
+        false
+
+    # The innermost part of value `v` that holds loan `l`: an arm, a block's
+    # value, a construction's part.
+    fn part(&self, v: u32, l: u32) -> u32:
+        b := self.g.f.b
+        let at = NONE
+        let x = v
+        let mut ops: List[Operand] = []
+        while !is_const(x):
+            i := usize(x)
+            if b.syn[i] != NONE:
+                at = b.syn[i]
+            let inner: u32? = .None
+            tag := b.tags[i]
+            if tag == COERCE:
+                # A wrapper's captured origins still point at their source,
+                # but its own storage stops at the wrapper.
+                if b.row_adaptation(i).is_none() || self.has(b.a[i], l):
+                    inner = .Some(b.a[i])
+            else if tag != READ && tag != REF && tag != CALL && tag != AWAIT:
+                slots(b, i, &mut ops)
+                for op in &ops:
+                    joins := match op.slot:
+                        .Block => true
+                        .Tail => true
+                        .Consume => true
+                        _ => false
+                    if joins && self.has(op.value, l):
+                        inner = .Some(op.value)
+                        break
+            match inner:
+                .Some(w) => x = w
+                .None => break
+        at
+
+# The errors of one kind after another, one for each node.
+struct Told:
+    seen: Set[u32] = Set::new()
+    rows: List[Row] = []
+
+impl Told:
+    fn add(&mut self, rows: List[(u32, string)], code: string) -> void:
+        for (node, message) in rows:
+            if node != NONE && self.seen.insert(node):
+                self.rows.push((node, code, message))
+
+## The errors of the checked edges whose source holds what the target may
+## not, and the loans that a closure may not return.
+pub struct Misplaced:
+    pub rows: List[Row] = []
+    pub returned: Set[u32] = Set::new()
+
+## The errors of the references that a body keeps where they may not go.
+## `words` makes the messages, and is asked for only when there is one.
+pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words) -> Misplaced:
     rules := Rules::new(g, sol, results)
-    # gap: a closure over `rules` stops the build ("copy of a non-copyable
-    # value": it captures a struct that borrows), so this is
-    # `Solution.violations` written out.
-    for e in &g.c.edges:
-        if e.cat == FLOW:
+    judged := rules.judged()
+    let mut out = Misplaced {}
+    if judged.broken.is_empty():
+        return out
+    # Whether each broken edge is of a closure's result.
+    let mut of_closure: List[bool] = []
+    # A function value kept where it may not go is reported there, and not
+    # again where a value holding it is passed on or returned.
+    let mut passed: Set[u32] = Set::new()
+    let mut done: List[bool] = [for _ in &judged.bad => false]
+    for x in &judged.broken:
+        cat := x.edge.cat
+        closes := (
+            cat == RESULT
+            && (match rules.results.get(&x.edge.to):
+                .Some((n, _)) => results[n].dep.is_some()
+                .None => false)
+        )
+        of_closure.push(closes)
+        into := if closes:
+            &mut out.returned
+        else if cat != BOUND && cat != RESULT && cat != CALLER_PLACE:
+            &mut passed
+        else:
             continue
-        for l in sol.loans(e.from):
-            if !rules.allowed(e, l):
-                return .Some(
-                    if rules.wants_static(e):
-                        "static-reference-source: reference that is not static"
-                    else:
-                        "local-reference-escapes: reference kept where it may not go"
-                )
-    .None
+        if !done[x.bad]:
+            done[x.bad] = true
+            into.extend(judged.bad[x.bad].clone())
+    # An origin that a call may not pass at a bound's lifetime is reported
+    # once, at the first call that passes it.
+    let mut bounds: List[(u32, string)] = []
+    for x in &judged.broken:
+        if x.edge.cat != BOUND || done[x.bad]:
+            continue
+        # All of them are told from here on.
+        done[x.bad] = true
+        match rules.least(&judged.bad[x.bad], &passed):
+            .Some(l) =>
+                o := &g.loans[usize(l)]
+                bounds.push((x.node, words.passed(o, rules.missed(x.edge.to, o))))
+            .None => pass
+        passed.extend(judged.bad[x.bad].clone())
+    # What was told of already accounts for a result or a store that holds
+    # it, but the dependent mark is shared by unrelated calls.
+    let mut told = passed.clone()
+    told.extend(out.returned.clone())
+    let mut unmarked = passed.clone()
+    let none: Set[u32] = Set::new()
+    match g.ids.get(&.Dependent):
+        .Some(l) =>
+            _ := told.remove(l)
+            _ := unmarked.remove(l)
+        .None => pass
+    let mut first: Map[usize, u32?] = {}
+    let mut asked: Set[u32] = Set::new()
+    let mut stores: List[(u32, string)] = []
+    let mut kept: List[(u32, string)] = []
+    let mut returns: List[(u32, string)] = []
+    let mut closures: List[(u32, string)] = []
+    let mut statics: List[(u32, string)] = []
+    for k in 0..judged.broken.len():
+        x := &judged.broken[k]
+        cat := x.edge.cat
+        if cat == BOUND:
+            continue
+        let least: u32? = .None
+        match first.get(&x.bad):
+            .Some(known) => least = *known
+            .None =>
+                skip := if cat != RESULT && cat != CALLER_PLACE:
+                    &none
+                else if of_closure[k]:
+                    &unmarked
+                else:
+                    &told
+                least = rules.least(&judged.bad[x.bad], skip)
+                first[x.bad] = least
+        let .Some(l) = least else:
+            continue
+        o := &g.loans[usize(l)]
+        if cat == CALLER_PLACE:
+            stores.push((x.node, CALLER_PLACE_MESSAGE))
+        else if cat == STATIC_VALUE:
+            statics.push((x.node, words.not_static(o)))
+        else if cat != RESULT:
+            kept.push((x.node, kept_message(cat, g.f.b.tags[usize(x.edge.inst)])))
+        else if asked.insert(x.edge.inst):
+            let .Some((n, slot)) = rules.results.get(&x.edge.to).copied() else:
+                continue
+            of := &results[n]
+            ids := &of.ids[slot]
+            node := rules.part(x.edge.inst, l)
+            if of.dep.is_some():
+                closures.push((node, words.closure(o, of.scoped.is_some())))
+            else if ids.contains(&STATIC):
+                statics.push((node, words.not_static(o)))
+            else:
+                returns.push((node, words.returned(o, ids.get(0).unwrap_or(NO_SOURCE))))
+    stores.sort_by_key(fn(x: &(u32, string)): x._0)
+    let mut rows = Told {}
+    for list in [stores, bounds, kept, returns, closures]:
+        rows.add(list, "local-reference-escapes")
+    rows.add(statics, "static-reference-source")
+    out.rows = rows.rows
+    out
 
 # The locals and temporaries that one component's references may point into:
 # the nodes in scope for all of them, and those of every loop that makes one
@@ -261,7 +555,7 @@ struct Uses['a]:
     nodes: Nodes? = .None
     base: usize
     scopes: Map[Origin, Scope?] = {}
-    by_comp: Map[u32, *Within] = {}
+    by_comp: Map[u32, *mut Within] = {}
 
 impl['a] Uses['a]:
     # The node that declares `o`, and whether it is a temporary; `.None` for
@@ -291,26 +585,28 @@ impl['a] Uses['a]:
         self.scopes[*o] = found
         found
 
-    fn within(&mut self, r: u32) -> *Within:
+    fn within(&mut self, r: u32) -> *mut Within:
         c := self.sol.component(r)
         match self.by_comp.get(&c):
             .Some(known) => return *known
             .None => pass
+        kept := box(self.summed(&[for l in self.sol.loans(r) => self.g.loans[usize(l)]]))
+        self.by_comp[c] = kept
+        kept
+
+    fn summed(&mut self, origins: &List[Origin]) -> Within:
         let mut out = Within {}
-        for l in self.sol.loans(r):
-            o := self.g.loans[usize(l)]
-            let .Some(s) = self.scope(&o) else:
+        for o in origins:
+            let .Some(s) = self.scope(o) else:
                 continue
-            out.of.push(o)
+            out.of.push(*o)
             out.lo = if s.lo > out.lo: s.lo else: out.lo
             out.hi = if s.hi < out.hi: s.hi else: out.hi
             if s.around._0 < s.around._1:
                 out.looped = true
                 out.loop_lo = if s.around._0 > out.loop_lo: s.around._0 else: out.loop_lo
                 out.loop_hi = if s.around._1 < out.loop_hi: s.around._1 else: out.loop_hi
-        kept := box(out)
-        self.by_comp[c] = kept
-        kept
+        out
 
     # Whether node `at` may use region `r`, read from the storage `st`.
     fn fits(&mut self, r: u32, st: Origin?, at: u32) -> bool:
@@ -344,9 +640,8 @@ impl['a] Uses['a]:
                 return false
         true
 
-    # What instruction `i` uses: its value's origins, and what each local or
-    # temporary holds that its place lies in, or that the reference its
-    # place starts from may point into.
+    # Whether instruction `i` may use its value's origins and those that it
+    # reads of a place.
     fn fitting(&mut self, i: usize) -> bool:
         b := self.g.f.b
         at := b.syn[i]
@@ -356,9 +651,20 @@ impl['a] Uses['a]:
                     if !self.fits(r, .None, at):
                         return false
             .None => pass
+        for (r, st) in self.read(i):
+            if !self.fits(r, .Some(st), at):
+                return false
+        true
+
+    # What instruction `i` reads of a place: the regions that each local or
+    # temporary holds that the place lies in, or that the reference it
+    # starts from may point into.
+    fn read(&self, i: usize) -> List[(u32, Origin)]:
+        b := self.g.f.b
+        let mut out: List[(u32, Origin)] = []
         tag := b.tags[i]
         if tag != READ && tag != REF && (tag != STORE || !view(b, b.a[i]).has_deref(b)):
-            return true
+            return out
         for st in self.g.storages(word(i), b.a[i], self.sol):
             let held = match &st:
                 .Local(l) => self.g.tops(&self.g.local(l))
@@ -368,16 +674,96 @@ impl['a] Uses['a]:
                         .None => []
                 _ => []
             for r in held:
-                if !self.fits(r, .Some(st), at):
-                    return false
-        true
+                out.push((r, st))
+        out
 
-## Whether a value is used out of the scope of a local it may point into
-## (`ref.dep.scope`). `skip` holds the values that the body returns, which
-## [`misplaced`] checks; `base` is the function's node.
-pub fn unscoped(g: &Gen, sol: &Solution, skip: &Set[u32], base: usize) -> bool:
+    # The first bad use of each origin by instruction `i`, of those that
+    # `told` does not hold yet.
+    fn errors(
+        &mut self,
+        i: usize,
+        told: &mut Set[Origin],
+        words: &Words,
+        out: &mut List[Row],
+    ) -> void:
+        b := self.g.f.b
+        match self.g.val(word(i)):
+            .Some(v) =>
+                for r in self.g.tops(&v):
+                    self.bad(r, .None, i, told, words, out)
+            .None => pass
+        for (r, st) in self.read(i):
+            self.bad(r, .Some(st), i, told, words, out)
+
+    # The errors of a use, by instruction `i`, of region `r` read from the
+    # storage `st`.
+    fn bad(
+        &mut self,
+        r: u32,
+        st: Origin?,
+        i: usize,
+        told: &mut Set[Origin],
+        words: &Words,
+        out: &mut List[Row],
+    ) -> void:
+        at := self.g.f.b.syn[i]
+        if self.fits(r, st, at):
+            return
+        # An origin has one error, so each component lets go of it once.
+        w := self.within(r)
+        *w = self.summed(&[for o in &w.of if !told.contains(o) => *o])
+        if self.fits(r, st, at):
+            return
+        holder := match st:
+            .Some(o) =>
+                self.declared(&o).map(fn(d): d._0).unwrap_or(NONE)
+            .None => NONE
+        for o in &w.of:
+            if st == .Some(*o):
+                continue
+            let .Some(s) = self.scope(o) else:
+                continue
+            covered := match &self.nodes:
+                .Some(nodes) => nodes.covers(&s, at)
+                .None => true
+            loops := s.around._0 < s.around._1
+            earlier := if covered:
+                # In scope, but a binding declared outside the local's loop
+                # may hold an earlier iteration's reference.
+                if !loops || st.is_none() || (holder != NONE && within(s.around, holder)):
+                    continue
+                true
+            else:
+                loops && within(s.around, at) && at < s.lo
+            if told.insert(*o):
+                out.push((at, "local-reference-outlives-local", words.outlived(o, &st, earlier, i)))
+
+## The first use of a value, by source order, out of the scope of each local
+## that it may point into (`ref.dep.scope`). `skip` holds the values that
+## the body returns, which [`misplaced`] checks, and `returned` the loans
+## that it reported of a closure's; `base` is the function's node.
+pub fn unscoped(
+    g: &Gen,
+    sol: &Solution,
+    skip: &Set[u32],
+    base: usize,
+    returned: &Set[u32],
+    words: &Words,
+) -> List[Row]:
     let mut uses = Uses { g, sol, base }
+    let mut out: List[Row] = []
+    let mut used: List[usize] = []
+    let sound = true
     for i in 0..g.f.b.len():
-        if g.f.b.syn[i] != NONE && !skip.contains(&word(i)) && !uses.fitting(i):
-            return true
-    false
+        if g.f.b.syn[i] != NONE && !skip.contains(&word(i)):
+            used.push(i)
+            sound = sound && uses.fitting(i)
+    if sound:
+        return out
+    used.sort_by_key(fn(i: &usize): g.f.b.syn[*i])
+    let mut told: Set[Origin] = Set::new()
+    for l in returned:
+        _ := told.insert(g.loans[usize(*l)])
+    for i in &used:
+        uses.errors(*i, &mut told, words, &mut out)
+    out

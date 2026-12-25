@@ -23,8 +23,10 @@ use pkg.resolve.state.Unit
 use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, NAME_EXPR}
 use pkg.tir.body.{
     BARE_LOCAL,
+    Body,
     CAP_COPY,
     CAP_MOVE,
+    CAP_SHARED,
     L_CAPTURED,
     L_PARAM,
     Providers,
@@ -111,7 +113,7 @@ pub fn crossing_argument(ck: &mut Ck, c: &Crossing, e: usize) -> Result[u32, Dec
     if kind == CLOSURE_EXPR || kind == BLOCK:
         ck.crossings.literals.push((e, c.marker))
         if c.lifetime != 0:
-            ck.lending = .Some(e)
+            ck.lending = .Some((e, true))
         return .Ok(c.marker)
     if kind == NAME_EXPR:
         match ck.find_local(ck.sym(ck.first(e))):
@@ -456,6 +458,13 @@ pub fn crossing_modes(ck: &mut Ck) -> Result[List[u8?], Declined]:
             modes[k] = .Some(if ck.carry(t)?: CAP_COPY else: CAP_MOVE)
     .Ok(modes)
 
+## Whether the closure `i` of `b` crosses, by how it takes its captures while
+## the moves are checked: any other shares them until its body is finished.
+## False for one with no capture.
+pub fn takes_captures(b: &Body, i: usize) -> bool:
+    r := b.record(b.b[i])
+    r[1] != 0 && b.cap_mode[usize(r[0])] != CAP_SHARED
+
 tests:
     use std.testing.assert_equal
     use pkg.check.alone.{with_std, with_std_counted}
@@ -544,7 +553,7 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.once",
                     "fn f(code: fn() -> i32 + Wire) -> i32:\n    a := code()\n    a + code()\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "fn.crossing.once",
@@ -554,12 +563,12 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.once",
                     "fn f(code: fn() -> void + Send, c: bool) -> void:\n    while c:\n        code()\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "fn.crossing.once",
                     "fn f(code: fn() -> i32 + Wire) -> i32:\n    a := code()\n    a + wire(code)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "fn.crossing.parameter.uses",
@@ -607,12 +616,12 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.mode.move",
                     "fn f[T < Send & Wire & 'static](p: Image[T]) -> i32:\n    n := send(fn() -> i32: p.width)\n    n + p.width\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "fn.crossing.mode.move",
                     "fn f[T < Send & Wire & 'static](p: Image[T]) -> i32:\n    n := wire(fn() -> i32: p.width)\n    n + p.width\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "fn.crossing.mode.copy",
@@ -632,7 +641,7 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.move-out",
                     "fn f[T < Send & Wire & 'static](p: Image[T]) -> (Image[T], Image[T]):\n    send(fn() -> (Image[T], Image[T]): (p, p))\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
             ],
         )
@@ -679,12 +688,12 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "ref.frozen.write",
                     "${head}fn f(q: Image[i32]) -> i32:\n    let mut p = q\n    let mut s = Scope { first: &q.width }\n    at := &p.width\n    s.spawn(fn() -> i32: *at)\n    p.width = 9\n    s.spawn(fn() -> i32: 0)\n    p.width\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.frozen.no-lifetime",
                     "fn f(p: Image[i32]) -> i32:\n    at := &p.width\n    send(fn() -> i32: *at)\n",
-                    "local-reference-escapes: capture of a local reference",
+                    "local-reference-escapes",
                 ),
             ],
         )

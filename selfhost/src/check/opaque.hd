@@ -250,19 +250,23 @@ tests:
                 (
                     "fn.opaque.occurrence-same-type",
                     "${show}fn f(b: bool) -> impl Display:\n    if b:\n        return \"a\"\n    +1\n",
-                    "refused",
+                    "type-mismatch",
                 ),
                 (
                     "fn.opaque.occurrence-no-join",
                     "${show}fn f(b: bool) -> impl Display:\n    if b: +1 else: \"a\"\n",
-                    "refused",
+                    "type-mismatch",
                 ),
                 (
                     "fn.opaque.occurrence-bound",
                     "${show}struct S:\n    n: i32\n\nfn f() -> impl Display:\n    S { n: 1 }\n",
-                    "refused",
+                    "unsatisfied-trait-bound",
                 ),
-                ("types.opaque.recursive", "${show}fn f() -> impl Display:\n    f()\n", "refused"),
+                (
+                    "types.opaque.recursive",
+                    "${show}fn f() -> impl Display:\n    f()\n",
+                    "recursive-value-type",
+                ),
                 (
                     "types.opaque.recursive",
                     "${show}fn f(b: bool) -> impl Display:\n    if b:\n        return f(false)\n    +10\n",
@@ -271,7 +275,7 @@ tests:
                 (
                     "types.opaque.recursive",
                     "${show}fn f[T](x: T) -> impl Display:\n    f(x)\n",
-                    "refused",
+                    "recursive-value-type",
                 ),
             ],
         )
@@ -319,7 +323,7 @@ tests:
                 (
                     "types.opaque.expected",
                     "${head}fn f() -> impl Of[i8]:\n    Wrap { value: 300 }\n",
-                    "refused",
+                    "integer-literal-range",
                 ),
                 (
                     "types.opaque.expected",
@@ -329,7 +333,7 @@ tests:
                 (
                     "types.opaque.expected.default",
                     "${head}impl Small for i16:\n    fn small(&self) -> bool:\n        false\n\nfn f() -> impl Small:\n    +1\n",
-                    "refused",
+                    "unsatisfied-trait-bound",
                 ),
                 # A signed number takes no unsigned type, so one fits.
                 (
@@ -345,11 +349,11 @@ tests:
         judge(
             [
                 ("types.opaque.head-only", "${head}fn f() -> i32:\n    make().mark()\n", "taken"),
-                ("types.opaque.no-leakage", "${head}fn f() -> i32:\n    make()\n", "refused"),
+                ("types.opaque.no-leakage", "${head}fn f() -> i32:\n    make()\n", "type-mismatch"),
                 (
                     "types.opaque.distinct",
                     "${head}fn twice[T](a: T, b: T) -> void:\n    pass\n\nfn f() -> void:\n    twice(make(), other())\n",
-                    "refused",
+                    "type-mismatch",
                 ),
                 (
                     "types.opaque.identity-position",
@@ -359,7 +363,7 @@ tests:
                 (
                     "ref.copy.opaque",
                     "${head}fn f() -> i32:\n    x := make()\n    y := x\n    x.mark()\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
             ],
         )

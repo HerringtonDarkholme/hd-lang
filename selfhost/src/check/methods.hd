@@ -142,9 +142,13 @@ tests:
                 (
                     "trait.resolve.ambiguous",
                     "${source}fn f(x: Both) -> i32:\n    x.go()\n",
-                    "refused",
+                    "ambiguous-method",
                 ),
-                ("trait.method.lookup", "${source}fn f(x: None_) -> i32:\n    x.go()\n", "refused"),
+                (
+                    "trait.method.lookup",
+                    "${source}fn f(x: None_) -> i32:\n    x.go()\n",
+                    "unknown-method",
+                ),
             ],
         )
 
@@ -171,9 +175,9 @@ tests:
             ("Integer", "twice", "taken"),
             ("Signed", "twice", "taken"),
             ("Signed", "negative", "taken"),
-            ("Integer", "hidden", "refused"),
-            ("Integer", "negative", "refused"),
-            ("Num", "twice", "refused"),
+            ("Integer", "hidden", "private-member"),
+            ("Integer", "negative", "unknown-method"),
+            ("Num", "twice", "unknown-method"),
         ]:
             source := "${uses}fn f[T < $bound](x: T) -> bool:\n    x.$method()\n"
             text := with_std(source).get(&"app/f 0").copied().unwrap_or("")

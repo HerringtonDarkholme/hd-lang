@@ -323,7 +323,7 @@ fn instance_vars(ck: &mut Ck, made: &Template, written: List[u32]) -> Result[Lis
         for b in &made.gs[k].bounds:
             bound := ck.names.pool.subst_owner(*b, ck.b.body.item, &whole)
             ck.owe_one(vars[k], bound, .Used, ck.at)
-    ck.owed_by_call(from)
+    ck.owed_by_call(from, .None)
     .Ok(vars)
 
 # `vars` by the numbers of the parameters they are for: the function's own
@@ -451,22 +451,28 @@ tests:
                 "taken",
             ),
             ("    fn one() -> i32:\n        1\n    f := one\n    f()\n", "taken"),
-            ("    add(1)\n    fn add(x: i32) -> i32:\n        x\n    k\n", "refused"),
-            ("    fn add(x: i32) -> i32:\n        x\n    add()\n", "refused"),
-            ("    fn add(x: i32) -> i32:\n        x\n    add(true)\n", "refused"),
-            ("    fn add(x: i32) -> i32:\n        x\n    add = add\n    1\n", "refused"),
+            ("    add(1)\n    fn add(x: i32) -> i32:\n        x\n    k\n", "unknown-name"),
+            ("    fn add(x: i32) -> i32:\n        x\n    add()\n", "argument-count"),
+            ("    fn add(x: i32) -> i32:\n        x\n    add(true)\n", "type-mismatch"),
+            (
+                "    fn add(x: i32) -> i32:\n        x\n    add = add\n    1\n",
+                "non-reassignable-binding",
+            ),
             (
                 "    fn add(x: i32) -> i32:\n        x\n    fn add(x: i32) -> i32:\n        x\n    1\n",
-                "refused",
+                "duplicate-binding",
             ),
-            ("    fn add(x: i32 = y, y: i32 = 2) -> i32:\n        x + y\n    add()\n", "refused"),
+            (
+                "    fn add(x: i32 = y, y: i32 = 2) -> i32:\n        x + y\n    add()\n",
+                "binding-not-yet-visible",
+            ),
             (
                 "    fn add(x: i32 = 1, y: i32) -> i32:\n        x + y\n    add(1, 2)\n",
                 "parameter without a default after one with it",
             ),
             (
                 "    fn down(x: i32):\n        if x == 0: k else: down(x - 1)\n    down(3)\n",
-                "refused",
+                "recursive-function-needs-result-type",
             ),
         ]:
             assert_equal(verdict("fn f(k: i32) -> i32:\n$body"), says, reason=body)
@@ -479,7 +485,7 @@ tests:
             ),
             (
                 "    down := fn(x: i32):\n        if x == 0: k else: down(x - 1)\n    down(3)\n",
-                "refused",
+                "recursive-function-needs-result-type",
             ),
         ]:
             assert_equal(verdict("fn f(k: i32) -> i32:\n$body"), says, reason=body)
@@ -501,11 +507,11 @@ tests:
             ),
             (
                 "pub fn f() -> i32:\n    fn g() -> i32:\n        \$.use(Log).log()\n    g()\n",
-                "refused",
+                "missing-requirement",
             ),
             (
                 "fn f() -> i32 \$ Log:\n    fn g() -> i32 \$ Other:\n        \$.use(Log).log()\n    1\n",
-                "refused",
+                "missing-requirement",
             ),
             (
                 "fn f() -> i32 \$ Log:\n    fn g(x: i32) -> i32:\n        if x == 0: \$.use(Log).log() else: g(x - 1)\n    g(1)\n",
@@ -523,10 +529,13 @@ tests:
             ("    fn id[T](x: T) -> T:\n        x\n    id(k)\n", "taken"),
             ("    fn id[T](x: T) -> T:\n        x\n    id::[i32](1)\n", "taken"),
             ("    fn id[T](x: T) -> T:\n        x\n    if id(true): 1 else: id(2)\n", "taken"),
-            ("    fn id[T](x: T) -> T:\n        x\n    id::[bool](1)\n", "refused"),
-            ("    fn id[T](x: T) -> T:\n        x\n    id(true)\n", "refused"),
-            ("    fn id[T](x: T) -> T:\n        1\n    k\n", "refused"),
-            ("    fn id[T](x: T) -> T:\n        x\n    id::[i32, i32](1)\n", "refused"),
+            (
+                "    fn id[T](x: T) -> T:\n        x\n    id::[bool](1)\n",
+                "type-mismatch, type-mismatch",
+            ),
+            ("    fn id[T](x: T) -> T:\n        x\n    id(true)\n", "type-mismatch"),
+            ("    fn id[T](x: T) -> T:\n        1\n    k\n", "type-mismatch"),
+            ("    fn id[T](x: T) -> T:\n        x\n    id::[i32, i32](1)\n", "argument-count"),
             # Its captures are those of its declaration, at each use.
             ("    fn of[T](x: T) -> i32:\n        k\n    of(1) + of(true)\n", "taken"),
             ("    fn of[T](x: T) -> i32:\n        k\n    (fn(): of(1))()\n", "taken"),
@@ -537,12 +546,18 @@ tests:
             # ref.copy.generic.explicit
             (
                 "    fn two[T](x: T) -> (T, T):\n        (x, x)\n    two(k)._0\n",
-                "use-of-moved-value: use of a moved value",
+                "use-of-moved-value",
             ),
             # A bound is proved at each use, and in the header.
             ("    fn of[T < Shown](x: T) -> i32:\n        x.show()\n    of(k)\n", "taken"),
-            ("    fn of[T < Shown](x: T) -> i32:\n        1\n    of(true)\n", "refused"),
-            ("    fn of[A, T < Needs[A]](x: T, a: A) -> i32:\n        1\n    k\n", "refused"),
+            (
+                "    fn of[T < Shown](x: T) -> i32:\n        1\n    of(true)\n",
+                "unsatisfied-trait-bound",
+            ),
+            (
+                "    fn of[A, T < Needs[A]](x: T, a: A) -> i32:\n        1\n    k\n",
+                "unsatisfied-trait-bound",
+            ),
             ("    fn of[A < Shown, T < Needs[A]](x: T, a: A) -> i32:\n        1\n    k\n", "taken"),
             # ref.generic.static.capture: a closure keeps a value whose type
             # names a parameter only where that meets `'static`.
@@ -552,10 +567,10 @@ tests:
             ),
             (
                 "    fn of[T](x: Held[T]) -> i32:\n        (fn(): x.n)()\n    of(Held { v: k, n: 1 })\n",
-                "capture of a parameter's value",
+                "local-reference-escapes",
             ),
             # The parameter's scope ends with the function.
-            ("    fn id[T](x: T) -> T:\n        x\n    let y: T = 1\n    y\n", "refused"),
+            ("    fn id[T](x: T) -> T:\n        x\n    let y: T = 1\n    y\n", "unknown-type"),
         ]:
             head := "trait Shown:\n    fn show(&self) -> i32\n\nimpl Shown for i32:\n    fn show(&self) -> i32:\n        1\n\ntrait Needs[A < Shown]\n\nstruct Held[T]:\n    v: T\n    n: i32\n\n"
             source := "${head}fn f(k: i32) -> i32:\n$body"
@@ -568,6 +583,11 @@ tests:
             ("fn g(a: impl Mark, b: impl Mark) -> i32: a.mark() + b.mark()\n    _ := g(1, 2)", ""),
             ("fn g[T](t: T, a: impl Mark) -> T: t\n    _ := g::[bool](true, 2)", ""),
             ("fn g(a: impl Mark) -> i32: 1\n    _ := g(true)", "14 unsatisfied-trait-bound"),
+            ("fn g(a: impl Mark & 'static) -> i32: (fn(): a.mark())()\n    _ := g(1)", ""),
+            (
+                "fn g(a: impl Mark) -> i32: (fn(): a.mark())()\n    _ := g(1)",
+                "13 local-reference-escapes",
+            ),
             # `types.generic.placeholder.local`
             ("let h: Held[_] = Held { v: true }", ""),
             ("let h: Held[Held[_]] = Held { v: Held { v: true } }", ""),

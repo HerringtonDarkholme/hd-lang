@@ -130,22 +130,22 @@ tests:
         for (body, says) in [
             # expr.tuple.rest.collect
             ("    let t: R = (1, 2, 3)\n    t._0\n", "taken"),
-            ("    let t: R = (1, 2, true)\n    1\n", "refused"),
-            ("    let t: (i32, i32, List[i32]...) = (1,)\n    1\n", "refused"),
+            ("    let t: R = (1, 2, true)\n    1\n", "type-mismatch"),
+            ("    let t: (i32, i32, List[i32]...) = (1,)\n    1\n", "type-mismatch"),
             # expr.tuple.rest.spread
             ("    t := (1, xs...)\n    total(t...)\n", "taken"),
-            ("    let t: R = (1, 2, xs...)\n    1\n", "refused"),
+            ("    let t: R = (1, 2, xs...)\n    1\n", "type-mismatch"),
             ("    t := (1, k...)\n    1\n", "spread of no list"),
             # flow.match.spread
             (
                 "    let t: R = (1, 2)\n    match t:\n        (a, ys...) => total(a, ys...)\n",
                 "taken",
             ),
-            ("    let t: R = (1, 2)\n    match t:\n        (a, b) => a\n", "refused"),
+            ("    let t: R = (1, 2)\n    match t:\n        (a, b) => a\n", "type-mismatch"),
             ("    let t: R = (1, 2)\n    match t:\n        (a, _...) => a\n", "taken"),
             # fn.vararg.collect.tuple-expr
             ("    label(\"a\", 1, 2) + label(\"b\") + label(\"c\", xs...)\n", "taken"),
-            ("    label(1)\n", "refused"),
+            ("    label(1)\n", "type-mismatch"),
             ("    label()\n", "tuple of another length"),
         ]:
             source := "${head}fn f(k: i32, xs: List[i32]) -> i32:\n$body"
@@ -154,9 +154,6 @@ tests:
     it("keeps where the references of a rest came from"):
         # ref.dep.origin.parts
         head := "use std.collections.List\n\n"
-        for (rest, says) in [
-            ("xs...", "taken"),
-            ("&k", "local-reference-escapes: reference kept where it may not go"),
-        ]:
+        for (rest, says) in [("xs...", "taken"), ("&k", "local-reference-escapes")]:
             source := "${head}fn f(xs: List[&i32]) -> List[&i32]:\n    let k = 1\n    let t: (i32, List[&i32]...) = (1, $rest)\n    t._1\n"
             assert_equal(verdict_with_lists(source), says, reason=rest)

@@ -191,18 +191,18 @@ fn take[T](x: T) -> void:
     pass
 
 """
-        moved := "use-of-moved-value: use of a moved value"
+        moved := "use-of-moved-value"
         for (source, says) in [
             # An implementation's binding, and one that holds another.
             ("fn f(n: &Num) -> i32:\n    read(n) + n.get()\n", "taken"),
             ("fn f(w: &Wrap[Wrap[Num]]) -> i32:\n    read(w)\n", "taken"),
-            ("fn f(w: &Wrap[Num]) -> string:\n    read(w)\n", "refused"),
+            ("fn f(w: &Wrap[Num]) -> string:\n    read(w)\n", "type-mismatch"),
             # A field of a projection type.
             ("fn f(h: &Held[Num]) -> i32:\n    h.of\n", "taken"),
             ("fn f(h: Held[Num]) -> void:\n    take(h)\n    take(h)\n", "taken"),
             # A parameter's stays, unless its bound binds it.
             ("fn f[S < Source](s: &S) -> S::Out:\n    read(s)\n", "taken"),
-            ("fn f[S < Source](s: &S) -> i32:\n    s.get()\n", "refused"),
+            ("fn f[S < Source](s: &S) -> i32:\n    s.get()\n", "type-mismatch"),
             ("fn f[S < Source[Out = i32]](s: &S) -> i32:\n    s.get() + read(s)\n", "taken"),
             # The bounds of its declaration hold of it.
             ("fn f[T < Copy](x: T) -> void:\n    take(x)\n    take(x)\n", "taken"),

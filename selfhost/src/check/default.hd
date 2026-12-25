@@ -165,7 +165,7 @@ fn default_body(
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.check.report.REFUSED
-    use pkg.check.alone.all_alone
+    use pkg.check.alone.{all_alone, end_of}
 
     # Each default of `source`: why it is declined, or its locals and
     # instructions.
@@ -177,7 +177,7 @@ tests:
                 out.push(
                     match &c.body:
                         .Ok(b) => "l${b.local_ty.len()} i${b.tags.len()}"
-                        .Err(why) => why
+                        .Err(_) => end_of(c)
                 )
         out
 
@@ -254,10 +254,7 @@ tests:
 
     it("borrows the parameters before it"):
         # `ref.move.out-of-place`.
-        assert_equal(
-            defaults("fn f[T](a: T, b: T = a) -> i32:\n    1\n"),
-            ["move-out-of-place: move out of a place"],
-        )
+        assert_equal(defaults("fn f[T](a: T, b: T = a) -> i32:\n    1\n"), ["move-out-of-place"])
 
     it("has the parameters of a method and of its block in scope"):
         assert_equal(

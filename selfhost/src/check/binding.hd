@@ -91,7 +91,6 @@ tests:
 
     it("takes a pattern that covers its value, or one with an else that leaves"):
         head := "enum Shape:\n    Dot\n    Line(n: i32)\n\nenum Only:\n    One(n: i32)\n\nstruct P:\n    x: i32\n    y: i32\n\n"
-        misses := "refused"
         f := fn(lines: string) -> string:
             "${head}fn f(s: Shape, o: Only, p: P, b: bool, n: i32) -> i32:\n$lines"
         judge(
@@ -107,17 +106,25 @@ tests:
                     "taken",
                 ),
                 ("flow.let.irrefutable", f("    let .One(k) = o\n    k\n"), "taken"),
-                ("flow.let.refutable.else", f("    let .Line(k) = s\n    k\n"), misses),
-                ("flow.let.refutable.else", f("    let (1, k) = (n, n)\n    k\n"), misses),
+                (
+                    "flow.let.refutable.else",
+                    f("    let .Line(k) = s\n    k\n"),
+                    "refutable-let-pattern",
+                ),
+                (
+                    "flow.let.refutable.else",
+                    f("    let (1, k) = (n, n)\n    k\n"),
+                    "refutable-let-pattern",
+                ),
                 (
                     "flow.let.else.unreachable",
                     f("    let (a, _) = (n, b) else:\n        return 0\n    a\n"),
-                    misses,
+                    "unreachable-match-arm",
                 ),
                 (
                     "flow.let.else.unreachable",
                     f("    let a = n else:\n        return 0\n    a\n"),
-                    misses,
+                    "unreachable-match-arm",
                 ),
                 (
                     "flow.let.else.diverge",
@@ -139,17 +146,17 @@ tests:
                 (
                     "flow.let.else.falls-through",
                     f("    let .Line(k) = s else:\n        pass\n    k\n"),
-                    misses,
+                    "let-else-falls-through",
                 ),
                 (
                     "flow.let.else.falls-through",
                     f("    let .Line(k) = s else:\n        if b: return 1\n    k\n"),
-                    misses,
+                    "let-else-falls-through",
                 ),
                 (
                     "names.let-else.not-in-else",
                     f("    let .Line(k) = s else:\n        return k\n    k\n"),
-                    "refused",
+                    "unknown-name",
                 ),
                 (
                     "names.let-else.not-in-else",
@@ -161,16 +168,16 @@ tests:
                 (
                     "names.let-else.after",
                     f("    if b:\n        let .Line(k) = s else:\n            return 0\n    k\n"),
-                    "refused",
+                    "unknown-name",
                 ),
                 (
                     "names.definite.skipped",
                     f(
                         "    c := b && (x := n) > 0\n    let .Line(k) = s else:\n        if b: return 1 else: return 2\n    x\n",
                     ),
-                    misses,
+                    "possibly-uninitialized-binding",
                 ),
-                ("pattern names", f("    let (a, a) = (n, n)\n    a\n"), "refused"),
+                ("pattern names", f("    let (a, a) = (n, n)\n    a\n"), "duplicate-binding"),
             ],
         )
 

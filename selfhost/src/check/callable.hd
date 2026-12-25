@@ -241,17 +241,17 @@ tests:
         for (body, says) in [
             # expr.call.apply.read
             ("fn f(c: Cell[i32]) -> i32:\n    c()\n", "taken"),
-            ("fn f(c: Cell[i32]) -> bool:\n    c()\n", "refused"),
+            ("fn f(c: Cell[i32]) -> bool:\n    c()\n", "type-mismatch"),
             ("fn f[T](c: Cell[T]) -> T:\n    c()\n", "taken"),
             ("fn f[C < Apply](c: C) -> C::Out:\n    c()\n", "taken"),
             # expr.call.apply.arguments
-            ("fn f(c: Cell[i32]) -> i32:\n    c(1)\n", "refused"),
+            ("fn f(c: Cell[i32]) -> i32:\n    c(1)\n", "argument-count"),
             # expr.call.apply.write-ref
             ("fn f(mut c: Cell[i32]) -> void:\n    c() = 1\n", "taken"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c() += 1\n", "taken"),
             ("fn f(c: Cell[i32]) -> void:\n    c() = 1\n", "place not writable"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c() = true\n", "goal with no one proof"),
-            ("fn f(mut c: Cell[i32]) -> void:\n    c(1) = 1\n", "refused"),
+            ("fn f(mut c: Cell[i32]) -> void:\n    c(1) = 1\n", "argument-count"),
         ]:
             assert_equal(verdict_after([("std.ops", ops)], "$head$body"), says, reason=body)
         for body in [

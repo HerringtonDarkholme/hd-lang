@@ -172,17 +172,17 @@ tests:
                 (
                     "names.promote.member",
                     "struct Base:\n    hidden: i32\n\nstruct Outer:\n    Base\n\nfn f(o: &Outer) -> i32:\n    o.hidden\n",
-                    "refused",
+                    "unknown-field",
                 ),
                 (
                     "ref.excl.args",
                     "${PARTS}fn f(o: &mut Outer) -> void:\n    both(&mut o.inner.xs.a, &o.Base.inner.xs.a)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.move.out-of-place",
                     "struct Base[T]:\n    pub x: T\n\nstruct Outer[T]:\n    Base[T]\n\nfn f[T](o: &mut Outer[T]) -> void:\n    take(o.x)\n",
-                    "move-out-of-place: move out of a place",
+                    "move-out-of-place",
                 ),
             ],
         )

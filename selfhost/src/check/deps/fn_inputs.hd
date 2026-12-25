@@ -1,0 +1,2184 @@
+## At which lifetimes the function values of a body take their inputs
+## (`fn.type.lifetime.input`, `fn.type.lifetime.call.written`): a port of
+## `Ck::written_inputs` and of `dep_results/fn_inputs.rs`.
+##
+## A function type keeps no lifetime names (`fn.type.lifetime.identity`), so
+## they come from where a value does: a parameter's or a field's declared
+## function type, through copies, conversions, constructions and captures, or
+## the declared result of the call that returned it.
+##
+## Rust hd walks back from each use of a function value. Here the parts that
+## the uses ask for are the nodes of one graph, made once, whose edges lead to
+## what each part is made of, as rustc's `ConstraintGraph` has them. What a
+## part's inputs need is propagated up the edges, and the variables of a part
+## are made one with a call's lifetime when the first call reaches it, so a
+## chain of copies costs its length once, however many calls read it.
+##
+## Cost: the parts that hold a function value and the stores into them, the
+## steps to each part, and for each input the lifetimes that it needs. The
+## declarations of a called function value are read once for each binding
+## between the call and them.
+use std.collections.Set
+use std.hash.Hash
+use std.mem.replace
+use std.ops.Fn
+use pkg.check.deps.layout.{Layouts, local_ref, referent}
+use pkg.check.deps.sig.{ANON, DepSig, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig, ref_ids_of}
+use pkg.check.deps.var.Var
+use pkg.resolve.item.{Field, FnSig}
+use pkg.resolve.names.Names
+use pkg.resolve.state.STATIC_LIFETIME
+use pkg.tir.body.{
+    Body,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    calls_signature,
+    is_const,
+    word,
+}
+use pkg.tir.facts.local_read
+use pkg.tir.tag.{
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    ITEM_REF,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    READ,
+    REF,
+    STORE,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+# A step into a value is a place's projection word, or one of these two: a
+# list's element, which no place names, and the result of calling a function
+# value (`Part`).
+let ELEMENT: u32 = 0x80000000
+let OUTPUT: u32 = 0x80000001
+
+# A slot that a struct's field writes `'static`.
+let STATIC_SLOT: usize = 0xFFFF_FFFF
+
+# The empty path.
+let HERE: u32 = 0
+
+# Paths by their first step and the rest, so that parts of one value share
+# their ends.
+struct Steps:
+    cells: List[(u32, u32)] = [(NONE, 0)]
+    ids: Map[(u32, u32), u32] = {}
+
+impl Steps:
+    fn before(&mut self, step: u32, rest: u32) -> u32:
+        match self.ids.get(&(step, rest)):
+            .Some(id) => return *id
+            .None => pass
+        id := word(self.cells.len())
+        self.cells.push((step, rest))
+        self.ids[(step, rest)] = id
+        id
+
+    fn all_before(&mut self, steps: &List[u32], rest: u32) -> u32:
+        let at = rest
+        for k in 0..steps.len():
+            at = self.before(steps[steps.len() - 1 - k], at)
+        at
+
+    fn list(&self, path: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        let at = path
+        while at != HERE:
+            let (step, rest) = self.cells[usize(at)]
+            out.push(step)
+            at = rest
+        out
+
+    # What follows `steps` in `path`, if it starts with them.
+    fn after(&self, path: u32, steps: &List[u32]) -> u32?:
+        let at = path
+        for s in steps:
+            let (step, rest) = self.cells[usize(at)]
+            if at == HERE || step != *s:
+                return .None
+            at = rest
+        .Some(at)
+
+# Where a part of a value lies in its declared type's record of written
+# lifetimes (`FnSig.fn_lifetimes`, `Spot`).
+enum Spot:
+    # The function type whose inputs write `n` slots of the record from `lo`.
+    Fn(lo: usize, n: usize)
+    # Under the field that step `at` reads, whose own record holds what its
+    # function types write.
+    Field(at: usize)
+    # Under the field that step `at` reads, in the result, of type `ty`, that
+    # the record writes from `lo`, of a function type before it.
+    ResultField(at: usize, lo: usize, ty: u32)
+
+# The part `path` of local or value `id`.
+type Part = (bool, u32, u32)
+
+# What a part's inputs write themselves, and the parts it is made of.
+struct Node:
+    own: List[(usize, Var)] = []
+    next: List[u32] = []
+
+## What a declared function type lets a caller pass at an input.
+@derive(Eq, Clone, Hash)
+pub enum Allows:
+    ## A reference of any lifetime.
+    Any
+    ## One of a lifetime that each use fixes, a callee's or a struct's
+    ## (`fn.type.lifetime.call.written`).
+    Instance
+    ## One of the body's own lifetime, or of `'static`.
+    Own(id: u32)
+
+# What a type lets a caller pass at the inputs it writes a lifetime for, and
+# at the others.
+@derive(Eq, Clone)
+struct Declared:
+    by: List[(usize, Allows)] = []
+    rest: Allows = .Any
+
+impl Declared:
+    fn at(&self, k: usize) -> Allows:
+        for (j, a) in &self.by:
+            if j == k:
+                return a
+        self.rest
+
+# A function value where a declared type stands for it: its node, the part of
+# it, and what the type allows.
+struct Placed:
+    node: u32
+    part: u32
+    allows: Declared
+
+## A function value that needs more than its type lets a caller give: its
+## node, the input, the lifetime it needs, or `NO_SOURCE` for one that is none
+## of the body's, and what the type allows.
+pub struct Misfit:
+    pub node: u32
+    pub input: usize
+    pub need: u32
+    pub allows: Allows
+
+# Where the declared type of a called function value comes from, which writes
+# the lifetimes of its inputs' function types.
+@derive(Eq, Hash)
+enum Source:
+    # A parameter's declared type and its record, of the body's lifetimes.
+    Param(l: u32)
+    # A named function's signature, of its own.
+    Item(def: u32)
+    # A function type whose lifetimes each use fixes: a call's result, a
+    # field, or a closure literal, which writes none.
+    Declared(ty: u32, rec: List[u16])
+
+# What a set of parts is made of in the end: the limits of each part reach all
+# that are made of it.
+struct Reach[K < Eq & Hash & Clone]:
+    keys: List[K] = []
+    ids: Map[K, u32] = {}
+    above: List[List[u32]] = []
+    limits: List[List[u32]] = []
+    seen: Set[(u32, u32)] = Set::new()
+    work: usize = 0
+
+impl[K < Eq & Hash & Clone] Reach[K]:
+    fn node(&mut self, k: K) -> u32:
+        match self.ids.get(&k):
+            .Some(n) => return *n
+            .None => pass
+        n := word(self.keys.len())
+        self.keys.push(k.clone())
+        self.ids[k] = n
+        self.above.push([])
+        self.limits.push([])
+        n
+
+    # Gives limit `x` to node `n` and to all that are made of it.
+    fn give(&mut self, n: u32, x: u32) -> void:
+        let mut work = [n]
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            self.work += 1
+            if self.seen.insert((at, x)):
+                self.limits[usize(at)].push(x)
+                work.extend(self.above[usize(at)].clone())
+
+    # The limits of node `n`, in the order the body's declarations give them.
+    fn sorted(&self, n: u32) -> List[u32]:
+        let mut out = self.limits[usize(n)].clone()
+        out.sort()
+        out
+
+# That the function type at a path of a value, of a call's argument or of
+# what a store puts in its place, allows only so much at one input.
+@derive(Eq, Hash)
+struct Limit:
+    arg: usize
+    path: List[u32]
+    input: usize
+    allows: Allows
+
+# The distinct limits that the declared types a body reads give. A set of them
+# is as large as a type and its lifetimes, however many declarations it is of.
+struct Limits:
+    all: List[Limit] = []
+    ids: Map[Limit, u32] = {}
+
+impl Limits:
+    # What `declared` allows at the function type at `path` of a value of type
+    # `t`, in the order of its inputs.
+    fn of(
+        &mut self,
+        ls: &mut Layouts,
+        t: u32,
+        arg: usize,
+        path: &List[u32],
+        declared: &Declared,
+        out: &mut List[u32],
+    ) -> void:
+        let mut by: Map[usize, Allows] = {}
+        for (k, a) in &declared.by:
+            if !by.contains_key(&k):
+                by[k] = a.clone()
+        for k in 0..input_count(ls, t, path):
+            allows := match by.get(&k):
+                .Some(a) => a.clone()
+                .None => declared.rest.clone()
+            # Each use fixes such a lifetime, so it limits nothing.
+            if allows == .Instance:
+                continue
+            limit := Limit { arg, path: path.clone(), input: k, allows }
+            match self.ids.get(&limit):
+                .Some(id) => out.push(*id)
+                .None =>
+                    id := word(self.all.len())
+                    self.all.push(limit.clone())
+                    self.ids[limit] = id
+                    out.push(id)
+
+# What a callee asks of the function values its calls take.
+struct Wants:
+    # Each parameter whose type writes a lifetime at an input, and those.
+    at: List[(usize, List[u16])] = []
+    # Each parameter's field of a function type that does: the steps to it,
+    # and by input the lifetime of the callee's.
+    fields: List[(usize, List[u32], List[u32])] = []
+    # Each parameter's part of a function type that takes references, and what
+    # that type allows.
+    parts: List[(usize, List[u32], Declared)] = []
+
+# That an input has a variable at all, among what it needs.
+let KNOWN: u32 = 0xFFFFFFFD
+
+# The part whose inputs a call passes at its own lifetimes, and those
+# lifetimes: each input's, or 0.
+struct Ask:
+    part: u32
+    at: List[u32]
+
+# The parts whose needs are solved, and what each still has to pass on.
+struct Solve:
+    # By part, the parts made of it.
+    above: List[List[u32]] = []
+    # By lifetime of a call, the inputs at it.
+    inputs: Map[Life, List[(u32, usize)]] = {}
+    seen: Set[(u32, usize, u32)] = Set::new()
+    passed: Set[(Life, u32)] = Set::new()
+    work: List[(u32, usize, u32)] = []
+
+# The lifetimes of a call that function values it returned write.
+type Life = (u32, u32)
+
+pub struct FnValues:
+    steps: Steps = Steps {}
+    nodes: List[Node] = []
+    parts: List[Part] = []
+    ids: Map[Part, u32] = {}
+    # The nodes whose own parts are found.
+    done: usize = 0
+    stores: Map[u32, List[u32]] = {}
+    # The lifetimes that a closure's written parameter types give its inputs,
+    # by its node (`Ck::closure_lifetimes`).
+    pub closures: Map[u32, List[u16]] = {}
+    # The function's signature and its map, for a function's body.
+    sig: FnSig? = .None
+    mine: DepSig? = .None
+    asks: Map[u32, List[Ask]] = {}
+    ## By call, each closure literal it takes, and the call's lifetimes that
+    ## the parameter's type writes at the closure's inputs, or 0
+    ## (`fn.closure.lifetime.call`).
+    pub literals: Map[u32, List[(u32, List[u16])]] = {}
+    placed: List[Placed] = []
+    # Each lifetime of a call that a part met: what it needs itself, and the
+    # function values that the call took at it.
+    lives: Map[Life, List[u32]] = {}
+    met_calls: Set[u32] = Set::new()
+    feeds: Map[u32, List[(u32, List[u16])]] = {}
+    needs: Map[(u32, usize), List[u32]] = {}
+    # By part, one past the last input that has a variable.
+    ends_at: Map[u32, usize] = {}
+    ## Why the body is left to Rust hd: a value holds a part of its own type,
+    ## which has no end, or a called function value has no type declared where
+    ## this looks, as one in a tuple or a list.
+    pub left: string? = .None
+    ## The parts, needs and limits that were looked at, for the cost tests.
+    pub work: usize = 0
+    fields: Map[u32, *List[List[u32]]] = {}
+    paths: Map[u32, *List[List[u32]]] = {}
+    wants: Map[u32, *Wants] = {}
+    # The variables that calls made one, each with the class it is in.
+    vars: Map[Var, u32] = {}
+    met: Map[(u32, usize), u32] = {}
+    # By part and input, the variables of its own there.
+    owned: Map[(u32, usize), List[Var]] = {}
+    class: List[u32] = []
+    # What stands for a class in a link: a variable of each kind it has.
+    names: List[List[Var]] = []
+
+fn sig_of(ls: &mut Layouts, def: u32) -> FnSig?:
+    item := ls.u.item(def)?
+    match &item.data:
+        .Fn(sig, _) => .Some(sig.clone())
+        .Method(_, sig, _, _) => .Some(sig.clone())
+        _ => .None
+
+fn callee_sig(ls: &mut Layouts, b: &Body, i: usize) -> (u32, FnSig)?:
+    def := match b.callee(i)?:
+        .Item(d, _) => d
+        .TraitMethod(_, d, _, _, _, _) => d
+    .Some((def, sig_of(ls, def)?))
+
+# Declared field `j` of `t`, and its struct's or enum's arguments.
+fn field_of(ls: &mut Layouts, t: u32, variant: u32, j: usize) -> (u32, List[u32], Field)?:
+    let (def, args) = ls.u.names.pool.adt(t)?
+    item := ls.u.item(def)?
+    field := match &item.data:
+        .Struct(fields, _) if variant == NONE => fields.get_ref(j)?.clone()
+        .Enum(_, variants, _) if variant != NONE =>
+            variants.get_ref(usize(variant))?.fields.get_ref(j)?.clone()
+        _ => return .None
+    .Some((def, ls.u.names.pool.list_items(args), field))
+
+fn is_fn(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Fn(_, _, _, _, _, _) => true
+        .Closure(_, _, _, _, _, _) => true
+        _ => false
+
+# Whether `t` is a function type whose inputs or result take references.
+fn takes(pool: &Pool, t: u32) -> bool:
+    is_fn(pool, t) && pool.fn_written_slots(t) != 0
+
+fn function(pool: &Pool, t: u32) -> (List[u32], u32)?:
+    match pool.get(pool.fn_view(t)):
+        .Fn(params, result, _, _, _, _) => .Some((pool.list_items(params), result))
+        _ => .None
+
+fn ref_slots(pool: &Pool, ts: &List[u32]) -> usize:
+    let n: usize = 0
+    for t in ts:
+        n += pool.ref_slots(*t)
+    n
+
+fn written_slots(pool: &Pool, ts: &List[u32], to: usize) -> usize:
+    let n: usize = 0
+    for k in 0..to:
+        n += pool.fn_written_slots(ts[k])
+    n
+
+## The part of `rec`, the record of a whole type `t`, that function type `t`'s
+## own inputs write: after those of the function types in its inputs and
+## result, and before its own result's.
+pub fn own_inputs(pool: &Pool, t: u32, rec: &List[u16]) -> List[u16]:
+    let .Some((params, result)) = function(pool, t) else:
+        return []
+    n := ref_slots(pool, &params)
+    own := n + pool.ref_slots(result)
+    if rec.len() < own:
+        return []
+    lo := rec.len() - own
+    rec.slice(lo, lo + n)
+
+# The parts of `rec` from `lo`.
+fn from(rec: &List[u16], lo: usize) -> List[u16]:
+    if lo >= rec.len(): [] else: rec.slice(lo, rec.len())
+
+# The type of the part that `step` reads in a value of type `t`; `variant`
+# carries a variant's step to its field's (`Ck::part_ty`).
+fn part_ty(ls: &mut Layouts, t: u32, step: u32, variant: &mut u32) -> u32?:
+    if step == ELEMENT:
+        let (def, args) = ls.u.names.pool.adt(t)?
+        if def != ls.u.names.known.list || ls.u.names.pool.list_len(args) == 0:
+            return .None
+        return .Some(ls.u.names.pool.list_at(args, 0))
+    if step == OUTPUT:
+        let (_, result) = function(&ls.u.names.pool, t)?
+        return .Some(result)
+    kind := step & PROJ_KIND
+    if kind == PROJ_DEREF:
+        return match ls.u.names.pool.get(t):
+            .Ref(inner, _, _) => .Some(inner)
+            _ => .None
+    if kind == PROJ_VARIANT:
+        *variant = step & PROJ_INDEX
+        return .Some(t)
+    j := usize(step & PROJ_INDEX)
+    at := *variant
+    *variant = NONE
+    match ls.u.names.pool.product_parts(t):
+        .Some((es, _)) => return es.get(j)
+        .None => pass
+    let (def, args, f) = field_of(ls, t, at, j)?
+    .Some(ls.u.names.pool.subst_owner(f.ty, def, &args))
+
+# Where the part `path` of a value of declared type `t` lies in its record
+# (`fn_spot`).
+fn spot(ls: &mut Layouts, t: u32, path: &List[u32]) -> Spot?:
+    let ty = t
+    let base: usize = 0
+    let mut variant = NONE
+    # Where the last result stepped into starts in the record, and its type.
+    let result: (usize, u32)? = .None
+    for i in 0..path.len():
+        step := path[i]
+        if step == OUTPUT:
+            let (params, out) = function(&ls.u.names.pool, ty)?
+            pool := &ls.u.names.pool
+            result = .Some((base + pool.fn_written_slots(ty) - pool.ref_slots(out), out))
+            base += written_slots(pool, &params, params.len())
+            ty = out
+            continue
+        if step & PROJ_KIND == PROJ_FIELD:
+            j := usize(step & PROJ_INDEX)
+            match ls.u.names.pool.product_parts(ty):
+                .Some((es, _)) =>
+                    if j >= es.len():
+                        return .None
+                    base += written_slots(&ls.u.names.pool, &es, j)
+                    ty = es[j]
+                    continue
+                .None => pass
+            let (def, args, f) = field_of(ls, ty, variant, j)?
+            variant = NONE
+            let .Param(owner, index) = ls.u.names.pool.get(f.ty) else:
+                return .Some(
+                    match result:
+                        .Some((lo, out)) => .ResultField(i, lo, out)
+                        .None => .Field(i)
+                )
+            if owner != def || usize(index) >= args.len():
+                return .None
+            base += written_slots(&ls.u.names.pool, &args, usize(index))
+            ty = args[usize(index)]
+            continue
+        ty = part_ty(ls, ty, step, &mut variant)?
+    pool := &ls.u.names.pool
+    let (params, out) = function(pool, ty)?
+    n := ref_slots(pool, &params)
+    .Some(.Fn(base + pool.fn_written_slots(ty) - n - pool.ref_slots(out), n))
+
+# The input slots of the function type declared in a field that a step of
+# `path` at or after `least` reads in a value of type `t`, each with the slot
+# of `t` that holds the struct's lifetime it writes (`Ck::field_inputs`).
+fn field_inputs(ls: &mut Layouts, t: u32, path: &List[u32], least: usize) -> List[(usize, usize)]?:
+    let ty = t
+    # The slots of `t` that the part reached so far lies in.
+    let mut slots: List[usize] = [for k in 0..ls.count(t) => k]
+    let mut variant = NONE
+    for i in 0..path.len():
+        step := path[i]
+        if step == OUTPUT:
+            return .None
+        kind := step & PROJ_KIND
+        if step == ELEMENT || kind == PROJ_VARIANT:
+            # A list's slots are its element's.
+            ty = part_ty(ls, ty, step, &mut variant)?
+        else if kind == PROJ_DEREF:
+            let (counted, _) = local_ref(&ls.u.names.pool, ty)?
+            if !counted:
+                if slots.is_empty():
+                    return .None
+                slots = slots.slice(1, slots.len())
+            ty = referent(&ls.u.names.pool, ty)
+        else:
+            j := step & PROJ_INDEX
+            if i >= least:
+                match field_record(ls, ty, variant, usize(j), &path.slice(i + 1, path.len())):
+                    .Some(found) =>
+                        let mut out: List[(usize, usize)] = []
+                        for (k, s) in &found:
+                            out.push((k, if s == STATIC_SLOT: s else: slots.get(s)?))
+                        return .Some(out)
+                    .None => pass
+            f := ls.field(ty, variant, j)?
+            variant = NONE
+            let .Some(at) = &f.at else:
+                return .None
+            let mut inner: List[usize] = []
+            for k in at:
+                inner.push(slots.get(*k)?)
+            slots = inner
+            ty = f.ty
+    .None
+
+# Where field `j` of `t` declares the function type that `rest` reaches in
+# it: each of that type's inputs that writes a lifetime of the struct's, with
+# the slot of `t` the lifetime is at (`Ck::field_record`).
+fn field_record(
+    ls: &mut Layouts,
+    t: u32,
+    variant: u32,
+    j: usize,
+    rest: &List[u32],
+) -> List[(usize, usize)]?:
+    let (def, args, f) = field_of(ls, t, variant, j)?
+    if f.fn_lifetimes.is_empty():
+        return .None
+    let written: List[(usize, u16)] = match spot(ls, f.ty, rest)?:
+        .Fn(lo, n) => numbered(&f.fn_lifetimes, lo, n)?
+        .ResultField(at, lo, out) => result_inputs(ls, out, rest, at, &from(&f.fn_lifetimes, lo))?
+        .Field(_) => return .None
+    item := ls.u.item(def)?
+    let mut out: List[(usize, usize)] = []
+    for (k, l) in &written:
+        s := if l == STATIC_LIFETIME: STATIC_SLOT else: ls.lifetime_slot(&item.generics, &args, l)?
+        out.push((k, s))
+    .Some(out)
+
+# The slots of `rec` from `lo` that write a lifetime, numbered from there.
+fn numbered(rec: &List[u16], lo: usize, n: usize) -> List[(usize, u16)]?:
+    if lo + n > rec.len():
+        return .None
+    .Some([for k in 0..n if rec[lo + k] != 0 => (k, rec[lo + k])])
+
+# [`field_inputs`] of a function type's result of type `t`, whose reference
+# slots write `rec`: each input slot with the lifetime the result writes at
+# the slot of the struct's lifetime. `at` is the step that reads the field in
+# the whole `path`, which steps into the result before it.
+fn result_inputs(
+    ls: &mut Layouts,
+    t: u32,
+    path: &List[u32],
+    at: usize,
+    rec: &List[u16],
+) -> List[(usize, u16)]?:
+    let start = at
+    while start > 0 && path[start - 1] != OUTPUT:
+        start -= 1
+    found := field_inputs(ls, t, &path.slice(start, path.len()), at - start)?
+    # Each slot's place among the reference slots.
+    let mut refs: List[usize] = []
+    let next: usize = 0
+    for s in &ls.of(t).slots:
+        if s.fun || s.whole:
+            refs.push(STATIC_SLOT)
+        else:
+            refs.push(next)
+            next += 1
+    let mut out: List[(usize, u16)] = []
+    for (k, slot) in &found:
+        if slot >= refs.len() || refs[slot] >= rec.len():
+            continue
+        l := rec[refs[slot]]
+        if l != 0:
+            out.push((k, l))
+    .Some(out)
+
+## The lifetimes of the inputs of a map, one for each reference slot.
+pub fn inputs_of(ls: &mut Layouts, dep: &DepSig) -> List[u32]:
+    let mut out: List[u32] = []
+    for (t, ids) in &dep.params:
+        out.extend(ref_ids_of(ls, t, ids))
+    out
+
+# The inputs of the function type in the field that step `at` of `path` reads
+# in the result of call `v`, by the call's map: each at the call's lifetime of
+# the slot that holds the struct's lifetime (`Ck::result_field_at`).
+fn result_field(
+    ls: &mut Layouts,
+    v: u32,
+    dep: &DepSig,
+    path: &List[u32],
+    at: usize,
+    own: &mut List[(usize, Var)],
+) -> void:
+    for (k, slot) in field_inputs(ls, dep.ret, path, at).unwrap_or([]):
+        if slot == STATIC_SLOT:
+            own.push((k, .Life(STATIC)))
+        else:
+            l := dep.outs.get(slot).unwrap_or(NO_SOURCE)
+            if l != NO_SOURCE:
+                own.push((k, .At(v, l)))
+
+# The paths to each part of type `want` in a value of type `t`, through
+# references, lists, tuples and fields; not into a part of type `want`, nor
+# again into a type that is being entered (`Ck::parts_of_type`).
+struct Search:
+    want: u32
+    known: Map[u32, (List[List[u32]])?] = {}
+
+impl Search:
+    # The parts, and whether a type that holds itself cut them short.
+    fn parts(&mut self, ls: &mut Layouts, t: u32) -> (List[List[u32]], bool):
+        if t == self.want:
+            return ([[]], false)
+        match self.known.get(&t):
+            .Some(.Some(found)) => return (found.clone(), false)
+            .Some(.None) => return ([], true)
+            .None => pass
+        self.known[t] = .None
+        let mut steps: List[(List[u32], u32)] = []
+        match ls.u.names.pool.get(t):
+            .Ref(inner, _, _) => steps.push(([PROJ_DEREF], inner))
+            _ =>
+                match ls.u.names.pool.product_parts(t):
+                    .Some((es, _)) =>
+                        for j in 0..es.len():
+                            steps.push(([PROJ_FIELD | word(j)], es[j]))
+                    .None => members(ls, t, &mut steps)
+        let mut out: List[List[u32]] = []
+        let cut = false
+        for (at, inner) in &steps:
+            let (found, short) = self.parts(ls, inner)
+            cut = cut || short
+            for tail in found:
+                out.push([at.clone()..., tail...])
+        if cut:
+            _ := self.known.remove(&t)
+        else:
+            self.known[t] = .Some(out.clone())
+        (out, cut)
+
+# The steps to each element or field of `t`, and its type.
+fn members(ls: &mut Layouts, t: u32, out: &mut List[(List[u32], u32)]) -> void:
+    let .Some((def, args)) = ls.u.names.pool.adt(t) else:
+        return
+    items := ls.u.names.pool.list_items(args)
+    if def == ls.u.names.known.list:
+        if !items.is_empty():
+            out.push(([ELEMENT], items[0]))
+        return
+    let .Some(item) = ls.u.item(def) else:
+        return
+    match &item.data:
+        .Struct(fields, _) =>
+            for j in 0..fields.len():
+                ty := ls.u.names.pool.subst_owner(fields[j].ty, def, &items)
+                out.push(([PROJ_FIELD | word(j)], ty))
+        .Enum(_, variants, _) =>
+            for k in 0..variants.len():
+                for j in 0..variants[k].fields.len():
+                    ty := ls.u.names.pool.subst_owner(variants[k].fields[j].ty, def, &items)
+                    out.push(([PROJ_VARIANT | word(k), PROJ_FIELD | word(j)], ty))
+        _ => pass
+
+# The fields of enum `t` whose function type writes a lifetime.
+fn variant_fields(ls: &mut Layouts, t: u32, out: &mut List[List[u32]]) -> void:
+    let .Some((def, _)) = ls.u.names.pool.adt(t) else:
+        return
+    let .Some(item) = ls.u.item(def) else:
+        return
+    let .Enum(_, variants, _) = &item.data else:
+        return
+    for k in 0..variants.len():
+        for j in 0..variants[k].fields.len():
+            f := &variants[k].fields[j]
+            if takes(&ls.u.names.pool, f.ty) && f.fn_lifetimes.any(fn(l): *l != 0):
+                out.push([PROJ_VARIANT | word(k), PROJ_FIELD | word(j)])
+
+# What the check of a call's argument does with a variable: one that names
+# `'static`, one of the body's own lifetimes, or a call's.
+fn kind_of(v: &Var) -> u8:
+    match v:
+        .Own(l) =>
+            if l == STATIC: 0 else: 1
+        .At(_, l) =>
+            if l == STATIC: 0 else: 2
+        .Life(l) if l == STATIC => 0
+        _ => 2
+
+impl FnValues:
+    ## Reads the stores of `b`, whose function has the signature `sig` and the
+    ## map `mine`, if it is a function's body.
+    pub fn new(b: &Body, sig: FnSig?, mine: DepSig?, closures: Map[u32, List[u16]]) -> FnValues:
+        let mut out = FnValues { sig, mine, closures }
+        for i in 0..b.len():
+            if b.tags[i] != STORE:
+                continue
+            match view(b, b.a[i]).local():
+                .Some(l) => out.stores.get_or_insert(l, []).push(word(i))
+                .None => pass
+        out
+
+    fn node(&mut self, part: Part) -> u32:
+        match self.ids.get(&part):
+            .Some(n) => return *n
+            .None => pass
+        n := word(self.nodes.len())
+        self.nodes.push(Node {})
+        self.parts.push(part)
+        self.ids[part] = n
+        n
+
+    fn value(&mut self, v: u32, path: List[u32]) -> u32:
+        at := self.steps.all_before(&path, HERE)
+        self.node((false, v, at))
+
+    # The declared type of local `l`, if it is a parameter of the function.
+    fn param(&self, b: &Body, l: u32) -> u32?:
+        sig := self.sig.as_ref()?
+        if b.local_flags[usize(l)] & L_PARAM == 0 || usize(l) >= sig.params.len():
+            return .None
+        .Some(sig.params[usize(l)]._1)
+
+    # Finds what each part asked for writes and is made of.
+    fn expand(&mut self, ls: &mut Layouts, b: &Body) -> void:
+        while self.done < self.nodes.len():
+            n := self.done
+            self.done += 1
+            self.work += 1
+            let (is_local, id, path) = self.parts[n]
+            let mut made = Node {}
+            let mut next: List[Part] = []
+            if !is_local:
+                self.trace(ls, b, id, path, &mut made.own, &mut next)
+            else if self.ends(ls, b.local_ty[usize(id)], path):
+                self.local(ls, b, id, path, &mut made.own, &mut next)
+            else:
+                self.left = .Some("function value within a recursive type")
+            for p in &next:
+                made.next.push(self.node(*p))
+            for (_, var) in &made.own:
+                match var:
+                    .At(c, _) => self.meet(ls, b, c)
+                    _ => pass
+            self.nodes[n] = made
+
+    # Whether no type on the way to part `path` of a value of type `t` holds
+    # itself: a walk through a list's links has no end.
+    fn ends(&self, ls: &mut Layouts, t: u32, path: u32) -> bool:
+        let mut seen: Set[u32] = Set::new()
+        let ty = t
+        let mut variant = NONE
+        for step in self.steps.list(path):
+            if variant == NONE && !seen.insert(ty):
+                return false
+            let .Some(inner) = part_ty(ls, ty, step, &mut variant) else:
+                return false
+            ty = inner
+        true
+
+    # What the part `path` of value `v` writes itself goes to `own`, and the
+    # parts it is made of to `next` (`Ck::trace_value`).
+    fn trace(
+        &mut self,
+        ls: &mut Layouts,
+        b: &Body,
+        v: u32,
+        path: u32,
+        own: &mut List[(usize, Var)],
+        next: &mut List[Part],
+    ) -> void:
+        if is_const(v):
+            return
+        i := usize(v)
+        tag := b.tags[i]
+        let (step, rest) = self.steps.cells[usize(path)]
+        if tag == COERCE:
+            # A row's adaptation changes only the effects.
+            next.push((false, b.a[i], path))
+        else if tag == ITEM_REF && path == HERE:
+            # A named function needs what its signature writes `'static`.
+            let .Some(def) = b.record(b.a[i]).get(0) else:
+                return
+            let .Some(sig) = sig_of(ls, def) else:
+                return
+            ins := inputs_of(ls, &dep_of(ls, &sig))
+            for k in 0..ins.len():
+                if ins[k] == STATIC:
+                    own.push((k, .Own(STATIC)))
+        else if tag == CLOSURE && path == HERE:
+            match self.closures.get(&b.syn[i]):
+                .Some(written) =>
+                    for k in 0..written.len():
+                        if written[k] != 0:
+                            own.push((k, .Own(u32(written[k]))))
+                .None => pass
+        else if tag == READ || (tag == REF && path != HERE && step == PROJ_DEREF):
+            # What a reference refers to is the place it was made of.
+            p := view(b, b.a[i])
+            at := self.steps.all_before(
+                &b.extra.slice(p.from, p.to),
+                if tag == READ: path else: rest
+            )
+            match p.root:
+                .Local(l) => next.push((true, l, at))
+                .Value(r) => next.push((false, r, at))
+                # A top-level binding's type names no lifetime of the body's.
+                _ => pass
+        else if (tag == NEW_STRUCT || tag == NEW_TUPLE) && path != HERE:
+            if step & PROJ_KIND == PROJ_FIELD:
+                match b.record(b.b[i]).get(usize(step & PROJ_INDEX)):
+                    .Some(f) => next.push((false, f, rest))
+                    .None => pass
+        else if tag == NEW_VARIANT && path != HERE && step == (PROJ_VARIANT | b.a[i]):
+            let (field, after) = self.steps.cells[usize(rest)]
+            if rest != HERE:
+                match b.record(b.b[i]).get(usize(field & PROJ_INDEX)):
+                    .Some(f) => next.push((false, f, after))
+                    .None => pass
+        else if tag == CALL_VALUE:
+            # A field of the result is at the call's own lifetimes, which the
+            # function value's type gives it.
+            f := b.a[i]
+            steps := self.steps.list(path)
+            let dep: DepSig? = match b.value_ty(f):
+                .Some(t) => dep_of_fn(ls, t)
+                .None => .None
+            match dep:
+                .Some(dep) =>
+                    match spot(ls, dep.ret, &steps):
+                        .Some(.Field(at)) => result_field(ls, v, &dep, &steps, at, own)
+                        _ => pass
+                .None => pass
+            # `f(p)(&q)` calls the function type in the result of `f`'s.
+            next.push((false, f, self.steps.before(OUTPUT, path)))
+        else if calls_signature(tag):
+            self.result(ls, b, v, path, own, next)
+
+    # A call's result is at the call's own lifetimes.
+    fn result(
+        &mut self,
+        ls: &mut Layouts,
+        b: &Body,
+        v: u32,
+        path: u32,
+        own: &mut List[(usize, Var)],
+        next: &mut List[Part],
+    ) -> void:
+        let .Some((_, sig)) = callee_sig(ls, b, usize(v)) else:
+            return
+        steps := self.steps.list(path)
+        n := sig.params.len()
+        rec := if n < sig.fn_lifetimes.len(): sig.fn_lifetimes[n].clone() else: []
+        match spot(ls, sig.ret, &steps):
+            .Some(.Fn(lo, n)) =>
+                for (k, l) in numbered(&rec, lo, n).unwrap_or([]):
+                    own.push((k, .At(v, u32(l))))
+            .Some(.Field(at)) => result_field(ls, v, &dep_of(ls, &sig), &steps, at, own)
+            .Some(.ResultField(at, lo, out)) =>
+                for (k, l) in result_inputs(ls, out, &steps, at, &from(&rec, lo)).unwrap_or([]):
+                    own.push((k, .At(v, u32(l))))
+            .None => self.generic_result(ls, b, usize(v), sig.ret, &steps, next)
+
+    # The part `path` of call `i`'s result when the callee's declared result
+    # reaches it only through a type parameter or an associated type, as
+    # `fs[0]` does. The call gives that type one meaning, so the part is
+    # traced on into each argument's parts of the same type: more lifetimes,
+    # never fewer (`Ck::generic_result_parts`).
+    fn generic_result(
+        &mut self,
+        ls: &mut Layouts,
+        b: &Body,
+        i: usize,
+        ret: u32,
+        path: &List[u32],
+        next: &mut List[Part],
+    ) -> void:
+        let decl = ret
+        let used = b.ty[i]
+        let mut dv = NONE
+        let mut uv = NONE
+        let k: usize = 0
+        while true:
+            generic := match ls.u.names.pool.get(decl):
+                .Param(_, _) => true
+                .Assoc(_, _, _, _) => true
+                _ => false
+            if generic:
+                break
+            if k == path.len():
+                return
+            let (.Some(d), .Some(u)) = (
+                part_ty(ls, decl, path[k], &mut dv),
+                part_ty(ls, used, path[k], &mut uv),
+            ) else:
+                return
+            decl = d
+            used = u
+            k += 1
+        tail := self.steps.all_before(&path.slice(k, path.len()), HERE)
+        let mut search = Search { want: used }
+        for a in b.call_args(i):
+            if a == NONE || is_const(a):
+                continue
+            let (found, _) = search.parts(ls, b.ty[usize(a)])
+            for at in &found:
+                next.push((false, a, self.steps.all_before(at, tail)))
+
+    # A parameter's part by its declared type, a binding's by what each store
+    # into it, or into the part, puts there (`Ck::trace_local`).
+    fn local(
+        &mut self,
+        ls: &mut Layouts,
+        b: &Body,
+        l: u32,
+        path: u32,
+        own: &mut List[(usize, Var)],
+        next: &mut List[Part],
+    ) -> void:
+        match self.param(b, l):
+            .Some(t) =>
+                _ := self.param_part(ls, usize(l), t, &self.steps.list(path), own)
+                return
+            .None => pass
+        let .Some(stores) = self.stores.get(&l) else:
+            return
+        for s in stores:
+            p := view(b, b.a[usize(*s)])
+            match self.steps.after(path, &b.extra.slice(p.from, p.to)):
+                .Some(rest) => next.push((false, b.b[usize(*s)], rest))
+                .None => pass
+
+    fn param_part(
+        &self,
+        ls: &mut Layouts,
+        p: usize,
+        t: u32,
+        path: &List[u32],
+        own: &mut List[(usize, Var)],
+    ) -> void?:
+        sig := self.sig.as_ref()?
+        let none: List[u16] = []
+        rec := if p < sig.fn_lifetimes.len(): &sig.fn_lifetimes[p] else: &none
+        match spot(ls, t, path)?:
+            .Fn(lo, n) =>
+                for (k, l) in numbered(rec, lo, n)?:
+                    own.push((k, .Own(u32(l))))
+            .ResultField(at, lo, out) =>
+                for (k, l) in result_inputs(ls, out, path, at, &from(rec, lo))?:
+                    own.push((k, .Own(u32(l))))
+            .Field(at) =>
+                let (ty, ids) = self.mine.as_ref()?.params.get_ref(p)?
+                for (k, slot) in field_inputs(ls, ty, path, at)?:
+                    if slot == STATIC_SLOT:
+                        own.push((k, .Life(STATIC)))
+                    else:
+                        own.push((k, .Own(ids.get(slot)?)))
+        .Some(())
+
+    # Notes what each lifetime of call `c` is made of: what the call passed
+    # there (`Ck::needs_of`).
+    fn meet(&mut self, ls: &mut Layouts, b: &Body, c: u32) -> void:
+        if !self.met_calls.insert(c):
+            return
+        let .Some((_, sig)) = callee_sig(ls, b, usize(c)) else:
+            return
+        dep := dep_of(ls, &sig)
+        args := b.call_args(usize(c))
+        for p in 0..dep.params.len():
+            let .Some(a) = args.get(p) else:
+                continue
+            if a == NONE:
+                continue
+            let (t, ids) = &dep.params[p]
+            let mut seen: Set[u32] = Set::new()
+            for at in 0..ids.len():
+                # A reference passed at the lifetime: what it lives for.
+                if seen.insert(ids[at]):
+                    lived := self.lived(b, a, at)
+                    self.lives.get_or_insert((c, ids[at]), []).push(lived)
+            if p < sig.fn_lifetimes.len():
+                rec := own_inputs(&ls.u.names.pool, t, &sig.fn_lifetimes[p])
+                if rec.any(fn(x): *x != 0):
+                    n := self.value(a, [])
+                    self.feeds.get_or_insert(n, []).push((c, rec))
+
+    # The body's own lifetime of slot `at` of argument `a`, which is a
+    # parameter read whole or a reference to a top-level binding.
+    fn lived(&self, b: &Body, a: u32, at: usize) -> u32:
+        if is_const(a):
+            return NO_SOURCE
+        tag := b.tags[usize(a)]
+        if tag != READ && tag != REF:
+            return NO_SOURCE
+        p := view(b, b.a[usize(a)])
+        if tag == REF:
+            return match p.root:
+                .Global(_, _) => STATIC
+                _ => NO_SOURCE
+        let (.Some(l), .Some(mine)) = (p.local(), &self.mine) else:
+            return NO_SOURCE
+        if !p.whole() || self.param(b, l).is_none():
+            return NO_SOURCE
+        id := mine.params.get_ref(usize(l)).and_then(fn(x): x._1.get(at)).unwrap_or(NO_SOURCE)
+        if id < ANON: id else: NO_SOURCE
+
+    # What the parts need, passed on from what each writes to all that are made
+    # of it, and through the calls that take it at a lifetime.
+    fn solve(&mut self) -> void:
+        let mut to = Solve { above: [for _ in &self.nodes => []] }
+        for n in 0..self.nodes.len():
+            for m in &self.nodes[n].next:
+                to.above[usize(*m)].push(word(n))
+            for (k, var) in &self.nodes[n].own:
+                self.owned.get_or_insert((word(n), k), []).push(var)
+                match var:
+                    .At(c, l) => to.inputs.get_or_insert((c, l), []).push((word(n), k))
+                    _ => pass
+        for n in 0..self.nodes.len():
+            for (k, var) in self.nodes[n].own.clone():
+                self.need(&mut to, word(n), k, KNOWN)
+                match var:
+                    .At(_, _) => pass
+                    .Own(l) => self.need(&mut to, word(n), k, l)
+                    .Life(l) if l == STATIC => self.need(&mut to, word(n), k, STATIC)
+                    _ => self.need(&mut to, word(n), k, NO_SOURCE)
+        let mut lives: List[(Life, List[u32])] = []
+        for (life, base) in &self.lives:
+            lives.push((*life, base.clone()))
+        for (life, base) in &lives:
+            for x in base:
+                self.passes(&mut to, life, *x)
+        while true:
+            let .Some((n, k, x)) = to.work.pop() else:
+                break
+            self.work += 1
+            for m in to.above[usize(n)].clone():
+                self.need(&mut to, m, k, x)
+            if x == KNOWN:
+                continue
+            fed := match self.feeds.get(&n):
+                .Some(list) =>
+                    [for (c, rec) in list if k < rec.len() && rec[k] != 0 => (c, u32(rec[k]))]
+                .None => []
+            for life in &fed:
+                self.passes(&mut to, *life, x)
+
+    fn need(&mut self, to: &mut Solve, n: u32, k: usize, x: u32) -> void:
+        if !to.seen.insert((n, k, x)):
+            return
+        self.needs.get_or_insert((n, k), []).push(x)
+        end := self.ends_at.get(&n).copied().unwrap_or(0)
+        if k >= end:
+            self.ends_at[n] = k + 1
+        to.work.push((n, k, x))
+
+    fn passes(&mut self, to: &mut Solve, life: Life, x: u32) -> void:
+        if !to.passed.insert((life, x)):
+            return
+        for (n, k) in to.inputs.get(&life).map(fn(l: &List[(u32, usize)]): l.clone()).unwrap_or([]):
+            self.need(to, n, k, x)
+
+    fn find(&mut self, of: u32) -> u32:
+        let at = of
+        while self.class[usize(at)] != at:
+            up := self.class[usize(at)]
+            self.class[usize(at)] = self.class[usize(up)]
+            at = up
+        at
+
+    fn class_of(&mut self, names: List[Var]) -> u32:
+        c := word(self.class.len())
+        self.class.push(c)
+        self.names.push(names)
+        c
+
+    # Puts the class `y` in with `x`, and gives `out` what stands for it.
+    fn unite(&mut self, x: u32, y: u32, out: &mut List[Var]) -> void:
+        let (rx, ry) = (self.find(x), self.find(y))
+        if rx == ry:
+            return
+        names := replace(&mut self.names[usize(ry)], [])
+        out.extend(names.clone())
+        self.class[usize(ry)] = rx
+        for v in names:
+            if !self.names[usize(rx)].any(fn(w): kind_of(w) == kind_of(&v)):
+                self.names[usize(rx)].push(v)
+
+    # The variables that what is passed at input `k` of `part` is one with.
+    # The first call that reaches a part makes all of them one, so a later one
+    # is given only what stands for them.
+    fn joined(&mut self, part: u32, k: usize) -> List[Var]:
+        if !self.needs.contains_key(&(part, k)):
+            return []
+        match self.met.get(&(part, k)):
+            .Some(c) =>
+                root := self.find(*c)
+                return self.names[usize(root)].clone()
+            .None => pass
+        let mut out: List[Var] = []
+        c := self.class_of([])
+        self.met[(part, k)] = c
+        let mut work = [part]
+        while true:
+            let .Some(n) = work.pop() else:
+                break
+            self.work += 1
+            for var in self.owned.get(&(n, k)).map(fn(l: &List[Var]): l.clone()).unwrap_or([]):
+                known := self.vars.get(&var).copied()
+                match known:
+                    .Some(other) => self.unite(c, other, &mut out)
+                    .None =>
+                        other := self.class_of([var])
+                        self.vars[var] = other
+                        self.unite(c, other, &mut out)
+            for m in self.nodes[usize(n)].next.clone():
+                if !self.needs.contains_key(&(m, k)):
+                    continue
+                match self.met.get(&(m, k)).copied():
+                    .Some(other) => self.unite(c, other, &mut out)
+                    .None =>
+                        self.met[(m, k)] = c
+                        work.push(m)
+        out
+
+    ## The variables that call `i` makes one with its own lifetimes, as the
+    ## function values it calls or takes write them. `inputs` holds the
+    ## lifetimes at which a call of a function value passes its arguments.
+    pub fn links(&mut self, i: usize, inputs: &List[u32]) -> List[(Var, Var)]:
+        let mut out: List[(Var, Var)] = []
+        let .Some(asks) = self.asks.remove(&word(i)) else:
+            return out
+        for ask in &asks:
+            at := if ask.at.is_empty(): inputs else: &ask.at
+            for k in 0..at.len():
+                if at[k] == 0:
+                    continue
+                for var in self.joined(ask.part, k):
+                    out.push((.Life(at[k]), var))
+        out
+
+    # The paths to each field of struct type `t` whose declared type is a
+    # function type that writes a lifetime, through a reference at the top and
+    # through fields of struct types with lifetimes (`Ck::fn_field_paths`).
+    fn fn_fields(&mut self, ls: &mut Layouts, t: u32) -> *List[List[u32]]:
+        match self.fields.get(&t):
+            .Some(known) => return *known
+            .None => pass
+        let mut out: List[List[u32]] = []
+        top := match ls.u.names.pool.get(t):
+            .Ref(inner, _, false) => (inner, [PROJ_DEREF], [])
+            _ => (t, [], [])
+        # Each struct type to look in, its path and the structs it lies in.
+        let mut work: List[(u32, List[u32], List[u32])] = [top]
+        while true:
+            let .Some((at, path, outer)) = work.pop() else:
+                break
+            let .Some((def, _)) = ls.u.names.pool.adt(at) else:
+                continue
+            if outer.contains(&def):
+                continue
+            let .Some(item) = ls.u.item(def) else:
+                continue
+            let .Struct(fields, _) = &item.data else:
+                continue
+            if !item.generics.any(fn(g): g.lifetime):
+                continue
+            for j in 0..fields.len():
+                f := &fields[j]
+                here := [path.clone()..., PROJ_FIELD | word(j)]
+                if is_fn(&ls.u.names.pool, f.ty) && f.fn_lifetimes.any(fn(l): *l != 0):
+                    out.push(here)
+                else if ls.u.names.pool.adt(f.ty).is_some():
+                    work.push((f.ty, here, [outer.clone()..., def]))
+        found := box(out)
+        self.fields[t] = found
+        found
+
+    # The parts of a value of type `t` that hold a function type whose inputs
+    # take references: `t` itself, a tuple's element, a variant's field, or a
+    # struct's (`Ck::fn_paths`).
+    fn fn_paths(&mut self, ls: &mut Layouts, t: u32) -> *List[List[u32]]:
+        match self.paths.get(&t):
+            .Some(known) => return *known
+            .None => pass
+        let mut out: List[List[u32]] = []
+        if takes(&ls.u.names.pool, t):
+            out.push([])
+        else:
+            match ls.u.names.pool.product_parts(t):
+                .Some((es, _)) =>
+                    for j in 0..es.len():
+                        step := PROJ_FIELD | word(j)
+                        if takes(&ls.u.names.pool, es[j]):
+                            out.push([step])
+                        for p in &*self.fn_fields(ls, es[j]):
+                            out.push([step, p.clone()...])
+                .None => variant_fields(ls, t, &mut out)
+        out.extend((*self.fn_fields(ls, t)).clone())
+        found := box(out)
+        self.paths[t] = found
+        found
+
+    # What the callee `def` asks (`call_sig`, `Ck::input_fits`).
+    fn wanted(&mut self, ls: &mut Layouts, def: u32) -> *Wants:
+        match self.wants.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        let mut out = Wants {}
+        match sig_of(ls, def):
+            .Some(sig) => self.wanted_by(ls, def, &sig, &mut out)
+            .None => pass
+        found := box(out)
+        self.wants[def] = found
+        found
+
+    fn wanted_by(&mut self, ls: &mut Layouts, def: u32, sig: &FnSig, out: &mut Wants) -> void:
+        dep := dep_of(ls, sig)
+        for p in 0..sig.params.len():
+            let (_, t) = sig.params[p]
+            rec := if p < sig.fn_lifetimes.len(): sig.fn_lifetimes[p].clone() else: []
+            # A bare `F < Fn(..)` parameter gives a closure its bound's inputs.
+            at := match ls.u.names.pool.get(t):
+                .Param(owner, index) if owner == def => bound_inputs(ls.u.names, sig, usize(index))
+                _ => own_inputs(&ls.u.names.pool, t, &rec)
+            if at.any(fn(l): *l != 0):
+                out.at.push((p, at))
+            for path in &*self.fn_fields(ls, t):
+                let mut ids: List[u32] = []
+                for (k, slot) in field_inputs(ls, t, path, 0).unwrap_or([]):
+                    while ids.len() <= k:
+                        ids.push(0)
+                    ids[k] = dep.params[p]._1.get(slot).unwrap_or(0)
+                if ids.any(fn(l): *l != 0):
+                    out.fields.push((p, path.clone(), ids))
+            for path in &*self.fn_paths(ls, t):
+                allows := declared_allows(ls, t, path, &rec, .None)
+                out.parts.push((p, path.clone(), allows))
+
+    ## Finds the parts that the calls and the declared types of `b` ask for,
+    ## and what each needs. `returned` gives what the function returns, asked
+    ## only where that may hold a function value.
+    pub fn read[F < Fn() -> List[u32]](&mut self, ls: &mut Layouts, b: &Body, returned: F) -> void:
+        for i in 0..b.len():
+            tag := b.tags[i]
+            if tag == CALL_VALUE:
+                part := self.value(b.a[i], [])
+                self.asks.get_or_insert(word(i), []).push(Ask { part, at: [] })
+            else if calls_signature(tag):
+                self.named_call(ls, b, i)
+            else if tag == NEW_STRUCT || tag == NEW_VARIANT:
+                self.construction(ls, b, i)
+        self.called_values(ls, b)
+        self.stored_values(ls, b)
+        self.result_values(ls, b, returned)
+        self.expand(ls, b)
+        self.solve()
+
+    fn named_call(&mut self, ls: &mut Layouts, b: &Body, i: usize) -> void:
+        def := match b.callee(i):
+            .Some(.Item(d, _)) => d
+            .Some(.TraitMethod(_, d, _, _, _, _)) => d
+            .None => return
+        wants := self.wanted(ls, def)
+        if wants.at.is_empty() && wants.fields.is_empty() && wants.parts.is_empty():
+            return
+        args := b.call_args(i)
+        arg := fn(p: usize):
+            args.get(p).filter(fn(a): *a != NONE && !is_const(*a))
+        for (p, lts) in &wants.at:
+            let .Some(a) = arg(p) else:
+                continue
+            if b.tags[usize(a)] == CLOSURE && !b.is_instantiation(usize(a)):
+                self.literals.get_or_insert(word(i), []).push((a, lts.clone()))
+            part := self.value(a, [])
+            ask := Ask { part, at: [for l in lts => u32(*l)] }
+            self.asks.get_or_insert(word(i), []).push(ask)
+        for (p, path, ids) in &wants.fields:
+            match arg(p):
+                .Some(a) =>
+                    part := self.value(a, path.clone())
+                    self.asks.get_or_insert(word(i), []).push(Ask { part, at: ids.clone() })
+                .None => pass
+        for (p, path, allows) in &wants.parts:
+            match arg(p):
+                .Some(a) => self.place(b, a, path.clone(), allows.clone())
+                .None => pass
+
+    # The value `v` stands where a declared type allows `allows` at its part
+    # `path`.
+    fn place(&mut self, b: &Body, v: u32, path: List[u32], allows: Declared) -> void:
+        if is_const(v) || v == NONE:
+            return
+        part := self.value(v, path)
+        self.placed.push(Placed { node: b.syn[usize(v)], part, allows })
+
+    # A field of a function type takes any lifetime that its type writes: each
+    # use of the struct fixes it.
+    fn construction(&mut self, ls: &mut Layouts, b: &Body, i: usize) -> void:
+        let .Some((def, _)) = ls.u.names.pool.adt(b.ty[i]) else:
+            return
+        let .Some(item) = ls.u.item(def) else:
+            return
+        fields := match &item.data:
+            .Struct(fields, _) if b.tags[i] == NEW_STRUCT => fields
+            .Enum(_, variants, _) if (b.tags[i] == NEW_VARIANT && usize(b.a[i]) < variants.len()) =>
+                &variants[usize(b.a[i])].fields
+            _ => return
+        parts := b.record(b.b[i])
+        for j in 0..fields.len():
+            f := &fields[j]
+            if j >= parts.len() || !is_fn(&ls.u.names.pool, f.ty):
+                continue
+            rec := own_inputs(&ls.u.names.pool, f.ty, &f.fn_lifetimes)
+            let mut allows = Declared {}
+            for k in 0..rec.len():
+                if rec[k] != 0:
+                    allows.by.push((k, .Instance))
+            self.place(b, parts[j], [], allows)
+
+    # A call of a function value passes a function value where the declared
+    # type of the called one has its own.
+    fn called_values(&mut self, ls: &mut Layouts, b: &Body) -> void:
+        let mut calls: List[(usize, u32)] = []
+        let mut of: Reach[(bool, u32)] = Reach {}
+        for i in 0..b.len():
+            if b.tags[i] != CALL_VALUE:
+                continue
+            for a in b.call_args(i):
+                if a != NONE && !is_const(a) && !self.fn_paths(ls, b.ty[usize(a)]).is_empty():
+                    calls.push((i, of.node((false, b.a[i]))))
+                    break
+        let mut limits = Limits {}
+        let mut known: Map[Source, *List[u32]] = {}
+        let mut found: List[(u32, *List[u32])] = []
+        let at: usize = 0
+        while at < of.keys.len():
+            let (is_local, id) = of.keys[at]
+            n := word(at)
+            at += 1
+            let mut next: List[(bool, u32)] = []
+            source := if is_local:
+                self.local_source(b, id, &mut next)
+            else:
+                self.source(ls, b, id, &mut next)
+            if source.is_none() && next.is_empty():
+                self.left = .Some("call of a function value of no known declaration")
+            for x in next:
+                m := of.node(x)
+                of.above[usize(m)].push(n)
+            match source:
+                .Some(s) =>
+                    list := match known.get(&s):
+                        .Some(list) => *list
+                        .None =>
+                            list := box(self.source_inputs(ls, &s, &mut limits))
+                            known[s.clone()] = list
+                            list
+                    found.push((n, list))
+                .None => pass
+        for (n, list) in found:
+            for x in &*list:
+                of.give(n, *x)
+        self.work += of.work
+        for (i, n) in calls:
+            args := b.call_args(i)
+            for x in of.sorted(n):
+                self.work += 1
+                limit := &limits.all[usize(x)]
+                match args.get(limit.arg):
+                    .Some(a) => self.place(b, a, limit.path.clone(), only(limit))
+                    .None => pass
+
+    # The declared type that a function value of local `l` comes with, or the
+    # values stored there.
+    fn local_source(&self, b: &Body, l: u32, next: &mut List[(bool, u32)]) -> Source?:
+        if self.param(b, l).is_some():
+            return .Some(.Param(l))
+        match self.stores.get(&l):
+            .Some(stores) =>
+                for s in stores:
+                    if view(b, b.a[usize(*s)]).whole():
+                        next.push((false, b.b[usize(*s)]))
+            .None => pass
+        .None
+
+    # The declared type that function value `v` comes with, or the value or the
+    # local that it is a copy of (`Ck::callee_sources`).
+    fn source(&self, ls: &mut Layouts, b: &Body, v: u32, next: &mut List[(bool, u32)]) -> Source?:
+        if is_const(v):
+            return .None
+        i := usize(v)
+        tag := b.tags[i]
+        if tag == COERCE:
+            next.push((false, b.a[i]))
+            return .None
+        if tag == CLOSURE:
+            return .Some(.Declared(b.ty[i], []))
+        if tag == ITEM_REF:
+            return b.record(b.a[i]).get(0).map(fn(d): Source.Item(d))
+        if tag == READ:
+            match local_read(b, i):
+                .Some(l) =>
+                    next.push((true, l))
+                    return .None
+                .None => pass
+            f := read_field(ls, b, i)?
+            return if is_fn(&ls.u.names.pool, f.ty):
+                .Some(.Declared(b.ty[i], f.fn_lifetimes))
+            else:
+                .None
+        if tag != CALL_VALUE && calls_signature(tag):
+            let (_, sig) = callee_sig(ls, b, i)?
+            if is_fn(&ls.u.names.pool, sig.ret):
+                n := sig.params.len()
+                rec := if n < sig.fn_lifetimes.len(): sig.fn_lifetimes[n].clone() else: []
+                return .Some(.Declared(b.ty[i], rec))
+        .None
+
+    # What the declared type of a called function value of source `s` allows
+    # at each part of an input that is a function type and takes references.
+    fn source_inputs(&mut self, ls: &mut Layouts, s: &Source, limits: &mut Limits) -> List[u32]:
+        let mut out: List[u32] = []
+        let mut recs: List[(u32, List[u16])] = []
+        let outs: List[u32]? = .None
+        match s:
+            .Item(def) =>
+                match sig_of(ls, def):
+                    .Some(sig) =>
+                        for p in 0..sig.params.len():
+                            rec := if p < sig.fn_lifetimes.len():
+                                sig.fn_lifetimes[p].clone()
+                            else:
+                                []
+                            recs.push((sig.params[p]._1, rec))
+                    .None => pass
+            .Param(l) =>
+                outs = .Some([])
+                match &self.sig:
+                    .Some(sig) =>
+                        p := usize(l)
+                        rec := if p < sig.fn_lifetimes.len(): sig.fn_lifetimes[p].clone() else: []
+                        recs = split(&ls.u.names.pool, sig.params[p]._1, &rec)
+                    .None => pass
+            .Declared(t, rec) => recs = split(&ls.u.names.pool, t, rec)
+        for p in 0..recs.len():
+            let (t, rec) = &recs[p]
+            for path in &*self.fn_paths(ls, t):
+                allows := declared_allows(ls, t, path, rec, outs.as_ref())
+                limits.of(ls, t, p, path, &allows, &mut out)
+        out
+
+    # A place that a parameter's reference reaches is the caller's, typed by
+    # the parameter's declared type, reached directly or through a local that
+    # holds that reference or a reborrow.
+    fn stored_values(&mut self, ls: &mut Layouts, b: &Body) -> void:
+        if self.sig.is_none() || self.mine.is_none():
+            return
+        let mut of: Reach[(u32, u32)] = Reach {}
+        let mut stores: List[(u32, u32)] = []
+        for i in 0..b.len():
+            if (
+                b.tags[i] != STORE
+                || is_const(b.b[i])
+                || self.fn_paths(ls, b.ty[usize(b.b[i])]).is_empty()
+            ):
+                continue
+            match self.behind(b, b.a[i], HERE):
+                .Some(at) => stores.push((b.b[i], of.node(at)))
+                .None => pass
+        let mut limits = Limits {}
+        let mut leaves: List[(u32, u32)] = []
+        let at: usize = 0
+        while at < of.keys.len():
+            let (l, path) = of.keys[at]
+            n := word(at)
+            at += 1
+            if self.param(b, l).is_some():
+                for x in self.caller_place(ls, (l, path), &mut limits):
+                    leaves.push((n, x))
+                continue
+            if !self.ends(ls, b.local_ty[usize(l)], path):
+                self.left = .Some("function value within a recursive type")
+                continue
+            for s in self.stores.get(&l).map(fn(x: &List[u32]): x.clone()).unwrap_or([]):
+                v := b.b[usize(s)]
+                if !view(b, b.a[usize(s)]).whole() || is_const(v):
+                    continue
+                from := if b.tags[usize(v)] == REF:
+                    let (_, rest) = self.steps.cells[usize(path)]
+                    self.behind(b, b.a[usize(v)], rest)
+                else:
+                    local_read(b, usize(v)).map(fn(m): (m, path))
+                match from:
+                    .Some(k) =>
+                        m := of.node(k)
+                        of.above[usize(m)].push(n)
+                    .None => pass
+        for (n, x) in leaves:
+            of.give(n, x)
+        self.work += of.work
+        for (v, n) in stores:
+            for x in of.sorted(n):
+                self.work += 1
+                limit := &limits.all[usize(x)]
+                self.place(b, v, limit.path.clone(), only(limit))
+
+    # The place `w` with the steps `rest` after it, where it starts by a
+    # dereference of a local: the local, and all the steps.
+    fn behind(&mut self, b: &Body, w: u32, rest: u32) -> (u32, u32)?:
+        p := view(b, w)
+        if !p.first_is_deref(b):
+            return .None
+        l := match p.root:
+            .Local(l) => l
+            .Value(v) => local_read(b, usize(v))?
+            _ => return .None
+        .Some((l, self.steps.all_before(&b.extra.slice(p.from, p.to), rest)))
+
+    # What the declared type of a parameter allows at each part of a function
+    # type in a value stored at the parameter's place `at`.
+    fn caller_place(&mut self, ls: &mut Layouts, at: (u32, u32), limits: &mut Limits) -> List[u32]:
+        let mut out: List[u32] = []
+        let (l, path) = at
+        let .Some(sig) = self.sig.clone() else:
+            return out
+        let .Some(mine) = &self.mine else:
+            return out
+        p := usize(l)
+        ids := mine.params[p]._1.clone()
+        declared := sig.params[p]._1
+        steps := self.steps.list(path)
+        let .Some(t) = inside(ls, declared, &steps) else:
+            return out
+        rec := if p < sig.fn_lifetimes.len(): sig.fn_lifetimes[p].clone() else: []
+        for sub in &*self.fn_paths(ls, t):
+            full := [steps.clone()..., sub.clone()...]
+            allows := declared_allows(ls, declared, &full, &rec, .Some(&ids))
+            limits.of(ls, t, 0, sub, &allows, &mut out)
+        out
+
+    # The function's result (`ref.dep.return`).
+    fn result_values[F < Fn() -> List[u32]](
+        &mut self,
+        ls: &mut Layouts,
+        b: &Body,
+        returned: F,
+    ) -> void:
+        let .Some(sig) = self.sig.clone() else:
+            return
+        paths := self.fn_paths(ls, sig.ret)
+        if paths.is_empty():
+            return
+        n := sig.params.len()
+        rec := if n < sig.fn_lifetimes.len(): sig.fn_lifetimes[n].clone() else: []
+        outs := dep_sig(ls, &sig.params, sig.receiver, sig.ret, &sig.lifetimes).outs
+        values := returned()
+        for path in &*paths:
+            allows := declared_allows(ls, sig.ret, path, &rec, .Some(&outs))
+            for v in &values:
+                self.place(b, *v, path.clone(), allows.clone())
+
+    ## The function values that stand where a declared function type lets a
+    ## caller pass a reference shorter than an input of the value needs.
+    pub fn misfits(&self) -> List[Misfit]:
+        let mut out: List[Misfit] = []
+        for x in &self.placed:
+            # A type that fixes no other input says nothing of it.
+            some := x.allows.rest == .Instance
+            count := if some:
+                x.allows.by.len()
+            else:
+                self.ends_at.get(&x.part).copied().unwrap_or(0)
+            for j in 0..count:
+                k := if some: x.allows.by[j]._0 else: j
+                let .Some(needs) = self.needs.get(&(x.part, k)) else:
+                    continue
+                allows := x.allows.at(k)
+                match needs.iter().find(fn(n): *(*n) != KNOWN && !fits(&allows, *(*n))):
+                    .Some(need) =>
+                        out.push(Misfit { node: x.node, input: k, need: *need, allows })
+                        break
+                    .None => pass
+        out
+
+## What an input of a function value needs and what its type allows there
+## (`fn.type.lifetime.input`); `names` are the lifetimes in scope.
+pub fn misfit_message(x: &Misfit, names: &List[string]) -> string:
+    have := match &x.allows:
+        .Own(l) => "one that lives only for ${named(names, l)}"
+        _ => "one of any lifetime"
+    "this function value needs the reference at its input ${x.input + 1} to live for ${named(names, x.need)}, but its type here lets a caller pass $have"
+
+fn named(names: &List[string], l: u32) -> string:
+    if l == STATIC:
+        return "`'static`"
+    match names.get(usize(l) - 1):
+        .Some(n) => "`$n`"
+        .None => "a lifetime of its own"
+
+# What `limit` allows at its input, and nothing said of the others.
+fn only(limit: &Limit) -> Declared:
+    Declared { by: [(limit.input, limit.allows.clone())], rest: .Instance }
+
+# The type at `path` in a value of type `t`.
+fn inside(ls: &mut Layouts, t: u32, path: &List[u32]) -> u32?:
+    let at = t
+    let mut variant = NONE
+    for step in path:
+        at = part_ty(ls, at, *step, &mut variant)?
+    .Some(at)
+
+# How many references the inputs of the function type at `path` of type `t`
+# take.
+fn input_count(ls: &mut Layouts, t: u32, path: &List[u32]) -> usize:
+    let .Some(of) = inside(ls, t, path) else:
+        return 0
+    match function(&ls.u.names.pool, of):
+        .Some((params, _)) => ref_slots(&ls.u.names.pool, &params)
+        .None => 0
+
+fn fits(allows: &Allows, need: u32) -> bool:
+    match allows:
+        .Any => false
+        .Instance => true
+        .Own(have) => have == STATIC || have == need
+
+# The parameters of function type `t`, each with its part of the record.
+fn split(pool: &Pool, t: u32, rec: &List[u16]) -> List[(u32, List[u16])]:
+    let .Some((params, _)) = function(pool, t) else:
+        return []
+    let mut out: List[(u32, List[u16])] = []
+    let at: usize = 0
+    for p in &params:
+        n := pool.fn_written_slots(*p)
+        out.push((*p, if at + n <= rec.len(): rec.slice(at, at + n) else: []))
+        at += n
+    out
+
+# The lifetimes that the `Fn` or `FnMut` bound of type parameter `index`
+# writes at its inputs.
+fn bound_inputs(names: &Names, sig: &FnSig, index: usize) -> List[u16]:
+    if index >= sig.generics.len():
+        return []
+    g := &sig.generics[index]
+    for k in 0..g.bounds.len():
+        let .Some((def, args)) = names.pool.trait_value(g.bounds[k]) else:
+            continue
+        if names.known.fn_trait_name(def).is_none() || k >= g.bound_lifetimes.len():
+            continue
+        n := names.pool.ref_slots(names.pool.list_at(args, 0))
+        return if n <= g.bound_lifetimes[k].len(): g.bound_lifetimes[k].slice(0, n) else: []
+    []
+
+# The struct field that `READ` `i` reads, through dereferences and fields of
+# its place.
+fn read_field(ls: &mut Layouts, b: &Body, i: usize) -> Field?:
+    p := view(b, b.a[i])
+    let t = match p.root:
+        .Local(l) => b.local_ty[usize(l)]
+        .Value(v) => b.ty[usize(v)]
+        .Global(_, t) => t
+        _ => return .None
+    steps := b.extra.slice(p.from, p.to)
+    if steps.is_empty() || steps[steps.len() - 1] & PROJ_KIND != PROJ_FIELD:
+        return .None
+    let mut variant = NONE
+    for k in 0..steps.len() - 1:
+        if steps[k] & PROJ_KIND == PROJ_VARIANT:
+            return .None
+        t = part_ty(ls, t, steps[k], &mut variant)?
+    t = match ls.u.names.pool.get(t):
+        .Ref(inner, _, _) => inner
+        _ => t
+    let (_, _, f) = field_of(ls, t, NONE, usize(steps[steps.len() - 1] & PROJ_INDEX))?
+    .Some(f)
+
+# What the declared type `t`, whose function types write `rec`, lets a caller
+# pass at each input of the function type at `path`. `outs`, the lifetimes of
+# a result's or a parameter's slots, makes a written lifetime the body's own;
+# without it a parameter's is the callee's (`Ck::declared_allows`).
+fn declared_allows(
+    ls: &mut Layouts,
+    t: u32,
+    path: &List[u32],
+    rec: &List[u16],
+    outs: (&List[u32])?,
+) -> Declared:
+    let mut out = Declared {}
+    match spot(ls, t, path):
+        .Some(.Fn(lo, n)) =>
+            for k in 0..n:
+                l := rec.get(lo + k).unwrap_or(0)
+                if l == 0:
+                    continue
+                out.by.push(
+                    (k, if l == STATIC_LIFETIME || outs.is_some(): .Own(u32(l)) else: .Instance)
+                )
+        .Some(.Field(at)) =>
+            for (k, slot) in field_inputs(ls, t, path, at).unwrap_or([]):
+                let allows: Allows = .Instance
+                if slot == STATIC_SLOT:
+                    allows = .Own(STATIC)
+                else:
+                    match outs:
+                        .Some(ids) =>
+                            l := ids.get(slot).unwrap_or(NO_SOURCE)
+                            if l < ANON:
+                                allows = .Own(l)
+                        .None => pass
+                out.by.push((k, allows))
+        # The fields of a result's own function type are typed by that type,
+        # which a caller of the value fixes.
+        _ => out.rest = .Instance
+    out
+
+# What the tests of written lifetimes use besides `HEAD`: function types that
+# write one in each kind of declaration.
+let WRITTEN: string = """fn at['a](f: fn(&'a User) -> i32, p: &'a User) -> i32:
+    f(p)
+
+struct Hold['a]:
+    f: fn(&'a User) -> i32
+
+struct Outer['a]:
+    in_: Hold['a]
+
+enum Act['a]:
+    Run(f: fn(&'a User) -> i32)
+    Stop
+
+fn make['a](f: fn(&'a User) -> i32) -> fn(&'a User) -> i32:
+    f
+
+fn relay['a](h: Hold['a], p: &'a User) -> Hold['a]:
+    h
+
+fn fixed(u: &'static User) -> i32:
+    u.name
+
+fn loose(u: &User) -> i32:
+    u.name
+
+struct Runner:
+    apply: fn(fn(&User) -> i32) -> i32
+
+struct Two:
+    n: i32
+    r: Runner
+
+fn go(g: fn(&User) -> i32) -> i32:
+    1
+
+"""
+
+tests:
+    use pkg.check.alone.{judge, linear}
+
+    it("passes an argument at the lifetime that a function value writes"):
+        judge(
+            [
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32, p: &'a User) -> i32:\n    g(p)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32, p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    g(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User, &User) -> i32, p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    g(p, &v)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User, &User) -> i32, p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    g(&v, p)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32, p: &'a User, q: &User) -> i32:\n    g(q)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32, p: &'a User, c: bool) -> i32:\n    v := User { name: 1, age: 2 }\n    let h = g\n    if c:\n        h = g\n    h(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](h: &Hold['a], p: &'a User) -> i32:\n    (h.f)(p)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](h: &Hold['a], p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    (h.f)(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](o: &Outer['a], p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    (o.in_.f)(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32, p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    make(g)(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32, p: &'a User) -> i32:\n    make(g)(p)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32, p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    at(g, &v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f(p: &User) -> i32:\n    v := User { name: 1, age: 2 }\n    at(loose, &v)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f(p: &User) -> i32:\n    v := User { name: 1, age: 2 }\n    (relay(Hold { f: loose }, p).f)(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32, p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    t := (g, 1)\n    (t._0)(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32, p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    w := Pair { a: g, b: 1 }\n    (w.a)(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](e: &Act['a], p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    match e:\n        .Run(g) => g(&v)\n        .Stop => 0\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](e: &Act['a], p: &'a User) -> i32:\n    match e:\n        .Run(g) => g(p)\n        .Stop => 0\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32, p: &'a User) -> i32:\n    c := fn() -> i32:\n        v := User { name: 1, age: 2 }\n        g(&v)\n    c()\n",
+                    "local-reference-escapes",
+                ),
+            ],
+        )
+
+    it("gives a closure's parameter the lifetime its type writes"):
+        judge(
+            [
+                (
+                    "fn.type.lifetime.call.written.closure",
+                    "${WRITTEN}fn f['a](p: &'a User) -> i32:\n    (fn(x: &'a User): x.name)(p)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.call.written.closure",
+                    "${WRITTEN}fn f['a](p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    (fn(x: &'a User): x.name)(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written.closure",
+                    "${WRITTEN}fn f['a](p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    g := fn(x: &'a User): x.name\n    h := g\n    h(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written.closure",
+                    "${WRITTEN}fn f['a](p: &'a User) -> i32:\n    v := User { name: 1, age: 2 }\n    g := fn(x: &'a User, y: &User): x.name + y.name\n    g(p, &v)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.call.written.closure",
+                    "${WRITTEN}fn f['a](p: &'a User) -> i32:\n    g := fn(x: &'a User): x.name\n    h := fn(y: &User): g(y)\n    h(p)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.type.lifetime.call.written.closure",
+                    "${WRITTEN}fn f['a](p: &'a User) -> i32:\n    g := fn(x: &'a User): x.name\n    h := fn(y: &'a User): g(y)\n    h(p)\n",
+                    "taken",
+                ),
+                # One in a type that does not say where it goes, and one of
+                # a local function.
+                (
+                    "ref.lifetime.not-yet.body",
+                    "fn f['a](p: &'a User) -> void:\n    _g := fn(x: fn(&'a User) -> i32): 0\n",
+                    "references-not-yet-checked",
+                ),
+                (
+                    "ref.lifetime.not-yet.body",
+                    "fn f['a](p: &'a User) -> void:\n    fn g(x: &'a User) -> i32: 0\n    _ := g(p)\n",
+                    "references-not-yet-checked",
+                ),
+                (
+                    "ref.lifetime.not-yet.body",
+                    "fn f['a](p: &'a User) -> void:\n    let _x: &'a User = p\n",
+                    "references-not-yet-checked",
+                ),
+            ],
+        )
+
+    it("asks of a function value no longer a lifetime than its type lets a caller pass"):
+        judge(
+            [
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f() -> fn(&'static User) -> i32:\n    fixed\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f() -> fn(&User) -> i32:\n    fixed\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](p: &'a User) -> fn(&'a User) -> i32:\n    fixed\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](p: &'a User) -> fn(&'a User) -> i32:\n    loose\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a, 'b](g: fn(&'b User) -> i32) -> fn(&'a User) -> i32:\n    g\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](g: fn(&'a User) -> i32) -> fn(&'static User) -> i32:\n    g\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f() -> i32:\n    any := fn(g: fn(&User) -> i32) -> i32: 0\n    any(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f() -> i32:\n    any := fn(g: fn(&User) -> i32) -> i32: 0\n    any(loose)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(any: fn(fn(&User) -> i32) -> i32) -> i32:\n    any(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(any: fn(fn(&User) -> i32) -> i32) -> i32:\n    other := any\n    other(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](run: fn(fn(&'a User) -> i32) -> i32, g: fn(&'a User) -> i32) -> i32:\n    run(g)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](run: fn(fn(&'a User) -> i32) -> i32) -> i32:\n    run(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(c: bool) -> i32:\n    let any = fn(g: fn(&User) -> i32) -> i32: 0\n    if c:\n        any = fn(g: fn(&User) -> i32) -> i32: 1\n    any(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f() -> Hold['static]:\n    Hold { f: fixed }\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](p: &'a User) -> Hold['a]:\n    Hold { f: fixed }\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](h: &mut Hold['a]) -> void:\n    h.f = loose\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](h: &mut Hold['a]) -> void:\n    h.f = fixed\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](h: &mut Outer['a]) -> void:\n    r := &mut h.in_\n    r.f = fixed\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](h: &mut Outer['a]) -> void:\n    r := &mut h.in_\n    r.f = loose\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](p: &'a User) -> Act['a]:\n    .Run(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f['a](p: &'a User) -> (fn(&'a User) -> i32, i32):\n    (fixed, 1)\n",
+                    "type-mismatch",
+                ),
+            ],
+        )
+
+    it("holds an argument to the declared type of the function value it is passed to"):
+        judge(
+            [
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: Runner) -> i32:\n    (r.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: &Runner) -> i32:\n    (r.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: *Runner) -> i32:\n    (r.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(t: &Two) -> i32:\n    (t.r.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(t: (Runner, i32)) -> i32:\n    (t._0.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: Runner) -> i32:\n    k := r.apply\n    g := fixed\n    k(g)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(n: i32) -> i32:\n    r := Runner { apply: go }\n    (r.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(n: i32) -> i32:\n    k := go\n    k(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: Runner) -> i32:\n    (r.apply)(loose)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(t: &Two) -> i32:\n    (t.r.apply)(loose)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: Runner) -> i32:\n    (r.apply)(fn(u): u.name)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(t: (fn(fn(&User) -> i32) -> i32, i32)) -> i32:\n    (t._0)(fixed)\n",
+                    "call of a function value of no known declaration",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(t: (fn(fn(&User) -> i32) -> i32, i32)) -> i32:\n    g := t._0\n    g(fixed)\n",
+                    "call of a function value of no known declaration",
+                ),
+            ],
+        )
+
+    it("fits a function value by the inputs its result depends on"):
+        judge(
+            [
+                (
+                    "fn.type.lifetime.subtype",
+                    "${WRITTEN}fn use_['a, 'b](g: fn(&'a User, &'b User) -> &'a User) -> void:\n    pass\n\nfn left['a, 'b](a: &'a User, b: &'b User) -> &'a User:\n    a\n\nfn f() -> void:\n    use_(left)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.subtype.error",
+                    "${WRITTEN}fn use_['a, 'b](g: fn(&'a User, &'b User) -> &'a User) -> void:\n    pass\n\nfn either['a](a: &'a User, b: &'a User) -> &'a User:\n    a\n\nfn f() -> void:\n    use_(either)\n",
+                    "type-mismatch: types that a conversion may join",
+                ),
+                (
+                    "fn.type.lifetime.subtype",
+                    "${WRITTEN}fn use_['a](g: fn(&'a User, &'a User) -> &'a User) -> void:\n    pass\n\nfn left['a, 'b](a: &'a User, b: &'b User) -> &'a User:\n    a\n\nfn f() -> void:\n    use_(left)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.subtype.error",
+                    "${WRITTEN}fn use_['a, 'b](g: fn(&'a User, &'b User) -> &'a User) -> void:\n    pass\n\nfn right['a, 'b](a: &'a User, b: &'b User) -> &'b User:\n    b\n\nfn f() -> void:\n    use_(right)\n",
+                    "type-mismatch: types that a conversion may join",
+                ),
+                (
+                    "fn.type.lifetime.result.param",
+                    "${WRITTEN}fn run['a, R](g: fn(&'a User) -> R, p: &'a User) -> R:\n    g(p)\n\nfn whole(u: &User) -> &User:\n    u\n\nfn f(p: &User) -> &User:\n    run(whole, p)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.result.param",
+                    "${WRITTEN}fn run['a, R](g: fn(&'a User) -> R, p: &'a User) -> R:\n    g(p)\n\nfn whole(u: &User) -> &User:\n    u\n\nfn f(p: &User) -> &User:\n    v := User { name: 1, age: 2 }\n    run(whole, &v)\n",
+                    "local-reference-escapes",
+                ),
+            ],
+        )
+
+    it("looks at each copy of a function value a fixed number of times"):
+        # A chain of copies, each of which a call reads.
+        linear(fn(n: usize) -> string:
+            let mut s = "struct User:\n    name: i32\n\nfn f['a](g: fn(&'a User) -> i32, p: &'a User) -> void:\n    g0 := g\n"
+            for k in 1..n:
+                s += "    g$k := g${k - 1}\n    _ := g$k(p)\n"
+            s
+        , 13)
+
+    it("looks once at each limit of a called function value"):
+        # `any` holds each of the functions, and each copy of it is called.
+        linear(fn(n: usize) -> string:
+            let mut s = "struct User:\n    name: i32\n\nfn loose(u: &User) -> i32:\n    u.name\n\n"
+            for k in 0..n:
+                s += "fn h$k(g: fn(&User) -> i32) -> i32: $k\n\n"
+            s += "fn f(c: bool) -> void:\n    let mut any = h0\n"
+            for k in 1..n:
+                s += "    if c: any = h$k\n"
+            for k in 0..n:
+                s += "    a$k := any\n    _ := a$k(loose)\n"
+            s
+        , 14)
+
+    it("looks once at each place of the caller's that a store reaches"):
+        # Each reference to `h` puts a function value there.
+        linear(fn(n: usize) -> string:
+            let mut s = "struct User:\n    name: i32\n\nstruct Hold['a]:\n    f: fn(&'a User) -> i32\n\nfn loose(u: &User) -> i32:\n    u.name\n\nfn f['a](h: &mut Hold['a]) -> void:\n"
+            for k in 0..n:
+                s += "    r$k := &mut *h\n    r$k.f = loose\n"
+            s
+        , 5)

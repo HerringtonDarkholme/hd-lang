@@ -1,0 +1,575 @@
+## The errors of a body's moves: a value moved out of a place that keeps it
+## (`ref.move.out-of-place`, `Ck::check_moves_out_of_place`), and a use of a
+## value that moved before (`ref.move.use`). A port of the reports of
+## `crates/hd_check/src/moves.rs` and `moves/out_of_place.rs`. The marks'
+## own walk finds the uses (`tir.marks`).
+##
+## Cost: the instructions once, and for each error one walk of a type and of
+## the nodes above it.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined}
+use pkg.check.capture_life.CaptureLife
+use pkg.check.crossing.takes_captures
+use pkg.check.default.DEFAULT
+use pkg.check.guards.{captured_twins, is_twin, view_changes}
+use pkg.check.report.{report, shown}
+use pkg.resolve.names.HIDDEN
+use pkg.resolve.src.Span
+use pkg.syntax.kind.{
+    BINDING_PATTERN,
+    BOUND_LIST,
+    DATA_FIELD_INIT,
+    GENERIC_PARAMETER,
+    GENERIC_PARAMETER_LIST,
+    NAME_EXPR,
+    TRAIT_DECL,
+}
+use pkg.tir.body.{
+    L_PARAM,
+    L_VIEW,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    PROJ_INDEX,
+    READ_MOVE,
+}
+use pkg.tir.body.{Body, is_const, word}
+use pkg.tir.marks.{Reuse, reuses}
+use pkg.tir.tag.{CLOSURE, READ, REF, STORE}
+use pkg.tir.topo.{PlaceView, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.TyData
+
+# Where a value that must stay is read from.
+@derive(Eq)
+enum From:
+    # A binding of the body, a computed value: it may move.
+    Own
+    # Behind a reference of this kind.
+    Reference(mutable: bool, counted: bool)
+    # An earlier parameter in a default expression, which its call lends
+    # (`fn.default.earlier-borrows`).
+    Earlier
+    # A guard's view of its arm's binding (`flow.match.guard.borrow.move`).
+    Guard
+    # A binding that the closure around the read captures, which may run any
+    # number of times (`ref.move.out-of-place.capture`).
+    Capture
+    # A binding that a closure which may still run shares, read in its scope
+    # (`ref.move.out-of-place.cell`).
+    Cell
+    # A top-level binding, which every function may read.
+    Global(def: u32)
+    Other
+
+# What a place reads through: one error for each.
+@derive(Eq, Hash)
+enum Base:
+    Local(l: u32)
+    Value(v: u32)
+    Global(def: u32)
+
+## Reports each move of a value from behind a reference, out of a top-level
+## binding, or out of a default's parameter: the first of each binding.
+pub fn moves_out_of_place(ck: &mut Ck, life: &CaptureLife) -> Result[void, Declined]:
+    # The reads a place starts from go back to a local or to a computed
+    # value. A value is made before its uses, so one pass answers a chain of
+    # reads once.
+    n := ck.b.body.len()
+    captures := captures_of(ck)
+    subs := if captures.is_empty(): [] else: topology(&ck.b.body).sub
+    let mut from: List[From] = List::with_capacity(n)
+    let mut seen: Set[Base] = Set::new()
+    for i in 0..n:
+        if ck.b.body.tags[i] != READ:
+            from.push(.Own)
+            continue
+        p := view(&ck.b.body, ck.b.body.a[i])
+        let kept = match p.root:
+            .Local(l) =>
+                flags := ck.b.body.local_flags[usize(l)]
+                by_default := ck.b.body.kind == DEFAULT && flags & L_PARAM != 0
+                lent := flags & L_VIEW != 0 || by_default
+                if is_twin(flags):
+                    From.Guard
+                else if lent:
+                    From.Earlier
+                else if !captures.is_empty() && captures.contains(&(subs[i], l)):
+                    .Capture
+                else if life.pinned.contains(&l):
+                    .Cell
+                else:
+                    .Own
+            .Value(v) =>
+                if is_const(v): From.Own else: from[usize(v)]
+            .Global(def, _) => .Global(def)
+            # A `Ptr` gives its value up (`module.rt.ptr.read`).
+            .Ptr(_) => .Own
+            _ => .Other
+        # The innermost reference decides.
+        reached := match kept:
+            .Reference(_, _) => true
+            _ => false
+        if !reached:
+            match first_ref(ck, &p):
+                .Some(kind) => kept = kind
+                .None => pass
+        from.push(kept)
+        if kept == .Own || ck.b.body.b[i] != READ_MOVE:
+            continue
+        behind := match kept:
+            .Reference(_, _) => true
+            _ => false
+        if behind && binds_mut_ref(ck, i):
+            continue
+        if !seen.insert(base_of(ck, i, &p)):
+            continue
+        out_of_place(ck, i, kept)?
+    .Ok(())
+
+# Whether the read `i` is that of a pattern's name for a `&mut`, which expects
+# that type and so reborrows (`ref.move.out-of-place`).
+fn binds_mut_ref(ck: &Ck, i: usize) -> bool:
+    n := ck.b.body.syn[i]
+    if n == NONE || ck.src.kind(usize(n)) != BINDING_PATTERN:
+        return false
+    match ck.names.pool.get(ck.b.body.ty[i]):
+        .Ref(_, mutable, counted) => mutable && !counted
+        _ => false
+
+# Each closure's captures, by its sub-body. A crossing closure runs once, so
+# it may move its captures out (`fn.crossing.move-out`).
+fn captures_of(ck: &Ck) -> Set[(u32, u32)]:
+    b := &ck.b.body
+    let mut out: Set[(u32, u32)] = Set::new()
+    if b.cap_local.is_empty():
+        return out
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i) && !takes_captures(b, i):
+            for l in b.captures(i):
+                _ := out.insert((b.a[i], l))
+    out
+
+fn base_of(ck: &Ck, i: usize, p: &PlaceView) -> Base:
+    match p.root:
+        .Local(l) => .Local(l)
+        .Global(def, _) => .Global(def)
+        .Value(v) if !is_const(v) && ck.b.body.tags[usize(v)] == READ =>
+            from := view(&ck.b.body, ck.b.body.a[usize(v)])
+            match from.local():
+                .Some(l) if from.whole() => .Local(l)
+                _ => .Value(v)
+        _ => .Value(word(i))
+
+# The first reference that `p` reaches its value through.
+fn first_ref(ck: &mut Ck, p: &PlaceView) -> From?:
+    if !p.has_deref(&ck.b.body):
+        return .None
+    let t = match p.root:
+        .Local(l) => ck.b.body.local_ty[usize(l)]
+        .Value(v) if !is_const(v) => ck.b.body.ty[usize(v)]
+        # A top-level binding answers for itself.
+        .Global(_, _) => return .None
+        _ => return .Some(.Other)
+    let variant = NONE
+    for k in p.from..p.to:
+        step := ck.b.body.extra[k]
+        at := step & PROJ_INDEX
+        kind := step & PROJ_KIND
+        if kind == PROJ_VARIANT:
+            variant = at
+        else if kind == PROJ_DEREF:
+            return match ck.names.pool.get(t):
+                .Ref(_, mutable, counted) => .Some(.Reference(mutable, counted))
+                _ => .Some(.Other)
+        else if kind == PROJ_FIELD:
+            let .Some(next) = member_ty(ck, t, variant, usize(at)) else:
+                return .Some(.Other)
+            t = next
+            variant = NONE
+    .None
+
+# The type of member `j` of a value of type `t`: of its variant `variant`,
+# if not `NONE`.
+fn member_ty(ck: &mut Ck, t: u32, variant: u32, j: usize) -> u32?:
+    match ck.names.pool.get(t):
+        .Adt(.Declared(def), args) =>
+            item := ck.m.u.item(def)?
+            declared := match &item.data:
+                .Struct(fields, _) =>
+                    fields.get(j).map(fn(f): f.ty)
+                .Enum(shared, variants, _) =>
+                    if variant == NONE:
+                        shared.get(j).map(fn(f): f.ty)
+                    else:
+                        variants.get(usize(variant))?.fields.get(j).map(fn(f): f.ty)
+                .Newtype(inner, _) => .Some(inner)
+                _ => .None
+            types := ck.names.pool.list_items(args)
+            of := ck.names.pool.subst_owner(declared?, def, &types)
+            .Some(ck.normal(of))
+        .Adt(_, args) => ck.names.pool.list_items(args).get(j)
+        .Closure(_, _, _, _, captures, _) => ck.names.pool.list_items(captures).get(j)
+        _ => .None
+
+fn out_of_place(ck: &mut Ck, i: usize, from: From) -> Result[void, Declined]:
+    if ck.b.body.syn[i] == NONE:
+        return .Err("move-out-of-place: a read with no place in the source")
+    n := usize(ck.b.body.syn[i])
+    t := ck.b.body.ty[i]
+    why := why_not_copied(ck, t)?
+    message := match from:
+        .Reference(mutable, counted) =>
+            of := if counted: "*" else: "&"
+            written := if mutable: "${of}mut" else: of
+            lend := if mutable: "&mut" else: "&"
+            other := if counted: "build a copy" else: "pass the reference on"
+            "cannot move through `$written`; $why. Borrow with `$lend`, or $other"
+        .Capture => "cannot move a closure capture; $why. Borrow with `&`"
+        .Cell => "cannot move a shared capture that a closure may still read; $why. Borrow with `&`"
+        .Guard => "cannot move a match-guard binding; $why. Borrow with `&`, or move it in the arm"
+        .Earlier =>
+            "cannot move an earlier argument out in a default expression, which borrows it; $why. Borrow with `&`, or clone it"
+        .Global(def) =>
+            name := ck.names.display_name(def)
+            # A variant's shared data is a global that no item declares
+            # (`data.shared.no-move`).
+            if ck.names.paths.kind(def) == HIDDEN:
+                "cannot move shared field `$name` out of the data every value of its variant shares; $why. Borrow with `&`, or clone it"
+            else:
+                "cannot move out of top-level binding `$name`, which every function may read; $why. Borrow with `&`, or clone it"
+        _ => return .Err("move-out-of-place: move out of a place")
+    report(ck, "move-out-of-place", n, message)
+    match from:
+        .Global(def) =>
+            name := ck.names.display_name(def)
+            _ := clone_fix(ck, name, t, n)
+        _ => copy_bound_fix(ck, t, n)
+    .Ok(())
+
+## Reports the first use of each binding after a move of it.
+pub fn moved_uses(ck: &mut Ck, life: CaptureLife) -> Result[void, Declined]:
+    let .Some(found) = reuses(&ck.b.body, life.uses) else:
+        return .Err("use-of-moved-value: a borrowed value whose place changed")
+    for r in &found:
+        name := ck.names.text(ck.b.body.local_name[usize(r.local)])
+        syn := ck.b.body.syn[usize(r.inst)]
+        if syn == NONE || name.starts_with("\$"):
+            return .Err("use-of-moved-value: a value with no name in the source")
+        reused(ck, r, name, usize(syn))?
+    .Ok(())
+
+## Reports that a guard mutably borrows, with instruction `i`, the value that
+## its match reads (`flow.match.guard.borrow.matched`).
+pub fn changed_in_guard(ck: &mut Ck, i: u32) -> void:
+    n := ck.b.body.syn[usize(i)]
+    if n != NONE:
+        report(
+            ck,
+            "conflicting-access",
+            usize(n),
+            "this mutably borrows the value the match reads while its guard runs; when the guard is false, the next arm matches that same value. Change it in the arm, or before the match",
+        )
+
+## Reports what a guard does to a value that a binding of its arm reads in
+## place: the first change of each (`flow.match.guard.borrow.change`), unless
+## it is one of `matched`, which are reported, and the first closure that
+## captures each binding (`flow.match.guard.borrow.capture`).
+pub fn viewed_in_guards(ck: &mut Ck, matched: &List[u32]) -> void:
+    if ck.guard_views.is_empty():
+        return
+    let mut told: Set[u32] = Set::new()
+    for i in matched:
+        _ := told.insert(*i)
+    let mut captures: List[(u32, u32)] = []
+    let mut changes: List[u32] = []
+    for g in &ck.guard_views:
+        captures.extend(captured_twins(&ck.b.body, g))
+        for i in view_changes(&ck.b.body, g):
+            if told.insert(i):
+                changes.push(i)
+    for i in changes:
+        n := ck.b.body.syn[usize(i)]
+        if n == NONE:
+            continue
+        tag := ck.b.body.tags[usize(i)]
+        what := if tag == STORE: "assigns" else if tag == REF: "mutably borrows" else: "moves"
+        report(
+            ck,
+            "conflicting-access",
+            usize(n),
+            "this $what the value the match tests while its guard reads a binding of it in place; the arm takes the binding once the guard holds. Change the value in the arm, or before the match",
+        )
+    for (i, l) in captures:
+        n := ck.b.body.syn[usize(i)]
+        if n == NONE:
+            continue
+        name := ck.names.text(ck.b.body.local_name[usize(l)])
+        report(
+            ck,
+            "move-out-of-place",
+            usize(n),
+            "closure captures guard binding `$name` by value; capture `(r := &$name)`, or create the closure in the arm",
+        )
+
+fn reused(ck: &mut Ck, r: &Reuse, name: string, n: usize) -> Result[void, Declined]:
+    t := ck.b.body.local_ty[usize(r.local)]
+    mutable := match ck.names.pool.get(t):
+        .Ref(_, mutable, counted) => mutable && !counted
+        _ => false
+    # `fn.crossing.once`
+    once := ck.crossings.params.contains_key(&r.local)
+    message := match r.part:
+        .Payload =>
+            "a payload of `$name` was moved out by a pattern before this use; assign the matched value again to use `$name` whole"
+        .Field =>
+            "a field of `$name` was moved out before this use; assign the field again to use `$name` whole"
+        .Whole if once =>
+            "`$name` is a crossing parameter, which runs once; an earlier call moved it"
+        .Whole if r.by_closure =>
+            "`$name` was moved before this use of a closure that captures it; move `$name` after the closure's last use"
+        .Whole if mutable =>
+            "`$name` was moved before this use; pass `&mut *$name` where it moves to keep using it"
+        .Whole => "`$name` was moved before this use; ${why_not_copied(ck, t)?}"
+    report(ck, "use-of-moved-value", n, message)
+    if r.part != .Whole || once:
+        return .Ok(())
+    # `ref.move.use.clone-fix`: the one site that moves the binding clones it
+    # instead. The use itself is the earlier move only in a loop.
+    let mut sites: List[usize] = []
+    let known = true
+    for i in &r.sites:
+        syn := ck.b.body.syn[usize(*i)]
+        known = known && syn != NONE && ck.b.body.tags[usize(*i)] == READ
+        if syn != NONE && sites.last() != .Some(usize(syn)):
+            sites.push(usize(syn))
+    if sites.len() > 1:
+        sites.retain(fn(s): *s != n)
+    # A `.clone()` at the one move is local; a `Copy` bound changes every
+    # caller, so it is offered only when no clone is.
+    if known && sites.len() == 1 && clone_fix(ck, name, t, sites[0]):
+        return .Ok(())
+    copy_bound_fix(ck, t, n)
+    .Ok(())
+
+# Why a value of type `t` is not copied: the first part of it, in the order
+# of its fields, that does not copy.
+fn why_not_copied(ck: &mut Ck, t: u32) -> Result[string, Declined]:
+    let .Some(part) = ck.not_copied(t)? else:
+        return .Ok("its type is not copied")
+    of := shown(ck, part)
+    .Ok(
+        match ck.names.pool.get(part):
+            .Adt(_, _) if part == t =>
+                "its type `$of` is declared `impl !Copy`, so it is not copied"
+            .Adt(_, _) => "its type holds `$of`, declared `impl !Copy`, so it is not copied"
+            .Param(owner, index) if of_trait(ck, owner, index) =>
+                "its type holds the `Self` of a trait that does not imply `Copy`, so it is not copied"
+            .Param(_, _) => "its type holds `$of`, which has no `Copy` bound, so it is not copied"
+            .Assoc(_, _, _, _) =>
+                "its associated type `$of` has no `Copy` bound, so it is not copied"
+            .Opaque(_, _, _, _, _) =>
+                "its type holds `$of`, whose trait does not imply `Copy`, so it is not copied"
+            _ => "its type holds a `&mut`, so it is not copied"
+    )
+
+# Whether a parameter is the `Self` of a trait.
+fn of_trait(ck: &Ck, owner: u32, index: u16) -> bool:
+    let .Some(item) = ck.m.u.item(owner) else:
+        return false
+    match &item.data:
+        .Trait(_) => index == 0
+        _ => false
+
+# Clones the value named at `site` where it moves, if its type can be
+# cloned. Only a name written as an expression takes the suffix: a field
+# shorthand would need its long form first.
+fn clone_fix(ck: &mut Ck, name: string, t: u32, site: usize) -> bool:
+    if ck.src.kind(site) != NAME_EXPR:
+        return false
+    at := ck.src.span(site)
+    match ck.src.above(site).last():
+        .Some(up) =>
+            if ck.src.kind(up) == DATA_FIELD_INIT && ck.src.span(up).lo == at.lo:
+                return false
+        .None => pass
+    ck.assume()
+    bound := ck.names.pool.bare_trait(ck.names.known.clone)
+    if !ck.m.bounds.holds(t, bound):
+        return false
+    end := Span { file: at.file, lo: at.hi, hi: at.hi }
+    ck.m.reports.add_fix("clone `$name` where it moves", true, end, ".clone()")
+    true
+
+# `ref.copy.generic.fix`: a value whose type is a type parameter, or a
+# trait's `Self`, copies once that declaration implies `Copy`. The innermost
+# declaration of that name around the use at `n` is the one in scope.
+fn copy_bound_fix(ck: &mut Ck, t: u32, n: usize) -> void:
+    let .Param(owner, index) = ck.names.pool.get(t) else:
+        return
+    trait_ := of_trait(ck, owner, index)
+    name := shown(ck, t)
+    src := ck.src
+    let mut up = src.above(n)
+    while true:
+        let .Some(at) = up.pop() else:
+            return
+        if trait_:
+            if src.kind(at) == TRAIT_DECL:
+                let after: u32? = match src.child(at, GENERIC_PARAMETER_LIST):
+                    .Some(list) => .Some(src.span(list).hi)
+                    .None =>
+                        src.name(at).map(fn(t): src.token_span(t).hi)
+                bound(ck, name, src.child(at, BOUND_LIST), after)
+                return
+            continue
+        let .Some(list) = src.child(at, GENERIC_PARAMETER_LIST) else:
+            continue
+        for g in src.children_of(list, GENERIC_PARAMETER):
+            let .Some(token) = src.name(g) else:
+                continue
+            if src.text(token) == name:
+                bound(ck, name, src.child(g, BOUND_LIST), .Some(src.token_span(token).hi))
+                return
+
+# Adds `Copy` to the bounds at `list`, or as the first bound after `after`.
+fn bound(ck: &mut Ck, name: string, list: usize?, after: u32?) -> void:
+    let (at, text) = match (list, after):
+        (.Some(l), _) => (ck.src.span(l).hi, " & Copy")
+        (.None, .Some(end)) => (end, " < Copy")
+        (.None, .None) => return
+    span := Span { file: ck.src.file, lo: at, hi: at }
+    ck.m.reports.add_fix("make `$name` Copy", true, span, text)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{HEAD, checked_after, functions}
+
+    # The errors of the last function of `source`, a line each: the line of
+    # `source`, the code, the message, and what each fix writes where.
+    fn errors(source: string) -> List[string]:
+        head := "use std.core.{Clone, Copy}\n\n$HEAD"
+        core := "pub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n"
+        text := "$head$source"
+        let (every, _) = checked_after([("std.core", core), ("std.ops", "")], text)
+        bodies := functions(every)
+        before := head.split("\n").count()
+        let mut out: List[string] = []
+        last := &bodies[bodies.len() - 1]
+        for d in &last.refusal.rows:
+            line := text.slice(0, usize(d.span.lo)).split("\n").count() - before + 1
+            out.push("$line ${d.code}: ${d.message}")
+            for f in &d.fixes:
+                e := &f.edits[0]
+                at := text.slice(0, usize(e.lo)).split("\n").count() - before + 1
+                out.push("$at ${f.message}: ${e.text}")
+        match &last.body:
+            .Err(why) if last.refusal.rows.is_empty() => out.push(why)
+            _ => pass
+        out
+
+    it("says what moved, and how to keep it"):
+        no_copy := "its type holds `T`, which has no `Copy` bound, so it is not copied"
+        for (source, says) in [
+            # ref.move.use, ref.copy.generic.fix
+            (
+                "fn f[T](x: T) -> void:\n    take(x)\n    take(x)\n",
+                [
+                    "3 use-of-moved-value: `x` was moved before this use; $no_copy",
+                    "1 make `T` Copy:  < Copy",
+                ],
+            ),
+            # ref.move.use.clone-fix
+            (
+                "fn f[T < Clone](x: T) -> void:\n    take(x)\n    take(x)\n",
+                [
+                    "3 use-of-moved-value: `x` was moved before this use; $no_copy",
+                    "2 clone `x` where it moves: .clone()",
+                ],
+            ),
+            # Two moves reach the use, so no one clone mends it.
+            (
+                "fn f[T < Clone](x: T, c: bool) -> void:\n    if c:\n        take(x)\n    else:\n        take(x)\n    take(x)\n",
+                [
+                    "6 use-of-moved-value: `x` was moved before this use; $no_copy",
+                    "1 make `T` Copy:  & Copy",
+                ],
+            ),
+            # In a loop the use is the earlier move.
+            (
+                "fn f[T < Clone](x: T, c: bool) -> void:\n    while c:\n        take(x)\n",
+                [
+                    "3 use-of-moved-value: `x` was moved before this use; $no_copy",
+                    "3 clone `x` where it moves: .clone()",
+                ],
+            ),
+            # ref.move.field
+            (
+                "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p)\n",
+                [
+                    "3 use-of-moved-value: a field of `p` was moved out before this use; assign the field again to use `p` whole",
+                ],
+            ),
+            # ref.move.pattern
+            (
+                "fn f[T](m: Maybe[T]) -> void:\n    match m:\n        .Some(x) => take(x)\n        .None => pass\n    take(m)\n",
+                [
+                    "5 use-of-moved-value: a payload of `m` was moved out by a pattern before this use; assign the matched value again to use `m` whole",
+                ],
+            ),
+            # ref.move.mut
+            (
+                "fn f(u: &mut User) -> void:\n    a := u\n    change(a)\n    change(u)\n",
+                [
+                    "4 use-of-moved-value: `u` was moved before this use; pass `&mut *u` where it moves to keep using it",
+                ],
+            ),
+        ]:
+            assert_equal(errors(source), says, reason=source)
+
+    it("says what a value is moved out of"):
+        no_copy := "its type holds `T`, which has no `Copy` bound, so it is not copied"
+        for (source, says) in [
+            # ref.move.out-of-place
+            (
+                "fn f[T](r: &T) -> void:\n    take(*r)\n",
+                [
+                    "2 move-out-of-place: cannot move through `&`; $no_copy. Borrow with `&`, or pass the reference on",
+                    "1 make `T` Copy:  < Copy",
+                ],
+            ),
+            (
+                "fn f[T](r: &mut Pair[T, i32]) -> void:\n    take(r.a)\n",
+                [
+                    "2 move-out-of-place: cannot move through `&mut`; $no_copy. Borrow with `&mut`, or pass the reference on",
+                    "1 make `T` Copy:  < Copy",
+                ],
+            ),
+            (
+                "fn f[T](r: *mut Pair[T, i32]) -> void:\n    take(r.a)\n",
+                [
+                    "2 move-out-of-place: cannot move through `*mut`; $no_copy. Borrow with `&mut`, or build a copy",
+                    "1 make `T` Copy:  < Copy",
+                ],
+            ),
+            # A pattern's name for a `&mut` reborrows it.
+            (
+                "enum Slot['a]:\n    None\n    Some(at: &'a mut User)\n\nfn f(r: &mut Slot) -> void:\n    match *r:\n        .Some(at) => change(at)\n        .None => pass\n",
+                [],
+            ),
+            # The reference inside a field decides, not the binding.
+            (
+                "fn f[T](p: Pair[&T, i32]) -> void:\n    take(*p.a)\n",
+                [
+                    "2 move-out-of-place: cannot move through `&`; $no_copy. Borrow with `&`, or pass the reference on",
+                    "1 make `T` Copy:  < Copy",
+                ],
+            ),
+        ]:
+            assert_equal(errors(source), says, reason=source)
+
+    it("reports each binding once, and a move error causes no other"):
+        source := "fn f[T](x: T, y: T, r: &T) -> void:\n    take(x)\n    take(x)\n    take(x)\n    take(y)\n    take(y)\n    take(*r)\n    take(*r)\n"
+        found := [for e in errors(source) if !e.contains("make") => e.split(":").next().unwrap()]
+        assert_equal(found, ["3 use-of-moved-value", "6 use-of-moved-value", "7 move-out-of-place"])

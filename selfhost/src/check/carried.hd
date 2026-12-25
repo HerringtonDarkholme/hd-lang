@@ -144,6 +144,25 @@ impl Carried:
                 self.known[*s] = !moves.contains(s)
         .Ok(!moves.contains(&t))
 
+    ## The first part of the carried type `t`, in the order of its fields,
+    ## that keeps a value of it from being copied. Cost: one visit a
+    ## distinct type it holds, for a message.
+    pub fn blocker(&mut self, b: &mut Bounds, t: u32) -> Result[u32?, Refused]:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [t]
+        let mut parts: List[u32] = []
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if !seen.insert(at):
+                continue
+            parts.clear()
+            if !self.step(b, at, &mut parts)?:
+                return .Ok(.Some(at))
+            parts.reverse()
+            work.extend(parts.clone())
+        .Ok(.None)
+
     # Whether `t` copies by itself, if it is carried; `work` gets the types
     # it holds by value.
     fn step(&mut self, b: &mut Bounds, t: u32, work: &mut List[u32]) -> Result[bool, Refused]:
@@ -236,7 +255,7 @@ impl Carried:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_alone, judge, linear, with_std}
+    use pkg.check.alone.{checked_alone, end_of, judge, linear, with_std}
     use pkg.check.body.Checked
 
     it("moves a value whose type does not copy"):
@@ -250,7 +269,7 @@ tests:
                 (
                     "ref.move.mut",
                     "fn f(u: &mut User) -> void:\n    a := u\n    change(a)\n    change(u)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.reborrow.explicit",
@@ -265,18 +284,18 @@ tests:
                 (
                     "ref.move.reborrow.excl",
                     "fn f(u: &mut User) -> void:\n    let a: &mut User = u\n    change(u)\n    change(a)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 ("ref.copy.structure", "fn f(v: User) -> i32:\n    take(v)\n    v.name\n", "taken"),
                 (
                     "ref.copy.generic",
                     "fn f[T](x: T) -> void:\n    take(x)\n    take(x)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.holds",
                     "fn f[T](p: Pair[T, i32]) -> void:\n    take(p)\n    take(p)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.holds",
@@ -309,7 +328,7 @@ fn take[U](x: U) -> void:
         take(w)
         take(w)
 """
-        moved := "use-of-moved-value: use of a moved value"
+        moved := "use-of-moved-value"
         for (first, second, says) in [
             (moves, copies, [moved, "taken"]),
             (copies, moves, ["taken", moved]),
@@ -331,13 +350,11 @@ fn take[U](x: U) -> void:
         end := fn(method: string) -> string:
             ends.get(&"app/impl[T] Cell[T].$method 0").copied().unwrap_or("no body")
         assert(end("a").contains("app/take"), reason=end("a"))
-        assert_equal(end("b"), "use-of-moved-value: use of a moved value")
+        assert_equal(end("b"), "use-of-moved-value")
 
     # How the last two bodies ended.
     fn ends(bodies: &List[Checked]) -> List[string]:
-        [for c in bodies.slice(bodies.len() - 2, bodies.len()) => match &c.body:
-            .Ok(_) => "taken"
-            .Err(why) => why]
+        [for c in bodies.slice(bodies.len() - 2, bodies.len()) => end_of(&c)]
 
     it("walks a type that rests on the body once a body"):
         # The same work a use, whatever the fields of the type.

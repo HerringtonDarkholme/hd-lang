@@ -244,7 +244,7 @@ pub fn with_std_counted(source: string, home: string) -> (Map[string, string], u
     for c in &bodies:
         text := match &c.body:
             .Ok(b) => tir_view.read(write_body(b, &names.pool, &names.paths).unwrap_or([]))
-            .Err(why) => why.clone()
+            .Err(_) => end_of(c)
         out["${names.path(c.def)} ${c.kind}"] = text
     (out, work)
 
@@ -368,14 +368,20 @@ pub fn told(others: List[(string, string)], source: string) -> string:
             _ => pass
     out.join(", ")
 
+## How the check of a body ended: `taken`, the codes of its errors, or why it
+## was declined.
+pub fn end_of(c: &Checked) -> string:
+    match &c.body:
+        .Ok(_) => "taken"
+        .Err(_) if !c.refusal.rows.is_empty() => [for d in &c.refusal.rows => d.code].join(", ")
+        .Err(why) => why
+
 ## What the check says of the last body of `source`, which uses only what the
 ## compiler supplies of `std.core` and `std.ops`.
 pub fn verdict(source: string) -> string:
     let (every, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
     bodies := functions(every)
-    match &bodies[bodies.len() - 1].body:
-        .Ok(_) => "taken"
-        .Err(why) => why
+    end_of(&bodies[bodies.len() - 1])
 
 ## [`verdict`] in a unit with the loops' protocols of std (`flow.for.*`).
 pub fn verdict_of_loop(source: string) -> string:
@@ -391,17 +397,13 @@ pub trait Iterable[T]:
         "use std.iter.{Iterable, Iterator}\n\n" + source,
     )
     bodies := functions(every)
-    match &bodies[bodies.len() - 1].body:
-        .Ok(_) => "taken"
-        .Err(why) => why
+    end_of(&bodies[bodies.len() - 1])
 
 ## [`verdict`] for a module that uses the modules `others`.
 pub fn verdict_after(others: List[(string, string)], source: string) -> string:
     let (all, _) = checked_after(others, source)
     bodies := functions(all)
-    match &bodies[bodies.len() - 1].body:
-        .Ok(_) => "taken"
-        .Err(why) => why
+    end_of(&bodies[bodies.len() - 1])
 
 ## [`verdict`] for a module that uses `Fn` and `FnMut` of `std.ops`.
 pub fn verdict_with_fns(source: string) -> string:
@@ -423,7 +425,7 @@ pub fn verdict_with_lists(source: string) -> string:
     )
 
 ## The types and functions that the programs of [`judge`] use.
-pub let HEAD: string = """use std.ops.Fn
+pub let HEAD: string = """use std.ops.{Fn, FnMut}
 
 struct User:
     name: i32
@@ -483,9 +485,17 @@ fn take[T](x: T) -> void:
 ## [`HEAD`], and what the check says of its last function: every case it
 ## judges otherwise is listed.
 pub fn judge(cases: List[(string, string, string)]) -> void:
+    judge_by(cases, fn(source: string) -> string: verdict(source))
+
+## [`judge`] in a unit that has `Fn` and `FnMut`, so that their bounds are
+## proved.
+pub fn judge_with_fns(cases: List[(string, string, string)]) -> void:
+    judge_by(cases, fn(source: string) -> string: verdict_with_fns(source))
+
+fn judge_by(cases: List[(string, string, string)], says_of: fn(string) -> string) -> void:
     let mut wrong: List[string] = []
     for (rule, source, says) in cases:
-        found := verdict("$HEAD$source")
+        found := says_of("$HEAD$source")
         if found != says:
             wrong.push("$rule: $found, not $says:\n$source")
     assert_equal(wrong.join("\n"), "")
@@ -522,7 +532,7 @@ tests:
 
     it("remembers a skipped binding past a branch that never completes"):
         # `names.definite.skipped`: `x` is bound only where `a` holds.
-        skip := "refused"
+        skip := "possibly-uninitialized-binding"
         head := "fn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
         both := "if b: return 1 else: return 2"
         let mut wrong: List[string] = []
@@ -556,7 +566,7 @@ tests:
 
     it("knows which paths skip a binding, whatever leaves the others"):
         # `x` is bound only where `a` holds; each `rest` reads it or not.
-        skip := "refused"
+        skip := "possibly-uninitialized-binding"
         head := "fn stop() -> never:\n    while true: pass\n\nfn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
         guard := "fn stop() -> never:\n    while true: pass\n\nfn f(a: bool, b: bool, n: i32) -> i32:\n"
         let mut wrong: List[string] = []

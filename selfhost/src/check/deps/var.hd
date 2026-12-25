@@ -12,6 +12,9 @@ pub enum Var:
     ## The calling body's own lifetime, as a bound writes it for a trait
     ## argument (`ref.lifetime.trait.bound-argument`).
     Own(id: u32)
+    ## The lifetime `id` of the callee of the earlier call `call`, which the
+    ## function value it returned writes (`fn.type.lifetime.call.written`).
+    At(call: u32, id: u32)
 
 ## Two variables that are one.
 pub type Link = (Var, Var)

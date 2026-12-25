@@ -8,7 +8,9 @@ pub use self.{
     exclusive,
     fit,
     fn_flows,
+    fn_inputs,
     gen,
+    kept,
     layout,
     opaque,
     origin,
@@ -20,4 +22,5 @@ pub use self.{
     sig,
     var,
     verdict,
+    words,
 }

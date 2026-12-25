@@ -33,6 +33,13 @@ pub enum Elided:
     ## Two or more lifetimes, and no reference receiver.
     Ambiguous
 
+impl Elided:
+    ## Whether the result has a source.
+    pub fn is_one(&self) -> bool:
+        match self:
+            .Lifetime(_) => true
+            _ => false
+
 pub struct DepSig:
     ## Each parameter's declared type and its slots' lifetimes.
     pub params: List[(u32, List[u32])]

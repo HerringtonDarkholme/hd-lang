@@ -1,8 +1,5 @@
 ## Which reads of a body move their value (`Ck::mark_reads`,
-## `crates/hd_check/src/moves.rs`), and whether one of them takes a value
-## out of a place that must keep it (`Ck::check_moves_out_of_place`). A use
-## of a value that moved is found by the marks' own verifier
-## (`verify_marks`), so the port has one walk for both.
+## `crates/hd_check/src/moves.rs`). `moved.hd` reports what they break.
 ##
 ## Rust hd follows each read forward through its uses. Every use of a value
 ## is a later instruction, and so is the owner of a block, so one pass from
@@ -13,6 +10,7 @@
 ## Cost: the instructions and their operands, once.
 use std.collections.Set
 use pkg.check.default.DEFAULT
+use pkg.check.guards.is_twin
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
@@ -29,7 +27,18 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{COERCE, DEFAULT_CALL, IF, MATCH, NEW_STRUCT, NEW_VARIANT, READ, STORE, SWITCH_TAG}
+use pkg.tir.tag.{
+    COERCE,
+    DEFAULT_CALL,
+    IF,
+    MATCH,
+    NEW_STRUCT,
+    NEW_VARIANT,
+    READ,
+    REF,
+    STORE,
+    SWITCH_TAG,
+}
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
@@ -123,15 +132,31 @@ fn used_values(
         moved: List::filled(b.len(), false),
         kept: List::filled(b.len(), false),
     }
+    let mut hidden = Hidden::of(b, &*u.names)
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
     let i = b.len()
     while i > 0:
         i -= 1
+        if b.tags[i] == READ && x.moved[i]:
+            hidden.passes(b, i)
         operands(b, i, &mut scratch, &mut ops)
         for op in &ops:
             v := usize(op.value)
             mutable := is_mut_ref(&u.names.pool, b.ty[v])
+            # A guard's view of a binding takes nothing.
+            if b.tags[i] == STORE && fills_twin(b, i):
+                continue
+            match hidden.stored(b, i):
+                .Some(moves) =>
+                    x.moved[v] = x.moved[v] || moves
+                    continue
+                .None => pass
+            if b.closure_to_fn(i):
+                # The function value holds the closure's captures
+                # (`fn.closure.coerce`).
+                x.moved[v] = true
+                continue
             if b.tags[i] == COERCE:
                 # A conversion to a type that copies reborrows; another
                 # passes the value on.
@@ -157,6 +182,61 @@ fn used_values(
                         tag == IF || tag == SWITCH_TAG || tag == MATCH || x.moved[usize(owner)]
                 _ => false
     (x.moved, x.kept)
+
+# The locals that the checker made, each of which passes its value on: a store
+# into one moves the value where a read of it does, or where a reference lends
+# it whole, as a new object that holds the value (`hidden_reads_of`).
+struct Hidden:
+    # Whether the checker made each local.
+    made: List[bool]
+    # Those whose value moves, by the uses met so far.
+    moved: Set[u32] = Set::new()
+    # Where each is first read.
+    first: Map[u32, usize] = {}
+
+impl Hidden:
+    fn of(b: &Body, names: &Names) -> Hidden:
+        let mut out = Hidden {
+            made: [for name in &b.local_name => names.text(*name).starts_with("\$")],
+        }
+        if !out.made.contains(&true):
+            return out
+        for i in 0..b.len():
+            if b.tags[i] != READ && b.tags[i] != REF:
+                continue
+            match out.whole(b, i):
+                .Some(l) if b.tags[i] == REF => _ := out.moved.insert(l)
+                .Some(l) if !out.first.contains_key(&l) => out.first[l] = i
+                _ => pass
+        out
+
+    # The local of the checker's that the place of instruction `i` is.
+    fn whole(&self, b: &Body, i: usize) -> u32?:
+        p := view(b, b.a[i])
+        match p.local():
+            .Some(l) if self.made[usize(l)] && p.whole() => .Some(l)
+            _ => .None
+
+    # Notes that read `i` moves its value.
+    fn passes(&mut self, b: &Body, i: usize) -> void:
+        match self.whole(b, i):
+            .Some(l) => _ := self.moved.insert(l)
+            .None => pass
+
+    # Whether the value stored by `i` moves, where it goes into one of these.
+    # The instructions are met from the last, so a store with a read before
+    # it, in a loop, is taken to move.
+    fn stored(&self, b: &Body, i: usize) -> bool?:
+        if b.tags[i] != STORE:
+            return .None
+        l := self.whole(b, i)?
+        early := self.first.get(&l).is_some_and(fn(at: &usize): *at < i)
+        .Some(early || self.moved.contains(&l))
+
+fn fills_twin(b: &Body, i: usize) -> bool:
+    match view(b, b.a[i]).local():
+        .Some(l) => is_twin(b.local_flags[usize(l)])
+        .None => false
 
 impl['a] Uses['a]:
     # Whether instruction `i`, which consumes the `&mut` value `v`, reborrows
@@ -227,45 +307,27 @@ impl['a] Uses['a]:
                 .Field(j) => return k + 1 < p.proj.len() || self.field_is_mut(t, variant, usize(j))
         is_mut_ref(&self.u.names.pool, t)
 
-## Whether a read marked `move` takes its value from behind a reference, out
-## of a top-level binding, or out of a default's parameter
-## (`ref.move.out-of-place`).
-pub fn moves_out_of_place(b: &Body) -> bool:
-    # Whether the place of each read keeps its value: the reads it starts
-    # from go back to a local or to a computed value. A value is made before
-    # its uses, so one pass answers a chain of reads once.
-    let mut kept: List[bool] = List::filled(b.len(), false)
-    for i in 0..b.len():
-        if b.tags[i] != READ:
-            continue
-        p := view(b, b.a[i])
-        kept[i] = (
-            p.has_deref(b)
-            || (match p.root:
-                # A default borrows its function's earlier arguments
-                # (`fn.default.earlier-borrows`).
-                .Local(l) =>
-                    flags := b.local_flags[usize(l)]
-                    flags & L_VIEW != 0 || (b.kind == DEFAULT && flags & L_PARAM != 0)
-                .Value(v) => !is_const(v) && kept[usize(v)]
-                # A `Ptr` gives its value up (`module.rt.ptr.read`).
-                .Ptr(_) => false
-                _ => true)
-        )
-        if kept[i] && b.b[i] == READ_MOVE:
-            return true
-    false
-
 tests:
     use pkg.check.alone.judge
 
     it("finds a use after a move on each path"):
         judge(
             [
+                # A reference to a trait value is made of the reborrow.
+                (
+                    "ref.move.reborrow",
+                    "trait Say:\n    fn say(&mut self) -> void\n\nfn told(x: &mut dyn Say) -> void:\n    x.say()\n\nfn f[T < Say](x: &mut T) -> void:\n    told(x)\n    told(x)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.use",
+                    "trait Say:\n    fn say(&mut self) -> void\n\nfn f[T < Say](x: &mut T, y: &mut T) -> void:\n    z := x\n    x.say()\n",
+                    "use-of-moved-value",
+                ),
                 (
                     "ref.move.use",
                     "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n    take(x)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.use",
@@ -280,7 +342,7 @@ tests:
                 (
                     "ref.move.use",
                     "fn f[T](x: T, c: bool) -> void:\n    while c:\n        take(x)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.use",
@@ -300,27 +362,104 @@ tests:
                 (
                     "ref.move.use.partial",
                     "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p.a)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.use.partial",
                     "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.pattern",
                     "fn f[T](m: Maybe[T]) -> void:\n    match m:\n        .Some(x) => take(x)\n        .None => pass\n    take(m)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.out-of-place",
                     "fn f[T](p: &Pair[T, i32]) -> void:\n    take(p.a)\n",
-                    "move-out-of-place: move out of a place",
+                    "move-out-of-place",
                 ),
                 (
                     "ref.move.out-of-place",
                     "fn f[T](p: &Pair[T, i32]) -> void:\n    take(p.b)\n",
                     "taken",
+                ),
+            ],
+        )
+
+    it("moves a closure whose captures move into a function value"):
+        judge(
+            [
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f(p: User) -> i32:\n    g := fn() -> i32: p.name\n    run(g) + g()\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f(p: User) -> i32:\n    g := fn() -> i32: p.name\n    h := g\n    h() + g()\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f(p: User) -> i32:\n    g := fn() -> i32: p.name\n    let h: fn() -> i32 = g\n    h() + g()\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f[T < 'static](p: T) -> i32:\n    g := fn() -> i32:\n        _ := &p\n        1\n    run(g) + g()\n",
+                    "use-of-moved-value",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f(p: i32) -> i32:\n    g := fn() -> i32: p\n    run(g) + g() + run(g)\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f[T < 'static](p: T, c: bool) -> i32:\n    g := fn() -> i32:\n        _ := &p\n        1\n    if c: run(g) else: g()\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f[T < 'static](p: T) -> i32:\n    g := fn() -> i32:\n        _ := &p\n        1\n    n := g()\n    n + run(g)\n",
+                    "taken",
+                ),
+            ],
+        )
+
+    it("reborrows a `&mut` argument of a closure's call"):
+        judge(
+            [
+                (
+                    "ref.move.reborrow",
+                    "fn f(u: &mut User) -> void:\n    g := fn(z: &mut User) -> void: z.name = 1\n    g(u)\n    g(u)\n    u.age = 2\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reborrow",
+                    "fn f(u: &mut User) -> void:\n    g := fn(z: &mut User) -> &mut i32: &mut z.name\n    *g(u) = 1\n    *g(u) = 2\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reborrow",
+                    "fn f(u: &mut User, g: fn(&mut User, i32) -> void) -> void:\n    g(u, 1)\n    g(u, u.age)\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.args",
+                    "fn f(u: &mut User) -> void:\n    g := fn(z: &mut User, y: &User) -> void: z.name = y.name\n    g(u, u)\n",
+                    "conflicting-access",
+                ),
+                (
+                    "ref.excl.live",
+                    "fn f(u: &mut User) -> void:\n    g := fn(z: &mut User) -> &mut i32: &mut z.name\n    r := g(u)\n    u.age = 1\n    *r = 2\n",
+                    "conflicting-access",
+                ),
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T) -> void:\n    g := fn(z: T) -> void: take(z)\n    g(x)\n    g(x)\n",
+                    "use-of-moved-value",
                 ),
             ],
         )

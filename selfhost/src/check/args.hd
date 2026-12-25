@@ -28,7 +28,16 @@ use pkg.check.misuse.{no_trailing, takes}
 use pkg.check.vararg.vararg
 use pkg.resolve.item.{Crossing, Field, FnSig}
 use pkg.resolve.names.HIDDEN
-use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, LITERAL_EXPR, NAMED_ARGUMENT, SPREAD_EXPR, STRING_EXPR}
+use pkg.syntax.kind.{
+    BLOCK,
+    CLOSURE_EXPR,
+    LITERAL_EXPR,
+    NAMED_ARGUMENT,
+    NAME_EXPR,
+    PATH_EXPR,
+    SPREAD_EXPR,
+    STRING_EXPR,
+}
 use pkg.tir.body.READ_USE
 use pkg.tir.tag.DEFAULT_CALL
 use pkg.types.intern.NONE
@@ -306,6 +315,14 @@ fn takes_block(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, D
         .Ref(_, _, _) => .Ok(false)
         _ => .Ok(true)
 
+# Whether `e` is `x::name` for a local `x` (`Ck::bound_local_ref`).
+fn bound_local(ck: &Ck, e: usize) -> bool:
+    if ck.src.kind(e) != PATH_EXPR:
+        return false
+    match ck.src.first_child(e):
+        .Some(x) => ck.src.kind(x) == NAME_EXPR && ck.find_local(ck.sym(ck.first(x))).is_some()
+        .None => false
+
 # The argument `e` for the parameter `k`, and whether it is an error's value.
 # `met` has the type of the first argument for each open parameter type.
 fn argument(
@@ -327,7 +344,9 @@ fn argument(
         _ => pass
     around := ck.lending
     match &takes:
-        .Some(w) if w.scoped && literal => ck.lending = .Some(e)
+        # A bound method reference keeps its receiver, as a closure keeps
+        # what it captures.
+        .Some(w) if w.scoped && (literal || bound_local(ck, e)) => ck.lending = .Some((e, true))
         _ => pass
     let crosses: u32? = match f.crossing.get(&k):
         .Some(x) => .Some(crossing_argument(ck, x, e)?)
@@ -548,14 +567,14 @@ tests:
             ("add((1, 2, 3)...)", "taken"),
             ("add(1, (2, 3)...)", "taken"),
             ("add((1, 2)..., z=3)", "taken"),
-            ("add(1)", "refused"),
-            ("add(1, z=2)", "refused"),
-            ("add(1, x=2)", "refused"),
-            ("add(1, y=2, y=3)", "refused"),
-            ("add(1, 2, w=3)", "refused"),
-            ("add(1, 2, 3, 4)", "refused"),
-            ("add((1, 2, 3, 4)...)", "refused"),
-            ("add(1, 2, true...)", "refused"),
+            ("add(1)", "argument-count"),
+            ("add(1, z=2)", "argument-count"),
+            ("add(1, x=2)", "duplicate-argument"),
+            ("add(1, y=2, y=3)", "duplicate-argument"),
+            ("add(1, 2, w=3)", "unknown-named-argument"),
+            ("add(1, 2, 3, 4)", "argument-count"),
+            ("add((1, 2, 3, 4)...)", "type-mismatch"),
+            ("add(1, 2, true...)", "type-mismatch"),
         ]:
             assert_equal(verdict("${head}fn f() -> i32:\n    $call\n"), says, reason=call)
 
@@ -568,11 +587,11 @@ tests:
             # types.generic.infer.join
             ("fn f(a: &mut P, b: &P) -> void:\n    _ := one(b, a)\n", "taken"),
             # types.generic.infer.join.other-conflict
-            ("fn f(a: i32, b: i32?) -> i32?:\n    one(a, b)\n", "refused"),
-            ("fn f(a: *mut P, b: *P) -> void:\n    _ := one(b, a)\n", "refused"),
-            ("fn f(a: i32, b: i32?) -> void:\n    _ := one(b, a)\n", "refused"),
-            ("fn f(a: i32, b: i64) -> void:\n    _ := one(b, a)\n", "refused"),
+            ("fn f(a: i32, b: i32?) -> i32?:\n    one(a, b)\n", "type-mismatch"),
+            ("fn f(a: *mut P, b: *P) -> void:\n    _ := one(b, a)\n", "type-mismatch"),
+            ("fn f(a: i32, b: i32?) -> void:\n    _ := one(b, a)\n", "type-mismatch"),
+            ("fn f(a: i32, b: i64) -> void:\n    _ := one(b, a)\n", "type-mismatch"),
             # types.generic.infer.join.no-trait-value
-            ("fn f(a: &P, b: &dyn Say) -> void:\n    _ := one(b, a)\n", "refused"),
+            ("fn f(a: &P, b: &dyn Say) -> void:\n    _ := one(b, a)\n", "no-common-type"),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)

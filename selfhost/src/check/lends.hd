@@ -44,6 +44,10 @@ pub struct Lent:
     pub call: u32
     pub excl: bool
     pub receiver: bool
+    ## Whether the call may hold a loan of it at run time. The call of a
+    ## closure's own value holds none, and only reborrows its argument
+    ## (`ref.move.reborrow`).
+    pub held: bool = true
 
 ## The guards of one match: the value it matches, and each guard's first
 ## and last instruction.
@@ -143,32 +147,41 @@ fn weakened(b: &Body, pool: &Pool, start: u32, end: u32) -> Set[u32]:
             _ := out.insert(*v)
     out
 
-## Whether a guard mutably borrows a place that overlaps the one its match
-## reads, which the next arm matches again when the guard is false
-## (`flow.match.guard.borrow.matched`, `Ck::guard_changes`; rustc's fake
-## borrows). A `&mut` reference read whole is passed on, which borrows what
-## it reaches. Cost: the guards' instructions and the places' steps.
-pub fn guard_changes(b: &Body, pool: &Pool, guards: &List[Guards]) -> bool:
+## The first instruction of each guard that mutably borrows a place that
+## overlaps the one its match reads, which the next arm matches again when
+## the guard is false (`flow.match.guard.borrow.matched`,
+## `Ck::guard_changes`; rustc's fake borrows). A `&mut` reference read whole
+## is passed on, which borrows what it reaches. Cost: the guards'
+## instructions and the places' steps.
+pub fn guard_changes(b: &Body, pool: &Pool, guards: &List[Guards]) -> List[u32]:
+    let mut out: List[u32] = []
     for g in guards:
         let .Some(found) = watched(b, g.matched) else:
             continue
         let mut place = found
         for (start, end) in &g.spans:
-            let mut passed: List[u32] = []
+            let mut borrows: List[u32] = []
+            let passes = false
             for i in usize(start)..=usize(end):
                 tag := b.tags[i]
                 if tag == REF && b.b[i] & REF_MUT != 0:
                     if place.shares(b, b.a[i]):
-                        return true
+                        borrows.push(word(i))
                 else if tag == READ:
                     mutable := reference(pool, b.ty[i]).is_some_and(fn(r: (bool, bool)): r._0)
                     if mutable && place.shares(b, b.a[i]):
-                        passed.push(word(i))
-            if !passed.is_empty():
-                shared := weakened(b, pool, start, end)
-                if passed.iter().any(fn(v): !shared.contains(*v)):
-                    return true
-    false
+                        borrows.push(word(i))
+                        passes = true
+            if borrows.is_empty():
+                continue
+            # One that is only passed as a shared reference is not written
+            # through.
+            shared := if passes: weakened(b, pool, start, end) else: Set::new()
+            for i in borrows:
+                if !shared.contains(&i):
+                    out.push(i)
+                    break
+    out
 
 # The reference type `t` as whether it is writable and whether counted.
 fn reference(pool: &Pool, t: u32) -> (bool, bool)?:
@@ -195,7 +208,7 @@ tests:
                 (
                     "ref.excl.call",
                     "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := name(&v)\n    v.name = 3\n    *r\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.call",
@@ -205,12 +218,12 @@ tests:
                 (
                     "ref.excl.call",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    r := slot(&mut v)\n    look(&v)\n    *r = 3\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.args",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    both(&mut v, &v)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.args",
@@ -225,12 +238,12 @@ tests:
                 (
                     "ref.excl.args",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    parts(&mut v.name, &v.name)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.args.shared",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    after(&v, count(&mut v))\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.args.shared",
@@ -251,7 +264,7 @@ tests:
                 (
                     "flow.match.guard.borrow.matched",
                     "fn clear(m: &mut Maybe[i32]) -> bool:\n    *m = Maybe.None\n    true\n\nfn f(m: Maybe[i32]) -> i32:\n    let mut n = m\n    match n:\n        .Some(x) if clear(&mut n) => x\n        _ => 0\n",
-                    "guard that changes the matched value",
+                    "conflicting-access",
                 ),
                 (
                     "flow.match.guard.borrow.matched",
