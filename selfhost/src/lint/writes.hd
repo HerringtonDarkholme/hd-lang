@@ -51,8 +51,8 @@ fn statements_of(src: &Src, body: usize) -> Statements:
         s := src.span(*n)
         lo.push(s.lo)
         hi.push(s.hi)
-    let mut first_token = NONE
-    let mut last_token = NONE
+    let first_token = NONE
+    let last_token = NONE
     for n in &nodes:
         let (first, last) = src.span_tokens(*n)
         if first == NONE || last == NONE:
@@ -89,14 +89,19 @@ fn statement_at(s: &Statements, lo: u32, hi: u32) -> usize?:
     .None
 
 fn named_in(src: &Src, scan: &Scan, s: &Statements, parameter: usize) -> Named:
-    let mut name = ""
+    let name = ""
     if src.direct_token(parameter, KW_SELF_VALUE).is_some():
         name = "self"
     else:
         match src.name(parameter):
             .Some(t) => name = src.text(t)
             .None => pass
-    let mut named = Named { name, binding: src.kind(parameter) != PARAMETER, captured: false, last: .None }
+    let mut named = Named {
+        name,
+        binding: src.kind(parameter) != PARAMETER,
+        captured: false,
+        last: .None,
+    }
     if s.first_token == NONE:
         return named
     match scan.occurrences.get(&named.name):
@@ -108,7 +113,10 @@ fn named_in(src: &Src, scan: &Scan, s: &Statements, parameter: usize) -> Named:
             while at < list.len() && list[at] <= s.last_token:
                 t := usize(list[at])
                 if scan.closure_first[t] != NONE:
-                    if scan.closure_first[t] >= s.first_token && scan.closure_last[t] <= s.last_token:
+                    if (
+                        scan.closure_first[t] >= s.first_token
+                        && scan.closure_last[t] <= s.last_token
+                    ):
                         named.captured = true
                         break
                 at += 1
@@ -162,9 +170,15 @@ pub fn parameter_writes(src: &Src, facts: &SourceFacts, scan: &Scan) -> List[Par
     let mut out: List[ParameterWriteEvent] = []
     let mut order = facts.parameter_writes.sorted_by_key(fn(w): (w.parameter, w.write))
     let mut seen: Map[(usize, string), bool] = {}
-    let mut body = usize(NONE)
-    let mut statements = Statements { nodes: [], lo: [], hi: [], first_token: NONE, last_token: NONE }
-    let mut parameter = usize(NONE)
+    let body = usize(NONE)
+    let mut statements = Statements {
+        nodes: [],
+        lo: [],
+        hi: [],
+        first_token: NONE,
+        last_token: NONE,
+    }
+    let parameter = usize(NONE)
     let mut named = Named { name: "", binding: false, captured: false, last: .None }
     for w in &order:
         if w.body != body:
@@ -196,3 +210,15 @@ pub fn parameter_writes(src: &Src, facts: &SourceFacts, scan: &Scan) -> List[Par
             },
         )
     out
+
+tests:
+    it("finds the first token at or after a position, and counts a range"):
+        let list: List[u32] = [2, 5, 5, 9]
+        assert_equal(lower_bound(&list, 0), 0)
+        assert_equal(lower_bound(&list, 5), 1)
+        assert_equal(lower_bound(&list, 6), 3)
+        assert_equal(lower_bound(&list, 10), 4)
+        assert_equal(count_in(&list, 2, 5), 3)
+        assert_equal(count_in(&list, 6, 8), 0)
+        assert_equal(count_in(&list, NONE, 8), 0)
+        assert_equal(count_in(&list, 9, 2), 0)

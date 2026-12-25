@@ -77,3 +77,17 @@ pub enum Event:
     MainSite(site: MainSite)
     ## The first cached `dbg` reference found in one fetched package.
     FetchedDebug(package: string, lo: u32, hi: u32)
+
+tests:
+    use pkg.lint.facts.SourceFacts
+
+    it("reads module text by byte range and refuses a range outside it"):
+        cx := Cx {
+            src: box(Src::new(0, "fn f(): pass\n".to_utf8())),
+            facts: box(SourceFacts {}),
+            decls: .None,
+        }
+        assert_equal(cx.text_at(3, 4), "f")
+        assert_equal(cx.text_at(0, 13), "fn f(): pass\n")
+        assert_equal(cx.text_at(5, 99), "")
+        assert_equal(cx.text_at(4, 3), "")

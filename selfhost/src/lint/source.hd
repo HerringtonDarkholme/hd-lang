@@ -115,7 +115,10 @@ impl SourcePolicy:
     ## lists each file's `Src`, whose `file` is its index in the build;
     ## `selected` says which of them to read, by that index. The errors
     ## are in file and line order.
-    pub fn from_files(files: &List[Src], selected: &List[bool]) -> Result[SourcePolicy, List[SourcePolicyError]]:
+    pub fn from_files(
+        files: &List[Src],
+        selected: &List[bool],
+    ) -> Result[SourcePolicy, List[SourcePolicyError]]:
         let mut policy = SourcePolicy {}
         let mut errors: List[SourcePolicyError] = []
         for src in files:
@@ -124,7 +127,9 @@ impl SourcePolicy:
             read_file(src, &mut policy.allows, &mut errors)
         if errors.len() > 0:
             return .Err(errors)
-        policy.allows = policy.allows.sorted_by_key(fn(a): (a.file, a.code.clone(), a.lo, 0xFFFFFFFF - a.hi))
+        policy.allows = policy.allows.sorted_by_key(
+            fn(a): (a.file, a.code.clone(), a.lo, 0xFFFFFFFF - a.hi)
+        )
         link(&mut policy.allows)
         .Ok(policy)
 
@@ -135,12 +140,15 @@ impl SourcePolicy:
         # The last allow of this file and lint that starts at or before
         # `lo`; the ones that hold the finding are it and its enclosing
         # allows, because owners nest.
-        let mut low: usize = 0
-        let mut high = self.allows.len()
+        let low: usize = 0
+        let high = self.allows.len()
         while low < high:
             middle := low + (high - low) / 2
             a := &self.allows[middle]
-            before := a.file < file || (a.file == file && (a.code < code || (a.code == code && a.lo <= lo)))
+            before := (
+                a.file < file
+                || (a.file == file && (a.code < code || (a.code == code && a.lo <= lo)))
+            )
             if before:
                 low = middle + 1
             else:
@@ -159,8 +167,8 @@ impl SourcePolicy:
 
 # Whether one of the disjoint, ordered ranges holds `lo..hi`.
 fn inside_any(nested: &List[(u32, u32)], lo: u32, hi: u32) -> bool:
-    let mut low: usize = 0
-    let mut high = nested.len()
+    let low: usize = 0
+    let high = nested.len()
     while low < high:
         middle := low + (high - low) / 2
         if nested[middle]._0 <= lo:
@@ -187,7 +195,7 @@ fn link(allows: &mut List[SiteAllow]) -> void:
 fn read_file(src: &Src, allows: &mut List[SiteAllow], errors: &mut List[SourcePolicyError]) -> void:
     t := &src.parse.tokens
     let mut starts: Map[u32, usize] = {}
-    let mut built = false
+    let built = false
     for comment in 0..t.com_start.len():
         if t.com_kind[comment] != PLAIN:
             continue
@@ -205,7 +213,10 @@ fn read_file(src: &Src, allows: &mut List[SiteAllow], errors: &mut List[SourcePo
                 break
         if !alone:
             continue
-        let .Some(written) = src.text.slice(start, usize(end_offset)).strip_prefix("# lint-allow:") else:
+        let .Some(written) = (
+            src.text.slice(start, usize(end_offset))
+                .strip_prefix("# lint-allow:")
+        ) else:
             continue
         name := written.trim()
         line := t.line_of(t.com_start[comment]) + 1
@@ -271,7 +282,12 @@ tests:
         assert(!policy.suppresses("unsigned-comparison-always", 1, condition._0, condition._1))
 
     it("covers each lint a site can reach, on a one-line statement"):
-        for code in ["deprecated", "unbound-disposable", "unsigned-comparison-always", "unused-debug-text"]:
+        for code in [
+            "deprecated",
+            "unbound-disposable",
+            "unsigned-comparison-always",
+            "unused-debug-text",
+        ]:
             source := "fn f():\n    # lint-allow: $code\n    debug(+1)\n    pass\n"
             policy := policy_of(source)
             call := at(source, "debug(+1)")
@@ -290,7 +306,11 @@ tests:
         assert(!policy.suppresses("unused-debug-text", 0, outer._0, outer._1))
 
     it("names an unknown lint at its line"):
-        found := files(["# A site allow that names no lint is an error at its line.\nfn condition(a: u32) -> bool:\n    # lint-allow: not-a-lint\n    a == 0\n"])
+        found := files(
+            [
+                "# A site allow that names no lint is an error at its line.\nfn condition(a: u32) -> bool:\n    # lint-allow: not-a-lint\n    a == 0\n",
+            ],
+        )
         match SourcePolicy::from_files(&found, &[true]):
             .Err(errors) =>
                 assert_equal(errors.len(), 1)
@@ -303,7 +323,10 @@ tests:
         found := files(["fn f():\n    # lint-allow: unused-local-binding\n    x := +1\n"])
         match SourcePolicy::from_files(&found, &[true]):
             .Err(errors) =>
-                assert_equal(errors[0].message, "site allow cannot reach `unused-local-binding`; allow it in `[lint]`")
+                assert_equal(
+                    errors[0].message,
+                    "site allow cannot reach `unused-local-binding`; allow it in `[lint]`",
+                )
             .Ok(_) => panic("expected an error")
 
     it_each(
@@ -314,7 +337,7 @@ tests:
             "fn f():\n    ## lint-allow: unused-debug-text\n    debug(+1)\n",
             "fn f():\n    # lint-allow: unused-debug-text\n",
         ],
-        body=fn!(source: string): ignored(source),
+        body=fn!(source: string): ignored(source)
     )
 
     fn ignored(source: string) -> void:

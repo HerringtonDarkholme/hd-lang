@@ -4,6 +4,7 @@ pub use self.{
     event,
     facts,
     finding,
+    kit,
     modules,
     policy,
     rules,

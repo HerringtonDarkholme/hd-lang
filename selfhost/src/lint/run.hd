@@ -18,3 +18,17 @@ pub fn fetched_debug(package: string, lo: u32, hi: u32) -> List[Finding]:
     let mut out = Out {}
     dbg_in_dependency(&Event.FetchedDebug(package, lo, hi), &mut out)
     out.findings
+
+tests:
+    use pkg.lint.kit.{plain, show}
+
+    it("reports a fetched package's dbg and nothing else"):
+        assert_equal(
+            show(&fetched_debug("remote", 3, 6)),
+            [
+                "dbg-in-dependency 3..6 fetched package `remote` contains `dbg`; its debug output is suppressed",
+            ],
+        )
+
+    it("walks a module with no facts as syntax alone"):
+        assert_equal(analyze(&plain("fn f() -> void:\n    pass\n")).len(), 0)

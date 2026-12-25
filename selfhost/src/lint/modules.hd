@@ -70,8 +70,24 @@ tests:
         shown := analyze(&Module { src: m.src, facts: .None, decls: .None, main_site: .Some(site) })
         show(&shown)
 
-    fn site(public: bool, entry_module: bool, exact: bool, role: Role, entry: bool, source_root: bool) -> MainSite:
-        MainSite { lo: 9, hi: 30, public, entry_module, make_public_exact: exact, role, entry, source_root }
+    fn site(
+        public: bool,
+        entry_module: bool,
+        exact: bool,
+        role: Role,
+        entry: bool,
+        source_root: bool,
+    ) -> MainSite:
+        MainSite {
+            lo: 9,
+            hi: 30,
+            public,
+            entry_module,
+            make_public_exact: exact,
+            role,
+            entry,
+            source_root,
+        }
 
     it("selects an unselected main by role, entry and source root"):
         for role in [Role.Lib, Role.Exe, Role.Test, Role.Task]:
@@ -88,7 +104,10 @@ tests:
             found := with_site(site(false, entry_module, true, Role.Exe, true, true))
             assert_equal(found.len(), if entry_module: 1 else: 0)
             if entry_module:
-                assert_equal(found[0], "private-main 9..30 main is not pub, so it is not the entry point")
+                assert_equal(
+                    found[0],
+                    "private-main 9..30 main is not pub, so it is not the entry point",
+                )
 
     it("keeps a public main in an entry module quiet"):
         assert_equal(with_site(site(true, true, true, Role.Exe, true, true)), [])
@@ -96,14 +115,25 @@ tests:
     it_each(
         "makes main public with a fix that is exact only when nothing clashes",
         [true, false],
-        body=fn!(exact: bool): check_fix(exact),
+        body=fn!(exact: bool): check_fix(exact)
     )
 
     fn check_fix(exact: bool) -> void:
         source := "# app\nfn main() -> void:\n    pass\n"
         m := plain(source)
-        header := MainSite { lo: 6, hi: 24, public: false, entry_module: true, make_public_exact: exact, role: Role.Exe, entry: true, source_root: true }
-        found := analyze(&Module { src: m.src, facts: .None, decls: .None, main_site: .Some(header) })
+        header := MainSite {
+            lo: 6,
+            hi: 24,
+            public: false,
+            entry_module: true,
+            make_public_exact: exact,
+            role: Role.Exe,
+            entry: true,
+            source_root: true,
+        }
+        found := analyze(
+            &Module { src: m.src, facts: .None, decls: .None, main_site: .Some(header) },
+        )
         assert_equal(codes(&found), ["private-main"])
         assert_equal(found[0].fixes.len(), 1)
         fix := &found[0].fixes[0]
@@ -113,4 +143,9 @@ tests:
 
     it("reports the debug output of a fetched package"):
         found := fetched_debug("remote", 40, 43)
-        assert_equal(show(&found), ["dbg-in-dependency 40..43 fetched package `remote` contains `dbg`; its debug output is suppressed"])
+        assert_equal(
+            show(&found),
+            [
+                "dbg-in-dependency 40..43 fetched package `remote` contains `dbg`; its debug output is suppressed",
+            ],
+        )

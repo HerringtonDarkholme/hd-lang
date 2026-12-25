@@ -23,16 +23,7 @@ use pkg.syntax.kind.{
     SUSPEND_EXPR,
     TRAILING_CALL_EXPR,
 }
-use pkg.syntax.token.{
-    GT,
-    GT_EQ,
-    IDENT,
-    KW_MUT,
-    LT,
-    LT_EQ,
-    NUMBER,
-    RAW_IDENT,
-}
+use pkg.syntax.token.{GT, GT_EQ, IDENT, KW_MUT, LT, LT_EQ, NUMBER, RAW_IDENT}
 use pkg.types.pool.{USIZE, is_unsigned}
 
 ## A written name of a `@deprecated` item or member, with the mark's
@@ -42,7 +33,10 @@ pub fn deprecated(cx: &Cx, decls: &dyn Decls, event: &Event, out: &mut Out) -> v
         return
     # A module is named as the use writes it, as `old` in `old.slug`.
     written := cx.text_at(used.lo, used.hi)
-    let mut name = if written != "" && decls.is_module(used.def): written else: decls.used_name(used.def)
+    let name = if written != "" && decls.is_module(used.def):
+        written
+    else:
+        decls.used_name(used.def)
     for member in &used.member:
         name += "."
         name += *member
@@ -145,7 +139,7 @@ pub fn unsigned_comparison(cx: &Cx, event: &Event, out: &mut Out) -> void:
     name := if written == "": "the value" else: written
     form := if on_right: "0 $symbol $name" else: "$name $symbol 0"
     ordering := if always: "always true" else: "always false"
-    let mut message = "`$name` is unsigned, so `$form` is $ordering"
+    let message = "`$name` is unsigned, so `$form` is $ordering"
     if primitive == USIZE:
         message += "; consider a signed literal such as `+10` or another condition"
     n := src.span(c.node)
@@ -158,7 +152,12 @@ pub fn unused_binding(cx: &Cx, event: &Event, out: &mut Out) -> void:
         return
     if cx.facts.bindings[b.at].read || b.name.starts_with("_") || !b.first_unread_on_line:
         return
-    out.push("unused-local-binding", b.lo, b.hi, "`${b.name}` is never read; name it `_${b.name}` to keep it")
+    out.push(
+        "unused-local-binding",
+        b.lo,
+        b.hi,
+        "`${b.name}` is never read; name it `_${b.name}` to keep it",
+    )
 
 ## `let mut` on a primitive whose address is never taken as `&mut`.
 pub fn redundant_mut(cx: &Cx, event: &Event, out: &mut Out) -> void:
@@ -210,7 +209,7 @@ pub fn variant_binding(cx: &Cx, event: &Event, out: &mut Out) -> void:
         field := &p.fields[position]
         if name == *field:
             continue
-        let mut other = false
+        let other = false
         for i in 0..p.fields.len():
             if i != position && p.fields[i] == name:
                 other = true
@@ -238,11 +237,11 @@ pub fn nested_step(cx: &Cx, event: &Event, out: &mut Out) -> void:
     let .NestedStep(node) = event else:
         return
     src := &*cx.src
-    let mut call = node
+    let call = node
     match src.child(node, CALL_EXPR):
         .Some(inner) => call = inner
         .None => pass
-    let mut callee = call
+    let callee = call
     if src.kind(call) == CALL_EXPR:
         match src.first_child(call):
             .Some(first) => callee = first
@@ -253,8 +252,8 @@ pub fn nested_step(cx: &Cx, event: &Event, out: &mut Out) -> void:
             .Some(first) => callee = first
             .None => pass
     # A method call's span is its name, not its receiver's expression.
-    let mut lo = src.span(callee).lo
-    let mut hi = src.span(callee).hi
+    let lo = src.span(callee).lo
+    let hi = src.span(callee).hi
     if src.kind(callee) == FIELD_EXPR:
         let (first, last) = src.span_tokens(callee)
         let t = last
@@ -319,7 +318,12 @@ pub fn unused_debug(cx: &Cx, event: &Event, out: &mut Out) -> void:
         return
     src := &*cx.src
     s := src.span(d.node)
-    out.push("unused-debug-text", s.lo, s.hi, "a `debug(...)` statement discards its text; use `dbg(...)` to print it")
+    out.push(
+        "unused-debug-text",
+        s.lo,
+        s.hi,
+        "a `debug(...)` statement discards its text; use `dbg(...)` to print it",
+    )
     let .Some(shape) = call_shape(src, d.node) else:
         return
     n := src.span(shape.name)
@@ -371,3 +375,736 @@ pub fn lost_write(cx: &Cx, event: &Event, out: &mut Out) -> void:
         "this write to the parameter `$name` is lost: the copy is never read afterwards or returned; take `&mut T` to change the caller's value"
     s := cx.src.span(w.statement)
     out.push("lost-write", s.lo, s.hi, message)
+
+tests:
+    use pkg.lint.facts.{
+        Binding,
+        Comparison,
+        Discarded,
+        Module,
+        Mutability,
+        ParameterWrite,
+        SourceFacts,
+        VariantPattern,
+        WrittenUse,
+    }
+    use pkg.lint.kit.{
+        FakeDecls,
+        apply,
+        checked as checked_module,
+        codes,
+        node_at,
+        nodes,
+        resolved,
+        show,
+    }
+    use pkg.lint.run.analyze
+    use pkg.resolve.src.Src
+    use pkg.syntax.kind.{
+        BINDING_EXPR,
+        BINDING_PATTERN,
+        CALL_EXPR,
+        COMPARISON_EXPR,
+        FOR_EXPR,
+        LET_STMT,
+        MATCH_ARM,
+        PARAMETER,
+        VARIANT_PATTERN,
+        WHILE_EXPR,
+    }
+    use pkg.types.pool.{I64, U32, USIZE}
+    use std.testing.it_each
+
+    fn src_of(source: string) -> Src:
+        Src::new(0, source.to_utf8())
+
+    fn compare(source: string, text: string, left: u8?, right: u8?) -> List[string]:
+        src := src_of(source)
+        facts := SourceFacts {
+            comparisons: [Comparison { node: node_at(&src, COMPARISON_EXPR, text), left, right }],
+        }
+        show(&analyze(&checked_module(source, facts)))
+
+    it_each(
+        "reports an unsigned comparison with zero that is always true or false",
+        [
+            ("value >= 0", "`value` is unsigned, so `value >= 0` is always true"),
+            ("0 <= value", "`value` is unsigned, so `0 <= value` is always true"),
+            ("value < 0", "`value` is unsigned, so `value < 0` is always false"),
+            ("0 > value", "`value` is unsigned, so `0 > value` is always false"),
+            ("value >= 0x0", "`value` is unsigned, so `value >= 0` is always true"),
+            ("value >= 0_0", "`value` is unsigned, so `value >= 0` is always true"),
+            ("value >= 0b0", "`value` is unsigned, so `value >= 0` is always true"),
+            ("value >= 0o0", "`value` is unsigned, so `value >= 0` is always true"),
+        ],
+        body=fn!(row: (string, string)): reports_comparison(row._0, row._1)
+    )
+
+    fn reports_comparison(text: string, message: string) -> void:
+        source := "fn f(value: u32) -> bool:\n    $text\n"
+        # The comparison's own text names the operand as written, so the
+        # message repeats it: rewrite the expectation's operand and zero.
+        found := compare(source, text, .Some(U32), .Some(U32))
+        assert_equal(found.len(), 1, reason=text)
+        lo := source.find(text).expect("the comparison is in the source")
+        assert(
+            found[0].starts_with("unsigned-comparison-always $lo..${lo + text.len()} "),
+            reason=found[0],
+        )
+        assert(found[0].ends_with(message), reason=found[0])
+
+    it_each(
+        "keeps quiet for a signed operand, a nonzero bound and a comparison that can be false",
+        [
+            "value >= 1",
+            "value > 0",
+            "value == 0",
+            "value != 0",
+            "0 >= value",
+            "0 < value",
+            "value <= 0",
+            "value >= 0u32",
+        ],
+        body=fn!(text: string): quiet_comparison(text)
+    )
+
+    fn quiet_comparison(text: string) -> void:
+        source := "fn f(value: u32) -> bool:\n    $text\n"
+        assert_equal(compare(source, text, .Some(U32), .Some(U32)), [], reason=text)
+
+    it("keeps quiet for a signed or non-primitive operand"):
+        source := "fn f(value: i64) -> bool:\n    value < 0\n"
+        assert_equal(compare(source, "value < 0", .Some(I64), .Some(I64)), [])
+        assert_equal(compare(source, "value < 0", .None, .None), [])
+
+    it("advises a signed literal when the unsigned operand is a usize"):
+        source := "fn f():\n    t >= 0\n"
+        found := compare(source, "t >= 0", .Some(USIZE), .Some(USIZE))
+        assert(
+            found[0].ends_with(
+                "`t` is unsigned, so `t >= 0` is always true; consider a signed literal such as `+10` or another condition",
+            ),
+        )
+
+    fn binding(src: &Src, body: u32, local: u32, node: usize, name: usize, read: bool) -> Binding:
+        Binding { body, local, node, name, read, unbound_disposable: false, mutability: .None }
+
+    fn let_binding(
+        src: &Src,
+        text: string,
+        name: string,
+        body: u32,
+        local: u32,
+        read: bool,
+    ) -> Binding:
+        binding(
+            src,
+            body,
+            local,
+            node_at(src, BINDING_EXPR, text),
+            node_at(src, BINDING_PATTERN, name),
+            read,
+        )
+
+    # A binding a pattern introduces: the pattern is its own declaration.
+    fn pattern_binding(src: &Src, name: string, body: u32, local: u32, read: bool) -> Binding:
+        pattern := node_at(src, BINDING_PATTERN, name)
+        binding(src, body, local, pattern, pattern, read)
+
+    it("reports an unread binding once per line, and not an underscore name"):
+        source := "fn f() -> i32:\n    a := 1\n    let (b, c) = (+2, +3)\n    _skip := 4\n    d := 5\n    d\n"
+        src := src_of(source)
+        let bindings = [
+            let_binding(&src, "a := 1", "a", 1, 0, false),
+            pattern_binding(&src, "b", 1, 1, false),
+            pattern_binding(&src, "c", 1, 2, false),
+            let_binding(&src, "_skip := 4", "_skip", 1, 3, false),
+            let_binding(&src, "d := 5", "d", 1, 4, true),
+        ]
+        found := analyze(&checked_module(source, SourceFacts { bindings }))
+        assert_equal(
+            [for f in &found => f.message.clone()],
+            [
+                "`a` is never read; name it `_a` to keep it",
+                "`b` is never read; name it `_b` to keep it",
+            ],
+        )
+        assert_equal(codes(&found), ["unused-local-binding", "unused-local-binding"])
+        assert_equal(found[0].lo, u32(source.find("a := 1").expect("a")))
+
+    it("reports the first unread binding of a line in each body"):
+        source := "fn f() -> i32:\n    let (a, b) = (+1, +2)\n    g := fn() -> i32:\n        let (c, d) = (+3, +4)\n        0\n    g()\n"
+        src := src_of(source)
+        let bindings = [
+            pattern_binding(&src, "a", 1, 0, false),
+            pattern_binding(&src, "b", 1, 1, false),
+            pattern_binding(&src, "c", 2, 0, false),
+            pattern_binding(&src, "d", 2, 1, false),
+        ]
+        found := analyze(&checked_module(source, SourceFacts { bindings }))
+        assert_equal(
+            [for f in &found => f.message.clone()],
+            [
+                "`a` is never read; name it `_a` to keep it",
+                "`c` is never read; name it `_c` to keep it",
+            ],
+        )
+
+    it("counts a read binding before an unread one on the same line as no hider"):
+        source := "fn f() -> i32:\n    let (a, b) = (+1, +2)\n    a\n"
+        src := src_of(source)
+        let bindings = [
+            pattern_binding(&src, "a", 1, 0, true),
+            pattern_binding(&src, "b", 1, 1, false),
+        ]
+        found := analyze(&checked_module(source, SourceFacts { bindings }))
+        assert_equal(found.len(), 1)
+        assert_equal(found[0].message, "`b` is never read; name it `_b` to keep it")
+
+    fn mutable(src: &Src, source: string, primitive: bool, address_taken: bool) -> SourceFacts:
+        let_node := nodes(src, LET_STMT)[0]
+        pattern := nodes(src, BINDING_PATTERN)[0]
+        SourceFacts {
+            bindings: [
+                Binding {
+                    body: 1,
+                    local: 0,
+                    node: let_node,
+                    name: pattern,
+                    read: true,
+                    unbound_disposable: false,
+                    mutability: .Some(Mutability { primitive, address_taken, pattern }),
+                },
+            ],
+        }
+
+    it("suggests removing `mut` from a primitive binding whose address is never taken"):
+        source := "fn count() -> i32:\n    let mut counter = +0\n    counter += +1\n    counter\n"
+        src := src_of(source)
+        found := analyze(&checked_module(source, mutable(&src, source, true, false)))
+        assert_equal(codes(&found), ["redundant-let-mut"])
+        assert_equal(
+            found[0].message,
+            "`let mut` on a primitive is needed only when `&mut` of it is taken; a plain `let` is already reassignable",
+        )
+        assert_equal(found[0].fixes.len(), 1)
+        assert_equal(found[0].fixes[0].message, "remove `mut`")
+        assert(found[0].fixes[0].exact)
+        assert_equal(
+            apply(source, &found[0].fixes[0]),
+            "fn count() -> i32:\n    let counter = +0\n    counter += +1\n    counter\n",
+        )
+
+    it("keeps `let mut` when its address is taken or the value is not a primitive"):
+        source := "fn count() -> i32:\n    let mut counter = +0\n    counter\n"
+        src := src_of(source)
+        assert_equal(
+            codes(&analyze(&checked_module(source, mutable(&src, source, true, true)))),
+            [],
+        )
+        assert_equal(
+            codes(&analyze(&checked_module(source, mutable(&src, source, false, false)))),
+            [],
+        )
+
+    fn payload(
+        source: string,
+        variant: string,
+        fields: List[string],
+        written: List[string],
+    ) -> List[string]:
+        src := src_of(source)
+        pattern := nodes(&src, VARIANT_PATTERN)[0]
+        let mut subs: List[usize?] = []
+        for text in &written:
+            if *text == "_":
+                subs.push(.None)
+            else:
+                subs.push(.Some(node_at(&src, BINDING_PATTERN, text.clone())))
+        facts := SourceFacts { patterns: [VariantPattern { node: pattern, variant, fields, subs }] }
+        show(&analyze(&checked_module(source, facts)))
+
+    it("reports a payload binding that is another field's name"):
+        source := "fn swapped(value: Pair) -> i32:\n    match value:\n        .Values(right, left) => left - right\n"
+        found := payload(source, "Values", ["left", "right"], ["right", "left"])
+        assert_equal(found.len(), 2)
+        assert(
+            found[0].ends_with(
+                "`right` is also a field of `Values`; the field in this position is `left`",
+            ),
+        )
+        assert(
+            found[1].ends_with(
+                "`left` is also a field of `Values`; the field in this position is `right`",
+            ),
+        )
+
+    it_each(
+        "keeps quiet for payload names that match, are fresh, or are discarded",
+        [("left, right", "left right"), ("a, b", "a b"), ("left, _", "left _")],
+        body=fn!(row: (string, string)): quiet_payload(row._0, row._1)
+    )
+
+    fn quiet_payload(pattern: string, names: string) -> void:
+        source := "fn f(value: Pair):\n    match value:\n        .Values($pattern) => pass\n"
+        let mut written: List[string] = []
+        for name in names.split(" "):
+            written.push(name)
+        assert_equal(payload(source, "Values", ["left", "right"], written), [], reason=pattern)
+
+    it("reports a statement no execution reaches"):
+        source := "fn stopped() -> i32:\n    return +1\n    debug(+2)\n    +3\n"
+        src := src_of(source)
+        call := nodes(&src, CALL_EXPR)[0]
+        found := analyze(&checked_module(source, SourceFacts { unreachable: [call] }))
+        assert_equal(
+            show(&found),
+            [
+                "unreachable-code ${source.find("debug").expect("a call")}..${source.find("+2)").expect("a call") + 3} this statement is unreachable",
+            ],
+        )
+
+    fn nested(source: string, call: usize) -> List[string]:
+        show(&analyze(&checked_module(source, SourceFacts { nested_steps: [call] })))
+
+    it("points a nested step at the callee as written"):
+        plain := "fn run!() -> i32:\n    a := inner!(n)\n    a\n"
+        src := src_of(plain)
+        call := nodes(&src, CALL_EXPR)[0]
+        found := nested(plain, call)
+        lo := plain.find("inner").expect("a callee")
+        assert_equal(
+            found,
+            [
+                "nested-step $lo..${lo + 5} this call starts a step inside a step, which panics in a durable run; call it from outside the step",
+            ],
+        )
+
+    it("points a nested method step at the method name, not its receiver"):
+        source := "fn run!() -> i32:\n    c := Cart { total: 1 }.checkout!()\n    c\n"
+        src := src_of(source)
+        call := nodes(&src, CALL_EXPR)[0]
+        found := nested(source, call)
+        lo := source.find("checkout").expect("a method")
+        assert_equal(found.len(), 1)
+        assert(found[0].starts_with("nested-step $lo..${lo + 8} "), reason=found[0])
+
+    it("reads the call from a wrapping node of a step body"):
+        source := "fn run!() -> i32:\n    step_do!(\"b\"):\n        inner!(a)\n"
+        src := src_of(source)
+        calls := nodes(&src, CALL_EXPR)
+        inner := calls[calls.len() - 1]
+        lo := source.find("inner").expect("a callee")
+        found := nested(source, inner)
+        assert(found[0].starts_with("nested-step $lo..${lo + 5} "), reason=found[0])
+
+    fn discarding(source: string, text: string, selected: bool, standard: bool) -> SourceFacts:
+        src := src_of(source)
+        SourceFacts {
+            discarded: [
+                Discarded {
+                    node: node_at(&src, CALL_EXPR, text),
+                    effect_free: false,
+                    selected: if selected: .Some(7) else: .None,
+                    prelude_debug: selected,
+                    unbound_disposable: false,
+                    standard_debug: standard,
+                    standard_dbg: standard,
+                }
+            ]
+        }
+
+    it("replaces a discarded debug call with dbg"):
+        source := "fn trace():\n    debug(+4)\n"
+        found := analyze(&checked_module(source, discarding(source, "debug(+4)", true, true)))
+        assert_equal(codes(&found), ["unused-debug-text"])
+        assert_equal(
+            found[0].message,
+            "a `debug(...)` statement discards its text; use `dbg(...)` to print it",
+        )
+        assert_equal(found[0].fixes.len(), 1)
+        assert_equal(found[0].fixes[0].message, "replace discarded `debug` with `dbg`")
+        assert(found[0].fixes[0].exact)
+        assert_equal(apply(source, &found[0].fixes[0]), "fn trace():\n    dbg(+4)\n")
+
+    it_each(
+        "reports a discarded debug call without a fix unless it is the plain form",
+        [
+            "debug::[i32](+1)",
+            "debug(value=+2)",
+            "format.debug(+3)",
+            "debug((+4,)...)",
+            "`debug`(+5)",
+            "debug(+1, +2)",
+            "debug()",
+        ],
+        body=fn!(call: string): no_fix(call)
+    )
+
+    fn no_fix(call: string) -> void:
+        source := "fn trace():\n    $call\n"
+        found := analyze(&checked_module(source, discarding(source, call, true, true)))
+        assert_equal(codes(&found), ["unused-debug-text"], reason=call)
+        assert_equal(found[0].fixes.len(), 0, reason=call)
+
+    it("gives no fix when `debug` or `dbg` is not the standard one here"):
+        source := "fn trace():\n    debug(+4)\n"
+        found := analyze(&checked_module(source, discarding(source, "debug(+4)", true, false)))
+        assert_equal(codes(&found), ["unused-debug-text"])
+        assert_equal(found[0].fixes.len(), 0)
+
+    it("keeps quiet for a discarded call that is not the prelude debug"):
+        source := "fn trace():\n    other(+4)\n"
+        assert_equal(
+            codes(&analyze(&checked_module(source, discarding(source, "other(+4)", false, false)))),
+            [],
+        )
+        let mut facts = discarding(source, "other(+4)", true, true)
+        facts.discarded[0].prelude_debug = false
+        assert_equal(codes(&analyze(&checked_module(source, facts))), [])
+
+    fn effect_free(source: string, texts: List[(u16, string)]) -> List[string]:
+        src := src_of(source)
+        let mut discarded: List[Discarded] = []
+        for t in &texts:
+            discarded.push(
+                Discarded {
+                    node: node_at(&src, t._0, t._1),
+                    effect_free: true,
+                    selected: .None,
+                    prelude_debug: false,
+                    unbound_disposable: false,
+                    standard_debug: false,
+                    standard_dbg: false,
+                },
+            )
+        show(&analyze(&checked_module(source, SourceFacts { discarded })))
+
+    it("reports a discarded expression with no effect and no call written in it"):
+        source := "fn f(a: i32, b: i32):\n    a + b\n    pass\n"
+        src := src_of(source)
+        additive := nodes(&src, 58)[0]
+        facts := SourceFacts {
+            discarded: [
+                Discarded {
+                    node: additive,
+                    effect_free: true,
+                    selected: .None,
+                    prelude_debug: false,
+                    unbound_disposable: false,
+                    standard_debug: false,
+                    standard_dbg: false,
+                },
+            ],
+        }
+        found := analyze(&checked_module(source, facts))
+        lo := source.find("a + b").expect("an expression")
+        assert_equal(
+            show(&found),
+            [
+                "unused-expression $lo..${lo + 5} this expression has no effect; wrap a continued expression in parentheses",
+            ],
+        )
+
+    it("keeps quiet for an effect-free expression that holds a call, even one folded away"):
+        source := "fn f(a: i32):\n    a + g(a)\n    pass\n"
+        src := src_of(source)
+        additive := nodes(&src, 58)[0]
+        facts := SourceFacts {
+            discarded: [
+                Discarded {
+                    node: additive,
+                    effect_free: true,
+                    selected: .None,
+                    prelude_debug: false,
+                    unbound_disposable: false,
+                    standard_debug: false,
+                    standard_dbg: false,
+                },
+            ],
+        }
+        assert_equal(codes(&analyze(&checked_module(source, facts))), [])
+
+    it("reports each effect-free discard once and skips those that have effects"):
+        source := "fn f(a: i32, b: i32):\n    a + b\n    a - b\n    g(a)\n    pass\n"
+        src := src_of(source)
+        let mut discarded: List[Discarded] = []
+        for k in 0..3:
+            discarded.push(
+                Discarded {
+                    node: if k == 0: node_at(&src, 58, "a + b") else if k == 1: node_at(&src, 58, "a - b") else: node_at(&src, CALL_EXPR, "g(a)"),
+                    effect_free: k < 2,
+                    selected: .None,
+                    prelude_debug: false,
+                    unbound_disposable: false,
+                    standard_debug: false,
+                    standard_dbg: false,
+                }
+            )
+        found := analyze(&checked_module(source, SourceFacts { discarded }))
+        assert_equal(codes(&found), ["unused-expression", "unused-expression"])
+
+    fn disposing(source: string, node: usize) -> SourceFacts:
+        SourceFacts {
+            discarded: [
+                Discarded {
+                    node,
+                    effect_free: false,
+                    selected: .None,
+                    prelude_debug: false,
+                    unbound_disposable: true,
+                    standard_debug: false,
+                    standard_dbg: false,
+                },
+            ],
+        }
+
+    it("reports a disposable that nothing registers, bound or discarded"):
+        source := "fn f():\n    handle := open()\n    open()\n"
+        src := src_of(source)
+        let bound = Binding {
+            body: 1,
+            local: 0,
+            node: node_at(&src, BINDING_EXPR, "handle := open()"),
+            name: node_at(&src, BINDING_PATTERN, "handle"),
+            read: true,
+            unbound_disposable: true,
+            mutability: .None,
+        }
+        let mut facts = disposing(source, nodes(&src, CALL_EXPR)[1])
+        facts.bindings.push(bound)
+        found := analyze(&checked_module(source, facts))
+        assert_equal(codes(&found), ["unbound-disposable", "unbound-disposable"])
+        assert_equal(
+            found[0].message,
+            "`handle` binds a disposable value without registering cleanup; use `using` or `using!`",
+        )
+        assert_equal(
+            found[1].message,
+            "this disposable value is discarded without registering cleanup; use `using` or `using!`",
+        )
+
+    it("keeps quiet for a disposable that is registered"):
+        source := "fn f():\n    using handle := open()\n"
+        src := src_of(source)
+        let facts = SourceFacts {
+            bindings: [
+                Binding {
+                    body: 1,
+                    local: 0,
+                    node: nodes(&src, BINDING_PATTERN)[0],
+                    name: nodes(&src, BINDING_PATTERN)[0],
+                    read: true,
+                    unbound_disposable: false,
+                    mutability: .None,
+                },
+            ],
+        }
+        assert_equal(codes(&analyze(&checked_module(source, facts))), [])
+
+    # The facts of one change to the first parameter of the first function:
+    # its block, the parameter and the written node.
+    fn write_facts(src: &Src, parameter: usize, write: usize) -> SourceFacts:
+        body := nodes(src, 35)[0]
+        SourceFacts { parameter_writes: [ParameterWrite { body, parameter, write }] }
+
+    fn lost(source: string, parameter: string, kind: u16, write: string) -> List[string]:
+        src := src_of(source)
+        facts := write_facts(&src, node_at(&src, PARAMETER, parameter), node_at(&src, kind, write))
+        show(&analyze(&checked_module(source, facts)))
+
+    fn lost_message(name: string) -> string:
+        "this write to the parameter `$name` is lost: the copy is never read afterwards or returned; take `&mut T` to change the caller's value"
+
+    it_each(
+        "reports a write to a parameter copy that nothing reads afterwards",
+        [
+            "fn push_lost(mut values: List[i32]) -> void:\n    values.push(+1)\n",
+            "fn store_lost(mut values: List[i32]) -> void:\n    values[0] = +1\n",
+            "fn then_other(mut values: List[i32], other: i32) -> i32:\n    values.push(+1)\n    other\n",
+        ],
+        body=fn!(source: string): reports_lost(source)
+    )
+
+    fn reports_lost(source: string) -> void:
+        let name = "values"
+        write := if source.contains("values[0]"): "values[0] = +1" else: "values.push(+1)"
+        kind := if source.contains("values[0]"): 38 else: CALL_EXPR
+        param := if source.contains("other: i32"):
+            "mut values: List[i32]"
+        else:
+            "mut values: List[i32]"
+        found := lost(source, param, kind, write)
+        assert_equal(found.len(), 1, reason=source)
+        lo := source.find(write).expect("the write")
+        assert_equal(found[0], "lost-write $lo..${lo + write.len()} ${lost_message(name)}")
+
+    it_each(
+        "keeps quiet when a later statement, a closure or a loop reads the copy",
+        [
+            "fn read_after(mut values: List[i32]) -> usize:\n    values.push(+1)\n    values.len()\n",
+            "fn return_after(mut values: List[i32]) -> List[i32]:\n    values.push(+1)\n    values\n",
+            "fn capture_after(mut values: List[i32]) -> fn() -> usize:\n    values.push(+1)\n    fn() -> usize: values.len()\n",
+            "fn loop_reads(mut values: List[i32], items: List[i32]) -> usize:\n    for x in items:\n        if !values.contains(&x):\n            values.push(x)\n    +0\n",
+        ],
+        body=fn!(source: string): reads_copy(source)
+    )
+
+    fn reads_copy(source: string) -> void:
+        write := if source.contains("values.push(x)"): "values.push(x)" else: "values.push(+1)"
+        found := lost(source, "mut values: List[i32]", CALL_EXPR, write)
+        assert_equal(found, [], reason=source)
+
+    it("keeps quiet when a closure written before the change names the copy"):
+        source := "fn early(mut values: List[i32]) -> usize:\n    size := fn() -> usize: values.len()\n    values.push(+1)\n    +0\n"
+        assert_equal(lost(source, "mut values: List[i32]", CALL_EXPR, "values.push(+1)"), [])
+        # The same function without the closure loses the write.
+        without := "fn early(mut values: List[i32]) -> usize:\n    values.push(+1)\n    +0\n"
+        assert_equal(lost(without, "mut values: List[i32]", CALL_EXPR, "values.push(+1)").len(), 1)
+
+    it("keeps quiet when a while condition names the parameter"):
+        source := "fn countdown(mut n: i32) -> i32:\n    let steps = +0\n    while n > 0:\n        n = n - 1\n        steps = steps + 1\n    steps\n"
+        assert_equal(lost(source, "mut n: i32", 38, "n = n - 1"), [])
+
+    it("reports a write in a loop that never names the copy elsewhere"):
+        source := "fn once(mut n: i32) -> i32:\n    while true:\n        n = 1\n        break\n    +0\n"
+        found := lost(source, "mut n: i32", 38, "n = 1")
+        assert_equal(found.len(), 1)
+        assert(
+            found[0].ends_with(
+                "this write to the parameter `n` is lost: the copy is never read afterwards or returned; take `&mut T` to change the caller's value",
+            ),
+        )
+
+    it("tells a lost write to self from one to a parameter"):
+        source := "impl Counter:\n    fn bump(mut self) -> void:\n        self.n = self.n + 1\n"
+        src := src_of(source)
+        found := analyze(
+            &checked_module(
+                source,
+                write_facts(
+                    &src,
+                    nodes(&src, PARAMETER)[0],
+                    node_at(&src, 38, "self.n = self.n + 1"),
+                ),
+            ),
+        )
+        assert_equal(found.len(), 1)
+        assert(
+            found[0].message.starts_with(
+                "this write to `self` is lost: the copy is never read afterwards or returned; take `&mut self` to change the caller's value",
+            ),
+        )
+
+    it("tells a lost write to a matched payload"):
+        source := "fn f(value: Pair) -> void:\n    match value:\n        .Values(left, right) =>\n            left.push(+1)\n"
+        src := src_of(source)
+        arm := nodes(&src, MATCH_ARM)[0]
+        found := analyze(
+            &checked_module(
+                source,
+                SourceFacts {
+                    parameter_writes: [
+                        ParameterWrite {
+                            body: nodes(&src, 35)[1],
+                            parameter: node_at(&src, BINDING_PATTERN, "left"),
+                            write: node_at(&src, CALL_EXPR, "left.push(+1)"),
+                        },
+                    ],
+                },
+            ),
+        )
+        _ := arm
+        assert_equal(found.len(), 1)
+        assert(
+            found[0].message.starts_with(
+                "this write to `left` is lost: it is a copy of the matched payload; assign the whole value through the reference to change it",
+            ),
+        )
+
+    it("reports one lost write per statement and copy"):
+        source := "fn f(mut values: List[i32]) -> void:\n    values.push(+1)\n    values.push(+2)\n"
+        src := src_of(source)
+        param := node_at(&src, PARAMETER, "mut values: List[i32]")
+        facts := SourceFacts {
+            parameter_writes: [
+                ParameterWrite {
+                    body: nodes(&src, 35)[0],
+                    parameter: param,
+                    write: node_at(&src, CALL_EXPR, "values.push(+1)"),
+                },
+                ParameterWrite {
+                    body: nodes(&src, 35)[0],
+                    parameter: param,
+                    write: node_at(&src, CALL_EXPR, "values.push(+2)"),
+                },
+                ParameterWrite {
+                    body: nodes(&src, 35)[0],
+                    parameter: param,
+                    write: node_at(&src, CALL_EXPR, "values.push(+2)"),
+                },
+            ],
+        }
+        found := analyze(&checked_module(source, facts))
+        # The first statement is followed by one that names the copy, so only
+        # the last is lost; a repeated change of it counts once.
+        assert_equal(found.len(), 1)
+        assert_equal(found[0].lo, u32(source.find("values.push(+2)").expect("the last write")))
+
+    fn deprecated_use(source: string, text: string, def: u32, member: List[string]) -> WrittenUse:
+        lo := source.find(text).expect("the use is in the source")
+        WrittenUse { owner: 1, def, member, lo: u32(lo), hi: u32(lo + text.len()) }
+
+    it("names a deprecated item with its message, a member below it, and a module as written"):
+        source := "pub fn main():\n    a := slugify(\"x\")\n    d.legacy\n    Mode.Slow\n    old.slug\n    t.label()\n    other()\n"
+        let mut decls = FakeDecls {}
+        decls.marks[1] = .Some("call `slug` instead")
+        decls.marks[2] = .None
+        decls.marks[3] = .Some("use `Fast`")
+        decls.marks[4] = .None
+        decls.names[1] = "slugify"
+        decls.names[2] = "Draft"
+        decls.names[3] = "Mode"
+        decls.names[4] = "Tool.label"
+        decls.modules.push(5)
+        decls.marks[5] = .None
+        let mut module = resolved(source, decls)
+        module.facts = .Some(
+            box(
+                SourceFacts {
+                    uses: [
+                        deprecated_use(source, "slugify", 1, []),
+                        deprecated_use(source, "legacy", 2, ["legacy"]),
+                        deprecated_use(source, "Slow", 3, ["Slow"]),
+                        deprecated_use(source, "old", 5, ["slug"]),
+                        deprecated_use(source, "label", 4, []),
+                        deprecated_use(source, "other", 9, []),
+                    ],
+                },
+            ),
+        )
+        found := analyze(&module)
+        assert_equal(
+            [for f in &found => f.message.clone()],
+            [
+                "`slugify` is deprecated: call `slug` instead",
+                "`Draft.legacy` is deprecated",
+                "`Mode.Slow` is deprecated: use `Fast`",
+                "`old.slug` is deprecated",
+                "`Tool.label` is deprecated",
+            ],
+        )
+        assert_equal(
+            codes(&found),
+            ["deprecated", "deprecated", "deprecated", "deprecated", "deprecated"],
+        )
+
+    it("reports a name once when it is recorded more than once"):
+        source := "pub fn main():\n    slugify(\"x\")\n"
+        let mut decls = FakeDecls {}
+        decls.marks[1] = .None
+        decls.names[1] = "slugify"
+        let mut module = resolved(source, decls)
+        use_ := deprecated_use(source, "slugify", 1, [])
+        module.facts = .Some(box(SourceFacts { uses: [use_.clone(), use_.clone()] }))
+        assert_equal(codes(&analyze(&module)), ["deprecated"])

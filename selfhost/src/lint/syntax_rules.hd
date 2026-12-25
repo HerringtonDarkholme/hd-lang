@@ -69,7 +69,16 @@ pub fn mixed_scripts(text: string) -> List[string]:
         c := ch.to_u32()
         if (
             ch.is_ascii_alphabetic()
-            || within(c, [(0x00C0, 0x024F), (0x1E00, 0x1EFF), (0x2C60, 0x2C7F), (0xA720, 0xA7FF), (0xAB30, 0xAB6F)])
+            || within(
+                c,
+                [
+                    (0x00C0, 0x024F),
+                    (0x1E00, 0x1EFF),
+                    (0x2C60, 0x2C7F),
+                    (0xA720, 0xA7FF),
+                    (0xAB30, 0xAB6F),
+                ],
+            )
         ):
             latin = true
         else if within(c, [(0x0370, 0x03FF), (0x1F00, 0x1FFF)]):
@@ -87,7 +96,7 @@ pub fn mixed_scripts(text: string) -> List[string]:
 
 ## `"Latin"`, `"Latin and Cyrillic"`, `"Latin, Greek and Cyrillic"`.
 pub fn join_scripts(scripts: &List[string]) -> string:
-    let mut out = ""
+    let out = ""
     for k in 0..scripts.len():
         if k > 0:
             out += if k + 1 == scripts.len(): " and " else: ", "
@@ -110,7 +119,6 @@ tests:
                 return u32(at)
             from = at + needle.len()
             k += 1
-        0
 
     it("reports a lifetime before a type parameter, in a function and in a method"):
         source := "fn first['a, T](x: &'a T) -> &'a T:\n    x\n\nfn second[T, 'a](x: &'a T) -> &'a T:\n    x\n\nimpl S:\n    fn pick['a, T](x: &'a T) -> &'a T:\n        x\n"
@@ -150,7 +158,9 @@ tests:
         found := analyze(&plain(row._0))
         assert_equal(
             show(&found),
-            ["mixed-script-identifier 0..${row._0.len()} identifier '${row._0}' mixes ${row._1} scripts"],
+            [
+                "mixed-script-identifier 0..${row._0.len()} identifier '${row._0}' mixes ${row._1} scripts",
+            ],
         )
 
     fn is_quiet(text: string) -> void:
@@ -158,12 +168,17 @@ tests:
 
     it_each(
         "names the scripts an identifier mixes, in fixed order",
-        [("éя", "Latin and Cyrillic"), ("ḁα", "Latin and Greek"), ("яα", "Greek and Cyrillic"), ("яαa", "Latin, Greek and Cyrillic")],
-        body=fn!(row: (string, string)): names_scripts(row),
+        [
+            ("éя", "Latin and Cyrillic"),
+            ("ḁα", "Latin and Greek"),
+            ("яα", "Greek and Cyrillic"),
+            ("яαa", "Latin, Greek and Cyrillic"),
+        ],
+        body=fn!(row: (string, string)): names_scripts(row)
     )
 
     it_each(
         "keeps quiet for one script, other scripts, quoted names, strings and comments",
         ["abc_1", "язык", "Ελλάδα", "日本a", "`аbc`", "\"аbc\"", "# аbc"],
-        body=fn!(text: string): is_quiet(text),
+        body=fn!(text: string): is_quiet(text)
     )

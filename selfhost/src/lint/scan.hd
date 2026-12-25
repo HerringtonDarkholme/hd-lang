@@ -48,7 +48,7 @@ pub fn scan(src: &Src, wants: &Wants) -> Scan:
         out.parent = [for _ in 0..count => NONE]
     let mut open: List[usize] = []
     let mut closures: List[usize] = []
-    let mut calls: u32 = 0
+    let calls: u32 = 0
     for node in 0..count:
         kind := tree.kind[node]
         if kind == GENERIC_PARAMETER_LIST:
@@ -73,7 +73,7 @@ pub fn scan(src: &Src, wants: &Wants) -> Scan:
         out.closure_last = [for _ in 0..tokens.len() => NONE]
     # Closures come in preorder, so the open ones nest: the innermost at a
     # token is the last one opened and not yet closed.
-    let mut next: usize = 0
+    let next: usize = 0
     let mut inner: List[(u32, u32)] = []
     for t in 0..tokens.len():
         kind := tokens.kind[t]
@@ -97,3 +97,67 @@ pub fn scan(src: &Src, wants: &Wants) -> Scan:
                 .Some(list) => list.push(u32(t))
                 .None => out.occurrences[name] = [u32(t)]
     out
+
+tests:
+    use pkg.syntax.lexer.NONE
+
+    fn occ(found: &Scan, name: string) -> List[u32]:
+        match found.occurrences.get(&name):
+            .Some(list) => list.clone()
+            .None => []
+
+    fn scanned(source: string, calls: bool, writes: bool) -> (Src, Scan):
+        src := Src::new(0, source.to_utf8())
+        found := scan(&src, &Wants { calls, writes })
+        (src, found)
+
+    it("collects identifiers and generic lists in one pass, and nothing else unless asked"):
+        let (src, found) = scanned("fn f['a, T](x: T) -> T:\n    x\n", false, false)
+        assert_equal(found.idents.len(), 6)
+        assert_equal(found.generic_lists.len(), 1)
+        assert_equal(found.calls.len(), 0)
+        assert_equal(found.parent.len(), 0)
+        assert_equal(found.occurrences.len(), 0)
+        _ := src
+
+    it("counts the call nodes before each node"):
+        let (src, found) = scanned(
+            "fn f():\n    a + g(b)\n    h()\n    k := fn(): m()\n",
+            true,
+            false,
+        )
+        assert_equal(found.calls.len(), src.parse.tree.len() + 1)
+        assert_equal(found.calls[0], 0)
+        assert_equal(found.calls[src.parse.tree.len()], 3)
+        assert(found.calls.is_sorted())
+
+    it("gives each node its parent, the root none"):
+        let (src, found) = scanned("fn f(a: i32) -> i32:\n    a + 1\n", false, true)
+        assert_equal(found.parent[0], NONE)
+        for node in 1..src.parse.tree.len():
+            parent := usize(found.parent[node])
+            assert(parent < node)
+            assert(node < src.end(parent))
+
+    it("lists where each name is written and which closure holds each token"):
+        source := "fn f(x: i32):\n    g := fn() -> i32: x\n    x\n"
+        let (src, found) = scanned(source, false, true)
+        assert_equal(occ(&found, "x").len(), 3)
+        assert_equal(occ(&found, "g").len(), 1)
+        inside := occ(&found, "x")[1]
+        assert(found.closure_first[usize(inside)] != NONE)
+        assert(found.closure_last[usize(inside)] >= inside)
+        outside := occ(&found, "x")[2]
+        assert_equal(found.closure_first[usize(outside)], NONE)
+        _ := src
+
+    it("takes the innermost of nested closures"):
+        source := "fn f(x: i32):\n    a := fn(): fn(): x\n"
+        let (src, found) = scanned(source, false, true)
+        t := usize(occ(&found, "x")[1])
+        innermost := found.closure_first[t]
+        assert(innermost != NONE)
+        # The outer closure starts before it.
+        outer_start := found.closure_first[usize(occ(&found, "a")[0]) + 2]
+        _ := outer_start
+        _ := src

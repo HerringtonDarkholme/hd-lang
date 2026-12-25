@@ -62,10 +62,7 @@ pub fn binding_name(src: &Src, node: usize) -> string:
         .Some(t) =>
             s := src.token_span(t)
             text := src.text.slice(usize(s.lo), usize(s.hi))
-            if src.kind(node) == DATA_PATTERN_FIELD:
-                text
-            else:
-                text.trim_matches("`")
+            if src.kind(node) == DATA_PATTERN_FIELD: text else: text.trim_matches("`")
         .None => ""
 
 # The written names of `@deprecated` targets, once per name: a header may
@@ -77,12 +74,23 @@ fn deprecated_uses(facts: &SourceFacts, decls: &dyn Decls) -> List[Pending]:
         match decls.deprecation(used):
             .Some(mark) =>
                 found.push(
-                    DeprecatedUse { lo: used.lo, hi: used.hi, def: used.def, member: used.member.clone(), mark },
+                    DeprecatedUse {
+                        lo: used.lo,
+                        hi: used.hi,
+                        def: used.def,
+                        member: used.member.clone(),
+                        mark,
+                    },
                 )
             .None => pass
     found = found.sorted_by_key(fn(f): (f.lo, f.hi))
     found.dedup_by_key(fn(f): (f.lo, f.hi))
-    [for f in &found => Pending { at: f.lo, finish: false, family: CALL, event: .DeprecatedUse(f.clone()) }]
+    [for f in &found => Pending {
+        at: f.lo,
+        finish: false,
+        family: CALL,
+        event: .DeprecatedUse(f.clone()),
+    }]
 
 ## Sends each requested event of `module`, in source order, then the
 ## module event, to the rules, and returns what they found, without a
@@ -102,12 +110,29 @@ pub fn walk(module: &Module) -> List[Finding]:
     cx := Cx { src: module.src, facts: shared, decls: module.decls }
     let mut pending: List[Pending] = []
     for span in &found.idents:
-        pending.push(Pending { at: span._0, finish: false, family: IDENT, event: .Ident(span._0, span._1) })
+        pending.push(
+            Pending { at: span._0, finish: false, family: IDENT, event: .Ident(span._0, span._1) },
+        )
     match &module.main_site:
-        .Some(site) => pending.push(Pending { at: site.lo, finish: false, family: SITE, event: .MainSite(site.clone()) })
+        .Some(site) =>
+            pending.push(
+                Pending {
+                    at: site.lo,
+                    finish: false,
+                    family: SITE,
+                    event: .MainSite(site.clone()),
+                },
+            )
         .None => pass
     for node in &facts.unreachable:
-        pending.push(Pending { at: src.span(*node).lo, finish: false, family: UNREACHABLE, event: .Unreachable(*node) })
+        pending.push(
+            Pending {
+                at: src.span(*node).lo,
+                finish: false,
+                family: UNREACHABLE,
+                event: .Unreachable(*node),
+            },
+        )
     first := first_unread(src, facts)
     for k in 0..facts.bindings.len():
         b := &facts.bindings[k]
@@ -133,24 +158,66 @@ pub fn walk(module: &Module) -> List[Finding]:
             },
         )
     for w in parameter_writes(src, facts, &found):
-        pending.push(Pending { at: src.span(w.statement).lo, finish: false, family: SITE, event: .ParameterWrite(w) })
+        pending.push(
+            Pending {
+                at: src.span(w.statement).lo,
+                finish: false,
+                family: SITE,
+                event: .ParameterWrite(w),
+            },
+        )
     for k in 0..facts.patterns.len():
-        pending.push(Pending { at: src.span(facts.patterns[k].node).lo, finish: false, family: PATTERN, event: .Pattern(k) })
+        pending.push(
+            Pending {
+                at: src.span(facts.patterns[k].node).lo,
+                finish: false,
+                family: PATTERN,
+                event: .Pattern(k),
+            },
+        )
     for k in 0..facts.comparisons.len():
         pending.push(
-            Pending { at: src.span(facts.comparisons[k].node).lo, finish: false, family: COMPARISON, event: .Comparison(k) },
+            Pending {
+                at: src.span(facts.comparisons[k].node).lo,
+                finish: false,
+                family: COMPARISON,
+                event: .Comparison(k),
+            },
         )
     for k in 0..facts.discarded.len():
-        pending.push(Pending { at: src.span(facts.discarded[k].node).lo, finish: false, family: CALL, event: .Discard(k) })
+        pending.push(
+            Pending {
+                at: src.span(facts.discarded[k].node).lo,
+                finish: false,
+                family: CALL,
+                event: .Discard(k),
+            },
+        )
     for node in &facts.nested_steps:
-        pending.push(Pending { at: src.span(*node).lo, finish: false, family: CALL, event: .NestedStep(*node) })
+        pending.push(
+            Pending {
+                at: src.span(*node).lo,
+                finish: false,
+                family: CALL,
+                event: .NestedStep(*node),
+            },
+        )
     match &module.decls:
         .Some(decls) =>
             for p in deprecated_uses(facts, &*decls):
                 pending.push(p)
-            pending.push(Pending { at: u32(src.text.len()), finish: true, family: BINDING, event: .Derivations })
+            pending.push(
+                Pending {
+                    at: u32(src.text.len()),
+                    finish: true,
+                    family: BINDING,
+                    event: .Derivations,
+                },
+            )
         .None => pass
-    ordered := pending.sorted_by_key(fn(p): (p.at, if p.finish: 1 else: 0, p.family))
+    ordered := pending.sorted_by_key(fn(p):
+        (p.at, if p.finish: 1 else: 0, p.family)
+    )
     let mut out = Out {}
     for p in &ordered:
         dispatch(&cx, &p.event, &mut out)
@@ -193,3 +260,119 @@ fn dispatch(cx: &Cx, event: &Event, out: &mut Out) -> void:
             modules.unselected_main(event, out)
         .FetchedDebug(_, _, _) => modules.dbg_in_dependency(event, out)
         .Module => pass
+
+tests:
+    use pkg.lint.facts.{Binding, Comparison, Module, ParameterWrite}
+    use pkg.lint.kit.{checked as checked_module, codes, node_at, nodes, plain, show}
+    use pkg.lint.run.analyze
+    use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, CALL_EXPR, COMPARISON_EXPR, PARAMETER}
+    use pkg.types.pool.U32
+
+    it("sends the findings of one module in source order, whole-module rules last"):
+        source := "fn first['a, T](value: u32) -> bool:\n    unused := 1\n    value >= 0\n\nfn second(value: u32) -> bool:\n    value < 0\n"
+        src := Src::new(0, source.to_utf8())
+        facts := SourceFacts {
+            comparisons: [
+                Comparison {
+                    node: node_at(&src, COMPARISON_EXPR, "value < 0"),
+                    left: .Some(U32),
+                    right: .Some(U32),
+                },
+                Comparison {
+                    node: node_at(&src, COMPARISON_EXPR, "value >= 0"),
+                    left: .Some(U32),
+                    right: .Some(U32),
+                },
+            ],
+            bindings: [
+                Binding {
+                    body: 1,
+                    local: 0,
+                    node: node_at(&src, BINDING_EXPR, "unused := 1"),
+                    name: node_at(&src, BINDING_PATTERN, "unused"),
+                    read: false,
+                    unbound_disposable: false,
+                    mutability: .None,
+                },
+            ],
+        }
+        found := analyze(&checked_module(source, facts))
+        assert_equal(
+            codes(&found),
+            [
+                "unused-local-binding",
+                "unsigned-comparison-always",
+                "unsigned-comparison-always",
+                "lifetime-order",
+            ],
+        )
+
+    it("breaks a tie at one position by the family order of the registry"):
+        # The binding and the comparison both start at `a`.
+        source := "fn f(a: u32) -> bool:\n    a >= 0\n"
+        src := Src::new(0, source.to_utf8())
+        facts := SourceFacts {
+            comparisons: [
+                Comparison {
+                    node: node_at(&src, COMPARISON_EXPR, "a >= 0"),
+                    left: .Some(U32),
+                    right: .Some(U32),
+                },
+            ],
+            unreachable: [node_at(&src, COMPARISON_EXPR, "a >= 0")],
+        }
+        found := analyze(&checked_module(source, facts))
+        assert_equal(codes(&found), ["unreachable-code", "unsigned-comparison-always"])
+
+    it("walks a module with no facts, no declarations and no site as syntax alone"):
+        assert_equal(codes(&analyze(&plain("fn f(x: i32) -> i32:\n    x\n"))), [])
+
+    it("costs a pass over the module, not a pass per finding"):
+        # One comparison, one binding and one write per function: the walk
+        # sorts 3n events and builds each index once.
+        let source = ""
+        let mut comparisons: List[Comparison] = []
+        let mut bindings: List[Binding] = []
+        let n: usize = 1500
+        for k in 0..n:
+            source += "fn f$k(value: u32) -> bool:\n    let unused = +$k\n    value >= 0\n\n"
+        src := Src::new(0, source.to_utf8())
+        for node in nodes(&src, COMPARISON_EXPR):
+            comparisons.push(Comparison { node, left: .Some(U32), right: .Some(U32) })
+        let local: u32 = 0
+        for node in nodes(&src, BINDING_PATTERN):
+            bindings.push(
+                Binding {
+                    body: local,
+                    local: 0,
+                    node,
+                    name: node,
+                    read: false,
+                    unbound_disposable: false,
+                    mutability: .None,
+                },
+            )
+            local += 1
+        found := analyze(&checked_module(source, SourceFacts { comparisons, bindings }))
+        assert_equal(found.len(), 2 * n)
+        let sorted = true
+        for k in 1..found.len():
+            if found[k].lo < found[k - 1].lo:
+                sorted = false
+        assert(sorted)
+
+    it("handles many changes of copies in one block with one name index"):
+        let source = "fn f(mut a: List[i32], mut b: List[i32]) -> void:\n"
+        let n: usize = 800
+        for k in 0..n:
+            source += "    a.push(+$k)\n"
+        source += "    b.push(+0)\n"
+        src := Src::new(0, source.to_utf8())
+        body := nodes(&src, 35)[0]
+        let mut writes: List[ParameterWrite] = []
+        parameter := node_at(&src, PARAMETER, "mut a: List[i32]")
+        for node in nodes(&src, CALL_EXPR):
+            writes.push(ParameterWrite { body, parameter, write: node })
+        found := analyze(&checked_module(source, SourceFacts { parameter_writes: writes }))
+        # Every `a.push` but the last has a later statement naming `a`.
+        assert_equal(found.len(), 2)

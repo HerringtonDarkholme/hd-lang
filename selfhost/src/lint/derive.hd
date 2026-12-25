@@ -7,7 +7,15 @@ use pkg.lint.facts.{Decls, Derived, ItemKind}
 use pkg.lint.finding.{Out, edit}
 use pkg.resolve.decorators.deco
 use pkg.resolve.src.{Src, is_type}
-use pkg.syntax.kind.{ARGUMENT_LIST, BLOCK, CALL_EXPR, DECORATOR, DERIVATION, IMPL_DECL, LITERAL_EXPR}
+use pkg.syntax.kind.{
+    ARGUMENT_LIST,
+    BLOCK,
+    CALL_EXPR,
+    DECORATOR,
+    DERIVATION,
+    IMPL_DECL,
+    LITERAL_EXPR,
+}
 use pkg.syntax.token.{COMMA, IDENT, KW_PASS, KW_SELF_TYPE, PLUS_EQ, RAW_IDENT}
 use pkg.syntax.lexer.Edit
 
@@ -85,9 +93,15 @@ pub fn deprecated_clone(cx: &Cx, decls: &dyn Decls, out: &mut Out) -> void:
 
 # Deletes only a parsed separator and horizontal whitespace. Commas in
 # intervening comments stay.
-fn remove_clone(out: &mut Out, source: &List[u8], attr: Range, arg: Range, separator: Range?) -> void:
+fn remove_clone(
+    out: &mut Out,
+    source: &List[u8],
+    attr: Range,
+    arg: Range,
+    separator: Range?,
+) -> void:
     let .Some(comma) = separator else:
-        let mut hi = attr.hi
+        let hi = attr.hi
         at := usize(attr.hi)
         if at + 1 < source.len() && source[at] == 13 && source[at + 1] == 10:
             hi += 2
@@ -157,13 +171,27 @@ pub fn unused(cx: &Cx, decls: &dyn Decls, out: &mut Out) -> void:
                 s.hi,
                 "no derivation reads this value; write it in the block as `Self += [...]`",
             )
-            move_fix_text(out, &src.parse.source, &src.text, Range { lo: s.lo, hi: s.hi }, value, first)
+            move_fix_text(
+                out,
+                &src.parse.source,
+                &src.text,
+                Range { lo: s.lo, hi: s.hi },
+                value,
+                first,
+            )
 
 # Moves the decorator's value into the block as a `Self += [...]` member
 # line: deletes the decorator's line and inserts the member before the
 # block's first line, keeping the rest of the decorator's line and its line
 # ending.
-fn move_fix_text(out: &mut Out, source: &List[u8], text: &string, span: Range, value: Range?, first: Range?) -> void:
+fn move_fix_text(
+    out: &mut Out,
+    source: &List[u8],
+    text: &string,
+    span: Range,
+    value: Range?,
+    first: Range?,
+) -> void:
     let .Some(value) = value else:
         return
     let .Some(first) = first else:
@@ -252,7 +280,7 @@ fn written(src: &Src, n: usize) -> Written?:
                 if kids.len() == 0:
                     continue
                 rhs := kids[kids.len() - 1]
-                let mut omit = false
+                let omit = false
                 if src.kind(rhs) == LITERAL_EXPR:
                     for t in src.tokens(rhs):
                         if src.tkind(t) == .Some(KW_PASS):
@@ -263,7 +291,13 @@ fn written(src: &Src, n: usize) -> Written?:
                 else:
                     for t in src.tokens(rhs):
                         right.push(src.text(t))
-                lines.push(Line { member: src.text(toks[0]), extends: src.tkind(toks[1]) == .Some(PLUS_EQ), right })
+                lines.push(
+                    Line {
+                        member: src.text(toks[0]),
+                        extends: src.tkind(toks[1]) == .Some(PLUS_EQ),
+                        right,
+                    },
+                )
         .None => pass
     let .Some(trait_name) = single_name(src, types[0]) else:
         return .None
@@ -280,7 +314,7 @@ pub fn drift(cx: &Cx, decls: &dyn Decls, out: &mut Out) -> void:
     for n in src.children(0):
         if src.kind(n) != IMPL_DECL:
             continue
-        let mut by = false
+        let by = false
         for t in src.direct_tokens(n):
             if src.text(t) == "by":
                 by = true
@@ -297,7 +331,18 @@ pub fn drift(cx: &Cx, decls: &dyn Decls, out: &mut Out) -> void:
         if trait_.kind != ItemKind.Trait:
             continue
         s := src.span(n)
-        blocks.push((Block { target: target.def, package: trait_.package, trait_: trait_.def, lo: s.lo, hi: s.hi }, w))
+        blocks.push(
+            (
+                Block {
+                    target: target.def,
+                    package: trait_.package,
+                    trait_: trait_.def,
+                    lo: s.lo,
+                    hi: s.hi,
+                },
+                w,
+            ),
+        )
     if blocks.len() == 0:
         return
     collect_drift(blocks, &decls.derived(), out)
@@ -334,7 +379,11 @@ fn insert_smallest(held: &mut Smallest, entry: (u32, string)) -> void:
 ##
 ## Cost: one sort of the blocks, one pass over the derives to find the two
 ## smallest names per target, then constant work per block.
-pub fn collect_drift(blocks: List[(Block, Written)], derived: &List[Derived], out: &mut Out) -> void:
+pub fn collect_drift(
+    blocks: List[(Block, Written)],
+    derived: &List[Derived],
+    out: &mut Out,
+) -> void:
     sorted := blocks.sorted_by_key(fn(b): (b._0.lo, b._0.hi))
     let mut unique: List[(Block, Written)] = []
     for b in &sorted:
@@ -369,7 +418,10 @@ pub fn collect_drift(blocks: List[(Block, Written)], derived: &List[Derived], ou
         if message.is_none() && w.lines.len() > 0:
             match smallest.get(&key):
                 .Some(held) =>
-                    let pick: (u32, string)? = if held.first._0 != block.trait_: .Some(held.first.clone()) else: held.second.clone()
+                    let pick: (u32, string)? = if held.first._0 != block.trait_:
+                        .Some(held.first.clone())
+                    else:
+                        held.second.clone()
                     match pick:
                         .Some(other) =>
                             message = .Some(
@@ -380,3 +432,197 @@ pub fn collect_drift(blocks: List[(Block, Written)], derived: &List[Derived], ou
         match message:
             .Some(m) => out.push("derivation-line-drift", block.lo, block.hi, m)
             .None => pass
+
+tests:
+    use pkg.lint.facts.{DeclItem, Derived, ItemKind}
+    use pkg.lint.kit.{FakeDecls, apply, codes, nodes, resolved, show}
+    use pkg.lint.run.analyze
+    use pkg.resolve.src.Src
+    use pkg.syntax.kind.IMPL_DECL
+    use std.testing.it_each
+
+    # Every `impl` in `source` is a derivation block.
+    fn all_blocks(source: string) -> FakeDecls:
+        src := Src::new(0, source.to_utf8())
+        FakeDecls { blocks: nodes(&src, IMPL_DECL) }
+
+    fn cloned(source: string) -> FakeDecls:
+        FakeDecls { clones: ["Clone", "Cl"] }
+
+    fn record() -> string:
+        "pub struct Record:\n    pub id: i64\n"
+
+    fn removing(args: string, kept: string) -> void:
+        source := "@derive($args)\n${record()}"
+        found := analyze(&resolved(source, cloned(source)))
+        assert_equal(codes(&found), ["deprecated-derive-clone"], reason=args)
+        assert_equal(found[0].message, "Clone is automatic when the members implement Clone")
+        assert_equal(found[0].fixes.len(), 1, reason=args)
+        assert(found[0].fixes[0].exact)
+        assert_equal(apply(source, &found[0].fixes[0]), "$kept${record()}", reason=args)
+
+    it_each(
+        "removes Clone from a derive list and keeps its neighbors",
+        [
+            ("Clone", ""),
+            ("Clone, Debug", "@derive(Debug)\n"),
+            ("Debug, Clone, Eq", "@derive(Debug, Eq)\n"),
+            ("Debug, Clone", "@derive(Debug)\n"),
+            ("Debug, Clone,", "@derive(Debug,)\n"),
+        ],
+        body=fn!(row: (string, string)): removing(row._0, row._1)
+    )
+
+    it("names Clone through an alias and through a quoted entry"):
+        source := "@derive(Debug, Cl)\n${record()}"
+        let found = analyze(&resolved(source, cloned(source)))
+        assert_equal(found.len(), 1)
+        assert_equal(apply(source, &found[0].fixes[0]), "@derive(Debug)\n${record()}")
+        quoted := "@derive(\"Clone\", Debug)\n${record()}"
+        found = analyze(&resolved(quoted, cloned(quoted)))
+        assert_equal(apply(quoted, &found[0].fixes[0]), "@derive(Debug)\n${record()}")
+
+    it("reports each Clone in one list and leaves other decorators alone"):
+        source := "@derive(Clone, Debug, Clone)\n@must_use\n${record()}"
+        found := analyze(&resolved(source, cloned(source)))
+        assert_equal(codes(&found), ["deprecated-derive-clone", "deprecated-derive-clone"])
+        other := "@derive(Debug, Eq)\n@error(\"Clone\")\n${record()}"
+        assert_equal(codes(&analyze(&resolved(other, cloned(other)))), [])
+
+    it("keeps a comma inside a comment when it removes the entry"):
+        source := "@derive(Debug, # a, b\n    Clone)\n${record()}"
+        found := analyze(&resolved(source, cloned(source)))
+        assert_equal(found.len(), 1)
+        fixed := apply(source, &found[0].fixes[0])
+        assert(fixed.contains("# a, b"))
+        assert(!fixed.contains("Clone"))
+
+    it("removes a whole decorator line, with its CRLF line ending"):
+        source := "@derive(Clone)\r\n${record()}"
+        found := analyze(&resolved(source, cloned(source)))
+        assert_equal(apply(source, &found[0].fixes[0]), record())
+
+    it("ignores a derive list when no declarations are known"):
+        source := "@derive(Clone)\n${record()}"
+        assert_equal(codes(&analyze(&resolved(source, FakeDecls {}))), [])
+
+    fn loud() -> string:
+        "use std.meta.Structure\n\nstruct Style:\n    prefix: string = \"\"\n\nfn style(prefix: string = \"\") -> Style:\n    Style { prefix: prefix }\n\nstruct Loud:\n    id: i64\n\n@style(prefix=\"db_\") # keep café\nimpl Loud by Structure:\n    id += [\"key\"]\n\nstruct Quiet:\n    id: i64\n\n@\"internal\"\nimpl Quiet by Structure:\n    id += [\"key\"]\n"
+
+    it("moves an unread decorator value into its derivation block"):
+        source := loud()
+        found := analyze(&resolved(source, all_blocks(source)))
+        assert_equal(codes(&found), ["unused-derivation-fact", "unused-derivation-fact"])
+        assert_equal(
+            found[0].message,
+            "no derivation reads this value; write it in the block as `Self += [...]`",
+        )
+        first := &found[0].fixes[0]
+        assert_equal(first.message, "move the fact into the derivation block as `Self += [...]`")
+        assert(first.exact)
+        # The offsets the Rust linter's conformance case records.
+        assert_equal((first.edits[0].lo, first.edits[0].hi), (159u32, 193u32))
+        assert_equal((first.edits[1].lo, first.edits[1].hi), (217u32, 217u32))
+        assert_equal(first.edits[1].text, "    Self += [style(prefix=\"db_\")] # keep café\n")
+        second := &found[1].fixes[0]
+        assert_equal((second.edits[0].lo, second.edits[0].hi), (263u32, 275u32))
+        assert_equal(second.edits[1].text, "    Self += [\"internal\"]\n")
+
+    it("keeps UTF-8 comments and CRLF in the moved line"):
+        source := "# café\r\n@\"雪\"  # note\r\nimpl T by Structure:\r\n    pass\r\n"
+        found := analyze(&resolved(source, all_blocks(source)))
+        assert_equal(codes(&found), ["unused-derivation-fact"])
+        assert_equal(found[0].fixes[0].edits.len(), 2)
+        assert_equal(found[0].fixes[0].edits[1].text, "    Self += [\"雪\"]  # note\r\n")
+
+    it("reads a trait's block and leaves markers, data decorators and plain impls alone"):
+        source := "@style(prefix=\"x\")\nimpl Debug for Loud by Structure:\n    pass\n\n@style(prefix=\"p_\")\nstruct Plain:\n    id: i64\n\n@must_use\nimpl Debug for Loud by Structure:\n    pass\n\n@style(prefix=\"y\")\nimpl Show for Loud:\n    fn show(self) -> string: \"\"\n"
+        src := Src::new(0, source.to_utf8())
+        impls := nodes(&src, IMPL_DECL)
+        # Only the first two impls are derivation blocks.
+        found := analyze(&resolved(source, FakeDecls { blocks: [impls[0], impls[1]] }))
+        assert_equal(codes(&found), ["unused-derivation-fact"])
+
+    it("gives no fix to a decorator with no value or a block with no lines"):
+        source := "@style\nimpl Loud by Structure:\n    pass\n"
+        found := analyze(&resolved(source, all_blocks(source)))
+        assert_equal(codes(&found), ["unused-derivation-fact"])
+
+    fn session_items() -> Map[string, DeclItem]:
+        {
+            "Session": DeclItem { def: 1, kind: ItemKind.Struct, package: 2 },
+            "Enumeration": DeclItem { def: 9, kind: ItemKind.Enum, package: 2 },
+            "Print": DeclItem { def: 3, kind: ItemKind.Trait, package: 2 },
+            "Encode": DeclItem { def: 4, kind: ItemKind.Trait, package: 2 },
+            "Alias": DeclItem { def: 5, kind: ItemKind.Other, package: 2 },
+            "Foreign": DeclItem { def: 6, kind: ItemKind.Trait, package: 8 },
+        }
+
+    it("reports a block that configures other lines than the first block of its target"):
+        source := "impl Print for Session by Structure:\n    cache = pass\n\nimpl Encode for Session by Structure:\n    id = pass\n"
+        found := analyze(&resolved(source, FakeDecls { items: session_items() }))
+        assert_equal(
+            show(&found),
+            [
+                "derivation-line-drift ${source.find("impl Encode").expect("the second block")}..${source.len() - 1} `Encode` configures different member lines for `Session` than `Print` does",
+            ],
+        )
+
+    it("reports a block beside a derive with the smallest name that is not its own trait"):
+        source := "impl Print for Session by Structure:\n    cache = pass\n"
+        derives := [
+            Derived { target: 1, package: 2, trait_: 6, name: "Zed" },
+            Derived { target: 1, package: 2, trait_: 7, name: "Alpha" },
+            Derived { target: 1, package: 2, trait_: 7, name: "Alpha" },
+            Derived { target: 1, package: 2, trait_: 3, name: "Aardvark" },
+            Derived { target: 1, package: 99, trait_: 8, name: "Other" },
+            Derived { target: 4, package: 2, trait_: 8, name: "Other" },
+        ]
+        found := analyze(&resolved(source, FakeDecls { items: session_items(), derives }))
+        assert_equal(
+            found[0].message,
+            "`Print` configures member lines for `Session` that its `@derive(Alpha)` does not",
+        )
+
+    it("keeps quiet for agreeing blocks, a lone block and a block with no lines"):
+        agree := "impl Print for Session by Structure:\n    cache = pass\n\nimpl Encode for Session by Structure:\n    cache = pass\n"
+        assert_equal(codes(&analyze(&resolved(agree, FakeDecls { items: session_items() }))), [])
+        lone := "impl Print for Session by Structure:\n    cache = pass\n"
+        assert_equal(codes(&analyze(&resolved(lone, FakeDecls { items: session_items() }))), [])
+        empty := "impl Print for Session by Structure:\n    pass\n"
+        derives := [Derived { target: 1, package: 2, trait_: 7, name: "Alpha" }]
+        assert_equal(
+            codes(&analyze(&resolved(empty, FakeDecls { items: session_items(), derives }))),
+            [],
+        )
+
+    it("tells an extending line from an omitting one"):
+        source := "impl Print for Session by Structure:\n    cache = pass\n\nimpl Encode for Session by Structure:\n    cache += [1]\n"
+        found := analyze(&resolved(source, FakeDecls { items: session_items() }))
+        assert_equal(codes(&found), ["derivation-line-drift"])
+
+    it("resolves only a struct or enum target and a trait written as one name"):
+        for (target, trait_) in [
+            ("Alias", "Print"),
+            ("Missing", "Print"),
+            ("Session", "Alias"),
+            ("Session", "Missing"),
+        ]:
+            source := "impl $trait_ for $target by Structure:\n    cache = pass\n\nimpl Encode for $target by Structure:\n    id = pass\n"
+            assert_equal(
+                codes(&analyze(&resolved(source, FakeDecls { items: session_items() }))),
+                [],
+                reason="$trait_ for $target",
+            )
+        enumerated := "impl Print for Enumeration by Structure:\n    a = pass\n\nimpl Encode for Enumeration by Structure:\n    b = pass\n"
+        assert_equal(
+            codes(&analyze(&resolved(enumerated, FakeDecls { items: session_items() }))),
+            ["derivation-line-drift"],
+        )
+        pathed := "impl Print for a.Session by Structure:\n    a = pass\n\nimpl Encode for a.Session by Structure:\n    b = pass\n"
+        assert_equal(codes(&analyze(&resolved(pathed, FakeDecls { items: session_items() }))), [])
+
+    it("keeps a block apart from blocks of another package"):
+        source := "impl Print for Session by Structure:\n    cache = pass\n\nimpl Foreign for Session by Structure:\n    id = pass\n"
+        found := analyze(&resolved(source, FakeDecls { items: session_items() }))
+        assert_equal(codes(&found), [])

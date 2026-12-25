@@ -58,7 +58,12 @@ pub fn plain(source: string) -> Module:
 
 ## A module of `source` with the checker's `facts`.
 pub fn checked(source: string, facts: SourceFacts) -> Module:
-    Module { src: box(Src::new(0, source.to_utf8())), facts: .Some(box(facts)), decls: .None, main_site: .None }
+    Module {
+        src: box(Src::new(0, source.to_utf8())),
+        facts: .Some(box(facts)),
+        decls: .None,
+        main_site: .None,
+    }
 
 ## A module of `source` with resolved declarations.
 pub fn resolved(source: string, decls: FakeDecls) -> Module:

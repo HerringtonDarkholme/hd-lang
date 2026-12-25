@@ -58,7 +58,9 @@ impl Policy:
         let .Some(table) = table else:
             return .Ok(policy)
         if !table.table:
-            return .Err(ManifestPolicyError { line: table.line, message: "`[lint]` must be a table" })
+            return .Err(
+                ManifestPolicyError { line: table.line, message: "`[lint]` must be a table" },
+            )
         for (level_name, entry, level) in [
             ("allow", &table.allow, Level.Allow),
             ("warn", &table.warn, Level.Warn),
@@ -115,7 +117,12 @@ impl Policy:
     ## Applies level policy to policy-free findings, then source-site
     ## allows. Compiler errors never enter this path. `file` is the index
     ## of the module the findings belong to in `source`.
-    pub fn apply(&self, findings: &List[Finding], source: &SourcePolicy, file: usize) -> List[Finding]:
+    pub fn apply(
+        &self,
+        findings: &List[Finding],
+        source: &SourcePolicy,
+        file: usize,
+    ) -> List[Finding]:
         let mut selected: List[Finding] = []
         for f in findings:
             level := self.level(f.code)
@@ -141,7 +148,7 @@ pub fn broken_doc_link(policy: &Policy, name: string, private: bool) -> Finding?
             lo: 0,
             hi: 0,
             message: "the link `[`$name`]` $why",
-        },
+        }
     )
 
 tests:
@@ -198,7 +205,10 @@ tests:
             denied := deny.apply(&raw, &none(), 0)
             assert_equal(names(&denied), names(&raw))
             for f in &denied:
-                expected := if f.code == rule.name || f.code == "unbound-disposable": Severity.Error else: Severity.Warning
+                expected := if f.code == rule.name || f.code == "unbound-disposable":
+                    Severity.Error
+                else:
+                    Severity.Warning
                 assert_equal(f.severity, expected, reason=f.code)
 
     it("rejects an unknown name and a conflicting level"):
@@ -224,7 +234,11 @@ tests:
         }
 
     it("reads the manifest policy, then command-line levels overlay it"):
-        manifest := table(.Some(["unused-debug-text"]), .None, .Some(["unsigned-comparison-always"]))
+        manifest := table(
+            .Some(["unused-debug-text"]),
+            .None,
+            .Some(["unsigned-comparison-always"]),
+        )
         let .Ok(policy) = Policy::from_manifest(wrapped(manifest)) else:
             panic("a valid table")
         raw := policy_free()
@@ -312,7 +326,10 @@ tests:
         private := broken_doc_link(&policy, "Hidden", true).expect("a finding")
         assert_equal(private.message, "the link `[`Hidden`]` is private and not documented")
         set_ok(&mut policy, "broken-doc-link", Level.Deny)
-        assert_equal(broken_doc_link(&policy, "Thing", false).expect("a finding").severity, Severity.Error)
+        assert_equal(
+            broken_doc_link(&policy, "Thing", false).expect("a finding").severity,
+            Severity.Error,
+        )
         set_ok(&mut policy, "unused-debug-text", Level.Allow)
         let mut silent = Policy::new()
         set_ok(&mut silent, "broken-doc-link", Level.Allow)
