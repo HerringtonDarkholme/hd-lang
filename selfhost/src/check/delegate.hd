@@ -163,7 +163,9 @@ fn forwarder(
     ck.assume()
     let .Some((choice, value)) = m.bounds.chosen(part.ty, bound) else:
         return .Err("part of an unproved trait")
-    of := names.pool.subst_trait_params(wanted.ret, part.trait_def, .Some(part.ty), &given)
+    out := names.pool.subst_trait_params(wanted.ret, part.trait_def, .Some(part.ty), &given)
+    # `Self::Out` leaves the trait's arguments to the use.
+    of := names.pool.with_assoc_args(out, part.trait_def, part.trait_args)
     ret := names.pool.subst_owner(of, method, &vars)
     let mut targs = given
     targs.extend(vars)

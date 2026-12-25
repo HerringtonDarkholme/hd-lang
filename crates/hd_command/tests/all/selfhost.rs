@@ -181,6 +181,156 @@ fn a_program_checks_through_the_ported_syntax_as_through_the_rust_one() {
     assert_eq!(counter(&report, "stage_copies"), calls * 21, "{report}");
 }
 
+/// The real emit stage: the linker takes the units the port emits, makes
+/// the ones it refuses with the Rust emitter, and the program runs as it
+/// does on the Rust stages, in a dev and a release build.
+#[test]
+fn a_program_runs_on_the_units_the_ported_emitter_makes() {
+    let dir = empty_package("emit");
+    std::fs::write(
+        dir.join("src/main.hd"),
+        include_str!("programs/selfhost/ported_units.hd"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"units\"\n\n[capabilities]\nConsole = true\n",
+    )
+    .unwrap();
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    for profile in [&["run"][..], &["run", "--release"][..]] {
+        let work = dir.join("work.json");
+        let cache = dir.join("cache");
+        crate::own_objects(&cache);
+        let ported = crate::hd_cmd(&dir, &cache)
+            .env("HD_SELFHOST", "emit")
+            .env("HD_SELFHOST_PATH", &package)
+            .env("HD_WORK", &work)
+            .env("HD_JOBS", "1")
+            .args(profile)
+            .output()
+            .unwrap();
+        assert!(ported.status.success(), "{ported:?}");
+        assert_eq!(String::from_utf8_lossy(&ported.stdout), "216 14 -3 17\n");
+        let report = std::fs::read_to_string(&work).unwrap();
+        // One call for the whole link: its request in, its answer out.
+        assert_eq!(counter(&report, "stage_calls"), 1, "{report}");
+        assert_eq!(counter(&report, "stage_copies"), 2, "{report}");
+        assert!(counter(&report, "stage_units") > 0, "{report}");
+    }
+}
+
+/// A rebuild asks the ported emitter for the units an edit reaches, not
+/// for the program's: the store keeps the ones it made, with what they
+/// read. A rebuild with no change makes no stage call, and neither does
+/// one that adds a function no unit reaches. Each module is the one a
+/// clean build of the same source makes on the Rust stages. This `hd`
+/// checks its cache hits, so each reused unit is also the Rust emitter's.
+#[test]
+fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let dir = empty_package("rebuild");
+    std::fs::write(
+        dir.join("hd.toml"),
+        "[package]\nname = \"steps\"\n\n[capabilities]\nConsole = true\n",
+    )
+    .unwrap();
+    // `main` calls `note` and six functions that call `util.bump`.
+    let steps = 6;
+    let main = include_str!("programs/selfhost/rebuild_main.hd");
+    let noted = main.replace("x * 7", "x * 9");
+    let unused = format!(
+        "{noted}\n{}",
+        include_str!("programs/selfhost/rebuild_unused.hd")
+    );
+    let util = include_str!("programs/selfhost/rebuild_util.hd");
+    let bumped = util.replace("x + 1", "x + 2");
+    let write = |main: &str, util: &str| {
+        std::fs::write(dir.join("src/main.hd"), main).unwrap();
+        std::fs::write(dir.join("src/util.hd"), util).unwrap();
+    };
+    let cache = dir.join("cache");
+    crate::own_objects(&cache);
+    // Named, since a `dist` build's release output is a `.cwasm` module.
+    let portable = ["build", "--engine=node", "--format=wasm"];
+    let release = [&portable[..], &["--release"]].concat();
+    for (output, profile) in [("debug", &portable[..]), ("release", &release[..])] {
+        let mut builds = 0;
+        // The module a build makes, and its counters.
+        let mut build = |ported: bool| {
+            let work = dir.join("work.json");
+            let fresh = dir.join(format!("clean-{output}-{builds}"));
+            let mut command = if ported {
+                crate::hd_cmd(&dir, &cache)
+            } else {
+                builds += 1;
+                crate::own_objects(&fresh);
+                crate::hd_cmd(&dir, &fresh)
+            };
+            if ported {
+                command
+                    .env("HD_SELFHOST", "emit")
+                    .env("HD_SELFHOST_PATH", &package);
+            }
+            let out = command
+                .env("HD_WORK", &work)
+                .env("HD_JOBS", "1")
+                .args(profile)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            let report = std::fs::read_to_string(&work).unwrap();
+            let out = dir.join(format!("build/{output}/steps.wasm"));
+            (std::fs::read(out).unwrap(), report)
+        };
+        let asked =
+            |report: &str| counter(report, "stage_units") + counter(report, "stage_declined");
+        write(main, util);
+        let (cold, report) = build(true);
+        assert_eq!(counter(&report, "stage_calls"), 1, "{report}");
+        assert!(counter(&report, "stage_units") > steps, "{report}");
+        // The first ported build also builds the stage, so the clean one
+        // counts the program's units.
+        let (clean, report) = build(false);
+        let all = counter(&report, "units_emitted");
+        assert!(cold == clean, "{profile:?}: the first build");
+
+        let (again, report) = build(true);
+        assert_eq!(counter(&report, "stage_calls"), 0, "{report}");
+        assert!(cold == again, "{profile:?}: the unchanged build");
+
+        // `note` and `main`, which reads it.
+        write(&noted, util);
+        let (edited, report) = build(true);
+        assert_eq!(asked(&report), 2, "{report}");
+        assert_eq!(counter(&report, "units_reused"), all - 2, "{report}");
+        assert_eq!(
+            counter(&report, "stage_units") + counter(&report, "units_emitted"),
+            2,
+            "{report}"
+        );
+        assert!(edited == build(false).0, "{profile:?}: the edited build");
+
+        write(&unused, util);
+        let (added, report) = build(true);
+        assert_eq!(counter(&report, "stage_calls"), 0, "{report}");
+        assert!(
+            edited == added,
+            "{profile:?}: the build with an unused function"
+        );
+
+        // `bump` and its callers, each of which read it.
+        write(&unused, &bumped);
+        let (edited, report) = build(true);
+        assert_eq!(asked(&report), steps + 1, "{report}");
+        assert_eq!(counter(&report, "units_reused"), all - steps - 1);
+        assert!(
+            edited == build(false).0,
+            "{profile:?}: the build of the edited callee"
+        );
+    }
+}
+
 /// The front stage, the parser and the resolver in one program: hd writes
 /// the interface of every unit, std's included, and the Rust checker
 /// reads those. Each check reports what it reports on the Rust stages: a
@@ -231,9 +381,14 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
     }
     assert!(units > 10 && files >= units, "{units} {files}");
     // With both, a file's columns are one call more and no parse more. A
-    // file's text goes in when it is parsed, so once.
+    // file's text goes in when it is parsed, so once. The hint for the
+    // unknown type parses the rest of std too, whose columns no one asks for.
     let (_, calls, parses) = agrees("syntax,resolve");
-    assert_eq!((calls, parses), (units + files, files));
+    assert_eq!(parses, files);
+    assert!(
+        calls > units && calls < units + files,
+        "{calls} {units} {files}"
+    );
     // The entries answer a second run.
     let (_, calls, parses) = agrees("syntax,resolve");
     assert_eq!((calls, parses), (0, 0));
@@ -551,7 +706,7 @@ fn an_unknown_stage_name_is_refused() {
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve, check, opt"
+            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve, check, opt, emit"
         ),
         "{out:?}"
     );
@@ -609,8 +764,8 @@ fn the_optimizers_stage_makes_the_same_module_on_any_number_of_threads() {
 }
 
 /// A chain of calls thousands deep starts no job inside another, so it
-/// takes neither native stack nor an instance per link, and its jobs grow
-/// with its functions.
+/// takes neither native stack nor an instance per link, nor a job per copied
+/// link, and its jobs grow with its functions.
 #[test]
 fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
     use std::fmt::Write as _;
@@ -633,6 +788,10 @@ fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
         counter(&report, "stage_calls")
     };
     let (short, long) = (calls(1000), calls(4000));
-    assert!(short >= 1000, "{short}");
+    // The caller's job cleans the links it copies: fewer jobs than links.
+    // A job that starts another fails the build.
+    assert!(short < 1000, "{short} {long}");
+    // Four times the links, about four times the jobs.
+    assert!(long >= 3 * short, "{short} {long}");
     assert!(long <= 5 * short, "{short} {long}");
 }

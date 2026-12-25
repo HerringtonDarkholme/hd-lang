@@ -1,0 +1,758 @@
+## The ownership passes' statements, lowered: a port of
+## `crates/hd_wasm/src/emit/count.rs` and the drops of `emit/refs.rs` and
+## `emit/drop_flags.rs`. Every place that holds a counted value owns one
+## count, and the passes decided each: a `Retain` takes one, a `Drop` gives
+## one up, a value moves into the one use its body says consumes it
+## ([`take`]), and a function that counts leaves by one exit, past the
+## chain of releases its way out runs ([`open_exit`]). rustc lowers MIR's
+## drops so, from elaborated bodies and per-type glue.
+##
+## Cost: O(1) lookups a statement, plus the values it counts. A body's own
+## facts (`facts.hd`) are one pass over it, shared by its instances.
+use pkg.emit.cell
+use pkg.emit.closure
+use pkg.emit.count
+use pkg.emit.count.{ALL, Count, Lies, THIN}
+use pkg.emit.decide.holds
+use pkg.emit.emitter.{Ctl, Em, Task}
+use pkg.emit.indirect
+use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER, Leaf}
+use pkg.emit.op
+use pkg.emit.op.with
+use pkg.emit.place.flat_of
+use pkg.emit.request.Entry
+use pkg.emit.sym.{Counted, Reason}
+use pkg.emit.unit.Ins
+use pkg.emit.value.{PlacePart, borrowed_alias, overlapped, place_part}
+use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## The reasons of a `Drop` that an exit or a store runs
+## (`hd_tir::own::reason`).
+let OVERWRITTEN: u32 = 3
+let EXIT_DROP: u32 = 9
+
+## Where and what a count statement counts, as its record numbers them
+## (`hd_tir::ir::count`).
+let AT_VALUE: u32 = 0
+let AT_OPERATION: u32 = 1
+pub let AT_ENTRY: u32 = 2
+let PART_RESULT: u32 = 0
+pub let PART_OPERAND: u32 = 3
+
+# Counts of values in locals.
+
+## One count more (`retain`) or less on the `t` value in `ls`
+## (`Em::count_locals`): of one address, its own count with no test, as an
+## owned place's address is never null unless the count takes null.
+pub fn count_locals(em: &mut Em, ls: &List[u32], t: u32, retain: bool) -> Result[void, string]:
+    count_value(em, &Lies.Locals(ls.clone()), t, retain)
+
+## [`count_locals`] of the value where it lies (`Em::count_value`).
+pub fn count_value(em: &mut Em, lies: &Lies, t: u32, retain: bool) -> Result[void, string]:
+    match em.counts.of(&mut em.link.cx, t, ALL):
+        .None => pass
+        .Address(index, known) =>
+            lies.push(&mut em.code, index)
+            count.count_address(&mut em.code, em.link.retain, known, retain)
+        _ => count_portion(em, lies, t, ALL, retain)?
+    .Ok(())
+
+fn count_portion(
+    em: &mut Em,
+    lies: &Lies,
+    t: u32,
+    portion: u8,
+    retain: bool,
+) -> Result[void, string]:
+    if retain && portion != THIN && em.link.cx.holds_drop(t):
+        # A value with a hook is unique: it moves or is cloned.
+        return .Err("a retain of a unique value")
+    way := em.counts.way(&mut em.link.cx, &mut em.code, t, portion)?
+    count.emit_at(&mut em.code, em.link.retain, &way, lies, retain)
+    .Ok(())
+
+## Whether a `t` value counts as one known address (`Em::known_address`).
+pub fn known_address(em: &mut Em, t: u32) -> Result[bool, string]:
+    way := em.counts.way(&mut em.link.cx, &mut em.code, t, ALL)?
+    match way:
+        .Address(_, known) => .Ok(known)
+        _ => .Ok(false)
+
+## Whether `t` is a local reference, thin or fat.
+fn local_ref(em: &Em, t: u32) -> bool:
+    em.link.cx.local_ref(t, false) || em.link.cx.local_ref(t, true)
+
+# Moves.
+
+## Whether operand `r` moves its count into `user`, the instruction or
+## block that reads it (`Em::take_from`). Outside a frame that a
+## cancellation may release nothing reads a moved value's locals again, so
+## they stay as they are.
+pub fn take(em: &mut Em, r: u32, user: u32) -> bool:
+    if !em.counting || r == NONE || is_const(r) || em.moved.contains_key(&r):
+        return false
+    if em.consumer(r) != user || !em.vals.contains_key(&r):
+        return false
+    if !em.needs_drop(em.ty_of(r)):
+        return false
+    em.moved[r] = true
+    true
+
+## Operand `r` of `user`, which consumes it: moved in at its only use, else
+## a copy with a count of its own (`Em::consumed`). Either way its values
+## stay where they are.
+pub fn consume(em: &mut Em, r: u32, user: u32) -> Result[void, string]:
+    if take(em, r, user): .Ok(()) else: retain_copy(em, r)
+
+## One count more on value `r`, for a place that keeps a copy
+## (`Em::retain_ref`). A constant is static data, which has no count.
+pub fn retain_copy(em: &mut Em, r: u32) -> Result[void, string]:
+    if r == NONE || is_const(r) || em.short_holders.contains_key(&r):
+        return .Ok(())
+    if !em.tracked(em.ty_of(r)):
+        return .Ok(())
+    ls := em.computed(r)
+    count_locals(em, &ls, em.ty_of(r), true)
+
+## Pushes argument `k`, `r`, of call `i` for a parameter of type `t`, lent
+## by `lends` (`Em::push_arg`).
+pub fn push_arg(em: &mut Em, i: u32, k: usize, r: u32, t: u32, lends: u64) -> Result[void, string]:
+    count_arg(em, i, k, r, t, lends)?
+    em.push(r)
+
+## The count that argument `k`, `r`, of call `i` takes for a parameter that
+## its callee owns: its own moved in, or one more (`Em::arg_src`).
+pub fn count_arg(em: &mut Em, i: u32, k: usize, r: u32, t: u32, lends: u64) -> Result[void, string]:
+    lent := k < 64 && (lends >> u64(k)) & 1 == 1
+    if !lent && em.link.cx.holds(t, COUNTED):
+        if operation(em, i, tag.RETAIN, PART_OPERAND, u32(k)):
+            # A borrowed read has no count to move: the parameter takes a
+            # copy.
+            retain_copy(em, r)?
+        else:
+            consume(em, r, i)?
+    .Ok(())
+
+## Whether the count statements right after `target` say `t` of its part
+## (`hd_tir::ir::count::operation`). They end at the first that is of
+## another target or no operation's.
+pub fn operation(em: &Em, target: u32, t: u8, part: u32, index: u32) -> bool:
+    b := em.b
+    blk := em.facts.blk[usize(target)]
+    if blk == NONE:
+        return false
+    list := usize(b.a[usize(blk)])
+    n := b.record_len(u32(list))
+    let k = usize(em.facts.pos[usize(target)]) + 1
+    while k < n:
+        i := usize(b.extra[list + 1 + k])
+        if b.tags[i] != tag.RETAIN && b.tags[i] != tag.RELEASE || b.a[i] != target:
+            return false
+        at := usize(b.b[i])
+        if b.extra[at + 1] != AT_OPERATION:
+            return false
+        if b.tags[i] == t && b.extra[at + 2] == part && b.extra[at + 3] == index:
+            return true
+        k += 1
+    false
+
+## Whether `Store` `i` gives up the count its place holds
+## (`Em::store_releases`).
+pub fn store_releases(em: &Em, i: u32) -> bool:
+    operation(em, i, tag.RELEASE, PART_RESULT, 0)
+
+## Whether `i` is a count statement that its target's operation or the
+## function's boundary lowers (`hd_tir::ir::count::boundary`).
+pub fn is_boundary(b: &Body, i: usize) -> bool:
+    if b.tags[i] != tag.RETAIN && b.tags[i] != tag.RELEASE:
+        return false
+    b.at(usize(b.b[i]) + 1) != .Some(AT_VALUE)
+
+## Whether the function's boundary states a count more on `part` at `where`
+## (`Em::stated_count`). Cost: its instructions.
+pub fn states(em: &Em, where: u32, part: u32) -> bool:
+    b := em.b
+    root := b.sub_root[usize(em.sub)]
+    for i in &em.facts.rows[usize(em.sub)]:
+        k := usize(*i)
+        if b.tags[k] == tag.RETAIN && b.a[k] == root:
+            at := usize(b.b[k])
+            if b.extra[at + 1] == where && b.extra[at + 2] == part:
+                return true
+    false
+
+## How a `t` value counts, whole.
+pub fn counted(em: &mut Em, t: u32) -> Result[Counted, string]:
+    em.counts.way(&mut em.link.cx, &mut em.code, t, ALL)
+
+# Entry and exit.
+
+## Takes each parameter's count as its entry says, and learns what lends.
+pub fn enter(em: &mut Em) -> Result[void, string]:
+    boundary := em.boundary
+    let .Some(rows) = boundary.subs.get_ref(usize(em.sub)) else:
+        return .Ok(())
+    for l in &rows.loans:
+        em.loans[*l] = true
+    let mut entries: Map[u32, u8] = {}
+    for (l, entry) in &rows.entry:
+        portion := match entry:
+            .Lent =>
+                em.borrowed[u32(l)] = true
+                continue
+            .Retain(_) => ALL
+            .Transfer(_) => THIN
+        entries[u32(l)] = portion
+    if em.sub != 0:
+        let mut lent: Map[u32, bool] = {}
+        for l in &rows.borrowed:
+            lent[u32(*l)] = true
+        let mut params: Map[u32, bool] = {}
+        for l in &em.b.sub_param_locals(usize(em.sub)):
+            params[*l] = true
+        closure.retain_captures(em, &lent, &params)?
+    b := em.b
+    let mut held = [for l in entries.keys() => *l]
+    held.sort()
+    for l in held:
+        portion := entries[&l]
+        let .Some(ls) = em.locals.get(&l).map(fn(x): x.clone()) else:
+            continue
+        t := b.local_ty[usize(l)]
+        if portion == ALL:
+            count_locals(em, &ls, t, true)?
+        else:
+            enter_transfer(em, &ls, t)?
+    .Ok(())
+
+## The native owner came with this argument: only the counts its caller
+## lent are taken (`shims::input_portions`).
+fn enter_transfer(em: &mut Em, ls: &List[u32], t: u32) -> Result[void, string]:
+    if !em.link.cx.flag(t, INPUT_TRANSFER):
+        count_portion(em, &Lies.Locals(ls.clone()), t, ALL, true)
+    else if em.link.cx.flag(t, INPUT_THIN):
+        count_portion(em, &Lies.Locals(ls.clone()), t, THIN, true)
+    else:
+        .Ok(())
+
+## The locals a `Store` binds to a loan, which hold no count
+## (`Em::prepare_own_loans`).
+pub fn bind_loans(em: &mut Em) -> Result[void, string]:
+    if em.loans.is_empty():
+        return .Ok(())
+    b := em.b
+    for row in &em.facts.rows[usize(em.sub)].clone():
+        i := usize(*row)
+        if b.tags[i] != tag.STORE || !em.loans.contains_key(&b.b[i]):
+            continue
+        let .Some(p) = b.decode_place(b.a[i]) else:
+            return .Err("a malformed place")
+        if !p.proj.is_empty():
+            continue
+        let .Local(l) = p.root else:
+            continue
+        w := b.b[i]
+        read := if b.tags[usize(w)] == tag.READ:
+            if b.b[usize(w)] != READ_BORROW:
+                continue
+            w
+        else:
+            match borrowed_alias(&*b, w):
+                .Some(r) => r
+                .None => return .Err("a loan of a selection")
+        from := b.a[usize(read)]
+        held := if from & BARE_LOCAL != 0:
+            em.loan_locals.get(&(from & ~BARE_LOCAL)).copied()
+        else:
+            .None
+        em.loan_locals[l] = held.unwrap_or(w)
+    .Ok(())
+
+## The link's short loans (`Em::prepare_short_loans`).
+pub fn bind_short(em: &mut Em) -> void:
+    boundary := em.boundary
+    let .Some(rows) = boundary.subs.get_ref(usize(em.sub)) else:
+        return
+    for s in &rows.short:
+        for v in &s.values:
+            em.loans[*v] = true
+            em.short_holders[*v] = true
+        for l in &s.locals:
+            if !em.loan_locals.contains_key(&u32(*l)):
+                em.loan_locals[u32(*l)] = s.origin
+        em.short_origins[s.origin] = true
+
+## Opens the function's one exit and, inside it, a block for each node of
+## its exit chains, the oldest outermost (`Em::open_exit_tree`).
+pub fn open_exit(em: &mut Em) -> void:
+    em.begin(op.BLOCK, .Exit)
+    let (from, to) = nodes_of(em)
+    for k in from..to:
+        em.begin(op.BLOCK, .ExitNode(u32(k)))
+
+## The exit chain nodes of the function's sub-body: the tree lists each
+## sub-body's together, in order (`Body::exit_tree`).
+fn nodes_of(em: &Em) -> (usize, usize):
+    tree := &em.b.exit_tree
+    from := tree.partition_point(fn(n): n._0 < em.sub)
+    (from, tree.partition_point(fn(n): n._0 <= em.sub))
+
+## `return r`: its value in the result locals, then out through the exit
+## chain (`Em::ret_value`).
+pub fn leave(em: &mut Em, i: u32, r: u32, borrowed: bool) -> Result[void, string]:
+    if r != NONE && !em.ret.is_empty():
+        if !borrowed:
+            _ := take(em, r, i)
+        give(em, r)?
+    b := em.b
+    match b.exits.binary_search_by_key(&i, fn(x): x._0):
+        .Ok(k) =>
+            node := b.exits[k]._1
+            em.entered.push((em.code.f.body.len(), usize(node)))
+            em.code.op1(op.BR, em.depth(.ExitNode(node))?)
+        .Err(_) => em.code.op1(op.BR, em.depth(.Exit)?)
+    .Ok(())
+
+## Stores value `r` in the result locals.
+pub fn give(em: &mut Em, r: u32) -> Result[void, string]:
+    em.push(r)?
+    em.set_all(&em.ret.clone())
+    .Ok(())
+
+## The end of the body inside the chain's blocks: past them to the one
+## exit, then each node's code after its block's end, the youngest first
+## (`Em::close_exit_tree`). A way in whose node writes nothing branches on
+## to the first that does. O(the nodes' code and ways in).
+pub fn close_exit(em: &mut Em) -> Result[void, string]:
+    b := em.b
+    let (base, end) = nodes_of(em)
+    n := end - base
+    if n > 0:
+        from := em.code.f.body.len()
+        em.code.op1(op.BR, em.depth(.Exit)?)
+        let mut empty = List::filled(n, false)
+        let k = n
+        while k > 0:
+            k -= 1
+            em.close()
+            let (_, blk, next) = b.exit_tree[base + k]
+            at := em.code.f.body.len()
+            em.work.push(.Block(blk, NONE))
+            em.run()?
+            empty[k] = em.code.f.body.len() == at
+            falls := if k == 0: next == NONE else: next != NONE && usize(next) == base + k - 1
+            if !falls:
+                to := if next == NONE: Ctl.Exit else: Ctl.ExitNode(next)
+                em.code.op1(op.BR, em.depth(to)?)
+        # How many blocks out the first node on each one's way that writes
+        # code ends, or the one exit. A node runs only earlier ones.
+        let mut out: List[u32] = List::filled(n, 0)
+        let all = true
+        for k in 0..n:
+            next := b.exit_tree[base + k]._2
+            if !empty[k]:
+                all = false
+            else if next == NONE:
+                out[k] = u32(k) + 1
+            else:
+                out[k] = u32(base + k) - next + out[usize(next) - base]
+        for (at, k) in &em.entered:
+            match &em.code.f.body[at]:
+                .Op(o) =>
+                    to := o.a + u64(out[k - base])
+                    em.code.f.body[at] = .Op(with(op.BR, to))
+                _ => pass
+        if all:
+            let mut kept: List[Ins] = []
+            for at in from..em.code.f.body.len():
+                branch := match &em.code.f.body[at]:
+                    .Op(o) => o.code == op.BR
+                    _ => false
+                if !branch:
+                    kept.push(em.code.f.body[at].clone())
+            em.code.f.body.truncate(from)
+            em.code.f.body.extend(kept)
+    em.close()
+    for l in &em.ret.clone():
+        em.code.get(*l)
+    .Ok(())
+
+# Statements.
+
+## `Retain [%v]` right after `v` (`Em::own_retain`): a lent value takes no
+## count.
+pub fn retain(em: &mut Em, v: u32) -> Result[void, string]:
+    if em.loans.contains_key(&v):
+        return .Ok(())
+    if indirect.retain(em, v)?:
+        return .Ok(())
+    ls := em.computed(v)
+    count_locals(em, &ls, em.ty_of(v), true)
+
+## `Drop` of place word `w` (`Em::own_drop`): the end of a local, a value or
+## a part of one.
+pub fn drop(em: &mut Em, i: u32, w: u32, reason: u32) -> Result[void, string]:
+    if w & BARE_LOCAL != 0:
+        l := w & ~BARE_LOCAL
+        t := em.b.local_ty[usize(l)]
+        # What a store overwrites in a cell is the value there.
+        if reason == OVERWRITTEN && em.is_cell(l):
+            return drop_part(em, &Place { root: .Local(l), proj: [] })
+        if em.borrowed.contains_key(&l) || indirect.release(em, l)?:
+            return .Ok(())
+        # Nothing reads the local after an exit's drop, and a store writes
+        # it after an overwrite's.
+        stays := reason == EXIT_DROP || reason == OVERWRITTEN
+        if !stays && !em.is_cell(l) && !em.needs_drop(t):
+            return .Ok(())
+        # Emitted before the store that fills it in a loop, a drop can run
+        # after an earlier round's: such a local is made here.
+        if !em.locals.contains_key(&l) && !em.facts.stored[usize(l)]:
+            return .Ok(())
+        ls := em.local(l)?
+        release_local(em, l, &ls, t)?
+        if !stays:
+            for x in &ls:
+                em.code.zero(*x)
+        return .Ok(())
+    let .Some(p) = em.b.decode_place(w) else:
+        return .Err("a malformed place")
+    if !p.proj.is_empty():
+        return drop_part(em, &p)
+    let .Value(v) = p.root else:
+        return .Err("a drop of no local or value")
+    made := em.b.tags[usize(v)]
+    if made == tag.CLOSURE || made == tag.COERCE && !em.b.same_value_coercion(usize(v)):
+        return .Err("a drop of a closure's value")
+    if em.counting && em.facts.parted.contains_key(&v) && drop_rest(em, i, v)?:
+        return .Ok(())
+    release_value(em, v)
+
+## A part of a value moved out or dropped alone: where in its block, and
+## the steps to it.
+pub struct Taken:
+    pos: u32
+    proj: List[Proj]
+
+## The parts taken from each value among block `blk`'s members, in order:
+## one pass over them, the first time one of its drops asks.
+fn taken_in(em: &mut Em, blk: u32) -> *Map[u32, List[Taken]]:
+    match em.taken.get(&blk):
+        .Some(got) => return *got
+        .None => pass
+    b := em.b
+    let mut parts: Map[u32, List[Taken]] = {}
+    members := b.record(b.a[usize(blk)])
+    for k in 0..members.len():
+        m := usize(members[k])
+        if b.tags[m] != tag.DROP && (b.tags[m] != tag.READ || b.b[m] != READ_MOVE):
+            continue
+        let .Some(p) = b.decode_place(b.a[m]) else:
+            continue
+        let .Value(v) = p.root else:
+            continue
+        if p.proj.is_empty():
+            continue
+        let mut found = parts.remove(&v).unwrap_or([])
+        found.push(Taken { pos: u32(k), proj: p.proj })
+        parts[v] = found
+    made := box(parts)
+    em.taken[blk] = made
+    made
+
+## `Drop` `i` of value `r`, parts of which were taken before it in its
+## block (`Em::own_drop_rest`): the one part left is released alone. False,
+## with nothing written, when the whole value's release does it, the parts
+## taken being zeros.
+fn drop_rest(em: &mut Em, i: u32, r: u32) -> Result[bool, string]:
+    blk := em.facts.blk[usize(i)]
+    if blk == NONE:
+        return .Ok(false)
+    pos := em.facts.pos[usize(i)]
+    index := taken_in(em, blk)
+    let variant: u32? = .None
+    let mut taken: Map[u32, bool] = {}
+    match index.get(&r):
+        .Some(parts) =>
+            for part in parts:
+                if part.pos >= pos:
+                    break
+                let (v, f): (u32?, u32) = match part.proj.len():
+                    1 =>
+                        match part.proj[0]:
+                            .Field(f) => (.None, f)
+                            _ => return .Ok(false)
+                    2 =>
+                        match (part.proj[0], part.proj[1]):
+                            (.Variant(v), .Field(f)) => (.Some(v), f)
+                            _ => return .Ok(false)
+                    _ => return .Ok(false)
+                if taken.is_empty():
+                    variant = v
+                else if variant != v:
+                    return .Ok(false)
+                taken[f] = true
+        .None => pass
+    if taken.is_empty() || !em.vals.contains_key(&r):
+        return .Ok(false)
+    t := em.ty_of(r)
+    let .Some(fields) = in_place_parts(em, t, variant) else:
+        return .Ok(false)
+    let left: PlacePart? = .None
+    for f in 0..fields:
+        let mut proj = [Proj.Field(f)]
+        match variant:
+            .Some(v) => proj = [Proj.Variant(v), Proj.Field(f)]
+            .None => pass
+        let .Some(part) = place_part(em, t, &proj) else:
+            return .Ok(false)
+        if taken.contains_key(&f) || !em.needs_drop(part.ty):
+            continue
+        if left.is_some():
+            return .Ok(false)
+        left = .Some(part)
+    match &left:
+        .Some(part) =>
+            ls := em.computed(r)
+            count_locals(em, &[for s in &part.slots => ls[usize(*s)]], part.ty, false)?
+            for s in &overlapped(em, t, part):
+                em.code.zero(ls[usize(*s)])
+        .None => pass
+    .Ok(true)
+
+## How many parts a `t` value, or its variant `v`'s payload, has laid out
+## in its holder's locals, `.None` where it has none of its own
+## (`facts::in_place_parts`).
+fn in_place_parts(em: &mut Em, t: u32, v: u32?) -> u32?:
+    cx := &mut em.link.cx
+    if cx.newtype(t).is_some():
+        return if v.is_some(): .None else: .Some(1)
+    s := cx.strip(t)
+    if !cx.is_value(s):
+        return .None
+    match cx.variants(s):
+        .Some(vs) => .Some(u32(vs.get_ref(usize(v?))?.len()))
+        .None =>
+            if v.is_some() || !cx.is_aggregate(s): .None else: .Some(u32(cx.members(s).tys.len()))
+
+## `Drop` of part `p` of a local or a value (`Em::drop_part`): of its
+## values in the root's locals, or loaded from what the local's reference
+## names, while each enum on the way holds the variant the path takes.
+fn drop_part(em: &mut Em, p: &Place) -> Result[void, string]:
+    let base: u32? = .None
+    let root = NONE
+    let mut ls: List[u32] = []
+    let mut proj = p.proj.clone()
+    match p.root:
+        .Local(l) =>
+            root = em.b.local_ty[usize(l)]
+            if p.proj.first() == .Some(Proj.Deref):
+                let .Ref(inner, _, _) = em.link.cx.pool.get(root) else:
+                    return .Err("a release through no reference")
+                base = .Some(cell.cell_of(em, l)?)
+                root = inner
+                proj = proj.slice(1, proj.len())
+            else if em.is_cell(l):
+                # Each sharer that overwrites a cell's value releases it.
+                base = .Some(cell.cell_of(em, l)?)
+            else:
+                # A borrowed local's value is its lender's.
+                if em.borrowed.contains_key(&l) || em.loan_locals.contains_key(&l):
+                    return .Ok(())
+                match em.homes.locals.get(&l).copied():
+                    .Some((at, off)) =>
+                        x := em.code.local(em.code.ptr())
+                        indirect.address(em, at, off)
+                        em.code.set(x)
+                        base = .Some(x)
+                    .None => ls = em.local(l)?
+        .Value(v) =>
+            if is_const(v) || em.lazies.contains_key(&v):
+                return .Ok(())
+            root = em.ty_of(v)
+            ls = em.computed(v)
+        _ => return .Ok(())
+    let .Some(part) = place_part(em, root, &proj) else:
+        return .Err("a drop of a part out of its value")
+    let mut leaves: List[Leaf] = []
+    if base.is_some():
+        leaves = em.link.cx.mem(root).ok_or("a type with no layout")?.leaves
+        ls = List::filled(leaves.len(), NONE)
+    let open = 0
+    for d in 0..proj.len():
+        let .Variant(v) = proj[d] else:
+            continue
+        let .Some(outer) = place_part(em, root, &proj.slice(0, d)) else:
+            return .Err("a drop of a part out of its value")
+        flat := flat_of(em, em.link.cx.strip(outer.ty))?
+        match &flat.disc:
+            .One(w) =>
+                if w == v:
+                    continue
+                return end_ifs(em, open)
+            .Cell(c) =>
+                test := c.enc.is_of(v)
+                if test == .Never:
+                    return end_ifs(em, open)
+                x := loaded(em, base, &leaves, &mut ls, usize(outer.slots[usize(c.value)]))
+                em.code.get(x)
+                holds(em, &test)
+                em.code.block(op.IF)
+                open += 1
+    # A part whose release runs where it lives takes its address.
+    let at_home = false
+    if base.is_some() && !part.slots.is_empty():
+        way := em.counts.way(&mut em.link.cx, &mut em.code, part.ty, ALL)?
+        match &way:
+            .Shims(s) =>
+                if s.release_at:
+                    at_home = true
+            _ => pass
+    if at_home:
+        held := [for s in &part.slots => leaves[usize(*s)].after(0)]
+        count_value(em, &Lies.Mem(base.unwrap(), 0, held), part.ty, false)?
+    else:
+        values := [for s in &part.slots => loaded(em, base, &leaves, &mut ls, usize(*s))]
+        count_locals(em, &values, part.ty, false)?
+    end_ifs(em, open)
+
+fn end_ifs(em: &mut Em, open: i32) -> Result[void, string]:
+    for _ in 0..open:
+        em.code.op(op.END)
+    .Ok(())
+
+## The local of leaf `k` of a value, loaded from the address in `base` the
+## first time it is read.
+fn loaded(em: &mut Em, base: u32?, leaves: &List[Leaf], ls: &mut List[u32], k: usize) -> u32:
+    match base:
+        .Some(at) =>
+            if ls[k] == NONE:
+                l := em.code.local(leaves[k].val)
+                em.code.get(at)
+                em.code.load(&leaves[k], 0)
+                em.code.set(l)
+                ls[k] = l
+        .None => pass
+    ls[k]
+
+## Releases what local `l` holds in `ls`: an object a local reference owns,
+## a value's counts, a count of its cell, or nothing for a loan.
+pub fn release_local(em: &mut Em, l: u32, ls: &List[u32], t: u32) -> Result[void, string]:
+    if em.owned_locals.contains_key(&l):
+        if em.link.cx.local_ref(t, true):
+            return release_owned(em, ls, t)
+        em.code.get(ls[0])
+        em.code.addr_nonzero()
+        em.code.block(op.IF)
+        em.code.get(ls[0])
+        count.count_address(&mut em.code, em.link.retain, true, false)
+        em.code.op(op.END)
+        return .Ok(())
+    if em.loan_locals.contains_key(&l):
+        return .Ok(())
+    if em.is_cell(l): cell.release_cell(em, l, ls[0]) else: count_locals(em, ls, t, false)
+
+## One count less on the cell whose address local `c` holds, or 0.
+pub fn release_known(em: &mut Em, c: u32) -> void:
+    em.code.get(c)
+    count.count_address(&mut em.code, em.link.retain, true, false)
+
+## Releases value `v` and zeroes its locals (`Em::release_value`).
+pub fn release_value(em: &mut Em, v: u32) -> Result[void, string]:
+    let .Some(ls) = em.vals.get(&v).map(fn(x): x.clone()) else:
+        return .Ok(())
+    t := em.ty_of(v)
+    if !em.needs_drop(t):
+        return .Ok(())
+    if em.owned_refs.contains_key(&v):
+        release_owned(em, &ls, t)?
+    else if !em.loans.contains_key(&v):
+        count_locals(em, &ls, t, false)?
+    for x in &ls:
+        em.code.zero(*x)
+    .Ok(())
+
+## Releases the object that local reference `t` in `ls` owns: a thin one's
+## new object, or the data of the trait value a `&dyn` is.
+fn release_owned(em: &mut Em, ls: &List[u32], t: u32) -> Result[void, string]:
+    match em.link.cx.reference(t):
+        .Some((target, true)) => count_locals(em, ls, target, false)
+        _ =>
+            em.code.get(ls[0])
+            count.count_address(&mut em.code, em.link.retain, true, false)
+            .Ok(())
+
+## `LoanEnd`: the holder counts nothing, so only its locals go
+## (`Em::own_loan_end`).
+pub fn loan_end(em: &mut Em, w: u32) -> Result[void, string]:
+    let .Some(p) = em.b.decode_place(w) else:
+        return .Err("a malformed place")
+    let (t, held) = match p.root:
+        .Local(l) =>
+            if em.borrowed.contains_key(&l):
+                return .Ok(())
+            (em.b.local_ty[usize(l)], em.locals.get(&l).map(fn(x): x.clone()))
+        .Value(v) =>
+            (em.ty_of(v), em.vals.get(&v).map(fn(x): x.clone()))
+        _ => return .Ok(())
+    if em.needs_drop(t):
+        for x in &held.unwrap_or([]):
+            em.code.zero(*x)
+    .Ok(())
+
+## Notes that `i`, read out of local `l`, owns the object it names: a move
+## of a local that does, or of a counted value read as a local reference.
+pub fn moved_out(em: &mut Em, i: u32, l: u32) -> void:
+    if (
+        em.owned_locals.contains_key(&l)
+        || local_ref(em, em.ty_of(i)) && em.link.cx.holds(em.b.local_ty[usize(l)], COUNTED)
+    ):
+        em.owned_refs[i] = true
+
+## Notes that call `i`, which returned a `ret`, owns the object its local
+## reference names (`Em::call_results`).
+pub fn returned(em: &mut Em, i: u32, ret: u32) -> Result[void, string]:
+    t := em.ty_of(i)
+    thin := known_address(em, ret)? && em.link.cx.local_ref(t, false)
+    if thin || em.link.cx.holds(ret, COUNTED) && em.link.cx.local_ref(t, true):
+        em.owned_refs[i] = true
+    .Ok(())
+
+## Coercion `i` of `a` that keeps its values (`Em::same_value`): the
+## locals of an operand it consumes become its own, count and all.
+pub fn same_value(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
+    from := em.ty_of(a)
+    to := em.ty_of(i)
+    if known_address(em, from)? && em.link.cx.local_ref(to, false) && take(em, a, i):
+        em.push(a)?
+        em.store(i)?
+        # A copy's count goes at once, since its place keeps the object;
+        # any other value's is the object's own, which `i` then owns.
+        if em.b.tags[usize(a)] != tag.READ:
+            em.owned_refs[i] = true
+        else if !em.loans.contains_key(&a):
+            em.code.get(em.computed(i)[0])
+            count.count_address(&mut em.code, em.link.retain, true, false)
+        return .Ok(())
+    owns := (
+        !em.loans.contains_key(&a)
+        && (
+            em.link.cx.local_ref(to, true) && em.link.cx.holds(from, COUNTED)
+            || local_ref(em, to) && em.owned_refs.contains_key(&a)
+        )
+    )
+    moved := take(em, a, i)
+    if moved && !em.vals.contains_key(&i):
+        match em.vals.remove(&a):
+            .Some(ls) =>
+                em.vals[i] = ls
+                if owns:
+                    em.owned_refs[i] = true
+                return .Ok(())
+            .None => pass
+    if owns && moved:
+        em.owned_refs[i] = true
+    em.push(a)?
+    em.store(i)

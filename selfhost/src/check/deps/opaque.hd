@@ -1,0 +1,90 @@
+## Which pointer arguments a callee cannot dereference
+## (`ref.excl.args.pointer.opaque`): a port of `opaque_param` of
+## `dep_results/constraints/exclusive.rs`.
+##
+## Cost: per pointer argument beside a `&mut`, the bounds of its parameter and
+## their supertraits, each trait once.
+use std.collections.Set
+use pkg.check.deps.call.sig_of
+use pkg.check.deps.layout.param_of
+use pkg.resolve.state.Unit
+use pkg.tir.body.Body
+use pkg.tir.tag.CALL_VALUE
+
+# Whether trait `def` or one of its supertraits declares a method.
+fn declares_methods(u: *mut Unit, def: u32) -> bool:
+    let mut seen: Set[u32] = Set::new()
+    let mut work: List[u32] = [def]
+    while true:
+        let .Some(d) = work.pop() else:
+            return false
+        if !seen.insert(d):
+            continue
+        let .Some(item) = u.item(d) else:
+            continue
+        match &item.data:
+            .Trait(t) =>
+                if !t.methods.is_empty():
+                    return true
+                for s in &t.supers:
+                    match u.names.pool.trait_value(*s):
+                        .Some((above, _)) => work.push(above)
+                        .None => pass
+            _ => pass
+
+## Whether call `c` passes `arg` to a parameter whose declared type is a type
+## parameter whose bounds declare no method: the callee can only move, store
+## or drop it.
+pub fn opaque_param(u: *mut Unit, b: &Body, c: usize, arg: u32) -> bool:
+    if b.tags[c] == CALL_VALUE:
+        return false
+    let .Some(k) = b.call_args(c).position(fn(a): *a == arg) else:
+        return false
+    def := match b.callee(c):
+        .Some(.Item(def, _)) => def
+        .Some(.TraitMethod(_, method, _, _, _, _)) => method
+        .None => return false
+    let .Some(callee) = u.item(def) else:
+        return false
+    let .Some(sig) = sig_of(callee) else:
+        return false
+    if k >= sig.params.len():
+        return false
+    let .Some((owner, index)) = param_of(&u.names.pool, sig.params[k]._1) else:
+        return false
+    let .Some(item) = u.item(owner) else:
+        return false
+    # A trait's `Self` is bounded by the trait itself.
+    if item.is_trait() && index == 0:
+        return !declares_methods(u, owner)
+    generics := match sig_of(item):
+        .Some(own) => own.generics
+        .None => item.generics.clone()
+    at := usize(index) - (if item.is_trait(): 1 else: 0)
+    if at >= generics.len() || generics[at].row:
+        return false
+    for bound in &generics[at].bounds:
+        match u.names.pool.trait_value(*bound):
+            .Some((t, _)) if !declares_methods(u, t) => pass
+            _ => return false
+    true
+
+tests:
+    use pkg.check.alone.judge
+
+    it("takes a pointer that the callee can only keep"):
+        conflict := "conflicting-access: conflicting use of a borrowed place"
+        shelf := "trait Marker\n\ntrait Shown:\n    fn shown(&self) -> i32\n\ntrait Quiet < Shown\n\nfn keep[T](n: &mut i32, x: T) -> void:\n    pass\n\nfn mark[T < Marker](n: &mut i32, x: T) -> void:\n    pass\n\nfn show[T < Quiet](n: &mut i32, x: T) -> void:\n    pass\n\nimpl Marker for *mut User\n\nimpl Shown for *mut User:\n    fn shown(&self) -> i32: 1\n\nimpl Quiet for *mut User\n\n"
+        rule := "ref.excl.args.pointer.opaque"
+        judge(
+            [
+                (rule, "${shelf}fn f(p: *mut User) -> void:\n    keep(&mut p.name, p)\n", "taken"),
+                (rule, "${shelf}fn f(p: *mut User) -> void:\n    mark(&mut p.name, p)\n", "taken"),
+                (rule, "${shelf}fn f(p: *mut User) -> void:\n    show(&mut p.name, p)\n", conflict),
+                (
+                    "ref.excl.args.pointer",
+                    "fn set(n: &mut i32, p: *mut User) -> void:\n    pass\n\nfn f(p: *mut User) -> void:\n    set(&mut p.name, p)\n",
+                    conflict,
+                ),
+            ],
+        )

@@ -1,0 +1,103 @@
+## Callable values (spec/lang/05-expressions.md "Callable Values",
+## `crates/hd_check/src/callable.rs`): `v()` on a value whose type implements
+## `Apply` is the call `Apply::apply(v)`, and `v() = x` the call
+## `Update::update(&mut v, x)`.
+##
+## Cost: that of the one or two calls.
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.goals.trait_call
+use pkg.syntax.kind.{FIELD_EXPR, PATH_EXPR, SUSPEND_EXPR, TYPE_ARGS_EXPR, VARIANT_EXPR}
+use pkg.syntax.token.EQ
+use pkg.types.pool.{NEVER, VOID}
+
+## `f()` for a value `f` that is no function (`Ck::apply_call`).
+pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
+    t := ck.infer.resolve(&mut ck.names.pool, f._1)
+    if t == NEVER || t == VOID || ck.is_open(t) || ck.ref_inner(t).is_some():
+        return .Err("call of a value that is no function")
+    # `expr.call.apply.arguments`
+    if !args.is_empty():
+        return .Err("argument count")
+    apply := ck.names.item("std.ops", "Apply")
+    if ck.m.u.item(apply).is_none():
+        return .Err("call of a value that is no function")
+    made := trait_call(ck, apply, "apply", (f._0, t), &[], n)?
+    .Ok((made.value, made.ty))
+
+## `v() = x` and `v() op= x`: the callee once, then the value, which a
+## compound one computes from `Apply::apply(v)` (`Ck::call_place`).
+pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
+    kids := ck.parts(lhs)
+    callee := kids[0]
+    kind := ck.src.kind(callee)
+    # Such a callee names a function, never a value (`expr.member.stored-fn`).
+    if (
+        kind == FIELD_EXPR
+        || kind == PATH_EXPR
+        || kind == VARIANT_EXPR
+        || kind == TYPE_ARGS_EXPR
+        || kind == SUSPEND_EXPR
+    ):
+        return .Err("assignment to a call")
+    if kids.len() > 1 && !ck.src.children(kids[1]).is_empty():
+        return .Err("argument count")
+    let .Place(p) = ck.place_of(callee, .None)? else:
+        return .Err("assignment to a call of a value")
+    t := ck.infer.resolve(&mut ck.names.pool, p.ty)
+    if t == NEVER || ck.is_open(t) || ck.ref_inner(t).is_some():
+        return .Err("assignment to a call")
+    if !ck.writable(&p):
+        return .Err("place not writable")
+    at := ck.make_ref(&p, true, false, ck.syn(callee))
+    ops := (ck.names.item("std.ops", "Apply"), ck.names.item("std.ops", "Update"))
+    if ck.m.u.item(ops._0).is_none() || ck.m.u.item(ops._1).is_none():
+        return .Err("assignment to a call")
+    let (v, vt) = if ck.assign_op(lhs) == EQ:
+        ck.expr(rhs, .None)?
+    else:
+        # `expr.assign.compound.call-read-write`
+        of := ck.b.body.ty[usize(at)]
+        let (cur, _) = ck.deref(at, of, ck.syn(lhs))
+        read := trait_call(ck, ops._0, "apply", (cur, t), &[], lhs)?
+        v := ck.compound(read.value, read.ty, lhs, rhs, s)?
+        (v, read.ty)
+    if ck.shallow(vt) == NEVER || ck.shallow(vt) == VOID:
+        return .Err("operand that never completes")
+    _ := trait_call(ck, ops._1, "update", (at, t), &[(v, vt, rhs)], s)?
+    .Ok(VOID)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict_after
+
+    it("calls a value whose type implements `Apply`"):
+        ops := "pub trait Apply:\n    type Out\n    fn apply(self) -> Self::Out\n\npub trait Update[V]:\n    fn update(&mut self, value: V) -> void\n"
+        head := (
+            "use std.ops.{Apply, Update}\n\nstruct Cell[T]:\n    value: T\n\n"
+            + "impl[T] Apply for Cell[T]:\n    type Out = T\n    fn apply(self) -> T:\n        self.value\n\n"
+            + "impl[T] Update[T] for Cell[T]:\n    fn update(&mut self, value: T) -> void:\n        self.value = value\n\n"
+            + "struct Fixed:\n    n: i32\n\nimpl Apply for Fixed:\n    type Out = i32\n    fn apply(self) -> i32:\n        self.n\n\n"
+        )
+        for (body, says) in [
+            # expr.call.apply.read
+            ("fn f(c: Cell[i32]) -> i32:\n    c()\n", "taken"),
+            ("fn f(c: Cell[i32]) -> bool:\n    c()\n", "type mismatch"),
+            ("fn f[T](c: Cell[T]) -> T:\n    c()\n", "taken"),
+            ("fn f[C < Apply](c: C) -> C::Out:\n    c()\n", "projection type"),
+            # expr.call.apply.arguments
+            ("fn f(c: Cell[i32]) -> i32:\n    c(1)\n", "argument count"),
+            # expr.call.apply.write-ref
+            ("fn f(mut c: Cell[i32]) -> void:\n    c() = 1\n", "taken"),
+            ("fn f(mut c: Cell[i32]) -> void:\n    c() += 1\n", "taken"),
+            ("fn f(c: Cell[i32]) -> void:\n    c() = 1\n", "place not writable"),
+            ("fn f(mut c: Cell[i32]) -> void:\n    c() = true\n", "goal with no one proof"),
+            ("fn f(mut c: Cell[i32]) -> void:\n    c(1) = 1\n", "argument count"),
+        ]:
+            assert_equal(verdict_after([("std.ops", ops)], "$head$body"), says, reason=body)
+        for body in [
+            # expr.call.apply.place
+            "fn f(mut c: Fixed) -> void:\n    c() = 1\n",
+            "fn g() -> i32: 1\n\nfn f() -> void:\n    g() = 1\n",
+            "fn f(n: i32) -> i32:\n    n()\n",
+        ]:
+            assert(verdict_after([("std.ops", ops)], "$head$body") != "taken", reason=body)

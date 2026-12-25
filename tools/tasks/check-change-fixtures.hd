@@ -4,11 +4,13 @@ use std.fs.{FsWrite, create_dir_all, write_text, temp_dir}
 use std.path.Path
 use std.process.{Command, Process}
 
+# Git's arguments with an identity of its own, which a machine may lack.
+fn identified(args: List[string]) -> List[string]:
+    ["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t", args...]
+
 fn git!(root: Path, args: List[string]) -> string $ Process:
     # cost: one Git operation over the test's isolated repository.
-    command := Command::new("git")
-        .args(["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t", args...])
-        .current_dir(root)
+    command := Command::new("git").args(identified(args)).current_dir(root)
     output := command.run!().expect("Git starts")
     output.ok().expect("Git succeeds").stdout
 
@@ -180,7 +182,7 @@ fn merge!(root: Path, branch: string) -> void $ Process:
 # Merges `branch` and leaves the result, conflicts included, uncommitted.
 fn open_merge!(root: Path, branch: string) -> void $ Process:
     command := Command::new("git")
-        .args(["merge", "-q", "--no-ff", "--no-commit", branch])
+        .args(identified(["merge", "-q", "--no-ff", "--no-commit", branch]))
         .current_dir(root)
     # A conflict is status 1.
     assert(command.run!().expect("Git starts").status <= 1)

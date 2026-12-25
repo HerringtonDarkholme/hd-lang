@@ -74,6 +74,7 @@ pub mod diagnostics;
 pub mod ide;
 #[cfg(feature = "rust-resolve")]
 mod import_hints;
+mod opt_answers;
 pub mod opt_stage;
 mod own;
 mod package_result;
@@ -372,12 +373,14 @@ pub enum Goal {
         /// same-driver poll must find active).
         hold: Option<ScenarioHold>,
     },
-    /// Development-only emission of a case module's functions, methods and
-    /// closures, without an executable entry or host exports. `module` is a
-    /// package-relative dotted path (as `main`). Uninstantiated generics are
-    /// skipped with notes in [`Output::fixture_notes`].
+    /// Development-only emission of case modules' functions, methods and
+    /// closures, without an executable entry or host exports. Each of
+    /// `modules` is a package-relative dotted path (as `main`); every
+    /// one's definitions are roots, so one link emits many cases (the
+    /// self-host harness's emit inputs, #3384). Uninstantiated generics
+    /// are skipped with notes in [`Output::fixture_notes`].
     /// Requires the default-enabled `fixtures` crate feature.
-    Fixture { module: String },
+    Fixture { modules: Vec<String> },
     /// Every stage over a package; "not implemented" is counted.
     Analyze,
     /// `Analyze`, with each module's `tests:` blocks checked as test code
@@ -2148,6 +2151,7 @@ struct RunCaches {
     collect: OnceLock<Box<CollectOut>>,
     fixture_notes: OnceLock<Vec<String>>,
     fixture_layouts: OnceLock<Vec<FixtureLayout>>,
+    fixture_modules: OnceLock<HashSet<String>>,
     wasm: OnceLock<Vec<u8>>,
     /// A split test program: each chunk's collection, its number of
     /// running cases, and its program ([`Output::chunks`]).
@@ -3859,9 +3863,12 @@ fn program_identity(root: Hash128, goal: &Goal) -> Hash128 {
             h.u8(2);
             h.str(entry);
         }
-        Goal::Fixture { module } => {
+        Goal::Fixture { modules } => {
             h.u8(3);
-            h.str(module);
+            h.u32(u32_of(modules.len()));
+            for module in modules {
+                h.str(module);
+            }
         }
         Goal::ReplInput { input } => {
             h.u8(4);
@@ -5274,6 +5281,18 @@ impl Run<'_> {
         module.package == 0 && (module.entry || single_file)
     }
 
+    /// The full paths of a fixture's modules, made once per run, as each
+    /// module of the package asks for its own; none for another goal.
+    fn fixture_modules(&self) -> &HashSet<String> {
+        self.fixture_modules.get_or_init(|| {
+            let Goal::Fixture { modules } = &self.goal else {
+                return HashSet::default();
+            };
+            let package = hd_project::package_ident(&self.package);
+            modules.iter().map(|m| format!("{package}.{m}")).collect()
+        })
+    }
+
     /// Whether module `m` runs in its entry context in this run. A script
     /// may use the default profile's row (`module.init.script-profile`);
     /// an entry with `main` still has requirement-free initialization
@@ -5302,9 +5321,7 @@ impl Run<'_> {
             Goal::Program { entry } | Goal::Scenario { entry, .. } => {
                 module.path == format!("{}.{entry}", hd_project::package_ident(&self.package))
             }
-            Goal::Fixture { module: entry } => {
-                module.path == format!("{}.{entry}", hd_project::package_ident(&self.package))
-            }
+            Goal::Fixture { .. } => self.fixture_modules().contains(&module.path),
             Goal::Tests { .. } | Goal::ReplInput { .. } | Goal::Engine => false,
             Goal::Analyze => self.entry_module(m) && module.role != Role::Test,
             Goal::CheckTests => {
@@ -12092,8 +12109,11 @@ impl Run<'_> {
         }
         let names = self.names();
         let (entry_key, roots) = match &self.goal {
-            Goal::Fixture { module } => (
-                format!("{}.{module}", hd_project::package_ident(&self.package)),
+            Goal::Fixture { modules } => (
+                (modules.iter())
+                    .map(|m| format!("{}.{m}", hd_project::package_ident(&self.package)))
+                    .collect::<Vec<_>>()
+                    .join(","),
                 Vec::new(),
             ),
             Goal::Program { entry } | Goal::Scenario { entry, .. } => {
@@ -12244,8 +12264,8 @@ impl Run<'_> {
             );
             return;
         };
-        if matches!(self.goal, Goal::Fixture { .. }) {
-            self.collect_fixture(sp, p, pkey, &entry_key);
+        if let Goal::Fixture { modules } = &self.goal {
+            self.collect_fixture(sp, p, pkey, modules);
             return;
         }
         if matches!(
@@ -12755,9 +12775,16 @@ impl Run<'_> {
     /// Roots the case's declarations at their declared types. It is not an
     /// executable: no Termination conversion or host providers are installed.
     #[cfg(feature = "fixtures")]
-    fn collect_fixture(&self, sp: &dyn Spawn, p: &ProgramTables, pkey: Hash128, module: &str) {
+    fn collect_fixture(
+        &self,
+        sp: &dyn Spawn,
+        p: &ProgramTables,
+        pkey: Hash128,
+        modules: &[String],
+    ) {
         let names = self.names();
-        let module_node = names.module(module);
+        let paths = self.fixture_modules();
+        let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
             let mut layouts = Vec::new();
             for (m, data) in self
@@ -12765,10 +12792,10 @@ impl Run<'_> {
                 .modules
                 .iter()
                 .enumerate()
-                .filter(|(_, m)| m.path == module)
+                .filter(|(_, m)| paths.contains(&m.path))
             {
                 let src = self.src(m);
-                for head in hd_resolve::heads(&names, &src, module, false) {
+                for head in hd_resolve::heads(&names, &src, &data.path, false) {
                     let Some(item) = p.items.get(head.def) else {
                         continue;
                     };
@@ -12802,7 +12829,7 @@ impl Run<'_> {
                 .filter(|(_, slot)| slot.is_some())
                 .map(|(def, _)| DefId::from_raw(u32_of(def)))
                 .filter(|def| {
-                    names.module_node(*def) == module_node
+                    module_nodes.contains(&names.module_node(*def))
                         && p.items.get(*def).is_some_and(|item| item.sig().is_some())
                         && self
                             .body_of(p, *def)
@@ -12837,13 +12864,16 @@ impl Run<'_> {
                 |m: &str| hd_check::default_body_def(&names, names.item(m, "init"), "init");
             let has_init =
                 |m: &str| self.entry_has_init(m) && self.body_of(p, init_of(m)).is_some();
-            // The runtime's inits first, then the module's; a set drops the
-            // ones both reach.
+            // The runtime's inits first, then each module's; a set drops the
+            // ones two reach.
             let graph = self.init_graph();
             let mut query = InitQuery::new(&graph);
             let mut inits = Vec::new();
             let mut seen: HashSet<DefId> = HashSet::default();
-            for m in [self.init_runtime(), module] {
+            let runtime = self.init_runtime();
+            let package = hd_project::package_ident(&self.package);
+            let own: Vec<String> = modules.iter().map(|m| format!("{package}.{m}")).collect();
+            for m in std::iter::once(runtime).chain(own.iter().map(String::as_str)) {
                 let Some(order) = self.stage(
                     Stage::Collect,
                     self.root_init_order(&graph, &mut query, m, &init_of, &has_init),
@@ -12934,7 +12964,7 @@ impl Run<'_> {
                 .item
                 .iter()
                 .enumerate()
-                .filter(|(_, d)| names.module_node(**d) == module_node)
+                .filter(|(_, d)| module_nodes.contains(&names.module_node(**d)))
                 .map(|(i, _)| collected.table.key[i])
                 .collect();
             let order = collected.table.content_order();
@@ -12952,7 +12982,7 @@ impl Run<'_> {
     }
 
     #[cfg(not(feature = "fixtures"))]
-    fn collect_fixture(&self, _: &dyn Spawn, _: &ProgramTables, _: Hash128, _: &str) {
+    fn collect_fixture(&self, _: &dyn Spawn, _: &ProgramTables, _: Hash128, _: &[String]) {
         self.stage::<()>(
             Stage::Collect,
             Err(NotImplemented::new(
@@ -14492,6 +14522,12 @@ impl Run<'_> {
                     .insert(key, (count, shape, b.clone()));
                 Ok((count, shape, b))
             };
+            let link_syms = self.paths.symbols();
+            let ported = selfhost::Emit {
+                pool: &self.pool,
+                paths: &self.paths,
+                syms: &link_syms,
+            };
             let input = hd_wasm::Input {
                 pool: &self.pool,
                 env,
@@ -14519,6 +14555,7 @@ impl Run<'_> {
                 ready: &ready.instances,
                 ready_slots: &ready.slots,
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
+                ported: Some(&ported),
             };
             // The `own` view shows an item's plain instance's final rows.
             let t = &c.collected.table;
@@ -14585,6 +14622,19 @@ impl Run<'_> {
             } else {
                 hd_wasm::build(&input)
             };
+            // The self-host harness's layout recordings, written with this
+            // run's tables (`hd_layout::replay`).
+            #[cfg(feature = "testing")]
+            for link in hd_layout::replay::take_pending() {
+                let syms = self.paths.symbols();
+                let tw = hd_types::wire::TableWriter::new(&self.pool, &self.paths, &syms);
+                if let Some(bytes) = link
+                    .encode(tw)
+                    .and_then(|layouts| selfhost::recorded::join(&layouts))
+                {
+                    hd_layout::replay::submit(bytes);
+                }
+            }
             self.stage(Stage::Link, built)
         })
     }

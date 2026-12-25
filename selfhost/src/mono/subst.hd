@@ -4,6 +4,7 @@
 ##
 ## Cost: [`Pool.subst`]'s, one step per distinct parameter-holding part.
 use pkg.mono.env.ProgramEnv
+use pkg.types.intern.NONE
 use pkg.types.pool.{AdtId, Pool, TyData}
 
 ## `t`, a type of `item`'s declaration or body, at the instance arguments
@@ -18,6 +19,25 @@ pub fn subst(pool: &mut Pool, env: *dyn ProgramEnv, item: u32, args: u32, t: u32
 pub fn close(pool: &mut Pool, env: *dyn ProgramEnv, t: u32) -> u32:
     if pool.has_opaque(t) || pool.has_assoc(t): env.close(pool, t) else: t
 
+## Whose parameters the types of an item's declaration and body use.
+pub struct Scope:
+    ## The item whose own parameters they are.
+    pub own: u32 = NONE
+    ## The impl or trait it is a member of, or `NONE`, and that one's
+    ## parameter count (a trait's counts `Self`).
+    pub up: u32 = NONE
+    pub count: usize = 0
+    ## Whether `up` is an impl, and a trait's own parameter count.
+    pub in_impl: bool = false
+    pub arity: usize = 0
+
+pub fn scope_of(env: *dyn ProgramEnv, item: u32) -> Scope:
+    own := env.generics_owner(item)
+    let .Some((up, count)) = env.parent(own) else:
+        return Scope { own }
+    in_impl := env.impl_head(up).is_some()
+    Scope { own, up, count, in_impl, arity: if in_impl: 0 else: env.trait_arity(up) }
+
 ## Replaces parameters without opening a hidden result. A trait member's
 ## `Self::Out` names the trait's own arguments implicitly; they are filled
 ## in from the instance's, so its projection selects the impl of that
@@ -25,9 +45,17 @@ pub fn close(pool: &mut Pool, env: *dyn ProgramEnv, t: u32) -> u32:
 pub fn substitute(pool: &mut Pool, env: *dyn ProgramEnv, item: u32, args: u32, t: u32) -> u32:
     if !pool.has_param(t) && !pool.has_assoc(t):
         return t
-    own := env.generics_owner(item)
+    substitute_in(pool, &scope_of(env, item), args, t)
+
+## [`substitute`] in a scope asked for once.
+pub fn substitute_in(pool: &mut Pool, scope: &Scope, args: u32, t: u32) -> u32:
+    if !pool.has_param(t) && !pool.has_assoc(t):
+        return t
+    own := scope.own
+    up := scope.up
+    n := scope.count
     a := pool.list_items(args)
-    let .Some((up, n)) = env.parent(own) else:
+    if up == NONE:
         return pool.subst_owner(t, own, &a)
     given := a.clone()
     let s = pool.subst(t, fn(owner: u32, index: u16) -> u32?:
@@ -38,9 +66,9 @@ pub fn substitute(pool: &mut Pool, env: *dyn ProgramEnv, item: u32, args: u32, t
         else:
             .None
     )
-    if env.impl_head(up).is_some():
+    if scope.in_impl:
         return s
-    arity := env.trait_arity(up)
+    arity := scope.arity
     trait_args := if arity + 1 <= a.len(): pool.list(&a.slice(1, arity + 1)) else: pool.list(&[])
     pool.with_assoc_args(s, up, trait_args)
 
