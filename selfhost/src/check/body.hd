@@ -5537,17 +5537,6 @@ impl Ck:
                 if !written.is_empty():
                     report(self, "argument-count", targs, NO_TYPES)
                 form := self.forms.get(&l).map(fn(f): f.clone())
-                if form.is_none() && self.owns.contains_key(&l):
-                    # Its own body does not know its names and defaults yet.
-                    plain := match self.shape(self.b.body.local_ty[usize(l)]):
-                        .Fn(params, _, _, _, _, _) =>
-                            (
-                                self.names.pool.list_len(params) == args.len()
-                                && args.iter().all(fn(a): is_plain(self.src.kind(*(*a))))
-                            )
-                        _ => true
-                    if !plain:
-                        return .Err("argument-count: call in a local function")
                 note_call(self, l, path, n)
                 f := self.read_local(l, path)
                 return call_with(self, f, form, args, n)

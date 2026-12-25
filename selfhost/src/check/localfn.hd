@@ -26,7 +26,7 @@ use pkg.resolve.fresh.fresh_default
 use pkg.resolve.generic_scope.Scoped
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.resolve.lower.generics
-use pkg.resolve.sig.anonymous_parameter
+use pkg.resolve.sig.{anonymous_parameter, default_order, final_bare_fn}
 use pkg.resolve.src.is_type
 use pkg.resolve.state.{Lower, Mark}
 use pkg.syntax.kind.{
@@ -180,22 +180,16 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     let generic: (List[Generic], usize)? = .None
     if list.is_some() || !hidden.is_empty():
         generic = .Some(type_params(ck, list, &hidden)?)
-    # After a parameter with a default each one has one, but a last one that
-    # is a function (`fn.default.order-final-function`).
-    let defaulted = false
+    ordered(ck, params, &nodes, &generic)?
     let mut subs = List::filled(nodes.len(), 0u32)
     for k in 0..nodes.len():
         match ck.src.child(nodes[k], DEFAULT_VALUE):
             .Some(d) =>
-                defaulted = true
-                if generic.is_some():
-                    return .Err("default of a generic local function")
-                let (held, sub) = default(ck, params, (name, form.names[k]), nodes[k], k, d)?
+                of := (name, form.names[k])
+                let (held, sub) = default(ck, params, of, nodes[k], k, d, generic.clone())?
                 form.defaults[k] = held
                 subs[k] = sub
-            .None =>
-                if defaulted:
-                    return .Err("parameter without a default after one with it")
+            .None => pass
     parts := Parts {
         name,
         params,
@@ -205,23 +199,51 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
         suspends: ck.src.direct_token(n, BANG).is_some(),
         fixed: true,
         generic,
+        form: .Some(form.clone()),
     }
     let ((r, sig), l) = closure_value(ck, n, .None, &parts)?
-    ck.b.body.local_ty[usize(l)] = sig
-    match ck.templates.get_mut(&l):
-        .Some(made) =>
-            made.ty = sig
-            made.caps = .Some(ck.b.body.captures(usize(r)))
-            ck.b.body.sub_flags[usize(made.sub)] |= S_GENERIC
-            leave(ck, scope)
-        .None => ck.b.set(l, r, ck.syn(n))
+    if made(ck, l, r, sig, n):
+        leave(ck, scope)
     for k in 0..form.defaults.len():
         let (own, _) = form.defaults[k]
         if own == NONE:
             continue
         makes := fresh_default(ck.src, nodes[k])
         ck.local_defaults.push(LocalDefault { own, sub: subs[k], owner: l, at: k, makes })
-    ck.forms[l] = form
+    .Ok(())
+
+# Gives the local `l` the closure `r` of type `sig`. A generic one is made at
+# each use instead, and is `true` here.
+fn made(ck: &mut Ck, l: u32, r: u32, sig: u32, n: usize) -> bool:
+    ck.b.body.local_ty[usize(l)] = sig
+    match ck.templates.get_mut(&l):
+        .Some(made) =>
+            made.ty = sig
+            made.caps = .Some(ck.b.body.captures(usize(r)))
+            ck.b.body.sub_flags[usize(made.sub)] |= S_GENERIC
+            true
+        .None =>
+            ck.b.set(l, r, ck.syn(n))
+            false
+
+# After a parameter with a default each one has one, but a last one that is a
+# function (`fn.default.order-final-function`).
+fn ordered(
+    ck: &mut Ck,
+    list: usize?,
+    nodes: &List[usize],
+    generic: &((List[Generic], usize)?),
+) -> Result[void, Declined]:
+    let .Some(at) = list else:
+        return .Ok(())
+    gs := match generic:
+        .Some((own, _)) => own.clone()
+        .None => []
+    params := nodes.clone()
+    _ := ck.lowered_with(at, fn(l: &mut Lower, n: usize) -> u32:
+        default_order(l, &params, true, final_bare_fn(l, &params, &gs))
+        VOID
+    , .None)?
     .Ok(())
 
 # The default `d` of the parameter `k`, whose node is `p`, as a closure of
@@ -234,6 +256,7 @@ fn default(
     p: usize,
     k: usize,
     d: usize,
+    generic: (List[Generic], usize)?,
 ) -> Result[((u32, u32), u32), Declined]:
     let ret: usize? = .None
     for c in ck.src.children(p):
@@ -244,10 +267,9 @@ fn default(
         return .Err("default form")
     # No name written in source has a `.`.
     name := ck.names.sym("_default.${ck.names.text(of._0)}.${ck.names.text(of._1)}")
-    parts := Parts { name, params, ret, body: kids[0], upto: .Some(k), fixed: true }
+    parts := Parts { name, params, ret, body: kids[0], upto: .Some(k), fixed: true, generic }
     let ((r, sig), l) = closure_value(ck, p, .None, &parts)?
-    ck.b.body.local_ty[usize(l)] = sig
-    ck.b.set(l, r, ck.syn(p))
+    _ := made(ck, l, r, sig, p)
     let lends: u32 = 0
     sub := ck.b.body.a[usize(r)]
     seen := ck.b.body.sub_param_locals(usize(sub))
@@ -424,7 +446,6 @@ pub fn call_instance(
     let (l, path) = of
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
         return .Err("local function form")
-    # Its own body knows the parameters' types alone.
     let mut form = ck.forms.get(&l).map(fn(f): f.clone())
     vars := instance_vars(ck, &made, written, n)?
     f := instance(ck, l, &vars, path)?
@@ -457,19 +478,37 @@ pub fn settle_instances(ck: &mut Ck) -> Result[void, Declined]:
         ck.b.body.extra[at + 2] = len
         let mut solved: List[u32] = []
         for t in ck.names.pool.list_items(ck.b.body.extra[at + 4]):
-            z := ck.zonk(t)?
+            let z = ck.zonk(t)?
             if ck.names.pool.ref_slots(z) != 0:
-                return .Err("reference argument of a local function")
+                # `ref.generic.local.local-function`
+                report(
+                    ck,
+                    "local-reference-escapes",
+                    usize(ck.b.body.syn[i]),
+                    "a local reference never escapes to a type argument",
+                )
+                z = POISON
             solved.push(z)
         ck.b.body.extra[at + 4] = ck.names.pool.list(&solved)
     .Ok(())
 
 ## The call of the default `held` over the values `earlier` of the
 ## parameters before it, which it lends (`fn.default.earlier-borrows`).
-pub fn local_default(ck: &mut Ck, held: (u32, u32), ty: u32, earlier: &List[u32], n: usize) -> u32:
-    let (f, _) = ck.read_local(held._0, n)
+## `vars` has the type arguments of a call of a generic function, by the
+## numbers of their parameters.
+pub fn local_default(
+    ck: &mut Ck,
+    held: (u32, u32),
+    vars: &List[u32],
+    ty: u32,
+    earlier: &List[u32],
+    n: usize,
+) -> Result[u32, Declined]:
+    let (f, _) = match ck.templates.get(&held._0).map(fn(t): t.first):
+        .Some(first) => instance(ck, held._0, &vars.slice(first, vars.len()), n)?
+        .None => ck.read_local(held._0, n)
     record := ck.b.lending_call_args_record(earlier, held._1)
-    ck.b.emit(CALL_VALUE, f, record, ty, ck.syn(n))
+    .Ok(ck.b.emit(CALL_VALUE, f, record, ty, ck.syn(n)))
 
 tests:
     use std.testing.assert_equal
@@ -506,8 +545,31 @@ tests:
             ),
             (
                 "    fn add(x: i32 = 1, y: i32) -> i32:\n        x + y\n    add(1, 2)\n",
-                "parameter without a default after one with it",
+                "default-order",
             ),
+            # `fn.default.order-final-function`
+            (
+                "    fn run(n: i32 = 1, f: fn() -> i32) -> i32:\n        n + f()\n    run(f=fn(): k) + run(2, fn(): 4)\n",
+                "taken",
+            ),
+            # The function's own body omits one too (`fn.default.omit`).
+            (
+                "    fn down(x: i32, by: i32 = 1) -> i32:\n        if x == 0: k else: down(x - by)\n    down(3) + down(by=3, x=6)\n",
+                "taken",
+            ),
+            (
+                "    fn down(x: i32, by: i32 = 1) -> i32:\n        if x == 0: k else: down()\n    down(3)\n",
+                "argument-count",
+            ),
+            # A generic one's default is made at the call's type arguments.
+            (
+                "    fn pick[T](x: i32, y: T, n: i32 = x + k) -> i32: n\n    pick(1, true) + pick(2, 3, 4) + pick::[bool](3, false)\n",
+                "taken",
+            ),
+            ("    fn less[T](x: T, y: &T = &x) -> i32: k\n    less(1, &2)\n", "conflicting-access"),
+            ("    fn both[T](x: &T, y: &T = x) -> i32: k\n    both(&1) + both(&true)\n", "taken"),
+            # `ref.generic.local.local-function`
+            ("    fn id[T](x: T) -> T: x\n    *id(&k)\n", "local-reference-escapes"),
             (
                 "    fn down(x: i32):\n        if x == 0: k else: down(x - 1)\n    down(3)\n",
                 "recursive-function-needs-result-type",
