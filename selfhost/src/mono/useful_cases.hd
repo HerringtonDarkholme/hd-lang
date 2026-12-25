@@ -1,0 +1,123 @@
+## The Rust unit tests of `hd_mono::facts::useful`, over built bodies.
+use std.testing.{assert, assert_equal}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.env.BodyRef
+use pkg.mono.program.{CallTarget, Target}
+use pkg.mono.useful.{Selected, Useful, useful}
+use pkg.tir.body.{Body, Callee, KIND_FN, L_PARAM, Providers, READ_COPY}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{BREAK, CALL, RETURN}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, I32, NEVER, VOID}
+
+let FIND: u32 = 90000
+
+fn call(b: &mut TirBuilder, def: u32, args: &List[u32]) -> u32:
+    let callee: Callee = .Item(def, EMPTY_LIST)
+    let none: Providers = .None
+    b.call(&callee, args, &none, u32(I32), NONE)
+
+fn parameter(b: &mut TirBuilder) -> u32:
+    b.local(u32(I32), 0, L_PARAM, NONE)
+
+fn read(b: &mut TirBuilder, l: u32) -> u32:
+    b.get(l, READ_COPY, u32(I32), NONE)
+
+fn close(b: TirBuilder, root: u32) -> Body:
+    match b.finish(root, &[], &[]):
+        .Ok(body) => body
+        .Err(_) => panic("a body that does not verify")
+
+fn key(def: u32) -> Hash128:
+    Hash128 { lo: u64(def), hi: 0 }
+
+# The analysis of `bodies`, each its item's one instance, whose calls name
+# other items' instances.
+fn analyze(bodies: &List[Body]) -> Useful:
+    let mut ids: Map[Hash128, u32] = {}
+    let mut calls: List[Map[u32, Target]] = []
+    let mut selected: List[Selected] = []
+    for k in 0..bodies.len():
+        b := &bodies[k]
+        ids[key(b.item)] = u32(k)
+        selected.push(
+            Selected { id: u32(k), body: BodyRef { id: u32(k), body: box(b.clone()) }, sub: 0 },
+        )
+        let mut own: Map[u32, Target] = {}
+        for i in 0..b.len():
+            if b.tags[i] != CALL:
+                continue
+            match b.callee(i):
+                .Some(.Item(def, targs)) =>
+                    own[u32(i)] = .Call(
+                        CallTarget {
+                            key: key(def),
+                            item: def,
+                            args: targs,
+                            ret: u32(I32),
+                            kind: .Instance,
+                        },
+                    )
+                _ => pass
+        calls.push(own)
+    useful(&selected, &calls, &ids, fn(d): d == FIND)
+
+fn forwarding(item: u32, width: usize, callee: u32, finds: bool) -> Body:
+    let mut b = builder(item, KIND_FN)
+    params := [for _ in 0..width => parameter(&mut b)]
+    block := b.open_block()
+    args := [for p in &params => read(&mut b, *p)]
+    result := call(&mut b, callee, &args)
+    if finds:
+        for arg in &args:
+            _ := call(&mut b, FIND, &[*arg])
+    root := b.close_block(block, result, u32(I32), NONE)
+    close(b, root)
+
+pub fn forwarded() -> void:
+    let depth: usize = 20
+    for width in [100usize, 1000]:
+        let mut bodies: List[Body] = []
+        for i in 0..20u32:
+            bodies.push(forwarding(i + 1, width, (i + 1) % 20 + 1, i == 19))
+        found := analyze(&bodies)
+        assert_equal(found.flags.len(), depth)
+        for i in 0..20u32:
+            assert_equal(found.flags[&i].clone(), List::filled(width, true))
+        assert_equal(found.nodes, 2 * width * depth)
+        assert_equal(found.edges, 2 * width * depth)
+        assert_equal(found.indexes, depth)
+        assert_equal(found.control_rows, 0)
+        assert_equal(found.calls, 2 * (width + depth))
+
+pub fn no_find() -> void:
+    found := analyze(&[forwarding(1, 1000, 1, false)])
+    assert(found.flags.is_empty())
+    assert_equal(found.calls, 1)
+    assert_equal(found.nodes + found.edges + found.indexes + found.control_rows, 0)
+
+pub fn breaks_and_returns() -> void:
+    halt := u32(NEVER)
+    let mut b = builder(1, KIND_FN)
+    p := parameter(&mut b)
+    block := b.open_block()
+    label := b.open_loop()
+    inner := b.open_block()
+    value := read(&mut b, p)
+    _ := b.emit(BREAK, label, value, halt, NONE)
+    body := b.close_block(inner, NONE, VOID, NONE)
+    result := b.close_loop(label, body, u32(I32), NONE)
+    _ := b.emit(RETURN, result, NONE, halt, NONE)
+    root := b.close_block(block, NONE, halt, NONE)
+    producer := close(b, root)
+    let mut c = builder(2, KIND_FN)
+    q := parameter(&mut c)
+    _ := parameter(&mut c)
+    outer := c.open_block()
+    arg := read(&mut c, q)
+    made := call(&mut c, 1, &[arg])
+    sought := call(&mut c, FIND, &[made])
+    at := c.close_block(outer, sought, u32(I32), NONE)
+    found := analyze(&[producer, close(c, at)])
+    assert_equal(found.flags[&0].clone(), [true])
+    assert_equal(found.flags[&1].clone(), [true, false])

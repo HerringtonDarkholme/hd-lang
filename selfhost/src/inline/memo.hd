@@ -1,0 +1,95 @@
+## A release build's inliner state for one run: a port of
+## `hd_opt::inline::Memo`. It is only looked up, never iterated, so output
+## stays deterministic. Each answer keeps what making it read, which a
+## caller that takes the answer reads too (`Program.reads_note`).
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.inline.program.{Hashed, Program}
+use pkg.types.intern.NONE
+
+## An instance: its function and type arguments.
+pub type Instance = (u32, u32)
+
+## What a call of one instance copies.
+pub enum Candidate:
+    ## Nothing: the call stays.
+    Kept
+    Ready(copy: *Hashed)
+    ## A reader too costly until its caller's constants are known, and the
+    ## parameters it only reads through.
+    Reader(copy: *Hashed, refs: u64)
+
+## What the memo knows of a callee.
+pub enum Known:
+    Unsettled
+    Settled(copy: (*Hashed)?)
+
+## A forwarder's one call: its row, the forwarder's checked body hash, and
+## the instance it calls.
+pub struct Link:
+    pub row: u32
+    pub hash: Hash128
+    pub next: Instance
+
+## One item's forwarding answer: its link, `.None` where it is no forwarder
+## or is on a chain that comes back to itself; and whether finding that
+## read its checked body.
+pub struct Step:
+    pub link: Link?
+    pub read: bool
+
+## A flag's solved value and its copy, both `.None` where the call stays.
+pub struct Solved:
+    pub value: bool?
+    pub copy: (*Hashed)?
+
+pub struct Memo:
+    pub inlined: Map[Instance, Candidate] = {}
+    ## The instances found on a cycle of calls: a call of one stays.
+    pub recursive: Set[Instance]
+    pub flags: Map[Instance, Solved] = {}
+    ## Per `inlined` entry and solved flag, what making it read.
+    pub reads: Map[Instance, u32] = {}
+    # Per `recursive` entry, the items of the cycle it was found on.
+    cycles: Map[Instance, *List[u32]] = {}
+    ## Per instance and whether its call is awaited.
+    pub forwards: Map[(u32, u32, bool), Step] = {}
+
+pub fn memo() -> Memo:
+    Memo { recursive: Set::new() }
+
+impl Memo:
+    ## Notes in `env`'s innermost frame what the answers for `key` read.
+    ## `NONE` names the reads of an answer whose frame has not closed.
+    pub fn note(&self, env: *dyn Program, key: Instance) -> void:
+        match self.cycles.get(&key):
+            .Some(cycle) => env.reads_bodies(*cycle)
+            .None => pass
+        if self.inlined.contains_key(&key) || self.flags.contains_key(&key):
+            env.reads_note(self.reads.get(&key).copied().unwrap_or(NONE))
+
+    ## Marks `key` recursive, on a cycle through the items `cycle`.
+    pub fn mark(&mut self, key: Instance, cycle: *List[u32]) -> void:
+        _ := self.recursive.insert(key)
+        if !self.cycles.contains_key(&key):
+            self.cycles[key] = cycle
+
+    ## A finished preparation wins over a mark made since.
+    pub fn known(&self, key: Instance) -> Known:
+        match self.inlined.get(&key):
+            .Some(.Ready(copy)) => .Settled(.Some(copy))
+            .Some(_) => .Settled(.None)
+            .None =>
+                if self.recursive.contains(&key): .Settled(.None) else: .Unsettled
+
+    ## Keeps the first reads recorded for `key`.
+    pub fn record_reads(&mut self, key: Instance, reads: u32) -> void:
+        if !self.reads.contains_key(&key):
+            self.reads[key] = reads
+
+## Where a call through a chain of forwarders goes: the instance at its
+## end, and each forwarder with its call row and hash, in call order.
+pub struct Forward:
+    pub target: Instance
+    pub through: List[(u32, u32)]
+    pub hashes: List[Hash128]

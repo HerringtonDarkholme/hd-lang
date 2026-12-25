@@ -1,0 +1,532 @@
+## What a caller's body says of a call's callee and arguments: a port of
+## the free functions of `hd_opt::inline`. Every mask has a bit for each of
+## the first 64 arguments, the width of a call's argument masks.
+use std.collections.Set
+use std.ops.{Fn, FnMut}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    REF_MUT,
+    is_const,
+    word,
+    Place,
+    READ_COPY,
+    READ_MOVE,
+    KIND_FN,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.facts.{is_value, local_in_place, local_read, shares, use_counts}
+use pkg.tir.slots.{Operand, Use, operands, slots}
+use pkg.tir.splice.push_record
+use pkg.tir.stores.local_stores
+use pkg.tir.tag.{
+    BLOCK,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    C_IDENTITY,
+    C_WEAKEN,
+    DROP,
+    ITEM_REF,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    NEW_STRUCT,
+    READ,
+    REF,
+    STORE,
+}
+use pkg.tir.topo.{is_await, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{VOID, I32}
+use std.cmp.{min}
+
+## The arguments `pred` holds of, by argument and value.
+pub fn arg_mask(args: &List[u32], mut pred: impl FnMut(usize, u32) -> bool) -> u64:
+    let mask: u64 = 0
+    for k in 0..min(args.len(), 64):
+        if pred(k, args[k]):
+            mask |= 1u64 << u64(k)
+    mask
+
+pub fn has(mask: u64, k: usize) -> bool:
+    k < 64 && (mask >> u64(k)) & 1 != 0
+
+## Per local, the value of its one whole store, but `NONE` for a parameter
+## or a local a `Ref` takes.
+pub fn value_sets(b: &Body) -> List[u32]:
+    stores := local_stores(b)
+    let mut sets: List[u32] = [for l in 0..b.local_ty.len() => if b.local_flags[l] & L_PARAM != 0:
+        NONE
+    else:
+        stores.unique(l).unwrap_or(NONE)]
+    for i in 0..b.len():
+        if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => sets[usize(l)] = NONE
+                .None => pass
+    sets
+
+# How many links `stored_value` follows; a longer chain of copies stays a
+# call through the value.
+let STORED_LINKS: usize = 16
+
+## The row that makes the function `CallValue` `i` calls when the body
+## knows it statically, an `ItemRef` or a `Closure`: its callee, or the
+## value of a local stored once with it (`sets`, [`value_sets`]), or of a
+## field, at any depth, of a struct literal such a local holds. A local
+## stored once whole that nothing lends is never written in part, so the
+## field holds the literal's member, as LLVM's `GVN` forwards a load from
+## an aggregate store.
+pub fn known_value(b: &Body, sets: &List[u32], i: usize) -> u32?:
+    if b.tags[i] != CALL_VALUE || is_const(b.a[i]):
+        return .None
+    let made = b.a[i]
+    if b.tags[usize(made)] == READ:
+        v := view(b, b.a[usize(made)])
+        l := v.local()?
+        made = sets[usize(l)]
+        for at in v.from..v.to:
+            step := b.extra[at]
+            if step & PROJ_KIND != PROJ_FIELD:
+                return .None
+            made = stored_value(b, sets, made)?
+            if b.tags[usize(made)] != NEW_STRUCT:
+                return .None
+            made = b.at(usize(b.b[usize(made)]) + 1 + usize(step & PROJ_INDEX))?
+        made = stored_value(b, sets, made)?
+    if b.tags[usize(made)] == ITEM_REF || b.tags[usize(made)] == CLOSURE: .Some(made) else: .None
+
+# The instruction whose value `v` is, through whole reads of locals stored
+# once and same-value coercions.
+fn stored_value(b: &Body, sets: &List[u32], v: u32) -> u32?:
+    let at = v
+    for _ in 0..STORED_LINKS:
+        # `NONE` has the constant bit too.
+        if is_const(at):
+            return .None
+        i := usize(at)
+        if b.tags[i] == READ:
+            match local_read(b, i):
+                .Some(l) => at = sets[usize(l)]
+                .None => return .Some(at)
+        else if b.tags[i] == COERCE && b.same_value_coercion(i):
+            at = b.a[i]
+        else:
+            return .Some(at)
+    .None
+
+## Whether the closure value `CallValue` `c` calls is read from this body's
+## own frame: a place of a local with no dereference, or one dereference of
+## a local reference whose one store is a `Ref` of such a place (a copied
+## `&mut self` method's receiver). A copy of a closure that shares a
+## capture reads the cell's address out of that value and keeps the loan
+## while it uses the cell; behind any other reference, a call inside the
+## copy could write the closure's place, which the closure's own call, one
+## instruction, never spans (`ref.excl.alias.conflict`).
+##
+## Cost: the body once to index the stores, then a step a link.
+pub fn in_frame(b: &Body, c: usize) -> bool:
+    if is_const(b.a[c]) || b.tags[usize(b.a[c])] != READ:
+        return false
+    let at = b.a[usize(b.a[c])]
+    let mut store: List[u32] = []
+    let mut count: List[u32] = []
+    for _ in 0..b.local_ty.len():
+        v := view(b, at)
+        let .Some(l) = v.local() else:
+            return false
+        if !v.first_is_deref(b):
+            return !v.has_deref(b)
+        for k in v.from + 1..v.to:
+            if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+                return false
+        if b.local_flags[usize(l)] & L_PARAM != 0:
+            return false
+        if store.is_empty():
+            # The stores and references of each local's own storage: the
+            # writes through a reference it holds are the referent's.
+            store = List::filled(b.local_ty.len(), NONE)
+            count = List::filled(b.local_ty.len(), 0)
+            for i in 0..b.len():
+                if b.tags[i] != STORE && b.tags[i] != REF:
+                    continue
+                q := view(b, b.a[i])
+                match q.local():
+                    .Some(m) if !q.has_deref(b) =>
+                        store[usize(m)] = word(i)
+                        count[usize(m)] += 1
+                    _ => pass
+        s := usize(store[usize(l)])
+        if count[usize(l)] != 1 || b.tags[s] != STORE || !view(b, b.a[s]).whole():
+            return false
+        if is_const(b.b[s]) || b.tags[usize(b.b[s])] != REF:
+            return false
+        at = b.a[usize(b.b[s])]
+    false
+
+## The storage a call's reference argument is known to name.
+@derive(Eq, Debug)
+pub enum Origin:
+    ## Plain storage of a local, which has no run-time alias loan.
+    Local(l: u32)
+    ## What an unchanged reference parameter lends, under the enclosing
+    ## call's loan.
+    Parameter(l: u32)
+
+## Each value's origin, for a writer's arguments; `.None` where only the
+## call's own boundary is known, as for a counted pointer's path and a
+## shared variable. Cost: each row, and each distinct place's steps once.
+pub fn writer_origins(b: &Body) -> List[Origin?]:
+    let mut shared: List[bool] = List::filled(b.local_ty.len(), false)
+    for c in 0..b.cap_local.len():
+        if shares(b.cap_mode[c]):
+            shared[usize(b.cap_local[c])] = true
+    let mut places: Map[u32, Origin?] = {}
+    let mut out: List[Origin?] = List::with_capacity(b.len())
+    for i in 0..b.len():
+        tag := b.tags[i]
+        let found: Origin? = .None
+        if tag == REF:
+            match places.get(&b.a[i]).copied():
+                .Some(known) => found = known
+                .None =>
+                    v := view(b, b.a[i])
+                    match v.local():
+                        .Some(l) if !shared[usize(l)] && !v.has_deref(b) => found = .Some(.Local(l))
+                        _ => pass
+                    places[b.a[i]] = found
+        else if tag == READ:
+            match local_read(b, i):
+                .Some(l) if unchanged_parameter(b, l) => found = .Some(.Parameter(l))
+                _ => pass
+        else if tag == COERCE && b.coercion(i) == C_IDENTITY && !is_const(b.a[i]):
+            found = out[usize(b.a[i])]
+        out.push(found)
+    out
+
+fn unchanged_parameter(b: &Body, l: u32) -> bool:
+    flags := b.local_flags[usize(l)]
+    flags & L_PARAM != 0 && flags & (L_ASSIGNED | L_CAPTURED) == 0
+
+fn origin(origins: &List[Origin?], arg: u32) -> Origin?:
+    if is_const(arg): .None else: origins[usize(arg)]
+
+## Whether each argument in `mask` has a known origin.
+pub fn writer_arguments(b: &Body, c: usize, mask: u64, origins: &List[Origin?]) -> bool:
+    known := arg_mask(&b.call_args(c), fn(_k, arg: u32) -> bool: origin(origins, arg).is_some())
+    mask & ~known == 0
+
+## The `candidates` whose storage no argument in `writable` may name:
+## private local roots are distinct from each other and from what an
+## enclosing parameter lends. Two external parameters, or two parts of one
+## local, are not.
+pub fn independent_values(
+    args: &List[u32],
+    candidates: u64,
+    writable: u64,
+    origins: &List[Origin?],
+) -> u64:
+    let mut locals: Set[u32] = Set::new()
+    let external = false
+    for k in 0..min(args.len(), 64):
+        if !has(writable, k):
+            continue
+        match origin(origins, args[k]):
+            .Some(.Local(l)) => _ := locals.insert(l)
+            .Some(.Parameter(_)) => external = true
+            .None => return 0
+    arg_mask(args, fn(k: usize, arg: u32) -> bool:
+        if !has(candidates, k):
+            return false
+        match origin(origins, arg):
+            .Some(.Local(l)) => !locals.contains(&l)
+            .Some(.Parameter(_)) => !external
+            .None => false
+    )
+
+## How many uses each value has besides the cleanup that ends it.
+pub fn writer_uses(b: &Body) -> List[u32]:
+    let mut uses: List[u32] = List::filled(b.len(), 0)
+    let mut ops: List[Operand] = []
+    for i in 0..b.len():
+        if b.tags[i] == DROP || b.tags[i] == LOAN_END:
+            continue
+        slots(b, i, &mut ops)
+        for s in &ops:
+            counted := match s.slot:
+                .ProviderRef => false
+                _ => s.slot.uses_value()
+            if counted && usize(s.value) < uses.len():
+                uses[usize(s.value)] += 1
+    uses
+
+## The arguments of call `c` that are a shared `Ref` only the call reads:
+## a scalar read in its place changes no other use of the reference.
+pub fn fresh_writer_args(b: &Body, c: usize, uses: &List[u32]) -> u64:
+    arg_mask(&b.call_args(c), fn(_k, arg: u32) -> bool:
+        i := usize(arg)
+        !is_const(arg) && b.tags[i] == REF && b.b[i] & REF_MUT == 0 && uses[i] == 1
+    )
+
+# The value argument `arg` has before its one weakening, if any.
+fn unweakened(b: &Body, arg: u32) -> usize?:
+    if is_const(arg):
+        return .None
+    i := usize(arg)
+    if b.tags[i] != COERCE || b.coercion(i) != C_WEAKEN:
+        return .Some(i)
+    if is_const(b.a[i]): .None else: .Some(usize(b.a[i]))
+
+## The arguments that read an unchanged reference parameter, perhaps
+## weakened (`&mut T` to `&T`), the same address: the ownership walk
+## follows such a read back to that parameter after substitution.
+## References held in fields or call results lack this proof.
+pub fn reference_read_args(b: &Body, c: usize) -> u64:
+    arg_mask(&b.call_args(c), fn(_k, arg: u32) -> bool:
+        match unweakened(b, arg):
+            .Some(i) if b.tags[i] == READ =>
+                match local_read(b, i):
+                    .Some(l) => unchanged_parameter(b, l)
+                    .None => false
+            _ => false
+    )
+
+## The arguments that weaken the address of an uncaptured local, a `Ref`
+## `promotable` says only that weakening uses (`own::promote`): an ordinary
+## binding keeps its evaluated reference, where substituting the coercion
+## would hide it behind a value-rooted place.
+pub fn weakened_read_args(
+    b: &Body,
+    c: usize,
+    promotable: impl Fn(&Body, usize, usize) -> bool,
+) -> u64:
+    if suspends(b):
+        return 0
+    arg_mask(&b.call_args(c), fn(_k, arg: u32) -> bool:
+        i := usize(arg)
+        (
+            !is_const(arg)
+            && b.tags[i] == COERCE
+            && b.coercion(i) == C_WEAKEN
+            && !is_const(b.a[i])
+            && promotable(b, usize(b.a[i]), i)
+        )
+    )
+
+## Whether `b` has a suspension point.
+pub fn suspends(b: &Body) -> bool:
+    b.tags.any(fn(t: &u8) -> bool: is_await(*t))
+
+## The arguments that are a single-use shared reference to an unchanging
+## value capture, which may be read once instead: it is the closure's own
+## snapshot, not a cell another call can change. Cost: the body's operands
+## once, when an argument asks.
+pub fn captured_read_args(b: &Body, c: usize) -> u64:
+    if b.cap_local.is_empty() || suspends(b):
+        return 0
+    args := b.call_args(c)
+    let mut captured: Map[u32, bool] = {}
+    for k in 0..b.cap_local.len():
+        l := b.cap_local[k]
+        by_value := !shares(b.cap_mode[k])
+        captured[l] = by_value && captured.get(&l).copied().unwrap_or(true)
+    asked := arg_mask(&args, fn(_k, arg: u32) -> bool:
+        if is_const(arg) || b.tags[usize(arg)] != REF || b.b[usize(arg)] & REF_MUT != 0:
+            return false
+        v := view(b, b.a[usize(arg)])
+        match v.local():
+            .Some(l) => v.whole() && captured.get(&l).copied() == .Some(true)
+            .None => false
+    )
+    if asked == 0:
+        return 0
+    let mut in_call: Map[u32, u32] = {}
+    let mut elsewhere: Set[u32] = Set::new()
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for k in 0..min(args.len(), 64):
+        if has(asked, k):
+            in_call[args[k]] = 0
+    for i in 0..b.len():
+        if i != c && (b.tags[i] == DROP || b.tags[i] == LOAN_END):
+            continue
+        operands(b, i, &mut scratch, &mut ops)
+        for o in &ops:
+            match in_call.get(&o.value).copied():
+                .Some(n) =>
+                    if i == c: in_call[o.value] = n + 1 else: _ := elsewhere.insert(o.value)
+                .None => pass
+    arg_mask(
+        &args,
+        fn(k: usize, arg: u32) -> bool:
+            has(asked, k) && in_call[&arg] == 1 && !elsewhere.contains(&arg)
+    )
+
+## The arguments of call `c` that lend a place no counted pointer leads to:
+## a local reference read from a local, or a local's own place, reached
+## through at most that local's reference, each perhaps weakened. Read
+## through such an argument, an element keeps its owner alive without a
+## count. `local_ref` says whether a type is a local reference.
+pub fn uncounted_lends(b: &Body, c: usize, local_ref: impl Fn(u32) -> bool) -> u64:
+    arg_mask(&b.call_args(c), fn(_k, arg: u32) -> bool:
+        let .Some(i) = unweakened(b, arg) else:
+            return false
+        if b.tags[i] == READ:
+            return match local_read(b, i):
+                .Some(l) => local_ref(b.local_ty[usize(l)])
+                .None => false
+        if b.tags[i] != REF:
+            return false
+        v := view(b, b.a[i])
+        let .Some(l) = v.local() else:
+            return false
+        for k in v.from..v.to:
+            if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+                if k != v.from || !local_ref(b.local_ty[usize(l)]):
+                    return false
+        true
+    )
+
+## Deletes the reads at the place words `words` that no instruction uses
+## any more, a devirtualized call's callee, and then each value only they
+## used, transitively: reads that move nothing, references and same-value
+## coercions, and the loans those began. Each becomes an empty block, as
+## LLVM deletes a load with no use (`isInstructionTriviallyDead`).
+##
+## It needs no `Drop` rule: each read it deletes has a root `static_data`
+## resolved, an uncounted reference or a built-once record that lives as
+## long as the program, so deleting a last use moves no drop (#3279).
+##
+## Cost: one pass that counts the uses, then a worklist each row enters
+## once.
+pub fn drop_dead_reads(b: &mut Body, words: &List[u32]) -> void:
+    n := b.len()
+    let mut uses = use_counts(b, true)
+    let mut asked: Set[u32] = Set::new()
+    for w in words:
+        _ := asked.insert(*w)
+    let mut work: List[usize] = []
+    for i in 0..n:
+        if b.tags[i] == READ && uses[i] == 0 && asked.contains(&b.a[i]):
+            work.push(i)
+    let mut gone: List[bool] = List::filled(n, false)
+    let mut ops: List[Operand] = []
+    let any = false
+    while true:
+        let .Some(i) = work.pop() else:
+            break
+        if gone[i] || uses[i] != 0 || !deletable(b, i):
+            continue
+        gone[i] = true
+        any = true
+        slots(b, i, &mut ops)
+        for s in &ops:
+            if is_value(&s.slot) && !is_const(s.value):
+                uses[usize(s.value)] -= 1
+                if uses[usize(s.value)] == 0:
+                    work.push(usize(s.value))
+    if !any:
+        return
+    empty := push_record(b, &[])
+    for i in 0..n:
+        loan := b.tags[i] == LOAN_BEGIN || b.tags[i] == LOAN_CLOSE
+        if gone[i] || (loan && gone.get(usize(b.a[i])) == .Some(true)):
+            gone[i] = true
+            b.tags[i] = BLOCK
+            b.a[i] = empty
+            b.b[i] = NONE
+            b.ty[i] = VOID
+
+fn deletable(b: &Body, i: usize) -> bool:
+    if b.tags[i] == READ:
+        if b.b[i] == READ_MOVE:
+            return false
+        return match view(b, b.a[i]).root:
+            .Local(_) => true
+            .Value(_) => true
+            _ => false
+    b.tags[i] == REF || (b.tags[i] == COERCE && b.same_value_coercion(i))
+
+let N: u32 = 1
+let INT: u32 = u32(I32)
+let FN_TY: u32 = 1_000_000
+
+fn finished(t: &mut TirBuilder, block: usize) -> Body:
+    root := t.close_block(block, NONE, VOID, N)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b
+
+# A call `f(&$0, &mut $0.1, &$1, p)` of `$0`, `$1` and parameter `$2`.
+fn writing() -> (Body, usize):
+    let mut t = builder(1, KIND_FN)
+    block := t.open_block()
+    a := t.local(INT, 0, 0, N)
+    c := t.local(INT, 0, 0, N)
+    p := t.local(FN_TY, 0, L_PARAM, N)
+    first := t.emit(REF, t.place(&Place { root: .Local(a), proj: [] }), 0, FN_TY, N)
+    part := t.emit(REF, t.place(&Place { root: .Local(a), proj: [.Field(1)] }), 1, FN_TY, N)
+    other := t.emit(REF, t.place(&Place { root: .Local(c), proj: [] }), 0, FN_TY, N)
+    given := t.get(p, READ_COPY, FN_TY, N)
+    call := t.call(&.Item(7, 0), &[first, part, other, given], &.None, VOID, N)
+    (finished(&mut t, block), usize(call))
+
+tests:
+    it("keeps a writer's own storage apart from its readers'"):
+        let (b, c) = writing()
+        origins := writer_origins(&b)
+        args := b.call_args(c)
+        assert_equal(origins[usize(args[1])], .Some(.Local(0)))
+        assert_equal(origins[usize(args[3])], .Some(.Parameter(2)))
+        assert(writer_arguments(&b, c, 15, &origins))
+        # The writer names `$0`: `&$0` depends on it, `&$1` and `p` do not.
+        assert_equal(independent_values(&args, 15, 2, &origins), 12)
+        # A writer through a parameter may write what another lends.
+        assert_equal(independent_values(&args, 7, 8, &origins), 7)
+        assert_equal(fresh_writer_args(&b, c, &writer_uses(&b)), 5)
+        assert_equal(reference_read_args(&b, c), 8)
+
+    it("follows a called value through locals and record fields"):
+        let mut t = builder(1, KIND_FN)
+        block := t.open_block()
+        at := t.record(&[7])
+        targs := t.record(&[0])
+        item := t.emit(ITEM_REF, at, targs, FN_TY, N)
+        members := t.record(&[item])
+        made := t.emit(NEW_STRUCT, NONE, members, FN_TY, N)
+        r := t.local(FN_TY, 0, L_ASSIGNED, N)
+        t.set(r, made, N)
+        read := t.emit(READ, t.place(&Place { root: .Local(r), proj: [.Field(0)] }), 0, FN_TY, N)
+        args := t.call_args_record(&[], &.None)
+        call := t.emit(CALL_VALUE, read, args, INT, N)
+        let mut b = finished(&mut t, block)
+        assert_equal(known_value(&b, &value_sets(&b), usize(call)), .Some(item))
+        # A lent local may change behind the read.
+        b.local_flags[usize(r)] |= L_PARAM
+        assert_equal(known_value(&b, &value_sets(&b), usize(call)), .None)
+
+    it("deletes a dead read with what only it used"):
+        let mut t = builder(1, KIND_FN)
+        block := t.open_block()
+        a := t.local(INT, 0, 0, N)
+        lent := t.emit(REF, t.place(&Place { root: .Local(a), proj: [] }), 0, FN_TY, N)
+        begin := t.emit(LOAN_BEGIN, lent, 0, VOID, N)
+        closed := t.emit(LOAN_CLOSE, begin, NONE, VOID, N)
+        at := t.place(&Place { root: .Value(lent), proj: [.Deref] })
+        read := t.emit(READ, at, 0, INT, N)
+        kept := t.get(a, READ_COPY, INT, N)
+        let mut b = finished(&mut t, block)
+        drop_dead_reads(&mut b, &[at])
+        assert_equal(b.tags[usize(read)], BLOCK)
+        assert_equal(b.tags[usize(kept)], READ)
+        # A loan is no use: it goes with the reference that began it.
+        for row in [lent, begin, closed]:
+            assert_equal(b.tags[usize(row)], BLOCK)

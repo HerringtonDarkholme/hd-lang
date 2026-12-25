@@ -21,6 +21,8 @@ use std.console.{eprintln, println}
 use std.fs.{FsRead, list_dir, read_bytes, stat}
 use std.path.Path
 use std.process.ExitCode
+use pkg.inline.replay.{ported as inline_ported}
+use pkg.mono.replay.port
 use pkg.opt.replay as opt
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording, read_recording}
@@ -32,7 +34,10 @@ use pkg.types.wire.reader
 
 # The ported passes, by the recorder's name for each.
 fn ported(name: string) -> Port?:
-    opt.ported(name)
+    for found in [inline_ported(name), port(name), opt.ported(name)]:
+        if found.is_some():
+            return found
+    .None
 
 # What a replay of one recording found.
 enum Outcome:

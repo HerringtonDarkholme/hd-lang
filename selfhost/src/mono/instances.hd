@@ -1,0 +1,258 @@
+## The per-program instance table and its growth limits: a port of
+## `InstanceTable` of `hd_mono::layout` (`docs/compiler/data-structures.md`
+## §3.22, `crates/hd_mono/DESIGN.md` §13.4), one column per field.
+##
+## The growth rule is the Swift specializer's: a specialization loops only
+## when its substitutions nest deeper than the caller's.
+##
+## Cost: a request is one probe of the index; its growth is constant time.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.keys.Sub
+use pkg.mono.stable.hash_order
+use pkg.mono.value.{Defaults, Known, digest}
+use pkg.tir.body.{Body, KIND_DERIVE_INSTANCE}
+use pkg.types.intern.NONE
+use pkg.types.pool.EMPTY_LIST
+
+## How far an instance's type arguments may grow along its chain, and the
+## number of generic requests a chain may hold (§13.4).
+pub let MAX_DEPTH: u32 = 32
+pub let MAX_CHAIN: u32 = 256
+
+## Where a syntax node of a body stands, for a diagnostic: node `node` of
+## the body of `item`, or the item's declaration when `node` is `NONE`.
+@derive(Eq, Debug)
+pub struct SourceAt:
+    pub item: u32
+    ## The body is a derive instance: its nodes are its template's.
+    pub derived: bool
+    pub node: u32
+
+pub fn source_of(item: u32, b: &Body, i: usize) -> SourceAt:
+    SourceAt { item, derived: b.kind == KIND_DERIVE_INSTANCE, node: b.syn[i] }
+
+pub fn source_decl(item: u32) -> SourceAt:
+    SourceAt { item, derived: false, node: NONE }
+
+## How a request grows past the instance that makes it (§13.4).
+@derive(Eq, Debug)
+pub struct Growth:
+    ## The depth its chain's growth is measured from.
+    pub base: u32
+    ## The nesting depth of the request's deepest type argument.
+    pub arg_depth: u32
+    ## Whether this step adds one to its chain's length.
+    pub counts: bool
+
+## A request that grows nothing: a root's, or one with no arguments.
+pub let FRESH: Growth = Growth { base: 0, arg_depth: 0, counts: false }
+
+impl Growth:
+    ## How many levels its type arguments nest past its chain's base.
+    pub fn grown(&self) -> u32:
+        if self.arg_depth > self.base: self.arg_depth - self.base else: 0
+
+## How an instance reaches the one it requests (§13.4): a use its body
+## makes, or drop glue reaching a part of a type the instance holds.
+@derive(Eq, Debug)
+pub enum Step:
+    Call
+    Part
+
+@derive(Eq, Hash)
+struct Key:
+    item: u32
+    sub: Sub
+    args: u32
+    digest: Hash128
+
+pub struct Instances:
+    pub item: List[u32] = []
+    pub sub: List[Sub] = []
+    pub args: List[u32] = []
+    ## The known closures of a specialized instance; empty for a plain one.
+    pub known: List[Known] = []
+    ## The pure omitted defaults an instance uses.
+    pub defaults: List[Defaults] = []
+    ## The depth its chain's growth is measured from.
+    pub base: List[u32] = []
+    pub arg_depth: List[u32] = []
+    ## The depth of the deepest type its item's body writes closed, set
+    ## when the instance is scanned.
+    pub closed_depth: List[u32] = []
+    ## The instance that first requested it, `NONE` for a root. Collection
+    ## is breadth-first, so the parents spell a shortest chain.
+    pub parent: List[u32] = []
+    ## The first requesting user instruction on the instantiation path,
+    ## for a diagnostic; never part of a key.
+    pub origin: List[SourceAt] = []
+    ## Consecutive generic requests ending at it.
+    pub chain: List[u32] = []
+    pub key: List[Hash128] = []
+    ## Bit k: it receives its value parameter k lent. Empty until lending
+    ## is decided.
+    pub lent: List[u64] = []
+    index: Map[Key, u32] = {}
+
+pub fn instances() -> Instances:
+    Instances {}
+
+impl Instances:
+    pub fn len(&self) -> usize:
+        self.item.len()
+
+    pub fn is_empty(&self) -> bool:
+        self.item.is_empty()
+
+    ## What instance `id` receives lent; none before lending is decided.
+    pub fn lent_of(&self, id: u32) -> u64:
+        self.lent.get(usize(id)).unwrap_or(0)
+
+    ## The instance of `item`'s code `sub` at `args` specialized on `known`
+    ## and `defaults`, if collected.
+    pub fn find(&self, item: u32, sub: Sub, args: u32, known: &Known, defaults: &Defaults) -> u32?:
+        self.index.get(&Key { item, sub, args, digest: digest(known, defaults) }).copied()
+
+    ## Adds an instance once; its id and whether it was new. The caller
+    ## checks the limits first.
+    pub fn push(
+        &mut self,
+        item: u32,
+        sub: Sub,
+        args: u32,
+        known: &Known,
+        defaults: &Defaults,
+        growth: Growth,
+        parent: u32,
+        key: Hash128,
+    ) -> (u32, bool):
+        at := Key { item, sub, args, digest: digest(known, defaults) }
+        match self.index.get(&at):
+            .Some(id) => return (*id, false)
+            .None => pass
+        id := u32(self.item.len())
+        chain := self.request_chain_len(parent, growth)
+        self.item.push(item)
+        self.sub.push(sub)
+        self.args.push(args)
+        self.known.push(known.clone())
+        self.defaults.push(defaults.clone())
+        self.base.push(growth.base)
+        self.arg_depth.push(growth.arg_depth)
+        self.closed_depth.push(0)
+        self.parent.push(parent)
+        self.origin.push(source_decl(item))
+        self.chain.push(chain)
+        self.key.push(key)
+        self.index[at] = id
+        (id, true)
+
+    ## The chain length a request would have.
+    pub fn request_chain_len(&self, parent: u32, growth: Growth) -> u32:
+        if parent == NONE:
+            return 0
+        let own: u32 = if growth.counts: 1 else: 0
+        if self.args[usize(parent)] == EMPTY_LIST: own else: self.chain[usize(parent)] + own
+
+    ## How a request of `args`, `arg_depth` deep, made by `parent` through
+    ## `step`, grows (§13.4).
+    ##
+    ## Depth grows only past the parent's base and past every type its body
+    ## writes closed. A request from a root or from an instance with no
+    ## type arguments names only types written closed, so it starts at its
+    ## own depth. A generic request adds one to the chain unless it
+    ## shrinks.
+    pub fn growth(&self, parent: u32, args: u32, arg_depth: u32, step: Step) -> Growth:
+        generic := args != EMPTY_LIST
+        if parent == NONE || self.args[usize(parent)] == EMPTY_LIST:
+            return Growth { base: arg_depth, arg_depth, counts: generic }
+        at := usize(parent)
+        closed := self.closed_depth[at]
+        up := self.arg_depth[at]
+        base := self.base[at]
+        Growth {
+            base: if closed > base: closed else: base,
+            arg_depth,
+            counts: match step:
+                .Call => generic && arg_depth >= up
+                .Part => arg_depth > up
+        }
+
+    ## The instances in content order: by key (§6.5), never by id.
+    pub fn content_order(&self) -> List[u32]:
+        let mut ids: List[u32] = [for i in 0..self.len() => u32(i)]
+        ids.sort_by(fn(a, b): hash_order(&self.key[usize(*a)], &self.key[usize(*b)]))
+        ids
+
+fn at_key(n: u64) -> Hash128:
+    Hash128 { lo: n, hi: 0 }
+
+# A chain of instances of one item, each requested by the last, whose
+# arguments nest one level deeper each time.
+fn grow(t: &mut Instances, steps: u32) -> Growth:
+    let parent = NONE
+    let last = FRESH
+    for k in 0..steps:
+        last = t.growth(parent, 100 + k, 1 + k, .Call)
+        let (id, _) = t.push(7, .Body(0), 100 + k, &[], &[], last, parent, at_key(u64(k)))
+        parent = id
+    last
+
+tests:
+    use pkg.mono.value.Value
+
+    it("a specialization has its own row and a repeat finds it"):
+        let mut t = instances()
+        let (a, _) = t.push(1, .Body(0), EMPTY_LIST, &[], &[], FRESH, NONE, at_key(1))
+        let (b, new_b) = t.push(
+            1,
+            .Body(0),
+            EMPTY_LIST,
+            &[],
+            &[(0, .Scalar(4))],
+            FRESH,
+            a,
+            at_key(2),
+        )
+        let (c, new_c) = t.push(
+            1,
+            .Body(0),
+            EMPTY_LIST,
+            &[],
+            &[(0, .Scalar(4))],
+            FRESH,
+            a,
+            at_key(2),
+        )
+        assert(new_b && !new_c)
+        assert_equal(b, c)
+        assert_equal(t.find(1, .Body(0), EMPTY_LIST, &[], &[]), .Some(a))
+        assert_equal(t.find(1, .Adapter, EMPTY_LIST, &[], &[]), .None)
+
+    it("growth is measured from the chain's first generic instance"):
+        let mut t = instances()
+        last := grow(&mut t, 40)
+        assert_equal(last.base, 1)
+        assert_equal(last.grown(), 39)
+        assert_equal(t.chain[39], 39)
+
+    it("a type the parent writes closed raises the base"):
+        let mut t = instances()
+        _ := grow(&mut t, 2)
+        t.closed_depth[1] = 10
+        assert_equal(t.growth(1, 200, 11, .Call).grown(), 1)
+
+    it("a shrinking call and a part no deeper add nothing to the chain"):
+        let mut t = instances()
+        _ := grow(&mut t, 3)
+        assert(!t.growth(2, 200, 2, .Call).counts)
+        assert(t.growth(2, 200, 3, .Call).counts)
+        assert(!t.growth(2, 200, 3, .Part).counts)
+        assert(t.growth(2, 200, 4, .Part).counts)
+        assert(!t.growth(2, EMPTY_LIST, 9, .Call).counts)
+
+    it("content order is by key"):
+        let mut t = instances()
+        for k in 0..5:
+            _ := t.push(u32(k), .Body(0), EMPTY_LIST, &[], &[], FRESH, NONE, at_key(u64(5 - k)))
+        assert_equal(t.content_order(), [4u32, 3, 2, 1, 0])

@@ -1,0 +1,678 @@
+## Copies of small local closures at their calls: a port of
+## `hd_tir::inline::closures`. A literal whose every use is a visible call
+## or an unchanging alias is copied at each call; a value that escapes
+## keeps its environment and its ownership contract.
+use std.collections.Set
+use std.mem.replace
+use std.ops.{Fn, FnMut}
+use pkg.inline.calls.{Copied, Site, copyable, inline_sites}
+use pkg.inline.extract.{Index, captures_of, index}
+use pkg.inline.flow.flow
+use pkg.inline.price.{RowCost, sized, EachRow}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_COPY,
+    L_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_VARIANT,
+    READ_COPY,
+    REF_MUT,
+    ROOT_LOCAL,
+    ROOT_VALUE,
+    is_const,
+    word,
+    CAP_SHARED,
+    INLINED,
+    L_CAPTURED,
+    Place,
+    KIND_FN,
+}
+use pkg.tir.builder.{builder}
+use pkg.tir.captures.settle_captures
+use pkg.tir.facts.{
+    RecursiveBindings,
+    call_lends,
+    params,
+    recursive_bindings,
+    shares,
+    starts_deref,
+    stored_local,
+}
+use pkg.tir.slots.Loc
+use pkg.tir.splice.{Edits, Insert, edits, push_record}
+use pkg.tir.tag.{
+    BLOCK,
+    CLOSURE,
+    COERCE,
+    C_IDENTITY,
+    DROP,
+    OPS_A,
+    OPS_B,
+    OP_LABEL,
+    OP_PLACE,
+    READ,
+    REF,
+    STORE,
+    UNREACHABLE,
+    CALL_VALUE,
+    NEW_STRUCT,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.tir.verify.{verify_checked}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID, I32}
+
+# A copy's projected words and source metadata may take this many times the
+# instruction limit: without the bound, many tiny literals could each scan
+# the same deep trace.
+let WORDS_PER_ROW: usize = 16
+
+# A closure body to copy at its calls, with each capture's local in the
+# copy, its local outside, and its mode.
+struct Template:
+    body: Body
+    captures: List[(u32, u32, u8)]
+
+fn template[C < RowCost](b: &Body, rows: &Index, made: usize, limit: usize, cost: &C) -> Template?:
+    # An ordinary `Closure`, whose record has two words (`close_sub`).
+    start := usize(b.extra[usize(b.b[made]) + 1])
+    count := usize(b.extra[usize(b.b[made]) + 2])
+    # Capture lifetime uses alone already consume the allowance.
+    if count >= limit:
+        return .None
+    outer := captures_of(b, made)
+    copy := rows.extract(b, usize(b.a[made]), &outer, false, limit * WORDS_PER_ROW)?
+    let mut captures: List[(u32, u32, u8)] = []
+    for k in 0..count:
+        mode := rows.recursive.capture_mode(outer[k], b.cap_mode[start + k])
+        captures.push((copy.locals[&outer[k]], outer[k], mode))
+    # Each captured lifetime contributes one cleanup use, plus its suite.
+    kept := if count == 0: 0 else: count + 1
+    room := limit.saturating_sub(kept)
+    if copyable(&copy.body) && sized(&copy.body, room, cost):
+        .Some(Template { body: copy.body, captures })
+    else:
+        .None
+
+## Copies each small literal at its calls, when every use of its value is a
+## visible call or an unchanging alias and `fits` takes each copy, then
+## removes the literals no use names any more. Whether the body changed.
+##
+## Cost: the body, the closures' index once, and each copy's own words.
+pub fn inline_local_closures[C < RowCost](
+    b: &mut Body,
+    limit: usize,
+    cost: &C,
+    mut fits: impl FnMut(&Body, usize, &mut Body) -> bool,
+) -> Result[bool, string]:
+    if !b.tags.contains(&CLOSURE):
+        return .Ok(false)
+    uses := flow(b)
+    rows := index(b)
+    # Each chosen literal by its data words, which no two closures share.
+    let mut chosen: List[(usize, Template)] = []
+    for made in 0..b.len():
+        # A generic local function's call is the inliner's, as any
+        # function's, not a literal's.
+        if !uses.called(made) || uses.escapes[made] || b.is_instantiation(made):
+            continue
+        let .Some(t) = template(b, &rows, made, limit, cost) else:
+            continue
+        # A local function's default call lends earlier arguments the
+        # closure views, which a copy's binding `Store` would take: its
+        # closure stays.
+        let taken = true
+        for call in uses.calls(made):
+            let mut copy = t.body.clone()
+            if call_lends(b, usize(call)) != 0 || !fits(b, usize(call), &mut copy):
+                taken = false
+                break
+        if taken:
+            chosen.push((made, t))
+    if chosen.is_empty():
+        return .Ok(false)
+    topo := topology(b)
+    let mut batch = edits()
+    let mut environments: Map[(u32, u32), (Body, List[(u32, u32)])] = {}
+    for (made, t) in chosen:
+        let mut bindings: List[(u32, u32)] = []
+        for (copy, outer, mode) in &t.captures:
+            local := if shares(mode): outer else: snapshot(b, &topo, &mut batch, made, outer)
+            bindings.push((copy, local))
+        bindings.sort()
+        environments[(b.a[made], b.b[made])] = (t.body, bindings)
+    _ := batch.apply(b, &topo)?
+    again := flow(b)
+    let mut sites: List[Site] = []
+    for made in 0..b.len():
+        if b.tags[made] != CLOSURE:
+            continue
+        match environments.get(&(b.a[made], b.b[made])):
+            .Some(e) =>
+                for call in again.calls(made):
+                    let mut copy = e._0.clone()
+                    if fits(b, usize(call), &mut copy):
+                        sites.push(Site { call: usize(call), copy, environment: e._1.clone() })
+            .None => pass
+    sites.sort_by_key(fn(s: &Site) -> usize: usize(NONE) - s.call)
+    done := inline_sites(b, .None, sites)?
+    if !done.sites.contains(&true):
+        return .Ok(false)
+    # Calls no longer name the function value. Remove only closed alias
+    # graphs with no observable use; snapshots remain ordinary locals.
+    remove_unused(
+        b,
+        fn(b: &Body, made: usize) -> bool: environments.contains_key(&(b.a[made], b.b[made])),
+        &rows.recursive,
+    )?
+    # With no live function constructor, dead sub ids have no code identity
+    # left to keep. A bounded root projection lets ordinary callers copy
+    # the small body that results, with its shared-cell facts.
+    if !b.tags.contains(&CLOSURE) && b.label.is_empty():
+        match index(b).extract(b, 0, &[], false, limit * WORDS_PER_ROW):
+            .Some(root) =>
+                let mut small = root.body
+                small.kind = b.kind
+                if copyable(&small):
+                    *b = small
+            .None => pass
+    .Ok(true)
+
+# A local that takes `outer`'s value where the closure was made, as its
+# by-value capture did.
+fn snapshot(b: &mut Body, topo: &Topology, batch: &mut Edits, made: usize, outer: u32) -> u32:
+    l := usize(outer)
+    local := word(b.local_ty.len())
+    syn := b.syn[made]
+    ty := b.local_ty[l]
+    name := b.local_name[l]
+    b.local_ty.push(ty)
+    b.local_name.push(name)
+    b.local_syn.push(syn)
+    b.local_flags.push(L_READ | L_ASSIGNED)
+    b.inlined.captures.push((topo.sub[made], local, outer))
+    block := topo.blk[made]
+    pos := topo.pos[made]
+    read := batch.insert(
+        Insert { block, pos, tag: READ, a: BARE_LOCAL | outer, b: READ_COPY, ty, syn },
+    )
+    _ := batch.insert(
+        Insert {
+            block,
+            pos,
+            tag: STORE,
+            a: BARE_LOCAL | local,
+            b: word(b.len()) + read,
+            ty: VOID,
+            syn,
+        },
+    )
+    local
+
+## Removes each generic local function's instantiation no call, alias or
+## escape uses, once its calls are copies. Cost: the body.
+pub fn remove_unused_instantiations(b: &mut Body) -> Result[void, string]:
+    recursive := recursive_bindings(b)
+    remove_unused(b, fn(b: &Body, made: usize) -> bool: b.is_instantiation(made), &recursive)
+
+# Removes the `chosen` function values that no call, alias or escape uses,
+# their aliases and the stores that bind them; a shared capture stays a
+# logical alias of its cell.
+fn remove_unused(
+    b: &mut Body,
+    chosen: impl Fn(&Body, usize) -> bool,
+    recursive: &RecursiveBindings,
+) -> Result[void, string]:
+    uses := flow(b)
+    topo := topology(b)
+    n := b.len()
+    let mut dead: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        dead[i] = (
+            b.tags[i] == CLOSURE
+            && chosen(b, i)
+            && !uses.escapes[i]
+            && !uses.held[i]
+            && !uses.called(i)
+        )
+    let mut batch = edits()
+    for i in 0..n:
+        made := uses.values[i]
+        if made != NONE && dead[usize(made)]:
+            batch.remove(word(i))
+            continue
+        match stored_local(b, i):
+            .Some((l, whole)) =>
+                bound := uses.locals[usize(l)]
+                if whole && bound != NONE && dead[usize(bound)]:
+                    batch.remove(word(i))
+            .None => pass
+    erase_definitions(b, &topo, &dead, &mut batch, recursive)
+    _ := batch.apply(b, &topo)?
+    settle_captures(b)
+    .Ok(())
+
+# Sub ids are code identities. Keep them, but replace a removed literal's
+# unreachable body by a trap, not its old accesses to captures that no
+# longer exist. No live constructor may name that body.
+fn erase_definitions(
+    b: &mut Body,
+    topo: &Topology,
+    removed: &List[bool],
+    batch: &mut Edits,
+    recursive: &RecursiveBindings,
+) -> void:
+    n := b.len()
+    subs := b.sub_root.len()
+    let mut remaining: List[bool] = List::filled(subs, false)
+    for i in 0..n:
+        if b.tags[i] == CLOSURE && !removed[i] && usize(b.a[i]) < subs:
+            remaining[usize(b.a[i])] = true
+    # An instantiation names its function's sub-body, possibly another
+    # body's (a lifted function's copy), and makes none.
+    let mut dead_sub: List[bool] = List::filled(subs, false)
+    for i in 0..n:
+        if removed[i] && !b.is_instantiation(i) && !remaining[usize(b.a[i])]:
+            dead_sub[usize(b.a[i])] = true
+    b.inlined.captures.retain(fn(r: &(u32, u32, u32)) -> bool: !dead_sub[usize(r._0)])
+    let mut dead: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        sub := usize(topo.sub[i])
+        if dead_sub[sub] && word(i) != b.sub_root[sub]:
+            dead[i] = true
+            batch.remove(word(i))
+    for sub in 0..subs:
+        if !dead_sub[sub]:
+            continue
+        root := b.sub_root[sub]
+        syn := b.syn[usize(root)]
+        b.a[usize(root)] = push_record(b, &[])
+        b.b[usize(root)] = NONE
+        b.ty[usize(root)] = NEVER
+        trap := batch.insert(
+            Insert { block: root, pos: 0, tag: UNREACHABLE, a: NONE, b: NONE, ty: NEVER, syn },
+        )
+        batch.rewrite(root, .Data(1), trap)
+    b.fallback.retain(fn(r: &(u32, u32)) -> bool: !dead[usize(r._0)])
+    b.held_args.retain(fn(r: &(u32, u32)) -> bool: !dead[usize(r._0)])
+    b.loan_slots.retain(fn(r) -> bool: !dead[usize(r.call)])
+    drop_labels(b, &dead)
+    # The function value goes, but a shared capture remains a logical alias
+    # of its cell, including when a parent writes after a reader call.
+    let mut logical = replace(&mut b.inlined.shared, [])
+    for made in 0..n:
+        if !removed[made] || b.tags[made] != CLOSURE:
+            continue
+        start := usize(b.extra[usize(b.b[made]) + 1])
+        for c in start..start + usize(b.extra[usize(b.b[made]) + 2]):
+            if shares(recursive.capture_mode(b.cap_local[c], b.cap_mode[c])):
+                logical.push((topo.sub[made], word(c)))
+    # Rows only: `remove_unused` settles `cap_local` and the flags once the
+    # removed closures are gone.
+    let mut seen: Set[(u32, u32)] = Set::new()
+    for (sub, capture) in &logical:
+        if !dead_sub[usize(sub)] && seen.insert((sub, b.cap_local[usize(capture)])):
+            b.inlined.shared.push((sub, capture))
+
+# Drops the labels of `dead` instructions and renumbers the rest.
+fn drop_labels(b: &mut Body, dead: &List[bool]) -> void:
+    let mut labels: List[u32] = List::filled(b.label_inst.len(), NONE)
+    let mut kept: List[u32] = []
+    for l in 0..b.label_inst.len():
+        if !dead[usize(b.label_inst[l])]:
+            labels[l] = word(kept.len())
+            kept.push(b.label_inst[l])
+    if kept.len() == b.label_inst.len():
+        return
+    for i in 0..b.len():
+        if dead[i]:
+            continue
+        tag := usize(b.tags[i])
+        if OPS_A[tag] == OP_LABEL:
+            b.a[i] = labels[usize(b.a[i])]
+        if OPS_B[tag] == OP_LABEL:
+            b.b[i] = labels[usize(b.b[i])]
+    b.label_inst = kept
+
+## Binds the captures of `copy`, a closure's code as `function_body` makes
+## it, its first `captures.len()` locals, from the closure value itself
+## (#2910): a new last parameter of the closure's own type `closure`, which
+## a call passes after its written arguments (`Site.callee`), and at the
+## copy's entry, per capture `j`, field `1 + j` of that value read as
+## `repr`, the tuple of the code's table slot and the captures
+## (`fn.closure.own-type`), stored to the capture's local. So the copy
+## reads each capture once, where the code would load it from its
+## environment. A by-value capture must be of a type that counts nothing;
+## the caller checks that.
+##
+## A shared capture (`fields[j]`, a pointer to the local's cell, where
+## `captures[j]` is the local's own type) is the cell itself: the pointer
+## is stored to a new local, and each place rooted at the capture's local
+## is rooted at its referent instead, so a write reaches the cell every
+## other user of the variable reads, as a Rust closure's `call_mut` writes
+## an upvar through `&mut self`'s reference field. Each such place crosses
+## the cell object, so it keeps the cell's borrow check
+## (`ref.excl.alias.shared-variable`). A by-value capture the code writes
+## is the closure's own state, which a copy's local would lose, and a
+## closure the copy makes that captures a shared one would need the cell
+## itself: both are refused, and `copy` is then half changed, for the
+## caller to drop.
+##
+## Cost: the captures and place operands, and one rebuild.
+pub fn bind_captures(
+    copy: &mut Body,
+    closure: u32,
+    repr: u32,
+    captures: &List[u32],
+    fields: &List[u32],
+) -> bool:
+    count := captures.len()
+    let .Some(root) = copy.sub_root.get(0) else:
+        return false
+    if copy.tags.get(usize(root)) != .Some(BLOCK) || copy.local_ty.len() < count:
+        return false
+    if fields.len() != count:
+        return false
+    written := written_locals(copy, count)
+    let mut enclosed: List[bool] = List::filled(count, false)
+    for i in 0..copy.len():
+        if copy.tags[i] == CLOSURE:
+            for l in captures_of(copy, i):
+                if usize(l) < count:
+                    enclosed[usize(l)] = true
+    # The cell reference's local of each shared capture.
+    let mut cell: List[u32] = List::filled(count, NONE)
+    let shared = false
+    for j in 0..count:
+        if captures[j] == fields[j]:
+            if written[j]:
+                return false
+            continue
+        if enclosed[j]:
+            return false
+        cell[j] = new_local(copy, fields[j], copy.local_name[j], copy.local_syn[j])
+        shared = true
+    if shared:
+        if !reroot_through(copy, &cell):
+            return false
+        # The variable's cell is the caller's now: no logical shared row of
+        # the copy stands for it.
+        locals := copy.cap_local.clone()
+        copy.inlined.shared.retain(fn(r: &(u32, u32)) -> bool:
+            l := usize(locals[usize(r._1)])
+            l >= cell.len() || cell[l] == NONE
+        )
+    syn := copy.syn[usize(root)]
+    env := new_local(copy, closure, copy.local_name.get(0).unwrap_or(0), syn)
+    copy.local_flags[usize(env)] = L_PARAM | L_READ
+    topo := topology(copy)
+    first := word(copy.len())
+    same := push_record(copy, &[C_IDENTITY, NONE])
+    let mut batch = edits()
+    at := Insert {
+        block: root,
+        pos: 0,
+        tag: READ,
+        a: BARE_LOCAL | env,
+        b: READ_COPY,
+        ty: closure,
+        syn,
+    }
+    _ := batch.insert(at)
+    _ := batch.insert(Insert { ...at, tag: COERCE, a: first, b: same, ty: repr })
+    for j in 0..count:
+        field := push_record(copy, &[ROOT_VALUE, first + 1, PROJ_FIELD | word(j + 1)])
+        to := if cell[j] == NONE: word(j) else: cell[j]
+        read := batch.insert(Insert { ...at, a: field, ty: fields[j] })
+        _ := batch.insert(
+            Insert { ...at, tag: STORE, a: BARE_LOCAL | to, b: first + read, ty: VOID },
+        )
+        copy.local_flags[usize(to)] |= L_ASSIGNED
+    batch.apply(copy, &topo).is_ok()
+
+fn new_local(b: &mut Body, ty: u32, name: u32, syn: u32) -> u32:
+    b.local_ty.push(ty)
+    b.local_name.push(name)
+    b.local_syn.push(syn)
+    b.local_flags.push(L_READ | L_ASSIGNED)
+    word(b.local_ty.len() - 1)
+
+## Whether `copy` may write memory other than through the cells of the
+## shared captures [`bind_captures`] bound: an instruction that `writes`
+## and whose place is not one dereference of such a cell local
+## (`[*$r p..]`). A cell holds a variable a closure shares, an object of
+## its own: a `&T` argument that reached it would hold a run-time loan on
+## it, and the copy's write would then panic before any read of the
+## argument (`ref.excl.alias.conflict`). So a write through a cell changes
+## no referent a call argument lends, as Rust's `noalias readonly` `&T`
+## parameter tells LLVM. `cell` takes the types of a cell's address. A
+## by-value capture of such a type would match too; the caller copies only
+## closures whose by-value captures count nothing and hold no reference.
+##
+## Cost: the instructions and place operands.
+pub fn writes_beyond_cells(
+    copy: &Body,
+    writes: impl Fn(usize) -> bool,
+    cell: impl Fn(u32) -> bool,
+) -> bool:
+    cells := cell_locals(copy, fn(t: u32) -> bool: cell(t))
+    for i in 0..copy.len():
+        tag := copy.tags[i]
+        if tag == STORE || tag == READ || tag == REF || tag == DROP:
+            v := view(copy, copy.a[i])
+            match v.local():
+                .Some(l) =>
+                    if cells[usize(l)] && starts_deref(copy, &v):
+                        continue
+                .None => pass
+        if writes(i):
+            return true
+    false
+
+# The cell locals `bind_captures` made in `copy`: each local of a cell's
+# address type stored once, whole, with a `Read` of a field of a same-value
+# `Coerce` of a whole read of the copy's last parameter.
+fn cell_locals(copy: &Body, cell: impl Fn(u32) -> bool) -> List[bool]:
+    n := copy.local_ty.len()
+    let mut cells: List[bool] = List::filled(n, false)
+    let .Some(env) = params(copy).last() else:
+        return cells
+    let mut stores: List[u32] = List::filled(n, 0)
+    let mut bound: List[bool] = List::filled(n, false)
+    for i in 0..copy.len():
+        if copy.tags[i] != STORE && copy.tags[i] != REF:
+            continue
+        v := view(copy, copy.a[i])
+        let .Some(l) = v.local() else:
+            continue
+        if v.has_deref(copy):
+            continue
+        stores[usize(l)] += 1
+        bound[usize(l)] = (
+            copy.tags[i] == STORE
+            && v.whole()
+            && reads_environment(copy, copy.b[i], env)
+        )
+    for l in 0..n:
+        cells[l] = (
+            stores[l] == 1
+            && bound[l]
+            && copy.local_flags[l] & L_PARAM == 0
+            && cell(copy.local_ty[l])
+        )
+    cells
+
+# Whether value `v` reads a place in the coerced closure parameter `env`.
+fn reads_environment(copy: &Body, v: u32, env: u32) -> bool:
+    if is_const(v) || copy.tags[usize(v)] != READ:
+        return false
+    match view(copy, copy.a[usize(v)]).value():
+        .Some(c) =>
+            if is_const(c) || copy.tags[usize(c)] != COERCE || is_const(copy.a[usize(c)]):
+                return false
+            r := usize(copy.a[usize(c)])
+            if copy.tags[r] != READ:
+                return false
+            p := view(copy, copy.a[r])
+            p.whole() && p.local() == .Some(env)
+        .None => false
+
+# Which of `copy`'s first `n` locals an instruction writes: a `Store` or
+# `Drop` into a place rooted at it, or a `&mut` reference to one.
+fn written_locals(copy: &Body, n: usize) -> List[bool]:
+    let mut out: List[bool] = List::filled(n, false)
+    for i in 0..copy.len():
+        tag := copy.tags[i]
+        if tag == STORE || tag == DROP || (tag == REF && copy.b[i] & REF_MUT != 0):
+            match view(copy, copy.a[i]).local():
+                .Some(l) =>
+                    if usize(l) < n:
+                        out[usize(l)] = true
+                .None => pass
+    out
+
+# Roots each place at local `j` with `cell[j]` set at the referent of local
+# `cell[j]` instead: `[$j p..]` becomes `[*$r p..]`. False when a place
+# does not decode.
+fn reroot_through(copy: &mut Body, cell: &List[u32]) -> bool:
+    for i in 0..copy.len():
+        if OPS_A[usize(copy.tags[i])] != OP_PLACE:
+            continue
+        let .Some(p) = copy.decode_place(copy.a[i]) else:
+            return false
+        let .Local(l) = p.root else:
+            continue
+        if usize(l) >= cell.len() || cell[usize(l)] == NONE:
+            continue
+        let mut words: List[u32] = [ROOT_LOCAL, cell[usize(l)], PROJ_DEREF]
+        for s in &p.proj:
+            words.push(
+                match s:
+                    .Field(k) => PROJ_FIELD | k
+                    .Deref => PROJ_DEREF
+                    .Variant(k) => PROJ_VARIANT | k
+            )
+        copy.a[i] = push_record(copy, &words)
+    true
+
+let N: u32 = 1
+let INT: u32 = u32(I32)
+let FN_TY: u32 = 1_000_000
+let RECORD: u32 = 1_000_001
+let REFERENCE: u32 = 1_000_002
+
+# `width` literals that capture a local, each called through `aliases`
+# unchanging locals, all in the same `frames`-deep chain of inlined
+# frames.
+fn generated(width: usize, aliases: usize, frames: usize, mode: u8) -> Body:
+    let mut t = builder(1, KIND_FN)
+    block := t.open_block()
+    for _ in 0..width:
+        x := t.local(INT, 0, L_CAPTURED, N)
+        one := t.const_value(INT, 1)
+        t.set(x, one, N)
+        sub := t.open_sub(&[])
+        inner := t.open_block()
+        t.capture(&sub, x)
+        read := t.get(x, READ_COPY, INT, N)
+        inner_root := t.close_block(inner, read, INT, N)
+        let value = t.close_sub(&sub, inner_root, FN_TY, N)
+        for _ in 0..aliases:
+            local := t.local(FN_TY, 0, 0, N)
+            t.set(local, value, N)
+            value = t.get(local, READ_COPY, FN_TY, N)
+        args := t.call_args_record(&[], &.None)
+        _ := t.emit(CALL_VALUE, value, args, INT, N)
+    root := t.close_block(block, NONE, VOID, N)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b.cap_mode = List::filled(b.cap_local.len(), mode)
+    if frames != 0:
+        subs := topology(&b).sub
+        for k in 0..frames:
+            call := if k == 0: 0u32 else: INLINED | word(k - 1)
+            b.inlined.frames.push((word(k), 1, b.item, call))
+        for i in 0..b.len():
+            b.anchors.push(if subs[i] == 0: word(i) else: INLINED | word(frames - 1))
+    b
+
+# `width` records that hold a literal as their member, each called twice
+# through a shared reference (`through`) or the local; with `whole`, a
+# whole read gives the record away.
+fn holding(width: usize, through: bool, whole: bool) -> Body:
+    let mut t = builder(1, KIND_FN)
+    block := t.open_block()
+    for _ in 0..width:
+        sub := t.open_sub(&[])
+        inner := t.open_block()
+        one := t.const_value(INT, 1)
+        inner_root := t.close_block(inner, one, INT, N)
+        literal := t.close_sub(&sub, inner_root, FN_TY, N)
+        members := t.record(&[literal])
+        made := t.emit(NEW_STRUCT, NONE, members, RECORD, N)
+        r := t.local(RECORD, 0, L_ASSIGNED, N)
+        t.set(r, made, N)
+        place := t.place(&Place { root: .Local(r), proj: [] })
+        shared := t.emit(REF, place, 4, REFERENCE, N)
+        for _ in 0..2:
+            member := if through:
+                Place { root: .Value(shared), proj: [.Deref, .Field(0)] }
+            else:
+                Place { root: .Local(r), proj: [.Field(0)] }
+            at := t.place(&member)
+            callee := t.emit(READ, at, 0, FN_TY, N)
+            args := t.call_args_record(&[], &.None)
+            _ := t.emit(CALL_VALUE, callee, args, INT, N)
+        if whole:
+            _ := t.get(r, READ_COPY, RECORD, N)
+    root := t.close_block(block, NONE, VOID, N)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b
+
+fn inlines(b: &mut Body) -> bool:
+    done := match inline_local_closures(b, 16, &EachRow, fn(_b, _c, _k) -> bool: true):
+        .Ok(changed) => changed
+        .Err(e) => panic(e)
+    let mut v = b.clone()
+    v.anchors.clear()
+    for e in verify_checked(&v):
+        panic("invariant ${e.invariant} at ${e.inst}: ${e.what}")
+    done
+
+fn tag_count(b: &Body, tag: u8) -> usize:
+    b.tags.filter(fn(t: &u8) -> bool: *t == tag).len()
+
+tests:
+    it("copies a literal at its call through its aliases"):
+        for mode in [CAP_COPY, CAP_SHARED]:
+            for frames in [0usize, 20]:
+                let mut b = generated(30, 5, frames, mode)
+                assert(inlines(&mut b))
+                assert(!b.tags.contains(&CLOSURE) && !b.tags.contains(&CALL_VALUE))
+        # One small copy leaves a body its callers can copy.
+        let mut small = generated(1, 1, 0, CAP_COPY)
+        assert(inlines(&mut small))
+        assert(small.sub_root.len() == 1 && copyable(&small))
+
+    it("copies a member's literal and keeps the record"):
+        for through in [false, true]:
+            let mut b = holding(3, through, false)
+            assert(inlines(&mut b))
+            assert_equal((tag_count(&b, CALL_VALUE), tag_count(&b, CLOSURE)), (0, 3))
+        # A whole read gives the record, and so the literal, away.
+        let mut b = holding(3, true, true)
+        assert(!inlines(&mut b))
+
+    it("keeps a literal whose source ancestry is past the budget"):
+        let mut b = generated(3, 1, 5000, CAP_COPY)
+        assert(!inlines(&mut b))
+
+    it("copies 3,000 literals in one rebuild"):
+        let mut b = generated(3000, 2, 1, CAP_COPY)
+        assert(inlines(&mut b))
+        assert(!b.tags.contains(&CALL_VALUE))

@@ -1,0 +1,167 @@
+## Collection: every instance a program reaches from its root, each call's
+## target, the dispatch tables and the boundary codecs. A port of
+## `hd_mono::collect` (`crates/hd_mono/DESIGN.md` §13). Like rustc's
+## collector it is a worklist over instances; it runs breadth-first in
+## push order, so the first instance over a limit is the same on every
+## run.
+##
+## Cost: one scan per instance, plus one more for an instance that skipped
+## code under a thread guard before a thread started.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.admit.specialize_facts
+use pkg.mono.boundary.note_boundary_codecs
+use pkg.mono.cx.{Cx, new_cx}
+use pkg.mono.env.{Outcome, Planner, ProgramEnv, bug}
+use pkg.mono.origins.Item
+use pkg.mono.program.Collected
+use pkg.mono.rows.open_row
+use pkg.mono.scan.scan_instance
+use pkg.mono.stable.ZERO
+use pkg.mono.vtables.{exclusive_slots, fold_slot_facts}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, Pool, VOID}
+
+## What a program starts from.
+pub struct Roots:
+    ## The entry; `.None` for development fixtures, which have no host
+    ## boundary.
+    pub entry: u32? = .None
+    ## The init bodies of the groups it reaches, in initialization order.
+    pub inits: List[u32] = []
+    ## Further roots, each at its type arguments.
+    pub extra: List[Item] = []
+    ## Whether each init body is a root of the host boundary too: a REPL
+    ## session's, whose inputs' inits run with the entry's providers.
+    pub joined_inputs: bool = false
+    ## Whether later inputs extend the program, so every table keeps every
+    ## slot.
+    pub open_world: bool = false
+
+## The program `roots` reaches, or why collection stopped.
+pub fn collect(
+    pool: &mut Pool,
+    paths: &Paths,
+    env: *dyn ProgramEnv,
+    planner: *dyn Planner,
+    roots: &Roots,
+    wasm64: bool,
+) -> Outcome[Collected]:
+    let mut cx = new_cx(pool, paths, env, planner, wasm64)
+    cx.out.all_slots = roots.open_world
+    run(&mut cx, roots)?
+    n := cx.out.table.len()
+    while cx.out.callee_reps.len() < n:
+        cx.out.callee_reps.push(ZERO)
+    fold_slot_facts(&mut cx)
+    while cx.out.calls.len() < n:
+        cx.out.calls.push({})
+    .Ok(cx.out)
+
+fn run(cx: &mut Cx, roots: &Roots) -> Outcome[void]:
+    match roots.entry:
+        .Some(entry) => _ := cx.push(entry, .Body(0), EMPTY_LIST, NONE)?
+        .None => pass
+    for def in &roots.inits:
+        key := cx.push(*def, .Body(0), EMPTY_LIST, NONE)?
+        cx.out.inits.push(key)
+    for (def, args) in &roots.extra:
+        target := cx.target(def, args, NONE)?
+        cx.out.extra.push(target.key)
+    match roots.entry:
+        .Some(entry) =>
+            let mut boundary: List[Item] = [(entry, EMPTY_LIST)]
+            boundary.extend(roots.extra.clone())
+            if roots.joined_inputs:
+                for def in &roots.inits:
+                    boundary.push((*def, EMPTY_LIST))
+            note_boundary_codecs(cx, &boundary)?
+        .None => pass
+    drain(cx)?
+    # A program that sends to a worker holds the worker's root, which a
+    # second instance runs (`std-remote.workers.serve`). Its row is an
+    # entry row: its host providers' values cross the boundary.
+    # gap: a guard may not read a field through `&mut` (HD-BUGS.md, E33).
+    worker := cx.worker_sends
+    match cx.crossing:
+        .Some(items) if worker =>
+            cx.out.worker = .Some((items.serve, serve(cx, items.serve, EMPTY_LIST)?))
+        _ => pass
+    # One that runs a step in an instance of its own holds the step
+    # instance's root at the open row: its context serves the row of every
+    # step's code (`std-remote.steps.serve`).
+    step := cx.step_sends
+    match cx.steps:
+        .Some(items) if step =>
+            row := open_row(cx.pool)
+            open := cx.pool.list(&[row])
+            cx.out.step = .Some((items.serve, serve(cx, items.serve, open)?))
+        _ => pass
+    # The dispatchers (`fn.crossing.lift`): every literal is numbered now,
+    # and their arms reach no new one.
+    match cx.crossing_run:
+        .Some(def) => dispatcher(cx, def, EMPTY_LIST, false)?
+        .None => pass
+    match cx.step_pick:
+        .Some((def, args)) => dispatcher(cx, def, args, true)?
+        .None => pass
+    # Every dynamic call is scanned now. The copies the tables' slots take
+    # add bodies, but no call of another receiver.
+    while exclusive_slots(cx)?:
+        drain(cx)?
+    specialize_facts(cx, drain)
+
+fn serve(cx: &mut Cx, def: u32, args: u32) -> Outcome[Hash128]:
+    note_boundary_codecs(cx, &[(def, args)])?
+    key := cx.push(def, .Body(0), args, NONE)?
+    drain(cx)?
+    .Ok(key)
+
+# Scans the instances pushed and not yet scanned, which scans may extend.
+fn drain(cx: &mut Cx) -> Outcome[void]:
+    while cx.next < cx.work.len():
+        id := cx.work[cx.next]
+        cx.next += 1
+        scan_instance(cx, id)?
+        cx.at = .None
+    .Ok(())
+
+# Generates and scans crossing dispatcher `def`'s instance at `args`:
+# `crossing_run`, whose arms are the lifted literals that do not suspend,
+# which a worker runs, or `step_pick`, whose arms are those that do, which
+# a step runs. A literal whose result is not `Wire` keeps its number with
+# no code: no domain sends it. Cost: one arm per literal.
+fn dispatcher(cx: &mut Cx, def: u32, args: u32, suspends: bool) -> Outcome[void]:
+    wire := match cx.crossing:
+        .Some(items) => items.wire
+        .None => NONE
+    let mut arms: List[u32?] = []
+    let mut keys: List[Hash128] = []
+    for k in 0..cx.crossings.len():
+        number := cx.crossings[k].number
+        ty := cx.crossings[k].ty
+        let .Fn(_, result, _, waits, _, _) = cx.pool.get(ty) else:
+            continue
+        if waits != suspends:
+            continue
+        if number != u64(arms.len()):
+            return bug("a crossing dispatcher's numbers are not dense")
+        if cx.implements(wire, result, EMPTY_LIST):
+            arms.push(.Some(ty))
+            keys.push(cx.crossings[k].key)
+        else:
+            arms.push(.None)
+    n := keys.len()
+    let made = if suspends:
+        cx.step_arms = keys
+        cx.env.step_pick_body(cx.pool, def, &arms)?
+    else:
+        cx.crossing_arms = keys
+        cx.env.crossing_run_body(cx.pool, def, &arms)?
+    ty := if cx.pool.list_len(args) > 0: cx.pool.list_at(args, 0) else: VOID
+    cx.out.supplied[(def, ty)] = cx.adopt(box(made))
+    _ := cx.push(def, .Body(0), args, NONE)?
+    drain(cx)?
+    left := if suspends: cx.step_arms.len() else: cx.crossing_arms.len()
+    if left != n:
+        return bug("a crossing dispatcher's arm numbered another literal")
+    .Ok(())
