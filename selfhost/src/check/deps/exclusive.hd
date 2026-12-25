@@ -146,6 +146,8 @@ pub struct Exclusive['a]:
     # By local: the instructions that read it, and its whole stores.
     reads: List[List[u32]] = []
     sets: List[List[u32]] = []
+    # The accesses and loans compared, for cost tests.
+    work: *mut usize = box(0)
 
 ## Whether the solved body has a conflicting access.
 pub fn conflicts(g: &Gen, sol: &Solution) -> bool:
@@ -155,7 +157,9 @@ pub fn conflicts(g: &Gen, sol: &Solution) -> bool:
     let mut x = Exclusive { g, sol, order, users: users(g.f.b) }
     x.note_locals()
     sites := x.sites()
-    (!sites.is_empty() && x.live_conflict(&sites)) || x.call_conflict()
+    found := (!sites.is_empty() && x.live_conflict(&sites)) || x.call_conflict()
+    g.ls.u.work += *x.work
+    found
 
 impl['a] Exclusive['a]:
     fn pool(&self) -> &Pool:
@@ -332,6 +336,7 @@ impl['a] Exclusive['a]:
 
     fn meets(&self, s: &Site, touch: &Touch) -> bool:
         let (i, place, at, access) = touch
+        *self.work += 1
         if s.at == i || (access == .Use && !s.excl) || !self.g.f.places.overlap(s.place, place):
             return false
         order := &self.order
@@ -427,6 +432,12 @@ impl['a] Exclusive['a]:
             if !takes_call_loans(b.tags[c]) || b.syn[c] == NONE:
                 continue
             args := [for a in b.call_args(c) if !is_const(a) && usize(a) < c => a]
+            # The loans that the arguments hold, by the binding they are of.
+            let mut held: Map[u32, List[(u32, u32)]] = {}
+            if args.any(
+                fn(v): g.f.places.loan[usize(*v)]._0 != NONE && is_mut(self.pool(), b.ty[usize(*v)])
+            ):
+                held = self.held_by(&args, &mut by_comp)
             for v in &args:
                 place := g.f.places.loan[usize(*v)]
                 if place._0 == NONE:
@@ -438,9 +449,29 @@ impl['a] Exclusive['a]:
                 let .Some(t) = &tables else:
                     return true
                 receiver := receivers.get(&word(c)) == .Some(v)
-                if self.argument_conflict(t, &args, *v, word(c), receiver, &mut by_comp):
+                if self.argument_conflict(t, &args, *v, word(c), receiver, &held):
                     return true
         false
+
+    fn held_by(
+        &self,
+        args: &List[u32],
+        by_comp: &mut Map[u32, *List[u32]],
+    ) -> Map[u32, List[(u32, u32)]]:
+        g := self.g
+        let mut out: Map[u32, List[(u32, u32)]] = {}
+        for u in args:
+            let .Some(view) = g.val(*u) else:
+                continue
+            for r in &view.r:
+                for l in &*self.site_loans(*r, by_comp):
+                    let .Site(i) = &g.loans[usize(*l)] else:
+                        continue
+                    root := g.f.places.loan[usize(i)]._0
+                    match out.get_mut(&root):
+                        .Some(list) => list.push((*u, i))
+                        .None => out[root] = [(*u, i)]
+        out
 
     fn argument_conflict(
         &self,
@@ -449,7 +480,7 @@ impl['a] Exclusive['a]:
         v: u32,
         call: u32,
         receiver: bool,
-        by_comp: &mut Map[u32, *List[u32]],
+        held: &Map[u32, List[(u32, u32)]],
     ) -> bool:
         g := self.g
         b := g.f.b
@@ -457,17 +488,13 @@ impl['a] Exclusive['a]:
         place := places.loan[usize(v)]
         if !is_mut(self.pool(), b.ty[usize(v)]):
             return self.hits(&t.writes, place, v, call) || self.hits(&t.moves, place, v, call)
-        for u in args:
-            if *u == v:
-                continue
-            let .Some(view) = g.val(*u) else:
-                continue
-            for r in &view.r:
-                for l in &*self.site_loans(*r, by_comp):
-                    let .Site(i) = &g.loans[usize(*l)] else:
-                        continue
-                    if i != v && places.overlap(place, places.loan[usize(i)]):
+        match held.get(&place._0):
+            .Some(list) =>
+                for (u, i) in list:
+                    *self.work += 1
+                    if u != v && i != v && places.overlap(place, places.loan[usize(i)]):
                         return true
+            .None => pass
         # A pointer passed beside a reference into what it points at may be
         # written through (`ref.excl.args.pointer`). The Rust checker lets
         # one through that the callee can only keep; the port leaves such a
@@ -495,6 +522,7 @@ impl['a] Exclusive['a]:
             else:
                 end = mid
         while k < list.len() && list[k]._2 < hi:
+            *self.work += 1
             if self.g.f.places.overlap(place, list[k]._1):
                 return true
             k += 1

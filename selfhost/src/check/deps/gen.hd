@@ -382,10 +382,9 @@ impl['a] Gen['a]:
                         .None => break
                     variant = NONE
                 .Deref =>
-                    pool := &self.ls.u.names.pool
-                    inner := referent(pool, v.ty)
+                    inner := referent(&self.ls.u.names.pool, v.ty)
                     let steps = false
-                    match local_ref(pool, v.ty):
+                    match local_ref(&self.ls.u.names.pool, v.ty):
                         .Some((false, d)) => steps = !d || self.ls.count(inner) != 0
                         _ => pass
                     if steps:
@@ -442,6 +441,26 @@ impl['a] Gen['a]:
                     at = v
                     w = b.a[usize(v)]
         .Unknown
+
+    ## The locals and temporaries that the place of instruction `i` lies in,
+    ## or that the reference it starts from may point into, by the solution.
+    pub fn storages(&self, i: u32, place: u32, sol: &Solution) -> List[Origin]:
+        let at = self.lies(i, place)
+        match at:
+            .On(o) => [o]
+            .Behind(v) =>
+                let mut out: List[Origin] = []
+                match self.val(v):
+                    .Some(whole) =>
+                        for r in self.tops(&whole):
+                            for l in sol.loans(r):
+                                match &self.loans[usize(l)]:
+                                    .Local(x) => out.push(.Local(x))
+                                    .Hidden(x) => out.push(.Hidden(x))
+                                    _ => pass
+                    .None => pass
+                out
+            .Unknown => []
 
     fn lies_in(&mut self, at: &At, r: u32) -> void:
         match at:

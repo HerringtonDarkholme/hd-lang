@@ -1,0 +1,321 @@
+## Whether a solved body keeps its references where they may go: a port of
+## `Gen::verdicts` and `scoped_uses`. The port answers only whether a rule is
+## broken; the Rust checker takes a body that breaks one, for its message.
+##
+## Cost: the checked edges times their sources' loans, and for the scope
+## check a constant for each use of a value whose origins are all in scope,
+## as each component's origins are summed up once.
+use std.collections.Set
+use pkg.check.deps.gen.Gen
+use pkg.check.deps.layout.{Layouts, referent}
+use pkg.check.deps.origin.Origin
+use pkg.check.deps.place.{is_mut, is_uncounted}
+use pkg.check.deps.regions.{
+    BOUND,
+    CALLER_PLACE,
+    Edge,
+    FLOW,
+    RESULT,
+    STATIC_PARAM,
+    STATIC_PROOF,
+    STATIC_VALUE,
+    Solution,
+    TOP_LEVEL,
+}
+use pkg.check.deps.scope.{Nodes, Scope, within}
+use pkg.check.deps.sig.{DepSig, STATIC}
+use pkg.tir.body.{Body, L_PARAM, is_const, word}
+use pkg.tir.tag.{INTRINSIC, READ, REF, STORE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+# What the allowed origins of a checked edge are read from.
+struct Rules['a]:
+    g: &'a Gen['a]
+    sol: &'a Solution
+    # By component: the slots of parameters behind a `&mut`, which are
+    # places the caller owns, and the body's own lifetimes.
+    caller: Map[u32, List[(u32, usize)]] = {}
+    owns: Map[u32, List[u32]] = {}
+    # The lifetimes of each result region.
+    results: Map[u32, *List[u32]] = {}
+
+fn own_allows(ls: *mut Layouts, own: &DepSig, o: &Origin, l: u32) -> bool:
+    match o:
+        .Param(p, s) => own.allows(&mut *ls, usize(p), s, l)
+        _ => false
+
+impl['a] Rules['a]:
+    fn new(g: &'a Gen['a], sol: &'a Solution, ret: &List[List[u32]]) -> Rules['a]:
+        let mut out = Rules { g, sol }
+        b := g.f.b
+        for l in 0..g.locals:
+            if b.local_flags[usize(l)] & L_PARAM == 0:
+                continue
+            v := g.local(l)
+            lay := g.ls.of(v.ty)
+            if lay.slots.len() != v.r.len():
+                continue
+            for s in &lay.tops:
+                if !is_mut(&g.ls.u.names.pool, lay.slots[*s].ty):
+                    continue
+                for j in *s + 1..lay.slots[*s].end:
+                    c := sol.component(v.r[j])
+                    match out.caller.get_mut(&c):
+                        .Some(list) => list.push((l, j))
+                        .None => out.caller[c] = [(l, j)]
+        for (l, r) in &g.owns:
+            c := sol.component(*r)
+            match out.owns.get_mut(&c):
+                .Some(list) => list.push(*l)
+                .None => out.owns[c] = [*l]
+        for k in 0..g.results.len():
+            if g.results[k] != NONE:
+                out.results[g.results[k]] = box(ret[k].clone())
+        out
+
+    fn statik(&self, o: &Origin) -> bool:
+        match o:
+            .Literal => true
+            _ => own_allows(self.g.ls, &self.g.f.own, o, STATIC)
+
+    fn owned(&self, e: &Edge, o: &Origin) -> bool:
+        match self.owns.get(&self.sol.component(e.to)):
+            .Some(ls) =>
+                ls.all(fn(l): own_allows(self.g.ls, &self.g.f.own, o, *l))
+            .None => true
+
+    # Whether the target of edge `e` may hold loan `l`.
+    fn allowed(&self, e: &Edge, l: u32) -> bool:
+        o := &self.g.loans[usize(l)]
+        match o:
+            .Site(_) => return true
+            .Lent(_) => return true
+            _ => pass
+        cat := e.cat
+        if cat == STATIC_VALUE || cat == TOP_LEVEL || cat == STATIC_PARAM || cat == STATIC_PROOF:
+            return self.statik(o)
+        dependent := match o:
+            .Dependent => true
+            _ => false
+        global := (
+            self.statik(o)
+            || (match o:
+                .Global(_) => true
+                _ => false)
+        )
+        if cat == RESULT:
+            let .Some(ids) = self.results.get(&e.to) else:
+                return false
+            if ids.contains(&STATIC):
+                return self.statik(o)
+            if dependent:
+                return true
+            match o:
+                .Through(_) => return true
+                _ => pass
+            return ids.any(fn(l): own_allows(self.g.ls, &self.g.f.own, o, *l))
+        if dependent:
+            return true
+        if cat == CALLER_PLACE:
+            tag := self.g.f.b.tags[usize(e.inst)]
+            call := tag != STORE && tag != INTRINSIC
+            fits := match self.caller.get(&self.sol.component(e.to)):
+                .Some(slots) =>
+                    slots.all(fn(at): (call && of_param(o, at._0)) || self.takes(at._0, at._1, o))
+                .None => true
+            return fits && (global || self.owned(e, o))
+        if cat == BOUND:
+            return global || self.owned(e, o)
+        global
+
+    # Whether slot `j` of parameter `q`, a place the caller owns, may take
+    # `o`: the run of its referent's top slot has one lifetime, and a result
+    # of that lifetime may depend on `o` (`ref.lifetime.store`).
+    fn takes(&self, q: u32, j: usize, o: &Origin) -> bool:
+        own := &self.g.f.own
+        if usize(q) >= own.params.len():
+            return false
+        let (t, ids) = &own.params[usize(q)]
+        lay := self.g.ls.of(t)
+        let top: usize? = .None
+        for s in &lay.tops:
+            if *s < j:
+                top = .Some(*s)
+        let .Some(s0) = top else:
+            return false
+        if j >= lay.slots.len() || lay.slots[j].fun:
+            return false
+        if lay.slots[j].whole:
+            return j < ids.len() && own_allows(self.g.ls, own, o, ids[j])
+        k := j - s0 - 1
+        inner := self.g.ls.of(referent(&self.g.ls.u.names.pool, lay.slots[s0].ty))
+        for lo in &inner.tops:
+            hi := inner.slots[*lo].end
+            if *lo > k || k >= hi:
+                continue
+            if s0 + 1 + hi > ids.len():
+                return false
+            l := ids[s0 + 1 + *lo]
+            for x in s0 + 1 + *lo..s0 + 1 + hi:
+                if ids[x] != l:
+                    return false
+            return own_allows(self.g.ls, own, o, l)
+        false
+
+fn of_param(o: &Origin, q: u32) -> bool:
+    match o:
+        .Param(p, _) => p == q
+        _ => false
+
+## Whether a checked edge's source holds what its target may not.
+pub fn misplaced(g: &Gen, sol: &Solution, ret: &List[List[u32]]) -> bool:
+    rules := Rules::new(g, sol, ret)
+    # gap: a closure over `rules` stops the build ("copy of a non-copyable
+    # value": it captures a struct that borrows), so this is
+    # `Solution.violations` written out.
+    for e in &g.c.edges:
+        if e.cat == FLOW:
+            continue
+        for l in sol.loans(e.from):
+            if !rules.allowed(e, l):
+                return true
+    false
+
+# The locals and temporaries that one component's references may point into:
+# the nodes in scope for all of them, and those of every loop that makes one
+# anew.
+struct Within:
+    lo: u32 = 0
+    hi: u32 = NONE
+    loop_lo: u32 = 0
+    loop_hi: u32 = NONE
+    looped: bool = false
+    of: List[Origin] = []
+
+struct Uses['a]:
+    g: &'a Gen['a]
+    sol: &'a Solution
+    nodes: Nodes? = .None
+    base: usize
+    scopes: Map[Origin, Scope?] = {}
+    by_comp: Map[u32, *Within] = {}
+
+impl['a] Uses['a]:
+    # The node that declares `o`, and whether it is a temporary; `.None` for
+    # what the caller owns and for a parameter.
+    fn declared(&self, o: &Origin) -> (u32, bool)?:
+        b := self.g.f.b
+        let (n, temp) = match o:
+            .Local(l) if b.local_flags[usize(l)] & L_PARAM == 0 =>
+                name := self.g.ls.u.names.text(b.local_name[usize(l)])
+                (b.local_syn[usize(l)], name.starts_with("\$"))
+            .Hidden(at) => (b.syn[usize(at)], true)
+            _ => return .None
+        if n == NONE: .None else: .Some((n, temp))
+
+    fn scope(&mut self, o: &Origin) -> Scope?:
+        match self.scopes.get(o):
+            .Some(known) => return *known
+            .None => pass
+        found := match self.declared(o):
+            .Some((n, temp)) =>
+                if self.nodes.is_none():
+                    self.nodes = .Some(Nodes::new(self.g.f.src, self.base))
+                match &self.nodes:
+                    .Some(nodes) => nodes.scope(n, temp)
+                    .None => .None
+            .None => .None
+        self.scopes[*o] = found
+        found
+
+    fn within(&mut self, r: u32) -> *Within:
+        c := self.sol.component(r)
+        match self.by_comp.get(&c):
+            .Some(known) => return *known
+            .None => pass
+        let mut out = Within {}
+        for l in self.sol.loans(r):
+            o := self.g.loans[usize(l)]
+            let .Some(s) = self.scope(&o) else:
+                continue
+            out.of.push(o)
+            out.lo = if s.lo > out.lo: s.lo else: out.lo
+            out.hi = if s.hi < out.hi: s.hi else: out.hi
+            if s.around._0 < s.around._1:
+                out.looped = true
+                out.loop_lo = if s.around._0 > out.loop_lo: s.around._0 else: out.loop_lo
+                out.loop_hi = if s.around._1 < out.loop_hi: s.around._1 else: out.loop_hi
+        kept := box(out)
+        self.by_comp[c] = kept
+        kept
+
+    # Whether node `at` may use region `r`, read from the storage `st`.
+    fn fits(&mut self, r: u32, st: Origin?, at: u32) -> bool:
+        w := self.within(r)
+        if w.of.is_empty():
+            return true
+        # The node of the binding the value is read from, `NONE` for one that
+        # outlives every loop.
+        holder := match st:
+            .Some(o) =>
+                self.declared(&o).map(fn(d): d._0).unwrap_or(NONE)
+            .None => NONE
+        kept := st.is_some()
+        if (
+            w.lo <= at
+            && at < w.hi
+            && (!kept || !w.looped || (holder != NONE && within((w.loop_lo, w.loop_hi), holder)))
+        ):
+            return true
+        for o in &w.of:
+            if st == .Some(*o):
+                continue
+            let .Some(s) = self.scope(o) else:
+                continue
+            covered := match &self.nodes:
+                .Some(nodes) => nodes.covers(&s, at)
+                .None => true
+            if !covered:
+                return false
+            if kept && s.around._0 < s.around._1 && (holder == NONE || !within(s.around, holder)):
+                return false
+        true
+
+    # What instruction `i` uses: its value's origins, and what each local or
+    # temporary holds that its place lies in, or that the reference its
+    # place starts from may point into.
+    fn fitting(&mut self, i: usize) -> bool:
+        b := self.g.f.b
+        at := b.syn[i]
+        match self.g.val(word(i)):
+            .Some(v) =>
+                for r in self.g.tops(&v):
+                    if !self.fits(r, .None, at):
+                        return false
+            .None => pass
+        tag := b.tags[i]
+        if tag != READ && tag != REF && (tag != STORE || !view(b, b.a[i]).has_deref(b)):
+            return true
+        for st in self.g.storages(word(i), b.a[i], self.sol):
+            let held = match &st:
+                .Local(l) => self.g.tops(&self.g.local(l))
+                .Hidden(h) =>
+                    match self.g.hidden.get(&h):
+                        .Some(v) => self.g.tops(v)
+                        .None => []
+                _ => []
+            for r in held:
+                if !self.fits(r, .Some(st), at):
+                    return false
+        true
+
+## Whether a value is used out of the scope of a local it may point into
+## (`ref.dep.scope`). `skip` holds the values that the body returns, which
+## [`misplaced`] checks; `base` is the function's node.
+pub fn unscoped(g: &Gen, sol: &Solution, skip: &Set[u32], base: usize) -> bool:
+    let mut uses = Uses { g, sol, base }
+    for i in 0..g.f.b.len():
+        if g.f.b.syn[i] != NONE && !skip.contains(&word(i)) && !uses.fitting(i):
+            return true
+    false
