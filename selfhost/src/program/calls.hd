@@ -167,7 +167,7 @@ impl Calls:
 
     fn through_table(&self, on: u32, trait_: u32) -> bool:
         build := self.build.clone()
-        dispatches_through(&*build.pool, on, trait_, fn(t): build.item(t).supertraits.clone())
+        dispatches_through(build.pool, on, trait_, fn(t): build.item(t).supertraits.clone())
 
     # The parameter `k` of `item`, one of `n`, as the backend reads it: past
     # the written ones, the call's own place.
