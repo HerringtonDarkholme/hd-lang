@@ -47,17 +47,8 @@ test("NFC uses a sized owned output, including expansion and memory growth", () 
 
 const stages = join(import.meta.dirname, "../../../target/stages");
 const front = join(stages, "page_front.wasm");
-const syntax = join(stages, "syntax.wasm");
 
 interface Stages {
-  stage(
-    packed: number,
-    packedLength: number,
-    at: number,
-    length: number,
-    input: number,
-    inputLength: number,
-  ): number;
   start_stage(packed: number, packedLength: number, at: number, length: number): number;
   run_job(stage: number, job: number, length: number): number;
   end_stage(stage: number): void;
@@ -166,30 +157,3 @@ function tagsOf(answer: DataView): Set<number> {
   assert.equal(at, answer.byteLength);
   return tags;
 }
-
-test("a stage of one input answers it whole in a fresh instance, or says why it failed", (context) => {
-  if (!existsSync(syntax)) {
-    context.skip("run scripts/build-stages.sh");
-    return;
-  }
-  const memory = new WebAssembly.Memory({ initial: 64 });
-  const host = compilerImports(() => compiler(memory)).hd_web as unknown as Stages;
-  const module = readFileSync(syntax);
-  const packed = frameOf(module);
-  new Uint8Array(memory.buffer).set(packed, 0);
-  const source = new TextEncoder().encode("x := 1\n");
-  new Uint8Array(memory.buffer).set(source, packed.length);
-  const out = 1 << 20;
-  const run = (at: number, length: number) =>
-    host.stage(0, packed.length, at, length, packed.length, source.length);
-  const length = run(0, module.length);
-  host.take_answer(out);
-  const answer = new DataView(memory.buffer, out, length);
-  assert.equal(answer.getUint8(0), 0);
-  assert.ok(tagsOf(answer).size > 5);
-  assert.equal(run(0, module.length), length);
-
-  assert.ok(run(module.length, bare.length) > 1);
-  host.take_answer(out);
-  assert.equal(new Uint8Array(memory.buffer)[out], 1);
-});
