@@ -149,3 +149,31 @@ tests:
         )
         assert_equal(found.len(), 50_001)
         assert_equal(work, 100_001)
+
+    it("closes nested groups while their ancestors stay open"):
+        edges := fn(n: u32) -> List[u32]:
+            match n:
+                0 => [1, 4, 6]
+                1 => [2]
+                2 => [1, 3]
+                3 => [3]
+                4 => [5, 1]
+                5 => [0]
+                _ => []
+        let (found, _) = walked(&[0], edges)
+        assert_equal(found, [([3], true), ([1, 2], true), ([6], false), ([0, 4, 5], true)])
+
+    it("walks wide groups nested deep in steps linear in their edges"):
+        for (width, depth) in [(1u32, 1u32), (1000, 1), (1, 20), (1000, 20)]:
+            size := width * depth
+            edges := fn(n: u32) -> List[u32]:
+                level := n / width
+                next := level * width + (n + 1) % width
+                let mut out = [next, next]
+                if level + 1 < depth:
+                    out.push(n + width)
+                out
+            let (found, work) = walked(&[0], edges)
+            assert_equal(found.len(), usize(depth))
+            assert(found.all(fn(c): c._1 && c._0.len() == usize(width)))
+            assert_equal(work, usize(3 * size + width * (depth - 1)))

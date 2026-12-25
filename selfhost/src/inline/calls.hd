@@ -42,6 +42,7 @@ use pkg.tir.body.{
     is_const,
     word,
     Providers,
+    READ_USE,
 }
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.captures.settle_captures
@@ -86,8 +87,10 @@ use pkg.tir.tag.{
     OP_BLOCKS,
     OP_RECORD,
     OP_VALUES,
+    PROVIDER_GET,
+    SWITCH_INT,
 }
-use pkg.tir.topo.{topology, view}
+use pkg.tir.topo.{topology, view, step}
 use pkg.tir.verify.{verify_checked}
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, STRING, VOID, BOOL, I32}
@@ -1288,3 +1291,61 @@ tests:
                     .None => panic("a store with no place")
             assert_equal(to, [writes, 0, 1])
             assert_valid(&b)
+
+    it("reads through an evaluated reference with no binding"):
+        let mut t = builder(3, KIND_FN)
+        block := t.open_block()
+        r := t.local(REFERENCE, 0, L_PARAM, N)
+        through := t.place(&Place { root: .Local(r), proj: [.Deref] })
+        value := t.emit(READ, through, READ_USE, INT, N)
+        copy := closed(&mut t, block, value, INT)
+        let mut t = builder(4, KIND_FN)
+        let block = t.open_block()
+        argument := call_of(&mut t, 7, &[], REFERENCE)
+        call := call_of(&mut t, 3, &[argument], INT)
+        let mut b = closed(&mut t, block, call, INT)
+        copy_one(&mut b, Site { call: usize(call), copy, by_ref: 1 })
+        assert_equal((tag_count(&b, STORE), tag_count(&b, CALL)), (0, 1))
+        for i in 0..b.len():
+            if b.tags[i] == READ:
+                p := view(&b, b.a[i])
+                assert_equal((p.value(), p.to - p.from), (.Some(argument), 1))
+                assert(step(b.extra[p.from]) == .Deref)
+        assert_valid(&b)
+
+    it("moves provider keys and switch arms with their records"):
+        let mut t = builder(3, KIND_FN)
+        block := t.open_block()
+        key := t.record(&[TEXT])
+        got := t.emit(PROVIDER_GET, key, NONE, INT, N)
+        copy := closed(&mut t, block, got, INT)
+        assert(copyable(&copy))
+        let mut t = builder(4, KIND_FN)
+        let block = t.open_block()
+        # The caller's own records come first.
+        _ := t.record(&[0x80000000])
+        call := call_of(&mut t, 3, &[], INT)
+        let mut b = closed(&mut t, block, call, INT)
+        copy_one(&mut b, Site { call: usize(call), copy })
+        for i in 0..b.len():
+            if b.tags[i] == PROVIDER_GET:
+                assert_equal(b.record(b.a[i]), [TEXT])
+        assert_equal(tag_count(&b, PROVIDER_GET), 1)
+        assert_valid(&b)
+        let mut switch = returning()
+        for i in 0..switch.len():
+            if switch.tags[i] == IF:
+                arms := switch.record(switch.b[i])
+                cases := push_record(&mut switch, &[1, arms[0], arms[1]])
+                switch.tags[i] = SWITCH_INT
+                switch.b[i] = cases
+        assert(switch.tags.contains(&SWITCH_INT) && copyable(&switch))
+        let mut b = caller()
+        copy_one(&mut b, Site { call: 1, copy: switch })
+        assert(b.tags.contains(&SWITCH_INT))
+        assert_valid(&b)
+
+    it("names places of 10,000 rows in place"):
+        put := writer(0, 0, 10_000)
+        assert_equal(named(&put, .Param(0)), 1)
+        assert_equal(named(&put, .Through(REFERENCE, 0, [])), 1)

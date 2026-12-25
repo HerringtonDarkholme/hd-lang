@@ -9,6 +9,7 @@ pub use self.{
     dead,
     driver,
     driver_cases,
+    meaning_cases,
     extract,
     fake,
     flag_fields,
