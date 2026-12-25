@@ -1,0 +1,827 @@
+## Known-null: which places may hold a count, on a forward walk of the
+## structured control flow; a port of `hd_tir::own::known`. A place is empty
+## before its first store, after a `move` or a `Drop` of all of it, after
+## the use that takes it, and once the parts taken on every path cover each
+## counted leaf (rustc's `MaybeInitializedPlaces`). States join by union,
+## and a loop's head runs to a fixed point. What the walk decides:
+##
+## - **Drops.** One no path reaches with a count goes. One right after a
+##   branch moves into the one normal arm that may still hold its count.
+## - **The exit set.** A local empty at every way out of its sub-body leaves
+##   it. One that stays but is empty at a way out, after a store the walk
+##   met before it, is noted for that way out ([`Body.exit_empty`]).
+## - **Boxes.** A local in a heap cell holds a box whose life is not its
+##   value's, as Swift's `alloc_box` around `load [take]`: a `move` of its
+##   value leaves the box, so its drop and its exit row stay.
+## - **Cancel blocks.** Each suspension point's starts with a `Release` of
+##   each value that may hold a count there.
+## - **Empty stores.** A store that finds its place empty on every path
+##   releases nothing ([`pkg.own.overwrites`]).
+##
+## The walk reads the body as the earlier passes' edits leave it: a deleted
+## statement is gone. An owned body has no cleanup suites (`own.scopes`).
+##
+## Cost: the forward walk over a bit per tracked local, value and part, and
+## the ways out times the words of the locals; a loop runs once for each loop
+## around it, and once more. A sub-body's start is one
+## copied state, and its exit rows are its own bucket; Rust scans the
+## locals and every exit row again for each sub-body.
+use pkg.own.cx.OwnCx
+use pkg.own.parts.{EmptyVariants, Slots, empty_variants, part_slots, takes}
+use pkg.own.shape.{is_borrow, lending_coercion, lending_read, owned_value, takes_counts, tracked}
+use pkg.own.storage.IN_CELL
+use pkg.tir.body.{Body, L_PARAM, READ_MOVE, REF_TAKES, is_const, word}
+use pkg.tir.count.{AT_VALUE, Info, PART_RESULT, R_CANCELLED}
+use pkg.tir.facts.{Rows, buckets, in_place, local_in_place, shares}
+use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.slots.{Loc, Operand, Use, operands}
+use pkg.tir.splice.{Edits, Insert}
+use pkg.tir.tag.{BLOCK, BOX, DROP, IF, MATCH, READ, REF, RELEASE, STORE, SWITCH_INT, SWITCH_TAG}
+use pkg.tir.topo.{Topology, is_await, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+
+# A whole-local drop after a branch, and the normal arm that may need it. A
+# second arm keeps the drop at the join.
+struct ArmDrop:
+    inst: u32
+    bit: u32
+    arm: u32 = NONE
+    shared: bool = false
+
+# A branch's drops, `drops[from..to]`, and the normal arms that reach the
+# join: the first, and whether there is another.
+struct ArmCleanup:
+    from: usize
+    to: usize
+    first: u32 = NONE
+    multiple: bool = false
+
+## What the walk found, and its tables.
+pub struct Known:
+    cx: *dyn OwnCx
+    ## The stores of whole locals that find them empty on every path.
+    pub empty_stores: List[u32] = []
+    dead: List[bool]
+    # Per block, the instruction that runs it; `NONE` for a root.
+    owner: List[u32]
+    # Each local's and each value's bit, or `NONE`; and what each bit is.
+    lbit: List[u32]
+    vbit: List[u32]
+    locs: List[u32] = []
+    vals: List[u32] = []
+    # A part's bit follows the values' and says that the part may still
+    # hold its count, so a join keeps a part one path did not take.
+    slots: Slots
+    # In the sub-body walked: the locals in a heap cell, whose box a move
+    # of the value leaves.
+    boxed: List[bool]
+    # Locals that hold a value where their sub-body starts.
+    entry: List[bool]
+    # Locals a `Ref` of their own storage or a shared capture reaches.
+    addressed: List[bool]
+    exit: usize = 0
+    # Drops and whole stores the walk reached, and those it reached where
+    # the place may hold a count.
+    seen: List[bool]
+    needed: List[bool]
+    arm_plan: List[u32] = []
+    arm_cleanup: List[ArmCleanup] = []
+    arm_drops: List[ArmDrop] = []
+    # Per suspension point reached, its row of `susp`.
+    susp_at: List[u32]
+    susp: List[u64] = []
+    points: List[u32] = []
+    # The local bits a store has filled so far in the walk's order. Per way
+    # out reached, a row of `outs`: those bits, then what may hold a count.
+    named: List[u64] = []
+    sub: u32 = 0
+    out_at: List[u32]
+    outs: List[u64] = []
+    ways: List[(u32, u32)] = []
+    scratch: List[Operand] = []
+    ops: List[Use] = []
+    variants: EmptyVariants? = .None
+    ## The walk's steps, for the tests of its cost.
+    pub work: usize = 0
+
+# Marks each parameter and capture as full where its sub-body starts, and
+# the locals that others reach.
+fn number(b: &Body, cx: *dyn OwnCx, dead: List[bool], topo: &Topology) -> Known:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut dropped: List[bool] = List::filled(n, false)
+    let mut addressed: List[bool] = List::filled(locals, false)
+    for i in 0..n:
+        if dead[i]:
+            continue
+        if b.tags[i] == DROP:
+            p := view(b, b.a[i])
+            match p.value():
+                .Some(v) =>
+                    if p.whole() && !is_const(v):
+                        dropped[usize(v)] = true
+                .None => pass
+        else if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => addressed[usize(l)] = true
+                .None => pass
+    let mut entry: List[bool] = [for f in &b.local_flags => *f & L_PARAM != 0]
+    for sub in 0..b.sub_params.len():
+        for l in &b.sub_param_locals(sub):
+            if usize(*l) < locals:
+                entry[usize(*l)] = true
+    let mut pinned: List[bool] = List::filled(locals, false)
+    for c in 0..b.cap_local.len():
+        l := usize(b.cap_local[c])
+        entry[l] = true
+        if c < b.cap_mode.len() && shares(b.cap_mode[c]):
+            pinned[l] = true
+            addressed[l] = true
+    let mut lbit: List[u32] = List::filled(locals, NONE)
+    let mut locs: List[u32] = []
+    for (_, l) in &b.exit_drops:
+        if lbit[usize(l)] == NONE && !pinned[usize(l)]:
+            lbit[usize(l)] = word(locs.len())
+            locs.push(l)
+    let mut vbit: List[u32] = List::filled(n, NONE)
+    let mut vals: List[u32] = []
+    for v in 0..n:
+        owned := if is_borrow(b, word(v)): dropped[v] && cx.counted(b.ty[v]) else: tracked(b, cx, v)
+        if owned:
+            vbit[v] = word(locs.len() + vals.len())
+            vals.push(word(v))
+    Known {
+        cx,
+        owner: [for i in 0..n => if topo.is_root[i]: NONE else: topo.owner[i]],
+        lbit,
+        vbit,
+        locs,
+        vals,
+        slots: part_slots(b, n, 0, []),
+        boxed: List::filled(locals, false),
+        entry,
+        addressed,
+        seen: List::filled(n, false),
+        needed: List::filled(n, false),
+        susp_at: List::filled(n, NONE),
+        out_at: List::filled(n, NONE),
+        dead,
+    }
+
+## Runs known-null over `b`, whose earlier edits are in `ed`: adds its own
+## there, fills each point's cancel block and trims the exit set.
+pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, ed: &mut Edits) -> Known:
+    n := b.len()
+    let mut t = number(b, cx, ed.dead(n), topo)
+    b.exit_empty.clear()
+    if t.locs.is_empty() && t.vals.is_empty():
+        return t
+    roots := t.locs.len() + t.vals.len()
+    dead := t.dead.clone()
+    let mut taken: List[(u32, u32, u32)] = []
+    for (item, w) in &takes(b, fn(i: usize): !dead[i]):
+        match t.root_bit(b, w):
+            .Some((bit, whole)) =>
+                if !whole && in_place(b, &view(b, w)):
+                    taken.push((bit, word(item), w))
+            .None => pass
+    t.slots = part_slots(b, n, roots, taken)
+    t.prepare_arm_drops(b, topo)
+    let mut keep: List[bool] = List::filled(b.exit_drops.len(), true)
+    subs := b.sub_root.len()
+    exit_subs := [for (s, _) in &b.exit_drops => s]
+    exits := buckets(subs, &exit_subs)
+    storage_subs := [for (s, _, _) in &b.storage => s]
+    storage := buckets(subs, &storage_subs)
+    let mut f = flow(roots + t.slots.word.len())
+    # What each sub-body starts from: every parameter and capture full.
+    words := (t.locs.len() + 63) / 64
+    t.named.resize(words, 0)
+    start := f.arena.alloc()
+    for bit in 0..t.locs.len():
+        if t.entry[usize(t.locs[bit])]:
+            t.refill(word(bit), &mut f.arena, start)
+    named := t.named.clone()
+    for s in 0..subs:
+        root := b.sub_root[s]
+        if usize(root) >= n:
+            continue
+        # A local in a cell here may be in a slot in another sub-body.
+        for k in storage.from(s)..storage.to(s):
+            let (_, l, kind) = b.storage[usize(storage.items[k])]
+            t.boxed[usize(l)] = kind == IN_CELL
+        t.exit = f.arena.alloc()
+        t.sub = word(s)
+        t.named = named.clone()
+        st := f.arena.alloc_copy(start)
+        if forward(b, topo, &mut f, &mut t, root, st):
+            t.tail(b, root, &mut f.arena, st)
+            _ := f.arena.union(t.exit, st)
+            t.way_out(root, &f.arena, st)
+        for k in exits.from(s)..exits.to(s):
+            row := usize(exits.items[k])
+            l := usize(b.exit_drops[row]._1)
+            if t.lbit[l] != NONE && !t.entry[l]:
+                keep[row] = f.arena.get(t.exit, t.lbit[l])
+        f.arena.free(t.exit)
+        for k in storage.from(s)..storage.to(s):
+            t.boxed[usize(b.storage[usize(storage.items[k])]._1)] = false
+    t.work += f.arena.work
+    t.unneeded(b, ed)
+    t.exit_empty(b, &keep)
+    let mut kept: List[(u32, u32)] = []
+    for k in 0..keep.len():
+        if keep[k]:
+            kept.push(b.exit_drops[k])
+    b.exit_drops = kept
+    t.cancel_releases(b, ed)
+    t
+
+## Moves the drops after a branch into the arm that needs them, in order.
+## The first that several arms need, and all after it, stay at the join:
+## moving a later one would change their order.
+pub fn place_arm_drops(b: &Body, t: &Known, ed: &mut Edits) -> void:
+    for plan in &t.arm_cleanup:
+        if !plan.multiple:
+            continue
+        for k in plan.from..plan.to:
+            drop := &t.arm_drops[k]
+            i := usize(drop.inst)
+            if !t.needed[i]:
+                continue
+            if drop.shared || drop.arm == NONE:
+                break
+            _ := ed.insert(
+                Insert {
+                    block: drop.arm,
+                    pos: word(b.record_len(b.a[usize(drop.arm)])),
+                    tag: DROP,
+                    a: b.a[i],
+                    b: b.b[i],
+                    ty: b.ty[i],
+                    syn: b.syn[i],
+                },
+            )
+            ed.remove(drop.inst)
+
+# The arms of a branch that reach its join by their block ends.
+fn arm_blocks(b: &Body, branch: usize) -> List[u32]?:
+    tag := b.tags[branch]
+    if tag != IF && tag != MATCH && tag != SWITCH_TAG && tag != SWITCH_INT:
+        return .None
+    row := b.record(b.b[branch])
+    if tag == IF:
+        return .Some(row)
+    if tag == MATCH:
+        return .Some(row.slice(1, row.len()))
+    let mut out: List[u32] = []
+    for k in 0..row.len() / 2:
+        out.push(row[2 * k + 1])
+    if row.len() % 2 == 1:
+        out.push(row[row.len() - 1])
+    .Some(out)
+
+impl Known:
+    # Whether drops after branch `i` may move into its arms: each arm is a
+    # block that no jump names, whose value owns what it holds.
+    fn movable(&self, b: &Body, topo: &Topology, i: usize, arms: &List[u32]) -> bool:
+        if arms.len() < 2 || (b.tags[i] == IF && arms.len() != 2):
+            return false
+        for arm in arms:
+            a := usize(*arm)
+            if (
+                b.tags.get(a) != .Some(BLOCK)
+                || topo.owner[a] != word(i)
+                || topo.label_of[a] != NONE
+            ):
+                return false
+            tail := b.b[a]
+            if tail == NONE || is_const(tail):
+                continue
+            v := usize(tail)
+            borrows := self.cx.holds_ref(b.ty[v]) && !self.cx.counted_refs_only(b.ty[v])
+            if (
+                !owned_value(b, v)
+                || borrows
+                || lending_read(b, self.cx, v)
+                || lending_coercion(b, self.cx, v)
+            ):
+                return false
+        true
+
+    # The drops after each branch that may move into its arms. Each costs a
+    # bit test per arm and visit, so the products are charged to the body's
+    # length: a wide `match` before a long cleanup is not quadratic.
+    fn prepare_arm_drops(&mut self, b: &Body, topo: &Topology) -> void:
+        n := b.len()
+        self.arm_plan = List::filled(n, NONE)
+        let budget = n
+        for i in 0..n:
+            parent := topo.blk[i]
+            if parent == NONE || topo.label_of[i] != NONE || self.dead[i]:
+                continue
+            list := b.a[usize(parent)]
+            end := usize(list) + 1 + b.record_len(list)
+            let at = usize(list) + 2 + usize(topo.pos[i])
+            if at >= end || b.tags[usize(b.extra[at])] != DROP:
+                continue
+            arms := match arm_blocks(b, i):
+                .Some(arms) => arms
+                .None => continue
+            if !self.movable(b, topo, i, &arms):
+                continue
+            from := self.arm_drops.len()
+            while at < end:
+                x := b.extra[at]
+                d := usize(x)
+                at += 1
+                if budget < arms.len() || b.tags[d] != DROP:
+                    break
+                if self.dead[d]:
+                    continue
+                p := view(b, b.a[d])
+                l := match p.local():
+                    .Some(l) => l
+                    .None => break
+                bit := self.lbit[usize(l)]
+                if !p.whole() || bit == NONE || self.addressed[usize(l)]:
+                    break
+                self.arm_drops.push(ArmDrop { inst: x, bit })
+                budget -= arms.len()
+            if from != self.arm_drops.len():
+                self.arm_plan[i] = word(self.arm_cleanup.len())
+                self.arm_cleanup.push(ArmCleanup { from, to: self.arm_drops.len() })
+
+    fn observe_arm(&mut self, branch: u32, arm: u32, s: &BitArena, st: usize) -> void:
+        if branch == NONE || self.arm_plan[usize(branch)] == NONE:
+            return
+        plan := &mut self.arm_cleanup[usize(self.arm_plan[usize(branch)])]
+        if plan.first == NONE:
+            plan.first = arm
+        else if plan.first != arm:
+            plan.multiple = true
+        for k in plan.from..plan.to:
+            drop := &mut self.arm_drops[k]
+            if drop.shared || !s.get(st, drop.bit):
+                continue
+            if drop.arm == NONE:
+                drop.arm = arm
+            else if drop.arm != arm:
+                drop.shared = true
+
+    # The bit of place `w`'s root, and whether the place is all of it.
+    fn root_bit(&self, b: &Body, w: u32) -> (u32, bool)?:
+        p := view(b, w)
+        bit := match p.root:
+            .Local(l) => self.lbit[usize(l)]
+            .Value(v) =>
+                if is_const(v): NONE else: self.vbit[usize(v)]
+            _ => NONE
+        if bit == NONE: .None else: .Some((bit, p.whole()))
+
+    fn part_bit(&self, slot: u32) -> u32:
+        word(self.locs.len() + self.vals.len()) + slot
+
+    # Empties `bit`: a path that holds nothing of the root holds no part.
+    fn clear(&self, s: &mut BitArena, st: usize, bit: u32) -> void:
+        s.set(st, bit, false)
+        let (from, to) = self.slots.of_key(bit)
+        for k in from..to:
+            s.set(st, self.part_bit(k), false)
+
+    # The root of `bit` holds all of its value again.
+    fn refill(&mut self, bit: u32, s: &mut BitArena, st: usize) -> void:
+        let (from, to) = self.slots.of_key(bit)
+        for k in from..to:
+            s.set(st, self.part_bit(k), true)
+        s.set(st, bit, true)
+        if usize(bit) < self.locs.len():
+            self.named[usize(bit / 64)] |= 1u64 << u64(bit % 64)
+
+    # Instruction `item` takes a part of the root of `bit`, which is empty
+    # once the parts taken on the path cover every counted leaf.
+    fn take(&self, b: &Body, item: usize, bit: u32, s: &mut BitArena, st: usize) -> void:
+        slot := self.slots.of[item]
+        if slot == NONE:
+            return
+        s.set(st, self.part_bit(slot), false)
+        nl := self.locs.len()
+        k := usize(bit)
+        if k < nl && self.boxed[usize(self.locs[k])]:
+            return
+        base := if k < nl: b.local_ty[usize(self.locs[k])] else: b.ty[usize(self.vals[k - nl])]
+        let mut gone: List[bool] = []
+        let (from, to) = self.slots.of_key(bit)
+        for p in from..to:
+            gone.push(!s.get(st, self.part_bit(p)))
+        if !self.slots.rest(b, self.cx, bit, base, fn(p: u32, _w: u32): gone[usize(p - from)]):
+            self.clear(s, st, bit)
+
+    # Joins what is named and what may hold a count at way out `x`.
+    fn way_out(&mut self, x: u32, s: &BitArena, st: usize) -> void:
+        words := self.named.len()
+        if words == 0:
+            return
+        if self.out_at[usize(x)] == NONE:
+            self.out_at[usize(x)] = word(self.outs.len())
+            self.outs.resize(self.outs.len() + 2 * words, 0)
+            self.ways.push((x, self.sub))
+        at := usize(self.out_at[usize(x)])
+        self.work += words
+        for k in 0..words:
+            self.outs[at + k] |= self.named[k]
+            self.outs[at + words + k] |= s.word(st, k)
+
+    # The uses of statement `x`'s operands, and its effect on the places.
+    fn uses(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        i := usize(x)
+        a := b.a[i]
+        w := b.b[i]
+        tag := b.tags[i]
+        if tag == STORE:
+            # Seen before the store fills the place. A place reached through
+            # a reference may change in a call, so it is not asked about.
+            p := view(b, a)
+            match (p.local(), self.root_bit(b, a)):
+                (.Some(l), .Some((bit, true))) =>
+                    if !self.boxed[usize(l)] && !self.addressed[usize(l)]:
+                        self.seen[i] = true
+                        if s.get(st, bit):
+                            self.needed[i] = true
+                _ => pass
+        else if tag == BOX:
+            # The cell exists though a path skips its value's first store.
+            bit := self.lbit[usize(a)]
+            if bit != NONE:
+                self.refill(bit, s, st)
+        else if tag == DROP:
+            match self.root_bit(b, a):
+                .Some((bit, whole)) =>
+                    self.seen[i] = true
+                    if s.get(st, bit):
+                        self.needed[i] = true
+                    if whole: self.clear(s, st, bit) else: self.take(b, i, bit, s, st)
+                .None => pass
+        # A `move` of all of a value takes it.
+        let moved = NONE
+        if tag == READ && w == READ_MOVE:
+            p := view(b, a)
+            if p.whole():
+                moved = p.value().unwrap_or(NONE)
+        self.consume(b, i, moved, s, st)
+        if tag == READ || tag == STORE || tag == REF:
+            match self.root_bit(b, a):
+                .Some((bit, whole)) => self.change(b, i, bit, whole, s, st)
+                .None => pass
+        if is_await(tag):
+            if self.susp_at[i] == NONE:
+                self.susp_at[i] = word(self.susp.len())
+                self.susp.resize(self.susp.len() + s.words, 0)
+                self.points.push(x)
+            at := usize(self.susp_at[i])
+            for k in 0..s.words:
+                self.susp[at + k] |= s.word(st, k)
+            _ := s.union(self.exit, st)
+        self.defined(x, s, st)
+
+    # Empties each operand of `i` whose count the use takes.
+    fn consume(&mut self, b: &Body, i: usize, moved: u32, s: &mut BitArena, st: usize) -> void:
+        operands(b, i, &mut self.scratch, &mut self.ops)
+        for k in 0..self.ops.len():
+            op := self.ops[k]
+            if is_const(op.value) || self.vbit[usize(op.value)] == NONE:
+                continue
+            gone := if op.role == .Dropped || op.role == .Tail:
+                false
+            else:
+                op.value == moved || takes_counts(b, self.cx, i, &op, NONE)
+            if gone:
+                self.clear(s, st, self.vbit[usize(op.value)])
+
+    # What a read, a store or a reference `i` of the root of `bit` leaves.
+    fn change(
+        &mut self,
+        b: &Body,
+        i: usize,
+        bit: u32,
+        whole: bool,
+        s: &mut BitArena,
+        st: usize,
+    ) -> void:
+        local := usize(bit) < self.locs.len()
+        if b.tags[i] == READ:
+            if b.b[i] != READ_MOVE:
+                return
+            if !whole:
+                self.take(b, i, bit, s, st)
+            else if local && !self.boxed[usize(self.locs[usize(bit)])]:
+                self.clear(s, st, bit)
+        else if b.tags[i] == STORE:
+            # A store into what the local refers to leaves the local.
+            if local && local_in_place(b, b.a[i]).is_some():
+                self.refill(bit, s, st)
+        else if local && whole && b.b[i] & REF_TAKES != 0:
+            self.clear(s, st, bit)
+
+    fn defined(&mut self, x: u32, s: &mut BitArena, st: usize) -> void:
+        if self.vbit[usize(x)] != NONE:
+            self.refill(self.vbit[usize(x)], s, st)
+
+    # Deletes the drops no path reaches with a count, and those after a
+    # statement that never ends, and lists the stores into empty places.
+    fn unneeded(&mut self, b: &Body, ed: &mut Edits) -> void:
+        for blk in 0..b.len():
+            if b.tags[blk] != BLOCK:
+                continue
+            let ended = false
+            for x in &b.record(b.a[blk]):
+                i := usize(*x)
+                if (
+                    ended
+                    && b.tags[i] == DROP
+                    && !self.seen[i]
+                    && !self.dead[i]
+                    && self.root_bit(b, b.a[i]).is_some()
+                ):
+                    ed.remove(*x)
+                if b.tags[i] != BLOCK && b.ty[i] == NEVER:
+                    ended = true
+        for x in 0..b.len():
+            if !self.seen[x] || self.needed[x]:
+                continue
+            if b.tags[x] == STORE:
+                self.empty_stores.push(word(x))
+            else:
+                ed.remove(word(x))
+
+    # Per way out, the locals of staying exit rows that the walk stored
+    # before it and that are empty there on every visit. One named only
+    # later belongs to a scope the way out has not entered.
+    fn exit_empty(&self, b: &mut Body, keep: &List[bool]) -> void:
+        let mut row_sub: List[u32] = List::filled(self.locs.len(), NONE)
+        for k in 0..keep.len():
+            let (sub, l) = b.exit_drops[k]
+            if keep[k] && self.lbit[usize(l)] != NONE:
+                row_sub[usize(self.lbit[usize(l)])] = sub
+        words := self.named.len()
+        for (x, sub) in &self.ways:
+            at := usize(self.out_at[usize(x)])
+            for k in 0..words:
+                let empty = self.outs[at + k] & ~self.outs[at + words + k]
+                while empty != 0:
+                    bit := k * 64 + usize(empty.trailing_zeros())
+                    empty &= empty - 1
+                    if row_sub[bit] == sub:
+                        b.exit_empty.push((x, self.locs[bit]))
+        b.exit_empty.sort()
+
+    # Each point's cancel block: a `Release` of each value that may hold a
+    # count there, in value order, all with one record. Rows and points both
+    # ascend, so one merge pairs them.
+    fn cancel_releases(&mut self, b: &mut Body, ed: &mut Edits) -> void:
+        let record = NONE
+        let row: usize = 0
+        nl := self.locs.len()
+        self.points.sort()
+        for x in &self.points:
+            while b.cancel[row]._0 < *x:
+                row += 1
+            blk := b.cancel[row]._1
+            at := usize(self.susp_at[usize(*x)])
+            for v in 0..self.vals.len():
+                bit := nl + v
+                if self.susp[at + bit / 64] & (1u64 << u64(bit % 64)) == 0:
+                    continue
+                if record == NONE:
+                    info := Info { at: AT_VALUE, part: PART_RESULT, reason: R_CANCELLED }
+                    record = info.write(b)
+                _ := ed.insert(
+                    Insert {
+                        block: blk,
+                        pos: 0,
+                        tag: RELEASE,
+                        a: self.vals[v],
+                        b: record,
+                        ty: VOID,
+                        syn: NONE,
+                    },
+                )
+
+impl Forward for Known:
+    fn suites_from(&self) -> Suites:
+        .FromEnd(true)
+
+    fn all_rounds(&self) -> bool:
+        true
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.uses(b, x, s, st)
+
+    # A point's value is not made on its cancel exit, whose block starts by
+    # releasing every value that holds a count, so none is left for a point
+    # inside it to release again.
+    fn cancel(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        from := self.locs.len()
+        to := from + self.vals.len()
+        if self.vbit[usize(x)] != NONE:
+            self.clear(s, st, self.vbit[usize(x)])
+        let k = from / 64
+        while k * 64 < to:
+            let held = s.word(st, k)
+            while held != 0:
+                bit := k * 64 + usize(held.trailing_zeros())
+                held &= held - 1
+                if bit >= from && bit < to:
+                    self.clear(s, st, word(bit))
+            k += 1
+
+    fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        operands(b, usize(x), &mut self.scratch, &mut self.ops)
+        for k in 0..self.ops.len():
+            op := self.ops[k]
+            if (
+                !is_const(op.value)
+                && self.vbit[usize(op.value)] != NONE
+                && takes_counts(b, self.cx, usize(x), &op, NONE)
+            ):
+                self.clear(s, st, self.vbit[usize(op.value)])
+
+    fn case(&mut self, b: &Body, x: u32, blk: u32, s: &mut BitArena, st: usize) -> void:
+        if b.tags[usize(x)] != SWITCH_TAG:
+            return
+        if self.variants.is_none():
+            self.variants = .Some(empty_variants(b, self.cx))
+        empty := match &self.variants:
+            .Some(all) => all.get(x, blk).unwrap_or(NONE)
+            .None => NONE
+        if empty != NONE && self.vbit[usize(empty)] != NONE:
+            self.clear(s, st, self.vbit[usize(empty)])
+
+    fn leave(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.defined(x, s, st)
+
+    # Block `blk`'s tail, which its owner's value takes when it is used. A
+    # call that never returns has no normal edge, though the walk visits
+    # its block's tail.
+    fn tail(&mut self, b: &Body, blk: u32, s: &mut BitArena, st: usize) -> void:
+        owner := self.owner[usize(blk)]
+        if b.ty[usize(blk)] != NEVER:
+            self.observe_arm(owner, blk, s, st)
+        v := b.b[usize(blk)]
+        if v == NONE || is_const(v) || self.vbit[usize(v)] == NONE:
+            return
+        op := Use { value: v, role: .Tail, at: .Data(1) }
+        if takes_counts(b, self.cx, usize(blk), &op, owner):
+            self.clear(s, st, self.vbit[usize(v)])
+
+    fn exit(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        _ := s.union(self.exit, st)
+        self.way_out(x, s, st)
+
+    fn skip(&self, x: u32) -> bool:
+        self.dead[usize(x)]
+
+tests:
+    use pkg.own.draft.{Draft, PAIR, TEXT, draft, facts}
+    use pkg.own.moves_cases.loop_reads
+    use pkg.own.scopes
+    use pkg.tir.body.READ_COPY
+    use pkg.tir.splice.edits
+    use pkg.tir.topo.topology
+    use pkg.types.pool.BOOL
+
+    struct Found:
+        body: Body
+        t: Known
+        rows: List[u32]
+
+    impl Found:
+        fn gone(&self, i: u32) -> bool:
+            self.rows[usize(i)] == NONE
+
+        # The block that holds the drop put in place of the old ones.
+        fn drops(&self) -> List[u32]:
+            topo := topology(&self.body)
+            [for i in 0..self.body.len() if self.body.tags[i] == DROP => topo.blk[i]]
+
+    fn found(body: Body) -> Found:
+        let mut b = body
+        topo := topology(&b)
+        let mut ed = edits()
+        t := run(&mut b, &topo, facts(), &mut ed)
+        place_arm_drops(&b, &t, &mut ed)
+        match ed.apply(&mut b, &topo):
+            .Ok(rows) => Found { body: b, t, rows }
+            .Err(why) => panic(why)
+
+    # An `If` whose first arm eats local `l` and, with `both`, whose second
+    # does too: the blocks of the arms.
+    fn choice(d: &mut Draft, l: u32, both: bool) -> (u32, u32):
+        test := d.param(u32(BOOL))
+        cond := d.copy(test, u32(BOOL))
+        let mut blocks: List[u32] = []
+        for eats in [true, both]:
+            mark := d.b.open_block()
+            if eats:
+                v := d.b.get(l, READ_MOVE, TEXT, 1)
+                d.eat(v)
+            blocks.push(d.b.close_block(mark, NONE, u32(VOID), 1))
+        arms := d.b.record(&blocks)
+        _ := d.b.emit(IF, cond, arms, u32(VOID), 1)
+        (blocks[0], blocks[1])
+
+    it("a drop goes when no path holds the value, with its exit row"):
+        let mut d = draft()
+        eaten := d.local(TEXT)
+        v := d.b.get(eaten, READ_MOVE, TEXT, 1)
+        d.eat(v)
+        gone := d.drop_local(eaten)
+        held := d.local(TEXT)
+        kept := d.drop_local(held)
+        left := d.local(TEXT)
+        f := found(d.body())
+        assert(f.gone(gone))
+        assert(!f.gone(kept))
+        assert_equal(f.body.exit_drops, [(0u32, left)])
+
+    it("a drop that one arm needs moves into it, and one that both need stays"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        other := d.local(TEXT)
+        let (_, holds) = choice(&mut d, l, false)
+        first := d.drop_local(l)
+        second := d.drop_local(other)
+        f := found(d.body())
+        assert(f.gone(first))
+        assert(!f.gone(second))
+        assert_equal(f.drops()[0], f.rows[usize(holds)])
+        let mut both = draft()
+        eaten := both.local(TEXT)
+        _ := choice(&mut both, eaten, true)
+        none := both.drop_local(eaten)
+        assert(found(both.body()).gone(none))
+
+    it("the parts taken on a path empty a value, one part does not"):
+        for all in [false, true]:
+            let mut d = draft()
+            l := d.local(PAIR)
+            a := d.part(l, [.Field(0)], READ_MOVE, TEXT)
+            d.eat(a)
+            if all:
+                c := d.part(l, [.Field(1)], READ_MOVE, TEXT)
+                d.eat(c)
+            dropped := d.drop_local(l)
+            assert_equal(found(d.body()).gone(dropped), all)
+
+    it("a moved local's box still ends"):
+        for boxed in [false, true]:
+            let mut d = draft()
+            l := d.local(TEXT)
+            v := d.b.get(l, READ_MOVE, TEXT, 1)
+            d.eat(v)
+            dropped := d.drop_local(l)
+            let mut b = d.body()
+            if boxed:
+                b.storage = [(0, l, IN_CELL)]
+            assert_equal(found(b).gone(dropped), !boxed)
+
+    it("a store after a move finds its place empty, one over a value does not"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        first := word(d.b.body.len() - 1)
+        v := d.make(TEXT)
+        d.b.set(l, v, 1)
+        w := d.b.get(l, READ_MOVE, TEXT, 1)
+        d.eat(w)
+        x := d.make(TEXT)
+        d.b.set(l, x, 1)
+        last := word(d.b.body.len() - 1)
+        f := found(d.body())
+        assert_equal(f.t.empty_stores, [first, last])
+
+    it("a cancelled wait releases the values it holds, once"):
+        let mut d = draft()
+        v := d.make(TEXT)
+        d.wait()
+        _ := d.drop_value(v)
+        d.wait()
+        let mut b = d.body()
+        assert(scopes.lower(&mut b).is_ok())
+        f := found(b)
+        let mut released: List[u32] = []
+        for i in 0..f.body.len():
+            if f.body.tags[i] == RELEASE:
+                released.push(f.body.a[i])
+        assert_equal(released, [f.rows[usize(v)]])
+
+    it("a loop is walked once for each loop around it, and is linear in width"):
+        fn cost(width: usize, depth: usize) -> usize:
+            let (b, _, _) = loop_reads(width, depth)
+            found(b).t.work
+        wide := cost(1000, 1)
+        assert(wide <= 12 * cost(100, 1), "${wide}")
+        # Each level's round carries its values to the loops inside, which
+        # settle in one more: Kam and Ullman's depth plus a constant.
+        deep := cost(100, 20)
+        assert(deep <= 5 * cost(100, 10), "${deep} against ${cost(100, 10)}")

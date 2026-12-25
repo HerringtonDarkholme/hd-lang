@@ -13,7 +13,15 @@ description = "The `hd` command as a library: commands, disk sources and cache, 
 name = "hd"
 path = "src/main.rs"
 
+# The conformance suite with the ported stages of `HD_SELFHOST`: built only
+# when `stage-conformance` asks, since it holds the driver's whole suite.
+[[test]]
+name = "stage_conformance"
+harness = false
+required-features = ["stage-conformance"]
+
 [features]
+stage-conformance = ["testing", "wasmtime"]
 default = ["rust-stages"]
 # The Rust implementation of every ported stage. `--no-default-features
 # --features wasmtime` leaves them out of the build

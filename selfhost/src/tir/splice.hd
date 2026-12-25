@@ -100,6 +100,13 @@ impl Edits:
     pub fn remove(&mut self, inst: u32) -> void:
         self.removed.push(inst)
 
+    ## Per instruction of a body of `n`: whether an edit deletes it.
+    pub fn dead(&self, n: usize) -> List[bool]:
+        let mut out: List[bool] = List::filled(n, false)
+        for x in &self.removed:
+            out[usize(*x)] = true
+        out
+
     pub fn is_empty(&self) -> bool:
         self.inserts.is_empty() && self.removed.is_empty()
 

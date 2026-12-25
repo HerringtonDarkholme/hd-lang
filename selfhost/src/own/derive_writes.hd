@@ -1,0 +1,277 @@
+## What each instruction writes, for the borrow derivation: its places by
+## key, and what it may change besides. A port of `index_writes` and
+## `borrowed_callee` of `hd_tir::own::derive`.
+##
+## Cost: the instructions, the frame uses, and the links of each write.
+use pkg.own.cx.OwnCx
+use pkg.own.derive_facts.Facts
+use pkg.own.derive_source.Walker
+use pkg.own.room_origins.{derefs, silent_ends}
+use pkg.tir.body.{
+    Body,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    READ_MOVE,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.tag.{
+    AND,
+    AWAIT,
+    CALL,
+    CALL_VALUE,
+    DEFAULT_CALL,
+    DROP,
+    IF,
+    INTRINSIC,
+    IS,
+    I_ITEM,
+    MATCH,
+    OR,
+    PRIM,
+    READ,
+    REF,
+    REF_IDENTITY,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.{PlaceView, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+## What a `Drop` empties, which is no write if that owns nothing.
+pub enum Dropped:
+    Nothing
+    Value(v: u32)
+    Local(l: u32)
+
+## One write at one place: its steps below the key, `steps[start..start +
+## len]`, the last that goes behind a reference (`cut`, or `NONE`), and
+## whether the place is the write's own.
+pub struct Write:
+    pub key: u32
+    pub start: usize
+    pub len: usize
+    pub cut: u32
+    pub direct: bool
+    pub dropped: Dropped
+
+## What an instruction may change besides its own place.
+pub struct Effect:
+    ## A reference can reach what it writes; and through memory, a
+    ## dereference or a raw or global place, which alone can change a room.
+    pub reach: bool = false
+    pub memory: bool = false
+    ## A `Store` to a field of a value that holds no counted leaf.
+    pub trivial: bool = false
+    ## A call that may write.
+    pub may: bool = false
+    ## The value its place is rooted at.
+    pub through: u32 = NONE
+    ## The callee that a `CallValue` reads and cannot change.
+    pub callee: u32 = NONE
+    ## In exclusive mode, the parameter whose reference it writes through.
+    pub writer: u32 = NONE
+
+pub struct Writes:
+    # Per instruction, where its writes start.
+    start: List[usize] = []
+    pub rows: List[Write] = []
+    pub steps: List[u32] = []
+    pub effects: List[Effect] = []
+
+impl Writes:
+    pub fn of(&self, i: usize) -> (usize, usize):
+        (self.start[i], self.start[i + 1])
+
+    # A write at every link just followed.
+    fn links(&mut self, w: &Walker, count: usize, dropped: Dropped) -> void:
+        for k in 0..count:
+            link := &w.links[k]
+            if link.key == NONE:
+                continue
+            start := self.steps.len()
+            let cut = NONE
+            for i in 0..link.len:
+                step := w.chain[link.start + i]
+                if step & PROJ_KIND == PROJ_DEREF:
+                    cut = word(i)
+                self.steps.push(step)
+            self.rows.push(
+                Write { key: link.key, start, len: link.len, cut, direct: k == 0, dropped },
+            )
+
+## Whether `i` is a `Store`, to a field and through no variant, of a value
+## that holds no counted leaf: it changes no read of one counted address.
+pub fn trivial_store(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    if b.tags[i] != STORE:
+        return false
+    p := view(b, b.a[i])
+    if p.whole() || b.extra[p.to - 1] & PROJ_KIND != PROJ_FIELD:
+        return false
+    for k in p.from..p.to:
+        if b.extra[k] & PROJ_KIND == PROJ_VARIANT:
+            return false
+    match b.value_ty(b.b[i]):
+        .Some(ty) => !cx.counted(ty)
+        .None => false
+
+## Whether `i` is a `move` read that empties its place: a value with no
+## counted leaf is copied by either mode.
+pub fn emptying_move(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    b.tags[i] == READ && b.b[i] == READ_MOVE && cx.counted(b.ty[i])
+
+# An instruction that only computes from its operands or branches on them
+# (SIL's `MemoryBehavior::None`).
+fn writes_nothing(tag: u8) -> bool:
+    (
+        tag == PRIM
+        || tag == AND
+        || tag == OR
+        || tag == IS
+        || tag == IF
+        || tag == MATCH
+        || tag == SWITCH_TAG
+        || tag == SWITCH_INT
+        || tag == REF_IDENTITY
+    )
+
+# The exclusive parameter whose referent the place names by its first step,
+# through the parameter itself or a whole read of it.
+fn exclusive_writer(b: &Body, f: &Facts, p: &PlaceView) -> u32:
+    if !p.first_is_deref(b):
+        return NONE
+    let local = p.local()
+    match p.root:
+        .Value(v) =>
+            if b.tags[usize(v)] == READ:
+                q := view(b, b.a[usize(v)])
+                if q.whole():
+                    local = q.local()
+        _ => pass
+    match local:
+        .Some(l) =>
+            if f.l[usize(l)].stores == 0: f.l[usize(l)].excl else: NONE
+        .None => NONE
+
+# The read `CallValue` `i` calls, when it is read through a local reference
+# and fields alone and the call is given no other reference but to the
+# body's own reference-free locals, else `NONE`: only that reference
+# reaches the place, and the call does not receive it.
+fn borrowed_callee(b: &Body, cx: *dyn OwnCx, i: usize) -> u32:
+    provided := match b.call_providers(i):
+        .None => false
+        _ => true
+    if provided || is_const(b.a[i]):
+        return NONE
+    r := usize(b.a[i])
+    if b.tags[r] != READ:
+        return NONE
+    p := view(b, b.a[r])
+    if derefs(b, &p) != 1:
+        return NONE
+    # The local the place is rooted at, itself or by a `Ref` of it.
+    let base = p.local()
+    let ty = NONE
+    match p.root:
+        .Local(l) => ty = b.local_ty[usize(l)]
+        .Value(v) =>
+            ty = b.ty[usize(v)]
+            if b.tags[usize(v)] == REF:
+                q := view(b, b.a[usize(v)])
+                if derefs(b, &q) == 0:
+                    base = q.local()
+        _ => return NONE
+    if base.is_none() || cx.reference_target(ty).is_none() || !cx.plain_reference(ty):
+        return NONE
+    for arg in &b.call_args(i):
+        if is_const(*arg):
+            continue
+        x := usize(*arg)
+        if !cx.holds_ref(b.ty[x]):
+            continue
+        if b.tags[x] != REF:
+            return NONE
+        q := view(b, b.a[x])
+        let .Some(l) = q.local() else:
+            return NONE
+        if derefs(b, &q) != 0 || base == .Some(l) || cx.holds_ref(b.local_ty[usize(l)]):
+            return NONE
+    word(r)
+
+## What each instruction of `b` writes. `frame_uses` are the uses of what
+## may point into a frame local that a mutable reference can write, by
+## instruction and local.
+pub fn index_writes(
+    b: &Body,
+    cx: *dyn OwnCx,
+    pool: &Pool,
+    f: &Facts,
+    w: &mut Walker,
+    frame_uses: &List[(u32, u32)],
+) -> Writes:
+    n := b.len()
+    silent := silent_ends(b, cx, pool, &f.origins, &f.room_reach)
+    let mut out = Writes {}
+    let use_at: usize = 0
+    for i in 0..n:
+        tag := b.tags[i]
+        let mut e = Effect {}
+        if tag == CALL:
+            e.may = match b.callee(i):
+                .Some(c) => cx.may_write(&c)
+                .None => true
+        else if tag == INTRINSIC:
+            e.may = b.a[i] == I_ITEM
+        else:
+            e.may = tag == CALL_VALUE || tag == DEFAULT_CALL || tag == AWAIT
+        if tag == CALL_VALUE:
+            e.callee = borrowed_callee(b, cx, i)
+        out.start.push(out.rows.len())
+        moved := emptying_move(b, cx, i)
+        # A load, a call that only reads, or a test of the value changes
+        # none of the frame storage it points into.
+        harmless := tag == READ && !moved || tag == CALL && !e.may || writes_nothing(tag)
+        while use_at < frame_uses.len() && usize(frame_uses[use_at]._0) == i:
+            if !harmless:
+                key := frame_uses[use_at]._1
+                out.rows.push(
+                    Write { key, start: 0, len: 0, cut: NONE, direct: true, dropped: .Nothing },
+                )
+            use_at += 1
+        lends_mut := tag == REF && b.b[i] & REF_MUT != 0
+        if !silent[i] && (lends_mut || moved || tag == STORE || tag == DROP):
+            p := view(b, b.a[i])
+            deep := derefs(b, &p)
+            let whole: Dropped = .Nothing
+            match p.root:
+                .Local(l) =>
+                    e.memory = deep > 0
+                    e.reach = e.memory || f.l[usize(l)].escapes
+                    if tag == DROP && p.whole():
+                        whole = .Local(l)
+                .Value(v) =>
+                    e.memory = deep > 0
+                    e.reach = e.memory
+                    e.through = v
+                    if tag == DROP && p.whole():
+                        whole = .Value(v)
+                _ =>
+                    e.memory = true
+                    e.reach = true
+            e.trivial = trivial_store(b, cx, i)
+            if f.excl && deep == 1:
+                e.writer = exclusive_writer(b, f, &p)
+            if lends_mut || tag == STORE:
+                _ := w.follow(b, f, b.a[i], false, .Write)
+                out.links(w, w.links.len(), .Nothing)
+            else:
+                _ := w.follow(b, f, b.a[i], false, .First)
+                out.links(w, if w.links.is_empty(): 0 else: 1, whole)
+        out.effects.push(e)
+    out.start.push(out.rows.len())
+    out

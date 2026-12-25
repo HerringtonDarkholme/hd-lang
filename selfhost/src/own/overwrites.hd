@@ -1,0 +1,183 @@
+## The old value a store replaces, released: a port of
+## `hd_tir::own::overwrites`. A `Store` into a place that may hold a value
+## is followed by `Release %store`, which the backend lowers inside the
+## store's one walk of the place. A store of nothing that counts, or one
+## that finds its place empty, only writes.
+##
+## Cost: two passes of the instructions, and `own.empty_stores` once when a
+## store in a loop asks.
+use std.collections.Set
+use std.testing.assert_equal
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{TEXT, draft, facts}
+use pkg.own.empty_stores.{EmptyStores, empty_stores}
+use pkg.own.shape.is_loan_value
+use pkg.tir.body.{Body, KIND_INIT, L_PARAM, word}
+use pkg.tir.count.OLD_VALUE
+use pkg.tir.facts.local_in_place
+use pkg.tir.splice.{Edits, Insert, edits}
+use pkg.tir.tag.{REF, RELEASE, STORE}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, VOID}
+
+struct Stores:
+    # The first instruction that stores into the local, whole or in part.
+    first: List[u32]
+    # In a module init, the first that stores into each top-level binding.
+    first_global: Map[u32, u32] = {}
+    # Stores the null walk proved to find their place empty.
+    empty: Set[u32]
+    # Whether a `Ref` or a capture reaches the local: it lives in a slot or
+    # a cell, which has a value to end whatever its type.
+    placed: List[bool]
+    looped: EmptyStores? = .None
+
+fn stores_of(b: &Body, empty: &List[u32]) -> Stores:
+    n := b.local_ty.len()
+    let mut known: Set[u32] = Set::new()
+    for i in empty:
+        _ := known.insert(*i)
+    let mut s = Stores {
+        first: List::filled(n, NONE),
+        empty: known,
+        placed: List::filled(n, false),
+    }
+    for i in 0..b.len():
+        if b.tags[i] == STORE:
+            p := view(b, b.a[i])
+            match (p.local(), p.root):
+                (.Some(l), _) =>
+                    if s.first[usize(l)] == NONE:
+                        s.first[usize(l)] = word(i)
+                (.None, .Global(d, _)) =>
+                    if b.kind == KIND_INIT && !s.first_global.contains_key(&d):
+                        s.first_global[d] = word(i)
+                _ => pass
+        else if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => s.placed[usize(l)] = true
+                .None => pass
+    for l in &b.cap_local:
+        s.placed[usize(*l)] = true
+    s
+
+impl Stores:
+    # Whether `Store` `i` releases what its place holds.
+    fn releases(&mut self, b: &Body, cx: *dyn OwnCx, topo: &Topology, i: usize) -> bool:
+        if self.empty.contains(&word(i)):
+            return false
+        p := view(b, b.a[i])
+        value := b.b[i]
+        whole := if p.whole(): p.local() else: .None
+        match whole:
+            .Some(l) =>
+                # Every store of a binding holds a borrow (invariant 23), so
+                # a slot stored again owns no earlier descriptor.
+                if is_loan_value(b, value):
+                    return false
+                if !self.placed[usize(l)] && !cx.counted(b.local_ty[usize(l)]):
+                    return false
+                !self.finds_empty(b, topo, i, usize(l))
+            .None =>
+                counts := value != NONE && b.value_ty(value).is_some_and(fn(t): cx.counted(t))
+                counts && !self.declares(b, cx, topo, i)
+
+    # Whether `Store` `i` is the declaring module init's first store of a
+    # top-level binding, outside any loop: nothing reads or writes a binding
+    # before it is initialized (`module.init.definite`), so releasing the
+    # slot would run a `Drop` of a value never made. A REPL input that
+    # assigns an earlier one's binding belongs to another module.
+    fn declares(&self, b: &Body, cx: *dyn OwnCx, topo: &Topology, i: usize) -> bool:
+        p := view(b, b.a[i])
+        match p.root:
+            .Global(d, _) =>
+                (
+                    p.whole()
+                    && self.first_global.get(&d).copied() == .Some(word(i))
+                    && topo.loop_of[i] == NONE
+                    && cx.declares_binding(b.item, d)
+                )
+            _ => false
+
+    # Whether `Store` `i` finds local `l` empty, for storage the null walk
+    # does not track: `l` is no parameter and no store comes before this one
+    # (a local is always initialized where it is declared), nor does a loop
+    # run it again with a value left in it.
+    fn finds_empty(&mut self, b: &Body, topo: &Topology, i: usize, l: usize) -> bool:
+        if b.local_flags[l] & L_PARAM != 0 || self.first[l] != word(i):
+            return false
+        lp := topo.loop_of[i]
+        if lp == NONE || topo.sub[usize(lp)] != topo.sub[i]:
+            return true
+        if self.looped.is_none():
+            self.looped = .Some(empty_stores(b, topo))
+        match &mut self.looped:
+            .Some(all) => all.finds_empty(b, topo, i)
+            .None => false
+
+## Plans a `Release` right after each store that releases what its place
+## holds. `empty` names the stores known to find theirs empty.
+pub fn plan(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    topo: &Topology,
+    empty: &List[u32],
+    ed: &mut Edits,
+) -> void:
+    if !b.tags.contains(&STORE):
+        return
+    let mut stores = stores_of(b, empty)
+    for i in 0..b.len():
+        if b.tags[i] == STORE && stores.releases(b, cx, topo, i):
+            info := OLD_VALUE.write(b)
+            _ := ed.insert(
+                Insert {
+                    block: topo.blk[i],
+                    pos: topo.pos[i] + 1,
+                    tag: RELEASE,
+                    a: word(i),
+                    b: info,
+                    ty: u32(VOID),
+                    syn: b.syn[i],
+                },
+            )
+
+## A `Release` emits at its store: it takes the store's anchor.
+pub fn anchor(b: &mut Body) -> void:
+    if b.anchors.is_empty():
+        return
+    for i in 0..b.len():
+        if b.tags[i] == RELEASE:
+            b.anchors[i] = b.anchors[usize(b.a[i])]
+
+# The stores of `b` that release what they replace.
+fn released(b: &mut Body) -> List[u32]:
+    topo := topology(b)
+    let mut ed = edits()
+    plan(b, facts(), &topo, &[], &mut ed)
+    [for e in &ed.inserts => e.a]
+
+tests:
+    it("only a local's second store releases an old value"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        first := word(d.b.body.len() - 1)
+        v := d.make(TEXT)
+        d.b.set(l, v, 1)
+        second := word(d.b.body.len() - 1)
+        let mut b = d.b.body
+        assert_equal(b.tags[usize(first)], STORE)
+        assert_equal(released(&mut b), [second])
+
+    it("a parameter's first store releases the argument, an uncounted one nothing"):
+        let mut d = draft()
+        l := d.param(TEXT)
+        v := d.make(TEXT)
+        d.b.set(l, v, 1)
+        at := word(d.b.body.len() - 1)
+        n := d.param(u32(BOOL))
+        w := d.make(u32(BOOL))
+        d.b.set(n, w, 1)
+        let mut b = d.b.body
+        assert_equal(released(&mut b), [at])
