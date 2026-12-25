@@ -1,7 +1,7 @@
 ## One module as the checks read it (`ModOut`): its items, private ones
 ## too, its scopes, and where its declarations and written names are. The
 ## front stage gives it from the build of its unit, or lowers it over the
-## unit's finished interface (`crates/hd_resolve/DESIGN.md` §4.13).
+## unit's finished interface (`crates/hd_iface/DESIGN.md` §4.13).
 ##
 ## rustc's checks read the resolver's tables in place, as the ported ones
 ## will; until then a module crosses once, for the one check of it.
@@ -60,14 +60,13 @@ pub struct ModuleOut:
     ## What its `tests:` block reports.
     pub test_diags: List[u8]
 
-## Module `k` of the build `built` of `unit`; `.None` when an item holds a
-## type with no wire form. Cost: linear in the module, and for one with
+## Module `k` of the build `built` of `unit`. Cost: linear in the module, and for one with
 ## its `tests:` block, one look at each diagnostic of the build, which is
 ## then of that module alone.
-pub fn module_out(unit: &UnitIn, built: &UnitOut, parts: &Parts, k: usize) -> ModuleOut?:
+pub fn module_out(unit: &UnitIn, built: &UnitOut, parts: &Parts, k: usize) -> ModuleOut:
     src := unit.mods[k].src
     mine := &built.modules[k]
-    items := encode_items(built.unit.names, mine, &[], &[])?
+    items := encode_items(built.unit.names, mine, &[], &[])
     let mut test_diags = [for d in &built.test_diags[k].rows => d.clone()]
     if unit.mods[k].with_tests:
         # The rules over whole modules report with the module's own.
@@ -77,15 +76,13 @@ pub fn module_out(unit: &UnitIn, built: &UnitOut, parts: &Parts, k: usize) -> Mo
                     if d.span.file == at.file && at.lo <= d.span.lo && d.span.hi <= at.hi:
                         test_diags.push(d.clone())
             .None => pass
-    .Some(
-        ModuleOut {
-            items,
-            docs: encode_docs(mine),
-            facts: facts(built, parts, k, src.file),
-            use_diags: alone(src, rows_of(&parts.use_diags, src.file)),
-            test_diags: alone(src, test_diags),
-        },
-    )
+    ModuleOut {
+        items,
+        docs: encode_docs(mine),
+        facts: facts(built, parts, k, src.file),
+        use_diags: alone(src, rows_of(&parts.use_diags, src.file)),
+        test_diags: alone(src, test_diags),
+    }
 
 # The diagnostics `rows` of `src`, as of a unit's only module.
 fn alone(src: *Src, rows: List[Diag]) -> List[u8]:
@@ -117,7 +114,7 @@ fn facts(built: &UnitOut, parts: &Parts, k: usize, file: usize) -> List[u8]:
         w.u32(t.def(&u.names.paths, row.def))
         w.u32(row.slot)
         row.at.encode(&mut w)
-    # In source order: the Rust stage's map has none.
+    # In source order: the map has none.
     let mut sites = rows_of(&parts.sites, file)
     sites.sort_by(fn(a, b): a._1.cmp(&b._1))
     w.len(sites.len())
@@ -145,7 +142,6 @@ fn scope(built: &UnitOut, t: &mut TableWriter, w: &mut Writer, s: *ModuleScope) 
         w.u32(t.sym(u.names.sym(s.name[i])))
         w.u8(b.kind)
         w.u8(s.origin[i])
-        w.u32(s.use_row[i])
         if b.kind == ITEM || b.kind == PRELUDE:
             w.u32(t.def(&u.names.paths, b.value))
             w.u8(u.kind_of(b.value).unwrap_or(NO_KIND))

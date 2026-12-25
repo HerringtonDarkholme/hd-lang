@@ -1,7 +1,5 @@
 ## Lowering of each kind of declaration to its interface item, and of the
-## declarations every other header reads first, as the `item`,
-## `alias_item` and `lower_aliases` parts of
-## `crates/hd_resolve/src/lower.rs`.
+## declarations every other header reads first.
 ##
 ## Aliases, defaults and trait headers go in dependency order, one
 ## strongly connected component at a time, as rustc orders type aliases

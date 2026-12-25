@@ -17,10 +17,10 @@
 
 use hd_base::{DefId, HashMap, NotImplemented, Stage, StageResult};
 use hd_diag::{Code, DiagBuf};
+use hd_iface::facts::{callee_of, fact_lines as resolved_fact_lines, name_path};
+use hd_iface::iface::{LITERAL_PREFIX, LITERAL_SUFFIX};
+use hd_iface::{Head, HeadKind, Item, ItemData};
 use hd_intern::PathKind;
-use hd_resolve::facts::{callee_of, fact_lines as resolved_fact_lines, name_path};
-use hd_resolve::iface::{LITERAL_PREFIX, LITERAL_SUFFIX};
-use hd_resolve::{Head, HeadKind, Item, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
 use hd_tir::ir::{BodyKind, Coercion, NONE, Ref, Tag};
@@ -64,14 +64,14 @@ fn facts_types(cx: &BodyCx<'_>) -> StageResult<(Ty, Ty)> {
 }
 
 /// The declaration the path expression `e` names, under its call and
-/// type-argument wrappers ([`hd_resolve::facts::name_path`]).
+/// type-argument wrappers ([`hd_iface::facts::name_path`]).
 fn expression_def(cx: &BodyCx<'_>, e: NodeRef<'_>) -> Option<DefId> {
     path_def(cx, e, &name_path(&cx.src, callee_of(e)?))
 }
 
 /// The declaration the names `path`, written at `at`, reach.
 fn path_def(cx: &BodyCx<'_>, at: NodeRef<'_>, path: &[&str]) -> Option<DefId> {
-    hd_resolve::facts::path_def(
+    hd_iface::facts::path_def(
         &cx.names,
         cx.scope_at(cx.src.span(at).lo),
         &|module, name| {
@@ -344,7 +344,7 @@ fn expression_arguments<'t>(
     cx: &BodyCx<'t>,
     call: NodeRef<'t>,
 ) -> Vec<(Option<String>, NodeRef<'t>)> {
-    let Some(list) = hd_resolve::Src::child(call, SyntaxKind::ArgumentList) else {
+    let Some(list) = hd_iface::Src::child(call, SyntaxKind::ArgumentList) else {
         return Vec::new();
     };
     list.children()
@@ -679,7 +679,7 @@ pub(crate) fn check_wire_names(
 /// (`std-serde.enum-tagging.*`).
 fn check_enum_tagging(
     cx: &BodyCx<'_>,
-    item: &hd_resolve::Item,
+    item: &hd_iface::Item,
     decl: NodeRef<'_>,
     traitless: Option<&Head<'_>>,
     view: Option<&Head<'_>>,
@@ -825,13 +825,13 @@ fn check_enum_tagging(
         return;
     }
     let dynamic_style = style_value.is_some() && style.is_none();
-    let variant_nodes: Vec<_> = hd_resolve::Src::child(decl, SyntaxKind::Block)
+    let variant_nodes: Vec<_> = hd_iface::Src::child(decl, SyntaxKind::Block)
         .into_iter()
         .flat_map(NodeRef::children)
         .filter(|n| n.kind() == SyntaxKind::EnumVariant)
         .collect();
     for (variant_index, (variant, variant_node)) in variants.iter().zip(variant_nodes).enumerate() {
-        let parameters: Vec<_> = hd_resolve::Src::child(variant_node, SyntaxKind::ParameterList)
+        let parameters: Vec<_> = hd_iface::Src::child(variant_node, SyntaxKind::ParameterList)
             .into_iter()
             .flat_map(NodeRef::children)
             .filter(|n| n.kind() == SyntaxKind::Parameter)
@@ -865,7 +865,7 @@ fn check_enum_tagging(
                     &format!(
                         "`{}` wraps {}; an internally tagged newtype must wrap a struct or Map",
                         cx.names.text(variant.name),
-                        hd_resolve::show_ty(&cx.names, field.ty)
+                        hd_iface::show_ty(&cx.names, field.ty)
                     ),
                 );
             }
@@ -873,7 +873,7 @@ fn check_enum_tagging(
         }
         for (member_index, (field, parameter)) in variant.fields.iter().zip(parameters).enumerate()
         {
-            let source = hd_resolve::error_type::label(&cx.names, field);
+            let source = hd_iface::error_type::label(&cx.names, field);
             let member_sources = view_facts
                 .slots()
                 .into_iter()
@@ -1106,7 +1106,7 @@ fn check_annotate(
         };
         if let Some(callee) = callee.filter(|c| c.kind() == SyntaxKind::TypeArgsExpr)
             && let Some(path) = callee.children().next()
-            && let Some(list) = hd_resolve::Src::child(callee, SyntaxKind::TypeArgumentList)
+            && let Some(list) = hd_iface::Src::child(callee, SyntaxKind::TypeArgumentList)
         {
             // `annot.typed-fact.pattern.scope`: this list declares a pattern
             // over the fact type's parameters, not a runtime instantiation
@@ -1118,7 +1118,7 @@ fn check_annotate(
                 ck.fresh_generics(sig, &explicit, e)?;
             }
         }
-        let args = ck.args_of(hd_resolve::Src::child(e, SyntaxKind::ArgumentList));
+        let args = ck.args_of(hd_iface::Src::child(e, SyntaxKind::ArgumentList));
         ck.call_item(item, &[], &args, e, false, None)?;
     }
     let root = ck.b.close_block(block, None, Ty::VOID, node.index());

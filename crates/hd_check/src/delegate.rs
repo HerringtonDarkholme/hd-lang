@@ -2,7 +2,7 @@
 //! by E` (spec 09 "Generated Methods", trait.by.generated-receiver; `crates/hd_check/DESIGN.md` (trait solver)
 //! §3.10). Header lowering declares one per method of `Tr` with a receiver
 //! that the body does not write, with the trait method's signature at
-//! `Self = C[...]` (`hd_resolve::lower::delegations`). Each body here is
+//! `Self = C[...]` (`selfhost/src/resolve/delegate.hd`). Each body here is
 //! `Tr::m(self.E, arguments...)`: the part's implementation runs with the
 //! part as its receiver, so a default body there calls the part's methods
 //! (no overriding), and a `mut self` method forwards through `self.E`,
@@ -11,8 +11,8 @@
 
 use hd_base::{DefId, StageResult};
 use hd_diag::DiagBuf;
+use hd_iface::{FnSig, ImplKind, ItemData};
 use hd_intern::PathKind;
-use hd_resolve::{FnSig, ImplKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
 use hd_tir::ir::ReadMode;

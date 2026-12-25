@@ -14,9 +14,9 @@
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NodeIdx};
+use hd_iface::facts::WrittenUse;
+use hd_iface::show_ty_full;
 use hd_intern::PathKind;
-use hd_resolve::facts::WrittenUse;
-use hd_resolve::show_ty_full;
 use hd_syntax::TokenKind;
 use hd_tir::ir::{Callee, PlaceRoot, Proj};
 use hd_types::Ty;
@@ -100,7 +100,7 @@ pub struct Candidate {
 
 /// Where a completion candidate is declared: an output file
 /// ([`crate::Output::files`]) and the declaration's anchor
-/// ([`hd_resolve::anchor::Anchor`]: declaration, member, token and count),
+/// ([`hd_iface::anchor::Anchor`]: declaration, member, token and count),
 /// or for a field, the anchor of the type that declares it. Read from
 /// the interface or the queried module's lowering, so naming it parses
 /// nothing; [`declaration_offset`] finds it in the file's text.
@@ -118,15 +118,15 @@ pub struct Declared {
 #[must_use]
 pub fn declaration_offset(text: &str, anchor: [u32; 4], field: Option<&str>) -> Option<u32> {
     let parse = hd_syntax::parse(text.as_bytes());
-    let src = hd_resolve::Src {
+    let src = hd_iface::Src {
         parse: &parse,
         text,
         file: hd_base::FileId::from_raw(0),
     };
     let [decl, member, tok, count] = anchor;
-    let span = hd_resolve::anchor::resolve(
+    let span = hd_iface::anchor::resolve(
         &src,
-        &hd_resolve::anchor::Anchor {
+        &hd_iface::anchor::Anchor {
             decl,
             member,
             tok,
@@ -324,7 +324,7 @@ impl Run<'_> {
                             .get(src.span(node).lo as usize..src.span(node).hi as usize)?;
                         let scope = lowered()?.scope.named(&names);
                         scope.into_iter().find_map(|(n, b)| match b {
-                            hd_resolve::Named::Module(path) if n == text => Some(path),
+                            hd_iface::Named::Module(path) if n == text => Some(path),
                             _ => None,
                         })
                     })
@@ -452,7 +452,7 @@ impl Run<'_> {
             .iter()
             .filter_map(|slot| slot.get()?.as_ref())
             .flat_map(|iface| iface.items.module_marks())
-            .filter_map(|(id, mark)| (mark.kind == hd_resolve::MarkKind::Deprecated).then_some(*id))
+            .filter_map(|(id, mark)| (mark.kind == hd_iface::MarkKind::Deprecated).then_some(*id))
             .collect()
     }
 
@@ -463,7 +463,7 @@ impl Run<'_> {
         &self,
         m: usize,
         offset: u32,
-        lowered: &dyn Fn() -> Option<&'l hd_resolve::lower::ModOut>,
+        lowered: &dyn Fn() -> Option<&'l hd_iface::lower::ModOut>,
     ) -> Vec<Candidate> {
         let names = self.names();
         let modules = self.deprecated_modules();
@@ -482,7 +482,7 @@ impl Run<'_> {
                 .into_iter()
                 .map(|(name, bound)| {
                     let (kind, declared, deprecated) = match &bound {
-                        hd_resolve::Named::Item { module, name } => {
+                        hd_iface::Named::Item { module, name } => {
                             let def = names.item(module, name);
                             let deprecated = if module == &self.table.modules[m].path {
                                 own.contains(&def)
@@ -492,7 +492,7 @@ impl Run<'_> {
                                         self.iface_of(self.table.modules[mid.idx()].unit)
                                     })
                                     .is_some_and(|iface| {
-                                        iface.item(def).is_some_and(hd_resolve::Item::is_deprecated)
+                                        iface.item(def).is_some_and(hd_iface::Item::is_deprecated)
                                     })
                             };
                             (
@@ -501,7 +501,7 @@ impl Run<'_> {
                                 deprecated,
                             )
                         }
-                        hd_resolve::Named::Module(path) => (
+                        hd_iface::Named::Module(path) => (
                             Kind::Module,
                             None,
                             modules.contains(&DefId::from_raw(names.module(path).raw())),
@@ -602,8 +602,8 @@ impl Run<'_> {
                     .map(|(name, bound)| Candidate {
                         name,
                         kind: match bound {
-                            hd_resolve::Named::Item { .. } => Kind::Item,
-                            hd_resolve::Named::Module(_) => Kind::Module,
+                            hd_iface::Named::Item { .. } => Kind::Item,
+                            hd_iface::Named::Module(_) => Kind::Module,
                         },
                         detail: None,
                         deprecated: false,
@@ -732,13 +732,13 @@ impl Run<'_> {
             bodies.insert(names.item(&self.table.modules[m].path, reg.body.as_deref()?));
         }
         let sections = crate::split_sections(checked.entry.as_deref()?)?;
-        let items = hd_resolve::decode_items(&names, sections.get(2)?)?;
+        let items = hd_iface::decode_items(&names, sections.get(2)?)?;
         let mut caps = Vec::new();
         for item in &items.0 {
             if !bodies.remove(&item.def) {
                 continue;
             }
-            let hd_resolve::ItemData::Fn(sig, _) = &item.data else {
+            let hd_iface::ItemData::Fn(sig, _) = &item.data else {
                 return None;
             };
             for key in self.pool.row_data(sig.row).keys {
@@ -983,7 +983,7 @@ impl Run<'_> {
             if slot != 0 || !tried.insert(def) {
                 continue;
             }
-            let Some(at) = hd_resolve::anchor::resolve(&src, &anchor) else {
+            let Some(at) = hd_iface::anchor::resolve(&src, &anchor) else {
                 continue;
             };
             if at.lo < top.lo || at.lo >= top.hi {
@@ -1074,7 +1074,7 @@ impl Run<'_> {
         &self,
         m: usize,
         uses: &[WrittenUse],
-        lowered: &hd_resolve::lower::ModOut,
+        lowered: &hd_iface::lower::ModOut,
     ) {
         let mut index: Vec<_> = uses
             .iter()
@@ -1441,7 +1441,7 @@ impl Run<'_> {
     fn tested_variants(
         &self,
         body: &hd_tir::Body,
-        src: &hd_resolve::Src<'_>,
+        src: &hd_iface::Src<'_>,
         name: &str,
     ) -> Vec<((u32, u32), u32, Hit)> {
         use hd_syntax::SyntaxKind as S;
@@ -1573,9 +1573,9 @@ impl Run<'_> {
         &self,
         d: DefId,
         m: usize,
-        lowered: &dyn Fn() -> Option<&'l hd_resolve::lower::ModOut>,
+        lowered: &dyn Fn() -> Option<&'l hd_iface::lower::ModOut>,
     ) -> Option<Declared> {
-        let anchor = |d: DefId| -> Option<(usize, hd_resolve::anchor::Anchor)> {
+        let anchor = |d: DefId| -> Option<(usize, hd_iface::anchor::Anchor)> {
             let mid = self.item_module(d)?.idx();
             let unit = self.table.modules[mid].unit;
             if let Some(iface) = self.iface_of(unit)
@@ -1692,7 +1692,7 @@ impl Run<'_> {
             .anchors
             .iter()
             .find(|&&(def, slot, _)| def == d && slot == 0)?;
-        let span = hd_resolve::anchor::resolve(&self.src(m), anchor)?;
+        let span = hd_iface::anchor::resolve(&self.src(m), anchor)?;
         Some((m, span.lo, span.hi))
     }
 
@@ -1753,7 +1753,7 @@ impl Run<'_> {
             .named(&names);
         let (_, bound) = scope.into_iter().find(|(n, _)| n == name)?;
         match bound {
-            hd_resolve::Named::Item { module, name } => {
+            hd_iface::Named::Item { module, name } => {
                 let d = names.item(&module, &name);
                 (d != DefId::NONE).then_some(Hit {
                     kind: Kind::Item,
@@ -1762,7 +1762,7 @@ impl Run<'_> {
                     declaration: None,
                 })
             }
-            hd_resolve::Named::Module(path) => {
+            hd_iface::Named::Module(path) => {
                 let file = self
                     .table
                     .modules
@@ -1799,7 +1799,7 @@ fn is_pattern(k: hd_syntax::SyntaxKind) -> bool {
 
 /// The token naming the variant an expression builds: `Red` of `.Red`
 /// and of `Color.Red`, `Green` of `Color.Green(2)`.
-fn variant_token(src: &hd_resolve::Src<'_>, n: hd_syntax::NodeRef<'_>) -> Option<(u32, u32)> {
+fn variant_token(src: &hd_iface::Src<'_>, n: hd_syntax::NodeRef<'_>) -> Option<(u32, u32)> {
     use hd_syntax::SyntaxKind as S;
     let n = match n.kind() {
         S::CallExpr => n.children().next()?,

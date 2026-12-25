@@ -2,7 +2,7 @@
 use crate::{BodyCx, structure::FactBodies};
 use hd_base::{DefId, HashMap, HashSet, SliceSort as _, Span, Stage};
 use hd_diag::{Code, DiagBuf};
-use hd_resolve::{Item, ItemData};
+use hd_iface::{Item, ItemData};
 use hd_tir::Body;
 use hd_types::{AdtId, InternPool, TyData};
 
@@ -44,7 +44,7 @@ type Decl = HashMap<DefId, Option<FactBodies>>;
 /// Resolve derivations in caller scope before switching to template scope.
 pub fn opt_ins<'t>(
     cx: &BodyCx<'t>,
-    heads: &[hd_resolve::Head<'t>],
+    heads: &[hd_iface::Head<'t>],
     repl: bool,
     module: impl Fn(DefId) -> Option<hd_base::ModuleId>,
     mut foreign: impl FnMut(
@@ -69,16 +69,16 @@ pub fn opt_ins<'t>(
         };
         if !matches!(
             kind,
-            hd_resolve::ImplKind::Derived | hd_resolve::ImplKind::Derivation
+            hd_iface::ImplKind::Derived | hd_iface::ImplKind::Derivation
         ) || *trait_ == DefId::NONE
         {
             continue;
         }
         // A rejected block (`misplaced-derivation`) derives nothing.
-        if hd_resolve::lower::misplaced_block(&names, cx.session, cx.lookup, it).is_some() {
+        if hd_iface::lower::misplaced_block(&names, cx.session, cx.lookup, it).is_some() {
             continue;
         }
-        let template = hd_resolve::lower::template_of(cx.lookup, *trait_);
+        let template = hd_iface::lower::template_of(cx.lookup, *trait_);
         // A derivation block needs a template, and a comparison trait or
         // `Hash` is derived only with `@derive` (`annot.block.template`,
         // `trait.derive.cmp-every-member`). An unimported `Structure` is
@@ -90,8 +90,8 @@ pub fn opt_ins<'t>(
             names.known.hash,
         ]
         .contains(trait_);
-        if *kind == hd_resolve::ImplKind::Derivation && (template.is_none() || comparison) {
-            if hd_resolve::lower::names_std_structure(&names, cx.scope)
+        if *kind == hd_iface::ImplKind::Derivation && (template.is_none() || comparison) {
+            if hd_iface::lower::names_std_structure(&names, cx.scope)
                 && let Some(h) = hx.first(it.def)
             {
                 let name = names.display_name(*trait_);
@@ -113,7 +113,7 @@ pub fn opt_ins<'t>(
             // (`annot.derive.other`, `annot.derive.error-trait`).
             // A newtype derives through its base type instead, with
             // no template (`trait.derive.newtype.*`).
-            if *kind == hd_resolve::ImplKind::Derived
+            if *kind == hd_iface::ImplKind::Derived
                 && let ItemData::Impl { self_ty, .. } = &it.data
                 && let Some((def, _)) = names.pool.adt(*self_ty)
                 && !cx
@@ -122,7 +122,7 @@ pub fn opt_ins<'t>(
                     .get(&def)
                     .is_some_and(|&i| matches!(cx.lookup.own[i].data, ItemData::Newtype(..)))
                 && let Some(span) =
-                    hd_resolve::lower::derive_span(&names, cx.scope, &cx.src, hx.of(def), *trait_)
+                    hd_iface::lower::derive_span(&names, cx.scope, &cx.src, hx.of(def), *trait_)
             {
                 let name = names.display_name(*trait_);
                 diags.error(
@@ -243,13 +243,13 @@ pub fn finish(
 /// call of it stops at collection.
 pub fn check_opt_ins(
     tcx: &BodyCx<'_>,
-    theads: &[hd_resolve::Head<'_>],
+    theads: &[hd_iface::Head<'_>],
     opts: &[OptInEntry],
     derived: &mut Derived,
 ) -> Vec<OptInFinding> {
     let names = tcx.names;
     let k = names.known;
-    let bodies: HashMap<_, _> = hd_resolve::body_nodes(&names, &tcx.src, theads)
+    let bodies: HashMap<_, _> = hd_iface::body_nodes(&names, &tcx.src, theads)
         .into_iter()
         .collect();
     let mut out = Vec::new();
@@ -263,7 +263,7 @@ pub fn check_opt_ins(
             .into_iter()
             .filter(|(n, _)| !written.contains(n))
             .filter_map(|(_, d)| bodies.get(&d).map(|&node| (d, node)))
-            .filter(|(_, n)| hd_resolve::Src::child(*n, hd_syntax::SyntaxKind::Block).is_some())
+            .filter(|(_, n)| hd_iface::Src::child(*n, hd_syntax::SyntaxKind::Block).is_some())
             .collect();
         // A template the checker cannot carry yet decides nothing.
         if let Ok(checked) = crate::derive::check_opt_in(tcx, opt, &methods) {
@@ -383,7 +383,7 @@ pub fn traitless<'t>(
         .traitless
         .get_or_init(|| {
             let mut by_data: HashMap<DefId, DefId> = HashMap::default();
-            hd_resolve::work::derive_work(cx.lookup.own.len());
+            hd_iface::work::derive_work(cx.lookup.own.len());
             for it in cx.lookup.own {
                 if let Some(def) = traitless_target(cx.names.pool, it) {
                     by_data.entry(def).or_insert(it.def);
@@ -399,7 +399,7 @@ pub fn traitless<'t>(
 /// target, indexed once for the module's derivations (#1928): a
 /// derivation asks each by one probe, not a scan of the heads or items.
 pub struct HeadIndex<'h, 't> {
-    heads: &'h [hd_resolve::Head<'t>],
+    heads: &'h [hd_iface::Head<'t>],
     /// Each item's heads, in order.
     by_def: HashMap<DefId, Vec<usize>>,
     /// The first block with no trait of each target among the items
@@ -409,8 +409,8 @@ pub struct HeadIndex<'h, 't> {
 
 impl<'h, 't> HeadIndex<'h, 't> {
     #[must_use]
-    pub fn new(heads: &'h [hd_resolve::Head<'t>]) -> Self {
-        hd_resolve::work::derive_work(heads.len());
+    pub fn new(heads: &'h [hd_iface::Head<'t>]) -> Self {
+        hd_iface::work::derive_work(heads.len());
         let mut by_def: HashMap<DefId, Vec<usize>> = HashMap::default();
         for (i, h) in heads.iter().enumerate() {
             by_def.entry(h.def).or_default().push(i);
@@ -423,8 +423,8 @@ impl<'h, 't> HeadIndex<'h, 't> {
     }
 
     /// The heads of `def`, in order.
-    fn of(&self, def: DefId) -> impl Iterator<Item = &'h hd_resolve::Head<'t>> + '_ {
-        hd_resolve::work::derive_work(1);
+    fn of(&self, def: DefId) -> impl Iterator<Item = &'h hd_iface::Head<'t>> + '_ {
+        hd_iface::work::derive_work(1);
         let heads = self.heads;
         self.by_def
             .get(&def)
@@ -434,8 +434,8 @@ impl<'h, 't> HeadIndex<'h, 't> {
     }
 
     /// The first head of `def`.
-    pub fn first(&self, def: DefId) -> Option<&'h hd_resolve::Head<'t>> {
-        hd_resolve::work::derive_work(1);
+    pub fn first(&self, def: DefId) -> Option<&'h hd_iface::Head<'t>> {
+        hd_iface::work::derive_work(1);
         let &i = self.by_def.get(&def)?.first()?;
         self.heads.get(i)
     }

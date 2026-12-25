@@ -7,7 +7,7 @@
 //! switch on the variant, a call per field. Cost: O(the type's members).
 
 use hd_base::{DefId, HashMap, StageResult};
-use hd_resolve::ItemData;
+use hd_iface::ItemData;
 use hd_tir::Body;
 use hd_tir::ir::{
     BodyKind, Callee, Coercion, NONE, Place, PlaceRoot, Proj, Providers, ReadMode, Ref, Tag,
@@ -17,7 +17,7 @@ use hd_types::{AdtId, Prim, Ty, TyData};
 
 use super::{Cx, Gen, Handles, SYN, Shape, Var};
 
-use hd_resolve::known::{
+use hd_iface::known::{
     CROSSING_MODULE as CROSSING, LIST_MODULE, MAP_MODULE, RUNTIME_MODULE as RUNTIME,
 };
 

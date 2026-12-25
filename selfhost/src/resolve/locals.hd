@@ -1,6 +1,5 @@
 ## A module's block-local declarations, indexed for the lookups name
-## resolution makes at each use, as `crates/hd_resolve/src/locals.rs`
-## (#1878).
+## resolution makes at each use (#1878).
 ##
 ## A local declaration is visible from its first byte to the end of its
 ## suite, so the one a use finds is the innermost extent of that name

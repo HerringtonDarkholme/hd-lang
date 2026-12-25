@@ -1,6 +1,5 @@
 ## The generic parameters each declaration of a module sees from the
-## declarations around it, as `crates/hd_resolve/src/lower.rs`'s
-## `Enclosing` (#1890, #2249): what a block-local declaration takes as its
+## declarations around it (#1890, #2249): what a block-local declaration takes as its
 ## own leading parameters (`names.local-type.refs`), and the wider lexical
 ## context that names one a local impl does not take
 ## (`names.local-type.refs.impl`).
@@ -56,6 +55,7 @@ impl Enclosing:
     pub fn new(names: *mut Names, src: &Src, locals: &Locals) -> Enclosing:
         let mut e = Enclosing {}
         let mut open: List[(usize, usize)] = []
+        names.work += src.end(0)
         for n in 1..src.end(0):
             while !open.is_empty() && n >= open[open.len() - 1]._0:
                 _ := open.pop()
@@ -76,7 +76,7 @@ impl Enclosing:
                     tr = e.captured(names, src, locals, types[0], at, true)
                 else if types.len() == 1:
                     target = e.captured(names, src, locals, types[0], at, false)
-                lists := e.union(target.lists, tr.lists)
+                lists := e.union(names, target.lists, tr.lists)
                 own := target.trait_self
                 captures = Captures { lists, trait_self: if own.is_some(): own else: tr.trait_self }
             else if kind == TRAIT:
@@ -140,13 +140,14 @@ impl Enclosing:
     # The lists of both contexts, by position, each once. A union that
     # adds nothing reuses its side, so repeated nested unions build no
     # deeper chain.
-    fn union(&mut self, left: usize, right: usize) -> usize:
+    fn union(&mut self, names: *mut Names, left: usize, right: usize) -> usize:
         if left == 0 || left == right:
             return right
         if right == 0:
             return left
         a := self.read(left)
         b := self.read(right)
+        names.work += a.len() + b.len()
         let mut out: List[usize] = []
         let i: usize = 0
         let j: usize = 0

@@ -15,8 +15,8 @@ use hd_base::{
     DefId, FileId, HashMap, HashSet, NodeIdx, NotImplemented, Span, Stage, StageResult, Symbol,
 };
 use hd_diag::{Code, DiagBuf, FixSafety};
-use hd_resolve::lower::cfg_profile;
-use hd_resolve::{ImplKind, Item, ItemData, Names, Src};
+use hd_iface::lower::cfg_profile;
+use hd_iface::{ImplKind, Item, ItemData, Names, Src};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
 use hd_tir::ir::{BodyKind, Callee, ChoiceKind, PlaceRoot, Tag, VerifyError};
@@ -319,7 +319,7 @@ pub struct Methods {
 pub enum Derivations {
     /// Why this checker makes it all instead.
     Left(String),
-    /// The methods, in the bytes of `hd_resolve::encode_items`, and the wire
+    /// The methods, in the bytes of `hd_iface::encode_items`, and the wire
     /// form of the body of each. The bodies of the facts that they read are
     /// the module's of [`Part::Derived`].
     Made {
@@ -343,7 +343,7 @@ pub struct Cases {
     /// Each case, with the node of its registration.
     found: Vec<(TestReg, NodeIdx)>,
     /// The function of each case, in the bytes of
-    /// `hd_resolve::encode_items`.
+    /// `hd_iface::encode_items`.
     items: Vec<u8>,
 }
 
@@ -651,7 +651,7 @@ impl Ported {
         if let Some(cases) = &self.head.cases {
             report(file, &cases.errors, diags);
             out.regs = (cases.found.iter()).map(|(case, _)| case.clone()).collect();
-            (out.cases, _) = hd_resolve::decode_items(names, &cases.items)
+            (out.cases, _) = hd_iface::decode_items(names, &cases.items)
                 .ok_or_else(|| torn(path, "the functions of its test cases do not read"))?;
         }
         Ok(out)
@@ -970,7 +970,7 @@ pub fn derived(cx: &BodyCx<'_>) -> StageResult<Option<Derived>> {
 /// The methods `items` that a module's derivations add, with their bodies.
 /// Cost: one decode of each.
 fn made(names: &Names<'_>, of: &str, items: &[u8], bodies: &[Vec<u8>]) -> StageResult<Methods> {
-    let (items, _) = hd_resolve::decode_items(names, items)
+    let (items, _) = hd_iface::decode_items(names, items)
         .ok_or_else(|| torn(of, "the methods of its derivations do not read"))?;
     if items.len() != bodies.len() {
         return Err(torn(of, "a method of its derivations has no body"));
@@ -1024,7 +1024,7 @@ pub fn cases(cx: &BodyCx<'_>, module: &str, diags: &mut DiagBuf) -> StageResult<
         out.bodies.push(b);
         out.regs.push(case.clone());
     }
-    (out.items, _) = hd_resolve::decode_items(names, &cases.items).ok_or_else(|| {
+    (out.items, _) = hd_iface::decode_items(names, &cases.items).ok_or_else(|| {
         let what = format!(
             "the ported `check` stage failed on the test cases of {}: their functions do not read",
             cx.file_name

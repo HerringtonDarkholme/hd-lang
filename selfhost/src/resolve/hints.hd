@@ -1,5 +1,5 @@
 ## Where std offers a name a module did not import
-## (`hd_resolve::iface::ImportIndex`, #1876): rustc's import candidates
+## (as `hd_iface::ImportIndex` for body checks, #1876): rustc's import candidates
 ## for one crate, by one name probe rather than a walk of the crate.
 use pkg.resolve.diag.Diags
 use pkg.resolve.src.{Span, Src}

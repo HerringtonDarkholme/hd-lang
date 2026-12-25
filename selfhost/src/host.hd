@@ -12,7 +12,7 @@ pub trait Compiler:
     fn source(&mut self, into: &mut List[u8]) -> void
     ## Asks the compiler `request`, UTF-8 words, and gives its answer's
     ## length in bytes. The front stage's requests are in
-    ## `crates/hd_resolve/DESIGN.md` §4.13.
+    ## `crates/hd_iface/DESIGN.md` §4.13.
     fn ask(&mut self, request: &List[u8]) -> usize
     ## Writes the last answer into `into`, which holds its length in
     ## bytes.
@@ -23,3 +23,11 @@ pub trait Compiler:
     fn halves(&mut self, tag: u32, column: &List[u16]) -> void
     ## Gives column `tag`, of four-byte elements.
     fn words(&mut self, tag: u32, column: &List[u32]) -> void
+
+## What the playground's page gives a stage beside [`Compiler`]: a page
+## cannot block a stage inside a call, so what the stage waits for between
+## its jobs is suspending.
+@host
+pub trait Page:
+    ## Ends the job before, and gives the next; empty when there is none.
+    fn next!(&mut self) -> List[u8]

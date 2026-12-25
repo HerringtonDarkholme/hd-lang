@@ -323,7 +323,7 @@ tests:
     use pkg.check.alone.deriving
     use pkg.structure.cases.templates
     use pkg.tir.verify.verify_checked
-    use pkg.tir.view as tir_view
+    use pkg.tir.view.read as read_tir
     use pkg.tir.wire.write_body
 
     # What each source begins with.
@@ -348,7 +348,7 @@ tests:
             assert_equal([for e in &verify_checked(body) => e.what], [], reason=path)
             let .Some(bytes) = write_body(body, &names.pool, &names.paths) else:
                 panic("$path has no wire form")
-            out.push((path, tir_view.read(bytes)))
+            out.push((path, read_tir(bytes)))
         out
 
     fn paths(source: string) -> List[string]:

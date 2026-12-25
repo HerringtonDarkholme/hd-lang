@@ -9,9 +9,10 @@ use hd_base::{FileId, Hash128, NodeIdx, Span, StableHasher};
 use hd_cache::EntryKind;
 use hd_check::comparison::SourceFacts;
 use hd_diag::{Code, DiagBuf};
+use hd_iface::Src;
+use hd_iface::facts::{DeclView, WrittenUse};
 use hd_project::MainSite;
-use hd_resolve::facts::{DeclView, WrittenUse};
-use hd_resolve::{Lookup, ModuleScope, Names, Src};
+use hd_iface::{Lookup, ModuleScope, Names};
 
 use crate::{Lines, Reader, Run, Writer, diag_rows, u32_of};
 
@@ -173,14 +174,6 @@ impl Run<'_> {
     /// Whether root module `m`'s check records the checked facts.
     pub(crate) fn collect_checked_facts(&self, m: usize) -> bool {
         self.lint_on(m, Requests::CHECKED).is_some()
-    }
-
-    /// Whether root module `m`'s lowering records the names its headers
-    /// write, for the lint that reads them with the module's declarations.
-    #[cfg(feature = "rust-resolve")]
-    pub(crate) fn lint_reads_uses(&self, m: usize) -> bool {
-        self.lint_on(m, Requests::DERIVATIONS.union(Requests::CHECKED))
-            .is_some()
     }
 
     /// Whether the module hook runs on root module `m`.

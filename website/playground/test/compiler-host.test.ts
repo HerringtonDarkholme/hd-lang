@@ -5,9 +5,15 @@ import test from "node:test";
 import { zstdCompressSync } from "node:zlib";
 import { compilerImports } from "../src/compiler-host.ts";
 
+/** A compiler that no stage asks. */
+function compiler(memory: WebAssembly.Memory) {
+  const never = () => assert.fail("nothing is asked");
+  return { memory, hd_ask_input: never, hd_ask: never, hd_ask_output: never };
+}
+
 test("NFC uses a sized owned output, including expansion and memory growth", () => {
   const memory = new WebAssembly.Memory({ initial: 1, maximum: 2 });
-  const imports = compilerImports(() => memory);
+  const imports = compilerImports(() => compiler(memory));
   const normalize = imports.hd_web!.nfc_utf8 as (
     input: number,
     length: number,
@@ -39,31 +45,90 @@ test("NFC uses a sized owned output, including expansion and memory growth", () 
   }
 });
 
-const syntax = join(import.meta.dirname, "../../../target/stages/syntax.wasm");
+const stages = join(import.meta.dirname, "../../../target/stages");
+const front = join(stages, "page_front.wasm");
+const syntax = join(stages, "syntax.wasm");
 
-test("a lent text's syntax is taken whole, and a stage that fails says why", (context) => {
-  if (!existsSync(syntax)) {
+interface Stages {
+  stage(
+    packed: number,
+    packedLength: number,
+    at: number,
+    length: number,
+    input: number,
+    inputLength: number,
+  ): number;
+  start_stage(packed: number, packedLength: number, at: number, length: number): number;
+  run_job(stage: number, job: number, length: number): number;
+  end_stage(stage: number): void;
+  take_answer(output: number): void;
+}
+
+/** A module that is no stage: it has no `hd.init` to call. */
+const bare = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
+
+/** The packed frame of `module` and, after it, `bare`. */
+const frameOf = (module: Uint8Array) => zstdCompressSync(Buffer.concat([module, bare]));
+
+test("a stage does its jobs one after another, each asking the compiler inside its call", (context) => {
+  if (!existsSync(front)) {
     context.skip("run scripts/build-stages.sh");
     return;
   }
-  const memory = new WebAssembly.Memory({ initial: 64 });
-  const { stage, take_answer: take } = compilerImports(() => memory).hd_web as {
-    stage(module: number, moduleLength: number, input: number, length: number): number;
-    take_answer(output: number): void;
+  const memory = new WebAssembly.Memory({ initial: 128 });
+  const encoder = new TextEncoder();
+  const [asked, given, job, out] = [1 << 22, (1 << 22) + 4096, 5 << 20, 6 << 20] as const;
+  const put = (at: number, bytes: Uint8Array) => {
+    new Uint8Array(memory.buffer, at, bytes.length).set(bytes);
+    return bytes.length;
   };
-  const module = zstdCompressSync(readFileSync(syntax));
-  new Uint8Array(memory.buffer).set(module, 0);
-  const source = new TextEncoder().encode("x := 1\n");
-  new Uint8Array(memory.buffer).set(source, module.length);
-  const out = 1 << 20;
-  const length = stage(0, module.length, module.length, source.length);
-  take(out);
-  const view = new DataView(memory.buffer, out, length);
-  assert.equal(view.getUint8(0), 0);
+  const requests: string[] = [];
+  let request = 0;
+  const host = compilerImports(() => ({
+    memory,
+    hd_ask_input(length: number) {
+      request = length;
+      return asked;
+    },
+    hd_ask() {
+      requests.push(new TextDecoder().decode(new Uint8Array(memory.buffer, asked, request)));
+      // The byte 0 says that the text is the stage's to parse.
+      return put(given, encoder.encode("\0x := 1\n"));
+    },
+    hd_ask_output: () => given,
+  })).hd_web as unknown as Stages;
+  const module = readFileSync(front);
+  const packed = put(0, frameOf(module));
+  const running = host.start_stage(0, packed, 0, module.length);
+  const run = (text: string) => {
+    const length = host.run_job(running, job, put(job, encoder.encode(text)));
+    host.take_answer(out);
+    return new DataView(memory.buffer, out, length);
+  };
+  for (const key of ["a", "b"]) {
+    const answer = run(`syntax ${key}`);
+    assert.equal(answer.getUint8(0), 0);
+    assert.ok(tagsOf(answer).size > 5);
+  }
+  assert.equal(requests.length, 2);
+
+  // The stage panics on it, and does no job after that.
+  assert.equal(run("no job").getUint8(0), 1);
+  assert.equal(run("syntax a").getUint8(0), 1);
+  host.end_stage(running);
+
+  const empty = host.start_stage(0, packed, module.length, bare.length);
+  assert.ok(host.run_job(empty, job, 8) > 1);
+  host.take_answer(out);
+  assert.equal(new Uint8Array(memory.buffer)[out], 1);
+});
+
+/** The tags of an answer's columns, each checked to be whole. */
+function tagsOf(answer: DataView): Set<number> {
   const tags = new Set<number>();
   let at = 1;
-  while (at < length) {
-    const [tag, width, bytes] = [0, 4, 8].map((k) => view.getUint32(at + k, true)) as [
+  while (at < answer.byteLength) {
+    const [tag, width, bytes] = [0, 4, 8].map((k) => answer.getUint32(at + k, true)) as [
       number,
       number,
       number,
@@ -72,16 +137,33 @@ test("a lent text's syntax is taken whole, and a stage that fails says why", (co
     tags.add(tag);
     at += 12 + bytes;
   }
-  assert.equal(at, length);
-  assert.ok(tags.size > 5);
+  assert.equal(at, answer.byteLength);
+  return tags;
+}
 
-  // Another module, at its own address: an empty one has no `hd.init` to call.
-  const empty = 2 << 20;
-  const bare = zstdCompressSync(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
-  new Uint8Array(memory.buffer).set(bare, empty);
-  const failed = stage(empty, bare.length, module.length, source.length);
-  take(out);
+test("a stage of one input answers it whole in a fresh instance, or says why it failed", (context) => {
+  if (!existsSync(syntax)) {
+    context.skip("run scripts/build-stages.sh");
+    return;
+  }
+  const memory = new WebAssembly.Memory({ initial: 64 });
+  const host = compilerImports(() => compiler(memory)).hd_web as unknown as Stages;
+  const module = readFileSync(syntax);
+  const packed = frameOf(module);
+  new Uint8Array(memory.buffer).set(packed, 0);
+  const source = new TextEncoder().encode("x := 1\n");
+  new Uint8Array(memory.buffer).set(source, packed.length);
+  const out = 1 << 20;
+  const run = (at: number, length: number) =>
+    host.stage(0, packed.length, at, length, packed.length, source.length);
+  const length = run(0, module.length);
+  host.take_answer(out);
+  const answer = new DataView(memory.buffer, out, length);
+  assert.equal(answer.getUint8(0), 0);
+  assert.ok(tagsOf(answer).size > 5);
+  assert.equal(run(0, module.length), length);
+
+  assert.ok(run(module.length, bare.length) > 1);
+  host.take_answer(out);
   assert.equal(new Uint8Array(memory.buffer)[out], 1);
-  assert.ok(failed > 1);
-  assert.equal(stage(0, module.length, module.length, source.length), length);
 });

@@ -119,7 +119,7 @@ fn remove_clone(
     out.add_fix("remove Clone from the derive list", true, edits)
 
 # Whether a decorator line is one the compiler consumes as a marker of its
-# target rather than a value it attaches (`hd_resolve::facts::is_marker`).
+# target rather than a value it attaches.
 fn is_marker(src: &Src, d: usize) -> bool:
     let .Some(line) = deco(src, d) else:
         return false

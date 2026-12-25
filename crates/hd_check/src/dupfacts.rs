@@ -18,8 +18,8 @@ use hd_types::AdtId;
 
 use hd_base::DefId;
 use hd_diag::{Code, DiagBuf};
+use hd_iface::{Head, HeadKind, ItemData};
 use hd_intern::PathKind;
-use hd_resolve::{Head, HeadKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::ir::BodyKind;
 use hd_types::{RowId, Ty, TyData};

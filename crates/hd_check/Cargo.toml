@@ -14,7 +14,7 @@ description = "Body checking, trait solving, exhaustiveness, facts, coherence an
 test = false
 
 [features]
-testing = ["hd_resolve/testing", "hd_types/testing"]
+testing = ["hd_iface/testing", "hd_types/testing"]
 
 [dependencies]
 hd_base = { workspace = true }
@@ -22,7 +22,7 @@ hd_diag = { workspace = true }
 hd_host_abi = { workspace = true }
 hd_intern = { workspace = true }
 hd_project = { workspace = true }
-hd_resolve = { workspace = true }
+hd_iface = { workspace = true }
 hd_structure = { workspace = true }
 hd_syntax = { workspace = true }
 hd_tir = { workspace = true }

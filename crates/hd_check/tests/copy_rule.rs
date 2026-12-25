@@ -1,6 +1,6 @@
 use hd_base::{DefId, HashMap, Symbol};
 use hd_check::{CopyAnswer, copy_answer};
-use hd_resolve::{Generic, Item, ItemData, TypeAttrs};
+use hd_iface::{Generic, Item, ItemData, TypeAttrs};
 use hd_types::AdtId;
 use hd_types::{InternPool, ParamRef, Ty, TyData, TyList};
 

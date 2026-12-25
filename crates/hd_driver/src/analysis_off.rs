@@ -9,8 +9,8 @@ use hd_base::{Hash128, NodeIdx, StableHasher};
 use hd_check::comparison::SourceFacts;
 use hd_diag::DiagBuf;
 
-use hd_resolve::facts::WrittenUse;
-use hd_resolve::{Lookup, ModuleScope, Names, Src};
+use hd_iface::facts::WrittenUse;
+use hd_iface::{Lookup, ModuleScope, Names, Src};
 
 use crate::{Lines, Run};
 
@@ -77,12 +77,6 @@ impl Run<'_> {
 
     pub(crate) fn lint_keep(&self, _: usize, _: DiagBuf) {
         self.no_lint();
-    }
-
-    #[cfg(feature = "rust-resolve")]
-    pub(crate) fn lint_reads_uses(&self, _: usize) -> bool {
-        self.no_lint();
-        false
     }
 
     pub(crate) fn lint_module(&self, _: usize, _: &Linted<'_>) {

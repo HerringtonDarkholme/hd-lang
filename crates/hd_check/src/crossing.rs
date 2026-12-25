@@ -193,7 +193,7 @@ pub(crate) fn unshared(cx: &BodyCx<'_>) -> HashSet<DefId> {
     let (mut memo, global) = Default::default();
     init.globals
         .values()
-        .filter(|g| !hd_resolve::runtime_module(&cx.names.module_of(g.def)))
+        .filter(|g| !hd_iface::runtime_module(&cx.names.module_of(g.def)))
         .filter(|g| {
             ![cx.names.known.send, cx.names.known.sync]
                 .into_iter()
@@ -218,7 +218,7 @@ pub fn summary(cx: &BodyCx<'_>) -> Reach {
     let mut bad: Vec<(Hash128, u8)> = init
         .globals
         .values()
-        .filter(|g| !hd_resolve::runtime_module(&cx.names.module_of(g.def)))
+        .filter(|g| !hd_iface::runtime_module(&cx.names.module_of(g.def)))
         .map(|g| {
             let send = !unshared.contains(&g.def);
             (hash(g.def), u8::from(!g.short) | (u8::from(!send) << 1))

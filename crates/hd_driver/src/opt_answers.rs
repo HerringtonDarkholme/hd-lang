@@ -10,12 +10,12 @@
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId};
+use hd_iface::ItemData;
 use hd_mono::ProgramEnv;
 use hd_mono::facts::SourceEnv;
 use hd_opt::cleanup::CleanupEnv;
 use hd_opt::inline::{InlineHint, OptEnv};
 use hd_opt::structure_specialize::Traversal;
-use hd_resolve::ItemData;
 use hd_structure::GeneratedBody;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};

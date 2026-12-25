@@ -7,7 +7,7 @@
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashSet, Span, Stage};
 use hd_check::ported::Flow;
-use hd_resolve::Names;
+use hd_iface::Names;
 
 use crate::selfhost::Told;
 use crate::{InitRun, Lines, Run, lock};
@@ -74,7 +74,7 @@ impl Run<'_> {
         parts: &[&[u8]],
         place: impl Fn(usize, usize) -> Option<(usize, (u32, u32))>,
     ) {
-        let found = match self.files.stages.judge(ask, parts) {
+        let found = match self.files.stages.hold(None, None).and_then(|mut held| held.judge(ask, parts)) {
             Ok(found) => found,
             Err(e) => {
                 self.stage::<()>(Stage::PackageResult, Err(e));
@@ -113,7 +113,7 @@ impl Run<'_> {
             return Err(false);
         };
         let parts: Vec<&[u8]> = flows.iter().map(|f| f.part.as_slice()).collect();
-        let ordered = match self.files.stages.order(&parts) {
+        let ordered = match self.files.stages.hold(None, None).and_then(|mut held| held.order(&parts)) {
             Ok(ordered) => ordered,
             Err(e) => {
                 self.stage::<()>(Stage::InitOrder, Err(e));

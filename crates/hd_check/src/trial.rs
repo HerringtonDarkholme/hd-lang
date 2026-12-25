@@ -8,7 +8,7 @@
 use crate::body::Deferred;
 use hd_base::{DefId, LocalId, NotImplemented, Stage, StageResult};
 use hd_diag::{Code, DiagMark};
-use hd_resolve::FnSig;
+use hd_iface::FnSig;
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::ir::{ChoiceKind, NONE, Ref, TirCheckpoint};
 use hd_types::AdtId;

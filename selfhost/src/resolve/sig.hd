@@ -1,6 +1,5 @@
 ## Function signatures, fields and the shape rules of parameter and field
-## lists, as the `sig`, `fields` and `enum_names` parts of
-## `crates/hd_resolve/src/lower.rs`.
+## lists.
 ##
 ## As rustc's `lower_fn_decl` and Go types2's `funcType` do, a signature is
 ## one pass: its generics, then its parameters in order, then its result,

@@ -2,9 +2,11 @@
 //!
 //! Owner decision 2026-10-12 (`crates/hd_web/DESIGN.md` §6, Q1): these
 //! hand-written exports carry `#[unsafe(no_mangle)]`, and this module is
-//! the only place in the crate where `unsafe_code` is allowed. There are no
-//! `unsafe` blocks and no raw-pointer dereferences: every buffer is a `Vec`
-//! the crate owns, and JS reads and writes it through the exported memory.
+//! the only place in the crate where `unsafe_code` is allowed. Every buffer
+//! is a `Vec` the crate owns, and JS reads and writes it through the
+//! exported memory, so no raw pointer into one is read here. The one
+//! `unsafe` pair is [`front_job`] and [`hd_ask`]: JS calls the second inside
+//! the first, which lends it what answers a stage.
 //!
 //! First copy the matching std bundle with `hd_input` and call `hd_std`.
 //! A compile from JS:
@@ -21,9 +23,13 @@
 //! An address stays valid until the next call. Memory may grow during any
 //! call, so JS takes a fresh view of `memory.buffer` after each one.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::ptr::NonNull;
 
 use crate::Session;
+use hd_stages::packed::FRAME;
+
+use crate::stage::{Page, Serve};
 use crate::wire;
 
 struct State {
@@ -40,19 +46,95 @@ struct State {
 unsafe extern "C" {
     safe fn nfc_utf8(input: *const u8, input_len: usize, output: *mut u8, capacity: usize)
     -> usize;
-    safe fn stage(module: *const u8, module_len: usize, input: *const u8, len: usize) -> usize;
+    safe fn start_stage(frame: *const u8, frame_len: usize, at: usize, len: usize) -> u32;
+    safe fn run_job(instance: u32, job: *const u8, len: usize) -> usize;
+    safe fn end_stage(instance: u32);
+    safe fn stage(
+        frame: *const u8,
+        frame_len: usize,
+        at: usize,
+        len: usize,
+        input: *const u8,
+        input_len: usize,
+    ) -> usize;
     safe fn take_answer(output: *mut u8);
 }
 
-/// Has the page run the stage `module` on `input` (`stage.rs`). The page
-/// reads both and writes the answer into a buffer of the length it gave. It
-/// knows a module it compiled by its address, so the module stays where it
-/// is for the whole process.
-fn run_stage(module: &'static [u8], input: &[u8]) -> Vec<u8> {
-    let len = stage(module.as_ptr(), module.len(), input.as_ptr(), input.len());
+/// The answer of `len` bytes that the page holds.
+fn taken(len: usize) -> Vec<u8> {
     let mut answer = vec![0; len];
     take_answer(answer.as_mut_ptr());
     answer
+}
+
+/// What the running job's requests need: [`hd_ask`] is called inside it.
+struct Asked {
+    /// What answers them, while no answer is being made.
+    serve: Cell<Option<NonNull<Serve<'static>>>>,
+    request: RefCell<Vec<u8>>,
+    answer: RefCell<Vec<u8>>,
+}
+
+thread_local! {
+    static ASKED: Asked = const {
+        Asked {
+            serve: Cell::new(None),
+            request: RefCell::new(Vec::new()),
+            answer: RefCell::new(Vec::new()),
+        }
+    };
+}
+
+/// Has the page's `instance` do `job` (`stage.rs`), whose requests `serve`
+/// answers: the page calls [`hd_ask`] for each before this returns.
+fn front_job(instance: u32, job: &[u8], serve: &mut Serve<'_>) -> Vec<u8> {
+    let serve: NonNull<Serve<'_>> = NonNull::from(serve);
+    // SAFETY: only the lifetime changes. The pointer is read by `hd_ask`
+    // alone, inside the call of `run_job` below, while `serve` is borrowed
+    // here and not used; it is taken back before this returns. A panic of
+    // this module is a trap, after which JS calls nothing more in it.
+    let serve =
+        unsafe { std::mem::transmute::<NonNull<Serve<'_>>, NonNull<Serve<'static>>>(serve) };
+    let before = ASKED.with(|asked| asked.serve.replace(Some(serve)));
+    let len = run_job(instance, job.as_ptr(), job.len());
+    ASKED.with(|asked| asked.serve.set(before));
+    taken(len)
+}
+
+/// Makes the request buffer of the running job `len` bytes long (zeroed)
+/// and returns its address.
+#[unsafe(no_mangle)]
+pub extern "C" fn hd_ask_input(len: usize) -> *mut u8 {
+    ASKED.with(|asked| {
+        let mut request = asked.request.borrow_mut();
+        request.clear();
+        request.resize(len, 0);
+        request.as_mut_ptr()
+    })
+}
+
+/// Answers the request in the running job's buffer, and returns the
+/// answer's length. An answer never asks for another
+/// (`hd_driver::selfhost`), so the job's `serve` is not in use.
+#[unsafe(no_mangle)]
+pub extern "C" fn hd_ask() -> usize {
+    ASKED.with(|asked| {
+        let mut serve = asked.serve.take().expect("a request inside a job");
+        let request = asked.request.take();
+        // SAFETY: `front_job` put it there, and its call of `run_job`, which
+        // this one is inside, has not returned; taking it leaves no second.
+        let answer = unsafe { serve.as_mut() }(&request);
+        asked.serve.set(Some(serve));
+        let len = answer.len();
+        asked.answer.replace(answer);
+        len
+    })
+}
+
+/// The address of the last request's answer.
+#[unsafe(no_mangle)]
+pub extern "C" fn hd_ask_output() -> *const u8 {
+    ASKED.with(|asked| asked.answer.borrow().as_ptr())
 }
 
 fn normalize_nfc(text: &str) -> String {
@@ -69,8 +151,23 @@ fn normalize_nfc(text: &str) -> String {
 impl Default for State {
     fn default() -> Self {
         hd_syntax::set_nfc_normalizer(normalize_nfc);
-        // The state is made once, so no stages are installed before.
-        crate::stage::install(run_stage).unwrap_or_else(|why| panic!("{why}"));
+        // The state is made once, so no stage is installed before.
+        let page = Page {
+            start: |module| start_stage(FRAME.as_ptr(), FRAME.len(), module.start, module.len()),
+            job: front_job,
+            end: |instance| end_stage(instance),
+            once: |module, input| {
+                taken(stage(
+                    FRAME.as_ptr(),
+                    FRAME.len(),
+                    module.start,
+                    module.len(),
+                    input.as_ptr(),
+                    input.len(),
+                ))
+            },
+        };
+        crate::stage::install(page).unwrap_or_else(|why| panic!("{why}"));
         Self {
             session: None,
             input: Vec::new(),

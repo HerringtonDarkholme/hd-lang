@@ -172,13 +172,13 @@ pub(crate) struct View<'r, 'a> {
     pub(crate) metadata: Metadata,
 }
 
-impl hd_resolve::iface::InterfaceContext for View<'_, '_> {
-    fn unit(&self, unit: UnitId) -> Option<&hd_resolve::UnitIface> {
+impl hd_iface::iface::InterfaceContext for View<'_, '_> {
+    fn unit(&self, unit: UnitId) -> Option<&hd_iface::UnitIface> {
         self.metadata.reach.contains(unit.raw()).then_some(())?;
         self.run.iface.get(unit.idx())?.get()?.as_deref()
     }
 
-    fn iter(&self) -> Box<dyn Iterator<Item = &hd_resolve::UnitIface> + '_> {
+    fn iter(&self) -> Box<dyn Iterator<Item = &hd_iface::UnitIface> + '_> {
         Box::new(
             self.units
                 .iter()
@@ -198,7 +198,7 @@ impl hd_resolve::iface::InterfaceContext for View<'_, '_> {
     }
 
     /// One probe of the module table, not a scan of the units.
-    fn module(&self, module: &str) -> Option<&hd_resolve::UnitIface> {
+    fn module(&self, module: &str) -> Option<&hd_iface::UnitIface> {
         let unit = self.run.table.unit_of_module(module)?.raw();
         (self.units.contains(unit) || self.metadata.reach.contains(unit)).then_some(())?;
         self.run.iface.get(unit as usize)?.get()?.as_deref()
