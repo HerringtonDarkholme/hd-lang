@@ -19,7 +19,6 @@ use pkg.check.body.{
     Member,
     Module,
     Owed,
-    SCRIPT,
     Spot,
     Through,
     Value,
@@ -59,7 +58,7 @@ use pkg.resolve.assoc.with_super_bindings
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.{FnSig, Generic, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
-use pkg.resolve.lower.{rejects_key, trait_value}
+use pkg.resolve.lower.{key_value, rejects_key}
 use pkg.resolve.names.Names
 use pkg.resolve.scope.{ITEM, ModuleScope}
 use pkg.resolve.show.show_ty
@@ -1006,7 +1005,7 @@ fn unsupplied(u: &mut Unit, keys: &mut RowKeys, row: u32, need: u32) -> List[str
 ## (`Ck::key_node`).
 pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
     found := ck.lowered(n, fn(l, at) -> u32:
-        let .Some(t) = trait_value(l, at, .None) else:
+        let .Some(t) = key_value(l, at) else:
             return NONE
         if rejects_key(l, t, at): NONE else: with_super_bindings(l.names, l.u, t)
     )?
@@ -1182,7 +1181,7 @@ fn provider_get(ck: &mut Ck, kn: usize, n: usize, counted: bool) -> Result[Value
 ## `$.with(K = p, ...): block` (`req.with`, `Ck::with_expr`).
 fn with_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     # `module.init.requirement-free.operations`
-    if ck.top.is_some() && ck.subs.is_empty() && ck.m.start != SCRIPT:
+    if ck.top.is_some() && ck.subs.is_empty() && !ck.m.drives():
         report(ck, "missing-requirement", n, at_top("this enters a provider scope"))
     parts := ck.parts(n)
     if parts.len() != 2:
@@ -1880,5 +1879,26 @@ tests:
         for (body, says) in [
             ("enum S(at: i32 = free()):\n    A -> S()\n", ""),
             ("enum S(at: i32 = asks() + asks()):\n    A -> S()\n", "9 requirement-in-default"),
+        ]:
+            assert_equal(told([], "$head$body"), says, reason=body)
+
+    it("takes no row alias as a key, and no type parameter in a row"):
+        head := "trait Db\n\nstruct One: pass\n\nimpl Db for One\n\ntype Row = \$ Db\n\n"
+        for (body, says) in [
+            # req.row.alias.type-or-key
+            (
+                "fn f() -> void:\n    \$.with(Row=One {}):\n        pass\n",
+                "10 generic-kind-mismatch",
+            ),
+            ("fn f() -> void \$ Db:\n    _ := \$.use(Row)\n", "10 generic-kind-mismatch"),
+            # req.row.param.unmarked
+            (
+                "fn f[T]() -> void:\n    fn run[\$ R = \$ T]() -> void \$ R:\n        pass\n",
+                "10 generic-kind-mismatch",
+            ),
+            (
+                "fn f[T]() -> void:\n    fn run() -> void \$ T:\n        pass\n",
+                "10 generic-kind-mismatch",
+            ),
         ]:
             assert_equal(told([], "$head$body"), says, reason=body)

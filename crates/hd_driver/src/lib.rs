@@ -6438,6 +6438,16 @@ impl Run<'_> {
                 .held_index()
                 .map_or_else(|| "?".to_owned(), |index| unit_stage::hint_rows(index, key)),
             "std" => return self.std_job(),
+            // The bindings of a module of a REPL input's session, which its
+            // check gave before the input's.
+            "earlier" => {
+                return self
+                    .table
+                    .module(key)
+                    .and_then(|m| self.input_bindings[m.idx()].get())
+                    .and_then(|b| encode_bindings(b, &self.names()).ok())
+                    .unwrap_or_default();
+            }
             // `src/lib.hd`, whose scope a REPL input's is nested in.
             "module" => {
                 return self.table.module(key).map_or_default(|m| {
@@ -9349,11 +9359,6 @@ impl Run<'_> {
     /// the first module that asks: a module that waits here for another's
     /// call runs nothing meanwhile, and the call waits on no other task.
     fn ported_bodies(&self, m: usize) -> Result<Option<&Ported>, NotImplemented> {
-        // A REPL input's functions see the bindings of the inputs before
-        // it, which a bundle does not hold.
-        if self.repl_number(m).is_some() {
-            return Ok(None);
-        }
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
         // The modules of a unit do not see each other's `tests:` blocks, so
@@ -9602,7 +9607,9 @@ impl Run<'_> {
             ported,
         });
         let mut diags = DiagBuf::default();
-        hd_check::init::earlier_binding_clashes(&cx, &heads, &mut diags);
+        if ported.is_none() {
+            hd_check::init::earlier_binding_clashes(&cx, &heads, &mut diags);
+        }
         // The errors of the module's declarations, which belong to no body.
         let mut declared = DiagBuf::default();
         // `ref.local.escape.*`: written local references that are kept.
@@ -9619,7 +9626,7 @@ impl Run<'_> {
                 }
             }
         }
-        if tests {
+        if tests && !ported.is_some_and(Ported::judged) {
             self.test_overlaps(
                 m,
                 lookup.ifaces,

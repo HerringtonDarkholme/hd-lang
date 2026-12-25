@@ -39,12 +39,10 @@ let REGISTER: List[string] = ["it", "it_each", "it_prop"]
 # it.
 fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
     sym := ck.names.sym(name)
-    # `Self` may build a newtype, and a parameter of a number family converts as
-    # its types do. A constant parameter is no value
+    # `Self` may build a newtype. A constant parameter is no value
     # (`types.generic.const.no-runtime-value`).
-    called := role == .Call && ck.generics.contains(&sym)
-    if (name == "Self" && ck.self_ty.is_some()) || called:
-        return .Some("unknown-name: a parameter as a value")
+    if name == "Self" && ck.self_ty.is_some():
+        return .Some("unknown-name: `Self` as a value")
     # An assignment sees bindings only.
     if role == .Binding && !names_global(ck, name):
         return .None
@@ -324,7 +322,10 @@ fn f(n: i32) -> string:
                 "${block}fn f() -> void:\n    it(\"b\", 1)\n",
                 "6 unknown-name: `it` is not defined here; this line is outside the `tests:` block, which ended at line 5",
             ),
-            ("fn f() -> void:\n    it_each(\"b\", 1)\n\n$block", "2 unknown-name: `it_each` is not defined"),
+            (
+                "fn f() -> void:\n    it_each(\"b\", 1)\n\n$block",
+                "2 unknown-name: `it_each` is not defined",
+            ),
         ]:
             assert_equal(errors(source), says, reason=source)
 

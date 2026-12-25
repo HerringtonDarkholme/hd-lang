@@ -323,7 +323,7 @@ pub fn members_owed(h: &mut Held, asks: &Asks, at: &mut Spans) -> void:
         # A misplaced block, or one whose `Structure` names nothing, has its
         # error and derives nothing.
         rejects := match h.nodes.get(&it.def).copied():
-            .Some(node) => !h.structured || h.rejected.contains(&m.src.span(node).lo)
+            .Some(node) => !h.derives.at(m.src.span(node).lo)
             .None => false
         if rejects:
             continue

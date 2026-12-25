@@ -688,9 +688,16 @@ tests:
                 "    it(\"a\"):\n        assert(1)\n\n    it(\"b\"):\n        pass\n",
                 ["a it \$test0 2 type-mismatch", "b it \$test1"],
             ),
+            (
+                "    it(\"a\"):\n        fn same[T](x: T) -> T: x\n        assert(same(1) == 1)\n",
+                ["a it \$test0"],
+            ),
             # The runner binds `TestRunner` and no other key.
             ("    it(\"a\"):\n        \$.use(TestRunner).report_timeout(5)\n", ["a it \$test0"]),
-            ("    it(\"a\"):\n        assert(asks() == 1)\n", ["a it \$test0 2 missing-requirement"]),
+            (
+                "    it(\"a\"):\n        assert(asks() == 1)\n",
+                ["a it \$test0 2 missing-requirement"],
+            ),
         ],
         body=fn!(c: (string, List[string])): assert_equal(listed(c._0), c._1, reason=c._0)
     )

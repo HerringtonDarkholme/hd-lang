@@ -22,6 +22,7 @@ use pkg.check.body.{
     Checked,
     Ck,
     Declined,
+    INPUT,
     Module,
     NODE_FUEL,
     PAST_FUEL,
@@ -31,11 +32,12 @@ use pkg.check.body.{
     see_from,
 }
 use pkg.check.binding.let_pattern
+use pkg.check.earlier.clash
 use pkg.check.deps.escape.{IN_TOP_LEVEL, holds_local_ref, message}
 use pkg.check.misuse.takes
 use pkg.check.naming.{check_bindable, is_unseen, report_short, report_unseen}
 use pkg.check.needs.{ANY, DECLARED, Frame, taken_uses}
-use pkg.check.report.{error_value, meet_declared, report}
+use pkg.check.report.{error_value, meet_declared, report, shown}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.diag.Diag
 use pkg.types.pool.OpenBody
@@ -67,6 +69,7 @@ use pkg.syntax.kind.{
     ENUM_DECL,
     EXPR_STMT,
     FN_DECL,
+    IF_EXPR,
     LET_STMT,
     LIST_EXPR,
     NAME_EXPR,
@@ -80,16 +83,19 @@ use pkg.syntax.kind.{
     VARIANT_SHARED_DATA,
 }
 use pkg.syntax.token.{AMP, EQ, LIFETIME, KW_MUT}
-use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
+use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, is_const, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{CALL, DEFAULT_CALL, ITEM_REF, NEW_TUPLE, NEW_VARIANT, READ, REF, REF_DYN, STORE}
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
-use pkg.types.pool.{EMPTY_ROW, NEVER, STRING, VOID, is_float}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, STRING, USIZE, VOID, is_float}
 use pkg.types.unify.literal_default
 
 ## The body kind of a module's initialization (`BodyKind::Init`).
 pub let INIT: u8 = 1
+
+# The module of `dbg`.
+let FORMAT: string = "std.format"
 
 # The forms of a constant value's words (`hd_tir::ir::const_value`).
 let SCALAR: u32 = 0
@@ -111,6 +117,19 @@ pub struct TopLevel:
     ## The current statement's node.
     pub at: usize = 0
     pub globals: Map[string, Global] = {}
+    ## The statement whose value a REPL input shows, or `NONE`, and that
+    ## value once it is checked.
+    pub shown: usize = usize(NONE)
+    pub value: Shown? = .None
+
+## The value of a REPL input that is one expression (`cli.repl.value`): the
+## value `v` of the type `ty`, which `dbg` prints, and the type that the line
+## shows, which differs for a place shown through a reference.
+@derive(Clone)
+pub struct Shown:
+    v: u32
+    ty: u32
+    shown: u32
 
 ## The top-level executable statements of a module, in source order. An
 ## enum with shared constructor data is one
@@ -189,10 +208,14 @@ fn store_global(ck: &mut Ck, def: u32, ty: u32, v: u32, at: usize, inferred: boo
 ## (`Ck::assign_to`).
 pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
     name := ck.src.text(ck.first(lhs))
-    let .Some(stmt) = ck.m.tops.get(&name).copied() else:
-        _ := unknown_name(ck, name, lhs, Role.Binding)?
-        return .Ok(VOID)
-    short := ck.src.kind(stmt) != LET_STMT
+    earlier := ck.m.before.bindings.get(&name).map(fn(b): b.short)
+    let short = earlier.unwrap_or(false)
+    match ck.m.tops.get(&name).copied():
+        .Some(stmt) => short = ck.src.kind(stmt) != LET_STMT
+        .None if earlier.is_none() =>
+            _ := unknown_name(ck, name, lhs, Role.Binding)?
+            return .Ok(VOID)
+        .None => pass
     if short:
         report_short(ck, name, lhs)
     if is_unseen(ck, name):
@@ -258,7 +281,8 @@ fn init_steps(
         top: .Some(box(TopLevel {})),
     }
     # `module.init.script-profile`, `module.init.requirement-free.non-script`
-    ck.rows.push(Frame { kind: if script: ANY else: DECLARED, row: EMPTY_ROW })
+    ck.rows.push(Frame { kind: if m.drives(): ANY else: DECLARED, row: EMPTY_ROW })
+
     let failed: Declined? = .None
     for s in stmts:
         if !ck.fuel.charge(NODE_FUEL * u64(m.src.end(*s) - *s)):
@@ -267,6 +291,7 @@ fn init_steps(
     let mut first: List[usize] = []
     let .Some(top) = ck.top else:
         return .Err("no top level")
+    top.shown = shown_statement(m, stmts)
     for i in 0..stmts.len():
         top.stmt = i
         top.at = stmts[i]
@@ -281,6 +306,8 @@ fn init_steps(
                 ck.loops.clear()
                 ck.parked.clear()
         close_literals(&mut ck, start)
+        for value in replace(&mut top.value, .None):
+            show_value(&mut ck, value, word(stmts[i]))
         settle(&mut ck, i)
     match failed:
         .Some(why) => return .Err(why)
@@ -313,6 +340,72 @@ fn init_steps(
     for (name, def, ty) in last:
         m.globals[name] = .Some((def, ck.zonk(ty)?))
     .Ok((ck.close(end, uses, taken)?, first))
+
+# The statement of a REPL input that is one expression, whose value the REPL
+# shows (`cli.repl.value`): its only item, an expression that binds nothing.
+# A conditional without a final `else` is a statement (`flow.if.value.else`).
+fn shown_statement(m: &Module, stmts: &List[usize]) -> usize:
+    if m.start != INPUT || stmts.len() != 1 || m.src.items.len() != 1:
+        return usize(NONE)
+    s := stmts[0]
+    if m.src.kind(s) != EXPR_STMT:
+        return usize(NONE)
+    let .Some(e) = m.src.first_child(s) else:
+        return usize(NONE)
+    binds := m.src.kind(e) == BINDING_EXPR
+    open := m.src.kind(e) == IF_EXPR && m.src.child(e, ELSE_CLAUSE).is_none()
+    if binds || open: usize(NONE) else: s
+
+## The value `e` of the statement that a REPL input shows, kept for
+## [`show_value`]. A place whose value does not copy is shown through a
+## reference to it, so that the binding it names stays as it was for the
+## inputs that follow.
+pub fn shown_value(ck: &mut Ck, e: usize) -> Result[u32, Declined]:
+    at := ck.place_of(e, .None)?
+    held := match at:
+        .Place(p) =>
+            t := ck.infer.resolve(&mut ck.names.pool, p.ty)
+            if ck.carry(t)?:
+                let (v, ty) = ck.read_spot(&p, word(e))
+                Shown { v, ty, shown: ty }
+            else:
+                v := ck.make_ref(&p, false, false, word(e))
+                Shown { v, ty: ck.names.pool.reference(t, false, false), shown: t }
+        .Value(v, t) => Shown { v, ty: t, shown: t }
+    for top in ck.top:
+        top.value = .Some(held)
+    .Ok(if held.shown == NEVER: NEVER else: VOID)
+
+# Writes the line of the value `held`: the value as `dbg` prints it, then ` : `
+# and its type as an error shows it, which counts against the line's 80 columns.
+# A `void` or `never` expression has no value to show.
+fn show_value(ck: &mut Ck, held: Shown, syn: u32) -> void:
+    t := ck.infer.resolve(&mut ck.names.pool, held.ty)
+    of := ck.infer.resolve(&mut ck.names.pool, held.shown)
+    if of == VOID || of == NEVER || ck.names.pool.has_poison(of):
+        return
+    ty := shown(ck, of)
+    text := match function_text(ck, held.v, t):
+        .Some(text) => ck.b.const_str(text)
+        .None =>
+            width := ck.b.const_value(u32(USIZE), u64(ty.chars().count()) + 3)
+            prints := ck.names.item(FORMAT, "repl_text")
+            targs := ck.names.pool.list(&[t])
+            ck.b.call(&.Item(prints, targs), &[held.v, width], &.None, u32(STRING), syn)
+    says := ck.b.const_str(ty)
+    writes := ck.names.item(FORMAT, "repl_value")
+    _ := ck.b.call(&.Item(writes, EMPTY_LIST), &[text, says], &.None, VOID, syn)
+
+# How `dbg` prints a reference to a named function
+# (`module.dbg.value.function`): `<fn name(..) -> ..>`.
+fn function_text(ck: &mut Ck, v: u32, t: u32) -> string?:
+    let .Fn(_, _, _, _, _, _) = ck.names.pool.get(t) else:
+        return .None
+    if v == NONE || is_const(v) || ck.b.body.tags[usize(v)] != ITEM_REF:
+        return .None
+    name := ck.names.display_name(ck.b.body.record(ck.b.body.a[usize(v)])[0])
+    ty := shown(ck, t)
+    .Some("<fn $name${ty.strip_prefix("fn").unwrap_or(ty)}>")
 
 ## Whether `n` holds a `?` outside a closure and a function of its own.
 pub fn has_try(src: &Src, n: usize) -> bool:
@@ -404,7 +497,7 @@ fn top_pattern(
     forget_bindings(ck, noted, &made)
     for (l, sym) in made:
         name := ck.names.text(sym)
-        met_twice(ck, name)
+        met_twice(ck, name, pat)
         t := ck.b.body.local_ty[usize(l)]
         v := ck.b.get(l, READ_USE, t, word(s))
         def := declare(ck, name, t)
@@ -571,15 +664,18 @@ fn bound_name(ck: &mut Ck, pat: usize) -> Result[string, Declined]:
         return .Err("binding pattern")
     check_bindable(ck, ck.sym(t), pat)
     name := ck.src.text(t)
-    met_twice(ck, name)
+    met_twice(ck, name, pat)
     .Ok(name)
 
-# Notes an earlier top-level binding of `name`: one of the two is an error of
-# the module's declarations (`names.module.unique`).
-fn met_twice(ck: &mut Ck, name: string) -> void:
+# Notes an earlier top-level binding of the `name` bound at `at`: one of the two
+# is an error of the module's declarations (`names.module.unique`). A name of a
+# REPL input's session is not bound again (`cli.repl.redeclare.binding`).
+fn met_twice(ck: &mut Ck, name: string, at: usize) -> void:
     match ck.top:
         .Some(top) if top.globals.contains_key(&name) => meet_declared(ck)
         _ => pass
+    for why in clash(ck.m, name):
+        report(ck, "duplicate-binding", at, why)
 
 fn declare(ck: &mut Ck, name: string, ty: u32) -> u32:
     def := ck.names.item(ck.m.path, name)
@@ -644,7 +740,8 @@ fn top_binding(
         why := "`let mut` on a primitive top-level binding; a plain `let` is already reassignable"
         report(ck, "mut-on-primitive", pat, why)
     def := declare(ck, name, t)
-    if const_init(ck, def, t, rhs, start)?:
+    # A later input may assign a binding of an earlier one.
+    if ck.m.start != INPUT && const_init(ck, def, t, rhs, start)?:
         ck.b.rollback(&mark)
         ck.literals.truncate(literals)
         ck.lent.truncate(lent)

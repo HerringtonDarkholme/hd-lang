@@ -11,6 +11,7 @@
 ## and one walk per chain is the whole fixpoint. Cost: O(heads + use names
 ## + links) per unit, plus one world question per name a use binds.
 use std.collections.Set
+use std.mem.replace
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL, broken_names, decl_kind, head_name_span, heads}
 use pkg.resolve.hints.home_of
@@ -1144,7 +1145,7 @@ let LIBRARY: string = "src/lib.hd"
 ## The scope of the library's module `path`, bound over its unit's finished
 ## interface, which a REPL input's build finds built. Cost: the module's
 ## heads and uses, once a run.
-fn library(store: *mut Store, live: *mut dyn Questions, path: string) -> *Library:
+fn library(store: *mut Store, live: *mut dyn Questions, path: string) -> *mut Library:
     match store.lib:
         .Some(known) => return known
         .None => pass
@@ -1165,8 +1166,9 @@ fn library(store: *mut Store, live: *mut dyn Questions, path: string) -> *Librar
 ## exports every top-level name it declares or uses, so its interface's
 ## exports and module uses are those names. Cost: the names of the session.
 fn nest_session(world: &mut Answers, store: *mut Store, s: *mut Session) -> void:
-    outer := s.outer.clone()
-    s.outer.clear()
+    outer := replace(&mut s.outer, [])
+    if !outer.is_empty():
+        s.nested = [for (by, module, _) in &outer => (by, module)]
     for (by, module, holder) in &outer:
         let mut inner = ModuleScope.new()
         if by == LIBRARY:

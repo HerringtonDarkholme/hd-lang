@@ -68,6 +68,9 @@ pub struct Session:
     ## declares them (`src/lib.hd` or `repl#N`), the module and its unit.
     ## `bind_scopes` takes them (`nest_session`).
     pub outer: List[(string, string, string)] = []
+    ## Those modules once `scope` has their names: what declares them, and the
+    ## module.
+    pub nested: List[(string, string)] = []
 
 impl Session:
     # Reads a `bind NAME ORIGIN BY TARGET...` row, whose target is `module
@@ -127,6 +130,11 @@ pub trait Questions:
     ## The interface of the unit `key`, which `iface` answered `1` for:
     ## what [`decode_iface`] reads.
     fn interface(&mut self, key: string) -> List[u8]
+    ## The top-level bindings that the check of the module `module` of a REPL
+    ## session gave: what [`earlier_bindings`](pkg.check.earlier) reads.
+    fn bindings(&mut self, module: string) -> List[u8]:
+        _ := module
+        []
     ## The import index this run built (`std_index`), and a place to keep
     ## it. The driver takes its rows.
     fn held_index(&mut self) -> (*ImportIndex)?:
@@ -488,7 +496,7 @@ pub struct Store:
     pub module_unit: Map[string, string] = {}
     pub names: *mut Names
     ## The scope of `src/lib.hd`, once a REPL input's session took it.
-    pub lib: (*Library)? = .None
+    pub lib: (*mut Library)? = .None
     ## What the templates of tuples and unions ask of each member, by
     ## template, `.None` for one that cannot be told (`check.plans`).
     pub plans: Map[u32, List[MemberStep]?] = {}
@@ -498,6 +506,8 @@ pub struct Store:
 pub struct Library:
     pub scope: *ModuleScope
     pub kinds: Map[u32, u8]
+    ## Its private declarations, once the bodies of an input are checked.
+    pub private: List[*Item]? = .None
 
 impl Store:
     ## The implementations with no trait of unit `unit`'s interface, which

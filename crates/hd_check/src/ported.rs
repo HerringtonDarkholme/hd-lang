@@ -444,7 +444,7 @@ fn note_template(cx: &BodyCx<'_>, body: &Body) {
                 }
                 method
             }
-            None if body.tags[x] == Tag::ItemRef => DefId::from_raw(body.data[x][0]),
+            None if body.tags[x] == Tag::ItemRef => item_named(body, x),
             None => continue,
         };
         cx.results.borrow_mut().template_names(cx, named);
@@ -483,7 +483,7 @@ fn facts_of(
         }
         let tag = body.tags[x];
         if tag == Tag::ItemRef {
-            facts.calls.insert(DefId::from_raw(body.data[x][0]));
+            facts.calls.insert(item_named(body, x));
         }
         // A default's record is its body and its type arguments.
         if tag == Tag::DefaultCall
@@ -523,6 +523,11 @@ fn facts_of(
         }
     }
     facts
+}
+
+/// The function whose value the `ItemRef` instruction `x` of `b` is.
+fn item_named(b: &Body, x: usize) -> DefId {
+    DefId::from_raw(b.record(b.data[x][0])[0])
 }
 
 /// The top-level binding that instruction `x` of `b` stores as a whole: a
@@ -770,9 +775,28 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
         .filter_map(|(sub, send)| Some((*closures.get(sub)?, *send)))
         .collect();
     crate::crossing::note_roots(cx, &body, &crossing);
+    note_dbg(cx, &body);
     hd_base::work::add(Counter::StageBodies, 1);
     hd_base::stage_log::made();
     Ok(Some(Answer::Checked(body, beside)))
+}
+
+/// Notes each reference to `dbg` that `body` holds, which a release build
+/// rejects (`module.dbg.release`). Cost: one pass over the instructions.
+fn note_dbg(cx: &BodyCx<'_>, body: &Body) {
+    let dbg = cx.names.known.dbg;
+    for x in 0..body.len() {
+        let tag = body.tags[x];
+        let call = tag.is_call();
+        let named = if call {
+            matches!(body.callee(x), Some(Callee::Item { def, .. }) if def == dbg)
+        } else {
+            tag == Tag::ItemRef && item_named(body, x) == dbg
+        };
+        if named && body.syn[x] != NodeIdx::NONE {
+            cx.note_dbg(cx.src.parse.tree.node(body.syn[x]), call);
+        }
+    }
 }
 
 /// The `Init` body the stage gave for `item`, the initialization of

@@ -245,6 +245,18 @@ impl Unit:
             .Some(i) => (true, i.item(d))
             .None => (false, .None)
 
+    ## Whether the definitions `a` and `b` are in one module, as those of a REPL
+    ## input's session are (`names.visible.field-method`).
+    pub fn one_module(&self, a: u32, b: u32) -> bool:
+        x := self.names.module_node(a)
+        y := self.names.module_node(b)
+        if x == y:
+            return true
+        for (_, nodes) in &self.r.sessions:
+            if nodes.contains(&x) && nodes.contains(&y):
+                return true
+        false
+
     ## The implementations of traits the unit that declares `d` holds, with
     ## its name and its modules. Cost: the first ask of a unit reads each
     ## such implementation once.

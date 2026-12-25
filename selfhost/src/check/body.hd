@@ -70,7 +70,7 @@ use pkg.check.args.{Formals, arguments, payload, wrapped}
 use pkg.check.declared.check_declarations
 use pkg.check.derive.check_derivations
 use pkg.check.instance.Derivations
-use pkg.check.callable.{call_place, call_indexed}
+use pkg.check.callable.{alone, call_place, call_indexed}
 use pkg.check.comprehend.{Spread, comprehension, prepared, spread_operand}
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
@@ -237,6 +237,7 @@ use pkg.check.decide.{Arm, Ask, Part, Pattern, Twin, What, decision}
 use pkg.check.guards.GuardView
 use pkg.check.delegate.check_forwarders
 use pkg.check.dependent.dependent
+use pkg.check.earlier.{Before, Earlier, after}
 use pkg.check.deps.asked.RegionUse
 use pkg.check.deps.escape.IN_COUNTED_SELF
 use pkg.check.deps.kept.capturing
@@ -266,7 +267,15 @@ use pkg.check.fnref.{
     template_self,
     trait_named,
 }
-use pkg.check.init.{INIT, TopLevel, assign_global, check_init, global_read, init_statements}
+use pkg.check.init.{
+    INIT,
+    TopLevel,
+    assign_global,
+    check_init,
+    global_read,
+    init_statements,
+    shown_value,
+}
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
@@ -727,6 +736,10 @@ pub let STARTS_MAIN: u8 = 1
 ## A script (`module.init.script`): its top level is a driver context.
 pub let SCRIPT: u8 = 2
 
+## An input of a REPL session (`cli.repl.input.driver`): its top level is a driver
+## context, and a value it is alone is shown (`cli.repl.value`).
+pub let INPUT: u8 = 3
+
 ## A method of a trait that a body declares, and the bytes of the module
 ## that see the trait.
 pub struct LocalMethod:
@@ -749,8 +762,10 @@ pub struct Module:
     pub file: string
     pub lines: *mut (*Lines?)
     # What its top level is to the program that a run starts: `ORDINARY`,
-    # `STARTS_MAIN` or `SCRIPT`.
+    # `STARTS_MAIN`, `SCRIPT` or `INPUT`.
     pub start: u8 = ORDINARY
+    # What the inputs of its REPL session before it bind.
+    pub before: *Before
     pub locals: *Locals
     # The module's private functions and inherent methods with no written
     # result type, and those with no written row: their bodies decide them.
@@ -826,6 +841,12 @@ pub struct Module:
     pub tested: (*Module)? = .None
     # Its test cases, once they are checked.
     pub cases: *mut Cases
+
+impl Module:
+    ## Whether its top level is a driver context, as `main!`'s body is
+    ## (`module.init.script-driver`, `cli.repl.input.driver`).
+    pub fn drives(&self) -> bool:
+        self.start == SCRIPT || self.start == INPUT
 
 ## An implementation that a call of top-level statement `stmt`, 0 in a
 ## function, takes for a bound of what it calls: `impl_` of `trait_`, or
@@ -913,13 +934,26 @@ pub fn checked_module(
     heads: &List[Head],
 ) -> (*Module, List[Checked]):
     src := at.src
+    let before = Before {}
+    let scope = scopes.scope
+    let start = ORDINARY
+    match at.session:
+        .Some(s) =>
+            let (seen, held) = after(u, scope, &*s)
+            scope = seen
+            before = held
+            start = INPUT
+        .None if at.runs =>
+            start = if has_main(u, at.path): STARTS_MAIN else: SCRIPT
+        .None => pass
     let (m, bodies, first) = opened(
         u,
         src,
-        scopes,
+        &ModScopes { scope, test_scope: scopes.test_scope },
         at.path,
         heads,
-        (at.runs, at.prints.unwrap_or(at.path), at.file),
+        (start, at.prints.unwrap_or(at.path), at.file),
+        before,
     )
     ask_notes(m, at.facts)
     let mut out: List[Checked] = []
@@ -1078,7 +1112,7 @@ pub fn checked_templates(
     heads: &List[Head],
 ) -> (*Module, List[Checked]):
     scopes := ModScopes { scope, test_scope: .None }
-    let (m, _, first) = opened(u, src, &scopes, path, heads, (false, path, ""))
+    let (m, _, first) = opened(u, src, &scopes, path, heads, (ORDINARY, path, ""), Before {})
     let mut wanted: List[(u32, usize)] = []
     for h in heads:
         if h.kind == IMPL_HEAD && is_template(m, h.def):
@@ -1092,16 +1126,17 @@ pub fn checked_templates(
 
 # What the bodies of a module are checked against, each body and its node, and
 # those of the functions that write no result, in the order to check them in.
-# `entering` is [`ModIn.runs`], [`Module.prints`] and [`ModIn.file`].
+# `entering` is [`Module.start`], [`Module.prints`] and [`ModIn.file`].
 fn opened(
     u: *mut Unit,
     src: *Src,
     scopes: &ModScopes,
     path: string,
     heads: &List[Head],
-    entering: (bool, string, string),
+    entering: (u8, string, string),
+    before: Before,
 ) -> (*Module, List[(u32, usize)], List[List[(u32, usize)]]):
-    let (runs, prints, file) = entering
+    let (start, prints, file) = entering
     scope := scopes.scope
     let mut open_results: Set[u32] = Set::new()
     let mut open_rows: Set[u32] = Set::new()
@@ -1166,7 +1201,8 @@ fn opened(
         prints,
         file,
         lines: box(.None),
-        start: if !runs: ORDINARY else if has_main(u, path): STARTS_MAIN else: SCRIPT,
+        start,
+        before: box(before),
         locals,
         open_results,
         open_rows,
@@ -2011,9 +2047,10 @@ pub fn fn_body(
     let .Some(body) = src.child(node, BLOCK) else:
         return .Err("no body")
     omitted := src.type_child(node).is_none()
-    # A public function or a trait's method that writes no result, which is an
-    # error of its declaration (`fn.decl.result-required-pub`).
-    public := omitted && !m.open_results.contains(&def)
+    # A public function that writes no result, which is an error of its
+    # declaration (`fn.decl.result-required-pub`). `resolve.sig` reports a
+    # trait's method.
+    public := omitted && m.reads.unstated.contains(&def)
     if !one_solution(&m.u.names.pool, sig):
         return .Err("row patterns with two solutions")
     move_to(m, node)
@@ -2746,6 +2783,8 @@ impl Ck:
             if kids.is_empty():
                 return .Ok(VOID)
             self.stmt_binding = kids[0]
+            if self.top.is_some_and(fn(top): top.shown == s):
+                return shown_value(self, kids[0])
             direct := direct_call(self, kids[0])
             around := replace(&mut self.direct, direct)
             from := self.b.body.len()
@@ -3422,16 +3461,20 @@ impl Ck:
         flags := self.b.body.local_flags[usize(l)]
         if flags & L_NOT_YET != 0:
             return .Err("assignment to a later parameter")
-        if flags & L_SHORT != 0 || (flags & L_PARAM != 0 && !self.writable.contains(&l)):
+        refused := flags & L_SHORT != 0 || (flags & L_PARAM != 0 && !self.writable.contains(&l))
+        if refused:
             report_constant(self, l, flags & L_PARAM != 0, lhs)
         lt := self.b.body.local_ty[usize(l)]
         v := if self.assign_op(lhs) == EQ:
             let (r, t) = self.expr(rhs, .Some(lt))?
-            self.coerce(r, t, lt, rhs)?
+            # The value of a refused assignment has no second error.
+            if refused: r else: self.coerce(r, t, lt, rhs)?
         else:
             let (cur, _) = self.read_local(l, lhs)
             self.compound(cur, lt, lhs, rhs, s)?
-        self.add_flags(l, L_MUTATED | L_ASSIGNED)
+        # One changes nothing: the closures around it stay `Fn`
+        # (`fn.trait.read-only.changes`).
+        self.add_flags(l, if refused: L_READ | L_ASSIGNED else: L_MUTATED | L_ASSIGNED)
         note_write(self, l, s)
         self.b.set(l, v, self.syn(s))
         .Ok(VOID)
@@ -4760,9 +4803,11 @@ impl Ck:
             .Local(l) => self.writable.contains(&l)
             .Global(def, _) => self.mutable_global(def)
 
-    # Whether `def` is a `let mut` binding of this module, which no other may
-    # write.
+    # Whether `def` is a `let mut` binding of this module or its session, which
+    # no other may write.
     pub fn mutable_global(&self, def: u32) -> bool:
+        if self.m.before.binding(&*self.names, def).is_some_and(fn(b: Earlier): b.mutable):
+            return true
         if self.m.mutable_tops.is_empty():
             return false
         name := self.names.display_name(def)
@@ -5037,7 +5082,7 @@ impl Ck:
         fits
 
     pub fn declared_here(&self, def: u32) -> bool:
-        self.names.module_node(def) == self.names.module_node(self.b.body.item)
+        self.m.u.one_module(def, self.b.body.item)
 
     # The field `name` of the value `r` of type `t`, through every reference
     # level (`ref.read.auto`).
@@ -5941,6 +5986,11 @@ impl Ck:
                 self.call_item(&Member { def, written }, args, n, want)
             .Prim(_) if t != NEVER && t != VOID && t != POISON => self.conversion(t, args, n)
             .Param(_, _) if self.is_number(t) => self.conversion(t, args, n)
+            # `types.cast.family`
+            .Param(_, _) =>
+                alone(self, args)?
+                callee := self.parts(n)[0]
+                unknown_name(self, self.src.node_text(callee), callee, .Call)
             _ => self.unwrapping(t, args, n)
 
     # A call of the name of a type `t` that has no constructor: only a

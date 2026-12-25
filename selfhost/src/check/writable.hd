@@ -7,6 +7,7 @@
 use pkg.check.noted.note_write
 use pkg.check.body.{Ck, Spot}
 use pkg.check.naming.mut_fix
+use pkg.check.earlier.Earlier
 use pkg.check.report.{position, report, shown}
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.resolve.src.Src
@@ -60,7 +61,8 @@ pub fn place_writable(ck: &mut Ck, p: &Spot, change: Change, at: usize) -> bool:
                 fix(ck, name, &kind, &change, decl)
         .Global(def, _) =>
             name := ck.names.display_name(def)
-            own := ck.names.item(ck.m.path, name) == def
+            earlier := ck.m.before.binding(&*ck.names, def).map(fn(b: Earlier): b.short)
+            own := earlier.is_some() || ck.names.item(ck.m.path, name) == def
             is_call := match &change:
                 .Receiver(_) => true
                 _ => false
@@ -69,7 +71,8 @@ pub fn place_writable(ck: &mut Ck, p: &Spot, change: Change, at: usize) -> bool:
                 says := "`$name` is a public binding of `${ck.names.module_of(def)}`, which only its module writes; call a function of that module that changes it"
                 report(ck, "not-writable", at, says)
                 return false
-            short := own && ck.m.tops.get(&name).is_some_and(fn(s): ck.src.kind(*s) != LET_STMT)
+            stmt := ck.m.tops.get(&name).copied()
+            short := own && earlier.unwrap_or(stmt.is_some_and(fn(s): ck.src.kind(s) != LET_STMT))
             kind := if short && !is_call: Kind.Short else: .Let
             blocked(ck, name, kind, &change, at)
         .Deref(_, t) => read_only(ck, t, &change, at)
