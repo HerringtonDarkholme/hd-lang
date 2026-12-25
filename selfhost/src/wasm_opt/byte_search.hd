@@ -1,0 +1,979 @@
+## Byte-search loops (#2921, `crates/hd_wasm/src/opt/byte_search.rs`): an
+## innermost loop that only advances an index over bytes until one is in a
+## set, or equals an invariant byte, skips ahead 16 bytes at a time in
+## SIMD128.
+##
+## The loop is read by evaluating one iteration symbolically. Every exit of
+## the iteration must be one of:
+## - a limit: the index reaching an invariant bound, `i >= x` (a loop's test,
+##   or a bounds check's panic);
+## - a byte test: a function of the byte at `base + i`, every constant test
+##   gathering into one 256-bit set, or that byte equal to an invariant
+##   needle;
+##
+## and everything else on the path to the backedge must be pure: local writes
+## and arithmetic, and loads of invariant addresses (the path holds no store,
+## call or other effect, so memory is invariant too). Each local the iteration
+## carries into the next is an induction variable that steps by a constant,
+## the index by 1; any other local it writes is written before it is read and
+## is not read after the loop.
+##
+## So every iteration whose index is below every limit and whose byte is
+## outside the set does nothing but step the induction variables. Before the
+## backedge, after one ordinary iteration, a block computes the limits in the
+## order the iteration tests them, skips when the index already reaches one,
+## and else tests 16 bytes at a time while 16 remain below every limit: the
+## first byte in the set sets the index there. It steps every other induction
+## variable by the same count, and the original loop runs on from that index:
+## its next iteration takes the exit the original would, with the same value
+## and the same side effects. The block reads only bytes below every limit,
+## each of which the original loop reads when it gets that far.
+##
+## When every byte test leaves by a plain branch to one label, before the
+## iteration writes a carried local, the block branches there itself on a
+## match: the iteration at the found index would leave there with the same
+## locals, since a match is below every limit.
+##
+## This is LLVM's `LoopIdiomVectorize` (`recognizeByteCompare`,
+## `recognizeFindFirstByte`), which also emits its vector loop in place and
+## keeps the original loop as the scalar fallback. Here the vector loop
+## advances the loop rather than replacing its exits, so no exit or value
+## needs rewiring outside the direct case; the byte tests are any function of
+## the byte, evaluated for all 256 values; and no page check guards a load,
+## because none reads past the limit.
+##
+## The index is a word of the heap's address class, `i32` on wasm32 and `i64`
+## on wasm64; another induction variable may be of either.
+##
+## Cost: O(instructions + locals). The structure and the read counts are one
+## pass; only innermost loops are read, so their bodies are disjoint; each
+## instruction of one is evaluated once, a byte table operation over 256
+## values. The block emits each invariant value once, and a constant set's
+## classifier costs at most 640 candidate compares a round, four rounds.
+use pkg.emit.op
+use pkg.emit.op.{BLOCK_EMPTY, Op}
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.constant.binary
+use pkg.wasm_opt.ins.{
+    NONE,
+    NOWHERE,
+    arg,
+    class_of,
+    code,
+    counts,
+    edit,
+    get,
+    i32c,
+    ins,
+    ins1,
+    is_void,
+    leaves,
+    new_local,
+    opens,
+    set,
+    tee,
+    void_of,
+    word,
+    word2,
+    writes_local,
+}
+use pkg.wasm_opt.structure.{Structure, structure}
+use pkg.wasm_opt.wide.{form, number, ones, signed, sized, sized_ins}
+
+# The SIMD opcodes the block uses (after `0xfd`).
+let LOAD: u32 = 0x00
+let SWIZZLE: u32 = 0x0E
+let SPLAT: u32 = 0x0F
+let I8_EQ: u32 = 0x23
+let I8_LT_U: u32 = 0x26
+let AND: u32 = 0x4E
+let OR: u32 = 0x50
+let XOR: u32 = 0x51
+let I8_BITMASK: u32 = 0x64
+let I8_SHR_U: u32 = 0x6D
+let I8_SUB: u32 = 0x71
+
+let I32: u8 = 0
+let I64: u8 = 1
+let V128: u8 = 4
+
+fn simd(code: u32) -> Ins:
+    ins1(op.SIMD, code)
+
+fn vector(low: u64, high: u64) -> Ins:
+    .Op(Op { code: op.V128_CONST, a: low, b: high, simd: 0 })
+
+fn splat(b: u8) -> Ins:
+    word := u64(b) * 0x0101_0101_0101_0101
+    vector(word, word)
+
+# An invariant value the block computes again: a local the loop never writes,
+# a sum, a widening or a wrap of `a + k`, or load `load` of the address `a +
+# k`, where `a` is [`NONE`] for a constant address.
+@derive(Eq, Hash)
+enum Node:
+    Local(l: u32)
+    Add(a: u32, b: u32, wide: bool)
+    Cast(code: u8, a: u32, k: u64)
+    Load(load: Op, a: u32, k: u64)
+
+# An invariant node plus a constant; [`NONE`] is the constant alone.
+@derive(Eq, Hash)
+struct Inv:
+    node: u32
+    k: u64
+
+# A value of the iteration, as a function of its start.
+enum Val:
+    # `inv`, plus induction variable `iv`'s value at the iteration's start.
+    Lin(inv: Inv, iv: u32)
+    # A function of the byte read, by its table's number, and whether it is
+    # the unsigned byte itself.
+    Tab(id: u32, raw: bool)
+    # The byte equals or differs from an invariant needle.
+    Needle(needle: Inv, eq: bool)
+    # Induction variable `iv` at or above (`ge`), or below, invariant `x`.
+    Limit(iv: u32, x: Inv, ge: bool)
+    Any
+
+fn constant(k: u64) -> Val:
+    .Lin(Inv { node: NONE, k }, NONE)
+
+fn literal(v: Val) -> u64?:
+    match v:
+        .Lin(inv, iv) if inv.node == NONE && iv == NONE => .Some(inv.k)
+        _ => .None
+
+# How one exit of the iteration leaves: by a plain branch with nothing on the
+# stack, to a label counted from just outside the loop, or another way.
+@derive(Eq)
+enum Leave:
+    Untested
+    Label(u32)
+    Mixed
+
+# What one loop becomes: the block before its backedge.
+struct Plan:
+    backedge: usize
+    index: u32
+    # The other induction variables and their steps.
+    steps: List[(u32, u64)]
+    limits: List[Inv]
+    base: Inv
+    needle: Inv?
+    set: List[u64]
+    nodes: List[Node]
+    # The label a match leaves to, counted from just outside the loop;
+    # `.None` when the loop must run on to its exit.
+    direct: u32?
+
+# The symbolic iteration of one innermost loop.
+struct Walk:
+    nodes: List[Node] = []
+    ids: Map[Node, u32] = {}
+    tables: List[List[u32]] = []
+    # The locals the iteration writes outside its exits, and each one's first
+    # write on the path.
+    written: Map[u32, usize] = {}
+    # Their values so far in this iteration.
+    now: Map[u32, Val] = {}
+    # Those read before this iteration writes them.
+    carried: Map[u32, bool] = {}
+    index: u32 = NONE
+    limits: List[Inv] = []
+    seen: Map[Inv, bool] = {}
+    leave: Leave = .Untested
+    # The last byte test's place on the path.
+    last_test: usize = 0
+    # The byte's address, without the index.
+    byte: Inv? = .None
+    set: List[u64] = [0, 0, 0, 0]
+    needle: Inv? = .None
+    reads: Map[u32, u32] = {}
+
+# Whether an iteration can evaluate `c`, given in its `i32` form: arithmetic
+# and comparisons that cannot trap.
+fn evaluates(c: u8) -> bool:
+    (
+        c == op.I32_ADD
+        || c == op.I32_SUB
+        || c == op.I32_MUL
+        || c == op.I32_AND
+        || c == op.I32_OR
+        || c == op.I32_XOR
+        || c == op.I32_SHL
+        || c == op.I32_SHR_S
+        || c == op.I32_SHR_U
+        || c == op.I32_EQ
+        || c == op.I32_NE
+        || c == op.I32_LT_S
+        || c == op.I32_LT_U
+        || c == op.I32_GT_S
+        || c == op.I32_GT_U
+        || c == op.I32_LE_S
+        || c == op.I32_LE_U
+        || c == op.I32_GE_S
+        || c == op.I32_GE_U
+    )
+
+## Rewrites every byte-search loop of `f`; gives whether there was one.
+pub fn run(f: &mut Func) -> bool:
+    let bytes = false
+    for i in &f.body:
+        if code(i) == op.I32_LOAD8_U || code(i) == op.I32_LOAD8_S:
+            bytes = true
+            break
+    if !bytes:
+        return false
+    s := structure(f)
+    if !s.valid:
+        return false
+    let (reads, _) = counts(f)
+    let mut plans: List[Plan] = []
+    for at in s.innermost(&f.body):
+        if is_void(&f.body[at]):
+            match plan(f, &s, at, &reads):
+                .Some(p) => plans.push(p)
+                .None => pass
+    if plans.is_empty():
+        return false
+    let mut e = edit(f, 64 * plans.len())
+    for p in &plans:
+        e.upto(p.backedge)
+        made := skip_block(f, p)
+        e.put(&made, p.backedge, p.backedge + 1)
+    e.finish(f)
+    true
+
+fn plan(f: &Func, s: &Structure, start: usize, reads: &List[u32]) -> Plan?:
+    b := &f.body
+    end := s.end[start]
+    if end < start + 2 || code(&b[end - 1]) != op.BR || arg(&b[end - 1]) != 0:
+        return .None
+    back := end - 1
+    let mut w = Walk {}
+    # The locals written outside the exits; the exits are skipped whole.
+    let at = start + 1
+    while at < back:
+        c := code(&b[at])
+        if c == op.IF:
+            at = s.end[at]
+        else if writes_local(c):
+            w.written[arg(&b[at])] = NOWHERE
+        at += 1
+    w.iterate(f, s, start + 1, back)?
+    # The walk names the index whenever it records a limit or a byte, and a
+    # search has both.
+    base := w.byte?
+    empty := w.set == [0, 0, 0, 0]
+    if w.limits.is_empty() || w.leave == .Untested || (w.needle.is_some() && !empty):
+        return .None
+    let mut steps: List[(u32, u64)] = []
+    # The first write of a carried local on the path.
+    let first = NOWHERE
+    for (l, _) in &w.carried:
+        match w.now.get(l):
+            .Some(.Lin(inv, iv)) if inv.node == NONE && iv == l =>
+                if l == w.index:
+                    if inv.k != 1:
+                        return .None
+                else if inv.k != 0:
+                    steps.push((*l, inv.k))
+            _ => return .None
+        wrote := w.written[l]
+        if wrote < first:
+            first = wrote
+    if !w.carried.contains_key(&w.index):
+        return .None
+    # Any other local the iteration writes is its own: no read outside the
+    # loop can see how many iterations wrote it.
+    for (l, _) in &w.written:
+        if !w.carried.contains_key(l) && w.reads.get(l).copied().unwrap_or(0) != reads[*l]:
+            return .None
+    steps.sort()
+    # A match leaves by the byte tests' label when they all leave there
+    # before any carried local is written.
+    let direct: u32? = match w.leave:
+        .Label(label) if w.last_test < first => .Some(label)
+        _ => .None
+    .Some(
+        Plan {
+            backedge: back,
+            index: w.index,
+            steps,
+            limits: w.limits,
+            base,
+            needle: w.needle,
+            set: w.set,
+            nodes: w.nodes,
+            direct,
+        },
+    )
+
+impl Walk:
+    # Evaluates the path from `start` to the backedge at `back`; `.None` when
+    # it does something a search does not.
+    fn iterate(&mut self, f: &Func, s: &Structure, start: usize, back: usize) -> bool?:
+        b := &f.body
+        let mut stack: List[Val] = []
+        # The `end`s of the blocks open on the path.
+        let mut blocks: List[usize] = []
+        let at = start
+        while at < back:
+            i := &b[at]
+            c := code(i)
+            let (n, wide) = form(c)
+            if n == op.I32_CONST:
+                stack.push(constant(word(i)))
+            else if c == op.LOCAL_GET:
+                l := arg(i)
+                self.reads[l] = self.reads.get(&l).copied().unwrap_or(0) + 1
+                stack.push(self.read(l))
+            else if writes_local(c):
+                l := arg(i)
+                v := stack.pop()?
+                if c == op.LOCAL_TEE:
+                    stack.push(v)
+                self.now[l] = v
+                if self.written[&l] == NOWHERE:
+                    self.written[l] = at
+            else if c == op.DROP:
+                _ := stack.pop()?
+            else if n == op.I32_EQZ:
+                v := stack.pop()?
+                stack.push(self.eqz(v))
+            else if evaluates(n):
+                y := stack.pop()?
+                x := stack.pop()?
+                stack.push(self.binary(n, wide, x, y))
+            else if c == op.I64_EXTEND_I32_U || c == op.I64_EXTEND_I32_S || c == op.I32_WRAP_I64:
+                v := stack.pop()?
+                stack.push(self.cast(c, v))
+            else if c >= op.I32_LOAD && c <= op.I32_LOAD8_U || c == op.I64_LOAD:
+                match i:
+                    .Op(o) =>
+                        address := stack.pop()?
+                        stack.push(self.load(o, address, f.memory64)?)
+                    _ => return .None
+            # A block on the path: its `br`s jump forward to an `end`, and
+            # what follows one up to its target is off the path.
+            else if c == op.BLOCK && is_void(i):
+                blocks.push(s.end[at])
+            else if c == op.END && blocks.last() == .Some(at):
+                _ := blocks.pop()
+            else if c == op.BR && usize(arg(i)) < blocks.len():
+                target := blocks.len() - 1 - usize(arg(i))
+                at = blocks[target]
+                blocks.truncate(target + 1)
+                continue
+            # A branch past the loop's own label leaves it.
+            else if c == op.BR_IF && usize(arg(i)) > blocks.len():
+                v := stack.pop()?
+                label := arg(i) - u32(blocks.len()) - 1
+                self.exit(v, if stack.is_empty(): .Label(label) else: .Mixed, at)?
+            else if c == op.IF && is_void(i) && s.otherwise(at).is_none():
+                v := stack.pop()?
+                self.arm(f, at + 1, s.end[at], u32(blocks.len()))?
+                self.exit(v, .Mixed, at)?
+                at = s.end[at]
+            else:
+                return .None
+            at += 1
+        if blocks.is_empty(): .Some(true) else: .None
+
+    fn node(&mut self, n: Node) -> u32:
+        match self.ids.get(&n):
+            .Some(id) => return *id
+            .None => pass
+        id := u32(self.nodes.len())
+        self.nodes.push(n)
+        self.ids[n] = id
+        id
+
+    fn table(&mut self, of: List[u32], raw: bool) -> Val:
+        self.tables.push(of)
+        .Tab(u32(self.tables.len() - 1), raw)
+
+    fn read(&mut self, l: u32) -> Val:
+        match self.now.get(&l):
+            .Some(v) => return *v
+            .None => pass
+        if self.written.contains_key(&l):
+            self.carried[l] = true
+            return .Lin(Inv { node: NONE, k: 0 }, l)
+        node := self.node(.Local(l))
+        .Lin(Inv { node, k: 0 }, NONE)
+
+    # The induction variable of the index: the first one a limit or the
+    # byte's address names, and every later one must agree.
+    fn indexed(&mut self, iv: u32) -> bool:
+        if self.index == NONE:
+            self.index = iv
+        self.index == iv
+
+    # `i32.eqz` or `i64.eqz` of `v`.
+    fn eqz(&mut self, v: Val) -> Val:
+        match v:
+            .Limit(iv, x, ge) => .Limit(iv, x, !ge)
+            .Needle(needle, eq) => .Needle(needle, !eq)
+            .Tab(id, _) =>
+                flipped := [for x in &self.tables[id] => if *x == 0: 1u32 else: 0u32]
+                self.table(flipped, false)
+            _ =>
+                match literal(v):
+                    .Some(k) =>
+                        constant(if k == 0: 1 else: 0)
+                    .None => .Any
+
+    # A widening or a wrap: of a constant or an invariant alone.
+    fn cast(&mut self, c: u8, v: Val) -> Val:
+        match v:
+            .Lin(inv, iv) if iv == NONE =>
+                if inv.node != NONE:
+                    node := self.node(.Cast(c, inv.node, inv.k))
+                    return .Lin(Inv { node, k: 0 }, NONE)
+                low := inv.k & 0xFFFF_FFFF
+                constant(if c == op.I64_EXTEND_I32_S: u64(signed(low, false)) else: low)
+            _ => .Any
+
+    fn load(&mut self, o: Op, address: Val, wide: bool) -> Val?:
+        let (inv, iv) = match address:
+            .Lin(inv, iv) => (inv, iv)
+            _ => return .Some(.Any)
+        if iv == NONE:
+            node := self.node(.Load(o, inv.node, inv.k))
+            return .Some(.Lin(Inv { node, k: 0 }, NONE))
+        narrow := o.code == op.I32_LOAD8_U || o.code == op.I32_LOAD8_S
+        if !narrow || o.b >> 32 != 0 || inv.node == NONE:
+            return .Some(.Any)
+        # The scan's base must not wrap below the address.
+        k := signed(inv.k, wide).checked_add(i64(o.a))?
+        if k < 0 || (!wide && k > 0x7FFF_FFFF):
+            return .None
+        base := Inv { node: inv.node, k: u64(k) }
+        if !self.indexed(iv) || self.byte.unwrap_or(base) != base:
+            return .None
+        self.byte = .Some(base)
+        signs := o.code == op.I32_LOAD8_S
+        of := [for x in 0u32..256 => if signs && x >= 128: x | 0xFFFF_FF00 else: x]
+        .Some(self.table(of, !signs))
+
+    # The 256 values of `v`, a constant's alike.
+    fn values(&self, v: Val) -> List[u32]?:
+        match v:
+            .Tab(id, _) => .Some(self.tables[id].clone())
+            _ =>
+                literal(v).map(fn(k): List::filled(256, u32(k)))
+
+    # Operation `c`, in its `i32` form, on words of the class.
+    fn binary(&mut self, c: u8, wide: bool, x: Val, y: Val) -> Val:
+        let bits: u32 = if wide: 64 else: 32
+        match (literal(x), literal(y)):
+            (.Some(a), .Some(b)) =>
+                return match binary(c, a, b, bits):
+                    .Some((v, _)) => constant(v)
+                    .None => .Any
+            _ => pass
+        let (byte, other, raw, table) = match (x, y):
+            (.Tab(_, raw), _) => (x, y, raw, true)
+            (_, .Tab(_, raw)) => (y, x, raw, true)
+            _ => (x, y, false, false)
+        if table:
+            return self.tested(c, x, y, byte, other, raw)
+        let (a, ai) = match x:
+            .Lin(inv, iv) => (inv, iv)
+            _ => return .Any
+        let (b, bi) = match y:
+            .Lin(inv, iv) => (inv, iv)
+            _ => return .Any
+        if c == op.I32_ADD:
+            if ai != NONE && bi != NONE:
+                return .Any
+            node := if a.node != NONE && b.node != NONE:
+                self.node(.Add(a.node, b.node, wide))
+            else if a.node != NONE:
+                a.node
+            else:
+                b.node
+            k := a.k.wrapping_add(b.k) & ones(wide)
+            return .Lin(Inv { node, k }, if ai != NONE: ai else: bi)
+        if c == op.I32_SUB:
+            return match literal(y):
+                .Some(by) => .Lin(Inv { node: a.node, k: a.k.wrapping_sub(by) & ones(wide) }, ai)
+                .None => .Any
+        # The index against an invariant bound: `i < x` and `x > i` keep
+        # looping; `i >= x` and `x <= i` reach the bound.
+        zero := Inv { node: NONE, k: 0 }
+        if ai != NONE && bi == NONE && a == zero && (c == op.I32_LT_U || c == op.I32_GE_U):
+            .Limit(ai, b, c == op.I32_GE_U)
+        else if ai == NONE && bi != NONE && b == zero && (c == op.I32_GT_U || c == op.I32_LE_U):
+            .Limit(bi, a, c == op.I32_LE_U)
+        else:
+            .Any
+
+    # `c` of `x` and `y`, one of which, `byte`, is a function of the byte: a
+    # table when the other is one or a constant, or the test against a needle.
+    fn tested(&mut self, c: u8, x: Val, y: Val, byte: Val, other: Val, raw: bool) -> Val:
+        match (self.values(x), self.values(y)):
+            (.Some(a), .Some(b)) =>
+                let mut out: List[u32] = List::with_capacity(256)
+                for k in 0..256:
+                    match binary(c, u64(a[k]), u64(b[k]), 32):
+                        .Some((v, _)) => out.push(u32(v))
+                        .None => return .Any
+                return self.table(out, false)
+            _ => pass
+        match other:
+            .Lin(needle, iv) if iv == NONE && raw && (c == op.I32_EQ || c == op.I32_NE) =>
+                .Needle(needle, c == op.I32_EQ)
+            _ => .Any
+
+    # An exit taken when `cond` is nonzero, at `at` on the path, which leaves
+    # as `leave` says (it matters for byte tests only).
+    fn exit(&mut self, cond: Val, leave: Leave, at: usize) -> bool?:
+        match cond:
+            # Every limit comes before the first byte test, so the block
+            # evaluates the limits only where the iteration would.
+            .Limit(iv, x, ge) if ge && self.leave == .Untested =>
+                if !self.indexed(iv):
+                    return .None
+                if !self.seen.contains_key(&x):
+                    self.seen[x] = true
+                    self.limits.push(x)
+                return .Some(true)
+            .Tab(id, _) =>
+                for k in 0..256:
+                    if self.tables[id][k] != 0:
+                        self.set[k / 64] = self.set[k / 64] | 1 << (k % 64)
+            .Needle(needle, eq) if eq && self.needle.is_none() => self.needle = .Some(needle)
+            _ => return .None
+        self.last_test = at
+        self.leave = if self.leave == .Untested || self.leave == leave: leave else: .Mixed
+        .Some(true)
+
+    # Checks that `start..end`, an `if`'s arm inside `open` blocks of the
+    # loop's body, leaves the loop on every path: it ends in a `return`, an
+    # `unreachable` or a branch out of the loop, and no branch in it reaches
+    # the `if`'s end, those blocks' or the loop.
+    fn arm(&mut self, f: &Func, start: usize, end: usize, open: u32) -> bool?:
+        b := &f.body
+        let nest: u32 = 0
+        stays := fn(d: u32, nest: u32): d < nest || d > nest + open + 1
+        for at in start..end:
+            i := &b[at]
+            c := code(i)
+            if opens(c):
+                nest += 1
+            else if c == op.END:
+                nest -= 1
+            else if c == op.BR || c == op.BR_IF:
+                if !stays(arg(i), nest):
+                    return .None
+            else if c == op.BR_TABLE:
+                if !stays(u32(word2(i)), nest):
+                    return .None
+                for d in &f.labels[arg(i)]:
+                    if !stays(*d, nest):
+                        return .None
+            else if c == op.LOCAL_GET:
+                # A carried value the exit reads is the iteration's start.
+                l := arg(i)
+                self.reads[l] = self.reads.get(&l).copied().unwrap_or(0) + 1
+                if self.written.contains_key(&l) && !self.now.contains_key(&l):
+                    self.carried[l] = true
+        if end <= start:
+            return .None
+        last := &b[end - 1]
+        c := code(last)
+        out := leaves(c) && c != op.BR_TABLE && (c != op.BR || arg(last) > open + 1)
+        if out: .Some(true) else: .None
+
+# The block before a loop's backedge as it is written.
+struct Block:
+    out: List[Ins] = []
+    # The local that holds each node computed so far.
+    held: Map[u32, u32] = {}
+
+impl Block:
+    fn all(&mut self, code: List[Ins]) -> void:
+        self.out.extend(code)
+
+    # Pushes invariant `x`, computing each node it needs once into a local, in
+    # an explicit post-order: no recursion on the input's depth.
+    fn value(&mut self, f: &mut Func, nodes: &List[Node], x: Inv, wide: bool) -> void:
+        if x.node == NONE:
+            self.out.push(number(x.k, wide))
+            return
+        let mut work = [(x.node, false)]
+        while true:
+            let .Some((n, ready)) = work.pop() else:
+                break
+            if self.held.contains_key(&n):
+                continue
+            let mut from: List[u32] = []
+            match nodes[n]:
+                .Local(l) =>
+                    self.held[n] = l
+                    continue
+                .Add(a, b, _) => from = [b, a]
+                .Cast(_, a, _) => from = [a]
+                .Load(_, a, _) =>
+                    if a != NONE:
+                        from = [a]
+            if !ready:
+                work.push((n, true))
+                for a in &from:
+                    work.push((*a, false))
+                continue
+            class := self.compute(f, nodes[n])
+            local := new_local(f, class)
+            self.out.push(set(local))
+            self.held[n] = local
+        self.out.push(get(self.held[&x.node]))
+        self.plus(x.k, wide)
+
+    # Adds `k` to the word on top.
+    fn plus(&mut self, k: u64, wide: bool) -> void:
+        if k != 0:
+            self.all([number(k, wide), sized_ins(op.I32_ADD, wide)])
+
+    # Pushes node `n`, whose operands are held; gives its class.
+    fn compute(&mut self, f: &Func, n: Node) -> u8:
+        match n:
+            .Local(l) =>
+                self.out.push(get(l))
+                class_of(f, usize(l))
+            .Add(a, b, wide) =>
+                self.all([get(self.held[&a]), get(self.held[&b]), sized_ins(op.I32_ADD, wide)])
+                if wide: I64 else: I32
+            .Cast(c, a, k) =>
+                self.out.push(get(self.held[&a]))
+                self.plus(k, c == op.I32_WRAP_I64)
+                self.out.push(ins(c))
+                if c == op.I32_WRAP_I64: I32 else: I64
+            .Load(o, a, k) =>
+                wide := f.memory64 && o.b >> 32 == 0
+                if a == NONE:
+                    self.out.push(number(k, wide))
+                else:
+                    self.out.push(get(self.held[&a]))
+                    self.plus(k, wide)
+                self.out.push(.Op(o))
+                if o.code == op.I64_LOAD: I64 else: I32
+
+    # Steps every other induction variable as the index did since `start`.
+    fn steps(&mut self, f: &Func, p: &Plan, start: u32, wide: bool) -> void:
+        for (iv, step) in &p.steps:
+            long := class_of(f, usize(iv)) == I64
+            self.all([get(iv), get(p.index), get(start), sized_ins(op.I32_SUB, wide)])
+            if long && !wide:
+                self.out.push(ins(op.I64_EXTEND_I32_U))
+            else if wide && !long:
+                self.out.push(ins(op.I32_WRAP_I64))
+            if step != 1:
+                self.all([number(step, long), sized_ins(op.I32_MUL, long)])
+            self.all([sized_ins(op.I32_ADD, long), set(iv)])
+
+    # Pushes, for the 16 bytes in `v`, the lanes in `of` or equal to the
+    # splatted `needle`: a few compares, or the set's bit table.
+    fn lanes(&mut self, of: &List[u64], v: u32, needle: u32?) -> void:
+        match needle:
+            .Some(n) =>
+                self.all([get(v), get(n), simd(I8_EQ)])
+                return
+            .None => pass
+        let .Some(atoms) = cover(of) else:
+            # The table byte `b >> 3`: below 16 from the low half, else from
+            # the high (a swizzle index of 16 or more gives 0); then its bit
+            # `1 << (b & 7)`.
+            let bits: u64 = 0x8040_2010_0804_0201
+            self.all(
+                [
+                    vector(of[0usize], of[1usize]),
+                    get(v),
+                    i32c(3),
+                    simd(I8_SHR_U),
+                    simd(SWIZZLE),
+                    vector(of[2usize], of[3usize]),
+                    get(v),
+                    i32c(3),
+                    simd(I8_SHR_U),
+                    splat(16),
+                    simd(XOR),
+                    simd(SWIZZLE),
+                    simd(OR),
+                    vector(bits, bits),
+                    get(v),
+                    splat(7),
+                    simd(AND),
+                    simd(SWIZZLE),
+                    tee(v),
+                    simd(AND),
+                    get(v),
+                    simd(I8_EQ),
+                ],
+            )
+            return
+        if atoms.is_empty():
+            self.out.push(vector(0, 0))
+        for k in 0..atoms.len():
+            self.out.push(get(v))
+            match atoms[k]:
+                .Eq(value) => self.all([splat(value), simd(I8_EQ)])
+                .Below(flip, bound) =>
+                    if flip != 0:
+                        self.all([splat(flip), simd(XOR)])
+                    self.all([splat(bound), simd(I8_LT_U)])
+                .Span(low, len) => self.all([splat(low), simd(I8_SUB), splat(len), simd(I8_LT_U)])
+            if k > 0:
+                self.out.push(simd(OR))
+
+# The block before `p`'s backedge.
+fn skip_block(f: &mut Func, p: &Plan) -> List[Ins]:
+    let mut o = Block {}
+    word_class := class_of(f, usize(p.index))
+    wide := word_class == I64
+    at := fn(c: u8) -> Ins: sized_ins(c, wide)
+    o.out.push(void_of(op.BLOCK))
+    limit := new_local(f, word_class)
+    for k in 0..p.limits.len():
+        o.value(f, &p.nodes, p.limits[k], wide)
+        bound := if k == 0: limit else: new_local(f, word_class)
+        o.all([set(bound), get(p.index), get(bound), at(op.I32_GE_U), ins1(op.BR_IF, 0)])
+        if k > 0:
+            o.all(
+                [
+                    get(bound),
+                    get(limit),
+                    get(bound),
+                    get(limit),
+                    at(op.I32_LT_U),
+                    ins(op.SELECT),
+                    set(limit),
+                ],
+            )
+    # A needle above 255 equals no byte.
+    let mut needle: u32? = .None
+    match p.needle:
+        .Some(n) =>
+            local := new_local(f, I32)
+            o.value(f, &p.nodes, n, false)
+            o.all([tee(local), i32c(255), ins(op.I32_GT_U), ins1(op.BR_IF, 0)])
+            lanes := new_local(f, V128)
+            o.all([get(local), simd(SPLAT), set(lanes)])
+            needle = .Some(lanes)
+        .None => pass
+    base := new_local(f, word_class)
+    o.value(f, &p.nodes, p.base, wide)
+    o.out.push(set(base))
+    let start = NONE
+    if !p.steps.is_empty():
+        start = new_local(f, word_class)
+        o.all([get(p.index), set(start)])
+    v := new_local(f, V128)
+    mask := new_local(f, I32)
+    # 16 bytes at a time while 16 remain below the limit.
+    o.all(
+        [
+            void_of(op.BLOCK),
+            void_of(op.LOOP),
+            get(limit),
+            get(p.index),
+            at(op.I32_SUB),
+            number(16, wide),
+            at(op.I32_LT_U),
+            ins1(op.BR_IF, 1),
+            get(base),
+            get(p.index),
+            at(op.I32_ADD),
+            .Op(Op { code: op.SIMD_MEM, a: 0, b: 0, simd: LOAD }),
+            set(v),
+        ],
+    )
+    o.lanes(&p.set, v, needle)
+    o.all([simd(I8_BITMASK), tee(mask), void_of(op.IF), get(p.index), get(mask), ins(op.I32_CTZ)])
+    if wide:
+        o.out.push(ins(op.I64_EXTEND_I32_U))
+    o.all([at(op.I32_ADD), set(p.index)])
+    match p.direct:
+        # Out of the `if`, the vector loop, its block, this block and the
+        # loop, to the label the match leaves to.
+        .Some(label) =>
+            o.steps(f, p, start, wide)
+            o.out.push(ins1(op.BR, label + 5))
+        .None => o.out.push(ins1(op.BR, 2))
+    o.all(
+        [
+            ins(op.END),
+            get(p.index),
+            number(16, wide),
+            at(op.I32_ADD),
+            set(p.index),
+            ins1(op.BR, 0),
+            ins(op.END),
+            ins(op.END),
+        ],
+    )
+    o.steps(f, p, start, wide)
+    o.out.push(ins(op.END))
+    o.out
+
+# One test of a byte `b` that a SIMD lane makes (`scan::Atom`).
+@derive(Eq, Debug)
+enum Atom:
+    Eq(value: u8)
+    # `(b ^ flip) < bound`: an aligned block, or a span from zero, with some
+    # bits flipped.
+    Below(flip: u8, bound: u8)
+    # `b - low < len`, wrapping: the span `low..low + len`.
+    Span(low: u8, len: u8)
+
+# At most this many compares cover a set before the bit table is cheaper:
+# the table takes 22 instructions, and a compare with its load and `or` up to
+# six.
+let MAX_ATOMS: usize = 4
+
+fn has(of: &List[u64], b: u32) -> bool:
+    of[b >> 6] >> (b & 63) & 1 == 1
+
+# The instructions the test costs, in a SIMD lane.
+fn cost(a: &Atom) -> u32:
+    match a:
+        .Eq(_) => 1
+        .Below(flip, _) =>
+            if flip == 0: 1 else: 2
+        .Span(_, _) => 2
+
+# The members of a test as a bit set.
+fn members(a: &Atom) -> List[u64]:
+    let mut bits: List[u64] = [0, 0, 0, 0]
+    let (first, count, flip) = match a:
+        .Eq(value) => (u32(value), 1u32, 0u32)
+        .Below(flip, bound) => (0u32, u32(bound), u32(flip))
+        .Span(low, len) => (u32(low), u32(len), 0u32)
+    for x in first..first + count:
+        b := x ^ flip
+        bits[b >> 6] = bits[b >> 6] | 1 << (b & 63)
+    bits
+
+# Covers `of` with at most [`MAX_ATOMS`] compares, each inside the set,
+# greedily by the most members newly covered and then the cheapest; `.None`
+# when more are needed. The candidates are every flipped block (one per flip,
+# as long as its members stay inside the set), every maximal span, and every
+# member alone (`scan::cover`).
+fn cover(of: &List[u64]) -> List[Atom]?:
+    let mut candidates: List[Atom] = [for b in 0u32..256 if has(of, b) => Atom.Eq(u8(b))]
+    for flip in 0u32..256:
+        let bound: u32 = 0
+        while bound < 255 && has(of, bound ^ flip):
+            bound += 1
+        if bound >= 2:
+            candidates.push(.Below(u8(flip), u8(bound)))
+    let low: u32? = .None
+    for b in 0u32..=256:
+        inside := b < 256 && has(of, b)
+        match low:
+            .None =>
+                if inside:
+                    low = .Some(b)
+            .Some(l) =>
+                if !inside:
+                    if b - l >= 2 && l > 0:
+                        candidates.push(.Span(u8(l), u8(b - l)))
+                    low = .None
+    sets := [for a in &candidates => members(a)]
+    let mut left = of.clone()
+    let mut atoms: List[Atom] = []
+    while left != [0, 0, 0, 0]:
+        if atoms.len() == MAX_ATOMS:
+            return .None
+        let best: usize = 0
+        let most: (u32, u32) = (0, 0)
+        for k in 0..candidates.len():
+            let gain: u32 = 0
+            for w in 0..4:
+                gain += (sets[k][w] & left[w]).count_ones()
+            now := (gain, 2 - cost(&candidates[k]))
+            if now >= most:
+                most = now
+                best = k
+        for w in 0..4:
+            left[w] = left[w] & ~sets[best][w]
+        atoms.push(candidates[best])
+    .Some(atoms)
+
+tests:
+    use pkg.wasm_opt.case.{body, case, text}
+
+    # A search of `test`'s byte, `get 0; get 2; I32Add; load`, from local 2 up
+    # to parameter 1.
+    fn search(test: string, step: string) -> string:
+        "Block; Loop; get 2; get 1; I32GeU; BrIf 1; get 0; get 2; I32Add; I32Load8U 0 0 0; $test; $step; Br 0; End; End; get 2"
+
+    fn next() -> string:
+        "get 2; i32 1; I32Add; set 2"
+
+    fn rewrites(locals: usize, body: string) -> bool:
+        let mut f = case(2, locals, body)
+        run(&mut f)
+
+    fn set_of(bytes: List[u32]) -> List[u64]:
+        let mut of: List[u64] = [0, 0, 0, 0]
+        for b in &bytes:
+            of[*b >> 6] = of[*b >> 6] | 1 << (*b & 63)
+        of
+
+    it("a search for one byte skips by vectors before its backedge"):
+        let mut f = case(2, 1, search("i32 9; I32Eq; BrIf 1", next()))
+        assert(run(&mut f))
+        made := text(&f)
+        assert(made.starts_with("Block; Loop; get 2; get 1; I32GeU; BrIf 1; get 0; get 2; I32Add"))
+        assert(made.contains("i32 1; I32Add; set 2; Block; get 1; set 3; get 2; get 3; I32GeU"))
+        # A match leaves by the test's own branch.
+        assert(made.contains("I32Ctz; I32Add; set 2; Br 5; End"))
+
+    it("a needle, a set and a span are tests, an unknown value is none"):
+        assert(rewrites(1, search("get 0; I32Eq; BrIf 1", next())))
+        assert(rewrites(1, search("i32 48; I32Sub; i32 10; I32LtU; BrIf 1", next())))
+        assert(!rewrites(1, search("get 2; I32Eq; BrIf 1", next())))
+        assert(!rewrites(1, search("get 0; I32LtU; BrIf 1", next())))
+
+    it("a step of two, a store and a call are no search"):
+        test := "i32 9; I32Eq; BrIf 1"
+        assert(!rewrites(1, search(test, "get 2; i32 2; I32Add; set 2")))
+        assert(!rewrites(1, search(test, "get 0; i32 1; I32Store8 0 0 0; ${next()}")))
+        assert(!rewrites(1, search(test, "call 0; ${next()}")))
+
+    it("a local written each turn and read after the loop keeps the loop"):
+        own := "${next()}; get 2; i32 7; I32Mul; tee 3; Drop"
+        test := "i32 9; I32Eq; BrIf 1"
+        assert(rewrites(2, search(test, own)))
+        assert(!rewrites(2, "${search(test, own)}; get 3; I32Add"))
+
+    it("a 64-bit memory's index and limits are 64-bit words"):
+        let mut f = case(2, 1, search("i32 9; I32Eq; BrIf 1", next()))
+        f.memory64 = true
+        f.params = [1, 1]
+        f.locals = [1]
+        f.body = body(
+            "Block; Loop; get 2; get 1; I64GeU; BrIf 1; get 0; get 2; I64Add; I32Load8U 0 0 0; i32 9; I32Eq; BrIf 1; get 2; i64 1; I64Add; set 2; Br 0; End; End; get 2",
+        )
+        assert(run(&mut f))
+        assert(text(&f).contains("I32Ctz; I64ExtendI32U; I64Add; set 2; Br 5; End"))
+        assert_equal(f.locals, [1, 1, 1, 4, 0])
+
+    it("a set is covered exactly by a few compares or not at all"):
+        for of in [
+            set_of([9]),
+            set_of([10, 13]),
+            set_of([for b in 48..58 => b]),
+            set_of([for b in 0..33 => b]),
+            set_of([for b in 0..256 => b]),
+        ]:
+            let mut union: List[u64] = [0, 0, 0, 0]
+            for a in &cover(&of).unwrap():
+                row := members(a)
+                for w in 0..4:
+                    union[w] = union[w] | row[w]
+            assert_equal(union, of)
+        assert_equal(cover(&set_of([1, 20, 50, 90, 200])), .None)

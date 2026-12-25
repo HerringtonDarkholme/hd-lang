@@ -1,0 +1,102 @@
+## A body's basic blocks and their edges, once for the passes that solve a
+## dataflow problem (`Cfg`, `zero_edges` and `basic_blocks` of
+## `crates/hd_wasm/src/opt.rs`). A branch, `if` or `else` ends its block and
+## every place it leads to starts one. An edge to the function's end is left
+## out.
+##
+## Cost: O(instructions + branch-table entries).
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.ins.{code}
+use pkg.wasm_opt.structure.{Structure, structure}
+
+pub struct Cfg:
+    pub s: Structure
+    ## The block of each instruction.
+    pub block_of: List[u32]
+    ## Each block's first instruction.
+    pub starts: List[usize]
+    ## Block `p`'s successors are `succs[first[p]..first[p + 1]]`.
+    pub first: List[usize]
+    pub succs: List[u32]
+    ## Every edge leads to a later block: the body has no loop.
+    pub forward: bool
+
+## Appends where control goes after instruction `at`; past the body for the
+## function's end.
+pub fn targets(body: &List[Ins], s: &Structure, at: usize, out: &mut List[usize]) -> void:
+    c := code(&body[at])
+    if c == op.IF:
+        out.push(at + 1)
+        out.push(s.close(at) + 1)
+    else if c == op.ELSE:
+        out.push(s.end[at] + 1)
+    else if c == op.BR:
+        out.push(s.landing(body, s.of[at]))
+    else if c == op.BR_IF:
+        out.push(at + 1)
+        out.push(s.landing(body, s.of[at]))
+    else if c == op.BR_TABLE:
+        table := &s.tables[s.of[at]]
+        for name in &table._0:
+            out.push(s.landing(body, *name))
+        out.push(s.landing(body, table._1))
+    else if c != op.RETURN && c != op.UNREACHABLE:
+        out.push(at + 1)
+
+fn ends_block(c: u8) -> bool:
+    (
+        c == op.IF
+        || c == op.ELSE
+        || c == op.BR
+        || c == op.BR_IF
+        || c == op.BR_TABLE
+        || c == op.RETURN
+        || c == op.UNREACHABLE
+    )
+
+## `f`'s blocks; `.None` when its body is empty or its labels do not nest.
+pub fn cfg(f: &Func) -> Cfg?:
+    body := &f.body
+    n := body.len()
+    s := structure(f)
+    if n == 0 || !s.valid:
+        return .None
+    let mut leads: List[bool] = List::filled(n + 1, false)
+    leads[0] = true
+    let mut to: List[usize] = []
+    for at in 0..n:
+        if ends_block(code(&body[at])):
+            leads[at + 1] = true
+            to.clear()
+            targets(body, &s, at, &mut to)
+            for t in &to:
+                leads[*t] = true
+    let mut starts: List[usize] = []
+    let mut block_of: List[u32] = List::with_capacity(n)
+    for at in 0..n:
+        if leads[at]:
+            starts.push(at)
+        block_of.push(u32(starts.len() - 1))
+    let mut first: List[usize] = [0]
+    let mut succs: List[u32] = []
+    let forward = true
+    for p in 0..starts.len():
+        to.clear()
+        end := if p + 1 < starts.len(): starts[p + 1] else: n
+        targets(body, &s, end - 1, &mut to)
+        for t in &to:
+            if *t < n:
+                q := block_of[*t]
+                forward = forward && usize(q) > p
+                succs.push(q)
+        first.push(succs.len())
+    .Some(Cfg { s, block_of, starts, first, succs, forward })
+
+impl Cfg:
+    pub fn blocks(&self) -> usize:
+        self.starts.len()
+
+    ## Where block `p` ends.
+    pub fn end(&self, p: usize) -> usize:
+        if p + 1 < self.starts.len(): self.starts[p + 1] else: self.block_of.len()

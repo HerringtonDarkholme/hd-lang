@@ -1,0 +1,250 @@
+## Rule 19 at every independent site in one rebuild (#1978,
+## `crates/hd_wasm/src/opt/chains.rs`): a short-circuit value `T; if (result
+## i32) X else i32.const K end` (`&&` for K = 0, `||` for K = 1) whose result
+## only feeds a branch becomes a chain of branches. The value form makes a
+## backend join the two arms and test the joined value, which Cranelift does
+## not thread.
+##
+## The test after the value, flipped by an `i32.eqz` before it, is one of:
+## - `br_if d`: when K takes the branch, `T; i32.eqz; br_if d; X` and the
+##   test; else `T; if; X` and the test to `d+1`, then `end`;
+## - `if A else B end`: the arm K picks (`Outer`) is reached from two places
+##   and the other (`Inner`) from one, so `Inner` nests inside the test of
+##   `X`: `T; if; X; if Inner end; end` when `Outer` is empty, else `block; T;
+##   if; X; if Inner; br 2; end; end; Outer; end`. The `block` ends where the
+##   test's `if` ended, so it takes that `if`'s name.
+##
+## Of sites whose instructions overlap it rewrites the outermost: `a && b &&
+## c` feeding a branch is the outer `&&` feeding it, and then the inner one
+## feeds it too, in the next round.
+##
+## Cost: one test per site, a sort of the sites taken and one rebuild: linear
+## in the body per round.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.{
+    NONE,
+    NOWHERE,
+    arg,
+    code,
+    code_at,
+    gives,
+    ins,
+    is_void,
+    leaves,
+    take_body,
+    typed,
+    word,
+}
+use pkg.wasm_opt.names.{Out, out, takes_values}
+use pkg.wasm_opt.operands.{Lazy, lazy}
+use pkg.wasm_opt.shapes.{Ifs, Site}
+use pkg.wasm_opt.structure.Structure
+use pkg.wasm_opt.threads.OPERAND_REACH
+
+# What a rewrite does with a site and its test at `c`, an `if`'s arms as
+# ranges.
+enum Form:
+    # `br_if` that K falls through: `T; if; X; [eqz]; br_if d+1; end`.
+    Falls
+    # `br_if` that K takes: `T; i32.eqz; br_if d; X; [eqz]; br_if d`.
+    Takes
+    # `if` with an empty `Outer`: `T; if; X; [eqz]; if Inner end; end`.
+    Nested(end: usize, inner: (usize, usize))
+    # `block; T; if; X; [eqz]; (br_if 1 | if Inner; br 2; end); end; Outer;
+    # end`, opened at the plan's start.
+    Block(end: usize, inner: (usize, usize), outer: (usize, usize))
+
+# A site to rewrite, with its constant K, the instructions the rewrite reads
+# first and last, and the test.
+struct Plan:
+    s: usize
+    e: usize
+    n: usize
+    k: u32
+    c: usize
+    from: usize
+    to: usize
+    form: Form
+
+# K of a short-circuit value's `else` arm `i32.const K`, K 0 or 1.
+fn short_circuit(b: &List[Ins], from: usize, to: usize) -> u32?:
+    if to == from + 1 && code(&b[from]) == op.I32_CONST && arg(&b[from]) <= 1:
+        .Some(arg(&b[from]))
+    else:
+        .None
+
+# The rewrite of `site`, if it is one. `at_start` is each site's index by its
+# `if`.
+fn plan(
+    f: &Func,
+    group: &Ifs,
+    site: &Site,
+    at_start: &List[u32],
+    ops: &mut Lazy,
+    env: &Env,
+) -> Plan?:
+    b := &f.body
+    s := site.open
+    n := site.end
+    if !gives(&b[s], 0):
+        return .None
+    e := site.other?
+    k := short_circuit(b, e + 1, n)?
+    # A branch to the value's own `if` comes from `X`.
+    if site.targeted:
+        return .None
+    flip := code_at(b, n + 1) == op.I32_EQZ
+    c := n + (if flip: 2 else: 1)
+    test := code_at(b, c)
+    if test == op.BR_IF:
+        # K takes the branch exactly when K, flipped, is nonzero.
+        if k != (if flip: 1 else: 0):
+            return .Some(Plan { s, e, n, k, c, from: s, to: c, form: .Takes })
+        # Inside the new `if`, the branch reaches no stack values.
+        if takes_values(f, group.names.of[c]):
+            return .None
+        return .Some(Plan { s, e, n, k, c, from: s, to: c, form: .Falls })
+    if test != op.IF || word(&b[c]) == op.BLOCK_FUNCTION:
+        return .None
+    next := &group.items[at_start[c]]
+    end := next.end
+    a := (c + 1, next.other.unwrap_or(end))
+    other := match next.other:
+        .Some(ce) => (ce + 1, end)
+        .None => (end, end)
+    # A nested short-circuit value is a value use: it stays.
+    if !is_void(&b[c]) && short_circuit(b, other._0, other._1).is_some():
+        return .None
+    # `then` is reached when the value is nonzero.
+    let (then, otherwise) = if flip: (other, a) else: (a, other)
+    let (outer, inner) = if k == 0: (otherwise, then) else: (then, otherwise)
+    if outer._0 == outer._1:
+        if inner._0 == inner._1:
+            return .None
+        return .Some(Plan { s, e, n, k, c, from: s, to: end, form: .Nested(end, inner) })
+    j := ops.start(b, env, s, OPERAND_REACH)?
+    .Some(Plan { s, e, n, k, c, from: j, to: end, form: .Block(end, inner, outer) })
+
+# Plan `p`'s rewrite.
+fn rewrite(o: &mut Out, b: &List[Ins], names: &Structure, p: &Plan) -> void:
+    s := p.s
+    n := p.n
+    c := p.c
+    at_if := o.origins.first(s, s + 1)
+    origin := at_if.or(o.origins.first(n + 1, c + 1))
+    match &p.form:
+        .Falls =>
+            o.add(ins(op.IF), u32(s), at_if)
+            o.copy(b, names, s + 1, p.e)
+            o.copy(b, names, n + 1, c + 1)
+            o.add(ins(op.END), NONE, origin)
+        .Takes =>
+            o.add(ins(op.I32_EQZ), NONE, origin)
+            o.add(ins(op.BR_IF), names.of[c], origin)
+            o.copy(b, names, s + 1, p.e)
+            # The test stays after `X`.
+            o.copy(b, names, n + 1, c + 1)
+        .Nested(end, inner) =>
+            o.add(ins(op.IF), u32(s), at_if)
+            o.copy(b, names, s + 1, p.e)
+            if p.k == 1:
+                o.add(ins(op.I32_EQZ), NONE, origin)
+            # `Outer` is empty, so the test's `if` is void.
+            o.copy(b, names, c, c + 1)
+            o.copy(b, names, inner._0, inner._1)
+            o.copy(b, names, end, end + 1)
+            o.add(ins(op.END), NONE, origin)
+        .Block(end, inner, outer) =>
+            # The block ends where the test's `if` ended: a branch to that
+            # `if` from `Inner` or `Outer` reaches it.
+            o.add(typed(op.BLOCK, &b[c]), u32(c), origin)
+            o.copy(b, names, p.from, s)
+            o.add(ins(op.IF), u32(s), origin)
+            o.copy(b, names, s + 1, p.e)
+            if p.k == 1:
+                o.add(ins(op.I32_EQZ), NONE, origin)
+            if inner._0 == inner._1:
+                o.add(ins(op.BR_IF), u32(c), origin)
+            else:
+                # No branch names the new `if`.
+                o.add(ins(op.IF), NONE, o.origins.first(c, c + 1))
+                o.copy(b, names, inner._0, inner._1)
+                if !leaves(code(&b[inner._1 - 1])):
+                    o.add(ins(op.BR), u32(c), origin)
+                o.add(ins(op.END), NONE, origin)
+            o.add(ins(op.END), NONE, origin)
+            o.copy(b, names, outer._0, outer._1)
+            o.copy(b, names, end, end + 1)
+
+## Whether it rewrote a site of `group`.
+pub fn run(f: &mut Func, group: &Ifs, env: &Env) -> bool:
+    let any = false
+    for site in &group.items:
+        if gives(&f.body[site.open], 0):
+            any = (
+                any
+                || site.other.map_or(
+                    false,
+                    fn(e): short_circuit(&f.body, e + 1, site.end).is_some()
+                )
+            )
+    if !any:
+        return false
+    names := &group.names
+    let mut at_start: List[u32] = List::filled(f.body.len(), NONE)
+    for k in 0..group.items.len():
+        at_start[group.items[k].open] = u32(k)
+    let mut ops = lazy()
+    let mut plans: List[Plan] = []
+    for site in &group.items:
+        match plan(f, group, site, &at_start, &mut ops, env):
+            .Some(p) => plans.push(p)
+            .None => pass
+    if plans.is_empty():
+        return false
+    # Outermost first: by first instruction, the longer span first.
+    plans.sort_by_key(fn(p): (p.from, NOWHERE - p.to))
+    let mut made = out(f, 4 * plans.len())
+    body := take_body(f)
+    let at: usize = 0
+    for p in &plans:
+        if p.from < at:
+            continue
+        made.copy(&body, names, at, p.from)
+        rewrite(&mut made, &body, names, p)
+        at = p.to + 1
+    made.copy(&body, names, at, body.len())
+    made.settle(f, body.len())
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.shapes.ifs
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        group := ifs(&f)
+        _ := run(&mut f, &group, &Env {})
+        text(&f)
+
+    it("`a && b` feeding a branch is two branches"):
+        assert_equal(
+            ran(
+                2,
+                0,
+                "Block; get 0; If result 0; get 1; Else; i32 0; End; I32Eqz; BrIf 0; get 0; call 0; End",
+            ),
+            "Block; get 0; I32Eqz; BrIf 0; get 1; I32Eqz; BrIf 0; get 0; call 0; End",
+        )
+
+    it("a value the label takes too keeps the join"):
+        assert_equal(
+            ran(
+                2,
+                0,
+                "Block result 0; i32 5; get 0; If result 0; get 1; Else; i32 0; End; BrIf 0; End",
+            ),
+            "Block result 0; i32 5; get 0; If result 0; get 1; Else; i32 0; End; BrIf 0; End",
+        )

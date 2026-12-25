@@ -1,0 +1,335 @@
+## Rules 1 to 4, 15 and 17: the straight-line rules on sets, gets and drops
+## (`pairs`, `forward`, `drops` and `exits` of `crates/hd_wasm/src/opt.rs`).
+## Each is a constant number of walks over the body.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.facts
+use pkg.wasm_opt.ins.{
+    DESCRIPTOR,
+    GLOBAL_GET,
+    GLOBAL_SET,
+    GLUE,
+    NOWHERE,
+    STATIC,
+    TABLE_SLOT,
+    VTABLE,
+    arg,
+    code,
+    code_at,
+    counts,
+    drop_rows,
+    ins,
+    is_call,
+    is_void,
+    last_code,
+    number_const,
+    opens,
+    remap,
+    set,
+    static_const,
+    take_body,
+    tee,
+    void_block,
+    void_if,
+    writes_local,
+}
+
+## Rules 1 to 3: a `local.set` and a `local.get` of one local that follow
+## each other, and writes of a local no instruction reads.
+pub fn pairs(f: &mut Func) -> bool:
+    np := u32(f.params.len())
+    let (reads, _) = counts(f)
+    let mut origins = remap(f)
+    body := take_body(f)
+    let mut out: List[Ins] = List::with_capacity(body.len())
+    let changed = false
+    let k: usize = 0
+    while k < body.len():
+        c := code(&body[k])
+        t := arg(&body[k])
+        if c == op.LOCAL_SET && code_at(&body, k + 1) == op.LOCAL_GET && arg(&body[k + 1]) == t:
+            changed = true
+            k += 2
+            # The value stays on the stack when this get is `t`'s only read,
+            # whatever else writes `t`. Removing a pair can expose another
+            # (`set b; set a; get a; get b`), so a nest of them unwinds here,
+            # not one pass per layer.
+            if t >= np && reads[t] == 1:
+                while last_code(&out) == op.LOCAL_SET && code_at(&body, k) == op.LOCAL_GET:
+                    a := arg(&out[out.len() - 1])
+                    if a != arg(&body[k]) || a < np || reads[a] != 1:
+                        break
+                    _ := out.pop()
+                    _ := origins.pop()
+                    k += 1
+            else:
+                out.push(tee(t))
+                origins.merged(k - 2, k, 1)
+        else if c == op.LOCAL_SET && reads[t] == 0:
+            changed = true
+            last := last_code(&out)
+            if last == op.LOCAL_GET || number_const(last) || static_const(last):
+                _ := out.pop()
+                _ := origins.pop()
+            else:
+                out.push(ins(op.DROP))
+                origins.copy(k, k + 1)
+            k += 1
+        else if c == op.LOCAL_TEE && reads[t] == 0:
+            changed = true
+            k += 1
+        else:
+            out.push(body[k])
+            origins.copy(k, k + 1)
+            k += 1
+    f.body = out
+    origins.finish(f)
+    changed
+
+# Whether code `c` pushes a copy that may move to the one read of the local
+# it is set in.
+fn copies(c: u8) -> bool:
+    (
+        c == op.LOCAL_GET
+        || number_const(c)
+        || c == GLOBAL_GET
+        || c == TABLE_SLOT
+        || c == GLUE
+        || c == VTABLE
+        || c == DESCRIPTOR
+        || static_const(c)
+    )
+
+## Rule 4: moves each copy into a local read once to its read.
+##
+## Cost: O(instructions + locals): it indexes uses once, carries the next
+## clobber and control edge while walking backwards, then compacts once.
+pub fn forward(f: &mut Func) -> bool:
+    np := u32(f.params.len())
+    end := f.body.len()
+    if end < 2:
+        return false
+    let (reads, writes) = counts(f)
+    let mut read_at: List[usize] = List::filled(reads.len(), end)
+    for i in 0..end:
+        if code(&f.body[i]) == op.LOCAL_GET:
+            read_at[arg(&f.body[i])] = i
+    # The prefix is still intact at each reverse step. Removing its last
+    # push/set pair links the preceding position directly to the suffix, so
+    # the same links answer adjacency at a moved read across earlier holes.
+    let mut next: List[usize] = [for i in 0..end => i + 1]
+    let mut next_write: List[usize] = List::filled(reads.len(), end)
+    let mut global_writes: Map[u32, usize] = {}
+    let call = end
+    let boundary = end
+    let hard_boundary = end
+    let empty_block = end
+    let changed = false
+    let k = end
+    while k > 0:
+        k -= 1
+        p := f.body[k]
+        c := code(&p)
+        if writes_local(c):
+            next_write[arg(&p)] = k
+        else if c == GLOBAL_SET:
+            global_writes[arg(&p)] = k
+        else if is_call(c):
+            call = k
+        if facts(&p).ends_run():
+            boundary = k
+            if c == op.BLOCK && is_void(&p):
+                empty_block = k
+            else:
+                hard_boundary = k
+        put := next[k]
+        if put >= end || code(&f.body[put]) != op.LOCAL_SET:
+            continue
+        t := arg(&f.body[put])
+        if !copies(c) || t < np || reads[t] != 1 || writes[t] != 1:
+            continue
+        j := read_at[t]
+        if j <= put || j >= end:
+            continue
+        # Only a literal word may cross an empty block, and only to expose a
+        # bulk-memory width. All other control edges remain barriers.
+        literal := c == op.I32_CONST || c == op.I64_CONST || c == STATIC
+        stop := if literal: hard_boundary else: boundary
+        if stop < j:
+            continue
+        let clobber = end
+        if c == op.LOCAL_GET:
+            clobber = next_write[arg(&p)]
+        else if c == GLOBAL_GET:
+            clobber = global_writes.get(&arg(&p)).copied().unwrap_or(end)
+            if call < clobber:
+                clobber = call
+        if put < clobber && clobber < j:
+            continue
+        if literal && empty_block < j:
+            after := next[j]
+            if after >= end:
+                continue
+            width := code(&f.body[after])
+            if width != op.MEMORY_COPY && width != op.MEMORY_FILL:
+                continue
+        f.body[j] = p
+        match &mut f.origins:
+            .Some(origins) => origins[j] = origins[k].or(origins[put]).or(origins[j])
+            .None => pass
+        read_at[t] = end
+        if c == op.LOCAL_GET && reads[arg(&p)] == 1:
+            read_at[arg(&p)] = j
+        # This destination had exactly one write, which is now gone.
+        next_write[t] = end
+        after := next[put]
+        next[k] = NOWHERE
+        next[put] = NOWHERE
+        if k > 0:
+            next[k - 1] = after
+        changed = true
+    if changed:
+        drop_rows(f, &[for to in &next => *to == NOWHERE])
+    changed
+
+## Rule 15: each `drop` takes back what pushed its value while that has no
+## other effect, so a discarded read leaves no code. An empty `if` goes the
+## same way, its test dropped.
+##
+## Cost: one walk; each instruction is pushed once and popped at most once.
+pub fn drops(f: &mut Func) -> bool:
+    let mut origins = remap(f)
+    b := take_body(f)
+    let mut out: List[Ins] = List::with_capacity(b.len())
+    let changed = false
+    let k: usize = 0
+    while k < b.len():
+        at := k
+        k += 1
+        if void_if(&b, at) && code_at(&b, at + 1) == op.END:
+            # The `end` of an `if` taken for a `drop` goes with it.
+            k += 1
+            changed = true
+        else if code(&b[at]) != op.DROP:
+            out.push(b[at])
+            origins.copy(at, at + 1)
+            continue
+        # The values still to drop, the last one on top.
+        let n: usize = 1
+        while n > 0 && !out.is_empty():
+            last := out[out.len() - 1]
+            c := code(&last)
+            # As LLVM's overflow-result extraction, a discarded upper result
+            # leaves ordinary wrapping multiplication.
+            if c == op.I64_MUL_WIDE_U || c == op.LOCAL_TEE:
+                _ := out.pop()
+                _ := origins.pop()
+                out.push(if c == op.LOCAL_TEE: set(arg(&last)) else: ins(op.I64_MUL))
+                origins.copy(at, at + 1)
+                n -= 1
+                changed = true
+                if c == op.LOCAL_TEE:
+                    break
+                continue
+            let .Some(operands) = facts(&last).pure() else:
+                break
+            _ := out.pop()
+            _ := origins.pop()
+            n = n - 1 + operands
+            changed = true
+        for _ in 0..n:
+            out.push(ins(op.DROP))
+            origins.copy(at, at + 1)
+    f.body = out
+    origins.finish(f)
+    changed
+
+## Rule 17: each `br` to the function's exit block, after the sets of the
+## locals the exit pushes, returns those values from the stack.
+pub fn exits(f: &mut Func) -> bool:
+    b := &f.body
+    let end = b.len()
+    while end > 0 && code(&b[end - 1]) == op.LOCAL_GET:
+        end -= 1
+    if end == 0 || code(&b[end - 1]) != op.END:
+        return false
+    end -= 1
+    let mut rets: List[u32] = []
+    for at in end + 1..b.len():
+        rets.push(arg(&b[at]))
+    let mut distinct = rets.clone()
+    distinct.sort()
+    distinct.dedup()
+    if distinct.len() != rets.len():
+        return false
+    let depth: u32 = 0
+    let open = end
+    while open > 0:
+        open -= 1
+        c := code(&b[open])
+        if c == op.END:
+            depth += 1
+        else if opens(c):
+            if depth == 0:
+                break
+            depth -= 1
+    if depth != 0 || !void_block(b, open):
+        return false
+    n := rets.len()
+    let mut gone: List[bool] = List::filled(b.len(), false)
+    let mut returns: List[usize] = []
+    for at in open + 1..end:
+        c := code(&b[at])
+        if opens(c):
+            depth += 1
+        else if c == op.END:
+            depth -= 1
+        else if c == op.BR && arg(&b[at]) == depth && at >= n:
+            let sets = true
+            for j in 0..n:
+                i := at - 1 - j
+                if gone[i] || code(&b[i]) != op.LOCAL_SET || arg(&b[i]) != rets[j]:
+                    sets = false
+                    break
+            if sets:
+                for i in at - n..at:
+                    gone[i] = true
+                returns.push(at)
+    if returns.is_empty():
+        return false
+    for at in &returns:
+        f.body[*at] = ins(op.RETURN)
+    drop_rows(f, &gone)
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        let mut again = true
+        while again:
+            again = pairs(&mut f)
+            again = forward(&mut f) || again
+            again = drops(&mut f) || again
+        text(&f)
+
+    it("a copy moves to its one read"):
+        assert_equal(ran(1, 2, "get 0; set 1; i32 3; Drop; get 1"), "get 0")
+
+    it("a copy stays when its source is written first"):
+        assert_equal(
+            ran(1, 2, "get 0; set 1; i32 3; set 0; get 1; get 0; I32Add"),
+            "get 0; set 1; i32 3; set 0; get 1; get 0; I32Add",
+        )
+
+    it("a set read twice becomes a tee"):
+        assert_equal(
+            ran(1, 1, "get 0; I32Eqz; set 1; get 1; get 1; I32Add"),
+            "get 0; I32Eqz; tee 1; get 1; I32Add",
+        )
+
+    it("a drop takes back a pure push but not a call or a trap"):
+        assert_equal(ran(2, 0, "get 0; get 1; I32Add; Drop"), "")
+        assert_equal(ran(2, 0, "get 0; get 1; I32DivU; Drop"), "get 0; get 1; I32DivU; Drop")
+        assert_equal(ran(0, 0, "global.get 0; I32Load 0 2 0; Drop"), "")

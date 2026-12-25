@@ -1,0 +1,289 @@
+## Makes a loop that appends one repeated byte pattern a `memory.fill`
+## (`crates/hd_wasm/src/opt/fill.rs`), like LLVM's `LoopIdiomRecognize`
+## (`processLoopStridedStore`). Instead of alias analysis, the whole passing
+## path must hold just two inductions and one store: `i += 1; if cap <= len:
+## grow; base[len * width] = v; len += 1`. A version test keeps the loop for
+## every trip the capacity does not cover, so its growing arm can do anything.
+## It runs on the final blocks, when locals and addresses are explicit.
+##
+## Cost: one fixed window per instruction, one block index and one rebuild.
+use pkg.emit.op
+use pkg.emit.op.Op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.ins.{
+    arg,
+    code,
+    code_at,
+    edit,
+    get,
+    i32c,
+    i64c,
+    ins,
+    ins1,
+    is_void,
+    set,
+    shaped,
+    void_block,
+    word,
+}
+use pkg.wasm_opt.structure.{Structure, structure}
+use pkg.wasm_opt.wide.{sized, sized_ins}
+
+struct Fill:
+    index: u32
+    limit: Ins
+    len: u32
+    cap: u32
+    base: u32
+    width: u32
+    byte: u32
+    # The index, the length and the capacity are `i64`, as an address is.
+    wide: bool
+
+# The width and byte of storing `value` with `store`, when every byte of it is
+# one byte and the store has no offset.
+fn splat(value: &Ins, store: &Ins) -> (u32, u32)?:
+    let .Op(at) = store else:
+        return .None
+    v := code(value)
+    let width: u32 = 0
+    if v == op.I32_CONST:
+        width = if at.code == op.I32_STORE8: 1 else if at.code == op.I32_STORE16: 2 else: 4
+        if width == 4 && at.code != op.I32_STORE:
+            return .None
+    else if v == op.F32_CONST && at.code == op.F32_STORE:
+        width = 4
+    else if (
+        (v == op.I64_CONST && at.code == op.I64_STORE)
+        || (v == op.F64_CONST && at.code == op.F64_STORE)
+    ):
+        width = 8
+    else:
+        return .None
+    if at.a != 0 || at.b >> 32 != 0:
+        return .None
+    byte := word(value) & 0xFF
+    for k in 0..width:
+        if word(value) >> (8 * k) & 0xFF != byte:
+            return .None
+    .Some((width, u32(byte)))
+
+let HEADER: List[u8] = [
+    op.LOCAL_GET,
+    op.I32_CONST,
+    op.I32_ADD,
+    op.LOCAL_SET,
+    op.LOCAL_GET,
+    op.LOCAL_GET,
+    op.I32_LE_U,
+    op.IF,
+]
+let HEADER64: List[u8] = [for c in &HEADER => wider(*c)]
+
+fn wider(c: u8) -> u8:
+    if c == op.LOCAL_GET || c == op.LOCAL_SET || c == op.IF: c else: sized(c, true)
+
+# The fill that the block at `at` does; `index` is the body's structure, made
+# at the first candidate header.
+fn plan(f: &Func, at: usize, index: &mut (Structure?)) -> Fill?:
+    b := &f.body
+    if code_at(b, at + 1) != op.LOOP || !is_void(&b[at + 1]) || code_at(b, at + 2) != op.LOCAL_GET:
+        return .None
+    wide := f.memory64
+    bound := code_at(b, at + 3)
+    fits := (
+        (bound == op.LOCAL_GET || bound == sized(op.I32_CONST, wide))
+        && shaped(b, at + 4, &[sized(op.I32_GE_U, wide), op.BR_IF])
+        && arg(&b[at + 5]) == 1
+        && shaped(b, at + 6, (if wide: &HEADER64 else: &HEADER))
+        && word(&b[at + 7]) == 1
+        && is_void(&b[at + 13])
+    )
+    if !fits:
+        return .None
+    i := arg(&b[at + 2])
+    cap := arg(&b[at + 10])
+    len := arg(&b[at + 11])
+    if arg(&b[at + 6]) != i || arg(&b[at + 9]) != i || len == i || cap == i || cap == len:
+        return .None
+    limit := b[at + 3]
+    if bound == op.LOCAL_GET && (arg(&limit) == i || arg(&limit) == len):
+        return .None
+    if index.is_none():
+        *index = .Some(structure(f))
+    guard := at + 13
+    let k: usize = 0
+    match &*index:
+        .Some(s) =>
+            if !s.valid:
+                return .None
+            k = s.plain_end(guard)? + 1
+        .None => return .None
+    if !shaped(b, k, &[op.LOCAL_GET, op.LOCAL_GET]):
+        return .None
+    base := arg(&b[k])
+    if arg(&b[k + 1]) != len || base == i || base == len:
+        return .None
+    k += 2
+    let stride: u64 = 1
+    if shaped(b, k, &[sized(op.I32_CONST, wide), sized(op.I32_MUL, wide)]):
+        stride = word(&b[k])
+        k += 2
+    add := sized(op.I32_ADD, wide)
+    tail := [op.LOCAL_GET, sized(op.I32_CONST, wide), add, op.LOCAL_SET, op.BR, op.END, op.END]
+    if code_at(b, k) != add || !shaped(b, k + 3, &tail):
+        return .None
+    let (width, byte) = splat(&b[k + 1], &b[k + 2])?
+    steps := (
+        arg(&b[k + 3]) == len
+        && word(&b[k + 4]) == 1
+        && arg(&b[k + 6]) == len
+        && arg(&b[k + 7]) == 0
+        && stride == u64(width)
+    )
+    if steps: .Some(Fill { index: i, limit, len, cap, base, width, byte, wide }) else: .None
+
+impl Fill:
+    # `index < limit` makes the subtraction exact. The sums widen before they
+    # scale, and a strict end bound also leaves out a fill of 4 GiB, whose
+    # byte count would wrap. Otherwise the loop runs unchanged, which keeps
+    # even the stores before a trap.
+    fn code(&self) -> List[Ins]:
+        if self.wide:
+            return self.code64()
+        trips := [self.limit, get(self.index), ins(op.I32_SUB)]
+        let mut end = [get(self.len), ins(op.I64_EXTEND_I32_U)]
+        end.extend(trips.clone())
+        end.extend([ins(op.I64_EXTEND_I32_U), ins(op.I64_ADD)])
+        let mut out = [get(self.index), self.limit, ins(op.I32_LT_U)]
+        out.extend(end.clone())
+        out.extend([get(self.cap), ins(op.I64_EXTEND_I32_U), ins(op.I64_LE_U), ins(op.I32_AND)])
+        out.extend(end)
+        out.extend(
+            [
+                i64c(u64(self.width)),
+                ins(op.I64_MUL),
+                get(self.base),
+                ins(op.I64_EXTEND_I32_U),
+                ins(op.I64_ADD),
+                ins(op.MEMORY_SIZE),
+                ins(op.I64_EXTEND_I32_U),
+                i64c(16),
+                ins(op.I64_SHL),
+                ins(op.I64_LT_U),
+                ins(op.I32_AND),
+                ins(op.IF),
+                get(self.base),
+                get(self.len),
+                i32c(self.width),
+                ins(op.I32_MUL),
+                ins(op.I32_ADD),
+                i32c(self.byte),
+            ],
+        )
+        out.extend(trips.clone())
+        out.extend([i32c(self.width), ins(op.I32_MUL), ins(op.MEMORY_FILL), get(self.len)])
+        out.extend(trips)
+        out.extend(
+            [
+                ins(op.I32_ADD),
+                set(self.len),
+                self.limit,
+                set(self.index),
+                ins1(op.BR, 1),
+                ins(op.END),
+            ],
+        )
+        out
+
+    # On a 64-bit heap no wider word holds the sums, so the test bounds each
+    # part by the memory's size `M` first: with `len <= cap`, `trips <= cap -
+    # len`, `end = len + trips <= M / width` and `base <= M`, no sum wraps.
+    fn code64(&self) -> List[Ins]:
+        op_ := fn(c: u8) -> Ins: sized_ins(c, true)
+        trips := [self.limit, get(self.index), op_(op.I32_SUB)]
+        let mut end = [get(self.len)]
+        end.extend(trips.clone())
+        end.push(op_(op.I32_ADD))
+        size := [ins(op.MEMORY_SIZE), i64c(16), op_(op.I32_SHL)]
+        let mut out = [get(self.index), self.limit, op_(op.I32_LT_U)]
+        out.extend([get(self.len), get(self.cap), op_(op.I32_LE_U), ins(op.I32_AND)])
+        out.extend(trips.clone())
+        out.extend([get(self.cap), get(self.len), op_(op.I32_SUB), op_(op.I32_LE_U)])
+        out.push(ins(op.I32_AND))
+        out.push(get(self.base))
+        out.extend(size.clone())
+        out.extend([op_(op.I32_LE_U), ins(op.I32_AND)])
+        out.extend(end.clone())
+        out.extend(size.clone())
+        out.extend([i64c(u64(self.width)), op_(op.I32_DIV_U), op_(op.I32_LE_U), ins(op.I32_AND)])
+        out.extend(end)
+        out.extend([i64c(u64(self.width)), op_(op.I32_MUL), get(self.base), op_(op.I32_ADD)])
+        out.extend(size)
+        out.extend([op_(op.I32_LT_U), ins(op.I32_AND), ins(op.IF)])
+        out.extend([get(self.base), get(self.len), i64c(u64(self.width)), op_(op.I32_MUL)])
+        out.extend([op_(op.I32_ADD), i32c(self.byte)])
+        out.extend(trips.clone())
+        out.extend([i64c(u64(self.width)), op_(op.I32_MUL), ins(op.MEMORY_FILL), get(self.len)])
+        out.extend(trips)
+        out.extend([op_(op.I32_ADD), set(self.len), self.limit, set(self.index)])
+        out.extend([ins1(op.BR, 1), ins(op.END)])
+        out
+
+pub fn run(f: &mut Func) -> bool:
+    let mut index: Structure? = .None
+    let mut plans: List[(usize, Fill)] = []
+    for at in 0..f.body.len():
+        if void_block(&f.body, at):
+            match plan(f, at, &mut index):
+                .Some(fill) => plans.push((at + 1, fill))
+                .None => pass
+    if plans.is_empty():
+        return false
+    let mut e = edit(f, 64 * plans.len())
+    for (at, fill) in &plans:
+        e.upto(at)
+        e.put(&fill.code(), at, at + 1)
+    e.finish(f)
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    # Appends `store` from local 3 to local 0, the list's base, length and
+    # capacity in locals 1, 2 and 4.
+    fn appends(scale: string, store: string) -> string:
+        "Block; Loop; get 3; get 0; I32GeU; BrIf 1; get 3; i32 1; I32Add; set 3; get 4; get 2; I32LeU; If; call 0; Unreachable; End; get 1; get 2; ${scale}I32Add; $store; get 2; i32 1; I32Add; set 2; Br 0; End; End"
+
+    fn fills(body: string) -> bool:
+        let mut f = case(5, 0, body)
+        before := text(&f)
+        changed := run(&mut f)
+        assert_equal(changed, text(&f).contains("MemoryFill"))
+        assert_equal(changed, text(&f) != before)
+        assert(text(&f).ends_with(before.replace("Block; ", "")))
+        changed
+
+    it("an append of one repeated byte is a fill before its loop"):
+        assert(fills(appends("", "i32 7; I32Store8 0 0 0")))
+        assert(fills(appends("i32 4; I32Mul; ", "i32 0; I32Store 0 2 0")))
+        assert(fills(appends("i32 8; I32Mul; ", "i64 18446744073709551615; I64Store 0 3 0")))
+
+    it("a 64-bit heap's append is a fill of i64 lengths"):
+        wide := fn(scale: string, store: string) -> bool:
+            body := appends(scale, "STORE").replace("I32", "I64").replace("i32", "i64")
+            let mut f = case(5, 0, body.replace("STORE", store))
+            f.memory64 = true
+            run(&mut f) && text(&f).contains("MemoryFill")
+        assert(wide("", "i32 7; I32Store8 0 0 0"))
+        assert(wide("i32 8; I32Mul; ", "i64 0; I64Store 0 3 0"))
+        assert(!wide("i32 8; I32Mul; ", "i32 0; I32Store 0 2 0"))
+
+    it("another pattern, stride, offset or step keeps the loop alone"):
+        assert(!fills(appends("i32 4; I32Mul; ", "i32 1; I32Store 0 2 0")))
+        assert(!fills(appends("i32 8; I32Mul; ", "i32 0; I32Store 0 2 0")))
+        assert(!fills(appends("", "i32 7; I32Store8 1 0 0")))
+        assert(!fills(appends("", "get 2; I32Store8 0 0 0")))
+        assert(
+            !fills(appends("", "i32 7; I32Store8 0 0 0").replace("get 4; get 2", "get 3; get 2")),
+        )

@@ -1,0 +1,113 @@
+## A function's body as short text, for the passes' unit tests: instructions
+## apart by `;`, each as [`Op.text`] prints it (`I32Load 0 2 0`, `If result
+## 0`), with `get`, `set`, `tee`, `i32` and `i64` for the locals' and
+## constants' names, and `call N`, `retain N`, `release N`, `global.get N`,
+## `global.set N` for a symbol's or a global's number. `jump N` is a call
+## marked for the tail-call pass, `retain.any` and `release.any` count an
+## address that may be null or static, `release.fresh` one just allocated,
+## and `static D O`, `slot N` and `vtable K` are what the link places.
+## `table A B C` is a `br_table` of the depths `A` and `B`, and else `C`.
+use pkg.emit.op.{BLOCK_FUNCTION, BLOCK_RESULT, BR_TABLE, OP_NAMES, Op}
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Count, Func, Ins, Of, Site}
+use pkg.wasm_opt.ins
+
+let SHORT: List[(string, string)] = [
+    ("get", "LocalGet"),
+    ("set", "LocalSet"),
+    ("tee", "LocalTee"),
+    ("i32", "I32Const"),
+    ("i64", "I64Const"),
+]
+
+fn count(to: u32, retain: bool, of: Of) -> Ins:
+    .CallCount(Count { to, width: 1, retain, of }, Site { at: .None, tail: false })
+
+fn parse(text: string) -> Ins:
+    words := text.split_whitespace().collect::[List[string]]()
+    let name = words[0usize]
+    let mut given: List[u64] = []
+    for w in words.iter().skip(1):
+        match w.parse::[u64]():
+            .Ok(n) => given.push(n)
+            .Err(_) => pass
+    a := given.get(0).unwrap_or(0)
+    match name:
+        "call" => return ins.call(u32(a))
+        "jump" => return .Call(u32(a), Site { at: .None, tail: true })
+        "retain" => return count(u32(a), true, .Known)
+        "release" => return count(u32(a), false, .Known)
+        "retain.any" => return count(u32(a), true, .Address)
+        "release.any" => return count(u32(a), false, .Address)
+        "release.fresh" => return count(u32(a), false, .Fresh)
+        "static" =>
+            return .Static(DataAddr { data: u32(a), offset: u32(given.get(1).unwrap_or(0)) })
+        "slot" => return .TableSlot(u32(a))
+        "vtable" => return .VTable(a)
+        "global.get" => return .GlobalGet(u32(a))
+        "global.set" => return .GlobalSet(u32(a))
+        _ => pass
+    for (short, long) in &SHORT:
+        if name == short:
+            name = long
+    let .Some(code) = OP_NAMES.iter().position(fn(n): *n == name) else:
+        panic("no instruction $text")
+    let mut op = Op { code: u8(code), a, b: given.get(1).unwrap_or(0), simd: 0 }
+    if text.contains(" result "):
+        op.a = BLOCK_RESULT
+        op.b = a
+    else if text.contains(" type "):
+        op.a = BLOCK_FUNCTION
+        op.b = a
+    else if given.len() == 3:
+        op.b = op.b | given[2usize] << 32
+    .Op(op)
+
+## The instructions `text` names, without a `table`.
+pub fn body(text: string) -> List[Ins]:
+    [for part in text.split(";") if !part.trim().is_empty() => parse(part.trim())]
+
+## Gives `f` the body `text`.
+pub fn fill(f: &mut Func, text: string) -> void:
+    for part in text.split(";"):
+        words := part.split_whitespace().collect::[List[string]]()
+        if words.is_empty():
+            continue
+        if words[0usize] != "table":
+            f.body.push(parse(part.trim()))
+            continue
+        let mut depths = [for w in words.iter().skip(1) => w.parse::[u32]().unwrap()]
+        default := depths.pop().unwrap()
+        f.body.push(.Op(Op { code: BR_TABLE, a: u64(f.labels.len()), b: u64(default), simd: 0 }))
+        f.labels.push(depths)
+
+## The function of `params` parameters and `locals` more locals, all `i32`,
+## whose body is `text`.
+pub fn case(params: usize, locals: usize, text: string) -> Func:
+    let mut f = Func { params: List::filled(params, 0), locals: List::filled(locals, 0) }
+    fill(&mut f, text)
+    f
+
+## The value classes `text` names: a number of `i32`s, or a letter a value,
+## `i`, `I`, `f`, `F` or `v` for an `i32`, `i64`, `f32`, `f64` or `v128`.
+pub fn classes(text: string) -> List[u8]:
+    match text.parse::[usize]():
+        .Ok(n) => List::filled(n, 0)
+        .Err(_) =>
+            [for b in text.bytes() => u8("iIfFv".find(string::from_utf8([b]).unwrap()).unwrap())]
+
+fn one(i: &Ins) -> string:
+    match i:
+        .Op(_) =>
+            text := i.text()
+            for (short, long) in &SHORT:
+                if text.starts_with("$long "):
+                    return text.replace(long, short)
+            text
+        .CallCount(c, _) =>
+            "${(if c.retain: "retain" else: "release")} ${c.to}"
+        _ => i.text()
+
+## `f`'s body as text.
+pub fn text(f: &Func) -> string:
+    [for i in &f.body => one(i)].join("; ")

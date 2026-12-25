@@ -1,0 +1,395 @@
+## Sets of locals for the dataflow passes, a set per slot: dense bit rows
+## ([`Rows`]) when they fit the body, else persistent sets
+## ([`Persistent`]). `live_set.rs` and the `Slots` of
+## `crates/hd_wasm/src/opt.rs`.
+##
+## The persistent sets are big-endian Patricia tries (Okasaki and Gill,
+## "Fast Mergeable Integer Maps", 1998) in one arena: a block's set shares
+## every subtree its instructions leave alone with the sets it was built
+## from, so `n` locals live across `n` blocks take about `n log n` nodes and
+## not `n²` bits. Nodes are hash-consed (Filliâtre and Conchon, "Type-Safe
+## Modular Hash-Consing", 2006): a trie's shape depends only on its keys, so
+## equal sets are one node, and a meet that changed nothing gives the node it
+## had.
+##
+## Cost: a row operation is `words` or one word. An insert or a removal of a
+## persistent set copies one path, at most 32 nodes; a union, intersection or
+## difference walks only where the two sets differ. The recursion follows
+## key bits, so it is at most 32 deep, whatever the body.
+use pkg.wasm_opt.ins.NONE
+
+## The empty set, in a [`Sets`] arena.
+pub let EMPTY: u32 = NONE
+
+# A leaf holds one key and has `bit == 0`. A branch holds the keys that
+# agree with `prefix` above `bit`: those with `bit` clear under `zero`, the
+# others under `one`.
+@derive(Eq, Hash)
+struct Node:
+    prefix: u32
+    bit: u32
+    zero: u32
+    one: u32
+
+## The arena of every set one pass builds. Nodes never change once made, so
+## a set stays valid while others grow from it.
+pub struct Sets:
+    nodes: List[Node] = []
+    made: Map[Node, u32] = {}
+
+pub fn sets() -> Sets:
+    Sets {}
+
+# The bits of `key` above `bit`.
+fn high(key: u32, bit: u32) -> u32:
+    key & ~(bit | (bit - 1))
+
+impl Sets:
+    fn push(&mut self, node: Node) -> u32:
+        match self.made.get(&node):
+            .Some(id) => *id
+            .None =>
+                id := u32(self.nodes.len())
+                self.nodes.push(node)
+                self.made[node] = id
+                id
+
+    fn leaf(&mut self, key: u32) -> u32:
+        self.push(Node { prefix: key, bit: 0, zero: EMPTY, one: EMPTY })
+
+    # A branch of two sides, or the one that is not empty.
+    fn branch(&mut self, prefix: u32, bit: u32, zero: u32, one: u32) -> u32:
+        if zero == EMPTY:
+            one
+        else if one == EMPTY:
+            zero
+        else:
+            self.push(Node { prefix, bit, zero, one })
+
+    # A set of `a`, whose keys agree with `ka` above its bit, and `b`, whose
+    # keys agree with `kb`, where the two disagree above both bits.
+    fn join(&mut self, ka: u32, a: u32, kb: u32, b: u32) -> u32:
+        let bit: u32 = 1 << (ka ^ kb).ilog2()
+        if ka & bit == 0:
+            self.branch(high(ka, bit), bit, a, b)
+        else:
+            self.branch(high(ka, bit), bit, b, a)
+
+    pub fn contains(&self, s: u32, key: u32) -> bool:
+        let at = s
+        while at != EMPTY:
+            n := self.nodes[at]
+            if n.bit == 0:
+                return n.prefix == key
+            if high(key, n.bit) != n.prefix:
+                return false
+            at = if key & n.bit == 0: n.zero else: n.one
+        false
+
+    ## `s` with `key`.
+    pub fn insert(&mut self, s: u32, key: u32) -> u32:
+        if s == EMPTY:
+            return self.leaf(key)
+        n := self.nodes[s]
+        if n.bit == 0 && n.prefix == key:
+            return s
+        if n.bit == 0 || high(key, n.bit) != n.prefix:
+            leaf := self.leaf(key)
+            return self.join(key, leaf, n.prefix, s)
+        if key & n.bit == 0:
+            zero := self.insert(n.zero, key)
+            self.branch(n.prefix, n.bit, zero, n.one)
+        else:
+            one := self.insert(n.one, key)
+            self.branch(n.prefix, n.bit, n.zero, one)
+
+    ## `s` without `key`.
+    pub fn remove(&mut self, s: u32, key: u32) -> u32:
+        if s == EMPTY:
+            return s
+        n := self.nodes[s]
+        if n.bit == 0:
+            return if n.prefix == key: EMPTY else: s
+        if high(key, n.bit) != n.prefix:
+            return s
+        if key & n.bit == 0:
+            zero := self.remove(n.zero, key)
+            self.branch(n.prefix, n.bit, zero, n.one)
+        else:
+            one := self.remove(n.one, key)
+            self.branch(n.prefix, n.bit, n.zero, one)
+
+    pub fn union(&mut self, a: u32, b: u32) -> u32:
+        if a == b || b == EMPTY:
+            return a
+        if a == EMPTY:
+            return b
+        x := self.nodes[a]
+        y := self.nodes[b]
+        if x.bit == 0:
+            return self.insert(b, x.prefix)
+        if y.bit == 0:
+            return self.insert(a, y.prefix)
+        if x.bit == y.bit && x.prefix == y.prefix:
+            zero := self.union(x.zero, y.zero)
+            one := self.union(x.one, y.one)
+            return self.branch(x.prefix, x.bit, zero, one)
+        if x.bit > y.bit && high(y.prefix, x.bit) == x.prefix:
+            # `b` lies under one side of `a`.
+            if y.prefix & x.bit == 0:
+                zero := self.union(x.zero, b)
+                return self.branch(x.prefix, x.bit, zero, x.one)
+            one := self.union(x.one, b)
+            return self.branch(x.prefix, x.bit, x.zero, one)
+        if y.bit > x.bit && high(x.prefix, y.bit) == y.prefix:
+            if x.prefix & y.bit == 0:
+                zero := self.union(a, y.zero)
+                return self.branch(y.prefix, y.bit, zero, y.one)
+            one := self.union(a, y.one)
+            return self.branch(y.prefix, y.bit, y.zero, one)
+        self.join(x.prefix, a, y.prefix, b)
+
+    pub fn intersection(&mut self, a: u32, b: u32) -> u32:
+        if a == b:
+            return a
+        if a == EMPTY || b == EMPTY:
+            return EMPTY
+        x := self.nodes[a]
+        y := self.nodes[b]
+        if x.bit == 0:
+            return if self.contains(b, x.prefix): a else: EMPTY
+        if y.bit == 0:
+            return if self.contains(a, y.prefix): b else: EMPTY
+        if x.bit == y.bit && x.prefix == y.prefix:
+            zero := self.intersection(x.zero, y.zero)
+            one := self.intersection(x.one, y.one)
+            return self.branch(x.prefix, x.bit, zero, one)
+        if x.bit > y.bit && high(y.prefix, x.bit) == x.prefix:
+            return self.intersection(if y.prefix & x.bit == 0: x.zero else: x.one, b)
+        if y.bit > x.bit && high(x.prefix, y.bit) == y.prefix:
+            return self.intersection(a, if x.prefix & y.bit == 0: y.zero else: y.one)
+        EMPTY
+
+    ## The keys of `a` that `b` lacks.
+    pub fn subtract(&mut self, a: u32, b: u32) -> u32:
+        if a == b || a == EMPTY:
+            return EMPTY
+        if b == EMPTY:
+            return a
+        x := self.nodes[a]
+        y := self.nodes[b]
+        if x.bit == 0:
+            return if self.contains(b, x.prefix): EMPTY else: a
+        if y.bit == 0:
+            return self.remove(a, y.prefix)
+        if x.bit == y.bit && x.prefix == y.prefix:
+            zero := self.subtract(x.zero, y.zero)
+            one := self.subtract(x.one, y.one)
+            return self.branch(x.prefix, x.bit, zero, one)
+        if x.bit > y.bit && high(y.prefix, x.bit) == x.prefix:
+            if y.prefix & x.bit == 0:
+                zero := self.subtract(x.zero, b)
+                return self.branch(x.prefix, x.bit, zero, x.one)
+            one := self.subtract(x.one, b)
+            return self.branch(x.prefix, x.bit, x.zero, one)
+        if y.bit > x.bit && high(x.prefix, y.bit) == y.prefix:
+            return self.subtract(a, if x.prefix & y.bit == 0: y.zero else: y.one)
+        a
+
+    ## Appends the keys of `s`, ascending, until `out` holds `limit`.
+    pub fn members(&self, s: u32, out: &mut List[u32], limit: usize) -> void:
+        let mut stack = [s]
+        while true:
+            let .Some(at) = stack.pop() else:
+                break
+            if out.len() >= limit:
+                break
+            if at == EMPTY:
+                continue
+            n := self.nodes[at]
+            if n.bit == 0:
+                out.push(n.prefix)
+            else:
+                stack.push(n.one)
+                stack.push(n.zero)
+
+## Where a dataflow pass keeps its sets, by slot.
+pub trait Slots:
+    ## Appends the first `limit` locals of slot `a` that slot `b` lacks,
+    ## ascending.
+    fn difference(&mut self, a: usize, b: usize, out: &mut List[u32], limit: usize) -> void
+    ## Makes slot `to` what slot `from` holds.
+    fn assign(&mut self, to: usize, from: usize) -> void
+    ## Adds slot `from`'s locals to slot `to`'s.
+    fn union(&mut self, to: usize, from: usize) -> void
+    fn insert(&mut self, slot: usize, l: u32) -> void
+    fn remove(&mut self, slot: usize, l: u32) -> void
+    fn clear(&mut self, slot: usize) -> void
+    fn has(&self, slot: usize, l: u32) -> bool
+    ## Keeps in slot `to` only the locals slot `from` holds too; gives
+    ## whether one went.
+    fn intersect(&mut self, to: usize, from: usize) -> bool
+    ## Keeps in slot `to` only the locals slot `a` or slot `b` holds.
+    fn intersect_union(&mut self, to: usize, a: usize, b: usize) -> void
+    ## Adds to slot `to` the locals of slot `a` that slot `b` lacks.
+    fn union_minus(&mut self, to: usize, a: usize, b: usize) -> void
+
+pub struct Persistent:
+    sets: Sets
+    slots: List[u32]
+
+pub fn persistent(slots: usize) -> Persistent:
+    Persistent { sets: sets(), slots: List::filled(slots, EMPTY) }
+
+impl Slots for Persistent:
+    fn difference(&mut self, a: usize, b: usize, out: &mut List[u32], limit: usize) -> void:
+        rest := self.sets.subtract(self.slots[a], self.slots[b])
+        self.sets.members(rest, out, limit)
+
+    fn assign(&mut self, to: usize, from: usize) -> void:
+        self.slots[to] = self.slots[from]
+
+    fn union(&mut self, to: usize, from: usize) -> void:
+        self.slots[to] = self.sets.union(self.slots[to], self.slots[from])
+
+    fn insert(&mut self, slot: usize, l: u32) -> void:
+        self.slots[slot] = self.sets.insert(self.slots[slot], l)
+
+    fn remove(&mut self, slot: usize, l: u32) -> void:
+        self.slots[slot] = self.sets.remove(self.slots[slot], l)
+
+    fn clear(&mut self, slot: usize) -> void:
+        self.slots[slot] = EMPTY
+
+    fn has(&self, slot: usize, l: u32) -> bool:
+        self.sets.contains(self.slots[slot], l)
+
+    fn intersect(&mut self, to: usize, from: usize) -> bool:
+        before := self.slots[to]
+        self.slots[to] = self.sets.intersection(before, self.slots[from])
+        self.slots[to] != before
+
+    fn intersect_union(&mut self, to: usize, a: usize, b: usize) -> void:
+        either := self.sets.union(self.slots[a], self.slots[b])
+        self.slots[to] = self.sets.intersection(self.slots[to], either)
+
+    fn union_minus(&mut self, to: usize, a: usize, b: usize) -> void:
+        rest := self.sets.subtract(self.slots[a], self.slots[b])
+        self.slots[to] = self.sets.union(self.slots[to], rest)
+
+pub struct Rows:
+    words: usize
+    bits: List[u64]
+
+pub fn rows(slots: usize, words: usize) -> Rows:
+    Rows { words, bits: List::filled(slots * words, 0) }
+
+## The words of a dense row of `locals` bits, when `slots` of them take at
+## most four words per instruction of a body of `len`: storage and work
+## linear in the body. Above it the persistent sets keep a huge body from
+## holding `n²` facts.
+pub fn row_words(slots: usize, locals: usize, len: usize) -> usize?:
+    words := (locals + 63) / 64
+    if words == 0 || slots <= 4 * len / words: .Some(words) else: .None
+
+fn bit_of(l: u32) -> u64:
+    1 << (l & 63)
+
+impl Slots for Rows:
+    fn difference(&mut self, a: usize, b: usize, out: &mut List[u32], limit: usize) -> void:
+        for i in 0..self.words:
+            let bits = self.bits[a * self.words + i] & ~self.bits[b * self.words + i]
+            while bits != 0:
+                if out.len() >= limit:
+                    return
+                out.push(u32(i * 64) + bits.trailing_zeros())
+                bits &= bits - 1
+
+    fn assign(&mut self, to: usize, from: usize) -> void:
+        for i in 0..self.words:
+            self.bits[to * self.words + i] = self.bits[from * self.words + i]
+
+    fn union(&mut self, to: usize, from: usize) -> void:
+        for i in 0..self.words:
+            self.bits[to * self.words + i] |= self.bits[from * self.words + i]
+
+    fn insert(&mut self, slot: usize, l: u32) -> void:
+        self.bits[slot * self.words + usize(l >> 6)] |= bit_of(l)
+
+    fn remove(&mut self, slot: usize, l: u32) -> void:
+        self.bits[slot * self.words + usize(l >> 6)] &= ~bit_of(l)
+
+    fn clear(&mut self, slot: usize) -> void:
+        for i in 0..self.words:
+            self.bits[slot * self.words + i] = 0
+
+    fn has(&self, slot: usize, l: u32) -> bool:
+        self.bits[slot * self.words + usize(l >> 6)] & bit_of(l) != 0
+
+    fn intersect(&mut self, to: usize, from: usize) -> bool:
+        let cut = false
+        for i in 0..self.words:
+            keep := self.bits[from * self.words + i]
+            at := to * self.words + i
+            if self.bits[at] & ~keep != 0:
+                cut = true
+                self.bits[at] &= keep
+        cut
+
+    fn intersect_union(&mut self, to: usize, a: usize, b: usize) -> void:
+        for i in 0..self.words:
+            self.bits[to * self.words + i] &= (
+                self.bits[a * self.words + i]
+                | self.bits[b * self.words + i]
+            )
+
+    fn union_minus(&mut self, to: usize, a: usize, b: usize) -> void:
+        for i in 0..self.words:
+            self.bits[to * self.words + i] |= (
+                self.bits[a * self.words + i]
+                & ~self.bits[b * self.words + i]
+            )
+
+tests:
+    use std.testing.it_prop
+
+    # Both storages against each other over one run of random operations:
+    # each step is an operation, two slots and a local.
+    fn run[S < Slots](s: &mut S, steps: &List[u32]) -> List[List[u32]]:
+        for step in steps:
+            to := usize(step & 3)
+            from := usize(step >> 2 & 3)
+            local := (step >> 8) % 300
+            match (step >> 4 & 15) % 9:
+                0 => s.remove(to, local)
+                1 => s.union(to, from)
+                2 => _ := s.intersect(to, from)
+                3 => s.union_minus(to, from, (to + 1) % 4)
+                4 => s.intersect_union(to, from, (to + 1) % 4)
+                5 => s.assign(to, from)
+                _ => s.insert(to, local)
+        let mut out: List[List[u32]] = []
+        for a in 0..4:
+            for b in 0..4:
+                let mut found: List[u32] = []
+                s.difference(a, b, &mut found, 100)
+                out.push(found)
+            out.push([for l in 0..300 if s.has(a, u32(l)) => u32(l)])
+        out
+
+    it_prop("rows and persistent sets hold the same locals", prop=fn!(steps: List[u32]):
+        let mut dense = rows(4, 5)
+        let mut shared = persistent(4)
+        assert_equal(run(&mut dense, &steps), run(&mut shared, &steps))
+    )
+
+    it("a set shares what it leaves alone"):
+        let mut s = sets()
+        let mut all = EMPTY
+        for l in 0..1000:
+            all = s.insert(all, u32(l))
+        before := s.nodes.len()
+        less := s.remove(all, 500)
+        assert(s.nodes.len() - before <= 32)
+        assert_equal(s.insert(less, 500), all)
+        assert_equal(s.subtract(all, less), s.insert(EMPTY, 500))

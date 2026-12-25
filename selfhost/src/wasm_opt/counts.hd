@@ -1,0 +1,402 @@
+## The rules on counts (`crates/hd_wasm/src/opt/count_pairs.rs`,
+## `drop_quiet_calls` and `inline_counts` of `opt.rs`): a retain and a
+## release that cancel, calls that do nothing, and the inlined fast paths of
+## a count.
+use std.ops.Fn
+use pkg.emit.op
+use pkg.emit.op.mem
+use pkg.emit.sym.Sym
+use pkg.emit.unit.{CountOrigin, Func, Ins}
+use pkg.wasm_opt.facts.{Env, facts, stack}
+use pkg.wasm_opt.ins.{
+    NONE,
+    NOWHERE,
+    arg,
+    callee,
+    code,
+    get,
+    i32c,
+    i64c,
+    index_of,
+    ins,
+    ins1,
+    new_local,
+    remap,
+    set,
+    take_body,
+    tee,
+}
+
+# What an instruction is to an open retain: a retain or a release of the
+# value its one operand is, one that moves or computes values without any
+# other effect, or anything else, which ends an open retain.
+let RETAIN: u8 = 0
+let RELEASE: u8 = 1
+let PURE: u8 = 2
+let BARRIER: u8 = 3
+
+# A count of an address pairs; a shim's count of a value does not.
+fn kind(i: &Ins) -> u8:
+    match i:
+        .CallCount(c, _) if c.of != .Value =>
+            if c.retain: RETAIN else: RELEASE
+        _ =>
+            if facts(i).keeps_counts(): PURE else: BARRIER
+
+# Value numbers of one block's locals and stack. A local whose stamp is not
+# this block's holds the value it entered with, numbered on first read.
+struct Numbers:
+    value: List[u32]
+    stamp: List[u32]
+    epoch: u32 = 1
+    next: u32 = 0
+    stack: List[u32] = []
+
+impl Numbers:
+    fn fresh(&mut self) -> u32:
+        self.next += 1
+        self.next
+
+    fn local(&mut self, x: u32) -> u32:
+        if self.stamp[x] != self.epoch:
+            self.value[x] = self.fresh()
+            self.stamp[x] = self.epoch
+        self.value[x]
+
+    fn write(&mut self, x: u32, v: u32) -> void:
+        self.value[x] = v
+        self.stamp[x] = self.epoch
+
+    # The top value; a fresh one for a value from before the block.
+    fn pop(&mut self) -> u32:
+        match self.stack.pop():
+            .Some(v) => v
+            .None => self.fresh()
+
+## Rule 25: turns each retain of a value and the release of the same value
+## later in its straight-line run into two `drop`s, when nothing between can
+## change or observe a count: the retain holds the object's count above zero,
+## so the release never frees.
+##
+## This follows LLVM's `ObjCARCOpt` top-down pairing (`TopDownPtrState`): a
+## retain starts a sequence, and a release that meets it before any
+## instruction that `CanDecrementRefCount` removes both. The walk stays in
+## one basic block, and with no alias analysis every call, store and load
+## ends the sequence. Two operands are one value by local value numbering,
+## which stands in for LLVM's RC identity root. Nothing between the pair can
+## trap, so no panic unwinds between them with one count done.
+##
+## Cost: one walk of the body with one value stack, and one stamp per local;
+## a control instruction starts a new block by bumping one epoch.
+pub fn pairs(f: &mut Func, env: &Env) -> bool:
+    n := f.params.len() + f.locals.len()
+    let mut v = Numbers { value: List::filled(n, 0), stamp: List::filled(n, 0) }
+    # The open retain: its index and the value it counted.
+    let retain = NOWHERE
+    let counted: u32 = 0
+    let mut gone: List[usize] = []
+    for k in 0..f.body.len():
+        i := f.body[k]
+        c := code(&i)
+        what := kind(&i)
+        if c == op.LOCAL_GET:
+            v.stack.push(v.local(arg(&i)))
+        else if c == op.LOCAL_SET:
+            v.write(arg(&i), v.pop())
+        else if c == op.LOCAL_TEE:
+            x := v.pop()
+            v.write(arg(&i), x)
+            v.stack.push(x)
+        else if what == RETAIN:
+            retain = k
+            counted = v.pop()
+        else if what == RELEASE:
+            x := v.pop()
+            if retain != NOWHERE && counted == x:
+                gone.push(retain)
+                gone.push(k)
+            retain = NOWHERE
+        else:
+            match stack(&i, env):
+                .Some((pops, pushes)) =>
+                    for _ in 0..pops:
+                        _ := v.pop()
+                    for _ in 0..pushes:
+                        v.stack.push(v.fresh())
+                # Control, or an instruction of unknown effect: a new block.
+                .None =>
+                    v.epoch += 1
+                    v.stack.clear()
+                    retain = NOWHERE
+        if what == BARRIER:
+            retain = NOWHERE
+    for at in &gone:
+        f.body[*at] = ins(op.DROP)
+    !gone.is_empty()
+
+## What [`quiet`] reads of one function, without its body: whether it may be
+## quiet at all (a runtime helper, a count shim, a cell's drop glue, or a
+## module init that keeps no store, with no result, whose every instruction but
+## its calls has no effect outside its frame), its parameter count, and the
+## functions it calls.
+pub struct Summary:
+    pub eligible: bool
+    pub params: u32
+    pub calls: List[u32]
+
+pub fn summary(name: &Sym, is_init: bool, f: &Func) -> Summary:
+    let mut calls: List[u32] = []
+    let eligible = f.raw.is_none() && f.results.is_empty()
+    match name:
+        .Helper(_) => pass
+        .Shim(_, _, _, _) => pass
+        .CellDrop(_) => pass
+        _ => eligible = eligible && is_init
+    if eligible:
+        for i in &f.body:
+            match callee(i):
+                .Some(id) => calls.push(u32(index_of(id)))
+                .None => eligible = eligible && facts(i).frame_only()
+    calls.sort()
+    calls.dedup()
+    Summary { eligible, params: u32(f.params.len()), calls }
+
+## The parameter count of each function whose call does nothing, by function:
+## one that only reads and writes its locals and branches forward, or calls
+## another such function. A function that calls itself is not one.
+##
+## Cost: a worklist over the call edges, each read twice.
+pub fn quiet(facts: &List[Summary?]) -> List[u32?]:
+    n := facts.len()
+    let mut out: List[u32?] = List::filled(n, .None)
+    # Each function's callees not known quiet, and its callers.
+    let mut waits: List[usize] = List::filled(n, 0)
+    let mut callers: List[List[u32]] = []
+    callers.resize(n, [])
+    let mut ready: List[u32] = []
+    for k in 0..n:
+        match &facts[k]:
+            .Some(s) if s.eligible =>
+                waits[k] = s.calls.len()
+                for g in &s.calls:
+                    callers[*g].push(u32(k))
+                if s.calls.is_empty():
+                    ready.push(u32(k))
+            _ => pass
+    while true:
+        let .Some(g) = ready.pop() else:
+            break
+        match &facts[g]:
+            .Some(s) => out[g] = .Some(s.params)
+            .None => pass
+        for k in &callers[g]:
+            waits[*k] -= 1
+            if waits[*k] == 0:
+                ready.push(*k)
+    out
+
+fn quiet_call(free: &List[u32?], i: &Ins) -> u32?:
+    free[index_of(callee(i)?)]
+
+## Makes each call of `f` whose callee has a parameter count in `free` the
+## `drop` of its arguments; gives whether one went.
+pub fn drop_quiet(f: &mut Func, free: &List[u32?]) -> bool:
+    if f.raw.is_some():
+        return false
+    let any = false
+    for i in &f.body:
+        any = any || quiet_call(free, i).is_some()
+    if !any:
+        return false
+    let mut origins = remap(f)
+    body := take_body(f)
+    let mut out: List[Ins] = List::with_capacity(body.len())
+    for at in 0..body.len():
+        match quiet_call(free, &body[at]):
+            .Some(params) =>
+                for _ in 0..params:
+                    out.push(ins(op.DROP))
+                origins.merged(at, at + 1, usize(params))
+            .None =>
+                out.push(body[at])
+                origins.copy(at, at + 1)
+    f.body = out
+    origins.finish(f)
+    true
+
+# A header's flag of an object whose last release the collector must see.
+let BUFFERED: u32 = 0x4000_0000
+
+fn known(i: &Ins) -> bool?:
+    match i:
+        .CallCount(c, _) if c.of == .Known => .Some(c.retain)
+        _ => .None
+
+## Inlines the fast paths of the counts on known block starts: a retain adds
+## one to the header's count unless the address is null or a static object of
+## count 0, and a release that leaves a count above zero takes one off. A
+## last count, an unbuffered object that takes part in cycle collection, or a
+## release while the collector traces (`env.tracing`) still calls the helper,
+## which does all the rest. `acyclic` drops the two collector tests, as no
+## object takes part. Gives whether anything changed.
+pub fn inline(f: &mut Func, env: &Env, acyclic: bool) -> bool:
+    let any = false
+    for i in &f.body:
+        any = any || known(i).is_some()
+    if !any || (!acyclic && env.tracing == NONE):
+        return false
+    wide := f.memory64
+    let ptr: u8 = if wide: 1 else: 0
+    t := new_local(f, ptr)
+    b := new_local(f, ptr)
+    c := new_local(f, 0)
+    load := fn(offset: u64) -> Ins: .Op(mem(op.I32_LOAD, offset, 2, 0))
+    let store: Ins = .Op(mem(op.I32_STORE, 0, 2, 0))
+    let tracing: Ins = .GlobalGet(env.tracing)
+    # The header's address in `b` and its count in `c` and on the stack, out
+    # of the enclosing block for null.
+    header := [
+        set(t),
+        ins(op.BLOCK),
+        get(t),
+        ins(if wide: op.I64_EQZ else: op.I32_EQZ),
+        ins1(op.BR_IF, 0),
+        get(t),
+        if wide: i64c(8) else: i32c(8),
+        ins(if wide: op.I64_SUB else: op.I32_SUB),
+        tee(b),
+        load(0),
+        tee(c),
+    ]
+    let mut origins = remap(f)
+    body := take_body(f)
+    let mut out: List[Ins] = List::with_capacity(body.len() + 8)
+    for at in 0..body.len():
+        let .Some(retain) = known(&body[at]) else:
+            out.push(body[at])
+            origins.copy(at, at + 1)
+            continue
+        start := out.len()
+        out.extend(header.clone())
+        if retain:
+            out.extend([ins(op.I32_EQZ), ins1(op.BR_IF, 0)])
+        else:
+            out.extend([i32c(1), ins(op.I32_GT_U)])
+            if !acyclic:
+                out.extend([tracing, ins(op.I32_EQZ), ins(op.I32_AND)])
+                # Only high bits 10 need candidate registration; 11 is
+                # already buffered, and 00 and 01 are noncyclic.
+                out.extend(
+                    [
+                        get(b),
+                        load(4),
+                        i32c((0u32).wrapping_sub(BUFFERED)),
+                        ins(op.I32_GE_S),
+                        ins(op.I32_AND),
+                    ],
+                )
+            out.push(ins(op.IF))
+        out.extend([get(b), get(c), i32c(1), ins(if retain: op.I32_ADD else: op.I32_SUB)])
+        origin := origins.first(at, at + 1)
+        origins.repeat(origin, out.len() - start)
+        # The store carries the count's note, marked as inlined.
+        origins.repeat(inlined(f, origin), 1)
+        out.push(store)
+        let after = out.len()
+        if !retain:
+            # A count of 0 is a static object's, except while the collector
+            # traces: a gray object's count may have reached 0, and `visit`
+            # must still see the reference.
+            out.extend([ins(op.ELSE), get(c)])
+            if !acyclic:
+                out.extend([tracing, ins(op.I32_OR)])
+            out.extend([ins(op.IF), get(t), body[at], ins(op.END), ins(op.END)])
+        out.push(ins(op.END))
+        origins.repeat(origin, out.len() - after)
+    f.body = out
+    origins.finish(f)
+    true
+
+# The origin of the code that does the count noted at `origin` in place.
+fn inlined(f: &mut Func, origin: u32?) -> u32?:
+    let .Some(at) = origin else:
+        return origin
+    let .Some(base) = f.count_origin_base else:
+        return origin
+    if at < base || usize(at - base) >= f.count_origins.len():
+        return origin
+    note := f.count_origins[at - base].clone()
+    f.count_origins.push(
+        CountOrigin {
+            origin: note.origin,
+            site: note.site,
+            action: note.action,
+            subject: note.subject,
+            reason: note.reason,
+            inlined: true,
+        },
+    )
+    .Some(base + u32(f.count_origins.len()) - 1)
+
+tests:
+    use pkg.hash.xxh3.Hash128
+    use pkg.wasm_opt.case.{case, text}
+
+    fn paired(body: string) -> string:
+        let mut f = case(2, 1, body)
+        _ := pairs(&mut f, &Env { arity: [.Some((1, 0)), .Some((1, 0)), .Some((0, 0))] })
+        text(&f)
+
+    it("a retain and a release of one value cancel, through copies too"):
+        assert_equal(paired("get 0; retain 0; get 0; release 1"), "get 0; Drop; get 0; Drop")
+        assert_equal(
+            paired("get 0; tee 2; retain 0; get 1; i32 8; I32Add; Drop; get 2; release 1"),
+            "get 0; tee 2; Drop; get 1; i32 8; I32Add; Drop; get 2; Drop",
+        )
+
+    it("a pair split by an effect or of two values stays"):
+        for between in [
+            "call 2",
+            "get 1; release 1",
+            "get 1; retain 0",
+            "get 1; i32 0; I32Store 0 2 0",
+            "get 0; I32Load 0 2 0; Drop",
+            "get 1; get 1; I32DivU; Drop",
+            "Block; get 1; BrIf 0; End",
+            "Unreachable",
+            "get 1; set 0",
+        ]:
+            body := "get 0; retain 0; $between; get 0; release 1"
+            assert_equal(paired(body), body)
+        for body in [
+            "get 0; retain 0; get 1; release 1",
+            "get 0; retain 0; get 0; set 2; get 1; set 2; get 2; release 1",
+            # Local 2 holds the value on one path only.
+            "Block; get 1; BrIf 0; get 0; set 2; End; get 0; retain 0; get 2; release 1",
+        ]:
+            assert_equal(paired(body), body)
+
+    it("only a call of a function with no effect goes"):
+        facts := [
+            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; Drop")),
+            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; call 0")),
+            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; i32 0; I32Store 0 2 0")),
+            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; call 3")),
+            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; call 2")),
+            summary(&.Inst(Hash128 { lo: 1, hi: 0 }), false, &case(1, 0, "get 0; Drop")),
+        ]
+        free := quiet(&[for s in facts => .Some(s)])
+        assert_equal(free.clone(), [.Some(1), .Some(1), .None, .None, .None, .None])
+        let mut f = case(1, 0, "get 0; call 1; get 0; call 2; get 0; call 3")
+        assert(drop_quiet(&mut f, &free))
+        assert_equal(text(&f), "get 0; Drop; get 0; call 2; get 0; call 3")
+
+    it("an inlined release still calls the helper for the last count"):
+        let mut f = case(1, 0, "get 0; release 4")
+        assert(inline(&mut f, &Env { tracing: 0 }, true))
+        assert_equal(
+            text(&f),
+            "get 0; set 1; Block; get 1; I32Eqz; BrIf 0; get 1; i32 8; I32Sub; tee 2; I32Load 0 2 0; tee 3; i32 1; I32GtU; If; get 2; get 3; i32 1; I32Sub; I32Store 0 2 0; Else; get 3; If; get 1; release 4; End; End; End",
+        )
+        let mut g = case(1, 0, "get 0; release 4")
+        assert(!inline(&mut g, &Env {}, false))

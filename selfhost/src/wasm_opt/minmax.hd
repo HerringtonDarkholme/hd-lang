@@ -1,0 +1,142 @@
+## If-converts integer minimum and maximum updates in loops
+## (`crates/hd_wasm/src/opt/minmax.rs`), as LLVM's `IVDescriptors` and
+## `SimplifyCFG::foldTwoEntryPHINode` recognize the recurrence and select the
+## incoming values: `a < b; if; best = a; end` is a `select`, as is the index
+## of the winner set beside it. Both arms are locals already, so neither has
+## an effect. A strict test keeps the first winner on ties.
+##
+## Cost: one bounded lookahead per instruction, and one rebuild on a hit.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.ins.{arg, code, code_at, edit, get, ins, is_void, opens, set}
+
+struct Update:
+    left: u32
+    right: u32
+    compare: u8
+    candidate: u32
+    best: u32
+    # The index set with it: its source and local.
+    index: (u32, u32)?
+
+fn strict(c: u8) -> bool:
+    (
+        c == op.I32_LT_S
+        || c == op.I32_LT_U
+        || c == op.I32_GT_S
+        || c == op.I32_GT_U
+        || c == op.I64_LT_S
+        || c == op.I64_LT_U
+        || c == op.I64_GT_S
+        || c == op.I64_GT_U
+    )
+
+# `local.get src; local.set dst` at `at`.
+fn copy(b: &List[Ins], at: usize) -> (u32, u32)?:
+    if code_at(b, at) == op.LOCAL_GET && code_at(b, at + 1) == op.LOCAL_SET:
+        .Some((arg(&b[at]), arg(&b[at + 1])))
+    else:
+        .None
+
+# The update that starts at `at`, whose first instruction gives `left`.
+fn recognize(b: &List[Ins], at: usize) -> Update?:
+    if (
+        code_at(b, at + 1) != op.LOCAL_GET
+        || !strict(code_at(b, at + 2))
+        || code_at(b, at + 3) != op.IF
+        || !is_void(&b[at + 3])
+    ):
+        return .None
+    left := arg(&b[at])
+    right := arg(&b[at + 1])
+    let (candidate, best) = copy(b, at + 4)?
+    if (
+        left == right
+        || !((candidate == left && best == right) || (candidate == right && best == left))
+    ):
+        return .None
+    let index: (u32, u32)? = .None
+    if code_at(b, at + 6) != op.END:
+        # The index is written first, while both operands are intact: it must
+        # neither read the new best nor change either operand.
+        let (src, dst) = copy(b, at + 6)?
+        if code_at(b, at + 8) != op.END || src == best || dst == left || dst == right:
+            return .None
+        index = .Some((src, dst))
+    .Some(Update { left, right, compare: code(&b[at + 2]), candidate, best, index })
+
+pub fn run(f: &mut Func) -> bool:
+    let mut found: List[(usize, Update)] = []
+    # The open blocks, and how many were open at the outermost loop.
+    let depth: usize = 0
+    let outer: usize = 0
+    for at in 0..f.body.len():
+        c := code(&f.body[at])
+        if opens(c):
+            depth += 1
+            if c == op.LOOP && outer == 0:
+                outer = depth
+        else if c == op.END:
+            if outer == depth:
+                outer = 0
+            depth = depth.saturating_sub(1)
+        else if outer != 0 && (c == op.LOCAL_GET || c == op.LOCAL_TEE):
+            match recognize(&f.body, at):
+                .Some(u) => found.push((at, u))
+                .None => pass
+    if found.is_empty():
+        return false
+    let mut e = edit(f, 8 * found.len())
+    for (at, u) in &found:
+        e.upto(at)
+        end := at + (if u.index.is_some(): 9 else: 7)
+        if code(&e.body[at]) == op.LOCAL_TEE:
+            e.put(&[set(u.left)], at, end)
+        let mut picks = [(u.candidate, u.best)]
+        match u.index:
+            .Some(pick) => picks.insert(0, pick)
+            .None => pass
+        for (src, dst) in picks:
+            select := [
+                get(src),
+                get(dst),
+                get(u.left),
+                get(u.right),
+                ins(u.compare),
+                ins(op.SELECT),
+                set(dst),
+            ]
+            e.put(&select, at, end)
+        e.skip(end)
+    e.finish(f)
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(body: string) -> string:
+        let mut f = case(2, 2, body)
+        _ := run(&mut f)
+        text(&f)
+
+    it("a maximum and its index in a loop are selects, the index first"):
+        assert_equal(
+            ran("Loop; get 0; get 2; I32GtU; If; get 0; set 2; get 1; set 3; End; End"),
+            "Loop; get 1; get 3; get 0; get 2; I32GtU; Select; set 3; get 0; get 2; get 0; get 2; I32GtU; Select; set 2; End",
+        )
+        assert_equal(
+            ran("Loop; tee 0; get 2; I32LtS; If; get 0; set 2; End; End"),
+            "Loop; set 0; get 0; get 2; get 0; get 2; I32LtS; Select; set 2; End",
+        )
+
+    it("an update out of a loop, of another value or that reads the new best stays"):
+        for body in [
+            "get 0; get 2; I32GtU; If; get 0; set 2; End",
+            "Loop; End; get 0; get 2; I32GtU; If; get 0; set 2; End",
+            "Loop; get 0; get 2; I32GtU; If; get 1; set 2; End; End",
+            "Loop; get 0; get 2; I32GeU; If; get 0; set 2; End; End",
+            "Loop; get 0; get 2; I32GtU; If; get 0; set 2; get 2; set 3; End; End",
+            "Loop; get 0; get 2; I32GtU; If; get 0; set 2; get 1; set 0; End; End",
+            "Loop; get 0; get 2; I32GtU; If; get 0; set 2; Else; End; End",
+        ]:
+            assert_equal(ran(body), body)

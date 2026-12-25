@@ -1,0 +1,184 @@
+## Rule 15 for a `drop` whose value was pushed earlier in its straight-line
+## run, under values that sets took off the stack since (#2928,
+## `crates/hd_wasm/src/opt/buried.rs`). A struct is its leaves in locals: a
+## read of one from memory pushes every leaf's load, then sets each leaf's
+## local, the last first. A leaf nothing reads has its set turned into a
+## `drop` (rule 12), which leaves `load a; load b; load c; local.set x; drop;
+## drop`, and the drop next to each load is not the one that takes its value.
+##
+## This reads each run's stack once: per value, the instruction that pushed
+## it when that has no effect but its value ([`Facts.pure`]). A `drop` of such
+## a value deletes the drop, the instruction and each operand's pusher of the
+## same kind; an operand anything else pushed gets a `drop` where the deleted
+## instruction was. Every value between the pusher and its `drop` was pushed
+## and taken above it, so every other instruction keeps its operands. A
+## `local.get` it deletes may be its local's last read; each `local.set` of
+## the local then takes a `drop`'s place in turn.
+##
+## The reference is Binaryen's `Vacuum` (`visitDrop`): a dropped expression
+## with no side effect goes, and a child with one stays, dropped. hd's code is
+## a stack form, so a drop's value is found by simulating the stack, and an
+## emitted load is known to be in bounds, which Binaryen asks
+## `--traps-never-happen` for.
+##
+## Cost: O(instructions + locals): one walk, whose stack takes each operand
+## once; each deleted instruction and each local whose last read goes once on
+## the worklist; one compaction.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.{Env, facts, stack}
+use pkg.wasm_opt.ins.{NONE, arg, code, ins, remap, take_body, word}
+use pkg.wasm_opt.operands.guard_end
+
+# What the worklist deletes: a pusher whose value nothing takes, or the sets
+# of a local no `local.get` reads any more.
+enum Gone:
+    Pusher(u32)
+    Local(u32)
+
+struct Dead:
+    gone: List[bool]
+    # The drops that stand where each deleted instruction was.
+    drops: List[u32]
+    work: List[Gone] = []
+
+impl Dead:
+    # Instruction `k` goes, which took the value that `pusher` pushed.
+    fn take(&mut self, k: usize, pusher: u32) -> void:
+        if pusher == NONE:
+            self.drops[k] += 1
+        else:
+            self.work.push(.Pusher(pusher))
+
+pub fn run(f: &mut Func, env: &Env) -> bool:
+    n := f.body.len()
+    locals := f.params.len() + f.locals.len()
+    # Per value on the run's stack its pusher, [`NONE`] for one that stays.
+    let mut values: List[u32] = []
+    # Where a pusher's or a set's operands' pushers start in `operands`.
+    let mut first: List[u32] = List::filled(n, 0)
+    let mut operands: List[u32] = []
+    let mut reads: List[u32] = List::filled(locals, 0)
+    # The last `local.set` of each local, and the one before each set.
+    let mut last_set: List[u32] = List::filled(locals, NONE)
+    let mut set_before: List[u32] = List::filled(n, NONE)
+    let mut dead = Dead { gone: List::filled(n, false), drops: List::filled(n, 0) }
+    # Past the panic guard being skipped.
+    let resume: usize = 0
+    for k in 0..n:
+        if k < resume:
+            continue
+        i := &f.body[k]
+        c := code(i)
+        if c == op.DROP:
+            pusher := values.pop().unwrap_or(NONE)
+            if pusher != NONE:
+                dead.gone[k] = true
+                dead.work.push(.Pusher(pusher))
+            continue
+        if c == op.LOCAL_SET:
+            set_before[k] = last_set[arg(i)]
+            last_set[arg(i)] = u32(k)
+            first[k] = u32(operands.len())
+            operands.push(values.pop().unwrap_or(NONE))
+            continue
+        if c == op.LOCAL_GET:
+            reads[arg(i)] += 1
+        # A panic guard's arm touches no local and leaves the run's stack as
+        # it found it: the run goes on past it, its test taken.
+        if c == op.IF && word(i) == 0:
+            match guard_end(&f.body, k):
+                .Some(end) =>
+                    _ := values.pop()
+                    resume = end + 1
+                    continue
+                .None => pass
+        match stack(i, env):
+            .Some((pops, pushes)) =>
+                at := values.len().saturating_sub(pops)
+                if pushes == 1 && values.len() >= pops && facts(i).pure() == .Some(pops):
+                    first[k] = u32(operands.len())
+                    for v in at..values.len():
+                        operands.push(values[v])
+                    values.truncate(at)
+                    values.push(u32(k))
+                else:
+                    values.truncate(at)
+                    for _ in 0..pushes:
+                        values.push(NONE)
+            # Control: a new run, whose stack this pass does not know.
+            .None => values.clear()
+    if dead.work.is_empty():
+        return false
+    while true:
+        let .Some(next) = dead.work.pop() else:
+            break
+        match next:
+            .Pusher(p) =>
+                i := &f.body[p]
+                dead.gone[p] = true
+                if code(i) == op.LOCAL_GET:
+                    reads[arg(i)] -= 1
+                    if reads[arg(i)] == 0:
+                        dead.work.push(.Local(arg(i)))
+                start := usize(first[p])
+                for v in start..start + facts(i).pure().unwrap_or(0):
+                    dead.take(usize(p), operands[v])
+            .Local(l) =>
+                let k = last_set[l]
+                while k != NONE:
+                    dead.gone[k] = true
+                    dead.take(usize(k), operands[first[k]])
+                    k = set_before[k]
+    let mut origins = remap(f)
+    body := take_body(f)
+    let mut out: List[Ins] = List::with_capacity(n)
+    for k in 0..n:
+        if !dead.gone[k]:
+            out.push(body[k])
+            origins.copy(k, k + 1)
+        else:
+            for _ in 0..dead.drops[k]:
+                out.push(ins(op.DROP))
+            origins.merged(k, k + 1, usize(dead.drops[k]))
+    f.body = out
+    origins.finish(f)
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(body: string) -> string:
+        let mut f = case(2, 2, body)
+        _ := run(&mut f, &Env { arity: [.Some((0, 1)), .Some((1, 0))] })
+        text(&f)
+
+    it("a load under a value a set takes goes with its drop"):
+        assert_equal(
+            ran("get 0; I32Load 0 2 0; get 0; I32Load 4 2 0; set 2; Drop; get 2; call 1"),
+            "get 0; I32Load 4 2 0; set 2; get 2; call 1",
+        )
+
+    it("the sets of a local whose last read goes are dropped too"):
+        assert_equal(
+            ran("get 0; set 2; get 2; i32 1; set 3; Drop; get 3; call 1"),
+            "i32 1; set 3; get 3; call 1",
+        )
+
+    it("a call stays, its value dropped where its taker was"):
+        assert_equal(
+            ran("call 0; I32Eqz; i32 1; set 2; Drop; get 2; call 1"),
+            "call 0; Drop; i32 1; set 2; get 2; call 1",
+        )
+        one := "call 0; get 1; set 2; Drop; get 2; call 1"
+        assert_equal(ran(one), one)
+
+    it("a run goes on past a panic guard and ends at other control"):
+        assert_equal(
+            ran(
+                "get 0; I32Load 0 2 0; get 1; If; Unreachable; End; get 1; set 2; Drop; get 2; call 1",
+            ),
+            "get 1; If; Unreachable; End; get 1; set 2; get 2; call 1",
+        )
+        block := "get 0; I32Load 0 2 0; Block; End; get 1; set 2; Drop; get 2; call 1"
+        assert_equal(ran(block), block)

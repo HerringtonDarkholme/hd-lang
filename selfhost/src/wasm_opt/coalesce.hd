@@ -1,0 +1,461 @@
+## Rule 14: locals of one type whose values are never live at once share one
+## local, and a copy between two locals that share one goes (`coalesce` of
+## `crates/hd_wasm/src/opt.rs`). Binaryen's `CoalesceLocals` decides this
+## from a pairwise interference matrix, which costs the square of the locals
+## live at once; this is the linear scan with lifetime holes of regalloc2 and
+## of Traub, Holloway and Smith ("Quality and Speed in Linear-scan Register
+## Allocation", 1998).
+##
+## Positions: 0 is the entry, where the parameters are written and every
+## other local holds zero, and instruction `at` is at `at + 1`
+## ([`Live.ranges`]). As regalloc2 does before it allocates, copies join
+## their two locals' bundles, the most repeated copy first, when wherever the
+## bundles' ranges overlap they hold one value. Then bundles go in order of
+## their first position, parameters first, each into a class of its type whose
+## pieces leave a hole for all of it, else a class of its own.
+##
+## The one probe is a priced limit (#2025): a bundle that fits only a free
+## class other than the one it probes opens a class. An exact fit needs a
+## probe per class.
+##
+## Cost, for a body of `B` instructions, `n` locals, `c` copies and `R`
+## ranges: the liveness pass and its walk; a probe of the smaller bundle per
+## copy and each range moved `log R` times, `O((c + R log R) log R)`; and a
+## pool and heap step per piece, `O(R log n)`.
+use std.collections.Heap
+use std.mem.{replace, swap}
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.ins.{
+    NONE,
+    NOWHERE,
+    arg,
+    class_of,
+    code,
+    ins1,
+    last_code,
+    names_local,
+    remap,
+    writes_local,
+}
+use pkg.wasm_opt.live.live
+use pkg.wasm_opt.ordered.{Ordered, ordered}
+
+# How a local is defined at a position: a write, a copy of a local read at a
+# position, or at the entry, a parameter or the zero every other local
+# starts with.
+@derive(Eq)
+enum Def:
+    Write
+    Copy(source: u32, at: u32)
+    Param
+    Zero
+
+# A class of locals that share one: its first local, their type, the pieces
+# of its members' ranges from the scan's position on, its key in its type's
+# pool while no piece holds the scan's position (the next piece's start, or
+# [`NONE`]), and a stamp that changes with each change of state, so a heap
+# entry of an older state is skipped when it comes up.
+struct Class:
+    local: u32
+    ty: u8
+    pieces: Ordered[u32]
+    pooled: u32?
+    stamp: u32
+
+# The classes, each type's pool of classes no piece holds at the scan's
+# position, by the start of their next piece, and the positions where a
+# class's state changes next, the earliest first.
+struct Scan:
+    classes: List[Class] = []
+    pools: List[Ordered[bool]] = [ordered(), ordered(), ordered(), ordered(), ordered()]
+    events: Heap[(u32, u32, u32)] = Heap::new()
+
+fn key(at: u32, id: u32) -> u64:
+    u64(at) << 32 | u64(id)
+
+impl Scan:
+    # Brings class `c` to position `at`: drops its pieces that end before,
+    # pools it when no piece holds `at`, and queues its next change.
+    fn refresh(&mut self, c: u32, at: u32) -> void:
+        class := &mut self.classes[c]
+        let front = class.pieces.first()
+        while true:
+            let .Some((start, end)) = front else:
+                break
+            if end >= at:
+                break
+            class.pieces.remove(start)
+            front = class.pieces.first()
+        let pooled: u32? = match front:
+            .Some((start, _)) =>
+                if u32(start) <= at: .None else: .Some(u32(start))
+            .None => .Some(NONE)
+        if class.pooled != pooled:
+            match class.pooled:
+                .Some(old) => self.pools[class.ty].remove(key(old, c))
+                .None => pass
+            match pooled:
+                .Some(new) => self.pools[class.ty].insert(key(new, c), true)
+                .None => pass
+            class.pooled = pooled
+        class.stamp += 1
+        match front:
+            .Some((start, end)) =>
+                next := if u32(start) <= at: end + 1 else: u32(start)
+                self.events.push((NONE - next, c, class.stamp))
+            .None => pass
+
+    # Brings every class whose state changes at or before `at` to `at`.
+    fn advance(&mut self, at: u32) -> void:
+        while true:
+            let (left, c, stamp) = match self.events.peek():
+                .Some(event) => *event
+                .None => return
+            if NONE - left > at:
+                return
+            _ := self.events.pop()
+            if self.classes[c].stamp == stamp:
+                self.refresh(c, at)
+
+    # The class of type `ty` that takes a bundle of ranges `mine`: the one
+    # whose next piece starts soonest after the bundle's last position, else,
+    # as Traub et al.'s binpacking fills a lifetime hole, the free class
+    # whose next piece starts latest when the bundle fits between its pieces.
+    fn fit(&self, ty: u8, mine: &List[(u64, u32)], last: u32) -> u32?:
+        pool := &self.pools[ty]
+        match pool.at_least(key(last + 1, 0)):
+            .Some((found, _)) => return .Some(u32(found & 0xFFFF_FFFF))
+            .None => pass
+        let (found, _) = pool.last()?
+        c := u32(found & 0xFFFF_FFFF)
+        for (start, end) in mine:
+            match self.classes[c].pieces.at_most(u64(end)):
+                .Some((_, theirs)) =>
+                    if u64(theirs) >= start:
+                        return .None
+                .None => pass
+        .Some(c)
+
+# The bundles of locals joined by copies, found through `root`: a bundle's
+# ranges, merged where they overlap, its definitions by position and local,
+# and its members are kept at its root.
+struct Bundles:
+    root: List[u32]
+    members: List[List[u32]]
+    held: List[Ordered[u32]]
+    defs: List[Ordered[Def]]
+
+impl Bundles:
+    fn find(&mut self, x: u32) -> u32:
+        let at = x
+        while self.root[at] != at:
+            self.root[at] = self.root[self.root[at]]
+            at = self.root[at]
+        at
+
+    # Whether definition `def` at `at`, of a bundle beside `other`, puts a
+    # second value where `other` is live.
+    fn clash(&mut self, at: u32, def: Def, other: u32) -> bool:
+        match def:
+            .Write => true
+            .Param => true
+            .Zero =>
+                match self.defs[other].first():
+                    .Some((_, first)) => first == .Param
+                    .None => false
+            .Copy(source, read) =>
+                if self.find(source) != other:
+                    return true
+                match self.defs[other].at_least(key(read + 1, 0)):
+                    .Some((found, _)) => found < key(at, 0)
+                    .None => false
+
+    # Whether bundles `small` and `big` never hold two values at once. Two
+    # values are live at once when one's definition lies where the other is
+    # live (Chaitin; Budimlić et al., "Fast Copy Coalescing and Live-Range
+    # Identification", 2002): the small side's definitions are looked up in
+    # the big side's ranges, and the big side's by a range query per small
+    # range.
+    fn apart(&mut self, small: u32, big: u32) -> bool:
+        for (id, def) in self.defs[small].entries():
+            at := u32(id >> 32)
+            covered := match self.held[big].at_most(u64(at)):
+                .Some((_, end)) => end >= at
+                .None => false
+            if covered && self.clash(at, def, big):
+                return false
+        for (start, end) in self.held[small].entries():
+            let from = key(u32(start), 0)
+            while true:
+                let .Some((id, def)) = self.defs[big].at_least(from) else:
+                    break
+                if u32(id >> 32) > end:
+                    break
+                if self.clash(u32(id >> 32), def, small):
+                    return false
+                from = id + 1
+        true
+
+    # Moves bundle `small` into `big`; ranges that overlap become one.
+    fn merge(&mut self, small: u32, big: u32) -> void:
+        for (start, end) in self.held[small].take():
+            let low = start
+            let high = end
+            while true:
+                let .Some((from, to)) = self.held[big].at_most(u64(end)) else:
+                    break
+                if u64(to) < start:
+                    break
+                self.held[big].remove(from)
+                if from < low:
+                    low = from
+                if to > high:
+                    high = to
+            self.held[big].insert(low, high)
+        for (id, def) in self.defs[small].take():
+            self.defs[big].insert(id, def)
+        let mut moved: List[u32] = replace(&mut self.members[small], [])
+        self.members[big].append(&mut moved)
+        self.root[small] = big
+
+    fn size(&self, x: u32) -> usize:
+        self.held[x].len() + self.defs[x].len()
+
+fn bundles(f: &Func, ranges: &List[(u32, u32, u32)], sources: &List[(u32, usize)]) -> Bundles:
+    np := f.params.len()
+    n := np + f.locals.len()
+    let mut b = Bundles { root: [], members: [], held: [], defs: [] }
+    for x in 0..n:
+        b.root.push(u32(x))
+        b.members.push([u32(x)])
+        b.held.push(ordered())
+        b.defs.push(ordered())
+    for (x, start, end) in ranges:
+        b.held[x].insert(u64(start), end)
+        if start == 0:
+            b.defs[x].insert(key(0, x), if usize(x) < np: .Param else: .Zero)
+    # The copies between two locals, the copied one second.
+    let mut copies: List[u64] = []
+    for at in 0..f.body.len():
+        if !writes_local(code(&f.body[at])):
+            continue
+        x := arg(&f.body[at])
+        let (y, read) = sources[at]
+        if y != NONE && y != x:
+            b.defs[x].insert(key(u32(at + 1), x), .Copy(y, u32(read + 1)))
+            copies.push(key(x, y))
+        else:
+            b.defs[x].insert(key(u32(at + 1), x), .Write)
+    # Each copy once, the most repeated first, as Binaryen ranks them.
+    copies.sort()
+    let mut ranked: List[(usize, u64)] = []
+    for copy in &copies:
+        match ranked.last():
+            .Some((times, last)) if last == *copy => ranked[ranked.len() - 1] = (times - 1, last)
+            _ => ranked.push((NOWHERE, *copy))
+    ranked.sort()
+    for (_, copy) in &ranked:
+        x := b.find(u32(copy >> 32))
+        y := b.find(u32(copy & 0xFFFF_FFFF))
+        if x == y || class_of(f, usize(x)) != class_of(f, usize(y)):
+            continue
+        let (small, big) = if b.size(x) <= b.size(y): (x, y) else: (y, x)
+        if b.apart(small, big):
+            b.merge(small, big)
+    b
+
+pub fn run(f: &mut Func) -> void:
+    if f.raw.is_some():
+        return
+    let .Some(l) = live(f, .None) else:
+        return
+    np := f.params.len()
+    n := np + f.locals.len()
+    ranges := l.ranges(f)
+    sources := copy_sources(&f.body, n)
+    let mut b = bundles(f, &ranges, &sources)
+    # The bundles, by their first position, parameters first.
+    let mut order: List[u64] = []
+    for x in 0..n:
+        if b.root[x] == u32(x):
+            match b.held[x].first():
+                .Some((start, _)) => order.push(start << 32 | u64(x))
+                .None => pass
+    order.sort()
+    let mut scan = Scan {}
+    let mut to: List[u32] = [for x in 0..n => u32(x)]
+    for entry in &order:
+        root := u32(*entry & 0xFFFF_FFFF)
+        start := u32(*entry >> 32)
+        mine := b.held[root].entries()
+        let local = root
+        for m in &b.members[root]:
+            if *m < local:
+                local = *m
+        ty := class_of(f, usize(local))
+        scan.advance(start)
+        # A parameter keeps its own local.
+        let found: u32? = if usize(local) < np:
+            .None
+        else:
+            scan.fit(ty, &mine, mine[mine.len() - 1]._1)
+        c := match found:
+            .Some(c) => c
+            .None =>
+                scan.classes.push(Class { local, ty, pieces: ordered(), pooled: .None, stamp: 0 })
+                u32(scan.classes.len() - 1)
+        for (from, end) in &mine:
+            scan.classes[c].pieces.insert(from, end)
+        scan.refresh(c, start)
+        for m in &b.members[root]:
+            to[*m] = scan.classes[c].local
+    rename(f, &to, &sources)
+
+# Renames each local by `to`, and takes out each copy of a local to itself.
+fn rename(f: &mut Func, to: &List[u32], sources: &List[(u32, usize)]) -> void:
+    let renamed = false
+    for x in 0..to.len():
+        renamed = renamed || to[x] != u32(x)
+    for at in 0..f.body.len():
+        c := code(&f.body[at])
+        if names_local(c):
+            f.body[at] = ins1(c, to[arg(&f.body[at])])
+    gone := if renamed:
+        self_copies(&f.body, &copy_sources(&f.body, to.len()))
+    else:
+        self_copies(&f.body, sources)
+    if !renamed && !gone.contains(&true):
+        return
+    let mut origins = remap(f)
+    let mut out: List[Ins] = List::with_capacity(f.body.len())
+    for at in 0..f.body.len():
+        if gone[at]:
+            continue
+        i := f.body[at]
+        c := code(&i)
+        if (
+            writes_local(c)
+            && last_code(&out) == op.LOCAL_GET
+            && arg(&out[out.len() - 1]) == arg(&i)
+        ):
+            if c == op.LOCAL_SET:
+                _ := out.pop()
+                _ := origins.pop()
+            continue
+        out.push(i)
+        origins.copy(at, at + 1)
+    swap(&mut f.body, &mut out)
+    origins.finish(f)
+    match &f.local_names:
+        .Some(names) =>
+            let mut seen: List[bool] = List::filled(to.len(), false)
+            let mut merged: List[(u32, string)] = []
+            for (l, name) in names:
+                if !seen[to[l]]:
+                    seen[to[l]] = true
+                    merged.push((to[l], name))
+            merged.sort_by_key(fn(row): row._0)
+            f.local_names = .Some(merged)
+        .None => pass
+    renumber(f)
+
+## For each `local.set` or `local.tee`, the local whose value it writes when
+## a `local.get` pushed it, and that get's index, else [`NONE`]: the get just
+## before it, or, for the `j`th set of a run of sets, the `j`th get back from
+## the end of the run of gets before them, a multi-value copy, so long as no
+## set of the run before it writes that local. One pass: each run's sets
+## stamp the locals they write with the run's start.
+pub fn copy_sources(body: &List[Ins], locals: usize) -> List[(u32, usize)]:
+    let mut out: List[(u32, usize)] = List::filled(body.len(), (NONE, 0))
+    # Where the run of gets, and of sets, that ends at each index began.
+    let gets_from: usize = 0
+    let sets_from: usize = 0
+    let mut stamp: List[usize] = List::filled(locals, NOWHERE)
+    let before: u8 = 0
+    for at in 0..body.len():
+        c := code(&body[at])
+        if c == op.LOCAL_GET && before != op.LOCAL_GET:
+            gets_from = at
+        if writes_local(c):
+            x := arg(&body[at])
+            start := if before == op.LOCAL_SET: sets_from else: at
+            back := 1 + at - start
+            if start >= back && code(&body[start - 1]) == op.LOCAL_GET && gets_from <= start - back:
+                y := arg(&body[start - back])
+                if stamp[y] != start:
+                    out[at] = (y, start - back)
+            if c == op.LOCAL_SET:
+                sets_from = start
+                stamp[x] = start
+        before = c
+    out
+
+# The two ends of each copy of a local to itself: taking both out leaves
+# every other pair of a multi-value copy matched. A tee loses only its
+# write, and its value stays on the stack.
+fn self_copies(body: &List[Ins], sources: &List[(u32, usize)]) -> List[bool]:
+    let mut gone: List[bool] = List::filled(body.len(), false)
+    for at in 0..body.len():
+        let (y, read) = sources[at]
+        if y != NONE && y == arg(&body[at]):
+            gone[at] = true
+            if code(&body[at]) == op.LOCAL_SET:
+                gone[read] = true
+    gone
+
+## Rule 10: drops the locals past the parameters that no instruction names,
+## and numbers the others again in order.
+pub fn renumber(f: &mut Func) -> void:
+    np := f.params.len()
+    let mut used: List[bool] = List::filled(f.locals.len(), false)
+    for i in &f.body:
+        if names_local(code(i)) && usize(arg(i)) >= np:
+            used[usize(arg(i)) - np] = true
+    if !used.contains(&false):
+        return
+    let mut to: List[u32] = [for l in 0..np => u32(l)]
+    let mut kept: List[u8] = []
+    for j in 0..used.len():
+        to.push(if used[j]: u32(np + kept.len()) else: NONE)
+        if used[j]:
+            kept.push(f.locals[j])
+    for at in 0..f.body.len():
+        c := code(&f.body[at])
+        if names_local(c):
+            f.body[at] = ins1(c, to[arg(&f.body[at])])
+    match &f.local_names:
+        .Some(names) =>
+            let mut left: List[(u32, string)] = []
+            for (l, name) in names:
+                if to[l] != NONE:
+                    left.push((to[l], name))
+            f.local_names = .Some(left)
+        .None => pass
+    f.locals = kept
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        run(&mut f)
+        text(&f)
+
+    it("two locals never live at once share one"):
+        assert_equal(
+            ran(1, 2, "call 0; set 1; get 1; call 1; call 0; set 2; get 2; call 1"),
+            "call 0; set 0; get 0; call 1; call 0; set 0; get 0; call 1",
+        )
+
+    it("two live at once do not"):
+        assert_equal(
+            ran(0, 2, "call 0; set 0; call 0; set 1; get 0; get 1; I32Sub; call 1"),
+            "call 0; set 0; call 0; set 1; get 0; get 1; I32Sub; call 1",
+        )
+
+    it("a local that must still hold its first zero shares none"):
+        assert_equal(
+            ran(1, 1, "get 0; call 1; Loop; get 1; call 1; get 0; BrIf 0; End"),
+            "get 0; call 1; Loop; get 1; call 1; get 0; BrIf 0; End",
+        )

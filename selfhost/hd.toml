@@ -61,6 +61,10 @@ module = "bin.check_stage"
 name = "emit"
 module = "bin.emit"
 
+[[executable]]
+name = "wasm-opt"
+module = "bin.wasm_opt"
+
 # Not a stage: replays recorded passes through their ports.
 [[executable]]
 name = "passes"

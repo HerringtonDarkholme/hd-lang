@@ -1,0 +1,433 @@
+## Rules 7 and 21: folds the constants of each window of instructions, and
+## the masks a narrow store makes redundant (`fold` of
+## `crates/hd_wasm/src/opt.rs` and `opt/narrow.rs`).
+##
+## Cost: one walk of fixed windows and one rebuild each; the block structure
+## is scanned at the first test that never holds.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.facts
+use pkg.wasm_opt.ins.{
+    GLOBAL_GET,
+    arg,
+    code,
+    code_at,
+    counts,
+    gives,
+    i32c,
+    ins,
+    inverse_compare,
+    is_word,
+    last_code,
+    nonzero_address,
+    number_const,
+    remap,
+    set,
+    sum,
+    take_body,
+    void_block,
+    with_offset,
+    word,
+}
+use pkg.wasm_opt.structure.{Structure, scan}
+use pkg.wasm_opt.wide.{form, number, ones, sized_ins}
+
+# A nonzero integer constant, a number or an address inside its symbol.
+fn nonzero(i: &Ins) -> bool:
+    match i:
+        .Static(at) => nonzero_address(&at)
+        _ => (code(i) == op.I32_CONST || code(i) == op.I64_CONST) && word(i) != 0
+
+fn is_const(b: &List[Ins], at: usize, c: u32) -> bool:
+    code_at(b, at) == op.I32_CONST && arg(&b[at]) == c
+
+# Whether the last instruction pushes a `bool`.
+fn bool_last(out: &List[Ins]) -> bool:
+    !out.is_empty() && facts(&out[out.len() - 1]).pushes_bool()
+
+# A test that takes any nonzero word as true.
+fn tests_word(c: u8) -> bool:
+    c == op.IF || c == op.BR_IF || c == op.I32_EQZ
+
+# A push an addition of 0 below it leaves alone.
+fn simple_push(c: u8) -> bool:
+    c == op.LOCAL_GET || number_const(c) || c == GLOBAL_GET
+
+## Rule 7.
+pub fn fold(f: &mut Func) -> bool:
+    let mut origins = remap(f)
+    b := take_body(f)
+    let mut out: List[Ins] = List::with_capacity(b.len())
+    let mut nest: Structure? = .None
+    let changed = false
+    let k: usize = 0
+    while k < b.len():
+        # A void block with no body, or only a branch to its own end, leaves
+        # the stack alone. Inner ones go first, in the same walk.
+        if code(&b[k]) == op.END:
+            n := out.len()
+            jumps := last_code(&out) == op.BR && arg(&out[n - 1]) == 0
+            open := if jumps: n.saturating_sub(2) else: n.saturating_sub(1)
+            if n > 0 && void_block(&out, open):
+                for _ in open..n:
+                    _ := out.pop()
+                    _ := origins.pop()
+                k += 1
+                changed = true
+                continue
+        before := out.len()
+        size := window(&b, k, &f.labels, &mut out, &mut nest)
+        if size == 0:
+            out.push(b[k])
+            origins.copy(k, k + 1)
+            k += 1
+        else:
+            changed = true
+            origins.merged(k, k + size, out.len() - before)
+            k += size
+    f.body = out
+    origins.finish(f)
+    changed
+
+# Folds the window at `k` into `out`: how many instructions it took, 0 when
+# no rule holds there.
+fn window(
+    b: &List[Ins],
+    k: usize,
+    labels: &List[List[u32]],
+    out: &mut List[Ins],
+    nest: &mut (Structure?),
+) -> usize:
+    c0 := code(&b[k])
+    # Each operation by its `i32` form: an address is an `i64` on a 64-bit
+    # heap, and an operation takes operands of its own class.
+    let (c1, wide) = form(code_at(b, k + 1))
+    let (c2, wide2) = form(code_at(b, k + 2))
+    # `c; local.tee t; i32.eqz; if ... end` of a nonzero `c`, with no `else`:
+    # the test never holds.
+    if c1 == op.LOCAL_TEE && c2 == op.I32_EQZ && code_at(b, k + 3) == op.IF && nonzero(&b[k]):
+        if nest.is_none():
+            *nest = .Some(scan(b, labels))
+        let found: usize? = match &*nest:
+            .Some(s) => s.plain_end(k + 3)
+            .None => .None
+        match found:
+            .Some(end) =>
+                out.push(b[k])
+                out.push(set(arg(&b[k + 1])))
+                return end + 1 - k
+            .None => pass
+    if c0 == op.IF:
+        return select_bool(b, k, out)
+    literal := c0 == op.I32_CONST || c0 == op.I64_CONST
+    if !literal && !is_word(&b[k]):
+        return if c0 == op.I32_EQZ && c1 == op.I32_EQZ && tests_word(c2): 2 else: 0
+    if literal:
+        c := word(&b[k])
+        if c == 0:
+            size := with_zero(b, k, out)
+            if size != 0:
+                return size
+        # Multiplication by one leaves the existing word on the stack.
+        if c == 1 && c1 == op.I32_MUL:
+            return 2
+        if c1 == op.I32_CONST && c2 == op.I32_MUL:
+            out.push(number(c.wrapping_mul(word(&b[k + 1])), wide2))
+            return 3
+    # Two constants joined by `+` or `-` are one constant.
+    if c2 == op.I32_ADD || c2 == op.I32_SUB:
+        match sum(&b[k], &b[k + 1], c2 == op.I32_SUB, wide2):
+            .Some(folded) =>
+                out.push(folded)
+                return 3
+            .None => pass
+    if c1 != op.I32_ADD:
+        return if literal: power(word(&b[k]), c1, wide, out) else: 0
+    # `+ a ± b` is one addition, of `a ± b` (it wraps either way).
+    let (c3, _) = form(code_at(b, k + 3))
+    if c3 == op.I32_ADD || c3 == op.I32_SUB:
+        match sum(&b[k], &b[k + 2], c3 == op.I32_SUB, wide):
+            .Some(folded) =>
+                out.push(folded)
+                out.push(sized_ins(op.I32_ADD, wide))
+                return 4
+            .None => pass
+    if literal && word(&b[k]) < 0x8000_0000 && k + 2 < b.len():
+        if facts(&b[k + 2]).loads():
+            match with_offset(&b[k + 2], arg(&b[k])):
+                .Some(load) =>
+                    out.push(load)
+                    return 3
+                .None => pass
+    0
+
+# `if (result i32) i32.const 1 else i32.const 0 end` is its test as a `bool`:
+# nothing after a comparison, which pushes 0 or 1, else `x != 0`; with the
+# constants the other way round, `i32.eqz`. LLVM's `SimplifyCFG` folds the
+# two-entry phi to `select c, 1, 0` and `InstCombine` that to `zext c`.
+fn select_bool(b: &List[Ins], k: usize, out: &mut List[Ins]) -> usize:
+    if (
+        !gives(&b[k], 0)
+        || code_at(b, k + 1) != op.I32_CONST
+        || code_at(b, k + 2) != op.ELSE
+        || code_at(b, k + 3) != op.I32_CONST
+        || code_at(b, k + 4) != op.END
+    ):
+        return 0
+    yes := arg(&b[k + 1])
+    no := arg(&b[k + 3])
+    if yes > 1 || no > 1 || yes == no:
+        return 0
+    if yes == 0:
+        # An integer comparison's negation is its inverse comparison
+        # (`InstCombine`'s `xor (icmp P), true`); a float's is not, for NaN.
+        match inverse_compare(last_code(out)):
+            .Some(c) =>
+                last := out.len() - 1
+                out[last] = ins(c)
+            .None => out.push(ins(op.I32_EQZ))
+    else if !bool_last(out):
+        out.push(i32c(0))
+        out.push(ins(op.I32_NE))
+    5
+
+# The windows that start with the constant 0.
+fn with_zero(b: &List[Ins], k: usize, out: &mut List[Ins]) -> usize:
+    let (c1, wide) = form(code_at(b, k + 1))
+    # `b != 0` of a `bool` `b` is `b`.
+    if c1 == op.I32_NE && bool_last(out):
+        return 2
+    # Adding 0 goes, on either side.
+    if c1 == op.I32_ADD:
+        return 2
+    if form(code_at(b, k + 2))._0 == op.I32_ADD && simple_push(code_at(b, k + 1)):
+        out.push(b[k + 1])
+        return 3
+    if c1 == op.I32_EQ:
+        out.push(sized_ins(op.I32_EQZ, wide))
+        return 2
+    # A test of `x != 0` or `x >u 0` is a test of `x`, and so is its zero
+    # check.
+    zero := !wide && (c1 == op.I32_NE || c1 == op.I32_GT_U)
+    if zero && tests_word(code_at(b, k + 2)): 2 else: 0
+
+# The constant `c` and a division, remainder or product `by`, given by its
+# `i32` form, of a power of two.
+fn power(c: u64, by: u8, wide: bool, out: &mut List[Ins]) -> usize:
+    if c == 0 || c >= (ones(wide) >> 1) + 1 || c & (c - 1) != 0:
+        return 0
+    n := u64(c.trailing_zeros())
+    if by == op.I32_DIV_U:
+        out.push(number(n, wide))
+        out.push(sized_ins(op.I32_SHR_U, wide))
+    else if by == op.I32_REM_U:
+        out.push(number(c - 1, wide))
+        out.push(sized_ins(op.I32_AND, wide))
+    else if by == op.I32_MUL && c >= 64:
+        out.push(number(n, wide))
+        out.push(sized_ins(op.I32_SHL, wide))
+    else:
+        return 0
+    2
+
+# The bits a narrow store at `at` writes, if it is one.
+fn stored(b: &List[Ins], at: usize) -> u32?:
+    c := code_at(b, at)
+    if c == op.I32_STORE8: .Some(0xFF) else if c == op.I32_STORE16: .Some(0xFFFF) else: .None
+
+# A counter test to rewrite: how many instructions it takes, the old value to
+# test for, and whether it tests that the two are equal.
+struct Counter:
+    size: usize
+    old: u32
+    equal: bool
+
+# A wrapping counter test from `s` on, folded as LLVM `InstCombine` folds
+# integer comparisons: `x` loaded unsigned at a narrow width, `x + d` masked
+# to it, saved, stored back and compared. The narrow store already truncates
+# `x + d`, and `(x + d) mod 2^w == c` is `x == (c - d) mod 2^w` if `c` fits,
+# so `x` is saved instead of the sum. Both accesses stay in order.
+fn counter(b: &List[Ins], s: usize, reads: &List[u32]) -> Counter?:
+    if (
+        code_at(b, s + 1) != op.I32_CONST
+        || code_at(b, s + 3) != op.I32_CONST
+        || code_at(b, s + 4) != op.I32_AND
+        || code_at(b, s + 5) != op.LOCAL_TEE
+        || code_at(b, s + 7) != op.LOCAL_GET
+    ):
+        return .None
+    bits := stored(b, s + 6)?
+    if code(&b[s]) != (if bits == 0xFF: op.I32_LOAD8_U else: op.I32_LOAD16_U):
+        return .None
+    # The get follows the tee unconditionally. With no other read, even a
+    # reused local has no observer of the changed value.
+    t := arg(&b[s + 5])
+    if arg(&b[s + 3]) != bits || arg(&b[s + 7]) != t || reads[t] != 1:
+        return .None
+    test := code_at(b, s + 8)
+    compare := code_at(b, s + 9)
+    let target: u32 = 0
+    let equal = false
+    let size: usize = 8
+    if (
+        test == op.I32_CONST
+        && (compare == op.I32_EQ || compare == op.I32_NE)
+        && arg(&b[s + 8]) & ~bits == 0
+    ):
+        target = arg(&b[s + 8])
+        equal = compare == op.I32_EQ
+        size = 10
+    else if test == op.I32_EQZ:
+        equal = true
+        size = 9
+    else if test != op.BR_IF && test != op.IF:
+        return .None
+    delta := arg(&b[s + 1])
+    by := code(&b[s + 2])
+    let old: u32 = if by == op.I32_ADD:
+        target.wrapping_sub(delta)
+    else if by == op.I32_SUB:
+        target.wrapping_add(delta)
+    else:
+        return .None
+    .Some(Counter { size, old: old & bits, equal })
+
+## Rule 21: a mask that keeps every bit a narrow store writes goes, when it
+## feeds the store directly, or through a local whose one write it ends and
+## whose every read is a narrow store's value. This is the store case of
+## LLVM's demanded bits (`InstCombinerImpl::SimplifyDemandedBits`).
+pub fn narrow(f: &mut Func) -> bool:
+    let any = false
+    for at in 0..f.body.len():
+        any = any || stored(&f.body, at).is_some()
+    if !any:
+        return false
+    np := f.params.len()
+    let (reads, writes) = counts(f)
+    # The bits each local's narrow-store reads demand, all when a read feeds
+    # anything else.
+    let mut demand: List[u32] = List::filled(reads.len(), 0)
+    for k in 0..f.body.len():
+        if code(&f.body[k]) == op.LOCAL_GET:
+            demand[arg(&f.body[k])] |= stored(&f.body, k + 1).unwrap_or(0xFFFF_FFFF)
+    let mut origins = remap(f)
+    body := take_body(f)
+    let mut out: List[Ins] = List::with_capacity(body.len())
+    let changed = false
+    let k: usize = 0
+    while k < body.len():
+        if code(&body[k]) == op.I32_CONST && code_at(&body, k + 1) == op.I32_AND:
+            let wanted: u32? = if code_at(&body, k + 2) == op.LOCAL_SET:
+                l := arg(&body[k + 2])
+                if usize(l) < np || writes[l] != 1 || reads[l] == 0: .None else: .Some(demand[l])
+            else:
+                stored(&body, k + 2)
+            match wanted:
+                .Some(bits) =>
+                    if bits & arg(&body[k]) == bits:
+                        k += 2
+                        changed = true
+                        continue
+                .None => pass
+        match counter(&body, k, &reads):
+            .None =>
+                out.push(body[k])
+                origins.copy(k, k + 1)
+                k += 1
+            .Some(c) =>
+                # Keep both memory operations at their original source
+                # locations.
+                for offset in [0, 5, 1, 2, 6, 7]:
+                    out.push(body[k + offset])
+                    origins.copy(k + offset, k + offset + 1)
+                before := out.len()
+                next := code_at(&body, k + c.size)
+                if c.old == 0 && c.equal:
+                    out.push(ins(op.I32_EQZ))
+                # Only a condition accepts a raw nonzero value as true.
+                else if c.old != 0 || (next != op.BR_IF && next != op.IF):
+                    out.push(i32c(c.old))
+                    out.push(ins(if c.equal: op.I32_EQ else: op.I32_NE))
+                origins.merged(k + 7, k + c.size, out.len() - before)
+                k += c.size
+                changed = true
+    f.body = out
+    if changed:
+        origins.finish(f)
+    changed
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        let mut again = true
+        while again:
+            again = fold(&mut f)
+            again = narrow(&mut f) || again
+        text(&f)
+
+    it("a test that never holds goes, beside a jump table"):
+        assert_equal(
+            ran(1, 1, "i32 5; tee 1; I32Eqz; If; Unreachable; End; Block; get 0; table 0 1; End"),
+            "i32 5; set 1; Block; get 0; BrTable 0 1; End",
+        )
+
+    it("two added constants become one"):
+        assert_equal(ran(1, 0, "get 0; i32 3; I32Add; i32 4; I32Add"), "get 0; i32 7; I32Add")
+
+    it("a zero added goes"):
+        assert_equal(ran(1, 0, "get 0; i32 0; I32Add"), "get 0")
+
+    it("a test of a comparison is its inverse, but not of a float order"):
+        assert_equal(
+            ran(2, 0, "get 0; get 1; I32LtU; If result 0; i32 0; Else; i32 1; End"),
+            "get 0; get 1; I32GeU",
+        )
+        assert_equal(
+            ran(
+                2,
+                0,
+                "get 0; F32ConvertI32S; get 1; F32ConvertI32S; F32Lt; If result 0; i32 0; Else; i32 1; End",
+            ),
+            "get 0; F32ConvertI32S; get 1; F32ConvertI32S; F32Lt; I32Eqz",
+        )
+
+    it("a mask goes only where the store narrows as much"):
+        assert_equal(
+            ran(2, 0, "get 0; get 1; i32 255; I32And; I32Store8 0 0 0"),
+            "get 0; get 1; I32Store8 0 0 0",
+        )
+        assert_equal(
+            ran(2, 0, "get 0; get 1; i32 127; I32And; I32Store8 0 0 0"),
+            "get 0; get 1; i32 127; I32And; I32Store8 0 0 0",
+        )
+        assert_equal(
+            ran(2, 0, "get 0; get 1; i32 255; I32And; I32Store16 0 1 0"),
+            "get 0; get 1; i32 255; I32And; I32Store16 0 1 0",
+        )
+
+    it("an i64 word folds as an i32 one does"):
+        let mut texts: List[string] = []
+        for body in [
+            "get 0; i64 3; I64Add; i64 4; I64Sub",
+            "get 0; i64 0; I64Add",
+            "get 0; i64 1; I64Mul",
+            "get 0; i64 128; I64Mul",
+            "get 0; i64 8; I64RemU",
+            "get 0; i64 0; I64Eq",
+            "get 0; i64 8; I64Add; I32Load 4 2 0",
+        ]:
+            texts.push(ran(1, 0, body))
+        assert_equal(
+            texts,
+            [
+                "get 0; i64 18446744073709551615; I64Add",
+                "get 0",
+                "get 0",
+                "get 0; i64 7; I64Shl",
+                "get 0; i64 7; I64And",
+                "get 0; I64Eqz",
+                "get 0; I32Load 12 2 0",
+            ],
+        )
