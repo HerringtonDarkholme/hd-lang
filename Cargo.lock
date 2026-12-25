@@ -992,7 +992,6 @@ name = "hd_opt"
 version = "0.0.14"
 dependencies = [
  "hd_base",
- "hd_mono",
  "hd_tir",
  "hd_types",
 ]
