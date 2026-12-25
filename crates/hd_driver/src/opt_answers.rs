@@ -21,8 +21,7 @@ use hd_opt::inline::InlineHint;
 use hd_structure::GeneratedBody;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
-use hd_tir::own::full_copy::sink::Action;
-use hd_tir::own::{CallMemory, OwnCx};
+use hd_tir::own::OwnCx;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
@@ -117,7 +116,11 @@ impl Env<'_> {
     }
 
     /// Tables, then an instance's item and arguments.
-    fn write_node(&self, (def, args): (DefId, TyList), w: &mut Message<'_>) -> Option<()> {
+    pub(super) fn write_node(
+        &self,
+        (def, args): (DefId, TyList),
+        w: &mut Message<'_>,
+    ) -> Option<()> {
         let mut tables = self.blank(w);
         let row = tables.def(def);
         let list = tables.list(args).ok()?;
@@ -171,7 +174,10 @@ impl Env<'_> {
             with_capacity,
         ];
         let mut words: Vec<u32> = defs.iter().map(|&d| row_of(&mut tables, d)).collect();
-        words.push(self.list_len());
+        // A generated handle's quiet closures (`hd_structure`).
+        words.insert(14, self.field_place(known.field, "hd_get"));
+        words.insert(15, self.field_place(known.variant_record, "hd_holds"));
+        words.push(self.field_place(known.list, "len"));
         let room = room_bytes(self.run.pool.target());
         // Two words, the low one first, as the wire form writes a `u64`.
         words.extend([(room & 0xffff_ffff) as u32, (room >> 32) as u32]);
@@ -262,29 +268,21 @@ impl Env<'_> {
             "copies" => w.u8(tri(OwnCx::copies(self, t.ty(r.u32())?))),
             "call" => self.call_facts(&read_callee(r, t)?, w)?,
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
-            "may_write" => {
-                let callee = read_callee(r, t)?;
-                let (writes, reads) = reading(|| self.declared_write(&callee));
-                // Its declaration decides. A release build records the
-                // declarations a body names; a dev build, the bodies.
-                if !self.run.summarizes() {
-                    note_reads(&reads);
-                }
-                w.u8(u8::from(writes));
+            "lends" => {
+                let node = (t.def(r.u32())?, t.list(r.u32())?);
+                let open = (self.run.pool.list_items(node.1).iter()).any(|&t| self.is_open(t));
+                w.u64(if open { 0 } else { self.declared_lends(node) });
             }
-            "effects" => self.effect_facts(&read_callee(r, t)?, w),
-            "stream" => {
-                if let Some((action, through)) = opt(self.stream_summary(&read_callee(r, t)?), w) {
-                    w.u8(u8::from(action == Action::Append));
-                    w.u64(through);
-                }
+            "retained" => {
+                w.u32(u32::try_from(self.retained_call_cost(&read_callee(r, t)?)).ok()?);
             }
+            "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
             "close" | "reveal" | "choice" | "directory" => {
                 self.type_answer(kind, r, t, w)?;
             }
             "body" | "sole_caller" | "lifted_args" | "lifted" | "once" | "init" | "constant"
             | "factory" | "closure" | "closure_shares" => self.body_answer(kind, r, t, w)?,
-            "inert_handle" | "supplied" | "counted_build" | "template" => {
+            "member" | "supplied" | "counted_build" | "template" => {
                 self.structure_answer(kind, r, t, w)?;
             }
             _ => self.own_call_answer(kind, r, t, w)?,
@@ -323,6 +321,8 @@ impl Env<'_> {
         let of_signature =
             |on: fn(&(Vec<Ty>, bool, bool)) -> bool| signature.as_ref().is_some_and(on);
         let attrs = item.and_then(hd_iface::Item::fn_attrs);
+        let reads = ProgramEnv::builtin_reads(self, def);
+        let rows = self.generic_rows(owner);
         w.u32(flags(&[
             self.facts_factory(def),
             self.reads_fact(def),
@@ -339,7 +339,7 @@ impl Env<'_> {
             signature.is_some(),
             ProgramEnv::suspends(self, def),
             of_signature(|s| s.2),
-            self.generic_rows(owner).contains(&true),
+            rows.contains(&true),
             in_impl,
             self.sig(def).is_some(),
             attrs.is_some_and(hd_iface::FnAttrs::takes_site),
@@ -347,6 +347,8 @@ impl Env<'_> {
             item.and_then(|i| i.value_attrs())
                 .is_some_and(|a| a.not_copy),
             self.has_drop(def),
+            self.run.known.is_fact_lookup(def),
+            reads.is_some(),
         ]));
         if let Some(name) = opt(ProgramEnv::intrinsic(self, def), w) {
             w.str(&name);
@@ -370,6 +372,15 @@ impl Env<'_> {
         }
         w.u32(tables.def(owner));
         w.u32(up.map_or(NONE, |(up, _)| tables.def(up)));
+        if rows.contains(&true) {
+            w.len_of(&rows);
+            for row in rows {
+                w.u8(u8::from(row));
+            }
+        }
+        if let Some(reads) = reads {
+            w.u64(reads);
+        }
         w.u32(match Env::result(self, def) {
             Some(ty) => tables.ty(ty).ok()?,
             None => NONE,
@@ -416,54 +427,66 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The place of a list's length among its fields.
-    fn list_len(&self) -> u32 {
+    /// The place of the field `name` of `record`, or `NONE`.
+    fn field_place(&self, record: DefId, name: &str) -> u32 {
         let names = self.run.names();
-        let fields = match self.p.items.get(self.run.known.list).map(|i| &i.data) {
+        let fields = match self.p.items.get(record).map(|i| &i.data) {
             Some(ItemData::Struct(fields, _)) => &fields[..],
             _ => &[],
         };
         (fields.iter())
-            .position(|f| names.text(f.name) == "len")
+            .position(|f| names.text(f.name) == name)
             .map_or(NONE, hd_tir::ir::u32_of)
     }
 
+    /// The method that a trait call chosen as an impl runs, and the instance.
     fn call_facts(&self, callee: &Callee, w: &mut Message<'_>) -> Option<()> {
-        let (kind, k) = match self.call_memory(callee) {
-            CallMemory::None => (0, 0),
-            CallMemory::Allocate => (1, 0),
-            CallMemory::Derive(k) => (2, k),
-            CallMemory::Write(k) => (3, k),
-            CallMemory::Load(k) => (4, k),
-            CallMemory::Address(k) => (5, k),
+        let method = match *callee {
+            Callee::TraitMethod {
+                method,
+                choice: (ChoiceKind::Impl, owner),
+                ..
+            } => self.impl_method(DefId::from_raw(owner), method),
+            _ => None,
         };
-        w.u8(kind);
-        w.u8(k);
-        if let Some(node) = opt(Env::impl_target(self, callee), w) {
-            self.write_node(node, w)?;
+        let mut tables = self.blank(w);
+        let method = method.map_or(NONE, |def| tables.def(def));
+        let target = match Env::impl_target(self, callee) {
+            Some((def, args)) => Some([tables.def(def), tables.list(args).ok()?]),
+            None => None,
+        };
+        w.tell(tables.finish());
+        w.u32(method);
+        for row in opt(target, w).into_iter().flatten() {
+            w.u32(row);
         }
-        w.u32(u32::try_from(self.retained_call_cost(callee)).ok()?);
         Some(())
     }
 
-    /// What a call does by its callee's body and all it calls: the resolved
-    /// effects, a function of the program (#3037).
-    fn effect_facts(&self, callee: &Callee, w: &mut Message<'_>) {
-        w.u8(u8::from(self.call_may_write(callee)));
-        if let Some(reads) = opt(ProgramEnv::call_reads(self, callee), w) {
-            w.u64(reads);
+    /// What the stages found of the instances' effects, which one stage
+    /// tells the others (`pkg.program.effects`): the driver reads none of a
+    /// summary but its digest ([`Env::effects_digest`]).
+    fn effect_answer(
+        &self,
+        kind: &str,
+        r: &mut Reader<'_>,
+        t: &Tables,
+        w: &mut Message<'_>,
+    ) -> Option<()> {
+        let all = self.run.summaries.as_ref()?;
+        for _ in 0..r.count() {
+            let node = (t.def(r.u32())?, t.list(r.u32())?);
+            if kind == "summarized" {
+                let summary: super::own::EffectWords = std::array::from_fn(|_| r.u32());
+                // The first is kept: a second says the same.
+                all.effects_found(node, summary);
+            } else if let Some(summary) = opt(all.effects_of(node), w) {
+                for word in summary {
+                    w.u32(word);
+                }
+            }
         }
-        let closed =
-            |args: TyList| (self.run.pool.list_items(args).iter()).all(|&t| !self.is_open(t));
-        let (lends, quiet) = match *callee {
-            Callee::Item { def, targs } if closed(targs) => (
-                self.declared_lends((def, targs)),
-                self.quiet_item(def, targs),
-            ),
-            _ => (0, false),
-        };
-        w.u64(lends);
-        w.u8(u8::from(quiet));
+        Some(())
     }
 
     /// The answers a type gives.
@@ -603,14 +626,13 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "inert_handle" => {
-                let def = t.def(r.u32())?;
-                let args = t.list(r.u32())?;
-                if let Some((inert, hash)) = opt(self.inert_handle(def, args), w) {
-                    note_reads(&[def]);
-                    w.u8(u8::from(inert));
-                    w.hash(hash);
-                }
+            "member" => {
+                let node = (t.def(r.u32())?, t.list(r.u32())?);
+                let family = self.supplied_walk_family(node).map(|family| (family, 0));
+                let family = family.or_else(|| self.generated_handle(node));
+                note_reads(&[node.0]);
+                let code = (family.as_ref()).and_then(|(f, at)| Some((f.bodies.get(*at)?, f.hash)));
+                self.write_code(code, w)?;
             }
             "supplied" => {
                 let origin = t.def(r.u32())?;

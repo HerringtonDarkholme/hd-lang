@@ -220,7 +220,6 @@ impl Env<'_> {
                 index: std::iter::once((method, 0)).collect(),
                 bodies: vec![body],
                 inlineable,
-                factories_read_only: false,
             })))
         })
         .clone()

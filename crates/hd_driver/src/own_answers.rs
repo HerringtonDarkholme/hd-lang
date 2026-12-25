@@ -10,7 +10,6 @@
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv as _;
-use hd_opt::prove::Cx as Proof;
 use hd_tir::ir::{Body, Callee, NONE};
 use hd_tir::own::{OwnCx, ParamFields, Pass, Summary, Tri, Uncopied};
 use hd_types::Ty;
@@ -91,6 +90,7 @@ impl Env<'_> {
         let settled = Settling {
             marking: Marking::Template,
             lent: false,
+            silent: false,
         };
         let job = self.own_job(opt_stage::VERIFY, body, settled);
         Ok(match self.staged(body, job, |_, _| Some(()))? {
@@ -106,11 +106,38 @@ impl Env<'_> {
         let settled = Settling {
             marking: Marking::Template,
             lent: false,
+            silent: false,
         };
         let job = self.own_job(opt_stage::PRICE, body, settled);
         Ok(match self.staged(body, job, |r, _| Some(r.u64()))? {
             Made::Done(price) => Some(price),
             Made::Refused(_) => None,
+        })
+    }
+
+    /// What each call of `body` does, in order: whether it may write by its
+    /// declaration, as the ownership passes read it, as the inliner does, and
+    /// may go.
+    #[cfg(feature = "testing")]
+    pub(super) fn call_effects(&self, body: &Body) -> StageResult<Vec<[bool; 4]>> {
+        let settled = Settling {
+            marking: Marking::Template,
+            lent: false,
+            silent: false,
+        };
+        let calls = (body.tags.iter()).filter(|&&tag| tag == hd_tir::Tag::Call);
+        let n = calls.count();
+        let job = self.own_job(opt_stage::CALLS, body, settled);
+        let read = |r: &mut Reader<'_>, _: &mut Told| {
+            Some(
+                (0..n)
+                    .map(|_| std::array::from_fn(|_| r.u8() != 0))
+                    .collect(),
+            )
+        };
+        Ok(match self.staged(body, job, read)? {
+            Made::Done(calls) => calls,
+            Made::Refused(_) => Vec::new(),
         })
     }
 
@@ -167,7 +194,7 @@ impl Env<'_> {
         settling: Settling,
     ) -> impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String> + use<'_> {
         let summarizes = OwnCx::summarizes(self);
-        let checked = Proof::checked_arithmetic(self, body);
+        let checked = self.checked_arithmetic(body);
         let entry = self.entry_root(body.item);
         let rechecks = self.rechecking();
         move |body, w| {
@@ -178,6 +205,7 @@ impl Env<'_> {
             w.u8(u8::from(rechecks));
             w.u8(settling.marking as u8);
             w.u8(u8::from(settling.lent));
+            w.u8(u8::from(settling.silent));
             self.tell_body(body, w)
         }
     }
@@ -251,10 +279,9 @@ impl Env<'_> {
                     }
                 }
                 w.u32(OwnCx::raw_addresses(self, callee));
-                let writes = OwnCx::call_writes(self, callee);
-                w.u8(u8::from(writes.external));
-                w.u64(writes.parameters);
-                w.u64(writes.handles);
+                if let Some(writes) = opt(self.recorded_writes(callee), w) {
+                    super::own::walk::put_writes(w, writes);
+                }
                 // A first reading of an argument settles it for every later
                 // caller ([`Env::summary_lends`]), so only a settled callee
                 // gives the answers no pass has asked for yet.

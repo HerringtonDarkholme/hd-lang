@@ -1,0 +1,373 @@
+## What one body writes, before its callees are known: its own writes, by
+## what they reach, and one edge per call with where each argument points.
+## `pkg.own.memory_effects` solves these for a component of the call graph.
+## The bodies are checked ones or inlined ones, before the ownership passes or
+## after them. They describe synchronous calls: an await may write anything.
+##
+## Cost: a pass over the rows with one look at each operand and projection
+## word, and `pkg.program.freshness` for a body with a raw write.
+use std.testing.{assert, assert_equal}
+
+use pkg.inline.allocations.CallMemory
+use pkg.inline.calls.known_call
+use pkg.own.memory_effects.{Call, HandleOrigin, Origin, Transfer, Writes, external}
+use pkg.program.freshness.{Addresses, Freshness, freshness_of}
+use pkg.program.sources.{Sources, sources_of}
+use pkg.tir.body.{
+    Body,
+    Callee,
+    KIND_FN,
+    L_PARAM,
+    Place,
+    READ_COPY,
+    READ_MOVE,
+    REF_MUT,
+    is_const,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.facts.in_place
+use pkg.tir.tag.{
+    CALL,
+    CALL_VALUE,
+    CONTEXT_NEW,
+    DEFAULT_CALL,
+    FLAG_CLEAR,
+    FLAG_SET,
+    INTRINSIC,
+    I_ITEM,
+    PROVIDER_GET,
+    READ,
+    REF,
+    STORE,
+    WITH,
+}
+use pkg.tir.topo.{is_await, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, U32, VOID}
+
+## What a call may write, as far as its callee's name says.
+pub enum Reach:
+    ## Nothing a value reaches.
+    Nothing
+    Anything
+    ## What instance `k` of the asker's numbering writes.
+    Instance(k: usize)
+
+## What a body's callees and types mean where it is read: at an instance's
+## arguments.
+pub trait Meaning < Addresses:
+    fn reach(&self, c: &Callee) -> Reach
+    ## Whether a call of `c` gives a generated structure handle.
+    fn makes_handle(&self, c: &Callee) -> bool
+    ## Whether `c` only calls the function a handle, its first argument, holds
+    ## for it: one a generated handle fills with a quiet closure.
+    fn forwards(&self, c: &Callee) -> bool
+    ## Whether ending a value of `ty` may run code or free memory.
+    fn releases(&self, ty: u32) -> bool
+
+## A body's writes. Each call names its callee's `Reach.Instance`.
+pub struct Equation:
+    pub direct: Writes
+    pub calls: List[Call]
+    ## Per call, its row.
+    pub rows: List[usize]
+
+pub fn equation_of(b: &Body, m: &dyn Meaning) -> Equation:
+    sources := sources_of(b)
+    handles := handles_of(b, &sources, m)
+    let mut out = Equation { direct: Writes {}, calls: [], rows: [] }
+    let mut fresh: Freshness? = .None
+    for i in 0..b.len():
+        tag := b.tags[i]
+        a := b.a[i]
+        if tag == CALL || tag == DEFAULT_CALL:
+            match quiet(b, i, &handles, m):
+                .Some(needs) =>
+                    _ := out.direct.join(&needs)
+                    continue
+                .None => pass
+        if tag == CALL:
+            let .Some(c) = b.callee(i) else:
+                _ := out.direct.join(&external())
+                continue
+            match m.memory(&c):
+                .None => out.call(b, i, &c, &sources, &handles, m)
+                .Write(k) =>
+                    address := b.call_args(i).get(usize(k)).unwrap_or(NONE)
+                    _ := out.direct.join(&raw(b, i, address, &sources, m, &mut fresh))
+                _ => pass
+            continue
+        writes := if tag == STORE || tag == FLAG_SET || tag == FLAG_CLEAR:
+            place_writes(b, i, &sources, m, &mut fresh)
+        else if tag == READ:
+            # Moving a value out of a place changes it, a pointer's target
+            # among them (`module.rt.ptr.read`).
+            if b.b[i] != READ_MOVE:
+                continue
+            place_writes(b, i, &sources, m, &mut fresh)
+        else if tag == REF:
+            # A shared loan only computes an address.
+            if b.b[i] & REF_MUT == 0:
+                continue
+            place_writes(b, i, &sources, m, &mut fresh)
+        else if tag == INTRINSIC:
+            # The string operations and the passes' own write nothing.
+            if a != I_ITEM:
+                continue
+            external()
+        else if (
+            tag == CALL_VALUE
+            || tag == DEFAULT_CALL
+            || tag == PROVIDER_GET
+            || tag == WITH
+            || tag == CONTEXT_NEW
+            || is_await(tag)
+        ):
+            external()
+        else:
+            continue
+        # The value a store replaces has the new one's type. Its end may run
+        # code, though the slot be a parameter's alone.
+        replaced := if tag == STORE && writes.parameters != 0: b.value_ty(b.b[i]) else: .None
+        ends := replaced.is_some_and(fn(t): m.releases(t))
+        _ := out.direct.join(&(if ends: external() else: writes))
+    out
+
+impl Equation:
+    fn call(
+        &mut self,
+        b: &Body,
+        i: usize,
+        c: &Callee,
+        sources: &Sources,
+        handles: &List[HandleOrigin],
+        m: &dyn Meaning,
+    ) -> void:
+        match m.reach(c):
+            .Nothing => pass
+            .Anything => _ := self.direct.join(&external())
+            .Instance(k) =>
+                let mut references: List[Origin] = []
+                let mut given: List[HandleOrigin] = []
+                for v in b.call_args(i):
+                    # A write through a later parameter is an external one.
+                    if references.len() == 64:
+                        break
+                    references.push(sources.reference(v))
+                    given.push(handle(handles, v))
+                transfer := Transfer.WithHandles(references, given)
+                self.calls.push(Call { callee: k, transfer })
+                self.rows.push(i)
+
+    ## The writes, given what each instance writes.
+    pub fn writes(&self, of: fn(usize) -> Writes) -> Writes:
+        let mut out = self.direct.clone()
+        let mut work: usize = 0
+        for call in &self.calls:
+            if out.external:
+                break
+            _ := out.join(&call.transfer.apply(&of(call.callee), &mut work))
+        out
+
+# What a write to row `i`'s place reaches.
+fn place_writes(
+    b: &Body,
+    i: usize,
+    sources: &Sources,
+    m: &dyn Meaning,
+    fresh: &mut (Freshness?),
+) -> Writes:
+    p := view(b, b.a[i])
+    match p.root:
+        .Ptr(v) if in_place(b, &p) => raw(b, i, v, sources, m, fresh)
+        _ => sources.at(b, b.a[i], i).writes()
+
+# What row `i`'s write to raw address `v` reaches.
+fn raw(
+    b: &Body,
+    i: usize,
+    v: u32,
+    sources: &Sources,
+    m: &dyn Meaning,
+    fresh: &mut (Freshness?),
+) -> Writes:
+    if fresh.is_none():
+        *fresh = .Some(freshness_of(b, sources, m))
+    match &mut *fresh:
+        .Some(known) =>
+            if v != NONE && known.fresh(v, i): Writes {} else: known.room(v).writes()
+        .None => external()
+
+fn handle(handles: &List[HandleOrigin], v: u32) -> HandleOrigin:
+    if v == NONE || is_const(v): .Unknown else: handles.get(usize(v)).unwrap_or(.Unknown)
+
+# Where each value, if a structure handle, comes from.
+fn handles_of(b: &Body, sources: &Sources, m: &dyn Meaning) -> List[HandleOrigin]:
+    let mut out: List[HandleOrigin] = List::with_capacity(b.len())
+    for i in 0..b.len():
+        out.push(
+            match sources.same(b, i):
+                .Parameter(k) => .Parameter(k)
+                .Value(v) => handle(&out, v)
+                .Itself =>
+                    calls := b.tags[i] == CALL || b.tags[i] == DEFAULT_CALL
+                    made := if calls: known_call(b, i) else: .None
+                    match made:
+                        .Some(c) if m.makes_handle(&c) => .Trusted
+                        _ => .Unknown
+        )
+    out
+
+# The writes of call `i` that only a proved handle in its first argument
+# rules out, where its callee only calls what that handle holds; `.None` for
+# another call.
+fn quiet(b: &Body, i: usize, handles: &List[HandleOrigin], m: &dyn Meaning) -> Writes?:
+    c := known_call(b, i)?
+    needs := match handle(handles, b.call_args(i).first()?):
+        .Trusted => Writes {}
+        .Parameter(k) => Writes::handle(k)
+        .Unknown => return .None
+    if m.forwards(&c): .Some(needs) else: .None
+
+# Item 1 allocates; 2 stores through its argument's address; 4 gives a
+# handle, and 5 calls what one holds. Any other is an instance by its number.
+# Only a value of type 40 needs an end.
+struct Named:
+    unused: bool = false
+
+impl Addresses for Named:
+    fn memory(&self, c: &Callee) -> CallMemory:
+        match c:
+            .Item(1, _) => .Allocate
+            .Item(2, _) => .Write(0)
+            _ => .None
+
+    fn lends_all(&self, c: &Callee) -> bool:
+        match c:
+            .Item(def, _) => def == 2
+            _ => false
+
+    fn allocates(&self, def: u32) -> bool:
+        def == 1
+
+    fn room_pointer(&self, _b: &Body, _w: u32) -> bool:
+        false
+
+impl Meaning for Named:
+    fn reach(&self, c: &Callee) -> Reach:
+        match c:
+            .Item(def, _) => .Instance(usize(def))
+            _ => .Anything
+
+    fn makes_handle(&self, c: &Callee) -> bool:
+        match c:
+            .Item(4, _) => true
+            _ => false
+
+    fn forwards(&self, c: &Callee) -> bool:
+        match c:
+            .Item(5, _) => true
+            _ => false
+
+    fn releases(&self, ty: u32) -> bool:
+        ty == 40
+
+let INT: u32 = u32(U32)
+
+# What a body whose rows `make` appends writes, where item 7 writes through
+# its first argument, 8 through a handle in it, 9 anything, and others
+# nothing. `make` gets a parameter, a local and their type.
+fn written(make: fn(&mut TirBuilder, u32, u32) -> void) -> Writes:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    p := t.local(INT, NONE, L_PARAM, NONE)
+    l := t.local(INT, NONE, 0, NONE)
+    make(&mut t, p, l)
+    root := t.close_block(block, NONE, u32(VOID), NONE)
+    let .Ok(b) = t.finish(root, &[], &[]) else:
+        panic("a malformed body")
+    equation_of(&b, &Named {}).writes(
+        fn(k: usize) -> Writes:
+            match k:
+                7 => Writes::parameter(0)
+                8 => Writes::handle(0)
+                9 => external()
+                _ => Writes {}
+    )
+
+fn call(t: &mut TirBuilder, def: u32, args: &List[u32]) -> u32:
+    t.call(&.Item(def, EMPTY_LIST), args, &.None, INT, NONE)
+
+fn store(t: &mut TirBuilder, to: &Place, v: u32) -> void:
+    at := t.place(to)
+    _ := t.emit(STORE, at, v, u32(VOID), NONE)
+
+tests:
+    it("says what a store reaches"):
+        one := fn(t: &mut TirBuilder) -> u32: t.const_value(INT, 1)
+        assert_equal(
+            written(fn(t, _p, l): store(t, &Place { root: .Local(l), proj: [] }, one(t))),
+            Writes {},
+        )
+        assert_equal(
+            written(fn(t, p, _l): store(t, &Place { root: .Local(p), proj: [.Deref] }, one(t))),
+            Writes::parameter(0),
+        )
+        assert_equal(
+            written(
+                fn(t, p, _l):
+                    store(t, &Place { root: .Local(p), proj: [.Deref, .Deref] }, one(t))
+            ),
+            external(),
+        )
+        # What the store ends may run code.
+        assert_equal(
+            written(
+                fn(t, p, _l):
+                    v := t.const_value(40, 1)
+                    store(t, &Place { root: .Local(p), proj: [.Deref] }, v)
+            ),
+            external(),
+        )
+
+    it("carries a callee's writes through its arguments"):
+        for (def, expected) in [
+            (6u32, Writes {}),
+            (7, Writes::parameter(0)),
+            (8, Writes::handle(0)),
+            (9, external()),
+        ]:
+            got := written(
+                fn(t, p, _l):
+                    v := t.get(p, READ_COPY, INT, NONE)
+                    _ := call(t, def, &[v])
+            )
+            assert_equal(got, expected, reason="item ${def}")
+
+    it("needs a generated handle to be there only where one is called"):
+        for (def, forwarded, expected) in [
+            (4u32, false, Writes {}),
+            (6, false, external()),
+            (0, true, Writes::handle(0)),
+        ]:
+            got := written(
+                fn(t, p, _l):
+                    h := if forwarded: t.get(p, READ_COPY, INT, NONE) else: call(t, def, &[])
+                    _ := call(t, 5, &[h])
+                    _ := call(t, 8, &[h])
+            )
+            # An instance whose writes a handle rules out, beside the call.
+            assert_equal(got, expected, reason="from ${def}")
+
+    it("writes nothing through a fresh address"):
+        for (def, expected) in [(1u32, Writes {}), (6, external())]:
+            got := written(
+                fn(t, _p, l):
+                    made := call(t, def, &[])
+                    t.set(l, made, NONE)
+                    v := t.get(l, READ_COPY, INT, NONE)
+                    _ := call(t, 2, &[v])
+                    one := t.const_value(INT, 1)
+                    store(t, &Place { root: .Ptr(v), proj: [] }, one)
+            )
+            assert_equal(got, expected)

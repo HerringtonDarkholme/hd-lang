@@ -402,7 +402,7 @@ impl VecOp {
     ];
 
     /// The bit of a `Vector` operation word that says a proof cleared
-    /// its bounds check (`hd_opt::prove`): a load's, a store's or a
+    /// its bounds check (`pkg.opt.prove`): a load's, a store's or a
     /// lane index's. [`VecOp::from_u32`] reads the operation past it.
     pub const UNCHECKED: u32 = 1 << 31;
 
@@ -530,7 +530,7 @@ impl PrimOp {
         PrimOp::Select,
     ];
     /// The bit of a `Prim` operator word that says a proof showed both
-    /// operands of a signed `/` or `%` nonnegative (`hd_opt::prove`'s
+    /// operands of a signed `/` or `%` nonnegative (`pkg.opt.prove`'s
     /// `signs`, #2922): the quotient and remainder are then the unsigned
     /// ones, so a backend divides unsigned, with no sign correction and
     /// no `MIN / -1` test. [`PrimOp::from_u32`] reads the operator past
@@ -538,7 +538,7 @@ impl PrimOp {
     pub const NONNEG: u32 = 1 << 31;
     /// The bit of a `Prim` operator word that says a range proof showed
     /// the exact result of an integer `+`, `-`, `*` or unary `-` within
-    /// its type (`hd_opt::prove`'s `signs`, #3370), as LLVM's `nsw` and
+    /// its type (`pkg.opt.prove`'s `signs`, #3370), as LLVM's `nsw` and
     /// `nuw` flags do: a checked build then needs no overflow test
     /// (`types.arith.checked`), and the native operation is exact.
     pub const EXACT: u32 = 1 << 30;

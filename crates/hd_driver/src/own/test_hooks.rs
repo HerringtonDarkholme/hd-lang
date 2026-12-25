@@ -176,10 +176,10 @@ pub fn take_call_effects() -> Vec<CallEffect> {
     })
 }
 
-pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
+pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base::StageResult<()> {
     let armed = &env.run.armed;
     if !armed.call_effects.load(Ordering::Relaxed) {
-        return;
+        return Ok(());
     }
     let origin = env.run.names().path(body.item);
     if !origin
@@ -187,31 +187,33 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
         .next()
         .is_some_and(|s| s.starts_with("probe_"))
     {
-        return;
+        return Ok(());
     }
     // Collect outside the observation lock: effect queries can request bodies.
+    let effects = env.call_effects(body)?;
     let calls: Vec<_> = (0..body.len())
         .filter(|&i| body.tags[i] == hd_tir::ir::Tag::Call)
-        .filter_map(|i| body.callee(i).map(|callee| (i, callee)))
-        .map(|(i, callee)| {
+        .zip(effects)
+        .filter_map(|(i, does)| body.callee(i).map(|callee| (does, callee)))
+        .map(|([declared, owned, inliner, discardable], callee)| {
             let callee = env.chosen(&callee);
             let def = match callee {
                 hd_tir::ir::Callee::Item { def, .. } => def,
                 hd_tir::ir::Callee::TraitMethod { method, .. } => method,
             };
-            let effects = hd_tir::own::OwnCx::call_writes(env, &callee);
             CallEffect {
                 caller: origin.clone(),
                 method: env.run.names().path(def),
                 operation: env.builtin(def),
-                declared: env.declared_may_write(&callee),
-                owned: effects.any(),
-                inliner: super::Env::call_may_write(env, &callee),
-                discardable: env.discardable_target(&callee, body, i),
+                declared,
+                owned,
+                inliner,
+                discardable,
             }
         })
         .collect();
     lock(&armed.calls).extend(calls);
+    Ok(())
 }
 
 /// One instance's price, as hd's inliner prices the rows of a copy of it

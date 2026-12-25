@@ -17,7 +17,7 @@ pub use crate::own::test_hooks::{
     ReadKind, forget_reads, hide_thread_guards, nested_owning_keeps_assumptions,
     verify_stored_bodies,
 };
-pub use crate::own::{RefFacts, TypeFacts, TypeTable, read_only_factories, ref_facts};
+pub use crate::own::{RefFacts, TypeFacts, TypeTable, ref_facts};
 pub use crate::package_result::{read_diags, write_diags};
 pub use crate::selfhost::crew_answers;
 pub use crate::skims::FileSkim;

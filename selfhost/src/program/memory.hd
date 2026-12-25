@@ -1,0 +1,115 @@
+## What the bodies that inlining made write, for the ownership passes: each
+## one's equation, as its job tells it to the driver, and one job that solves
+## the equations of a whole walk. The driver keeps an equation as words it
+## does not read, but for the instances a call names.
+##
+## Cost: linear in the calls (`pkg.own.memory_effects.solve`).
+use pkg.own.memory_effects.{Call, Equation, HandleOrigin, Origin, Transfer, Writes, solve}
+use pkg.types.wire.{Reader, Writer}
+
+# How a word names no other body of a job.
+let ELSEWHERE: u32 = 0xFFFF_FFFF
+
+pub fn write_writes(w: &Writes, out: &mut Writer) -> void:
+    out.u8(if w.external: 1 else: 0)
+    out.u64(w.parameters)
+    out.u64(w.handles)
+
+pub fn read_writes(r: &mut Reader) -> Writes:
+    Writes { external: r.u8() != 0, parameters: r.u64(), handles: r.u64() }
+
+## A transfer's words after their count: how many references it has, then
+## each reference and each handle.
+pub fn write_transfer(t: &Transfer, out: &mut Writer) -> void:
+    let (references, handles): (List[u32], List[u32]) = match t:
+        .Arguments(references) => (references.map(origin_word), [])
+        .WithHandles(references, handles) =>
+            (references.map(origin_word), handles.map(handle_word))
+        # ruled out: `equation_of` makes none.
+        .Any(_) => ([], [])
+    out.len(1 + references.len() + handles.len())
+    out.u32(u32(references.len()))
+    for words in [references, handles]:
+        for w in &words:
+            out.u32(*w)
+
+fn origin_word(o: &Origin) -> u32:
+    match o:
+        .Private => 0
+        .External => 1
+        .Parameter(k) => 2 + k
+
+fn handle_word(h: &HandleOrigin) -> u32:
+    match h:
+        .Trusted => 0
+        .Unknown => 1
+        .Parameter(k) => 2 + k
+
+fn read_transfer(r: &mut Reader) -> Transfer:
+    words := [for _ in 0..r.count() => r.u32()]
+    n := usize(words.first().unwrap_or(0))
+    let mut references: List[Origin] = []
+    let mut handles: List[HandleOrigin] = []
+    for k in 1..words.len():
+        w := words[k]
+        if k <= n:
+            references.push(if w == 0: .Private else if w == 1: .External else: .Parameter(w - 2))
+        else:
+            handles.push(if w == 0: .Trusted else if w == 1: .Unknown else: .Parameter(w - 2))
+    .WithHandles(references, handles)
+
+## The writes of each body of a job: a count, then for each what it writes
+## itself and its calls. A call is the callee's place in the job, or
+## `ELSEWHERE` and what the callee writes; then its transfer.
+pub fn solved(r: &mut Reader, out: &mut Writer) -> void:
+    let mut work: usize = 0
+    let mut all: List[Equation] = []
+    for _ in 0..r.count():
+        let mut direct = read_writes(r)
+        let mut calls: List[Call] = []
+        for _ in 0..r.count():
+            callee := r.u32()
+            if callee == ELSEWHERE:
+                writes := read_writes(r)
+                _ := direct.join(&read_transfer(r).apply(&writes, &mut work))
+            else:
+                calls.push(Call { callee: usize(callee), transfer: read_transfer(r) })
+        all.push(Equation { direct, calls })
+    for w in &solve(&all, &mut work):
+        write_writes(w, out)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.memory_effects.external
+    use pkg.types.wire.{reader, writer}
+
+    it("solves the bodies of a walk together, and reads what the others write"):
+        let mut w = writer()
+        w.len(3)
+        # The first calls the second with its parameter, and a body elsewhere
+        # with a handle it is given.
+        write_writes(&Writes {}, &mut w)
+        w.len(2)
+        w.u32(1)
+        write_transfer(&.Arguments([.Parameter(0)]), &mut w)
+        w.u32(ELSEWHERE)
+        write_writes(&Writes::handle(1), &mut w)
+        write_transfer(&.WithHandles([.Private, .Private], [.Unknown, .Parameter(3)]), &mut w)
+        # The second writes through its parameter; the third calls it with an
+        # address of its own.
+        write_writes(&Writes::parameter(0), &mut w)
+        w.len(0)
+        write_writes(&Writes {}, &mut w)
+        w.len(1)
+        w.u32(1)
+        write_transfer(&.Arguments([.Private]), &mut w)
+        let mut r = reader(w.bytes)
+        let mut out = writer()
+        solved(&mut r, &mut out)
+        assert(r.ok() && r.at_end())
+        let mut got = reader(out.bytes)
+        first := read_writes(&mut got)
+        assert_equal(first, Writes { parameters: 1, handles: 8 })
+        assert_equal(read_writes(&mut got), Writes::parameter(0))
+        assert_equal(read_writes(&mut got), Writes {})
+        assert(first != external() && got.at_end())

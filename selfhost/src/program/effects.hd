@@ -1,0 +1,782 @@
+## What calls of the program's instances do, over the driver's answers: the
+## summaries of `pkg.program.summaries`, each found by the first stage to
+## want it and shared through the driver.
+##
+## A summary is a function of the program, as a query of rustc's is, so no
+## answer here depends on the order of the builds. Its digest goes into the
+## key of each body that calls it, so what the search read is no read of the
+## job that made it.
+##
+## Cost: each instance's body is read once in the stage that summarizes it,
+## and one question of a job names all the instances of one round of a search.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.inline.allocations.CallMemory
+use pkg.inline.program.Hashed
+use pkg.mono.instances.MAX_DEPTH
+use pkg.mono.keys.{Canons, canons}
+use pkg.mono.rows.rowless_in
+use pkg.mono.stable.stable
+use pkg.mono.subst.{close, substitute_in}
+use pkg.mono.type_depth.{Depths, depths}
+use pkg.own.full_copy.sink.Action
+use pkg.own.memory_effects.{Call, Writes, external}
+use pkg.program.build.{Build, callee_key}
+use pkg.program.equation.{Meaning, Reach, equation_of}
+use pkg.program.facts.ItemFacts
+use pkg.program.freshness.Addresses
+use pkg.program.intrinsics.{action_of, lends_all, measures, memory_of, reads_only}
+use pkg.program.memory.{write_transfer, write_writes}
+use pkg.program.removal.{Calls, Removal, early_return}
+use pkg.program.summaries.{Instances, Summary, View, summaries}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CHOICE_BOUND,
+    CHOICE_BUILTIN,
+    CHOICE_IMPL,
+    CONST_BIT,
+    Callee,
+    KIND_FACT,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{local_in_place, params, stored_local}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
+    BLOCK,
+    CALL,
+    CALL_VALUE,
+    COERCE,
+    C_REF_TO_TRAIT_VALUE,
+    DEFAULT_CALL,
+    INTRINSIC,
+    NEW_STRUCT,
+    READ,
+    REF,
+    REF_DYN,
+    STORE,
+}
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, U8}
+use pkg.types.wire.{Reader, TableWriter, Writer}
+
+type Key = ((u32, u32, u32), (u32, u32, u32, u32))
+
+# What is found of the instances, kept with the build.
+struct Found:
+    # Each instance's item and arguments, and its place among them.
+    nodes: List[(u32, u32)] = []
+    places: Map[(u32, u32), usize] = {}
+    known: *mut Map[usize, *Summary]
+    canons: Canons
+    depths: Depths
+    # Per item, whether its body only calls what a handle holds; and per
+    # allocator, when it returns before it can panic.
+    forwards: Map[u32, bool] = {}
+    guards: Map[usize, Removal] = {}
+
+pub struct Effects:
+    pub build: Build
+    found: *mut Found
+
+pub fn effects(build: Build) -> Effects:
+    Effects {
+        build,
+        found: box(Found { known: box({}), canons: canons(), depths: depths() }),
+    }
+
+impl Effects:
+    # Whether `c` may write by the names of the operations that only read.
+    fn may_write_by_name(&self, c: &Callee) -> bool:
+        match c:
+            .TraitMethod(_, _, self_ty, _, _, _) =>
+                match self.build.pool.get(self_ty):
+                    .Prim(_) => pass
+                    _ => return true
+            _ => pass
+        let .Some(def) = self.build.operation(c) else:
+            return true
+        match &self.build.item(def).intrinsic:
+            .Some(key) => !reads_only(key)
+            .None => true
+
+    ## What a call of `c` writes by its declaration alone: a generated
+    ## handle's factory by its own body, with what that calls declared too.
+    pub fn declared_write(&self, c: &Callee) -> bool:
+        if self.build.call_reads(c).is_some():
+            return false
+        match c:
+            .Item(def, args) if self.build.item(def).handle() && !self.open(args) =>
+                return !self.factories_only_read(def, args)
+            _ => pass
+        self.may_write_by_name(c)
+
+    # Whether the handle factory `def` at `args`, and each one that it calls,
+    # writes nothing where any other instance may write: a proof of the whole
+    # group, as each is read once. A factory's name alone proves nothing, for
+    # it runs its type's own metadata initializers.
+    fn factories_only_read(&self, def: u32, args: u32) -> bool:
+        let mut work: usize = 0
+        let mut seen: Set[usize] = Set::new()
+        let mut left = [self.node(def, args)]
+        while true:
+            let .Some(k) = left.pop() else:
+                return true
+            if seen.contains(&k):
+                continue
+            seen.insert(k)
+            let (def, args) = self.found.nodes[k]
+            let .Some(code) = self.body_at(def, args) else:
+                return false
+            made := equation_of(&code.body, &self.reading(def, args))
+            if made.direct.any():
+                return false
+            for call in &made.calls:
+                if self.build.item(self.found.nodes[call.callee]._0).handle():
+                    left.push(call.callee)
+                else if call.transfer.apply(&external(), &mut work).any():
+                    return false
+        true
+
+    ## For each call of `b` by its row: whether it may write by its
+    ## declaration, as the inliner asks, and whether it may go. A test holds
+    ## them to the ownership passes' answer.
+    pub fn observed(&self, b: &Body, i: usize, c: &Callee) -> (bool, bool, bool):
+        gone := self.discards(&self.reading(NONE, NONE), b, i)
+        (self.declared_write(c), self.may_write(c), gone)
+
+    ## What a call of `c` writes, for a callee no pass has a record of yet: a
+    ## generated handle's factory by its body, and any other by its
+    ## declaration.
+    pub fn checked_writes(&self, c: &Callee) -> Writes:
+        if !self.build.whole:
+            return if self.declared_write(c): external() else: Writes {}
+        match self.reading(NONE, NONE).target(c):
+            (.Nothing, _) => Writes {}
+            (.Instance(k), true) => self.summary(k).writes.clone()
+            _ => external()
+
+    ## Whether a call of `c` may write memory its caller reaches.
+    pub fn may_write(&self, c: &Callee) -> bool:
+        if self.build.call_reads(c).is_some():
+            return false
+        if !self.build.whole:
+            return self.declared_write(c)
+        match self.reading(NONE, NONE).reach(c):
+            .Nothing => false
+            .Anything => true
+            .Instance(k) => self.summary(k).writes.any()
+
+    ## Whether a call of `c` appends its text argument, and the parameters it
+    ## appends through, where the solved summary of its body says.
+    pub fn stream(&self, c: &Callee) -> (bool, u64)?:
+        if !self.build.whole:
+            return .None
+        match self.reading(NONE, NONE).reach(c):
+            .Instance(k) =>
+                found := self.summary(k)
+                .Some((found.action == .Append, found.appends))
+            _ => .None
+
+    ## Whether a call of `def` at `args` has no effect a caller sees: a fact
+    ## lookup, or a generated body that builds a record once.
+    pub fn quiet(&self, def: u32, args: u32) -> bool:
+        item := self.build.item(def)
+        if item.fact_lookup() || item.factory():
+            return true
+        if self.open(args):
+            return false
+        match self.inert(def, args):
+            .Some((true, _)) => true
+            _ => false
+
+    ## Whether the handle factory `def` at `args` runs only calls that may
+    ## go, and the digest that says so; `.None` for another item. The root of
+    ## its body builds the record; the closures there run only when called.
+    pub fn inert(&self, def: u32, args: u32) -> (bool, Hash128)?:
+        if !self.build.item(def).handle():
+            return .None
+        code := match self.build.member(def, args):
+            .Some(own) => own
+            .None => self.build.body(def)?
+        b := &code.body
+        at := self.reading(def, args)
+        subs := topology(b).sub
+        let runs = false
+        for i in 0..b.len():
+            tag := b.tags[i]
+            if subs[i] != 0 || !runs_code(tag):
+                continue
+            gone := if tag == CALL:
+                self.discards(&at, b, i)
+            else:
+                tag == DEFAULT_CALL && self.inert_facts(b, i)
+            if !gone:
+                runs = true
+                break
+        # Changing a helper from an allocator to an observable call changes
+        # what the factory's callers may do.
+        let mut h = stable("handle-effects-v4")
+        h.hash(code.hash)
+        h.u8(if runs: 1 else: 0)
+        .Some((!runs, h.finish()))
+
+    # Whether call `i` of a body read at `at` may go, its result unread.
+    fn discards(&self, at: &At, b: &Body, i: usize) -> bool:
+        if !self.build.whole:
+            return false
+        let .Some(c) = b.callee(i) else:
+            return false
+        match at.reach(&c):
+            .Instance(k) => _ := self.summary(k)
+            _ => pass
+        at.removal(&c).at(b, i, &[]) == .Always
+
+    # Whether `call` of a handle's body, the default that builds its fact
+    # list, only boxes literal records that copy, or the results of fact
+    # functions with no effect (#3337): no initializer a program sees runs.
+    fn inert_facts(&self, handle: &Body, call: usize) -> bool:
+        record := handle.record(handle.a[call])
+        let .Some(def) = record.first() else:
+            return false
+        at := self.reading(def, record.get(1).unwrap_or(EMPTY_LIST))
+        let .Some(code) = self.build.body(def) else:
+            return false
+        b := &code.body
+        shape := &self.build.known.shape
+        let .Some(builder) = &shape.builder else:
+            return false
+        if b.kind != KIND_FACT || shape.items == .None || shape.facts == .None:
+            return false
+        let capacity: u64? = .None
+        let pushes: u64 = 0
+        for i in 0..b.len():
+            tag := b.tags[i]
+            safe := if tag == BLOCK || tag == REF_DYN:
+                true
+            else if tag == STORE:
+                match stored_local(b, i):
+                    .Some((_, whole)) => whole
+                    .None => false
+            else if tag == REF || tag == READ:
+                local_in_place(b, b.a[i]).is_some()
+            else if tag == COERCE:
+                b.record(b.b[i]).first() == .Some(C_REF_TO_TRAIT_VALUE)
+            else if tag == NEW_STRUCT:
+                literal := b.record(b.b[i]).all(fn(v): is_const(*v))
+                .Some(b.ty[i]) == shape.facts || literal && self.build.ty(b.ty[i]).copies()
+            else if tag == CALL:
+                match b.callee(i):
+                    .Some(.TraitMethod(_, method, self_ty, _, _, _)) =>
+                        given := b.call_args(i)
+                        if .Some(self_ty) != shape.items:
+                            false
+                        else if method == builder.start && capacity.is_none():
+                            if given.len() == 1 && is_const(given[0]):
+                                match b.consts.get(usize(given[0] & ~CONST_BIT)):
+                                    .Some((_, bits)) => capacity = .Some(bits)
+                                    .None => pass
+                            capacity.is_some()
+                        else:
+                            pushes += 1
+                            method == builder.push && capacity.is_some()
+                    .Some(.Item(_, _)) => self.discards(&at, b, i)
+                    .None => false
+            else:
+                false
+            if !safe:
+                return false
+        capacity == .Some(pushes)
+
+    ## The digest of all that the calls below `def` at `args` do.
+    pub fn digest(&self, def: u32, args: u32) -> Hash128:
+        self.summary(self.node(def, args)).digest
+
+    ## Tells what `b`, the inlined body of an instance, writes: tables, what
+    ## it writes itself, and each call whose callee's writes the walk of the
+    ## inlined bodies finds, by its item, arguments and transfer
+    ## (`pkg.program.memory`). A generated handle's factory is no body of
+    ## that walk, so its checked body speaks for it.
+    pub fn tell_equation(&self, b: &Body, out: &mut Writer) -> void:
+        at := self.reading(NONE, NONE)
+        made := equation_of(b, &at)
+        let mut direct = made.direct.clone()
+        let mut work: usize = 0
+        let mut calls: List[&Call] = []
+        for call in &made.calls:
+            if direct.external:
+                break
+            if self.build.item(self.found.nodes[call.callee]._0).handle():
+                _ := direct.join(
+                    &call.transfer.apply(&self.summary(call.callee).writes, &mut work),
+                )
+            else:
+                calls.push(call)
+        if direct.external:
+            calls = []
+        let mut tables = self.build.tables()
+        let mut words: List[u32] = []
+        for call in &calls:
+            if !self.name(&mut tables, &mut words, call.callee):
+                return
+        let mut told = self.build.told
+        tables.tell(&*self.build.paths, &mut *told, out)
+        write_writes(&direct, out)
+        out.len(calls.len())
+        for k in 0..calls.len():
+            out.u32(words[2 * k])
+            out.u32(words[2 * k + 1])
+            write_transfer(&calls[k].transfer, out)
+
+    ## Whether `b`, an owned body, writes memory its caller reaches, where a
+    ## call writes what `of` says.
+    pub fn writes_in(&self, b: &Body, of: fn(&Callee) -> Writes) -> bool:
+        made := equation_of(b, &self.reading(NONE, NONE))
+        let mut out = made.direct.clone()
+        let mut work: usize = 0
+        for k in 0..made.calls.len():
+            match b.callee(made.rows[k]):
+                .Some(c) => _ := out.join(&made.calls[k].transfer.apply(&of(&c), &mut work))
+                .None => return true
+        out.any()
+
+    # Whether a type of `args` names a parameter, or is not known yet.
+    fn open(&self, args: u32) -> bool:
+        pool := &*self.build.pool
+        for k in 0..pool.list_len(args):
+            t := pool.list_at(args, k)
+            if pool.has_param(t) || pool.has_assoc(t) || pool.has_opaque(t):
+                return true
+        false
+
+    # The number of `def`'s instance at `args`.
+    fn node(&self, def: u32, args: u32) -> usize:
+        item := self.build.item(def)
+        key := (def, rowless_in(self.build.pool, &item.scope, &item.rows, args))
+        let mut found = self.found
+        match found.places.get(&key):
+            .Some(k) => return *k
+            .None => pass
+        k := found.nodes.len()
+        found.nodes.push(key)
+        found.places[key] = k
+        k
+
+    # The summary of instance `k`, found if it must be.
+    fn summary(&self, k: usize) -> *Summary:
+        known := self.found.known
+        match known.get(&k):
+            .Some(found) => return *found
+            .None => pass
+        # What the search reads, the digest covers.
+        let mut reads = self.build.reads
+        reads.begin()
+        all := self.clone()
+        made := summaries(known).resolve(k, self, fn(round): all.share(round))
+        reads.forget()
+        self.tell(&made)
+        known[&k]
+
+    # Takes from the driver what is found already of the instances `round`.
+    fn share(&self, round: &List[usize]) -> void:
+        let mut known = self.found.known
+        wanted := [for k in round if !known.contains_key(k) => *k]
+        if wanted.is_empty():
+            return
+        let mut tables = self.build.tables()
+        let mut words = [u32(wanted.len())]
+        for k in &wanted:
+            if !self.name(&mut tables, &mut words, *k):
+                return
+        let (mut r, _) = self.build.ask("summaries", &tables, &words)
+        for k in &wanted:
+            if r.u8() != 0:
+                known[*k] = box(read_summary(&mut r))
+        if !r.ok():
+            self.build.decline("summaries the driver does not know")
+
+    # Gives the driver the summaries `made`, for the other stages.
+    fn tell(&self, made: &List[usize]) -> void:
+        let mut tables = self.build.tables()
+        let mut words = [u32(made.len())]
+        for k in made:
+            if !self.name(&mut tables, &mut words, *k):
+                return
+            write_summary(&*self.found.known[k], &mut words)
+        _ := self.build.ask("summarized", &tables, &words)
+
+    # The rows of instance `k`'s item and arguments.
+    fn name(&self, tables: &mut TableWriter, words: &mut List[u32], k: usize) -> bool:
+        let (def, args) = self.found.nodes[k]
+        words.push(tables.def(&*self.build.paths, def))
+        match tables.list(&*self.build.pool, &*self.build.paths, args):
+            .Some(row) => words.push(row)
+            .None =>
+                self.build.decline("type arguments with no wire form")
+                return false
+        true
+
+    # The body that instance `(def, args)` runs, before any pass: a supplied
+    # family's for one of its own, else the item's.
+    fn body_at(&self, def: u32, args: u32) -> (*Hashed)?:
+        if self.supplied_walk(def):
+            match self.build.member(def, args):
+                .Some(own) => return .Some(own)
+                .None => pass
+        match self.build.body(def):
+            .Some(own) => .Some(own)
+            .None if self.build.item(def).handle() => self.build.member(def, args)
+            .None => .None
+
+    fn supplied_walk(&self, def: u32) -> bool:
+        paths := self.build.paths
+        paths.parent(def) == self.build.known.structure && paths.segment(def) == "walk"
+
+    # What the body of `def` means at `args`, or, where `args` is `NONE`,
+    # a body whose types are what they say.
+    fn reading(&self, def: u32, args: u32) -> At:
+        At {
+            effects: box(self.clone()),
+            item: if args == NONE: .None else: .Some(self.build.item(def)),
+            args,
+            types: box({}),
+            reached: box({}),
+        }
+
+    # Whether `def` makes one call, of a function it reads from the field of
+    # its first parameter's record that the generator fills with a closure of
+    # reads alone, and writes nothing but its own locals: `(self.f)(x)`.
+    fn forwarder(&self, def: u32) -> bool:
+        let mut found = self.found
+        match found.forwards.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        answer := match self.build.body(def):
+            .Some(code) => self.calls_a_field(&code.body)
+            .None => false
+        found.forwards[def] = answer
+        answer
+
+    fn calls_a_field(&self, b: &Body) -> bool:
+        let .Some(first) = params(b).first() else:
+            return false
+        let called: usize? = .None
+        for i in 0..b.len():
+            tag := b.tags[i]
+            if tag == CALL_VALUE && called.is_none():
+                called = .Some(i)
+            else if runs_code(tag) || tag == STORE && b.a[i] & BARE_LOCAL == 0:
+                return false
+        let .Some(call) = called else:
+            return false
+        if is_const(b.a[call]) || b.a[call] == NONE:
+            return false
+        f := usize(b.a[call])
+        if b.tags[f] != READ:
+            return false
+        p := view(b, b.a[f])
+        if p.local() != .Some(first) || p.to - p.from != 2 || !p.first_is_deref(b):
+            return false
+        step := b.extra[p.from + 1]
+        if step & PROJ_KIND != PROJ_FIELD:
+            return false
+        pool := &*self.build.pool
+        let .Ref(inner, _, _) = pool.get(b.local_ty[usize(first)]) else:
+            return false
+        let .Adt(.Declared(record), _) = pool.get(inner) else:
+            return false
+        known := &*self.build.known
+        field := step & PROJ_INDEX
+        if record == known.field:
+            field == known.get_place
+        else:
+            record == known.variant && field == known.holds_place
+
+impl Instances for Effects:
+    fn view(&self, k: usize) -> (*Hashed, *dyn View)?:
+        let (def, args) = self.found.nodes[k]
+        pool := &*self.build.pool
+        let mut found = self.found
+        # Emission rejects these arguments before it asks for a body.
+        for j in 0..pool.list_len(args):
+            if found.depths.of(pool, pool.list_at(args, j)) > MAX_DEPTH:
+                return .None
+        code := self.body_at(def, args)?
+        .Some((code, box(self.reading(def, args))))
+
+    fn identity(&self, k: usize) -> Hash128:
+        let (def, args) = self.found.nodes[k]
+        let mut found = self.found
+        found.canons.instance_key(&*self.build.pool, &*self.build.paths, def, .Body(0), args)
+
+# A body's callees and types at an instance's arguments.
+struct At:
+    effects: *Effects
+    # Whose parameters the body's types name, `.None` for one of no
+    # instance, whose types are what they say.
+    item: (*ItemFacts)?
+    args: u32
+    types: *mut Map[u32, u32]
+    reached: *mut Map[Key, (Reach, bool)]
+
+impl At:
+    fn list(&self, args: u32) -> u32:
+        let mut pool = self.effects.build.pool
+        n := pool.list_len(args)
+        let changed = false
+        let mut all: List[u32] = List::with_capacity(n)
+        for k in 0..n:
+            t := pool.list_at(args, k)
+            u := self.at(t)
+            changed = changed || u != t
+            all.push(u)
+        if changed: pool.list(&all) else: args
+
+    # `c` as the instance calls it: a bound's choice made.
+    fn callee(&self, c: &Callee) -> Callee:
+        if self.item.is_none():
+            return c.clone()
+        match c:
+            .Item(def, args) => .Item(def, self.list(args))
+            .TraitMethod(trait_, method, self_ty, args, choice, value) =>
+                on := self.at(self_ty)
+                own := self.list(args)
+                if choice == CHOICE_BOUND:
+                    match self.effects.build.choice(trait_, on, own):
+                        .Some(.Impl(def)) =>
+                            return .TraitMethod(trait_, method, on, own, CHOICE_IMPL, def)
+                        _ => pass
+                .TraitMethod(trait_, method, on, own, choice, value)
+
+    # The instance that `c`, a callee of an instance, runs: where it names
+    # one.
+    fn node(&self, c: &Callee) -> (u32, u32)?:
+        e := &*self.effects
+        match c:
+            .Item(def, args) => .Some((def, args))
+            .TraitMethod(trait_, method, self_ty, args, choice, _) =>
+                if choice == CHOICE_IMPL:
+                    return e.build.call(c).target
+                pool := e.build.pool
+                open := pool.has_param(self_ty) || pool.has_assoc(self_ty) || pool.has_opaque(self_ty)
+                chosen := choice == CHOICE_BUILTIN || choice == CHOICE_BOUND
+                if !chosen || open || trait_ != e.build.known.structure:
+                    return .None
+                if e.build.paths.segment(method) != "walk":
+                    return .None
+                match e.build.choice(trait_, self_ty, EMPTY_LIST):
+                    .Some(.Builtin(_)) => 
+                        let mut pool = e.build.pool
+                        let mut all = [self_ty]
+                        all.extend(pool.list_items(args))
+                        .Some((method, pool.list(&all)))
+                    _ => .None
+
+    # What a call of `c` runs, and whether that gives a generated handle.
+    fn target(&self, c: &Callee) -> (Reach, bool):
+        key := callee_key(c)
+        let mut reached = self.reached
+        match reached.get(&key):
+            .Some(known) => return known.clone()
+            .None => pass
+        found := self.find(&self.callee(c))
+        reached[key] = found.clone()
+        found
+
+    fn find(&self, c: &Callee) -> (Reach, bool):
+        e := &*self.effects
+        let .Some((def, args)) = self.node(c) else:
+            writes := e.build.call_reads(c).is_none() && e.may_write_by_name(c)
+            return (if writes: .Anything else: .Nothing, false)
+        item := e.build.item(def)
+        if item.suspends():
+            return (.Anything, item.handle())
+        if item.intrinsic.is_some() || item.reads.is_some():
+            writes := e.build.call_reads(c).is_none() && e.may_write_by_name(c)
+            return (if writes: .Anything else: .Nothing, item.handle())
+        (.Instance(e.node(def, args)), item.handle())
+
+impl Addresses for At:
+    fn memory(&self, c: &Callee) -> CallMemory:
+        self.effects.build.memory(c)
+
+    fn lends_all(&self, c: &Callee) -> bool:
+        match c:
+            .Item(def, _) =>
+                match &self.effects.build.item(def).intrinsic:
+                    .Some(key) => lends_all(key)
+                    .None => false
+            _ => false
+
+    fn allocates(&self, def: u32) -> bool:
+        self.effects.build.item(def).fresh()
+
+    fn room_pointer(&self, b: &Body, w: u32) -> bool:
+        self.effects.build.room_pointer(b, w)
+
+impl Meaning for At:
+    fn reach(&self, c: &Callee) -> Reach:
+        self.target(c)._0
+
+    fn makes_handle(&self, c: &Callee) -> bool:
+        self.target(c)._1
+
+    fn forwards(&self, c: &Callee) -> bool:
+        match self.target(c)._0:
+            .Instance(k) => self.effects.forwarder(self.effects.found.nodes[k]._0)
+            _ => false
+
+    fn releases(&self, ty: u32) -> bool:
+        facts := self.effects.build.ty(self.at(ty))
+        facts.counted() || facts.drops()
+
+impl Calls for At:
+    fn removal(&self, c: &Callee) -> Removal:
+        e := &*self.effects
+        match c:
+            .Item(def, _) =>
+                match &e.build.item(def).intrinsic:
+                    .Some(key) => return if measures(key): .Always else: .Never
+                    .None => pass
+            _ => pass
+        let .Instance(k) = self.target(c)._0 else:
+            return .Never
+        let mut found = e.found
+        if self.memory(c) != .Allocate:
+            return match found.known.get(&k):
+                .Some(known) => known.removal.clone()
+                .None => .Never
+        # An allocator writes, yet a call of it may go when it returns before
+        # it can panic, which its own body says.
+        match found.guards.get(&k):
+            .Some(known) => return known.clone()
+            .None => pass
+        answer := match e.view(k):
+            .Some((code, at)) => early_return(&code.body, e.build.wasm64, &*at)
+            .None => .Never
+        found.guards[k] = answer
+        answer
+
+    fn drops(&self, ty: u32) -> bool:
+        self.effects.build.ty(self.at(ty)).drops()
+
+impl View for At:
+    fn at(&self, ty: u32) -> u32:
+        let .Some(item) = self.item else:
+            return ty
+        build := &self.effects.build
+        pool := build.pool
+        if !(pool.has_param(ty) || pool.has_assoc(ty) || pool.has_opaque(ty)):
+            return ty
+        let mut types = self.types
+        match types.get(&ty):
+            .Some(known) => return *known
+            .None => pass
+        own := substitute_in(pool, &item.scope, self.args, ty)
+        found := close(pool, box(build.clone()), own)
+        types[ty] = found
+        found
+
+    fn exclusive(&self, ty: u32) -> bool:
+        match self.effects.build.pool.get(ty):
+            .Ref(_, true, false) => true
+            _ => false
+
+    fn bytes(&self, ty: u32) -> bool:
+        pool := self.effects.build.pool
+        of := match pool.get(ty):
+            .Ref(inner, _, _) => inner
+            _ => ty
+        pool.sole_arg(of, self.effects.build.known.buffer) == .Some(u32(U8))
+
+    fn leaf(&self, c: &Callee) -> Action:
+        let .Item(def, args) = c else:
+            return .Other
+        item := self.effects.build.item(def)
+        match &item.intrinsic:
+            .Some(key) =>
+                pool := self.effects.build.pool
+                own := self.list(args)
+                action_of(key, pool.list_len(own) == 1 && pool.list_at(own, 0) == u32(U8))
+            .None => if item.fresh(): .Allocate else: .Other
+
+# Whether a row of `tag` calls something, or waits for it.
+fn runs_code(tag: u8) -> bool:
+    if tag == CALL || tag == CALL_VALUE || tag == DEFAULT_CALL:
+        return true
+    tag == INTRINSIC || tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL
+
+# A summary in words: the action's number, whether it writes external
+# memory, and the removal's; the masks; the action's and the removal's
+# members; and the digest.
+fn write_summary(s: &Summary, out: &mut List[u32]) -> void:
+    let (action, a, b): (u32, u64, u32) = match s.action:
+        .Other => (0, 0, 0)
+        .Append => (1, 0, 0)
+        .Length => (2, 0, 0)
+        .Base => (3, 0, 0)
+        .Copy => (4, 0, 0)
+        .Offset => (5, 0, 0)
+        .Allocate => (6, 0, 0)
+        .Size(bytes) => (7, bytes, 0)
+        .Align(bytes) => (8, bytes, 0)
+        .Panic => (9, 0, 0)
+        .Capacity(field) => (10, u64(field), 0)
+        .At(pointer) => (11, u64(pointer), 0)
+        .New(pointer, capacity) => (12, u64(pointer), capacity)
+        .CheckedSum => (13, 0, 0)
+        .Grow(storage, length) => (14, u64(storage), length)
+        .Spare(storage, length) => (15, u64(storage), length)
+        .Advance(length) => (16, u64(length), 0)
+    let (removal, k): (u32, u32) = match s.removal:
+        .Never => (0, 0)
+        .Always => (1, 0)
+        .Zero(k) => (2, word(k))
+    let external: u32 = if s.writes.external: 1 else: 0
+    out.push(action | external << 8 | removal << 9)
+    for wide in [s.writes.parameters, s.writes.handles, s.appends, a, s.digest.lo, s.digest.hi]:
+        out.push(u32(wide & 0xFFFF_FFFF))
+        out.push(u32(wide >> 32))
+    out.push(b)
+    out.push(k)
+
+fn read_summary(r: &mut Reader) -> Summary:
+    first := r.u32()
+    writes := Writes { external: first >> 8 & 1 != 0, parameters: r.u64(), handles: r.u64() }
+    appends := r.u64()
+    wide := r.u64()
+    digest := Hash128 { lo: r.u64(), hi: r.u64() }
+    b := r.u32()
+    k := r.u32()
+    a := u32(wide & 0xFFFF_FFFF)
+    let action: Action = match first & 255:
+        1 => .Append
+        2 => .Length
+        3 => .Base
+        4 => .Copy
+        5 => .Offset
+        6 => .Allocate
+        7 => .Size(wide)
+        8 => .Align(wide)
+        9 => .Panic
+        10 => .Capacity(a)
+        11 => .At(a)
+        12 => .New(a, b)
+        13 => .CheckedSum
+        14 => .Grow(a, b)
+        15 => .Spare(a, b)
+        16 => .Advance(a)
+        _ => .Other
+    let removal: Removal = match first >> 9:
+        1 => .Always
+        2 => .Zero(usize(k))
+        _ => .Never
+    Summary { writes, appends, action, removal, digest }

@@ -1036,7 +1036,6 @@ struct SuppliedFamily {
     index: HashMap<DefId, usize>,
     hash: Hash128,
     inlineable: bool,
-    factories_read_only: bool,
 }
 type SuppliedFamilyCell = Arc<OnceLock<StageResult<Option<Arc<SuppliedFamily>>>>>;
 
@@ -2172,9 +2171,6 @@ struct RunCaches {
     /// it is a local reference or a counted owning reference, and what
     /// references it may hold.
     own_types: Mutex<own::TypeTable>,
-    /// Lazily indexed type edges used to find shared reference fields.
-    own_place_parts: Mutex<HashMap<own::PlacePart, Option<Ty>>>,
-    own_place_substs: Mutex<own::PlaceSubstitutions>,
     /// Whether a value of a type may be copied, per run (`own.rs`,
     /// `OwnCx::copies`).
     copy_types: Mutex<own::CopyFacts>,

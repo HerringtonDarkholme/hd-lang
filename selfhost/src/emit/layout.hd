@@ -665,6 +665,10 @@ impl Cx:
     ## Whether a `t` value is one address that a trait value keeps as its
     ## data, never a box.
     pub fn direct(&mut self, t: u32) -> bool:
+        # The count first: a type can hold 2^33 values.
+        match self.layout(t):
+            .Some(l) if l.scalars == 1 => pass
+            _ => return false
         if self.vals(t) != [if self.wasm64: VAL_I64 else: VAL_I32]:
             return false
         refs := self.ref_leaves(t)

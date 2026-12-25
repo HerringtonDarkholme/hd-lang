@@ -30,7 +30,6 @@ use pkg.layout.facts.{
     plain_reference,
     reference_ownership,
     rooted_referent,
-    single_counted_address,
     thin_counted_reference,
 }
 use pkg.mono.declarations.{Declarations, StdKind}
@@ -261,7 +260,7 @@ impl Types:
         self.lay(t).ref_mutable(t)
 
     pub fn single_counted_address(&mut self, t: u32) -> bool:
-        !self.open(t) && single_counted_address(self.lay(t), t)
+        !self.open(t) && self.lay(t).direct(t)
 
     pub fn thin_counted_reference(&mut self, t: u32) -> bool:
         !self.open(t) && thin_counted_reference(self.lay(t), t)
@@ -597,7 +596,7 @@ impl Types:
         elem := self.pool.sole_arg(list, self.names.list)?
         if k != self.names.len:
             return .None
-        size := self.lay(elem).mem(elem)?.size
+        size := self.lay(elem).layout(elem)?.size
         if size > 0: .Some(self.names.room / u64(size)) else: .None
 
     ## The parts of a value of `t` that a move or, with `drop`, its drop may
@@ -868,3 +867,20 @@ tests:
                 assert(!types.holds_ref(t) && types.mode(t) == .Owned)
             types.work
         assert_equal(work(4000) - work(3000), work(3000) - work(2000))
+
+    it("a type of 2^28 values costs its 28 types"):
+        let mut p = few()
+        p.fields[100] = [u32(I32), u32(I32)]
+        for k in 1u32..28:
+            half := at(&p, 99 + k, [])
+            p.fields[100 + k] = [half, half]
+        let mut types = over(&p)
+        t := at(&p, 127, [])
+        assert(!types.single_counted_address(t) && !types.thin_counted_reference(t))
+        assert(!types.holds_drop(t) && !types.counted(t) && types.copies(t) == .Yes)
+        assert(!types.holds_ref(t) && !types.cold_moves(t))
+        assert_equal((types.ownership(t), types.lanes(t).is_none()), (.None, true))
+        assert(types.mode(t) == .Uncounted && types.input_mode(t) == .Uncounted)
+        assert(types.by_address(t) == .Yes && types.size(t)._0.in_memory)
+        assert_equal(types.field_max(at(&p, LIST, [t]), 1), .Some(0))
+        assert(types.work < 100)

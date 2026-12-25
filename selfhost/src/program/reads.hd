@@ -80,6 +80,13 @@ impl Reads:
         self.take_in(id)
         id
 
+    ## Drops the innermost frame: what it read is no read of the job.
+    pub fn forget(&mut self) -> void:
+        if self.open.len() < 2:
+            return
+        _ := self.open.pop()
+        self.current = self.around.pop().unwrap_or(0)
+
     fn close(&mut self, done: Frame) -> u32:
         id := u32(self.closed.len())
         self.closed.push(done)

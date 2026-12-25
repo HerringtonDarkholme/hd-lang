@@ -23,6 +23,7 @@ use pkg.opt.cleanup.Questions
 use pkg.tir.body.{Body, Callee, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
+use pkg.program.effects.{Effects, effects}
 use pkg.program.types.{Types, pass_of}
 use pkg.types.pool.{BOOL, POISON, STRING, TyData, U32}
 use pkg.types.wire.{Reader, writer}
@@ -191,9 +192,10 @@ pub struct OwnTypes:
     receivers: *mut Map[(CallKey, u32), Kept[bool]]
     # The callees whose answers no later job changes.
     settled: Callees
+    pub effects: Effects
 
-pub fn own_types() -> OwnTypes:
-    OwnTypes { types: box(by_type()), receivers: box({}), settled: callees() }
+pub fn own_types(effects: Effects) -> OwnTypes:
+    OwnTypes { types: box(by_type()), receivers: box({}), settled: callees(), effects }
 
 ## The answers one job of the ownership passes has.
 pub struct Owning:
@@ -222,7 +224,11 @@ pub fn owning(build: &Build, kept: &OwnTypes, job: Job) -> Owning:
     Owning {
         build: build.clone(),
         kept: kept.clone(),
-        places: Cleaning { build: build.clone(), inliner: nothing },
+        places: Cleaning {
+            build: build.clone(),
+            effects: kept.effects.clone(),
+            inliner: nothing,
+        },
         callees: callees(),
         job,
     }
@@ -277,9 +283,11 @@ impl Owning:
         if r.u8() != 0:
             out.shared = .Some(u32(r.u8()))
         out.raw = r.u32()
-        external := r.u8() != 0
-        parameters := r.u64()
-        out.writes = Writes { external, parameters, handles: r.u64() }
+        # What the passes made of its body writes, where that is known.
+        out.writes = if r.u8() != 0:
+            Writes { external: r.u8() != 0, parameters: r.u64(), handles: r.u64() }
+        else:
+            self.kept.effects.checked_writes(c)
         for _ in 0..r.count():
             out.args.push(r.u32())
             out.stores.push(r.u64())
@@ -520,7 +528,7 @@ impl OwnCx for Owning:
         self.callee(callee).writes
 
     fn call_memory(&self, callee: &Callee) -> CallMemory:
-        match self.build.call(callee).memory:
+        match self.build.memory(callee):
             .None => .Nothing
             .Allocate => .Allocate
             .Derive(k) => .Derive(k)
@@ -785,7 +793,7 @@ tests:
     it("asks nothing about the type of a word that names no value"):
         driver := box(Counting {})
         build := new_build(driver, true, false)
-        job := owning(&build, &own_types(), Job {})
+        job := owning(&build, &own_types(effects(build.clone())), Job {})
         assert(!OwnCx.counted(&job, POISON) && !OwnCx.tracked(&job, POISON))
         assert(!Proof.tracked(&job, POISON) && !job.release_effect(POISON))
         assert(job.copies(POISON) == .Yes && !job.trait_value(POISON))
@@ -801,7 +809,7 @@ tests:
     it("asks for each argument again in the next job until its callee is settled"):
         driver := box(Counting {})
         build := new_build(driver, true, false)
-        kept := own_types()
+        kept := own_types(effects(build.clone()))
         callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
         first := owning(&build, &kept, Job { summarizes: true })
         for _ in 0..3:
@@ -817,7 +825,7 @@ tests:
     it("asks once in the stage's life about a settled callee and all its arguments"):
         driver := box(Counting { settled: true })
         build := new_build(driver, true, false)
-        kept := own_types()
+        kept := own_types(effects(build.clone()))
         callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
         for _ in 0..2:
             job := owning(&build, &kept, Job { summarizes: true })
@@ -834,7 +842,7 @@ tests:
     it("reads no settled callee in a recheck"):
         driver := box(Counting { settled: true })
         build := new_build(driver, true, false)
-        kept := own_types()
+        kept := own_types(effects(build.clone()))
         callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
         first := owning(&build, &kept, Job { summarizes: true })
         assert(first.passes(&callee, 0, 2) == .Lent)
@@ -846,7 +854,7 @@ tests:
     it("asks once in the stage's life however often a declaration is used"):
         driver := box(Counting {})
         build := new_build(driver, true, false)
-        kept := own_types()
+        kept := own_types(effects(build.clone()))
         def := build.paths.item("app", "main", "f")
         global := build.paths.item("app", "main", "g")
         let mut pool = build.pool
@@ -874,7 +882,7 @@ tests:
         def := build.paths.item("app", "main", "f")
         let mut pool = build.pool
         shared := pool.reference(u32(U32), false, false)
-        job := owning(&build, &own_types(), Job {})
+        job := owning(&build, &own_types(effects(build.clone())), Job {})
         assert(!job.dynamic_receiver_may_load(&.Item(def, 0), shared))
         method := Callee.TraitMethod(def, def, u32(U32), 0, 0, 0)
         assert(!job.dynamic_receiver_may_load(&method, u32(U32)))
@@ -883,7 +891,7 @@ tests:
     it("asks nothing about types whose layout names no declaration"):
         driver := box(Counting {})
         build := new_build(driver, true, false)
-        kept := own_types()
+        kept := own_types(effects(build.clone()))
         let mut pool = build.pool
         shared := pool.reference(u32(BOOL), false, false)
         pair := pool.product(pool.list(&[u32(U32), shared]), NONE)
