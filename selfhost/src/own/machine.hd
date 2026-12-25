@@ -33,6 +33,7 @@ use pkg.tir.body.{
     PROJ_KIND,
     PROJ_VARIANT,
     READ_MOVE,
+    REF_LOCAL,
     REF_TAKES,
     S_BORROWED_RESULT,
     S_FRAME_ENV,
@@ -952,7 +953,12 @@ impl['a] Machine['a]:
     fn viewed(&mut self, held: Held, from: u32, ty: u32) -> Result[Held, Stop]:
         let .Object(o) = held else:
             return .Ok(held)
-        if self.objects[usize(o)].plain || self.cx.counted(ty):
+        if self.objects[usize(o)].plain:
+            return .Ok(held)
+        # One lent as a local reference that has no count to give, a
+        # provider's: the reference's drop has nothing to release.
+        lent := self.cx.plain_reference(ty) && self.objects[usize(o)].count == 0
+        if self.cx.counted(ty) && !lent:
             return .Ok(held)
         if self.objects[usize(o)].room == NONE && self.cx.reference_target(from).is_some():
             room := self.room(held, from, false)
@@ -1005,7 +1011,8 @@ impl['a] Machine['a]:
         if self.raw(a):
             return .Ok(self.fresh(ty, 1))
         at := self.spot(a)?
-        if !self.cx.counted(ty):
+        # A local reference is an address, which counts nothing.
+        if !self.cx.counted(ty) || (w & REF_LOCAL != 0 && w & REF_TAKES == 0):
             return .Ok(.At(at.room, at.path))
         match self.cx.reference_target(ty):
             .Some(t) =>
@@ -1275,7 +1282,7 @@ impl['a] Machine['a]:
         if ty == TRUTH:
             return .Ok(self.unknown(ty))
         borrows := match &callee:
-            .Some(c) => self.cx.retains_result(&c)
+            .Some(c) => self.cx.retains_result(&c) || self.cx.plain_result(&c)
             .None => false
         let out = self.fresh(ty, if borrows: 0 else: 1)
         match &out:
