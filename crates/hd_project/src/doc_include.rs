@@ -130,7 +130,7 @@ pub fn expand_doc_includes<'t, E>(
     text: &'t str,
     mut read: impl FnMut(&str) -> Result<(Arc<str>, Arc<str>), E>,
 ) -> Result<DocExpansion, (DocInclude<'t>, E)> {
-    let lexed = hd_syntax::lex(text.as_bytes());
+    let lexed = crate::lex(text.as_bytes());
     let mut found = Vec::new();
     for include in doc_includes(text, &lexed) {
         match read(include.path) {
@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn an_include_is_a_whole_documentation_line() {
         let text = include_str!("doc_include_lines.hd");
-        let lexed = hd_syntax::lex(text.as_bytes());
+        let lexed = crate::lex(text.as_bytes());
         let found: Vec<_> = doc_includes(text, &lexed)
             .map(|i| (i.path, i.line))
             .collect();

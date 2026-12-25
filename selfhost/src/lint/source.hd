@@ -1,6 +1,6 @@
 ## Source-site allows: a `# lint-allow: NAME` comment line allows one lint
 ## on the statement that starts on the next line, but not in the
-## statements nested inside it (`SourcePolicy` of `hd_lint`).
+## statements nested inside it.
 ##
 ## Cost per file: one pass over the comments, one pass over the tree to
 ## find the statement starting at each token, a pass over the owning
@@ -111,19 +111,13 @@ fn statements_by_start(src: &Src) -> Map[u32, usize]:
     best
 
 impl SourcePolicy:
-    ## Reads and validates the directives of the selected files. `files`
-    ## lists each file's `Src`, whose `file` is its index in the build;
-    ## `selected` says which of them to read, by that index. The errors
-    ## are in file and line order.
-    pub fn from_files(
-        files: &List[Src],
-        selected: &List[bool],
-    ) -> Result[SourcePolicy, List[SourcePolicyError]]:
+    ## Reads and validates the directives of `files`, each a `Src` whose
+    ## `file` is its index in the build. The errors are in the files'
+    ## order, then by line.
+    pub fn from_files(files: &List[Src]) -> Result[SourcePolicy, List[SourcePolicyError]]:
         let mut policy = SourcePolicy {}
         let mut errors: List[SourcePolicyError] = []
         for src in files:
-            if src.file >= selected.len() || !selected[src.file]:
-                continue
             read_file(src, &mut policy.allows, &mut errors)
         if errors.len() > 0:
             return .Err(errors)
@@ -267,7 +261,7 @@ tests:
 
     fn policy_of(source: string) -> SourcePolicy:
         found := files([source.clone()])
-        match SourcePolicy::from_files(&found, &[true]):
+        match SourcePolicy::from_files(&found):
             .Ok(policy) => policy
             .Err(_) => panic("the directives are valid")
 
@@ -311,7 +305,7 @@ tests:
                 "# A site allow that names no lint is an error at its line.\nfn condition(a: u32) -> bool:\n    # lint-allow: not-a-lint\n    a == 0\n",
             ],
         )
-        match SourcePolicy::from_files(&found, &[true]):
+        match SourcePolicy::from_files(&found):
             .Err(errors) =>
                 assert_equal(errors.len(), 1)
                 assert_equal(errors[0].line, 3)
@@ -321,7 +315,7 @@ tests:
 
     it("refuses a lint no site can reach"):
         found := files(["fn f():\n    # lint-allow: unused-local-binding\n    x := +1\n"])
-        match SourcePolicy::from_files(&found, &[true]):
+        match SourcePolicy::from_files(&found):
             .Err(errors) =>
                 assert_equal(
                     errors[0].message,
@@ -344,18 +338,10 @@ tests:
         policy := policy_of(source)
         assert_equal(policy.allows.len(), 0)
 
-    it("reads only the selected files"):
-        source := "fn f():\n    # lint-allow: not-a-lint\n    debug(+1)\n"
-        found := files([source.clone(), source.clone()])
-        assert(SourcePolicy::from_files(&found, &[false, false]).is_ok())
-        match SourcePolicy::from_files(&found, &[false, true]):
-            .Err(errors) => assert_equal(errors[0].file, 1)
-            .Ok(_) => panic("expected an error")
-
     it("keeps the allows of each file apart"):
         source := "fn f():\n    # lint-allow: unused-debug-text\n    debug(+1)\n"
         found := files([source.clone(), "fn g():\n    debug(+1)\n"])
-        let .Ok(policy) = SourcePolicy::from_files(&found, &[true, true]) else:
+        let .Ok(policy) = SourcePolicy::from_files(&found) else:
             panic("the directives are valid")
         call := at(source, "debug(+1)")
         assert(policy.suppresses("unused-debug-text", 0, call._0, call._1))

@@ -1,0 +1,21 @@
+# The linter's stage (#3384), which `hd lint` runs.
+#
+# One instance runs every job of a command (`pkg.lint.jobs`). It asks for
+# its next job, and gives its answer in column 1, or in column 2 the errors
+# of one it refuses. An empty job ends it.
+#
+# Cost: a job's bytes in and its answer out, once each, and the job's own
+# work. Nothing stays between jobs.
+use pkg.host.Compiler
+use pkg.lint.jobs.run
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    while true:
+        let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        compiler.answer(&mut job)
+        match run(job):
+            .Done(bytes) => compiler.bytes(1, &bytes)
+            .Refused(bytes) => compiler.bytes(2, &bytes)

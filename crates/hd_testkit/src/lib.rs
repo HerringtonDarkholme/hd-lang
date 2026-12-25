@@ -27,7 +27,14 @@ pub mod known_failures;
 pub mod pipe_race;
 pub use hd_node as node;
 pub mod stages;
-pub use hd_stages::testing::{documentation, install_parser, parse};
+pub use hd_stages::testing::{documentation, install_parser, lex, parse, syntax};
+
+/// The skim of `text`, as the driver makes it.
+#[must_use]
+pub fn file_skim(text: &str) -> hd_project::file_skim::FileSkim {
+    let syntax = syntax(text);
+    hd_project::file_skim::FileSkim::of_syntax(text, &syntax.lexed, syntax.skeleton)
+}
 
 /// Gives `hd_deps` the embedded package stage, on Node, in a test that calls
 /// it. No answer is kept.

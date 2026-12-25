@@ -1,8 +1,8 @@
-## The token kinds of the self-hosted lexer, numbered as the Rust
-## lexer's `hd_syntax::TokenKind` (`#[repr(u8)]`, in
-## `crates/hd_syntax/src/lexer.rs`), so a token column passes between them
-## unchanged (#3389). The harness's `lexed` view prints the numbers and its
-## `tokens` view the names, so both are checked against the Rust lexer.
+## The token kinds of the lexer, numbered as `hd_syntax::TokenKind`
+## (`#[repr(u8)]`, in `crates/hd_syntax/src/tokens.rs`), so a token column
+## passes to the Rust stages unchanged (#3389). The harness's `lexed` view
+## prints the numbers and its `tokens` view the names, so both are checked
+## against that enum.
 
 pub let ERROR: u8 = 0
 pub let IDENT: u8 = 1

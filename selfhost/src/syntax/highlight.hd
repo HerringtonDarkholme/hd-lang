@@ -1,0 +1,273 @@
+## The syntax classes of hd source, one line at a time: what `hd doc`, the
+## REPL and the website color. It lexes the line and does not parse, so it
+## is tolerant of partial input: an unterminated string or interpolation
+## colors to the end of the line.
+use pkg.syntax.lexer.{TokenBuf, lex}
+use pkg.syntax.token.{
+    CHAR,
+    ERROR,
+    FORMAT_SPEC,
+    IDENT,
+    KW_FALSE,
+    KW_SELF_TYPE,
+    KW_SELF_VALUE,
+    KW_TRUE,
+    NUMBER,
+    STR_HEAD,
+    STR_MID,
+    STR_TAIL,
+    STRING,
+    is_keyword,
+}
+
+## What a highlighted token is (`hd_syntax::highlight::Class`, in its order).
+@derive(Eq, Debug)
+pub enum Class:
+    Keyword
+    Literal
+    Type
+    Function
+    Number
+    Str
+    Interpolation
+    Comment
+
+impl Class:
+    ## The class's name, as the website's `hl-` classes spell it.
+    pub fn name(&self) -> string:
+        match self:
+            .Keyword => "keyword"
+            .Literal => "literal"
+            .Type => "type"
+            .Function => "function"
+            .Number => "number"
+            .Str => "string"
+            .Interpolation => "interpolation"
+            .Comment => "comment"
+
+    ## The class's number, as the `lex` stage gives it.
+    pub fn number(&self) -> u8:
+        match self:
+            .Keyword => 0
+            .Literal => 1
+            .Type => 2
+            .Function => 3
+            .Number => 4
+            .Str => 5
+            .Interpolation => 6
+            .Comment => 7
+
+let PRIMITIVE_TYPES: List[string] = [
+    "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "f32", "f64", "bool", "char",
+    "string", "void", "never",
+]
+
+## One coloured span: its byte range in the line and its class.
+pub struct Span:
+    pub lo: usize
+    pub hi: usize
+    pub class: Class
+
+fn is_ascii_punctuation(b: u8) -> bool:
+    (
+        (b >= 0x21 && b <= 0x2F)
+        || (b >= 0x3A && b <= 0x40)
+        || (b >= 0x5B && b <= 0x60)
+        || (b >= 0x7B && b <= 0x7E)
+    )
+
+## The coloured spans of `line`, ordered and disjoint, as byte ranges, with
+## the multi-character punctuation in source order so renderers can keep it
+## together without coloring it or lexing twice. Lexes the line and does
+## not parse, so it is tolerant of partial input.
+pub fn spans(line: string, operators: &mut List[(usize, usize)]) -> List[Span]:
+    lexed := lex(line.to_utf8())
+    toks := &lexed.tokens
+    let mut comments: List[Span] = []
+    for c in 0..toks.com_start.len():
+        comments.push(
+            Span { lo: usize(toks.com_start[c]), hi: usize(toks.com_end[c]), class: Class.Comment },
+        )
+    let mut found: List[Span] = []
+    for i in 0..toks.len():
+        lo := usize(toks.start[i])
+        hi := usize(toks.end[i])
+        text := line.slice(lo, hi)
+        kind := toks.kind[i]
+        if kind == NUMBER:
+            found.push(Span { lo, hi, class: Class.Number })
+        else if kind == FORMAT_SPEC:
+            found.push(Span { lo, hi, class: Class.Interpolation })
+        else if kind == CHAR:
+            found.push(Span { lo, hi, class: Class.Str })
+        else if kind == STRING || kind == STR_HEAD || kind == STR_MID || kind == STR_TAIL:
+            string_spans(kind, lo, text, &mut found)
+        else if kind == ERROR && trim_alpha(text).starts_with("\""):
+            # An unterminated string is an error token that runs to the end
+            # of the line.
+            string_spans(STRING, lo, text, &mut found)
+        else if (
+            kind == KW_TRUE
+            || kind == KW_FALSE
+            || kind == KW_SELF_VALUE
+            || kind == KW_SELF_TYPE
+        ):
+            found.push(Span { lo, hi, class: Class.Literal })
+        else if kind == IDENT:
+            match word_class(line, lo, hi):
+                .Some(class) => found.push(Span { lo, hi, class })
+                .None => pass
+        else if is_keyword(kind):
+            found.push(Span { lo, hi, class: Class.Keyword })
+        else if kind != ERROR && text.len() > 1 && all_punctuation(text):
+            operators.push((lo, hi))
+    # Comments first at an equal start, then each stream in order: a stable
+    # merge by start.
+    let mut out: List[Span] = []
+    let a: usize = 0
+    let b: usize = 0
+    while a < comments.len() || b < found.len():
+        if b >= found.len() || (a < comments.len() && comments[a].lo <= found[b].lo):
+            out.push(comments[a].clone())
+            a += 1
+        else:
+            out.push(found[b].clone())
+            b += 1
+    out
+
+fn all_punctuation(text: string) -> bool:
+    for b in text.bytes():
+        if !is_ascii_punctuation(b):
+            return false
+    true
+
+# The text without its leading alphabetic characters.
+fn trim_alpha(text: string) -> string:
+    for (i, c) in text.char_indices():
+        if !c.is_alphabetic():
+            return text.slice(i, text.len())
+    ""
+
+# The spans of one string piece at `base`: text, and the `${`, `}` and
+# `$name` that mark interpolation.
+fn string_spans(kind: u8, base: usize, text: string, found: &mut List[Span]) -> void:
+    let from: usize = 0
+    let to = text.len()
+    if (kind == STR_MID || kind == STR_TAIL) && text.starts_with("}"):
+        found.push(Span { lo: base, hi: base + 1, class: Class.Interpolation })
+        from = 1
+    let tail: Span? = .None
+    if (kind == STR_HEAD || kind == STR_MID) && text.ends_with("\${"):
+        to -= 2
+        tail = .Some(Span { lo: base + to, hi: base + to + 2, class: Class.Interpolation })
+    body := text.slice(from, to)
+    bytes := body.to_utf8()
+    let text_start = from
+    let i: usize = 0
+    while i < bytes.len():
+        c := bytes[i]
+        if c == 0x5C:
+            i += 2
+            continue
+        if c == 0x24:
+            name := i + 1
+            let len: usize = 0
+            if name <= body.len():
+                for (j, n) in body.slice(name, body.len()).char_indices():
+                    ok := if j == 0:
+                        n.is_alphabetic() || n == '_'
+                    else:
+                        n.is_alphanumeric() || n == '_'
+                    if !ok:
+                        break
+                    len = j + n.to_string().len()
+            if len > 0:
+                lo := from + i
+                hi := from + name + len
+                found.push(Span { lo: base + text_start, hi: base + lo, class: Class.Str })
+                found.push(Span { lo: base + lo, hi: base + hi, class: Class.Interpolation })
+                text_start = hi
+                i = hi - from
+                continue
+        i += 1
+    found.push(Span { lo: base + text_start, hi: base + to, class: Class.Str })
+    match tail:
+        .Some(t) => found.push(t)
+        .None => pass
+
+# The class of the identifier at `lo..hi`: a contextual keyword, a type, a
+# function name (before a call), or none.
+fn word_class(line: string, lo: usize, hi: usize) -> Class?:
+    word := line.slice(lo, hi)
+    if contextual_keyword(line, lo, hi):
+        return .Some(Class.Keyword)
+    if PRIMITIVE_TYPES.contains(&word):
+        return .Some(Class.Type)
+    match word.chars().next():
+        .Some(c) =>
+            if c.is_uppercase():
+                return .Some(Class.Type)
+        .None => pass
+    rest := line.slice(hi, line.len()).trim_start()
+    let calls = rest.starts_with("(")
+    if !calls:
+        match rest.strip_prefix("["):
+            .Some(r) =>
+                match r.split_once("]"):
+                    .Some((_, after)) => calls = after.trim_start().starts_with("(")
+                    .None => pass
+            .None => pass
+    if calls: .Some(Class.Function) else: .None
+
+# Whether the text starts with white space.
+fn starts_space(text: string) -> bool:
+    match text.chars().next():
+        .Some(c) => c.is_whitespace()
+        .None => false
+
+# The words that are keywords only in a place: `use`, `super` and `as` in a
+# use declaration, a provider word after `$.`, and `derive` after `@`.
+fn contextual_keyword(line: string, lo: usize, hi: usize) -> bool:
+    word := line.slice(lo, hi)
+    before := line.slice(0, lo)
+    if word == "using":
+        if before.trim() != "":
+            return false
+        rest := line.slice(hi, line.len())
+        after := rest.strip_prefix("!").unwrap_or(rest)
+        if !starts_space(after):
+            return false
+        match after.trim_start().chars().next():
+            .Some(c) => return c.is_alphabetic() || c == '_'
+            .None => return false
+    if word == "use":
+        t := before.trim()
+        return before.ends_with("$.") || (use_declaration(line) && (t == "" || t == "pub"))
+    if word == "with" || word == "context" || word == "Context":
+        return before.ends_with("$.")
+    if word == "derive":
+        return before.ends_with("@")
+    if word == "super" || word == "as":
+        return use_declaration(line)
+    false
+
+# Whether `line` is a use declaration: `use` or `pub use`, then a root.
+fn use_declaration(line: string) -> bool:
+    let rest = line.trim_start()
+    match rest.strip_prefix("pub"):
+        .Some(r) =>
+            if starts_space(r):
+                rest = r.trim_start()
+        .None => pass
+    let .Some(after) = rest.strip_prefix("use") else:
+        return false
+    if !starts_space(after):
+        return false
+    tail := after.trim_start()
+    let mut end = tail.len()
+    for (i, c) in tail.char_indices():
+        if !(c.is_alphanumeric() || c == '_'):
+            end = i
+            break
+    root := tail.slice(0, end)
+    root == "pkg" || root == "std" || root == "dep" || root == "self" || root == "super"

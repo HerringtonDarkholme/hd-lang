@@ -13,11 +13,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
-use hd_syntax::Parse;
+use hd_syntax::columns::Syntax;
+use hd_syntax::{Lexed, Lexer, Parse};
 
 use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
-use crate::{Front, Given, Program, Stage, StageRunner as _};
+use crate::{Front, Given, Program, StageRunner as _, Texts};
 
 /// The runner of the embedded stages, and each stage's key.
 pub struct Embedded {
@@ -29,8 +30,7 @@ pub struct Embedded {
 /// The stages that every link of the driver runs.
 ///
 /// # Panics
-/// The build holds no stage (`scripts/build-stages.sh`), or its file cannot
-/// be written.
+/// The stage's file cannot be written.
 #[must_use]
 pub fn embedded() -> &'static Embedded {
     static STAGES: OnceLock<Embedded> = OnceLock::new();
@@ -39,10 +39,12 @@ pub fn embedded() -> &'static Embedded {
 
 fn start() -> Result<Embedded, String> {
     let (syntax, parser, _) = written(Program::Syntax, crate::SYNTAX)?;
-    let (code, coder, dir) = written(Program::Code, crate::CODE)?;
+    let (code, coder, _) = written(Program::Code, crate::CODE)?;
+    let (_, lexer, dir) = written(Program::Lex, crate::LEX)?;
     let modules = [
         (Program::Syntax, parser.as_path()),
         (Program::Code, coder.as_path()),
+        (Program::Lex, lexer.as_path()),
     ];
     let runner = Arc::new(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()));
     Ok(Embedded {
@@ -53,7 +55,7 @@ fn start() -> Result<Embedded, String> {
 }
 
 /// A runner of the embedded `module` of `program`.
-fn runner(program: Program, module: Stage) -> Result<NodeStages, String> {
+fn runner(program: Program, module: &[u8]) -> Result<NodeStages, String> {
     let (_, module, dir) = written(program, module)?;
     let modules = [(program, module.as_path())];
     Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
@@ -88,7 +90,7 @@ pub fn host_abi() -> HostAbi {
     )
 }
 
-fn start_on(program: Program, module: Stage) -> NodeStages {
+fn start_on(program: Program, module: &[u8]) -> NodeStages {
     runner(program, module).unwrap_or_else(|why| panic!("{why}"))
 }
 
@@ -173,8 +175,7 @@ pub fn page_documentation(_page_doc: &[u8], job: &[u8]) -> Vec<u8> {
 
 /// Writes the module of `program` where every test process finds it, and
 /// gives its key, its file and its folder.
-fn written(program: Program, stage: Stage) -> Result<(Hash128, PathBuf, PathBuf), String> {
-    let wasm = stage?;
+fn written(program: Program, wasm: &[u8]) -> Result<(Hash128, PathBuf, PathBuf), String> {
     let key = hd_base::hash128(wasm);
     // Every test process shares the files, which their bytes name.
     let dir = std::env::temp_dir().join("hd-test-stages");
@@ -186,14 +187,30 @@ fn written(program: Program, stage: Stage) -> Result<(Hash128, PathBuf, PathBuf)
     Ok((key, module, dir))
 }
 
-/// Gives `hd_syntax::parse` the embedded stage, in a test whose subject
-/// parses.
+static TEXTS: Texts = Texts::new(|| embedded().runner.tool(Program::Lex));
+
+/// Gives `hd_syntax::parse`, `lex` and `highlight` the embedded stages, in
+/// a test whose subject calls them.
 pub fn install_parser() {
+    hd_syntax::install_lexer(Lexer {
+        lex: |text| TEXTS.lex(text),
+        highlight: |line| TEXTS.highlight(line),
+    });
     hd_syntax::install_parser(|text| {
         let syntax = embedded().runner.syntax(&Arc::from(text))?;
         let syntax = syntax.ok_or("the syntax stage declined the text")?;
-        Ok(syntax.into_parse(text.as_bytes()))
+        Ok(syntax.into_parse())
     });
+}
+
+/// What the embedded syntax stage gives of `text`.
+///
+/// # Panics
+/// The stage fails or declines it.
+#[must_use]
+pub fn syntax(text: &str) -> Syntax {
+    let given = embedded().runner.syntax(&Arc::from(text));
+    given.expect("the syntax stage").expect("its columns")
 }
 
 /// `hd_syntax::parse`, with the parser installed.
@@ -201,4 +218,11 @@ pub fn install_parser() {
 pub fn parse(source: &[u8]) -> Parse {
     install_parser();
     hd_syntax::parse(source)
+}
+
+/// `hd_syntax::lex`, with the lexer installed.
+#[must_use]
+pub fn lex(source: &[u8]) -> Lexed {
+    install_parser();
+    hd_syntax::lex(source)
 }

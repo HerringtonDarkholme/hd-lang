@@ -37,7 +37,8 @@ pub trait StageRunner: Send + Sync {
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String>;
 
     /// Starts an instance of a tool's `program`, which is no stage of a
-    /// build, such as the formatter.
+    /// build: the formatter, the linter, the lexer of short texts
+    /// ([`crate::Texts`]) or the program that words a report.
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String>;
 }
 

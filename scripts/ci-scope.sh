@@ -54,11 +54,14 @@ else
   fi
 fi
 
-# The programs that every link of the driver runs, the one that reads each
-# hd.toml, and the one that writes the host bindings, as cargo embeds them: their lines of selfhost/STAGES name
-# each input, a file or a folder.
+# The programs that every link of the driver runs, the lexer of short texts,
+# the columns of std, the program that reads each hd.toml, and the one that
+# writes the host bindings, as cargo embeds them: their lines of
+# selfhost/STAGES name each input, a file or a folder.
 stages=$(git show "$head:selfhost/STAGES" | awk '
-  $1 == "syntax:" || $1 == "code:" || $1 == "packages:" || $1 == "host_abi:" { for (i = 2; i <= NF; i++) print "selfhost/" $i, "selfhost/" $i "/" }
+  $1 == "syntax:" || $1 == "code:" || $1 == "lex:" || $1 == "std:" || $1 == "packages:" || $1 == "host_abi:" {
+    for (i = 2; i <= NF && $i != "of"; i++) print "selfhost/" $i, "selfhost/" $i "/"
+  }
 ' | tr '\n' ' ')
 [ -n "$stages" ] || { echo "ci-scope: selfhost/STAGES lists no stage of the driver" >&2; exit 2; }
 

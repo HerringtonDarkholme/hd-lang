@@ -4,7 +4,7 @@
 ## semantic data" has the format.
 use std.collections.Set
 use pkg.doc.exports.get_of
-use pkg.doc.html.{Site, example_lines, spans}
+use pkg.doc.html.{Site, example_lines}
 use pkg.doc.items.{Item, Lifecycle, MarkKind, Reader, reader}
 use pkg.doc.json.Json
 use pkg.doc.links.Links
@@ -20,6 +20,7 @@ use pkg.syntax.kind.{
     PARAMETER_LIST,
     REQUIREMENT_ROW,
 }
+use pkg.syntax.highlight.spans
 use pkg.syntax.lexer.lex
 use pkg.syntax.token.{BANG, DOT, IDENT, KW_FN, KW_SELF_TYPE, LIFETIME}
 

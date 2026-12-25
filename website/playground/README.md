@@ -35,8 +35,8 @@ selects one. The playground steps are in [`e2e.ts`](e2e.ts). The browser needs W
   also colors the site's code blocks. There is one token classifier, and
   [`test/highlight.test.ts`](test/highlight.test.ts) checks that the
   editor's classes match it and that its keywords are the reserved words of
-  the Rust lexer (`keyword` in
-  [`crates/hd_syntax/src/lexer.rs`](../../crates/hd_syntax/src/lexer.rs)).
+  the compiler (`keyword` in
+  [`crates/hd_syntax/src/tokens.rs`](../../crates/hd_syntax/src/tokens.rs)).
 - **Run** (Ctrl+Enter or Cmd+Enter) compiles the project and runs it:
   - when the entry module declares `main`, Run calls `pub fn main`, as
     `hd run` does. A `main` that returns an `ExitCode` other than 0, or an

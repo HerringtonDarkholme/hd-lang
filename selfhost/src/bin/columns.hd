@@ -1,0 +1,83 @@
+# Writes the tokens and the skeletons of source files for a build script,
+# which runs no stage: `crates/hd_driver/build.rs` makes std's manifest, its
+# included documents and the browser's bundle from them.
+#
+#     columns OUT FILE...
+#
+# `scripts/build-stages.sh` runs it. OUT holds the number of files, then for
+# each its path as given, its size in bytes, and the columns that the syntax
+# stage gives of a text (`pkg.syntax.columns`), in the order of their tags:
+# those of its tokens, then the skeleton. A path and a column follow their
+# length in bytes, and every number is a little-endian `u32`.
+# `hd_syntax::columns::read_files` reads it.
+#
+# Cost: one lex and one skim of each file, and one write of the columns.
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
+use std.mem.take
+use std.path.Path
+use std.process.ExitCode
+use pkg.host.Compiler
+use pkg.syntax.columns.{encode, give_tokens, skeleton_words, word}
+use pkg.syntax.lexer.lex
+use pkg.syntax.skim.skim_lexed
+
+# Takes the columns of a file in place of the compiler.
+struct Written:
+    out: List[u8] = []
+
+impl Written:
+    fn length(&mut self, bytes: usize) -> void:
+        word(&mut self.out, u32(bytes))
+
+impl Compiler for Written:
+    fn source_len(&mut self) -> usize:
+        0
+    fn source(&mut self, _into: &mut List[u8]) -> void:
+        pass
+    fn ask(&mut self, _request: &List[u8]) -> usize:
+        0
+    fn answer(&mut self, _into: &mut List[u8]) -> void:
+        pass
+
+    fn bytes(&mut self, _tag: u32, column: &List[u8]) -> void:
+        self.length(column.len())
+        for value in column:
+            self.out.push(*value)
+
+    fn halves(&mut self, _tag: u32, column: &List[u16]) -> void:
+        self.length(2 * column.len())
+        for value in column:
+            self.out.push(u8(*value & 255))
+            self.out.push(u8(*value >> 8))
+
+    fn words(&mut self, _tag: u32, column: &List[u32]) -> void:
+        self.length(4 * column.len())
+        for value in column:
+            word(&mut self.out, *value)
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
+    values := args()
+    if values.len() < 2:
+        eprintln("usage: columns OUT FILE...")
+        return ExitCode(2)
+    files := values.slice(1, values.len())
+    written := box(Written {})
+    written.length(files.len())
+    for file in files:
+        source := match read_bytes!(Path(file)):
+            .Ok(source) => source
+            .Err(error) =>
+                eprintln("columns: $file: $error")
+                return ExitCode(1)
+        written.bytes(0, &file.to_utf8())
+        written.length(source.len())
+        lexed := lex(source)
+        give_tokens(written, &lexed.tokens, &encode(&lexed.diagnostics))
+        written.words(21, &skeleton_words(&skim_lexed(&lexed)))
+    match write_bytes!(Path(values[0]), take(&mut written.out)):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("columns: ${values[0]}: $error")
+            ExitCode(1)

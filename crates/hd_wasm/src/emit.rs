@@ -90,6 +90,7 @@ impl CallBody {
             ))
         });
         // cost: the same first-match scan, retaining instruction ids.
+        // ruled out: collection built this body with one `Call`.
         let at = (0u32..=u32::MAX)
             .zip(&b.tags)
             .find_map(|(i, &t)| (t == Tag::Call).then_some(i))

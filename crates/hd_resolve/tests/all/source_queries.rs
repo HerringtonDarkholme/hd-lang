@@ -357,7 +357,7 @@ fn declaration_views_report_names_blocks_and_only_derived_nominal_impls() -> Res
     assert_eq!(view.display_name(def), "Record");
     assert_eq!(view.package_of(def), names.package_node(def));
     assert_eq!(
-        view.derived().collect::<Vec<_>>(),
+        view.derived_of(&[record.def]).collect::<Vec<_>>(),
         [(record.def, trait_), (record.def, trait_)]
     );
     Ok(())

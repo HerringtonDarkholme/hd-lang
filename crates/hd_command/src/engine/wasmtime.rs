@@ -345,8 +345,8 @@ impl Stages {
 fn load(name: &str, path: &std::path::Path) -> Result<hd_run_wasmtime::Stage, String> {
     let _span = hd_base::trace::span("phase", || format!("selfhost {name} load"));
     let native = hd_run::artifact::Native::open(path)?;
-    // SAFETY: hd built this image into its own cache directory and
-    // publishes a new file for every build, never rewriting a mapped one.
+    // SAFETY: hd built this image into its own cache directory, or into a
+    // folder this process made that only its user can open, and publishes a new file for every build, never rewriting a mapped one.
     unsafe { hd_run_wasmtime::Stage::load(name, &native) }
 }
 
@@ -391,17 +391,6 @@ impl hd_driver::selfhost::StageRunner for Stages {
         let loaded = self.loaded(&self.tool, program, stage::front::FrontStage::new)?;
         Ok(Box::new(loaded.start()?))
     }
-}
-
-/// An instance of a tool's `program`, compiled from `wasm` in memory, for an
-/// `hd` that cannot keep an image. cost: one native compile per command.
-pub(crate) fn tool_in_memory(
-    program: hd_stages::Program,
-    wasm: &[u8],
-) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-    let image = hd_run_wasmtime::Stage::compile(program.name(), wasm)?;
-    let stage = stage::front::FrontStage::new(program.name(), image)?;
-    Ok(Box::new(stage.start()?))
 }
 
 /// The runner of `images`; `unusable` hears why one cannot be made or loaded.

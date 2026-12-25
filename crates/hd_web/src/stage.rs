@@ -6,8 +6,8 @@
 use std::sync::{Arc, OnceLock};
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
-use hd_stages::Program;
-use hd_syntax::columns::{Column, Columns, Syntax, Tag};
+use hd_stages::{Given, Program};
+use hd_syntax::columns::{Columns, Syntax};
 
 /// Runs the stage `module` on an input: the page's answer, `stageAnswer`'s.
 pub type Run = fn(module: &'static [u8], input: &[u8]) -> Vec<u8>;
@@ -22,9 +22,9 @@ struct Page {
 /// process.
 ///
 /// # Errors
-/// This build lacks one, or some are selected already.
+/// Some are selected already.
 pub fn install(run: Run) -> Result<(), String> {
-    let (syntax, code) = (hd_stages::packed::PAGE_SYNTAX?, hd_stages::packed::CODE?);
+    let (syntax, code) = (hd_stages::packed::PAGE_SYNTAX, hd_stages::packed::CODE);
     let page = Arc::new(Page { syntax, code, run });
     if !select(run) {
         return Err("a page is selected already".to_owned());
@@ -53,7 +53,7 @@ pub fn select(run: Run) -> bool {
 /// This build has no stage, or it failed.
 pub fn documentation(job: &[u8]) -> Result<Vec<u8>, String> {
     let run = RUN.get().ok_or_else(|| absent("doc"))?;
-    answered("doc", &run(hd_stages::packed::PAGE_DOC?, job))
+    answered("doc", &run(hd_stages::packed::PAGE_DOC, job))
 }
 
 impl StageRunner for Page {
@@ -123,27 +123,17 @@ fn answered(stage: &str, answer: &[u8]) -> Result<Vec<u8>, String> {
 /// The columns of a syntax stage's answer for `source`.
 /// cost: one pass over the answer and one copy of each column.
 fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
-    let mut columns = Columns::new(source);
+    let mut given = Ok(Given::Syntax(Box::new(Columns::new(source))));
     for (tag, width, bytes) in parts(answer)? {
-        let tag = Tag::of(tag)
-            .ok_or_else(|| format!("the stage gave column tag {tag}, which is no column"))?;
-        let put = match width {
-            1 => columns.put(tag, Column::Bytes(bytes)),
-            2 => {
-                let (halves, _) = bytes.as_chunks::<2>();
-                let halves: Vec<u16> = halves.iter().map(|b| u16::from_le_bytes(*b)).collect();
-                columns.put(tag, Column::Halves(&halves))
-            }
-            4 => {
-                let (words, _) = bytes.as_chunks::<4>();
-                let words: Vec<u32> = words.iter().map(|b| u32::from_le_bytes(*b)).collect();
-                columns.put(tag, Column::Words(&words))
-            }
-            _ => return Err(format!("the stage gave a column of width {width}")),
-        };
-        put.map_err(|e| e.0)?;
+        // No column is 255 bytes wide, so `take` refuses it.
+        let width = u8::try_from(width).unwrap_or(u8::MAX);
+        hd_stages::columns::take(&mut given, tag, width, bytes);
     }
-    Ok(columns)
+    match given? {
+        Given::Syntax(columns) => Ok(*columns),
+        // ruled out: a job's columns stay the kind it was given.
+        Given::Unit(_) => Err("a text's columns are a unit's".to_owned()),
+    }
 }
 
 #[cfg(test)]

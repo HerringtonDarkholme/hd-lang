@@ -1,5 +1,5 @@
 ## Advice over selected source modules and their executable graph
-## membership (`crates/hd_lint/src/modules.rs`), and the one lint of a
+## membership, and the one lint of a
 ## fetched package's cached source: `private-main`, `unselected-main` and
 ## `dbg-in-dependency`.
 use pkg.lint.event.{Cx, Event}

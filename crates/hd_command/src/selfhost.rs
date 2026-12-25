@@ -1,12 +1,13 @@
 //! `HD_SELFHOST` (#3389): the ported compiler stages this `hd` runs in
 //! place of its Rust ones (`hd_driver::selfhost`).
 //!
-//! `HD_SELFHOST` is a comma list of stage names. `syntax` runs the
-//! executable `syntax-stage` of the one `selfhost` package. `resolve` runs
+//! `HD_SELFHOST` is a comma list of stage names, whose programs are
+//! executables of the one `selfhost` package. `syntax` runs `syntax-stage` in
+//! place of the embedded one. `resolve` runs
 //! `front-stage`, which holds the parser too, so `syntax,resolve` runs
 //! that one program; it does `check` too. `check` alone runs `check-stage`,
-//! `opt` runs `opt-stage`, and `code` runs `code-stage` in place of the
-//! embedded one. The package's other
+//! `opt` runs `opt-stage`, and `code` runs `code-stage`, again in place of
+//! the embedded one. The package's other
 //! executables print the views the equivalence harness compares or replay
 //! recorded inputs. The package ships beside `hd` as std does:
 //! `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped executable, else
@@ -16,7 +17,9 @@
 //! `hd_driver::result_key`), the key `hd build --release` keeps its
 //! `.cwasm` under. A warm run reads the sources' stamps and maps the
 //! image; it compiles nothing. An `hd` without Wasmtime runs the stages in
-//! a Node process (`hd_stages::node`), and its image is the Wasm.
+//! a Node process (`hd_stages::node`), and its image is the Wasm. When the
+//! cache takes no file, the command keeps its images in a folder of its own
+//! ([`keep`]): a cache changes no command's result (`cli.cache.obj.derived`).
 //!
 //! A build always runs the ported stages it has no Rust implementation of
 //! (`Ported::alone`). The modules of the syntax and the code stage are
@@ -46,6 +49,10 @@ use crate::report::Reporter;
 /// those `HD_SELFHOST` names, building any whose image is missing. The
 /// first build the others' programs.
 pub(crate) fn install() -> Result<(), String> {
+    hd_syntax::install_lexer(hd_syntax::Lexer {
+        lex: |text| TEXTS.lex(text),
+        highlight: |line| TEXTS.highlight(line),
+    });
     let value = std::env::var_os("HD_SELFHOST").unwrap_or_default();
     let value = value.to_string_lossy();
     let mut named = Vec::new();
@@ -156,19 +163,21 @@ pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
     start_tool(Program::Format, hd_stages::FMT)
 }
 
-/// Starts the program that words a command's report. An error of the cache is
-/// one of the errors it words, so without a place to keep its image it runs
-/// from memory, and without a Node to run it on the command goes on.
+/// Starts the linter.
+pub(crate) fn start_linter() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Lint, hd_stages::LINT)
+}
+
+/// Starts the program that words a command's report. Without a Node to run
+/// it on the command goes on.
 pub(crate) fn start_reporter() -> Result<Box<dyn Front>, String> {
-    let module = hd_stages::DIAG?;
-    load_tool(Program::Diag, module, |_| ())
-        .or_else(|why| crate::engine::tool_in_memory(Program::Diag, module).map_err(|_| why))
+    load_tool(Program::Diag, hd_stages::DIAG, |_| ())
 }
 
 /// Starts a tool's `program`, whose module is in the binary (`hd_stages`).
-fn start_tool(program: Program, module: hd_stages::Stage) -> Result<Box<dyn Front>, String> {
+fn start_tool(program: Program, module: &'static [u8]) -> Result<Box<dyn Front>, String> {
     crate::cache_cap()?;
-    load_tool(program, module?, exit_unusable)
+    load_tool(program, module, exit_unusable)
 }
 
 /// cost: one hash of the module, and its image, made once per module.
@@ -198,8 +207,7 @@ fn tool_runner(
 pub(crate) fn install_packages() {
     hd_deps::install(|| hd_deps::Setup {
         start: start_packages,
-        key: hd_stages::PACKAGES
-            .map_or_else(|why| hd_base::hash128(why.as_bytes()), hd_base::hash128),
+        key: hd_base::hash128(hd_stages::PACKAGES),
         toolchain: disk::TOOLCHAIN,
         kept: Some(|| Box::new(crate::package_store())),
     });
@@ -210,7 +218,7 @@ pub(crate) fn install_packages() {
 fn start_packages() -> Result<Box<dyn Front>, String> {
     static RUNNER: std::sync::OnceLock<Result<Runner, String>> = std::sync::OnceLock::new();
     let runner =
-        RUNNER.get_or_init(|| tool_runner(Program::Packages, hd_stages::PACKAGES?, exit_unusable));
+        RUNNER.get_or_init(|| tool_runner(Program::Packages, hd_stages::PACKAGES, exit_unusable));
     runner
         .as_ref()
         .map_err(Clone::clone)?
@@ -226,6 +234,10 @@ pub(crate) fn start_doc() -> Result<Box<dyn Front>, String> {
 pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
     start_tool(Program::HostAbi, hd_stages::HOST_ABI).map(HostAbi::new)
 }
+
+/// The lexer of texts outside a file's parse, whose module is in the binary
+/// too. The first such text starts it.
+static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| start_tool(Program::Lex, hd_stages::LEX));
 
 /// Where the `selfhost` package is.
 fn package_dir() -> PathBuf {
@@ -253,7 +265,7 @@ fn built_module(dir: &Path, program: Program) -> PathBuf {
 /// read and hash of the module; the native compile runs once per module.
 fn given_image(program: Program) -> Result<Image, String> {
     if let Some(module) = program.embedded() {
-        return embedded_image(program, module?);
+        return embedded_image(program, module);
     }
     let dir = package_dir();
     let dir = hd_base::path::canonicalize(&dir).unwrap_or(dir);
@@ -325,8 +337,8 @@ fn image_at(program: Program, wasm: &[u8]) -> Result<Image, String> {
 /// The file of the image of `wasm`, of key `key`: `path`, or a file of this
 /// process alone when that cannot be written. Made now when there is none.
 fn published(wasm: &[u8], key: hd_base::Hash128, path: &Path) -> Result<PathBuf, String> {
-    if crate::engine::has_stage_image(path, key) {
-        return Ok(path.to_owned());
+    if let Some(kept) = kept_image(key, path) {
+        return Ok(kept);
     }
     // Runs that need it together make it once: each waits for the first,
     // whose lock ends with it. Without a lock each makes its own.
@@ -339,17 +351,40 @@ fn published(wasm: &[u8], key: hd_base::Hash128, path: &Path) -> Result<PathBuf,
     if first.is_some() && crate::engine::has_stage_image(path, key) {
         return Ok(path.to_owned());
     }
-    let Err(why) = publish_image(wasm, key, path) else {
-        return Ok(path.to_owned());
+    let image = crate::engine::stage_image(wasm, key)?;
+    let name = path.file_name().unwrap_or_default();
+    let dir = keep(|dir| {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        crate::publish(&dir.join(name), &image)
+    })?;
+    Ok(dir.join(name))
+}
+
+/// The image of key `key` that `path` in the cache holds, or this process's
+/// own folder.
+fn kept_image(key: hd_base::Hash128, path: &Path) -> Option<PathBuf> {
+    let own = UNCACHED.get().and_then(Option::as_ref);
+    std::iter::once(path.to_owned())
+        .chain(own.map(|dir| dir.join(path.file_name().unwrap_or_default())))
+        .find(|path| crate::engine::has_stage_image(path, key))
+}
+
+/// Has `write` put a file in the cache's folder of images, or when it cannot,
+/// in this process's own, and gives the folder that took it. The command
+/// warns once, as it does when it cannot store a compiled entry
+/// (`crates/hd_cache/DESIGN.md` §5.4).
+///
+/// cost: a cache that takes no file costs one failed write per image, and
+/// each command makes its images again.
+pub(crate) fn keep(write: impl Fn(&Path) -> Result<(), String>) -> Result<PathBuf, String> {
+    let shared = images_dir();
+    let Err(why) = write(&shared) else {
+        return Ok(shared);
     };
-    // A cache that cannot be written leaves the command uncached, as its
-    // build is (`crates/hd_cache/DESIGN.md` §5.4).
-    let dir = uncached_images().ok_or(why)?;
-    let path = dir.join(path.file_name().unwrap_or_default());
-    if !crate::engine::has_stage_image(&path, key) {
-        publish_image(wasm, key, &path)?;
-    }
-    Ok(path)
+    crate::warn_cache_write(&crate::cache_root(), &why);
+    let own = uncached_images().ok_or(why)?;
+    write(own)?;
+    Ok(own.to_owned())
 }
 
 /// This process's own directory for images, below the system's temporary
@@ -380,21 +415,13 @@ pub(crate) fn finish() {
 }
 
 /// Below the cache's native code, which `hd clean --cache` removes
-/// (`cli.clean.cache.link-entries`).
+/// (`cli.clean.cache.owned-entries`).
 fn images_dir() -> PathBuf {
     crate::cache_root().join("native").join("stages")
 }
 
 fn image_path(program: Program, key: hd_base::Hash128) -> PathBuf {
     images_dir().join(format!("{}-{:032x}.cwasm", program.name(), key.0))
-}
-
-/// Writes the image of `wasm`, of key `key`, to `path`.
-fn publish_image(wasm: &[u8], key: hd_base::Hash128, path: &Path) -> Result<(), String> {
-    let image = crate::engine::stage_image(wasm, key)?;
-    let parent = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    crate::publish(path, &image)
 }
 
 /// `program`'s release image, built now when the cache has none of its key.
@@ -428,16 +455,16 @@ fn image(program: Program) -> Result<Image, String> {
         crate::stage_image_key(&sources).ok_or_else(|| format!("{}: no build key", what()))?;
     let path = image_path(program, key);
     drop(span);
-    let image = Image {
+    let path = if let Some(path) = kept_image(key, &path) {
+        path
+    } else {
+        let wasm = crate::build_stage(&sources, &mut rep)
+            .map_err(|_| format!("{} does not build", what()))?;
+        published(&wasm, key, &path)?
+    };
+    Ok(Image {
         key,
         path,
         module: None,
-    };
-    if crate::engine::has_stage_image(&image.path, key) {
-        return Ok(image);
-    }
-    let wasm =
-        crate::build_stage(&sources, &mut rep).map_err(|_| format!("{} does not build", what()))?;
-    publish_image(&wasm, key, &image.path)?;
-    Ok(image)
+    })
 }

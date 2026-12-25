@@ -71,7 +71,7 @@ fn valid_path(path: &str) -> bool {
 pub fn encode(files: &[(&str, &str)]) -> Result<Vec<u8>, &'static str> {
     let sources: Vec<_> = files
         .iter()
-        .map(|&(path, text)| (path, text, Kind::Source))
+        .map(|&(path, text)| (path, text, None))
         .collect();
     encode_with(&sources, None)
 }
@@ -79,11 +79,12 @@ pub fn encode(files: &[(&str, &str)]) -> Result<Vec<u8>, &'static str> {
 /// Native ships the original source tree; only its build-time directory and
 /// hashes belong in this file. Same framing and ordering as the web archive.
 /// Sources and included documents share one sorted directory, so each is
-/// found, read and verified one way. `version` is the release version of
+/// found, read and verified one way. A source comes with its skim, which a
+/// document has none of ([`Kind`]). `version` is the release version of
 /// the `hd` that builds it, which a compiler it does not match names
 /// (`cli.command.std-version`).
 pub fn encode_manifest(
-    files: &[(&str, &str, Kind)],
+    files: &[(&str, &str, Option<&FileSkim>)],
     version: &str,
 ) -> Result<Vec<u8>, &'static str> {
     encode_with(files, Some(version))
@@ -91,7 +92,7 @@ pub fn encode_manifest(
 
 /// A manifest has a `version`; the browser bundle, its payload instead.
 fn encode_with(
-    files: &[(&str, &str, Kind)],
+    files: &[(&str, &str, Option<&FileSkim>)],
     version: Option<&str>,
 ) -> Result<Vec<u8>, &'static str> {
     let payload = version.is_none();
@@ -123,7 +124,7 @@ fn encode_with(
     }
     out.extend_from_slice(&count.to_le_bytes());
     let mut offset = 0_u64;
-    for &(path, text, kind) in files {
+    for &(path, text, skim) in files {
         // ruled out: the first pass checked each path's u32 wire length.
         let len = u32::try_from(path.len()).map_err(|_| "std bundle path length exceeds u32")?;
         let text_len =
@@ -137,8 +138,8 @@ fn encode_with(
         out.extend_from_slice(&stamp.finish().0.to_le_bytes());
         if !payload {
             let mut writer = hd_base::wire::Writer::default();
-            if kind == Kind::Source {
-                FileSkim::of(text).write(&mut writer);
+            if let Some(skim) = skim {
+                skim.write(&mut writer);
             }
             let len =
                 u32::try_from(writer.bytes.len()).map_err(|_| "std file metadata exceeds u32")?;

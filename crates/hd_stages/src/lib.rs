@@ -17,8 +17,10 @@ pub mod node;
 mod runner;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod texts;
 
 pub use runner::{COLUMNS, Front, Given, StageRunner, UnitColumns};
+pub use texts::Texts;
 
 /// A program of the package that runs selected stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +41,11 @@ pub enum Program {
     /// What `hd` does with `hd.toml`, `hd.sum` and the version cache, an
     /// instance per command that needs one. No stage of a build either.
     Packages,
+    /// The lexer for texts outside a file's parse, an instance per process
+    /// ([`Texts`]). No stage of a build either.
+    Lex,
+    /// The linter, an instance per command, as the formatter.
+    Lint,
     /// The words of a command's report, and its fixes, an instance per
     /// command, as the formatter.
     Diag,
@@ -64,6 +71,8 @@ impl Program {
             Program::Code => "code",
             Program::Format => "fmt",
             Program::Packages => "packages",
+            Program::Lex => "lex",
+            Program::Lint => "lint",
             Program::Diag => "diag",
             Program::Doc => "doc",
             Program::HostAbi => "host_abi",
@@ -74,12 +83,14 @@ impl Program {
     /// The program's module where every build of `hd` holds it
     /// (`selfhost/STAGES`).
     #[must_use]
-    pub fn embedded(self) -> Option<Stage> {
+    pub fn embedded(self) -> Option<&'static [u8]> {
         match self {
             Program::Syntax => Some(SYNTAX),
             Program::Code => Some(CODE),
             Program::Format => Some(FMT),
             Program::Packages => Some(PACKAGES),
+            Program::Lex => Some(LEX),
+            Program::Lint => Some(LINT),
             Program::Diag => Some(DIAG),
             Program::Doc => Some(DOC),
             Program::HostAbi => Some(HOST_ABI),
@@ -88,21 +99,14 @@ impl Program {
     }
 }
 
-/// A stage's module, or how to get it when this build has none.
-pub type Stage = Result<&'static [u8], &'static str>;
-
 include!(concat!(env!("OUT_DIR"), "/stages.rs"));
 
 #[cfg(test)]
 mod tests {
-    /// CI builds every stage; elsewhere a build may have none yet.
     #[test]
-    fn a_stage_is_a_module_or_says_how_to_get_one() {
+    fn every_stage_is_a_module() {
         for (name, stage) in super::ALL {
-            match stage {
-                Ok(module) => assert!(module.starts_with(b"\0asm"), "{name}"),
-                Err(why) => assert!(why.contains("scripts/build-stages.sh"), "{name}: {why}"),
-            }
+            assert!(stage.starts_with(b"\0asm"), "{name}");
         }
     }
 }

@@ -29,6 +29,13 @@ pub use manifest::{
     HostProvider, LintNames, LintTable, Located, Manifest, Requirement, Unknown, Workspace,
 };
 
+/// The tokens of a short text, or of a file no stage has read yet.
+fn lex(source: &[u8]) -> hd_syntax::Lexed {
+    #[cfg(test)]
+    hd_stages::testing::install_parser();
+    hd_syntax::lex(source)
+}
+
 /// One file of a source set: its package-relative path with `/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceEntry {

@@ -1,6 +1,5 @@
-## The lints that read only the syntax tree and the tokens
-## (`crates/hd_lint/src/syntax.rs`): `lifetime-order` and
-## `mixed-script-identifier`.
+## The lints that read only the syntax tree and the tokens:
+## `lifetime-order` and `mixed-script-identifier`.
 use pkg.lint.event.{Cx, Event}
 use pkg.lint.finding.Out
 use pkg.syntax.kind.{GENERIC_PARAMETER, LIFETIME_PARAMETER}

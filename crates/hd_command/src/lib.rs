@@ -27,6 +27,7 @@ mod help;
 mod host_text;
 mod install_cmd;
 mod lint_cmd;
+mod linter;
 #[cfg(any(unix, windows))]
 mod lsp_cmd;
 mod native_assets;
@@ -479,7 +480,7 @@ pub(crate) fn open_disk_store() -> DiskStore {
     set_cache_file_budget();
     DiskStore::new(cache_dir())
         .with_cap(cache_cap().unwrap_or(hd_cache::disk::DEFAULT_CAP))
-        .on_write_failure(warn_cache_write)
+        .on_write_failure(|root, error| warn_cache_write(root, error))
         .on_collection_due(spawn_collection)
 }
 
@@ -524,7 +525,7 @@ fn spawn_collection(_root: &std::path::Path) {
 
 /// Warns once per command that the compiled cache cannot be written; the
 /// command continues uncached (`crates/hd_cache/DESIGN.md` §5.4).
-fn warn_cache_write(root: &Path, error: &std::io::Error) {
+fn warn_cache_write(root: &Path, error: &dyn std::fmt::Display) {
     static WARNED: std::sync::Once = std::sync::Once::new();
     WARNED.call_once(|| {
         warn(format!(

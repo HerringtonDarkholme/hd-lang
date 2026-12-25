@@ -287,7 +287,7 @@ template bodies are read from source. Keys cover those reads: a module's
 check key and `HeaderCheck` key take the template
 text hash of each user template module in the closure
 (`template_hashes`, `crates/hd_driver/src/lib.rs`). That hash
-(`template_text_hash`, `crates/hd_syntax/src/skim.rs`) covers the
+(`template_text_hash`, `selfhost/src/syntax/skim.hd`) covers the
 module's API text and top-level statements, every method body of an
 implementation written with `by` (the template's own), and every body
 whose function a caller sees inferred parts of: an omitted result, or a
@@ -578,6 +578,7 @@ The driver's jobs, each the answer to `next`:
 | `syntax KEY` | the file's token and tree columns |
 | `goal entry`, then a unit | the unit's interface entry |
 | `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
+| `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
 | `goal hints`, then a unit of all std's modules | std's import index, column 14, for the Rust checker's hints |
 | `goal bodies`, then a unit | the check stage only: the unit's function bodies ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |

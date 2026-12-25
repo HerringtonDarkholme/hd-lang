@@ -41,7 +41,6 @@ checked-report = ["checked-builds", "hd_wasm/checked-report"]
 analysis = []
 # The Rust implementation of each ported stage. Without one, the ported stage
 # runs always and nothing stands in for it (`src/selfhost.rs`).
-rust-syntax = ["hd_syntax/rust-syntax"]
 rust-resolve = ["hd_resolve/rust-resolve"]
 # Runs the tests that compare against the wasmtime engine. A dev-dependency
 # cannot be optional, so the test-only `hd_run_wasmtime` is an optional

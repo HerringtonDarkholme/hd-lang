@@ -29,8 +29,8 @@ contract() {
 if [ "${1-}" = parse ]; then
     shift
     parser="$target/debug/examples/parse_check"
-    [ -x "$parser" ] ||
-        cargo build -q --manifest-path "$root/Cargo.toml" -p hd_syntax --example parse_check >&2
+    [ -x "$parser" ] || { bash "$root/scripts/build-stages.sh" &&
+        cargo build -q --manifest-path "$root/Cargo.toml" -p hd_syntax --example parse_check; } >&2
     exec "$parser" "$@"
 fi
 hd="$target/debug/hd"

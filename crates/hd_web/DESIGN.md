@@ -285,10 +285,11 @@ runs in Node. `src/stage.rs` reads the answer.
 
 ## Web Unicode Normalization
 
-On wasm32, the lexer and module-path checks share `hd_syntax`'s installed
-NFC callback. The existing exports state installs it before compiling.
-Native builds keep `unicode-normalization`; web builds contain no Unicode
-normalization tables. Case-fold data remains in `hd_project`, and its NFC
+The syntax stage checks identifiers with its own tables
+(`selfhost/src/unicode/`). On wasm32, module-path checks use `hd_syntax`'s
+installed NFC callback. The existing exports state installs it before
+compiling. Native builds keep `unicode-normalization`; the web build's Rust
+holds no Unicode normalization tables. Case-fold data remains in `hd_project`, and its NFC
 step uses the same callback as the identifier predicate.
 
 The `hd_web.nfc_utf8(input, input_len, output, capacity)` import
@@ -299,7 +300,7 @@ buffer fits, and takes fresh memory views on every call. Rust verifies
 the returned length and UTF-8 before taking the buffer as a String.
 No input reference or memory view is retained across calls.
 
-ASCII identifiers and case-folded paths return before the callback.
+ASCII paths return before the callback.
 `compiler-host.ts` supplies the same imports to workers, the synchronous
 website syntax checker, and the smoke/REPL tests. Guest program imports
 are unchanged. The web smoke checks ASCII host-call count, composed and

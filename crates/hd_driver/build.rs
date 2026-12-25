@@ -1,10 +1,17 @@
 //! Writes the native std source manifest and browser source bundle.
 //! Compiler binaries contain identities and compiler-generated entry glue only.
+//!
+//! No stage runs in a build script, so it lexes nothing: the tokens and the
+//! skeleton of each source are those the last release's build of the lexer
+//! wrote (`scripts/build-stages.sh`), which `crates/hd_stages/build.rs`
+//! checks against the checkout and passes here.
 
 use hd_base::SliceSort as _;
 use std::path::{Path, PathBuf};
 
+use hd_project::file_skim::FileSkim;
 use hd_project::std_bundle;
+use hd_syntax::columns::{LexedFile, read_files};
 #[path = "src/strip_comments.rs"]
 mod strip_comments;
 
@@ -31,16 +38,19 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(),
 /// std root, also through a symbolic link, or names no readable UTF-8
 /// file stops the build, so every installed std resolves its includes.
 /// An included `.hd` source is already in the manifest.
-/// cost: one lexing of each source that holds `@include(`, and one read
-/// per distinct included file.
-fn included_documents(root: &Path, sources: &[(&str, String)]) -> Vec<(String, String)> {
+/// cost: one pass over the comments of each source that holds `@include(`,
+/// and one read per distinct included file.
+fn included_documents(
+    root: &Path,
+    sources: &[(&str, String)],
+    lexed: &Lexed<'_>,
+) -> Vec<(String, String)> {
     let mut found = std::collections::BTreeMap::new();
     for (rel, text) in sources {
         if !text.contains("@include(") {
             continue;
         }
-        let lexed = hd_syntax::lex(text.as_bytes());
-        for include in hd_project::doc_includes(text, &lexed) {
+        for include in hd_project::doc_includes(text, &lexed.std(rel, text).lexed) {
             let at = (*rel, include.line + 1, include.path);
             let clean = hd_project::doc_include_relative(include.path, "std")
                 .unwrap_or_else(|error| refuse(at, &error));
@@ -64,12 +74,53 @@ fn included_documents(root: &Path, sources: &[(&str, String)]) -> Vec<(String, S
     found.into_iter().collect()
 }
 
+/// The source files as the last release's build of the lexer read them, by
+/// their paths in the checkout.
+struct Lexed<'a>(std::collections::BTreeMap<&'a str, LexedFile<'a>>);
+
+impl Lexed<'_> {
+    /// The one at `path`, whose text is `text`. One of another text stops
+    /// the build: `std/` of a package that was changed after it was made.
+    fn of(&self, path: &str, text: &str) -> &LexedFile<'_> {
+        let hash = hd_base::hash128(text.as_bytes());
+        let found = self.0.get(path);
+        found
+            .filter(|file| file.skeleton.source_hash == hash)
+            .unwrap_or_else(|| {
+                eprintln!("{path} is not the file whose tokens this build has");
+                std::process::exit(1);
+            })
+    }
+
+    /// The std source at `rel` below its root.
+    fn std(&self, rel: &str, text: &str) -> &LexedFile<'_> {
+        self.of(&format!("lib/std/{rel}"), text)
+    }
+}
+
+/// The skim of `text`, the source `file`.
+fn skim(text: &str, file: &LexedFile<'_>) -> FileSkim {
+    FileSkim::of_syntax(text, &file.lexed, file.skeleton.clone())
+}
+
 fn refuse((rel, line, path): (&str, usize, &str), error: &str) -> ! {
     eprintln!("lib/std/{rel}:{line}: cannot include `{path}`: {error}");
     std::process::exit(1);
 }
 
 fn main() {
+    // Which hd_stages's build script gives, as the package it links.
+    let columns = std::env::var("DEP_HD_STAGES_STD_COLUMNS").unwrap_or_default();
+    println!("cargo::rerun-if-changed={columns}");
+    let columns = std::fs::read(&columns).unwrap_or_else(|error| {
+        eprintln!("cannot read std's tokens at `{columns}`: {error}");
+        std::process::exit(1);
+    });
+    let lexed = read_files(&columns).unwrap_or_else(|error| {
+        eprintln!("cannot read std's tokens: {error}");
+        std::process::exit(1);
+    });
+    let lexed = Lexed(lexed.into_iter().map(|file| (file.path, file)).collect());
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
     // A published package cannot read outside its own directory, so
     // `tools/src/publish_crates.hd` copies `lib/std` into it as `std/`. That
@@ -96,20 +147,24 @@ fn main() {
     );
     files.sort_stable();
     let out = std::env::var("OUT_DIR").unwrap_or_default();
-    // One walk and one read per source. Native compiles the distributed raw
-    // tree; only the browser bundle strips comments, tests and native lines.
+    // One walk, one read and one skim per source. Native compiles the
+    // distributed raw tree; only the browser bundle strips comments, tests
+    // and native lines.
     let mut native_files = Vec::new();
     let mut browser_files = Vec::new();
+    let mut skims = Vec::new();
     for (rel, abs) in &files {
         let text = std::fs::read_to_string(abs).unwrap_or_else(|error| {
             eprintln!("cannot read std {}: {error}", abs.display());
             std::process::exit(1);
         });
+        let file = lexed.std(rel, &text);
+        skims.push(skim(&text, file));
         if !matches!(
             rel.as_str(),
             "rt/checked/mod.hd" | "rt/checked_report/mod.hd"
         ) {
-            let browser = strip_comments::strip_browser_source(&browser_lines(&text))
+            let browser = strip_comments::strip_browser_source(&text, &file.lexed, &file.skeleton)
                 .unwrap_or_else(|errors| {
                     eprintln!("cannot bundle browser std {rel}: {errors:?}");
                     std::process::exit(1);
@@ -118,14 +173,15 @@ fn main() {
         }
         native_files.push((rel.as_str(), text));
     }
-    let documents = included_documents(&root, &native_files);
+    let documents = included_documents(&root, &native_files, &lexed);
     let mut native_refs: Vec<_> = native_files
         .iter()
-        .map(|(p, t)| (*p, t.as_str(), std_bundle::Kind::Source))
+        .zip(&skims)
+        .map(|((p, t), skim)| (*p, t.as_str(), Some(skim)))
         .chain(
             documents
                 .iter()
-                .map(|(p, t)| (p.as_str(), t.as_str(), std_bundle::Kind::Document)),
+                .map(|(p, t)| (p.as_str(), t.as_str(), None)),
         )
         .collect();
     native_refs.sort_stable_by(|a, b| a.0.cmp(b.0));
@@ -172,11 +228,20 @@ fn main() {
             std::process::exit(1);
         })
         .hash;
+    let mut entry_skim = hd_base::wire::Writer::default();
+    let entry = include_str!("src/rt_entry.hd");
+    let entry_file = lexed.of("crates/hd_driver/src/rt_entry.hd", entry);
+    skim(entry, entry_file).write(&mut entry_skim);
+    std_bundle::decode_skim(&entry_skim.bytes).unwrap_or_else(|error| {
+        eprintln!("cannot read the skim of rt_entry.hd: {error}");
+        std::process::exit(1);
+    });
     let native_path = Path::new(&out).join("hd-std.manifest");
     let browser_path = Path::new(&out).join("hd-std.bundle");
     for (path, bytes) in [
         (&native_path, native_manifest),
         (&browser_path, browser_bundle),
+        (&Path::new(&out).join("rt_entry.skim"), entry_skim.bytes),
     ] {
         std::fs::write(path, bytes).unwrap_or_else(|error| {
             eprintln!("cannot write std artifact {}: {error}", path.display());
@@ -339,18 +404,4 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
             }
         }
     }
-}
-
-/// `text` without the lines that name what the browser build leaves out:
-/// each ends in the comment `# not in the browser build`, as the line of
-/// `rt/mod.hd` that re-exports the checked runtime, whose files the browser
-/// build drops (above). Cost: one pass over the text.
-fn browser_lines(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for line in text.split_inclusive('\n') {
-        if !line.trim_end().ends_with("# not in the browser build") {
-            out.push_str(line);
-        }
-    }
-    out
 }
