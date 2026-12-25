@@ -455,10 +455,30 @@ impl Bounds:
     pub fn is_broken(&self, t: u32) -> bool:
         self.broken.contains(&t)
 
+    ## Whether a bound of any type names no trait.
+    pub fn breaks(&self) -> bool:
+        !self.broken.is_empty()
+
     ## Whether several bounds of `t`, which [`Bounds.bound_method`] was asked
     ## for, declare `name`.
     pub fn unclear(&self, t: u32, name: u32) -> bool:
         self.unclear.contains(&(t, name))
+
+    ## The traits among the bounds of `t` that declare a method `name`, in the
+    ## order of the bounds. Cost: one visit for each method of the traits.
+    pub fn declaring(&mut self, t: u32, name: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        clauses := match self.env.clauses_of(t):
+            .Some(list) => list.clone()
+            .None => []
+        for i in clauses:
+            def := self.env.clause_trait[i]
+            let .Some(item) = self.u.item(def) else:
+                continue
+            match &item.data:
+                .Trait(data) if data.methods.iter().any(fn(m): m._0 == name) => out.push(def)
+                _ => pass
+        out
 
     # The clause of a declared bound, then those of its supertraits, depth
     # first in declared order (`add_bound`). A header's bounds carry their

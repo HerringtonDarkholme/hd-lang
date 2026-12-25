@@ -560,6 +560,27 @@ pub fn errors_after(others: List[(string, string)], source: string) -> string:
             out.push("line ${c.node}: refused for another")
     out.join("\n")
 
+## The errors of the module that `head` and then `source` make, which uses the
+## modules `others`: a line `LINE:COLUMN code: message` for each, in source
+## order, where `source` starts on line 1.
+pub fn placed_errors(others: List[(string, string)], head: string, source: string) -> string:
+    let mut units = others
+    for path in ["std.core", "std.ops"]:
+        if !units.iter().any(fn(u): u._0 == path):
+            units.push((path, ""))
+    whole := head + source
+    first := head.split("\n").count()
+    let mut found: List[(usize, string)] = []
+    for c in &checked_after(units, whole)._0:
+        for d in &c.refusal.rows:
+            at := usize(d.span.lo)
+            let lines: List[string] = whole.slice(0, at).split("\n").collect()
+            column := lines[lines.len() - 1].len() + 1
+            line := lines.len() + 1 - first
+            found.push((at, "$line:$column ${d.code}: ${d.message}"))
+    found.sort_by_key(fn(e: &(usize, string)) -> usize: e._0)
+    [for (_, says) in found => says].join("\n")
+
 tests:
     it("reports each error of a body, in source order"):
         source := "fn g(a: i32, b: string) -> i32: a\n\nfn f(n: i32) -> string:\n    x := g(\"a\", n)\n    let y: bool = n\n    x\n"

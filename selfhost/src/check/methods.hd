@@ -3,13 +3,18 @@
 ##
 ## Cost: one solve for each trait in scope that declares the name.
 use std.collections.Set
-use pkg.check.body.{Ck, Declined, Member}
+use pkg.check.body.{ABSENT, Ck, Declined, Member}
 use pkg.check.goals.{judge, keys, waits}
-use pkg.check.report.{report, shown}
+use pkg.check.misuse.lookable
+use pkg.check.report.{REPORTED, report, shown}
+use pkg.syntax.kind.PATH_EXPR
 use pkg.types.canon.TraitRef
 use pkg.types.impls.HeadKey
 use pkg.types.pool.{F64, I32, U32}
 use pkg.types.unify.GENERAL
+
+# Why a call of an opaque type's method is left to Rust.
+let OPAQUE: string = "method of an opaque type"
 
 ## The one of `found`, traits in scope with their methods, that the solved
 ## type `t` implements. A trait that the port cannot decide leaves the call to
@@ -38,12 +43,39 @@ pub fn sole_trait(
                 a := ck.names.display_name(first)
                 b := ck.names.display_name(trait_)
                 called := ck.names.text(name)
-                says := "`$called` on ${shown(ck, t)} is ambiguous: the traits `$a` and `$b` each supply it; write `Trait::$called(..)`"
+                path := ck.src.kind(n) == PATH_EXPR
+                call := if path: "" else: "(..)"
+                # `Type::name` names no value.
+                at := if path: n else: ck.parts(n).first().unwrap_or(n)
+                typed := ck.src.kind(at) == PATH_EXPR && ck.named_type(ck.parts(at)[0])?.is_some()
+                of := if typed: "`${shown(ck, t)}::$called`" else: "`$called` on ${shown(ck, t)}"
+                says := "$of is ambiguous: the traits `$a` and `$b` each supply it; write `Trait::$called$call`"
                 report(ck, "ambiguous-method", n, says)
-                return .Err("ambiguous-method: method of two traits")
+                return .Err(REPORTED)
             .None => pass
         one = .Some((trait_, def))
-    one.ok_or("method no trait gives the type")
+    one.ok_or(if lookable(ck, t): ABSENT else: "method no trait gives the type")
+
+## Why the call of the method `name` of the type `t`, an `impl Trait` of the
+## bound `bound`, has none: [`ABSENT`] when no trait in scope that declares
+## one holds for it (`types.opaque.head-only`). The rest is left to Rust, which
+## knows the type behind it.
+##
+## Cost: one solve for each trait in scope that declares the name.
+pub fn opaque_method(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[Declined, Declined]:
+    ck.assume()
+    ck.m.bounds.add_bound(t, bound)
+    if ck.m.bounds.breaks():
+        return .Ok(OPAQUE)
+    for (trait_, _) in ck.m.by_method.get(&name).map(fn(l): l.clone()).unwrap_or([]):
+        let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+            return .Ok(OPAQUE)
+        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        args := ck.names.pool.list(&vars)
+        match judge(ck, TraitRef { trait_, self_ty: t, args })?:
+            .Fails => pass
+            _ => return .Ok(OPAQUE)
+    .Ok(ABSENT)
 
 ## A call that chooses its trait's instantiation by its arguments
 ## (`trait.resolve.applies`) is taken only where no value fits two of them
@@ -98,8 +130,9 @@ pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]
     .Ok(one)
 
 tests:
-    use std.testing.assert
+    use std.testing.{assert, assert_equal}
     use pkg.check.alone.{judge as says, with_std}
+    use pkg.check.report.placed_errors
 
     it("takes the one trait that a type implements"):
         source := "trait A:\n    fn go(&self) -> i32: 1\n\ntrait B:\n    fn go(&self) -> i32: 2\n\nstruct One: pass\n\nstruct Both: pass\n\nstruct None_: pass\n\nimpl A for One\n\nimpl A for Both\n\nimpl B for Both\n\n"
@@ -111,11 +144,7 @@ tests:
                     "${source}fn f(x: Both) -> i32:\n    x.go()\n",
                     "refused",
                 ),
-                (
-                    "trait.method.lookup",
-                    "${source}fn f(x: None_) -> i32:\n    x.go()\n",
-                    "method no trait gives the type",
-                ),
+                ("trait.method.lookup", "${source}fn f(x: None_) -> i32:\n    x.go()\n", "refused"),
             ],
         )
 
@@ -150,3 +179,34 @@ tests:
             text := with_std(source).get(&"app/f 0").copied().unwrap_or("")
             got := if says == "taken": text.contains("Call ") else: text == says
             assert(got, reason="$bound $method: $text")
+
+    it("reports a method that two traits supply, for each form of the call"):
+        head := "trait Left:\n    fn go(&self) -> i32: 1\n    fn make() -> i32: 1\n\ntrait Right:\n    fn go(&self) -> i32: 2\n    fn make() -> i32: 2\n\nstruct Both: pass\n\nimpl Left for Both\n\nimpl Right for Both\n\nfn f[T < Left & Right](b: Both, x: T) -> void:\n"
+        for (source, says) in [
+            (
+                "    _ := b.go()\n",
+                "1:10 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+            (
+                "    _ := Both::go(&b)\n",
+                "1:10 ambiguous-method: `Both::go` is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+            (
+                "    _ := b::go\n",
+                "1:10 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go`",
+            ),
+            (
+                "    _ := T::go(&x)\n",
+                "1:10 ambiguous-method: `T::go` is ambiguous: the bounds `Left` and `Right` each declare it; write one bound's trait explicitly",
+            ),
+            (
+                "    _ := T::make()\n",
+                "1:10 ambiguous-method: `T::make` is ambiguous: the bounds `Left` and `Right` each declare it; write one bound's trait explicitly",
+            ),
+            ("    _ := Left::go(&b)\n", ""),
+            (
+                "    _ := b.go(1)\n",
+                "1:10 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+        ]:
+            assert_equal(placed_errors([], head, source), says, reason=source)

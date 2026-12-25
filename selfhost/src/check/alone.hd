@@ -154,20 +154,33 @@ let LIST: string = "pub struct List[T]:\n    len: usize\n"
 # What builds a list literal, and the list of a variadic call's arguments.
 let BUILDS_LIST: string = "pub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, item: T) -> void\n\n@literal_default\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]:\n        List { len: 0 }\n\n    fn literal_push(&mut self, item: T) -> void:\n        pass\n"
 
+## The modules of `List` and of `race` and `all_list`, as a body sees them.
+pub fn list_modules() -> List[(string, string)]:
+    # The signatures of `lib/std/task.hd`; `join` has none.
+    task := "pub fn race![T](tasks...: List[Suspend[T]]) -> T:\n    race!(tasks...)\n\npub fn all_list![T](tasks: List[Suspend[T]]) -> List[T]:\n    all_list!(tasks)\n"
+    [
+        ("std.collections.list", LIST),
+        ("std.iter", BUILDS_LIST),
+        ("std.collections", "pub use std.collections.list.{List}\n"),
+        ("std.task", task),
+    ]
+
+## [`list_modules`] and the other modules of std whose items a call asks for.
+pub fn library() -> List[(string, string)]:
+    ops := "pub trait Apply:\n    type Out\n    fn apply(self) -> Self::Out\n\npub trait Update[V]:\n    fn update(&mut self, value: V) -> void\n"
+    meta := "pub struct Facts:\n    items: i32\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: Facts { items: 0 }\n"
+    [
+        list_modules()...,
+        ("std.ops", ops),
+        ("std.num", "pub trait Integer\n"),
+        ("std.text", ""),
+        ("std.meta", meta),
+    ]
+
 ## The functions of the module `source`, which uses only `Suspend`, `List`,
 ## and the `join` and `race` of `std.task`.
 pub fn checked_with_tasks(source: string) -> List[Checked]:
-    # The signatures of `lib/std/task.hd`; `join` has none.
-    task := "pub fn race![T](tasks...: List[Suspend[T]]) -> T:\n    race!(tasks...)\n\npub fn all_list![T](tasks: List[Suspend[T]]) -> List[T]:\n    all_list!(tasks)\n"
-    let (bodies, _) = checked_after(
-        [
-            ("std.collections.list", LIST),
-            ("std.iter", BUILDS_LIST),
-            ("std.collections", "pub use std.collections.list.{List}\n"),
-            ("std.task", task),
-        ],
-        source,
-    )
+    let (bodies, _) = checked_after(list_modules(), source)
     functions(bodies)
 
 ## The work of the bodies of `source(n)`, which are all taken. A trait's

@@ -281,11 +281,14 @@ pub fn closure_value(
                     .Some(k) =>
                         if at < k: SEEN_LENT else: NOT_SEEN
                     .None => SEEN
+                if at == FN_PARAMS:
+                    # `fn.limit.parameters.error`
+                    says := "this is parameter ${at + 1}, past the limit of $FN_PARAMS value parameters"
+                    report(ck, "too-many-parameters", c, says)
+                    break
                 parameter(ck, c, seen, (&formals, unsure), &mut locals, &mut types)?
                 at += 1
         .None => pass
-    if locals.len() > FN_PARAMS:
-        return .Err("closure with too many parameters")
     let (ret, joins) = match p.ret:
         .Some(at) => (ck.written_ty(at)?, false)
         .None => ck.join_target(expected_ret)
@@ -477,6 +480,9 @@ fn parameter(
             t = POISON
         else:
             t = formals[locals.len()]
+            # An argument after the closure may solve it.
+            if ck.infer.resolve(&mut ck.names.pool, t) == t || ck.is_open(ck.shallow(t)):
+                ck.vague.push(t)
     let .Some(at) = ck.src.name(p) else:
         return .Err("closure parameter form")
     name := ck.sym(at)
@@ -1072,6 +1078,7 @@ pub fn capture_modes(ck: &mut Ck) -> Result[List[u8], Declined]:
 tests:
     use std.testing.assert_equal
     use pkg.check.alone.{checked_alone, verdict, verdict_with_fns}
+    use pkg.check.report.placed_errors
 
     # How each sub-body of the last body of `source` takes its captures.
     fn captures(source: string) -> string:
@@ -1166,3 +1173,21 @@ tests:
             "fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n",
             "type-mismatch: a place without its node",
         )
+
+    it("reports a cycle of functions at its first member"):
+        for (source, says) in [
+            (
+                "fn a(n: i32):\n    b(n)\n\nfn b(n: i32):\n    a(n)\n",
+                "1:4 recursive-function-needs-result-type: `a` calls itself through functions without a result type; write its result type",
+            ),
+            (
+                "fn f() -> void:\n    fn a(n: i32):\n        fn b(m: i32):\n            a(m)\n        b(n)\n    _ := a(1)\n",
+                "2:8 recursive-function-needs-result-type: `a` calls itself through functions without a result type; write its result type",
+            ),
+            (
+                "fn f() -> void:\n    fn a(n: i32) -> i32:\n        fn b(m: i32):\n            a(m)\n        b(n)\n    _ := a(1)\n",
+                "",
+            ),
+            ("fn a(n: i32) -> i32:\n    b(n)\n\nfn b(n: i32):\n    a(n)\n", ""),
+        ]:
+            assert_equal(placed_errors([], "", source), says, reason=source)

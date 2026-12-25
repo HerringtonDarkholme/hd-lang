@@ -11,7 +11,7 @@ use std.mem.replace
 use pkg.check.body.{ABSENT, Checked, Ck, Declined, Member, Module, Spot, Through, Value, withdraw}
 use pkg.check.bounds.CHOICE_TRAIT_VALUE
 use pkg.check.misuse.no_method
-use pkg.check.report.{REFUSED, Refusal, in_order, report, shown}
+use pkg.check.report.{REFUSED, REPORTED, Refusal, in_order, report, shown}
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
 use pkg.resolve.assoc.with_super_bindings
@@ -887,6 +887,23 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
         return .Err("widening of a trait value")
     .Ok(dyn_ref(ck, r, got, tv, to, C_SUPERTRAIT, n))
 
+## Whether a trait value has no method `sym` of the signature `sig`, which
+## only a type that the caller knows supplies (`trait.dyn.member.unavailable`). Reports
+## it then.
+pub fn unavailable(ck: &mut Ck, sym: u32, sig: &FnSig, n: usize) -> bool:
+    says := if ck.names.pool.has_opaque(sig.ret):
+        "returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead"
+    else if !sig.generics.is_empty():
+        "has a type or row parameter of its own, which is unavailable on a trait value; use a generic bound on the caller, or give the method a parameter typed `&dyn Trait` or `*dyn Trait`"
+    else if !sig.wheres.is_empty():
+        "has a `where` bound on the trait's parameters, which a trait value cannot check, so it is unavailable on a trait value; call it on a type that implements the trait, or through a generic bound"
+    else if !sig.receiver:
+        "is an associated function, which is unavailable on a trait value"
+    else:
+        return false
+    report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
+    true
+
 ## The method `sym` of the trait value `t`, its trait's or a supertrait's
 ## (`trait.dyn.value-methods`), called through a reference of type `outer`:
 ## one that one object can supply (`trait.dyn.ref.member`).
@@ -913,21 +930,9 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32, n: usize) -> Result
         return .Err("callee")
     let .Method(_, sig, _, _) = &item.data else:
         return .Err("callee")
+    if unavailable(ck, sym, sig, n):
+        return .Err(REPORTED)
     pool := &ck.names.pool
-    # `trait.dyn.member`: what only a type known to the caller supplies.
-    says := if pool.has_opaque(sig.ret):
-        "returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead"
-    else if !sig.generics.is_empty():
-        "has a type or row parameter of its own, which is unavailable on a trait value; use a generic bound on the caller, or give the method a parameter typed `&dyn Trait` or `*dyn Trait`"
-    else if !sig.wheres.is_empty():
-        "has a `where` bound on the trait's parameters, which a trait value cannot check, so it is unavailable on a trait value; call it on a type that implements the trait, or through a generic bound"
-    else if !sig.receiver:
-        "is an associated function, which is unavailable on a trait value"
-    else:
-        ""
-    if says != "":
-        report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
-        return .Err("dyn-member-unavailable: its signature")
     # Only the receiver may name `Self` (`trait.dyn.member.self`).
     let mut parts = [for (_, p) in sig.params.slice(1, sig.params.len()) => p]
     parts.push(sig.ret)
@@ -935,7 +940,7 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32, n: usize) -> Result
         .Some(true) =>
             says := "names `Self` outside its receiver, which is unavailable on a trait value"
             report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
-            return .Err("dyn-member-unavailable: `Self` beyond the receiver")
+            return .Err(REPORTED)
         .Some(false) => return .Err("projection of a trait value")
         .None => pass
     let (.Ref(_, excl, counted), .Ref(_, writable, held)) = (

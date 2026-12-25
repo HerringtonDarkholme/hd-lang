@@ -41,6 +41,8 @@ use pkg.types.unify.GENERAL
 ## The parameters of a local function as its calls see them (`LocalForm`).
 @derive(Clone)
 pub struct Form:
+    ## The function's name.
+    pub called: u32
     pub names: List[u32]
     ## For each default, the local that holds its closure and a bit for each
     ## earlier parameter it views; `NONE` where there is no default.
@@ -90,6 +92,7 @@ impl Form:
             types: types.clone(),
             open: [for t in types => ck.is_open(*t)],
             hidden: self.defaults.clone(),
+            name: ck.names.text(self.called),
         }
         match &self.over:
             .Some((_, given)) =>
@@ -142,7 +145,7 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
             return .Err("attributed local function")
     let .Some(block) = body else:
         return .Err("local function form")
-    let mut form = Form { names: [], defaults: [] }
+    let mut form = Form { called: name, names: [], defaults: [] }
     for p in &nodes:
         if ck.src.kind(*p) != PARAMETER:
             return .Err("closure parameter form")

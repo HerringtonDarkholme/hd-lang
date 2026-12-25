@@ -33,7 +33,7 @@ pub struct Formals:
     ## A local function's defaults (`localfn.Form`).
     pub hidden: List[(u32, u32)] = []
     ## What a message calls the callee.
-    pub name: string = "this function"
+    pub name: string
 
 # What an argument gives, once the arguments are matched to the parameters.
 enum Gives:
@@ -77,10 +77,10 @@ struct Matched:
 
 # Matches the arguments `args` of the call `n` to the parameters `to` by
 # their forms alone, and reports those that do not fit: too many or too few
-# (`expr.call.arity`), a name that no parameter has or whose parameter has a
+# (`expr.call.exactly-once`), a name that no parameter has or whose parameter has a
 # value (`expr.call.named`), a spread before a positional argument
 # (`expr.call.spread.position`), and a trailing block that the callee does
-# not take (`fn.trailing.eligible`).
+# not take (`grammar.call.trailing-block.eligible`).
 fn matched(ck: &mut Ck, to: &Slots, args: &List[usize], n: usize) -> Matched:
     count := to.names.len()
     let mut m = Matched { filled: List::filled(count, false) }

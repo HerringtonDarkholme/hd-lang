@@ -9,11 +9,13 @@
 ## with each field of the struct (`suggest.near`).
 use pkg.check.body.{Ck, Declined}
 use pkg.check.report.{REPORTED, report, shown}
-use pkg.resolve.item.{TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
+use pkg.resolve.item.{Field, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Span
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
+use pkg.syntax.kind.PATH_EXPR
 use pkg.types.impls.head_key
-use pkg.types.pool.{NEVER, POISON, VOID}
+use pkg.types.pool.{CHAR, EMPTY_LIST, NEVER, POISON, Pool, VOID}
+use std.mem.replace
 
 ## How many arguments `name` takes (`takes_arguments`).
 pub fn takes(name: string, count: usize) -> string:
@@ -27,9 +29,15 @@ fn meant(name: string, among: &List[string]) -> string?:
     ranked := near(name, among)
     best_of(&ranked, &[for _ in 0..ranked.len() => true])
 
-## The fields of the struct `def`, or those that the variants of the enum
-## `def` share, that this module may name.
-fn seen_fields(ck: &mut Ck, def: u32) -> List[string]:
+# The fields of the struct type `t`, or those that the variants of the enum
+# `t` share, that this module may name.
+fn seen_fields(ck: &mut Ck, t: u32) -> List[string]:
+    match ck.names.pool.adt(t):
+        .Some((def, _)) => fields_of(ck, def)
+        .None => []
+
+## [`seen_fields`] of the type that `def` declares.
+fn fields_of(ck: &mut Ck, def: u32) -> List[string]:
     let .Some(item) = ck.m.u.item(def) else:
         return []
     match &item.data:
@@ -79,10 +87,7 @@ pub fn no_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
                 ck.m.reports.add_fix("call `$called()`", true, Span { ...at, lo: at.hi }, "()")
             return
         .None => pass
-    names := match ck.names.pool.adt(t):
-        .Some((def, _)) => seen_fields(ck, def)
-        .None => []
-    best := meant(called, &names)
+    best := meant(called, &seen_fields(ck, t))
     did := did_you_mean(best)
     report(ck, "unknown-field", n, "no field `$called` on ${shown(ck, t)}$did")
     respell(ck, name, best)
@@ -90,7 +95,7 @@ pub fn no_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
 ## The struct literal or pattern part `n` names no field of the struct `def`.
 pub fn no_such_part(ck: &mut Ck, def: u32, name: u32, n: usize) -> void:
     called := ck.src.text(name)
-    best := meant(called, &seen_fields(ck, def))
+    best := meant(called, &fields_of(ck, def))
     did := did_you_mean(best)
     report(ck, "unknown-field", n, "no field `$called`$did")
     respell(ck, name, best)
@@ -155,16 +160,40 @@ pub fn no_method(ck: &mut Ck, t: u32, name: u32, n: usize, valued: bool) -> Decl
             report(ck, "private-member", n, says)
             return REPORTED
         _ => pass
+    if !valued && ck.src.kind(n) == PATH_EXPR:
+        # `fn.ref.no-fields`
+        of := shown(ck, t)
+        what := if payload_of(ck, t, ck.sym(name)).is_some():
+            "`$called` is a variant of $of; `::` names only methods and associated functions, so write `$of.$called`"
+        else if seen_fields(ck, t).contains(&called):
+            "`$called` is a field of $of; `::` names only methods and associated functions, so write a closure"
+        else:
+            ""
+        if what != "":
+            report(ck, "unknown-method", n, what)
+            return REPORTED
     says := "no method `$called` on ${shown(ck, t)}"
-    if valued && holds_function(ck, t, ck.sym(name)):
-        # `expr.member.stored-fn.hint`
-        hint := "; `$called` is a field: call the function it holds as `(value.$called)(…)`"
+    if valued && seen_fields(ck, t).contains(&called):
+        # `names.method-lookup.hint.field`
+        hint := "; to call the field, write `(x.$called)(..)`"
         report(ck, "unknown-method", n, "$says$hint")
         return REPORTED
     ranked := near(called, &own_names(ck, t, valued))
     best := best_of(&ranked, &[for _ in 0..ranked.len() => true])
     report(ck, "unknown-method", n, "$says${did_you_mean(best)}")
     respell(ck, name, best)
+    REPORTED
+
+## The function that the token `name` names of the type `t` takes no
+## receiver, so a value has no such method: for the call `n`, or for a
+## reference to it when `bound` (`fn.ref.bound.associated`).
+pub fn no_receiver(ck: &mut Ck, t: u32, name: u32, n: usize, bound: bool) -> Declined:
+    called := ck.src.text(name)
+    what := if bound:
+        "`$called` is an associated function; a bound reference names a method, so write `${shown(ck, t)}::$called`"
+    else:
+        "`$called` is an associated function, not a method"
+    report(ck, "unknown-method", n, what)
     REPORTED
 
 # The names of the methods that the type `t` declares and this module may
@@ -180,22 +209,110 @@ fn own_names(ck: &mut Ck, t: u32, valued: bool) -> List[string]:
                 out.push(ck.names.text(name))
     out
 
-# Whether the field `name` of the type `t`, which this module may read,
-# holds a function.
-fn holds_function(ck: &Ck, t: u32, name: u32) -> bool:
-    let .Some((def, _)) = ck.names.pool.adt(t) else:
-        return false
-    let .Some(item) = ck.m.u.item(def) else:
-        return false
-    let .Struct(fields, _) = &item.data else:
-        return false
-    fields.iter().any(fn(f): f.name == name && ck.visible(def, *f) && is_function(ck, f.ty))
-
 ## Whether `t` is a function type.
 pub fn is_function(ck: &Ck, t: u32) -> bool:
     match ck.names.pool.get(t):
         .Fn(_, _, _, _, _, _) => true
         _ => false
+
+## Whether a type here is open that the Rust checker may have solved by now.
+##
+## Cost: a type of `vague` is looked at once, as the caller declines the body
+## when one is open.
+pub fn waits(ck: &mut Ck) -> bool:
+    for v in replace(&mut ck.vague, []):
+        solved := ck.infer.resolve(&mut ck.names.pool, v)
+        if ck.names.pool.has_infer(solved):
+            return true
+    false
+
+## The type `t` of the receiver of the member that the token `name` names is
+## not known where `n` stands: that of a method (`trait.resolve.lookup.unknown-receiver`)
+## or of a field (`expr.member.field-read.unknown-receiver`). Said once: the type
+## is an error's from here on.
+pub fn unknown_receiver(ck: &mut Ck, t: u32, name: u32, n: usize, called: bool) -> Declined:
+    if ck.joins.contains_key(&t):
+        return "member of a type that several values decide"
+    if waits(ck):
+        return "member of a type not known yet"
+    before := if called:
+        "enough here: annotate its binding before selecting `${ck.src.text(name)}`"
+    else:
+        "here: annotate its binding before reading a field"
+    report(ck, "cannot-infer-type", n, "the receiver's type is not known $before")
+    _ := ck.infer.unify(&mut ck.names.pool, t, POISON)
+    REPORTED
+
+## Why a body that reads a field its enum's variants share is left to Rust.
+pub let SHARED: string = "shared field of an enum"
+
+## The name `n` of a type is written where a value is needed
+## (`names.type-as-value`).
+pub fn no_value(ck: &mut Ck, n: usize) -> void:
+    text := ck.src.text(ck.src.span_tokens(n)._1)
+    report(ck, "type-used-as-value", n, "`$text` is a type, not a value")
+
+## Whether the enum whose variants share the fields `shared` has one that
+## `sym`, written `text`, names, or `_k` counts.
+pub fn is_shared(shared: &List[Field], sym: u32, text: string) -> bool:
+    if shared.iter().any(fn(f): f.name == sym):
+        return true
+    if !text.starts_with("_"):
+        return false
+    match usize::parse_radix(text.slice(1, text.len()), 10):
+        .Ok(k) => k < shared.len()
+        .Err(_) => false
+
+## Whether no trait proof of the solved type `t` waits or fails for an error
+## elsewhere: a trait that it lacks gives it no method.
+pub fn lookable(ck: &Ck, t: u32) -> bool:
+    pool := &ck.names.pool
+    match pool.get(t):
+        .Param(_, _) => plainly(ck, t)
+        _ =>
+            !(
+                pool.has_poison(t)
+                || pool.has_infer(t)
+                || pool.has_assoc(t)
+                || pool.has_opaque(t)
+                || ck.m.bounds.breaks()
+            )
+
+## Whether `bound`, a trait value, has arguments or bindings, from which a
+## proof of it may solve types.
+pub fn teaches(pool: &Pool, bound: u32) -> bool:
+    match pool.get(bound):
+        .TraitValue(_, args, bindings) => args != EMPTY_LIST || !bindings.is_empty()
+        _ => true
+
+## Whether the method `def` of the structure protocol `trait_` takes a member
+## of a type of its own, so that only generated code calls it
+## (`structure_member_role`).
+pub fn hooks_member(ck: &Ck, trait_: u32, def: u32) -> bool:
+    let .Some(item) = ck.m.u.item(def) else:
+        return false
+    let .Method(_, sig, _, _) = &item.data else:
+        return false
+    if sig.generics.first().is_none_or(fn(g): g.row):
+        return false
+    let uses: usize = 0
+    for k in 1..sig.params.len():
+        if mentions(&ck.names.pool, sig.params[k]._1, def):
+            uses += 1
+    if trait_ == ck.names.known.describer: uses == 1 else: uses >= 2
+
+# Whether the type `t` names the first type parameter of `def`.
+fn mentions(pool: &Pool, t: u32, def: u32) -> bool:
+    let mut work = [t]
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !pool.has_param(at):
+            continue
+        match pool.get(at):
+            .Param(owner, 0) if owner == def => return true
+            _ => pool.children(at, &mut work)
+    false
 
 ## Whether `t` is the type that a template of `by Structure` stands for,
 ## whose structure gives it methods that no bound names
@@ -229,13 +346,17 @@ pub fn discarded(ck: &mut Ck, t: u32, call: bool, n: usize) -> void:
 pub fn no_cast(ck: &mut Ck, t: u32, to: u32, numeric: bool, n: usize) -> void:
     target := shown(ck, to)
     says := if numeric:
-        "`$target(...)` converts a number, and this argument is ${shown(ck, t)}"
+        found := "`$target(...)` converts a number, and this argument is ${shown(ck, t)}"
+        match ck.ref_inner(t):
+            .Some(inner) if ck.numeric(inner) && ck.shallow(inner) != u32(CHAR) =>
+                "$found; a cast does not read through a reference, so read the ${shown(ck, inner)} with `*`"
+            _ => found
     else:
         "`$target` is not a function: only numeric types convert by a constructor-style call"
     report(ck, "not-callable", n, says)
 
 ## A trailing block for `name`, whose last parameter takes none
-## (`fn.trailing.eligible`).
+## (`grammar.call.trailing-block.eligible`).
 pub fn no_trailing(ck: &mut Ck, name: string, n: usize) -> void:
     report(
         ck,
@@ -246,7 +367,8 @@ pub fn no_trailing(ck: &mut Ck, name: string, n: usize) -> void:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.report.errors
+    use pkg.check.alone.library
+    use pkg.check.report.{errors, placed_errors}
 
     fn head() -> string:
         "struct User:\n    name: string\n    age: i32\n\nenum Kind:\n    One\n    Two\n\nimpl User:\n    fn older(&self) -> i32: self.age\n\nfn add(x: i32, y: i32) -> i32: x\n\nfn then(x: i32, f: fn() -> void) -> i32: x\n\n"
@@ -262,7 +384,7 @@ tests:
 
     it("reports arguments that do not fit the parameters"):
         for (body, says) in [
-            # expr.call.arity
+            # expr.call.exactly-once
             ("_ := add(1)", "17 argument-count: `add` takes 2 arguments"),
             ("_ := add(1, 2, 3)", "17 argument-count: `add` takes 2 arguments"),
             ("_ := g(1, 2)", "17 argument-count: `the function value` takes 1 argument"),
@@ -358,10 +480,6 @@ tests:
                 "17 not-callable: `i64(...)` converts a number, and this argument is User",
             ),
             (
-                "_ := i64(&n)",
-                "17 not-callable: `i64(...)` converts a number, and this argument is &i32",
-            ),
-            (
                 "_ := string(n)",
                 "17 not-callable: `string` is not a function: only numeric types convert by a constructor-style call",
             ),
@@ -392,3 +510,472 @@ tests:
             first("${two}fn f(n: Both) -> i32:\n    n.go()\n"),
             "14 ambiguous-method: `go` on Both is ambiguous: the traits `A` and `B` each supply it; write `Trait::go(..)`",
         )
+
+    # What the calls below name.
+    fn world() -> string:
+        "struct User:\n    name: string\n    age: i32\n    cb: fn(i32) -> i32\n\nenum Kind:\n    One\n    Two\n    Held(n: i32)\n    Both(a: i32, b: i32)\n\nenum Code(value: i32):\n    Fine -> Code(1)\n\nstruct Cell[T]:\n    item: T\n\ntrait Shape:\n    fn area(&self) -> i32\n    fn sides(&self) -> i32:\n        self.area()\n\ntrait Other:\n    fn width(&self) -> i32\n\nimpl Shape for i32:\n    fn area(&self) -> i32: 1\n\nimpl User:\n    fn older(&self) -> i32: self.age\n    fn create() -> i32: 1\n\nfn add(x: i32, y: i32) -> i32: x\n\nfn make[T]() -> T: make()\n\nfn same[T](x: T) -> T: x\n\nfn hidden() -> impl Shape: +1\n\n"
+
+    # The errors of a function of the body `body`, which starts on line 2.
+    fn wrong(body: string) -> string:
+        placed_errors(
+            library(),
+            world(),
+            "fn f[T < Shape](u: User, k: Kind, n: i32, x: T, s: &dyn Shape, t: (i32, i32), g: fn(i32) -> i32) -> void:\n    $body\n",
+        )
+
+    it("reports a member that a type lacks or that is none of a value"):
+        for (body, says) in [
+            (
+                "_ := u.older",
+                "2:10 unknown-field: no field `older` on User; `older` is a method: call it as `older(…)`",
+            ),
+            ("_ := x.age", "2:10 unknown-field: no field `age` on T"),
+            ("_ := s.age", "2:10 unknown-field: no field `age` on Shape"),
+            ("_ := t._2", "2:10 unknown-field: no field `_2` on (i32, i32)"),
+            ("_ := t.first", "2:10 unknown-field: no field `first` on (i32, i32)"),
+            ("_ := g.age", "2:10 unknown-field: no field `age` on fn(i32) -> i32"),
+            (
+                "_ := 1.age",
+                "2:10 cannot-infer-type: the receiver's type is not known here: annotate its binding before reading a field",
+            ),
+            ("_ := hidden().age", "2:10 unknown-field: no field `age` on impl Shape"),
+            ("_ := k.age", "2:10 unknown-field: no field `age` on Kind"),
+            ("_ := Code.Fine._1", "2:10 unknown-field: no field `_1` on Code"),
+            ("_ := hidden().width()", "2:10 unknown-method: no method `width` on impl Shape"),
+            ("_ := hidden().missing()", "2:10 unknown-method: no method `missing` on impl Shape"),
+            ("_ := x.width()", "2:10 unknown-method: no method `width` on T"),
+            ("_ := x.missing()", "2:10 unknown-method: no method `missing` on T"),
+            ("_ := s.missing()", "2:10 unknown-method: no method `missing` on Shape"),
+            ("_ := u.width()", "2:10 unknown-method: no method `width` on User"),
+            ("_ := t.missing()", "2:10 unknown-method: no method `missing` on (i32, i32)"),
+            ("_ := g.missing()", "2:10 unknown-method: no method `missing` on fn(i32) -> i32"),
+            (
+                "_ := u.cb(1)",
+                "2:10 unknown-method: no method `cb` on User; to call the field, write `(x.cb)(..)`",
+            ),
+            (
+                "_ := u.create()",
+                "2:10 unknown-method: `create` is an associated function, not a method",
+            ),
+            ("_ := u.younger(1)", "2:10 unknown-method: no method `younger` on User"),
+            ("_ := User::younger()", "2:10 unknown-method: no method `younger` on User"),
+            ("_ := Shape::missing(n)", "2:10 unknown-method: no method `missing` on trait Shape"),
+            (
+                "_ := User::cb",
+                "2:10 unknown-method: `cb` is a field of User; `::` names only methods and associated functions, so write a closure",
+            ),
+            (
+                "_ := Kind::One",
+                "2:10 unknown-method: `One` is a variant of Kind; `::` names only methods and associated functions, so write `Kind.One`",
+            ),
+            (
+                "_ := u::create",
+                "2:10 unknown-method: `create` is an associated function; a bound reference names a method, so write `User::create`",
+            ),
+            ("_ := u::younger", "2:10 unknown-method: no method `younger` on User"),
+            ("_ := Shape::missing", "2:10 unknown-method: no method `missing` on trait Shape"),
+        ]:
+            assert_equal(wrong(body), says, reason=body)
+
+    it("reports a member of a type not known where it is selected"):
+        for (body, says) in [
+            (
+                "v := make()\n    _ := v.age",
+                "3:10 cannot-infer-type: the receiver's type is not known here: annotate its binding before reading a field",
+            ),
+            (
+                "v := make()\n    _ := v.older()",
+                "3:10 cannot-infer-type: the receiver's type is not known enough here: annotate its binding before selecting `older`",
+            ),
+            (
+                "v := make()\n    _ := v::older",
+                "3:10 cannot-infer-type: the receiver's type is not known enough here: annotate its binding before selecting `older`",
+            ),
+            (
+                "_ := make().age",
+                "2:10 cannot-infer-type: the receiver's type is not known here: annotate its binding before reading a field",
+            ),
+            (
+                "_ := make().older()",
+                "2:10 cannot-infer-type: the receiver's type is not known enough here: annotate its binding before selecting `older`",
+            ),
+            (
+                "v := make()\n    _ := v()",
+                "3:10 cannot-infer-type: the type of this callee is not known here: annotate the value it comes from",
+            ),
+            (
+                "v := make()\n    _ := v.age + v.older()",
+                "3:10 cannot-infer-type: the receiver's type is not known here: annotate its binding before reading a field",
+            ),
+        ]:
+            assert_equal(wrong(body), says, reason=body)
+
+    it("reports a type where a value is needed"):
+        for (body, says) in [
+            ("_ := User", "2:10 type-used-as-value: `User` is a type, not a value"),
+            ("_ := i32", "2:10 type-used-as-value: `i32` is a type, not a value"),
+            ("_ := Cell::[i32]", "2:10 type-used-as-value: `Cell` is a type, not a value"),
+            ("_ := add(User, 1)", "2:14 type-used-as-value: `User` is a type, not a value"),
+            ("_ := add(i32, 1)", "2:14 type-used-as-value: `i32` is a type, not a value"),
+            ("_ := User.name", "2:10 type-used-as-value: `User` is a type, not a value"),
+            ("_ := i32.missing", "2:10 type-used-as-value: `i32` is a type, not a value"),
+            ("_ := User()", "2:10 type-used-as-value: `User` is a type, not a value"),
+            ("_ := User(1)", "2:10 type-used-as-value: `User` is a type, not a value"),
+            ("_ := Kind()", "2:10 type-used-as-value: `Kind` is a type, not a value"),
+            ("_ := Kind(1)", "2:10 type-used-as-value: `Kind` is a type, not a value"),
+            ("_ := Cell[i32]()", "2:10 type-used-as-value: `Cell` is a type, not a value"),
+            (
+                "_ := same[i32](1)",
+                "2:10 cannot-infer-type: `same[..]` indexes the generic function `same`; its type arguments go after `::`, as in `same::[..](..)`",
+            ),
+        ]:
+            assert_equal(wrong(body), says, reason=body)
+
+    it("reports type arguments that a value, a variant or a function does not take"):
+        for (body, says) in [
+            ("_ := n::[i32]", "2:13 argument-count: a value takes no type arguments"),
+            ("_ := u.age::[i32]", "2:17 argument-count: a value takes no type arguments"),
+            ("_ := g::[i32](1)", "2:13 argument-count: a function value takes no type arguments"),
+            (
+                "_ := add::[i32](1, 2)",
+                "2:10 argument-count: 1 type arguments are written, but the function takes 0",
+            ),
+            (
+                "_ := same::[i32, i32](1)",
+                "2:10 argument-count: 2 type arguments are written, but the function takes 1",
+            ),
+            (
+                "_ := Kind.Held::[i32](1)",
+                "2:10 argument-count: 1 type arguments are written, but the variant `Held` takes 0; write the enum's before the `.`, as in `Kind::[..].Held`",
+            ),
+            (
+                "_ := u.older::[i32]()",
+                "2:10 argument-count: 1 type arguments are written, but the function takes 0",
+            ),
+        ]:
+            assert_equal(wrong(body), says, reason=body)
+
+    it("reports a variant without an enum, or that the enum lacks"):
+        for (body, says) in [
+            ("v := .One", "2:10 missing-contextual-enum-type: `.One` needs an expected enum type"),
+            (
+                "v := .None",
+                "2:10 missing-contextual-enum-type: `.None` needs an expected enum type",
+            ),
+            ("v := .Ok(1)", "2:10 missing-contextual-enum-type: `.Ok` needs an expected enum type"),
+            (
+                "v := .Held(1)",
+                "2:10 missing-contextual-enum-type: `.Held` needs an expected enum type",
+            ),
+            (
+                "_ := if n > 0: 1 else: .None",
+                "2:28 missing-contextual-enum-type: `.None` needs an expected enum type",
+            ),
+            (
+                "_ := [1, .None]",
+                "2:14 missing-contextual-enum-type: `.None` needs an expected enum type",
+            ),
+            ("_ := Kind.Three", "2:10 unknown-variant: no variant `Three` of Kind"),
+            ("_ := Kind.Three(1)", "2:10 unknown-method: no method `Three` on Kind"),
+            (
+                "_ := Kind.Both",
+                "2:10 unsaturated-enum-constructor: `Both` takes 2 values, so it is not a function value; call it",
+            ),
+            ("let v: Kind = .Three", "2:19 unknown-variant: no variant `Three` of Kind"),
+            ("let v: Kind = .Both(1)", "2:19 argument-count: `Both` takes 2 arguments"),
+            (
+                "let v: i32 = .One",
+                "2:18 missing-contextual-enum-type: `.One` needs an expected enum type",
+            ),
+        ]:
+            assert_equal(wrong(body), says, reason=body)
+
+    it("reports a store to a call, to a shared field or to a field that is none"):
+        for (body, says) in [
+            (
+                "let mut c: Code = .Fine\n    c.value = 2",
+                "3:5 invalid-assignment-target: `value` of Code cannot be assigned",
+            ),
+            (
+                "let mut c: Code = .Fine\n    c.value += 2",
+                "3:5 invalid-assignment-target: `value` of Code cannot be assigned",
+            ),
+            ("let a = 1\n    a.age = 2", "3:5 unknown-field: no field `age` on an integer literal"),
+            ("let mut c: Code = .Fine\n    c._1 = 2", "3:5 unknown-field: no field `_1` on Code"),
+            (
+                "add(1, 2) = 3",
+                "2:5 invalid-assignment-target: this call is not a place: its callee's type does not implement `Update`",
+            ),
+            (
+                "g(1) = 3",
+                "2:5 invalid-assignment-target: this call is not a place: its callee's type does not implement `Update`",
+            ),
+            (
+                "n() = 3",
+                "2:5 invalid-assignment-target: this call is not a place: its callee's type does not implement `Update`",
+            ),
+            (
+                "n() += 3",
+                "2:5 invalid-assignment-target: this call is not a place: its callee's type does not implement `Update`",
+            ),
+        ]:
+            assert_equal(wrong(body), says, reason=body)
+
+    it("reports a call of what is no function, and a cast that is none"):
+        for (body, says) in [
+            ("n()", "2:5 not-callable: i32 is not a function"),
+            ("_ := n()", "2:10 not-callable: i32 is not a function"),
+            ("_ := n(1)", "2:10 not-callable: i32 is not a function"),
+            ("_ := u()", "2:10 not-callable: User is not a function"),
+            (
+                "_ := u.age()",
+                "2:10 unknown-method: no method `age` on User; to call the field, write `(x.age)(..)`",
+            ),
+            ("_ := (u.age)()", "2:10 not-callable: i32 is not a function"),
+            ("_ := t()", "2:10 not-callable: (i32, i32) is not a function"),
+            ("_ := \"a\"()", "2:10 not-callable: string is not a function"),
+            ("_ := x()", "2:10 not-callable: T is not a function"),
+            ("_ := (fn(a: i32) -> i32: a)(1)(2)", "2:10 not-callable: i32 is not a function"),
+            ("_ := Shape(1)", "2:10 not-callable: `Shape` is not a function"),
+            ("_ := u.older()()", "2:10 not-callable: i32 is not a function"),
+            (
+                "_ := bool(1)",
+                "2:10 not-callable: `bool` is not a function: only numeric types convert by a constructor-style call",
+            ),
+            (
+                "_ := i32(\"a\")",
+                "2:10 not-callable: `i32(...)` converts a number, and this argument is string",
+            ),
+            (
+                "_ := i32(&n)",
+                "2:10 not-callable: `i32(...)` converts a number, and this argument is &i32; a cast does not read through a reference, so read the i32 with `*`",
+            ),
+            (
+                "_ := i32(true)",
+                "2:10 not-callable: `i32(...)` converts a number, and this argument is bool",
+            ),
+            ("_ := i32()", "2:10 argument-count: `i32` takes 1 argument"),
+            ("_ := i32(1, 2)", "2:10 argument-count: `i32` takes 1 argument"),
+            ("_ := i32(t...)", "2:10 argument-count: `i32` takes 1 argument without a spread"),
+        ]:
+            assert_equal(wrong(body), says, reason=body)
+
+    it("reports the calls and the parameters of closures and local functions"):
+        for (body, says) in [
+            (
+                "_ := fn(a): a",
+                "2:13 closure-parameter-needs-annotation: a closure parameter needs a type annotation here",
+            ),
+            (
+                "h := fn(a: i32) -> i32: a\n    _ := h()",
+                "3:10 argument-count: `the function value` takes 1 argument",
+            ),
+            (
+                "h := fn(a: i32) -> i32: a\n    _ := h(1, 2)",
+                "3:10 argument-count: `the function value` takes 1 argument",
+            ),
+            (
+                "h := fn(a: i32) -> i32: a\n    _ := h(b=1)",
+                "3:14 unknown-named-argument: a function value has no parameter names, so `b=` names none; pass it by position",
+            ),
+            (
+                "h := fn(a: i32): h(a)\n    _ := h(1)",
+                "2:10 recursive-function-needs-result-type: a recursive closure must write its result type",
+            ),
+            (
+                "fn h(a: i32):\n        h(a)\n    _ := h(1)",
+                "2:8 recursive-function-needs-result-type: `h` calls itself through functions without a result type; write its result type",
+            ),
+            ("fn h(a: i32) -> i32: a\n    _ := h()", "3:10 argument-count: `h` takes 1 argument"),
+            (
+                "fn h(a: i32, b: i32 = 1) -> i32: a\n    _ := h(b=1)",
+                "3:10 argument-count: `h` needs an argument for `a`",
+            ),
+            (
+                "fn h(a: i32, b: i32 = 1) -> i32: a\n    _ := h(1, c=1)",
+                "3:17 unknown-named-argument: `h` has no parameter `c`",
+            ),
+            (
+                "_ := fn(a0: i32, a1: i32, a2: i32, a3: i32, a4: i32, a5: i32, a6: i32, a7: i32, a8: i32, a9: i32, a10: i32, a11: i32, a12: i32, a13: i32, a14: i32, a15: i32, a16: i32, a17: i32, a18: i32, a19: i32, a20: i32, a21: i32, a22: i32, a23: i32, a24: i32, a25: i32, a26: i32, a27: i32, a28: i32, a29: i32, a30: i32, a31: i32, a32: i32, a33: i32) -> i32: 1",
+                "2:323 too-many-parameters: this is parameter 33, past the limit of 32 value parameters",
+            ),
+            (
+                "fn h(a0: i32, a1: i32, a2: i32, a3: i32, a4: i32, a5: i32, a6: i32, a7: i32, a8: i32, a9: i32, a10: i32, a11: i32, a12: i32, a13: i32, a14: i32, a15: i32, a16: i32, a17: i32, a18: i32, a19: i32, a20: i32, a21: i32, a22: i32, a23: i32, a24: i32, a25: i32, a26: i32, a27: i32, a28: i32, a29: i32, a30: i32, a31: i32, a32: i32) -> i32: 1\n    pass",
+                "2:320 too-many-parameters: this is parameter 33, past the limit of 32 value parameters",
+            ),
+        ]:
+            assert_equal(wrong(body), says, reason=body)
+
+    it("reports arguments that do not fit, each at its place"):
+        for (body, says) in [
+            ("_ := add(1)", "2:10 argument-count: `add` takes 2 arguments"),
+            ("_ := add(1, 2, 3)", "2:10 argument-count: `add` takes 2 arguments"),
+            ("_ := add()", "2:10 argument-count: `add` takes 2 arguments"),
+            ("_ := add(1, 2, 3, 4)", "2:10 argument-count: `add` takes 2 arguments"),
+            ("_ := add(1, z=2)", "2:19 unknown-named-argument: `add` has no parameter `z`"),
+            ("_ := add(1, x=2)", "2:19 duplicate-argument: `x` is given twice"),
+            ("_ := add(x=1, x=2)", "2:21 duplicate-argument: `x` is given twice"),
+            ("_ := add(1, 2, y=3)", "2:22 duplicate-argument: `y` is given twice"),
+            (
+                "_ := add(1, t...)",
+                "2:17 type-mismatch: in spread: the remaining inputs are 1 values, found (i32, i32)",
+            ),
+            (
+                "_ := add(t..., 1)",
+                "2:20 nonfinal-positional-spread: a positional spread must be the final positional argument",
+            ),
+            (
+                "_ := add([1, 2]...)",
+                "2:14 positional-spread-needs-vararg: a list spreads only at a vararg parameter",
+            ),
+            (
+                "_ := add(make()...)",
+                "2:14 cannot-infer-type: the type of this spread operand is not known here: annotate the value",
+            ),
+            ("_ := g(1, 2)", "2:10 argument-count: `the function value` takes 1 argument"),
+            (
+                "_ := g(a=1)",
+                "2:14 unknown-named-argument: a function value has no parameter names, so `a=` names none; pass it by position",
+            ),
+            ("_ := g()", "2:10 argument-count: `the function value` takes 1 argument"),
+            (
+                "_ := g(t...)",
+                "2:12 type-mismatch: in spread: the remaining inputs are 1 values, found (i32, i32)",
+            ),
+            (
+                "_ := add(1):\n        pass",
+                "2:10 argument-count: `add` takes 2 arguments\n2:10 trailing-block-ineligible: a trailing block for `add`, whose final parameter is not a zero-argument function",
+            ),
+            ("_ := u.older(1)", "2:10 argument-count: `older` takes no arguments"),
+            ("_ := u.older(a=1)", "2:20 unknown-named-argument: `older` has no parameter `a`"),
+            ("_ := Kind.Held()", "2:10 argument-count: `Held` takes 1 argument"),
+            ("_ := Kind.Held(1, 2)", "2:10 argument-count: `Held` takes 1 argument"),
+            ("_ := Kind.Held(m=1)", "2:22 unknown-field: no field `m` of variant `Held`"),
+            ("_ := Kind.Held(1, n=1)", "2:25 duplicate-argument: `n` is given twice"),
+            (
+                "_ := Kind.Both(t..., 1)",
+                "2:26 nonfinal-positional-spread: a positional spread must be the final positional argument",
+            ),
+        ]:
+            assert_equal(wrong(body), says, reason=body)
+
+    it("reports the errors of a pipe step at the step"):
+        for (body, says) in [
+            ("_ := n |> add", "2:15 argument-count: `add` takes 2 arguments"),
+            ("_ := n |> add(_)", "2:15 argument-count: `add` takes 2 arguments"),
+            ("_ := n |> add(_, 1, 2)", "2:15 argument-count: `add` takes 2 arguments"),
+            ("_ := n |> add(_, z=1)", "2:24 unknown-named-argument: `add` has no parameter `z`"),
+            (
+                "_ := n |> add(1, 2)",
+                "2:15 pipe-step-needs-placeholder: write `_` where the piped value goes",
+            ),
+            (
+                "_ := n |> add(_, _)",
+                "2:22 duplicate-pipe-placeholder: a pipe step takes exactly one `_`",
+            ),
+            ("_ := n |> g(_, 1)", "2:15 argument-count: `the function value` takes 1 argument"),
+            ("_ := u |> _.missing()", "2:15 unknown-method: no method `missing` on User"),
+            ("_ := u |> _.missing", "2:15 unknown-field: no field `missing` on User"),
+            ("_ := n |> User", "2:15 type-used-as-value: `User` is a type, not a value"),
+            ("_ := n |> n", "2:15 not-callable: i32 is not a function"),
+            ("_ := n |> User::missing", "2:15 unknown-method: no method `missing` on User"),
+        ]:
+            assert_equal(wrong(body), says, reason=body)
+
+    it("reports a race of no task"):
+        head := "use std.task.race\n\nfn one!() -> i32: 1\n\nfn f!() -> i32:\n"
+        for (source, says) in [
+            (
+                "    race!()\n",
+                "1:5 argument-count: `race` needs at least one task, and this call passes none",
+            ),
+            (
+                "    race!(tasks=[])\n",
+                "1:5 argument-count: `race` needs at least one task, and this call passes none",
+            ),
+            (
+                "    race!(tasks=[one()], other=[one()])\n",
+                "1:32 unknown-named-argument: `race` has no parameter `other`",
+            ),
+            (
+                "    race!::[i32]()\n",
+                "1:5 argument-count: `race` needs at least one task, and this call passes none",
+            ),
+        ]:
+            assert_equal(placed_errors(library(), head, source), says, reason=source)
+
+    it("reports what a trait value lacks, at the call"):
+        head := "trait Make:\n    fn make() -> Self\n    fn show(&self) -> impl Show\n    fn pick[T](&self, x: T) -> T\n    fn size(&self) -> i32\n    fn take(self) -> impl Show\n    fn give[U](self, u: U) -> U\n\ntrait Show:\n    fn text(&self) -> i32\n\nfn f(s: &dyn Make) -> void:\n"
+        for (source, says) in [
+            (
+                "    _ := Make::take(s)\n",
+                "1:10 dyn-member-unavailable: `take` returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead",
+            ),
+            (
+                "    _ := Make::give(s, 1)\n",
+                "1:10 dyn-member-unavailable: `give` has a type or row parameter of its own, which is unavailable on a trait value; use a generic bound on the caller, or give the method a parameter typed `&dyn Trait` or `*dyn Trait`",
+            ),
+            (
+                "    _ := s.show()\n",
+                "1:10 dyn-member-unavailable: `show` returns `impl Trait`, which is unavailable on a trait value; use a generic bound instead",
+            ),
+            (
+                "    _ := s.pick(1)\n",
+                "1:10 dyn-member-unavailable: `pick` has a type or row parameter of its own, which is unavailable on a trait value; use a generic bound on the caller, or give the method a parameter typed `&dyn Trait` or `*dyn Trait`",
+            ),
+            (
+                "    _ := s.make()\n",
+                "1:10 dyn-member-unavailable: `make` is an associated function, which is unavailable on a trait value",
+            ),
+            ("    _ := s.size(1)\n", "1:10 argument-count: `size` takes no arguments"),
+        ]:
+            assert_equal(placed_errors(library(), head, source), says, reason=source)
+
+    it("reports a cast to a type parameter that takes no such value"):
+        head := "use std.num.Integer\n\nfn f[T < Integer](x: T, n: i32, s: string) -> void:\n"
+        for (source, says) in [
+            (
+                "    _ := T(s)\n",
+                "1:10 not-callable: `T(...)` converts a number, and this argument is string",
+            ),
+            (
+                "    _ := T(&n)\n",
+                "1:10 not-callable: `T(...)` converts a number, and this argument is &i32; a cast does not read through a reference, so read the i32 with `*`",
+            ),
+            (
+                "    _ := T(true)\n",
+                "1:10 not-callable: `T(...)` converts a number, and this argument is bool",
+            ),
+            ("    _ := T()\n", "1:10 argument-count: `T` takes 1 argument"),
+            ("    _ := T(n, n)\n", "1:10 argument-count: `T` takes 1 argument"),
+            (
+                "    _ := T((n, n)...)\n",
+                "1:10 argument-count: `T` takes 1 argument without a spread",
+            ),
+        ]:
+            assert_equal(placed_errors(library(), head, source), says, reason=source)
+
+    it("reports what is private to another module"):
+        safe := "pub struct Safe:\n    code: i32\n    pub size: i32\n\npub fn safe() -> Safe: Safe { code: 1, size: 1 }\n\nimpl Safe:\n    fn turn(&self) -> i32: 1\n    fn lock() -> i32: 1\n    pub fn open(&self) -> i32: 1\n"
+        head := "use pkg.safe.{Safe, safe}\n\nfn f(s: Safe) -> void:\n"
+        for (body, says) in [
+            (
+                "_ := s.turn()",
+                "1:10 private-member: the method `turn` of Safe is private to its module",
+            ),
+            (
+                "_ := Safe::lock()",
+                "1:10 private-member: the method `lock` of Safe is private to its module",
+            ),
+            (
+                "_ := s.code",
+                "1:10 private-member: the field `code` of Safe is private to its module",
+            ),
+            ("_ := s.open()", ""),
+            ("_ := s.size", ""),
+        ]:
+            assert_equal(
+                placed_errors([("app.safe", safe)], head, "    $body\n"),
+                says,
+                reason=body,
+            )
