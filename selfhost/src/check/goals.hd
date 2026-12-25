@@ -15,6 +15,7 @@ use pkg.check.report.{
     Owing,
     REFUSED,
     REPORTED,
+    is_unknown,
     lacks,
     meet_declared,
     report,
@@ -401,10 +402,15 @@ pub fn too_deep(ck: &mut Ck, of: TraitRef) -> void:
 pub fn unmet(ck: &mut Ck, trait_: u32, t0: u32, args: List[u32]) -> bool:
     let mut asked: List[u32] = []
     for t in [t0, args...]:
-        found := settled_type(ck, t)
-        match found:
+        match settled_type(ck, t):
             .Ok(at) if at != NEVER => asked.push(at)
-            _ => return false
+            .Ok(_) => return false
+            # What is open in it may be all that is not known.
+            .Err(_) =>
+                at := ck.infer.resolve(&mut ck.names.pool, t)
+                if is_unknown(ck, at) || ck.names.pool.has_poison(at):
+                    return false
+                asked.push(at)
     self_ty := asked.remove(0)
     arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
     while asked.len() < arity:

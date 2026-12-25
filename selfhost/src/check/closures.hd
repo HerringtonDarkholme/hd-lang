@@ -506,7 +506,7 @@ pub fn name_type(ck: &mut Ck, l: u32, t0: u32) -> u32:
         own := Edge {
             callee: ck.subs[at].callee,
             args: EMPTY_LIST,
-            owner: ck.b.body.item,
+            owner: ck.env,
             owner_args: ck.subs[at].own_params,
         }
         row := ck.m.pending.stand(&mut ck.names.pool, own)
@@ -878,7 +878,7 @@ fn bounds_of(ck: &Ck, owner: u32, index: usize) -> (List[u32], List[List[u16]]):
     let .Some(item) = ck.m.u.item(owner) else:
         return ([], [])
     gs := item.own_generics()
-    g := if owner == ck.b.body.item && index >= gs.len():
+    g := if owner == ck.env && index >= gs.len():
         ck.added.get_ref(index - gs.len())
     else:
         gs.get_ref(index)

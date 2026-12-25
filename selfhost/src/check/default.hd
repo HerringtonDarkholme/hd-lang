@@ -166,7 +166,7 @@ fn default_body(
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.check.report.REFUSED
-    use pkg.check.alone.{all_alone, end_of}
+    use pkg.check.alone.{all_alone, end_of, told}
 
     # Each default of `source`: why it is declined, or its locals and
     # instructions.
@@ -300,3 +300,15 @@ tests:
             ),
             ["l5 i2", "l5 i2"],
         )
+
+    it("checks a generic local function in a default and in a binding"):
+        local := "fn(x):\n    fn id[T](t: T) -> T: t\n    id(x)\n"
+        for source in [
+            "let made: fn(i32) -> i32 = $local",
+            "fn f(k: string, f: fn(i32) -> i32 = $local) -> i32: f(1)\n",
+            "struct Holder[A]:\n    a: A\n    f: fn(i32) -> i32 = (${local.replace("\n", "\n    ")})\n",
+        ]:
+            assert_equal(told([], source), "", reason=source)
+        # The parameters before it are borrowed all the same.
+        source := "fn f[T](a: T, f: fn() -> T = fn(): a) -> T: f()\n"
+        assert_equal(told([], source), "1 local-reference-escapes, 1 move-out-of-place")

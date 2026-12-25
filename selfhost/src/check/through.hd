@@ -296,3 +296,25 @@ fn f() -> i32:
     $body
 """
             assert_equal(told([], source), says, reason=body)
+
+    it("takes the method of a reference to a trait value by value first"):
+        head := """trait Look:
+    fn look(&self) -> i64
+    fn eat(self) -> Self: self
+    fn twice(self) -> i64: 2
+    fn keep(&self) -> i64: 1
+
+impl[T < Look] Look for *mut T:
+    fn look(&self) -> i64: 7
+
+"""
+        for (body, says) in [
+            # ref.read.auto.by-value
+            ("fn f(e: *mut dyn Look) -> i64: e.eat().look()", ""),
+            ("fn f(e: *mut dyn Look) -> i64: e.twice()", ""),
+            ("fn f(e: *mut dyn Look) -> i64: e.keep()", ""),
+            # trait.dyn.ref.by-value-self
+            ("fn f(e: *dyn Look) -> i64: e.twice()", "10 move-out-of-place"),
+            ("fn f(e: &dyn Look) -> i64: e.eat().look()", "10 dyn-member-unavailable"),
+        ]:
+            assert_equal(told([], "$head$body\n"), says, reason=body)

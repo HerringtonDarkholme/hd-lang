@@ -424,7 +424,7 @@ tests:
 
     it("says why nothing is stored where no element is lent"):
         ops := "pub trait Index[K]:\n    type Out\n    fn index(&self, key: K) -> &Self::Out\n\npub trait IndexMut[K] < Index[K]:\n    fn index_mut(&mut self, key: K) -> &mut Self::Out\n\npub trait IndexSet[K, V]:\n    fn index_set(&mut self, key: K, value: V) -> void\n"
-        head := "use std.ops.{Index, IndexSet}\n\nstruct Cell:\n    n: i32\n\nstruct Read:\n    one: Cell\n\nimpl Index[usize] for Read:\n    type Out = Cell\n    fn index(&self, key: usize) -> &Cell: &self.one\n\nstruct Sink:\n    n: i32\n\nimpl IndexSet[usize, i32] for Sink:\n    fn index_set(&mut self, key: usize, value: i32) -> void:\n        self.n = value\n\nfn go(c: &mut Cell) -> void: pass\n\n"
+        head := "use std.ops.{Index, IndexSet}\n\nstruct Cell:\n    n: i32\n\nstruct Read:\n    one: Cell\n\nimpl Index[usize] for Read:\n    type Out = Cell\n    fn index(&self, key: usize) -> &Cell: &self.one\n\nstruct Sink:\n    n: i32\n\nimpl IndexSet[usize, i32] for Sink:\n    fn index_set(&mut self, key: usize, value: i32) -> void:\n        self.n = value\n\nstruct Lent[T]:\n    of: T\n    one: Cell\n\nimpl[T] Index[usize] for Lent[T]:\n    type Out = Cell\n    fn index(&self, key: usize) -> &Cell: &self.one\n\nfn lent[T]() -> Lent[T]: panic(\"\")\n\nfn go(c: &mut Cell) -> void: pass\n\n"
         no_mut := "not-writable: Read has no `IndexMut` implementation for this key"
         sink := "not-writable: Sink has no `IndexMut` implementation for this key"
         no_place := "invalid-assignment-target: this expression is not a place that can be assigned"
@@ -450,6 +450,11 @@ tests:
             ("s: &mut Sink", "s[0].n = 1", "2:5 $sink"),
             ("s: &mut Sink", "s[0][1] = 1", "2:5 $sink"),
             ("s: &mut Sink", "s[0] = 1", ""),
+            (
+                "",
+                "let mut x = lent()\n    x[0].n = 1\n    let y: Lent[i32] = x",
+                "3:5 not-writable: Lent[?] has no `IndexMut` implementation for this key",
+            ),
             # expr.index.trait.no-read
             (
                 "s: &mut Sink",

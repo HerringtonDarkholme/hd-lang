@@ -138,6 +138,9 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
         _ => pass
     if spoiled(ck, of):
         return .Ok(())
+    if is_unknown(ck, of):
+        value := ck.src.children(s).last().unwrap_or(s)
+        return .Err(not_known(ck, of, "auto-closing value", value))
     at := ck.src.child(s, BINDING_PATTERN).unwrap_or(s)
     if unmet(ck, ck.names.item("std.ops", name), of, []):
         undisposable(ck, shown(ck, of), name, s)

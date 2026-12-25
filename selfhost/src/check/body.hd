@@ -327,6 +327,7 @@ use pkg.check.needs.{
     context_expr,
     converted,
     dyn_method,
+    dyn_receiver,
     kept_provider,
     has_main,
     settle,
@@ -4822,10 +4823,20 @@ impl Ck:
         known := self.infer.resolve(&mut self.names.pool, found)
         reached := last_reference(self, base, self.sym(name), op, known)?
         let (op, outer) = (reached.value, reached.ty)
+        let own_first = reached.own.clone()
         let vt = self.ref_inner(outer).unwrap_or(outer)
         self.settle_literal(vt)?
         vt = self.infer.resolve(&mut self.names.pool, vt)
-        if self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none():
+        dyn_ := self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none()
+        if dyn_ && vt != outer && own_first.is_none():
+            # `ref.read.auto.by-value`
+            own_first = by_value(
+                self,
+                outer,
+                self.sym(name),
+                dyn_receiver(self, vt, self.sym(name))?,
+            )?
+        if dyn_ && own_first.is_none():
             # The reference is read through, and the trait value passes what
             # it holds to the method itself (`trait.dyn.ref.member`).
             # A method of the trait value itself has it by value
@@ -4851,9 +4862,9 @@ impl Ck:
             return .Ok((c, held, outer))
         # Whether the method takes the reference as any other value: it is one
         # that the type `outer` has itself.
-        let whole = reached.own.is_some() && !reached.behind
+        let whole = own_first.is_some() && !reached.behind
         owed := (self.owed.len(), self.called.len())
-        looked := match reached.own.clone():
+        looked := match own_first:
             .Some(own) => own
             .None =>
                 match self.method(vt, name, n):

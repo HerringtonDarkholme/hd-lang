@@ -86,7 +86,7 @@ fn call_form(ck: &mut Ck, t0: u32) -> (string, string)?:
         return .Some((shown(ck, t), "converts to"))
     let (def, _) = ck.names.pool.adt(t)?
     match &ck.m.u.item(def)?.data:
-        .Newtype(_, _) => .Some((ck.names.display_name(def), "constructs"))
+        .Newtype(_, _, _) => .Some((ck.names.display_name(def), "constructs"))
         _ => .None
 
 # The fix of `T::new(x)`: it loses its `::new`. Only a call with the one
