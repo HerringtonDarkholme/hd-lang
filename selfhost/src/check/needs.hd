@@ -541,7 +541,6 @@ pub fn dyn_ref(ck: &mut Ck, src: u32, src_ty: u32, tv: u32, to: u32, kind: u32, 
     syn := ck.syn(n)
     l := ck.b.local(src_ty, ck.names.sym("\$ref"), L_ASSIGNED, syn)
     ck.b.set(l, src, syn)
-    _ := ck.held.insert(l)
     block := ck.b.open_block()
     ck.add_flags(l, L_READ)
     s := ck.b.get(l, READ_USE, src_ty, syn)
@@ -553,9 +552,7 @@ pub fn dyn_ref(ck: &mut Ck, src: u32, src_ty: u32, tv: u32, to: u32, kind: u32, 
         ck.b.coerce(C_REF_TO_TRAIT_VALUE, NONE, s, tv, syn)
     addr := ck.b.close_block(block, v, tv, syn)
     ck.add_flags(l, L_CAPTURED)
-    made := ck.b.emit(REF_DYN, addr, NONE, to, syn)
-    ck.dyns[made] = (src, l)
-    made
+    ck.b.emit(REF_DYN, addr, NONE, to, syn)
 
 ## The reference `v` as one of type `to`, which refers to the trait value
 ## `tv` (`Ck::convert_to_dyn_ref`): the value it refers to is shared

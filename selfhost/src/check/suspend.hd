@@ -8,9 +8,6 @@
 ## polling belong to code generation. A cold call is an ordinary call whose
 ## result is a `Suspend[T]`.
 ##
-## What a suspension holds of its call's arguments (`ref.dep.suspension`)
-## is not followed yet: a cold call that takes a local reference declines.
-##
 ## Cost: each form adds a constant number of instructions an argument.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined, Value}
@@ -52,15 +49,10 @@ pub fn awaited(ck: &Ck, v: u32) -> Result[void, Declined]:
     .Err("bang call of a function that does not suspend")
 
 ## The type of a call of a suspending function without a bang, whose
-## arguments are `refs` and whose awaited result is `ret`.
-pub fn cold(ck: &mut Ck, refs: &List[u32], ret: u32) -> Result[u32, Declined]:
-    for r in refs:
-        t := ck.b.ty_of(*r)
-        solved := ck.infer.resolve(&mut ck.names.pool, t)
-        # A type parameter may stand for a reference.
-        if ck.names.pool.ref_slots(solved) != 0 || ck.names.pool.has_param(solved):
-            return .Err("suspension that may hold a local reference")
-    .Ok(ck.names.pool.applied(ck.names.known.suspend, ret))
+## awaited result is `ret`. What the suspension holds of the arguments
+## (`ref.dep.suspension`) follows from its slots (`check/deps`).
+pub fn cold(ck: &mut Ck, ret: u32) -> u32:
+    ck.names.pool.applied(ck.names.known.suspend, ret)
 
 # The result type of the suspension type `t`.
 fn result_of(ck: &mut Ck, t: u32) -> u32?:
@@ -169,74 +161,6 @@ fn cold_join(
     let none: Providers = .None
     args := ck.b.call_args_record(children, &none)
     .Ok((ck.b.emit(CALL_VALUE, function, args, suspension, syn), suspension))
-
-# Whether each solved type asked about names a suspension, and a
-# reference, a trait value or a suspension: a value of it has an origin of
-# its own that a suspension may hold.
-struct Holding:
-    suspends: Map[u32, bool] = {}
-    refers: Map[u32, bool] = {}
-
-impl Holding:
-    fn suspension(&mut self, ck: &Ck, t: u32) -> bool:
-        match self.suspends.get(&t):
-            .Some(known) => return *known
-            .None => pass
-        found := names(ck, t, false)
-        self.suspends[t] = found
-        found
-
-    fn origin(&mut self, ck: &Ck, t: u32) -> bool:
-        match self.refers.get(&t):
-            .Some(known) => return *known
-            .None => pass
-        found := names(ck, t, true)
-        self.refers[t] = found
-        found
-
-# Whether `t` names a suspension, or with `refs` a reference or a trait
-# value.
-fn names(ck: &Ck, t: u32, refs: bool) -> bool:
-    let mut work = [t]
-    let mut seen: Set[u32] = Set::new()
-    while true:
-        let .Some(at) = work.pop() else:
-            break
-        if !seen.insert(at):
-            continue
-        if ck.names.pool.sole_arg(at, ck.names.known.suspend).is_some():
-            return true
-        if refs && (is_ref(&ck.names.pool, at) || ck.names.pool.trait_value(at).is_some()):
-            return true
-        ck.names.pool.children(at, &mut work)
-    false
-
-fn is_ref(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Ref(_, _, _) => true
-        _ => false
-
-## Whether a call's result that holds a suspension may share an origin with
-## one of its arguments, whose rows (`Ck::call_loan_slots`) are not ported.
-## Cost: one walk a distinct type.
-pub fn holds_argument(ck: &Ck) -> bool:
-    b := &ck.b.body
-    let mut types = Holding {}
-    for i in 0..b.len():
-        if !takes_call_loans(b.tags[i]):
-            continue
-        # An instance of a type parameter may hold a reference.
-        t := b.ty[i]
-        kept := types.suspension(ck, t)
-        if !kept && !ck.names.pool.has_param(t):
-            continue
-        for a in b.call_args(i):
-            if is_const(a):
-                continue
-            from := b.ty[usize(a)]
-            if types.suspension(ck, from) || (kept && types.origin(ck, from)):
-                return true
-    false
 
 ## Whether a binding holds a suspension that nothing reads
 ## (`flow.unused.must-use`), once the locals' types are solved.

@@ -19,7 +19,7 @@
 use std.collections.Set
 use pkg.resolve.item.{DELEGATED, DERIVATION, DERIVED, Item, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
-use pkg.types.answer.{Answer, Evidence, NO_PROOF, proofs}
+use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, TraitRef}
 use pkg.types.context_map.context_maps
 use pkg.types.fuel.{BODY_FUEL, fuel}
@@ -252,6 +252,8 @@ pub struct Bounds:
     view: *mut ImplView
     decls: *Decls
     global: *mut GlobalMemo
+    # The proofs that the kept answers name.
+    proofs: *mut Proofs
     # What the body being checked assumes of its type parameters.
     env: *mut ParamEnv
     # The methods the assumed bounds of a type declare, by the type and the
@@ -315,6 +317,7 @@ pub fn bounds(u: *mut Unit) -> Bounds:
         view: box(view),
         decls: box(Decls { u, traits, missing: box(Set::new()) }),
         global: box(global_memo()),
+        proofs: box(proofs()),
         env: box(param_env()),
         unplanned,
     }
@@ -459,7 +462,7 @@ impl Bounds:
     fn ask(&mut self, goal: TraitRef) -> Answer:
         self.solves += 1
         self.decls.missing.clear()
-        let mut s = solver(self.view, self.decls, self.global, box(proofs()))
+        let mut s = solver(self.view, self.decls, self.global, self.proofs)
         let mut left = fuel(BODY_FUEL)
         let mut pool = self.u.names.pool.take()
         answer := s.solve(&mut pool, &mut *self.env, IMPLEMENTS, goal, true, &mut left)

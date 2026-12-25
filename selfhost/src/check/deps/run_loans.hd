@@ -1,0 +1,330 @@
+## The run-time loans of a body's references into counted objects, and each
+## value and local that holds one (`ref.excl.alias.loan`): a port of
+## `runtime_sites` and `Gen::run_loans`.
+##
+## Cost: the instructions, the slots of values and locals, and the loans of
+## each distinct component, read once.
+use std.collections.Set
+use pkg.check.deps.gen.{Gen, direct}
+use pkg.check.deps.layout.local_ref
+use pkg.check.deps.place.{is_counted, is_mut, is_uncounted}
+use pkg.check.deps.regions.Solution
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    LOAN_EXCL,
+    LOAN_RESULT,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_KIND,
+    calls_signature,
+    is_const,
+    takes_call_loans,
+    word,
+}
+use pkg.tir.loans.{Holder, Loans, Site}
+use pkg.tir.tag.{READ, REF, STORE}
+use pkg.tir.topo.{PlaceView, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, STRING}
+
+## A body without a run-time loan.
+pub fn no_loans() -> Loans:
+    Loans { sites: [], rows: [], transfers: Set::new() }
+
+# The dereferences of the place's steps after the first `skip`.
+fn derefs(b: &Body, p: &PlaceView, skip: usize) -> bool:
+    for k in (p.from + skip)..p.to:
+        if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+            return true
+    false
+
+# Whether the parameter `l` holds one reference throughout, whose loan the
+# caller keeps (`lent_params`).
+fn lent_param(b: &Body, pool: &Pool, l: u32) -> bool:
+    flags := b.local_flags[usize(l)]
+    (
+        flags & L_PARAM != 0
+        && flags & (L_ASSIGNED | L_CAPTURED | L_CAPTURED_ASSIGNED) == 0
+        && is_uncounted(pool, b.local_ty[usize(l)])
+    )
+
+## Whether each instruction may take a run-time loan, in a body without
+## closures.
+pub fn runtime_sites(b: &Body, pool: &Pool) -> List[bool]:
+    let mut crosses: List[bool] = List::filled(b.len(), false)
+    let mut sites: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != REF && tag != READ:
+            continue
+        p := view(b, b.a[i])
+        first := p.first_is_deref(b)
+        let mut of_param = false
+        let inherited = false
+        let known = NONE
+        match p.root:
+            .Local(l) => of_param = lent_param(b, pool, l)
+            .Global(_, _) => inherited = true
+            .Value(v) if !is_const(v) =>
+                r := usize(v)
+                made := b.tags[r] == REF || takes_call_loans(b.tags[r])
+                if made && first && is_uncounted(pool, b.ty[r]):
+                    known = v
+                else if b.tags[r] == READ:
+                    inherited = crosses[r]
+                    l := b.a[r] & ~BARE_LOCAL
+                    if b.a[r] & BARE_LOCAL != 0 && b.ty[r] == b.local_ty[usize(l)]:
+                        of_param = lent_param(b, pool, l)
+            _ => pass
+        if known != NONE:
+            # The address keeps its place's crossing.
+            crosses[i] = crosses[usize(known)] || derefs(b, &p, 1)
+        else:
+            crosses[i] = inherited || derefs(b, &p, if of_param && first: 1 else: 0)
+        sites[i] = crosses[i] || (tag == READ && is_counted(pool, b.ty[i]))
+    sites
+
+# The rows of a body's loans, each once, and the sites that each value and
+# each local holds.
+struct Held:
+    rows: List[(Holder, u32)] = []
+    seen: Set[(bool, u32, u32)] = Set::new()
+    values: Map[u32, List[u32]] = {}
+    locals: Map[u32, List[u32]] = {}
+
+impl Held:
+    fn value(&mut self, v: u32, k: u32) -> void:
+        if !self.seen.insert((false, v, k)):
+            return
+        match self.values.get_mut(&v):
+            .Some(ks) => ks.push(k)
+            .None => self.values[v] = [k]
+        self.rows.push((.Value(v), k))
+
+    fn local(&mut self, l: u32, k: u32) -> void:
+        if !self.seen.insert((true, l, k)):
+            return
+        match self.locals.get_mut(&l):
+            .Some(ks) => ks.push(k)
+            .None => self.locals[l] = [k]
+        self.rows.push((.Local(l), k))
+
+fn of(m: &Map[u32, List[u32]], k: u32) -> List[u32]:
+    match m.get(&k):
+        .Some(list) => list.clone()
+        .None => []
+
+# The sites found so far, with each one's place in the list.
+struct Sites:
+    list: List[Site] = []
+    by_inst: Map[u32, u32] = {}
+
+## The run-time loans of the solved body.
+pub fn run_loans(g: &Gen, sol: &Solution) -> Loans:
+    b := g.f.b
+    let mut lent_mut: Set[u32] = Set::new()
+    let mut phased: Map[u32, u32] = {}
+    let mut lent_reads: Set[u32] = Set::new()
+    for (arg, excl, activate) in &g.f.lent:
+        if excl:
+            _ := lent_mut.insert(arg)
+        match direct(b, arg):
+            .Some(at) =>
+                _ := lent_reads.insert(at)
+                if activate != NONE:
+                    phased[at] = activate
+            .None => pass
+    # Each loan's site, then each lent argument's, which a result need not
+    # hold.
+    let mut asked: List[(u32, u32)] = []
+    for l in 0..g.loans.len():
+        match &g.loans[l]:
+            .Site(at) => asked.push((word(l), at))
+            .Lent(at) => asked.push((word(l), at))
+            _ => pass
+    for (arg, _, _) in &g.f.lent:
+        asked.push((NONE, arg))
+    let mut index: List[u32] = List::filled(g.loans.len(), NONE)
+    let mut sites = Sites {}
+    let mut chains: List[(u32, u32)] = []
+    for (l, r) in asked:
+        # The site is what a conversion that keeps its value lends.
+        let .Some(i) = direct(b, r) else:
+            continue
+        tag := b.tags[usize(i)]
+        guard := match g.f.calls.get(&i):
+            .Some(sig) => sig.guard
+            .None => false
+        result := calls_signature(tag) && guard && !lent_reads.contains(&i)
+        if !result && !g.f.runtime[usize(i)]:
+            continue
+        # A `*T` read takes a loan only where a call lends it as a local
+        # reference; passing a pointer is no access.
+        if tag == READ && !lent_reads.contains(&i):
+            continue
+        excl := if tag == REF:
+            is_mut(&g.ls.u.names.pool, b.ty[usize(i)])
+        else:
+            lent_mut.contains(&r)
+        k := match sites.by_inst.get(&i):
+            .Some(k) => *k
+            .None =>
+                k := word(sites.list.len())
+                kind := if result: LOAN_RESULT else: 0
+                sites.list.push(Site { at: i, word: kind, activate: NONE })
+                sites.by_inst[i] = k
+                k
+        match phased.get(&i):
+            .Some(call) => sites.list[usize(k)].activate = *call
+            .None =>
+                if excl:
+                    sites.list[usize(k)].word |= LOAN_EXCL
+        if l != NONE:
+            index[usize(l)] = k
+        chains.push((r, k))
+    if sites.list.is_empty():
+        return no_loans()
+    let mut held = Held {}
+    # A site's own value, and each conversion of it a call takes, holds its
+    # loan until it is used, whatever its regions say.
+    for (r, k) in chains:
+        let v = r
+        while v != sites.list[usize(k)].at:
+            held.value(v, k)
+            v = b.a[usize(v)]
+        held.value(v, k)
+    transfers := by_region(g, sol, &index, &mut held)
+    for k in 0..sites.list.len():
+        at := usize(sites.list[k].at)
+        if b.tags[at] != REF:
+            continue
+        # A reference into a value read through a pointer is lent from that
+        # read (`flow.for.ref.access`).
+        match view(b, b.a[at]).root:
+            .Value(x) if !is_const(x) && b.tags[usize(x)] == READ =>
+                if view(b, b.a[usize(x)]).has_deref(b):
+                    held.value(x, word(k))
+            _ => pass
+    through_locals(b, &mut held)
+    through_pointers(b, &g.ls.u.names.pool, &lent_reads, &mut held)
+    Loans { sites: sites.list, rows: held.rows, transfers }
+
+# Each value and local holds the loans of its regions. Returns the values
+# whose exposed references carry a guard.
+fn by_region(g: &Gen, sol: &Solution, index: &List[u32], held: &mut Held) -> Set[u32]:
+    let mut by_comp: Map[u32, *List[u32]] = {}
+    let mut transfers: Set[u32] = Set::new()
+    # A task holds no run-time loan: a suspending call's argument loans end
+    # with the call that makes it, before anything polls it.
+    names := g.ls.u.names
+    is_task := fn(t: u32): names.pool.sole_arg(t, names.known.suspend).is_some()
+    for v in 0..g.f.b.len():
+        let .Some(at) = g.val(word(v)) else:
+            continue
+        if is_task(at.ty):
+            continue
+        lay := g.ls.of(at.ty)
+        if lay.tops.any(fn(k): !lay.slots[*k].fun):
+            _ := transfers.insert(word(v))
+        for r in &at.r:
+            for k in &*sites_of(g, sol, index, *r, &mut by_comp):
+                held.value(word(v), *k)
+    for l in 0..g.locals:
+        if is_task(g.f.b.local_ty[usize(l)]):
+            continue
+        for r in &g.local(l).r:
+            for k in &*sites_of(g, sol, index, *r, &mut by_comp):
+                held.local(l, *k)
+    transfers
+
+fn sites_of(
+    g: &Gen,
+    sol: &Solution,
+    index: &List[u32],
+    r: u32,
+    by_comp: &mut Map[u32, *List[u32]],
+) -> *List[u32]:
+    c := sol.component(r)
+    match by_comp.get(&c):
+        .Some(known) => return *known
+        .None => pass
+    found := box([for l in sol.loans(r) if index[usize(l)] != NONE => index[usize(l)]])
+    by_comp[c] = found
+    found
+
+# A local that a holder is stored into whole holds its loans, and so does a
+# read of the local through no dereference.
+fn through_locals(b: &Body, held: &mut Held) -> void:
+    for i in 0..b.len():
+        if b.tags[i] != STORE:
+            continue
+        p := view(b, b.a[i])
+        match (p.local(), direct(b, b.b[i])):
+            (.Some(l), .Some(v)) if p.whole() =>
+                for k in of(&held.values, v):
+                    held.local(l, k)
+            _ => pass
+    for i in 0..b.len():
+        if b.tags[i] != READ:
+            continue
+        p := view(b, b.a[i])
+        match p.local():
+            .Some(l) if !p.has_deref(b) =>
+                for k in of(&held.locals, l):
+                    held.value(word(i), k)
+            _ => pass
+
+# A place on a pointer value is reached through what the value was read
+# through, so it holds the value's loans (`ref.excl.alias.path-pointer`),
+# but for a scalar's copy and for a pointer no place is reached through
+# afterwards.
+fn through_pointers(b: &Body, pool: &Pool, lent_reads: &Set[u32], held: &mut Held) -> void:
+    let mut from_of: Map[u32, List[u32]] = {}
+    for (v, ks) in &held.values:
+        from_of[*v] = ks.clone()
+    let mut holds: Set[u32] = Set::new()
+    let mut places: Map[u32, List[u32]] = {}
+    let mut pointers: List[(u32, List[u32])] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != READ && tag != REF:
+            continue
+        let .Value(x) = view(b, b.a[i]).root else:
+            continue
+        at := word(i)
+        counted := is_counted(pool, b.ty[i])
+        if is_const(x) || (!counted && !is_counted(pool, b.ty[usize(x)])):
+            continue
+        from := of(&from_of, x)
+        if from.is_empty():
+            continue
+        copy := tag == READ && !lent_reads.contains(&at)
+        # Every primitive but `string`.
+        scalar := b.ty[i] < u32(STRING)
+        if copy && counted:
+            pointers.push((at, from.clone()))
+        else if !(copy && scalar):
+            for k in &from:
+                held.value(at, *k)
+            _ := holds.insert(at)
+        match places.get_mut(&x):
+            .Some(list) => list.push(at)
+            .None => places[x] = [at]
+        match from_of.get_mut(&at):
+            .Some(list) => list.extend(from)
+            .None => from_of[at] = from
+    while true:
+        let .Some((at, from)) = pointers.pop() else:
+            break
+        reached := match places.get(&at):
+            .Some(list) =>
+                list.any(fn(p): holds.contains(p))
+            .None => false
+        if reached:
+            for k in &from:
+                held.value(at, *k)
+            _ := holds.insert(at)
