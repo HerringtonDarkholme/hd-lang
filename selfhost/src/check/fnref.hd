@@ -7,7 +7,9 @@
 ## that stays open is left to Rust hd.
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
+use pkg.check.noted.name_used
 use pkg.check.normal.rigid
+use pkg.check.facts.no_target
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT, UNCLEAR}
 use pkg.check.bounds.{BY_BOUND, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE}
 use pkg.check.binds.default_of
@@ -228,6 +230,7 @@ pub fn member_of_trait(
     sym := ck.sym(name)
     for (at, def) in &data.methods:
         if at == sym:
+            name_used(ck, def, name)
             self_ty := match target:
                 .Some(t) => t
                 .None => ck.infer.fresh(&mut ck.names.pool, GENERAL)
@@ -257,7 +260,10 @@ pub fn member_of_type(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Member
             says := "`${shown(ck, solved)}::$called` is ambiguous: the bounds ${traits.join(" and ")} each declare it; write one bound's trait explicitly"
             report(ck, "ambiguous-method", n, says)
             .Err(REPORTED)
-        found => found
+        found =>
+            for c in found.as_ref().ok():
+                name_used(ck, c.def, name)
+            found
 
 ## How the call of `c` reaches a trait's method, once its arguments are
 ## checked (`Ck::call_choice`).
@@ -337,6 +343,9 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         .Fn(sig, attrs) => (sig, attrs.call.clone())
         .Method(_, sig, _, call) => (sig, call.clone())
         _ => return .Err("name of an item")
+    if call.intrinsic.is_some_and(fn(k): ck.names.text(k) == "facts_of"):
+        no_target(ck, ck.at, "it is called, not used as a value")
+        return .Err(REPORTED)
     if ck.names.module_of(c.def) == "std.meta":
         return .Err("value of a structure's handle")
     if registers(ck, c.def):

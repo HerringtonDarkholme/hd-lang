@@ -1,0 +1,268 @@
+## A module's facts for the linter as the driver takes them: the value of
+## `check.noted`, in the frame of `check.give`, whose tables hold the
+## definitions that it names.
+##
+## The families follow in the order of [`SourceFacts`], each a count and its
+## rows. A node is a `u32`, a definition its row in the tables, a flag a bit
+## of one byte, the first named the lowest, and an absent node or definition
+## `NONE`:
+##
+## - `comparisons`: the node, then the left and the right primitive type, each
+##   a byte, `0xFF` for none;
+## - `bindings`: the body's definition, the local, the nodes `node` and `name`,
+##   the flags `read`, `unbound_disposable`, whether a `let mut` declares it,
+##   `primitive` and `address_taken`, and only with the third the node
+##   `pattern`;
+## - `patterns`: the node, the variant's name, and the count of its fields,
+##   then for each field its name and the node written for it;
+## - `unreachable`: the node;
+## - `parameter_writes`: the nodes `body`, `parameter` and `write`;
+## - `discarded`: the node, the definition `selected`, and the flags
+##   `effect_free`, `prelude_debug`, `unbound_disposable`, `standard_debug` and
+##   `standard_dbg`;
+## - `nested_steps`: the node;
+## - `uses`: the definitions `owner` and `def`, the names of the member with
+##   their count, and the bytes `lo` and `hi`.
+use pkg.lint.facts.SourceFacts
+use pkg.tir.body.word
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.wire.{TableWriter, writer}
+
+# No primitive type.
+let NO_PRIMITIVE: u8 = 0xFF
+
+fn flags(of: List[bool]) -> u8:
+    let bits: u8 = 0
+    for k in 0..of.len():
+        if of[k]:
+            bits |= 1u8 << k
+    bits
+
+## The bytes of `facts`, whose definitions get their rows in `tables`. Cost:
+## the facts.
+pub fn write_facts(facts: &SourceFacts, tables: &mut TableWriter, paths: &Paths) -> List[u8]:
+    let mut w = writer()
+    w.len(facts.comparisons.len())
+    for x in &facts.comparisons:
+        w.u32(word(x.node))
+        w.u8(x.left.unwrap_or(NO_PRIMITIVE))
+        w.u8(x.right.unwrap_or(NO_PRIMITIVE))
+    w.len(facts.bindings.len())
+    for x in &facts.bindings:
+        w.u32(tables.def(paths, x.body))
+        w.u32(x.local)
+        w.u32(word(x.node))
+        w.u32(word(x.name))
+        let (primitive, taken) = match &x.mutability:
+            .Some(m) => (m.primitive, m.address_taken)
+            .None => (false, false)
+        changes := x.mutability.is_some()
+        w.u8(flags([x.read, x.unbound_disposable, changes, primitive, taken]))
+        for m in x.mutability.as_ref():
+            w.u32(word(m.pattern))
+    w.len(facts.patterns.len())
+    for x in &facts.patterns:
+        w.u32(word(x.node))
+        w.str(x.variant)
+        w.len(x.fields.len())
+        for k in 0..x.fields.len():
+            w.str(x.fields[k])
+            w.u32(x.subs[k].map(word).unwrap_or(NONE))
+    w.len(facts.unreachable.len())
+    for n in &facts.unreachable:
+        w.u32(word(*n))
+    w.len(facts.parameter_writes.len())
+    for x in &facts.parameter_writes:
+        w.u32(word(x.body))
+        w.u32(word(x.parameter))
+        w.u32(word(x.write))
+    w.len(facts.discarded.len())
+    for x in &facts.discarded:
+        w.u32(word(x.node))
+        w.u32(
+            match x.selected:
+                .Some(def) => tables.def(paths, def)
+                .None => NONE
+        )
+        w.u8(
+            flags(
+                [
+                    x.effect_free,
+                    x.prelude_debug,
+                    x.unbound_disposable,
+                    x.standard_debug,
+                    x.standard_dbg,
+                ],
+            ),
+        )
+    w.len(facts.nested_steps.len())
+    for n in &facts.nested_steps:
+        w.u32(word(*n))
+    w.len(facts.uses.len())
+    for x in &facts.uses:
+        w.u32(tables.def(paths, x.owner))
+        w.u32(tables.def(paths, x.def))
+        w.len(x.member.len())
+        for name in &x.member:
+            w.str(*name)
+        w.u32(x.lo)
+        w.u32(x.hi)
+    w.bytes
+
+tests:
+    use pkg.check.alone.noted_after
+    use pkg.lint.facts.{
+        Binding,
+        Comparison,
+        Discarded,
+        Mutability,
+        ParameterWrite,
+        VariantPattern,
+        WrittenUse,
+    }
+    use pkg.resolve.names.new_names
+    use pkg.types.wire.{Reader, reader, table_writer}
+
+    fn node(r: &mut Reader) -> usize:
+        usize(r.u32())
+
+    fn bit(of: u8, k: u8) -> bool:
+        of >> k & 1 != 0
+
+    fn prim(b: u8) -> u8?:
+        if b == NO_PRIMITIVE: .None else: .Some(b)
+
+    # The facts in `bytes`, as the driver reads them; a definition stays a row.
+    fn read_facts(bytes: List[u8]) -> SourceFacts:
+        let mut r = reader(bytes)
+        let mut f = SourceFacts {}
+        for _ in 0..r.count():
+            n := node(&mut r)
+            f.comparisons.push(Comparison { node: n, left: prim(r.u8()), right: prim(r.u8()) })
+        for _ in 0..r.count():
+            let (body, local, at, name, of) = (r.u32(), r.u32(), node(&mut r), node(&mut r), r.u8())
+            let mutability: Mutability? = .None
+            if bit(of, 2):
+                pattern := node(&mut r)
+                mutability = .Some(
+                    Mutability { primitive: bit(of, 3), address_taken: bit(of, 4), pattern },
+                )
+            f.bindings.push(
+                Binding {
+                    body,
+                    local,
+                    node: at,
+                    name,
+                    read: bit(of, 0),
+                    unbound_disposable: bit(of, 1),
+                    mutability,
+                },
+            )
+        for _ in 0..r.count():
+            let (at, variant) = (node(&mut r), r.str())
+            let mut p = VariantPattern { node: at, variant, fields: [], subs: [] }
+            for _ in 0..r.count():
+                p.fields.push(r.str())
+                sub := r.u32()
+                p.subs.push(if sub == NONE: .None else: .Some(usize(sub)))
+            f.patterns.push(p)
+        for _ in 0..r.count():
+            f.unreachable.push(node(&mut r))
+        for _ in 0..r.count():
+            let (body, parameter, write) = (node(&mut r), node(&mut r), node(&mut r))
+            f.parameter_writes.push(ParameterWrite { body, parameter, write })
+        for _ in 0..r.count():
+            let (at, selected, of) = (node(&mut r), r.u32(), r.u8())
+            f.discarded.push(
+                Discarded {
+                    node: at,
+                    effect_free: bit(of, 0),
+                    selected: if selected == NONE: .None else: .Some(selected),
+                    prelude_debug: bit(of, 1),
+                    unbound_disposable: bit(of, 2),
+                    standard_debug: bit(of, 3),
+                    standard_dbg: bit(of, 4),
+                }
+            )
+        for _ in 0..r.count():
+            f.nested_steps.push(node(&mut r))
+        for _ in 0..r.count():
+            let (owner, def) = (r.u32(), r.u32())
+            member := [for _ in 0..r.count() => r.str()]
+            f.uses.push(WrittenUse { owner, def, member, lo: r.u32(), hi: r.u32() })
+        assert(r.ok())
+        assert(r.at_end(), reason="every byte is read")
+        f
+
+    it("writes every fact that a reader needs to have it again"):
+        names := new_names()
+        defs := [for name in ["f", "g", "h"] => names.item("app", name)]
+        let given = SourceFacts {
+            comparisons: [Comparison { node: 1, left: .Some(4), right: .None }],
+            bindings: [
+                Binding {
+                    body: defs[0],
+                    local: 7,
+                    node: 2,
+                    name: 3,
+                    read: true,
+                    unbound_disposable: false,
+                    mutability: .None,
+                },
+                Binding {
+                    body: defs[1],
+                    local: 8,
+                    node: 4,
+                    name: 5,
+                    read: false,
+                    unbound_disposable: true,
+                    mutability: .Some(
+                        Mutability { primitive: true, address_taken: false, pattern: 6 },
+                    ),
+                },
+            ],
+            patterns: [
+                VariantPattern {
+                    node: 9,
+                    variant: "A",
+                    fields: ["n", "m"],
+                    subs: [.None, .Some(11)],
+                },
+            ],
+            unreachable: [12, 13],
+            parameter_writes: [ParameterWrite { body: 14, parameter: 15, write: 16 }],
+            discarded: [
+                Discarded {
+                    node: 17,
+                    effect_free: true,
+                    selected: .Some(defs[2]),
+                    prelude_debug: false,
+                    unbound_disposable: true,
+                    standard_debug: false,
+                    standard_dbg: true,
+                },
+                Discarded {
+                    node: 18,
+                    effect_free: false,
+                    selected: .None,
+                    prelude_debug: true,
+                    unbound_disposable: false,
+                    standard_debug: true,
+                    standard_dbg: false,
+                },
+            ],
+            nested_steps: [19],
+            uses: [WrittenUse { owner: defs[1], def: defs[0], member: ["a", "b"], lo: 20, hi: 21 }],
+        }
+        let mut tables = table_writer()
+        bytes := write_facts(&given, &mut tables, &names.paths)
+        back := read_facts(bytes)
+        # The rows are given in the order of the first naming.
+        let mut row = fn(d: u32) -> u32: tables.def(&names.paths, d)
+        let mut want = given.clone()
+        for b in &mut want.bindings:
+            b.body = row(b.body)
+        want.discarded[0].selected = .Some(row(defs[2]))
+        want.uses[0].owner = row(defs[1])
+        want.uses[0].def = row(defs[0])
+        assert_equal(back, want)

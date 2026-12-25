@@ -92,7 +92,7 @@ fn each(m: *Module, slots: &Slots, nodes: &List[usize], out: &mut List[Checked])
         let mut taken = Taken {}
         checked := default_body(m, def, slots, k, e, &mut uses, &mut taken)
         names.pool.end_body()
-        let (body, refusal) = outcome(m, def, checked)
+        let (body, refusal) = outcome(m, def, checked, &mut taken)
         out.push(
             Checked { def, node: e, body, refusal, kind: DEFAULT, part: DEFAULT_PART, uses, taken },
         )

@@ -8,9 +8,10 @@
 ##
 ## Cost: one visit a node, as the loops it stands for.
 use pkg.check.apart.apart
-use pkg.check.report.{no_common_type, spoiled, wrong_value, mismatch}
+use pkg.check.report.{mismatch, no_common_type, spoiled, wrong_value}
 use pkg.check.bounds.{CHOICE_IMPL, Head}
 use pkg.check.body.{Ck, Declined, Joined, Spot, Value}
+use pkg.check.closures.union_rows
 use pkg.check.goals.{choose, judge, meet_all, trait_call}
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent

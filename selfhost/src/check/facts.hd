@@ -8,6 +8,7 @@
 ## diagnostics only.
 ##
 ## Cost: each decorator's expression once, and a call for each.
+use pkg.check.noted.name_used
 use pkg.check.fnref.{member_of_trait, member_of_type, trait_named}
 use pkg.check.report.{REPORTED, error_value, outcome, report, settled_type, shown, spoiled}
 use pkg.check.body.{
@@ -36,9 +37,10 @@ use pkg.check.typed.typed_fact
 use pkg.resolve.decorators.fact_lines
 use pkg.resolve.heads.{FN, Head}
 use pkg.resolve.item.Generic
-use pkg.resolve.scope.ITEM
+use pkg.resolve.scope.{ITEM, POISON as UNUSABLE}
 use pkg.resolve.state.Lower
-use pkg.syntax.kind.{LIST_EXPR, NAME_EXPR, SPREAD_EXPR, FIELD_EXPR, PATH_EXPR}
+use pkg.check.unknown.{Role, unknown_name}
+use pkg.syntax.kind.{FIELD_EXPR, LIST_EXPR, NAME_EXPR, PATH_EXPR, SPREAD_EXPR, TYPE_ARGS_EXPR}
 use pkg.tir.body.{Body, L_ASSIGNED, Providers, READ_USE, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, NEW_STRUCT}
@@ -73,7 +75,7 @@ pub fn check_facts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> v
         at := Attached { owner: h.def, node: h.node, label: "", target: .Function }
         checked := facts_body(m, &at, def, &sig.generics, &sources, &mut uses, &mut taken)
         names.pool.end_body()
-        let (body, refusal) = outcome(m, def, checked)
+        let (body, refusal) = outcome(m, def, checked, &mut taken)
         out.push(Checked { def, node: h.node, body, refusal, kind: FACT, part: FACTS, uses, taken })
 
 ## Where the facts of one `Facts` value are written (`FactSource`).
@@ -321,23 +323,16 @@ fn facts_value(ck: &mut Ck, list: u32, items: u32, ty: u32, at: u32) -> u32:
     parts := ck.b.record(&[shared])
     ck.b.emit(NEW_STRUCT, NONE, parts, ty, at)
 
-## `facts_of(f)` for a function `f` of a module that its name alone names
-## (`Ck::facts_of_call`, `annot.facts-of.target`): a call of the body of its
-## facts, or no facts when no decorator attaches one. The argument is a name
-## and no value. Any other form is the Rust checker's, which reports most.
+## `facts_of(f)` for the function `f` of a module (`Ck::facts_of_call`,
+## `annot.facts-of.target`): a call of the body of its facts, or no facts when
+## no decorator attaches one. The argument is a name and no value.
 pub fn facts_of_call(ck: &mut Ck, args: &List[usize], n: usize) -> Result[(u32, u32), Declined]:
     if args.len() != 1 || !is_plain(ck.src.kind(args[0])):
         report(ck, "argument-count", n, "`facts_of` takes one argument")
         return .Ok(error_value(ck, n))
-    if ck.src.kind(args[0]) != NAME_EXPR:
-        return missing_target(ck, args[0], n)
-    name := ck.src.text(ck.first(args[0]))
-    sym := ck.names.sym(name)
-    if ck.find_local(sym).is_some():
-        return .Err("form of `facts_of`")
-    def := match ck.scope.lookup(name):
-        .Some(b) if b.kind == ITEM && is_function(ck, b.value) => b.value
-        _ => return .Err("form of `facts_of`")
+    let .Some(def) = target(ck, args[0])? else:
+        return .Ok(error_value(ck, n))
+    name_used(ck, def, ck.src.span_tokens(args[0])._1)
     facts := ck.names.known.facts
     ty := ck.names.pool.intern_ty(&.Adt(.Declared(facts), EMPTY_LIST))
     at := word(n)
@@ -352,32 +347,98 @@ pub fn facts_of_call(ck: &mut Ck, args: &List[usize], n: usize) -> Result[(u32, 
     list := listed(ck, &[], items, at)?
     .Ok((facts_value(ck, list, items, ty, at), ty))
 
-# `facts_of` of the member or field at `e`: one that is missing has the error
-# it has as a value (`annot.facts-of.target.unresolved`), and Rust reports
-# any other, which is no function of a module.
-fn missing_target(ck: &mut Ck, e: usize, n: usize) -> Result[Value, Declined]:
+## Reports that `facts_of` has no function of a module at `at`
+## (`annot.facts-of.target.error`).
+pub fn no_target(ck: &mut Ck, at: usize, why: string) -> void:
+    says := "`facts_of` takes a module-level function: $why"
+    report(ck, "invalid-facts-of-target", at, says)
+
+# The function that the argument `e` of `facts_of` names, or `.None` with a
+# report. An argument that names nothing has the error that the same name has
+# anywhere else (`annot.facts-of.target.unresolved`).
+fn target(ck: &mut Ck, e: usize) -> Result[u32?, Declined]:
+    let head = e
+    while [FIELD_EXPR, PATH_EXPR, TYPE_ARGS_EXPR].contains(&ck.src.kind(head)):
+        head = ck.parts(head)[0]
     kind := ck.src.kind(e)
-    if kind != PATH_EXPR && kind != FIELD_EXPR:
-        return .Err("form of `facts_of`")
+    if ck.src.kind(head) != NAME_EXPR || kind == TYPE_ARGS_EXPR:
+        no_target(ck, e, "this argument is not a name")
+        return .Ok(.None)
+    token := ck.first(head)
+    name := ck.src.text(token)
+    if ck.find_local(ck.sym(token)).is_some():
+        no_target(ck, e, "a local binding is not a declaration")
+        return .Ok(.None)
+    if kind == NAME_EXPR:
+        return match ck.named_item(token):
+            .Some(def) => .Ok(function(ck, def, e))
+            .None => absent(ck, name, token, e)
     base := ck.parts(e)[0]
-    name := ck.src.span_tokens(e)._1
-    let missing = false
-    if ck.module_named(base).is_some():
-        return .Err("form of `facts_of`")
+    member := ck.src.span_tokens(e)._1
+    match ck.module_named(base):
+        .Some(module) =>
+            match ck.m.u.export(module, ck.src.text(member)):
+                .Found(def, _) => return .Ok(function(ck, def, e))
+                _ =>
+                    _ := ck.exported(module, member, e)?
+                    return .Ok(.None)
+        .None => pass
     if kind == FIELD_EXPR:
+        # A field that is there is no declaration. The use has an error, so
+        # what its check wrote is never run.
         let (_, t) = ck.expr(e, .None)?
-        missing = spoiled(ck, t)
+        if !spoiled(ck, t):
+            no_target(ck, e, "a field access is not a function")
+        return .Ok(.None)
+    if ck.src.kind(base) != FIELD_EXPR && ck.named_item(token).is_none() && !is_type(ck, token):
+        return absent(ck, name, token, e)
+    # An owner that its module has not is reported by now.
+    of := match trait_named(ck, base):
+        .Err(why) if why == REPORTED => return .Ok(.None)
+        found => found?
+    let (found, why) = match of:
+        .Some(of) => (member_of_trait(ck, of, member, [], e), "a trait method")
+        .None =>
+            match ck.named_type(base)?:
+                .Some(t) => (member_of_type(ck, t, member, e), "a method")
+                .None =>
+                    no_target(ck, e, "this name is not a function")
+                    return .Ok(.None)
+    match found:
+        .Ok(_) => no_target(ck, e, "$why is not a module-level function")
+        .Err(why) if why != REPORTED => return .Err(why)
+        _ => pass
+    .Ok(.None)
+
+# `def` when it is a function, or `.None` with a report at `e`.
+fn function(ck: &mut Ck, def: u32, e: usize) -> u32?:
+    if is_function(ck, def):
+        return .Some(def)
+    no_target(ck, e, "this name is not a function")
+    .None
+
+# Whether the token `token` names a type that is no declaration: a type of
+# the language, a type parameter or `Self`.
+fn is_type(ck: &Ck, token: u32) -> bool:
+    name := ck.src.text(token)
+    sym := ck.sym(token)
+    (
+        ck.gn.ty_named(sym).is_some()
+        || ck.generics.contains(&sym)
+        || (name == "Self" && ck.self_ty.is_some())
+        || ck.primitive(name).is_some()
+    )
+
+# The report for the argument `e`, whose first name `name` is no local and no
+# item: it names a type, a module or a binding, or nothing.
+fn absent(ck: &mut Ck, name: string, token: u32, e: usize) -> Result[u32?, Declined]:
+    binding := ck.m.tops.contains_key(&name)
+    other := ck.scope.lookup(name).is_some_and(fn(b): b.kind != UNUSABLE)
+    if binding || other || is_type(ck, token):
+        no_target(ck, e, "this name is not a function")
     else:
-        found := match trait_named(ck, base)?:
-            .Some(of) => member_of_trait(ck, of, name, [], e)
-            .None =>
-                match ck.named_type(base)?:
-                    .Some(t) => member_of_type(ck, t, name, e)
-                    .None => return .Err("form of `facts_of`")
-        match found:
-            .Err(why) if why == REPORTED => missing = true
-            _ => pass
-    if missing: .Ok(error_value(ck, n)) else: .Err("form of `facts_of`")
+        _ := unknown_name(ck, name, e, Role.Value)?
+    .Ok(.None)
 
 fn has_facts(ck: &Ck, def: u32) -> bool:
     let .Some(item) = ck.m.u.item(def) else:
@@ -406,7 +467,9 @@ pub fn fact_value(ck: &mut Ck, e: usize, single: bool, want: u32?) -> Result[Val
             .Some(b) if b.kind == ITEM && is_function(ck, b.value) => called = .Some(b.value)
             _ => pass
     match called:
-        .Some(def) => ck.call_member(&Member { def }, .None, &[], e, want)
+        .Some(def) =>
+            name_used(ck, def, ck.first(e))
+            ck.call_member(&Member { def }, .None, &[], e, want)
         .None => ck.expr(e, want)
 
 fn is_function(ck: &Ck, def: u32) -> bool:
@@ -483,18 +546,8 @@ tests:
         assert(!bare.contains("DefaultCall"), reason=bare)
         assert(bare.contains("(0:usize)"), reason=bare)
 
-    it("leaves an argument that names no function of the module"):
-        # `annot.facts-of.target.error`: a local, a call, a type.
-        for body in [
-            "    f := k\n    facts_of(f)\n",
-            "    facts_of(tag(1))\n",
-            "    facts_of(Tag)\n",
-        ]:
-            found := read("@tag(1)\n", body)
-            assert_equal(found, "form of `facts_of`", reason=body)
-
     it("reports a call of `facts_of` without one name, or with one that is missing"):
-        head := "use std.meta.facts_of\n\nstruct User:\n    name: string\n\ntrait Shape:\n    fn area(&self) -> i32\n\nfn tag() -> void: pass\n\nfn f(u: User) -> void:\n"
+        head := "use std.meta.facts_of\n\nstruct User:\n    name: string\n\nstruct Box[T]:\n    item: T\n\ntrait Shape:\n    fn area(&self) -> i32\n\nfn tag() -> void: pass\n\nfn f(u: User) -> void:\n"
         for (source, says) in [
             ("    _ := facts_of()\n", "1:10 argument-count: `facts_of` takes one argument"),
             ("    _ := facts_of(tag, tag)\n", "1:10 argument-count: `facts_of` takes one argument"),
@@ -512,8 +565,46 @@ tests:
                 "    _ := facts_of(User.missing)\n",
                 "1:19 type-used-as-value: `User` is a type, not a value",
             ),
+            ("    _ := facts_of(gone)\n", "1:19 unknown-name: `gone` is not defined"),
+            ("    _ := facts_of(gone::home)\n", "1:19 unknown-name: `gone` is not defined"),
+            ("    _ := facts_of(gone::[i32]::x)\n", "1:19 unknown-name: `gone` is not defined"),
+            ("    _ := facts_of(gone.home)\n", "1:19 unknown-name: `gone` is not defined"),
+            (
+                "    _ := facts_of(Box::[i32]::missing)\n",
+                "1:19 unknown-method: no method `missing` on Box[i32]",
+            ),
         ]:
             assert_equal(placed_errors(library(), head, source), says, reason=source)
+
+    it("reports an argument that is no function of a module (annot.facts-of.target.error)"):
+        head := "use std.meta\nuse std.meta.facts_of\n\nstruct Box[T]:\n    item: T\n\nimpl Box[T]:\n    fn get(&self) -> i32: 1\n\ntrait Shape:\n    fn area(&self) -> i32\n\nlet count: usize = 1\n\nfn tag() -> void: pass\n\nfn f[T](b: Box[i32], g: fn() -> void) -> void:\n"
+        local := "a local binding is not a declaration"
+        other := "this name is not a function"
+        for (argument, why) in [
+            ("g", local),
+            ("b.item", local),
+            ("b::get", local),
+            ("tag()", "this argument is not a name"),
+            ("fn(): pass", "this argument is not a name"),
+            ("tag().x", "this argument is not a name"),
+            ("Box", other),
+            ("Shape", other),
+            ("T", other),
+            ("i32", other),
+            ("meta", other),
+            ("count", other),
+            ("count::abs", other),
+            ("Box::get", "a method is not a module-level function"),
+            ("Box::[i32]::get", "a method is not a module-level function"),
+            ("Shape::area", "a trait method is not a module-level function"),
+        ]:
+            source := "    _ := facts_of($argument)\n"
+            says := "1:19 invalid-facts-of-target: `facts_of` takes a module-level function: $why"
+            assert_equal(placed_errors(library(), head, source), says, reason=argument)
+        value := "    _ := facts_of\n"
+        says := "1:10 invalid-facts-of-target: `facts_of` takes a module-level function: it is called, not used as a value"
+        assert_equal(placed_errors(library(), head, value), says)
+
     it("a member line's right side is a list of facts (annot.line.right.not-list)"):
         head := "use std.core.Listed\nuse std.meta.{Inspectable, Structure}\n\nstruct Tag:\n    n: i32\n\nfn tag(n: i32) -> Tag: Tag { n }\n\nfn one() -> string: \"\"\n\nfn many() -> List[*dyn Inspectable]: []\n\nfn words() -> List[string]: []\n\nstruct S:\n    a: i32\n\nimpl Listed for S by Structure:\n"
         spread := "unsatisfied-trait-bound 19 List[*dyn Inspectable] does not implement Iterable[*dyn Inspectable]"

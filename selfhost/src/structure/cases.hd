@@ -24,7 +24,8 @@ use pkg.tir.wire.write_body
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, I32, STRING}
 
-let META: string = """use std.collections.list.List
+## The declarations of `std.meta` that the generated bodies read.
+pub let META: string = """use std.collections.list.List
 use std.core.Result
 
 pub trait Inspectable:
@@ -108,6 +109,94 @@ pub trait Source[S]:
     fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
     fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
 """
+
+# Two traits with a derive template: `Show`'s walks the members, but for those
+# with the fact `Hidden`, and `Told`'s describes them.
+let TEMPLATES: string = """use std.collections.list.List
+use std.meta.{Describer, Field, Structure, Variant, Walker, skips}
+
+pub trait Show:
+    fn show(&self) -> i64
+    fn twice(&self) -> i64
+
+impl Show for i64:
+    fn show(&self) -> i64: *self
+    fn twice(&self) -> i64: *self
+
+impl[T < Show] Show for List[T]:
+    fn show(&self) -> i64: 0
+    fn twice(&self) -> i64: 0
+
+pub struct Hidden: pass
+
+pub fn hidden() -> Hidden: Hidden {}
+
+pub struct Shower:
+    pub n: i64
+
+@skips::[Hidden]()
+impl[S, 's] Walker[S, 's] for Shower:
+    type Error = never
+    fn data_variant(&mut self, v: Variant[S]) -> Result[void, never]: .Ok(())
+    fn variant(&mut self, v: Variant[S]) -> Result[void, never]: .Ok(())
+    fn data_member[F < Show](&mut self, h: Field[S, F], value: &'s F) -> Result[void, never]: .Ok(())
+    fn member[F < Show](&mut self, h: Field[S, F], value: &'s F) -> Result[void, never]: .Ok(())
+    fn rest[T < Show](&mut self, h: Field[S, List[T]], items: &'s List[T]) -> Result[void, never]: .Ok(())
+
+impl[T] Show for T by Structure:
+    fn show(&self) -> i64:
+        let mut w = Shower { n: 0 }
+        _ := T::walk(self, &mut w)
+        w.n
+    fn twice(&self) -> i64: self.show() + self.show()
+
+pub struct Teller: pass
+
+impl[S] Describer[S] for Teller:
+    type Error = never
+    fn variant(&mut self, v: Variant[S]) -> Result[void, never]: .Ok(())
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, never]: .Ok(())
+
+pub trait Told:
+    fn told() -> string
+
+impl[T] Told for T by Structure:
+    fn told() -> string:
+        let mut t = Teller {}
+        _ := T::describe(&mut t)
+        T::name()
+"""
+
+let FACTS: string = """
+pub struct FillsDefaults: pass
+
+pub fn fills_defaults() -> FillsDefaults: FillsDefaults {}
+
+pub struct Skips[F]: pass
+
+pub fn skips[F]() -> Skips[F]: Skips::[F] {}
+"""
+
+let ITER: string = """use std.collections.list.List
+
+pub trait FromListLiteral[T]:
+    fn literal_with_capacity(capacity: usize) -> Self
+    fn literal_push(&mut self, value: T) -> void
+
+impl[T] FromListLiteral[T] for List[T]:
+    fn literal_with_capacity(capacity: usize) -> List[T]: panic("")
+    fn literal_push(&mut self, value: T) -> void: pass
+"""
+
+## The modules that a module which derives `Show` or `Told` of `std.show` uses.
+pub fn templates() -> List[(string, string)]:
+    [
+        ("std.collections.list", "pub struct List[T]:\n    len: usize\n"),
+        ("std.core", ""),
+        ("std.iter", ITER),
+        ("std.meta", META + FACTS),
+        ("std.show", TEMPLATES),
+    ]
 
 # The targets of the tests: a struct, a generic struct, enums and a newtype.
 let APP: string = """## The user.

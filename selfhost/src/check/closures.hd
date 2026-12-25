@@ -12,6 +12,7 @@
 ## local one step an open closure.
 use std.collections.Set
 use std.mem.replace
+use pkg.check.noted.note_param
 use pkg.check.args.{Formals, arguments}
 use pkg.check.body.{Ck, Declined, Member, Spot, Value}
 use pkg.check.crossing.{close_literal, value_call}
@@ -635,6 +636,7 @@ fn parameter(
     ck.scopes[ck.scopes.len() - 1][name] = l
     if ck.src.direct_token(p, KW_MUT).is_some():
         _ := ck.writable.insert(l)
+        note_param(ck, l, p)
     locals.push(l)
     types.push(t)
     .Ok(written)
@@ -679,7 +681,9 @@ fn dependency_map(
         .None => pass
     deps := pool.fn_deps_written(&params, result, &[])
     match pool.deps_of(deps):
-        .Some((_, outs)) if outs.contains(&0) =>
+        # What a default may give is checked with what the calls that omit
+        # its argument do with it (`fn.default.earlier-borrows`).
+        .Some((_, outs)) if outs.contains(&0) && ck.src.kind(n) != PARAMETER =>
             let mut memo: Escapes = {}
             if holds_local_ref(pool, result, &mut memo):
                 sourceless(ck, n, inputs != 0)

@@ -405,13 +405,13 @@ pub fn write_iface(
         hidden = private_impl_items(&names.pool, &items)
         items = interface_items(&names.pool, &items)
     exports := &built.names.exports
-    blob := encode_items(names, &items, exports, &built.module_marks)?
+    blob := encode_items(names, &items, exports, &built.unit.module_marks)?
     api_items := [for it in &items if !hidden.contains_key(&it.def) => *it]
     let heads = xxh3_128(&blob)
     let api = heads
     let mut hidden_hash = writer()
     if !hidden.is_empty():
-        api = xxh3_128(&encode_items(names, &api_items, exports, &built.module_marks)?)
+        api = xxh3_128(&encode_items(names, &api_items, exports, &built.unit.module_marks)?)
         hidden_hash.hash(api)
     module_uses := encode_module_uses(&built.names.module_uses)
     if !built.names.module_uses.is_empty():
@@ -492,6 +492,7 @@ pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &(IfaceOut?)) -> Iface:
     let mut i = built.names.iface()
     i.modules = [for m in &unit.mods => m.path]
     i.module_uses = built.names.module_uses.clone()
+    i.module_marks = built.unit.module_marks.clone()
     let mut items: List[*Item] = []
     match out:
         .Some(o) =>
