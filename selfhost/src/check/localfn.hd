@@ -170,7 +170,7 @@ tests:
                 "taken",
             ),
             ("    fn one() -> i32:\n        1\n    f := one\n    f()\n", "taken"),
-            ("    add(1)\n    fn add(x: i32) -> i32:\n        x\n    k\n", "callee"),
+            ("    add(1)\n    fn add(x: i32) -> i32:\n        x\n    k\n", "refused"),
             ("    fn add(x: i32) -> i32:\n        x\n    add()\n", "missing argument"),
             ("    fn add(x: i32) -> i32:\n        x\n    add(true)\n", "refused"),
             (

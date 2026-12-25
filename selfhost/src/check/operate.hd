@@ -8,6 +8,7 @@
 ## implementations and one solve, which the solver remembers.
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.goals.{judge, keys, prove, trait_call}
+use pkg.check.unknown.{is_lost, lost}
 use pkg.syntax.kind.{CALL_EXPR, VARIANT_EXPR}
 use pkg.syntax.token.{
     AMP,
@@ -133,6 +134,9 @@ pub fn operation(
             if is_equality(op) && contextual(ck, l):
                 return .Err("contextual left operand")
             operand(ck, op, l, .None, .None)?
+    if is_lost(ck, left.t):
+        _ := ck.expr(r, .None)?
+        return .Ok(lost(ck, n))
     shift := op == SHL || op == SHR
     declared := ck.nominal(left.t).is_some()
     # A comparison's trait takes the left type. A right operand of any other
@@ -147,6 +151,8 @@ pub fn operation(
         # A shift count has its own type.
         want = .None
     right := operand(ck, op, r, .Some(left.t), want)?
+    if is_lost(ck, right.t):
+        return .Ok(lost(ck, n))
     if declared && !by_ref(op):
         match want:
             .Some(w) => ck.meet(right.t, w)

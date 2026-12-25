@@ -110,6 +110,7 @@ use pkg.check.suspend.{
     join_tasks,
     unread_suspension,
 }
+use pkg.check.unknown.{is_lost, lost, unknown_name}
 use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.vararg
 use pkg.check.useful.{MATCH_WORK, usefulness}
@@ -2108,7 +2109,7 @@ impl Ck:
             .None => pass
         match self.scope.lookup(text):
             .Some(b) if b.kind == ITEM => declaration(self, b.value, [], want, n)
-            _ => .Err("name of an item")
+            _ => unknown_name(self, text, n, .Value)
 
     # The value of the top-level binding `name`, if there is one.
     pub fn global_value(&mut self, name: string, n: usize) -> Result[Value?, Declined]:
@@ -2247,8 +2248,6 @@ impl Ck:
                 match self.primitive(text):
                     .Some(t) => return .Ok(.Some(t))
                     .None => pass
-                if !self.m.tops.contains_key(&text):
-                    return .Err("member of a type")
         let .Some((def, written)) = self.item_path(base)? else:
             if self.src.kind(base) == TYPE_ARGS_EXPR:
                 return .Err("type arguments of a value")
@@ -2623,12 +2622,14 @@ impl Ck:
         if self.src.kind(callee) == PATH_EXPR:
             f := path_value(self, callee, written, .None)?
             return call_value(self, f, args, n)
-        let (c, recv, _) = self.receiver(base, name, written, n, false)?
+        let (c, recv, of) = self.receiver(base, name, written, n, false)?
+        if c.def == NONE:
+            return call_value(self, (recv, of), args, n)
         self.call_member(&c, .Some(recv), args, n, want)
 
     # The method `name` of the value that `base` names, its receiver, and
     # the type of `base`: for a call of it, or for a reference to it when
-    # `bound`.
+    # `bound`. The method is `NONE` where an error left no receiver.
     pub fn receiver(
         &mut self,
         base: usize,
@@ -2650,6 +2651,9 @@ impl Ck:
         else:
             .None
         found := peeked.unwrap_or(op.map(fn(v): v._1).unwrap_or(POISON))
+        if is_lost(self, found):
+            let (v, t) = lost(self, base)
+            return .Ok((Member { def: NONE, written: [] }, v, t))
         self.settle_literal(found)?
         outer := self.infer.resolve(&mut self.names.pool, found)
         vt := self.ref_inner(outer).unwrap_or(outer)
@@ -2942,6 +2946,8 @@ impl Ck:
         let t = self.infer.resolve(&mut self.names.pool, t0)
         while self.ref_inner(t).is_some():
             (r, t) = self.deref(r, t, self.syn(at._0))
+        if is_lost(self, t):
+            return .Ok(lost(self, at._1))
         for (k, ft) in &self.field_path(t, name)?:
             r = self.field_read(r, k, ft, self.syn(at._1))
             t = ft
@@ -3360,6 +3366,8 @@ impl Ck:
     pub fn unary(&mut self, n: usize, e: usize, want: u32?) -> Result[Value, Declined]:
         op := self.src.tkind(self.first(n)).unwrap_or(0)
         let (r, t) = self.expr(e, want)?
+        if is_lost(self, t):
+            return .Ok(lost(self, n))
         let core = self.unwrapped(e)
         # `-2 ** 2` marks the `2`: the value has its base's type.
         powered := self.src.kind(core) == POWER_EXPR
@@ -3553,7 +3561,8 @@ impl Ck:
             .None => pass
         match self.primitive(text):
             .Some(to) if written.is_empty() => self.conversion(to, &args, n)
-            _ => .Err("callee")
+            # The arguments of a call of nothing are not checked.
+            _ => unknown_name(self, text, path, .Call)
 
     # `i64(x)`: a numeric conversion.
     pub fn conversion(&mut self, to: u32, args: &List[usize], n: usize) -> Result[Value, Declined]:

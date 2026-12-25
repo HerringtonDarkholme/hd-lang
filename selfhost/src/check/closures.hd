@@ -20,11 +20,20 @@ use pkg.check.lends.Lent
 use pkg.check.localfn.Form
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
 use pkg.check.suspend.{await_cold, awaits, cold}
+use pkg.check.unknown.{is_lost, lost}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
 use pkg.resolve.src.is_type
 use pkg.resolve.state.{FN_PARAMS, Lower}
-use pkg.syntax.kind.{BLOCK, DEFAULT_VALUE, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW, SPREAD_EXPR}
+use pkg.syntax.kind.{
+    BLOCK,
+    DEFAULT_VALUE,
+    NAMED_ARGUMENT,
+    PARAMETER,
+    PARAMETER_LIST,
+    REQUIREMENT_ROW,
+    SPREAD_EXPR,
+}
 use pkg.syntax.token.{BANG, ELLIPSIS, KW_MUT, LIFETIME}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -57,7 +66,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, REST, TUPLE, TyData, VOID}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, POISON, REST, TUPLE, TyData, VOID}
 
 ## A sub-body being checked: its mark, the first local of its own, and
 ## whether it changes a capture.
@@ -641,6 +650,13 @@ pub fn call_with(
     n: usize,
 ) -> Result[Value, Declined]:
     let (f, t) = f0
+    if is_lost(ck, t):
+        # Its arguments are still checked.
+        for a in args:
+            if ck.src.kind(*a) == NAMED_ARGUMENT || ck.src.kind(*a) == SPREAD_EXPR:
+                return .Err("form of an argument after an error")
+            _ := ck.expr(*a, .Some(u32(POISON)))?
+        return .Ok(lost(ck, n))
     match ck.ref_inner(t):
         .Some(inner) =>
             match ck.names.pool.get(inner):

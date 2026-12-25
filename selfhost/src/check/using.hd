@@ -280,10 +280,7 @@ tests:
                 ),
                 ("fn f() -> void:\n    using a = open()\n    a.touch()\n", "receiver not writable"),
                 # `flow.using.scopes.v2`: only its own suite holds the name.
-                (
-                    "fn f() -> i32:\n    if true:\n        using a = open()\n    a.n\n",
-                    "member of a type",
-                ),
+                ("fn f() -> i32:\n    if true:\n        using a = open()\n    a.n\n", "refused"),
             ],
         )
 

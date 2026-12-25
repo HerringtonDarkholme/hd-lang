@@ -19,6 +19,7 @@ use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL
 use pkg.check.binding.let_pattern
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses
+use pkg.check.unknown.{Role, unknown_name}
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.Field
@@ -130,7 +131,8 @@ fn store_global(ck: &mut Ck, def: u32, ty: u32, v: u32, at: usize) -> void:
 pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
     name := ck.src.text(ck.first(lhs))
     let .Some(stmt) = ck.m.tops.get(&name).copied() else:
-        return .Err("assignment to a global")
+        _ := unknown_name(ck, name, lhs, Role.Binding)?
+        return .Ok(VOID)
     if ck.src.kind(stmt) != LET_STMT:
         return .Err("assignment to a constant binding")
     let .Some((def, ty)) = ck.global(name)? else:

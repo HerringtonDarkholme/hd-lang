@@ -6,6 +6,7 @@
 ## the solver remembers.
 use pkg.check.body.{Ck, Declined, Spot, Value}
 use pkg.check.goals.{judge, keys, trait_call}
+use pkg.check.unknown.{is_lost, lost}
 use pkg.syntax.kind.{FIELD_EXPR, INDEX_EXPR, PAREN_EXPR, RANGE_EXPR}
 use pkg.tir.tag.{INTRINSIC, I_STR_INDEX, P_CONV}
 use pkg.types.canon.TraitRef
@@ -33,6 +34,8 @@ pub fn index_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
         _ => pass
     let (r, found) = ck.expr(base, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, found)
+    if is_lost(ck, t):
+        return .Ok(lost(ck, n))
     inner := ck.ref_inner(t)
     if inner.unwrap_or(t) == u32(STRING) && !sliced:
         let text = r

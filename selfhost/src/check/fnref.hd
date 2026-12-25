@@ -333,6 +333,8 @@ fn bound(
     n: usize,
 ) -> Result[Value, Declined]:
     let (c, recv, rt) = ck.receiver(base, name, written, n, true)?
+    if c.def == NONE:
+        return .Ok((recv, rt))
     if c.through.is_some_and(fn(by): by.choice == CHOICE_TRAIT_VALUE):
         return .Err("trait value's method as a value")
     kind := ck.receiver_kind(c.def)?
