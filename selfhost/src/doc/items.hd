@@ -1,0 +1,979 @@
+## The documented items of one module, read from its source
+## (`crates/hd_doc/src/items.rs`): each declaration's documentation
+## through `pkg.syntax.docs.doc_text`, and its signature sliced from the
+## source as written (`cli.doc.signature.format`), with no body
+## (`cli.doc.concise`) and the members the items table lists.
+use std.collections.Set
+use pkg.resolve.literal.literal_text
+use pkg.resolve.src.Src
+use pkg.syntax.docs.doc_text
+use pkg.syntax.kind.{
+    ARGUMENT,
+    ARGUMENT_LIST,
+    ASSOCIATED_TYPE_DECL,
+    BLOCK,
+    CALL_EXPR,
+    DATA_FIELD,
+    DECORATOR,
+    EMBEDDED_FIELD,
+    ENUM_DECL,
+    ENUM_VARIANT,
+    FIELD_EXPR,
+    FN_DECL,
+    GENERIC_PARAMETER_LIST,
+    IMPL_DECL,
+    LET_STMT,
+    NAME_EXPR,
+    NAMED_TYPE,
+    PARAMETER_LIST,
+    PATH_EXPR,
+    STRUCT_DECL,
+    TRAIT_DECL,
+    TYPE_ARGS_EXPR,
+    TYPE_DECL,
+}
+use pkg.syntax.lexer.NONE
+use pkg.syntax.token.{COLON, DOT, EQ, IDENT, KW_PUB, RAW_IDENT}
+
+## What a lifecycle line marks a target as (`annot.lifecycle.targets`).
+@derive(Eq, Debug)
+pub enum MarkKind:
+    Deprecated
+    Experimental
+
+## A lifecycle mark as written: its kind and its message, if it has one.
+@derive(Debug)
+pub struct Lifecycle:
+    pub kind: MarkKind
+    pub message: string?
+
+impl Lifecycle:
+    ## The label a page shows beside the marked name.
+    pub fn label(&self) -> string:
+        match self.kind:
+            .Deprecated => "deprecated"
+            .Experimental => "experimental"
+
+    ## The word that leads its message.
+    pub fn title(&self) -> string:
+        match self.kind:
+            .Deprecated => "Deprecated"
+            .Experimental => "Experimental"
+
+## What a trait member is, for the order of a trait's methods
+## (`cli.doc.trait.sections`).
+@derive(Eq, Debug)
+pub enum TraitMember:
+    Type
+    Required
+    Provided
+
+## A declaration's text as written, with the spans a renderer links and
+## wraps (`items::Signature`). Every range is a pair of byte offsets into
+## `text`.
+pub struct Signature:
+    pub text: string = ""
+    pub doc: string = ""
+    ## The direct delimiters and separators of each parameter list
+    ## (`true` for a generic list), as offsets. Nested calls and tuples do
+    ## not split.
+    pub lists: List[(bool, List[usize])] = []
+    pub generic_names: List[string] = []
+    pub provided: bool = false
+    ## Fields, variants and associated types with no separate row, with
+    ## the range of their line and their name.
+    pub inline: List[((usize, usize), string)] = []
+    ## The named types in the displayed text, locally bound parameters
+    ## excluded.
+    pub types: List[(usize, usize)] = []
+    ## The start of each trait member, before its leading newline.
+    pub members: List[(usize, TraitMember)] = []
+
+impl Signature:
+    ## Appends `member` on lines of its own, indented one level.
+    pub fn member(&mut self, member: &Signature) -> void:
+        let mut next = 0
+        let mut start: usize = 0
+        for line in member.text.split("\n"):
+            self.text += "\n"
+            if line != "":
+                self.text += "    "
+            shift := self.text.len() - start
+            start += line.len() + 1
+            while next < member.types.len() && member.types[next]._0 < start:
+                let (lo, hi) = member.types[next]
+                self.types.push((lo + shift, hi + shift))
+                next += 1
+            self.text += line
+
+## One implementation of a trait by a type: `impl Write for Md5`
+## (`impls::ImplHead`).
+@derive(Eq, Hash, Debug)
+pub struct ImplHead:
+    pub module: string
+    ## The module that declares the trait, and the trait's name there.
+    pub trait_module: string
+    pub trait_name: string
+    ## The trait as a documentation link resolves it: `pkg.shapes.Shape`,
+    ## `std.io.Write`.
+    pub trait_path: string
+    ## The trait's arguments as written, `[string]`, or empty.
+    pub args: string
+    ## The implementing type as written, `Md5`.
+    pub self_ty: string
+    ## Whether `@derive` wrote it.
+    pub derived: bool
+
+impl ImplHead:
+    ## `impl Write for Md5`.
+    pub fn head(&self) -> string:
+        "impl ${self.trait_name}${self.args} for ${self.self_ty}"
+
+    ## The head as a Markdown list line, derived ones marked.
+    pub fn line(&self) -> string:
+        if self.derived:
+            "`${self.head()}` (derived)"
+        else:
+            "`${self.head()}`"
+
+## One heading of a module page: an item (level 2) or a member (level 3).
+pub struct Section:
+    ## The anchor, as `cli.test.doc.name` forms `<item>`: `slugify`,
+    ## `Slug.new`.
+    pub anchor: string
+    pub signature: Signature
+    pub doc: string
+    ## The implementation heads of a type (`cli.doc.impls.blocks`).
+    pub impls: List[ImplHead] = []
+    pub method: bool = false
+    ## For a method, the index of its `impl` block in `Item.blocks`.
+    pub block: usize? = .None
+    ## Its `@deprecated` and `@experimental` lines, in source order.
+    pub marks: List[Lifecycle] = []
+    ## Its other interface annotations as written, one per line.
+    pub annotations: List[Signature] = []
+    ## A fact type's `@annotate` line, which the page shows as its own
+    ## section (`cli.doc.annotations.fact`).
+    pub fact: Signature? = .None
+
+## An item with its member sections.
+pub struct Item:
+    pub section: Section
+    ## The type name inherent `impl` blocks attach methods to.
+    pub type_name: string? = .None
+    pub members: List[Section] = []
+    ## The heads of the type's inherent `impl` blocks, in source order:
+    ## `impl List[T]`, `impl[T < Ord] List[T]`.
+    pub blocks: List[Signature] = []
+
+# Decorators a page leaves out of the annotation lines (owner,
+# 2026-12-21). Build directives change no caller's code. A derive shows as
+# its implementations, each marked derived, and the lifecycle marks as
+# labels and notices. A fact type's `@annotate` line has a section of its
+# own (`Section.fact`). Every other line is part of the interface and
+# shows as written.
+let OMITTED: List[string] = [
+    "derive",
+    "inline",
+    "cold",
+    "intrinsic",
+    "track_caller",
+    "cfg",
+    "deprecated",
+    "experimental",
+]
+
+## A declaration of a module as the link check sees it: whether it is
+## `pub`, and its members by name with whether each is shown without
+## `--private`.
+pub struct Declared:
+    pub name: string
+    pub public: bool
+    pub members: List[(string, bool)]
+
+## The first index of `ranges` whose start is not below `at`: a binary
+## search over ranges sorted by start.
+fn lower_bound(ranges: &List[(usize, usize)], at: usize) -> usize:
+    let low: usize = 0
+    let high = ranges.len()
+    while low < high:
+        middle := low + (high - low) / 2
+        if ranges[middle]._0 < at:
+            low = middle + 1
+        else:
+            high = middle
+    low
+
+# Whether syntax kind `k` is a declaration `Decl::cast` accepts.
+fn is_decl(k: u16) -> bool:
+    k == FN_DECL || k == STRUCT_DECL || k == ENUM_DECL || k == TRAIT_DECL || k == TYPE_DECL || k == IMPL_DECL
+
+## One module's source as the item reader walks it.
+pub struct Reader:
+    pub src: Src
+    ## The text's bytes, for the line starts.
+    pub bytes: List[u8]
+    ## The named types of the text, only when links are wanted.
+    pub types: List[(usize, usize)]
+
+pub fn reader(src: Src, linked: bool) -> Reader:
+    bytes := src.text.to_utf8()
+    let mut r = Reader { src, bytes, types: [] }
+    if linked:
+        r.types = type_ranges(&r)
+    r
+
+# Index paths on the original tree, before removing bodies and private
+# fields. Cost: one preorder walk, then one binary search per source
+# slice and one visit per displayed name. In preorder each binder expires
+# at the end of its declaration.
+fn type_ranges(r: &Reader) -> List[(usize, usize)]:
+    src := &r.src
+    tree := &src.parse.tree
+    let mut ranges: List[(usize, usize)] = []
+    let mut bound: Map[string, usize] = {}
+    let mut scope: List[(u32, string)] = []
+    for node in 0..tree.len():
+        first := tree.first_token[node]
+        while scope.len() > 0 && scope[scope.len() - 1]._0 < first:
+            let (_, name) = scope[scope.len() - 1]
+            _ := scope.pop()
+            match bound.get(&name).copied():
+                .Some(n) => bound[name] = n - 1
+                .None => pass
+        for list in src.children_of(node, GENERIC_PARAMETER_LIST):
+            for param in src.children(list):
+                match r.name(param):
+                    .Some(name) =>
+                        bound[name] = bound.get(&name).copied().unwrap_or(0) + 1
+                        scope.push((tree.last_token[node], name))
+                    .None => pass
+        if tree.kind[node] == NAMED_TYPE && first != NONE:
+            if bound.get(&r.token(first)).copied().unwrap_or(0) == 0:
+                let mut last: u32? = .None
+                for t in src.direct_tokens(node):
+                    k := src.parse.tokens.kind[usize(t)]
+                    if k != IDENT && k != RAW_IDENT && k != DOT:
+                        break
+                    last = .Some(t)
+                match last:
+                    .Some(l) => ranges.push((r.start(first), r.end(l)))
+                    .None => pass
+    ranges
+
+impl Reader:
+    pub fn start(&self, t: u32) -> usize:
+        usize(self.src.parse.tokens.start[usize(t)])
+
+    pub fn end(&self, t: u32) -> usize:
+        usize(self.src.parse.tokens.end[usize(t)])
+
+    ## A token's text as written, a raw identifier's backticks included.
+    pub fn token(&self, t: u32) -> string:
+        self.src.text.slice(self.start(t), self.end(t))
+
+    ## The first direct identifier of `node`, as written.
+    pub fn name(&self, node: usize) -> string?:
+        .Some(self.token(self.src.name(node)?))
+
+    pub fn is_pub(&self, node: usize) -> bool:
+        self.src.direct_token(node, KW_PUB).is_some()
+
+    ## The children past the leading decorator lines.
+    fn undecorated(&self, node: usize) -> List[usize]:
+        let mut out: List[usize] = []
+        let mut leading = true
+        for c in self.src.children(node):
+            if leading && self.src.kind(c) == DECORATOR:
+                continue
+            leading = false
+            out.push(c)
+        out
+
+    ## The node's own first token, past its decorators: `pub` or the
+    ## declaration keyword.
+    fn head(&self, node: usize) -> u32:
+        direct := self.src.direct_tokens(node)
+        if direct.len() > 0:
+            return direct[0]
+        self.src.span_tokens(node)._0
+
+    ## The members of a declaration: the children of its block.
+    pub fn members(&self, node: usize) -> List[usize]:
+        if !is_decl(self.src.kind(node)):
+            return []
+        match self.src.child(node, BLOCK):
+            .Some(b) => self.src.children(b)
+            .None => []
+
+    ## The lifecycle lines among a node's decorators: an item's or a
+    ## member's, or for the root, the module's (`annot.lifecycle.module`).
+    pub fn marks(&self, node: usize) -> List[Lifecycle]:
+        let mut out: List[Lifecycle] = []
+        for d in self.src.children_of(node, DECORATOR):
+            match self.lifecycle_line(d):
+                .Some(line) => out.push(line)
+                .None => pass
+        out
+
+    # The kind and message of a `@deprecated` or `@experimental` line.
+    fn lifecycle_line(&self, d: usize) -> Lifecycle?:
+        e := self.src.first_child(d)?
+        callee := callee_of(&self.src, e)?
+        if self.src.kind(callee) != NAME_EXPR:
+            return .None
+        word := self.src.text(self.src.first_ident(callee)?)
+        kind := if word == "deprecated":
+            MarkKind.Deprecated
+        else if word == "experimental":
+            MarkKind.Experimental
+        else:
+            return .None
+        let message: string? = .None
+        if self.src.kind(e) == CALL_EXPR:
+            match self.src.child(e, ARGUMENT_LIST):
+                .Some(args) =>
+                    match sole_arg(&self.src, args):
+                        .Some(value) => message = literal_text(&self.src, value)
+                        .None => pass
+                .None => pass
+        .Some(Lifecycle { kind, message })
+
+    ## The node's decorators, each with the last segment of its path, as
+    ## `@std.meta.inline` is `inline`.
+    fn decorators(&self, node: usize) -> List[(string?, usize)]:
+        let mut out: List[(string?, usize)] = []
+        for d in self.src.children_of(node, DECORATOR):
+            let name: string? = .None
+            match self.src.first_child(d):
+                .Some(e) =>
+                    match callee_of(&self.src, e):
+                        .Some(c) =>
+                            path := name_path(&self.src, c)
+                            if path.len() > 0:
+                                name = .Some(path[path.len() - 1])
+                        .None => pass
+                .None => pass
+            out.push((name, d))
+        out
+
+    ## The node's decorator lines that a reader relies on, as written,
+    ## each with its named types.
+    pub fn annotations(&self, node: usize) -> List[Signature]:
+        let mut out: List[Signature] = []
+        for (name, d) in self.decorators(node):
+            match name:
+                .Some(n) =>
+                    if OMITTED.contains(&n) || n == "annotate":
+                        continue
+                .None => pass
+            out.push(self.decorator_line(d))
+        out
+
+    ## A fact type's `@annotate` line.
+    pub fn fact(&self, node: usize) -> Signature?:
+        for (name, d) in self.decorators(node):
+            if name == .Some("annotate"):
+                return .Some(self.decorator_line(d))
+        .None
+
+    fn decorator_line(&self, d: usize) -> Signature:
+        let (first, last) = self.src.span_tokens(d)
+        lo := self.start(first)
+        let mut line = self.slice(lo, self.end(last))
+        # The fact's own name links to its declaration, as a type in a
+        # signature does; a compiler-known name has no page.
+        let mut callee: usize? = .None
+        match self.src.first_child(d):
+            .Some(e) => callee = callee_of(&self.src, e)
+            .None => pass
+        match callee:
+            .Some(c) =>
+                if !line.text.contains("\n"):
+                    let (cf, cl) = self.src.span_tokens(c)
+                    name_lo := self.start(cf) - lo
+                    name_hi := self.end(cl) - lo
+                    if line.types.len() == 0 || line.types[0]._0 >= name_hi:
+                        line.types.insert(0, (name_lo, name_hi))
+            .None => pass
+        line
+
+    ## The source from the head to the `:` that opens the body, or to the
+    ## node's end when it has none, as written.
+    pub fn signature(&self, node: usize, with_colon: bool) -> Signature:
+        head := self.head(node)
+        colon := self.src.direct_token(node, COLON)
+        let end = self.end(self.src.span_tokens(node)._1)
+        match colon:
+            .Some(c) => end = if with_colon: self.end(c) else: self.start(c)
+            .None => pass
+        lo := self.start(head)
+        let mut sig = self.slice(lo, end)
+        sig.provided = self.src.kind(node) == FN_DECL && colon.is_some()
+        for list in self.src.children(node):
+            k := self.src.kind(list)
+            if k != PARAMETER_LIST && k != GENERIC_PARAMETER_LIST:
+                continue
+            generic := k == GENERIC_PARAMETER_LIST
+            if generic:
+                for c in self.src.children(list):
+                    match self.name(c):
+                        .Some(n) => sig.generic_names.push(n)
+                        .None => pass
+            if sig.text.contains("\n"):
+                continue
+            offsets := [for t in self.src.direct_tokens(list) => self.start(t) - lo]
+            if offsets.len() >= 2 && offsets[offsets.len() - 1] < sig.text.len():
+                sig.lists.push((generic, offsets))
+        sig
+
+    ## The whole node from its head, as written.
+    pub fn whole(&self, node: usize) -> Signature:
+        self.slice(self.start(self.head(node)), self.end(self.src.span_tokens(node)._1))
+
+    ## A slice whose later lines lose the indentation of its first line.
+    pub fn slice(&self, lo: usize, hi: usize) -> Signature:
+        let mut line_start = lo
+        while line_start > 0 && self.bytes[line_start - 1] != 0x0A:
+            line_start -= 1
+        indent := lo - line_start
+        let mut out = Signature {}
+        let mut start = lo
+        let mut next = lower_bound(&self.types, lo)
+        body := self.src.text.slice(lo, if hi > lo: hi else: lo).trim_end()
+        for line in body.split("\n"):
+            end := start + line.len()
+            if start != lo:
+                out.text += "\n"
+                let spaces: usize = 0
+                while spaces < line.len() && self.bytes[start + spaces] == 0x20:
+                    spaces += 1
+                start += if indent < spaces: indent else: spaces
+            shift := start - out.text.len()
+            while next < self.types.len() && self.types[next]._0 < end:
+                let (tlo, thi) = self.types[next]
+                out.types.push((tlo - shift, thi - shift))
+                next += 1
+            out.text += self.src.text.slice(start, end)
+            start = end + 1
+        out
+
+    ## The documentation above the node, and above its head when
+    ## decorators stand between (`lex.doc.attach`).
+    pub fn doc(&self, node: usize) -> string:
+        first := self.src.span_tokens(node)._0
+        head := self.head(node)
+        let mut parts: List[string] = []
+        d := doc_text(self.src.parse, self.src.text, first)
+        if d != "":
+            parts.push(d)
+        if head != first:
+            h := doc_text(self.src.parse, self.src.text, head)
+            if h != "":
+                parts.push(h)
+        parts.join("\n")
+
+    ## The name of a top-level item: a declaration, or a `pub let`
+    ## binding, whose one-name pattern holds its name
+    ## (`module.vis.pub.binding.one-name`). `.None` for anything else.
+    pub fn item_name(&self, node: usize) -> string?:
+        if is_decl(self.src.kind(node)):
+            return self.name(node)
+        if self.src.kind(node) != LET_STMT || !self.is_pub(node):
+            return .None
+        kids := self.undecorated(node)
+        if kids.len() == 0:
+            return .None
+        self.name(kids[0])
+
+## `callee_of` (`hd_resolve::facts`): expression `e` without its call and
+## type-argument wrappers.
+pub fn callee_of(src: &Src, e: usize) -> usize?:
+    let callee = e
+    if src.kind(e) == CALL_EXPR:
+        callee = src.first_child(e)?
+    if src.kind(callee) == TYPE_ARGS_EXPR:
+        return src.first_child(callee)
+    .Some(callee)
+
+## The names a path expression writes, outermost first; none when its base
+## is no name. A loop down the chain, so a long path takes no stack.
+pub fn name_path(src: &Src, n: usize) -> List[string]:
+    let at = n
+    let mut out: List[string] = []
+    while src.kind(at) != NAME_EXPR:
+        k := src.kind(at)
+        if k != FIELD_EXPR && k != PATH_EXPR:
+            return []
+        out.push(src.text(src.span_tokens(at)._1))
+        let .Some(base) = src.first_child(at) else:
+            return []
+        at = base
+    out.push(src.text(src.span_tokens(at)._0))
+    out.reverse()
+    out
+
+# The value of an argument list's one positional argument.
+fn sole_arg(src: &Src, args: usize) -> usize?:
+    kids := src.children(args)
+    if kids.len() != 1 || src.kind(kids[0]) != ARGUMENT:
+        return .None
+    inner := src.children(kids[0])
+    if inner.len() == 1: .Some(inner[0]) else: .None
+
+# The type and head of an inherent `impl T:` block, or none: a trait
+# implementation, or an `impl` without a written type.
+fn inherent_target(r: &Reader, node: usize) -> usize?:
+    let types = r.src.type_children(node)
+    if types.len() == 1: .Some(types[0]) else: .None
+
+# The trait and the target type of an `impl` header (`ImplDecl::header_types`).
+fn header_types(r: &Reader, node: usize) -> (usize?, usize?):
+    types := r.src.type_children(node)
+    if types.len() >= 2:
+        return (.Some(types[0]), .Some(types[1]))
+    if types.len() == 1:
+        return (.None, .Some(types[0]))
+    (.None, .None)
+
+# The type of an inherent `impl T:` block and its shown methods, each as
+# `T.method`; none for a trait implementation or a block with none.
+fn inherent_methods(r: &Reader, node: usize, private: bool) -> (string, List[Section])?:
+    let (tr, target) = header_types(r, node)
+    if tr.is_some():
+        return .None
+    let .Some(t) = target else:
+        return .None
+    let .Some(owner) = r.name(t) else:
+        return .None
+    let mut found: List[Section] = []
+    for m in r.members(node):
+        if r.src.kind(m) != FN_DECL || !(private || r.is_pub(m)):
+            continue
+        let .Some(name) = r.name(m) else:
+            continue
+        found.push(
+            Section {
+                anchor: "$owner.$name",
+                signature: r.signature(m, false),
+                doc: r.doc(m),
+                method: true,
+                marks: r.marks(m),
+                annotations: r.annotations(m),
+            },
+        )
+    if found.len() == 0:
+        return .None
+    .Some((owner, found))
+
+## The items of a module source, in source order, with the members of
+## each and the methods of its inherent `impl` blocks. Private items and
+## members are kept only when `private` (`cli.doc.public-modules`,
+## `cli.doc.private-modules`). With `foreign`, the methods of an inherent
+## `impl` on a type the module does not declare, as `impl string:` in std
+## has for a built-in type, get a section for that type to stand under.
+pub fn items(r: &Reader, private: bool, foreign: bool) -> List[Item]:
+    let mut out: List[Item] = []
+    # Each inherent `impl` block with methods: its type, head, doc and
+    # methods.
+    let mut blocks: List[(string, Signature, string, List[Section])] = []
+    for node in r.src.children(0):
+        if r.src.kind(node) == IMPL_DECL:
+            match inherent_methods(r, node, private):
+                .Some((owner, found)) =>
+                    blocks.push((owner, r.signature(node, false), r.doc(node), found))
+                .None => pass
+            continue
+        if !(private || r.is_pub(node)):
+            continue
+        let .Some(name) = r.item_name(node) else:
+            continue
+        out.push(item(r, node, name, private))
+    # Join each block to its owner once, including synthetic builtin pages.
+    let mut owners: Map[string, usize] = {}
+    for i in 0..out.len():
+        match &out[i].type_name:
+            .Some(name) =>
+                if !owners.contains_key(&name):
+                    owners[name.clone()] = i
+            .None => pass
+    if foreign:
+        for (owner, signature, doc, _) in &blocks:
+            if !owners.contains_key(&owner):
+                owners[owner.clone()] = out.len()
+                out.push(
+                    Item {
+                        section: Section {
+                            anchor: owner.clone(),
+                            signature: signature.clone(),
+                            doc: doc.clone(),
+                        },
+                        type_name: .Some(owner.clone()),
+                    },
+                )
+    for (owner, head, doc, methods) in blocks:
+        let mut head = head
+        head.doc = doc
+        match owners.get(&owner).copied():
+            .Some(index) =>
+                let block = out[index].blocks.len()
+                out[index].blocks.push(head)
+                for m in methods:
+                    let mut m = m
+                    m.block = .Some(block)
+                    out[index].members.push(m)
+            .None => pass
+    for it in &mut out:
+        # Only inline anchors can collide here. A type with no inline
+        # fields needs no set of its methods, however many it has.
+        if it.section.signature.inline.len() == 0:
+            continue
+        let mut methods: Set[string] = Set::new()
+        for s in &it.members:
+            match s.anchor.split_once("."):
+                .Some((_, n)) => methods.insert(n)
+                .None => pass
+        for entry in &mut it.section.signature.inline:
+            if methods.contains(&entry._1):
+                entry._1 = "field-" + entry._1
+    out
+
+fn item(r: &Reader, node: usize, name: string, private: bool) -> Item:
+    let mut member_sections: List[Section] = []
+    let mut header = Signature {}
+    let mut has_header = false
+    let mut omitted = false
+    kind := r.src.kind(node)
+    for m in r.members(node):
+        mk := r.src.kind(m)
+        shown := if mk == DATA_FIELD:
+            private || r.is_pub(m)
+        else if mk == EMBEDDED_FIELD || mk == ENUM_VARIANT:
+            true
+        else if mk == FN_DECL:
+            kind == TRAIT_DECL
+        else if mk == ASSOCIATED_TYPE_DECL:
+            kind == TRAIT_DECL
+        else:
+            false
+        if !shown:
+            omitted = omitted || mk == DATA_FIELD
+            continue
+        text := if mk == FN_DECL: r.signature(m, false) else: r.whole(m)
+        if !has_header:
+            header = r.signature(node, true)
+            has_header = true
+        if kind == TRAIT_DECL:
+            member_kind := if mk == ASSOCIATED_TYPE_DECL:
+                TraitMember.Type
+            else if r.src.direct_token(m, COLON).is_some():
+                TraitMember.Provided
+            else:
+                TraitMember.Required
+            header.members.push((header.text.len(), member_kind))
+        annotations := r.annotations(m)
+        for note in &annotations:
+            header.member(note)
+        start := header.text.len()
+        header.member(&text)
+        doc := r.doc(m)
+        marks := r.marks(m)
+        # A trait lists every member, documented or not: each one is
+        # required or provided, and its implementations show them all.
+        # A marked member has a row for its mark.
+        listed := doc != "" && doc.trim() != "" || marks.len() > 0 || kind == TRAIT_DECL
+        let .Some(member) = r.name(m) else:
+            continue
+        if listed:
+            member_sections.push(
+                Section {
+                    anchor: "$name.$member",
+                    signature: text,
+                    doc,
+                    method: mk == FN_DECL,
+                    marks,
+                    annotations,
+                },
+            )
+        else:
+            header.inline.push(((start, header.text.len()), member))
+    if omitted:
+        if !has_header:
+            header = r.signature(node, true)
+            has_header = true
+        header.text += "\n    # private fields omitted"
+    signature := if kind == FN_DECL:
+        r.signature(node, false)
+    else if kind == LET_STMT:
+        # A binding through its type, as a function without its body.
+        match r.src.direct_token(node, EQ):
+            .Some(eq) => r.slice(r.start(r.head(node)), r.start(eq))
+            .None => r.whole(node)
+    else if kind == TYPE_DECL:
+        r.whole(node)
+    else if has_header:
+        header
+    else:
+        r.signature(node, false)
+    is_type := kind == STRUCT_DECL || kind == ENUM_DECL || kind == TYPE_DECL
+    Item {
+        section: Section {
+            anchor: name.clone(),
+            signature,
+            doc: r.doc(node),
+            marks: r.marks(node),
+            annotations: r.annotations(node),
+            fact: r.fact(node),
+        },
+        type_name: if is_type: .Some(name) else: .None,
+        members: member_sections,
+    }
+
+## Every top-level declaration of a module source, private ones included,
+## with the members a link may name: fields, variants, trait methods and
+## the methods of inherent `impl` blocks.
+pub fn declared(r: &Reader) -> List[Declared]:
+    let mut out: List[Declared] = []
+    let mut methods: List[(string, string, bool)] = []
+    for node in r.src.children(0):
+        if r.src.kind(node) == IMPL_DECL:
+            let (tr, target) = header_types(r, node)
+            if tr.is_some():
+                continue
+            let .Some(t) = target else:
+                continue
+            let .Some(owner) = r.name(t) else:
+                continue
+            for m in r.members(node):
+                if r.src.kind(m) == FN_DECL:
+                    match r.name(m):
+                        .Some(name) => methods.push((owner.clone(), name, r.is_pub(m)))
+                        .None => pass
+            continue
+        let .Some(name) = r.item_name(node) else:
+            continue
+        let mut shown: List[(string, bool)] = []
+        for m in r.members(node):
+            match r.name(m):
+                .Some(member) =>
+                    public := if r.src.kind(m) == DATA_FIELD: r.is_pub(m) else: true
+                    shown.push((member, public))
+                .None => pass
+        out.push(Declared { name, public: r.is_pub(node), members: shown })
+    # The first declaration of each name takes its inherent methods.
+    let mut at: Map[string, usize] = {}
+    for i in 0..out.len():
+        if !at.contains_key(&out[i].name):
+            at[out[i].name.clone()] = i
+    for (owner, name, public) in methods:
+        match at.get(&owner).copied():
+            .Some(i) => out[i].members.push((name, public))
+            .None => pass
+    out
+
+## What a fact type's `@annotate` line says, as Markdown: the kinds of
+## target its values attach to (`annot.target.limit`), and how a target's
+## type is checked: an inferred parameter
+## (`annot.typed-fact.pattern.trivial`), a pattern
+## (`annot.typed-fact.pattern`), a concrete type
+## (`annot.typed-fact.pattern.concrete`), or not at all
+## (`annot.typed-fact.untyped.reference-values`). `decl` is the fact
+## type's declaration, for its type parameters.
+pub fn fact_note(fact: &Signature, decl: &Signature) -> string:
+    text := fact.text.trim()
+    let mut rest = match text.split_once("annotate"):
+        .Some((_, r)) => r
+        .None => ""
+    let mut pattern: string? = .None
+    match rest.strip_prefix("::["):
+        .Some(inner) =>
+            close := closing(inner)
+            pattern = .Some(inner.slice(0, close).trim())
+            rest = inner.slice(if close + 1 < inner.len(): close + 1 else: inner.len(), inner.len())
+        .None => pass
+    let mut inner_text = rest.trim()
+    inner_text = match inner_text.strip_prefix("("):
+        .Some(r) => r.strip_suffix(")").unwrap_or("")
+        .None => ""
+    let mut kinds: List[string] = []
+    for k in inner_text.split(","):
+        word := k.trim().trim_start_matches(".")
+        if word == "":
+            continue
+        kinds.push(kind_name(word))
+    targets := if kinds.len() == 0:
+        "any target"
+    else if kinds.len() == 1:
+        kinds[0]
+    else:
+        kinds.slice(0, kinds.len() - 1).join(", ") + " and " + kinds[kinds.len() - 1]
+    let mut out = "A value of this type is a fact: it annotates $targets, written as a decorator on the target."
+    params := type_params(decl.text)
+    match pattern:
+        .None => out += " Its values are not checked against the target's type."
+        .Some(p) =>
+            if p == "*dyn Any" || p == "&dyn Any":
+                out += " Its values are not checked against the target's type."
+            else if params.contains(&p):
+                out += " `$p` is inferred as the target's type."
+            else if params.any(fn(q): mentions(p, *q)):
+                out += " A target's type must match `$p`, which infers the parameters it names."
+            else:
+                out += " A target's type must be `$p`."
+    out
+
+fn kind_name(word: string) -> string:
+    if word == "Fn": return "functions"
+    if word == "Data": return "structs"
+    if word == "Enum": return "enums"
+    if word == "Newtype": return "newtypes"
+    if word == "Field": return "fields"
+    if word == "Variant": return "variants"
+    if word == "Param": return "parameters"
+    if word == "Trait": return "traits"
+    if word == "Impl": return "`impl` blocks"
+    if word == "Method": return "methods"
+    word
+
+# The index of the `]` or `)` that closes a `[` just before `text`.
+fn closing(text: string) -> usize:
+    let depth: usize = 0
+    for (i, c) in text.char_indices():
+        if c == '[' || c == '(':
+            depth += 1
+        else if c == ']' || c == ')':
+            if depth == 0:
+                return i
+            depth -= 1
+    text.len()
+
+# The type parameter names of a declaration's first bracket list, as `F`
+# in `pub struct NumSuffix[F]` or `T` in `struct Box[T < Hash]`.
+fn type_params(decl: string) -> List[string]:
+    let mut out: List[string] = []
+    let first = match decl.lines().next():
+        .Some(l) => l
+        .None => return out
+    let .Some(open) = first.find("[") else:
+        return out
+    tail := decl.slice(open + 1, decl.len())
+    inner := tail.slice(0, closing(tail))
+    let depth: usize = 0
+    let start: usize = 0
+    for (i, c) in inner.char_indices():
+        let split = false
+        if c == '[' || c == '(':
+            depth += 1
+        else if c == ']' || c == ')':
+            if depth > 0:
+                depth -= 1
+        else if c == ',' && depth == 0:
+            split = true
+        if split:
+            out.push(param_name(inner.slice(start, i)))
+            start = i + 1
+    out.push(param_name(inner.slice(start, inner.len())))
+    [for p in &out if *p != "" => p.clone()]
+
+fn param_name(part: string) -> string:
+    let word = part.trim().trim_start_matches("$").trim()
+    let mut end = word.len()
+    for (i, c) in word.char_indices():
+        if !(c.is_alphanumeric() || c == '_'):
+            end = i
+            break
+    word.slice(0, end)
+
+# Whether `pattern` names the identifier `name`.
+fn mentions(pattern: string, name: string) -> bool:
+    let mut word = ""
+    for c in pattern.chars():
+        if c.is_alphanumeric() || c == '_':
+            word += c.to_string()
+        else:
+            if word == name:
+                return true
+            word = ""
+    word == name
+
+LIB := """## Tools for the shop.
+
+## A cart's line.
+@derive(Eq)
+pub struct Line:
+    ## The product.
+    pub name: string
+    price: i32
+
+## Shows a line.
+pub trait Show:
+    ## The text.
+    fn show(self) -> string
+
+impl Line:
+    ## Makes a line.
+    pub fn new(name: string) -> Line:
+        Line { name: name, price: 0 }
+
+    fn secret(self) -> i32: self.price
+
+## Adds the prices
+## of a cart.
+pub fn total(
+    prices: List[i32],
+) -> i32:
+    +0
+
+pub type Price = i32
+
+fn helper() -> i32: 1
+"""
+
+fn read(text: string, linked: bool) -> Reader:
+    reader(Src::new(0, text.to_utf8()), linked)
+
+tests:
+    it("reads the public items, their members and their methods"):
+        r := read(LIB, false)
+        found := items(&r, false, false)
+        assert_equal([for i in &found => i.section.anchor.clone()], ["Line", "Show", "total", "Price"])
+        line := &found[0]
+        assert_equal(
+            line.section.signature.text,
+            "pub struct Line:\n    pub name: string\n    # private fields omitted",
+        )
+        assert_equal(line.section.doc, "A cart's line.")
+        assert_equal([for m in &line.members => m.anchor.clone()], ["Line.name", "Line.new"])
+        assert_equal(line.members[1].signature.text, "pub fn new(name: string) -> Line")
+        assert_equal(line.members[1].block, .Some(0))
+        assert_equal(found[1].section.signature.text, "pub trait Show:\n    fn show(self) -> string")
+        assert_equal(found[2].section.signature.text, "pub fn total(\n    prices: List[i32],\n) -> i32")
+        assert_equal(found[2].section.doc, "Adds the prices\nof a cart.")
+        assert_equal(found[3].section.signature.text, "pub type Price = i32")
+
+    it("keeps private items and members with private"):
+        r := read(LIB, false)
+        found := items(&r, true, false)
+        assert_equal(found.len(), 5)
+        assert_equal(found[4].section.signature.text, "fn helper() -> i32")
+        line := &found[0]
+        assert_equal(line.section.signature.text, "pub struct Line:\n    pub name: string\n    price: i32")
+        assert_equal(line.members.len(), 3)
+        assert_equal(line.members[2].anchor, "Line.secret")
+
+    it("lists the declarations the link check sees"):
+        r := read(LIB, false)
+        declared := declared(&r)
+        line := &declared[0]
+        assert_equal(line.name, "Line")
+        assert(line.public)
+        assert_equal(&line.members, &[("name", true), ("price", false), ("new", true), ("secret", false)])
+
+    it("records the named types of a signature, not the bound parameters"):
+        text := "pub fn pick[T](a: T, b: Other) -> Out: a\n"
+        r := read(text, true)
+        sig := r.signature(1, false)
+        assert_equal(sig.text, "pub fn pick[T](a: T, b: Other) -> Out")
+        found := [for (lo, hi) in &sig.types => text.slice(lo, hi)]
+        assert_equal(found, ["Other", "Out"])
+        assert_equal(sig.generic_names, ["T"])
