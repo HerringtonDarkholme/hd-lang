@@ -112,7 +112,13 @@ use pkg.check.soft.{
     settles,
     softly,
 }
-use pkg.check.consts.{is_constant, open as open_constant, settle as settle_constants, solvable}
+use pkg.check.consts.{
+    Slots,
+    is_constant,
+    open as open_constant,
+    settle as settle_constants,
+    unsolvable,
+}
 use pkg.check.opaque.{Opened, close_result, constrain, is_hidden, open_result}
 use pkg.check.converts.converts
 use pkg.check.crossing.{
@@ -155,9 +161,7 @@ use pkg.check.misuse.{
     payload_of,
     plainly,
     takes,
-    teaches,
     unknown_receiver,
-    waits,
 }
 use pkg.check.typed.handle_fact
 use pkg.check.report.{
@@ -168,6 +172,7 @@ use pkg.check.report.{
     REFUSED,
     REPORTED,
     meet_declared,
+    meet_in,
     is_unknown,
     Refusal,
     erring,
@@ -216,7 +221,16 @@ use pkg.check.binds.{
     solve_named_in_bounds,
     unpicked,
 }
-use pkg.check.goals.{choose, judge, one_impl, open_parts, refuted, settle_choice, trait_vars}
+use pkg.check.goals.{
+    choose,
+    judge,
+    one_impl,
+    open_parts,
+    proofless,
+    refuted,
+    settle_choice,
+    trait_vars,
+}
 use pkg.resolve.diag.Diags
 use pkg.check.pipe.{pipe, suspending_step}
 use pkg.check.index.through_index
@@ -1604,9 +1618,6 @@ pub struct Ck:
     # The place among `subs` of each closure that a name is bound to, by the
     # name's local.
     pub owns: Map[u32, usize] = {}
-    # The types that what is not checked yet, a default or a projection may
-    # solve, where the Rust checker has solved them.
-    pub vague: List[u32] = []
     pub writing: Map[u32, u32] = {}
     pub changed: Set[u32] = Set::new()
     # The parameters of each local function, by the local of its name.
@@ -1640,6 +1651,8 @@ pub struct Ck:
     pub stmt_at: usize = 0
     # The projections whose bindings do not end, each reported once.
     pub endless: Set[u32] = Set::new()
+    ## The nodes with a `trait-resolution-depth` of a proof.
+    pub too_deep: Set[usize] = Set::new()
     # The types that stand for projections of open types.
     pub stands: Map[u32, u32] = {}
     # The projection of each of them.
@@ -1930,7 +1943,9 @@ pub fn fn_body(
     # error of its declaration (`fn.decl.result-required-pub`).
     public := omitted && !m.open_results.contains(&def)
     if !one_solution(&m.u.names.pool, sig):
-        return .Err("row patterns with two solutions")
+        # The declaration's check reports it.
+        meet_in(m)
+        return .Err(REPORTED)
     move_to(m, node)
     let mut ck = Ck {
         m,
@@ -2803,7 +2818,10 @@ impl Ck:
 
     # The type written at `n`, whose user takes [`Ck.take_static`] next.
     pub fn annotation(&mut self, n: usize) -> Result[u32, Declined]:
-        t := self.lowered_ty(n)?
+        let t = self.lowered_ty(n)?
+        # A projection that a bound binds is that type (`trait.binding.meaning`).
+        if self.names.pool.has_assoc(t) && !self.names.pool.has_infer(t):
+            t = self.normal(t)
         # What the uses solve is known at the body's end, like a call's type.
         if !self.names.pool.has_infer(t):
             _ := self.carry(t)?
@@ -2927,7 +2945,6 @@ impl Ck:
                 bound = self.names.pool.subst_owner(bound, HOLES, &holes)
             if self.names.pool.trait_value(bound).is_some():
                 self.owe_one(arg, bound, .Written, at)
-        self.vague.extend(holes)
         if l.diags.len() != 0:
             for d in l.diags.rows:
                 self.m.reports.rows.push(d)
@@ -3425,6 +3442,14 @@ impl Ck:
             _ => pass
         if !place_writable(self, &p, .Field, lhs):
             return .Ok(error_value(self, s)._0)
+        match p.root:
+            .Deref(_, t) if p.path.is_empty() && self.names.pool.trait_value(p.ty).is_some() =>
+                # `trait.dyn.ref.no-store`
+                _ := self.expr(rhs, .None)?
+                says := "this replaces the whole value behind a trait value reference ${shown(self, t)}, whose type the reference does not know; change it through a `&mut self` method instead"
+                report(self, "type-mismatch", lhs, says)
+                return .Ok(error_value(self, s)._0)
+            _ => pass
         let v = if self.assign_op(lhs) == EQ:
             self.stored(rhs, p.ty)?
         else:
@@ -3611,7 +3636,10 @@ impl Ck:
         let .Some(inner) = self.ref_inner(t) else:
             return no_deref(self, t, n)
         if self.names.pool.trait_value(inner).is_some():
-            return .Err("trait value read whole")
+            # `trait.dyn.reference-no-bare-read`
+            says := "a trait value referent cannot be read as a bare value"
+            report(self, "trait-used-as-type", n, says)
+            return .Ok(error_value(self, n))
         .Ok(self.deref(r, t, self.syn(n)))
 
     # The place `*e` at `n` for the value `v` of `e`.
@@ -3696,6 +3724,8 @@ impl Ck:
                         found
                 # One with no type yet is made by a statement that has an error.
                 let (def, ty) = found.unwrap_or((self.names.item(m.path, name), u32(POISON)))
+                if found.is_none() && m.reads.early.is_none():
+                    m.reads.early = .Some(name)
                 if self.names.pool.has_poison(ty):
                     # The module's initialization has the error.
                     init := self.names.item(m.path, "init")
@@ -4017,11 +4047,6 @@ impl Ck:
             else:
                 self.infer.fresh(&mut self.names.pool, GENERAL)
             out.push(t)
-        for k in written.len()..gs.len():
-            taught := gs[k].bounds.iter().any(fn(b): teaches(&self.names.pool, *(*b)))
-            if gs[k].default.is_some() || taught:
-                self.vague.extend(out.slice(written.len(), out.len()))
-                break
         self.owe(gs, def, &out)
         .Ok(out)
 
@@ -4529,6 +4554,8 @@ impl Ck:
         reached := last_reference(self, base, self.sym(name), op, known)?
         let (op, outer) = (reached.value, reached.ty)
         let vt = self.ref_inner(outer).unwrap_or(outer)
+        self.settle_literal(vt)?
+        vt = self.infer.resolve(&mut self.names.pool, vt)
         if self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none():
             # The reference is read through, and the trait value passes what
             # it holds to the method itself (`trait.dyn.ref.member`).
@@ -4822,10 +4849,12 @@ impl Ck:
                 },
             )
         let .Some((choice, value)) = self.chosen_for(t, trait_) else:
+            self.at = n
             # Nothing gives a plain type the trait, so it lacks the method.
-            match judge(self, TraitRef { trait_, self_ty: t, args: EMPTY_LIST })?:
+            goal := TraitRef { trait_, self_ty: t, args: EMPTY_LIST }
+            match judge(self, goal)?:
                 .Fails(_, _) if lookable(self, t) => return .Err(ABSENT)
-                _ => return .Err("method of an unproved trait")
+                _ => return .Err(proofless(self, goal))
         .Ok(Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) })
 
     ## The traits that are in scope here with a method `name`, and that method
@@ -6051,7 +6080,9 @@ impl Ck:
                 key := self.names.text(k)
                 if key == "task_all":
                     if !c.written.is_empty():
-                        return .Err("type arguments of a join")
+                        says := "`join` takes no type arguments; its result type is the tuple of its tasks, or the list of their results"
+                        report(self, "type-mismatch", n, says)
+                        return .Ok(error_value(self, n))
                     return join_tasks(self, args, n)
                 if key == "facts_of":
                     if !c.written.is_empty():
@@ -6065,11 +6096,18 @@ impl Ck:
             .None => false
         let ret = result_of(self, c.def, sig.ret)?
         owed := self.owed.len()
-        solvable(self, sig, c.def, c.written.len())?
         vars := if reads_fact:
             handle_fact(self, c.owner_args[1], &c.written, n)?
         else:
             self.fresh_vars(&sig.generics, c.def, &c.written)?
+        unsolvable(
+            self,
+            &sig.generics,
+            [for (_, t) in &sig.params => t],
+            &Slots { owner: c.def, written: c.written.len() },
+            &vars,
+            n,
+        )
         own := self.owed.len()
         # The bounds on the parameters of the method's owner (`trait.where.call`).
         for (t, bound) in &sig.wheres:

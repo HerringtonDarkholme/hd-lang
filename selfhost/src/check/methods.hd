@@ -5,7 +5,7 @@
 use std.collections.Set
 use pkg.check.body.{ABSENT, Ck, Declined, Member}
 use pkg.check.goals.{judge, trait_vars}
-use pkg.check.misuse.{lookable, waits}
+use pkg.check.misuse.lookable
 use pkg.check.report.{REPORTED, report, shown}
 use pkg.syntax.kind.PATH_EXPR
 use pkg.types.canon.TraitRef
@@ -39,10 +39,10 @@ pub fn sole_trait(
         args := ck.names.pool.list(&vars)
         match judge(ck, TraitRef { trait_, self_ty: t, args })?:
             .Fails(_, _) => continue
-            .Unsure => return .Err("method several traits declare")
             .Waits(_) => depends = true
             .Proves(p) =>
                 depends = depends || p.learned.iter().any(fn(l): open.contains(&l._0))
+            _ => return .Err("method several traits declare")
         match one:
             .Some(_) if depends => return .Err(undecided(ck, &open, name, n))
             .Some((first, _)) =>
@@ -66,8 +66,6 @@ pub fn sole_trait(
 ## the receiver decide (`trait.resolve.lookup.unknown-argument`). They are an
 ## error's from here on, so that this is said once.
 pub fn undecided(ck: &mut Ck, open: &List[u32], name: u32, n: usize) -> Declined:
-    if waits(ck):
-        return "method of an open type"
     called := ck.names.text(name)
     says := "the receiver's type is not known enough here: annotate its binding before selecting `$called`"
     report(ck, "cannot-infer-type", n, says)

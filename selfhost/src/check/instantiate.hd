@@ -190,7 +190,10 @@ impl Contest:
         defaults: bool,
         n: usize,
     ) -> Result[List[u32], Declined]:
-        given := [for g in &self.given => (if defaults: defaulted(ck, g._0) else: g._0, g._1)]
+        given := [for g in &self.given => (
+            if defaults && is_literal(ck, g._0): defaulted(ck, g._0) else: g._0,
+            g._1,
+        )]
         let mut out: List[u32] = []
         for args in self.fit.clone():
             ck.m.u.work += 1 + given.len()
@@ -217,8 +220,14 @@ fn all_go(ck: &mut Ck, given: &List[(u32, u32)], f: &Formals, n: usize) -> Resul
         .Some(w) if w != VOID => assignable(ck, f.ret, w, n)
         _ => .Ok(true)
 
-# Whether `t` is of an open literal class, or holds one.
+# Whether `t` is of an open literal class, or holds one. The result of a
+# closure is no literal argument (`trait.resolve.applies.closure`).
 fn is_literal(ck: &mut Ck, t: u32) -> bool:
+    at := ck.shallow(t)
+    match ck.names.pool.get(at):
+        .Closure(_, _, _, _, _, _) => return false
+        .Fn(_, _, _, _, _, _) => return false
+        _ => pass
     open_parts(ck, &[ck.infer.resolve(&mut ck.names.pool, t)])
         .iter()
         .any(fn(v): ck.class(*(*v)) != GENERAL)
@@ -236,6 +245,9 @@ trait Make[A]:
 
 trait Pick[A, B]:
     fn pick(self, a: A, b: B) -> i32
+
+trait Run[T]:
+    fn run(&self, by: fn(i32) -> T) -> T
 
 trait Build[T]:
     fn build(run: fn(T) -> T) -> X
@@ -315,6 +327,12 @@ impl Pick[i32, i32] for X:
 impl Pick[string, string] for X:
     fn pick(self, a: string, b: string) -> i32: 3
 
+impl Run[u8] for Q:
+    fn run(&self, by: fn(i32) -> u8) -> u8: by(1)
+
+impl Run[i32] for Q:
+    fn run(&self, by: fn(i32) -> i32) -> i32: by(1)
+
 impl Build[bool] for X:
     fn build(run: fn(bool) -> bool) -> X: X { n: 1 }
 
@@ -367,8 +385,9 @@ impl Build[i32] for X:
             ("_ := q.take(.Red)", "ambiguous-method"),
             ("_ := p.take(k)", "ambiguous-method"),
             ("_ := X::build(fn(v): v)", "ambiguous-method"),
+            ("_ := q.run(fn(v): 300)", "ambiguous-method"),
         ]:
-            assert_equal(told([], body(line)), "95 $says", reason=line)
+            assert_equal(told([], body(line)), "104 $says", reason=line)
 
     it("checks a nest of such calls in one pass"):
         nest := fn(depth: usize) -> usize:

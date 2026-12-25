@@ -10,7 +10,7 @@
 ## Cost: a lookup for each argument that a call leaves open. A body that has
 ## an unsolved one is walked once more, and its errors are sorted.
 use pkg.check.body.Ck
-use pkg.check.goals.{PENDING, meet_all, open_parts}
+use pkg.check.goals.{PENDING, meet_all, one_impl, open_parts}
 use pkg.check.normal.unstood
 use pkg.check.report.{is_unknown, report, shown}
 use pkg.resolve.src.Src
@@ -171,6 +171,20 @@ pub fn still_unknown(ck: &mut Ck, t: u32) -> bool:
         return false
     var := ck.shallow(t)
     unstood(ck, var)
+    if !is_unknown(ck, t):
+        return false
+    # A bound that is known now may fix it (`types.generic.infer.bound`), and
+    # one that a part of its own type waits for: the member asks it now.
+    ck.fill_from_bounds(0)
+    for k in 0..ck.owed.len():
+        if !is_unknown(ck, t):
+            return false
+        now := ck.shallow(var)
+        of := ck.infer.resolve(&mut ck.names.pool, ck.owed[k].t)
+        if of == now || !open_parts(ck, &[of]).contains(&now):
+            continue
+        for (trait_, args) in ck.names.pool.trait_value(ck.owed[k].bound):
+            _ := one_impl(ck, TraitRef { trait_, self_ty: of, args })
     if !is_unknown(ck, t):
         return false
     !take_literal_defaults(ck, .Some(var)) || is_unknown(ck, t)

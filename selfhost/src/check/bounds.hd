@@ -31,6 +31,8 @@ use pkg.resolve.item.{
     TUPLE_TEMPLATE,
     UNION_TEMPLATE,
 }
+use pkg.resolve.names.Names
+use pkg.resolve.show.show_ty
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, INSTANTIATIONS, TraitRef}
@@ -305,8 +307,14 @@ pub enum Found:
     ## Its one head is known, which teaches these, and a bound of it waits
     ## on an open type.
     Waits(learned: List[(u32, u32)])
+    ## Its proof needs more than 64 nested bounds (`trait.bound.depth.limit`).
+    Deep
     ## Several heads fit an open type, or the port cannot tell.
     Unsure
+
+## What the error of a goal whose proof is [`Found.Deep`] says.
+pub fn deep_message(names: *mut Names, of: TraitRef) -> string:
+    "the proof that ${show_ty(names, of.self_ty)} implements ${names.display_name(of.trait_)} needs more than 64 nested bounds"
 
 ## The head of an implementation, over its own parameters.
 pub struct Head:
@@ -876,6 +884,7 @@ impl Bounds:
                 leaf := TraitRef { trait_: at.trait_, self_ty: at.self_ty, args: at.args }
                 .Fails(leaf, derived)
             .Stalled(_, learned) if headed => .Waits(learned)
+            .Overflow => .Deep
             _ => .Unsure
 
     # Whether a type that `goal` names has the head of one that may have any

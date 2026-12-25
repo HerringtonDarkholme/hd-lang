@@ -10,7 +10,7 @@
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.report.{REPORTED, report}
-use pkg.resolve.item.{FnSig, Generic}
+use pkg.resolve.item.Generic
 use pkg.check.remote.is_remote
 use pkg.resolve.lower.{before, const_arg, lane_count, trait_value}
 use pkg.resolve.state.Lower
@@ -176,16 +176,31 @@ fn names_type(ck: &mut Ck, t: u32) -> bool:
         .Infer(_) => false
         _ => true
 
-## A constant parameter that a call neither writes nor names in a parameter's
-## type has no solution (`types.generic.const.infer-unsolved`).
-pub fn solvable(ck: &Ck, sig: &FnSig, def: u32, written: usize) -> Result[void, Declined]:
-    let mut left: Set[usize] = Set::new()
-    for k in written..sig.generics.len():
-        if sig.generics[k].const_type.is_some():
-            _ := left.insert(k)
+## The type parameters of a function that a call names: the declaration they
+## are of, the number of the first, and how many the call writes.
+pub struct Slots:
+    pub owner: u32
+    pub first: usize = 0
+    pub written: usize
+
+## Reports each constant parameter of `gs` that the call `n` does not write
+## and that none of `params`, the types of the parameters, names: only the
+## types of the arguments solve one (`types.generic.const.infer-unsolved`).
+## `vars` stands for `gs`, and one with the error for an error's value. Cost:
+## a visit for each part of `params`, when one is left out.
+pub fn unsolvable(
+    ck: &mut Ck,
+    gs: &List[Generic],
+    params: List[u32],
+    at: &Slots,
+    vars: &List[u32],
+    n: usize,
+) -> void:
+    left := [for k in at.written..gs.len() if gs[k].const_type.is_some() => k]
     if left.is_empty():
-        return .Ok(())
-    let mut work = [for (_, t) in &sig.params => t]
+        return
+    let mut named: Set[usize] = Set::new()
+    let mut work = params
     let mut seen: Set[u32] = Set::new()
     while true:
         let .Some(t) = work.pop() else:
@@ -193,12 +208,15 @@ pub fn solvable(ck: &Ck, sig: &FnSig, def: u32, written: usize) -> Result[void, 
         if !ck.names.pool.has_param(t) || !seen.insert(t):
             continue
         match ck.names.pool.get(t):
-            .Param(owner, index) if owner == def => _ := left.remove(&usize(index))
+            .Param(owner, index) if owner == at.owner => _ := named.insert(usize(index))
             _ => ck.names.pool.children(t, &mut work)
-    if left.is_empty():
-        .Ok(())
-    else:
-        .Err("cannot-infer-type: constant argument that no parameter names")
+    for k in left:
+        if named.contains(&(at.first + k)):
+            continue
+        name := ck.names.text(gs[k].name)
+        says := "write const argument `$name` explicitly, as in `f::[4](...)`"
+        report(ck, "cannot-infer-type", n, says)
+        _ := ck.infer.unify(&mut ck.names.pool, vars[k], POISON)
 
 tests:
     use pkg.check.alone.judge
@@ -267,7 +285,17 @@ tests:
                 (
                     "types.generic.const.infer-unsolved",
                     "${head}fn f() -> void:\n    _ := make(1)\n",
-                    "cannot-infer-type: constant argument that no parameter names",
+                    "cannot-infer-type",
+                ),
+                (
+                    "types.generic.const.infer-unsolved",
+                    "${head}fn sized[N < const usize]() -> Fixed[i32, N]:\n    Fixed { value: 1 }\n\nfn f() -> void:\n    let _x: Fixed[i32, 4] = sized()\n",
+                    "cannot-infer-type",
+                ),
+                (
+                    "types.generic.const.infer-unsolved",
+                    "${head}fn sized[N < const usize]() -> Fixed[i32, N]:\n    Fixed { value: 1 }\n\nfn f() -> fn() -> Fixed[i32, 4]:\n    sized\n",
+                    "taken",
                 ),
             ],
         )

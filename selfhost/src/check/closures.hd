@@ -28,6 +28,7 @@ use pkg.check.opaque.{close_result, leave_result, open_result}
 use pkg.check.pipe.suspending_step
 use pkg.check.report.{
     REPORTED,
+    changes_capture,
     error_value,
     is_unknown,
     meet_declared,
@@ -972,13 +973,7 @@ fn changes(ck: &mut Ck, v: Value, e: usize) -> bool:
     if tag == CLOSURE:
         let .Some(l) = ck.writing.get(&at).copied() else:
             return false
-        name := ck.names.text(ck.b.body.local_name[usize(l)])
-        what := if name == "\$receiver":
-            "this method reference changes its receiver"
-        else:
-            "this closure changes its capture `$name`"
-        says := "$what, but a value passed for an `Fn` bound only reads its captures; the parameter's bound must be `FnMut` to allow it"
-        report(ck, "not-writable", e, says)
+        report(ck, "not-writable", e, changes_capture(ck, l))
         return true
     says := if owned.is_some():
         "this value's closure changes a capture, so its type implements only `FnMut`, but this parameter's bound is `Fn`; the bound must be `FnMut` to allow it"

@@ -9,7 +9,7 @@
 ## here they open in one loop and close in another. Cost: a visit a variant,
 ## and each message once.
 use std.collections.Set
-use pkg.check.report.outcome
+use pkg.check.report.{REPORTED, meet_declared, outcome}
 use pkg.check.body.{
     Checked,
     Ck,
@@ -322,7 +322,9 @@ fn forwarded(
     let (trait_, method) = what
     ty := names.pool.subst_owner(t.fields[k][0].ty, t.ty, &x.args)
     let .Some((choice, value)) = ck.chosen_for(ty, trait_) else:
-        return .Err("transparent member that is no error")
+        # The declaration's check reports it (`annot.error.transparent.type`).
+        meet_declared(ck)
+        return .Err(REPORTED)
     let (r, _) = lent(ck, t, x, (k, 0), ty, &[])
     c := Member {
         def: names.child(trait_, MEMBER, method),

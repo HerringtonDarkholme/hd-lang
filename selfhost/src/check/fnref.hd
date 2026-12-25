@@ -16,7 +16,6 @@ use pkg.check.binds.default_of
 use pkg.check.caller.{caller_access, takes_site, value_site}
 use pkg.check.localfn.instance_value
 use pkg.check.intrinsic.{has_form, lowered as form_call}
-use pkg.check.consts.solvable
 use pkg.check.unsolved.{OpenSelf, open_name}
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
@@ -378,14 +377,13 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     if call.intrinsic.is_some_and(fn(k): ck.names.text(k) == "facts_of"):
         no_target(ck, ck.at, "it is called, not used as a value")
         return .Err(REPORTED)
-    if ck.names.module_of(c.def) == "std.meta":
-        return .Err("value of a structure's handle")
     if registers(ck, c.def):
         return .Err("value of a test registration")
-    match call.intrinsic:
-        .Some(k) if ["facts_of", "task_all", "test_case"].contains(&ck.names.text(k)) =>
-            return .Err("value of an intrinsic")
-        _ => pass
+    if call.intrinsic.is_some_and(fn(k): ck.names.text(k) == "task_all"):
+        # `req.combinator.all-direct`
+        says := "`join` is only the callee of a direct call, not a function value"
+        report(ck, "type-mismatch", ck.at, says)
+        return .Err(REPORTED)
     if !declared.crossing.is_empty():
         # Every closure it gets is checked at a call (`fn.crossing.no-value`).
         says := "a function with a crossing parameter is only called, never a value: a value's caller could pass any closure"
@@ -394,7 +392,6 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     ret := result_of(ck, c.def, declared.ret)?
     sig := FnSig { ...declared.clone(), ret }
     owed := ck.owed.len()
-    solvable(ck, &sig, c.def, c.written.len())?
     vars := ck.fresh_vars(&sig.generics, c.def, &c.written)?
     # The bounds on the parameters of the method's owner (`trait.where.call`).
     for (t, bound) in &sig.wheres:

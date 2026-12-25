@@ -8,11 +8,13 @@
 ## Cost: one or two goals and a constant number of instructions a
 ## registration.
 use pkg.check.noted.note_using
-use pkg.check.body.{Ck, Declined, Member, Spot, Through}
+use pkg.check.body.{ABSENT, Ck, Declined, Member, Spot, Through}
 use pkg.check.bounds.Found
-use pkg.check.goals.{judge, prove}
+use pkg.check.goals.{judge, prove, refuted}
 use pkg.check.needs.{call_needs, dyn_method}
+use pkg.check.report.{report, shown}
 use pkg.check.suspend.bang_context
+use pkg.check.writable.read_only_receiver
 use pkg.syntax.kind.{BINDING_PATTERN, CALL_EXPR, PAREN_EXPR, TRAILING_CALL_EXPR}
 use pkg.syntax.token.BANG
 use pkg.tir.body.{Callee, L_READ, L_SHORT, Providers, READ_USE}
@@ -49,7 +51,10 @@ pub fn direct_call(ck: &Ck, e0: usize) -> usize?:
 ## has it, else by the suspending one (`Ck::register_auto_closing`).
 pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Declined]:
     if ck.cleanups.is_empty():
-        return .Err("cleanup outside a scope")
+        # `flow.auto-closing.scope`
+        says := "a module's top level is not a cleanup scope"
+        report(ck, "cleanup-outside-scope", at, says)
+        return .Ok(())
     let .Local(l) = ck.hold(v, t0, ck.syn(at)).root else:
         return .Err("cleanup of no local")
     _ := ck.closers.insert(v)
@@ -72,10 +77,9 @@ fn goal(ck: &mut Ck, t: u32, name: string) -> TraitRef:
     args := ck.names.pool.list(&[row])
     TraitRef { trait_: ck.names.item("std.ops", name), self_ty: t, args }
 
-# The method `dispose` of the std trait `name` for a value of the solved
-# type `t`. The trait's row argument is what its implementation fixes.
-fn disposal(ck: &mut Ck, t: u32, name: string) -> Result[Member, Declined]:
-    asked := goal(ck, t, name)
+# The method `dispose` of the goal `asked`, a std trait of the solved type
+# `t`. The trait's row argument is what its implementation fixes.
+fn disposal(ck: &mut Ck, t: u32, asked: TraitRef) -> Result[Member, Declined]:
     let (trait_, args) = (asked.trait_, asked.args)
     p := prove(ck, asked)?
     row := ck.names.pool.list_at(args, 0)
@@ -87,6 +91,14 @@ fn disposal(ck: &mut Ck, t: u32, name: string) -> Result[Member, Declined]:
             through: .Some(Through { self_ty: t, choice: p.choice._0, value: p.choice._1 }),
         },
     )
+
+# Reports that a value of type `t` lacks the protocol `name` of the binding at
+# `s` (`flow.using.protocol.required-row`).
+fn undisposed(ck: &mut Ck, t: u32, name: string, s: usize) -> Result[void, Declined]:
+    form := if name == "Disposable": "using" else: "using!"
+    says := "${shown(ck, t)} does not implement $name, so `$form` cannot dispose it"
+    report(ck, "unsatisfied-trait-bound", s, says)
+    .Ok(())
 
 # Registers the suite that disposes local `l` of type `t0` at `s`: one call
 # of `dispose` on the local's own place, or on the reference that it holds
@@ -104,14 +116,19 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
     by_value := ck.names.pool.trait_value(of).is_some()
     m := if by_value:
         # Of the trait value's traits, only the protocol's method is meant.
-        found := dyn_method(ck, of, t, ck.names.sym("dispose"), s)?
-        if found.owner != ck.names.item("std.ops", name):
-            return .Err("disposal of a trait value")
-        found
+        trait_ := ck.names.item("std.ops", name)
+        match dyn_method(ck, of, t, ck.names.sym("dispose"), s, of=.Some(trait_)):
+            .Err(why) if why == ABSENT => return undisposed(ck, of, name, s)
+            found => found?
     else:
-        disposal(ck, of, name)?
+        asked := goal(ck, of, name)
+        if refuted(ck, asked)?.is_some():
+            return undisposed(ck, of, name, s)
+        disposal(ck, of, asked)?
     if held.is_some_and(fn(h): !h._0):
-        return .Err("disposal through a shared reference")
+        # `flow.using.reference.read-only.v2`
+        read_only_receiver(ck, "dispose", t, ck.src.child(s, BINDING_PATTERN).unwrap_or(s))
+        return .Ok(())
     at := ck.src.child(s, BINDING_PATTERN).unwrap_or(s)
     block := ck.b.open_block()
     recv := match held:
@@ -236,14 +253,11 @@ tests:
         )
         refused(
             [
-                ("fn f() -> void:\n    using a = Plain { n: 1 }\n", "goal with no one proof"),
-                ("fn f() -> void:\n    using a = Conn { n: 1 }\n", "goal with no one proof"),
-                ("fn f!() -> void:\n    using! a = open()\n", "goal with no one proof"),
+                ("fn f() -> void:\n    using a = Plain { n: 1 }\n", "refused"),
+                ("fn f() -> void:\n    using a = Conn { n: 1 }\n", "refused"),
+                ("fn f!() -> void:\n    using! a = open()\n", "refused"),
                 # `flow.using.reference.read-only.v2`.
-                (
-                    "fn f(x: &File) -> void:\n    using a = x\n",
-                    "disposal through a shared reference",
-                ),
+                ("fn f(x: &File) -> void:\n    using a = x\n", "refused"),
                 # `flow.using.async.driver`.
                 ("fn f() -> void:\n    using! a = Conn { n: 1 }\n", "refused"),
             ],

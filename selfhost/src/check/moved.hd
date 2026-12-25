@@ -253,11 +253,19 @@ pub fn moved_uses(ck: &mut Ck, life: CaptureLife) -> Result[void, Declined]:
     let .Some(found) = reuses(&ck.b.body, life.uses) else:
         return .Err("use-of-moved-value: a borrowed value whose place changed")
     for r in &found:
-        name := ck.names.text(ck.b.body.local_name[usize(r.local)])
+        let name = ck.names.text(ck.b.body.local_name[usize(r.local)])
+        let t = ck.b.body.local_ty[usize(r.local)]
         syn := ck.b.body.syn[usize(r.inst)]
-        if syn == NONE || name.starts_with("\$"):
+        if syn == NONE:
             return .Err("use-of-moved-value: a value with no name in the source")
-        reused(ck, r, name, usize(syn))?
+        if name.starts_with("\$"):
+            # The captures of a lifted function are read as the bindings that
+            # they hold (`fn.crossing.lift`).
+            if ck.src.kind(usize(syn)) != NAME_EXPR:
+                return .Err("use-of-moved-value: a value with no name in the source")
+            name = ck.src.text(ck.first(usize(syn)))
+            t = ck.b.body.ty[usize(r.inst)]
+        reused(ck, r, (name, t), usize(syn))?
     .Ok(())
 
 ## Reports that a guard mutably borrows, with instruction `i`, the value that
@@ -313,8 +321,9 @@ pub fn viewed_in_guards(ck: &mut Ck, matched: &List[u32]) -> void:
             "closure captures guard binding `$name` by value; capture `(r := &$name)`, or create the closure in the arm",
         )
 
-fn reused(ck: &mut Ck, r: &Reuse, name: string, n: usize) -> Result[void, Declined]:
-    t := ck.b.body.local_ty[usize(r.local)]
+# Reports the use `r` of a binding, its name and type, after a move of it.
+fn reused(ck: &mut Ck, r: &Reuse, of: (string, u32), n: usize) -> Result[void, Declined]:
+    let (name, t) = of
     mutable := match ck.names.pool.get(t):
         .Ref(_, mutable, counted) => mutable && !counted
         _ => false

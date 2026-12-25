@@ -293,7 +293,7 @@ pub fn default_projected(ck: &mut Ck) -> Result[bool, Declined]:
 # statement being checked (`trait.assoc.projection.cycle`,
 # `trait.assoc.projection.depth`).
 fn endless(ck: &mut Ck, head: u32, cycle: bool) -> u32:
-    if ck.endless.insert(head):
+    if ck.endless.insert(head) && ck.too_deep.insert(ck.at):
         # No statement: the signature's, which its declaration's check reports.
         if ck.stmt_at == usize(NONE):
             meet_declared(ck)

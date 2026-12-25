@@ -186,7 +186,9 @@ fn missing(ck: &mut Ck, what: string, n: usize) -> Result[void, Declined]:
         report(ck, "missing-requirement", n, at_top("this needs $what"))
         return .Ok(())
     if unresolved_entry(ck.names, ck.src, ck.node, ck.rows[0].row):
-        return .Err("missing-requirement: row with an unresolved name")
+        # The name's own error stands for what the row lacks.
+        meet_declared(ck)
+        return .Ok(())
     note := row_note(ck.names, ck.src, ck.node, ck.rows[0].row)
     report(ck, "missing-requirement", n, lacks(what, note))
     .Ok(())
@@ -1080,7 +1082,9 @@ pub fn context_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined
         rec := ck.b.record(&pairs)
         return .Ok((ck.b.emit(CONTEXT_NEW, rec, NONE, t, ck.syn(n)), t))
     if form != "use":
-        return .Err("context value")
+        # `$.Context[..]` (`names.type-as-value`).
+        report(ck, "type-used-as-value", n, "`\$.Context[..]` is a type, not a value")
+        return .Ok(error_value(ck, n))
     keys := ck.src.type_children(n)
     let expected: u32? = .None
     match want:
@@ -1583,9 +1587,21 @@ fn members(ck: &mut Ck, t: u32, sym: u32) -> Result[List[(u32, u32, u32)], Decli
 
 ## The method `sym` of the trait value `t`, its trait's or a supertrait's
 ## (`trait.dyn.value-methods`), called through a reference of type `outer`:
-## one that one object can supply (`trait.dyn.ref.member`).
-pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32, n: usize) -> Result[Member, Declined]:
-    found := members(ck, t, sym)?
+## one that one object can supply (`trait.dyn.ref.member`). With `of` it is
+## that trait's.
+pub fn dyn_method(
+    ck: &mut Ck,
+    t: u32,
+    outer: u32,
+    sym: u32,
+    n: usize,
+    of: u32? = .None,
+) -> Result[Member, Declined]:
+    let mut found = members(ck, t, sym)?
+    match of:
+        .Some(trait_) =>
+            found.retain(fn(m): m._0 == trait_)
+        .None => pass
     if found.is_empty():
         return .Err(ABSENT)
     let (def, args, method) = found[0]
@@ -1861,3 +1877,14 @@ tests:
             ("enum S(at: i32 = asks() + asks()):\n    A -> S()\n", "9 requirement-in-default"),
         ]:
             assert_equal(told([], "$head$body"), says, reason=body)
+
+    it("replaces and reads no whole trait value (trait.dyn.ref.no-store)"):
+        head := "trait Counter:\n    fn bump(&mut self) -> void\n\n"
+        assert_equal(
+            told([], "${head}fn f(a: &mut dyn Counter, b: &dyn Counter) -> void:\n    *a = b\n"),
+            "5 type-mismatch",
+        )
+        assert_equal(
+            told([], "${head}fn f(a: &dyn Counter) -> void:\n    _ := *a\n"),
+            "5 trait-used-as-type",
+        )
