@@ -20,6 +20,7 @@
 ## Cost: one visit an expression, one more a value where values join, and
 ## the unifier's work.
 use std.mem.replace
+use std.cmp.max
 use std.collections.Set
 use pkg.check.chain.{Exponent, is_link, operators, receivers, release}
 use pkg.check.peek.{Link, peek, receiver_place_ty}
@@ -328,6 +329,7 @@ use pkg.resolve.state.{
     ConstEntry,
     NameEntry,
     RowEntry,
+    STATIC_LIFETIME,
     TyParam,
     Unit,
     top_bindings as constant_bindings,
@@ -1482,6 +1484,16 @@ pub struct Ck:
     ## The counted references to values that hold a reference, each of which
     ## becomes one to a trait value, whose type no longer names it.
     pub erased: List[u32] = []
+    ## Which of its reference slots the type written last writes `'static`,
+    ## until the form that wrote it takes them.
+    pub static_slots: List[usize] = []
+    ## The values bound at such a type, and the locals of one, with those
+    ## slots (`ref.static.value`).
+    pub static_values: List[(u32, List[usize])] = []
+    pub static_locals: List[(u32, List[usize])] = []
+    ## By the node of a type argument list, each written argument's
+    ## (`ref.static.form`).
+    pub static_args: Map[usize, List[(usize, List[usize])]] = {}
     # The functions of cold joins, which capture nothing.
     pub cold_joins: Set[u32] = Set::new()
     # The instructions made for interpolated values of an open type.
@@ -2614,7 +2626,7 @@ impl Ck:
         if self.src.kind(kids[0]) == BINDING_PATTERN && kids.len() == rest + 1:
             _ := self.let_parts(s, kids)?
             return .Ok(VOID)
-        let ty: u32? = if annotated: .Some(self.written_ty(kids[1])?) else: .None
+        let ty: u32? = if annotated: .Some(self.annotation(kids[1])?) else: .None
         let els: usize? = if kids.len() > rest + 1: .Some(kids[rest + 1]) else: .None
         let_pattern(self, kids[0], ty, kids[rest], els, s)?
         .Ok(VOID)
@@ -2625,11 +2637,23 @@ impl Ck:
         rest := if annotated: 2usize else: 1usize
         if kids.len() != rest + 1:
             return .Err("let else")
-        let ty: u32? = if annotated: .Some(self.written_ty(kids[1])?) else: .None
+        let ty: u32? = if annotated: .Some(self.annotation(kids[1])?) else: .None
         self.bind(kids[0], ty, kids[rest], s)
 
-    # The type written at `n` in the body.
+    # The type written at `n` in the body, where nothing places `'static`.
     pub fn written_ty(&mut self, n: usize) -> Result[u32, Declined]:
+        t := self.annotation(n)?
+        if !self.take_static().is_empty():
+            self.lifetimes_not_yet(n)
+            return .Ok(POISON)
+        .Ok(t)
+
+    # The reference slots that the type written last writes `'static`.
+    pub fn take_static(&mut self) -> List[usize]:
+        replace(&mut self.static_slots, [])
+
+    # The type written at `n`, whose user takes [`Ck.take_static`] next.
+    pub fn annotation(&mut self, n: usize) -> Result[u32, Declined]:
         t := self.lowered_ty(n)?
         # What the uses solve is known at the body's end, like a call's type.
         if !self.names.pool.has_infer(t):
@@ -2666,20 +2690,35 @@ impl Ck:
         form: fn(&mut Lower, usize) -> u32,
     ) -> Result[u32?, Declined]:
         let written = false
+        let static_ = false
         for t in self.src.tokens(n):
             if self.src.parse.tokens.kind[usize(t)] != LIFETIME:
                 continue
-            static_ := self.src.text(t) == "'static"
-            # A binding written `&'static T` takes only a static source
-            # (`ref.static.value`).
-            if static_ && !bounds:
-                return .Err("lifetime in a type")
-            written = written || !static_
-        if written:
+            if self.src.text(t) == "'static":
+                static_ = true
+            else:
+                written = true
+        # A function type keeps no lifetime names, so a value of one here says
+        # nothing of its inputs (`check.deps.fn_inputs`).
+        if written || (static_ && !bounds && self.static_function(n)):
             self.lifetimes_not_yet(n)
             return .Ok(.None)
+        if !bounds:
+            let (t, slots, _) = self.lowered_with(n, form, .Some(Scoped::new()))?
+            self.static_slots = [for k in 0..slots.len() if slots[k] == STATIC_LIFETIME => k]
+            return .Ok(t)
         let (t, _, _) = self.lowered_with(n, form, .None)?
         .Ok(t)
+
+    # Whether a function type in the type at `n` writes a lifetime.
+    fn static_function(&self, n: usize) -> bool:
+        let to: usize = 0
+        for c in n..self.src.end(n):
+            if self.src.kind(c) == FUNCTION_TYPE:
+                to = max(to, self.src.end(c))
+            if c < to && self.src.direct_token(c, LIFETIME).is_some():
+                return true
+        false
 
     # The type that `form` lowers `n` to. With the `lifetimes` in scope it may
     # write one, and gives what each reference slot writes too, or 0, and the
@@ -2823,7 +2862,8 @@ impl Ck:
                 if self.src.tkind(t) == LIFETIME:
                     if kind != REF_TYPE:
                         return .None
-                    l = *names.get(&self.src.text(t))?
+                    name := self.src.text(t)
+                    l = if name == "'static": STATIC_LIFETIME else: *names.get(&name)?
             counted := self.src.direct_token(c, STAR).is_some()
             if (
                 kind == UNION_TYPE
@@ -3069,6 +3109,7 @@ impl Ck:
         let .Some(t) = self.src.direct_token(pat, IDENT) else:
             return .Err("binding pattern")
         name := self.sym(t)
+        statics := if want.is_some(): self.take_static() else: []
         # A closure that a statement binds may call the name, a local before
         # its body (`names.scope.recursive-closure`).
         own := (
@@ -3106,6 +3147,9 @@ impl Ck:
         if self.src.direct_token(pat, KW_MUT).is_some():
             _ := self.writable.insert(l)
         note_origin(self, l, at, rhs)
+        if !statics.is_empty():
+            self.static_values.push((r, statics.clone()))
+            self.static_locals.push((l, statics))
         self.b.set(l, r, self.syn(at))
         .Ok(l)
 
@@ -3575,7 +3619,7 @@ impl Ck:
             _ => .None
 
     # The written type argument list of the call `n`, for an error of it.
-    fn type_list(&self, n: usize) -> usize:
+    pub fn type_list(&self, n: usize) -> usize:
         # A pipe's step without an argument list is the callee itself.
         callee := if self.src.kind(n) == CALL_EXPR: self.parts(n)[0] else: n
         if self.src.kind(callee) == TYPE_ARGS_EXPR: self.parts(callee)[1] else: n
@@ -3605,8 +3649,11 @@ impl Ck:
                 out.push(open_constant(self, t))
             else:
                 outer := replace(&mut self.in_type_args, true)
-                made := self.written_ty(t)
+                made := self.annotation(t)
                 self.in_type_args = outer
+                statics := self.take_static()
+                if !statics.is_empty():
+                    self.static_args.get_or_insert(n, []).push((out.len(), statics))
                 out.push(made?)
         .Ok(out)
 
@@ -3991,10 +4038,21 @@ impl Ck:
                 p
             .Value(v, t) =>
                 found := self.shallow(t)
-                if v == NONE || found == NEVER || found == VOID:
+                if found == NEVER:
+                    return .Ok((v, t))
+                if spoiled(self, found):
+                    return .Ok(error_value(self, n))
+                # `()` is no word, but `&()` refers to a new object too
+                # (`ref.expr.allocate`).
+                if v == NONE && found != VOID:
                     return .Err("reference to no value")
                 kind := self.src.kind(self.unwrapped(e))
-                if !mutable && v & CONST_BIT != 0 && (kind == LITERAL_EXPR || kind == STRING_EXPR):
+                if (
+                    !mutable
+                    && v != NONE
+                    && v & CONST_BIT != 0
+                    && (kind == LITERAL_EXPR || kind == STRING_EXPR)
+                ):
                     # A literal is kept in static data (`ref.static.literal`).
                     rt := self.names.pool.reference(found, false, false)
                     at := self.b.place(&Place { root: .Value(v), proj: [] })
@@ -7283,6 +7341,19 @@ tests:
         assert_equal(world.fetched.clone(), ["lib", "base"])
         assert(bodies[0].body.is_ok(), reason=bodies[0].body.clone().err().unwrap_or(""))
         assert_equal(bodies[1].body.clone().err(), .Some("refused"))
+
+    it("refers to a new object that holds `()`"):
+        for body in [
+            "x := &()\n    *x",
+            "x := &mut ()\n    *x = ()",
+            "x := &log()\n    *x",
+            "see(&())",
+            "see(&(1, ()))",
+        ]:
+            source := "fn log() -> void: pass\n\nfn see[T](x: &T) -> void: pass\n\nfn f() -> void:\n    $body\n"
+            assert_equal(verdict(source), "taken", reason=body)
+        source := "fn stop() -> never: stop()\n\nfn f(x: &i32) -> &i32: &stop()\n"
+        assert_equal(verdict(source), "taken")
 
     it("calls a method of a trait value on what `self` holds"):
         shape := "trait Shape:\n    fn area(&self) -> i32\n    fn grow(&mut self) -> void\n\nimpl dyn Shape:\n"

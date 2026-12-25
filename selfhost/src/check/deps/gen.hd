@@ -13,6 +13,7 @@
 ##
 ## Cost: linear in the instructions, their operands' slots and the calls'
 ## maps, then the solve's.
+use std.cmp.min
 use std.collections.Set
 use pkg.check.deps.call.{CallSig, arg_ty}
 use pkg.check.deps.escape.is_lifetime_arg
@@ -33,6 +34,7 @@ use pkg.check.deps.regions.{
     RESULT,
     SCOPED_STATIC,
     RegionTable,
+    STATIC_LOCAL,
     STATIC_VALUE,
     TOP_LEVEL,
     Solution,
@@ -156,6 +158,8 @@ pub struct Facts['a]:
     ## The values stored in top-level bindings of an inferred type, and
     ## those of which a proof asks it.
     pub statics: List[Static] = []
+    ## The locals whose type writes `'static`, and at which slots.
+    pub static_locals: List[(u32, List[usize])] = []
     ## The lifetimes of the body's own that the annotation of each closure
     ## parameter writes, by its slots, 0 where none
     ## (`fn.type.lifetime.call.written.closure`).
@@ -240,6 +244,9 @@ pub struct Gen['a]:
     ## at (`fn.type.lifetime.call.written`).
     pub lifetimes: Map[u32, List[(u32, u32)]] = {}
     # The same regions, by call and lifetime.
+    # The regions of what a type written `'static` holds, and of what a
+    # mutable reference to one refers to there.
+    pinned: Set[u32] = Set::new()
     lifetime_at: Map[(u32, u32), u32] = {}
     # Where what each read of a counted reference refers to lies.
     lying: *mut Map[u32, At]
@@ -305,10 +312,19 @@ impl['a] Gen['a]:
             v := self.local(self.f.paths[k]._0)
             if !v.r.is_empty():
                 self.seed(v.r[0], .Outside(k))
+        for (l, slots) in self.f.static_locals.clone():
+            rs := self.local(l).r
+            for s in slots:
+                _ := self.pinned.insert(rs[s])
         for i in 0..self.f.b.len():
             self.at = word(i)
             self.step(i)
             self.escapes(i)
+        for (l, slots) in self.f.static_locals.clone():
+            rs := self.local(l).r
+            for s in slots:
+                node := self.f.b.local_syn[usize(l)]
+                self.checked(rs[s], self.stat, STATIC_LOCAL, node)
         for k in 0..self.f.statics.len():
             self.static_slots(k)
         self.call_loans()
@@ -916,6 +932,19 @@ impl['a] Gen['a]:
             let mine: Var = .Life(l)
             if !vars.of.contains_key(&mine):
                 vars.of[mine] = r
+        # A call that may change a pinned slot of an argument puts only
+        # static references there.
+        if !self.pinned.is_empty():
+            args := self.f.b.call_args(i)
+            for p in 0..min(sig.params.len(), args.len()):
+                let .Some(v) = self.val(args[p]) else:
+                    continue
+                vs := &sig.params[p]._1
+                if v.r.len() != vs.len():
+                    continue
+                for k in 0..vs.len():
+                    if self.pinned.contains(&v.r[k]):
+                        statics.push(vs[k])
         of_own := linked(&sig.links, fixed)
         of_static := linked(&sig.links, statics)
         for (x, y) in &sig.links:
@@ -995,6 +1024,10 @@ impl['a] Gen['a]:
                     self.flow_into(v.r[k], r, base)
                 if is_static:
                     self.flow(v.r[k], r)
+                    # What a call puts behind a mutable reference is told of
+                    # where it is given.
+                    if self.pinned.contains(&v.r[k]):
+                        continue
                     self.checked(v.r[k], self.stat, STATIC_VALUE, self.node(a))
                     continue
                 if bound:
@@ -1076,6 +1109,27 @@ impl['a] Gen['a]:
                 match self.top(v):
                     .Some(r) => self.seed(r, .Site(v))
                     .None => pass
+
+    # What the value `from` at `node` puts at a slot written `'static` is a
+    # static reference (`ref.static.value`).
+    fn store_pinned(&mut self, w: u32, from: &View, node: u32) -> void:
+        let .Some(to) = self.place_at(w, &LOOKS) else:
+            return
+        if to.r.len() != from.r.len():
+            return
+        for k in 0..to.r.len():
+            if self.pinned.contains(&to.r[k]):
+                self.checked(from.r[k], self.stat, STATIC_VALUE, node)
+
+    # A mutable reference `me` to the place `w` changes its pinned slots.
+    fn lend_pinned(&mut self, w: u32, me: &View) -> void:
+        let .Some(to) = self.place_at(w, &LOOKS) else:
+            return
+        if to.r.len() + 1 != me.r.len():
+            return
+        for k in 0..to.r.len():
+            if self.pinned.contains(&to.r[k]):
+                _ := self.pinned.insert(me.r[k + 1])
 
     # `[place] = v`: the place takes the value, and one the caller owns only
     # what outlives it (`ref.lifetime.store`).
@@ -1276,6 +1330,8 @@ impl['a] Gen['a]:
             )
             if passes:
                 self.seed(me.r[0], .Site(at))
+        if tag == REF && !self.pinned.is_empty() && is_mut(&pool.u.names.pool, me.ty):
+            self.lend_pinned(a, &me)
         if tag == REF_DYN:
             match self.dyn_source(a):
                 .Some(from) =>
@@ -1292,7 +1348,10 @@ impl['a] Gen['a]:
             if self.static_field(a):
                 self.static_value(v)
             match self.val(v):
-                .Some(from) => self.store(a, &from)
+                .Some(from) =>
+                    if !self.pinned.is_empty():
+                        self.store_pinned(a, &from, self.node(v))
+                    self.store(a, &from)
                 .None => pass
         else if tag == INTRINSIC:
             for v in b.record(b.b[i]):

@@ -361,7 +361,7 @@ fn callee_sig(ls: &mut Layouts, b: &Body, i: usize) -> (u32, FnSig)?:
         .TraitMethod(_, d, _, _, _, _) => d
     .Some((def, sig_of(ls, def)?))
 
-# Declared field `j` of `t`, and its struct's or enum's arguments.
+# Declared field `j` of `t`, and its struct's, enum's or newtype's arguments.
 fn field_of(ls: &mut Layouts, t: u32, variant: u32, j: usize) -> (u32, List[u32], Field)?:
     # The member of a union, of its own type.
     match ls.u.names.pool.get(t):
@@ -375,6 +375,8 @@ fn field_of(ls: &mut Layouts, t: u32, variant: u32, j: usize) -> (u32, List[u32]
         .Struct(fields, _) if variant == NONE => fields.get_ref(j)?.clone()
         .Enum(_, variants, _) if variant != NONE =>
             variants.get_ref(usize(variant))?.fields.get_ref(j)?.clone()
+        # What a newtype wraps.
+        .Newtype(inner, _) if variant == NONE && j == 0 => Field { name: NONE, ty: inner }
         _ => return .None
     .Some((def, ls.u.names.pool.list_items(args), field))
 
