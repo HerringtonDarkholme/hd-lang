@@ -255,6 +255,8 @@ fn by_region(
         if is_task(g.f.b.local_ty[usize(l)]):
             continue
         for r in &g.local(l).r:
+            if sol.empty(*r):
+                continue
             for k in &*sites_of(g, sol, index, *r, &mut by_comp):
                 held.local(l, *k)
     transfers

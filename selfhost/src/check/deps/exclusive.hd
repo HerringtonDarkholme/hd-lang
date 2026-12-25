@@ -219,9 +219,6 @@ pub fn conflicts(g: &Gen, sol: &Solution, words: &Words) -> List[Row]:
     [for (node, message) in found => (node, "conflicting-access", message)]
 
 impl['a] Exclusive['a]:
-    fn pool(&self) -> &Pool:
-        &self.g.ls.u.names.pool
-
     fn note_locals(&mut self) -> void:
         b := self.g.f.b
         self.reads = [for _ in &b.local_ty => []]
@@ -259,6 +256,8 @@ impl['a] Exclusive['a]:
         let mut held_by: List[List[u32]] = [for _ in &g.loans => []]
         for h in 0..g.locals:
             for r in g.local(h).r:
+                if self.sol.empty(r):
+                    continue
                 for loan in self.sol.loans(r):
                     list := &mut held_by[usize(loan)]
                     if list.is_empty() || list[list.len() - 1] != h:
@@ -284,7 +283,7 @@ impl['a] Exclusive['a]:
             temps := [for t in &temps_by[loan] if t._0 != i => *t]
             if holders.is_empty() && temps.is_empty():
                 continue
-            excl := is_mut(self.pool(), b.ty[usize(i)])
+            excl := is_mut(&self.g.ls.u.names.pool, b.ty[usize(i)])
             # What the result of a call holds of it.
             held := match g.f.parts.get(&i):
                 .Some((_, part)) => part
@@ -312,6 +311,8 @@ impl['a] Exclusive['a]:
             let .Some(view) = g.val(word(v)) else:
                 continue
             for r in &view.r:
+                if self.sol.empty(*r):
+                    continue
                 for l in &*self.site_loans(*r, &mut by_comp):
                     list := &mut out[usize(*l)]
                     if list.is_empty() || list[list.len() - 1]._0 != word(v):
@@ -347,11 +348,11 @@ impl['a] Exclusive['a]:
             if tag == STORE:
                 if !self.declares(i):
                     place = self.g.f.places.at[i]
-            else if tag == REF && is_mut(self.pool(), b.ty[i]):
+            else if tag == REF && is_mut(&self.g.ls.u.names.pool, b.ty[i]):
                 place = self.g.f.places.at[i]
                 if to_call:
                     at = user
-            else if tag == READ && to_call && is_mut(self.pool(), b.ty[i]):
+            else if tag == READ && to_call && is_mut(&self.g.ls.u.names.pool, b.ty[i]):
                 place = self.g.f.places.loan[i]
                 at = user
             if place._0 != NONE:
@@ -538,11 +539,16 @@ impl['a] Exclusive['a]:
             if !calls_signature(b.tags[c]) || b.syn[c] == NONE || marked.holds(b.syn[c]):
                 continue
             args := taken(b, c)
+            let (lends, writes) = (false, false)
+            for v in &args:
+                if g.f.places.loan[usize(*v)]._0 != NONE:
+                    lends = true
+                    writes = writes || is_mut(&g.ls.u.names.pool, b.ty[usize(*v)])
+            if !lends:
+                continue
             # The loans that the arguments hold, by the binding they are of.
             let mut held: Map[u32, List[(u32, u32)]] = {}
-            if args.any(
-                fn(v): g.f.places.loan[usize(*v)]._0 != NONE && is_mut(self.pool(), b.ty[usize(*v)])
-            ):
+            if writes:
                 held = self.held_by(&args, &mut by_comp)
             for v in &args:
                 place := g.f.places.loan[usize(*v)]
@@ -571,6 +577,8 @@ impl['a] Exclusive['a]:
             let .Some(view) = g.val(*u) else:
                 continue
             for r in &view.r:
+                if self.sol.empty(*r):
+                    continue
                 for l in &*self.site_loans(*r, by_comp):
                     let .Site(i) = &g.loans[usize(*l)] else:
                         continue
@@ -598,7 +606,7 @@ impl['a] Exclusive['a]:
         # A pointer that the callee can only keep lends nothing.
         if self.passed_pointer(v)._1 == place._0 && opaque_param(g.ls.u, b, usize(call), v):
             return (NONE, .Use)
-        if !is_mut(self.pool(), b.ty[usize(v)]):
+        if !is_mut(&self.g.ls.u.names.pool, b.ty[usize(v)]):
             moved := self.hit(&t.moves, place, v, call, &[])
             if moved != NONE:
                 return (moved, .Move)
@@ -630,7 +638,7 @@ impl['a] Exclusive['a]:
                         kept.push(read)
                     else if b.syn[usize(*u)] != NONE:
                         return (b.syn[usize(*u)], .Use)
-        if places.is_site(b, self.pool(), &*g.f.src, usize(v)):
+        if places.is_site(b, &self.g.ls.u.names.pool, &*g.f.src, usize(v)):
             return (self.hit(&t.touches, place, v, call, &kept), .Use)
         (NONE, .Use)
 
@@ -668,7 +676,7 @@ impl['a] Exclusive['a]:
         b := self.g.f.b
         if is_const(u):
             return (NONE, NONE)
-        match self.pool().get(b.ty[usize(u)]):
+        match self.g.ls.u.names.pool.get(b.ty[usize(u)]):
             .Ref(_, _, true) => pass
             _ => return (NONE, NONE)
         let v = u

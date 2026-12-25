@@ -899,9 +899,7 @@ impl Bounds:
     ## lookup asks for are read, and those that hold an implementation no
     ## lookup's trait or type leads to, before an answer stands.
     pub fn judge(&mut self, goal: TraitRef) -> Found:
-        self.assume_projections(goal.self_ty)
-        for a in self.u.names.pool.list_items(goal.args):
-            self.assume_projections(a)
+        self.assume_projected(goal)
         let .Some(answer) = self.settle(IMPLEMENTS, goal) else:
             return .Unsure
         # An open type itself fits every head.
@@ -1061,9 +1059,7 @@ impl Bounds:
 
     # The solver's answer to `goal` once every unit it asks for is read.
     fn settle(&mut self, kind: u8, goal: TraitRef) -> Answer?:
-        self.assume_opaque(goal.self_ty)
-        for a in self.u.names.pool.list_items(goal.args):
-            self.assume_opaque(a)
+        self.assume_hidden(goal)
         let grew = self.read_goal(goal)
         grew = self.read_universe() || grew
         while true:
@@ -1142,6 +1138,21 @@ impl Bounds:
                 items := self.u.names.pool.list_items(args)
                 return .Some(self.u.names.pool.subst_owner(t, table.def[at], &items))
         .None
+
+    # [`Bounds.assume_projections`] of each type of `goal`.
+    fn assume_projected(&mut self, goal: TraitRef) -> void:
+        self.assume_projections(goal.self_ty)
+        # A list has the marks of its items.
+        if self.u.names.pool.has_assoc(goal.args):
+            for a in self.u.names.pool.list_items(goal.args):
+                self.assume_projections(a)
+
+    # [`Bounds.assume_opaque`] of each type of `goal`.
+    fn assume_hidden(&mut self, goal: TraitRef) -> void:
+        self.assume_opaque(goal.self_ty)
+        if self.u.names.pool.has_opaque(goal.args):
+            for a in self.u.names.pool.list_items(goal.args):
+                self.assume_opaque(a)
 
     ## Adds the bounds that the declarations of the projections in `t` give
     ## them to the environment (`trait.assoc.bound-use`), each once. Cost:
@@ -1352,15 +1363,14 @@ impl Bounds:
             return .None
         if !bindings.is_empty() || pool.has_infer(t) || pool.has_infer(args):
             return .None
-        if [t, pool.list_items(args)...].iter().any(fn(a): !rigid(pool, *(*a))):
+        if !rigid(pool, t):
             return .None
-        self.assume_projections(t)
-        for a in self.u.names.pool.list_items(args):
-            self.assume_projections(a)
+        for k in 0..pool.list_len(args):
+            if !rigid(pool, pool.list_at(args, k)):
+                return .None
         goal := TraitRef { trait_, self_ty: t, args }
-        self.assume_opaque(t)
-        for a in self.u.names.pool.list_items(args):
-            self.assume_opaque(a)
+        self.assume_projected(goal)
+        self.assume_hidden(goal)
         _ := self.read_goal(goal)
         while true:
             answer := self.ask(IMPLEMENTS, goal)
@@ -1420,10 +1430,22 @@ impl Bounds:
         self.spent = self.spent || answer == .OutOfFuel
         answer
 
+    # Whether every part of the types of `goal` was read.
+    fn has_walked(&self, goal: TraitRef) -> bool:
+        pool := &self.u.names.pool
+        if !self.walked.contains(&goal.self_ty):
+            return false
+        for k in 0..pool.list_len(goal.args):
+            if !self.walked.contains(&pool.list_at(goal.args, k)):
+                return false
+        true
+
     # Reads the units that declare what `goal` names; whether one is new. Cost:
     # each part of the run's types once, and of the body's once a goal.
     fn read_goal(&mut self, goal: TraitRef) -> bool:
         let grew = self.read_unit(goal.trait_)
+        if self.has_walked(goal):
+            return grew
         let mut work = self.u.names.pool.list_items(goal.args)
         work.push(goal.self_ty)
         let mut seen: Set[u32] = Set::new()

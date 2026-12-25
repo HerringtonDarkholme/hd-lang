@@ -328,13 +328,11 @@ impl Solver:
     # an open trait argument or a projection to normalize, may read the
     # candidate directory, so its answer depends on the universe.
     fn key_of(&self, pool: &Pool, cg: CanonGoal) -> MemoKey:
-        let params = pool.has_param(cg.self_ty)
-        let dir = cg.kind == INSTANTIATIONS
-        for a in pool.list_items(cg.args):
-            if pool.has_param(a):
-                params = true
-            if open_arg(pool, a) || pool.has_assoc(a):
-                dir = true
+        # A list has the marks of its items.
+        params := pool.has_param(cg.self_ty) || pool.has_param(cg.args)
+        let dir = cg.kind == INSTANTIATIONS || pool.has_assoc(cg.args)
+        for k in 0..pool.list_len(cg.args):
+            dir = dir || open_arg(pool, pool.list_at(cg.args, k))
         MemoKey {
             goal: cg,
             env: if params: self.env else: EMPTY_ENV,

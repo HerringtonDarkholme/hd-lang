@@ -662,6 +662,8 @@ impl['a] Uses['a]:
 
     # Whether node `at` may use region `r`, read from the storage `st`.
     fn fits(&mut self, r: u32, st: Origin?, at: u32) -> bool:
+        if self.sol.empty(r):
+            return true
         w := self.within(r)
         if w.of.is_empty():
             return true

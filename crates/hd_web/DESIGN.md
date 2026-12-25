@@ -264,8 +264,9 @@ it the closure that answers a stage, and no safe type spans that call.
 
 The parser and the resolver are one hd program (`selfhost/`), whose module is
 `page_front_stage.hd`, the optimizer another (`page_opt_stage.hd`), and the
-emitter and the linker a third. This module's data holds them all, so the page downloads and versions one file. A Wasm module
-cannot run another, so the page does, through five imports:
+emitter and the linker a third (`page_code_stage.hd`). This module's data
+holds them all, so the page downloads and versions one file. A Wasm module
+cannot run another, so the page does, through four imports:
 
 - `hd_web.start_stage(frame, frame_len, at, len) -> instance` starts an
   instance of the module at `at` in the unpacked frame. The first call unpacks
@@ -277,9 +278,6 @@ cannot run another, so the page does, through five imports:
 - `hd_web.run_job(instance, job, len) -> len` gives the instance its next
   job and returns the length of the answer. The stage waits for a job in
   `Page.next!()` (`selfhost/src/host.hd`).
-- `hd_web.stage(frame, frame_len, at, len, input, input_len) -> len` runs a
-  fresh instance of a stage that takes one input, a link's request, and
-  returns the length of its answer.
 - `hd_web.take_answer(output)` writes the answer into a buffer of that
   length: each column as its tag, element width, length and bytes, or why
   the stage failed, which is an internal error of the compiler.
@@ -306,8 +304,8 @@ which stages a compile needs is not known before.
 
 `host/stage.ts` is the stage's own host, the one an `hd` without Wasmtime
 runs in Node (`startStage`). `src/stage.rs` reads the answer. The page's
-optimizer holds the development pipeline alone, the only one the page builds
-(`selfhost/src/opt/dev_builds.hd`).
+optimizer and linker hold what a dev build runs alone, the only one the page
+makes (`selfhost/src/opt/dev_builds.hd`).
 
 ## Web Unicode Normalization
 

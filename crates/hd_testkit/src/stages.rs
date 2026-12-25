@@ -41,7 +41,10 @@ pub fn unit_columns(text: &str) -> hd_stages::UnitColumns {
     let mut front = runner.front().unwrap_or_else(|why| panic!("{why}"));
     let none = Given::Unit(Box::default());
     let mut serve = |request: &[u8]| match request {
-        b"unit app" => b"app".to_vec(),
+        // Its unit, whether it is usable, a test's and published, and the
+        // package outside that has it.
+        b"place app" => b"app 1 0 - -".to_vec(),
+        _ if request.starts_with(b"place ") => b"- 0 0 - -".to_vec(),
         _ => b"-".to_vec(),
     };
     match front.run(job.into_bytes(), none, &mut serve) {

@@ -113,10 +113,10 @@ fn counter(report: &str, name: &str) -> u64 {
         .unwrap()
 }
 
-/// The calls of `report` that asked for a link's units or its module: no
-/// body's job of the optimizer stage.
+/// The calls of `report` that asked for a link's units or its module, not for
+/// a body's job of the optimizer stage.
 fn code_calls(report: &str) -> u64 {
-    counter(report, "stage_calls") - counter(report, "stage_jobs")
+    counter(report, "stage_calls") - counter(report, "stage_opt_jobs")
 }
 
 /// Every file, std's included, is parsed by the embedded stage, and its

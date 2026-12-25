@@ -487,6 +487,9 @@ pub fn ambiguous_patterns(pool: &Pool, sig: &FnSig, deep: bool) -> List[usize]:
     # Each pattern: the parameter that holds it, and what it lists.
     let mut patterns: List[(usize, List[RowParam])] = []
     for k in 0..sig.params.len():
+        # A pattern lists a parameter.
+        if !pool.has_param(sig.params[k]._1):
+            continue
         let mut work = [sig.params[k]._1]
         let mut met: Set[u32] = Set::new()
         while true:
@@ -505,6 +508,8 @@ pub fn ambiguous_patterns(pool: &Pool, sig: &FnSig, deep: bool) -> List[usize]:
                     patterns.push((k, listed))
             if deep:
                 pool.children(t, &mut work)
+    if patterns.is_empty():
+        return []
     # The patterns that list each row parameter, and how many of its own each
     # pattern still leaves open.
     let mut lists: Map[(u32, u16), List[usize]] = {}

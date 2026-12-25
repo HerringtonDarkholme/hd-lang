@@ -275,7 +275,7 @@ impl Held<'_> {
                 .and_then(|installed| installed.runner.front())
                 .and_then(|front| none.insert(front).run(job, given, serve)),
         };
-        hd_base::work::add(Counter::FrontJobs, u64::from(ran.is_ok()));
+        hd_base::work::add(Counter::StageJobs, u64::from(ran.is_ok()));
         ran.map_err(|why| {
             let bug = bug(&why);
             self.session.lock().failed.get_or_insert(bug).clone()
@@ -283,7 +283,7 @@ impl Held<'_> {
     }
 
     /// The syntax of module text `text`, of file `path`, whose parse this
-    /// instance keeps for the unit's resolution. `HD_WORK`'s `front_jobs`
+    /// instance keeps for the unit's resolution. `HD_WORK`'s `stage_jobs`
     /// counts the stage's jobs, and `stage_parses` the files parsed.
     ///
     /// # Errors
@@ -642,16 +642,17 @@ pub(crate) enum Wanted {
 pub(crate) fn source(text: &str, wanted: Wanted) -> Vec<u8> {
     hd_base::work::add(Counter::StageParses, 1);
     let mut answer = Vec::with_capacity(text.len() + 1);
-    answer.push(u8::from(wanted == Wanted::Yes));
     answer.extend_from_slice(text.as_bytes());
+    answer.push(u8::from(wanted == Wanted::Yes));
     answer
 }
 
 /// The answer to `source` that holds a parse another instance made, which
 /// `write` adds (`hd_syntax::columns::write_file`).
 pub(crate) fn parsed(write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
-    let mut answer = vec![2];
+    let mut answer = Vec::new();
     write(&mut answer);
+    answer.push(2);
     answer
 }
 

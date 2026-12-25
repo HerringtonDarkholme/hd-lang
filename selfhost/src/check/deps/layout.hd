@@ -235,6 +235,12 @@ fn writable(pool: &Pool, t: u32) -> bool:
 ## with no slot of its own passes whole, and whether it holds a trait value
 ## or an opaque type. Each distinct part is entered once.
 pub fn bare_parts(pool: &Pool, t: u32) -> (List[(u32, u16)], bool):
+    match pool.get(t):
+        .TraitValue(_, _, _) => return ([], true)
+        .Opaque(_, _, _, _, _) => return ([], true)
+        .Param(owner, index) => return ([(owner, index)], false)
+        _ if !pool.has_param(t) => return ([], false)
+        _ => pass
     let mut out: List[(u32, u16)] = []
     let other = false
     let mut seen: Set[u32] = Set::new()
