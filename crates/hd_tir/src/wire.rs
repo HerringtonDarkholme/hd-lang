@@ -508,6 +508,45 @@ fn encode(
     known: &[Ty],
 ) -> StageResult<(Vec<u8>, Vec<PathId>)> {
     let mut t = TableWriter::new(pool, paths, syms).knowing(known);
+    let (item, columns, hashed_columns) = encode_columns(b, words, &mut t)?;
+    let mut w = Writer::default();
+    t.write(&mut w);
+    w.u32(item);
+    w.u8(b.kind as u8);
+    // Locations, after the hashed prefix: moving a body in its file
+    // changes node indices, not the body (`crates/hd_cache/DESIGN.md` §5.3).
+    let hashed = wire_length(w.bytes.len().checked_add(hashed_columns))?;
+    let mut out = Vec::with_capacity(4 + w.bytes.len() + columns.bytes.len());
+    out.extend_from_slice(&hashed.to_le_bytes());
+    out.extend_from_slice(&w.bytes);
+    out.extend_from_slice(&columns.bytes);
+    Ok((out, t.paths().collect()))
+}
+
+/// Encodes `b` against `t`, the tables that several bodies share: its item,
+/// its kind, then its columns, with no table of its own. So a type, a path or
+/// a name that many bodies name is written once, and a chain of bodies over
+/// nested types costs their columns, not each one's whole nest.
+///
+/// # Errors
+/// As [`write_body`]; `t` may then hold rows that no body names.
+pub fn write_body_in(b: &Body, t: &mut TableWriter<'_>) -> StageResult<Vec<u8>> {
+    let (body, words) = compact(b)?;
+    let (item, columns, _) = encode_columns(&body, words, t)?;
+    let mut w = Writer::default();
+    w.u32(item);
+    w.u8(b.kind as u8);
+    w.bytes.extend_from_slice(&columns.bytes);
+    Ok(w.bytes)
+}
+
+/// The row of `b`'s item, its columns with their run IDs as rows of `t`, and
+/// the length of the hashed ones.
+fn encode_columns(
+    b: &Body,
+    words: Vec<IdWord>,
+    t: &mut TableWriter<'_>,
+) -> StageResult<(u32, Writer, usize)> {
     let mut extra = b.extra.clone();
     for i in 0..b.len() {
         if b.tags[i] == Tag::Coerce {
@@ -537,19 +576,8 @@ fn encode(
     }
     let item = t.def(b.item);
     let mut columns = Writer::default();
-    let hashed_columns = write_columns(b, &mut Enc { t: &mut t, extra }, &mut columns)?;
-    let mut w = Writer::default();
-    t.write(&mut w);
-    w.u32(item);
-    w.u8(b.kind as u8);
-    // Locations, after the hashed prefix: moving a body in its file
-    // changes node indices, not the body (`crates/hd_cache/DESIGN.md` §5.3).
-    let hashed = wire_length(w.bytes.len().checked_add(hashed_columns))?;
-    let mut out = Vec::with_capacity(4 + w.bytes.len() + columns.bytes.len());
-    out.extend_from_slice(&hashed.to_le_bytes());
-    out.extend_from_slice(&w.bytes);
-    out.extend_from_slice(&columns.bytes);
-    Ok((out, t.paths().collect()))
+    let hashed = write_columns(b, &mut Enc { t, extra }, &mut columns)?;
+    Ok((item, columns, hashed))
 }
 
 /// What a column writer has: the table rows it names run IDs by, and
