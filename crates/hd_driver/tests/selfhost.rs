@@ -212,9 +212,7 @@ fn main() {
         }
         let inputs = match stage.input {
             Input::Source => &files[..],
-            Input::Interfaces | Input::Programs | Input::Bodies | Input::Links => {
-                &files[..corpus_files]
-            }
+            Input::Interfaces | Input::Programs | Input::Links => &files[..corpus_files],
         };
         let outcome = run_stage(&root, stage, inputs, &known);
         print!("{}", outcome.report);
@@ -1476,6 +1474,14 @@ fn check_view(bundle: &[u8]) -> String {
     }
     out
 }
+
+const LIST_TAG: u8 = 9;
+const ROW_TAG: u8 = 14;
+
+/// The path kinds' names, by `hd_intern::PathKind` number.
+const PATH_KINDS: [&str; 8] = [
+    "package", "module", "item", "member", "variant", "impl", "hidden", "text",
+];
 
 /// The `types` view of one interface blob, as `selfhost/src/types/view.hd`
 /// renders it: the blob's entry-local tables (`hd_types::wire`), read
