@@ -1,9 +1,9 @@
-## Known-variant folding (`hd_opt::known_variant`, #2993), before the
-## ownership passes in a release build: a tag test on a place whose variant
-## an earlier test on the same place established, with nothing between them
-## that may write the place, goes straight to the arm that variant selects.
-## The same walk folds an integer comparison, and clears a bounds check,
-## that a dominating comparison of the same operands decides.
+## Known-variant folding (#2993), before the ownership passes in a release
+## build: a tag test on a place whose variant an earlier test on the same place
+## established, with nothing between them that may write the place, goes
+## straight to the arm that variant selects. The same walk folds an integer
+## comparison, and clears a bounds check, that a dominating comparison of the
+## same operands decides.
 ##
 ## This is the dominated-condition fold of LLVM's
 ## `CorrelatedValuePropagation` over `PredicateInfo`, and of Swift SIL's

@@ -1,7 +1,5 @@
 ## The facts the borrow derivation starts from: each value's uses, each
-## local's stores and reach, and the reads that may borrow. A port of the
-## `scan`, `receivers`, `frozen_params`, `element_rooms` and `candidates` of
-## `hd_tir::own::derive`, whose docs give each rule.
+## local's stores and reach, and the reads that may borrow.
 ##
 ## Cost: the instructions, their operands and the locals, a constant number
 ## of times.

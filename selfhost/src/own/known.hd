@@ -1,9 +1,9 @@
 ## Known-null: which places may hold a count, on a forward walk of the
-## structured control flow; a port of `hd_tir::own::known`. A place is empty
-## before its first store, after a `move` or a `Drop` of all of it, after
-## the use that takes it, and once the parts taken on every path cover each
-## counted leaf (rustc's `MaybeInitializedPlaces`). States join by union,
-## and a loop's head runs to a fixed point. What the walk decides:
+## structured control flow. A place is empty before its first store, after a
+## `move` or a `Drop` of all of it, after the use that takes it, and once
+## the parts taken on every path cover each counted leaf (rustc's
+## `MaybeInitializedPlaces`). States join by union, and a loop's head runs
+## to a fixed point. What the walk decides:
 ##
 ## - **Drops.** One no path reaches with a count goes. One right after a
 ##   branch moves into the one normal arm that may still hold its count.
@@ -30,10 +30,11 @@ use pkg.own.cx.OwnCx
 use pkg.own.parts.{EmptyVariants, Slots, empty_variants, part_slots, takes}
 use pkg.own.shape.{is_borrow, lending_coercion, lending_read, owned_value, takes_counts, tracked}
 use pkg.own.storage.IN_CELL
+use pkg.tir.bits.{BitArena, EMPTY, bit_arena}
 use pkg.tir.body.{Body, L_PARAM, READ_MOVE, REF_TAKES, is_const, word}
 use pkg.tir.count.{AT_VALUE, Info, PART_RESULT, R_CANCELLED}
 use pkg.tir.facts.{Rows, buckets, in_place, local_in_place, shares}
-use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.slots.{Loc, Operand, Use, operands}
 use pkg.tir.splice.{Edits, Insert}
 use pkg.tir.tag.{BLOCK, BOX, DROP, IF, MATCH, READ, REF, RELEASE, STORE, SWITCH_INT, SWITCH_TAG}
@@ -88,17 +89,16 @@ pub struct Known:
     arm_plan: List[u32] = []
     arm_cleanup: List[ArmCleanup] = []
     arm_drops: List[ArmDrop] = []
-    # Per suspension point reached, its row of `susp`.
-    susp_at: List[u32]
-    susp: List[u64] = []
-    points: List[u32] = []
-    # The local bits a store has filled so far in the walk's order. Per way
-    # out reached, a row of `outs`: those bits, then what may hold a count.
-    named: List[u64] = []
+    # Per suspension point reached, the set of what may hold a count there.
+    # The sets are held in `sets` once the walk is over.
+    points: Map[u32, u32] = {}
+    # The state of the local bits a store has filled so far in the walk's
+    # order. Per way out reached, those bits, what may hold a count there,
+    # and its sub-body.
+    named: usize = 0
     sub: u32 = 0
-    out_at: List[u32]
-    outs: List[u64] = []
-    ways: List[(u32, u32)] = []
+    ways: Map[u32, (u32, u32, u32)] = {}
+    sets: BitArena = bit_arena(0)
     scratch: List[Operand] = []
     ops: List[Use] = []
     variants: EmptyVariants? = .None
@@ -164,8 +164,6 @@ fn number(b: &Body, cx: *dyn OwnCx, dead: List[bool], topo: &Topology) -> Known:
         addressed,
         seen: List::filled(n, false),
         needed: List::filled(n, false),
-        susp_at: List::filled(n, NONE),
-        out_at: List::filled(n, NONE),
         dead,
     }
 
@@ -196,13 +194,12 @@ pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, ed: &mut Edits) -> Kno
     storage := buckets(subs, &storage_subs)
     let mut f = flow(roots + t.slots.word.len())
     # What each sub-body starts from: every parameter and capture full.
-    words := (t.locs.len() + 63) / 64
-    t.named.resize(words, 0)
+    t.named = f.arena.alloc()
     start := f.arena.alloc()
     for bit in 0..t.locs.len():
         if t.entry[usize(t.locs[bit])]:
             t.refill(word(bit), &mut f.arena, start)
-    named := t.named.clone()
+    entered := f.arena.hold(t.named)
     for s in 0..subs:
         root := b.sub_root[s]
         if usize(root) >= n:
@@ -213,12 +210,12 @@ pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, ed: &mut Edits) -> Kno
             t.boxed[usize(l)] = kind == IN_CELL
         t.exit = f.arena.alloc()
         t.sub = word(s)
-        t.named = named.clone()
+        f.arena.load(t.named, entered)
         st := f.arena.alloc_copy(start)
         if forward(b, topo, &mut f, &mut t, root, st):
             t.tail(b, root, &mut f.arena, st)
             _ := f.arena.union(t.exit, st)
-            t.way_out(root, &f.arena, st)
+            t.way_out(root, &mut f.arena, st)
         for k in exits.from(s)..exits.to(s):
             row := usize(exits.items[k])
             l := usize(b.exit_drops[row]._1)
@@ -228,6 +225,7 @@ pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, ed: &mut Edits) -> Kno
         for k in storage.from(s)..storage.to(s):
             t.boxed[usize(b.storage[usize(storage.items[k])]._1)] = false
     t.work += f.arena.work
+    t.sets = f.arena
     t.unneeded(b, ed)
     t.exit_empty(b, &keep)
     let mut kept: List[(u32, u32)] = []
@@ -397,7 +395,7 @@ impl Known:
             s.set(st, self.part_bit(k), true)
         s.set(st, bit, true)
         if usize(bit) < self.locs.len():
-            self.named[usize(bit / 64)] |= 1u64 << u64(bit % 64)
+            s.set(self.named, bit, true)
 
     # Instruction `item` takes a part of the root of `bit`, which is empty
     # once the parts taken on the path cover every counted leaf.
@@ -419,19 +417,11 @@ impl Known:
             self.clear(s, st, bit)
 
     # Joins what is named and what may hold a count at way out `x`.
-    fn way_out(&mut self, x: u32, s: &BitArena, st: usize) -> void:
-        words := self.named.len()
-        if words == 0:
+    fn way_out(&mut self, x: u32, s: &mut BitArena, st: usize) -> void:
+        if self.locs.is_empty():
             return
-        if self.out_at[usize(x)] == NONE:
-            self.out_at[usize(x)] = word(self.outs.len())
-            self.outs.resize(self.outs.len() + 2 * words, 0)
-            self.ways.push((x, self.sub))
-        at := usize(self.out_at[usize(x)])
-        self.work += words
-        for k in 0..words:
-            self.outs[at + k] |= self.named[k]
-            self.outs[at + words + k] |= s.word(st, k)
+        let (named, full, _) = self.ways.get(&x).copied().unwrap_or((EMPTY, EMPTY, self.sub))
+        self.ways[x] = (s.absorb(named, self.named), s.absorb(full, st), self.sub)
 
     # The uses of statement `x`'s operands, and its effect on the places.
     fn uses(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
@@ -475,13 +465,7 @@ impl Known:
                 .Some((bit, whole)) => self.change(b, i, bit, whole, s, st)
                 .None => pass
         if is_await(tag):
-            if self.susp_at[i] == NONE:
-                self.susp_at[i] = word(self.susp.len())
-                self.susp.resize(self.susp.len() + s.words, 0)
-                self.points.push(x)
-            at := usize(self.susp_at[i])
-            for k in 0..s.words:
-                self.susp[at + k] |= s.word(st, k)
+            self.points[x] = s.absorb(self.points.get(&x).copied().unwrap_or(EMPTY), st)
             _ := s.union(self.exit, st)
         self.defined(x, s, st)
 
@@ -558,22 +542,16 @@ impl Known:
     # Per way out, the locals of staying exit rows that the walk stored
     # before it and that are empty there on every visit. One named only
     # later belongs to a scope the way out has not entered.
-    fn exit_empty(&self, b: &mut Body, keep: &List[bool]) -> void:
+    fn exit_empty(&mut self, b: &mut Body, keep: &List[bool]) -> void:
         let mut row_sub: List[u32] = List::filled(self.locs.len(), NONE)
         for k in 0..keep.len():
             let (sub, l) = b.exit_drops[k]
             if keep[k] && self.lbit[usize(l)] != NONE:
                 row_sub[usize(self.lbit[usize(l)])] = sub
-        words := self.named.len()
-        for (x, sub) in &self.ways:
-            at := usize(self.out_at[usize(x)])
-            for k in 0..words:
-                let empty = self.outs[at + k] & ~self.outs[at + words + k]
-                while empty != 0:
-                    bit := k * 64 + usize(empty.trailing_zeros())
-                    empty &= empty - 1
-                    if row_sub[bit] == sub:
-                        b.exit_empty.push((x, self.locs[bit]))
+        for (x, (named, full, sub)) in &self.ways:
+            for bit in &self.sets.only(named, full):
+                if row_sub[usize(*bit)] == sub:
+                    b.exit_empty.push((*x, self.locs[usize(*bit)]))
         b.exit_empty.sort()
 
     # Each point's cancel block: a `Release` of each value that may hold a
@@ -582,17 +560,14 @@ impl Known:
     fn cancel_releases(&mut self, b: &mut Body, ed: &mut Edits) -> void:
         let record = NONE
         let row: usize = 0
-        nl := self.locs.len()
-        self.points.sort()
-        for x in &self.points:
-            while b.cancel[row]._0 < *x:
+        nl := word(self.locs.len())
+        let mut points: List[(u32, u32)] = [for (x, set) in &self.points => (*x, *set)]
+        points.sort()
+        for (x, set) in &points:
+            while b.cancel[row]._0 < x:
                 row += 1
             blk := b.cancel[row]._1
-            at := usize(self.susp_at[usize(*x)])
-            for v in 0..self.vals.len():
-                bit := nl + v
-                if self.susp[at + bit / 64] & (1u64 << u64(bit % 64)) == 0:
-                    continue
+            for bit in &self.sets.bits(set, nl, nl + word(self.vals.len())):
                 if record == NONE:
                     info := Info { at: AT_VALUE, part: PART_RESULT, reason: R_CANCELLED }
                     record = info.write(b)
@@ -601,7 +576,7 @@ impl Known:
                         block: blk,
                         pos: 0,
                         tag: RELEASE,
-                        a: self.vals[v],
+                        a: self.vals[usize(*bit - nl)],
                         b: record,
                         ty: VOID,
                         syn: NONE,
@@ -622,19 +597,11 @@ impl Forward for Known:
     # releasing every value that holds a count, so none is left for a point
     # inside it to release again.
     fn cancel(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
-        from := self.locs.len()
-        to := from + self.vals.len()
         if self.vbit[usize(x)] != NONE:
             self.clear(s, st, self.vbit[usize(x)])
-        let k = from / 64
-        while k * 64 < to:
-            let held = s.word(st, k)
-            while held != 0:
-                bit := k * 64 + usize(held.trailing_zeros())
-                held &= held - 1
-                if bit >= from && bit < to:
-                    self.clear(s, st, word(bit))
-            k += 1
+        from := word(self.locs.len())
+        for bit in &s.bits(s.set_of(st), from, from + word(self.vals.len())):
+            self.clear(s, st, *bit)
 
     fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
         operands(b, usize(x), &mut self.scratch, &mut self.ops)

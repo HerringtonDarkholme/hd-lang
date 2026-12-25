@@ -1,18 +1,52 @@
 ## Insertion: each owned value and local gets its `Drop` after its last
 ## use, each consumer of a shared value its own copy, and each jump the
-## drops it needs. A port of `hd_tir::own::insert`, whose module doc states
-## the rules.
+## drops it needs.
 ##
-## Where Rust marks the chain of blocks around each value, this finds a
-## home by the block tree's intervals (`pkg.tir.nest`), as LLVM's
+## A home is found by the block tree's intervals (`pkg.tir.nest`), as LLVM's
 ## `findNearestCommonDominator` over numbered dominator trees: the uses
 ## under a value are one interval of preorder numbers, so its home is the
 ## first block around it that covers the interval.
 ##
+## 1. **Modes.** Each read keeps its mark (invariant 26); a read through
+##    a pointer (`[ptr %p]`) is a `move`: it takes the heap's count. A
+##    `move` that owns nothing to move, of a value copied as bits or one
+##    no use takes, reads as a `copy`.
+## 2. **Temporaries.** An owned value whose one use consumes it, as a
+##    statement of the value's own block (or as that block's tail, which
+##    the block's owner takes), is consumed there and gets no `Drop`. Any
+##    other consumer gets a `Read copy` of the value just before it, which
+##    it consumes instead, so a consumed value always has exactly one use;
+##    the value then gets a `Drop` after the statement of its **home**
+##    block that holds its last use. A coercion that lends a counted
+##    reference as a local one (`OwnCx.lends`) consumes nothing, and
+##    its uses are uses of the value it lends. The drops after one statement run
+##    youngest first, so a binding made from a value (a payload's) is
+##    dropped before that value. The home is the innermost block
+##    around the value that holds every use: its own block, or for a value
+##    a match decision makes and an arm reads, the block of the `Match`.
+## 3. **Locals.** An owned local gets a `Drop` after the statement of the
+##    innermost block holding all its accesses that holds the last one
+##    (the emitter's old rule, §23.20). A frame local's accesses include
+##    every use of a value or a local that may point into it (`frame`),
+##    and a local's accesses each store or reference through a read of
+##    its place. Parameters and captures live in their sub-body's root
+##    block. Every owned local is in its sub-body's exit
+##    set.
+## 4. **Jumps.** A `Break`, `Continue` or `ToArm` gets a `Drop` before it
+##    of each value and local whose home it leaves while it may still hold
+##    a count; a `Return` of each such value (the exit set drops the
+##    locals).
+##
+## Why it is sound: on every path an owned value is consumed by its one
+## use or dropped once, after its last use or before a jump that leaves
+## its home; a local is dropped after its last access, before a jump that
+## leaves its block, or at the exit, where a place already dropped holds
+## zeros and drops as nothing.
+##
 ## Cost: linear in the operands, plus for each value and local the blocks
 ## up to its home and a binary search, and for each jump the drops it
 ## writes and the blocks with items it leaves, each a binary search.
-use std.testing.assert
+use std.testing.{assert, assert_equal}
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, run as frame_run, runs_framed, viewed_values}
 use pkg.own.lent
@@ -698,6 +732,9 @@ fn read_locals(b: &Body, topo: &Topology) -> List[u32]:
     roots
 
 tests:
+    use pkg.own.draft.{TEXT, draft}
+    use pkg.tir.tag.LOAN_END
+
     it("finds the live items of a block by a tree, not a scan"):
         for n in [100usize, 1000]:
             # Two blocks; every item but one in 50 ends where it starts.
@@ -721,3 +758,28 @@ tests:
                             k = at.next(from, to, word(pos))
             # A search climbs and descends the tree at most once.
             assert(found > n && at.work <= (found + 2 * n) * 22)
+
+    it("refuses a body with a drop, an exit set or a broken provider footer"):
+        let mut d = draft()
+        c := d.make(TEXT)
+        d.look(c)
+        sound := d.body()
+        assert(well_formed(&sound).is_ok())
+        args := usize(sound.b[usize(c)])
+        let mut broken = sound.clone()
+        broken.extra[args] = 0
+        assert_equal(well_formed(&broken), .Err("missing call provider footer at %$c"))
+        broken = sound.clone()
+        broken.extra[sound.call_footer(usize(c)).unwrap()] = 3
+        assert_equal(well_formed(&broken), .Err("malformed call provider footer at %$c"))
+        broken = sound.clone()
+        broken.exit_drops.push((0, 0))
+        assert_equal(well_formed(&broken), .Err("an exit set before insertion"))
+        let mut d = draft()
+        l := d.binding(TEXT)
+        x := d.drop_local(l)
+        let mut dropped = d.body()
+        assert_equal(well_formed(&dropped), .Err("an ownership statement (tag $DROP) at %$x"))
+        # An alias may end its loan before the passes.
+        dropped.tags[usize(x)] = LOAN_END
+        assert(well_formed(&dropped).is_ok())

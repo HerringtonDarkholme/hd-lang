@@ -1,10 +1,9 @@
-## Void continuation forwarding before pricing: a port of
-## `hd_opt::control`. LLVM's `TryToSimplifyUncondBranchFromEmptyBlock`
-## redirects predecessors through empty forwarders. Here lexical scopes
-## remain: only a void `Break`'s destination changes, through
-## continuations that do nothing but break to an ancestor, so the same
-## scopes exit in the same order. No value, suite, loan operation, loop
-## backedge or ordinary instruction moves.
+## Void continuation forwarding before pricing. LLVM's
+## `TryToSimplifyUncondBranchFromEmptyBlock` redirects predecessors through
+## empty forwarders. Here lexical scopes remain: only a void `Break`'s
+## destination changes, through continuations that do nothing but break to an
+## ancestor, so the same scopes exit in the same order. No value, suite, loan
+## operation, loop backedge or ordinary instruction moves.
 ##
 ## Cost: one topology and nest, fixed row censuses, and a static ancestor
 ## forest with path compression: the rows and the label edges.

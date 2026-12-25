@@ -398,7 +398,7 @@ fn entries(b: &Body, cx: &dyn super::OwnCx, input: &Input, any_await: bool, out:
             entry.push((l as usize, Entry::Lent));
         } else if !transferred && cx.holds_drop(ty) == super::Tri::No {
             let copy = stated(l);
-            // ruled out: own::parameter_copy states each tracked plain
+            // ruled out: pkg.own.counts states each tracked plain
             // parameter's entry retain when its exit owns it.
             assert!(copy.is_some() || !cx.tracked(ty));
             entry.extend(copy.map(|reason| (l as usize, Entry::Retain(reason))));

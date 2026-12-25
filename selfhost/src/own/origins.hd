@@ -1,10 +1,10 @@
 ## Unbounded sets of candidate numbers, and the worklist of the analysis
-## that grows them: a port of `hd_tir::own::frame::origins`. A set within
-## one word stays inline; a wider one keeps only its nonzero words, shared
-## until a union changes them, so an independent reference costs one word
-## even in a body with many owners.
+## that grows them. A set within one word stays inline; a wider one keeps
+## only its nonzero words, shared until a union changes them, so an
+## independent reference costs one word even in a body with many owners.
 ##
 ## Cost: each operation the words of its operands.
+use pkg.types.intern.NONE
 use std.testing.{assert, assert_equal}
 
 ## A set of candidates. `Wide` holds (word index, word) pairs, sorted, at
@@ -70,12 +70,13 @@ impl Origins:
                     .Ok(p) => words[p]._1 & set != 0
                     .Err(_) => false
 
-    fn words(&self) -> List[(usize, u64)]:
+    fn words(&self) -> *List[(usize, u64)]:
         match self:
             .Small(set) =>
-                if set == 0: [] else: [(0, set)]
-            .Wide(words) => words.clone()
+                box(if set == 0: [] else: [(0, set)])
+            .Wide(words) => words
 
+    ## Cost: the words of `self`, each a search of `of`'s for the next.
     pub fn is_subset(&self, of: &Origins) -> bool:
         match self:
             .Small(set) => return set & ~of.first_word() == 0
@@ -86,8 +87,7 @@ impl Origins:
                         let k: usize = 0
                         for i in 0..mine.len():
                             let (at, set) = mine[i]
-                            while k < theirs.len() && theirs[k]._0 < at:
-                                k += 1
+                            k = seek(theirs, k, at)
                             if k == theirs.len() || theirs[k]._0 != at || set & ~theirs[k]._1 != 0:
                                 return false
                         true
@@ -131,10 +131,11 @@ impl Origins:
         packed(out)
 
     # The words of `self`, each kept where `other` has it, or where it
-    # has not.
+    # has not. Cost: as `is_subset`.
     fn masked(&self, other: &Origins, keep: bool) -> Origins:
-        match (*self, *other):
-            (.Small(a), .Small(b)) =>
+        match self:
+            .Small(a) =>
+                b := other.first_word()
                 return .Small(if keep: a & b else: a & ~b)
             _ => pass
         a := self.words()
@@ -143,8 +144,7 @@ impl Origins:
         let j: usize = 0
         for i in 0..a.len():
             let (at, set) = a[i]
-            while j < b.len() && b[j]._0 < at:
-                j += 1
+            j = seek(b, j, at)
             theirs := if j < b.len() && b[j]._0 == at: b[j]._1 else: 0
             left := if keep: set & theirs else: set & ~theirs
             if left != 0:
@@ -161,6 +161,25 @@ impl Origins:
     pub fn meets(&self, other: &Origins) -> bool:
         !self.within(other).is_empty()
 
+# The first of `words` from `from` on whose index is at least `at`. Cost: the
+# logarithm of how far that is.
+fn seek(words: &List[(usize, u64)], from: usize, at: usize) -> usize:
+    let low = from
+    let step: usize = 1
+    while low + step <= words.len() && words[low + step - 1]._0 < at:
+        low += step
+        step *= 2
+    let high = low + step - 1
+    if high > words.len():
+        high = words.len()
+    while low < high:
+        mid := low + (high - low) / 2
+        if words[mid]._0 < at:
+            low = mid + 1
+        else:
+            high = mid
+    low
+
 # Clearing the lowest bit visits only the bits set.
 fn word_bits(from: usize, set: u64, out: &mut List[usize]) -> void:
     let rest = set
@@ -176,15 +195,19 @@ pub let F_LOCAL_DEPENDENCY: u32 = 3
 
 ## A dense work queue of the instruction transfers, with only the
 ## dependencies that were read. A transfer that grows a fact queues each
-## reader once, in the order they first read it.
+## reader and forgets it: the reader runs again, and reads the fact again if
+## it still depends on it. So no read asks whether it is known already, and
+## the readers listed are at most the reads made.
 pub struct Worklist:
     ## Whether a run is on; off, nothing is queued.
     pub on: bool = false
     n: usize = 0
     locals: usize = 0
     current: u32 = 0
-    readers: List[List[u32]] = []
-    edges: Map[(u32, u32), bool] = {}
+    # Per fact, its last reader's row in `reads`, or `NONE`: a transfer, and
+    # the row of the fact's reader before it.
+    last: List[u32] = []
+    reads: List[(u32, u32)] = []
     queue: List[u32] = []
     head: usize = 0
     pending: List[bool] = []
@@ -199,8 +222,8 @@ impl Worklist:
         self.on = true
         self.n = n
         self.locals = locals
-        self.readers = [for _ in 0..2 * (n + locals) => []]
-        self.edges = {}
+        self.last = List::filled(2 * (n + locals), NONE)
+        self.reads.clear()
         self.queue = [for i in 0..n => u32(i)]
         self.head = 0
         self.pending = List::filled(n, true)
@@ -217,17 +240,31 @@ impl Worklist:
     ## The current transfer read a fact.
     pub fn read(&mut self, kind: u32, index: usize) -> void:
         key := self.key(kind, index)
-        i := self.current
-        if self.edges.insert((u32(key), i), true).is_none():
-            self.readers[key].push(i)
+        before := self.last[key]
+        # A transfer often reads one fact twice in a row.
+        if before != NONE && self.reads[usize(before)]._0 == self.current:
+            return
+        self.last[key] = u32(self.reads.len())
+        self.reads.push((self.current, before))
 
     pub fn grew(&mut self, kind: u32, index: usize) -> void:
         key := self.key(kind, index)
-        for k in 0..self.readers[key].len():
-            i := self.readers[key][k]
-            if !self.pending[usize(i)]:
-                self.pending[usize(i)] = true
-                self.queue.push(i)
+        let at = self.last[key]
+        self.last[key] = NONE
+        while at != NONE:
+            let (reader, before) = self.reads[usize(at)]
+            self.queue_up(reader)
+            at = before
+
+    ## Queues every transfer.
+    pub fn wake(&mut self) -> void:
+        for i in 0..self.n:
+            self.queue_up(u32(i))
+
+    fn queue_up(&mut self, i: u32) -> void:
+        if !self.pending[usize(i)]:
+            self.pending[usize(i)] = true
+            self.queue.push(i)
 
     ## The next transfer to run; the run is over when there is none.
     pub fn next(&mut self) -> usize?:

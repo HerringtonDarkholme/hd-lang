@@ -1,7 +1,6 @@
-## Owner locals for the temporaries that local references borrow: a port of
-## `hd_tir::own::temporaries`. The temporary then has the lifetime of a
-## named collection: frame analysis follows its references to their last
-## uses.
+## Owner locals for the temporaries that local references borrow. The
+## temporary then has the lifetime of a named collection: frame analysis
+## follows its references to their last uses.
 ##
 ## Cost: a fixed number of passes over the instructions, each read's root
 ## chain once, each shared place record copied once, and for a later access

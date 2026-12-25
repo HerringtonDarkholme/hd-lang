@@ -7483,7 +7483,7 @@ impl Ck<'_, '_> {
         }
         // No call is known pure here: the driver roots again across the
         // calls that write nothing, before the ownership passes.
-        ROOTS.with(|r| hd_tir::ir::root_places(body, None, &mut r.borrow_mut()));
+        ROOTS.with(|r| hd_tir::ir::root_places(body, &mut r.borrow_mut()));
         let root = Ref(body.sub_root[0]);
         // The read marks hold (invariant 26), where the checker's TIR is
         // verified: each `copy` read's type's answer first, once a type.

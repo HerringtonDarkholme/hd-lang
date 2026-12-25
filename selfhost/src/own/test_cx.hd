@@ -59,6 +59,8 @@ pub struct TestCx:
     pub lent_params: List[usize] = []
     pub ref_params: bool = false
     pub suspends: bool = false
+    ## How many parameters the body's own item declares, if it has one.
+    pub arity: usize? = .None
 
 fn def_of(callee: &Callee) -> u32:
     match callee:
@@ -82,7 +84,7 @@ impl OwnCx for TestCx:
         NONE
 
     fn parameter_count(&self, item: u32) -> usize?:
-        .None
+        self.arity
 
     fn holds_drop(&self, ty: u32) -> Tri:
         if self.hooked.contains(&ty): .Yes else: .No

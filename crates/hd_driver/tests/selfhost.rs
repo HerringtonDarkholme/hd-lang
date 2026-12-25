@@ -1910,7 +1910,7 @@ fn tir_finish(input: &[u8], finished: &[u8], out: &mut String) {
         .collect();
     let transfers = (0..r.count()).map(|_| r.u32()).collect();
     place(&mut b, &sites, &rows, &transfers).expect("the loans the checker placed");
-    hd_tir::ir::root_places(&mut b, None, &mut hd_tir::ir::RootTables::default());
+    hd_tir::ir::root_places(&mut b, &mut hd_tir::ir::RootTables::default());
     let same = hd_tir::wire::write_body(&b, &pool, &paths, &syms).is_ok_and(|w| w == finished);
     let _ = writeln!(out, "finish {}", if same { "identical" } else { "differs" });
     let mut findings = |b: &hd_tir::Body| {

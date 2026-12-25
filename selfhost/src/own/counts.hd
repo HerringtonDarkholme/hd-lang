@@ -1,9 +1,8 @@
 ## The count statements of operations and function boundaries, as written
-## instructions: a port of `hd_tir::own::counts` and its producers. What
-## each operation or boundary counts is read off the body and the build's
-## facts ([`expected`]); [`run`] writes what is missing, and the verifier
-## asks for the same list. Value counts are `own.retains`'s and old values
-## `own.overwrites`'s.
+## instructions. What each operation or boundary counts is read off the body
+## and the build's facts ([`expected`]); [`run`] writes what is missing, and
+## the verifier asks for the same list. Value counts are `own.retains`'s and
+## old values `own.overwrites`'s.
 ##
 ## Swift's `OwnershipModelEliminator` and Perceus write every count too, so
 ## that one pass after them may move or delete a pair. hd keeps a boundary's
@@ -88,8 +87,8 @@ use pkg.types.pool.{POISON, VOID}
 # The reason of a count that ends a frame's saved referent (`own::reason`).
 let R_SAVED: u32 = 8
 
-# The words a statement is known by.
-fn key(tag: u8, target: u32, info: &Info) -> (u32, u32, u32, u32):
+## The words a statement is known by.
+pub fn key(tag: u8, target: u32, info: &Info) -> (u32, u32, u32, u32):
     (target, u32(tag), info.at << 8 | info.part << 4 | info.reason, info.index)
 
 ## Every operation and boundary count `b` must state, in the order they

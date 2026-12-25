@@ -1,0 +1,22 @@
+## The inliner's price of an intrinsic (`pkg.program.cost`) against the keys
+## a declaration may name (`pkg.resolve.intrinsics`), which no stage of the
+## compiler holds together.
+use std.testing.assert
+
+use pkg.program.cost.{LOWERINGS, lowering}
+use pkg.resolve.intrinsics.INTRINSICS
+
+# The keys the resolver gives std items by itself.
+let SEEDED: List[string] = ["box", "fn_call", "panic_message", "task_all", "test_case"]
+
+# A key without a price would be charged a default.
+it("prices every intrinsic that a declaration may name"):
+    for key in INTRINSICS.keys():
+        assert(lowering(key).is_some(), reason=key.clone())
+    for key in &SEEDED:
+        assert(lowering(key).is_some(), reason=key.clone())
+
+# A price without a key is one the emitter no longer lowers.
+it("prices nothing else"):
+    for (key, _) in &LOWERINGS:
+        assert(INTRINSICS.contains_key(&key) || SEEDED.contains(&key), reason=key)

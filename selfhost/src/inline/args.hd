@@ -45,7 +45,7 @@ use pkg.tir.tag.{
     STORE,
     PRIM,
 }
-use pkg.tir.topo.{is_await, view}
+use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.{VOID, I32}
 use std.cmp.{min}
@@ -125,22 +125,40 @@ fn stored_value(b: &Body, sets: &List[u32], v: u32) -> u32?:
             return .Some(at)
     .None
 
+## Per local, the row of the one store or reference of its own storage;
+## `NONE` where it has none or more. A write through a reference the local
+## holds is the referent's, and counts for no local.
+##
+## Cost: the body once.
+pub fn frame_stores(b: &Body) -> List[u32]:
+    let mut only: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let mut met: List[bool] = List::filled(b.local_ty.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] != STORE && b.tags[i] != REF:
+            continue
+        p := view(b, b.a[i])
+        match p.local():
+            .Some(m) if !p.has_deref(b) =>
+                l := usize(m)
+                only[l] = if met[l]: NONE else: word(i)
+                met[l] = true
+            _ => pass
+    only
+
 ## Whether the closure value `CallValue` `c` calls is read from this body's
 ## own frame: a place of a local with no dereference, or one dereference of
-## a local reference whose one store is a `Ref` of such a place (a copied
-## `&mut self` method's receiver). A copy of a closure that shares a
-## capture reads the cell's address out of that value and keeps the loan
-## while it uses the cell; behind any other reference, a call inside the
-## copy could write the closure's place, which the closure's own call, one
-## instruction, never spans (`ref.excl.alias.conflict`).
+## a local reference whose one store (`stores`, [`frame_stores`]) is a `Ref`
+## of such a place (a copied `&mut self` method's receiver). A copy of a
+## closure that shares a capture reads the cell's address out of that value
+## and keeps the loan while it uses the cell; behind any other reference, a
+## call inside the copy could write the closure's place, which the closure's
+## own call, one instruction, never spans (`ref.excl.alias.conflict`).
 ##
-## Cost: the body once to index the stores, then a step a link.
-pub fn in_frame(b: &Body, c: usize) -> bool:
+## Cost: a step a link, and the body once a round.
+pub fn in_frame(b: &Body, stores: &mut (List[u32]?), c: usize) -> bool:
     if is_const(b.a[c]) || b.tags[usize(b.a[c])] != READ:
         return false
     let at = b.a[usize(b.a[c])]
-    let mut store: List[u32] = []
-    let mut count: List[u32] = []
     for _ in 0..b.local_ty.len():
         v := view(b, at)
         let .Some(l) = v.local() else:
@@ -152,22 +170,15 @@ pub fn in_frame(b: &Body, c: usize) -> bool:
                 return false
         if b.local_flags[usize(l)] & L_PARAM != 0:
             return false
-        if store.is_empty():
-            # The stores and references of each local's own storage: the
-            # writes through a reference it holds are the referent's.
-            store = List::filled(b.local_ty.len(), NONE)
-            count = List::filled(b.local_ty.len(), 0)
-            for i in 0..b.len():
-                if b.tags[i] != STORE && b.tags[i] != REF:
-                    continue
-                q := view(b, b.a[i])
-                match q.local():
-                    .Some(m) if !q.has_deref(b) =>
-                        store[usize(m)] = word(i)
-                        count[usize(m)] += 1
-                    _ => pass
-        s := usize(store[usize(l)])
-        if count[usize(l)] != 1 || b.tags[s] != STORE || !view(b, b.a[s]).whole():
+        if stores.is_none():
+            *stores = .Some(frame_stores(b))
+        only := match &*stores:
+            .Some(at) => at[usize(l)]
+            .None => NONE
+        if only == NONE:
+            return false
+        s := usize(only)
+        if b.tags[s] != STORE || !view(b, b.a[s]).whole():
             return false
         if is_const(b.b[s]) || b.tags[usize(b.b[s])] != REF:
             return false
@@ -299,77 +310,6 @@ pub fn reference_read_args(b: &Body, c: usize) -> u64:
                     .Some(l) => unchanged_parameter(b, l)
                     .None => false
             _ => false
-    )
-
-## The arguments that weaken the address of an uncaptured local, a `Ref`
-## `promotable` says only that weakening uses (`own::promote`): an ordinary
-## binding keeps its evaluated reference, where substituting the coercion
-## would hide it behind a value-rooted place.
-pub fn weakened_read_args(
-    b: &Body,
-    c: usize,
-    promotable: impl Fn(&Body, usize, usize) -> bool,
-) -> u64:
-    if suspends(b):
-        return 0
-    arg_mask(&b.call_args(c), fn(_k, arg: u32) -> bool:
-        i := usize(arg)
-        (
-            !is_const(arg)
-            && b.tags[i] == COERCE
-            && b.coercion(i) == C_WEAKEN
-            && !is_const(b.a[i])
-            && promotable(b, usize(b.a[i]), i)
-        )
-    )
-
-## Whether `b` has a suspension point.
-pub fn suspends(b: &Body) -> bool:
-    b.tags.any(fn(t: &u8) -> bool: is_await(*t))
-
-## The arguments that are a single-use shared reference to an unchanging
-## value capture, which may be read once instead: it is the closure's own
-## snapshot, not a cell another call can change. Cost: the body's operands
-## once, when an argument asks.
-pub fn captured_read_args(b: &Body, c: usize) -> u64:
-    if b.cap_local.is_empty() || suspends(b):
-        return 0
-    args := b.call_args(c)
-    let mut captured: Map[u32, bool] = {}
-    for k in 0..b.cap_local.len():
-        l := b.cap_local[k]
-        by_value := !shares(b.cap_mode[k])
-        captured[l] = by_value && captured.get(&l).copied().unwrap_or(true)
-    asked := arg_mask(&args, fn(_k, arg: u32) -> bool:
-        if is_const(arg) || b.tags[usize(arg)] != REF || b.b[usize(arg)] & REF_MUT != 0:
-            return false
-        v := view(b, b.a[usize(arg)])
-        match v.local():
-            .Some(l) => v.whole() && captured.get(&l).copied() == .Some(true)
-            .None => false
-    )
-    if asked == 0:
-        return 0
-    let mut in_call: Map[u32, u32] = {}
-    let mut elsewhere: Set[u32] = Set::new()
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
-    for k in 0..min(args.len(), 64):
-        if has(asked, k):
-            in_call[args[k]] = 0
-    for i in 0..b.len():
-        if i != c && (b.tags[i] == DROP || b.tags[i] == LOAN_END):
-            continue
-        operands(b, i, &mut scratch, &mut ops)
-        for o in &ops:
-            match in_call.get(&o.value).copied():
-                .Some(n) =>
-                    if i == c: in_call[o.value] = n + 1 else: _ := elsewhere.insert(o.value)
-                .None => pass
-    arg_mask(
-        &args,
-        fn(k: usize, arg: u32) -> bool:
-            has(asked, k) && in_call[&arg] == 1 && !elsewhere.contains(&arg)
     )
 
 ## The arguments of call `c` that lend a place no counted pointer leads to:

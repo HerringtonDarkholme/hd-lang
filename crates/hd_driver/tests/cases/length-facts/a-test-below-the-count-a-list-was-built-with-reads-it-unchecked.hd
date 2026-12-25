@@ -2,7 +2,7 @@
 # @build: wasmtime release
 # In release, a list built with a known count holds at least that many
 # elements, so a loop test against the count bounds an index below the
-# list's length (`hd_opt::prove`'s lengths): a comprehension over `0..n`
+# list's length (`pkg.opt.prove`'s lengths): a comprehension over `0..n`
 # read in a `while j < n` that steps by `i`, a comprehension over
 # `0..xs.len()` read in a `for j in 0..n`, pushes in a counted loop onto
 # `List::with_capacity`, comprehensions over a module constant's value

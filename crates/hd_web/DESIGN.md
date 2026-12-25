@@ -263,8 +263,8 @@ it the closure that answers a stage, and no safe type spans that call.
 ## Web Stages
 
 The parser and the resolver are one hd program (`selfhost/`), whose module is
-`page_front_stage.hd`, and the emitter and the linker another. This module's
-data holds both, so the page downloads and versions one file. A Wasm module
+`page_front_stage.hd`, the optimizer another (`page_opt_stage.hd`), and the
+emitter and the linker a third. This module's data holds them all, so the page downloads and versions one file. A Wasm module
 cannot run another, so the page does, through five imports:
 
 - `hd_web.start_stage(frame, frame_len, at, len) -> instance` starts an
@@ -273,12 +273,13 @@ cannot run another, so the page does, through five imports:
   both.
   A compile starts one instance of the front stage and keeps it to its end, so
   the parse of a file and what its unit's resolution reads stay in the stage.
+  It keeps one of the optimizer too, which each of its bodies is a job of.
 - `hd_web.run_job(instance, job, len) -> len` gives the instance its next
   job and returns the length of the answer. The stage waits for a job in
   `Page.next!()` (`selfhost/src/host.hd`).
-- `hd_web.stage(frame, frame_len, at, len, input, input_len) -> len` runs a fresh instance
-  of a stage that takes one input, a link's request, and returns the length of
-  its answer.
+- `hd_web.stage(frame, frame_len, at, len, input, input_len) -> len` runs a
+  fresh instance of a stage that takes one input, a link's request, and
+  returns the length of its answer.
 - `hd_web.take_answer(output)` writes the answer into a buffer of that
   length: each column as its tag, element width, length and bytes, or why
   the stage failed, which is an internal error of the compiler.
@@ -304,7 +305,9 @@ compiler asks for a stage in the middle of a call, so the page brings one of
 which stages a compile needs is not known before.
 
 `host/stage.ts` is the stage's own host, the one an `hd` without Wasmtime
-runs in Node (`startStage`). `src/stage.rs` reads the answer.
+runs in Node (`startStage`). `src/stage.rs` reads the answer. The page's
+optimizer holds the development pipeline alone, the only one the page builds
+(`selfhost/src/opt/dev_builds.hd`).
 
 ## Web Unicode Normalization
 

@@ -2,7 +2,7 @@
 # @build: wasmtime release
 # In release, a push in a counted loop after a reservation of at least
 # the loop's round count has room, so it tests no capacity and calls no
-# `rt:list_grow` (`hd_opt::prove`'s room): comprehensions over a `usize`
+# `rt:list_grow` (`pkg.opt.prove`'s room): comprehensions over a `usize`
 # range, an `i32` range, a range from a parameter and a list,
 # `reserve(xs.len())` before a loop over `xs`, as `List.map` does, and
 # a list `with_capacity` made, which moves its reserved list out.

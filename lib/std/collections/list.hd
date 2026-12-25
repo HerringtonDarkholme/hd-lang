@@ -256,6 +256,10 @@ impl[T] List[T]:
     ## Makes room for `additional` more elements, so that many pushes cause no
     ## regrowth.
     ##
+    ## A list that must grow at least doubles, so growing it a few elements at
+    ## a time takes O(1) amortized time an element. For exact room, start with
+    ## [`List.with_capacity`].
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -267,7 +271,7 @@ impl[T] List[T]:
     pub fn reserve(&mut self, additional: usize) -> void:
         minimum := collection_capacity_sum(self.len, additional)
         if minimum > self.capacity():
-            self.buffer.grow(minimum)
+            self.buffer.grow(growth_capacity(self.capacity(), minimum))
 
     ## Adds every item of `other` at the end of the list, in order.
     ##
@@ -699,6 +703,10 @@ impl[T] List[T]:
     ## assert_equal(&xs, &[1, 2])
     ## ```
     pub fn truncate(&mut self, len: usize) -> void:
+        if !needs_drop::[T]():
+            if len < self.len:
+                self.len = len
+            return
         while self.len() > len:
             index := self.len() - 1
             _ := self.buffer.at(index).read()
@@ -873,13 +881,13 @@ impl[T < Eq] List[T]:
             index += 1
         self.len = kept
 
-# The value at `buffer`'s first place copied over the `count - 1` places
+# The value at `buffer`'s place `start` copied over the `count - 1` places
 # after it, by doubling runs of bytes, as Rust's `slice::repeat` does: for
 # a `T` with nothing to count. cost: O(log count) bulk copies of
 # O(count * size_of[T]) bytes in all.
-fn repeat_first[T](buffer: &mut Buffer[T], count: usize) -> void:
+fn repeat_from[T](buffer: &mut Buffer[T], start: usize, count: usize) -> void:
     size := size_of::[T]()
-    first := buffer.at(0).address
+    first := buffer.at(start).address
     let done: usize = 1
     while done < count:
         step := if count - done < done: count - done else: done
@@ -903,7 +911,7 @@ impl[T < Clone] List[T]:
         # to count each one is the first's bytes.
         if !needs_drop::[T]() && is_copy::[T]():
             out.buffer.at(0).write(value)
-            repeat_first(&mut out.buffer, count)
+            repeat_from(&mut out.buffer, 0, count)
             out.len = count
         else:
             while out.len + 1 < count:
@@ -1410,6 +1418,12 @@ impl[T < Clone] List[T]:
             self.truncate(len)
             return
         self.reserve(len - self.len)
+        # As `filled`: with nothing to count, each copy is the first's bytes.
+        if !needs_drop::[T]() && is_copy::[T]():
+            self.buffer.at(self.len).write(value)
+            repeat_from(&mut self.buffer, self.len, len - self.len)
+            self.len = len
+            return
         while self.len + 1 < len:
             self.push(value.clone())
         self.push(value)
@@ -1429,7 +1443,7 @@ impl[T < Clone] List[T]:
         # As `filled`: the old elements need no drop either.
         if !needs_drop::[T]() && is_copy::[T]():
             self.buffer.at(0).write(value)
-            repeat_first(&mut self.buffer, self.len)
+            repeat_from(&mut self.buffer, 0, self.len)
         else:
             let index: usize = 0
             while index + 1 < self.len:
@@ -2234,6 +2248,31 @@ fn unique_list[T](items: &mut List[T]) -> void:
         index += 1
 
 tests:
+    it("resize copies a plain value after the kept elements, at every size"):
+        for start in 0..5usize:
+            for len in 0..20usize:
+                let mut items: List[u16] = List::filled(start, 7)
+                items.resize(len, 9)
+                assert_equal(items.len(), len)
+                for i in 0..len:
+                    assert_equal(items[i], if i < start: 7 else: 9)
+
+    it("a shortened plain list grows again without its old elements"):
+        let mut items = [1, 2, 3, 4]
+        items.truncate(9)
+        assert_equal(&items, &[1, 2, 3, 4])
+        items.truncate(1)
+        items.push(5)
+        assert_equal(&items, &[1, 5])
+        items.clear()
+        items.resize(2, 6)
+        assert_equal(&items, &[6, 6])
+        let mut units = [(), ()]
+        units.resize(5, ())
+        assert_equal(units.len(), 5)
+        units.truncate(1)
+        assert_equal(units.len(), 1)
+
     it("growth sizing handles the address-space boundary without allocating"):
         for (current, minimum, expected) in [
             (0, 1, 4),

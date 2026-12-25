@@ -2,21 +2,29 @@
 //! results a release link's backend consumes: [`mutation_targets`], the
 //! concrete types whose existing heap objects the program can write
 //! (`crates/hd_wasm/DESIGN.md` §23.28). The scan reads the
-//! backend's layout through [`OptEnv`].
+//! backend's layout through [`MutationEnv`].
 
 use hd_base::{DefId, HashSet, InstId};
 use hd_mono::{InstanceTable, ProgramEnv, Sub, subst};
 use hd_tir::ir::{Body, PlaceRoot, Tag, ref_word};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
-use crate::inline::OptEnv;
+/// What the mutation scan reads of the backend's layout, beside the
+/// program.
+pub trait MutationEnv: ProgramEnv {
+    /// `t` with newtypes erased: what its layout reads.
+    fn strip(&self, t: Ty) -> Ty;
+    /// The stripped target of a mutable reference type of either kind, or
+    /// none.
+    fn mutable_counted_ref_target(&self, t: Ty) -> Option<Ty>;
+}
 
 /// The concrete types whose existing heap objects the program can write.
 /// `None` means an instance body was unavailable, so every reference edge
 /// must remain cycle-capable.
 pub fn mutation_targets(
     pool: &InternPool,
-    env: &dyn OptEnv,
+    env: &dyn MutationEnv,
     instances: &Instances<'_>,
 ) -> Option<HashSet<Ty>> {
     let table = instances.table;
@@ -57,7 +65,7 @@ pub struct Instances<'a> {
 
 struct Scan<'a> {
     pool: &'a InternPool,
-    env: &'a dyn OptEnv,
+    env: &'a dyn MutationEnv,
     item: DefId,
     args: TyList,
     b: &'a Body,
@@ -334,157 +342,6 @@ fn coinductive_cycles(
     cyclic
 }
 
-/// [`solve_flags`]'s evaluation of one node's body, where a call of node
-/// `j` returns `seed(j)`.
-pub type FlagEval<'a> = dyn FnMut(u32, &dyn Fn(u32) -> Option<bool>) -> Option<bool> + 'a;
-
-/// The value of each flag method of a call graph that the rule
-/// `annot.bound.recursive.flag` decides at compile time, or `None` where
-/// the call stays a call whose re-entry the backend answers at runtime.
-/// Node `i`'s body calls `callees[from[i]..from[i + 1]]`, and `local[i]`
-/// says whether it has no effect a caller sees, those calls aside.
-/// `eval(i, seed)` evaluates node `i`'s body where a call of node `j`
-/// returns `seed(j)`, `None` meaning unknown (any value), and gives its
-/// value where that decides it (`hd_mono::defaults::value_given`, whose
-/// unknowns read as Kleene's strong three-valued logic).
-///
-/// The runtime rule is co-SLD resolution's (Simon, Gupta et al., ICLP
-/// 2006): a call made while the same flag evaluates reads `true`. A
-/// folded value must equal what that rule gives in every context the
-/// call can run in, so each component of the graph (callees first) is
-/// solved in two passes, each a worklist in which a member changes once:
-///
-/// 1. Coinductive: the greatest set of members that evaluate to `true`
-///    when every member of the set reads `true` and every other member
-///    is unknown. All start in the set; a member that is not then surely
-///    `true` leaves it, and its callers in the set are evaluated again.
-///    By induction on the members not yet evaluating, each member left
-///    is `true` in every context, as a cycle of `&&` and `||` is at its
-///    greatest fixpoint.
-/// 2. Inductive: each other member whose own re-entry reads `true`, the
-///    set's members `true`, the members already settled their values, and
-///    the rest unknown, surely evaluates to one value is settled to it;
-///    its callers are evaluated again. Once settled, a member's whole
-///    evaluation has that value wherever it starts, so it folds.
-///
-/// A member left unsettled (`A::on()` asking `!B::on()` and back, whose
-/// answer depends on which one the program asks first) keeps its runtime
-/// flag, and so does every member whose value depends on it. A member
-/// whose body has an effect, or calls one that does, never folds.
-///
-/// Cost: purity is one walk over the reversed edges, O(n + e); the
-/// components are one Tarjan walk, O(n + e). Each pass evaluates a member
-/// once, then once more per change of a member it calls, at most once per
-/// edge: at most 2(n + e) evaluations, each linear in its body, so
-/// O(sum of bodies x component size) in the worst case and linear when
-/// bodies call a bounded number of flags. `work` counts the evaluations
-/// and the walk's nodes and edges. The release inliner solves a component
-/// on its first call, without a lock, so once per thread that reaches it
-/// before the first result is recorded: at most the thread count
-/// (`HD_JOBS`, at most 8) times this bound, and once in the common case.
-pub fn solve_flags(
-    from: &[u32],
-    callees: &[u32],
-    local: &[bool],
-    eval: &mut FlagEval<'_>,
-    work: &mut u64,
-) -> Vec<Option<bool>> {
-    let n = local.len();
-    let out_of = |i: u32| &callees[from[i as usize] as usize..from[i as usize + 1] as usize];
-    // The reversed edges, as one counting sort: `callers[rfrom[j]..rfrom[j
-    // + 1]]` call `j`.
-    let (rfrom, by_callee) = hd_tir::ir::csr(
-        n,
-        (0..word(n)).flat_map(|i| out_of(i).iter().map(move |&j| (j, i))),
-    );
-    let callers_of =
-        |j: u32| &by_callee[rfrom[j as usize] as usize..rfrom[j as usize + 1] as usize];
-    // A body is pure when it is local and calls only pure bodies: the
-    // effects spread to every caller.
-    let mut pure = local.to_vec();
-    let mut spread: Vec<u32> = (0..word(n)).filter(|&i| !pure[i as usize]).collect();
-    while let Some(j) = spread.pop() {
-        for &i in callers_of(j) {
-            if pure[i as usize] {
-                pure[i as usize] = false;
-                spread.push(i);
-            }
-        }
-    }
-    let mut value: Vec<Option<bool>> = vec![None; n];
-    let mut in_set = vec![false; n];
-    let mut settled: Vec<Option<bool>> = vec![None; n];
-    let mut evals = 0;
-    let sccs = hd_base::scc::sccs(n, |v, out| out.extend_from_slice(out_of(v)));
-    let comp = &sccs.comp;
-    for (c, members) in sccs.iter().enumerate() {
-        let c = word(c);
-        for &m in members {
-            in_set[m as usize] = pure[m as usize];
-        }
-        // Pass 1: the greatest set that is surely `true`.
-        let mut list: Vec<u32> = members
-            .iter()
-            .copied()
-            .filter(|&m| pure[m as usize])
-            .collect();
-        while let Some(x) = list.pop() {
-            if !in_set[x as usize] {
-                continue;
-            }
-            let seed = |j: u32| {
-                if comp[j as usize] == c {
-                    (j == x || in_set[j as usize]).then_some(true)
-                } else {
-                    value[j as usize]
-                }
-            };
-            evals += 1;
-            if eval(x, &seed) != Some(true) {
-                in_set[x as usize] = false;
-                list.extend(
-                    callers_of(x)
-                        .iter()
-                        .filter(|&&i| comp[i as usize] == c && in_set[i as usize]),
-                );
-            }
-        }
-        // Pass 2: settle what the set and the settled members decide.
-        let open = |m: u32| pure[m as usize] && !in_set[m as usize];
-        let mut list: Vec<u32> = members.iter().copied().filter(|&m| open(m)).collect();
-        while let Some(x) = list.pop() {
-            if settled[x as usize].is_some() {
-                continue;
-            }
-            let seed = |j: u32| {
-                if comp[j as usize] != c {
-                    value[j as usize]
-                } else if j == x || in_set[j as usize] {
-                    Some(true)
-                } else {
-                    settled[j as usize]
-                }
-            };
-            evals += 1;
-            if let Some(v) = eval(x, &seed) {
-                settled[x as usize] = Some(v);
-                list.extend(callers_of(x).iter().filter(|&&i| {
-                    comp[i as usize] == c && open(i) && settled[i as usize].is_none()
-                }));
-            }
-        }
-        for &m in members {
-            value[m as usize] = if in_set[m as usize] {
-                Some(true)
-            } else {
-                settled[m as usize]
-            };
-        }
-    }
-    *work += sccs.work + evals;
-    value
-}
-
 /// Ready bodies and drive slots proved by one whole-program graph.
 #[derive(Default)]
 pub struct Ready {
@@ -702,8 +559,7 @@ pub fn is_point(t: Tag) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{coinductive_cycles, solve_flags};
-    use hd_base::SliceSort;
+    use super::coinductive_cycles;
 
     #[test]
     fn ready_slot_propagation_visits_each_node_and_edge_once_at_width_and_depth() {
@@ -793,217 +649,5 @@ mod tests {
         let out = coinductive_cycles(n, &flag, &mut succ, &mut work);
         assert!(out.iter().all(|&c| !c));
         assert_eq!(work, 20_000 + 2 * 19_000);
-    }
-
-    /// A flag body for the solver tests: constants, calls of other flags,
-    /// `!`, `&&` and `||`.
-    #[derive(Clone, Debug)]
-    enum Flag {
-        Is(bool),
-        Call(u32),
-        Not(Box<Flag>),
-        And(Box<Flag>, Box<Flag>),
-        Or(Box<Flag>, Box<Flag>),
-    }
-
-    impl Flag {
-        /// Kleene's strong three-valued reading, as `Values` reads an
-        /// unknown call result.
-        fn eval(&self, seed: &dyn Fn(u32) -> Option<bool>) -> Option<bool> {
-            match self {
-                Flag::Is(b) => Some(*b),
-                Flag::Call(j) => seed(*j),
-                Flag::Not(a) => a.eval(seed).map(|b| !b),
-                Flag::And(a, b) => match (a.eval(seed), b.eval(seed)) {
-                    (Some(false), _) | (_, Some(false)) => Some(false),
-                    (Some(true), Some(true)) => Some(true),
-                    _ => None,
-                },
-                Flag::Or(a, b) => match (a.eval(seed), b.eval(seed)) {
-                    (Some(true), _) | (_, Some(true)) => Some(true),
-                    (Some(false), Some(false)) => Some(false),
-                    _ => None,
-                },
-            }
-        }
-
-        /// The runtime answer, `annot.bound.recursive.flag` itself: a call
-        /// of a flag on `stack` (a bit set) reads `true`, any other
-        /// evaluates its body with itself on the stack.
-        fn run(&self, bodies: &[Flag], stack: u32) -> bool {
-            match self {
-                Flag::Is(b) => *b,
-                Flag::Call(j) if stack & (1 << j) != 0 => true,
-                Flag::Call(j) => bodies[*j as usize].run(bodies, stack | (1 << j)),
-                Flag::Not(a) => !a.run(bodies, stack),
-                Flag::And(a, b) => a.run(bodies, stack) && b.run(bodies, stack),
-                Flag::Or(a, b) => a.run(bodies, stack) || b.run(bodies, stack),
-            }
-        }
-
-        fn calls(&self, out: &mut Vec<u32>) {
-            match self {
-                Flag::Is(_) => {}
-                Flag::Call(j) => out.push(*j),
-                Flag::Not(a) => a.calls(out),
-                Flag::And(a, b) | Flag::Or(a, b) => {
-                    a.calls(out);
-                    b.calls(out);
-                }
-            }
-        }
-    }
-
-    /// The solver over `bodies`, with its counted work.
-    fn solve(bodies: &[Flag]) -> (Vec<Option<bool>>, u64) {
-        let mut from = vec![0u32];
-        let mut callees = Vec::new();
-        for b in bodies {
-            let mut out = Vec::new();
-            b.calls(&mut out);
-            out.sort_stable();
-            out.dedup();
-            callees.extend(out);
-            from.push(u32::try_from(callees.len()).expect("small"));
-        }
-        let local = vec![true; bodies.len()];
-        let mut work = 0;
-        let mut eval = |i: u32, seed: &dyn Fn(u32) -> Option<bool>| bodies[i as usize].eval(seed);
-        let out = solve_flags(&from, &callees, &local, &mut eval, &mut work);
-        (out, work)
-    }
-
-    /// A random flag body over `n` flags, `depth` operators deep.
-    fn body(next: &mut dyn FnMut(u64) -> u64, n: u64, depth: u32) -> Flag {
-        match if depth == 0 { next(2) } else { next(6) } {
-            0 => Flag::Is(next(4) != 0),
-            1 => Flag::Call(u32::try_from(next(n)).expect("small")),
-            2 => Flag::Not(Box::new(body(next, n, depth - 1))),
-            3 => Flag::And(
-                Box::new(body(next, n, depth - 1)),
-                Box::new(body(next, n, depth - 1)),
-            ),
-            _ => Flag::Or(
-                Box::new(body(next, n, depth - 1)),
-                Box::new(body(next, n, depth - 1)),
-            ),
-        }
-    }
-
-    /// The program with each folded flag replaced by its value answers
-    /// every flag's call as the runtime rule does: over small random
-    /// systems with negation, against the rule run as written.
-    #[test]
-    fn folding_keeps_every_flags_runtime_answer() {
-        let mut state = 0x9E37_79B9_7F4A_7C15u64;
-        let mut next = move |m: u64| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state % m
-        };
-        let (mut folded, mut kept) = (0, 0);
-        for _ in 0..20_000 {
-            let n = 1 + next(5);
-            let bodies: Vec<Flag> = (0..n).map(|_| body(&mut next, n, 3)).collect();
-            let (values, _) = solve(&bodies);
-            // The release program: each folded flag is its constant.
-            let release: Vec<Flag> = (bodies.iter().zip(&values))
-                .map(|(b, v)| v.map_or_else(|| b.clone(), Flag::Is))
-                .collect();
-            for x in 0..n {
-                let x = u32::try_from(x).expect("small");
-                match values[x as usize] {
-                    Some(_) => folded += 1,
-                    None => kept += 1,
-                }
-                let dev = bodies[x as usize].run(&bodies, 1 << x);
-                let rel = release[x as usize].run(&release, 1 << x);
-                assert_eq!(dev, rel, "flag {x}: {bodies:?} {values:?}");
-            }
-        }
-        assert!(folded > kept, "{folded} folded, {kept} kept");
-    }
-
-    /// The cases the rule's tests name: a flag that negates itself is
-    /// `false`; two that negate each other answer by which is asked first,
-    /// so both stay runtime; a cycle of `&&` and `||` is `true`; one false
-    /// member makes its callers false.
-    #[test]
-    fn the_rules_cases() {
-        let a = [Flag::Not(Box::new(Flag::Call(0)))];
-        assert_eq!(solve(&a).0, vec![Some(false)]);
-        let bc = [
-            Flag::Not(Box::new(Flag::Call(1))),
-            Flag::Not(Box::new(Flag::Call(0))),
-        ];
-        assert_eq!(solve(&bc).0, vec![None, None]);
-        let even_odd = [
-            Flag::And(Box::new(Flag::Call(1)), Box::new(Flag::Is(true))),
-            Flag::Or(Box::new(Flag::Call(0)), Box::new(Flag::Call(2))),
-            Flag::And(Box::new(Flag::Is(true)), Box::new(Flag::Call(2))),
-        ];
-        assert_eq!(solve(&even_odd).0, vec![Some(true); 3]);
-        let falls = [
-            Flag::And(Box::new(Flag::Call(1)), Box::new(Flag::Call(2))),
-            Flag::And(Box::new(Flag::Call(0)), Box::new(Flag::Call(2))),
-            Flag::Is(false),
-        ];
-        assert_eq!(solve(&falls).0, vec![Some(false); 3]);
-        let through = [
-            Flag::And(Box::new(Flag::Call(1)), Box::new(Flag::Call(1))),
-            Flag::And(Box::new(Flag::Call(0)), Box::new(Flag::Is(false))),
-        ];
-        assert_eq!(solve(&through).0, vec![Some(false); 2]);
-    }
-
-    /// The cost check (`.agents/skills/shared-rules.md` "Cost Model"): 20
-    /// layers of 1,000 flags, each the `&&` of two flags of the next
-    /// layer, the last calling back to the first: one component of 20,000
-    /// members and 40,000 edges. All `true`: one evaluation per member.
-    /// With one member `false`: each member leaves the set once and
-    /// settles once, each change evaluating its callers again, within
-    /// 2(n + e).
-    #[test]
-    fn the_solve_is_linear_at_width_1000_and_depth_20() {
-        const WIDTH: u32 = 1_000;
-        const DEPTH: u32 = 20;
-        let node = |d: u32, j: u32| d % DEPTH * WIDTH + j % WIDTH;
-        let layered = |first: Flag| -> Vec<Flag> {
-            (0..DEPTH * WIDTH)
-                .map(|i| {
-                    let (d, j) = (i / WIDTH, i % WIDTH);
-                    if i == 0 {
-                        return first.clone();
-                    }
-                    Flag::And(
-                        Box::new(Flag::Call(node(d + 1, j))),
-                        Box::new(Flag::Call(node(d + 1, j + 1))),
-                    )
-                })
-                .collect()
-        };
-        let n = u64::from(DEPTH * WIDTH);
-        let e = 2 * n;
-        let walk = n + e;
-        let regular = layered(Flag::And(
-            Box::new(Flag::Call(node(1, 0))),
-            Box::new(Flag::Call(node(1, 1))),
-        ));
-        let (values, work) = solve(&regular);
-        assert!(values.iter().all(|&v| v == Some(true)));
-        assert_eq!(work, walk + n);
-        let one_false = layered(Flag::And(
-            Box::new(Flag::Is(false)),
-            Box::new(Flag::And(
-                Box::new(Flag::Call(node(1, 0))),
-                Box::new(Flag::Call(node(1, 1))),
-            )),
-        ));
-        let (values, work) = solve(&one_false);
-        assert!(values.iter().all(|&v| v == Some(false)));
-        assert!(work - walk <= 2 * (n + e), "{work}");
-        // 79,998 evaluations, under 4n: linear.
-        assert_eq!(work, walk + 79_998);
     }
 }

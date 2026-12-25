@@ -44,6 +44,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.verify.{VerifyError, verify_checked}
 use pkg.types.intern.NONE
+use pkg.types.room.make_room
 use pkg.types.pool.{I32, NEVER, POISON as POISON_TY, STRING, VOID}
 
 ## The lengths of every column at a point, to drop what a trial emitted.
@@ -368,6 +369,7 @@ impl TirBuilder:
         let mut mine = self.take_captures(m)
         start := word(self.body.cap_local.len())
         r := self.record(&[start, word(mine.len())])
+        make_room(&mut self.body.cap_local, mine.len())
         self.body.cap_local.append(&mut mine)
         self.emit(CLOSURE, m.sub, r, fn_ty, syn)
 
@@ -531,6 +533,7 @@ impl TirBuilder:
         kept.append(&mut roots)
         self.body.extra[r + 1] = word(self.body.cap_local.len())
         self.body.extra[r + 2] = word(kept.len())
+        make_room(&mut self.body.cap_local, kept.len())
         self.body.cap_local.append(&mut kept)
 
     pub fn checkpoint(&self) -> Checkpoint:

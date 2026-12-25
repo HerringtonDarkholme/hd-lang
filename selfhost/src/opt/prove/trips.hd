@@ -1,6 +1,6 @@
-## Exact trip counts from the shared scalar-place inductions: a port of
-## `hd_opt::prove::unroll`. As LLVM's `ScalarEvolution`, a strict unit
-## recurrence is proved; the loop is never executed.
+## Exact trip counts from the shared scalar-place inductions. As LLVM's
+## `ScalarEvolution`, a strict unit recurrence is proved; the loop is never
+## executed.
 ##
 ## Cost: one body census, then one visit to each asked innermost loop's own
 ## instructions. A loop that holds another is refused before its contents
@@ -301,7 +301,7 @@ pub fn exact(p: &Facts, l: u32, bits: u32) -> Trip?:
     exit := match &route:
         .Some(r) => r.exit_arm
         .None =>
-            b.record(b.b[usize(ind.test)]).get(if ind.outcome: 1usize else: 0usize).unwrap_or(NONE)
+            b.record_get(b.b[usize(ind.test)], if ind.outcome: 1usize else: 0usize).unwrap_or(NONE)
     let mut reads: List[(u32, u32)] = []
     for i in &own:
         p.scan(1)

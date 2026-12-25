@@ -1,6 +1,5 @@
-## Which reads are in a match's decision block and read through that
-## match's reference scrutinee: a port of `MatchReads`, `decision_only` and
-## `flatten_match_reference_reads` of `hd_tir::own::derive`.
+## Which reads are in a match's decision block and read through that match's
+## reference scrutinee.
 ##
 ## Each read is a child of the value it is rooted at, so the roots form a
 ## forest, and one Euler tour answers a read by an ancestor test on entry

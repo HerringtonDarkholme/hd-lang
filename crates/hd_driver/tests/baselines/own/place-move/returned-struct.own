@@ -4,7 +4,7 @@
 # A value parameter changed and returned, called as `x = f(x)`, inlined
 # and kept out of line: the slot is moved out of, into the call, and the
 # store refills it, with no retain and no release of its old value
-# (`own::place_moves`).
+# (`pkg.own.place_moves`).
 use std.meta.inline
 
 struct Big:

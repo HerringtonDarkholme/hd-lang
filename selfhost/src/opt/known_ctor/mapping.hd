@@ -1,7 +1,6 @@
-## GHC's case-of-case, or LLVM's switch-on-phi translation, for a pure tag
-## map (`hd_opt::known_ctor::mapping`): each constructor of the map's one
-## producer yields its variant's constant in its place. Evaluations,
-## lexical scopes and closes stay.
+## GHC's case-of-case, or LLVM's switch-on-phi translation, for a pure tag map:
+## each constructor of the map's one producer yields its variant's constant in
+## its place. Evaluations, lexical scopes and closes stay.
 ##
 ## Cost: one use count and one bucket pass when the body has a tag map,
 ## then each map's producer once.

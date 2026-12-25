@@ -1,8 +1,7 @@
-## No write to a place while a `borrow` value of it is live (`borrow_spans`
-## of `hd_tir::ir::owned`): no `Store`, `Drop`, emptying move or mutable
-## `Ref` of storage a live borrow reads, no call that may write behind a
-## reference parameter it was read through, and no suspension point while
-## other code may change what it reads.
+## No write to a place while a `borrow` value of it is live: no `Store`,
+## `Drop`, emptying move or mutable `Ref` of storage a live borrow reads, no
+## call that may write behind a reference parameter it was read through, and
+## no suspension point while other code may change what it reads.
 ##
 ## A borrow is live where a path goes on to a use of it, as in rustc's NLL:
 ## a backward walk with a bit a borrow. A use of a value uses every borrow
@@ -26,6 +25,7 @@
 ## constant time but for a path comparison. A control boundary and a write
 ## also read a row of those bits, 64 a word, as in rustc's dataflow.
 use std.collections.Set
+use pkg.own.addresses.unfound
 use pkg.own.capture_env.{CaptureDrop, CaptureDrops, capture_drops}
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, roots}
@@ -41,6 +41,7 @@ use pkg.own.shape.{
     parameter_join_reads,
     provider_ref,
 }
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -59,7 +60,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.exits.param_flag_starts
 use pkg.tir.facts.{is_value, local_in_place, only_fields, params, stored_local}
-use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.owned.alias.{Aliases, NOWHERE, Spot}
 use pkg.tir.path_bits.{PathBits, path_bits}
 use pkg.tir.paths.ROOT_PATH
@@ -265,7 +266,7 @@ pub fn borrows(
         bit,
         needs,
         holds,
-        frame_uses: frame_reference_uses(b, topo, cx),
+        frame_uses: frame_reference_uses(b, topo, cx, &mut unfound()),
         root_uses,
         captures,
         silent: silent_drops(b, topo, cx, pool, &rooms),
@@ -380,7 +381,7 @@ fn binding_uses(
     if holds.items.is_empty():
         return []
     let mut found: List[FrameUse] = []
-    roots(b, cx, &mut found)
+    roots(b, cx, &[], &mut unfound(), &mut found)
     let mut out: List[(u32, u32)] = []
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
@@ -643,24 +644,24 @@ impl['t] Live['t]:
     fn check(&mut self, x: u32, s: &mut BitArena, live: usize, how: Reach) -> void:
         if !self.record || self.reported.contains(&x):
             return
-        row := s.row(live)
-        for at in 0..row.len():
-            let bits = row[at]
-            while bits != 0:
-                k := self.domains[self.sub][at * 64 + usize(bits.trailing_zeros())]
-                bits &= bits - 1
-                self.work += 1
-                r := self.borrows[usize(k)].at
-                if r == x || !self.hits(&self.borrows[usize(k)], &how):
-                    continue
-                _ := self.reported.insert(x)
-                place := match self.b.decode_place(self.b.a[usize(r)]):
-                    .Some(p) => p.text()
-                    .None => "a malformed place"
-                name := TAG_NAMES[usize(self.b.tags[usize(x)])]
-                what := "a borrow of $place lives across `$name` at %$x"
-                self.errs.push(VerifyError { invariant: 23, inst: r, what })
+        let at: u32 = 0
+        while true:
+            let .Some(bit) = s.first(s.set_of(live), at, NONE) else:
                 return
+            at = bit + 1
+            k := self.domains[self.sub][usize(bit)]
+            self.work += 1
+            r := self.borrows[usize(k)].at
+            if r == x || !self.hits(&self.borrows[usize(k)], &how):
+                continue
+            _ := self.reported.insert(x)
+            place := match self.b.decode_place(self.b.a[usize(r)]):
+                .Some(p) => p.text()
+                .None => "a malformed place"
+            name := TAG_NAMES[usize(self.b.tags[usize(x)])]
+            what := "a borrow of $place lives across `$name` at %$x"
+            self.errs.push(VerifyError { invariant: 23, inst: r, what })
+            return
 
     fn hits(&self, r: &Borrow, how: &Reach) -> bool:
         match how:
@@ -771,7 +772,7 @@ impl['t] Backward for Live['t]:
         for k in &self.domains[sub]:
             self.number[usize(*k)] = bit
             bit += 1
-        s.words = (usize(bit) + 63) / 64
+        s.resize(usize(bit))
 
     fn recording(&mut self, record: bool) -> void:
         self.record = record

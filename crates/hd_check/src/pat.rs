@@ -1617,7 +1617,7 @@ impl Ck<'_, '_> {
     /// out of the scrutinee's place (`_x = move _1`), and drop flags end
     /// that place on the paths that moved it. A value is no place: a
     /// whole value moves only where its drop follows the move in its block
-    /// (`hd_tir` own/moves.rs, rule 2), and a leaf of the decision is in
+    /// (`hd_tir` selfhost/src/own/moves.hd, rule 2), and a leaf of the decision is in
     /// no such block. So a matched read of a local's place, in place, is
     /// the place each binding of the decision reads through to
     /// ([`Self::decide`]), and any other matched value of match `n` is

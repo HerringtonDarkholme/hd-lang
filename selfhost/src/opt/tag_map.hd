@@ -1,9 +1,8 @@
-## Constant-result enum matches before inline pricing: a port of
-## `hd_opt::tag_map`. As LLVM `SimplifyCFG`'s `SwitchToLookupTable`, it
-## sinks identical destinations first, then picks a constant, a select, a
-## linear map, a bitmap or a dense table. A plan maps logical variant
-## numbers; a sparse decision never expands past a constant times its
-## cases. The decision's reads stay in order.
+## Constant-result enum matches before inline pricing. As LLVM `SimplifyCFG`'s
+## `SwitchToLookupTable`, it sinks identical destinations first, then picks a
+## constant, a select, a linear map, a bitmap or a dense table. A plan maps
+## logical variant numbers; a sparse decision never expands past a constant
+## times its cases. The decision's reads stay in order.
 ##
 ## Cost: one topology, disjoint decision chains and arm statements, one
 ## rewrite of each parent's list and one reorder.
@@ -46,17 +45,21 @@ pub struct Fold:
 ## Folds closed constant matches; whether there was one. An error is an
 ## instruction that survives a fold and names a removed arm.
 pub fn run[T < Types](b: &mut Body, types: &T) -> Result[bool, string]:
+    let mut work: usize = 0
+    counted(b, types, &mut work)
+
+# `run`, adding each arm, case and tag it visits to `work`.
+fn counted[T < Types](b: &mut Body, types: &T, work: &mut usize) -> Result[bool, string]:
     if !b.tags.contains(&MATCH):
         return .Ok(false)
     for t in &b.tags:
         if is_await(*t):
             return .Ok(false)
     topo := topology(b)
-    let mut work: usize = 0
     let mut folds: List[Fold] = []
     for at in 0..b.len():
         if b.tags[at] == MATCH:
-            match analyze(b, &topo, at, types, true, &mut work):
+            match analyze(b, &topo, at, types, true, work):
                 .Some(f) => folds.push(f)
                 .None => pass
     if folds.is_empty():
@@ -380,8 +383,12 @@ fn bits(all: &List[u64?]) -> TagMap?:
 fn lookup(all: &List[u64?]) -> TagMap:
     .Table([for v in all => v.unwrap_or(0)])
 
-# A match of `width` arms, arm `k` giving `k` by its value or by a store.
+# One match, as `decisions` writes it.
 fn decision(stores: bool, split: bool, width: u32, borrowed: bool) -> Body:
+    decisions(1, stores, split, width, borrowed)
+
+# `count` matches of `width` arms, arm `k` giving `k` by its value or by a store.
+fn decisions(count: usize, stores: bool, split: bool, width: u32, borrowed: bool) -> Body:
     us := u32(USIZE)
     let mut b = builder(1, 0)
     root := b.open_block()
@@ -394,26 +401,28 @@ fn decision(stores: bool, split: bool, width: u32, borrowed: bool) -> Body:
         through := b.place(&Place { root: .Value(owner), proj: [.Deref] })
         value = b.emit(READ, through, READ_COPY, us, 0)
     ty := if stores: VOID else: us
-    let mut arms: List[u32] = [NONE]
-    for k in 0..width:
+    let result: u32 = NONE
+    for _ in 0..count:
+        let mut arms: List[u32] = [NONE]
+        for k in 0..width:
+            mark := b.open_block()
+            y := b.const_value(us, u64(k))
+            if stores:
+                b.set(if split && k == 1: other else: dst, y, 0)
+            arms.push(b.close_block(mark, if stores: NONE else: y, ty, 0))
         mark := b.open_block()
-        y := b.const_value(us, u64(k))
-        if stores:
-            b.set(if split && k == 1: other else: dst, y, 0)
-        arms.push(b.close_block(mark, if stores: NONE else: y, ty, 0))
-    mark := b.open_block()
-    let mut cases: List[u32] = []
-    for k in 0..width:
-        go := b.open_block()
-        _ := b.emit(TO_ARM, k, NONE, NEVER, 0)
-        cases.push(k)
-        cases.push(b.close_block(go, NONE, NEVER, 0))
-    cases.push(NONE)
-    record := b.record(&cases)
-    _ := b.emit(SWITCH_TAG, value, record, VOID, 0)
-    arms[0] = b.close_block(mark, NONE, NEVER, 0)
-    list := b.record(&arms)
-    let result = b.emit(MATCH, value, list, ty, 0)
+        let mut cases: List[u32] = []
+        for k in 0..width:
+            go := b.open_block()
+            _ := b.emit(TO_ARM, k, NONE, NEVER, 0)
+            cases.push(k)
+            cases.push(b.close_block(go, NONE, NEVER, 0))
+        cases.push(NONE)
+        record := b.record(&cases)
+        _ := b.emit(SWITCH_TAG, value, record, VOID, 0)
+        arms[0] = b.close_block(mark, NONE, NEVER, 0)
+        list := b.record(&arms)
+        result = b.emit(MATCH, value, list, ty, 0)
     if stores:
         result = b.get(dst, READ_COPY, us, 0)
     block := b.close_block(root, result, us, 0)
@@ -458,3 +467,11 @@ tests:
                 assert(!b.tags.contains(&MATCH))
         let mut b = decision(true, true, 3, false)
         assert_equal(run(&mut b, &Simple { variants: 3 }), .Ok(false))
+
+    it("plans each match in work linear in its arms, however many there are"):
+        for (matches, width) in [(1usize, 40u32), (100, 40), (1000, 40), (1, 40_000)]:
+            let mut b = decisions(matches, true, false, width, false)
+            let mut work: usize = 0
+            assert_equal(counted(&mut b, &Simple { variants: usize(width) }, &mut work), .Ok(true))
+            # Each arm, each case and each tag, once.
+            assert_equal(work, 3 * matches * usize(width))

@@ -10,6 +10,7 @@
 ##
 ## Cost: one pass over the columns and the operand words, and a sort of
 ## the edits.
+use std.cmp.min
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{
@@ -24,7 +25,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.slots.{Loc, Operand, slots}
+use pkg.tir.slots.{HOLDS_A, HOLDS_B, HOLDS_ONE, HOLDS_PLACE, HOLDS_RECORD, Loc, record_words}
 use pkg.tir.tag.{BLOCK, DROP, FLAG_CLEAR, FLAG_SET, GUARD, LOAN_BEGIN, LOAN_CLOSE, OWN_LOANS, PRIM}
 use pkg.tir.topo.{Topology, topology}
 use pkg.types.intern.NONE
@@ -228,9 +229,18 @@ fn append(b: &mut Body, inserts: &List[Insert], past: &mut PastCloses) -> void:
     anchored := !b.anchors.is_empty() && inserts.any(fn(e: &Insert) -> bool: e.syn != NONE)
     let mut by_syn: Map[(u32, u32), u32] = {}
     if anchored:
+        # The positions the edits ask about, few beside the body's.
+        let mut asked: List[u32] = [for e in inserts if e.syn != NONE => e.syn]
+        asked.sort()
+        asked.dedup()
+        low := asked[0]
+        high := asked[asked.len() - 1]
         for i in 0..b.len():
             a := b.anchors[i]
-            if a != NONE && b.syn[i] != NONE:
+            syn := b.syn[i]
+            if a == NONE || syn < low || syn > high:
+                continue
+            if asked.binary_search(&syn).is_ok():
                 key := (b.syn[i], frame(b, a))
                 if !by_syn.contains_key(&key):
                     by_syn[key] = a
@@ -332,22 +342,38 @@ pub fn permute[T < Copy](v: &mut List[T], order: &List[u32]) -> void:
 # every column that names an instruction. A side row whose instruction is
 # deleted goes with it.
 pub fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
-    let mut seen: List[bool] = List::filled(b.extra.len(), false)
-    let mut ops: List[Operand] = []
+    let mut m = Mover { seen: List::filled(b.extra.len(), false) }
+    # The instructions before the first change keep their numbers.
+    while usize(m.same) < new_of.len() && new_of[usize(m.same)] == m.same:
+        m.same += 1
+    let mut spans: List[(usize, usize, usize)] = []
     for i in 0..b.len():
-        slots(b, i, &mut ops)
+        # Most data words hold one operand, a place or none.
+        tag := b.tags[i]
+        first := HOLDS_A[usize(tag)]
+        second := HOLDS_B[usize(tag)]
+        if first == HOLDS_ONE:
+            b.a[i] = m.number(new_of, b.a[i])
+        else if first == HOLDS_PLACE:
+            m.place(b, new_of, b.a[i])
+        if second == HOLDS_ONE:
+            b.b[i] = m.number(new_of, b.b[i])
+        else if second == HOLDS_PLACE:
+            m.place(b, new_of, b.b[i])
+        if first == HOLDS_RECORD || second == HOLDS_RECORD:
+            spans.clear()
+            record_words(b, i, &mut spans)
+            for (from, to, step) in &spans:
+                let x = from
+                while x < min(to, b.extra.len()):
+                    m.extra(b, new_of, x)
+                    x += step
         # A drop flag statement's path names its root value without using
         # it; the renumbering maps that name all the same.
-        flag := b.tags[i] == FLAG_SET || b.tags[i] == FLAG_CLEAR
-        if flag && b.a[i] & BARE_LOCAL == 0:
-            root := usize(b.a[i]) + 1
-            kind := b.at(root)
-            if kind == .Some(ROOT_VALUE) || kind == .Some(ROOT_PTR):
-                match b.at(root + 1):
-                    .Some(value) => remap(b, i, .Extra(root + 1), value, new_of, &mut seen)?
-                    .None => pass
-        for op in &ops:
-            remap(b, i, op.at, op.value, new_of, &mut seen)?
+        if tag == FLAG_SET || tag == FLAG_CLEAR:
+            m.place(b, new_of, b.a[i])
+    if m.bad != NONE:
+        return .Err("instruction operand %${m.bad} out of range while splicing")
     for k in 0..b.label_inst.len():
         b.label_inst[k] = moved(new_of, b.label_inst[k])
     for k in 0..b.sub_root.len():
@@ -395,32 +421,40 @@ fn pairs(new_of: &List[u32], rows: &List[(u32, u32)]) -> List[(u32, u32)]:
             out.push(row)
     out
 
-# Maps operand `at` of instruction `i`, which holds `value`; a word of
-# `extra` once.
-fn remap(
-    b: &mut Body,
-    i: usize,
-    at: Loc,
-    value: u32,
-    new_of: &List[u32],
-    seen: &mut List[bool],
-) -> Result[void, string]:
-    match at:
-        .Extra(p) =>
-            if seen[p]:
-                return .Ok(())
-            seen[p] = true
-        .Data(_) => pass
-    # A constant's word and `NONE` keep their value.
-    if value & CONST_BIT != 0:
-        return .Ok(())
-    let .Some(new) = new_of.get(usize(value)) else:
-        return .Err("instruction operand %$value out of range while splicing")
-    match at:
-        .Extra(p) => b.extra[p] = new
-        .Data(k) =>
-            if k == 0: b.a[i] = new else: b.b[i] = new
-    .Ok(())
+# One renumbering of a body's operand words.
+struct Mover:
+    # Per word of `extra`: mapped already, as records are shared.
+    seen: List[bool]
+    # Operands below it keep their numbers.
+    same: u32 = 0
+    # An operand past the body, or `NONE`.
+    bad: u32 = NONE
+
+impl Mover:
+    # What operand word `w` becomes. A constant's word and `NONE` stay.
+    fn number(&mut self, new_of: &List[u32], w: u32) -> u32:
+        if w < self.same || w & CONST_BIT != 0:
+            return w
+        if usize(w) >= new_of.len():
+            self.bad = w
+            return w
+        new_of[usize(w)]
+
+    # Maps word `x` of `extra`, once.
+    fn extra(&mut self, b: &mut Body, new_of: &List[u32], x: usize) -> void:
+        w := b.extra[x]
+        if w < self.same || w & CONST_BIT != 0 || self.seen[x]:
+            return
+        self.seen[x] = true
+        b.extra[x] = self.number(new_of, w)
+
+    # Maps the root value of the place word `w`.
+    fn place(&mut self, b: &mut Body, new_of: &List[u32], w: u32) -> void:
+        if w & BARE_LOCAL != 0:
+            return
+        at := usize(w) + 1
+        if at + 1 < b.extra.len() && (b.extra[at] == ROOT_VALUE || b.extra[at] == ROOT_PTR):
+            self.extra(b, new_of, at + 1)
 
 # A sub-body whose root a deletion took went with the `Closure` that made
 # it. It keeps its number as an empty block with no parameters, and its

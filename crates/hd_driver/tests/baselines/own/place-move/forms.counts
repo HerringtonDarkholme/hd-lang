@@ -3,7 +3,7 @@
 # @build: release
 # Copy out, change, store back through each container and path: a
 # place overwritten before it is read again is moved out of
-# (`own::place_moves`), so no counted part has a retain or a release. A
+# (`pkg.own.place_moves`), so no counted part has a retain or a release. A
 # local's own field moves by the local rule; a copy only read, as in
 # `rebuild` and `unchanged_enum`, is borrowed instead.
 # expected: `map_value` copies: `MapSet` releases the old value itself,

@@ -9,7 +9,8 @@
 use pkg.emit.code
 use pkg.emit.code.{F32 as VAL_F32, I32 as VAL_I32}
 use pkg.emit.emitter.Em
-use pkg.emit.layout.VectorShape
+use pkg.emit.layout.vector_mem
+use pkg.types.vectors.VectorShape
 use pkg.emit.op
 use pkg.emit.op.Op
 use pkg.emit.value.{From, variant_from}
@@ -559,7 +560,7 @@ fn memory(em: &mut Em, i: u32, v: u32, args: &List[u32], checks: bool) -> Result
     em.code.addr_op(op.I32_SHL, op.I64_SHL)
     em.code.addr_op(op.I32_ADD, op.I64_ADD)
     em.code.set(base)
-    leaves := s.mem().leaves
+    leaves := vector_mem(&s).leaves
     for k in 0..leaves.len():
         em.code.get(base)
         # The lanes of a list are aligned as lanes only.

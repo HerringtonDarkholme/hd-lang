@@ -1,28 +1,5 @@
-//! The Wasm backend's lowering cost (`hd_wasm::cost`), which the inliner
-//! prices a copy by: every intrinsic key a declaration may name has an
-//! entry, so a call of one is never priced by a default.
-
-/// The keys the compiler gives a seeded std item's intrinsic body
-/// (`selfhost/src/resolve/seed.hd`), which have no row in the intrinsic table.
-const SEEDED: &[&str] = &["box", "fn_call", "panic_message", "task_all", "test_case"];
-
-#[test]
-fn every_intrinsic_has_a_lowering_cost() {
-    let missing: Vec<_> = hd_iface::intrinsics::INTRINSICS
-        .iter()
-        .map(|(key, _)| *key)
-        .chain(SEEDED.iter().copied())
-        .filter(|key| hd_wasm::cost::intrinsic(key).is_none())
-        .collect();
-    assert!(missing.is_empty(), "no lowering cost: {missing:?}");
-    // The table names no key the compiler does not lower.
-    let stale: Vec<_> = hd_wasm::cost::INTRINSICS
-        .iter()
-        .map(|(key, _)| *key)
-        .filter(|key| hd_iface::intrinsics::lowering(key).is_none() && !SEEDED.contains(key))
-        .collect();
-    assert!(stale.is_empty(), "no such intrinsic: {stale:?}");
-}
+//! The Wasm backend's lowering cost (`selfhost/src/program/cost.hd`), which
+//! the inliner prices a copy by, against the code a body becomes.
 
 /// Programs over much of std: JSON and serde, maps, strings, regex and trait
 /// values.
@@ -131,7 +108,7 @@ fn a_std_body_is_priced_near_the_wasm_it_emits() {
             // sub-bodies are functions of their own.
             let one = count[p.name.as_str()] == 1 && functions.get(p.name.as_str()) == Some(&1);
             if one && p.name.starts_with("std/") && p.name.ends_with("#0") {
-                ratios.insert(p.name.clone(), (p.full, sizes[p.name.as_str()]));
+                ratios.insert(p.name.clone(), (p.price, sizes[p.name.as_str()]));
             }
         }
     }

@@ -15,8 +15,9 @@
 use std.cmp.max
 use std.collections.Set
 use std.mem.replace
+use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
-use pkg.inline.args.{known_value, suspends as awaits, value_sets}
+use pkg.inline.args.{known_value, value_sets}
 use pkg.inline.callee.{
     Instantiated,
     KnownClosure,
@@ -69,6 +70,7 @@ use pkg.mono.folds.{
 }
 use pkg.mono.stable.stable
 use pkg.mono.value.Value
+use pkg.own.promote.suspends as awaits
 use pkg.tir.body.{Body, KIND_FN, word}
 use pkg.tir.facts.{call_lends, local_in_place, params}
 use pkg.tir.rechoose.rechoose
@@ -85,8 +87,13 @@ pub let MAX_ROUNDS: usize = 4
 
 ## What the runs did, for the cost tests.
 pub struct Work:
+    ## The rows judged as call sites.
     pub rows: usize = 0
+    ## The copies asked for that no earlier one answered.
     pub preparations: usize = 0
+    ## Of those, the ones given their instance's cleanup.
+    pub simplified: usize = 0
+    ## The most copies in progress at once, one inside another.
     pub depth: usize = 0
 
 # One round over a body: the rows left to judge, last first, and what it
@@ -256,7 +263,7 @@ impl[C < RowCost] Inliner[C]:
     # Runs the tasks until `b`'s own rounds end. Only the deepest task
     # moves; the one below it takes the copy it made.
     fn run(&mut self, pool: *mut Pool, b: &mut Body, hash: Hash128, active: &mut Stack) -> Hash128:
-        release := self.policy.env.release()
+        release := optimizes() && self.policy.env.release()
         item := b.item
         let mut root = Into { body: replace(b, Body { item, kind: KIND_FN }), hash }
         if release:
@@ -276,6 +283,7 @@ impl[C < RowCost] Inliner[C]:
                     if release:
                         self.policy.env.reads_open()
                     self.work.preparations += 1
+                    self.work.depth = max(self.work.depth, tasks.len() + 1)
                     key = wanted.clone()
                     next = self.prepare(pool, active, wanted)
                 .None =>
@@ -290,7 +298,6 @@ impl[C < RowCost] Inliner[C]:
                         _ := self.direct_item_calls(pool, &mut task.into.body)
                         _ := self.call_forwarded(pool, &mut task.into, .None)
                     tasks.push(task)
-                    self.work.depth = max(self.work.depth, tasks.len())
                 .Made(copy) =>
                     if release:
                         reads := self.policy.env.reads_close()
@@ -341,7 +348,7 @@ impl[C < RowCost] Inliner[C]:
     # calls, then lists the rows to judge.
     fn open_round(&mut self, pool: *mut Pool, t: &mut Into) -> Round:
         p := &self.policy
-        release := p.env.release()
+        release := optimizes() && p.env.release()
         t.rounds += 1
         t.statics = false
         t.literals = false
@@ -383,7 +390,7 @@ impl[C < RowCost] Inliner[C]:
     # Splices the round's copies in one rebuild and decides what the next
     # round judges.
     fn close_round(&mut self, pool: *mut Pool, t: &mut Into, round: Round) -> void:
-        release := self.policy.env.release()
+        release := optimizes() && self.policy.env.release()
         let subs: List[u32]? = if round.facts.sub.is_empty(): .None else: .Some(round.facts.sub)
         done := match inline_sites(&mut t.body, subs, round.sites):
             .Ok(done) => done
@@ -458,7 +465,7 @@ impl[C < RowCost] Inliner[C]:
         c: usize,
         loops_only: bool,
     ) -> Proposal:
-        release := self.policy.env.release()
+        release := optimizes() && self.policy.env.release()
         # A local function's default call lends earlier arguments its
         # closure views, which a copy's binding `Store` would take.
         if call_lends(b, c) != 0:
@@ -470,7 +477,7 @@ impl[C < RowCost] Inliner[C]:
         # A known closure's call is a direct call of its code, copied here,
         # as LLVM copies a callee's direct calls before its callers ask.
         let closure: KnownClosure? = if release && lifted.is_none() && b.tags[c] == CALL_VALUE:
-            closure_call(&self.policy, pool, b, c)
+            closure_call(&self.policy, pool, b, &mut round.facts.frame, c)
         else:
             .None
         let form: Form = .Item
@@ -586,7 +593,7 @@ impl[C < RowCost] Inliner[C]:
         match self.calls_active(&made.body, active):
             .Some(at) =>
                 self.found_cycle(active, at)
-                if self.policy.env.release():
+                if optimizes() && self.policy.env.release():
                     def := asking.key.def
                     self.memo.mark((def, asking.key.args), box([def]))
                 return
@@ -626,7 +633,7 @@ impl[C < RowCost] Inliner[C]:
     # is rejected by the package check. A frame with no type arguments is
     # the body being inlined into, which no copy names.
     fn found_cycle(&mut self, active: &mut Stack, at: usize) -> void:
-        if !self.policy.env.release():
+        if !(optimizes() && self.policy.env.release()):
             return
         marked := active.mark_cycle(at)
         if marked.is_empty():
@@ -641,13 +648,13 @@ impl[C < RowCost] Inliner[C]:
     # release run; a dev build makes one per explicit call site.
     fn prepare(&mut self, pool: *mut Pool, active: &mut Stack, key: Key) -> Progress:
         hint := self.policy.hint(pool, &key)
-        if self.policy.env.release():
+        if optimizes() && self.policy.env.release():
             match self.memo.known((key.def, key.args)):
                 .Settled(copy) =>
                     self.memo.note(self.policy.env, (key.def, key.args))
                     return .Made(copy)
                 .Unsettled => pass
-        if !key.local() && self.policy.env.const_fold():
+        if !key.local() && optimizes() && self.policy.env.const_fold():
             # Where the folds of its own instance expose a body whose
             # effects all stay in its frame, the copy may be one value
             # (#1445).
@@ -679,7 +686,7 @@ impl[C < RowCost] Inliner[C]:
         .Wait(Task { key, hint, into: nested, stage: .Nested(made) })
 
     fn keep(&mut self, key: &Key, candidate: Candidate) -> void:
-        if self.policy.env.release():
+        if optimizes() && self.policy.env.release():
             self.memo.inlined[(key.def, key.args)] = candidate
 
     # Goes on with a task whose own calls are copied.
@@ -713,6 +720,7 @@ impl[C < RowCost] Inliner[C]:
                     || (!key.local() && self.policy.structure_method(key.def))
                 )
                 let mut body = task.into.body
+                self.work.simplified += 1
                 let nested: Hashed? = match self.policy.passes.simplify(
                     pool,
                     &mut body,
@@ -733,7 +741,7 @@ impl[C < RowCost] Inliner[C]:
         made: Instantiated,
         nested: Hashed?,
     ) -> (*Hashed)?:
-        release := self.policy.env.release()
+        release := optimizes() && self.policy.env.release()
         if release && self.memo.recursive.contains(&(key.def, key.args)):
             self.memo.note(self.policy.env, (key.def, key.args))
             self.keep(key, .Kept)
@@ -766,7 +774,7 @@ impl[C < RowCost] Inliner[C]:
         delayed: &mut Candidate,
     ) -> Hashed?:
         p := &self.policy
-        if p.env.const_fold():
+        if optimizes() && p.env.const_fold():
             let (from, hash) = match &nested:
                 .Some(n) => (collapse(&n.body, p.env.wasm64()), n.hash)
                 .None => (collapse(&made.copy.body, p.env.wasm64()), made.copy.hash)
@@ -794,7 +802,7 @@ impl[C < RowCost] Inliner[C]:
                     return .Some(n)
                 if made.fits:
                     return .Some(made.copy)
-                if *hint == .Default && p.env.release():
+                if *hint == .Default && optimizes() && p.env.release():
                     match defer(p, pool, n):
                         .Some(c) => *delayed = c
                         .None => pass
@@ -802,7 +810,7 @@ impl[C < RowCost] Inliner[C]:
             .None =>
                 if made.fits:
                     return .Some(made.copy)
-                if *hint == .Default && p.env.release():
+                if *hint == .Default && optimizes() && p.env.release():
                     match defer(p, pool, made.copy):
                         .Some(c) => *delayed = c
                         .None => pass
@@ -828,7 +836,7 @@ impl[C < RowCost] Inliner[C]:
     # every call, and its run-time flag answers a re-entry.
     fn flag_site(&mut self, pool: *mut Pool, key: &Key, solving: bool) -> FlagSite:
         env := self.policy.env
-        if !env.release() || key.local() || !env.const_fold():
+        if !(optimizes() && env.release() && env.const_fold()) || key.local():
             return .Plain
         at := (key.def, key.args)
         if !self.policy.passes.is_flag(pool, key.def, key.args):
@@ -1001,7 +1009,7 @@ impl[C < RowCost] Inliner[C]:
     # scanned once for each link. The rows changed.
     fn call_forwarded(&mut self, pool: *mut Pool, t: &mut Into, among: List[u32]?) -> List[u32]:
         let mut rows: List[u32] = []
-        if !self.policy.env.release():
+        if !(optimizes() && self.policy.env.release()):
             return rows
         let mut k = stable("forwarded")
         k.hash(t.hash)
@@ -1107,9 +1115,9 @@ impl[C < RowCost] Inliner[C]:
                 continue
             if b.tags[usize(made)] != ITEM_REF:
                 continue
-            let .Some(def) = b.record(b.a[usize(made)]).get(0) else:
+            let .Some(def) = b.record_get(b.a[usize(made)], 0) else:
                 continue
-            let .Some(targs) = b.record(b.b[usize(made)]).get(0) else:
+            let .Some(targs) = b.record_get(b.b[usize(made)], 0) else:
                 continue
             if env.is_trait_method(def) || env.suspends(def) || spreads_inputs(pool, b, i):
                 continue

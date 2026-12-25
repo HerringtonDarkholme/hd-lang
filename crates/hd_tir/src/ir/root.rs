@@ -24,9 +24,9 @@
 //!    closure capture.
 //!
 //! The checker's rooting lets no call stand between a read through
-//! memory and its uses. The driver roots each body again before the
-//! ownership passes, where it knows which calls write nothing the body
-//! can reach (`OwnCx::may_write`), and folds only the reads such a call
+//! memory and its uses. The ownership stage roots each body again, where
+//! it knows which calls write nothing the body can reach
+//! (`pkg.tir.root.root_across`), and folds only the reads such a call
 //! kept apart: it, and a shared reference such as the `&self` it takes,
 //! may stand between, since neither changes the read's place (#1153).
 //!
@@ -39,7 +39,7 @@
 //! `Read [*$0 .x]`. A read that does not fold keeps its place, which the
 //! passes resolve through its value as before.
 
-use super::{Body, Callee, IntrinsicOp, NONE, PlaceView, Root, Tag, Topology, place, u32_of};
+use super::{Body, IntrinsicOp, NONE, PlaceView, Root, Tag, Topology, place, u32_of};
 use crate::own::{Loc, operands};
 
 /// The tables of [`root_places`], reused across bodies.
@@ -91,17 +91,6 @@ fn inert(b: &Body, i: usize) -> bool {
     }
 }
 
-/// Whether statement `s` is a call of a callee that writes nothing the
-/// body can reach (`pure`), or a shared reference, such as the `&self`
-/// such a call takes (`self.slot(i)`).
-fn pure_step(b: &Body, s: usize, pure: &dyn Fn(&Callee) -> bool) -> bool {
-    match b.tags[s] {
-        Tag::Call => b.callee(s).is_some_and(|c| pure(&c)),
-        Tag::Ref => b.data[s][1] & super::ref_word::MUT == 0,
-        _ => false,
-    }
-}
-
 /// Whether local `l` keeps its value from read `v` to its last use `last`
 /// whatever runs between: no instruction between but `v`'s own uses
 /// (marked in `mark`) names it, and no closure captures it or reference
@@ -118,11 +107,9 @@ fn unreached(b: &Body, l: u32, v: usize, last: usize, mark: &[u32]) -> bool {
 
 /// Folds every base read of a local's place into the places rooted at its
 /// value (the module docs' rules), and deletes the reads it folds.
-/// With `pure`, which says whether a call of a callee writes nothing the
-/// body can reach, it folds only the reads that such a call (and the
-/// shared references it takes) kept from folding: the
-/// driver's second rooting of a body the checker rooted.
-pub fn root_places(b: &mut Body, pure: Option<&dyn Fn(&Callee) -> bool>, t: &mut RootTables) {
+/// The ownership stage roots a body again, across the calls that write
+/// nothing it can reach (`pkg.tir.root.root_across`).
+pub fn root_places(b: &mut Body, t: &mut RootTables) {
     let n = b.len();
     t.topo.build(b);
     t.gone.clear();
@@ -205,8 +192,6 @@ pub fn root_places(b: &mut Body, pure: Option<&dyn Fn(&Callee) -> bool>, t: &mut
             t.mark[u as usize] = u32_of(v);
         }
         let mut quiet = ok && !valued;
-        // Whether a pure call or a shared reference stands between.
-        let mut crossed = false;
         if ok {
             let members = b.record(b.data[blk as usize][0]);
             let between = &members[t.topo.pos[v] as usize + 1..last as usize];
@@ -216,15 +201,13 @@ pub fn root_places(b: &mut Body, pure: Option<&dyn Fn(&Callee) -> bool>, t: &mut
             for &s in between {
                 let s = s as usize;
                 let fine = t.gone[s] || t.mark[s] == u32_of(v) || calm || inert(b, s);
-                let across = !fine && pure.is_some_and(|f| pure_step(b, s, f));
-                crossed |= across;
-                if !fine && !across {
+                if !fine {
                     quiet = false;
                     break;
                 }
             }
         }
-        if !ok || (pure.is_some() && !(quiet && crossed)) {
+        if !ok {
             continue;
         }
         // Each use's place: `P` followed by the use's own steps. Where a

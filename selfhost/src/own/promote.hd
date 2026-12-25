@@ -27,13 +27,14 @@ use pkg.tir.body.{
     is_const,
     word,
 }
-use pkg.tir.facts.{local_in_place, local_read, params}
+use pkg.tir.facts.{local_in_place, local_read, params, shares}
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.splice.{Insert, edits, push_record}
 use pkg.tir.tag.{
     CALL,
     CALL_VALUE,
     COERCE,
+    C_WEAKEN,
     DEFAULT_CALL,
     DROP,
     LOAN_END,
@@ -70,7 +71,8 @@ pub fn arg_mask(args: &List[u32], mut pred: impl FnMut(usize, u32) -> bool) -> u
             mask |= bit(k)
     mask
 
-fn suspends(b: &Body) -> bool:
+## Whether `b` has a suspension point.
+pub fn suspends(b: &Body) -> bool:
     b.tags.any(fn(t: &u8) -> bool: is_await(*t))
 
 # Whether `tag`'s first word is a place.
@@ -518,6 +520,8 @@ pub fn held_args(b: &Body, call: usize) -> u64:
 pub struct Census:
     pub suspends: bool
     captured: List[bool]
+    # Per local, whether closures capture it, each by value.
+    snapshots: List[bool]
     # Per local, the `Ref`s rooted at it.
     addresses: List[u32]
     # Per value, its uses that are no `Drop` or `LoanEnd`, and the last.
@@ -540,7 +544,12 @@ pub fn census(b: &Body) -> Census:
         for op in &ops:
             let (n, _) = counts[usize(op.value)]
             counts[usize(op.value)] = (n + 1, word(i))
-    Census { suspends: suspends(b), captured: captured_locals(b), addresses, counts }
+    captured := captured_locals(b)
+    let mut snapshots = captured.clone()
+    for k in 0..b.cap_local.len():
+        if shares(b.cap_mode[k]):
+            snapshots[usize(b.cap_local[k])] = false
+    Census { suspends: suspends(b), captured, snapshots, addresses, counts }
 
 # How far the place of a lent `Ref` goes from its local.
 @derive(Eq)
@@ -584,6 +593,45 @@ impl Census:
         arg_mask(
             &b.call_args(call),
             fn(_k, v): !is_const(v) && self.promotable_ref(b, usize(v), call)
+        )
+
+    ## The arguments that weaken the address of an uncaptured local, a `Ref`
+    ## [`promotable_ref`] says only that weakening uses: an ordinary binding
+    ## keeps its evaluated reference, where substituting the coercion would
+    ## hide it behind a value-rooted place.
+    pub fn weakened_read_args(&self, b: &Body, call: usize) -> u64:
+        if self.suspends:
+            return 0
+        arg_mask(&b.call_args(call), fn(_k, v: u32) -> bool:
+            i := usize(v)
+            (
+                !is_const(v)
+                && b.tags[i] == COERCE
+                && b.coercion(i) == C_WEAKEN
+                && !is_const(b.a[i])
+                && self.promotable_ref(b, usize(b.a[i]), i)
+            )
+        )
+
+    ## The arguments that are a single-use shared reference to an unchanging
+    ## value capture, which may be read once instead: it is the closure's
+    ## own snapshot, not a cell another call can change.
+    pub fn captured_read_args(&self, b: &Body, call: usize) -> u64:
+        if self.suspends:
+            return 0
+        arg_mask(&b.call_args(call), fn(_k, v: u32) -> bool:
+            i := usize(v)
+            if (
+                is_const(v)
+                || b.tags[i] != REF
+                || b.b[i] & REF_MUT != 0
+                || self.counts[i] != (1, word(call))
+            ):
+                return false
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(l) => p.whole() && self.snapshots[usize(l)]
+                .None => false
         )
 
     ## The `Ref` `Call` `call`'s first argument is, through links each used

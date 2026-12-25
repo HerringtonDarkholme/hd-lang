@@ -122,7 +122,7 @@ fn with_defer(log: *mut List[string], s: string) -> usize:
 >   %19 = Scope %18 [] : usize
 >   %20 = Read copy [$8] : usize
 >   %21 = Prim Le [%19 %20] : bool
->   %22 = Read borrow [$6] : *mut List[string]
+>   %22 = Read borrow [$6] : &mut List[string]
 >   %23 = Read copy [$8] : usize
 >   %24 = Store [$11] %23 : ()
 >   %25 = Block - : ()

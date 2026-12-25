@@ -1,9 +1,8 @@
 ## One loop's table of interval facts, and the vector bounds checks that
-## read it: a port of `hd_opt::prove`'s `table`, `clamp` and `vectors`,
-## whose module comments give the soundness of each row. As LLVM's
-## `ConstraintElimination`, each row bounds a `usize` local where some
-## reads of it see the value the fact describes, and a check decomposes its
-## index into reads, constants, `+` and `- 1` and adds up their bounds.
+## read it. As LLVM's `ConstraintElimination`, each row bounds a `usize`
+## local where some reads of it see the value the fact describes, and a
+## check decomposes its index into reads, constants, `+` and `- 1` and adds
+## up their bounds.
 ##
 ## Cost: a loop, one pass over its test's conjuncts; an access, at most 32
 ## terms of its index, each with its local's rows and a binary search for
@@ -319,7 +318,7 @@ fn offset_bounds(p: &Facts, l: u32) -> List[Fact]:
         if (
             test == NONE
             || b.tags[usize(test)] != IF
-            || b.record(b.b[usize(test)]).get(0) != .Some(arm)
+            || b.record_get(b.b[usize(test)], 0) != .Some(arm)
         ):
             continue
         let mut work: usize = 0
@@ -531,7 +530,7 @@ fn tuple_part(p: &Facts, v: u32) -> u32:
         .Some((from, k)) =>
             base := p.source(from)
             if !is_const(base) && b.tags[usize(base)] == NEW_TUPLE && b.a[usize(base)] == NONE:
-                return b.record(b.b[usize(base)]).get(usize(k)).unwrap_or(v)
+                return b.record_get(b.b[usize(base)], usize(k)).unwrap_or(v)
             v
         .None => v
 
@@ -589,7 +588,7 @@ fn sends_away(p: &Facts, g: u32, from: usize, text: usize) -> bool:
     cond := b.a[usize(g)]
     if !p.is_prim(cond, P_GE) && !p.is_prim(cond, P_GT):
         return false
-    match b.record(b.b[usize(g)]).get(0):
+    match b.record_get(b.b[usize(g)], 0):
         .Some(arm) if arm != NONE && b.ty[usize(arm)] == NEVER => pass
         _ => return false
     args := b.record(b.b[usize(cond)])

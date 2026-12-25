@@ -16,4 +16,6 @@ export default {
     return new Uint8Array(0);
   },
   words(_tag: number, _column: Uint32Array): void {},
+  // `host.Page`'s.
+  async ready(): Promise<void> {},
 };

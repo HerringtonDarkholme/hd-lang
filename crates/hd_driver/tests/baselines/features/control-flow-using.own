@@ -233,7 +233,7 @@ fn per_round(log: *mut List[string], xs: List[string]) -> void:
 >   %38 = Scope %37 [] : usize
 >   %39 = Read copy [$11] : usize
 >   %40 = Prim Le [%38 %39] : bool
->   %41 = Read borrow [$9] : *mut List[string]
+>   %41 = Read borrow [$9] : &mut List[string]
 >   %42 = Read copy [$11] : usize
 >   %43 = Store [$14] %42 : ()
 >   %44 = Block - : ()

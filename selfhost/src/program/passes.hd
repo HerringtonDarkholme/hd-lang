@@ -2,14 +2,15 @@
 ##
 ## Cost: each pass's own; no question is asked twice in the stage's life
 ## (`pkg.program.build`).
-use pkg.emit.cost.{Size, Sizes}
+use pkg.program.cost.{Size, Sizes}
 use pkg.hash.xxh3.Hash128
 use pkg.inline.flag_fields.{Declared, FactCx, fold, lengths, quiet_address}
 use pkg.inline.program.Passes
-use pkg.mono.instance.instantiate_asking
+use pkg.mono.instance.{close_asking, instantiate_asking}
 use pkg.mono.keys.canons
 use pkg.mono.origins.{Item, Sources}
 use pkg.mono.subst.substitute_in
+use pkg.mono.templates.item_template
 use pkg.opt.cleanup.Cleaner
 use pkg.opt.fact_specialize
 use pkg.opt.fact_specialize.Facts
@@ -19,10 +20,11 @@ use pkg.own.promote.{promote, promote_inputs, read_only_params, read_through_par
 use pkg.own.writes.{Writes, writes_of}
 use pkg.program.build.Build
 use pkg.tir.body.{Body, Callee}
+use pkg.tir.rechoose.rechoose
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, POISON, Pool}
 
-## What the emitter's prices ask (`pkg.emit.cost`).
+## What the emitter's prices ask (`pkg.program.cost`).
 pub struct Layouts:
     pub build: Build
 
@@ -36,16 +38,24 @@ impl Sizes for Layouts:
     fn closure_image(&self, t: u32) -> usize:
         self.build.ty(t).closure_image
 
-# The metadata factories' bodies.
-struct Factories:
-    build: Build
+## The metadata factories' bodies.
+pub struct Factories:
+    pub build: Build
 
-# gap: a factory's body is folded with its own fact calls inlined, which is
-# another job's work: a job that reads one is left to the Rust passes.
 impl Sources for Factories:
-    fn fact_source(&mut self, _pool: &mut Pool, _item: Item) -> Body?:
-        self.build.decline("fact_source")
-        .None
+    fn fact_source(&mut self, item: Item) -> Body?:
+        self.build.factory(item._0, item._1)
+
+## What the declaration-fact folds read of the build.
+pub fn declared_facts(build: &Build) -> Facts[Factories]:
+    known := build.known
+    Facts {
+        sources: Factories { build: build.clone() },
+        paths: build.paths,
+        canons: canons(),
+        shape: known.shape.clone(),
+        factory_shape: known.factory_shape.clone(),
+    }
 
 ## The passes over one build. The cleanup asks this again for its own
 ## copies: it is set once both are made.
@@ -57,9 +67,8 @@ impl Declared for Copies:
     fn intrinsic(&self, def: u32) -> string?:
         self.build.item(def).intrinsic
 
-    fn fact_source(&self, _pool: &mut Pool, _item: Item) -> Body?:
-        self.build.decline("fact_source")
-        .None
+    fn fact_source(&self, item: Item) -> Body?:
+        self.build.factory(item._0, item._1)
 
 impl Passes for Copies:
     fn instantiate(&self, pool: *mut Pool, def: u32, args: u32, b: &mut Body) -> void:
@@ -89,22 +98,8 @@ impl Passes for Copies:
     fn prepare_copy(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
         self.lookups(pool, b, specialize_calls(&self.cx(), pool, b, hash))
 
-    fn promote_inputs(&self, pool: *mut Pool, b: &mut Body) -> bool:
-        build := &self.build
-        made := promote_inputs(
-            b,
-            fn(c: &Callee) -> u64?: build.effect(c).reads,
-            # Layout is valid only for a closed input: a method's choice can
-            # name a receiver before its operands are substituted.
-            fn(t: u32) -> u32?:
-                if t == u32(POISON):
-                    return .None
-                facts := build.ty(t)
-                if facts.open() || facts.lent == NONE || build.ty(facts.lent).counted():
-                    return .None
-                .Some(facts.lent)
-        )
-        made.is_ok()
+    fn promote_inputs(&self, _pool: *mut Pool, b: &mut Body) -> bool:
+        self.promoted(b).is_ok()
 
     fn map_tags(&self, _pool: *mut Pool, b: &mut Body) -> bool:
         self.cleanup().map_tags(b).is_ok()
@@ -167,6 +162,50 @@ impl Passes for Copies:
         returned_param(b)
 
 impl Copies:
+    ## Gives the calls of `b` their settled arguments by value; whether it
+    ## changed one.
+    pub fn promoted(&self, b: &mut Body) -> Result[bool, string]:
+        build := &self.build
+        promote_inputs(
+            b,
+            fn(c: &Callee) -> u64?: build.effect(c).reads,
+            # Layout is valid only for a closed input: a method's choice can
+            # name a receiver before its operands are substituted.
+            fn(t: u32) -> u32?:
+                if t == u32(POISON):
+                    return .None
+                facts := build.ty(t)
+                if facts.open() || facts.lent == NONE || build.ty(facts.lent).counted():
+                    return .None
+                .Some(facts.lent)
+        )
+
+    ## Chooses each bound call of `b` whose receiver is closed, opened first
+    ## where it is an opaque result. An open one stays bound.
+    pub fn choose_closed(&self, pool: *mut Pool, b: &mut Body) -> void:
+        _ := rechoose(b, fn(trait_, self_ty, targs):
+            match self.reveal(pool, self_ty):
+                .Some(t) => self.build.choice(trait_, t, targs)
+                .None => .None
+        )
+
+    ## Makes `b`, about to be owned, an instance body, which holds no generic
+    ## form (`Body.instance`). A generic instance's types were closed as they
+    ## were substituted. Any other body may still name an opaque result, and
+    ## the inliner may have copied one in: each is opened here, once, and a
+    ## trait call chosen through its bound is chosen again at its opened
+    ## receiver. A body with generic local functions keeps its own part, for
+    ## each of them is an instance of its own. A malformed body is left as it
+    ## is, and the owned verifier rejects it. Cost: one pass over the body.
+    pub fn mark_instance(&self, pool: *mut Pool, b: &mut Body) -> void:
+        if close_asking(pool, b, fn(t: u32) -> u32: self.closed(t)):
+            build := &self.build
+            _ := rechoose(b, fn(trait_, self_ty, targs): build.choice(trait_, self_ty, targs))
+        match item_template(b):
+            .Ok(.Some(own)) => *b = own
+            _ => pass
+        b.instance = true
+
     fn closed(&self, t: u32) -> u32:
         found := self.build.close(t, false)
         if found == NONE: u32(POISON) else: found
@@ -181,14 +220,7 @@ impl Copies:
 
     # The declaration-fact folds over `b`.
     fn lookups(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
-        known := self.build.known
-        let mut facts = Facts {
-            sources: Factories { build: self.build.clone() },
-            paths: self.build.paths,
-            canons: canons(),
-            shape: known.shape.clone(),
-            factory_shape: known.factory_shape.clone(),
-        }
+        let mut facts = declared_facts(&self.build)
         fact_specialize.specialize_calls(&self.cx(), pool, &mut facts, b, hash)
 
     fn with_facts(
