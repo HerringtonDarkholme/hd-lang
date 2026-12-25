@@ -36,6 +36,7 @@ use pkg.check.init.{
     init_statements,
     late_reads,
 }
+use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
 use pkg.check.needs.{
@@ -48,6 +49,7 @@ use pkg.check.needs.{
     dyn_method,
     settle,
     taken_uses,
+    template_named,
 }
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
@@ -74,7 +76,7 @@ use pkg.resolve.heads.{
     body_nodes,
 }
 use pkg.resolve.item.{Field, FnAttrs, FnSig, Generic, Item, Variant}
-use pkg.resolve.literal.{decimal_digits, decode_piece, radix_digits, split_suffix}
+use pkg.resolve.literal.{decimal_digits, decode_piece, radix_digits, split_suffix, strip_piece}
 use pkg.resolve.names.Names
 use pkg.resolve.scc.components
 use pkg.resolve.scope.{ITEM, ModuleScope, OWN}
@@ -435,6 +437,7 @@ pub fn check_module(
     let mut open_rows: Set[u32] = Set::new()
     let mut open_methods: Set[u32] = Set::new()
     let mut functions: Map[u32, bool] = {}
+    named := template_named(u, src, scope, heads)
     for h in heads:
         if h.kind == FN_HEAD:
             functions[h.def] = true
@@ -457,6 +460,8 @@ pub fn check_module(
                     _ := open_methods.insert(def)
                 if infers && !src.is_pub(node) && src.child(node, REQUIREMENT_ROW).is_none():
                     _ := open_rows.insert(def)
+    for d in &named:
+        _ := open_rows.remove(d)
     locals := box(Locals::new(u.names, heads))
     local_traits := locals.items.iter().any(fn(l): l.kind == TRAIT_HEAD || l.kind == IMPL_HEAD)
     let (by_method, knows_traits) = trait_methods(u, scope)
@@ -754,6 +759,9 @@ pub struct Ck:
     pub lent: List[Lent] = []
     # The references that `box(..)` made.
     pub boxes: Set[u32] = Set::new()
+    # The instructions made for interpolated values of an open type.
+    pub writes: List[IntegerWrite] = []
+    pub waiting: List[Waiting] = []
     # The open places where values join into their least common type, by
     # the type variable they join (`types.lct`).
     pub joins: Map[u32, List[Joined]] = {}
@@ -1659,7 +1667,7 @@ impl Ck:
         if kind == LITERAL_EXPR:
             return self.literal(n)
         if kind == STRING_EXPR:
-            return self.string_expr(n)
+            return string_expr(self, n)
         if kind == PAREN_EXPR:
             inner := self.parts(n)[0]
             v := self.expr(inner, want)?
@@ -1742,8 +1750,8 @@ impl Ck:
     # fields.
     pub fn item_name(&mut self, n: usize) -> Result[Value, Declined]:
         text := self.src.text(self.first(n))
-        match self.global(text)?:
-            .Some((def, ty)) => return .Ok((self.b.read_global(def, READ_USE, ty, self.syn(n)), ty))
+        match self.global_value(text, n)?:
+            .Some(v) => return .Ok(v)
             .None => pass
         match self.scope.lookup(text):
             .Some(b) if b.kind == ITEM =>
@@ -1756,6 +1764,12 @@ impl Ck:
                         .Ok((self.b.emit(NEW_STRUCT, NONE, none, t, self.syn(n)), t))
                     _ => .Err("name of an item")
             _ => .Err("name of an item")
+
+    # The value of the top-level binding `name`, if there is one.
+    pub fn global_value(&mut self, name: string, n: usize) -> Result[Value?, Declined]:
+        let .Some((def, ty)) = self.global(name)? else:
+            return .Ok(.None)
+        .Ok(.Some((self.b.read_global(def, READ_USE, ty, self.syn(n)), ty)))
 
     pub fn applied(&mut self, def: u32, args: u32) -> u32:
         self.names.pool.intern_ty(&.Adt(.Declared(def), args))
@@ -2004,6 +2018,9 @@ impl Ck:
             undo = undo || self.names.pool.trait_value(solved).is_some()
         if undo:
             self.infer.rollback(mark)
+
+    pub fn local_spot(&self, l: u32) -> Spot:
+        Spot { root: .Local(l), path: [], ty: self.b.body.local_ty[usize(l)] }
 
     # The place `n` names, or its value (`Ck::place_of`): a name is not
     # read, and a field of a place extends it.
@@ -2450,12 +2467,22 @@ impl Ck:
     # (`Ck::find_inherent`). More than one candidate leaves the choice to
     # Rust.
     pub fn inherent(&mut self, t: u32, name: u32) -> Result[Member?, Declined]:
+        let .Some(own) = self.own_method(t, self.sym(name))? else:
+            return .Ok(.None)
+        let .Some(item) = self.m.u.item(own.def) else:
+            return .Err("callee")
+        if !item.public && !self.declared_here(own.def):
+            return .Err("private method")
+        .Ok(.Some(own))
+
+    # [`Ck.inherent`] by the name's symbol, whether or not it is visible
+    # here (`Ck::find_inherent_any`).
+    pub fn own_method(&mut self, t: u32, sym: u32) -> Result[Member?, Declined]:
         solved := self.shallow(t)
         head := match head_key(&self.names.pool, solved):
             .Ctor(d) => HeadKey.Ctor(d)
             .Prim(p) => .Prim(p)
             _ => return .Err("method of no declared type")
-        sym := self.sym(name)
         if !self.m.u.reads_inherent(head):
             return .Err("type whose methods cannot be read")
         found := self.m.u.inherent_named(head, sym)
@@ -2464,10 +2491,6 @@ impl Ck:
         if found.len() > 1:
             return .Err("several methods of one name")
         let (block, method) = found[0]
-        let .Some(item) = self.m.u.item(method) else:
-            return .Err("callee")
-        if !item.public && !self.declared_here(method):
-            return .Err("private method")
         if self.names.is_local(block.def):
             return .Err("method of a local implementation")
         let .Impl(data) = &block.data else:
@@ -2877,24 +2900,16 @@ impl Ck:
                 return .Some(u32(p))
         .None
 
-    # A string without interpolation is a constant.
-    pub fn string_expr(&mut self, n: usize) -> Result[Value, Declined]:
-        text := self.string_text(n)?
-        .Ok((self.b.const_str(text), u32(STRING)))
-
     # The text of the plain string literal at `n`.
     pub fn string_text(&self, n: usize) -> Result[string, Declined]:
         t := self.first(n)
         if self.src.span_tokens(n)._1 != t:
             return .Err("interpolation")
-        raw := self.src.text(t)
-        if !raw.starts_with("\"") || raw.starts_with("\"\"\"") || raw.len() < 2:
-            return .Err("string form")
         let text = ""
-        for piece in decode_piece(raw.slice(1, raw.len() - 1)):
+        for piece in decode_piece(strip_piece(self.src.text(t), STRING_TOKEN)):
             match piece:
                 .Text(s) => text += s
-                _ => return .Err("string escape")
+                _ => return .Err("interpolation")
         .Ok(text)
 
     pub fn unary(&mut self, n: usize, e: usize, want: u32?) -> Result[Value, Declined]:
@@ -3975,6 +3990,7 @@ impl Ck:
             _ := ck.carry(z)?
             ck.b.body.local_ty[l] = z
         ck.prove_owed()?
+        settle_writes(&mut ck)?
         ck.check_ranges()?
         ck.fallback_rows(&open)
         ck.b.body.sub_root[0] = root
