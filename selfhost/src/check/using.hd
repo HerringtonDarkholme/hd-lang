@@ -8,11 +8,11 @@
 ## Cost: one or two goals and a constant number of instructions a
 ## registration.
 use pkg.check.noted.note_using
-use pkg.check.body.{Ck, Declined, Member, Spot, Through}
+use pkg.check.body.{ABSENT, Ck, Declined, Member, Spot, Through}
 use pkg.check.bounds.Found
-use pkg.check.goals.{judge, prove, unmet}
+use pkg.check.goals.{UNPROVED, derived_lacks, judge, prove, unmet}
 use pkg.check.needs.{call_needs, dyn_method}
-use pkg.check.report.{report, shown, spoiled}
+use pkg.check.report.{REPORTED, report, shown, spoiled}
 use pkg.check.suspend.bang_context
 use pkg.check.writable.read_only_receiver
 use pkg.syntax.kind.{BINDING_PATTERN, CALL_EXPR, PAREN_EXPR, TRAILING_CALL_EXPR}
@@ -85,10 +85,12 @@ fn goal(ck: &mut Ck, t: u32, name: string) -> TraitRef:
 
 # The method `dispose` of the std trait `name` for a value of the solved
 # type `t`. The trait's row argument is what its implementation fixes.
-fn disposal(ck: &mut Ck, t: u32, name: string) -> Result[Member, Declined]:
+fn disposal(ck: &mut Ck, t: u32, name: string, s: usize) -> Result[Member, Declined]:
     asked := goal(ck, t, name)
     let (trait_, args) = (asked.trait_, asked.args)
-    p := prove(ck, asked)?
+    p := match prove(ck, asked):
+        .Err(why) if why == UNPROVED => return .Err(unprovided(ck, asked, name, s)?)
+        found => found?
     row := ck.names.pool.list_at(args, 0)
     .Ok(
         Member {
@@ -98,6 +100,22 @@ fn disposal(ck: &mut Ck, t: u32, name: string) -> Result[Member, Declined]:
             through: .Some(Through { self_ty: t, choice: p.choice._0, value: p.choice._1 }),
         },
     )
+
+# Why nothing proves `asked`, the protocol `name` for the value of the
+# statement `s`, which is reported.
+fn unprovided(ck: &mut Ck, asked: TraitRef, name: string, s: usize) -> Result[Declined, Declined]:
+    match judge(ck, asked)?:
+        .Fails(leaf, true) => derived_lacks(ck, leaf, s)
+        .Fails(_, false) => undisposable(ck, shown(ck, asked.self_ty), name, s)
+        _ => return .Ok(UNPROVED)
+    .Ok(REPORTED)
+
+# Reports that the value of the statement `s`, a `shown`, lacks the protocol
+# `name` (`flow.using.binding.v2`).
+fn undisposable(ck: &mut Ck, shown: string, name: string, s: usize) -> void:
+    word := if name == "Disposable": "using" else: "using!"
+    says := "$shown does not implement $name, so `$word` cannot dispose it"
+    report(ck, "unsatisfied-trait-bound", s, says)
 
 # Registers the suite that disposes local `l` of type `t0` at `s`: one call
 # of `dispose` on the local's own place, or on the reference that it holds
@@ -116,10 +134,7 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
         return .Ok(())
     at := ck.src.child(s, BINDING_PATTERN).unwrap_or(s)
     if unmet(ck, ck.names.item("std.ops", name), of, []):
-        # `flow.using.protocol.required-row`
-        by := if awaits: "using!" else: "using"
-        says := "${shown(ck, of)} does not implement $name, so `$by` cannot dispose it"
-        report(ck, "unsatisfied-trait-bound", s, says)
+        undisposable(ck, shown(ck, of), name, s)
         return .Ok(())
     if held.is_some_and(fn(h): !h._0):
         # `flow.using.reference.read-only.v2`
@@ -131,7 +146,7 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
         protocol := ck.names.item("std.ops", name)
         dyn_method(ck, of, t, ck.names.sym("dispose"), s, of=.Some(protocol))?
     else:
-        disposal(ck, of, name)?
+        disposal(ck, of, name, s)?
     block := ck.b.open_block()
     recv := match held:
         .Some((_, counted)) =>

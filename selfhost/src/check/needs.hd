@@ -22,6 +22,7 @@ use pkg.check.body.{
     Spot,
     Through,
     Value,
+    move_to,
     withdraw,
 }
 use pkg.check.bounds.CHOICE_TRAIT_VALUE
@@ -36,6 +37,7 @@ use pkg.check.report.{
     in_order,
     meet_declared,
     mismatch,
+    named_rows,
     no_conversion,
     position,
     unlike,
@@ -52,8 +54,26 @@ use pkg.check.collide.can_coincide
 use pkg.check.misuse.no_method
 use pkg.check.providers.give_providers
 use pkg.check.rows.keys.RowKeys
-use pkg.check.rows.pending.{argument, found as pending_rows, is_local, put_row, waits}
-use pkg.check.rows.solve.{Edge, MAX_KEY_DEPTH, Uses, at_args, both, key_depth, least_rows, through}
+use pkg.check.rows.pending.{
+    argument,
+    found as pending_rows,
+    is_local,
+    put_row,
+    put_type,
+    waits,
+    waits_name,
+}
+use pkg.check.rows.solve.{
+    Edge,
+    Lacking,
+    MAX_KEY_DEPTH,
+    Uses,
+    at_args,
+    both,
+    key_depth,
+    least_rows,
+    through,
+}
 use pkg.resolve.assoc.with_super_bindings
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
@@ -318,7 +338,8 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
     .Ok(())
 
 ## Whether one of `keys` supplies `want`, which may solve a variable in
-## either (`Ck::key_fits`). Two keys that may both take it are left to Rust hd.
+## either (`Ck::key_fits`). Two keys that may both take it are an
+## error.
 pub fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Declined]:
     pool := &mut ck.names.pool
     row := pool.row(&RowData { keys: keys.clone(), params: [] })
@@ -331,7 +352,9 @@ pub fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Decli
         if ck.names.pool.trait_value(*k).is_some_and(fn(t: (u32, u32)): t._0 == def):
             if ck.names.pool.has_infer(*k) || ck.names.pool.has_infer(want):
                 if same.is_some():
-                    return .Err("keys that fit two ways")
+                    says := "these requirement keys fit two ways; write the type arguments explicitly"
+                    report(ck, "ambiguous-type", ck.at, says)
+                    return .Err(REPORTED)
                 same = .Some(*k)
     let .Some(k) = same else:
         return .Ok(false)
@@ -774,6 +797,32 @@ fn solved_list(ck: &mut Ck, list: u32) -> Result[u32, Declined]:
         out.push(ck.zonk(t)?)
     .Ok(ck.names.pool.list(&out))
 
+# Those of `bounds`, asked in the body of `def`, that nothing proves with the
+# rows `held`. Cost: one proof for each.
+fn still_lacking(
+    m: *Module,
+    def: u32,
+    bounds: &List[Lacking],
+    held: *List[u32],
+) -> Result[List[Lacking], Declined]:
+    let mut out: List[Lacking] = []
+    m.bounds.assume(def)
+    for x in bounds:
+        pool := &mut m.u.names.pool
+        let (.Some(self_ty), .Some(bound)) = (
+            put_type(pool, x.t, held),
+            put_type(pool, x.bound, held),
+        ) else:
+            return .Err("callee left to Rust")
+        let .Some((trait_, args)) = pool.trait_value(bound) else:
+            continue
+        move_to(m, usize(x.node))
+        match m.bounds.judge(TraitRef { trait_, self_ty, args }):
+            .Fails(_, _) => out.push(x.clone())
+            # Its instructions lack the proof.
+            _ => return .Err("unproved bound")
+    .Ok(out)
+
 ## Finds the rows that the module's functions omit, once every body is
 ## checked, and declines each body that needs a key it lacks, or a row of a
 ## body the port did not take.
@@ -808,11 +857,33 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     for (k, n) in deep:
         endless.get_or_insert(at[k], []).push(n)
     held := pending_rows(u, keys, &mut *m.pending, &rows)
+    let mut unproved: Map[usize, Result[List[Lacking], Declined]] = {}
+    for i in 0..out.len():
+        c := &out[i]
+        if c.body.is_ok() && !c.uses.bounds.is_empty():
+            unproved[i] = still_lacking(m, c.def, &c.uses.bounds, held)
+    hold(m, out, held, box(rows), &endless, &unproved, &others)
+
+# Holds each body to the rows `rows`, now known, with those of its pending
+# ones in `held`; `endless` and `unproved` tell the calls whose keys grow and
+# the bounds that failed.
+fn hold(
+    m: *Module,
+    out: &mut List[Checked],
+    held: *List[u32],
+    rows: *Map[u32, u32],
+    endless: &Map[usize, List[u32]],
+    unproved: &Map[usize, Result[List[Lacking], Declined]],
+    others: &List[usize],
+) -> void:
+    src := m.src
+    u := &mut *m.u
+    keys := &mut *m.keys
     let failed = false
     # A pair has one signature (`annot.cfg.signature`): the row of its first
     # body, which the other's needs are held to.
     for i in others:
-        c := &mut out[i]
+        c := &mut out[*i]
         row := rows[&c.def]
         c.row = row
         let mut needs = [u.names.pool.row(&c.uses.used)]
@@ -824,6 +895,13 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     for i in 0..out.len():
         c := &mut out[i]
         if c.body.is_err():
+            if c.refusal.rows.iter().any(fn(d): waits_name(d.message)):
+                match named_rows(u.names, replace(&mut c.refusal.rows, []), held):
+                    .Some(rows) => c.refusal.rows = rows
+                    .None =>
+                        c.refusal = Refusal {}
+                        c.body = .Err("callee left to Rust")
+                        failed = true
             continue
         let mut said = Diags::new()
         for n in endless.get(&i).map(fn(l): l.clone()).unwrap_or([]):
@@ -843,6 +921,12 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
                     src.span(usize(n)),
                     "in $place: the function's row lists `$what`, which the expected row does not",
                 )
+        match unproved.get(&i):
+            .Some(.Err(reason)) => why = .Some(reason)
+            .Some(.Ok(lacking)) =>
+                for x in lacking.iter():
+                    said.error(x.code, src.span(usize(x.node)), x.message)
+            .None => pass
         # One error is enough for a default.
         let mut asking: Set[u32] = Set::new()
         for (e, default, n) in &c.uses.defaults:
@@ -898,7 +982,9 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
         if said.len() != 0:
             in_order(&mut said.rows)
             c.body = .Err(REFUSED)
-            c.refusal = Refusal { rows: said.rows }
+            match named_rows(u.names, said.rows, held):
+                .Some(rows) => c.refusal = Refusal { rows }
+                .None => c.body = .Err("callee left to Rust")
             failed = true
             continue
         match why:
@@ -909,10 +995,9 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     fill(m, out, held)
     if failed || !held.is_empty():
         withdraw(out)
-    known := box(rows)
     for c in &mut *out:
         let given: Result[void, string] = match &mut c.body:
-            .Ok(b) => give_providers(m, known, c.def, b)
+            .Ok(b) => give_providers(m, rows, c.def, b)
             .Err(_) => .Ok(())
         match given:
             .Ok(_) => pass
@@ -1697,6 +1782,7 @@ fn names_self(pool: &Pool, tys: List[u32], def: u32) -> bool?:
 
 tests:
     use pkg.check.alone.{checked_alone, linear, told, verdict}
+    use pkg.check.report.placed_errors
 
     # Two traits and a type of both.
     fn keys() -> string:
@@ -1904,6 +1990,31 @@ tests:
         assert_equal(
             told([], "${head}fn f(a: &dyn Counter) -> void:\n    _ := *a\n"),
             "5 trait-used-as-type",
+        )
+
+    it("names a row in an error once it is known"):
+        head := "use std.ops.Fn\n\ntrait Tag:\n    fn name(&self) -> i32\n\nfn apply[F < Fn() -> i32](f: F) -> i32: f()\n\nfn wait(f: fn!(i32) -> i32) -> void: pass\n\n"
+        for (source, says) in [
+            # The bound fails for the row that the local function turns out to have.
+            (
+                "fn f() -> i32 \$ Tag:\n    fn walk(k: i32) -> i32:\n        if k == 0:\n            return \$.use(Tag).name()\n        g := fn(): walk(k - 1)\n        apply(g)\n    walk(2)\n",
+                "6:9 unsatisfied-trait-bound: closure fn() -> i32 does not implement Fn[(), i32, \$()]",
+            ),
+            # Its row tells the two types nothing apart.
+            (
+                "fn f(n: i32) -> i32:\n    if n > 0:\n        wait(f)\n    n\n",
+                "3:14 type-mismatch: in argument: expected fn!(i32) -> i32, found fn(i32) -> i32",
+            ),
+        ]:
+            assert_equal(placed_errors([], head, source), says, reason=source)
+
+    it("reports keys that fit those of a parameter in two ways"):
+        # types.infer.ambiguous
+        head := "trait Conv[T]:\n    fn conv(&self) -> T\n\nfn take[A, B](f: fn() -> i32 \$ Conv[A] + Conv[B]) -> void: pass\n\n"
+        source := "fn f(g: fn() -> i32 \$ Conv[i32] + Conv[bool]) -> void:\n    take(g)\n"
+        assert_equal(
+            placed_errors([], head, source),
+            "2:5 ambiguous-type: these requirement keys fit two ways; write the type arguments explicitly",
         )
 
     it("takes no row alias as a key, and no type parameter in a row"):

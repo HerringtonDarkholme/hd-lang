@@ -12,7 +12,7 @@ use pkg.check.report.{mismatch, no_common_type, spoiled, wrong_value}
 use pkg.check.bounds.{CHOICE_IMPL, Head}
 use pkg.check.body.{Ck, Declined, Joined, Spot, Value}
 use pkg.check.closures.union_rows
-use pkg.check.goals.{choose, judge, meet_all, trait_call}
+use pkg.check.goals.{UNPROVED, choose, judge, matched, trait_call}
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent
 use pkg.syntax.kind.{COMPREHENSION_FOR, COMPREHENSION_IF, MAP_ENTRY}
@@ -120,6 +120,8 @@ pub struct Spread:
     pub item: u32
     pub at: usize
 
+let NEEDS_ITEMS: string = "in spread: expected an iterable value"
+
 ## The spread of the operand `e` in a list literal of type `list`, whose
 ## items join `elem` (`Ck::spread_operand`).
 pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spread, Declined]:
@@ -136,13 +138,17 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     args := ck.names.pool.list(&[item])
     goal := TraitRef { trait_: ck.names.known.iterable, self_ty: ty, args }
+    # A number literal is none, whatever type it takes.
+    if ck.is_open(ty):
+        let (v, t) = wrong_value(ck, ty, NEEDS_ITEMS, e)?
+        return .Ok(Spread { value: v, ty: t, item: t, at: e })
     match judge(ck, goal)?:
         .Proves(p) =>
             if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
-                return .Err("goal with no one proof")
+                return .Err(UNPROVED)
         # `expr.list.spread.type`
         .Fails(_, _) =>
-            let (v, t) = wrong_value(ck, ty, "a spread in a list needs a list", e)?
+            let (v, t) = wrong_value(ck, ty, NEEDS_ITEMS, e)?
             return .Ok(Spread { value: v, ty: t, item: t, at: e })
         _ => return .Err("spread of no iterable value")
     if joins:
@@ -200,22 +206,6 @@ fn builds(
     for k in from..ck.owed.len():
         ck.owed[k].why = .Written
     .Ok(.Some((targs, (CHOICE_IMPL, def))))
-
-# The arguments of the implementation `h` for the type `t`, where it gives the
-# trait's `targs`, which it solves; `.None`, with nothing solved, for one that
-# does not fit.
-fn matched(ck: &mut Ck, h: &Head, t: u32, targs: &List[u32]) -> List[u32]?:
-    vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
-    of := ck.names.pool.subst_owner(h.self_ty, h.def, &vars)
-    mark := ck.infer.snapshot()
-    if ck.infer.unify(&mut ck.names.pool, of, t).is_none():
-        let mut pairs: List[(u32, u32)] = []
-        for (k, a) in ck.names.pool.list_items(h.args).into_iter().enumerate():
-            pairs.push((targs[k], ck.names.pool.subst_owner(a, h.def, &vars)))
-        if meet_all(ck, &pairs):
-            return .Some(vars)
-    ck.infer.rollback(mark)
-    .None
 
 ## What the literal or comprehension `n` builds where a `want` is expected
 ## (`Ck::literal_target`): the expected type, or what its optional holds, if

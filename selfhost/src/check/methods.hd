@@ -50,6 +50,14 @@ pub fn sole_trait(
         one = .Some((trait_, def))
     one.ok_or(if lookable(ck, t): ABSENT else: "method no trait gives the type")
 
+## Reports the use `n` of the method `name` of `trait_`, whose proof for the
+## receiver needs more nested bounds than the limit (`trait.bound.depth.limit`).
+pub fn too_deep(ck: &mut Ck, trait_: u32, name: u32, n: usize) -> Declined:
+    let (of, called) = (ck.names.display_name(trait_), ck.names.text(name))
+    says := "`$called` needs a proof that its receiver implements $of, and that proof needs more than 64 nested bounds"
+    report(ck, "trait-resolution-depth", n, says)
+    REPORTED
+
 ## Reports the use `n` of the method `name` of the type `t`, which each of
 ## `traits` supplies (`names.method-lookup.ambiguous`).
 pub fn ambiguous(

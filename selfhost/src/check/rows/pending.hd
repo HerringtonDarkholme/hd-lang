@@ -16,6 +16,7 @@
 ## row was pending.
 use std.collections.Set
 use std.mem.replace
+use std.text.Parse
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, at_args}
 use pkg.resolve.state.Unit
@@ -35,8 +36,6 @@ pub struct Pending:
     pub ids: Map[Edge, u32] = {}
     ## The edges with a type that the body being checked has not solved.
     pub open: List[usize] = []
-    ## Whether a message names such a row. Its body is then left out.
-    pub named: bool = false
     # The row of each local function that names itself or may, `NONE` until its
     # body ends, and those of the body being checked.
     pub locals: List[u32] = []
@@ -185,6 +184,33 @@ impl Pending:
         )
         *found
 
+# What stands around the name of a type in a message that waits for its rows.
+# No source text of a name holds it.
+let MARK: string = "\0"
+
+## The type `t`, which holds a pending row, in a message that
+## [`Pending.named`] ends; told apart from `other` there, if that is given.
+pub fn unnamed(t: u32, other: u32 = NONE) -> string:
+    "$MARK$t,$other$MARK"
+
+## Whether a type in the message `text` waits for its rows.
+pub fn waits_name(text: string) -> bool:
+    text.contains(MARK)
+
+## The message `text` with each type that waits in it as `show` gives it, a
+## type and the one that it is told apart from, or `.None` where `show` cannot.
+## Cost: one pass over the message.
+pub fn named(text: string, show: fn(u32, u32) -> string?) -> string?:
+    let mut out: List[string] = []
+    for (k, part) in text.split(MARK).enumerate():
+        if k % 2 == 0:
+            out.push(part)
+            continue
+        let mut of = [for x in part.split(",") => u32::parse(x).unwrap_or(NONE)]
+        other := of.pop().unwrap_or(NONE)
+        out.push(show(of.pop()?, other)?)
+    .Some(out.join(""))
+
 ## Whether a row of `params` is not known yet.
 pub fn waits(params: &List[RowParam]) -> bool:
     params.any(fn(p: &RowParam): p.owner >= FIRST)
@@ -269,6 +295,13 @@ pub fn argument(rows: *List[u32], owner: u32, index: u16, lacks: *mut bool) -> u
         _ =>
             *lacks = true
             .None
+
+## The type `t` with the rows `found` in place of the pending ones; `.None` when
+## one of them was not found.
+pub fn put_type(pool: &mut Pool, t: u32, found: *List[u32]) -> u32?:
+    lacks := box(false)
+    made := pool.subst(t, fn(owner: u32, index: u16) -> u32?: argument(found, owner, index, lacks))
+    if *lacks: .None else: .Some(made)
 
 ## `row` with the rows `found` in place of the pending ones; `.None` when one
 ## of them was not found.

@@ -25,6 +25,9 @@ use pkg.syntax.kind.{
     TRAIT_DECL,
 }
 use pkg.tir.body.{
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
     L_PARAM,
     L_VIEW,
     PROJ_DEREF,

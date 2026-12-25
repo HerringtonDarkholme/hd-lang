@@ -11,7 +11,7 @@
 ## Cost: one check of each operand, one lookup and at most four solves for
 ## each step of the place, which the solver remembers.
 use pkg.check.body.{Ck, Declined, PlaceUse, Value, compound_op}
-use pkg.check.goals.{choose, projected, trait_call}
+use pkg.check.goals.{UNPROVED, choose, lacking, projected, trait_call}
 use pkg.check.index.{key_of, literal_key, place_receiver, writable}
 use pkg.check.operate.untaken
 use pkg.check.peek.keep_link
@@ -31,7 +31,7 @@ use pkg.tir.body.{Place, word}
 use pkg.tir.tag.STORE
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{MEMBER, NONE}
-use pkg.types.pool.{NEVER, STRING, VOID}
+use pkg.types.pool.{NEVER, POISON, STRING, VOID}
 use pkg.types.unify.GENERAL
 
 ## `lhs = rhs` or `lhs op= rhs`, statement `s`, for a place `lhs` that an
@@ -94,7 +94,12 @@ fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]
         return .Ok(VOID)
     set := ck.names.known.index_set
     literal_key(ck, set, t, kt)?
-    want := set_value(ck, set, t, kt)?
+    want := match set_value(ck, set, t, kt, lhs)?:
+        .Set(want) => want
+        # The value still tells what the container holds.
+        .Unset(want) =>
+            _ := ck.stored(rhs, want)?
+            return .Err(REPORTED)
     value(ck, lhs, rhs, want)?
     r := receiver(ck, base, "index_set")?
     let (k, at) = ck.expr(key, .None)?
@@ -111,12 +116,23 @@ fn value(ck: &mut Ck, lhs: usize, rhs: usize, t: u32) -> Result[void, Declined]:
     .Ok(())
 
 # The type `V` that the implementation of `IndexSet[kt, V]` for `t` stores
-# (`Ck::index_set_value`).
-fn set_value(ck: &mut Ck, set: u32, t: u32, kt: u32) -> Result[u32, Declined]:
+# (`Ck::index_set_value`), or would where a bound of it does not hold.
+enum Element:
+    Set(u32)
+    Unset(u32)
+
+fn set_value(ck: &mut Ck, set: u32, t: u32, kt: u32, lhs: usize) -> Result[Element, Declined]:
     v := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     k := ck.infer.resolve(&mut ck.names.pool, kt)
-    _ := choose(ck, TraitRef { trait_: set, self_ty: t, args: ck.names.pool.list(&[k, v]) })?
-    .Ok(ck.infer.resolve(&mut ck.names.pool, v))
+    goal := TraitRef { trait_: set, self_ty: t, args: ck.names.pool.list(&[k, v]) }
+    match choose(ck, goal):
+        .Err(why) if why == UNPROVED =>
+            stopped := lacking(ck, goal, lhs)?
+            if stopped != REPORTED:
+                return .Err(stopped)
+            return .Ok(.Unset(ck.infer.resolve(&mut ck.names.pool, v)))
+        found => _ := found?
+    .Ok(.Set(ck.infer.resolve(&mut ck.names.pool, v)))
 
 # The type of the element that `Index` of the type `t` lends at a key of type
 # `kt` (`Ck::index_out`).
@@ -540,6 +556,12 @@ tests:
             ("b: &mut Board", "b[0].nope[1].x = 1", "unknown-field"),
             ("b: &mut Board", "_ := b[0].nope[1]", "unknown-field"),
             ("b: &mut Board", "b[0].nope.touch()", "unknown-field"),
+            # expr.index.trait.set
+            ("b: &mut Board", "b[true] = b[0]", "invalid-assignment-target"),
+            ("b: &mut Board", "b[nope][0] = 1", "unknown-name"),
+            ("p: &mut Pool", "p[0] = p[1]", "invalid-assignment-target"),
+            ("n: &mut Pool", "n.one = 1", "type-mismatch"),
+            ("p: i32", "p[0] = 1", "invalid-assignment-target"),
         ]:
             want := if says == "": "" else: "46 $says"
             got := told([("std.ops", ops)], "${head}fn f($params) -> void:\n    $line\n")

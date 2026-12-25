@@ -708,6 +708,8 @@ fn own_type(ck: &mut Ck, r: u32, sig: u32) -> u32:
     args := own_args(ck)
     captures := ck.names.pool.list(&held)
     writes := ck.writing.contains_key(&r)
+    for l in ck.writing.get(&r).copied():
+        ck.changing[ck.b.body.a[i]] = l
     own := ck.names.pool.intern_ty(
         &.Closure(ck.b.body.item, ck.b.body.a[i], args, sig, captures, writes),
     )
@@ -1344,7 +1346,7 @@ pub fn capture_modes(ck: &mut Ck, crossing: &List[u8?]) -> Result[List[u8], Decl
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_alone, judge, judge_with_fns, verdict, verdict_with_fns}
+    use pkg.check.alone.{FN_TRAITS, checked_alone, judge, judge_with_fns, verdict, verdict_with_fns}
     use pkg.check.report.placed_errors
 
     # How each sub-body of the last body of `source` takes its captures.
@@ -1577,3 +1579,20 @@ tests:
         ]:
             source := "use std.ops.{Fn, FnMut}\n\n${head}fn f() -> void:\n    $call\n"
             assert_equal(verdict_with_fns(source), says, reason=call)
+
+    it("tells a closure where `Fn` is needed of the capture it changes"):
+        # fn.trait.read-only
+        head := "use std.ops.{Fn, FnMut}\n\nfn ap[F < Fn() -> void](f: F) -> void: f()\n\nfn up[F < FnMut() -> void](f: F) -> void: pass\n\n"
+        for (body, says) in [
+            (
+                "ap(fn(): n += 1)",
+                "3:8 not-writable: this closure changes its capture `n`, but a value passed for an `Fn` bound only reads its captures; the parameter's bound must be `FnMut` to allow it",
+            ),
+            ("up(fn(): n += 1)", ""),
+            (
+                "g := fn(): n += 1\n    ap(g)",
+                "4:5 unsatisfied-trait-bound: this value's closure changes a capture, so its type implements only `FnMut`, but the bound is `Fn`; the bound must be `FnMut` to allow it",
+            ),
+        ]:
+            source := "fn f() -> void:\n    let n = 0\n    $body\n"
+            assert_equal(placed_errors([("std.ops", FN_TRAITS)], head, source), says, reason=body)

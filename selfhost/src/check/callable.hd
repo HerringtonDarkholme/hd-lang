@@ -58,7 +58,7 @@ pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result
     t := ck.infer.resolve(&mut ck.names.pool, f._1)
     if spoiled(ck, t):
         return uncallable(ck, args, n)
-    if t == NEVER || ck.names.pool.has_opaque(t):
+    if ck.names.pool.has_opaque(t):
         return .Err("call of a value that is no function")
     let through = t
     let mut steps = [t]
@@ -68,7 +68,7 @@ pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result
     if ck.is_open(through) || ck.names.pool.trait_value(through).is_some():
         return .Err("call of a value that is no function")
     for k in 0..steps.len():
-        if t == VOID || !callable(ck, steps[k], "Apply")?:
+        if t == VOID || t == NEVER || !callable(ck, steps[k], "Apply")?:
             continue
         if k > 0:
             return .Err("call of a reference to a callable value")
@@ -286,7 +286,7 @@ tests:
             ),
             # expr.assign.compound.call-read-apply
             ("fn f(c: &mut dyn Update[i32]) -> void:\n    c() += 1\n", "not-callable"),
-            ("fn f(mut c: Cell[i32]) -> void:\n    c() = true\n", "goal with no one proof"),
+            ("fn f(mut c: Cell[i32]) -> void:\n    c() = true\n", "unsatisfied-trait-bound"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c(1) = 1\n", "argument-count"),
         ]:
             assert_equal(verdict_after([("std.ops", ops)], "$head$body"), says, reason=body)
