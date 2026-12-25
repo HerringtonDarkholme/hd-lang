@@ -84,7 +84,9 @@ if [[ ! -x "$kept/$exe" ]]; then
   got="$(sha256 "$from")"
   [[ "$got" == "$want" ]] || fail "$from has SHA-256 $got; selfhost/STAGE0 pins $want for $archive"
   if [[ "$archive" == *.zip ]]; then
-    unzip -q "$from" -d "$work"
+    # Git Bash may have no `unzip`, and its own `tar` reads no zip; the one
+    # that Windows has does.
+    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$from" -C "$work"
   else
     tar -xzf "$from" -C "$work"
   fi
