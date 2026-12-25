@@ -289,9 +289,11 @@ pub fn fitting(ck: &mut Ck, goal: TraitRef) -> List[Head]?:
     .Some(found)
 
 # Whether several implementations may give `goal`, whose types are open: more
-# than one fits, or the type stands for a projection that waits. What a goal
-# that waits teaches is taken.
+# than one fits, or its type is not known yet. What a goal that waits teaches
+# is taken.
 fn several(ck: &mut Ck, goal: TraitRef) -> bool:
+    if is_unknown(ck, goal.self_ty):
+        return true
     if open_args(ck, goal) == 0:
         return false
     if ck.is_open(goal.self_ty):

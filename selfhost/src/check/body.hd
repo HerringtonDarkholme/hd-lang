@@ -301,7 +301,7 @@ use pkg.check.init.{
     init_statements,
     shown_value,
 }
-use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
+use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr, unshown_values}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.normal.{default_projected, stood, normal, rigid}
@@ -2438,14 +2438,9 @@ impl Ck:
             return .Ok(())
         mismatch(self, got, want, n)
 
-    # Unifies `got` with `want`. A mismatch is an error that this port leaves
-    # to the Rust checker.
+    # Unifies `got` with `want`, and reports a mismatch where the check is.
     pub fn expect_ty(&mut self, got: u32, want: u32) -> Result[void, Declined]:
-        if got == NEVER:
-            return .Ok(())
-        if self.infer.unify(&mut self.names.pool, got, want).is_some():
-            return .Err("type-mismatch: a place without its node")
-        .Ok(())
+        self.expect_at(got, want, self.at)
 
     # Opens a place where values join: the variable they join.
     pub fn open_join(&mut self) -> u32:
@@ -7709,6 +7704,7 @@ impl Ck:
         self.check_ranges()?
         if stops(self):
             self.report_owed()
+            unshown_values(self)?
             return .Err(REFUSED)
         match self.later:
             .Some(why) => return .Err(why)
@@ -7721,6 +7717,7 @@ impl Ck:
             untyped(self)
         if stops(self):
             self.report_owed()
+            unshown_values(self)?
             return .Err(REFUSED)
         .Ok(())
 
