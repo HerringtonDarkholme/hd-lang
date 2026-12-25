@@ -247,7 +247,7 @@ pub fn with_left(ck: &mut Ck, op: u8, left: Side, r: usize, n: usize) -> Result[
         note_comparison(ck, n, left.t, right.t)
     if !by_ref(op) && by_method(ck, op, left.t, right.t):
         narrow(ck, &takes, right.t)
-        fit := applying(ck, &takes, &right)?
+        fit := applying(ck, op, left.t, &takes, &right)?
         # What is open of the operand's type may be what chooses
         # (`expr.op.left-dispatch.right-type.tie`).
         if fit.len() > 1 && settled_type(ck, right.t).is_ok():
@@ -335,13 +335,23 @@ fn by_method(ck: &mut Ck, op: u8, left: u32, right: u32) -> bool:
         return two || ck.nominal(r).is_some()
     l != u32(STRING) || op != PLUS
 
-# Those of `takes` that the operand `right` goes into, by itself or by a
-# conversion (`trait.resolve.applies`).
-fn applying(ck: &mut Ck, takes: &List[u32], right: &Side) -> Result[List[u32], Declined]:
+# Those of `takes`, which the implementations of the trait of `op` for the
+# type `left` take, that the operand `right` goes into, by itself or by a
+# conversion (`trait.resolve.applies`). One with an open type is asked again
+# with what the operand makes of it, which the bounds may refuse.
+fn applying(
+    ck: &mut Ck,
+    op: u8,
+    left: u32,
+    takes: &List[u32],
+    right: &Side,
+) -> Result[List[u32], Declined]:
+    let (trait_, _) = operator_of(ck, op)?
     let mut fit: List[u32] = []
     for t in takes:
+        open := ck.open_within(*t)
         mark := ck.infer.snapshot()
-        goes := assignable(ck, right.t, *t, right.n)?
+        goes := assignable(ck, right.t, *t, right.n)? && !(open && unmet(ck, trait_, left, [*t]))
         ck.infer.rollback(mark)
         if goes:
             fit.push(*t)
@@ -416,10 +426,15 @@ pub fn no_key(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> bool:
 ## argument is the type of a key or an operand, takes one of type `key` for
 ## the type `t` (`expr.index.trait.no-read`). A literal that several take has
 ## its default type (`trait.resolve.literal-arg.no-apply`). An implementation
-## that takes the key and whose own bound does not hold has that error.
+## that takes the key type of `t` has the error of its own bound, as a `Map`
+## whose key has no `Hash`. One whose key type `t` does not say takes the keys
+## that meet its bound, as a `List` the unsigned numbers
+## (`expr.index.list.unsigned`).
 pub fn untaken(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> bool:
-    if lacked(ck, trait_, t, [key]) == .Some(trait_):
-        return true
+    match lacked(ck, trait_, t, [key]):
+        .Some(of) if of == trait_ => return true
+        .Some(_) if takes_any(ck, trait_, t, key) => return true
+        _ => pass
     if !ck.open_within(key) || !ck.literals_only(key):
         return false
     found := match keys(ck, trait_, t):
@@ -429,6 +444,17 @@ pub fn untaken(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> bool:
     if fits.is_empty():
         return true
     fits.len() > 1 && unmet(ck, trait_, t, [defaulted(ck, key)])
+
+# Whether an implementation of `trait_` for `t` takes `key` by a type parameter
+# that `t` does not fix.
+fn takes_any(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> bool:
+    found := keys(ck, trait_, t).unwrap_or([])
+    fits := fitting(ck, &found, key)
+    of := ck.infer.resolve(&mut ck.names.pool, t)
+    let mut own: Set[u32] = Set::new()
+    for v in variables(&ck.names.pool, &[of]):
+        _ := own.insert(v)
+    variables(&ck.names.pool, &fits).iter().any(fn(v): !own.contains(*v))
 
 # Whether `t` is a counted reference.
 fn counted(ck: &Ck, t: u32) -> bool:
@@ -818,6 +844,22 @@ tests:
         list := "use std.core.Eq\n\npub struct List[T]: pass\n\nimpl[T < Eq] Eq for List[T]:\n    fn eq(&self, other: &List[T]) -> bool: true\n"
         cmp := "use std.core.Eq\n\npub enum Ordering:\n    Less\n    Equal\n    Greater\n\npub trait PartialOrd < Eq:\n    fn partial_cmp(&self, other: &Self) -> Ordering?\n\nimpl PartialOrd for i32:\n    fn partial_cmp(&self, other: &i32) -> Ordering?: .None\n"
         [("std.core", core), ("std.cmp", cmp), ("std.ops", ops), ("std.collections.list", list)]
+
+    # trait.resolve.applies
+    it("takes an operand for an implementation's own type parameter"):
+        head := "use std.ops.Add\n\nstruct Pair[T]:\n    a: T\n\nimpl[T] Add for Pair[T]:\n    type Out = i32\n    fn add(self, rhs: Pair[T]) -> i32: 1\n\nimpl[T] Add[T] for Pair[T]:\n    type Out = string\n    fn add(self, rhs: T) -> string:\n        let _x: i32 = self + Pair { a: rhs }\n        \"\"\n\n"
+        for (body, says) in [
+            ("let _x: i32 = p + r", ""),
+            ("let _x: string = p + t", ""),
+            ("let _x: i32 = q + s", ""),
+            ("let _x: string = q + 1", ""),
+            (
+                "_ := q + p",
+                "2:10 type-mismatch: Pair[i32] does not implement `Add` for this operand",
+            ),
+        ]:
+            source := "fn f[T < Copy](p: Pair[T], r: Pair[T], t: T, q: Pair[i32], s: Pair[i32]) -> void:\n    $body\n"
+            assert_equal(placed_errors(std(), head, source), says, reason=body)
 
     # trait.resolve.many-apply, trait.resolve.applies
     it("chooses among a plain and an optional implementation"):

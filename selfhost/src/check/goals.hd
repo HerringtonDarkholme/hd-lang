@@ -471,9 +471,11 @@ pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
         return .Err("projection in a goal")
     found := ck.m.bounds.keys(at, trait_).ok_or("implementations of a trait")?
     let mut out: List[u32] = []
-    for (def, count, first) in &found:
-        vars := [for _ in 0..count => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
-        out.push(ck.names.pool.subst_owner(first, def, &vars))
+    for (def, fixed, first) in &found:
+        let mut args: List[u32] = []
+        for a in fixed:
+            args.push(a.unwrap_or_else(fn(): ck.infer.fresh(&mut ck.names.pool, GENERAL)))
+        out.push(ck.names.pool.subst_owner(first, def, &args))
     .Ok(out)
 
 ## The type `t` with its projections normalized. One of an open type has a type
