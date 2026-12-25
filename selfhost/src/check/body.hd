@@ -80,7 +80,7 @@ use pkg.check.init.{
 }
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
-use pkg.check.methods.{one_applies, sole_trait}
+use pkg.check.methods.{family_method, one_applies, sole_trait}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
 use pkg.check.literals.{SUFFIX, literal_call}
 use pkg.check.localfn.{Form, Template, call_instance, instance_value, local_fn, settle_instances}
@@ -2851,9 +2851,18 @@ impl Ck:
             match self.inherent(solved, name)?:
                 .Some(own) => return .Ok(own)
                 .None => return self.trait_method(solved, sym)
+        # `names.method-lookup.inherent`
+        match self.inherent(solved, name)?:
+            .Some(own) => return .Ok(own)
+            .None => pass
         self.assume()
         let .Some((clause, trait_, args, def)) = self.m.bounds.bound_method(solved, sym) else:
-            return .Err("method of a parameter no bound declares")
+            if self.m.bounds.unclear(solved, sym):
+                return .Err("ambiguous-method: method of several bounds")
+            # A trait in scope whose implementation covers every type that
+            # meets its bounds, the parameter included
+            # (`trait.target.sealed-blanket`, `Ck::blanket_method`).
+            return self.trait_method(solved, sym)
         # Only generated code calls the hooks of a structure's members.
         known := &self.names.known
         if trait_ == known.walker || trait_ == known.describer || trait_ == known.source:
@@ -2943,6 +2952,7 @@ impl Ck:
         head := match head_key(&self.names.pool, solved):
             .Ctor(d) => HeadKey.Ctor(d)
             .Prim(p) => .Prim(p)
+            .Param => return family_method(self, solved, sym)
             _ => return .Err("method of no declared type")
         if !self.m.u.reads_inherent(head):
             return .Err("type whose methods cannot be read")

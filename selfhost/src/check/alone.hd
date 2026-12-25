@@ -19,7 +19,10 @@ let STD: List[(string, string)] = [
         "std.core",
         "use std.meta.Structure\n\npub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq\n\npub trait Hash\n",
     ),
-    ("std.num", "pub trait Num\n"),
+    (
+        "std.num",
+        "pub trait Num\n\npub trait Integer < Num\n\npub trait Signed < Integer\n\nimpl[N < Integer] N:\n    pub fn twice(self) -> bool: true\n    fn hidden(self) -> bool: true\n\nimpl[N < Signed] N:\n    pub fn negative(self) -> bool: true\n",
+    ),
     ("std.option", "pub struct Home: pass\n"),
     ("std.text", "pub struct Home: pass\n"),
     (

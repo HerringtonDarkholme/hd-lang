@@ -51,6 +51,9 @@ pub fn arguments(
     sig := &f.sig
     last := slots.len()
     fixed := last - (if sig.variadic: 1usize else: 0usize)
+    # The type of the first argument for each parameter whose whole type is
+    # one of the function's type parameters.
+    let mut met: Map[u32, u32] = {}
     # The arguments that the vararg collects, until it is made.
     let mut rest: List[usize] = []
     for e in args:
@@ -63,14 +66,14 @@ pub fn arguments(
                 return .Err("named argument of no parameter")
             if slots[k] != NONE:
                 return .Err("parameter given twice")
-            slots[k] = argument(ck, c, f, k, ck.src.children(*e)[0])?
+            slots[k] = argument(ck, c, f, &mut met, k, ck.src.children(*e)[0])?
             continue
         if kind == BLOCK:
             if sig.variadic || last == skip:
                 return .Err("trailing block")
             if slots[last - 1] != NONE:
                 return .Err("parameter given twice")
-            slots[last - 1] = argument(ck, c, f, last - 1, *e)?
+            slots[last - 1] = argument(ck, c, f, &mut met, last - 1, *e)?
             continue
         if kind == SPREAD_EXPR:
             free := unnamed(ck, f, skip, at, args)
@@ -85,7 +88,7 @@ pub fn arguments(
         if at < fixed:
             if slots[at] != NONE:
                 return .Err("parameter given twice")
-            slots[at] = argument(ck, c, f, at, *e)?
+            slots[at] = argument(ck, c, f, &mut met, at, *e)?
             at += 1
         else if sig.variadic:
             rest.push(*e)
@@ -120,7 +123,14 @@ fn unnamed(ck: &Ck, f: &Formals, skip: usize, at: usize, args: &List[usize]) -> 
     [for k in at..f.types.len() if !given[k] => k]
 
 # The argument `e` for the parameter `k`.
-fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[u32, Declined]:
+fn argument(
+    ck: &mut Ck,
+    c: &Member,
+    f: &Formals,
+    met: &mut Map[u32, u32],
+    k: usize,
+    e: usize,
+) -> Result[u32, Declined]:
     formal := f.types[k]
     joins := f.open[k] && !ck.is_open(formal)
     takes := wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars)?
@@ -145,10 +155,45 @@ fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[
             r = v
             t = own
         .None => pass
-    if joins && ck.shallow(t) != ck.shallow(formal):
+    if f.open[k]:
+        if joins && (names_trait_value(ck, formal) || names_trait_value(ck, t)):
+            if ck.zonk(t)? != ck.zonk(formal)?:
+                return .Err("no-common-type: arguments that join")
+        # A literal takes the solved type (`types.generic.infer.join.literal`).
         if written != LITERAL_EXPR && written != STRING_EXPR:
-            return .Err("arguments that join")
+            of := f.sig.params[k]._1
+            match met.get(&of).copied():
+                .Some(first) =>
+                    if !meets(ck, first, t):
+                        return .Err("type-mismatch: arguments that join")
+                .None => met[of] = t
     ck.coerce(r, t, formal, e)
+
+# Whether `t` refers to a trait value (`Ck::dyn_ref_of`).
+fn names_trait_value(ck: &mut Ck, t: u32) -> bool:
+    match ck.ref_inner(t):
+        .Some(inner) =>
+            of := ck.shallow(inner)
+            ck.names.pool.trait_value(of).is_some()
+        .None => false
+
+# Whether the types of two arguments for one type parameter may meet
+# (`types.generic.infer.join`, `Ck::infer_join_compatible`): the permission of
+# a reference may weaken, and what is within is the same. A type that is not
+# solved, or is a parameter's, is left to the conversion.
+fn meets(ck: &mut Ck, first: u32, t: u32) -> bool:
+    a := ck.infer.resolve(&mut ck.names.pool, first)
+    b := ck.infer.resolve(&mut ck.names.pool, t)
+    pool := &ck.names.pool
+    for x in [a, b]:
+        if pool.has_infer(x) || pool.has_param(x) || pool.has_opaque(x) || pool.has_assoc(x):
+            return true
+        match pool.get(x):
+            .Fn(_, _, _, _, _, _) => return true
+            _ => pass
+    match (pool.get(a), pool.get(b)):
+        (.Ref(x, _, held), .Ref(y, _, counted)) => x == y && held == counted
+        _ => a == b
 
 # The call of the default of the parameter after `earlier`.
 fn default(
@@ -241,3 +286,28 @@ tests:
             ("add(1, 2, true...)", "spread of no tuple"),
         ]:
             assert_equal(verdict("${head}fn f() -> i32:\n    $call\n"), says, reason=call)
+
+    it("joins the arguments for one type parameter"):
+        head := "struct P: pass\n\ntrait Say\n\nimpl Say for P\n\nfn one[T](a: T, b: T) -> T: a\n\n"
+        for (body, says) in [
+            ("fn f(a: i64) -> i64:\n    one(a, +1)\n", "taken"),
+            ("fn f(a: i64) -> i64:\n    one(+1, a)\n", "taken"),
+            ("fn f(a: i32) -> i32?:\n    one(a, a)\n", "taken"),
+            # types.generic.infer.join
+            ("fn f(a: &mut P, b: &P) -> void:\n    _ := one(b, a)\n", "taken"),
+            # types.generic.infer.join.other-conflict
+            (
+                "fn f(a: i32, b: i32?) -> void:\n    _ := one(b, a)\n",
+                "type-mismatch: arguments that join",
+            ),
+            (
+                "fn f(a: i32, b: i64) -> void:\n    _ := one(b, a)\n",
+                "type-mismatch: arguments that join",
+            ),
+            # types.generic.infer.join.no-trait-value
+            (
+                "fn f(a: &P, b: &dyn Say) -> void:\n    _ := one(b, a)\n",
+                "no-common-type: arguments that join",
+            ),
+        ]:
+            assert_equal(verdict("$head$body"), says, reason=body)

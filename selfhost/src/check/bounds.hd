@@ -437,6 +437,11 @@ impl Bounds:
         let (i, method) = self.methods.get(&(t, name)).copied()?
         .Some((i, self.env.clause_trait[i], self.env.clause_args[i], method))
 
+    ## Whether several bounds of `t`, which [`Bounds.bound_method`] was asked
+    ## about, declare the method `name`.
+    pub fn unclear(&self, t: u32, name: u32) -> bool:
+        self.unclear.contains(&(t, name))
+
     # The clause of a declared bound, then those of its supertraits, depth
     # first in declared order (`add_bound`). A header's bounds carry their
     # default arguments. Cost: a clause for each trait the bound reaches.
