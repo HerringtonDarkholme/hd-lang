@@ -69,7 +69,7 @@ fn stderr(f: &mut Asm) -> void:
 
 ## Panics, by a cold call: the panic writes its message through
 ## [`to_buf`], and an engine's inliner would unroll a cycle of direct calls.
-fn no_buffer(f: &mut Asm) -> void:
+pub fn no_buffer(f: &mut Asm) -> void:
     f.then()
     f.cold_helper(.Panic(NO_BUFFER), [], [])
     f.trap()
@@ -90,27 +90,31 @@ pub fn to_buf(p: &Program) -> Unit:
         f.get(1)
         f.narrow()
         f.set(len)
-    # Grow by the pages the text needs past its size, each compared in
-    # pages: a full buffer's bytes do not fit 32 bits.
-    f.get(len)
-    pages(&mut f)
-    f.op1(op.MEMORY_SIZE, BUF)
-    f.op(op.I32_GT_U)
-    f.then()
-    f.get(len)
-    pages(&mut f)
-    f.op1(op.MEMORY_SIZE, BUF)
-    f.op(op.I32_SUB)
-    f.op1(op.MEMORY_GROW, BUF)
-    f.with_i32(op.I32_EQ, 0xFFFF_FFFF)
-    no_buffer(&mut f)
-    f.end()
+    room(&mut f, len)
     f.i32(0)
     f.get(0)
     f.get(len)
     f.copy(HEAP, BUF)
     f.get(len)
     f.finish()
+
+## Grows the exchange buffer to hold the bytes `i32` local `len` counts, by
+## the pages it needs past its size. Sizes are compared in pages: a full
+## buffer's bytes do not fit 32 bits.
+pub fn room(f: &mut Asm, len: u32) -> void:
+    f.get(len)
+    pages(f)
+    f.op1(op.MEMORY_SIZE, BUF)
+    f.op(op.I32_GT_U)
+    f.then()
+    f.get(len)
+    pages(f)
+    f.op1(op.MEMORY_SIZE, BUF)
+    f.op(op.I32_SUB)
+    f.op1(op.MEMORY_GROW, BUF)
+    f.with_i32(op.I32_EQ, 0xFFFF_FFFF)
+    no_buffer(f)
+    f.end()
 
 ## The 64-KiB pages that hold the byte count on the stack, whose sum with a
 ## page less one may pass 32 bits.

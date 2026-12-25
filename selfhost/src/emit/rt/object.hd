@@ -737,6 +737,21 @@ pub fn push_desc(f: &mut Asm, glue: Sym?, cyclic: bool, drains: bool) -> void:
                 f.Code.f.body.push(.DrainGlue(id))
         .None => f.i32(0)
 
+## [`push_desc`] of an object whose glue says its kind to a checked build's
+## report.
+pub fn push_kind(f: &mut Asm, p: &Program, glue: Sym?, cyclic: bool, kind: u8) -> void:
+    if !p.allocation_kinds || !p.checked():
+        push_desc(f, glue, cyclic, false)
+        return
+    match glue:
+        .Some(s) =>
+            id := f.symbol(s)
+            f.Code.f.body.push(.Descriptor(id, kind))
+            f.with_i32(op.I32_ADD, if cyclic: CYCLIC + 1 else: 1)
+            if cyclic:
+                f.Code.f.body.push(.DrainGlue(id))
+        .None => f.i32(0)
+
 ## The owned-address mask of a release glue over `parts` of the payload
 ## `leaves`, when one says it all: a bit for each payload word that holds a
 ## payload's start or null. A string's address, which may point into its

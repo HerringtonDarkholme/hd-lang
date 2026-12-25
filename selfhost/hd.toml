@@ -56,6 +56,10 @@ module = "bin.emit"
 name = "rt"
 module = "bin.rt"
 
+[[executable]]
+name = "rt-tasks"
+module = "bin.rt_tasks"
+
 [host]
 "host.Compiler" = "provider.ts"
 

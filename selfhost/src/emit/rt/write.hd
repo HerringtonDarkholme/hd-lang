@@ -117,6 +117,14 @@ impl Asm:
         self.op(op.I32_EQZ)
         self.br_if(1)
 
+    ## The same loop over the address in local `x`.
+    pub fn while_address(&mut self, x: u32) -> void:
+        self.open()
+        self.again()
+        self.get(x)
+        self.on_addr(op.I32_EQZ)
+        self.br_if(1)
+
     ## Opens a loop over the `i32` local `i` below `n`, unsigned;
     ## [`Asm.next`] closes it.
     pub fn while_below(&mut self, i: u32, n: u32) -> void:
@@ -275,6 +283,47 @@ impl Asm:
     pub fn clear(&mut self, g: Global, v: u8) -> void:
         self.push_zero(v)
         self.global_set(g)
+
+    ## Sets `i32` global `g` to `k`.
+    pub fn assign(&mut self, g: Global, k: u32) -> void:
+        self.i32(k)
+        self.global_set(g)
+
+    ## Reserves `bytes`, a multiple of 8, on the local stack: a new local
+    ## with their address. [`Asm.leave`] gives them back; nothing returns in
+    ## between. The room left is compared before the subtraction, so a large
+    ## frame cannot wrap.
+    pub fn enter(&mut self, bytes: u32) -> u32:
+        base := self.local(self.ptr())
+        self.global_get(.Stack)
+        self.global_get(.StackLimit)
+        self.on_addr(op.I32_SUB)
+        self.with_addr(op.I32_LT_U, bytes)
+        self.then()
+        self.run(
+            .Panic("stack-exhausted: the call stack ran out; check for recursion that never ends"),
+        )
+        self.end()
+        self.global_get(.Stack)
+        self.with_addr(op.I32_SUB, bytes)
+        self.tee(base)
+        self.global_set(.Stack)
+        base
+
+    pub fn leave(&mut self, base: u32, bytes: u32) -> void:
+        self.get(base)
+        self.addr_add(bytes)
+        self.global_set(.Stack)
+
+    ## Calls `name` of host module `module`.
+    pub fn import(
+        &mut self,
+        module: string,
+        name: string,
+        params: List[u8],
+        results: List[u8],
+    ) -> void:
+        self.call(.Import(Import { module, name, params, results }))
 
     ## Calls a function of the host module `hd:rt`.
     pub fn host(&mut self, name: string, params: List[u8], results: List[u8]) -> void:

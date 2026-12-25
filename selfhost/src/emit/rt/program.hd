@@ -5,7 +5,7 @@ use std.collections.Set
 
 use pkg.emit.rt.write.{Asm, new_asm}
 use pkg.emit.sym.Sym
-use pkg.emit.unit.StoredBinding
+use pkg.emit.unit.{FrameSpill, StoredBinding}
 use pkg.hash.xxh3.Hash128
 
 ## An object's header: its count and its descriptor, 4 bytes each
@@ -92,6 +92,15 @@ pub struct Program:
     pub allocation_kinds: bool = false
     pub wakers: bool = false
     pub cancellable: bool = false
+    ## A reachable idle hook: a driver runs it before it waits.
+    pub idle: bool = false
+    ## A test build counts the polls of the tasks that wait together.
+    pub counts_polls: bool = false
+    ## The frame of each suspending instance: its bytes, and what a cold call
+    ## saves in it. An instance in `ready` completes at once.
+    pub frames: Map[Hash128, u32] = Map::new()
+    pub frame_spills: Map[Hash128, FrameSpill] = Map::new()
+    pub ready: Set[Hash128] = Set::new()
     pub masks: Masks = Masks {}
     ## The release glues the drain calls directly.
     pub drain_glues: List[Sym] = []

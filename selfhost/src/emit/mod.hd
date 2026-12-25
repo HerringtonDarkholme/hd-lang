@@ -4,6 +4,7 @@ pub use self.{
     code,
     codec,
     count,
+    discr,
     emitter,
     encode,
     indirect,

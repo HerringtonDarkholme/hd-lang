@@ -2,12 +2,15 @@
 ## (`selfhost/rt.test.mjs`): the functions asked for and every one they call.
 ## std's functions, a program's instances and its shims are imports, which
 ## the test provides. The compiler's own link does not come through here.
+use std.console.{Console, eprintln, print}
+
 use pkg.emit.code.{ABSOLUTE, I32, I64}
 use pkg.emit.encode.{Placed, body, class, leb, sleb}
 use pkg.emit.rt.helper
-use pkg.emit.rt.program.Program
+use pkg.emit.rt.program.{Checked, Program, Runtime}
 use pkg.emit.sym.{Global, Helper, Sym}
 use pkg.emit.unit.{LOCAL, Unit}
+use pkg.hash.xxh3.Hash128
 
 ## A function the test provides: its name and signature.
 pub struct Given:
@@ -15,6 +18,95 @@ pub struct Given:
     pub name: string
     pub params: List[u8]
     pub results: List[u8]
+
+## The instance numbered `n`.
+pub fn key(n: u64) -> Hash128:
+    Hash128 { lo: n, hi: 0 }
+
+## std's functions as the test numbers them.
+pub fn runtime(checked: bool) -> Runtime:
+    let audit: Checked? = if checked:
+        .Some(
+            Checked {
+                audit: key(18),
+                observe_unique: key(19),
+                drain_quarantine: key(20),
+                collected: .Some(key(21)),
+            },
+        )
+    else:
+        .None
+    Runtime {
+        alloc: key(1),
+        free: key(2),
+        retain: key(3),
+        release: key(4),
+        retain_known: key(5),
+        release_known: key(6),
+        block_of: key(7),
+        block_bytes: key(8),
+        collect: key(9),
+        adopt_deferred: key(10),
+        due: key(11),
+        opaque: key(12),
+        visit: key(13),
+        cycle_release: key(14),
+        raw_free: key(15),
+        small_metadata: key(16),
+        small_alloc: key(17),
+        checked: audit,
+    }
+
+## The imports for `functions`, each an instance's number, name and signature.
+pub fn instances(functions: &List[(u64, string, List[u8], List[u8])]) -> List[Given]:
+    [for (n, name, params, results) in functions => Given {
+        sym: .Inst(key(n)),
+        name: name.clone(),
+        params: params.clone(),
+        results: results.clone(),
+    }]
+
+pub fn std_given(ptr: u8) -> List[Given]:
+    instances(
+        &[
+            (1, "alloc", [ptr], [ptr]),
+            (2, "free", [ptr], []),
+            (3, "retain", [ptr], []),
+            (4, "release", [ptr], [ptr]),
+            (5, "retain_known", [ptr], []),
+            (6, "release_known", [ptr], [ptr]),
+            (7, "block_of", [ptr], [ptr]),
+            (8, "block_bytes", [ptr], [ptr]),
+            (9, "collect", [ptr, ptr, ptr], []),
+            (10, "adopt_deferred", [], [ptr]),
+            (11, "due", [], [I32]),
+            (12, "opaque", [ptr], []),
+            (13, "visit", [ptr], [I32]),
+            (14, "cycle_release", [ptr], [ptr]),
+            (15, "raw_free", [ptr], []),
+            (16, "small_metadata", [], [ptr]),
+            (17, "small_alloc", [ptr, ptr], [ptr]),
+            (18, "audit", [ptr], []),
+            (19, "observe_unique", [I32], [I32]),
+            (20, "drain_quarantine", [], []),
+            (21, "collected", [ptr], []),
+        ],
+    )
+
+## Prints the line `NAME HEX` of a module, or why there is none.
+pub fn show(name: &string, module: Result[List[u8], string]) -> bool $ Console:
+    match module:
+        .Ok(bytes) =>
+            let digits: List[u8] = "0123456789abcdef".bytes().collect()
+            let mut hex: List[u8] = List::with_capacity(2 * bytes.len())
+            for b in &bytes:
+                hex.push(digits[usize(*b >> 4)])
+                hex.push(digits[usize(*b & 15)])
+            print("$name ${string::from_utf8(hex).unwrap()}\n")
+            true
+        .Err(error) =>
+            eprintln("$name: $error")
+            false
 
 ## Where the static data starts, past the one empty string.
 let STATICS: u32 = 1024
@@ -88,12 +180,9 @@ impl Link:
                 return .Ok(())
         match s:
             .Helper(h) =>
-                match helper(h, p):
-                    .Some(unit) =>
-                        self.defined_of[s.clone()] = u32(self.units.len())
-                        self.units.push(unit)
-                        .Ok(())
-                    .None => .Err("no function for ${s.text()}")
+                self.defined_of[s.clone()] = u32(self.units.len())
+                self.units.push(helper(h, p))
+                .Ok(())
             _ => .Err("no import for ${s.text()}")
 
     fn import(&mut self, s: &Sym, module: string, name: string, t: u32) -> void:

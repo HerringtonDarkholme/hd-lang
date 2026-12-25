@@ -1,0 +1,914 @@
+## Tasks that wait together (`crates/hd_wasm/src/task.rs`): the frames of
+## `join!` over a list, which keeps every result, and of `race!`, which keeps
+## the first and cancels the rest.
+##
+## A join polls only the children that woke. Its wakers are a 31-way tree
+## whose nodes' ready bits summarize the nodes below, as the kernel's
+## `find_next_bit` levels and Tokio's timer wheel do, so a poll costs the
+## woken children times the tree's depth, 7 for 2^32 children, however many
+## still wait. Its results lie in one room that std takes over as a list's
+## run, so no result is copied twice.
+##
+## A race polls every task each time, in list order, as the first in the list
+## wins a tie.
+use pkg.emit.code.{F32, HEAP, I32, I64}
+use pkg.emit.count.emit
+use pkg.emit.layout.Leaf
+use pkg.emit.op
+use pkg.emit.rt.frame.{
+    ABANDONED,
+    ACTIVE,
+    CANCELLED,
+    CELL_KIND,
+    DONE,
+    FRAME_KIND,
+    F_POLL,
+    F_SAVED,
+    F_STATE,
+    UNWINDING,
+    Zeroed,
+    answer,
+    call_cancel,
+    call_poll,
+    check_poll,
+    guard,
+    has,
+    leave_ended,
+    mark,
+    mark_cancelled,
+    new_zeroed,
+    pending,
+    set_cancel,
+    set_slot,
+}
+use pkg.emit.rt.glue.{count_here, counts}
+use pkg.emit.rt.object.{new_helper, push_desc, push_kind}
+use pkg.emit.rt.program.{HEADER, Program}
+use pkg.emit.rt.wake.waker_ready
+use pkg.emit.rt.write.Asm
+use pkg.emit.sym.{Counted, Elem, Helper, Sym}
+use pkg.emit.unit.Unit
+
+## The parts of a join's helper.
+let POLL: u8 = 1
+let CANCEL: u8 = 2
+let DROP: u8 = 3
+let NODE: u8 = 4
+let INIT: u8 = 5
+
+## A join's states: its wakers made, being cancelled, and with a child that
+## another task cancelled, which cancels the join.
+let MADE: u32 = 1
+let CANCELLING: u32 = 2
+let BROKEN: u32 = 3
+
+## A child's state word: 0 while it waits, else these.
+let READY: u32 = 1
+let GONE: u32 = 2
+
+## The children of a node, and the parent word's bit of one whose children
+## are tasks.
+let FAN: u32 = 31
+let LEAVES: u32 = 0x8000_0000
+
+## The bytes of a room at most (`hd_wasm::ROOM_BYTES`).
+let ROOM_BYTES: u64 = 0xFFFE_0000
+
+## A join frame: the tasks' address, in a list its caller holds; the
+## results' room; how many tasks wait, how many there are, how many nodes;
+## the nodes' address; then a state word a task, then the nodes. A node: its
+## waker, its first child, its children's bits, its parent.
+struct Join:
+    tasks: u32
+    results: u32
+    left: u32
+    len: u32
+    count: u32
+    nodes: u32
+    cells: u32
+    first: u32
+    mask: u32
+    parent: u32
+    node: u32
+
+fn join(p: &Program) -> Join:
+    word := p.word()
+    left := F_SAVED + 2 * word
+    nodes := (left + 12 + word - 1) / word * word
+    Join {
+        tasks: F_SAVED,
+        results: F_SAVED + word,
+        left,
+        len: left + 4,
+        count: left + 8,
+        nodes,
+        cells: nodes + word,
+        first: word,
+        mask: word + 4,
+        parent: word + 8,
+        node: (word + 12 + word - 1) / word * word,
+    }
+
+fn field(f: &mut Asm, at: u32) -> void:
+    f.get(0)
+    f.load32(at)
+
+fn set_field(f: &mut Asm, at: u32, to: u32) -> void:
+    f.get(0)
+    f.i32(to)
+    f.store32(at)
+
+## Pushes the address `stride * index` bytes past the address on the stack.
+fn step(f: &mut Asm, index: u32, stride: u32) -> void:
+    f.get(index)
+    f.with_i32(op.I32_MUL, stride)
+    f.widen()
+    f.on_addr(op.I32_ADD)
+
+## Pushes the address of the state word of task `index` of the join in local
+## `at`.
+fn cell(f: &mut Asm, j: &Join, index: u32) -> void:
+    f.get(0)
+    f.addr_add(j.cells)
+    step(f, index, 4)
+
+## Pushes the address of its node `index`.
+fn node(f: &mut Asm, j: &Join, at: u32, index: u32) -> void:
+    f.get(at)
+    f.load_word(j.nodes)
+    step(f, index, j.node)
+
+## Pushes task `index` of the tasks whose address the frame has at `tasks`.
+fn task(f: &mut Asm, tasks: u32, index: u32) -> void:
+    f.get(0)
+    f.load_word(tasks)
+    step(f, index, if f.f.memory64: 8 else: 4)
+    f.load_word(0)
+
+## Ends task `index`'s wait with `state`.
+fn settle(f: &mut Asm, j: &Join, index: u32, state: u32) -> void:
+    cell(f, j, index)
+    f.i32(state)
+    f.store32(0)
+    f.get(0)
+    field(f, j.left)
+    f.with_i32(op.I32_SUB, 1)
+    f.store32(j.left)
+
+## Pushes parameter 1, a list's length, as the `i32` the frames count in.
+## On Wasm64 more tasks than that would take 128 GiB of frames.
+fn task_count(f: &mut Asm) -> void:
+    if f.f.memory64:
+        f.get(1)
+        f.i64(32)
+        f.op(op.I64_SHR_U)
+        f.op(op.I64_EQZ)
+        f.op(op.I32_EQZ)
+        f.then()
+        f.run(.Panic("heap-exhausted: a combinator's task list does not fit the heap"))
+        f.end()
+    f.get(1)
+    f.narrow()
+
+## Pushes `ceil(l / FAN)` of `i32` local `l`, which may be the largest.
+fn groups(f: &mut Asm, l: u32) -> void:
+    f.get(l)
+    f.with_i32(op.I32_DIV_U, FAN)
+    f.get(l)
+    f.with_i32(op.I32_REM_U, FAN)
+    f.with_i32(op.I32_NE, 0)
+    f.op(op.I32_ADD)
+
+## The `i64` on the stack as an address, which it is known to fit.
+fn as_address(f: &mut Asm) -> void:
+    if !f.f.memory64:
+        f.op(op.I32_WRAP_I64)
+
+## Pushes the bytes of the state words of `n` tasks, a local, with room to
+## align the nodes after them.
+fn cell_bytes(f: &mut Asm, n: u32) -> void:
+    f.get(n)
+    f.op(op.I64_EXTEND_I32_U)
+    f.i64(4)
+    f.op(op.I64_MUL)
+    if f.f.memory64:
+        f.i64(7)
+        f.op(op.I64_ADD)
+        f.i64(0xFFFF_FFFF_FFFF_FFF8)
+        f.op(op.I64_AND)
+
+## The join's helper `part`, over results laid out as `elem`.
+pub fn all(p: &Program, part: u8, elem: &Elem) -> Unit:
+    if part == 0:
+        all_cold(p, elem)
+    else if part == POLL:
+        all_poll(p, elem)
+    else if part == CANCEL:
+        all_cancel(p, elem)
+    else if part == DROP:
+        all_drop(p, elem)
+    else if part == NODE:
+        all_node(p, elem)
+    else:
+        all_init(p)
+
+## The race's helper `part`.
+pub fn race(p: &Program, part: u8, results: &List[u8], counted: &Counted) -> Unit:
+    if part == 0:
+        race_cold(p, results, counted)
+    else if part == POLL:
+        race_poll(p, results)
+    else:
+        race_cancel(p)
+
+fn part_of(part: u8, elem: &Elem) -> Sym:
+    .Helper(.All(part, elem.clone()))
+
+## `rt:all_cold(tasks, length) -> frame`. Cost: O(the tasks), as the levels
+## above the first have a thirtieth as many nodes.
+fn all_cold(p: &Program, elem: &Elem) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    j := join(p)
+    let mut f = p.func("rt:all_cold", [ptr, ptr], [ptr])
+    n := f.local(I32)
+    count := f.local(I32)
+    width := f.local(I32)
+    bytes := f.local(I64)
+    at := f.local(ptr)
+    task_count(&mut f)
+    f.set(n)
+    # The nodes: a level of `ceil(width / FAN)` over each, down to one.
+    groups(&mut f, n)
+    f.set(width)
+    f.while_nonzero(width)
+    f.get(count)
+    f.get(width)
+    f.op(op.I32_ADD)
+    f.set(count)
+    f.get(width)
+    f.with_i32(op.I32_EQ, 1)
+    f.br_if(1)
+    groups(&mut f, width)
+    f.set(width)
+    f.repeat()
+    cell_bytes(&mut f, n)
+    f.get(count)
+    f.op(op.I64_EXTEND_I32_U)
+    f.i64(u64(j.node))
+    f.op(op.I64_MUL)
+    f.op(op.I64_ADD)
+    f.i64(u64(j.cells))
+    f.op(op.I64_ADD)
+    f.set(bytes)
+    # On Wasm64 the size is below 2^37, and the allocator reports a heap
+    # that cannot hold it.
+    if !p.memory64:
+        f.get(bytes)
+        f.i64(0xFFFF_FFFF - u64(HEADER))
+        f.op(op.I64_GT_U)
+        f.then()
+        f.run(.Panic("heap-exhausted: an all frame does not fit the heap"))
+        f.end()
+    f.get(bytes)
+    as_address(&mut f)
+    push_kind(&mut f, p, .Some(part_of(DROP, elem)), true, FRAME_KIND)
+    f.run(new_helper(p, .None, true))
+    f.tee(at)
+    f.run(.Opaque)
+    f.get(at)
+    f.i32(0)
+    f.get(bytes)
+    as_address(&mut f)
+    f.fill(HEAP)
+    set_slot(&mut f, at, F_POLL, part_of(POLL, elem))
+    set_cancel(&mut f, p, at, part_of(CANCEL, elem))
+    for (offset, value) in &[(j.len, n), (j.left, n), (j.count, count)]:
+        f.get(at)
+        f.get(value)
+        f.store32(offset)
+    f.get(at)
+    f.get(at)
+    cell_bytes(&mut f, n)
+    as_address(&mut f)
+    f.addr_add(j.cells)
+    f.on_addr(op.I32_ADD)
+    f.store_word(j.nodes)
+    f.get(at)
+    f.get(0)
+    f.store_word(j.tasks)
+    f.get(at)
+    push_room(&mut f, n, elem.size)
+    f.store_word(j.results)
+    write_nodes(&mut f, &j, at, n)
+    f.get(at)
+    f.finish()
+
+## Writes the nodes of the new join in local `at` over `n` tasks, level by
+## level from the tasks up: those of a level lie together, so a bit's child
+## is its node's first one plus the bit.
+fn write_nodes(f: &mut Asm, j: &Join, at: u32, n: u32) -> void:
+    children := f.local(I32)
+    below := f.local(I32)
+    start := f.local(I32)
+    width := f.local(I32)
+    i := f.local(I32)
+    first := f.local(I32)
+    this := f.local(f.ptr())
+    f.get(n)
+    f.set(children)
+    f.while_nonzero(children)
+    groups(f, children)
+    f.set(width)
+    f.i32(0)
+    f.set(i)
+    f.while_below(i, width)
+    f.get(i)
+    f.with_i32(op.I32_MUL, FAN)
+    f.set(first)
+    f.get(at)
+    f.load_word(j.nodes)
+    f.get(start)
+    f.get(i)
+    f.op(op.I32_ADD)
+    f.with_i32(op.I32_MUL, j.node)
+    f.widen()
+    f.on_addr(op.I32_ADD)
+    f.tee(this)
+    f.get(below)
+    f.get(first)
+    f.op(op.I32_ADD)
+    f.store32(j.first)
+    # A bit for each of its children, which only the last may have fewer of.
+    f.get(this)
+    f.i32(1)
+    f.i32(FAN)
+    f.get(children)
+    f.get(first)
+    f.op(op.I32_SUB)
+    f.i32(FAN)
+    f.get(children)
+    f.get(first)
+    f.op(op.I32_SUB)
+    f.op(op.I32_LT_U)
+    f.op(op.SELECT)
+    f.op(op.I32_SHL)
+    f.with_i32(op.I32_SUB, 1)
+    f.store32(j.mask)
+    # Its parent is in the next level, which starts where this one ends; the
+    # root's is never read.
+    f.get(this)
+    f.get(start)
+    f.get(width)
+    f.op(op.I32_ADD)
+    f.get(i)
+    f.with_i32(op.I32_DIV_U, FAN)
+    f.op(op.I32_ADD)
+    f.get(start)
+    f.op(op.I32_EQZ)
+    f.with_i32(op.I32_SHL, 31)
+    f.op(op.I32_OR)
+    f.store32(j.parent)
+    f.next(i)
+    f.get(width)
+    f.with_i32(op.I32_EQ, 1)
+    f.br_if(1)
+    f.get(start)
+    f.set(below)
+    f.get(start)
+    f.get(width)
+    f.op(op.I32_ADD)
+    f.set(start)
+    f.get(width)
+    f.set(children)
+    f.repeat()
+
+## Pushes a new room for local `n`'s results of `size` bytes each, as std's
+## `room` makes one: a count of 1, no glue. No bytes need no room, 0.
+fn push_room(f: &mut Asm, n: u32, size: u32) -> void:
+    bytes := f.local(I64)
+    f.get(n)
+    f.op(op.I64_EXTEND_I32_U)
+    f.i64(u64(size))
+    f.op(op.I64_MUL)
+    f.set(bytes)
+    if !f.f.memory64:
+        f.get(bytes)
+        f.i64(ROOM_BYTES)
+        f.op(op.I64_GT_U)
+        f.then()
+        f.run(.Panic("heap-exhausted: a buffer does not fit the heap"))
+        f.end()
+    f.get(bytes)
+    f.op(op.I64_EQZ)
+    f.if_giving(f.ptr())
+    f.addr(0)
+    f.otherwise()
+    f.get(bytes)
+    as_address(f)
+    push_desc(f, .None, false, false)
+    f.run(.New)
+    f.end()
+
+## The current waker and its bit in new locals, put back by [`Under.leave`].
+struct Under:
+    waker: u32
+    bit: u32
+
+fn under(f: &mut Asm) -> Under:
+    waker := f.local(f.ptr())
+    bit := f.local(I32)
+    f.global_get(.Waker)
+    f.set(waker)
+    f.global_get(.WakeBit)
+    f.set(bit)
+    Under { waker, bit }
+
+impl Under:
+    fn leave(&self, f: &mut Asm) -> void:
+        f.get(self.waker)
+        f.global_set(.Waker)
+        f.get(self.bit)
+        f.global_set(.WakeBit)
+
+## `rt:all_init(frame)`: makes the wakers at the first poll or cancel, each
+## under its parent's, so from the root down.
+fn all_init(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    j := join(p)
+    let mut f = p.func("rt:all_init", [ptr], [])
+    index := f.local(I32)
+    this := f.local(ptr)
+    above := f.local(ptr)
+    parent := f.local(I32)
+    field(&mut f, F_STATE)
+    f.then()
+    f.give()
+    f.end()
+    outer := under(&mut f)
+    field(&mut f, j.count)
+    f.set(index)
+    f.while_nonzero(index)
+    f.drop_one(index)
+    node(&mut f, &j, 0, index)
+    f.set(this)
+    f.get(index)
+    f.with_i32(op.I32_ADD, 1)
+    field(&mut f, j.count)
+    f.op(op.I32_NE)
+    f.then()
+    f.get(this)
+    f.load32(j.parent)
+    f.with_i32(op.I32_AND, ~LEAVES)
+    f.set(parent)
+    node(&mut f, &j, 0, parent)
+    f.tee(above)
+    f.load_word(0)
+    f.global_set(.Waker)
+    f.i32(1)
+    f.get(index)
+    f.get(above)
+    f.load32(j.first)
+    f.op(op.I32_SUB)
+    f.op(op.I32_SHL)
+    f.global_set(.WakeBit)
+    f.end()
+    f.get(this)
+    f.get(this)
+    f.load32(j.mask)
+    f.run(.WakerNew)
+    f.store_word(0)
+    f.repeat()
+    outer.leave(&mut f)
+    set_field(&mut f, F_STATE, MADE)
+    f.finish()
+
+## Cancels task `index` in the join's bracket; one that still unwinds is not
+## settled yet.
+fn cancel_one(f: &mut Asm, j: &Join, index: u32, child: u32) -> void:
+    task(f, j.tasks, index)
+    f.set(child)
+    call_cancel(f, child)
+    f.global_get(.AbSeen)
+    has(&mut f.Code, child, ABANDONED)
+    f.op(op.I32_OR)
+    f.global_set(.AbSeen)
+    has(&mut f.Code, child, UNWINDING)
+    f.op(op.I32_EQZ)
+    f.then()
+    settle(f, j, index, GONE)
+    f.end()
+
+## `rt:all_node(frame, node)`: polls, or cancels, each woken task under the
+## node. It calls itself once a level, at most 7 deep.
+fn all_node(p: &Program, elem: &Elem) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    j := join(p)
+    results := [for l in &elem.leaves => l.val]
+    let mut f = p.func("rt:all_node", [ptr, I32], [])
+    this := f.local(ptr)
+    waker := f.local(ptr)
+    bits := f.local(I32)
+    index := f.local(I32)
+    child := f.local(ptr)
+    result := f.local(ptr)
+    got := f.new_locals(&results)
+    ready := waker_ready(p)
+    node(&mut f, &j, 0, 1)
+    f.tee(this)
+    f.load_word(0)
+    f.tee(waker)
+    f.load32(ready)
+    f.set(bits)
+    f.get(waker)
+    f.i32(0)
+    f.store32(ready)
+    f.while_nonzero(bits)
+    f.get(this)
+    f.load32(j.first)
+    f.get(bits)
+    f.op(op.I32_CTZ)
+    f.op(op.I32_ADD)
+    f.set(index)
+    f.get(this)
+    f.load32(j.parent)
+    f.with_i32(op.I32_AND, LEAVES)
+    f.then()
+    cell(&mut f, &j, index)
+    f.load32(0)
+    f.op(op.I32_EQZ)
+    f.then()
+    f.get(waker)
+    f.global_set(.Waker)
+    # The lowest of the bits left is the child's.
+    f.get(bits)
+    f.i32(0)
+    f.get(bits)
+    f.op(op.I32_SUB)
+    f.op(op.I32_AND)
+    f.global_set(.WakeBit)
+    field(&mut f, F_STATE)
+    f.with_i32(op.I32_EQ, CANCELLING)
+    f.then()
+    cancel_one(&mut f, &j, index, child)
+    f.otherwise()
+    task(&mut f, j.tasks, index)
+    f.set(child)
+    if p.counts_polls:
+        f.global_get(.AllPolls)
+        f.with_i32(op.I32_ADD, 1)
+        f.global_set(.AllPolls)
+    call_poll(&mut f, child, &results)
+    for k in 0..got.len():
+        f.set(got[got.len() - 1 - k])
+    f.then()
+    f.get(0)
+    f.load_word(j.results)
+    step(&mut f, index, elem.size)
+    f.set(result)
+    f.store_locals(result, &elem.leaves, &got)
+    settle(&mut f, &j, index, READY)
+    f.otherwise()
+    has(&mut f.Code, child, CANCELLED)
+    f.then()
+    set_field(&mut f, F_STATE, BROKEN)
+    f.give()
+    f.end()
+    f.end()
+    f.end()
+    f.end()
+    f.otherwise()
+    f.get(0)
+    f.get(index)
+    f.run(.All(NODE, elem.clone()))
+    field(&mut f, F_STATE)
+    f.with_i32(op.I32_EQ, BROKEN)
+    f.then()
+    f.give()
+    f.end()
+    f.end()
+    f.get(bits)
+    f.get(bits)
+    f.with_i32(op.I32_SUB, 1)
+    f.op(op.I32_AND)
+    f.set(bits)
+    f.repeat()
+    f.finish()
+
+## Links the root's waker to the current one and, when `walks`, visits the
+## tree from it. A join of no task has none.
+fn visit_root(f: &mut Asm, j: &Join, elem: &Elem, walks: bool) -> void:
+    root := f.local(I32)
+    field(f, j.count)
+    f.tee(root)
+    f.then()
+    f.drop_one(root)
+    node(f, j, 0, root)
+    f.load_word(0)
+    f.run(.WakerParent)
+    if walks:
+        f.get(0)
+        f.get(root)
+        f.run(.All(NODE, elem.clone()))
+    f.end()
+
+## `rt:all_poll(frame) -> (ready, room)`: the room is handed over once every
+## task is done.
+fn all_poll(p: &Program, elem: &Elem) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    j := join(p)
+    let mut f = p.func("rt:all_poll", [ptr], [I32, ptr])
+    check_poll(&mut f, &[ptr])
+    outer := under(&mut f)
+    mark(&mut f.Code, 0, ACTIVE, true)
+    f.get(0)
+    f.run(.All(INIT, elem.clone()))
+    visit_root(&mut f, &j, elem, true)
+    outer.leave(&mut f)
+    mark(&mut f.Code, 0, ACTIVE, false)
+    field(&mut f, F_STATE)
+    f.with_i32(op.I32_EQ, BROKEN)
+    f.then()
+    f.get(0)
+    f.run(.All(CANCEL, elem.clone()))
+    pending(&mut f, &[ptr])
+    f.end()
+    field(&mut f, j.left)
+    f.then()
+    pending(&mut f, &[ptr])
+    f.end()
+    mark(&mut f.Code, 0, DONE, true)
+    f.i32(1)
+    f.get(0)
+    f.load_word(j.results)
+    f.get(0)
+    f.addr(0)
+    f.store_word(j.results)
+    guard(&mut f)
+    f.finish()
+
+## `rt:all_cancel(frame)`: the first cancel, and one under `abandon()`,
+## cancels every task that waits, in order; a later one those that woke.
+fn all_cancel(p: &Program, elem: &Elem) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    j := join(p)
+    let mut f = p.func("rt:all_cancel", [ptr], [])
+    seen := f.local(I32)
+    n := f.local(I32)
+    index := f.local(I32)
+    leaf := f.local(I32)
+    child := f.local(ptr)
+    f.get(0)
+    f.run(.CancelCheck)
+    f.op(op.I32_EQZ)
+    f.then()
+    f.give()
+    f.end()
+    f.run(.CancelEnter)
+    f.set(seen)
+    outer := under(&mut f)
+    mark(&mut f.Code, 0, ACTIVE, true)
+    f.get(0)
+    f.run(.All(INIT, elem.clone()))
+    field(&mut f, F_STATE)
+    f.with_i32(op.I32_NE, CANCELLING)
+    f.global_get(.Aband)
+    f.op(op.I32_OR)
+    f.then()
+    set_field(&mut f, F_STATE, CANCELLING)
+    visit_root(&mut f, &j, elem, false)
+    field(&mut f, j.len)
+    f.set(n)
+    f.while_below(index, n)
+    cell(&mut f, &j, index)
+    f.load32(0)
+    f.op(op.I32_EQZ)
+    f.then()
+    # The nodes over the tasks come first.
+    f.get(index)
+    f.with_i32(op.I32_DIV_U, FAN)
+    f.set(leaf)
+    node(&mut f, &j, 0, leaf)
+    f.load_word(0)
+    f.global_set(.Waker)
+    f.i32(1)
+    f.get(index)
+    f.with_i32(op.I32_REM_U, FAN)
+    f.op(op.I32_SHL)
+    f.global_set(.WakeBit)
+    cancel_one(&mut f, &j, index, child)
+    f.end()
+    f.next(index)
+    f.otherwise()
+    visit_root(&mut f, &j, elem, true)
+    f.end()
+    outer.leave(&mut f)
+    mark(&mut f.Code, 0, ACTIVE, false)
+    field(&mut f, j.left)
+    f.with_i32(op.I32_NE, 0)
+    f.set(n)
+    mark_cancelled(&mut f, n)
+    f.get(0)
+    f.get(seen)
+    f.run(.CancelLeave)
+    guard(&mut f)
+    f.finish()
+
+## `rt:all_drop(frame)`: its glue. The room, while the frame has it, holds a
+## result for each task that was ready.
+fn all_drop(p: &Program, elem: &Elem) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    j := join(p)
+    let mut f = p.func("rt:all_drop", [ptr], [])
+    n := f.local(I32)
+    index := f.local(I32)
+    room := f.local(ptr)
+    result := f.local(ptr)
+    f.get(0)
+    f.load_word(j.results)
+    f.set(room)
+    if counts(&elem.counted):
+        f.get(room)
+        f.addr_nonzero()
+        f.then()
+        field(&mut f, j.len)
+        f.set(n)
+        f.while_below(index, n)
+        cell(&mut f, &j, index)
+        f.load32(0)
+        f.with_i32(op.I32_EQ, READY)
+        f.then()
+        f.get(room)
+        step(&mut f, index, elem.size)
+        f.set(result)
+        count_here(&mut f, p, &elem.counted, &.Mem(result, 0, elem.leaves.clone()), false)
+        f.end()
+        f.next(index)
+        f.end()
+    f.get(room)
+    f.run(.ReleaseRef)
+    field(&mut f, j.count)
+    f.set(n)
+    f.while_nonzero(n)
+    f.drop_one(n)
+    node(&mut f, &j, 0, n)
+    f.load_word(0)
+    f.run(.ReleaseRef)
+    f.repeat()
+    f.finish()
+
+## A race frame: the tasks' address, their number, then the winner's results
+## while the losers settle. Its leaves, and its bytes.
+fn race_area(p: &Program, results: &List[u8]) -> (List[Leaf], u32):
+    let mut at = F_SAVED + p.word() + 4
+    let mut leaves: List[Leaf] = []
+    for v in results:
+        let bytes: u8 = if *v == I32 || *v == F32: 4 else: 8
+        size := u32(bytes)
+        at = (at + size - 1) / size * size
+        leaves.push(Leaf { offset: at, val: *v, bytes, signed: false })
+        at += size
+    (leaves, (at + 7) / 8 * 8)
+
+fn race_len(f: &mut Asm, p: &Program) -> void:
+    field(f, F_SAVED + p.word())
+
+## `rt:race_cold(tasks, length) -> frame`.
+fn race_cold(p: &Program, results: &List[u8], counted: &Counted) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let (_, size) = race_area(p, results)
+    let mut f = p.func("rt:race_cold", [ptr, ptr], [ptr])
+    glue := Sym.Helper(.RaceDrop(results.clone(), counted.clone()))
+    at := new_zeroed(&mut f, p, Zeroed { size, glue: .Some(glue), cyclic: true, kind: CELL_KIND })
+    set_slot(&mut f, at, F_POLL, .Helper(.Race(POLL, results.clone(), counted.clone())))
+    set_cancel(&mut f, p, at, .Helper(.Race(CANCEL, results.clone(), counted.clone())))
+    f.get(at)
+    f.get(0)
+    f.store_word(F_SAVED)
+    f.get(at)
+    task_count(&mut f)
+    f.store32(F_SAVED + p.word())
+    f.get(at)
+    f.finish()
+
+## Cancels every task of the race in list order, but that at local `skip`,
+## and sets local `wait` while one still unwinds.
+fn cancel_tasks(f: &mut Asm, p: &Program, skip: u32?, wait: u32) -> void:
+    i := f.local(I32)
+    n := f.local(I32)
+    child := f.local(f.ptr())
+    f.i32(0)
+    f.set(wait)
+    f.i32(0)
+    f.set(i)
+    race_len(f, p)
+    f.set(n)
+    f.while_below(i, n)
+    match skip:
+        .Some(s) =>
+            f.get(i)
+            f.get(s)
+            f.op(op.I32_NE)
+            f.then()
+        .None => pass
+    task(f, F_SAVED, i)
+    f.set(child)
+    call_cancel(f, child)
+    has(&mut f.Code, child, UNWINDING)
+    f.get(wait)
+    f.op(op.I32_OR)
+    f.set(wait)
+    if skip.is_some():
+        f.end()
+    f.next(i)
+    # The flag `mark_cancelled` takes is 0 or 1.
+    f.get(wait)
+    f.with_i32(op.I32_NE, 0)
+    f.set(wait)
+
+## `rt:race_poll(frame) -> (ready, results)`: polls the tasks in list order.
+## The first that is ready wins, and the others are cancelled before the
+## race is; the winner's results wait in the frame while a loser unwinds. A
+## task that another task cancelled cancels the race.
+fn race_poll(p: &Program, results: &List[u8]) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let (area, _) = race_area(p, results)
+    let mut f = p.func("rt:race_poll", [ptr], answer(results))
+    i := f.local(I32)
+    n := f.local(I32)
+    child := f.local(ptr)
+    wait := f.local(I32)
+    got := f.new_locals(results)
+    check_poll(&mut f, results)
+    field(&mut f, F_STATE)
+    f.then()
+    cancel_tasks(&mut f, p, .None, wait)
+    answer_winner(&mut f, &area, results, wait)
+    f.end()
+    race_len(&mut f, p)
+    f.tee(n)
+    f.op(op.I32_EQZ)
+    f.then()
+    f.run(.Panic("explicit-panic: `race!` of an empty list"))
+    f.end()
+    f.while_below(i, n)
+    task(&mut f, F_SAVED, i)
+    f.set(child)
+    call_poll(&mut f, child, results)
+    for k in 0..got.len():
+        f.set(got[got.len() - 1 - k])
+    f.then()
+    f.store_locals(0, &area, &got)
+    set_field(&mut f, F_STATE, 1)
+    cancel_tasks(&mut f, p, .Some(i), wait)
+    answer_winner(&mut f, &area, results, wait)
+    f.end()
+    has(&mut f.Code, child, CANCELLED)
+    f.then()
+    cancel_tasks(&mut f, p, .None, wait)
+    mark_cancelled(&mut f, wait)
+    pending(&mut f, results)
+    f.end()
+    f.next(i)
+    f.i32(0)
+    for v in results:
+        f.push_zero(*v)
+    guard(&mut f)
+    f.finish()
+
+## Returns the winner's results, or Pending while local `wait` is set.
+fn answer_winner(f: &mut Asm, area: &List[Leaf], results: &List[u8], wait: u32) -> void:
+    f.get(wait)
+    f.then()
+    pending(f, results)
+    f.end()
+    mark(&mut f.Code, 0, DONE, true)
+    f.i32(1)
+    f.push_leaves(0, 0, area)
+    f.give()
+
+fn race_cancel(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:race_cancel", [ptr], [])
+    wait := f.local(I32)
+    leave_ended(&mut f, false)
+    cancel_tasks(&mut f, p, .None, wait)
+    mark_cancelled(&mut f, wait)
+    guard(&mut f)
+    f.finish()
+
+## `rt:race_drop(frame)`: its glue, one count less on a winner's results
+## that no poll handed out.
+pub fn race_drop(p: &Program, results: &List[u8], counted: &Counted) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let (area, _) = race_area(p, results)
+    let mut f = p.func("rt:race_drop", [ptr], [])
+    if counts(counted):
+        field(&mut f, F_STATE)
+        has(&mut f.Code, 0, DONE)
+        f.op(op.I32_EQZ)
+        f.op(op.I32_AND)
+        f.then()
+        got := f.load_locals(0, &area)
+        emit(&mut f.Code, p.runtime.retain, counted, &got, false)
+        f.end()
+    f.finish()
