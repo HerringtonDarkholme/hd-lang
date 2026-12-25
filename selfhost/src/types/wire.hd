@@ -164,8 +164,14 @@ impl Writer:
         for x in b:
             self.bytes.push(*x)
 
+    ## [`Writer.blob`] of bytes that nothing else reads: one block copy.
+    pub fn take_blob(&mut self, b: List[u8]) -> void:
+        let mut b = b
+        self.u32(u32(b.len()))
+        self.bytes.append(&mut b)
+
     pub fn str(&mut self, s: string) -> void:
-        self.blob(&s.to_utf8())
+        self.take_blob(s.to_utf8())
 
     pub fn len(&mut self, n: usize) -> void:
         self.u32(u32(n))

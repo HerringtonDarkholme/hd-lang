@@ -103,6 +103,7 @@ fn key(id: u32, f: &Func, o: &Object, keys: &List[Hash128?]) -> Hash128:
     if anchored:
         f.name.put(&mut out)
         f.inlined.put(&mut out)
+        f.frame_paths.put(&mut out)
     xxh3_128(&out.w.bytes)
 
 tests:
