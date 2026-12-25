@@ -66,6 +66,7 @@ use pkg.check.chain.{
 }
 use pkg.check.peek.{Link, peek, receiver_place_ty}
 use pkg.check.through.{by_value, last_reference}
+use pkg.check.advice.into_form
 use pkg.check.args.{Formals, arguments, payload, wrapped}
 use pkg.check.declared.check_declarations
 use pkg.check.derive.check_derivations
@@ -410,6 +411,7 @@ use pkg.resolve.resolver.ModScopes
 use pkg.resolve.scope.{Binding, FROM_PRELUDE, ITEM, ModuleScope, NO_ROW}
 use pkg.resolve.src.{Span, Src, is_type}
 use pkg.resolve.generic_scope.Scoped
+use pkg.resolve.hints.ImportHint
 use pkg.resolve.state.{
     MemberPlans,
     HOLES,
@@ -4750,7 +4752,10 @@ impl Ck:
                 return .Ok(v)
             .None => pass
         # `v::name(..)` is the call `v.name(..)` (`fn.ref.call`).
-        let (c, recv, of) = self.receiver(base, name, written, n, false)?
+        found := self.receiver(base, name, written, n, false)
+        if found.is_err() && args.is_empty() && self.src.text(name) == "into":
+            into_form(self, base, want, n)
+        let (c, recv, of) = found?
         if c.def == NONE:
             return call_value(self, (recv, of), args, n)
         self.call_member(&c, .Some(recv), args, n, want)
@@ -5136,6 +5141,11 @@ impl Ck:
                     out.push((trait_, method))
             .None => pass
         out
+
+    ## Where std offers the item `name`, unless this module is std's own.
+    pub fn import_hint(&self, name: string) -> ImportHint:
+        m := self.m
+        Lower::new(m.u, m.src, m.path, m.scope, m.locals).import_hint(name)
 
     ## [`move_to`] for this body.
     pub fn move_to(&mut self, n: usize) -> void:

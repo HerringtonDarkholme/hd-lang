@@ -464,7 +464,7 @@ fn is_vague(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, Decl
     .Ok(open_parts(ck, &takes).iter().any(fn(v): ck.class(*(*v)) == GENERAL))
 
 # Whether the parameter `k` may take a trailing block: a function without
-# parameters. A type that is still open is left to the closure's check.
+# parameters.
 fn takes_block(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, Declined]:
     formal := match wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars, true)?:
         .Some(w) => w.ty
@@ -472,15 +472,12 @@ fn takes_block(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, D
     .Ok(is_callback(ck, formal))
 
 # Whether a trailing block may have the type `formal`: that of a function
-# without parameters, or one not known yet.
+# without parameters (`fn.trailing.form`), or an error's.
 fn is_callback(ck: &mut Ck, formal: u32) -> bool:
     t := ck.infer.resolve(&mut ck.names.pool, formal)
     match ck.names.pool.get(t):
         .Fn(params, _, _, _, inputs, _) => inputs != TUPLE && ck.names.pool.list_len(params) == 0
-        .Prim(_) => t == POISON
-        .Adt(_, _) => false
-        .Ref(_, _, _) => false
-        _ => true
+        _ => t == POISON
 
 # Whether `e` is `x::name` for a local `x` (`Ck::bound_local_ref`).
 fn bound_local(ck: &Ck, e: usize) -> bool:
@@ -683,7 +680,8 @@ fn spread_parts(
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     if t == NEVER:
-        return .Err("spread of a value that never is")
+        # It stands for each input, and none of them ever is.
+        return .Ok(.Some(List::filled(count, (r, NEVER))))
     if spoiled(ck, t):
         return .Ok(.None)
     # `expr.call.spread.unknown`
@@ -696,8 +694,6 @@ fn spread_parts(
             says := "a list spreads only at a vararg parameter"
             report(ck, "positional-spread-needs-vararg", e, says)
             return .Ok(.None)
-        if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t):
-            return .Err("type-mismatch: spread of a projection or opaque type")
         report(ck, "type-mismatch", e, "in spread: expected a tuple, found ${shown(ck, t)}")
         return .Ok(.None)
     let mut elems = fixed

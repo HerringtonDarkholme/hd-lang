@@ -10,7 +10,7 @@ use pkg.check.goals.{judge, trait_call}
 use pkg.check.misuse.is_function
 use pkg.check.unknown.type_as_value
 use pkg.check.writable.{no_receiver_place, place_writable, read_only_receiver}
-use pkg.check.report.{error_value, is_unknown, report, shown, spoiled}
+use pkg.check.report.{error_value, is_unknown, not_known, report, shown, spoiled}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.Span
 use pkg.syntax.kind.{
@@ -42,36 +42,18 @@ fn callable(ck: &mut Ck, t: u32, name: string) -> Result[bool, Declined]:
         .Waits(_) => .Ok(true)
         _ => .Err("call of a value that is no function")
 
-# Reports the call `n` of a value of the unknown type `t`, which is an error's
-# from here on (`expr.call.callee-unknown`).
-fn untyped(ck: &mut Ck, t: u32, n: usize) -> void:
-    says := "the type of this callee is not known here: annotate the value it comes from"
-    report(ck, "cannot-infer-type", n, says)
-    _ := ck.infer.unify(&mut ck.names.pool, t, POISON)
-
 ## `f()` for a value `f` that is no function (`Ck::apply_call`).
 pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
     if is_unknown(ck, f._1):
-        untyped(ck, f._1, n)
+        # `expr.call.callee-unknown`
+        _ := not_known(ck, f._1, "callee", n)
         return uncallable(ck, args, n)
     ck.settle_literal(f._1)?
     t := ck.infer.resolve(&mut ck.names.pool, f._1)
     if spoiled(ck, t):
         return uncallable(ck, args, n)
-    if ck.names.pool.has_opaque(t):
-        return .Err("call of a value that is no function")
-    let through = t
-    let mut steps = [t]
-    while ck.ref_inner(through).is_some():
-        through = ck.ref_inner(through).unwrap_or(POISON)
-        steps.push(through)
-    if ck.is_open(through) || ck.names.pool.trait_value(through).is_some():
-        return .Err("call of a value that is no function")
-    for k in 0..steps.len():
-        if t == VOID || t == NEVER || !callable(ck, steps[k], "Apply")?:
-            continue
-        if k > 0:
-            return .Err("call of a reference to a callable value")
+    # The value's own type implements it: none is reached through a reference.
+    if t != VOID && t != NEVER && ck.ref_inner(t).is_none() && callable(ck, t, "Apply")?:
         # `expr.call.apply.arguments`
         if !args.is_empty():
             report(ck, "argument-count", n, "a callable value takes no arguments")
@@ -142,7 +124,7 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
     if spoiled(ck, found):
         return .Ok(VOID)
     if is_unknown(ck, found):
-        untyped(ck, found, lhs)
+        _ := not_known(ck, found, "callee", lhs)
         return .Ok(VOID)
     ck.settle_literal(found)?
     held := ck.infer.resolve(&mut ck.names.pool, found)

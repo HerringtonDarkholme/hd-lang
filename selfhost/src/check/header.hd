@@ -78,6 +78,9 @@ pub struct Fault:
     pub refs: List[u32] = []
     ## Its bytes, when it is not at a slot.
     pub span: Span? = .None
+    ## The implementation that it conflicts with, which may be another
+    ## module's.
+    pub beside: u32 = NONE
 
 ## The check of one module's declarations, and of the one it is at.
 pub struct Heads:
@@ -162,14 +165,22 @@ impl Heads:
         self.deep = Set::new()
         self.bounds.assume_header(it.def)
 
+## An error at a declaration of another module, or of an implementation that
+## conflicts with another: with the spans of both where this module has them.
+pub struct Apart:
+    pub fault: Fault
+    pub at: Span? = .None
+    pub beside: Span? = .None
+
 ## What the check of a module's declarations found.
 pub struct Declared:
     ## Its errors, in source order.
     pub rows: List[Diag]
     ## Why it is not checked in full, when it is not.
     pub left: List[string]
-    ## Its errors that are at a declaration of another module.
-    pub elsewhere: List[Fault] = []
+    ## Its errors that are at a declaration of another module, and those of two
+    ## implementations that conflict.
+    pub elsewhere: List[Apart] = []
     ## What the methods of its host capability traits lend.
     pub lent: List[Lent] = []
     ## The types walked, for cost tests.
@@ -312,12 +323,16 @@ fn module_errors(
                 check_marked(&mut h, &mut l, node, *it)
     lent := if entries.hosts.roots.is_empty(): [] else: boundary(&mut h, items, entries.hosts)
     let mut at = places(src, anchors)
-    let mut elsewhere: List[Fault] = []
+    let mut elsewhere: List[Apart] = []
     for f in replace(&mut h.found, []):
-        if u.names.module_of(f.item) == path:
+        own := u.names.module_of(f.item) == path
+        if own && f.beside == NONE:
             rows.push(placed(&mut at, src, &f))
         else:
-            elsewhere.push(f)
+            span := if own: at.at(f.item, f.slot) else: .None
+            other := f.beside != NONE && u.names.module_of(f.beside) == path
+            beside := if other: at.at(f.beside, 0) else: .None
+            elsewhere.push(Apart { fault: f, at: span, beside })
     in_order(&mut rows)
     let mut left = [for why in &h.left => *why]
     left.sort()
@@ -618,14 +633,14 @@ tests:
                 (
                     "${head}impl[T] Show for Box[T]\n\nimpl Show for Box[bool]\n",
                     [
-                        "overlapping-impl 8 conflicting `Show` implementations for Box[bool]; remove one implementation",
+                        "overlapping-impl 8 beside 6 conflicting `Show` implementations for Box[bool]; remove one implementation",
                     ],
                 ),
                 # A bound tells no two of them apart.
                 (
                     "${head}impl[T < Show] Show for Box[T]\n\nimpl Show for Box[bool]\n",
                     [
-                        "overlapping-impl 8 conflicting `Show` implementations for Box[bool]; remove one implementation",
+                        "overlapping-impl 8 beside 6 conflicting `Show` implementations for Box[bool]; remove one implementation",
                     ],
                 ),
             ],

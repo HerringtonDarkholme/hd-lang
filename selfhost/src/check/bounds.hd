@@ -655,6 +655,13 @@ impl Bounds:
         let (i, method) = self.methods.get(&(t, name)).copied()?
         .Some((i, self.env.clause_trait[i], self.env.clause_args[i], method))
 
+    ## The names of the methods that the bounds of `t` give it. Cost: one visit
+    ## for each method of their traits.
+    pub fn method_names(&mut self, t: u32) -> List[u32]:
+        # The question fills the index.
+        _ := self.bound_method(t, NONE)
+        [for (of, sym) in self.methods.keys() if of == t => sym]
+
     ## Assumes the bounds of the opaque types in `t`
     ## (`Ck::add_opaque_bounds`). An opaque type's arguments, not its bound,
     ## may hold another. Cost: each distinct part of the body's types that

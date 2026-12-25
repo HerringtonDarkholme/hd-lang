@@ -7,7 +7,7 @@
 use pkg.check.body.{Ck, Declined, Operand, PlaceUse, Spot, Value}
 use pkg.check.goals.{judge, keys, trait_call}
 use pkg.check.operate.{narrow, untaken}
-use pkg.check.report.{REPORTED, error_value, report, shown, spoiled}
+use pkg.check.report.{REPORTED, error_value, is_unknown, not_known, report, shown, spoiled}
 use pkg.check.store.operands
 use pkg.check.writable.{no_receiver_place, place_writable, read_only_receiver}
 use pkg.syntax.kind.{FIELD_EXPR, INDEX_EXPR, PAREN_EXPR, RANGE_EXPR}
@@ -165,8 +165,8 @@ fn key_value(ck: &mut Ck, key: usize) -> Result[u32, Declined]:
 
 # The key written at `key` of a value of type `t`: its value, type and node.
 pub fn key_of(ck: &mut Ck, t: u32, key: usize) -> Result[(u32, u32, usize), Declined]:
-    if ck.is_open(t):
-        return .Err("index of an open type")
+    if is_unknown(ck, t):
+        return .Err(not_known(ck, t, "indexed value", ck.at))
     let want: u32? = .None
     if t == u32(STRING):
         range := ck.names.known.range

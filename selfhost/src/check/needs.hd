@@ -265,9 +265,9 @@ fn row_note(names: *mut Names, src: &Src, node: usize, row: u32) -> string:
 ## `Ck::require_key`).
 pub fn require_key(ck: &mut Ck, key0: u32, n: usize) -> Result[void, Declined]:
     # An open literal in a key takes its default type here
-    # (`types.literal.local.method`).
+    # (`types.literal.local.method`). What else is open in it is not known
+    # where it is required, so nothing supplies it.
     key := ck.numbered(key0)
-    open := ck.names.pool.has_infer(key)
     let k = ck.rows.len()
     while k > 0:
         k -= 1
@@ -277,9 +277,6 @@ pub fn require_key(ck: &mut Ck, key0: u32, n: usize) -> Result[void, Declined]:
         if kind == INFERRED && !ck.rows[k].runner:
             ck.rows[k].used.keys.push(key)
             return .Ok(())
-        if open:
-            # A later use solves it, and what supplies it.
-            return .Err("requirement of a type not known yet")
         if supplies(ck, ck.rows[k].row, key):
             if kind == INFERRED:
                 ck.rows[k].used.keys.push(key)
@@ -1208,9 +1205,8 @@ pub fn context_expr(ck: &mut Ck, n: usize, wanted: u32?) -> Result[Value, Declin
     match want:
         .Some(w) if !ck.joins.contains_key(&w) =>
             expected = .Some(ck.infer.resolve(&mut ck.names.pool, w))
-        # A join's hint is not followed here.
-        .Some(_) => return .Err("provider that joins")
-        .None => pass
+        # What several values join says nothing of a provider.
+        _ => pass
     let mut refs: List[u32] = []
     let mut tys: List[u32] = []
     for i in 0..keys.len():
@@ -1417,7 +1413,8 @@ fn install(ck: &mut Ck, v: Value, key: u32, def: u32, n: usize) -> Result[u32, D
     let (r, t) = v
     found := ck.shallow(t)
     if r == NONE || found == NEVER || found == VOID:
-        return .Err("provider without a value")
+        report(ck, "type-mismatch", n, "${shown(ck, found)} does not implement ${shown(ck, key)}")
+        return .Ok(error_value(ck, n)._0)
     syn := ck.syn(n)
     mutable := trait_is_mutable(ck, def)
     if ck.ref_inner(t).is_none() && !mutable:

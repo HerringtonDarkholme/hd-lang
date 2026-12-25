@@ -300,16 +300,12 @@ pub fn closure_value(
             if inputs != TUPLE:
                 formals = ck.names.pool.list_items(params)
             if trailing:
-                if inputs != FIXED || !formals.is_empty():
-                    return .Err("trailing block for a parameter that takes none")
                 # It suspends when the parameter does
                 # (`fn.trailing.suspending`).
                 suspends = awaited
             expected_ret = .Some(result)
             wanted = .Some(Wanted { params: formals.clone(), result, deps, lends: lends && argued })
-        # One that no parameter takes, which an error says.
-        .Poison if trailing => pass
-        _ if trailing => return .Err("trailing block for a parameter that takes none")
+        # A trailing block that no parameter takes comes with an error.
         _ => pass
     spoilt := want.is_some_and(fn(w): ck.shallow(w) == POISON)
     base := u32(ck.b.body.local_ty.len())
@@ -963,8 +959,6 @@ fn spread_inputs(ck: &mut Ck, whole: usize, input: u32) -> Result[List[u32], Dec
     e := ck.parts(whole)[0]
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
-    if t == NEVER:
-        return .Err("spread of a value that never is")
     # `expr.call.spread.unknown`
     if is_unknown(ck, t):
         says := "the type of this spread operand is not known here: annotate the value"

@@ -7,6 +7,7 @@
 ##
 ## Cost: an error costs its message; a missing field also one comparison
 ## with each field of the struct (`suggest.near`).
+use pkg.check.advice.unknown_method
 use pkg.check.body.{Ck, Declined}
 use pkg.check.normal.rigid
 use pkg.check.report.{REPORTED, meet_declared, report, shown}
@@ -186,10 +187,7 @@ pub fn no_method(ck: &mut Ck, t: u32, name: u32, n: usize, valued: bool) -> Decl
         hint := "; to call the field, write `(x.$called)(..)`"
         report(ck, "unknown-method", n, "$says$hint")
         return REPORTED
-    ranked := near(called, &own_names(ck, t, valued))
-    best := best_of(&ranked, &[for _ in 0..ranked.len() => true])
-    report(ck, "unknown-method", n, "$says${did_you_mean(best)}")
-    respell(ck, name, best)
+    unknown_method(ck, t, name, n, valued, says)
     REPORTED
 
 ## The function that the token `name` names of the type `t` takes no
@@ -203,19 +201,6 @@ pub fn no_receiver(ck: &mut Ck, t: u32, name: u32, n: usize, bound: bool) -> Dec
         "`$called` is an associated function, not a method"
     report(ck, "unknown-method", n, what)
     REPORTED
-
-# The names of the methods that the type `t` declares and this module may
-# call, those with a receiver when `valued`. Cost: one probe for each, when
-# an error asks.
-fn own_names(ck: &mut Ck, t: u32, valued: bool) -> List[string]:
-    let mut out: List[string] = []
-    for block in ck.m.u.inherent_of(head_key(&ck.names.pool, t)):
-        let .Impl(data) = &block.data else:
-            continue
-        for (name, def) in &data.methods:
-            if ck.may_call(def) && (!valued || ck.receiver_kind(def).is_ok()):
-                out.push(ck.names.text(name))
-    out
 
 ## Whether `t` is a function type.
 pub fn is_function(ck: &Ck, t: u32) -> bool:

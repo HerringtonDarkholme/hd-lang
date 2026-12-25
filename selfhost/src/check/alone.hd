@@ -23,6 +23,7 @@ use pkg.resolve.uses.UseRoots
 use pkg.resolve.world.{Answers, Iface, ModIn, Store, UnitIn, decode_iface, new_store}
 use pkg.tir.view as tir_view
 use pkg.tir.wire.write_body
+use pkg.types.intern.NONE
 
 # The declarations of std that the bodies a compiler writes call: their
 # signatures alone, as only another module's interface is read.
@@ -169,9 +170,16 @@ fn declared(unit: &UnitIn, built: &UnitOut, entries: *Entries) -> (List[string],
     src := unit.mods[0].src
     found := unit_errors(built, &unit.mods, entries)
     let mut out = [for d in &built.diags.rows => "resolver ${d.code} ${d.message}"]
+    line := fn(at: u32): src.text.slice(0, usize(at)).split("\n").count()
     for d in &found[0].rows:
-        line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
-        out.push("${d.code} $line ${d.message}")
+        out.push("${d.code} ${line(d.span.lo)} ${d.message}")
+    for e in &found[0].elsewhere:
+        at := e.at.map(fn(s): line(s.lo)).unwrap_or(0)
+        if e.fault.beside == NONE:
+            out.push("${e.fault.code} elsewhere ${e.fault.message}")
+        else:
+            other := e.beside.map(fn(s): line(s.lo)).unwrap_or(0)
+            out.push("${e.fault.code} $at beside $other ${e.fault.message}")
     for why in &found[0].left:
         out.push("left $why")
     (out, found[0].work)
