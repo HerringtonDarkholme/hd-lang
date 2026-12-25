@@ -169,7 +169,7 @@ pub struct LFill {
 /// arrives once per path, as that many objects (`module.boundary.sharing`).
 ///
 /// The encoder marks an object on its path in the object's count word
-/// ([`ON_PATH`]), as a tracing collector marks a header during its walk,
+/// (`ON_PATH`, `selfhost/src/emit/rt/boundary.hd`), as a tracing collector marks a header during its walk,
 /// so a value that reaches itself again is the `boundary-cycle` failure
 /// (`module.boundary.cycle`) at O(1) per object, with no set to allocate.
 /// Only an object that can be on a cycle (`cycle::holding`) is marked.
@@ -1847,7 +1847,7 @@ pub enum CallRes {
     Buf(LTy),
     /// A returned handle's number, the import's result, which the slot
     /// puts behind its trait value as a decoded handle is
-    /// ([`wrap_handle`]): a C provider's handle (`module.host.package.c-handles`).
+    /// (`wrap_handle`): a C provider's handle (`module.host.package.c-handles`).
     Handle(LHandle),
 }
 

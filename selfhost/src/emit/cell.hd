@@ -268,7 +268,7 @@ pub fn new_object(em: &mut Em, size: u32, glue: Sym?, cyclic: bool, recursive: b
             if cyclic || recursive:
                 em.code.push(.DrainGlue(id))
         .None => em.code.i32(0)
-    # Wasm64 takes every object from std's `alloc` (`rt::new_helper`).
+    # Wasm64 takes every object from std's `alloc`.
     fixed := !em.link.on(CHECKED) && size <= CLASS_BYTES - HEADER && !em.link.cx.wasm64
     traced := em.link.on(THREADS) && indexed
     em.code.helper(

@@ -3,8 +3,8 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl Outer.slot" (param $self i32) (result i32)
     ;; 12 |         self.next
@@ -96,7 +96,7 @@
       local.get $t3
       i32.store $heap offset=4
       local.get $t5
-      call $rt:release_ref'1
+      call $rt:release_ref
     ;; 17 |     *r
       local.get $r
       i32.load $heap
@@ -125,13 +125,13 @@
       i32.const 0
       local.set $r
       local.get $t0
-      call $rt:release_ref'2
+      call $rt:release_known
       i32.const 0
       local.set $t0
       local.get $p
-      call $rt:release_ref'2
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t3
     local.get $t4

@@ -1,11 +1,10 @@
-## Byte scans over a string's bytes in SIMD (`crates/hd_wasm/src/scan.rs`).
-## std keeps an hd body for each that defines its result; the backend links
-## these in their place.
+## Byte scans over a string's bytes in SIMD. std keeps an hd body for each that
+## defines its result; the backend links these in their place.
 ##
 ## Each reads 16 bytes at a time while 16 or more remain, then the last 16
-## once, the lanes already read shifted out. Shorter input takes smaller
-## words or bytes. No load leaves the string's own bytes. One body serves
-## both targets: the Rust backend has a byte loop on Wasm64.
+## once, the lanes already read shifted out. Shorter input takes smaller words
+## or bytes. No load leaves the string's own bytes. One body serves both
+## targets.
 ##
 ## Cost: the bytes scanned over 16, and at most 15 steps for a string under
 ## 16 bytes.

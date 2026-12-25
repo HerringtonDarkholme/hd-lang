@@ -8,8 +8,7 @@
   (func $walk'1 (param $n i64) (result i64)
     ;; 6 |     if n == 0:
     local.get $n
-    i64.const 0
-    i64.eq
+    i64.eqz
     if
     ;; 7 |         return 0
       i64.const 0

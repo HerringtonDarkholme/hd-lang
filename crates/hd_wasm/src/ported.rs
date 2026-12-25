@@ -175,7 +175,7 @@ struct Inst {
     /// The host leaves its `task_step_frame` calls make, each as a unit
     /// that names it; `None` for one no unit stores.
     leaves: Vec<(u32, Option<Unit>)>,
-    /// What an adapter gives (`emit::adapter`).
+    /// What an adapter gives (`selfhost/src/emit/adapter.hd`).
     adapts: Option<Box<Adapts>>,
 }
 
@@ -804,7 +804,7 @@ impl<'a> Link<'a> {
     }
 
     /// The function that makes the one call of adapter `of`, instance `id`
-    /// (`emit::call_func`): a plain function whatever its item, so it takes
+    /// (`selfhost/src/emit/dyn_value.hd`): a plain function whatever its item, so it takes
     /// nothing of the adapter's own.
     fn call_body(
         &mut self,

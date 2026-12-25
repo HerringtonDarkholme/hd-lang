@@ -1,4 +1,4 @@
-## A function as Wasm bytes (`module.rs`, the encoder at the link's end).
+## A function as Wasm bytes, the last step of a link.
 ##
 ## Cost: linear in the function's instructions.
 use pkg.emit.op

@@ -1,5 +1,4 @@
-## Rule 20: frame-slot addresses as offsets off the frame base
-## (`crates/hd_wasm/src/opt/frame.rs`).
+## Rule 20: frame-slot addresses as offsets off the frame base.
 ##
 ## A function's frame on the local stack is reserved once at entry, its
 ## address in one local, the frame base: `...; local.tee b; global.set

@@ -1812,3 +1812,32 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-25 | self-host diagnostics port (#3384) | syntax | `fn(_): [...]` | `syntax-error: expected a closure parameter name, found '_'` | Partly: it does not say that `_name` is allowed | `fn(_text): [...]`. | Opus 5.6 |
 | 2026-12-25 | self-host diagnostics port (#3384) | panic | `at & (0 - at)` for the lowest set bit of a `usize` | `panic: integer-overflow: integer overflow` | Yes | `at - (at & (at - 1))`. | Opus 5.6 |
 | 2026-12-25 | self-host diagnostics port (#3384) | type | `{for (i, name) in list.enumerate() => name: i}` for a `Map[string, usize]` | `type-mismatch: in field: expected Map[string, usize], found Map[&string, usize]` | Yes | Counted `i` and read `list[i]`. | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | `match code:` with arms on constants such as `op.I32_CONST` | Message not kept | - | `if`/`else if` on `==` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | `fn run(h: impl Helpers)` and a `where` clause for a bound | Message not kept | - | `fn run[H < Helpers](...)` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | `impl Asm['_]:` | Message not kept | - | `impl['a] Asm['a]:` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | A pattern in a parameter, `fn((a, b)): ...` | Message not kept | - | One name, then `let (a, b) = pair` or `pair._0` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | `xs: List[u32] = []` and `xs: List[u32] := []` | Message not kept | - | `let xs: List[u32] = []` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | `if let .Some(x) = f():` | Message not kept | - | `match`, or `let .Some(x) = f() else:` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | A closure with an `if ... else` suite on the line of the call | Message not kept | - | The closure's body on its own lines | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | A second line that begins with `\|\|` | `syntax-error: a line cannot begin with '\|\|'` | Yes | Parentheses around the whole expression | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | Two string literals side by side, for one long string | Message not kept | - | One literal, or `+` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | `assert(cond, message="...")` | Message not kept | - | `assert(cond, "...")` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | A nested struct pattern, `.Some({field: .Some(x)})` | Message not kept | - | Two `match`es | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | syntax | `[NONE; n]` for a list of `n` | Message not kept | - | `List::filled(n, NONE)` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | type | `part is .Indirect` on an enum value | `identity-requires-references` | Partly: it does not name `match` | `match` with a `_` arm | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | type | `return .Ok` for a `Result[void, string]` | Message not kept | - | `.Ok(())` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | type | `Copy` in `@derive(...)` | Message not kept | - | Nothing: a struct of `Copy` fields is `Copy`, unless `impl !Copy` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | type | A range index on a list, `xs[a..b]` | Message not kept | - | `xs.slice(a, b)`, which is a `List` already | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | type | `*id` where a `match` on a reference had bound a `Copy` field | Message not kept | - | `id`: the binding is the value | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | type | `parts.iter().filter(fn(i): ...)` whose closure took `&Ins` | Message not kept | - | The closure gets `&(&Ins)` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | type | A tuple list of short enum values, `[(.A, 1), (.B, 2)]` | Message not kept | - | Named the enum in the first | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | type | `assert_equal` and `unwrap_err` on a type with no `Debug` | Message not kept | - | `@derive(Debug)` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | ownership | `for x in xs` with `xs: &mut List[T]` | `moved-value-use` | Yes | `for x in &*xs`, or `&mut *xs` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | ownership | A `List` field taken out through a `&mut` | `move-out-of-place` | Yes | `std.mem.replace(&mut x.field, [])` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | ownership | A `&` parameter captured by a closure that a struct keeps | `local-reference-escapes` | Yes | Passed it to each call | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | ownership | `f.f.body.len()`, where `f: &mut Asm` reaches `f` by `Deref` | `move-out-of-place: cannot move through `&mut`; its type `List[Ins]` is declared `impl !Copy`` | No: `len` moves nothing, and `f.Code.f.body.len()` is accepted | `f.Code.f.body.len()` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | api | `map.get(a, b)` and `map.get(&a, &b)` for a tuple key | Message not kept | - | `map.get(&(a, b)).copied()` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | api | `Option.any`, `Option.cloned` | `unknown-method` | Yes | `match`; `.map(fn(x): x.clone())` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | api | `List.extend(other.iter())`, and with `Bytes` | `type-mismatch` | Partly | `extend(&list)`, or a loop | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | api | `.put` of a `Coded` value with the trait not imported | `unknown-method` | Partly | `use pkg.emit.codec.Coded` | Opus 5.6 |
+| 2026-12-25 | self-host linker port (#3384) | performance | `self.text += piece` in a loop | None: each append copies the whole string | - | A local `StringBuilder`, or `out += piece` on a local | Opus 5.6 |

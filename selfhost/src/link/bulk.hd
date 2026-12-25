@@ -1,9 +1,9 @@
-## Copies and fills of a length that the code knows, as loads and stores
-## (`lower` of `crates/hd_wasm/src/bulk.rs`): an engine calls out for the bulk
-## instructions, so a short one is faster in place. A length up to 16 bytes
-## takes its exact widths; one up to 31 takes its first and its last 16, which
-## overlap, as in glibc's `memcpy`. A longer one keeps the instruction, and one
-## known only when it runs calls the helper of `pkg.emit.rt.bulk`.
+## Copies and fills of a length that the code knows, as loads and stores: an
+## engine calls out for the bulk instructions, so a short one is faster in
+## place. A length up to 16 bytes takes its exact widths; one up to 31 takes
+## its first and its last 16, which overlap, as in glibc's `memcpy`. A longer
+## one keeps the instruction, and one known only when it runs calls the helper
+## of `pkg.emit.rt.bulk`.
 ##
 ## Every load precedes every store, so the ranges may overlap, and the piece
 ## that ends last is stored first, so a trap leaves the memory unwritten.

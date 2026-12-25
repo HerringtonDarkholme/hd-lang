@@ -1,8 +1,6 @@
 ## A body's basic blocks and their edges, once for the passes that solve a
-## dataflow problem (`Cfg`, `zero_edges` and `basic_blocks` of
-## `crates/hd_wasm/src/opt.rs`). A branch, `if` or `else` ends its block and
-## every place it leads to starts one. An edge to the function's end is left
-## out.
+## dataflow problem. A branch, `if` or `else` ends its block and every place it
+## leads to starts one. An edge to the function's end is left out.
 ##
 ## Cost: O(instructions + branch-table entries).
 use pkg.emit.op

@@ -96,7 +96,7 @@ pub enum Sym {
     Shim(Hash128, bool, u32, bool),
     /// The release glue of a heap cell whose type holds a `Drop` hook:
     /// the open drop over the cell's drop slots, made by the emitter once
-    /// per key (`Em::cell_glue`).
+    /// per key.
     CellDrop(Hash128),
     /// A part of a suspending instance, beside its cold constructor.
     Part(Hash128, Part),
@@ -131,20 +131,20 @@ struct Shared {
 const LOCAL: u32 = 1 << 31;
 
 /// The bit of a top-level binding literal's address until the link places
-/// it ([`Module::binding_literal`]): the bits below number it. Static data
-/// stays below this bit, as [`Module::static_end`] checks.
+/// it: the bits below number it. Static data stays below this bit, as
+/// `selfhost/src/link/data.hd` checks.
 pub(crate) const PENDING: u32 = 1 << 30;
 
-/// A static data symbol: one allocation of static data
-/// ([`Module::static_bytes`], [`Module::static_record`],
-/// [`Module::static_slot`]), numbered in the order the module made it.
+/// A static data symbol: one allocation of static data ([`Static`], or a
+/// binding's slot, [`Module::static_slot`]), numbered in the order it was
+/// made.
 /// Code names an address in it as the symbol and an offset ([`DataAddr`]),
 /// which only the data's layout at encoding fixes
 /// (`selfhost/src/link/data.hd`), as an object file's data symbol
 /// stays one until wasm-ld resolves its `R_WASM_MEMORY_ADDR_*`
 /// relocations. A unit's own symbols have [`LOCAL`] set until its merge;
 /// a binding literal's has [`PENDING`] set and numbers the literal until
-/// the link places it ([`Module::binding_literal`]).
+/// the link places it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DataId(pub u32);
 
@@ -179,7 +179,7 @@ impl DataAddr {
         }
     }
     /// Whether the address is not 0 wherever the layout puts its symbol:
-    /// static data starts at [`STATIC_BASE`] and stays below [`PENDING`],
+    /// static data starts at `STATIC_BASE` and stays below [`PENDING`],
     /// so an offset below [`PENDING`] into it cannot wrap to 0.
     #[must_use]
     pub const fn nonzero(self) -> bool {
@@ -470,7 +470,7 @@ pub enum Global {
     /// How many locks this instance holds (`module.rt.thread.held`),
     /// exported as `hd.held_locks` for the host to read at a stop.
     HeldLocks,
-    /// The running root's table of its own providers (`rt::Roots`), 0
+    /// The running root's table of its own providers (`Roots` of `selfhost/src/emit/rt/program.hd`), 0
     /// before a root runs: only a program that runs steps writes it.
     StepRoots,
     /// Immutable lower bound of allocations, shared by all instances.
@@ -539,7 +539,7 @@ pub struct Site {
 /// by its runtime function or count shim `to`, which the body's edges
 /// list. It stays one instruction through the count passes, as Swift SIL
 /// keeps `strong_retain` and `strong_release` through its ARC optimizer,
-/// until a late step makes it a call ([`Func::lower_counts`]).
+/// until a late step makes it a call (`lower_counts` of `selfhost/src/link/linker.hd`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Count {
     pub to: SymId,
@@ -614,7 +614,7 @@ pub struct Func {
     count_origin_base: Option<u32>,
     count_origins: Vec<crate::views::CountOrigin>,
     count_sites: u32,
-    /// With [`Self::names_counts`]: why the count code written now stands
+    /// When counts are named: why the count code written now stands
     /// ([`hd_tir::own::Reason`]).
     pub reason: Option<hd_tir::own::Reason>,
     /// A checked or tracked build of a compiled body: each count op here has
@@ -1093,18 +1093,18 @@ impl Emitted {
 }
 
 /// A static data request of a unit, which the merge makes of the module
-/// in order ([`Module::place_statics`]).
+/// in order.
 #[cfg_attr(feature = "testing", derive(Debug))]
 enum Static {
-    /// [`Module::static_bytes`].
+    /// Bytes, at an alignment.
     Bytes(Vec<u8>, u32),
-    /// [`Module::static_record`], its address words still unit addresses.
+    /// The same, with an address word at each offset, still a unit's.
     Record(Vec<u8>, u32, Vec<(u32, DataAddr)>),
     /// [`Module::static_slot`].
     Slot(u32, u32),
-    /// [`Module::binding_literal`]: the bytes and the pointer's offset.
+    /// A binding's literal: the bytes and the pointer's offset.
     Literal(Vec<u8>, u32),
-    /// [`Module::static_room`].
+    /// Bytes of its own, which no other request shares, at an alignment.
     Room(Vec<u8>, u32),
 }
 
@@ -1315,7 +1315,7 @@ pub struct Module {
     pub const_inits: ConstInits,
     /// In a program that runs steps in step instances, every key a
     /// context can hold, by id, with its trait's name: entries record
-    /// their roots' providers (`rt::Roots`), and `rt:step_foreign`
+    /// their roots' providers (`Roots` of `selfhost/src/emit/rt/program.hd`), and `rt:step_foreign`
     /// names a key by it. `None` in any other program.
     pub step_keys: Option<Vec<(i64, String)>>,
     /// Each count shim emission asked for (`emit::shims`), by shape and
@@ -1610,7 +1610,7 @@ impl Module {
     }
 
     /// Unit request `request`, the unit's next data symbol: the merge
-    /// makes it the module's ([`Module::place_statics`]).
+    /// makes it the module's.
     fn unit_static(&mut self, request: Static) -> DataAddr {
         let at = next_index(self.unit.statics.len(), LOCAL);
         self.unit.statics.push(request);

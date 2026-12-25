@@ -1,5 +1,4 @@
-## Rules 12 and 13, from one liveness pass ([`Live.dead_accesses`]):
-## `live_rules` and `live_once` of `crates/hd_wasm/src/opt.rs`.
+## Rules 12 and 13, from one liveness pass ([`Live.dead_accesses`]).
 ##
 ## Rule 12 deletes a `local.set` or `local.tee` of a local that no path reads
 ## before its next write; a set's value is dropped. A zero left in a

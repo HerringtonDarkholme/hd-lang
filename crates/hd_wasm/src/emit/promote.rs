@@ -220,7 +220,7 @@ fn settle_group(
         } else if b.tags[i] == Tag::Call
             && let Some(ct) = target.filter(|_| input.promote_args() && sub == 0 && plain)
         {
-            // A list change through a local's `&mut` (`Em::list_ref_change`).
+            // A list change through a local's `&mut`.
             if let TargetKind::Intrinsic(k) = &ct.kind
                 && matches!(k.as_str(), "list_truncate" | "list_extend" | "list_room")
             {

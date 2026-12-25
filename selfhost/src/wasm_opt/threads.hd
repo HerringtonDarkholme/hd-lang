@@ -1,9 +1,9 @@
-## Rule 24 at every site in one rebuild (#2926,
-## `crates/hd_wasm/src/opt/threads.rs`): a tag that a condition picks and a
-## branch then tests is the condition's branch. Emission builds an optional
-## or an enum value as a tag and a payload in locals. A producer that decides
-## the variant from a condition sets the tag to a constant in each arm of an
-## `if`; a `match`, an `unwrap_or` or a `let ... else` then tests that tag.
+## Rule 24 at every site in one rebuild (#2926): a tag that a condition picks
+## and a branch then tests is the condition's branch. Emission builds an
+## optional or an enum value as a tag and a payload in locals. A producer that
+## decides the variant from a condition sets the tag to a constant in each arm
+## of an `if`; a `match`, an `unwrap_or` or a `let... else` then tests that
+## tag.
 ##
 ## The site is `T; if A else B end; R; block*; local.get x; i32.eqz*; (br_if |
 ## br_table)`, where each of `A` and `B` leaves `x` a constant where it falls

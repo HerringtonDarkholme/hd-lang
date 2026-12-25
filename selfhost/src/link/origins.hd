@@ -1,8 +1,6 @@
 ## What the tools that show a module read of each function: the source of each
 ## instruction, the counts that are left and why each stands, and the names of
-## its locals, its globals and the static data it points at
-## (`crates/hd_wasm/src/origins.rs`, and `function_origin` of its
-## `module.rs`).
+## its locals, its globals and the static data it points at.
 ##
 ## A link gives it only when a tool asks, and its module's bytes are the same
 ## with and without.
@@ -382,6 +380,16 @@ tests:
             [StaticData.Named("the datum"), StaticData.Bytes([3, 4, 5])],
         )
         assert_equal(f.globals.clone(), [(0, "main.total")])
+
+    it("a count of the runtime's own names no instruction of the source"):
+        let mut f = unit("host", [.Helper(.ReleaseKnown)], [], "get 0; get 0; call #0").main
+        f.note_runtime_count(1, .Release, "host arguments", .LastUse)
+        origins := f.origins.clone().unwrap()
+        assert(count_note(&f, origins[0]).is_none(), "the first instruction is no count")
+        for origin in [origins[1], origins[2]]:
+            note := count_note(&f, origin).unwrap()
+            assert_equal(note.subject.clone(), "host arguments")
+            assert_equal(source_origin(&f, origin), .None)
 
     it("the module is the same with a map and without"):
         for optimized in [false, true]:

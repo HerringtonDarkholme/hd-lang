@@ -1,9 +1,9 @@
-## If-converts integer minimum and maximum updates in loops
-## (`crates/hd_wasm/src/opt/minmax.rs`), as LLVM's `IVDescriptors` and
-## `SimplifyCFG::foldTwoEntryPHINode` recognize the recurrence and select the
-## incoming values: `a < b; if; best = a; end` is a `select`, as is the index
-## of the winner set beside it. Both arms are locals already, so neither has
-## an effect. A strict test keeps the first winner on ties.
+## If-converts integer minimum and maximum updates in loops, as LLVM's
+## `IVDescriptors` and `SimplifyCFG::foldTwoEntryPHINode` recognize the
+## recurrence and select the incoming values: `a < b; if; best = a; end` is a
+## `select`, as is the index of the winner set beside it. Both arms are locals
+## already, so neither has an effect. A strict test keeps the first winner on
+## ties.
 ##
 ## Cost: one bounded lookahead per instruction, and one rebuild on a hit.
 use pkg.emit.op

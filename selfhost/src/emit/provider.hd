@@ -18,8 +18,7 @@ use pkg.tir.body.Providers as Footer
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
-## The offset of an entry's provider from a context, past its key's id
-## (`rt::CTX_DATA`).
+## The offset of an entry's provider from a context, past its key's id.
 let DATA: u32 = 24
 
 ## The count statement's part that a context's entries are

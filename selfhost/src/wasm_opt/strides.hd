@@ -1,10 +1,9 @@
 ## Carries an element's address when an innermost loop uses both the current
-## and the next element (`crates/hd_wasm/src/opt/bases/strides.rs`): `base +
-## i * scale` and `base + (i + step) * scale`, where `i` steps by `step` at the
-## latch, become one local and its sum with `step * scale`. As in LLVM
-## `LoopStrengthReduce`, a new recurrence is charged and taken only when it
-## saves instructions. The arithmetic is modular, so the law holds on a wrap
-## too.
+## and the next element: `base + i * scale` and `base + (i + step) * scale`,
+## where `i` steps by `step` at the latch, become one local and its sum with
+## `step * scale`. As in LLVM `LoopStrengthReduce`, a new recurrence is charged
+## and taken only when it saves instructions. The arithmetic is modular, so the
+## law holds on a wrap too.
 ##
 ## Cost: O(instructions + locals): disjoint innermost loops, a constant
 ## lookahead per instruction and one rebuild.

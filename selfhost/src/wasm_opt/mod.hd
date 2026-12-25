@@ -1,3 +1,132 @@
+## A function's local cleanup before encoding (`crates/hd_wasm/DESIGN.md`
+## §23.22): emission gives every TIR value a fresh local, so most values
+## pass through a `local.set` and a `local.get` that follow each other.
+## Each rule below keeps what every path through the function computes:
+##
+## 1. `local.set t; local.get t`, where that get is `t`'s only read, is the
+##    value left on the stack;
+## 2. another `local.set t; local.get t` is `local.tee t`;
+## 3. a `local.set t` of a local no instruction reads is a `drop`, and a
+##    constant or `local.get` it drops goes too;
+## 4. a copy `P; local.set t`, where `P` pushes a local, a global or a
+##    constant and that set is `t`'s only write, moves to `t`'s only read
+##    when the read follows in the same straight-line run of
+##    instructions and nothing between writes what `P` reads;
+##    constant bulk widths may also enter empty blocks on that run;
+## 5. `if A else br N end`, with `N` past the `if` and no branch in `A`
+##    to the `if` itself, is `i32.eqz; br_if N-1; A`, and `if br N else A
+##    end` is `br_if N-1; A`, `A` empty when there is no `else`: the shape
+##    of a `while` loop's test. The first form stays an `if` where `A`
+##    reaches its end and `N` is a block inside the innermost loop around
+##    it whose code goes on to that loop's backedge: the arms meet before
+##    it, and the `if` keeps `A` the arm Cranelift lays out next to where
+##    they meet (`pkg.wasm_opt.shapes`, #3040);
+## 6. `if A; local.set x else B; local.set x end; local.get x`, where
+##    those are `x`'s only writes and that get its only read and neither
+##    arm branches to the `if` itself, is `if (result T) A else B end`;
+## 7. constants fold: a nonzero constant's zero check goes, two constants
+##    joined by `+`, `-` or `*` are one constant, adding 0 on either side
+##    goes, `+ a ± b` is one addition, `x == 0` is `i32.eqz`, a test or a
+##    zero check of `x != 0`, `x >u 0` or `!!x` is one of `x`, a
+##    multiplication, quotient or remainder by
+##    a power of two is a shift or a mask, a constant added to a load's
+##    address is its offset (a store's is rule 8's), an `if (result
+##    i32)` whose arms are the constants 1 and 0 is its test as a `bool`
+##    (an integer comparison inverted where the arms are 0 and 1), and a
+##    `bool`'s `!= 0` is the `bool`;
+## 8. `i32.const c; i32.add; R; store`, where `R` is a straight-line run
+##    that pushes one value over what it found, is `R` and the store at
+##    `c` more offset; through a later `R; i32.add` (`x + c + y` is
+##    `x + y + c`) the constant reaches a store or a load of the sum. Only a sum
+##    that cannot wrap moves, or one below the first valid address;
+## 9. `X; local.set a; P; local.get a`, where those are `a`'s only write
+##    and read, `X` is a straight-line run that pushes one value and `P`
+##    pushes a local, a global or a constant that `X` cannot change, is
+##    `P; X`;
+## 10. a local no instruction names is not declared, and the others are
+##     numbered again in order;
+## 11. a release of zero, a redundant store of zero and an `if` with no
+##     `else` on a local of zero go when forward local facts prove them
+##     zero on every path, including loop backedges;
+## 12. a `local.set` or `local.tee` of a local that no path reads before
+##     its next write goes, a set's value dropped: the zero a move leaves
+##     in a local stays only where some release still reads it;
+## 13. in `local.set t; R; local.get t`, with that get the first access
+##     of `t` after the set and `R` a straight-line run (panic guards
+##     included), a pure push before the set moves to the get when `t`
+##     is dead after it; else, when `R` leaves the stack as it found it,
+##     the get goes, the value staying under `R`, and the set goes too,
+##     or becomes a tee when `t` is read again;
+## 14. once the rules are done (`pkg.wasm_opt.coalesce`), locals of one type whose
+##     values are never live at once share one local, and a copy between
+##     two locals that share one goes;
+## 15. a `drop` takes back the instruction that pushed its value when
+##     that instruction has no other effect: a push without operands goes
+##     with it, a load or another operation that cannot trap becomes the
+##     drop of its operands, and `local.tee t; drop` is `local.set t`. A
+##     load cannot trap here: emitted code loads only from a place it
+##     holds or an index it checked (what an
+##     instruction does is one table, `pkg.wasm_opt.facts`). An `if` with nothing
+##     in it drops its test. The instruction may also stand earlier in the
+##     `drop`'s straight-line run, under values sets took off since, as a
+##     struct read's unread leaves do (`pkg.wasm_opt.buried`, #2928);
+## 16. a count whose every operand is a constant, pushed directly, held
+##     in a local that only constants are written to, or received by a
+##     closed-world function at only constant call sites, goes
+##     (`pkg.wasm_opt.static_values`): a constant address is null
+##     or static data;
+## 17. `local.set r_k; ...; local.set r_1; br L`, where `L` is a block
+##     whose `end` only `local.get r_1; ...; local.get r_k` follows to the
+##     function's end, is `return`: the values the exit would read back
+##     are on the stack already (`pkg.wasm_opt.forward`);
+## 18. a `br 0` straight before the `end` or `else` of a block or an `if`
+##     goes when the stack holds exactly the label's values there, or no
+##     more of them in unreachable code: it jumps where falling through
+##     goes.
+##     An `else` straight before the `end` of a void `if` goes, and a void
+##     block that loses its last branch this way goes too (`pkg.wasm_opt.blocks`);
+## 19. a short-circuit value `if (result i32) X else i32.const K end`
+##     (`&&` for K = 0, `||` for K = 1) whose result only feeds a
+##     `br_if`, an `if`, or either after an `i32.eqz` is a chain of
+##     branches: no join of the two arms, and no test of the joined value
+##     (`pkg.wasm_opt.chains`);
+## 20. a local whose only write is the frame base plus a constant, and
+##     whose every read that write dominates, is read as that sum, so the
+##     constant reaches a load's or a store's offset (`pkg.wasm_opt.frame`);
+## 21. a mask `x & m` that keeps every bit a narrow store writes goes when
+##     it feeds the store, or a local only narrow stores read. A wrapping
+##     update used only by a narrow store and an equality test can test
+##     the original load against an adjusted constant (`pkg.wasm_opt.fold`);
+## 22. in an innermost loop, a local `b` the loop never writes and reads
+##     only as an operand of the address of accesses at offsets `k >= c >
+##     0` is `b + c`, computed once before the loop, and each offset is
+##     `k - c`: an `AArch64` memory operand takes an index register or an
+##     offset, not both, so the offset costs an extended add on the path
+##     from the index to the access (`pkg.wasm_opt.bases`);
+## 23. an innermost loop that only steps an index over bytes until one is
+##     in a constant set or equals an invariant byte skips ahead 16 bytes
+##     at a time in SIMD128 before its backedge (`pkg.wasm_opt.byte_search`);
+## 24. `T; if A else B end; R; block*; local.get x; i32.eqz*; br_if`
+##     (or `br_table`), where each arm leaves `x` a constant (or, for an
+##     `if (result i32)` that `R` sets into `x`, its value), `x` changes
+##     nowhere else and `R` is a straight-line run of at most
+##     a fixed number of instructions, is `block*; T; if A R [br] else
+##     B R [br] end`: each arm branches where its constant sent the
+##     test, which goes, as an optional's tag that a map probe sets and
+##     a `match` tests (`pkg.wasm_opt.threads`);
+## 25. a retain and a later release of one value in one block, with no
+##     call, count, load, store, trap or branch between, are two drops:
+##     the release never frees (`pkg.wasm_opt.counts`);
+## 26. a frame on the local stack whose base every use reads in one
+##     region that some path skips is reserved at that region's start and
+##     given back at its end, out of every loop, when no frame address
+##     outlives it (`pkg.wasm_opt.shrink_wrap`);
+## 27. an invariant load that dominates the only backedge of an
+##     innermost read-only loop runs on the first trip. Later trips
+##     reuse its value without speculating past exits (`pkg.wasm_opt.peel`).
+##
+## Across functions, `pkg.wasm_opt.inits` reads a top-level binding that only
+## its init writes, with a constant, as that constant.
 pub use self.{
     bases,
     blocks,

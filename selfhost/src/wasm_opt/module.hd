@@ -1,6 +1,5 @@
 ## The optimizer over a whole module, one step: [`optimize`] takes a linked
-## module's functions and gives the optimized ones (`Module::optimize` of
-## `crates/hd_wasm/src/module.rs` and the phases of `crates/hd_opt`).
+## module's functions and gives the optimized ones.
 ##
 ## The passes that read one function run between the steps that read them all,
 ## as LLVM's module pass manager nests its function passes: the constants of

@@ -1,10 +1,9 @@
-## Rotates a counted innermost loop when its first trip is proven, or when
-## that moves a leading invariant bounds panic out of it
-## (`crates/hd_wasm/src/opt/rotate.rs`). Like LLVM `GuardWidening`, the
-## condition must be available before the loop; unlike a deopt guard, a panic
-## cannot be speculated, so the zero-trip test stays, then the check runs once
-## before the body. As in LLVM `LoopRotationUtils`, the next test goes on the
-## backedge.
+## Rotates a counted innermost loop when its first trip is proven, or when that
+## moves a leading invariant bounds panic out of it. Like LLVM `GuardWidening`,
+## the condition must be available before the loop; unlike a deopt guard, a
+## panic cannot be speculated, so the zero-trip test stays, then the check runs
+## once before the body. As in LLVM `LoopRotationUtils`, the next test goes on
+## the backedge.
 ##
 ## Cost: O(instructions): one header scan, one block index, constant passes
 ## over disjoint innermost loops and one rebuild.

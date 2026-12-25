@@ -1,8 +1,7 @@
-## The nesting of a body's blocks, for one rewrite: `Structure` of
-## `crates/hd_wasm/src/opt/structure.rs`. Like wasmparser's operator
-## validator, it uses the open control stack to resolve a depth at the
-## branch, and keeps instruction indices, so later decisions need no replay
-## of the stack.
+## The nesting of a body's blocks, for one rewrite. Like wasmparser's operator
+## validator, it uses the open control stack to resolve a depth at the branch,
+## and keeps instruction indices, so later decisions need no replay of the
+## stack.
 ##
 ## Cost: O(instructions + branch-table entries), with one stack slot per
 ## open block.

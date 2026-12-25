@@ -1,8 +1,7 @@
 ## The module inits at a link: the bindings that they store constants to are
 ## constants (`pkg.wasm_opt.module.fold`), a literal that no code names any
-## more gets no data, and an init that is left with nothing to do is not called
-## (`fold_init_constants`, `place_literals` and `skip_quiet_inits` of
-## `crates/hd_wasm/src/module.rs`).
+## more gets no data, and an init that is left with nothing to do is not
+## called.
 ##
 ## Cost: a fixed number of walks of the program, each linear in it.
 use std.collections.Set

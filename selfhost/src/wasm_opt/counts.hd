@@ -1,7 +1,5 @@
-## The rules on counts (`crates/hd_wasm/src/opt/count_pairs.rs`,
-## `drop_quiet_calls` and `inline_counts` of `opt.rs`): a retain and a
-## release that cancel, calls that do nothing, and the inlined fast paths of
-## a count.
+## The rules on counts: a retain and a release that cancel, calls that do
+## nothing, and the inlined fast paths of a count.
 use std.ops.Fn
 use pkg.emit.op
 use pkg.emit.op.mem

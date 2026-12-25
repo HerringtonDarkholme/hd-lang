@@ -137,8 +137,7 @@ pub fn intrinsic(
         em.code.call(host("step_mode", [], [I32]))
         return em.store(i)
     if key == "thread_spawn":
-        # The block's words: the code of `run`, then of `work`
-        # (`rt::ThreadBlock`).
+        # The block's words: the code of `run`, then of `work`.
         let word: u32 = if em.link.cx.wasm64: 8 else: 4
         for (arg, off) in [(1usize, 2 * word), (2, 5 * word)]:
             em.push(args[0])?

@@ -1,6 +1,5 @@
 ## An object's life: allocation, counts, the release drain and the cycle
-## collector's hooks (`crates/hd_wasm/src/rt.rs`, `DESIGN.md` 23.4, 23.28,
-## 23.43).
+## collector's hooks (`crates/hd_wasm/DESIGN.md` 23.4, 23.28, 23.43).
 ##
 ## The last release does not recurse: a block whose count ends joins a list
 ## linked through its count word, which one loop drains, as Lean's and

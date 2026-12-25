@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] Arc[T].strong_count[i32]" (func $"impl[T] Arc[T].strong_count[i32]" (param i32) (result i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] Arc[T].downgrade[i32]" (func $"impl[T] Arc[T].downgrade[i32]" (param i32) (result i32)))
@@ -43,7 +43,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end

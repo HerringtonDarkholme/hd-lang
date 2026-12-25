@@ -1,8 +1,7 @@
-## How a value of each type counts: a port of `hd_layout::shims::Counts`
-## and of `Counted` in `crates/hd_wasm/src/rt.rs`. A value counts nothing,
-## one address among its values, or through its type's count shims, whose
-## keys are digests of the type's shape, so that types of one shape share
-## a shim across units and builds.
+## How a value of each type counts: the counts of `hd_layout::shims`. A value
+## counts nothing, one address among its values, or through its type's count
+## shims, whose keys are digests of the type's shape, so that types of one
+## shape share a shim across units and builds.
 ##
 ## The model is rustc's drop glue: one body per type, called where a value
 ## has more than one counted part, and a test of the discriminant inlined
@@ -32,8 +31,7 @@ pub let RETAIN: u8 = 0
 pub let RELEASE: u8 = 1
 pub let CELL_DROP: u8 = 2
 
-## The most addresses a small value counts inline in runtime glue
-## (`rt::GLUE_ADDRESSES`).
+## The most addresses a small value counts inline in runtime glue.
 let GLUE_ADDRESSES: usize = 5
 
 ## The most cell values a [`Test`] reads from its first, and in all.
@@ -234,7 +232,7 @@ impl Counts:
                             h.hash(of.shape.clone()?)
         .Ok(xxh3_128(&h.bytes))
 
-    ## The few addresses a `t` value counts (`rt::addresses`).
+    ## The few addresses a `t` value counts.
     fn small(
         &self,
         cx: &mut Cx,
@@ -261,7 +259,7 @@ impl Counts:
                 return .None
         .Some(out)
 
-    ## The test at a count of a `t` value (`rt::skip_of`).
+    ## The test at a count of a `t` value.
     fn skip(
         &self,
         cx: &mut Cx,
@@ -386,7 +384,7 @@ impl Counts:
         out
 
     ## How `portion` of a `t` value counts, the shims it needs asked for in
-    ## `code`'s unit (`rt::counted_of_portion`).
+    ## `code`'s unit.
     pub fn way(
         &mut self,
         cx: &mut Cx,
@@ -493,7 +491,7 @@ impl Counts:
             ),
         )
 
-## A shim's key (`Module::shim_key`).
+## A shim's key.
 fn shim_key(shape: Hash128, kind: u8, by_value: bool) -> Hash128:
     let mut h = hasher("count-shim")
     h.hash(shape)

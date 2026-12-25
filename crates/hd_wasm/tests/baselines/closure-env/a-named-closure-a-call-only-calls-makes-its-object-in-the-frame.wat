@@ -17,7 +17,7 @@
     i32.load $heap
     return_call_indirect $table0 (param i32 i64 i32) (result i64)
   )
-  (func $named (param $label.0 i32) (param $label.1 i32) (param $k i64) (result i64) (local $add.0 i32) (local $t1 i32) (local $t0 i32)
+  (func $named (param $label.0 i32) (param $label.1 i32) (param $k i64) (result i64) (local $t0 i32)
     ;; 14 |     add := fn(x: i64) -> i64: x + k + i64(label.len())
     global.get $stack
     global.get $stack_limit
@@ -33,10 +33,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 0
-    local.tee $add.0
     ;; 15 |     apply(add, 3) + apply(add, 4)
-    local.set $t1
     local.get $label.0
     global.get $heap_floor
     i32.ge_u
@@ -48,7 +45,9 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    ;; 14 |     add := fn(x: i64) -> i64: x + k + i64(label.len())
+    i32.const 0
+    ;; 15 |     apply(add, 3) + apply(add, 4)
     i32.store $heap offset=8
     local.get $t0
     local.get $k
@@ -82,7 +81,9 @@
     i64.const 0
     i64.store $heap offset=32
     local.get $t0
-    local.get $add.0
+    ;; 14 |     add := fn(x: i64) -> i64: x + k + i64(label.len())
+    i32.const 0
+    ;; 15 |     apply(add, 3) + apply(add, 4)
     i32.store $heap offset=40
     local.get $t0
     local.get $k

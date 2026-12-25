@@ -1,9 +1,7 @@
 ## Rule 18: control instructions that only fall through go, then unused void
-## labels, after the passes that can empty their bodies; and, once the
-## branches have their last shape, a jump to a jump goes straight there
-## (`blocks`, `final_blocks` and `thread_jumps` of
-## `crates/hd_wasm/src/opt.rs`). A direct stack-polymorphic instruction keeps
-## its validation boundary.
+## labels, after the passes that can empty their bodies; and, once the branches
+## have their last shape, a jump to a jump goes straight there. A direct
+## stack-polymorphic instruction keeps its validation boundary.
 ##
 ## Cost: O(N + T) for N instructions and T branch-table targets.
 use pkg.emit.op

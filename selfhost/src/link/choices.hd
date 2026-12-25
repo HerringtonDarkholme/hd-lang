@@ -1,7 +1,6 @@
 ## What a link decides once it has the whole program: whether anything can be
 ## cancelled, takes part in a cycle, or waits, how the objects' descriptors
-## name their release glue, and the calls that depend on it (`finish_link` and
-## `mask_glues` of `crates/hd_wasm/src/module.rs`).
+## name their release glue, and the calls that depend on it.
 ##
 ## The runtime's helpers are written for the program as it is, so each decision
 ## drops them, and the next walk writes the ones it reaches again.

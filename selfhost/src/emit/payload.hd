@@ -67,8 +67,8 @@ struct Open:
     other: u32
     exits: usize
 
-## The `else` of each `end` whose value is one of its two arms': no code
-## in them leaves (`opt::constant_joins`). Empty when no `if` gives a value.
+## The `else` of each `end` whose value is one of its two arms': no code in
+## them leaves. Empty when no `if` gives a value.
 fn joins(body: &List[Ins]) -> List[u32]:
     let any = false
     for ins in body:

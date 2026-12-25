@@ -4,9 +4,9 @@
   (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "serve_args[(i64)]" (func $"serve_args[(i64)]" (param i32) (result i32 i64)))
   (import "fixture" "impl Users for Table.count" (func $"impl Users for Table.count" (param i32 i32 i64) (result i32 i32 i32 i32 i64 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "serve_ran[Result[i64, string | std.remote.CrossError]]" (func $"serve_ran[Result[i64, string | std.remote.CrossError]]" (param i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32 i32 i32 i32 i64) (result i32 i32 i32)))
   (import "fixture" "serve_wrong_home" (func $serve_wrong_home (result i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
@@ -355,7 +355,7 @@
                       i32.ge_u
                       if
                         local.get $t3
-                        call $rt:release_ref'1
+                        call $rt:release_ref
                       end
                     end
                     br 1
@@ -380,7 +380,7 @@
                     i32.ge_u
                     if
                       local.get $t5
-                      call $rt:release_ref'1
+                      call $rt:release_ref
                     end
                   end
                   local.get $t1
@@ -395,7 +395,7 @@
                     i32.or
                     if
                       local.get $t5
-                      call $rt:release_ref'2
+                      call $rt:release_known
                     end
                   end
                   i32.const 0
@@ -612,7 +612,7 @@
             i32.or
             if
               local.get $t12
-              call $rt:release_ref'2
+              call $rt:release_known
             end
           end
           local.get $t1
@@ -632,7 +632,7 @@
         i32.ge_u
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
         local.get $t5
         local.get $t10
@@ -823,7 +823,7 @@
         i32.or
         if
           local.get $t1
-          call $rt:release_ref'2
+          call $rt:release_known
         end
       end
       local.get $t0
@@ -833,7 +833,7 @@
       i32.ge_u
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     local.get $t0
@@ -846,7 +846,7 @@
       i32.ge_u
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )
@@ -973,7 +973,7 @@
                   i32.ge_u
                   if
                     local.get $transport.1
-                    call $rt:release_ref'1
+                    call $rt:release_ref
                   end
                 end
               end
@@ -999,7 +999,7 @@
               i32.ge_u
               if
                 local.get $transport.1
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             local.get $t0
@@ -1009,7 +1009,7 @@
             i32.ge_u
             if
               local.get $transport.1
-              call $rt:release_ref'1
+              call $rt:release_ref
             end
             local.get $t0
             i32.const 0
@@ -1024,7 +1024,7 @@
             i32.ge_u
             if
               local.get $t0
-              call $rt:release_ref'1
+              call $rt:release_ref
             end
             i32.const 0
             local.tee $transport.1
@@ -1204,7 +1204,7 @@
                 i32.ge_u
                 if
                   local.get $t3
-                  call $rt:release_ref'1
+                  call $rt:release_ref
                 end
               end
               br 1
@@ -1229,7 +1229,7 @@
               i32.ge_u
               if
                 local.get $t5
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             i32.const 0
@@ -1262,7 +1262,7 @@
         i32.ge_u
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
         local.get $t5
         local.get $t3

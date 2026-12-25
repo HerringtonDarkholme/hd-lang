@@ -1,5 +1,4 @@
-## Takes range checks out of innermost counted loops
-## (`crates/hd_wasm/src/opt/bounds.rs`).
+## Takes range checks out of innermost counted loops.
 ##
 ## A loop whose header passes only `v < limit`, or the unrolled `v + width <=
 ## limit`, bounds `v` along the passing edge. A forward walk of the body gives

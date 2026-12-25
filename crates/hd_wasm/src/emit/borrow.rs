@@ -111,7 +111,7 @@ fn walk_crossings(
     (out, (k == steps.len()).then_some(ty))
 }
 
-/// [`Em::lent_dyn`], of module `m`.
+/// `selfhost/src/emit/loan.hd`, of module `m`.
 pub(crate) fn lent_dyn(m: &crate::module::Module, tr: hd_base::DefId) -> Option<bool> {
     (m.dyn_types.get(&tr).into_iter().flatten())
         .filter_map(|t| m.lent.get(t).copied())

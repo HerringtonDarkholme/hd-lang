@@ -1,10 +1,9 @@
-## What one instruction does, in one table (#3302): what it pops and
-## pushes, the local or global it reads or writes, whether it reads or
-## writes memory or its size, traps, calls, orders memory between threads,
-## or moves control: `crates/hd_wasm/src/opt/facts.rs`. Each question a
-## rule asks of an instruction is a query on these facts, as Binaryen's
-## `EffectAnalyzer` and Cranelift's opcode flags answer theirs from one
-## table.
+## What one instruction does, in one table (#3302): what it pops and pushes,
+## the local or global it reads or writes, whether it reads or writes memory or
+## its size, traps, calls, orders memory between threads, or moves control.
+## Each question a rule asks of an instruction is a query on these facts, as
+## Binaryen's `EffectAnalyzer` and Cranelift's opcode flags answer theirs from
+## one table.
 ##
 ## Two policies are no fact of Wasm. Emitted code loads and stores only at a
 ## place it holds or an index it checked, so no access traps

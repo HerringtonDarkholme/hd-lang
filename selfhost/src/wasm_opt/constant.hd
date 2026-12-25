@@ -1,6 +1,6 @@
-## Local constant propagation and executable-arm selection after inlining
-## (`crates/hd_wasm/src/opt/constant.rs`). Like LLVM `InstCombine`, it folds
-## operations where their operands become literals.
+## Local constant propagation and executable-arm selection after inlining. Like
+## LLVM `InstCombine`, it folds operations where their operands become
+## literals.
 ##
 ## A literal written to a local holds at a later read when the write
 ## dominates it and no other write may reach it, as LLVM's `EarlyCSE` keeps a

@@ -1,7 +1,6 @@
-## Values that are always constants: the operands of counts that do nothing
-## (`static_counts`, `values` and `solve_values` of
-## `crates/hd_wasm/src/opt.rs`). A constant address is null or static data,
-## which has no count, so a count of one is a `drop`.
+## Values that are always constants: the operands of counts that do nothing. A
+## constant address is null or static data, which has no count, so a count of
+## one is a `drop`.
 ##
 ## A value is constant when it comes from a constant push, possibly through
 ## tees and the arms of a scalar `if`, or from a local whose every write

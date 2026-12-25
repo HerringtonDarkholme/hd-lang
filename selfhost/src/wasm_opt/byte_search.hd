@@ -1,7 +1,6 @@
-## Byte-search loops (#2921, `crates/hd_wasm/src/opt/byte_search.rs`): an
-## innermost loop that only advances an index over bytes until one is in a
-## set, or equals an invariant byte, skips ahead 16 bytes at a time in
-## SIMD128.
+## Byte-search loops (#2921): an innermost loop that only advances an index
+## over bytes until one is in a set, or equals an invariant byte, skips ahead
+## 16 bytes at a time in SIMD128.
 ##
 ## The loop is read by evaluating one iteration symbolically. Every exit of
 ## the iteration must be one of:

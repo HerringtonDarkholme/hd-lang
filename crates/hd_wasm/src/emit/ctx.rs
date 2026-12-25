@@ -4,7 +4,7 @@
 //! key its row lists itself, then one context of its row parameters' keys;
 //! a function value's code takes one context, whatever its row. Identity
 //! subsumption is no instruction; checked nonidentity recipes use row.rs.
-//! A context is a counted list buffer of entries (`rt::ctx_elem`), each a key id and a provider holding a count
+//! A context is a counted list buffer of entries (`selfhost/src/emit/rt/context.hd`), each a key id and a provider holding a count
 //! of its data; 0 is the empty context. A key is looked up by its id and
 //! the first entry wins, so a context built in front of an open one shadows
 //! it. A `$.Context` value is one such buffer, its entries in key order.

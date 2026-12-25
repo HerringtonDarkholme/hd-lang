@@ -1,5 +1,4 @@
-## The locals live into and out of each basic block, exactly: `Live` of
-## `crates/hd_wasm/src/opt.rs`.
+## The locals live into and out of each basic block, exactly.
 ##
 ## A block is summarised once, as the textbook `UEVar` and `VarKill` sets
 ## are (Cooper and Torczon, "Engineering a Compiler", 8.6.1): the first

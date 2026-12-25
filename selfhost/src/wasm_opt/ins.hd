@@ -1,6 +1,6 @@
-## Reading and building the instructions of a function's body, and the
-## rewrites every pass shares: what `matches!` on `Ins` and `Op` does in
-## `crates/hd_wasm/src/opt.rs`, with `origins::Remap` and `Func::rewrite`.
+## Reading and building the instructions of a function's body, and the rewrites
+## every pass shares: a pattern on an instruction, and one that keeps each
+## instruction's origins.
 ##
 ## A rule asks an instruction its [`code`] first: a Wasm instruction's own
 ## number (`pkg.emit.op`), or one past them for what the link numbers. A
@@ -32,8 +32,7 @@ pub let ABSENT: u8 = 255
 pub let NOWHERE: usize = usize::max_value()
 pub let NONE: u32 = 0xFFFF_FFFF
 
-## Where static data starts: no valid access is below it
-## (`STATIC_BASE` of `crates/hd_wasm/src/module.rs`).
+## Where static data starts: no valid access is below it.
 pub let STATIC_BASE: u64 = 16
 
 ## The bit of a top-level binding literal's address until the link places

@@ -39,9 +39,8 @@ use pkg.tir.body.LOAN_EXCL as EXCL
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
-## The loan state in a descriptor (`crates/hd_wasm/src/module.rs`): one
-## shared loan, the exclusive one, the field whole, and the shared count at
-## which `std.rt.loan` keeps the rest.
+## The loan state in a descriptor: one shared loan, the exclusive one, the
+## field whole, and the shared count at which `std.rt.loan` keeps the rest.
 let SHARED: u32 = 0x1_0000
 let EXCLUSIVE: u32 = 0x20_0000
 let STATE: u32 = 0x3F_0000

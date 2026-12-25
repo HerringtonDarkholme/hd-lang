@@ -1,6 +1,8 @@
 //! Parameters and results passed by address (#2031, steps 1 to 4;
 //! rustc's `PassMode::Indirect` with `rustc_codegen_ssa`'s
-//! `OperandValue::Ref`, and its `sret` pointer for a result).
+//! `OperandValue::Ref`, and its `sret` pointer for a result). This module
+//! decides which go so; the emitter (`selfhost/src/emit/indirect.hd`, whose
+//! functions the names below without a link are) writes the code.
 //!
 //! A struct, tuple or enum of more than [`crate::layout::INDIRECT`] values
 //! ([`crate::layout::by_address`]) passes to an instance's
@@ -27,19 +29,19 @@
 //!
 //! A result of such a type is written into a block its caller provides,
 //! whose address the worker takes last; the worker returns nothing.
-//! [`Em::place_result`] plans the worker's tail: a struct or tuple
+//! `place_result` plans the worker's tail: a struct or tuple
 //! literal there writes each field in place, and a field that is itself
 //! a call to such a worker passes it the block's address plus the field's
 //! offset, so building a value nested by value costs each function one
 //! address whatever its size. A caller whose call is not written in place
 //! reserves the block around the call; when the call right after takes
-//! the result by address it passes the block on ([`Em::kept_results`]),
+//! the result by address it passes the block on (`kept_results`),
 //! else it loads the leaves (the *load* conversion again).
 //!
 //! A local of such a type kept in memory (step 3, rustc's
 //! `LocalRef::Place`) lives in a slot of one *frame block* on the shadow
 //! stack, reserved at the function's entry and given back at every exit
-//! ([`Em::frame_locals`]). Its store writes a literal
+//! (`frame_locals`). Its store writes a literal
 //! or a worker's result in place, copies a value read from memory with
 //! one `memory.copy`, or stores leaves; a read of it, whole or of fields,
 //! is an address like a parameter's.
@@ -59,7 +61,7 @@
 //! (`hd_layout::shims`, Swift's value-witness `destroy`), skipping a field
 //! a move took out under that field's flag (rustc's drop elaboration; the
 //! flags are TIR's, `hd_tir::own::drop_flags`, read by
-//! [`Em::mem_release`]). A result of such
+//! `mem_release`). A result of such
 //! a type is written into its caller's block, and a frame local of one
 //! kept in memory is released from its slot while its whole path's flag
 //! is set (step 4b); a whole move of it clears the flag, and a whole copy to a
@@ -68,14 +70,14 @@
 //! (`crate::rt::Helper::RetainFields`, Swift's `initializeWithCopy`).
 //!
 //! A type that holds a `Drop` hook is released the same way (#2031,
-//! [`Em::released`]): its in-place release shim runs each hook on the
+//! `released`): its in-place release shim runs each hook on the
 //! value where it lives, and the open drop skips a hook a moved field
 //! rules out under that field's flag. Cost:
 //! [`params`] visits the
-//! callee's body once, memoized per instance; [`Em::forwarded`] and
-//! [`Em::kept_results`] visit only the sub-body being emitted, and the
-//! value use counts they and [`Em::place_result`] read are counted once
-//! per body, shared by its instances and closures ([`Em::slot_uses`]),
+//! callee's body once, memoized per instance; `forwarded` and
+//! `kept_results` visit only the sub-body being emitted, and the
+//! value use counts they and `place_result` read are counted once
+//! per body, shared by its instances and closures (`slot_uses`),
 //! so a body with n closures costs O(its size), not n times that.
 
 use std::sync::Arc;
@@ -155,7 +157,7 @@ fn compute_params(input: &Input<'_>, b: &hd_tir::ir::Body) -> Option<Arc<[Option
     // A counted parameter passes by address whether the callee owns it
     // or not (rustc's `PassMode::Indirect` for any by-value argument
     // over two pointers). An owned one's count arrives with its bits, and
-    // its drop releases them from the address (`Em::mem_release`); a lent
+    // its drop releases them from the address (`mem_release`); a lent
     // one (`layout::Pass::Borrowed`) is the caller's place, which neither
     // side counts, and its drops stand under `ParamOwned`, false for it.
     // Leaves would cost each call O(the value's size) (#2399).
@@ -196,7 +198,7 @@ fn compute_params(input: &Input<'_>, b: &hd_tir::ir::Body) -> Option<Arc<[Option
             continue;
         };
         // A read, whole or of fields, is the address plus the path's
-        // offset (`Em::mem_read`): a whole one passes on as the address
+        // offset (`mem_read`): a whole one passes on as the address
         // or is copied with one `memory.copy`.
         let fields = p.proj.iter().all(|s| matches!(s, Proj::Field(_)));
         let kept = match (tag, counted.get(&l.idx())) {

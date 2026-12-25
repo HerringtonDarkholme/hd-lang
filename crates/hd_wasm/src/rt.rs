@@ -1,7 +1,8 @@
-//! Runtime pieces the compiler generates (`crates/hd_wasm/DESIGN.md`
-//! §23.9): entry exports, panics, exchange-buffer copies, the bump-allocation
-//! fallback, integer text and host provider stubs. Each is a [`Helper`],
-//! built once on its first request.
+//! The names of the functions the linker generates (`crates/hd_wasm/DESIGN.md`
+//! §23.9): entry exports, panics, exchange-buffer copies, integer text and
+//! host provider stubs. Each is a [`Helper`], which `selfhost/src/emit/rt`
+//! writes once, when a function first names it; the files the variants name
+//! are there.
 
 use hd_base::{Hash128, StageResult};
 use hd_types::AdtId;
@@ -17,7 +18,7 @@ pub use row::RowAdapter;
 /// A 256-bit byte set: byte `b` is bit `b % 64` of word `b / 64`.
 pub type ByteSet = [u64; 4];
 
-/// A test program's unit graph in static memory ([`test_graph`]), read
+/// A test program's unit graph in static memory (`rt/asked.rs`), read
 /// by [`Helper::TestInitWalk`]. `at` holds `u32` words: the group offsets
 /// (`groups + 1` words from word 0), each group's root units, the unit
 /// offsets (`units + 1` words from word `unit_offsets`), and each unit's
@@ -124,7 +125,7 @@ pub enum Helper {
         bang: Option<Vec<Val>>,
         /// A root with a row parameter takes one context after its
         /// providers: a new one of these host providers, each under its
-        /// key's id ([`root_context`]).
+        /// key's id (`context.hd`).
         context: Option<Vec<RootProvider>>,
     },
     /// `(ctx) -> status`: checked mode's entry poll (§23.24), `poll`'s
@@ -300,7 +301,7 @@ pub enum Helper {
         elem: Elem,
     },
     /// `(ctx, key) -> entry`: the entry of key id `key` in context `ctx`
-    /// ([`ctx_elem`]), `LIST_ELEMS` before it. Checking covers every key a
+    /// (`context.hd`), `LIST_ELEMS` before it. Checking covers every key a
     /// body looks up, so a miss is internal and traps.
     CtxFind,
     /// `(n, base) -> ctx`: a new context of `n` entries, which the caller
@@ -578,7 +579,7 @@ pub enum Helper {
     /// where they would wait for the host.
     IdleWake,
     /// `hd.thread(block, stopped)`, the export a thread's instance runs
-    /// (`module.rt.thread.spawn`); see [`thread_start`].
+    /// (`module.rt.thread.spawn`); see `entry.hd`.
     ThreadStart,
     /// `() -> completions`: `block_on`'s wait: [`Helper::IdleWake`] first,
     /// and no host completion when the hook readied something, else the
@@ -606,7 +607,7 @@ pub enum Helper {
     PathIsWindows,
     /// `(ctx) -> string`: `std.remote.step_foreign`, the name of the
     /// first key whose provider in context `ctx` is not the running
-    /// root's own ([`step_foreign`]); empty when there is none.
+    /// root's own (`context.hd`); empty when there is none.
     StepForeign,
     /// New with one trailing candidate-slot word, only for cycle-capable
     /// allocations in a program that starts threads. Payload offsets stay
@@ -631,8 +632,8 @@ pub struct Elem {
     pub parts: Vec<(u32, Counted)>,
     pub cyclic: bool,
     /// Its one counted value is the address of a block with nothing to
-    /// release in it ([`leaf_object`]): a release frees the block at its
-    /// last count, with no drain ([`release_leaf`]).
+    /// release in it (`drive.hd`): a release frees the block at its
+    /// last count, with no drain (`glue.hd`).
     pub leaf: bool,
 }
 
@@ -688,7 +689,7 @@ pub struct ShimSyms {
     pub in_place: Option<Box<(u32, Vec<Leaf>)>>,
     /// A struct or tuple of at most [`GLUE_ADDRESSES`] counted addresses,
     /// with no hook and no switch: each one's count, which runtime glue
-    /// states inline ([`Counted::emit_glue`]).
+    /// states inline.
     pub small: Option<Box<[Counted]>>,
     /// A sum's test, at the count site, of the variants its shim counts
     /// nothing for ([`Skip`]).

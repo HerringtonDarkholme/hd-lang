@@ -1,6 +1,5 @@
 ## What a link is given: the units of the emitted instances, what the program
-## says of each, its trait tables, and its entry (`Input` and `link_prepared`
-## of `crates/hd_wasm/src/lib.rs`).
+## says of each, its trait tables, and its entry.
 ##
 ## The driver writes it beside the emitter's request, and its stored form is
 ## the units' own (`pkg.emit.codec`).
