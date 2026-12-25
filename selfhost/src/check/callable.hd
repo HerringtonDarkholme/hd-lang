@@ -9,7 +9,7 @@ use pkg.check.closures.call_value
 use pkg.check.goals.{judge, trait_call}
 use pkg.check.misuse.is_function
 use pkg.check.unknown.type_as_value
-use pkg.check.writable.place_writable
+use pkg.check.writable.{no_receiver_place, place_writable, read_only_receiver}
 use pkg.check.report.{error_value, is_unknown, report, shown, spoiled}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.Span
@@ -41,13 +41,17 @@ fn callable(ck: &mut Ck, t: u32, name: string) -> Result[bool, Declined]:
         .Unsure => .Err("call of a value that is no function")
         _ => .Ok(true)
 
+# Reports the call `n` of a value of the unknown type `t`, which is an error's
+# from here on (`expr.call.callee-unknown`).
+fn untyped(ck: &mut Ck, t: u32, n: usize) -> void:
+    says := "the type of this callee is not known here: annotate the value it comes from"
+    report(ck, "cannot-infer-type", n, says)
+    _ := ck.infer.unify(&mut ck.names.pool, t, POISON)
+
 ## `f()` for a value `f` that is no function (`Ck::apply_call`).
 pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
     if is_unknown(ck, f._1):
-        # `expr.call.callee-unknown`: said once, so the type is an error's.
-        says := "the type of this callee is not known here: annotate the value it comes from"
-        report(ck, "cannot-infer-type", n, says)
-        _ := ck.infer.unify(&mut ck.names.pool, f._1, POISON)
+        untyped(ck, f._1, n)
         return uncallable(ck, args, n)
     ck.settle_literal(f._1)?
     t := ck.infer.resolve(&mut ck.names.pool, f._1)
@@ -90,6 +94,25 @@ fn no_place(ck: &mut Ck, lhs: usize) -> Result[u32, Declined]:
     report(ck, "invalid-assignment-target", lhs, says)
     .Ok(VOID)
 
+# A mutable reference to the callee `callee` of a call that is stored to: to
+# the place it names, or its value `op`, a reference to a value of type `t`.
+# `.None` where neither may change (`expr.call.apply.mut-ref`).
+fn changed(ck: &mut Ck, callee: usize, op: Value?, t: u32) -> Result[u32?, Declined]:
+    let .Some((v, vt)) = op else:
+        let .Place(p) = ck.place_for(callee, .None, .Mut)? else:
+            return .Err("receiver place")
+        if !place_writable(ck, &p, .Receiver("update"), callee):
+            return .Ok(.None)
+        return .Ok(.Some(ck.make_ref(&p, true, false, ck.syn(callee))))
+    held := ck.infer.resolve(&mut ck.names.pool, vt)
+    match ck.names.pool.get(held):
+        .Ref(_, true, counted) =>
+            to := ck.names.pool.reference(t, true, counted)
+            return .Ok(.Some(ck.retype(v, to, ck.syn(callee))))
+        .Ref(_, false, _) => read_only_receiver(ck, "update", held, callee)
+        _ => no_receiver_place(ck, "update", callee)
+    .Ok(.None)
+
 ## `v() = x` and `v() op= x`: the callee once, then the value, which a
 ## compound one computes from `Apply::apply(v)` (`Ck::call_place`).
 pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
@@ -107,35 +130,31 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
         return no_place(ck, lhs)
     if kind == NAME_EXPR && names_item(ck, callee)?:
         return no_place(ck, lhs)
-    let (place, of): (Spot?, u32) = match ck.place_of(callee, .None)?:
-        .Place(p) =>
-            ty := p.ty
-            (.Some(p), ty)
-        .Value(_, t) => (.None, t)
-    held := ck.infer.resolve(&mut ck.names.pool, of)
-    t := ck.ref_inner(held).unwrap_or(held)
-    if spoiled(ck, t):
+    # A place is lent to `update` where it stands, and a reference is passed.
+    let peeked: u32? = match ck.receiver_place_ty(callee)?:
+        .Some(seen) =>
+            seen_as := ck.infer.resolve(&mut ck.names.pool, seen)
+            if ck.ref_inner(seen_as).is_none(): .Some(seen_as) else: .None
+        .None => .None
+    let op: Value? = if peeked.is_none(): .Some(ck.expr(callee, .None)?) else: .None
+    found := peeked.or(op.map(fn(v): v._1)).unwrap_or(POISON)
+    if spoiled(ck, found):
         return .Ok(VOID)
-    if (
-        t == NEVER
-        || ck.is_open(t)
-        || ck.ref_inner(t).is_some()
-        || ck.names.pool.has_opaque(t)
-        || ck.names.pool.trait_value(t).is_some()
-    ):
-        return .Err("assignment to a call")
+    if is_unknown(ck, found):
+        untyped(ck, found, lhs)
+        return .Ok(VOID)
+    ck.settle_literal(found)?
+    held := ck.infer.resolve(&mut ck.names.pool, found)
+    t := ck.ref_inner(held).unwrap_or(held)
+    if spoiled(ck, t) || t == NEVER:
+        return .Ok(VOID)
     if t == VOID || is_function(ck, t) || !callable(ck, t, "Update")?:
         return no_place(ck, lhs)
     if kids.len() > 1 && !ck.src.children(kids[1]).is_empty():
         report(ck, "argument-count", lhs, "a callable value takes no arguments")
         return .Ok(VOID)
-    let .Some(p) = place else:
-        return .Err("assignment to a call of a value")
-    if t != held:
-        return .Err("assignment to a call through a reference")
-    if !place_writable(ck, &p, .Receiver("update"), callee):
+    let .Some(at) = changed(ck, callee, op, t)? else:
         return .Ok(VOID)
-    at := ck.make_ref(&p, true, false, ck.syn(callee))
     compound := ck.assign_op(lhs) != EQ
     if compound && !callable(ck, t, "Apply")?:
         says := "${shown(ck, t)} does not implement `Apply`, so this compound assignment cannot read the call place"
@@ -249,6 +268,26 @@ tests:
             ("fn f(mut c: Cell[i32]) -> void:\n    c() = 1\n", "taken"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c() += 1\n", "taken"),
             ("fn f(c: Cell[i32]) -> void:\n    c() = 1\n", "not-writable"),
+            ("fn f(c: &mut Cell[i32]) -> void:\n    c() = 1\n    c() += 1\n", "taken"),
+            (
+                "fn g(c: *mut Cell[i32]) -> *mut Cell[i32]: c\n\nfn f(c: *mut Cell[i32]) -> void:\n    g(c)() = 1\n    g(c)() += 1\n",
+                "taken",
+            ),
+            ("fn f[C < Update[i32]](c: &mut C) -> void:\n    c() = 1\n", "taken"),
+            ("fn f(c: &mut dyn Update[i32]) -> void:\n    c() = 1\n", "taken"),
+            ("fn stop() -> never: stop()\n\nfn f() -> void:\n    (stop())() = 1\n", "taken"),
+            # expr.call.apply.readonly-ref
+            ("fn f(c: &Cell[i32]) -> void:\n    c() = 1\n", "not-writable"),
+            ("fn f(c: *Cell[i32]) -> void:\n    c() += 1\n", "not-writable"),
+            ("fn f(c: &dyn Update[i32]) -> void:\n    c() = 1\n", "not-writable"),
+            ("fn f() -> void:\n    c := Cell { value: 1 }\n    c() = 2\n", "not-writable"),
+            ("fn f() -> void:\n    (Cell { value: 1 })() = 2\n", "not-writable"),
+            (
+                "fn g() -> Cell[i32]: Cell { value: 1 }\n\nfn f() -> void:\n    g()() = 2\n",
+                "not-writable",
+            ),
+            # expr.assign.compound.call-read-apply
+            ("fn f(c: &mut dyn Update[i32]) -> void:\n    c() += 1\n", "not-callable"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c() = true\n", "goal with no one proof"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c(1) = 1\n", "argument-count"),
         ]:
@@ -260,3 +299,9 @@ tests:
             "fn f(n: i32) -> i32:\n    n()\n",
         ]:
             assert(verdict_after([("std.ops", ops)], "$head$body") != "taken", reason=body)
+        for body in [
+            "fn f(c: &mut Fixed) -> void:\n    c() = 1\n",
+            "fn f(c: &mut i32) -> void:\n    c() += 1\n",
+        ]:
+            says := verdict_after([("std.ops", ops)], "$head$body")
+            assert_equal(says, "invalid-assignment-target", reason=body)
