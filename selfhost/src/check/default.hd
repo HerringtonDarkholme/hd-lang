@@ -5,7 +5,7 @@
 ##
 ## Cost: each default expression once, and a local for each parameter of its
 ## function, as in Rust hd.
-use pkg.check.report.outcome
+use pkg.check.report.{REFUSED, outcome}
 use pkg.check.body.{
     Checked,
     Ck,
@@ -106,14 +106,15 @@ fn default_body(
     uses: &mut Uses,
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
+    # A declaration that is refused gives its unit no item.
     let .Some(item) = m.u.item(slots.owner) else:
-        return .Err("no item")
+        return .Err(REFUSED)
     let mut outer = Owner { def: NONE, self_ty: .None }
     let mut outer_generics: List[Generic] = []
     match &item.data:
         .Method(owner, _, _, _) =>
             let .Some(block) = m.u.item(owner) else:
-                return .Err("no item")
+                return .Err(REFUSED)
             match &block.data:
                 .Impl(data) => outer = Owner { def: owner, self_ty: .Some(data.self_ty) }
                 .Trait(_) =>
@@ -165,7 +166,6 @@ fn default_body(
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.report.REFUSED
     use pkg.check.alone.{all_alone, end_of}
 
     # Each default of `source`: why it is declined, or its locals and

@@ -1993,8 +1993,9 @@ pub fn check_fn(
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
     m := seen_at(of, node)
+    # A declaration that is refused gives its unit no item.
     let .Some(item) = m.u.item(def) else:
-        return .Err("no item")
+        return .Err(REFUSED)
     match &item.data:
         .Fn(sig, attrs) =>
             no_owner := Owner { def: NONE, self_ty: .None }
@@ -2005,7 +2006,7 @@ pub fn check_fn(
             checked
         .Method(owner, sig, _, call) =>
             let .Some(block) = m.u.item(owner) else:
-                return .Err("no item")
+                return .Err(REFUSED)
             attrs := FnAttrs { call }
             outer := match &block.data:
                 # Whether it is the trait's method is its declaration's
@@ -7722,7 +7723,7 @@ tests:
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.iface.{encode_dependency, write_iface}
-    use pkg.resolve.world.{Answers, Questions, UnitIn, new_store}
+    use pkg.resolve.world.{Answers, Place, Questions, UnitIn, new_store}
     use pkg.syntax.file.File
 
     it("negates a literal without a search of the body's others"):
@@ -7980,9 +7981,9 @@ tests:
     it("calls a trait's method only when one trait in scope declares it"):
         source := "trait A:\n    fn go(&self) -> i32\n\nstruct S:\n    x: i32\n\nimpl A for S:\n    fn go(&self) -> i32:\n        self.x\n\nfn f(s: &S) -> i32:\n    s.go()\n"
         let (one, _) = checked_alone(source)
-        assert(one[2].body.is_ok(), reason=one[2].body.clone().err().unwrap_or(""))
+        assert(one[1].body.is_ok(), reason=one[1].body.clone().err().unwrap_or(""))
         let (two, _) = checked_alone(source + "\ntrait B:\n    fn go(&self) -> i32\n")
-        assert_equal(two[2].body.clone().err(), .None)
+        assert_equal(two[1].body.clone().err(), .None)
 
     # Units built one after another, each reading the interfaces of those
     # before it as the driver gives them.
@@ -7997,13 +7998,22 @@ tests:
         fn ask(&mut self, question: string, key: string) -> string:
             unit := key.split(".").next().unwrap_or("")
             has := self.built.contains_key(&unit)
-            match question:
-                "place" =>
-                    usable := if key == unit: 1 else: 0
-                    if has: "$unit $usable 0 1 -" else: "- 0 0 0 -"
-                "iface" =>
-                    if has: "1" else: "0"
-                _ => ""
+            if question != "iface":
+                return ""
+            if has: "1" else: "0"
+
+        fn place(&mut self, module: string) -> *Place:
+            unit := module.split(".").next().unwrap_or("")
+            has := self.built.contains_key(&unit)
+            box(
+                Place {
+                    unit: if has: .Some(unit) else: .None,
+                    usable: has && module == unit,
+                    test: false,
+                    published: .Some(has),
+                    outside: .None,
+                }
+            )
 
         fn file(&mut self, key: string, module: string) -> *File:
             panic("no file $key of $module")

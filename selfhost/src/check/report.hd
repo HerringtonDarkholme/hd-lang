@@ -284,7 +284,12 @@ fn ended[T](m: *Module, def: u32, body: Result[T, Declined]) -> (Result[T, Decli
     # refused for that one (`grammar.recovery.item`).
     excused := replace(&mut m.bounds.excused, false)
     m.bounds.regional = false
-    if excused && cause.is_none() && body.is_err():
+    # So is one refused without an error of its own, whose declaration has
+    # one.
+    refused := match &body:
+        .Err(why) => why == REFUSED
+        .Ok(_) => false
+    if cause.is_none() && ((excused && body.is_err()) || (refused && rows.is_empty())):
         cause = .Some(def)
     if rows.is_empty() && cause.is_none():
         return (body, Refusal {})

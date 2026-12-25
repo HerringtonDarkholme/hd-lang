@@ -129,7 +129,7 @@ tests:
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.src.Src
-    use pkg.resolve.world.{Answers, ModIn, Questions, Store, UnitIn, new_store}
+    use pkg.resolve.world.{Answers, ModIn, Place, Questions, Store, UnitIn, new_store}
     use pkg.syntax.file.File
     use pkg.syntax.kind.LET_STMT
     use pkg.types.wire.{table_writer, writer}
@@ -143,9 +143,11 @@ tests:
             panic("the file $key of $module is not asked for")
 
         fn ask(&mut self, question: string, key: string) -> string:
-            if question == "unit":
-                return if key.starts_with("repl."): key else: "-"
             if question == "iface" && self.bindings.contains_key(&key): "1" else: "0"
+
+        fn place(&mut self, module: string) -> *Place:
+            let unit: string? = if module.starts_with("repl."): .Some(module) else: .None
+            box(Place { unit, usable: false, test: false, published: .Some(false), outside: .None })
 
         fn interface(&mut self, key: string) -> List[u8]:
             panic("the interface of $key is held")
