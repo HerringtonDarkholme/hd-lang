@@ -47,12 +47,9 @@ impl StandardLibrary {
 }
 
 impl StandardLibrary {
-    /// Its import index, made by `build` for the first run that needs it.
-    pub(crate) fn import_index(
-        &self,
-        build: impl FnOnce() -> hd_iface::iface::ImportIndex,
-    ) -> &hd_iface::iface::ImportIndex {
-        self.import_index.get_or_init(build)
+    /// Keeps `index` as its import index, unless a run did before.
+    pub(crate) fn keep_import_index(&self, index: hd_iface::iface::ImportIndex) {
+        let _ = self.import_index.set(index);
     }
 
     /// The index, if a run made it. It never waits for one being made.

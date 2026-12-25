@@ -79,6 +79,7 @@ counters! {
     StageCopies = "stage_copies",
     StageCopiedBytes = "stage_copied_bytes",
     StageParses = "stage_parses",
+    StageInterfaces = "stage_interfaces",
     StageKeyBytes = "stage_key_bytes",
 }
 

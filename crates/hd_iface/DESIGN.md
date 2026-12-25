@@ -564,22 +564,49 @@ and the editor's documentation. A page's Wasm cannot wait inside a call for
 its next job, so `main!` suspends for it (`Page.next!`); see
 [crates/hd_web/DESIGN.md](../hd_web/DESIGN.md).
 
-**One instance per run.** The program lives from the run's first job to
-its end (`selfhost::Session`), and takes jobs in a loop: it asks for
-`next`, does what the answer says, and asks again, until the answer is
+**An instance per thread of the run.** A run holds up to `HD_JOBS`
+instances of the program (`selfhost::Session`), each started by a job that
+finds none idle; one at `HD_JOBS=1`, in a page, and for a tool that parses a
+text. An instance lives to the run's end and takes jobs in a loop: it asks
+for `next`, does what the answer says, and asks again, until the answer is
 empty. A language server's main loop is the model, with the driver as its
-client. What a job makes stays on the instance's heap, in the resolver's
-own types, for the jobs after it:
+client.
+
+The instances share no memory. This is the shape of Go's compiler and of
+rustc's crates: workers that share encoded interfaces and no heap.
+
+- **A unit belongs to one instance**: its resolution, its modules and its
+  bodies run there, so nothing is built twice. Its first job takes an idle
+  instance, the one that parsed its file where that is idle. Its later jobs
+  wait for that instance, and for no other.
+- **What another instance made comes in as bytes, once**: a unit's
+  interface as the store keeps it, a file's parse as its columns, and std's
+  import index as rows. The driver holds all three. An instance reads an
+  interface when it first opens it, and decodes an item when one is asked
+  for.
+- **A file is parsed once a run**, by whichever job needs it first: its
+  skim, before units are known, or a job of its unit. The driver marks a
+  file that an instance parses (`skims::FileSkims`), and another that wants
+  it waits for that parse.
+- **Nothing waits in a ring.** A job that waits does so for a parse, which
+  asks for nothing, or for the import index, whose job waits for parses
+  alone. A thread takes an instance before it marks a file or the index as
+  under way. An answer that asked for another job is refused (`Session::hold`).
+
+What a job makes stays on the instance's heap, in the resolver's own types,
+for the jobs after it:
 
 - **A file's parse**, under the hash of its text, which the driver names it
   by. The parse is a function of the text alone, so two modules of one
   text share one. A unit's job names its modules' files, and the resolver
-  reads their trees through ordinary references. A file the instance has
-  not parsed, as one whose clean parse the cache recorded, it asks for by
-  `source` and parses then. So a file's text goes in once a run, and no
-  token or tree column ever does.
+  reads their trees through ordinary references. A file the instance does
+  not hold it asks for by `source`, and gets either the text, which no
+  instance has parsed, as one whose clean parse the cache recorded, or the
+  parse another made. Where a run holds several instances, one that parses
+  a file for a unit tells the driver the parse (`parsed`).
 - **A unit's interface**, under its path, which its dependents read. An
-  interface the cache held crosses in once, when a unit first opens it.
+  interface the cache held, or another instance built, crosses in once,
+  when a unit first opens it.
 
 What crosses out is what the Rust stages after it read: a file's columns
 ([crates/hd_syntax/DESIGN.md §4.7](../hd_syntax/DESIGN.md#47-the-stage-frame)),
@@ -594,7 +621,7 @@ The driver's jobs, each the answer to `next`:
 | `goal entry`, then a unit | the unit's interface entry |
 | `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
 | `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
-| `goal hints`, then a unit of all std's modules | std's import index, column 14, for the Rust checker's hints |
+| `goal hints`, then a unit of all std's modules | nothing; it tells std's import index (`index`), for the Rust checker's hints |
 | `goal bodies`, then a unit | the check stage only: the unit's function bodies ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
 
@@ -607,9 +634,11 @@ flag `0` or `1`:
 
 | Request | Answer |
 | --- | --- |
-| `source M` | the text of module `M`'s file; a `syntax` job's is its only file, asked for as `source -` |
+| `source M` | module `M`'s file: byte 0 and its text, to parse; 1 and its text, to parse and tell (`parsed`); or 2 and the parse another instance made (`hd_syntax::columns::write_file`). A `syntax` job's is its only file, asked for as `source -` |
+| `parsed M`, a line, then every column | nothing: the parse `source` wanted told |
+| `index`, a line, then the rows | nothing: std's import index, which the job built |
 | `unit M`, `usable M`, `test M`, `published M`, `outside M` | what the project says of module `M`: its unit, whether a `use` may name it, whether it is test code, whether its parent publishes it, and the file outside the source root that would be it |
-| `iface U` | whether unit `U` has an interface |
+| `iface U` | whether unit `U` has an interface that the job's unit may read: one its uses lead to, or for `goal bodies` one the language's do. Any other may be built by now or not, so the answer is no |
 | `interface U` | its item blob, private, looping and broken names, module uses, modules and deep hash |
 | `deep U`, `rank U` | its deep hash; its place in the build order |
 | `hints N` | std's exports and modules named `N` |
@@ -648,16 +677,19 @@ rustc's read the resolver's tables.
   about, never per token, node or item; an interface's records decode
   when asked for (`selfhost/src/resolve/item.hd`, `Records`), as
   `decode_lazy_in`'s do.
-- **Memory.** The instance holds the text, tokens and tree of every file
-  it parsed and the items of every unit it resolved or opened. Nothing is
+- **Memory.** An instance holds the text, tokens and tree of every file
+  it parsed or read and the items of every unit it resolved or opened. So a
+  tree lies in two instances when its file's unit went to another than its
+  skim, and an interface in each that opens it. Nothing is
   freed before the run ends, since a later unit, and the checker once it
   joins, may read any of it; the instance and its heap go with the run.
-- **Serial.** One instance does one job at a time, so jobs from the run's
-  threads take turns, and a run on several threads parses and resolves on
-  one, as rustc's front end does by default. Independent units could
-  resolve at once, which this gives up.
-- **Failure.** A stage that stops fails its job, and each job after it,
-  with an internal error.
+- **Parallel.** An instance does one job at a time, and the run's threads
+  work in one each. The result is the same at every `HD_JOBS`, since no
+  answer depends on what is built by then or on which instance asks
+  (`crates/hd_driver/tests/front_stage.rs`).
+- **Failure.** An instance that stops ends the run: no job starts after it
+  in any instance, and the run reports one internal error, which names the
+  unit or file it had.
 - **Sessions.** A REPL input's unit also lists the modules its scope is
   nested in, in order: `src/lib.hd`, when the session holds it, then each
   earlier input, a row `nest BY MODULE UNIT` each. The stage nests them

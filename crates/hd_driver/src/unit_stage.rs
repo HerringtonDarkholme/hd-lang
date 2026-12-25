@@ -21,7 +21,7 @@ use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
 use hd_types::wire::Tables;
 
-use hd_stages::{COLUMNS, UnitColumns as Columns};
+use hd_stages::UnitColumns as Columns;
 
 /// What the driver asks the stage for, the first line of its bundle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,9 +78,9 @@ pub struct UnitEntry {
 }
 
 impl UnitEntry {
-    /// The entry of every column but the import index.
+    /// The entry of every column.
     pub fn of(columns: Columns) -> Result<UnitEntry, String> {
-        if let Some(k) = columns[..COLUMNS - 1].iter().position(Option::is_none) {
+        if let Some(k) = columns.iter().position(Option::is_none) {
             return Err(format!("the stage gave no column {}", k + 1));
         }
         let [
@@ -97,7 +97,6 @@ impl UnitEntry {
             transitive,
             broken,
             use_diags,
-            _hints,
         ] = columns.map(Option::unwrap_or_default);
         Ok(UnitEntry {
             reads,
@@ -326,8 +325,7 @@ mod tests {
 
     #[test]
     fn an_entry_takes_every_column() {
-        let mut columns: [Option<Vec<u8>>; COLUMNS] =
-            std::array::from_fn(|k| Some(vec![u8::try_from(k).unwrap()]));
+        let mut columns: Columns = std::array::from_fn(|k| Some(vec![u8::try_from(k).unwrap()]));
         let entry = UnitEntry::of(columns.clone()).unwrap();
         assert_eq!((entry.reads[0], entry.sections[9][0]), (0, 10));
         assert_eq!((entry.broken[0], entry.use_diags[0]), (11, 12));

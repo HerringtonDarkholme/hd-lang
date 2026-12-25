@@ -1,0 +1,345 @@
+//! The front stage's instances (`hd_driver::selfhost::Session`): a run on
+//! any number of threads parses a file and builds a unit once and gives the
+//! same bytes, and a stage with a bug ends it with an internal error that
+//! names what it was doing, since nothing stands in for it.
+//!
+//! A process installs its stages once, so these tests are a binary of their
+//! own, whose stage does what the running test chose and writes down what
+//! its instances did.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use hd_base::Hash128;
+use hd_cache::{CacheStore as _, MemoryStore};
+use hd_driver::selfhost::{self, Front, Given, StageRunner};
+use hd_driver::{Executor, Goal, Host, Packages, build_packages};
+use hd_project::MemorySources;
+use hd_stages::Program;
+
+/// What the front stage does wrong.
+#[derive(Clone, Copy)]
+enum Bug {
+    None,
+    /// The instance ends at the entry job of the unit that holds the
+    /// module `app.group7`, as a trap ends it.
+    TrapsAt7,
+    /// As [`Bug::TrapsAt7`], once it was asked to parse a file for other
+    /// instances and to build std's import index, which it then holds.
+    TrapsAtHint,
+    /// It gives no column of the file whose text the job asked for.
+    GivesNothing,
+    Stops,
+    /// Each unit's interface names an item of `std.http`, which the package
+    /// does not reach (`Run::out_of_order`).
+    OutOfOrder,
+}
+
+static BUG: Mutex<Bug> = Mutex::new(Bug::None);
+/// What the instances of the running build did.
+static DONE: Mutex<Vec<Done>> = Mutex::new(Vec::new());
+/// One test at a time: they share [`BUG`].
+static RUNNING: Mutex<()> = Mutex::new(());
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How many instances this process started, which numbers them.
+static INSTANCES: AtomicUsize = AtomicUsize::new(0);
+
+struct Buggy;
+
+/// A job of an instance: its first two lines (its goal and its unit), and
+/// how many files it parsed and interfaces of other units it read.
+#[derive(Clone, Default)]
+struct Done {
+    instance: usize,
+    job: String,
+    parses: usize,
+    interfaces: usize,
+}
+
+/// An instance, by its number, and whether a trap ended it.
+struct BuggyFront(Box<dyn Front>, usize, bool);
+
+impl StageRunner for Buggy {
+    fn front(&self) -> Result<Box<dyn Front>, String> {
+        let (stage, _) = hd_stages::testing::front();
+        let at = INSTANCES.fetch_add(1, Ordering::Relaxed);
+        Ok(Box::new(BuggyFront(stage.front()?, at, false)))
+    }
+
+    fn emit(&self, _: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        unreachable!("no test selects `emit`")
+    }
+
+    fn opt(&self, _: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        unreachable!("no test selects `opt`")
+    }
+
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
+        unreachable!("the driver runs no `{}` program", program.name())
+    }
+}
+
+impl Front for BuggyFront {
+    fn run(
+        &mut self,
+        job: Vec<u8>,
+        given: Given,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Given, String> {
+        let bug = *locked(&BUG);
+        let text = String::from_utf8_lossy(&job);
+        let mut done = Done {
+            instance: self.1,
+            job: text.lines().take(2).collect::<Vec<_>>().join(" "),
+            ..Done::default()
+        };
+        if self.2 {
+            return Err("the instance is gone".to_owned());
+        }
+        if matches!(bug, Bug::TrapsAt7) && done.job.starts_with("goal entry") {
+            self.2 = text
+                .lines()
+                .any(|line| line.starts_with("file app.group7 "));
+            if self.2 {
+                return Err("a trap".to_owned());
+            }
+        }
+        match (bug, given) {
+            (Bug::None | Bug::TrapsAt7 | Bug::TrapsAtHint, given) => {
+                let mut trapped = false;
+                let ran = self.0.run(job, given, &mut |request| {
+                    let answer = serve(request);
+                    if request.starts_with(b"source ") {
+                        done.parses += usize::from(answer[0] < 2);
+                    }
+                    done.interfaces += usize::from(request.starts_with(b"interface "));
+                    trapped |= request.starts_with(b"parsed ");
+                    answer
+                });
+                locked(&DONE).push(done);
+                if trapped && matches!(bug, Bug::TrapsAtHint) {
+                    self.2 = true;
+                    return Err("a trap".to_owned());
+                }
+                ran
+            }
+            (Bug::GivesNothing, given) => Ok(given),
+            (Bug::Stops, _) => Err("no job for me".to_owned()),
+            (Bug::OutOfOrder, Given::Unit(mut columns)) => {
+                serve(b"deep std.http");
+                for column in &mut *columns {
+                    *column = Some(vec![0]);
+                }
+                Ok(Given::Unit(columns))
+            }
+            (Bug::OutOfOrder, given) => self.0.run(job, given, serve),
+        }
+    }
+}
+
+/// What a check gave: its report, its cache entries, and what the
+/// instances did.
+struct Checked {
+    report: String,
+    entries: BTreeMap<String, Arc<[u8]>>,
+    done: Vec<Done>,
+}
+
+/// A check of `sources` from an empty store on `threads` threads, with a
+/// stage that has `bug`.
+fn check(sources: &MemorySources, threads: usize, bug: Bug) -> Checked {
+    let _one = locked(&RUNNING);
+    // Refused after the first test, whose runner this one shares.
+    let _ = selfhost::install(Arc::new(Buggy), Hash128(1), &[]);
+    *locked(&BUG) = bug;
+    locked(&DONE).clear();
+    let store = MemoryStore::default();
+    // Its import index is the run's to build.
+    let std = hd_testkit::fresh_std_library();
+    let host = Host {
+        executor: Executor::Pool(threads),
+        ..Host::serial(&std, sources, &store)
+    };
+    let out = build_packages(&host, "app", &Packages::default(), &Goal::Analyze);
+    let entries = (store.drain_new().into_iter())
+        .map(|(kind, key)| (format!("{kind:?} {:032x}", key.0), store.get(kind, &key)))
+        .map(|(name, bytes)| (name, bytes.expect("an entry it wrote")))
+        .collect();
+    Checked {
+        report: out.render(),
+        entries,
+        done: std::mem::take(&mut locked(&DONE)),
+    }
+}
+
+/// What a check of an empty package reports with a stage that has `bug`.
+fn checked_with(bug: Bug) -> String {
+    let mut sources = MemorySources::default();
+    sources.insert("main.hd", "");
+    let report = check(&sources, 1, bug).report;
+    assert!(report.contains("error"), "{report}");
+    report
+}
+
+/// A package of `groups` groups. Each is a unit of two modules that use
+/// each other, and uses two of the groups before it, so that groups are
+/// ready at once and most read units of other instances. One declaration
+/// does not parse. With `hint`, each names a type no `use` brings in, whose
+/// hint reads the whole of std, so that several ask for the index at once.
+fn package(groups: usize, hint: bool) -> MemorySources {
+    let mut sources = MemorySources::default();
+    for k in 0..groups {
+        let mut left = format!("use pkg.group{k}.peer.{{Peer{k}}}\n");
+        let mut sum = "n".to_owned();
+        for before in [k / 2, k / 3].into_iter().filter(|b| *b < k) {
+            let _ = writeln!(
+                left,
+                "use pkg.group{before}.{{call{before} as call{before}_{}}}",
+                sum.len()
+            );
+            let _ = write!(sum, " + call{before}_{}(n)", sum.len());
+        }
+        let _ = write!(
+            left,
+            "\n## Group {k}.\npub struct Own{k}:\n    pub peer: Peer{k}\n\n\
+             pub fn call{k}(n: i32) -> i32:\n    {sum}\n"
+        );
+        if k == 5 {
+            left.push_str("\npub fn torn[T: Eq](value: T) -> i32:\n    2\n");
+        }
+        if hint {
+            left.push_str("\nfn text(out: StringBuilder) -> void:\n    pass\n");
+        }
+        // `std` declares no `list`, and std's units read it only where
+        // their uses lead to it.
+        let missing = if hint { "use std.list\n" } else { "" };
+        let right = format!(
+            "use pkg.group{k}.{{call{k}}}\n{missing}\npub struct Peer{k}:\n    pub name: string\n\n\
+             impl Peer{k}:\n    pub fn size(&self) -> i32:\n        call{k}(1)\n"
+        );
+        sources.insert(&format!("group{k}/mod.hd"), &left);
+        sources.insert(&format!("group{k}/peer.hd"), &right);
+    }
+    sources.insert("main.hd", "");
+    sources
+}
+
+#[test]
+fn a_stage_that_gives_nothing_for_a_file_names_the_file() {
+    let report = checked_with(Bug::GivesNothing);
+    let why = "the front stage failed on main.hd: it gave nothing";
+    assert!(report.contains(why), "{report}");
+}
+
+#[test]
+fn a_stage_that_stops_says_why() {
+    let report = checked_with(Bug::Stops);
+    let why = "the front stage failed on main.hd: no job for me";
+    assert!(report.contains(why), "{report}");
+}
+
+/// That unit may wait for this one, so the run ends here.
+#[test]
+fn an_interface_that_names_a_unit_it_does_not_reach_names_both() {
+    let report = checked_with(Bug::OutOfOrder);
+    let why = "its interface names an item of unit std.http, which it does not use";
+    assert!(report.contains(why), "{report}");
+    assert!(!report.contains("module-cycle"), "{report}");
+}
+
+/// Every number of threads gives the diagnostics, the interfaces and every
+/// other cache entry byte for byte, and again on a second run.
+#[test]
+fn every_number_of_threads_gives_the_same_bytes() {
+    let sources = package(24, true);
+    let one = check(&sources, 1, Bug::None);
+    for code in [
+        "syntax-error",
+        "add `use std.text.StringBuilder`",
+        "module 'std' declares no 'list'",
+    ] {
+        assert!(one.report.contains(code), "{}", one.report);
+    }
+    assert!(one.entries.len() > 24);
+    for threads in [2, 4, 8, 4, 8] {
+        let many = check(&sources, threads, Bug::None);
+        assert_eq!(many.report, one.report, "{threads} threads");
+        let names = |checked: &Checked| checked.entries.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(names(&many), names(&one), "{threads} threads");
+        for (name, bytes) in &one.entries {
+            let same = many.entries[name] == *bytes;
+            assert!(same, "{name}, {threads} threads");
+        }
+    }
+}
+
+/// One parse per file and one build per unit, at every number of threads,
+/// with every job of a unit in the instance that built it. Each instance
+/// reads an interface of another's at most once. So the work is linear in
+/// the package.
+#[test]
+fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
+    // The files parsed and the units built.
+    let work = |groups: usize, threads: usize, hint: bool| {
+        let done = check(&package(groups, hint), threads, Bug::None).done;
+        let mut homes = BTreeMap::<&str, usize>::new();
+        let mut built = BTreeMap::<&str, usize>::new();
+        let mut instances = std::collections::BTreeSet::new();
+        for job in &done {
+            instances.insert(job.instance);
+            let Some((goal, unit)) = job.job.split_once(" unit ") else {
+                continue;
+            };
+            if goal == "goal entry" {
+                *built.entry(unit).or_default() += 1;
+            }
+            let home = *homes.entry(unit).or_insert(job.instance);
+            // std's import index is no unit's job.
+            assert!(home == job.instance || unit == "std", "{unit} moved");
+        }
+        assert!(instances.len() <= threads);
+        assert!(built.values().all(|n| *n == 1), "{built:?}");
+        let read: usize = done.iter().map(|job| job.interfaces).sum();
+        assert!(read <= threads * built.len(), "{read} interfaces");
+        assert!(threads > 1 || read == 0, "{read} interfaces");
+        let parses: usize = done.iter().map(|job| job.parses).sum();
+        (parses, built.len())
+    };
+    for hint in [false, true] {
+        let small = work(12, 1, hint);
+        let large = work(48, 1, hint);
+        // Two files and a unit for each group.
+        assert_eq!(large.0 - small.0, 2 * 36);
+        assert_eq!(large.1 - small.1, 36);
+        for threads in [2, 4, 8] {
+            assert_eq!(work(12, threads, hint), small, "{threads} threads");
+            assert_eq!(work(48, threads, hint), large, "{threads} threads");
+        }
+    }
+}
+
+/// An instance that ends ends the run: one error names the unit it had, and
+/// no thread waits for its instance, for a file it was to parse or for the
+/// index it was to build.
+#[test]
+fn an_instance_that_ends_ends_the_run_and_names_the_unit() {
+    for threads in [1, 2, 4, 8] {
+        let report = check(&package(24, false), threads, Bug::TrapsAt7).report;
+        let why = "the front stage failed on unit app.group7";
+        assert!(report.contains(why), "{threads} threads: {report}");
+        let bugs = report.matches("the compiler hit a bug").count();
+        assert_eq!(bugs, 1, "{threads} threads: {report}");
+    }
+    for threads in [2, 4, 8] {
+        let report = check(&package(24, true), threads, Bug::TrapsAtHint).report;
+        let why = "the front stage failed on unit app.group";
+        assert!(report.contains(why), "{threads} threads: {report}");
+        assert!(report.contains("a trap"), "{threads} threads: {report}");
+    }
+}

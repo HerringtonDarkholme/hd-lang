@@ -1,7 +1,7 @@
 ## A file the front stage holds for one run of the compiler: its parse and
 ## text, which every unit that holds the file shares, and what its lexer
 ## reported and its skeleton, as the columns hold them.
-use pkg.syntax.columns.{encode, skeleton_words}
+use pkg.syntax.columns.{encode, file_columns, read_file, skeleton_words}
 use pkg.syntax.lexer.lex
 use pkg.syntax.parser.{Parse, parse_within}
 use pkg.syntax.skim.skim_lexed
@@ -21,3 +21,15 @@ impl File:
         diagnostics := encode(&lexed.diagnostics)
         skeleton := skeleton_words(&skim_lexed(&lexed))
         File { parse: box(parse_within(lexed, chain_limit)), text, diagnostics, skeleton }
+
+    ## The file whose parse `bytes` holds from `at`: another instance of
+    ## the front stage parsed it, and the compiler has its diagnostics and
+    ## its skeleton.
+    pub fn read(bytes: List[u8], at: usize) -> File:
+        parsed := read_file(bytes, at)
+        text := string::from_utf8_lossy(parsed.source.clone())
+        File { parse: box(parsed), text, diagnostics: [], skeleton: [] }
+
+    ## The file's columns, for the compiler and other instances.
+    pub fn columns(&self) -> List[u8]:
+        file_columns(self.parse, &self.diagnostics, &self.skeleton)

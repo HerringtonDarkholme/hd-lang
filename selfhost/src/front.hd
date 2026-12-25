@@ -12,9 +12,11 @@
 ## What a job makes stays for the jobs after it, on this heap and in these
 ## types: a file's parse, which its unit's resolution reads, a unit's
 ## interface, which its dependents' do, and its build, which its modules are
-## read from and its bodies are checked in. So nothing hd made comes back to
-## it. A file whose parse a job needs first, as one whose syntax the
-## compiler had cached, is parsed then. All of it is freed with the
+## read from and its bodies are checked in. The compiler runs an instance of
+## this program for each of its threads, and what another made comes in as
+## bytes: an interface as the store keeps one, a parse as its columns. A
+## file no instance parsed, as one whose syntax the compiler had cached, is
+## parsed when a job needs it. All of it is freed with the
 ## instance, when the run ends. Its requests and columns are in
 ## `crates/hd_iface/DESIGN.md` §4.13.
 ##

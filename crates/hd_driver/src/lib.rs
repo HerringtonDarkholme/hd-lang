@@ -278,6 +278,72 @@ pub enum Executor {
     Pool(usize),
 }
 
+impl Executor {
+    /// How many threads the graph runs on.
+    fn threads(self) -> usize {
+        match self {
+            Executor::Serial(_) => 1,
+            #[cfg(feature = "threads")]
+            Executor::Pool(threads) => threads,
+        }
+    }
+}
+
+/// A job of a unit in the front stage, as the driver answers its requests
+/// ([`Run::unit_answer`]).
+#[derive(Default)]
+struct UnitJob<'a> {
+    /// The instance it runs in.
+    at: usize,
+    /// The file it was asked to parse, until it told its parse.
+    parsing: Option<skims::Parsing<'a>>,
+    /// Std's import index, which it builds.
+    index: Option<BuildingIndex<'a>>,
+    /// What it told the driver and does not read.
+    failed: Option<NotImplemented>,
+    /// Whether it checks the unit's bodies.
+    checks: bool,
+}
+
+/// Which job of the run's front stage builds std's import index: one at a
+/// time, so a hint of another waits for it.
+#[derive(Default)]
+struct IndexJob {
+    building: Mutex<bool>,
+    ended: std::sync::Condvar,
+}
+
+/// The claim to build std's import index. The job that has it waits for
+/// nothing but files other jobs parse now ([`skims::FileSkims::source`]).
+struct BuildingIndex<'a>(&'a IndexJob);
+
+impl IndexJob {
+    fn claim(&self) -> Option<BuildingIndex<'_>> {
+        // A claim is made only when it is one: dropping it ends the build.
+        let taken = std::mem::replace(&mut *lock(&self.building), true);
+        if taken {
+            None
+        } else {
+            Some(BuildingIndex(self))
+        }
+    }
+
+    /// Returns once no job builds the index.
+    fn wait(&self) {
+        drop(
+            self.ended
+                .wait_while(lock(&self.building), |building| *building),
+        );
+    }
+}
+
+impl Drop for BuildingIndex<'_> {
+    fn drop(&mut self) {
+        *lock(&self.0.building) = false;
+        self.0.ended.notify_all();
+    }
+}
+
 /// A function body of `Body(m)`: its item and declaration, and the body
 /// M1 checked for it with that body's diagnostics.
 type BodySlot<'a> = (
@@ -1990,7 +2056,7 @@ struct Run<'a> {
     use_found: Vec<Mutex<Option<DiagBuf>>>,
     /// Per unit: what the ported check stage gave of each of its modules
     /// ([`Run::ported_bodies`]).
-    ported: Vec<OnceLock<Result<Option<Vec<Ported>>, NotImplemented>>>,
+    ported: Vec<OnceLock<Result<Vec<Ported>, NotImplemented>>>,
     /// The first body found to hold poison when no error was reported yet
     /// ([`Run::settle_poison`]).
     unexplained_poison: Mutex<Option<String>>,
@@ -2171,6 +2237,9 @@ struct RunCaches {
     language_key: OnceLock<Option<Hash128>>,
     /// Std's import index as the store holds it, once the front stage asked.
     index_entry: OnceLock<Option<hd_iface::iface::ImportIndex>>,
+    /// The job that builds it when neither the store nor an earlier run
+    /// did.
+    index_job: IndexJob,
     /// For a REPL input's build, per unit: whether the input's closure or
     /// the runtime's holds it ([`Run::builds`]); `None` for every other
     /// run.
@@ -3447,6 +3516,7 @@ fn run_setup<'r>(
         sets,
         table.modules.len(),
         true,
+        host.executor.threads(),
     );
     let repl_inputs = ReplInputs::new(
         &table,
@@ -4650,6 +4720,7 @@ fn package_skims<'a>(
         &[sources],
         table.modules.len(),
         false,
+        1,
     )
 }
 
@@ -4998,8 +5069,19 @@ impl Run<'_> {
 
     /// Reports a stop at the construct, or at the sentinel span when the
     /// stage has no position: a construct this build does not support, or
-    /// a compiler bug ([`NotImplemented::bug`]).
+    /// a compiler bug ([`NotImplemented::bug`]). A front stage's instance
+    /// that failed stops every later job alike: that is one report, whose
+    /// text names what failed, whichever caller it stopped first.
     fn stop(&self, s: Stage, e: &NotImplemented) {
+        let ended;
+        let (s, e) = match self.files.stages.ended_by(e) {
+            None => (s, e),
+            Some(true) => {
+                ended = NotImplemented::bug(e.stage, e.what.clone());
+                (e.stage, &ended)
+            }
+            Some(false) => return,
+        };
         diagnostics::report_stop(&mut lock(&self.diags), s, e);
     }
 
@@ -5162,14 +5244,10 @@ impl Run<'_> {
     /// diagnostics are the user's.
     fn parse_of(&self, m: usize) -> &Parse {
         self.parse[m].get_or_init(|| {
-            // The skim's tokens when it lexed this text (#2625): held from
-            // the skim to here, then owned by the parse.
-            let text = &self.texts[m];
-            let syntax = self
-                .files
-                .take_lexed(m, text)
-                .unwrap_or_else(|| self.files.stages.syntax(text, &self.table.sources[m].1));
-            let syntax = match syntax {
+            // The parse the skim or a unit's job made of this text (#2625):
+            // held from there to here, then owned by the module.
+            let path = &self.table.sources[m].1;
+            let syntax = match self.files.parse(m, &self.texts[m], path) {
                 Ok(syntax) => syntax,
                 Err(stop) => {
                     // A ported stage's bug: reported once, here, at the
@@ -5550,6 +5628,14 @@ impl Run<'_> {
     /// Shared reach of a unit, without a materialized closure vector.
     fn closure(&self, unit: UnitId) -> contexts::UnitSet {
         self.contexts.closure(&self.graph, [unit])
+    }
+
+    /// Whether the uses of unit `from` lead to unit `to`, whose interface is
+    /// then built before `from`'s. Any other may be built by now or not, so
+    /// `from` never reads it. Cost: one lookup, once `from`'s closure is
+    /// made.
+    fn leads_to(&self, from: UnitId, to: UnitId) -> bool {
+        self.closure(from).contains(to.raw())
     }
 
     /// Unit `f`'s [`Digest`]: `None` while a unit of its closure has no
@@ -5948,22 +6034,17 @@ impl Run<'_> {
         }
         let mut unbuilt: Option<String> = None;
         let mut asked = resolve_trace::Asked::default();
-        let entry = self.front(
-            &unit.path,
-            || self.unit_job(fi, unit_stage::UnitGoal::Entry),
-            &mut |request| {
-                let answer = self.unit_answer(fi, request);
-                if let Some(named) = request.strip_prefix("deep ")
-                    && answer == b"-"
-                {
-                    unbuilt.get_or_insert_with(|| named.to_owned());
-                }
-                if self.resolve_traces.is_some() {
-                    resolve_trace::note(&mut asked, request, &answer);
-                }
-                answer
-            },
-        );
+        let job = self.unit_job(fi, unit_stage::UnitGoal::Entry);
+        let entry = self.front(fi, &unit.path, job, &mut |request, answer| {
+            if let Some(named) = request.strip_prefix("deep ")
+                && answer == b"-"
+            {
+                unbuilt.get_or_insert_with(|| named.to_owned());
+            }
+            if self.resolve_traces.is_some() {
+                resolve_trace::note(&mut asked, request, answer);
+            }
+        });
         let entry = entry.and_then(|columns| {
             let bug = |why: String| selfhost::resolve_bug(&unit.path, &why);
             selfhost::UnitEntry::of(columns).map_err(bug)
@@ -6059,33 +6140,52 @@ impl Run<'_> {
         job
     }
 
-    /// The answer to a request the front stage makes while it resolves
-    /// unit `fi` (`crates/hd_iface/DESIGN.md` §4.13).
-    fn unit_answer(&self, fi: usize, request: &str) -> Vec<u8> {
-        let (question, key) = request.split_once(' ').unwrap_or((request, ""));
+    /// The answer to a request a job of unit `fi` in the front stage makes
+    /// (`crates/hd_iface/DESIGN.md` §4.13). The first word is the question,
+    /// and what the job tells the driver follows its first line.
+    fn unit_answer<'a>(&'a self, fi: usize, job: &mut UnitJob<'a>, request: &[u8]) -> Vec<u8> {
+        let line = request.split(|b| *b == b'\n').next().unwrap_or_default();
+        let told = request.get(line.len() + 1..).unwrap_or_default();
+        let line = String::from_utf8_lossy(line);
+        let (question, key) = line.split_once(' ').unwrap_or((&line, ""));
         let path = |u: u32| self.table.units[u as usize].path.clone();
         let flag = |on: bool| u8::from(on).to_string();
         let none = || "-".to_owned();
         let unit = || self.table.unit_at(key);
-        // A module's job reads its own unit's interface, which an import
-        // of a test unit from outside never does ([`Self::iface`]).
         let iface = |u: UnitId| {
+            // A module's job reads its own unit's interface, which an
+            // import of a test unit from outside never does
+            // ([`Self::iface`]). A unit no use leads to has none, built or
+            // not, except for the checker, which waits for the language's.
             if u.idx() == fi {
                 self.iface_of(u)
-            } else {
+            } else if job.checks || self.leads_to(self.table.units[fi].id, u) {
                 self.iface(u.raw())
+            } else {
+                None
             }
         };
         let answer = match question {
             // The bundle named the module's file by its key, so the text
             // is not hashed again to find it.
             "source" => {
-                return self
-                    .table
-                    .module(key)
-                    .map_or_default(|m| selfhost::source(&self.texts[m.idx()]));
+                return (self.table.module(key)).map_or_default(|m| self.source(m.idx(), job));
+            }
+            // The file `source` asked it to parse.
+            "parsed" => {
+                if let Some(parsing) = job.parsing.take() {
+                    job.failed = parsing.end(told).err().or(job.failed.take());
+                }
+                return Vec::new();
+            }
+            // The index `hints` or a job of its own asked it to build.
+            "index" => {
+                job.failed = self.keep_index(told).err().or(job.failed.take());
+                job.index = None;
+                return Vec::new();
             }
             "interface" => {
+                hd_base::work::add(hd_base::work::Counter::StageInterfaces, 1);
                 return unit()
                     .and_then(|u| Some((u, iface(u)?)))
                     .map_or_default(|(u, iface)| {
@@ -6107,9 +6207,16 @@ impl Run<'_> {
             "deep" => unit()
                 .and_then(|u| self.iface_of(u))
                 .map_or_else(none, |i| format!("{:032x}", i.deep_hash.0)),
-            "hints" => self
-                .held_index()
-                .map_or_else(|| "?".to_owned(), |index| unit_stage::hint_rows(index, key)),
+            "hints" => loop {
+                if let Some(index) = self.held_index() {
+                    break unit_stage::hint_rows(index, key);
+                }
+                if let Some(claim) = self.index_job.claim() {
+                    job.index = Some(claim);
+                    break "?".to_owned();
+                }
+                self.index_job.wait();
+            },
             "std" => return self.std_job(),
             // `src/lib.hd`, whose scope a REPL input's is nested in.
             "module" => {
@@ -6132,22 +6239,91 @@ impl Run<'_> {
         answer.into_bytes()
     }
 
-    /// One job of the front stage (`Session::resolve`). An import index it
-    /// built for a hint is kept.
+    /// Module `m`'s file for the instance whose job is `job`: its text to
+    /// parse, or the parse another instance made.
+    fn source<'a>(&'a self, m: usize, job: &mut UnitJob<'a>) -> Vec<u8> {
+        use selfhost::{Wanted, parsed, source};
+        let text = &self.texts[m];
+        match self.files.source(m, text, job.at) {
+            skims::Source::Parse(None) => source(text, Wanted::No),
+            skims::Source::Parse(parsing) => {
+                job.parsing = parsing;
+                source(text, Wanted::Yes)
+            }
+            skims::Source::Columns(answer) => answer,
+            // Its `Parse` has the syntax, so this waits for no job.
+            skims::Source::Taken => {
+                let parse = self.parse_of(m);
+                parsed(|out| {
+                    let nodes = [&parse.broken[..], &parse.whole];
+                    hd_syntax::columns::write_file(text, &parse.tokens, &parse.tree, nodes, out);
+                })
+            }
+        }
+    }
+
+    /// The columns of `job`, a job of unit `fi` in the instance the unit
+    /// belongs to. A stop names `path`. `seen` is told each request and its
+    /// answer.
     fn front(
         &self,
+        fi: usize,
         path: &str,
-        bundle: impl FnOnce() -> Vec<u8>,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        job: Vec<u8>,
+        seen: &mut dyn FnMut(&str, &[u8]),
     ) -> Result<selfhost::UnitColumns, NotImplemented> {
-        let mut columns = self.files.stages.resolve(path, bundle, serve)?;
-        let [.., hints] = &mut columns;
-        if let Some(rows) = hints.take() {
-            let index = Self::read_index(&rows)?;
-            self.host.std.import_index(|| index);
-            self.put(EntryKind::Graph, self.index_key(), &[&rows]);
+        self.serving((fi, false), seen, |instance, serve| {
+            instance.resolve(path, job, serve)
+        })
+    }
+
+    /// [`Self::answering`] in the instance unit `fi` belongs to.
+    fn serving<R>(
+        &self,
+        (fi, checks): (usize, bool),
+        seen: &mut dyn FnMut(&str, &[u8]),
+        run: impl FnOnce(
+            &mut selfhost::Held<'_>,
+            &mut dyn FnMut(&[u8]) -> Vec<u8>,
+        ) -> Result<R, NotImplemented>,
+    ) -> Result<R, NotImplemented> {
+        let unit = &self.table.units[fi];
+        let near = unit
+            .modules
+            .first()
+            .and_then(|m| self.files.parsed_by(m.idx()));
+        let mut instance = self.files.stages.hold(Some(unit.id), near)?;
+        self.answering((fi, checks), &mut instance, seen, run)
+    }
+
+    /// `run` in `instance`, with what answers the requests of a job of unit
+    /// `fi`, which `checks` its bodies or not.
+    fn answering<R>(
+        &self,
+        (fi, checks): (usize, bool),
+        instance: &mut selfhost::Held<'_>,
+        seen: &mut dyn FnMut(&str, &[u8]),
+        run: impl FnOnce(
+            &mut selfhost::Held<'_>,
+            &mut dyn FnMut(&[u8]) -> Vec<u8>,
+        ) -> Result<R, NotImplemented>,
+    ) -> Result<R, NotImplemented> {
+        let mut job = UnitJob {
+            at: instance.at,
+            checks,
+            ..UnitJob::default()
+        };
+        let ran = run(instance, &mut |request| {
+            let answer = self.unit_answer(fi, &mut job, request);
+            if let Ok(request) = std::str::from_utf8(request) {
+                seen(request, &answer);
+            }
+            answer
+        });
+        match job.failed.take() {
+            Some(bug) => Err(bug),
+            None => ran,
         }
-        Ok(columns)
     }
 
     /// The front stage's job for std's import index: every module of std
@@ -6191,9 +6367,8 @@ impl Run<'_> {
     }
 
     /// The import index a run or the store holds. The front stage asks
-    /// while its own job runs, so this starts no job and never waits for
-    /// [`Self::make_index`], whose job waits for that one. The stage builds
-    /// a missing index itself.
+    /// while its own job runs, so this starts no job. The stage builds a
+    /// missing index itself.
     fn held_index(&self) -> Option<&hd_iface::iface::ImportIndex> {
         self.host.std.held_import_index().or_else(|| {
             self.index_entry
@@ -6212,29 +6387,53 @@ impl Run<'_> {
         Self::read_index(sections.first()?.as_ref()).ok()
     }
 
-    /// Std's import index for the Rust checker's hints, which the front
-    /// stage makes.
-    fn make_index(&self) -> hd_iface::iface::ImportIndex {
-        if let Some(index) = self.stored_index() {
-            return index;
-        }
-        let job = self
-            .files
-            .stages
-            .resolve("std", || self.std_job(), &mut |request| {
-                self.unit_answer(0, request)
+    /// Keeps the index the front stage built, for this run, later ones and
+    /// the store.
+    fn keep_index(&self, rows: &[u8]) -> Result<(), NotImplemented> {
+        self.host.std.keep_import_index(Self::read_index(rows)?);
+        self.put(EntryKind::Graph, self.index_key(), &[rows]);
+        Ok(())
+    }
+
+    /// Std's import index for the Rust checker's hints, which a job of the
+    /// front stage builds when neither a run nor the store holds it.
+    fn index(&self) -> &hd_iface::iface::ImportIndex {
+        loop {
+            if let Some(index) = self.held_index() {
+                return index;
+            }
+            // The instance first, so that a job which builds the index
+            // waits for no instance.
+            let built = self.files.stages.hold(None, None).map(|mut instance| {
+                let claim = self.index_job.claim()?;
+                let job = self.std_job();
+                let ran = self.answering(
+                    (0, false),
+                    &mut instance,
+                    &mut |_, _| {},
+                    |instance, serve| instance.index(job, serve),
+                );
+                drop(claim);
+                Some(ran)
             });
-        let index = job.and_then(|[.., hints]| {
-            let rows =
-                hints.ok_or_else(|| selfhost::resolve_bug("std", "it gave no import index"))?;
-            let index = Self::read_index(&rows)?;
-            self.put(EntryKind::Graph, self.index_key(), &[&rows]);
-            Ok(index)
-        });
-        index.unwrap_or_else(|e| {
-            self.stage::<()>(Stage::Body, Err(e));
-            hd_iface::iface::ImportIndex::default()
-        })
+            match built {
+                Ok(None) => self.index_job.wait(),
+                Ok(Some(Ok(()))) if self.held_index().is_some() => {}
+                Ok(Some(Ok(()))) => {
+                    self.no_index(selfhost::resolve_bug("std", "it gave no import index"));
+                }
+                Ok(Some(Err(e))) | Err(e) => self.no_index(e),
+            }
+        }
+    }
+
+    /// Reports why there is no import index, and has the run read an empty
+    /// one.
+    fn no_index(&self, e: NotImplemented) {
+        self.stage::<()>(Stage::Body, Err(e));
+        self.host
+            .std
+            .keep_import_index(hd_iface::iface::ImportIndex::default());
     }
 
     /// The module a use names that does not exist. `None` for a single use
@@ -6264,9 +6463,8 @@ impl Run<'_> {
     ) -> Result<DiagBuf, NotImplemented> {
         let unit = &self.table.units[fi];
         let mut found = DiagBuf::default();
-        let [.., uses, _] = self.front(&unit.path, || self.unit_job(fi, goal), &mut |request| {
-            self.unit_answer(fi, request)
-        })?;
+        let job = self.unit_job(fi, goal);
+        let [.., uses] = self.front(fi, &unit.path, job, &mut |_, _| {})?;
         let uses = uses
             .and_then(|bytes| decode_iface_diags(&bytes))
             .ok_or_else(|| selfhost::resolve_bug(&unit.path, "its use diagnostics do not read"))?;
@@ -6479,7 +6677,8 @@ impl Run<'_> {
                         k.u8(1);
                         k.str(&self.table.units[f.idx()].path);
                         if *opened {
-                            match self.iface_of(f).filter(|_| f != fid) {
+                            let read = f != fid && self.leads_to(fid, f);
+                            match self.iface_of(f).filter(|_| read) {
                                 Some(i) => {
                                     k.u8(1);
                                     k.hash(i.deep_hash);
@@ -7168,11 +7367,9 @@ impl Run<'_> {
         let fi = module.unit.idx();
         let mid = [ModuleId::from_raw(u32_of(m))];
         let tests = self.role(m) == "test";
-        let [items, docs, facts, uses, tested, ..] = self.front(
-            &module.path,
-            || self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests),
-            &mut |request| self.unit_answer(fi, request),
-        )?;
+        let job = self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests);
+        let [items, docs, facts, uses, tested, ..] =
+            self.front(fi, &module.path, job, &mut |_, _| {})?;
         let sections = [&items, &docs, &facts].map(|s| s.as_deref().unwrap_or_default());
         let read = |bytes: Option<Vec<u8>>| decode_iface_diags(&bytes?);
         let out = hd_iface::module_wire::decode_module(&self.names(), module.file, sections)
@@ -8784,23 +8981,20 @@ impl Run<'_> {
     fn ported_bodies(&self, m: usize) -> Result<Option<&Ported>, NotImplemented> {
         // A REPL input's functions see the bindings of the inputs before
         // it, which a bundle does not hold.
-        if self.repl_number(m).is_some() {
+        if !selfhost::checks() || self.repl_number(m).is_some() {
             return Ok(None);
         }
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
         let given = self.ported[fi].get_or_init(|| {
-            self.files.stages.check(
-                &self.names(),
-                &unit.path,
-                unit.modules.len(),
-                || self.unit_job(fi, unit_stage::UnitGoal::Bodies),
-                &mut |request| self.unit_answer(fi, request),
-            )
+            let job = self.unit_job(fi, unit_stage::UnitGoal::Bodies);
+            self.serving((fi, true), &mut |_, _| {}, |instance, serve| {
+                let unit = (unit.path.as_str(), unit.modules.len());
+                instance.check(&self.names(), unit, job, serve)
+            })
         });
         match given {
-            Ok(None) => Ok(None),
-            Ok(Some(given)) => {
+            Ok(given) => {
                 let at = unit.modules.iter().position(|x| x.idx() == m);
                 Ok(at.and_then(|k| given.get(k)))
             }
@@ -14392,7 +14586,7 @@ impl TuplePlans for Run<'_> {
 
 impl hd_iface::iface::ImportIndexSource for Run<'_> {
     fn import_index(&self) -> &hd_iface::iface::ImportIndex {
-        self.host.std.import_index(|| self.make_index())
+        self.index()
     }
 }
 

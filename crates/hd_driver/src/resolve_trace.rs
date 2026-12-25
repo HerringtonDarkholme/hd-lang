@@ -92,15 +92,13 @@ impl Run<'_> {
             let blocks =
                 (self.src(m.idx()).items()).any(|c| c.kind() == hd_syntax::SyntaxKind::TestsBlock);
             let mut columns = |stages: &Session, tests: bool| {
-                let columns = stages.resolve(
-                    &unit.path,
-                    || self.modules_job(fi, &[m], UnitGoal::Module, tests),
-                    &mut |request| {
-                        let answer = self.unit_answer(fi, request);
-                        note(&mut asked, request, &answer);
-                        answer
-                    },
-                )?;
+                let job = self.modules_job(fi, &[m], UnitGoal::Module, tests);
+                let mut instance = stages.hold(Some(unit.id), None)?;
+                let mut seen = |request: &str, answer: &[u8]| note(&mut asked, request, answer);
+                let columns =
+                    self.answering((fi, false), &mut instance, &mut seen, |instance, serve| {
+                        instance.resolve(&unit.path, job, serve)
+                    })?;
                 Ok(module_view(
                     &self.table.modules[m.idx()].path,
                     tests,
@@ -168,7 +166,7 @@ impl Run<'_> {
                 }
             }
         }
-        let index = self.host.std.import_index(|| self.make_index());
+        let index = self.index();
         for name in names {
             for row in hint_rows(index, &name).lines() {
                 let _ = writeln!(out, "ask {row}");

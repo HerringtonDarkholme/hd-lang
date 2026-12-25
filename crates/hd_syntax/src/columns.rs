@@ -177,6 +177,12 @@ pub struct Syntax {
 }
 
 impl Syntax {
+    /// [`write_file`] of this syntax of `source`.
+    pub fn write_file(&self, source: &str, out: &mut Vec<u8>) {
+        let nodes = [&self.broken[..], &self.whole];
+        write_file(source, &self.lexed.tokens, &self.green, nodes, out);
+    }
+
     /// The parse these columns describe.
     #[must_use]
     pub fn into_parse(self) -> Parse {
@@ -307,6 +313,27 @@ impl Columns {
             }
         }
         Ok(())
+    }
+
+    /// [`Self::put`] of a column's little-endian bytes. cost: one copy, and
+    /// one more of a column of wider elements.
+    fn put_bytes(&mut self, tag: Tag, bytes: &[u8]) -> Result<(), ColumnError> {
+        if !bytes.len().is_multiple_of(tag.width()) {
+            return bad(format!("part of an element in column {tag:?}"));
+        }
+        match tag.width() {
+            1 => self.put(tag, Column::Bytes(bytes)),
+            2 => {
+                let (halves, _) = bytes.as_chunks::<2>();
+                let halves: Vec<u16> = halves.iter().map(|b| u16::from_le_bytes(*b)).collect();
+                self.put(tag, Column::Halves(&halves))
+            }
+            _ => {
+                let (words, _) = bytes.as_chunks::<4>();
+                let words: Vec<u32> = words.iter().map(|b| u32::from_le_bytes(*b)).collect();
+                self.put(tag, Column::Words(&words))
+            }
+        }
     }
 
     /// The tokens alone, from a stage that lexes a text and parses nothing.
@@ -461,23 +488,7 @@ pub fn read_files(bytes: &[u8]) -> Result<Vec<LexedFile<'_>>, ColumnError> {
             if tag as usize > Tag::LexDiagnostics as usize && tag != Tag::Skeleton {
                 continue;
             }
-            let bytes = r.blob();
-            if !bytes.len().is_multiple_of(tag.width()) {
-                return bad(format!("part of an element in column {tag:?} of {path}"));
-            }
-            match tag.width() {
-                1 => columns.put(tag, Column::Bytes(bytes))?,
-                2 => {
-                    let (halves, _) = bytes.as_chunks::<2>();
-                    let halves: Vec<u16> = halves.iter().map(|b| u16::from_le_bytes(*b)).collect();
-                    columns.put(tag, Column::Halves(&halves))?;
-                }
-                _ => {
-                    let (words, _) = bytes.as_chunks::<4>();
-                    let words: Vec<u32> = words.iter().map(|b| u32::from_le_bytes(*b)).collect();
-                    columns.put(tag, Column::Words(&words))?;
-                }
-            }
+            columns.put_bytes(tag, r.blob())?;
         }
         let (lexed, skeleton) = columns.finish_skimmed()?;
         files.push(LexedFile {
@@ -491,6 +502,77 @@ pub fn read_files(bytes: &[u8]) -> Result<Vec<LexedFile<'_>>, ColumnError> {
     } else {
         bad("a file of columns that ends early or late")
     }
+}
+
+/// The syntax of the text `source`, which an instance of the front stage
+/// parsed for a job of its own and gives back for the others: every column,
+/// by tag (`selfhost/src/syntax/columns.hd`'s `file_columns`). cost: as
+/// [`read_files`].
+///
+/// # Errors
+/// Columns that make no syntax.
+pub fn read_file(source: &[u8], bytes: &[u8]) -> Result<Syntax, ColumnError> {
+    let mut r = hd_base::wire::Reader::new(bytes);
+    let mut columns = Columns::new(source);
+    for tag in ALL_TAGS {
+        columns.put_bytes(tag, r.blob())?;
+    }
+    if !(r.ok() && r.at_end()) {
+        return bad("a file's columns that end early or late");
+    }
+    let syntax = columns.finish()?;
+    // ruled out: a syntax of no column; every one was put.
+    syntax.ok_or_else(|| ColumnError("a file without columns".to_owned()))
+}
+
+/// The parse of `source`, for an instance of the front stage that did not
+/// parse it: the text, the token and tree columns and the broken nodes
+/// (`selfhost/src/syntax/columns.hd`'s `read_file`), added to `out`. cost:
+/// one copy of each column.
+pub fn write_file(
+    source: &str,
+    tokens: &TokenBuf,
+    tree: &GreenTree,
+    [broken, whole]: [&[NodeIdx]; 2],
+    out: &mut Vec<u8>,
+) {
+    fn words(out: &mut Vec<u8>, column: &[u32]) {
+        raw(out, column, |v| v);
+    }
+    fn raw<T: Copy>(out: &mut Vec<u8>, column: &[T], raw: impl Fn(T) -> u32) {
+        out.extend_from_slice(&to_u32(column.len() * 4).to_le_bytes());
+        out.extend(column.iter().flat_map(|v| raw(*v).to_le_bytes()));
+    }
+    fn halves(out: &mut Vec<u8>, len: usize, column: impl Iterator<Item = u16>) {
+        out.extend_from_slice(&to_u32(len * 2).to_le_bytes());
+        out.extend(column.flat_map(u16::to_le_bytes));
+    }
+    fn bytes(out: &mut Vec<u8>, len: usize, column: impl Iterator<Item = u8>) {
+        out.extend_from_slice(&to_u32(len).to_le_bytes());
+        out.extend(column);
+    }
+    let (kind, first, last, len) = tree.columns();
+    let t = tokens;
+    out.reserve(source.len() + t.kind.len() * 10 + kind.len() * 14 + t.line_start.len() * 12);
+    bytes(out, source.len(), source.bytes());
+    bytes(out, t.kind.len(), t.kind.iter().map(|k| *k as u8));
+    words(out, &t.start);
+    words(out, &t.end);
+    words(out, &t.line_first);
+    words(out, &t.line_start);
+    raw(out, &t.line_tok, TokenIdx::raw);
+    halves(out, t.line_indent.len(), t.line_indent.iter().copied());
+    bytes(out, t.line_flags.len(), t.line_flags.iter().map(|f| f.0));
+    words(out, &t.com_start);
+    words(out, &t.com_end);
+    bytes(out, t.com_kind.len(), t.com_kind.iter().map(|k| *k as u8));
+    words(out, &t.resync);
+    halves(out, kind.len(), kind.iter().map(|k| *k as u16));
+    raw(out, first, TokenIdx::raw);
+    raw(out, last, TokenIdx::raw);
+    words(out, len);
+    raw(out, broken, NodeIdx::raw);
+    raw(out, whole, NodeIdx::raw);
 }
 
 /// One column copy: `column`, whose elements are `width` bytes, each

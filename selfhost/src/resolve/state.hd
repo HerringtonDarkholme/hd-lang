@@ -170,7 +170,9 @@ impl Unit:
                 found
         if unit == self.r.unit:
             return .None
-        if !self.store.units.contains_key(&unit) && !self.store.open(&mut self.r.world, unit):
+        # Asked even for an interface held here: whether the instance built it
+        # does not decide whether this unit may read it.
+        if !self.store.open(&mut self.r.world, unit):
             return .None
         .Some(unit)
 

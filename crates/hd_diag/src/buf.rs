@@ -434,6 +434,17 @@ impl DiagBuf {
         order
     }
 
+    /// These diagnostics, each a row in [`Self::content_order`]. cost: one
+    /// copy of each.
+    #[must_use]
+    pub fn in_content_order(&self) -> DiagBuf {
+        let mut out = DiagBuf::default();
+        for i in self.content_order() {
+            out.append_row(self, i);
+        }
+        out
+    }
+
     /// Compact form: `severity: location: code: message`, in content order.
     /// `location` is the caller's `file:line:column` (or byte range). The
     /// message's leading code, if it repeats the code, is dropped so the

@@ -514,7 +514,8 @@ fn broken_items(
                 kept.push(node)
     (out, kept)
 
-fn build_item_index(tree: &GreenTree) -> List[usize]:
+## The root's children but `use` and error nodes, in order.
+pub fn build_item_index(tree: &GreenTree) -> List[usize]:
     let mut out: List[usize] = []
     if tree.len() == 0:
         return out

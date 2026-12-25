@@ -7,8 +7,10 @@ use pkg.resolve.world.Questions
 use pkg.syntax.file.File
 use pkg.syntax.parser.MAX_CHAIN_LINKS
 
-# The column of std's import index, which any job may give.
-let HINTS: u32 = 14
+# What the first byte of an answer to `source` says of the rest: a text to
+# parse, one whose parse the compiler wants for other instances, or a parse.
+let TEXT: u8 = 0
+let WANTED: u8 = 1
 
 ## The driver, asked with a line of words. The answer is read back in a
 ## second call, once the list that takes it has its length.
@@ -30,6 +32,12 @@ impl Driver:
         self.compiler.answer(&mut into)
         into
 
+    # Tells the compiler `what`, and gives it `body`.
+    fn tell(&mut self, what: string, body: &List[u8]) -> void:
+        let mut request = "$what\n".to_utf8()
+        request.extend(body.clone())
+        _ := self.compiler.ask(&request)
+
     ## Ends the job before, and takes the next; empty when there is none.
     pub fn next(&mut self) -> List[u8]:
         self.read("next")
@@ -39,7 +47,14 @@ impl Questions for Driver:
         match self.files.get(&key).copied():
             .Some(file) => return file
             .None => pass
-        file := box(File::new(self.read("source $module"), self.chain_limit))
+        answer := self.read("source $module")
+        form := answer[0]
+        file := if form == TEXT || form == WANTED:
+            box(File::new(answer.slice(1, answer.len()), self.chain_limit))
+        else:
+            box(File::read(answer, 1))
+        if form == WANTED:
+            self.tell("parsed $module", &file.columns())
         self.files[key] = file
         file
 
@@ -54,4 +69,4 @@ impl Questions for Driver:
 
     fn keep_index(&mut self, index: *ImportIndex) -> void:
         self.index = .Some(index)
-        self.compiler.bytes(HINTS, &index.rows().to_utf8())
+        self.tell("index", &index.rows().to_utf8())

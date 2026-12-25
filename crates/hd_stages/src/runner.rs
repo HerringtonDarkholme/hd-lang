@@ -7,9 +7,8 @@ use hd_syntax::columns::Columns;
 
 use crate::Program;
 
-/// How many columns a unit's job gives: those of a unit's entry, and std's
-/// import index (`hd_driver`'s `UnitGoal::Hints`).
-pub const COLUMNS: usize = 14;
+/// How many columns a unit's job gives: those of a unit's entry.
+pub const COLUMNS: usize = 13;
 
 /// What a unit's job gave, by column tag less one.
 pub type UnitColumns = [Option<Vec<u8>>; COLUMNS];
