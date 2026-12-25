@@ -33,7 +33,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.flow.{Backward, BitArena, backward, flow, row_bit}
-use pkg.tir.slots.{Operand, for_blocks}
+use pkg.tir.slots.{for_blocks}
 use pkg.tir.splice.{Insert, edits}
 use pkg.tir.tag.{BREAK, CLOSURE, CONTINUE, IF, LOAN_BEGIN, LOAN_CLOSE, READ, REF, RETURN, STORE}
 use pkg.tir.topo.{Topology, csr, runs_blocks, topology, view}
@@ -103,7 +103,6 @@ struct Walk['t]:
     # Per loan, the last `close` call that tested it.
     stamp: List[u32]
     epoch: u32 = 0
-    scratch: List[Operand] = []
     # Holders a close test looked at: the counted tests' work.
     work: usize = 0
 
@@ -369,7 +368,7 @@ impl['t] Backward for Walk['t]:
             return
         decided := s.row(live)
         let mut blocks: List[u32] = []
-        for_blocks(b, usize(x), &mut self.scratch, &mut blocks)
+        for_blocks(b, usize(x), &mut blocks)
         # What is live deciding a branch but dead at an arm's start ends
         # there.
         for blk in &blocks:

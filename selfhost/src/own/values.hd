@@ -304,7 +304,6 @@ fn lexical_intervals(b: &Body, topo: &Topology) -> (List[u32], List[u32]):
     let mut start: List[u32] = List::filled(b.len(), NONE)
     let mut end: List[u32] = List::filled(b.len(), NONE)
     let mut stack: List[(u32, bool)] = []
-    let mut scratch: List[Operand] = []
     let mut blocks: List[u32] = []
     let clock: u32 = 0
     for root in &b.sub_root:
@@ -332,7 +331,7 @@ fn lexical_intervals(b: &Body, topo: &Topology) -> (List[u32], List[u32]):
                         stack.push((m, false))
             else:
                 blocks.clear()
-                for_blocks(b, i, &mut scratch, &mut blocks)
+                for_blocks(b, i, &mut blocks)
                 for child in &blocks:
                     if topo.owner[usize(*child)] == top._0 && !topo.is_root[usize(*child)]:
                         stack.push((*child, false))

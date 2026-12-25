@@ -2,12 +2,14 @@
 ## `hd_tir::ir::slots`. One schema serves the wire form's readers, the
 ## verifier and the passes, as LLVM's `TableGen` operand tables do, so
 ## they agree on what a use is.
+use std.cmp.min
 use std.mem.{replace, swap}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     CONST_BIT,
     RETURN_BORROWED,
+    ROOT_LOCAL,
     ROOT_PTR,
     ROOT_VALUE,
     Slot,
@@ -26,6 +28,7 @@ use pkg.tir.tag.{
     FLAG_SET,
     INTRINSIC,
     LOAN_END,
+    LOOP,
     NEW_STRUCT,
     NEW_TUPLE,
     NEW_VARIANT,
@@ -44,6 +47,7 @@ use pkg.tir.tag.{
     WITH,
 }
 use pkg.types.intern.NONE
+use pkg.types.pool.VOID
 
 ## Where an operand word sits: a data word (0 or 1) of the instruction, or
 ## a word of `extra`.
@@ -308,14 +312,62 @@ impl Sink for List[Operand]:
         self.push(Operand { at, value, slot })
 
 ## The blocks instruction `i` runs, in slot order, onto `out`.
-pub fn for_blocks(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[u32]) -> void:
+## Cost: its blocks, and a switch's cases.
+pub fn for_blocks(b: &Body, i: usize, out: &mut List[u32]) -> void:
+    tag := usize(b.tags[i])
     # A block names its statements and its tail, and runs none by itself.
-    if !RUNS[usize(b.tags[i])]:
+    if !RUNS[tag]:
         return
-    slots(b, i, scratch)
-    for s in scratch:
-        if s.slot.is_block() && b.tags.get(usize(s.value)) == .Some(BLOCK):
-            out.push(s.value)
+    blocks_of(b, b.a[i], LAYOUT_A[tag], out)
+    blocks_of(b, b.b[i], LAYOUT_B[tag], out)
+
+# The blocks that data word `w` names.
+fn blocks_of(b: &Body, w: u32, layout: Layout, out: &mut List[u32]) -> void:
+    if w == NONE:
+        return
+    match layout:
+        .OneBlock => ran(b, w, out)
+        .EachBlock =>
+            from := usize(w) + 1
+            for k in from..min(from + usize(b.at(usize(w)).unwrap_or(0)), b.extra.len()):
+                ran(b, b.extra[k], out)
+        # A key before each case's block; a default comes last, with none.
+        .Cases =>
+            from := usize(w) + 1
+            n := usize(b.at(usize(w)).unwrap_or(0))
+            for k in 0..n:
+                if (k % 2 == 1 || k + 1 == n) && from + k < b.extra.len():
+                    ran(b, b.extra[from + k], out)
+        _ => pass
+
+fn ran(b: &Body, blk: u32, out: &mut List[u32]) -> void:
+    if usize(blk) < b.len() && b.tags[usize(blk)] == BLOCK:
+        out.push(blk)
+
+## What a data word holds that a renumbering maps: nothing, one operand by
+## itself, a place, or a record that only [`slots`] reads.
+pub let HOLDS_NONE: u8 = 0
+pub let HOLDS_ONE: u8 = 1
+pub let HOLDS_PLACE: u8 = 2
+pub let HOLDS_RECORD: u8 = 3
+
+fn holds(layout: &Layout) -> u8:
+    match layout:
+        .Opaque => HOLDS_NONE
+        .OneLend => HOLDS_ONE
+        .OneConsume => HOLDS_ONE
+        .OneTail => HOLDS_ONE
+        .OneBlock => HOLDS_ONE
+        .OneInst => HOLDS_ONE
+        .Returned => HOLDS_ONE
+        .Coerced => HOLDS_ONE
+        .PlaceLend => HOLDS_PLACE
+        .PlaceDropped => HOLDS_PLACE
+        _ => HOLDS_RECORD
+
+## What each tag's data words hold.
+pub let HOLDS_A: List[u8] = [for layout in &LAYOUT_A => holds(layout)]
+pub let HOLDS_B: List[u8] = [for layout in &LAYOUT_B => holds(layout)]
 
 ## How an instruction uses one of its value operands (`Role`).
 @derive(Eq)
@@ -415,3 +467,79 @@ impl Sink for Uses:
             .Inst => return
         if value & CONST_BIT == 0 && usize(value) < b.len():
             self.out.push(Use { value, role, at })
+
+# Block 0, block 1, a loop, and one instruction of `tag` over `a` and `b`,
+# which name an instruction, a constant, nothing or one of the records: an
+# odd one, an even one, a place in a value and one in a local.
+fn shaped(tag: u8, a: u32, b: u32) -> Body:
+    let mut body = Body { item: 1, kind: 0 }
+    body.tags = [BLOCK, BLOCK, LOOP, tag]
+    body.a = [0, 0, 0, a]
+    body.b = [NONE, NONE, NONE, b]
+    body.ty = List::filled(4, VOID)
+    body.syn = List::filled(4, NONE)
+    body.extra = [0, 5, 9, 1, 2, 0, 1, 4, 9, 0, 2, 1, 2, ROOT_VALUE, 2, 2, ROOT_LOCAL, 0]
+    body.sub_root = [0]
+    body
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    fn use_text(u: &Use) -> string:
+        role := match u.role:
+            .Lend => "lend"
+            .Consume => "consume"
+            .Arg(k) => "arg $k"
+            .Tail => "tail"
+            .Dropped => "dropped"
+        "${u.value} $role ${loc_text(&u.at)}"
+
+    fn loc_text(at: &Loc) -> string:
+        match at:
+            .Data(k) => "data $k"
+            .Extra(p) => "extra $p"
+
+    it("the short ways to read a word agree with the general walk"):
+        words := [NONE, 0, 1, 2, CONST_BIT | 1, 7, 12, 15, BARE_LOCAL | 1]
+        let compared = 0
+        for tag in 0..OPS_A.len():
+            # A call's record ends in a footer that these records lack.
+            if has_footer(u8(tag)):
+                continue
+            for x in &words:
+                for y in &words:
+                    # A coercion always has its record.
+                    if u8(tag) == COERCE && *y == NONE:
+                        continue
+                    b := shaped(u8(tag), *x, *y)
+                    let mut scratch: List[Operand] = []
+                    let mut fast: List[Use] = []
+                    operands(&b, 3, &mut scratch, &mut fast)
+                    let mut whole = Uses { out: [], context: u8(tag) == CONTEXT_NEW }
+                    visit(&b, 3, &mut whole)
+                    assert_equal(fast.map(use_text), whole.out.map(use_text))
+
+                    let mut all: List[Operand] = []
+                    slots(&b, 3, &mut all)
+                    let mut blocks: List[u32] = []
+                    for_blocks(&b, 3, &mut blocks)
+                    assert_equal(
+                        blocks,
+                        [for s in &all if s.slot.is_block()
+                        && b.tags.get(usize(s.value)) == .Some(BLOCK) => s.value],
+                    )
+                    # What a renumbering maps without the walk.
+                    if HOLDS_A[tag] != HOLDS_RECORD && HOLDS_B[tag] != HOLDS_RECORD:
+                        let mut own: List[string] = []
+                        for (k, kind, w) in [(0u8, HOLDS_A[tag], *x), (1, HOLDS_B[tag], *y)]:
+                            if w == NONE:
+                                continue
+                            root := usize(w) + 1
+                            if kind == HOLDS_ONE:
+                                own.push("data $k")
+                            else if kind == HOLDS_PLACE && w & BARE_LOCAL == 0:
+                                if b.at(root) == .Some(ROOT_VALUE):
+                                    own.push("extra ${root + 1}")
+                        assert_equal(own, all.map(fn(s: &Operand) -> string: loc_text(&s.at)))
+                    compared += 1
+        assert(compared > 3000)

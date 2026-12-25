@@ -82,7 +82,7 @@ use pkg.tir.count.{
     read_info,
 }
 use pkg.tir.exits.{cancel_block, param_owned}
-use pkg.tir.slots.{Operand, for_blocks}
+use pkg.tir.slots.{for_blocks}
 use pkg.tir.splice.{Insert, edits, push_record}
 use pkg.tir.tag.{
     BLOCK,
@@ -431,7 +431,6 @@ fn emission(b: &Body) -> Emission:
             out.first[l] = 0
     let at: u32 = 0
     let mut stack: List[u32] = []
-    let mut scratch: List[Operand] = []
     let mut blocks: List[u32] = []
     for s in 0..b.sub_root.len():
         if usize(b.sub_root[s]) >= b.len():
@@ -467,7 +466,7 @@ fn emission(b: &Body) -> Emission:
                 .Some(blk) => stack.push(blk)
                 .None => pass
             blocks.clear()
-            for_blocks(b, i, &mut scratch, &mut blocks)
+            for_blocks(b, i, &mut blocks)
             blocks.reverse()
             for blk in &blocks:
                 stack.push(*blk)

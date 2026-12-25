@@ -111,7 +111,6 @@ pub fn parameter_join_with(b: &Body, value: u32, mut admits: impl FnMut(u32) -> 
         return .None
     let mut todo = [value]
     let mut reads: List[u32] = []
-    let mut scratch: List[Operand] = []
     let mut blocks: List[u32] = []
     let joined = false
     let work: usize = 0
@@ -141,7 +140,7 @@ pub fn parameter_join_with(b: &Body, value: u32, mut admits: impl FnMut(u32) -> 
                 return .None
             joined = true
             blocks.clear()
-            for_blocks(b, i, &mut scratch, &mut blocks)
+            for_blocks(b, i, &mut blocks)
             for blk in &blocks:
                 if owner_takes_tail(b, v, *blk):
                     todo.push(*blk)
