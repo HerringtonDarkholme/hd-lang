@@ -277,6 +277,13 @@ impl Build:
         self.used(note)
         (r, note)
 
+    ## The answer to a `kind` question that is a body in its wire form.
+    pub fn ask_body(&self, kind: string, told: &List[u8]) -> Reader:
+        let mut asker = self.asker
+        let mut r = reader(asker.ask(kind, told))
+        self.used(r.u32())
+        r
+
     ## A type's record, shared by every question about it.
     pub fn ty(&self, t: u32) -> *TypeFacts:
         if t == POISON:

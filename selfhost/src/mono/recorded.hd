@@ -387,7 +387,9 @@ impl ProgramEnv for Recorded:
         let mut got = self.of("intrinsic", def)
         if got.some(): .Some(got.text(&*self.a)) else: .None
 
-    fn host_intrinsic(&self, key: string) -> bool:
+    fn host_intrinsic(&self, def: u32) -> bool:
+        let .Some(key) = self.intrinsic(def) else:
+            return false
         let mut q = question("host_intrinsic")
         q.text(&*self.a, &key)
         self.ask(q).flag()

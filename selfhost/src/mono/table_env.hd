@@ -238,7 +238,7 @@ impl ProgramEnv for TableEnv:
     fn intrinsic(&self, def: u32) -> string?:
         self.tables.intrinsics.get(&def).map(fn(s): s.clone())
 
-    fn host_intrinsic(&self, key: string) -> bool:
+    fn host_intrinsic(&self, def: u32) -> bool:
         false
 
     fn builtin(&self, def: u32) -> u32?:

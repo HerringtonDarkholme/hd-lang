@@ -79,7 +79,7 @@ impl Program:
         let planner: *dyn Planner = made
         roots := Roots { entry: .Some(entry) }
         out := collect(pool, paths, env, planner, &roots, false)
-        (out, pool, paths)
+        (out.map_err(fn(why): why.stop), pool, paths)
 
 pub fn finished(b: TirBuilder, root: u32) -> Body:
     match b.finish(root, &[], &[]):

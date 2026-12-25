@@ -7,11 +7,13 @@
 ##
 ## Cost: one scan per instance, plus one more for an instance that skipped
 ## code under a thread guard before a thread started.
+use std.cmp.min
 use pkg.hash.xxh3.Hash128
 use pkg.mono.admit.specialize_facts
 use pkg.mono.boundary.note_boundary_codecs
 use pkg.mono.cx.{Cx, new_cx}
-use pkg.mono.env.{Outcome, Planner, ProgramEnv, bug}
+use pkg.mono.env.{Outcome, Planner, ProgramEnv, Stop, bug}
+use pkg.mono.instances.SourceAt
 use pkg.mono.origins.Item
 use pkg.mono.program.Collected
 use pkg.mono.rows.open_row
@@ -37,6 +39,16 @@ pub struct Roots:
     ## slot.
     pub open_world: bool = false
 
+## Why collection stopped, and the instruction it was scanning, `.None` for
+## a request of a signature or of generated code.
+@derive(Eq, Debug)
+pub struct Stopped:
+    pub stop: Stop
+    pub at: SourceAt? = .None
+
+# How many of the instances to scan next are asked for together.
+let AHEAD: usize = 256
+
 ## The program `roots` reaches, or why collection stopped.
 pub fn collect(
     pool: *mut Pool,
@@ -45,10 +57,12 @@ pub fn collect(
     planner: *dyn Planner,
     roots: &Roots,
     wasm64: bool,
-) -> Outcome[Collected]:
+) -> Result[Collected, Stopped]:
     let mut cx = new_cx(pool, paths, env, planner, wasm64)
     cx.out.all_slots = roots.open_world
-    run(&mut cx, roots)?
+    match run(&mut cx, roots):
+        .Ok(_) => pass
+        .Err(stop) => return .Err(Stopped { stop, at: cx.at })
     n := cx.out.table.len()
     while cx.out.callee_reps.len() < n:
         cx.out.callee_reps.push(ZERO)
@@ -119,11 +133,29 @@ fn serve(cx: &mut Cx, def: u32, args: u32) -> Outcome[Hash128]:
 # Scans the instances pushed and not yet scanned, which scans may extend.
 fn drain(cx: &mut Cx) -> Outcome[void]:
     while cx.next < cx.work.len():
+        if cx.next >= cx.prepared:
+            prepare(cx)
         id := cx.work[cx.next]
         cx.next += 1
         scan_instance(cx, id)?
         cx.at = .None
     .Ok(())
+
+# Names the instances scanned next to the environment, those whose body it
+# has.
+fn prepare(cx: &mut Cx) -> void:
+    end := min(cx.next + AHEAD, cx.work.len())
+    let mut next: List[Item] = []
+    for at in cx.next..end:
+        id := cx.work[at]
+        k := usize(id)
+        item := cx.out.table.item[k]
+        args := cx.out.table.args[k]
+        made := cx.out.table.sub[k] == .Adapter || cx.out.bodies.contains_key(&id)
+        if !made && !cx.lowered(item) && cx.out.supplied_body(cx.pool, item, args).is_none():
+            next.push((item, args))
+    cx.prepared = end
+    cx.env.prepare(cx.pool, &next)
 
 # Generates and scans crossing dispatcher `def`'s instance at `args`:
 # `crossing_run`, whose arms are the lifted literals that do not suspend,

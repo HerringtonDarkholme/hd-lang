@@ -93,6 +93,8 @@ pub struct Cx:
     pub work: List[u32] = []
     ## The next of them to scan.
     pub next: usize = 0
+    ## How many of them the environment was told of.
+    pub prepared: usize = 0
     ## Each instance by its key.
     pub ids: Map[Hash128, u32] = {}
     ## The instruction being scanned, where a request over a limit is
@@ -309,6 +311,14 @@ impl Cx:
             .None => .None
         self.generic[def] = found
         found
+
+    ## Whether a call of `item` runs no body of it: an intrinsic's source
+    ## body is a placeholder, but a `std.simd` intrinsic's, its reference
+    ## body.
+    pub fn lowered(&self, item: u32) -> bool:
+        match self.env.intrinsic(item):
+            .Some(key) => !is_simd_key(key)
+            .None => false
 
     ## `item`'s instance body at `args`, asked once per build.
     pub fn item_body(&mut self, item: u32, args: u32) -> Outcome[BodyRef?]:
@@ -784,7 +794,7 @@ impl Cx:
                         self.out.threads = true
                         self.work.extend(self.unthreaded.clone())
                         self.unthreaded.clear()
-                    if self.env.host_intrinsic(key) && self.host_intrinsics.insert((def, args)):
+                    if self.env.host_intrinsic(def) && self.host_intrinsics.insert((def, args)):
                         note_host_intrinsic(self, def, args)?
                     at := self.subst(def, args, ret)
                     return .Ok(

@@ -33,7 +33,7 @@ use pkg.mono.stable.{Stable, ZERO, stable}
 use pkg.mono.value.Known
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
 use pkg.tir.body.{CHOICE_BUILTIN, CHOICE_IMPL, is_const}
-use pkg.tir.tag.{CALL_VALUE, READ, STORE, is_simd_key}
+use pkg.tir.tag.{CALL_VALUE, READ, STORE}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, POISON, VOID}
 
@@ -148,13 +148,8 @@ fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
     # An item's root instance asks for its body; a closure's code instance
     # shares its parent's, which made its environment. A direct call of a
     # known closure can request another specialization without a `Closure`
-    # that creates the key: it gets the item's body for it. An intrinsic's
-    # source body is a placeholder, never asked for, but a `std.simd`
-    # intrinsic's, its reference body.
-    lowered := match cx.env.intrinsic(item):
-        .Some(key) => !is_simd_key(key)
-        .None => false
-    if (!lowered || generated.is_some()) && !cx.out.bodies.contains_key(&id):
+    # that creates the key: it gets the item's body for it.
+    if (!cx.lowered(item) || generated.is_some()) && !cx.out.bodies.contains_key(&id):
         match cx.item_body(item, args)?:
             .Some(body) => cx.out.bodies[id] = body
             .None => pass
