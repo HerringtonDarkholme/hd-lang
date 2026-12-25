@@ -301,7 +301,7 @@ fn cleared(em: &Em, i: u32) -> bool:
         .Some(at) => em.b.extra[at] == 0 && em.b.extra[at + 1] == 0 && em.b.extra[at + 2] == 1
         .None => false
 
-## The bits of `r` when it is a constant of one `i64` (`Em::const_i64`).
+## The bits of `r` when it is a constant of one `i64`.
 fn word_of(em: &mut Em, r: u32) -> u64?:
     if r == NONE || !is_const(r):
         return .None
@@ -549,7 +549,7 @@ pub fn builtin(
         em.retyped[r] = t
     .Ok(())
 
-## [`builtin`] of operation `b` on operand values (`Em::builtin_values`).
+## [`builtin`] of operation `b` on operand values.
 fn operator(em: &mut Em, i: u32, self_ty: u32, b: u8, args: &List[u32]) -> Result[void, string]:
     t := em.link.cx.strip(self_ty)
     let prim = false
@@ -577,9 +577,9 @@ fn operator(em: &mut Em, i: u32, self_ty: u32, b: u8, args: &List[u32]) -> Resul
         return .Err("another builtin call")
     compare(em, i, args, b == B_PARTIAL_CMP, num(em, t).float)
 
-## `cmp` or `partial_cmp` of two numbers (`Em::ordering`): `>` less `<`,
-## plus one, as an `Ordering`, which `partial_cmp` wraps in `.Some`, or
-## `.None` for a NaN operand.
+## `cmp` or `partial_cmp` of two numbers: `>` less `<`, plus one, as an
+## `Ordering`, which `partial_cmp` wraps in `.Some`, or `.None` for a NaN
+## operand.
 fn compare(
     em: &mut Em,
     i: u32,

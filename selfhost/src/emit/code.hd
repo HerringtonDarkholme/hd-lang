@@ -232,7 +232,7 @@ impl Code:
             self.i32(u32(bits & 0xFFFF_FFFF))
 
     ## The constant of class `v` with bits `bits`: a float literal's are its
-    ## `f64`'s, whatever type it ends up with (`Em::scalar_ops`).
+    ## `f64`'s, whatever type it ends up with.
     pub fn scalar(&mut self, v: u8, bits: u64) -> void:
         if v == I32:
             self.i32(u32(bits & 0xFFFF_FFFF))
@@ -518,7 +518,7 @@ impl Code:
         at
 
     ## Pushes the address of the static empty buffer's payload, past its
-    ## header (`rt::empty_buffer`).
+    ## header.
     pub fn empty_buffer(&mut self, header: u32) -> void:
         at := DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: header }
         self.unit.statics.push(.Bytes(List::filled(32, 0), 8))

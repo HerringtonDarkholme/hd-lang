@@ -35,7 +35,7 @@ pub struct Facts:
     ## fields and variants or its tag (`drop_flags::part_read_only`).
     pub whole: List[bool]
     ## Whether every use of a value decides on its tag, reaches a part of a
-    ## variant, or ends it (`UseFacts::part_only`).
+    ## variant, or ends it.
     pub part_only: List[bool]
     ## Each sub-body's instructions in order, the `Closure` that makes it,
     ## and where its cells live, a local and its `Storage` word.
@@ -58,7 +58,7 @@ pub struct Facts:
     ## The call that may take over each provider a `With` holds, by the
     ## scope and the pair (`own::call_row::transfers`).
     pub transfers: Map[(u32, u32), u32]
-    ## A number past every anchor the body names (`Body::anchor_len`).
+    ## A number past every anchor the body names.
     pub anchor_len: u32
 
 pub fn facts(b: &Body) -> Facts:
@@ -260,7 +260,7 @@ pub fn whole_local(b: &Body, i: usize) -> u32:
         _ => NONE
 
 ## The one value instruction `i` uses only to decide on its tag, to reach a
-## part of a variant or to end it, `NONE` for none (`refs::part_use`).
+## part of a variant or to end it, `NONE` for none.
 fn part_use(b: &Body, i: usize) -> u32:
     t := b.tags[i]
     if t == tag.SWITCH_TAG:

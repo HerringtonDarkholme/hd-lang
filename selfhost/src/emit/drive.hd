@@ -28,7 +28,7 @@ use pkg.types.intern.NONE
 use pkg.types.pool
 
 ## A host leaf's bytes before its arguments, and the most each argument's
-## value takes (`task::host_frame_capacity`).
+## value takes.
 let LEAF_ARGS: u32 = 32
 let LEAF_WORD: u32 = 8
 
@@ -113,8 +113,8 @@ fn result_locals(em: &mut Em, i: u32) -> Result[(List[u32], List[u8]), string]:
     .Ok(([for v in &*vs => em.code.local(*v)], (*vs).clone()))
 
 ## Cold dynamic call `i` through drive slot `slot`, which `block_on` `on`
-## drives (`Em::call_drive`): the check `on` would make, then the first
-## poll. The call's value is the frame, 0 once it is done.
+## drives: the check `on` would make, then the first poll. The call's value is
+## the frame, 0 once it is done.
 pub fn call_dyn(em: &mut Em, i: u32, to: *DynCall, slot: u32, on: u32) -> Result[void, string]:
     let (values, vs) = result_locals(em, i)?
     em.code.helper(Helper.ForbidCheck)
@@ -127,8 +127,7 @@ pub fn call_dyn(em: &mut Em, i: u32, to: *DynCall, slot: u32, on: u32) -> Result
     em.susp.driven[on] = Driven { values, buffer: .Some(buffer), complete: false }
     em.store(i)
 
-## Cold call `i` of known callee `at`, which `block_on` `on` drives
-## (`Em::call_known_drive`).
+## Cold call `i` of known callee `at`, which `block_on` `on` drives.
 pub fn call_known(em: &mut Em, i: u32, at: u32, on: u32) -> Result[void, string]:
     let (values, _) = result_locals(em, i)?
     frame := em.code.local(em.code.ptr())
@@ -165,9 +164,8 @@ pub fn call_known(em: &mut Em, i: u32, at: u32, on: u32) -> Result[void, string]
     em.code.get(frame)
     em.store(i)
 
-## The local of the frame's area for a host leaf of `args`
-## (`Em::blocking_buffer`): a drive ends before the next one starts, so the
-## function has one, of the largest size.
+## The local of the frame's area for a host leaf of `args`: a drive ends
+## before the next one starts, so the function has one, of the largest size.
 fn host_buffer(em: &mut Em, args: &List[u32]) -> Result[u32, string]:
     let n: usize = 0
     for a in &args.slice(1, args.len()):
@@ -186,8 +184,8 @@ fn host_buffer(em: &mut Em, args: &List[u32]) -> Result[u32, string]:
     em.code.set(buffer)
     .Ok(buffer)
 
-## `block_on(s)`, call `i` (`Em::block_on`): polls until the suspension
-## completes or its cleanup ends, waiting in the host in between.
+## `block_on(s)`, call `i`: polls until the suspension completes or its
+## cleanup ends, waiting in the host in between.
 pub fn block_on(em: &mut Em, i: u32, s: u32) -> Result[void, string]:
     classes := em.classes_of(inner(em, em.ty_of(s))?)?
     driven := em.susp.driven.remove(&i)
@@ -310,10 +308,9 @@ fn drop_leaf(em: &mut Em, frame: u32, buffer: u32) -> void:
     em.code.op(op.END)
     em.code.op(op.END)
 
-# Tasks (`Em::intrinsic`).
+# Tasks.
 
-## Whether a `t` counts one address whose block holds nothing to release
-## (`rt::leaf_object`).
+## Whether a `t` counts one address whose block holds nothing to release.
 fn leaf_object(em: &mut Em, t: u32) -> bool:
     let t = t
     while true:
@@ -337,7 +334,7 @@ fn leaf_object(em: &mut Em, t: u32) -> bool:
                         known && plain && !em.link.cx.holds_drop(target)
                     _ => false
 
-## A list element of type `t` (`Em::elem_of`).
+## A list element of type `t`.
 fn element(em: &mut Em, t: u32) -> Result[Elem, string]:
     m := memory(em, t)?
     way := counted(em, t)?
@@ -353,8 +350,7 @@ fn element(em: &mut Em, t: u32) -> Result[Elem, string]:
     )
 
 ## Pushes a list frame's tasks, `(&mut tasks, base, len)`, as its base and
-## length: the reference only lends the list for the frame's life
-## (`Em::frame_tasks`).
+## length: the reference only lends the list for the frame's life.
 fn tasks(em: &mut Em, args: &List[u32]) -> Result[void, string]:
     em.comp(args[0], 0)?
     em.code.op(op.DROP)
@@ -408,8 +404,7 @@ pub fn task(em: &mut Em, i: u32, key: &string, args: &List[u32]) -> Result[bool,
     em.store(i)?
     .Ok(true)
 
-## The host leaf that waits for the word at an address to change
-## (`task::thread_watch`).
+## The host leaf that waits for the word at an address to change.
 fn thread_watch(em: &Em) -> Helper:
     ptr := em.code.ptr()
     let wide: u8 = if em.link.cx.wasm64: 8 else: 4

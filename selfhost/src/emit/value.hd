@@ -126,8 +126,8 @@ impl Path:
                 .Some(k + 2)
             .Deref => .None
 
-## The part at `proj` of a `t` value in locals, `.None` where a step
-## leaves them (`facts::place_part`).
+## The part at `proj` of a `t` value in locals, `.None` where a step leaves
+## them.
 ##
 ## Cost: the steps, and the part's own values at each.
 pub fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
@@ -159,8 +159,8 @@ fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, *List[u32])?, string]:
         _ => .Ok(.None)
 
 ## Whether read `i` of a part of value `whole` may name that part's own
-## locals (`Em::names_part`): a borrow outlives no part of its value, and
-## one that counts nothing is never released.
+## locals: a borrow outlives no part of its value, and one that counts nothing
+## is never released.
 fn names_part(em: &mut Em, i: u32, whole: u32) -> bool:
     if em.susp.on || em.ended.contains_key(&i):
         return false
@@ -216,14 +216,12 @@ fn fields_only(proj: &List[Proj]) -> bool:
             _ => return false
     true
 
-## Whether `proj` is the one step into newtype `t`, which is read as a
-## copy (`Em::field`).
+## Whether `proj` is the one step into newtype `t`, which is read as a copy.
 fn newtype_step(em: &Em, t: u32, proj: &List[Proj]) -> bool:
     proj.len() == 1 && em.link.cx.newtype(t).is_some()
 
-## `Store` of `v` in a local or a part of one, `l` at `proj`
-## (`Em::place_store`, `Em::replace`): the new value's count is taken
-## before the old one's is given up.
+## `Store` of `v` in a local or a part of one, `l` at `proj`: the new value's
+## count is taken before the old one's is given up.
 pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Result[void, string]:
     if em.is_cell(l):
         if em.diverges(v):
@@ -259,9 +257,8 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
     em.set_all(&to)
     .Ok(())
 
-## `Empty` of place word `w` (`Em::empty_place`): what a move left there,
-## zeros, with the niches of the enums on its way still saying their
-## variants.
+## `Empty` of place word `w`: what a move left there, zeros, with the niches
+## of the enums on its way still saying their variants.
 pub fn empty(em: &mut Em, w: u32) -> Result[void, string]:
     let .Some(p) = em.b.decode_place(w) else:
         return .Err("a malformed place")
@@ -351,7 +348,7 @@ fn meeting(em: &mut Em, t: u32) -> *List[List[u32]]:
 
 # Constructions.
 
-## `NewStruct` `i` of `fields` (`Em::new_data`).
+## `NewStruct` `i` of `fields`.
 pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, string]:
     if em.homes.placed.contains_key(&i):
         return indirect.write(em, i, fields)
@@ -361,9 +358,9 @@ pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, strin
         return em.store(i)
     new_in_locals(em, i, fields)
 
-## Value `i`, a struct or a tuple, made of `parts` (`Em::new_in_locals`):
-## a part moved in keeps its locals as that part of `i`'s, with nothing
-## written, so a nest of literals copies each value once.
+## Value `i`, a struct or a tuple, made of `parts`: a part moved in keeps its
+## locals as that part of `i`'s, with nothing written, so a nest of literals
+## copies each value once.
 pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     borrowed := borrowed_alias(&*(em.b), i).is_some()
     fresh := !borrowed && !em.susp.on && !em.vals.contains_key(&i) && !em.ended.contains_key(&i)
@@ -398,9 +395,8 @@ pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, str
     em.vals[i] = box(ls)
     .Ok(())
 
-## Value `i`, variant `v` of its enum with payload `fields`
-## (`Em::variant`): each of the enum's values, zero where the variant puts
-## nothing.
+## Value `i`, variant `v` of its enum with payload `fields`: each of the
+## enum's values, zero where the variant puts nothing.
 pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[void, string]:
     if !em.short_origins.contains_key(&i) && borrowed_alias(&*(em.b), i).is_none():
         for r in fields:
@@ -476,8 +472,8 @@ fn push_bits(
     from_bits(&mut em.code, s)
     .Ok(())
 
-## `RefIdentity` `i` of reference `r`: the `RefId` of the place it names
-## (`Em::ref_identity`), two empty collections around the address.
+## `RefIdentity` `i` of reference `r`: the `RefId` of the place it names, two
+## empty collections around the address.
 pub fn identity(em: &mut Em, i: u32, r: u32) -> Result[void, string]:
     em.code.addr(0)
     em.code.addr(0)

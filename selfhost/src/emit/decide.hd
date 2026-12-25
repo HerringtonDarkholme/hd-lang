@@ -37,8 +37,8 @@ let REST: usize = 0xFFFF_FFFF
 ## The bytes of one read of the cell.
 let CELL_READ: u64 = 2
 
-## The switches on one value, each the only thing in the last one's `else`
-## (`switch::Chain`), in decision order.
+## The switches on one value, each the only thing in the last one's `else`, in
+## decision order.
 pub struct Ladder:
     ## Each case's variant and block.
     cases: List[(u32, u32)]
@@ -71,8 +71,8 @@ impl Ladders:
     pub fn none() -> Ladders:
         Ladders {}
 
-## The one instruction block `blk` holds, when it holds only that and no
-## label names it (`Em::sole_item`), `NONE` for none.
+## The one instruction block `blk` holds, when it holds only that and no label
+## names it, `NONE` for none.
 pub fn sole(em: &Em, blk: u32) -> u32:
     if !plain(em, blk):
         return NONE
@@ -147,7 +147,7 @@ fn climb(em: &mut Em, i: u32, a: u32) -> void:
 
 # Reads and tests of a discriminant.
 
-## Pushes the cell that says enum value `a`'s variant (`Em::discr_cell`).
+## Pushes the cell that says enum value `a`'s variant.
 pub fn cell(em: &mut Em, a: u32, d: &Discr) -> Result[void, string]:
     match em.lazies.get(&a).map(fn(z): z.word):
         .Some(word) =>
@@ -159,8 +159,7 @@ pub fn cell(em: &mut Em, a: u32, d: &Discr) -> Result[void, string]:
 pub fn holds(em: &mut Em, test: &Is) -> void:
     discr.holds(&mut em.code, test)
 
-## Pushes an `i32` that is nonzero exactly when enum value `a` is variant
-## `v` (`Em::is_variant`).
+## Pushes an `i32` that is nonzero exactly when enum value `a` is variant `v`.
 pub fn is_variant(em: &mut Em, a: u32, v: u32) -> Result[void, string]:
     if ordering.test(em, a, v)?:
         return .Ok(())
@@ -222,11 +221,11 @@ fn index(em: &mut Em, from: &Index, start: u32, len: u32, out: u32) -> Result[vo
         em.code.op(op.I32_SUB)
     .Ok(())
 
-## The `br_table`s of a switch over `span` entries (`Em::br_tables`): entry
-## `at` of each case `(at, label)` goes to `label` and everything else to
-## `other`. One table a window of [`MAX_TABLE`] entries that holds a case,
-## each but the last in a block it leaves for the next; a lone window under
-## [`MIN_TABLE`] entries compares instead.
+## The `br_table`s of a switch over `span` entries: entry `at` of each case
+## `(at, label)` goes to `label` and everything else to `other`. One table a
+## window of [`MAX_TABLE`] entries that holds a case, each but the last in a
+## block it leaves for the next; a lone window under [`MIN_TABLE`] entries
+## compares instead.
 fn tables(
     em: &mut Em,
     span: usize,
@@ -330,8 +329,8 @@ fn close_targets(em: &mut Em, t: &Targets) -> void:
         em.enter(blk, dest)
         em.work.push(.Close)
 
-## Branches once on chain `c`, whose value each target gives when `dest`
-## names it (`Em::int_switch`).
+## Branches once on chain `c`, whose value each target gives when `dest` names
+## it.
 pub fn chain_switch(em: &mut Em, c: &Chain, dest: u32) -> Result[void, string]:
     let mut blocks = [for t in &c.cases => (t.block, if dest == NONE: t.test else: dest)]
     if c.default != NONE:
@@ -387,7 +386,7 @@ pub fn case(em: &mut Em, i: u32, k: u32) -> Result[void, string]:
     .Ok(())
 
 ## A `SwitchInt` whose cases are 0, 1, ... in order, two or more, as one
-## `br_table` on its value (`Em::switch_int_table`); false for any other.
+## `br_table` on its value; false for any other.
 fn int_switch(em: &mut Em, i: u32, a: u32) -> Result[bool, string]:
     r := em.b.record(em.b.b[usize(i)])
     n := r.len() / 2
@@ -411,9 +410,9 @@ fn int_switch(em: &mut Em, i: u32, a: u32) -> Result[bool, string]:
     close_targets(em, &Targets { label: [], coded: blocks, end: true })
     .Ok(true)
 
-## `SwitchTag` `i` on `a` and the ones its `else` chains to, branched on
-## once (`Em::switch_to_arms`). False, emitting nothing, for two targets
-## with other work, or cases too sparse for a table.
+## `SwitchTag` `i` on `a` and the ones its `else` chains to, branched on once.
+## False, emitting nothing, for two targets with other work, or cases too
+## sparse for a table.
 fn tag_switch(em: &mut Em, i: u32, a: u32) -> Result[bool, string]:
     match cell_group(em, i, a)?:
         .Some(g) =>
@@ -463,7 +462,7 @@ fn label_of(l: &Ladder, from: usize, t: &Targets, v: u32, rest: u32) -> u32:
         .None => rest
 
 ## Two targets that each only go to an arm of the match being decided: a
-## `br_if` to one and a `br` to the other (`Em::switch_two_arms`).
+## `br_if` to one and a `br` to the other.
 fn two_arms(em: &mut Em, a: u32, l: &Ladder, from: usize) -> Result[bool, string]:
     let .Some(m) = em.deciding.last() else:
         return .Ok(false)
@@ -490,9 +489,8 @@ fn two_arms(em: &mut Em, a: u32, l: &Ladder, from: usize) -> Result[bool, string
 
 # Nested enums that share a cell.
 
-## The `SwitchTag`s that read one discriminant cell, from the outermost
-## enum's down through each untagged variant's payload enum
-## (`switch::CellGroup`).
+## The `SwitchTag`s that read one discriminant cell, from the outermost enum's
+## down through each untagged variant's payload enum.
 struct Group:
     cell: Discr
     ## The payload reads the nested switches decide on, in order.
@@ -527,9 +525,9 @@ fn same_of(em: &Em, blk: u32) -> Same:
                 .None => pass
     .Block(blk)
 
-## The switches on enum value `a`'s cell from `SwitchTag` `i` down
-## (`Em::cell_group`); `.None` when no payload enum shares it. A loop over
-## levels, each linear in its enum's variants.
+## The switches on enum value `a`'s cell from `SwitchTag` `i` down; `.None`
+## when no payload enum shares it. A loop over levels, each linear in its
+## enum's variants.
 fn cell_group(em: &mut Em, i: u32, a: u32) -> Result[Group?, string]:
     t := em.ty_of(a)
     if !em.lazies.contains_key(&a) && !em.link.cx.is_value(t):
@@ -591,10 +589,9 @@ fn target(em: &Em, targets: &mut List[u32], found: &mut Map[Same, usize], blk: u
             found[key] = targets.len() - 1
             targets.len() - 1
 
-## Case block `blk` of untagged variant `k` of `val`, which lies `off`
-## bytes into the outermost enum, when it only reads parts of `val`,
-## counting nothing, and switches on a payload enum whose cell is `shared`
-## (`Em::nested_switch`).
+## Case block `blk` of untagged variant `k` of `val`, which lies `off` bytes
+## into the outermost enum, when it only reads parts of `val`, counting
+## nothing, and switches on a payload enum whose cell is `shared`.
 fn nested(
     em: &mut Em,
     blk: u32,
@@ -669,10 +666,10 @@ fn nested(
         return .Ok(.None)
     .Ok(.Some(Nested { reads, at: s, value, off: at }))
 
-## Branches once on the cell of group `g`'s outermost enum `a`
-## (`Em::cell_switch`): the hoisted reads, then a `br_table` where its bytes
-## are no more than the compares', else those, the target that most values
-## select last and taken with no compare.
+## Branches once on the cell of group `g`'s outermost enum `a`: the hoisted
+## reads, then a `br_table` where its bytes are no more than the compares',
+## else those, the target that most values select last and taken with no
+## compare.
 fn cell_switch(em: &mut Em, i: u32, a: u32, g: &Group) -> Result[void, string]:
     for r in &g.hoisted:
         em.now(*r)?
@@ -730,9 +727,9 @@ fn cell_switch(em: &mut Em, i: u32, a: u32, g: &Group) -> Result[void, string]:
     close_targets(em, &t)
     .Ok(())
 
-## [`cell_switch`] of one target, its block, or of two, one with code of
-## its own: an `if` on the values of the one that fewer select
-## (`Em::cell_if`). False, emitting nothing, for any other.
+## [`cell_switch`] of one target, its block, or of two, one with code of its
+## own: an `if` on the values of the one that fewer select. False, emitting
+## nothing, for any other.
 fn cell_if(em: &mut Em, i: u32, a: u32, g: &Group) -> Result[bool, string]:
     deciding := !em.deciding.is_empty()
     # Targets that go to one arm are one class: `(0, arm)`, else `(1, j)`.

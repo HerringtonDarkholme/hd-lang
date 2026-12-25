@@ -254,8 +254,8 @@ impl VectorShape:
         Mem { size, align: piece, leaves, niche: .None, uninhabited: false }
 
 ## Whether `t`'s layout failed: past the value size, or a vector a rule
-## refuses. The Rust stage's error names what failed; the view prints
-## only that it did.
+## refuses. The link's error names what failed; the view prints only that it
+## did.
 pub struct Failed:
     pub what: string
 
@@ -676,7 +676,7 @@ impl Cx:
             .None => []
 
     ## Whether a `t` value is one address that a trait value keeps as its
-    ## data, never a box (`Em::trait_value`).
+    ## data, never a box.
     pub fn direct(&mut self, t: u32) -> bool:
         if self.vals(t) != [if self.wasm64: VAL_I64 else: VAL_I32]:
             return false

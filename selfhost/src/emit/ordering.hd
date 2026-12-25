@@ -90,7 +90,7 @@ fn forwards(t: u8) -> bool:
     )
 
 ## The relations asked of each value that is a comparison read by decisions
-## alone, a bit a variant (`Em::ordering_queries`).
+## alone, a bit a variant.
 pub fn queries(em: &mut Em) -> Map[u32, u32]:
     b := em.b
     let mut calls: List[u32] = []
@@ -201,8 +201,7 @@ fn reads(b: &Body, i: usize, v: u32, joined: bool, root: &List[u32]) -> u32?:
         return if root[usize(to)] == root[usize(v)]: .Some(0) else: .None
     .None
 
-## A set of the three outcomes as one relation and whether it is inverted
-## (`match_value::ordering_relation`).
+## A set of the three outcomes as one relation and whether it is inverted.
 pub fn relation(test: &TagTest) -> (u32, bool)?:
     match test:
         .Is(v) =>
@@ -220,8 +219,8 @@ pub fn relation(test: &TagTest) -> (u32, bool)?:
                     return .Some((v, true))
             .None
 
-## Whether call `i`, a `cmp` of `args`, is only asked for relations, which
-## it then computes (`Em::queried_ordering`).
+## Whether call `i`, a `cmp` of `args`, is only asked for relations, which it
+## then computes.
 pub fn compare(em: &mut Em, i: u32, args: &List[u32]) -> Result[bool, string]:
     let .Some(mask) = em.orderings.get(&i).copied() else:
         return .Ok(false)
@@ -236,8 +235,8 @@ pub fn compare(em: &mut Em, i: u32, args: &List[u32]) -> Result[bool, string]:
     em.store(i)?
     .Ok(true)
 
-## Pushes whether comparison `value` is `variant`, when it is only asked
-## for relations (`Em::ordering_test`).
+## Pushes whether comparison `value` is `variant`, when it is only asked for
+## relations.
 pub fn test(em: &mut Em, value: u32, variant: u32) -> Result[bool, string]:
     let .Some(mask) = em.orderings.get(&value).copied() else:
         return .Ok(false)
