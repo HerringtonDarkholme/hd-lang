@@ -11842,10 +11842,16 @@ impl Run<'_> {
             .owned
             .get_or_init(|| {
                 let (owned, reads) = own::reading(|| self.own_body(p, raw.clone(), *hash));
-                if let (Some(key), Some(owned)) = (key, &owned) {
-                    named = self.store_owned(p, (def, TyList::EMPTY), key, owned, reads);
+                let (owned, callees) = owned?;
+                if let Some(key) = key {
+                    let store = own::Store {
+                        key,
+                        reads,
+                        callees,
+                    };
+                    named = self.store_owned(p, (def, TyList::EMPTY), &owned, store);
                 }
-                owned
+                Some(owned)
             })
             .as_ref();
         if let (Some((body, _)), Some(named)) = (owned, named) {

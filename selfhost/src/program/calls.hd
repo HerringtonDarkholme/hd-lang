@@ -17,11 +17,14 @@ use pkg.program.facts.{DECLARED, HAS_BODY, IN_SLOT, ItemFacts, SUSPENDS, no_intr
 use pkg.program.test_items.{Decl, build_over, items}
 use pkg.program.types.pass_of
 use pkg.tir.body.{
+    Body,
     CHOICE_BOUND,
     CHOICE_IMPL,
     CHOICE_TRAIT_VALUE,
     Callee,
 }
+use pkg.tir.builder.builder
+use pkg.tir.tag.{CALL, DEFAULT_CALL}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, I32, POISON, Pool, STRING, VOID}
 
@@ -101,6 +104,35 @@ impl Calls:
         let mut called = self.called
         called[key] = Kept { value: made, note }
         made
+
+    ## The instances whose bodies the calls of `b` run, once each in call
+    ## order: every one whose summary the ownership passes over `b` read, so
+    ## the walk has it made before. None at arguments that name a parameter,
+    ## as a generic item's own body has them: no walk reaches those.
+    pub fn runs(&self, b: &Body) -> List[(u32, u32)]:
+        let mut out: List[(u32, u32)] = []
+        let mut seen: Set[(u32, u32)] = Set::new()
+        for i in 0..b.len():
+            let node = if b.tags[i] == CALL:
+                match b.callee(i):
+                    .Some(c) => self.of(&c).node
+                    .None => .None
+            else if b.tags[i] == DEFAULT_CALL:
+                # A default argument's record starts with its function and the
+                # call's type arguments.
+                r := b.record(b.a[i])
+                match (r.first(), r.get(1)):
+                    (.Some(def), .Some(args)) => self.effects.instance(&.Item(def, args))
+                    _ => .None
+            else:
+                .None
+            let .Some((def, args)) = node else:
+                continue
+            if !seen.insert((def, args)) || self.effects.open(args):
+                continue
+            if self.build.item(def).intrinsic.is_none() && self.effects.runs_body(def, args):
+                out.push((def, args))
+        out
 
     fn make(&self, c: &Callee) -> Called:
         chosen := self.chosen(c)
@@ -637,3 +669,39 @@ tests:
                 assert(cx.passes(&c, k, n + 1) == .Lent && !cx.stores(&c, n, k))
             asked.push(program.asked)
         assert_equal(asked, [1, 1])
+
+    it("names each instance whose summary a body's passes read, once"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        f := program.declare("f", Decl {})
+        g := program.declare("g", Decl { bounded: [false] })
+        hole := pool.generic_param(g, 0, false)
+        key := program.declare("k", Decl { intrinsic: .Some(("bytes_at", 0, 0)) })
+        bare := program.declare("bare", Decl { flags: DECLARED })
+        trait_ := program.declare("T", Decl {})
+        made := program.declare("I", Decl { flags: 0 })
+        runs := program.declare("m", Decl {})
+        program.impls[trait_] = made
+        program.methods[made] = runs
+        bound := Callee.TraitMethod(trait_, bare, u32(I32), EMPTY_LIST, CHOICE_BOUND, 0)
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        let last: u32 = 0
+        for c in [
+            program.call(f, []),
+            program.call(key, []),
+            program.call(g, [hole]),
+            program.call(bare, []),
+            # Its passes read the summary of the impl that is chosen for it.
+            bound,
+            program.call(f, []),
+            program.call(g, [u32(I32)]),
+        ]:
+            last = b.call(&c, &[], &.None, VOID, 0)
+        end := b.close_block(root, last, VOID, 0)
+        body := b.finish(end, &[], &[]).unwrap()
+        found := calls(&build, &effects(build.clone())).runs(&body)
+        one := pool.list(&[u32(I32)])
+        assert_equal(found, [(f, EMPTY_LIST), (runs, EMPTY_LIST), (g, one)])
+        assert_equal(build.take_declined(), "")

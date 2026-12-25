@@ -257,8 +257,8 @@ impl Stage:
     # An instance's body before its ownership passes: its hash, which shared
     # traversal it is, whether it was instantiated, its wire form, then tables
     # and the row of its arguments. After the result's body comes the work the
-    # inliner did (`pkg.inline.driver.Work`), and in a whole build what the
-    # body writes (`Effects.tell_equation`).
+    # inliner did (`pkg.inline.driver.Work`), and what the walk of the inlined
+    # bodies reads of it (`Effects.tell_walk`).
     fn instance(&self, r: &mut Reader) -> List[u8]:
         hash := r.hash()
         shared := r.u8()
@@ -290,6 +290,7 @@ impl Stage:
             .Some(effects.equation(&body))
         else:
             .None
+        runs := if folded.is_ok(): self.types.calls.runs(&body) else: []
         let mut out = self.made(&body, folded)
         let mut inliner = self.inliner
         match &mut *inliner:
@@ -298,9 +299,7 @@ impl Stage:
                 let mut told = writer()
                 for n in [work.preparations, work.simplified, work.rows, work.depth]:
                     told.u64(u64(n))
-                match &equation:
-                    .Some(equation) => effects.tell_equation(equation, &mut told)
-                    .None => pass
+                effects.tell_walk(&runs, equation.as_ref(), &mut told)
                 unknown := self.build.take_declined()
                 if !unknown.is_empty():
                     return flagged(DECLINED, unknown)

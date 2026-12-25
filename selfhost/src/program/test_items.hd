@@ -3,6 +3,7 @@
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.facts.{DECLARED, HAS_BODY}
+use pkg.program.sites.read_callee
 use pkg.tir.body.Callee
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
@@ -33,6 +34,9 @@ pub struct Items:
     told: *mut Told
     pub decls: Map[u32, Decl] = {}
     pub left: Map[u32, Left] = {}
+    ## The impl of a trait for every type, and an impl's one method.
+    pub impls: Map[u32, u32] = {}
+    pub methods: Map[u32, u32] = {}
     ## How often it was asked of each kind, and in all.
     pub kinds: Map[string, usize] = {}
     pub asked: usize = 0
@@ -71,6 +75,9 @@ impl Items:
     fn row(&self, tables: &mut TableWriter, t: u32) -> u32:
         # ruled out: a test's types have a wire form.
         if t == NONE: NONE else: tables.ty(&*self.pool, &*self.paths, t).unwrap()
+
+    fn no_arguments(&self, tables: &mut TableWriter) -> u32:
+        tables.list(&*self.pool, &*self.paths, EMPTY_LIST).unwrap()
 
     # Tables, then a record for each item asked about.
     fn records(&mut self, r: &mut Reader, t: &Tables, out: &mut Writer) -> void:
@@ -129,14 +136,32 @@ impl Asker for Items:
         if kind == "copies":
             w.u8(2)
             return w.bytes
-        # It has no impl of a trait.
         if kind == "choice":
-            w.u8(0)
+            let .Some(made) = self.impls.get(&t.def(r.u32()).unwrap()).copied() else:
+                w.u8(0)
+                return w.bytes
+            w.u8(1)
+            let mut tables = self.tables()
+            row := tables.def(&*self.paths, made)
+            self.tell(&tables, &mut w)
+            w.u32(row)
             return w.bytes
         if kind == "call":
-            self.tell(&self.tables(), &mut w)
+            runs := match read_callee(&mut r, &t):
+                .Some(.TraitMethod(_, _, _, _, _, of)) => self.methods.get(&of).copied()
+                _ => .None
+            let mut tables = self.tables()
+            let rows: (u32, u32)? = runs.map(
+                fn(def: u32): (tables.def(&*self.paths, def), self.no_arguments(&mut tables)),
+            )
+            self.tell(&tables, &mut w)
             w.u32(NONE)
-            w.u8(0)
+            match rows:
+                .Some((def, args)) =>
+                    w.u8(1)
+                    w.u32(def)
+                    w.u32(args)
+                .None => w.u8(0)
             return w.bytes
         k := if kind == "own_summary": 0u32 else: r.u32()
         def := t.def(r.u32()).unwrap()

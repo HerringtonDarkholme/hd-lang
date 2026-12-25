@@ -968,18 +968,9 @@ impl Run<'_> {
         env: &Env<'_>,
         n: Node,
         inline: impl FnOnce() -> StageResult<Option<Expanded>>,
-        facts_of: impl FnOnce(&Body, Option<walk::Equation>) -> walk::Facts,
     ) -> super::Walked {
-        let walked = |made: StageResult<Option<Expanded>>| {
-            made.map(|made| {
-                made.map(|made| {
-                    let facts = facts_of(&made.body, made.equation);
-                    (walk::Form::Body(Box::new(made.body)), made.hash, facts)
-                })
-            })
-        };
         let Some(key) = self.inline_key(env, n)? else {
-            return walked(inline());
+            return inline().map(|made| made.map(Expanded::walked));
         };
         // The body stays in its stored bytes: the walk reads its facts.
         if let Some(stored) = self.lookup(hd_cache::EntryKind::Owned, key)
@@ -1023,7 +1014,7 @@ impl Run<'_> {
                 .bodies_inlined
                 .push(self.names().path(n.0));
         }
-        let made = walked(made);
+        let made = made.map(|made| made.map(Expanded::walked));
         if let (Some(reads), Some(wire), Ok(Some((walk::Form::Body(_), hash, facts)))) =
             (reads, wire, &made)
             && let Some(facts) = self.write_facts(facts)

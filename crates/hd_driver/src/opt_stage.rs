@@ -164,7 +164,7 @@ impl Env<'_> {
     /// One with arguments takes its own capture modes first.
     /// The result's hash: the fold is a function of the bodies it reads, whose
     /// hashes go into it, and of the pipeline, whose hash every code key
-    /// carries. In release, what the result writes too.
+    /// carries. With it, what the walk reads of the result.
     ///
     /// # Errors
     /// A pass refused the body, the stage failed, or it gave a body that
@@ -175,7 +175,7 @@ impl Env<'_> {
         args: TyList,
         hash: Hash128,
         shared: Shared,
-    ) -> StageResult<(Hash128, Option<walk::Equation>)> {
+    ) -> StageResult<(Hash128, walk::Facts)> {
         let job = |body: &Body, w: &mut Message<'_>| {
             w.u8(INSTANCE);
             w.hash(hash);
@@ -192,22 +192,17 @@ impl Env<'_> {
                 rows: n()?,
                 depth: n()?,
             };
-            let equation = if self.run.summarizes() {
-                let t = self.read_told(r, told)?;
-                Some(walk::Equation::read(r, &t)?)
-            } else {
-                None
-            };
-            Some((work, equation))
+            let t = self.read_told(r, told)?;
+            Some((work, walk::Facts::read(r, &t)?))
         };
-        let (hash, (work, equation)) = self.stage(body, job, after)?;
+        let (hash, (work, facts)) = self.stage(body, job, after)?;
         let mut counters = (self.run.counters.lock()).unwrap_or_else(PoisonError::into_inner);
         let total = &mut counters.inline_work;
         total.preparations += work.preparations;
         total.simplified += work.simplified;
         total.rows += work.rows;
         total.depth = total.depth.max(work.depth);
-        Ok((hash, equation))
+        Ok((hash, facts))
     }
 
     /// The digest of what every call below `node` does, which the inliner

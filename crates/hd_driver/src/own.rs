@@ -167,11 +167,17 @@ pub(super) struct Settling {
 }
 
 /// What inlining makes of an instance: its body, with a hash that covers all
-/// it read, and in release what it writes.
+/// it read, and what the walk reads of it.
 pub(super) struct Expanded {
     pub(super) body: Body,
     pub(super) hash: Hash128,
-    pub(super) equation: Option<walk::Equation>,
+    pub(super) facts: walk::Facts,
+}
+
+impl Expanded {
+    fn walked(self) -> (walk::Form, Hash128, walk::Facts) {
+        (walk::Form::Body(Box::new(self.body)), self.hash, self.facts)
+    }
 }
 
 /// What [`Env::own_passes`] gives: the body after the passes, its
@@ -2181,12 +2187,8 @@ impl Env<'_> {
         } else {
             Shared::None
         };
-        let (hash, equation) = self.fold_and_inline(&mut body, args, hash, shared)?;
-        Ok(Some(Expanded {
-            body,
-            hash,
-            equation,
-        }))
+        let (hash, facts) = self.fold_and_inline(&mut body, args, hash, shared)?;
+        Ok(Some(Expanded { body, hash, facts }))
     }
 
     /// Generic instance `node`'s body after the passes
@@ -2774,47 +2776,6 @@ impl Env<'_> {
         let copy = hd_tir::own::promote::promote(b, mask, referent);
         Some((mask, std::sync::Arc::new(copy)))
     }
-
-    /// The callee scan: the instances whose summaries inlined body
-    /// `body`'s calls read, once each in call order
-    /// ([`Env::callee_node`]). Only items with a body of their own, at
-    /// type arguments that name no parameter: a generic body's call of
-    /// an open instance reads no summary.
-    fn summarized_callees(&self, body: &Body) -> Vec<Node> {
-        let (mut out, mut seen) = (Vec::new(), hd_base::HashSet::default());
-        for i in (0..body.len()).filter(|&i| {
-            matches!(
-                body.tags[i],
-                hd_tir::ir::Tag::Call | hd_tir::ir::Tag::DefaultCall
-            )
-        }) {
-            // A default argument's record starts with its function and
-            // the call's type arguments.
-            let node = if body.tags[i] == hd_tir::ir::Tag::DefaultCall {
-                let r = body.record(body.data[i][0]);
-                r.first()
-                    .zip(r.get(1))
-                    .map(|(&d, &l)| self.node(DefId::from_raw(d), TyList(l)))
-            } else {
-                body.callee(i).and_then(|c| self.callee_node(&c))
-            };
-            if let Some(n) = node
-                && self.intrinsic(n.0).is_none()
-                && (self.run.lazy_body(self.p, n.0).is_some()
-                    || self.supplied_walk_family(n).is_some())
-                && !self
-                    .run
-                    .pool
-                    .list_items(n.1)
-                    .iter()
-                    .any(|&t| self.is_open(t))
-                && seen.insert(n)
-            {
-                out.push(n);
-            }
-        }
-        out
-    }
 }
 
 thread_local! {
@@ -2983,12 +2944,12 @@ type Component = std::sync::Mutex<Option<(Vec<Node>, bool, Inlined)>>;
 /// ([`Run::inline_recorded`]); `None` for one without a body to inline.
 type Walked = StageResult<Option<(walk::Form, Hash128, walk::Facts)>>;
 
-/// Each walked node's inlined body and its hash, and in dev its store key
-/// and the bodies its inlining read ([`Run::owned_bottom_up`]).
-type Inlined = HashMap<Node, (walk::Form, Hash128, Option<(Hash128, Vec<DefId>)>)>;
+/// Each walked node's inlined body and its hash, and in dev where its owned
+/// form is stored ([`Run::owned_bottom_up`]).
+type Inlined = HashMap<Node, (walk::Form, Hash128, Option<Store>)>;
 
 /// [`Inlined`] with each body decoded, for the component's passes.
-type Decoded = HashMap<Node, (Body, Hash128, Option<(Hash128, Vec<DefId>)>)>;
+type Decoded = HashMap<Node, (Body, Hash128, Option<Store>)>;
 
 /// Type `t`'s facts, when this thread has read them in run `run`.
 fn known_facts(run: u64, t: Ty) -> Option<TypeFacts> {
@@ -3097,23 +3058,25 @@ impl Run<'_> {
     }
 
     /// Body `body`, with TIR hash `hash`, after the ownership passes, and
-    /// its hash, which changes with them; `None`, with the error noted for
-    /// `Collect`, when the passes refuse it or their output fails its
-    /// verification.
+    /// its hash, which changes with them, then the nodes it calls; `None`,
+    /// with the error noted for `Collect`, when the passes refuse it or their
+    /// output fails its verification.
     pub(super) fn own_body(
         &self,
         p: &ProgramTables,
         body: Body,
         hash: Hash128,
-    ) -> Option<(Body, Hash128)> {
+    ) -> Option<((Body, Hash128), Vec<Node>)> {
         let _work = OwnWork::enter();
+        let mut callees = Vec::new();
         let owned = self.with_env(p, |env| {
             let mut body = body;
             // As in `Env::inlined_instance`: each layout once per run.
-            let (hash, _) = hd_layout::cached_for_run(self.layout_key, || {
+            let (hash, facts) = hd_layout::cached_for_run(self.layout_key, || {
                 let _span = super::phase("collect: inline");
                 env.fold_and_inline(&mut body, TyList::EMPTY, hash, Shared::None)
             })?;
+            callees = facts.callees;
             if self.summaries.is_none() {
                 return env.own_inlined(body, hash, TyList::EMPTY);
             }
@@ -3171,7 +3134,7 @@ impl Run<'_> {
             })
         });
         match owned {
-            Ok(owned) => Some(owned),
+            Ok(owned) => Some((owned, callees)),
             Err(e) => {
                 lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
                 None
@@ -3532,7 +3495,7 @@ impl Run<'_> {
         sections: &[super::CacheSection],
         args: TyList,
     ) -> Option<Stored> {
-        let [hash, wire, reads, decls, bodies] = sections else {
+        let [hash, wire, reads, decls, bodies, facts] = sections else {
             return None;
         };
         for (path, then) in hash_rows(reads)? {
@@ -3559,7 +3522,12 @@ impl Run<'_> {
         )?;
         #[cfg(feature = "testing")]
         test_hooks::verify_wire(self, &body, args, wire);
-        Some((body, hash, named(wire, &names, args)))
+        Some(Stored {
+            body,
+            hash,
+            named: named(wire, &names, args),
+            callees: self.read_facts(facts)?.callees,
+        })
     }
 
     /// Stores node `n`'s owned form under `key`, with the bodies its
@@ -3574,10 +3542,14 @@ impl Run<'_> {
         &self,
         p: &ProgramTables,
         n: Node,
-        key: Hash128,
         (body, hash): &(Body, Hash128),
-        mut reads: Vec<DefId>,
+        store: Store,
     ) -> Option<Named> {
+        let Store {
+            key,
+            mut reads,
+            callees,
+        } = store;
         let def = n.0;
         let std = self.table.packages.len() - 1;
         reads.sort_stable_by_key(|d| d.raw());
@@ -3620,10 +3592,14 @@ impl Run<'_> {
         let [decls, bodies] = self
             .decl_rows(p, &[n], &reads, &self.path_hashes(&names))?
             .sections();
+        let facts = self.write_facts(&walk::Facts {
+            callees,
+            equation: None,
+        })?;
         self.put(
             hd_cache::EntryKind::Owned,
             key,
-            &[&hash.0.to_le_bytes(), &wire, &rows, &decls, &bodies],
+            &[&hash.0.to_le_bytes(), &wire, &rows, &decls, &bodies, &facts],
         );
         Some(named(&wire, &names, n.1))
     }
@@ -3754,33 +3730,6 @@ impl Run<'_> {
         })
     }
 
-    /// Decodes the bodies `body` calls by item, on the task's threads, before
-    /// [`Env::summarized_callees`] reads each one's kind
-    /// (`ProgramEnv::generics_owner`): the same decodes, each memoized,
-    /// made at once instead of one after another.
-    fn decode_callees(&self, p: &ProgramTables, body: &Body) {
-        let mut seen = hd_base::HashSet::default();
-        let defs: Vec<DefId> = (0..body.len())
-            .filter(|&i| body.tags[i] == Tag::Call)
-            .filter_map(|i| match body.callee(i)? {
-                Callee::Item { def, .. } => Some(def),
-                Callee::TraitMethod { .. } => None,
-            })
-            .filter(|&def| seen.insert(def))
-            .filter(|&def| {
-                self.lazy_body(p, def)
-                    .is_some_and(|b| b.body.get().is_none())
-            })
-            .collect();
-        if defs.len() >= PROBE_BATCH {
-            hd_sched::par_map(&defs, |&def| {
-                if let Some(b) = self.lazy_body(p, def) {
-                    self.decode(b);
-                }
-            });
-        }
-    }
-
     /// In dev without argument promotion, ownership reads neither summaries
     /// nor callees' owned forms. Even recursive members are independent.
     /// Like rustc's parallel mono-item collection, visit each instance
@@ -3812,18 +3761,22 @@ impl Run<'_> {
                     if let Some(hit) = probe.hit {
                         self.count_lookup(hd_cache::EntryKind::Owned, hit);
                     }
-                    if let Some(stored) = probe.stored {
-                        let calls = env.summarized_callees(&stored.0);
+                    if let Some(mut stored) = probe.stored {
+                        let calls = std::mem::take(&mut stored.callees);
                         return Some((calls, Some(stored), None));
                     }
                     let (made, reads) = reading(|| env.inlined_instance(n));
                     // Its error is reported by the task that emits it.
-                    let Ok(Some(Expanded { body, hash, .. })) = made else {
+                    let Ok(Some(Expanded { body, hash, facts })) = made else {
                         return Some((Vec::new(), None, None));
                     };
-                    let calls = env.summarized_callees(&body);
+                    let calls = facts.callees;
                     let mut bodies = Inlined::default();
-                    let store = probe.key.map(|key| (key, reads));
+                    let store = probe.key.map(|key| Store {
+                        key,
+                        reads,
+                        callees: calls.clone(),
+                    });
                     bodies.insert(n, (walk::Form::Body(Box::new(body)), hash, store));
                     let component = std::sync::Mutex::new(Some((vec![n], false, bodies)));
                     Some((calls, None, Some(component)))
@@ -3872,30 +3825,6 @@ impl Run<'_> {
         }
     }
 
-    /// What the walk reads of inlined body `body` ([`walk::Facts`]).
-    fn facts_of(
-        &self,
-        p: &ProgramTables,
-        env: &Env<'_>,
-        (body, equation): (&Body, Option<walk::Equation>),
-        nested: bool,
-    ) -> walk::Facts {
-        if !nested {
-            self.decode_callees(p, body);
-        }
-        walk::Facts {
-            callees: env.summarized_callees(body),
-            equation,
-        }
-    }
-
-    /// Node `n`'s inlined body, from the store or made, with its facts.
-    fn inlined_form(&self, p: &ProgramTables, env: &Env<'_>, n: Node, nested: bool) -> Walked {
-        let inline = || env.inlined_instance(n);
-        let facts = |body: &Body, equation| self.facts_of(p, env, (body, equation), nested);
-        self.inline_recorded(p, env, n, inline, facts)
-    }
-
     /// The inlined body of each unowned node a release walk from `root`
     /// reaches. The inliner reads no summary the walk records
     /// ([`Env::effects_digest`]), so a body is inlined as soon as it is
@@ -3919,7 +3848,7 @@ impl Run<'_> {
                     return None;
                 }
                 self.with_env(p, |env| {
-                    let walked = self.inlined_form(p, env, n, false);
+                    let walked = self.inline_recorded(p, env, n, || env.inlined_instance(n));
                     let calls = match &walked {
                         Ok(Some((_, _, facts))) => facts.callees.clone(),
                         _ => Vec::new(),
@@ -4027,8 +3956,7 @@ impl Run<'_> {
                     return false;
                 };
                 if !nested {
-                    self.decode_callees(p, &stored.0);
-                    self.probe_callees(p, &env.summarized_callees(&stored.0));
+                    self.probe_callees(p, &stored.callees);
                 }
                 self.take_stored(p, n, stored);
                 true
@@ -4051,21 +3979,19 @@ impl Run<'_> {
                 // A refused body stays unowned: `owned_instance` reports it.
                 let (walked, read) = if key.is_some() {
                     let (made, read) = reading(|| env.inlined_instance(n));
-                    let walked = made.map(|made| {
-                        made.map(|made| {
-                            let facts = self.facts_of(p, env, (&made.body, made.equation), nested);
-                            (walk::Form::Body(Box::new(made.body)), made.hash, facts)
-                        })
-                    });
-                    (walked, read)
+                    (made.map(|made| made.map(Expanded::walked)), read)
                 } else {
-                    let walked = made
-                        .remove(&n)
-                        .unwrap_or_else(|| self.inlined_form(p, env, n, nested));
+                    let walked = made.remove(&n).unwrap_or_else(|| {
+                        self.inline_recorded(p, env, n, || env.inlined_instance(n))
+                    });
                     (walked, Vec::new())
                 };
                 let out = if let Ok(Some((form, hash, facts))) = walked {
-                    let store = key.map(|key| (key, read));
+                    let store = key.map(|key| Store {
+                        key,
+                        reads: read,
+                        callees: facts.callees.clone(),
+                    });
                     inlined.borrow_mut().insert(n, (form, hash, store));
                     if let Some(equation) = facts.equation {
                         equations.borrow_mut().insert(n, equation);
@@ -4203,10 +4129,7 @@ impl Run<'_> {
                 let _work = OwnWork::enter();
                 self.with_env(p, |env| {
                     let probe = self.probe_owned(env, c)?;
-                    let next = probe
-                        .stored
-                        .as_ref()
-                        .map(|(body, ..)| env.summarized_callees(body));
+                    let next = probe.stored.as_ref().map(|stored| stored.callees.clone());
                     Some((probe, next))
                 })
             });
@@ -4237,7 +4160,10 @@ impl Run<'_> {
 
     /// Keeps node `n`'s owned form, taken from the store: an instance's
     /// for collection, an item's own in its lazy body.
-    fn take_stored(&self, p: &ProgramTables, n: Node, (body, hash, named): Stored) {
+    fn take_stored(&self, p: &ProgramTables, n: Node, stored: Stored) {
+        let Stored {
+            body, hash, named, ..
+        } = stored;
         #[cfg(feature = "testing")]
         let armed = test_hooks::verify_stored(self, p, &body);
         #[cfg(not(feature = "testing"))]
@@ -4332,11 +4258,11 @@ impl Run<'_> {
                 }
                 for &m in &members {
                     let (owned, named) = match bodies.remove(&m) {
-                        Some((body, hash, Some((key, mut read)))) => {
+                        Some((body, hash, Some(mut store))) => {
                             let (owned, passes) = reading(|| env.own_inlined(body, hash, m.1).ok());
                             let named = owned.as_ref().and_then(|owned| {
-                                read.extend(passes);
-                                self.store_owned(p, m, key, owned, read)
+                                store.reads.extend(passes);
+                                self.store_owned(p, m, owned, store)
                             });
                             (owned, named)
                         }
@@ -4391,8 +4317,24 @@ struct OwnedProbe {
     stored: Option<Stored>,
 }
 
-/// A stored owned form: the body, its hash, and its bytes' [`Named`].
-pub(super) type Stored = (Body, Hash128, Named);
+/// A stored owned form.
+pub(super) struct Stored {
+    body: Body,
+    hash: Hash128,
+    /// Of its bytes.
+    named: Named,
+    /// Those its inlined body calls ([`walk::Facts`]), which the walk probes
+    /// next.
+    callees: Vec<Node>,
+}
+
+/// Where a dev build stores an owned form: its key, the bodies its inlining
+/// and passes read, and the nodes its inlined body calls.
+pub(super) struct Store {
+    pub(super) key: Hash128,
+    pub(super) reads: Vec<DefId>,
+    pub(super) callees: Vec<Node>,
+}
 
 /// An owned form's wire content hash (`hd_tir::wire::content_hash`) and
 /// the declarations its tables name, from the bytes the store holds or
