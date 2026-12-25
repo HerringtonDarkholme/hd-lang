@@ -1016,20 +1016,33 @@ pub(crate) const STAGE_ENGINE: EngineKind = if STAGES_ON_NODE {
 };
 
 /// The runner of the ported stages' programs, each its image's path. `dir`
-/// is where the Node host's modules may be written.
+/// is where the Node host's modules may be written, and `unusable` hears why
+/// there is no Node to run them on.
 pub(crate) fn stage_runner(
     stages: &[(hd_stages::Program, &Path)],
     dir: &Path,
+    unusable: fn(&str),
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     if STAGES_ON_NODE {
         return Ok(std::sync::Arc::new(hd_stages::node::NodeStages::new(
             stages,
             dir,
             crate::node::node_program(),
-            crate::node::exit_unusable,
+            unusable,
         )));
     }
     wasmtime::stage_runner(stages)
+}
+
+/// An instance of a tool's `program` that needs no file, which Node does.
+pub(crate) fn tool_in_memory(
+    program: hd_stages::Program,
+    module: &[u8],
+) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+    if STAGES_ON_NODE {
+        return Err("Node reads a module from a file".to_owned());
+    }
+    wasmtime::tool_in_memory(program, module)
 }
 
 /// The key of what makes a stage's image from its Wasm.
