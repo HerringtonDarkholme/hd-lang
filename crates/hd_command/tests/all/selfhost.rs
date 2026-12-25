@@ -63,6 +63,7 @@ fn run_stage(
     crate::own_objects(&cache);
     let mut command = crate::hd_cmd(dir, &cache);
     if let Some(package) = package {
+        prime(dir, stage, package);
         command
             .env("HD_SELFHOST", stage)
             .env("HD_SELFHOST_PATH", package);
@@ -73,6 +74,22 @@ fn run_stage(
         .args(args)
         .output()
         .unwrap()
+}
+
+/// Has `hd` build the programs of `stage` from `package`, whose images all
+/// these tests share, so the run a test counts asks no stage to build one.
+fn prime(dir: &Path, stage: &str, package: &Path) {
+    let primer = dir.join("primer");
+    std::fs::create_dir_all(primer.join("src")).unwrap();
+    std::fs::write(primer.join("hd.toml"), "[package]\nname = \"primer\"\n").unwrap();
+    std::fs::write(primer.join("src/main.hd"), "").unwrap();
+    // Its result is the test's to judge: a broken stage fails here too.
+    crate::hd_cmd(&primer, &dir.join("cache-primer"))
+        .env("HD_SELFHOST", stage)
+        .env("HD_SELFHOST_PATH", package)
+        .arg("check")
+        .output()
+        .unwrap();
 }
 
 fn counter(report: &str, name: &str) -> u64 {
@@ -107,14 +124,29 @@ fn an_empty_program_checks_through_the_stub_syntax_stage() {
     // One copy of each file's source into the stage, and one of each of
     // the 20 columns it gave for the empty file.
     assert_eq!(counter(&report, "stage_copies"), calls + 20, "{report}");
-    // The image was built once, under its key, and a second run maps it.
-    let images: Vec<_> = std::fs::read_dir(dir.join("cache/selfhost"))
+    // The image is built once, under its key, and a second run maps it.
+    let own = dir.join("own/native/stages");
+    std::fs::create_dir_all(&own).unwrap();
+    let again = || {
+        crate::hd_cmd(&dir, &dir.join("own"))
+            .env("HD_SELFHOST", "syntax")
+            .env("HD_SELFHOST_PATH", stubs("selfhost_stub"))
+            .arg("check")
+            .output()
+            .unwrap()
+    };
+    again();
+    let images: Vec<_> = std::fs::read_dir(&own)
         .unwrap()
         .map(|e| e.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            name.starts_with("syntax-")
+        })
         .collect();
     assert_eq!(images.len(), 1, "{images:?}");
     let built = std::fs::metadata(&images[0]).unwrap().modified().unwrap();
-    let out = check(&dir, &work);
+    let out = again();
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         std::fs::metadata(&images[0]).unwrap().modified().unwrap(),
@@ -185,8 +217,8 @@ fn a_program_checks_through_the_ported_syntax_as_through_the_rust_one() {
     assert_eq!(counter(&report, "stage_copies"), copies, "{report}");
 }
 
-/// The code stage makes a link's units in one call, in a dev and a release
-/// build, and makes them alike when `HD_SELFHOST` builds it from its package.
+/// The code stage makes a link's units in one call and its module in
+/// another, in a dev and a release build, and makes them alike when `HD_SELFHOST` builds it from its package.
 #[test]
 fn a_program_runs_on_the_module_the_code_stage_makes() {
     let dir = empty_package("emit");
@@ -211,6 +243,7 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
         crate::own_objects(&cache);
         let mut command = crate::hd_cmd(&dir, &cache);
         if built {
+            prime(&dir, "code", &package);
             command
                 .env("HD_SELFHOST", "code")
                 .env("HD_SELFHOST_PATH", &package);
@@ -224,17 +257,17 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
         assert!(ported.status.success(), "{ported:?}");
         assert_eq!(String::from_utf8_lossy(&ported.stdout), "216 14 -3 17\n");
         let report = std::fs::read_to_string(&work).unwrap();
-        // One call for the whole link: its request in, its answer out.
-        assert_eq!(counter(&report, "stage_calls"), 1, "{report}");
-        assert_eq!(counter(&report, "stage_copies"), 2, "{report}");
+        // For each call its request in and its answer out.
+        assert_eq!(counter(&report, "stage_calls"), 2, "{report}");
+        assert_eq!(counter(&report, "stage_copies"), 4, "{report}");
         assert!(counter(&report, "stage_units") > 0, "{report}");
     }
 }
 
 /// A rebuild asks the code stage for the units an edit reaches, not for the
 /// program's: the store keeps the ones it made, with what they read. A
-/// rebuild with no change makes no stage call, and neither does one that
-/// adds a function no unit reaches. Each module is the one a clean build of
+/// rebuild with no change makes no stage call, and one that adds a function
+/// no unit reaches asks for no unit. Each module is the one a clean build of
 /// the same source makes.
 #[test]
 fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
@@ -291,7 +324,8 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
             |report: &str| counter(report, "stage_units") + counter(report, "stage_declined");
         write(main, util);
         let (cold, report) = build(true);
-        assert_eq!(counter(&report, "stage_calls"), 1, "{report}");
+        // Its units, and its module.
+        assert_eq!(counter(&report, "stage_calls"), 2, "{report}");
         assert!(counter(&report, "stage_units") > steps, "{report}");
         let (clean, report) = build(false);
         let all = counter(&report, "units_emitted");
@@ -306,16 +340,14 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
         let (edited, report) = build(true);
         assert_eq!(asked(&report), 2, "{report}");
         assert_eq!(counter(&report, "units_reused"), all - 2, "{report}");
-        assert_eq!(
-            counter(&report, "stage_units") + counter(&report, "units_emitted"),
-            2,
-            "{report}"
-        );
+        assert_eq!(counter(&report, "units_emitted"), 2, "{report}");
         assert!(edited == build(false).0, "{profile:?}: the edited build");
 
         write(&unused, util);
         let (added, report) = build(true);
-        assert_eq!(counter(&report, "stage_calls"), 0, "{report}");
+        // The link alone: no unit.
+        assert_eq!(counter(&report, "stage_calls"), 1, "{report}");
+        assert_eq!(asked(&report), 0, "{report}");
         assert!(
             edited == added,
             "{profile:?}: the build with an unused function"
@@ -708,7 +740,7 @@ fn an_unknown_stage_name_is_refused() {
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `assemble`, which is no ported stage; the stages are: syntax, resolve, check, opt, emit, link"
+            "HD_SELFHOST names `assemble`, which is no ported stage; the stages are: syntax, resolve, check, opt, code"
         ),
         "{out:?}"
     );
@@ -725,6 +757,7 @@ fn optimized(name: &str, main: &str, jobs: &str) -> (Vec<u8>, String) {
     let cache = dir.join("cache");
     crate::own_objects(&cache);
     let work = dir.join("work.json");
+    prime(&dir, "opt", &package);
     let out = crate::hd_cmd(&dir, &cache)
         .env("HD_SELFHOST", "opt")
         .env("HD_SELFHOST_PATH", &package)
@@ -789,7 +822,9 @@ fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
         let (_, report) = optimized(&format!("opt-chain-{depth}"), &main, "1");
         counter(&report, "stage_calls")
     };
-    let (short, long) = (calls(1000), calls(4000));
+    // The jobs of std's functions, and the link's calls, which every build has.
+    let fixed = calls(1);
+    let (short, long) = (calls(1000) - fixed, calls(4000) - fixed);
     // The caller's job cleans the links it copies: fewer jobs than links.
     // A job that starts another fails the build.
     assert!(short < 1000, "{short} {long}");

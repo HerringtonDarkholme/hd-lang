@@ -351,9 +351,8 @@ fn read_number(f: &mut Asm) -> void:
     f.run(.LebGet)
     f.set(0)
 
-## Reads a length into a new local, checked against the bytes left: each
-## element takes one at least.
-fn read_length(f: &mut Asm) -> u32:
+## Reads a number of 32 bits into a new local.
+fn read_u32(f: &mut Asm) -> u32:
     wide := f.local(I64)
     n := f.local(I32)
     read_number(f)
@@ -365,6 +364,12 @@ fn read_length(f: &mut Asm) -> u32:
     f.get(wide)
     f.op(op.I32_WRAP_I64)
     f.set(n)
+    n
+
+## Reads a length into a new local, checked against the bytes left: each
+## element takes one at least.
+fn read_length(f: &mut Asm) -> u32:
+    n := read_u32(f)
     check_room(f, n)
     n
 
@@ -741,7 +746,8 @@ pub fn dec(p: &Program, t: &LTy) -> Unit:
             push_all(&mut f, &all)
         .Enum(e) => dec_enum(&mut f, &*e)
         .Handle(h) =>
-            number := read_length(&mut f)
+            # A host numbers its handles as it likes, past the buffer's size too.
+            number := read_u32(&mut f)
             wrap_handle(&mut f, p, &*h, number)
         # ruled out: as in `enc`.
         .Named(_, _) => panic("a recursive type that is its own number")
