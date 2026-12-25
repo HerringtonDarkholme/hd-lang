@@ -13,23 +13,26 @@ use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.ins.{
     NOWHERE,
     arg,
+    class_of,
     code,
     edit,
     get,
-    i32c,
-    ins,
     new_local,
     set,
     shaped,
+    word,
     writes_local,
 }
 use pkg.wasm_opt.structure.structure
+use pkg.wasm_opt.wide.{number, sized, sized_ins}
 
 struct Pair:
     base: u32
     index: u32
-    step: u32
-    scale: u32
+    # Words of the index's class, which is `i64` with `wide`.
+    step: u64
+    scale: u64
+    wide: bool
     # Where each use starts, and whether it is of the next element.
     uses: List[(usize, bool)]
 
@@ -39,23 +42,27 @@ struct Use:
     reads: usize = 0
     written: bool = false
 
-# The step of `i32.const n; i32.add` or `i32.sub` at `at`.
-fn delta(b: &List[Ins], at: usize) -> u32?:
-    if shaped(b, at, &[op.I32_CONST, op.I32_ADD]):
-        .Some(arg(&b[at]))
-    else if shaped(b, at, &[op.I32_CONST, op.I32_SUB]):
-        .Some((0u32).wrapping_sub(arg(&b[at])))
+# The step of `const n; add` or `const n; sub` at `at`, as a 64-bit word.
+fn delta(b: &List[Ins], at: usize, wide: bool) -> u64?:
+    constant := sized(op.I32_CONST, wide)
+    if shaped(b, at, &[constant, sized(op.I32_ADD, wide)]):
+        .Some(word(&b[at]))
+    else if shaped(b, at, &[constant, sized(op.I32_SUB, wide)]):
+        .Some((0u64).wrapping_sub(word(&b[at])))
     else:
         .None
 
-fn pair(b: &List[Ins], at: usize, end: usize, uses: &mut List[Use]) -> Pair?:
+fn pair(f: &Func, at: usize, end: usize, uses: &mut List[Use]) -> Pair?:
+    b := &f.body
     if end < at + 6:
         return .None
     latch := end - 5
     if code(&b[latch]) != op.LOCAL_GET || !shaped(b, latch + 3, &[op.LOCAL_SET, op.BR]):
         return .None
     index := arg(&b[latch])
-    step := delta(b, latch + 1)?
+    wide := class_of(f, usize(index)) == 1
+    step := delta(b, latch + 1, wide)?
+    product := [sized(op.I32_CONST, wide), sized(op.I32_MUL, wide), sized(op.I32_ADD, wide)]
     if arg(&b[latch + 3]) != index || arg(&b[latch + 4]) != 0 || step == 0:
         return .None
     for k in at + 1..latch:
@@ -74,25 +81,20 @@ fn pair(b: &List[Ins], at: usize, end: usize, uses: &mut List[Use]) -> Pair?:
         return .None
     let mut taken: List[(usize, bool)] = []
     let next: usize = 0
-    let address: (u32, u32)? = .None
+    let address: (u32, u64)? = .None
     let k = at + 1
     while k < latch:
         if !shaped(b, k, &[op.LOCAL_GET, op.LOCAL_GET]) || arg(&b[k + 1]) != index:
             k += 1
             continue
         base := arg(&b[k])
-        after := delta(b, k + 2) == .Some(step)
+        after := delta(b, k + 2, wide) == .Some(step)
         tail := if after: k + 4 else: k + 2
-        if (
-            base == index
-            || uses[base].written
-            || tail + 3 > latch
-            || !shaped(b, tail, &[op.I32_CONST, op.I32_MUL, op.I32_ADD])
-        ):
+        if base == index || uses[base].written || tail + 3 > latch || !shaped(b, tail, &product):
             k += 1
             continue
         # Competing recurrences would need a register pressure model.
-        now := (base, arg(&b[tail]))
+        now := (base, word(&b[tail]))
         if address.unwrap_or(now) != now:
             return .None
         address = .Some(now)
@@ -103,7 +105,7 @@ fn pair(b: &List[Ins], at: usize, end: usize, uses: &mut List[Use]) -> Pair?:
     # Each use drops four instructions; the start costs six and the latch
     # four. A static saving, whatever the trip count.
     if taken.len() > 2 && taken.len() == uses[base].reads && next > 0 && next < taken.len():
-        .Some(Pair { base, index, step, scale, uses: taken })
+        .Some(Pair { base, index, step, scale, wide, uses: taken })
     else:
         .None
 
@@ -112,24 +114,25 @@ pub fn run(f: &mut Func) -> bool:
     let mut plans: List[(usize, usize, Pair)] = []
     s := structure(f)
     for at in s.innermost(&f.body):
-        match pair(&f.body, at, s.end[at], &mut uses):
+        match pair(f, at, s.end[at], &mut uses):
             .Some(p) => plans.push((at, s.end[at], p))
             .None => pass
     if plans.is_empty():
         return false
-    pointers := [for _ in &plans => new_local(f, 0)]
+    pointers := [for (_, _, p) in &plans => new_local(f, if p.wide: 1 else: 0)]
     let mut e = edit(f, 10 * plans.len())
     for n in 0..plans.len():
         let (at, end, p) = &plans[n]
         pointer := pointers[n]
-        stride := p.step.wrapping_mul(p.scale)
+        stride := number(p.step.wrapping_mul(p.scale), p.wide)
+        add := sized_ins(op.I32_ADD, p.wide)
         e.upto(at)
         start := [
             get(p.base),
             get(p.index),
-            i32c(p.scale),
-            ins(op.I32_MUL),
-            ins(op.I32_ADD),
+            number(p.scale, p.wide),
+            sized_ins(op.I32_MUL, p.wide),
+            add,
             set(pointer),
         ]
         e.put(&start, at, at + 1)
@@ -138,10 +141,10 @@ pub fn run(f: &mut Func) -> bool:
             to := k + (if after: 7 else: 5)
             e.put(&[get(pointer)], k, to)
             if after:
-                e.put(&[i32c(stride), ins(op.I32_ADD)], k, to)
+                e.put(&[stride, add], k, to)
             e.skip(to)
         e.upto(end - 1)
-        e.put(&[get(pointer), i32c(stride), ins(op.I32_ADD), set(pointer)], end - 1, end)
+        e.put(&[get(pointer), stride, add, set(pointer)], end - 1, end)
     e.finish(f)
     true
 
@@ -162,6 +165,19 @@ tests:
         assert_equal(
             ran("${now()}; ${next()}; ${now()}"),
             "get 0; get 1; i32 12; I32Mul; I32Add; set 2; Loop; get 2; call 1; get 2; i32 12; I32Add; call 1; get 2; call 1; get 1; i32 1; I32Add; set 1; get 2; i32 12; I32Add; set 2; Br 0; End",
+        )
+
+    it("an i64 index has an i64 address"):
+        wide := fn(text: string) -> string: text.replace("I32", "I64").replace("i32", "i64")
+        body := "${now()}; ${next()}; ${now()}; get 1; i32 1; I32Add; set 1; Br 0; End"
+        let mut f = case(2, 0, wide("Loop; $body"))
+        f.params = [1, 1]
+        assert(run(&mut f))
+        assert_equal(
+            text(&f),
+            wide(
+                "get 0; get 1; i32 12; I32Mul; I32Add; set 2; Loop; get 2; call 1; get 2; i32 12; I32Add; call 1; get 2; call 1; get 1; i32 1; I32Add; set 1; get 2; i32 12; I32Add; set 2; Br 0; End",
+            ),
         )
 
     it("two uses, a second writer, a live base and another base stay"):

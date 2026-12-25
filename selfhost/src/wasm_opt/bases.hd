@@ -5,7 +5,7 @@
 ## access's offset. An AArch64 memory operand takes an index register or an
 ## immediate, never both, so Cranelift adds an extended add to the path from
 ## the index to each such access. Here, in an innermost loop that never writes
-## `b`, where every read of `b` is an operand of an `i32.add` whose sum is the
+## `b`, where every read of `b` is an operand of an addition whose sum is the
 ## address of a heap access at an offset `k >= c > 0`, `c` the least, `b + c`
 ## is computed once before the loop and each offset drops to `k - c`. This is
 ## loop-invariant code motion of the address's constant part, as LLVM's
@@ -31,7 +31,6 @@ use pkg.wasm_opt.ins.{
     code,
     edit,
     get,
-    i32c,
     ins,
     new_local,
     set,
@@ -41,6 +40,7 @@ use pkg.wasm_opt.ins.{
 use pkg.wasm_opt.operands.lazy
 use pkg.wasm_opt.structure.structure
 use pkg.wasm_opt.threads.OPERAND_REACH
+use pkg.wasm_opt.wide.{number, sized}
 
 # What one local does in the loop that stamps it: its reads, those that are a
 # base and their least offset, whether the loop writes it, and its number once
@@ -67,8 +67,9 @@ fn offset_of(i: &Ins) -> u32?:
         _ => .None
 
 pub fn run(f: &mut Func, env: &Env) -> bool:
-    if f.memory64:
-        return false
+    wide := f.memory64
+    let class: u8 = if wide: 1 else: 0
+    sum_of := sized(op.I32_ADD, wide)
     s := structure(f)
     let mut uses: List[Use] = [for _ in 0..f.params.len() + f.locals.len() => Use {}]
     let mut bases: List[Base] = []
@@ -100,7 +101,7 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
                 match ops.start(b, env, p, OPERAND_REACH):
                     .Some(start) => last = start
                     .None => continue
-            if last < at + 3 || code(&b[last - 1]) != op.I32_ADD:
+            if last < at + 3 || code(&b[last - 1]) != sum_of:
                 continue
             sum := last - 1
             # Either operand of the sum may be the base.
@@ -110,7 +111,7 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
             for g in [sum - 1, under]:
                 if code(&b[g]) == op.LOCAL_GET:
                     x := arg(&b[g])
-                    if !uses[x].written && class_of(f, usize(x)) == 0:
+                    if !uses[x].written && class_of(f, usize(x)) == class:
                         uses[x].hits += 1
                         if offset < uses[x].least:
                             uses[x].least = offset
@@ -128,7 +129,7 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
             change[p] = u.taken
     if bases.is_empty():
         return false
-    locals := [for _ in &bases => new_local(f, 0)]
+    locals := [for _ in &bases => new_local(f, class)]
     let mut e = edit(f, 4 * bases.len())
     let next: usize = 0
     for k in 0..change.len():
@@ -136,7 +137,7 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
             base := &bases[next]
             e.upto(k)
             e.put(
-                &[get(base.local), i32c(base.offset), ins(op.I32_ADD), set(locals[next])],
+                &[get(base.local), number(u64(base.offset), wide), ins(sum_of), set(locals[next])],
                 k,
                 k + 1,
             )
@@ -168,6 +169,23 @@ tests:
             ),
             "get 0; i32 16; I32Add; set 3; Loop; get 3; get 1; I32Add; I32Load8U 0 0 0; Drop; get 1; get 3; I32Add; i32 7; I32Store8 1 0 0; get 1; i32 1; I32Add; tee 1; BrIf 0; End",
         )
+
+    it("a 64-bit heap's base is an i64"):
+        let mut f = case(
+            0,
+            0,
+            "Loop; get 0; get 1; I64Add; I32Load8U 16 0 0; Drop; get 1; i64 1; I64Add; tee 1; I64Eqz; BrIf 0; End",
+        )
+        f.params = [1, 1]
+        f.memory64 = true
+        assert(run(&mut f, &Env {}))
+        assert(
+            text(&f)
+                .starts_with(
+                    "get 0; i64 16; I64Add; set 2; Loop; get 2; get 1; I64Add; I32Load8U 0 0 0",
+                ),
+        )
+        assert_equal(f.locals, [1])
 
     it("a base the loop writes or reads elsewhere, or of an outer loop, stays"):
         one := "get 0; get 1; I32Add; I32Load8U 16 0 0; Drop"

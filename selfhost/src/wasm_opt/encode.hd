@@ -7,7 +7,9 @@
 ## start, for a runner to stop a body that does not end. It exports the
 ## function as `main`, its memories as `m0` and `m1`, and each global `K` it
 ## is given as `gK`. An address the link would place stands as a number that
-## [`static_address`] gives. A load's or a store's constant offset is added
+## [`static_address`] gives. A call of the function itself runs it, and a call
+## that the passes left marked as a jump is a `return_call` when the caller
+## says that the tail-call pass ran. A load's or a store's constant offset is added
 ## to its address with wrapping, as the additions a pass folds into it did, so
 ## an address that no program has reads the same bytes either way.
 ##
@@ -420,7 +422,7 @@ impl Solver:
             return true
         let (_, _, typing) = CODES[c]
         let address: u32 = if f.memory64 && memory_of(i) == 0: 1 else: 0
-        let mut gives = false
+        let gives = false
         let mut takes: List[u32] = []
         for ch in typing.bytes():
             let v: u32 = if ch == 62:
@@ -466,6 +468,18 @@ pub fn static_address(at: &DataAddr) -> u32:
         at.offset
     else:
         (0x400 + (at.data & 0xFF) * 0x200).wrapping_add(at.offset)
+
+## The address of vtable or function object `k`, past the other static data.
+pub fn object_address(k: u64) -> u32:
+    0x2_1000 + u32(k & 0xFFF) * 16
+
+## Where the tables that a pass makes go, up to [`RECORDS_END`].
+pub let RECORDS: u32 = 0x3_1000
+pub let RECORDS_END: u32 = 0x4_0000
+
+## The number that the table slot of symbol `to` stands for.
+pub fn slot_number(to: u32) -> u32:
+    0x100 + u32(index_of(to))
 
 # A growing module.
 struct Out:
@@ -547,6 +561,8 @@ fn place(list: &mut List[u32], x: u32) -> usize:
 ## type or holds only finished bytes.
 pub fn module(
     main: &Func,
+    me: u32,
+    jumps: bool,
     calls: &List[Signature?],
     globals: &List[(u32, u8)],
     signatures: &List[(List[u8], List[u8])],
@@ -559,6 +575,7 @@ pub fn module(
     let mut blocks: List[u32] = []
     for i in &main.body:
         match callee(i):
+            .Some(to) if index_of(to) == usize(me) => pass
             .Some(to) =>
                 if calls[index_of(to)].is_none():
                     return .None
@@ -641,7 +658,7 @@ pub fn module(
         own.push(u8(v))
     locals(&mut body, &own)
     for i in &main.body:
-        write(&mut body, main, i, &names, &tables, &blocks, &shared)
+        write(&mut body, main, me, jumps, i, &names, &tables, &blocks, &shared)
     body.u8(0x0B)
     let mut code_ = Out {}
     code_.unsigned(1)
@@ -685,6 +702,8 @@ fn locals(o: &mut Out, of: &List[u8]) -> void:
 fn write(
     o: &mut Out,
     f: &Func,
+    me: u32,
+    jumps: bool,
     i: &Ins,
     names: &List[u32],
     tables: &List[u32],
@@ -695,8 +714,14 @@ fn write(
         u64(list.position(fn(y): usize(*y) == x).unwrap_or(0))
     match callee(i):
         .Some(to) =>
-            o.u8(0x10)
-            o.unsigned(1 + index(names, index_of(to)))
+            let tail = false
+            match i:
+                .Call(_, site) => tail = jumps && site.tail
+                _ => pass
+            o.u8(if tail: 0x12 else: 0x10)
+            own := 1 + names.len() + tables.len()
+            to_ := index_of(to)
+            o.unsigned(if to_ == usize(me): u64(own) else: 1 + index(names, to_))
             return
         .None => pass
     match i:
@@ -710,14 +735,14 @@ fn write(
         .GlobalSet(g) =>
             o.u8(0x24)
             o.unsigned(index(globals, index_of(g)))
-        .CallIndirect(sig, _) =>
-            o.u8(0x10)
+        .CallIndirect(sig, site) =>
+            o.u8(if jumps && site.tail: 0x12 else: 0x10)
             o.unsigned(1 + u64(names.len()) + index(tables, index_of(sig)))
-        .TableSlot(to) => constant(o, 0x100 + index_of(to))
+        .TableSlot(to) => constant(o, usize(slot_number(to)))
         .Glue(to) => constant(o, 0x4000 + index_of(to))
         .DrainGlue(_) => pass
         .Descriptor(to, kind) => constant(o, 0x8000 + index_of(to) * 4 + usize(kind))
-        .VTable(at) => address(o, f, 0x2_0000 + (u32(at & 0xFFF)) * 16)
+        .VTable(at) => address(o, f, object_address(at))
         .Op(p) => operation(o, f, &p, 2 + names.len() + tables.len(), blocks)
         _ => pass
 

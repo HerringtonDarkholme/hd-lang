@@ -189,6 +189,16 @@ pub fn callee(i: &Ins) -> u32?:
         .CallCount(c, _) => .Some(c.to)
         _ => .None
 
+## The symbol that `i` names: a call's callee, or the function whose slot,
+## glue or descriptor it pushes.
+pub fn symbol(i: &Ins) -> u32?:
+    match i:
+        .TableSlot(to) => .Some(to)
+        .Glue(to) => .Some(to)
+        .DrainGlue(to) => .Some(to)
+        .Descriptor(to, _) => .Some(to)
+        _ => callee(i)
+
 ## A panic's source position travels with its call.
 pub fn call_anchor(i: &Ins) -> u32?:
     match i:
@@ -389,41 +399,36 @@ pub fn is_word(i: &Ins) -> bool:
     c := code(i)
     c == op.I32_CONST || c == STATIC
 
-## `a + b` of two constant words, `a - b` with `negate`, as LLVM folds a
-## `GlobalValue` plus an offset: an address and a number are an address, two
-## numbers a number, and two addresses of one symbol subtract to a number.
-pub fn sum(a: &Ins, b: &Ins, negate: bool) -> Ins?:
-    match a:
-        .Static(at) =>
-            match b:
-                .Static(other) =>
-                    if negate && at.data == other.data:
-                        .Some(i32c(at.offset.wrapping_sub(other.offset)))
-                    else:
-                        .None
-                _ =>
-                    if code(b) != op.I32_CONST:
-                        return .None
-                    n := arg(b)
-                    offset := if negate: at.offset.wrapping_sub(n) else: at.offset.wrapping_add(n)
-                    .Some(.Static(DataAddr { data: at.data, offset }))
+## `a + b` of two constant words, `a - b` with `negate`, `i64` ones with
+## `wide`, as LLVM folds a `GlobalValue` plus an offset: an address and a
+## number are an address, two numbers a number, and two addresses of one symbol
+## subtract to a number. An `i64` address stays inside its symbol's 32 bits.
+pub fn sum(a: &Ins, b: &Ins, negate: bool, wide: bool) -> Ins?:
+    match (a, b):
+        (.Static(x), .Static(y)) =>
+            if !negate || x.data != y.data:
+                .None
+            else if wide:
+                .Some(i64c(u64(x.offset).wrapping_sub(u64(y.offset))))
+            else:
+                .Some(i32c(x.offset.wrapping_sub(y.offset)))
+        (.Static(x), _) => moved_address(&x, literal_of(b, wide)?, negate, wide)
+        (_, .Static(y)) if !negate => moved_address(&y, literal_of(a, wide)?, false, wide)
         _ =>
-            if code(a) != op.I32_CONST:
-                return .None
-            n := arg(a)
-            match b:
-                .Static(at) =>
-                    if negate:
-                        .None
-                    else:
-                        .Some(
-                            .Static(DataAddr { data: at.data, offset: at.offset.wrapping_add(n) }),
-                        )
-                _ =>
-                    if code(b) != op.I32_CONST:
-                        return .None
-                    m := arg(b)
-                    .Some(i32c(if negate: n.wrapping_sub(m) else: n.wrapping_add(m)))
+            n := literal_of(a, wide)?
+            m := literal_of(b, wide)?
+            sum := if negate: n.wrapping_sub(m) else: n.wrapping_add(m)
+            .Some(if wide: i64c(sum) else: i32c(u32(sum & 0xFFFF_FFFF)))
+
+# The bits of `i`, a number of the class.
+fn literal_of(i: &Ins, wide: bool) -> u64?:
+    if code(i) == (if wide: op.I64_CONST else: op.I32_CONST): .Some(word(i)) else: .None
+
+fn moved_address(at: &DataAddr, by: u64, negate: bool, wide: bool) -> Ins?:
+    sum := if negate: u64(at.offset).wrapping_sub(by) else: u64(at.offset).wrapping_add(by)
+    if wide && sum > 0xFFFF_FFFF:
+        return .None
+    .Some(.Static(DataAddr { data: at.data, offset: u32(sum & 0xFFFF_FFFF) }))
 
 ## Load or store `i` with `by` more on its offset; `.None` for any other
 ## instruction, or an offset past 32 bits.

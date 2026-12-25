@@ -70,7 +70,6 @@ pub fn run(f: &mut Func) -> bool:
     # The open blocks, and how many were open at the outermost loop.
     let depth: usize = 0
     let outer: usize = 0
-    let resume: usize = 0
     for at in 0..f.body.len():
         c := code(&f.body[at])
         if opens(c):

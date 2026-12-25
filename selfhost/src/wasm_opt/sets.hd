@@ -327,7 +327,7 @@ impl Slots for Rows:
         self.bits[slot * self.words + usize(l >> 6)] & bit_of(l) != 0
 
     fn intersect(&mut self, to: usize, from: usize) -> bool:
-        let mut cut = false
+        let cut = false
         for i in 0..self.words:
             keep := self.bits[from * self.words + i]
             at := to * self.words + i

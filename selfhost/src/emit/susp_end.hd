@@ -304,7 +304,7 @@ fn direct(f: &mut Func) -> void:
         out.push(ins.clone())
     out.push(.Op(plain(op.DROP)))
     f.body = out
-    _ := constant.run(f, fn(a, b): .None, false)
+    _ := constant.run(f, &[], false)
     _ := forward.drops(f)
 
 # The release glue.

@@ -6,7 +6,9 @@
 ## each local an affine value `a * v + b` where it can prove one. A check
 ## `a * v + b >= len` against a length the loop never writes then holds on
 ## every trip once `a * (limit - 1) + b < len`: one term per scale and length,
-## computed in i64 at the loop's entry so that neither side wraps.
+## computed at the loop's entry so that neither side wraps: in i64 for a
+## 32-bit counter, and for an i64 one, as on a 64-bit heap, behind a test that
+## the limit leaves room for the product.
 ##
 ## As in LLVM's `LoopVersioning`, the guard selects a copy without the proven
 ## checks and keeps the original loop otherwise, so a failing check panics at
@@ -49,6 +51,12 @@ use pkg.wasm_opt.ins.{
     writes_local,
 }
 use pkg.wasm_opt.structure.{FUNC, Structure, structure}
+use pkg.wasm_opt.wide.{form, number, ones, signed, sized, sized_ins}
+
+# Coefficients stay below this, so a guard's `a * limit + k` stays far inside
+# i64 for any 32-bit limit, and for any limit up to `ROOM / a`.
+let COEFFICIENT: i64 = 0x4000_0000
+let ROOM: u64 = 0x4000_0000_0000_0000
 
 # What precedes a removed check's length: the instruction that pushed the
 # index, removed with the check when it is a `local.get` and kept as a
@@ -70,7 +78,7 @@ struct Check:
 @derive(Eq)
 enum Limit:
     Local(u32)
-    Const(u32)
+    Const(u64)
 
 # The length a check compares with: a local the loop never writes, or the
 # word at a fixed offset from one, in a loop that writes no memory.
@@ -99,6 +107,9 @@ struct Plan:
     limit: Limit
     # The unrolled header's width, whose sum needs entry guards not to wrap.
     unrolled: u32?
+    # The counter, the limit and the lengths are `i64`, and so is an address.
+    wide: bool
+    wide_heap: bool
     terms: List[Term]
     # Locals the loop never writes whose zero a removed check panics on.
     flags: List[u32]
@@ -111,6 +122,7 @@ struct Header:
     current: u32
     limit: Limit
     unrolled: u32?
+    wide: bool
     first: usize
     until: usize
 
@@ -129,32 +141,44 @@ fn header(b: &List[Ins], s: &Structure, at: usize) -> Header?:
         branch += 1
     # An unrolled test relies on the entry value of the counter too, so it
     # must come before every update.
-    wide := [op.LOCAL_GET, op.I32_CONST, op.I32_ADD, op.LOCAL_GET, op.I32_LE_U, op.I32_EQZ]
-    if branch == at + 1 + wide.len() && shaped(b, at + 1, &wide) && arg(&b[branch]) == 1:
-        width := arg(&b[at + 2])
+    long := code(&b[at + 2]) == op.I64_CONST
+    sum := [
+        op.LOCAL_GET,
+        sized(op.I32_CONST, long),
+        sized(op.I32_ADD, long),
+        op.LOCAL_GET,
+        sized(op.I32_LE_U, long),
+        op.I32_EQZ,
+    ]
+    if branch == at + 1 + sum.len() && shaped(b, at + 1, &sum) && arg(&b[branch]) == 1:
+        width := word(&b[at + 2])
         if width > 0 && width < 0x8000_0000:
             return .Some(
                 Header {
                     current: arg(&b[at + 1]),
                     limit: .Local(arg(&b[at + 4])),
-                    unrolled: .Some(width),
+                    unrolled: .Some(u32(width)),
+                    wide: long,
                     first: branch + 1,
                     until: s.end[at],
                 },
             )
     let test = branch - 1
-    if code(&b[test]) == op.I32_EQZ:
+    negated := code(&b[test]) == op.I32_EQZ
+    if negated:
         test -= 1
-        if code(&b[test]) != op.I32_LT_U:
-            return .None
-    else if code(&b[test]) != op.I32_GE_U:
+    let (compared, wide) = form(code(&b[test]))
+    if compared != (if negated: op.I32_LT_U else: op.I32_GE_U):
         return .None
     if test < at + 3 || code(&b[test - 2]) != op.LOCAL_GET:
         return .None
     bound := code(&b[test - 1])
-    if bound != op.LOCAL_GET && bound != op.I32_CONST:
+    if bound != op.LOCAL_GET && bound != sized(op.I32_CONST, wide):
         return .None
-    n := arg(&b[test - 1])
+    # A greater constant would leave the products no room.
+    n := word(&b[test - 1])
+    if bound != op.LOCAL_GET && n >= ROOM / u64(COEFFICIENT):
+        return .None
     # A backedge or an exit guards the whole rest of the body.
     target := s.of[branch]
     let until = s.end[at]
@@ -165,23 +189,20 @@ fn header(b: &List[Ins], s: &Structure, at: usize) -> Header?:
     .Some(
         Header {
             current: arg(&b[test - 2]),
-            limit: if bound == op.LOCAL_GET: .Local(n) else: .Const(n),
+            limit: if bound == op.LOCAL_GET: .Local(u32(n)) else: .Const(n),
             unrolled: .None,
+            wide,
             first: branch + 1,
             until,
         }
     )
 
 # `a * v + b`, where `v` is the counter at the header's test: exact integers,
-# so the i32 value is this modulo 2^32.
+# so the value is this modulo 2^32, or 2^64 of an i64 counter.
 @derive(Eq)
 struct Affine:
     a: i64
     b: i64
-
-# Coefficients stay below this, so a guard's `a * limit + k` stays far inside
-# i64 for any 32-bit limit.
-let COEFFICIENT: i64 = 0x4000_0000
 
 fn affine(a: i64, b: i64) -> Affine?:
     small := a > -COEFFICIENT && a < COEFFICIENT && b > -COEFFICIENT && b < COEFFICIENT
@@ -242,6 +263,7 @@ impl Walk:
     # no later instruction of it.
     fn step(&mut self, i: &Ins, leaves: bool) -> void:
         c := code(i)
+        let (n, wide) = form(c)
         if c == op.LOCAL_GET:
             self.stack.push(self.get(arg(i)))
         else if writes_local(c):
@@ -250,10 +272,10 @@ impl Walk:
                 self.set(arg(i), value)
             if c == op.LOCAL_TEE:
                 self.stack.push(value)
-        else if c == op.I32_CONST:
-            self.stack.push(affine(0, i64(signed(arg(i)))))
-        else if c == op.I32_ADD || c == op.I32_SUB || c == op.I32_MUL || c == op.I32_SHL:
-            self.binary(c)
+        else if n == op.I32_CONST:
+            self.stack.push(affine(0, signed(word(i), wide)))
+        else if n == op.I32_ADD || n == op.I32_SUB || n == op.I32_MUL || n == op.I32_SHL:
+            self.binary(n)
         else if opens(c):
             self.open.push(self.enter())
         else if c == op.ELSE:
@@ -264,9 +286,6 @@ impl Walk:
             _ := self.open.pop()
         else:
             self.stack.clear()
-
-fn signed(bits: u32) -> i64:
-    if bits < 0x8000_0000: i64(bits) else: i64(bits) - 0x1_0000_0000
 
 fn combined(c: u8, left: Affine?, right: Affine?) -> Affine?:
     l := left?
@@ -290,7 +309,7 @@ struct Census:
 # Whether the write of the unrolled counter at `at` keeps `current <= limit`
 # for the next test: it leaves the loop, or adds at most `width` just before
 # the backedge.
-fn step_fits(b: &List[Ins], s: &Structure, at: usize, head: usize, width: u32) -> bool:
+fn step_fits(b: &List[Ins], s: &Structure, at: usize, head: usize, width: u32, wide: bool) -> bool:
     if code(&b[at]) == op.LOCAL_TEE || code(&b[at + 1]) != op.BR:
         return false
     to_loop := s.depth[at + 1] - s.depth[head] - 1
@@ -301,16 +320,26 @@ fn step_fits(b: &List[Ins], s: &Structure, at: usize, head: usize, width: u32) -
         target != to_loop
         || (
             at >= head + 4
-            && shaped(b, at - 3, &[op.LOCAL_GET, op.I32_CONST, op.I32_ADD])
+            && shaped(
+                b,
+                at - 3,
+                &[op.LOCAL_GET, sized(op.I32_CONST, wide), sized(op.I32_ADD, wide)],
+            )
             && arg(&b[at - 3]) == arg(&b[at])
-            && arg(&b[at - 2]) <= width
+            && word(&b[at - 2]) <= u64(width)
         )
     )
 
 # The word loaded into `limit` in the straight-line run just before the loop's
 # block at `start`, when nothing between writes memory, its base or `limit`.
 # Each loop reads only its own run, so the scans are disjoint.
-fn loaded_limit(b: &List[Ins], start: usize, limit: u32, runs: &mut List[usize]) -> Len?:
+fn loaded_limit(
+    b: &List[Ins],
+    start: usize,
+    limit: u32,
+    wide: bool,
+    runs: &mut List[usize],
+) -> Len?:
     let at = start
     while at > 0:
         at -= 1
@@ -319,7 +348,7 @@ fn loaded_limit(b: &List[Ins], start: usize, limit: u32, runs: &mut List[usize])
             return .None
         if writes_local(c):
             if arg(&b[at]) == limit:
-                if at < 2 || !shaped(b, at - 2, &[op.LOCAL_GET, op.I32_LOAD]):
+                if at < 2 || !shaped(b, at - 2, &[op.LOCAL_GET, sized(op.I32_LOAD, wide)]):
                     return .None
                 base := arg(&b[at - 2])
                 return if runs[base] == start: .None else: length(base, &b[at - 1])
@@ -334,11 +363,11 @@ fn length(local: u32, load: &Ins) -> Len?:
 impl Term:
     # `a * limit + k >= limit = len` for every `limit >= 1` when the length is
     # the limit, or a constant bound past every length.
-    fn fails(&self, limit: Limit) -> bool:
+    fn fails(&self, limit: Limit, wide: bool) -> bool:
         match limit:
             .Local(l) =>
                 self.len == Len { local: l, load: .None } && self.a >= 1 && self.k >= 1 - self.a
-            .Const(n) => self.a * i64(n) + self.k > 0xFFFF_FFFF
+            .Const(n) => !wide && self.a * i64(n) + self.k > 0xFFFF_FFFF
 
     # `a * limit + k <= limit - 1 < len` when the length is the limit.
     fn holds(&self, limit: Limit) -> bool:
@@ -352,6 +381,7 @@ fn check_at(
     s: &Structure,
     at: usize,
     quiet: bool,
+    wide: bool,
     census: &Census,
     head: usize,
 ) -> (Len, usize)?:
@@ -360,15 +390,20 @@ fn check_at(
     base := arg(&b[at])
     let len = Len { local: base, load: .None }
     let test = at + 1
-    if quiet && code_at(b, at + 1) == op.I32_LOAD:
+    if quiet && code_at(b, at + 1) == sized(op.I32_LOAD, wide):
         len = length(base, &b[at + 1])?
         test = at + 2
-    if code_at(b, test) != op.I32_GE_U || !void_if(b, test + 1) || census.loops[base] == head:
+    if (
+        code_at(b, test) != sized(op.I32_GE_U, wide)
+        || !void_if(b, test + 1)
+        || census.loops[base] == head
+    ):
         return .None
     _ := s.plain_end(test + 1)?
     .Some((len, test + 1))
 
-fn plan(b: &List[Ins], s: &Structure, head: usize, census: &mut Census) -> Plan?:
+fn plan(f: &Func, s: &Structure, head: usize, census: &mut Census) -> Plan?:
+    b := &f.body
     if head == 0 || !void_block(b, head - 1) || !is_void(&b[head]) || s.nested[head]:
         return .None
     start := head - 1
@@ -386,7 +421,7 @@ fn plan(b: &List[Ins], s: &Structure, head: usize, census: &mut Census) -> Plan?
         if writes_local(code(&b[at])):
             l := arg(&b[at])
             census.loops[l] = head
-            if h.unrolled.is_some() && l == h.current && !step_fits(b, s, at, head, gap):
+            if h.unrolled.is_some() && l == h.current && !step_fits(b, s, at, head, gap, h.wide):
                 return .None
     let source: Len? = .None
     match h.limit:
@@ -394,7 +429,7 @@ fn plan(b: &List[Ins], s: &Structure, head: usize, census: &mut Census) -> Plan?
             if census.loops[l] == head:
                 return .None
             if quiet:
-                match loaded_limit(b, start, l, &mut census.runs):
+                match loaded_limit(b, start, l, h.wide, &mut census.runs):
                     .Some(len) if census.loops[len.local] != head => source = .Some(len)
                     _ => pass
         .Const(_) => pass
@@ -448,7 +483,7 @@ fn plan(b: &List[Ins], s: &Structure, head: usize, census: &mut Census) -> Plan?
                     continue
                 _ => pass
         index := walk.stack.last().unwrap_or(.None)
-        match (check_at(b, s, at, quiet, census, head), index):
+        match (check_at(b, s, at, quiet, h.wide, census, head), index):
             (.Some((len, test)), .Some(index)) if index.a >= 0 && index.b >= 0 =>
                 let len = len
                 match h.limit:
@@ -457,7 +492,7 @@ fn plan(b: &List[Ins], s: &Structure, head: usize, census: &mut Census) -> Plan?
                 term := Term { a: index.a, k: index.b - index.a * i64(gap), len }
                 # The check can fail whenever the loop runs, so a fast copy
                 # would be dead.
-                if term.fails(h.limit):
+                if term.fails(h.limit, h.wide):
                     return .None
                 # Of two terms over one scale and length the larger offset
                 # implies the other.
@@ -511,6 +546,8 @@ fn plan(b: &List[Ins], s: &Structure, head: usize, census: &mut Census) -> Plan?
             current: h.current,
             limit: h.limit,
             unrolled: h.unrolled,
+            wide: h.wide,
+            wide_heap: f.memory64,
             terms,
             flags,
             checks,
@@ -526,70 +563,84 @@ fn all_ends(b: &List[Ins], from: usize, to: usize) -> bool:
 fn choice() -> Ins:
     .Op(Op { code: op.IF, a: BLOCK_RESULT, b: 0, simd: 0 })
 
-# Pushes `a * limit + k < len`, in i64 so that neither side wraps: `a < 2^30`
-# and `limit < 2^32` keep the product below 2^62. A unit scale with `k` of -1
-# or 0 is the same test in i32. A loaded length is read only when its word
-# lies inside memory, and the term is false otherwise, so the guard never
-# traps where the loop would not.
-fn push_term(out: &mut List[Ins], limit: Limit, t: &Term) -> void:
+# Pushes whether the word that `load` reads at the address in `base` lies
+# inside memory. Near the top page it may say no, and the checked loop runs.
+fn push_inside(out: &mut List[Ins], base: u32, load: &Op, wide_heap: bool) -> void:
+    memory := load.b >> 32
+    wide := wide_heap && memory == 0
+    size := Ins.Op(Op { code: op.MEMORY_SIZE, a: memory, b: 0, simd: 0 })
+    past := load.a + (if load.code == op.I64_LOAD: 8 else: 4)
+    # With `p` the base's page and the word below `base + n * 2^16`, `p + n <
+    # memory.size` puts it inside. The sum does not wrap on a 64-bit heap, nor
+    # on a 32-bit one with a small offset; a larger one takes the exact test.
+    if wide || past <= 0x1_0000:
+        out.extend(
+            [
+                get(base),
+                number(16, wide),
+                sized_ins(op.I32_SHR_U, wide),
+                number((past - 1 >> 16) + 1, wide),
+                sized_ins(op.I32_ADD, wide),
+                size,
+                sized_ins(op.I32_LT_U, wide),
+            ],
+        )
+    else:
+        out.extend(
+            [
+                get(base),
+                ins(op.I64_EXTEND_I32_U),
+                i64c(past),
+                ins(op.I64_ADD),
+                size,
+                ins(op.I64_EXTEND_I32_U),
+                i64c(16),
+                ins(op.I64_SHL),
+                ins(op.I64_LE_U),
+            ],
+        )
+
+# Pushes `a * limit + k < len`, so that neither side wraps: a 32-bit counter's
+# in i64, where `a < 2^30` and `limit < 2^32` keep the product below 2^62, and
+# an i64 one's with the test that `limit <= 2^62 / a`. A length of 2^63 or
+# more, which no memory holds, reads as less than the sum, and the checked
+# loop runs. A unit scale with `k` of -1 or 0 needs neither. A loaded length
+# is read only when its word lies inside memory, and the term is false
+# otherwise, so the guard never traps where the loop would not.
+fn push_term(out: &mut List[Ins], p: &Plan, t: &Term) -> void:
+    wide := p.wide
     match t.len.load:
         .Some(load) =>
-            size := Ins.Op(Op { code: op.MEMORY_SIZE, a: load.b >> 32, b: 0, simd: 0 })
-            # With `p` the base's page, `p + 1 < memory.size` puts every byte
-            # below `base + 2^16` inside memory: seven i32 operations, against
-            # nine in i64 for the exact test a larger offset takes. Near the
-            # top page it fails early, and the checked loop runs.
-            if load.a + 4 <= 0x1_0000:
-                out.extend(
-                    [
-                        get(t.len.local),
-                        i32c(16),
-                        ins(op.I32_SHR_U),
-                        i32c(1),
-                        ins(op.I32_ADD),
-                        size,
-                        ins(op.I32_LT_U),
-                        choice(),
-                    ],
-                )
-            else:
-                out.extend(
-                    [
-                        get(t.len.local),
-                        ins(op.I64_EXTEND_I32_U),
-                        i64c(load.a + 4),
-                        ins(op.I64_ADD),
-                        size,
-                        ins(op.I64_EXTEND_I32_U),
-                        i64c(16),
-                        ins(op.I64_SHL),
-                        ins(op.I64_LE_U),
-                        choice(),
-                    ],
-                )
+            push_inside(out, t.len.local, &load, p.wide_heap)
+            out.push(choice())
         .None => pass
-    match limit:
+    match p.limit:
         .Const(n) =>
             bound := t.a * i64(n) + t.k
-            if bound < 0 || bound > 0xFFFF_FFFF:
+            if bound < 0 || (!wide && bound > 0xFFFF_FFFF):
                 out.push(i32c(if bound < 0: 1 else: 0))
             else:
-                out.push(i32c(u32(bound)))
+                out.push(number(u64(bound), wide))
                 t.len.push(out)
-                out.push(ins(op.I32_LT_U))
+                out.push(sized_ins(op.I32_LT_U, wide))
         .Local(l) =>
             out.push(get(l))
             if t.a == 1 && (t.k == -1 || t.k == 0):
                 t.len.push(out)
-                out.push(ins(if t.k == 0: op.I32_LT_U else: op.I32_LE_U))
+                out.push(sized_ins(if t.k == 0: op.I32_LT_U else: op.I32_LE_U, wide))
             else:
-                out.push(ins(op.I64_EXTEND_I32_U))
+                if !wide:
+                    out.push(ins(op.I64_EXTEND_I32_U))
                 if t.a != 1:
                     out.extend([i64c(u64(t.a)), ins(op.I64_MUL)])
                 if t.k != 0:
                     out.extend([i64c(bits(t.k)), ins(op.I64_ADD)])
                 t.len.push(out)
-                out.extend([ins(op.I64_EXTEND_I32_U), ins(op.I64_LT_S)])
+                if !wide:
+                    out.push(ins(op.I64_EXTEND_I32_U))
+                out.push(ins(op.I64_LT_S))
+                if wide && t.a != 0:
+                    out.extend([get(l), i64c(ROOM / u64(t.a)), ins(op.I64_LE_U), ins(op.I32_AND)])
     if t.len.load.is_some():
         out.extend([ins(op.ELSE), i32c(0), ins(op.END)])
 
@@ -606,10 +657,10 @@ fn guard(p: &Plan) -> List[Ins]:
                 [
                     get(p.current),
                     get(limit),
-                    ins(op.I32_LE_U),
+                    sized_ins(op.I32_LE_U, p.wide),
                     get(limit),
-                    i32c(0xFFFF_FFFF - width),
-                    ins(op.I32_LE_U),
+                    number(ones(p.wide) - u64(width), p.wide),
+                    sized_ins(op.I32_LE_U, p.wide),
                     ins(op.I32_AND),
                 ],
             )
@@ -621,7 +672,7 @@ fn guard(p: &Plan) -> List[Ins]:
             out.push(ins(op.I32_AND))
         any = true
     for t in &p.terms:
-        push_term(&mut out, p.limit, t)
+        push_term(&mut out, p, t)
         if any:
             out.push(ins(op.I32_AND))
         any = true
@@ -667,7 +718,7 @@ pub fn run(f: &mut Func, fallbacks: &mut List[usize]) -> bool:
     let mut census = Census { loops: List::filled(n, NOWHERE), runs: List::filled(n, NOWHERE) }
     let mut plans: List[Plan] = []
     for at in &heads:
-        match plan(&f.body, &s, *at, &mut census):
+        match plan(f, &s, *at, &mut census):
             .Some(p) => plans.push(p)
             .None => pass
     if plans.is_empty():
@@ -744,6 +795,29 @@ tests:
             "get 3; I32Eqz; If; Unreachable; End",
         ]:
             assert_equal(ran(body), "stays")
+
+    it("an i64 counter's guard leaves the product room"):
+        wide := fn(text: string) -> string: text.replace("I32", "I64").replace("i32", "i64")
+        ran_wide := fn(body: string) -> string:
+            all := wide("${head()}$body${step()}").replace("I64Eqz", "I32Eqz")
+            let mut f = case(0, 0, all)
+            f.params = [1, 1]
+            f.locals = [1, 1]
+            f.memory64 = true
+            if run(&mut f, &mut []): text(&f) else: "stays"
+        assert(ran_wide("${check("get 2")}; get 2; call 1").starts_with("get 0; get 1; I64LeU; If"))
+        assert(
+            ran_wide("get 2; i32 2; I32Mul; ${check("tee 3")}; get 3; call 1")
+                .starts_with(
+                    "get 0; i64 2; I64Mul; i64 18446744073709551614; I64Add; get 1; I64LtS; get 0; i64 2305843009213693952; I64LeU; I32And; If",
+                ),
+        )
+        assert(
+            ran_wide("get 2; get 1; I32Load 32 3 0; I32GeU; If; Unreachable; End; get 2; set 3")
+                .starts_with(
+                    "get 1; i64 16; I64ShrU; i64 1; I64Add; MemorySize 0; I64LtU; If result 0; get 0; get 1; I64Load 32 3 0; I64LeU; Else; i32 0; End; If",
+                ),
+        )
 
     it("a loaded length guards its own read"):
         out := ran("get 2; get 1; I32Load 8 2 0; I32GeU; If; Unreachable; End; get 2; call 1")

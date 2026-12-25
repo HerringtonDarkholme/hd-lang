@@ -23,8 +23,10 @@ use pkg.wasm_opt.ins.{
     remap,
     static_const,
     with_offset,
+    word,
     writes_local,
 }
+use pkg.wasm_opt.wide.{form, sized}
 
 pub fn run(f: &mut Func, env: &Env) -> bool:
     locals := schedule_locals(f, env)
@@ -176,7 +178,7 @@ fn schedule_locals(f: &mut Func, env: &Env) -> bool:
 fn precedes(at: usize, start: usize) -> bool:
     at == NOWHERE || at < start
 
-# A constant added to an address: where its `i32.const` stands, and the
+# A constant added to an address: where it stands, and the
 # offset the address below it already had.
 struct Offset:
     at: usize
@@ -220,12 +222,13 @@ fn schedule_stores(f: &mut Func, env: &Env) -> bool:
                 break
             _ := active.pop()
         depth = below + pushes
-        c := code(&f.body[i])
+        # An address and what adds to it are words of its memory's class.
+        let (c, wide) = form(code(&f.body[i]))
         if (
             c == op.I32_ADD
             && i > 0
-            && code(&f.body[i - 1]) == op.I32_CONST
-            && arg(&f.body[i - 1]) < 0x8000_0000
+            && code(&f.body[i - 1]) == sized(op.I32_CONST, wide)
+            && word(&f.body[i - 1]) < 0x8000_0000
         ):
             active.push((depth, offsets.len()))
             offsets.push(Offset { at: i - 1, addend: arg(&f.body[i - 1]), parent: address })
@@ -264,6 +267,16 @@ tests:
 
     it("an address's added constant moves into the access"):
         assert_equal(ran(1, 0, "get 0; i32 8; I32Add; I32Load 4 2 0"), "get 0; I32Load 12 2 0")
+
+    it("an i64 address's constant moves too, and an i64 stored value's does not"):
+        assert_equal(
+            ran(1, 0, "get 0; i64 8; I64Add; i64 1; I64Store 4 3 0"),
+            "get 0; i64 1; I64Store 12 3 0",
+        )
+        assert_equal(
+            ran(1, 0, "get 0; get 0; i64 8; I64Add; I64Store 4 3 0"),
+            "get 0; get 0; i64 8; I64Add; I64Store 4 3 0",
+        )
 
     it("a negative constant does not"):
         assert_equal(
