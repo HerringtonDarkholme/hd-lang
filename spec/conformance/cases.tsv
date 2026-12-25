@@ -9722,3 +9722,5 @@ lang/expressions/collection-literals/an-empty-top-level-list-needs-a-type.hd	typ
 lang/functions/declarations/an-omitted-result-that-is-a-function.hd	runtime	accept	lang/07-functions.md#r-fn.decl.result-inferred
 lang/grammar/declarations/a-receiver-is-the-first-parameter.hd	type	reject	lang/02-grammar.md#r-grammar.fn.receiver
 lang/control-flow/match-expressions/data-patterns/a-struct-pattern-of-another-type.hd	type	reject	lang/06-control-flow.md#r-flow.match.data.nominal
+lang/types/generics/too-many-arguments-of-a-std-trait-without-parameters.hd	type	reject	lang/04-type-system.md#r-types.generic.too-long
+lang/types/least-common-type/several-plain-values-before-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
