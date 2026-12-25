@@ -16,6 +16,8 @@ spec/conformance/cli/check-fix-std-import-crlf/want/* -text
 # Byte-sensitive conformance inputs: preserve CRLF and the UTF-8 BOM.
 spec/conformance/lang/lexical/physical-and-logical-lines/crlf-line-endings.hd -text whitespace=cr-at-eol
 spec/conformance/lang/lexical/physical-and-logical-lines/bare-carriage-return.hd -text
+spec/conformance/lang/lexical/physical-and-logical-lines/bare-carriage-return-in-a-multiline-string.hd -text
+spec/conformance/lang/lexical/physical-and-logical-lines/bare-carriage-return-in-a-prefixed-string.hd -text
 spec/conformance/lang/lexical/processing-model/utf8-bom.hd -text
 
 # Prefixed string raw parts exercise physical CRLF before interpolation.

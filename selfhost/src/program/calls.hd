@@ -11,7 +11,7 @@ use pkg.mono.keys.class_ref
 use pkg.mono.program.dispatches_through
 use pkg.mono.subst.{close, substitute_in}
 use pkg.own.cx.Pass
-use pkg.program.build.{Build, Kept, callee_key}
+use pkg.program.build.{Build, Worked, callee_key}
 use pkg.program.effects.{Effects, effects}
 use pkg.program.facts.{DECLARED, HAS_BODY, IN_SLOT, ItemFacts, SUSPENDS, no_intrinsic}
 use pkg.program.test_items.{Decl, build_over, items}
@@ -84,8 +84,8 @@ struct Shape:
 pub struct Calls:
     build: Build
     effects: Effects
-    called: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[*Called]]
-    shapes: *mut Map[u32, Kept[*Shape]]
+    called: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Worked[*Called]]
+    shapes: *mut Map[u32, *Shape]
 
 pub fn calls(build: &Build, effects: &Effects) -> Calls:
     Calls { build: build.clone(), effects: effects.clone(), called: box({}), shapes: box({}) }
@@ -93,17 +93,7 @@ pub fn calls(build: &Build, effects: &Effects) -> Calls:
 impl Calls:
     ## The record of `c`.
     pub fn of(&self, c: &Callee) -> *Called:
-        key := callee_key(c)
-        match self.build.kept(self.called, &key):
-            .Some(known) => return known
-            .None => pass
-        let mut reads = self.build.reads
-        reads.begin()
-        made := box(self.make(c))
-        note := reads.end()
-        let mut called = self.called
-        called[key] = Kept { value: made, note }
-        made
+        self.build.worked(self.called, callee_key(c), fn(): box(self.make(c)))
 
     ## The instances whose bodies the calls of `b` run, once each in call
     ## order: every one whose summary the ownership passes over `b` read, so
@@ -419,13 +409,13 @@ impl Calls:
         false
 
     fn shape(&self, def: u32, item: &ItemFacts) -> *Shape:
-        match self.build.kept(self.shapes, &def):
-            .Some(known) => return known
+        match self.shapes.get(&def):
+            .Some(known) => return *known
             .None => pass
         made := box(shape_of(&*self.build.pool, def, item))
         # It reads the item's record alone, which its callers note.
         let mut shapes = self.shapes
-        shapes[def] = Kept { value: made, note: NONE }
+        shapes[def] = made
         made
 
     ## Whether argument `receiver` of a call may read a table's word: it is a
@@ -705,3 +695,22 @@ tests:
         one := pool.list(&[u32(I32)])
         assert_equal(found, [(f, EMPTY_LIST), (runs, EMPTY_LIST), (g, one)])
         assert_equal(build.take_declined(), "")
+
+    it("notes what it read of a callee for every job that asks about it"):
+        let mut program = items()
+        program.noted = true
+        build := build_over(program)
+        near := u32(STRING)
+        cx := calls(&build, &effects(build.clone()))
+        # Answers of no concern here move the notes away from the frames.
+        for k in 0..5:
+            _ := build.item(program.declare("other$k", Decl {}))
+        _ := build.take_notes()
+        c := program.call(program.declare("f", Decl { params: [near] }), [])
+        assert(cx.passes(&c, 0, 1) == .Owned)
+        first := build.take_notes()
+        assert(!first.is_empty() && first.all(fn(n: &u32): *n >= 5))
+        assert(cx.passes(&c, 0, 1) == .Owned)
+        assert_equal(build.take_notes(), first)
+        _ := cx.of(&c)
+        assert(!build.take_notes().is_empty())

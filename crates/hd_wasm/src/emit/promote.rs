@@ -50,7 +50,7 @@ pub(super) fn plain_root(
 pub fn settled(input: &Input<'_>) -> Settled {
     let t = &input.collected.table;
     let masks: HashMap<_, _> = (t.key.iter().zip(&t.defaults))
-        .map(|(&k, d)| (k, hd_mono::defaults::promoted_mask(d)))
+        .map(|(&k, d)| (k, hd_mono::marks::promoted_mask(d)))
         .filter(|&(_, m)| m != 0)
         .collect();
     // A second instance of one sub-body starts a group of its own.

@@ -7,6 +7,7 @@ pub use self.{
     effects,
     env,
     equation,
+    fact_folds,
     facts,
     freshness,
     intrinsics,

@@ -106,8 +106,6 @@ pub enum Kind {
     /// or read names, by the body's path hash, answered by their digest
     /// ([`Run::body_decls`], #3342).
     BodyDecls,
-    /// A direct call's `threads_reachable` intrinsic flag (reach pack only).
-    ThreadGuard,
     /// Whether a non-std checked body passes a loan it holds to its caller
     /// ([`Env::returns_guard`]), by path hash. A body that calls it asks,
     /// and any other edit to the callee leaves the answer.
@@ -116,7 +114,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in its wire order.
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 13] = [
         Kind::Memory,
         Kind::Fields,
         Kind::Exclusive,
@@ -129,7 +127,6 @@ impl Kind {
         Kind::Caller,
         Kind::Decl,
         Kind::BodyDecls,
-        Kind::ThreadGuard,
         Kind::LoanGuard,
     ];
 
@@ -487,7 +484,6 @@ fn unchanged(
     then: Hash128,
 ) -> bool {
     let now = match ask.kind {
-        Kind::ThreadGuard => None,
         Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
         Kind::Caller => Some(env.caller_answer(ask.id).1),
         Kind::Decl => env.run.decls(p).deep_at(ask.id),

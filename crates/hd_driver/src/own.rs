@@ -56,7 +56,7 @@ pub(crate) enum GeneratedHandle {
     Field { variant: u32, field: u32 },
 }
 
-mod fact_find;
+mod facts;
 pub(crate) mod place_types;
 mod program;
 pub(crate) mod reuse;
@@ -282,16 +282,14 @@ pub(super) const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
 }
 
 impl Env<'_> {
-    /// Whether `b`'s integer `+`, `-`, `*` and unary `-` panic on overflow
-    /// (`types.arith.checked`) rather than wrap: a debug or test build,
-    /// outside the runtime modules, whose arithmetic always wraps.
-    pub(super) fn checked_arithmetic(&self, b: &Body) -> bool {
+    /// Whether integer `+`, `-`, `*` and unary `-` in a body of `item` panic
+    /// on overflow (`types.arith.checked`) rather than wrap: a debug or test
+    /// build, outside the runtime modules, whose arithmetic always wraps.
+    pub(super) fn checked_item(&self, item: DefId) -> bool {
         !self.run.gates.reads(Step::Prove, Release)
-            && !hd_wasm::runtime_item(&self.run.names().path(b.item))
+            && !hd_wasm::runtime_item(&self.run.names().path(item))
     }
-}
 
-impl Env<'_> {
     /// The run's tables, by which a recording of a pass names its ids
     /// (`hd_tir::replay`).
     pub(super) fn tables(&self) -> hd_tir::replay::Names<'_> {
@@ -859,10 +857,6 @@ impl hd_opt::whole::MutationEnv for Env<'_> {
 }
 
 impl Env<'_> {
-    pub(super) fn pool(&self) -> &hd_types::InternPool {
-        &self.run.pool
-    }
-
     pub(super) fn lifted_args(
         &self,
         def: DefId,
@@ -1214,7 +1208,8 @@ impl Env<'_> {
         // Clone's template supplies only the structural fallback. A
         // concrete bound may select a written impl or a bitwise copy.
         if trait_ != self.run.known.clone
-            && ProgramEnv::private_templates(self)
+            && self
+                .private_templates()
                 .0
                 .iter()
                 .any(|&(.., template)| template == trait_)
@@ -1260,7 +1255,7 @@ impl Env<'_> {
         };
         // As in collection, private templates select the supplied
         // traversal of the declaration regardless of public evidence.
-        let (templates, _) = ProgramEnv::private_templates(self);
+        let (templates, _) = self.private_templates();
         let (def, args) = if templates.iter().any(|&(own, ..)| own == origin) {
             let pool = &self.run.pool;
             self.node(
@@ -1325,7 +1320,8 @@ impl Env<'_> {
         else {
             return None;
         };
-        let &(def, ..) = ProgramEnv::private_templates(self)
+        let &(def, ..) = self
+            .private_templates()
             .0
             .iter()
             .find(|&&(_, m, t)| m == method && t == trait_)?;
@@ -1538,119 +1534,6 @@ impl Env<'_> {
     }
 }
 
-impl hd_mono::facts::SourceEnv for Env<'_> {
-    fn fact_pool(&self) -> &InternPool {
-        &self.run.pool
-    }
-    fn fact_handle_type(&self, ty: Ty) -> bool {
-        let pool = &self.run.pool;
-        let known = &self.run.known;
-        let record = |t: Ty| {
-            matches!(pool.get(t), TyData::Adt(AdtId::Declared(d), _)
-                if d == known.field || d == known.variant_record)
-        };
-        // `Field[S, F]` is `*FieldRecord[S, F]`; a `&self` method of the
-        // record takes `&FieldRecord`, and a `&h` argument `&Field`.
-        let mut t = ty;
-        for _ in 0..2 {
-            match pool.get(t) {
-                TyData::Ref {
-                    inner,
-                    mutable: false,
-                    ..
-                } => {
-                    if record(inner) {
-                        return true;
-                    }
-                    t = inner;
-                }
-                _ => return false,
-            }
-        }
-        false
-    }
-    fn fact_source(&self, def: DefId, args: TyList) -> Option<Body> {
-        self.fact_origin_source(def, args)
-    }
-    /// The fact list type: the list `Facts.items` shares.
-    fn fact_items_type(&self) -> Option<Ty> {
-        let shared = self.data_fields(self.run.known.facts)?.first().copied()?;
-        Some(match self.run.pool.get(shared) {
-            TyData::Ref { inner, .. } => inner,
-            _ => shared,
-        })
-    }
-    fn fact_value_type(&self) -> Option<Ty> {
-        Some(self.run.pool.intern_ty(&TyData::Adt(
-            AdtId::Declared(self.run.known.facts),
-            TyList::EMPTY,
-        )))
-    }
-    fn fact_builder(&self) -> Option<hd_mono::facts::Builder> {
-        let b = &self.run.known.boundary;
-        Some(hd_mono::facts::Builder {
-            start: b.list_with_capacity,
-            push: b.push,
-            forwards: std::sync::Arc::new([]),
-        })
-    }
-    /// The start's instance at the fact list type, then each call it
-    /// forwards to ([`hd_mono::facts::forwarded_call`]), once per run:
-    /// read from the checked bodies, as the inliner may copy a callee at
-    /// any step of that chain. Cost: one instantiated body per step; a
-    /// step that repeats a call ends the walk.
-    fn fact_start_forwards(&self) -> std::sync::Arc<[(DefId, TyList)]> {
-        self.run
-            .fact_forwards
-            .get_or_init(|| {
-                let mut out = Vec::new();
-                let (Some(items), Some(builder)) = (
-                    hd_mono::facts::SourceEnv::fact_items_type(self),
-                    hd_mono::facts::SourceEnv::fact_builder(self),
-                ) else {
-                    return out.into();
-                };
-                let pool = &self.run.pool;
-                let TyData::Adt(_, elems) = pool.get(items) else {
-                    return out.into();
-                };
-                let from_list = self.run.known.boundary.from_list;
-                let Some(chosen) = Env::select_choice(self, from_list, items, elems) else {
-                    return out.into();
-                };
-                let start = Callee::TraitMethod {
-                    trait_: from_list,
-                    method: builder.start,
-                    self_ty: items,
-                    targs: elems,
-                    choice: chosen.choice(),
-                };
-                let mut node = Env::impl_target(self, &start);
-                out.extend(node);
-                while let Some(at) = node
-                    && let Some(body) = self.checked_instance(at)
-                    && let Some(next) = hd_mono::facts::forwarded_call(&body)
-                    && next != at
-                    && !out.contains(&next)
-                {
-                    out.push(next);
-                    node = Some(next);
-                }
-                out.into()
-            })
-            .clone()
-    }
-    fn fact_type_hash(&self, ty: Ty) -> Hash128 {
-        let names = self.run.names();
-        hd_mono::layout::canon(
-            &self.run.pool,
-            &|def| names.path_hash(def),
-            &mut lock(&self.run.own_canons),
-            ty,
-        )
-    }
-}
-
 impl Env<'_> {
     pub(super) fn fact_origin_source(&self, def: DefId, args: TyList) -> Option<Body> {
         if !self.run.gates.runs(Step::FactProofs) {
@@ -1672,202 +1555,6 @@ impl Env<'_> {
             Cow::Borrowed(raw),
             &|t, s, a| Env::select_choice(self, t, s, a),
         ))
-    }
-
-    pub(super) fn folded_fact_find(
-        &self,
-        def: DefId,
-        args: TyList,
-        slot: Option<usize>,
-        by_value: bool,
-    ) -> StageResult<Option<hd_mono::facts::Folded>> {
-        let Some(body) = self.fact_instance(def, args, slot, by_value)? else {
-            return Ok(None);
-        };
-        let settling = Settling {
-            marking: self.marking(&body, args),
-            lent: false,
-            silent: false,
-        };
-        let body = self.own_passes(body, settling, false)?.body;
-        lock(&self.run.counters).uncached_owned += 1;
-        Ok(Some(self.folded_lookup_body(body, None)))
-    }
-
-    fn fact_instance(
-        &self,
-        def: DefId,
-        args: TyList,
-        slot: Option<usize>,
-        by_value: bool,
-    ) -> StageResult<Option<Body>> {
-        let k = &self.run.known;
-        if !k.is_fact_lookup(def) {
-            return Ok(None);
-        }
-        let ids = (k.list, k.index, k.option);
-        let Some((mut body, hash)) =
-            fact_find::fact_find_tir(self, def, args, slot, by_value, ids).transpose()?
-        else {
-            return Ok(None);
-        };
-        // Collection supplies this instance after learning the literal fact
-        // slot. It still needs the same passes as any instantiated body.
-        hd_layout::cached_for_run(self.run.layout_key, || {
-            self.fold_and_inline(&mut body, args, hash, Shared::None)
-        })?;
-        Ok(Some(body))
-    }
-
-    pub(super) fn folded_fact_context(
-        &self,
-        def: DefId,
-        args: TyList,
-        context: &mut hd_mono::facts::Context<'_>,
-    ) -> StageResult<Option<hd_mono::facts::Folded>> {
-        use hd_mono::facts::SourceEnv;
-        let Some(Expanded { mut body, .. }) = self.inlined_instance((def, args))? else {
-            return Ok(None);
-        };
-        let parameter_count = hd_tir::ir::u32_of(hd_tir::own::params(&body).len());
-        let defaults: Vec<_> = context
-            .defaults
-            .iter()
-            .copied()
-            .filter(|(p, _)| *p < parameter_count)
-            .collect();
-        if let Some(folded) =
-            hd_mono::defaults::specialize(&body, &defaults, self.run.pool.target())
-        {
-            body = folded;
-        }
-        let promoted = hd_mono::defaults::promoted_mask(context.defaults);
-        let mut params = context.params.to_vec();
-        for (p, origin) in params.iter_mut().enumerate() {
-            if promoted & (1 << p) != 0 {
-                *origin = context.origins.reference(*origin);
-            }
-        }
-        hd_mono::facts::prepare_sources(context.origins, context.sources, self, &body);
-        let values = context.origins.analyze(
-            &self.run.pool,
-            &self.inlined_fact_shapes(),
-            &|ty| self.fact_type_hash(ty),
-            &body,
-            &params,
-            context.sources,
-        );
-        let mut sites = Vec::new();
-        for call in 0..body.len() {
-            let Some(Callee::Item { def, targs }) = hd_tir::inline::plain_call(&body, call) else {
-                continue;
-            };
-            if !self.run.known.is_fact_lookup(def) {
-                continue;
-            }
-            let Some(&want) = self.run.pool.list_items(targs).last() else {
-                continue;
-            };
-            let want = context
-                .origins
-                .type_identity(&|ty| self.fact_type_hash(ty), want);
-            let Some(slot) = body
-                .call_args(call)
-                .first()
-                .and_then(|&v| values.get(v as usize))
-                .and_then(|&o| context.origins.find(o, want))
-            else {
-                continue;
-            };
-            let Some(copy) = self.fact_instance(def, targs, slot, false)? else {
-                continue;
-            };
-            sites.push(hd_tir::inline::Site {
-                call,
-                copy,
-                by_value: 0,
-                by_ref: 0,
-                places: 0,
-                callee: false,
-            });
-        }
-        if sites.is_empty() {
-            return Ok(None);
-        }
-        let first_frame = body.inlined.frames.len();
-        sites.reverse();
-        hd_tir::inline::inline_calls(&mut body, sites)
-            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-        let payload = self.run.syms.intern("$payload");
-        hd_opt::known_ctor::run(&mut body, &copies, payload)
-            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        if let Some(folded) =
-            hd_mono::defaults::fold(&body, &|_| None, false, self.run.pool.target())
-        {
-            body = folded;
-        }
-        if context.defaults.contains(&hd_mono::defaults::EXCLUSIVE) {
-            body.sub_flags[0] |= hd_tir::ir::sub_flags::EXCLUSIVE;
-        }
-        // Keep the base summary/lend mask; re-own before replaying its existing
-        // argument promotion, so counted promoted inputs still arrive lent.
-        let settling = self.settling(&body, args);
-        let body = self.own_passes(body, settling, false)?.body;
-        lock(&self.run.counters).uncached_owned += 1;
-        let body = if promoted != 0 {
-            hd_tir::own::promote::promote(&body, promoted, |ty| match self.run.pool.get(ty) {
-                TyData::Ref { inner, .. } => inner,
-                _ => ty,
-            })
-        } else {
-            body
-        };
-        Ok(Some(self.folded_lookup_body(body, Some(first_frame))))
-    }
-
-    /// Each synthesized lookup has exactly one direct downcast, of the
-    /// element whose concrete type selected its slot. Record the final
-    /// receiver after ownership and promotion have renumbered the rows.
-    /// In a caller, only the newly inserted lookup frames have this proof.
-    /// Older frames, nested callees and unrelated casts keep their checks.
-    fn folded_lookup_body(&self, body: Body, first_frame: Option<usize>) -> hd_mono::facts::Folded {
-        use hd_tir::ir::{INLINED, NONE, u32_of};
-        // Copies append dense ranges. Direct copies name an older call
-        // anchor. A nested copy's call belongs to a newly appended range.
-        let frames = first_frame.map_or(&[][..], |start| &body.inlined.frames[start..]);
-        let first = frames.first().map_or(NONE, |frame| INLINED | frame[0]);
-        let mut generated = Vec::new();
-        for &[_, len, callee, call] in frames {
-            let lookup = call < first && self.run.known.is_fact_lookup(DefId::from_raw(callee));
-            generated.resize(generated.len() + len as usize, lookup);
-        }
-        let mut concrete = Vec::new();
-        for i in 0..body.len() {
-            if body.tags[i] != Tag::Call {
-                continue;
-            }
-            let anchor = body.anchor(u32_of(i));
-            let proven = match first_frame {
-                None => anchor & INLINED == 0,
-                Some(_) => anchor
-                    .checked_sub(first)
-                    .is_some_and(|at| generated.get(at as usize) == Some(&true)),
-            };
-            if proven
-                && let Some(Callee::Item { def, targs }) = body.callee(i)
-                && ProgramEnv::intrinsic(self, def).as_deref() == Some("downcast_ref")
-                && let Some(&ty) = self.run.pool.list_items(targs).first()
-                && let Some(&receiver) = body.call_args(i).first()
-                && (receiver as usize) < body.len()
-            {
-                concrete.push((receiver, ty));
-            }
-        }
-        hd_mono::facts::Folded {
-            body: std::sync::Arc::new(body),
-            concrete,
-        }
     }
 
     /// Instance `(def, args)` as collection keys it ([`Node`]).
@@ -2154,7 +1841,7 @@ impl Env<'_> {
             // A private template's own `Structure` calls are the
             // compiler's walk at its receiver, as collection chooses them
             // for its methods alone (`private_structure`).
-            let (private, structure) = ProgramEnv::private_templates(self);
+            let (private, structure) = self.private_templates();
             let walk = private
                 .iter()
                 .any(|&(own, ..)| own == def)
@@ -2199,7 +1886,7 @@ impl Env<'_> {
     pub(super) fn owned_instance(&self, node: Node) -> StageResult<Option<std::sync::Arc<Body>>> {
         let instances = &self.run.instances;
         if !lock(instances).contains_key(&node) {
-            self.run.owned_bottom_up(self.p, node);
+            self.run.owned_bottom_up(self.p, &[node]);
         }
         if let Some(owned) = lock(instances).get(&node).cloned().flatten() {
             self.render_lifted(node, &owned);
@@ -2266,7 +1953,7 @@ impl Env<'_> {
     /// The reference parameters `body` hands to a call, whole or as a part
     /// of their referent (`hd_tir::own::forwarded_local`), at a position
     /// the callee's exclusive copy relies on: the caller needs a copy of its
-    /// own to pass that exclusivity on (`hd_tir::own::exclusive_call`).
+    /// own to pass that exclusivity on (`pkg.mono.exclusive.exclusive_call`).
     fn forwarded_relies(&self, body: &Body) -> u64 {
         let Some(all) = &self.run.summaries else {
             return 0;
@@ -2322,11 +2009,11 @@ impl Env<'_> {
     /// and verified like a non-generic body. A generic data type's structure
     /// member facts name its parameters and are reached at its arguments.
     /// Cost: the item's generics.
-    fn marking(&self, body: &Body, args: TyList) -> Marking {
-        let owner = ProgramEnv::generics_owner(self, body.item);
+    pub(super) fn marking(&self, item: DefId, fact: bool, args: TyList) -> Marking {
+        let owner = ProgramEnv::generics_owner(self, item);
         if args != TyList::EMPTY || ProgramEnv::generic_rows(self, owner).is_empty() {
             Marking::Instance
-        } else if body.kind == hd_tir::BodyKind::Fact {
+        } else if fact {
             Marking::ClosedFact
         } else {
             Marking::Template
@@ -2337,7 +2024,7 @@ impl Env<'_> {
     /// inlined body `body`.
     fn settling(&self, body: &Body, args: TyList) -> Settling {
         Settling {
-            marking: self.marking(body, args),
+            marking: self.marking(body.item, body.kind == hd_tir::BodyKind::Fact, args),
             lent: self.return_loan_layout(body.item, args).is_some(),
             silent: false,
         }
@@ -3740,11 +3427,11 @@ impl Run<'_> {
     /// set and one pending body per miss. A batch contains only previously
     /// unseen nodes, so at most one round per node on a chain. No SCCs,
     /// reverse edges, path sorting or depth levels (#3351).
-    fn own_independent(&self, p: &ProgramTables, root: Node) {
+    fn own_independent(&self, p: &ProgramTables, roots: Vec<Node>) {
         let mut seen = hd_base::HashSet::default();
-        let mut batch = vec![root];
-        seen.insert(root);
-        lock(&p.probes).seen.insert(root);
+        let mut batch = roots;
+        batch.retain(|&n| seen.insert(n));
+        lock(&p.probes).seen.extend(batch.iter().copied());
         let mut pending = Vec::new();
         while !batch.is_empty() {
             let serial = batch.len() == 1;
@@ -3825,7 +3512,7 @@ impl Run<'_> {
         }
     }
 
-    /// The inlined body of each unowned node a release walk from `root`
+    /// The inlined body of each unowned node a release walk from `roots`
     /// reaches. The inliner reads no summary the walk records
     /// ([`Env::effects_digest`]), so a body is inlined as soon as it is
     /// found, and those found together are inlined at once on the task's
@@ -3836,11 +3523,11 @@ impl Run<'_> {
     /// Cost: each reached node once. A round takes every node the last one
     /// found, so a chain of calls has as many rounds as nodes, each round
     /// the work of its own nodes.
-    fn inline_reached(&self, p: &ProgramTables, root: Node) -> HashMap<Node, Walked> {
+    fn inline_reached(&self, p: &ProgramTables, roots: &[Node]) -> HashMap<Node, Walked> {
         let mut out = HashMap::default();
         let mut seen = hd_base::HashSet::default();
-        let mut batch = vec![root];
-        seen.insert(root);
+        let mut batch = roots.to_vec();
+        batch.retain(|&n| seen.insert(n));
         while !batch.is_empty() {
             let made = hd_sched::par_map(&batch, |&n| {
                 let _work = OwnWork::enter();
@@ -3879,7 +3566,7 @@ impl Run<'_> {
         }
     }
 
-    /// Owns the instances `root` reaches through the callee scan.
+    /// Owns the instances `roots` reach through the callee scan.
     /// Independent dev bodies use a worklist. Other walks process
     /// strongly connected components in callee-first order.
     /// Release records each body's summary (`crates/hd_opt/DESIGN.md` §9,
@@ -3903,9 +3590,10 @@ impl Run<'_> {
     /// taken, for the walks collection starts next.
     /// Cost: one store probe per dev node, and one lock per level's
     /// component.
-    pub(super) fn owned_bottom_up(&self, p: &ProgramTables, root: Node) {
+    pub(super) fn owned_bottom_up(&self, p: &ProgramTables, roots: &[Node]) {
         let owned = |n: Node| self.is_owned(p, n);
-        if owned(root) {
+        let roots: Vec<Node> = roots.iter().copied().filter(|&n| !owned(n)).collect();
+        if roots.is_empty() {
             return;
         }
         let _span = super::phase("collect: own bottom-up");
@@ -3915,7 +3603,7 @@ impl Run<'_> {
         // that wants them ([`reading`]).
         let nested = OWNING.get() || READS.with_borrow(|r| !r.is_empty());
         if !nested && self.keys_owned() && !self.gates.runs(Step::ArgPromote) {
-            self.own_independent(p, root);
+            self.own_independent(p, roots);
             return;
         }
         self.with_env(p, |env| {
@@ -3970,7 +3658,7 @@ impl Run<'_> {
             let mut made = if nested || self.summaries.is_none() {
                 HashMap::default()
             } else {
-                self.inline_reached(p, root)
+                self.inline_reached(p, &roots)
             };
             // What each of them writes, solved at once.
             let mut written = env.written(&made);
@@ -4080,7 +3768,7 @@ impl Run<'_> {
                     bodies,
                 ))));
             };
-            hd_opt::inline::bottom_up(root, &done, &mut callees, &mut own);
+            hd_opt::inline::bottom_up(&roots, &done, &mut callees, &mut own);
             // The passes over a component read only its callees' summaries
             // and its own members' assumptions, so one level's components
             // run on the task's threads (LLVM's CGSCC order, a level at a

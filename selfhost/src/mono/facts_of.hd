@@ -1,5 +1,4 @@
-## The annotation facts proven in one body at one parameter context: a port
-## of `Cx::fact_proof` of `hd_mono`.
+## The annotation facts proven in one body at one parameter context.
 use pkg.mono.cx.Cx
 use pkg.mono.env.{BodyRef, ProgramEnv}
 use pkg.mono.origins.{Item, Origin, UNKNOWN, factory_calls, source_walk, starts_fact_list}

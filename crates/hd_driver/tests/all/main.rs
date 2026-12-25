@@ -40,7 +40,6 @@ mod gate_flip;
 mod generics_determinism;
 mod header_goals;
 mod hooked_drops;
-mod host_defaults_work;
 mod host_drive_slots;
 mod impl_universe;
 mod import_fix_line_endings;

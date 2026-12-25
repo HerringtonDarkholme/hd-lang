@@ -40,6 +40,8 @@ pub struct Items:
     ## How often it was asked of each kind, and in all.
     pub kinds: Map[string, usize] = {}
     pub asked: usize = 0
+    ## Whether each answer has a note, numbered from 0.
+    pub noted: bool = false
 
 pub fn items() -> *mut Items:
     box(Items { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) })
@@ -127,8 +129,7 @@ impl Asker for Items:
         let mut r = reader(request.clone())
         t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
         let mut w = writer()
-        # No answer has a note.
-        w.u32(NONE)
+        w.u32(if self.noted: u32(self.asked) - 1 else: NONE)
         if kind == "item":
             self.records(&mut r, &t, &mut w)
             return w.bytes

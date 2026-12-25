@@ -15,8 +15,6 @@ use hd_base::{DefId, Hash128, PathId};
 use hd_iface::ItemData;
 use hd_intern::PathKind;
 use hd_mono::ProgramEnv;
-use hd_mono::facts::SourceEnv;
-use hd_mono::layout::LayoutEnv as _;
 use hd_opt::inline::InlineHint;
 use hd_structure::GeneratedBody;
 use hd_tir::inline::Chosen;
@@ -40,7 +38,7 @@ pub(super) fn opt<T>(value: Option<T>, w: &mut Writer) -> Option<T> {
 }
 
 /// The bytes a request's hexadecimal digits spell.
-fn unhex(text: &str) -> Option<Vec<u8>> {
+pub(super) fn unhex(text: &str) -> Option<Vec<u8>> {
     let digit = |b: u8| {
         char::from(b)
             .to_digit(16)
@@ -121,7 +119,7 @@ pub(super) fn callee_words(tables: &mut TableWriter<'_>, callee: &Callee) -> Opt
 
 impl Env<'_> {
     /// Tables, then item `def`'s row.
-    fn write_def(&self, def: DefId, w: &mut Message<'_>) {
+    pub(super) fn write_def(&self, def: DefId, w: &mut Message<'_>) {
         let mut tables = self.blank(w);
         let row = row_of(&mut tables, def);
         w.tell(tables.finish());
@@ -232,20 +230,16 @@ impl Env<'_> {
         let room = room_bytes(self.run.pool.target());
         // Two words, the low one first, as the wire form writes a `u64`.
         words.extend([(room & 0xffff_ffff) as u32, (room >> 32) as u32]);
-        for ty in [self.fact_items_type(), self.fact_value_type()] {
+        for ty in [self.fact_items_type(), Some(self.fact_value_type())] {
             words.push(match ty {
                 Some(ty) => tables.ty(ty).ok()?,
                 None => NONE,
             });
         }
-        let forwards = if let Some(b) = self.fact_builder() {
-            words.push(row_of(&mut tables, b.start));
-            words.push(row_of(&mut tables, b.push));
-            self.fact_start_forwards()
-        } else {
-            words.extend([NONE, NONE]);
-            std::sync::Arc::new([])
-        };
+        let (start, push) = self.fact_builder();
+        words.push(row_of(&mut tables, start));
+        words.push(row_of(&mut tables, push));
+        let forwards = self.fact_start_forwards();
         let forwards = (forwards.iter())
             .map(|&(def, args)| Some([tables.def(def), tables.list(args).ok()?]))
             .collect::<Option<Vec<_>>>()?;
@@ -403,7 +397,7 @@ impl Env<'_> {
             OwnCx::has_requirement_row(self, def),
             item.and_then(|i| i.value_attrs())
                 .is_some_and(|a| a.not_copy),
-            self.has_drop(def),
+            hd_mono::layout::LayoutEnv::has_drop(self, def),
             self.run.known.is_fact_lookup(def),
             reads.is_some(),
             ProgramEnv::has_body(self, def),
