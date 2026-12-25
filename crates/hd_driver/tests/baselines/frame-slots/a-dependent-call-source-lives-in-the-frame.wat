@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $length (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $length (result i32) (local $t0 i32) (local $t1 i32)
     ;; 19 |     let mut seen = +0
     global.get $stack
     global.get $stack_limit
@@ -54,18 +54,16 @@
     call $"impl User.name"
     ;; 22 |     n.len()
     i32.load $heap offset=4
-    local.set $t1
     ;; 19 |     let mut seen = +0
     local.get $t0
     i32.load $heap offset=24
-    local.tee $t2
+    local.tee $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $t1
       call $rt:release_ref
     end
-    local.get $t1
     local.get $t0
     i32.const 40
     i32.add

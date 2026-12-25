@@ -14,7 +14,7 @@ description = "The linear-memory backend: reference-counted values in Wasm linea
 test = false
 
 [features]
-checked-report = []
+checked-report = ["dep:wasm-encoder"]
 # What `tests/unit` reaches inside the backend, and the work counters its
 # cost tests read; the dev-dependency on itself below turns it on.
 testing = []
@@ -29,7 +29,8 @@ hd_mono = { workspace = true }
 hd_layout = { workspace = true }
 hd_host_abi = { workspace = true }
 hd_sched = { workspace = true }
-wasm-encoder = { version = "0.261.0", default-features = false, features = ["std"] }
+# The audited functions' operators, in a checked report alone.
+wasm-encoder = { version = "0.261.0", default-features = false, features = ["std"], optional = true }
 
 [dev-dependencies]
 hd_wasm = { path = ".", features = ["testing"] }

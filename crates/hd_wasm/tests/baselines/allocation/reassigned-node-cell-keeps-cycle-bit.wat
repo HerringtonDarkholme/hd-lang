@@ -37,8 +37,9 @@
     i32.const -2147450879
     call $rt:new/class-1
     local.tee $t0
-    ;; 11 |     node = box(Node { next: .Some(parent) })
+    ;; 10 |     parent := box(Node { next: .Some(node) })
     local.get $t1
+    ;; 11 |     node = box(Node { next: .Some(parent) })
     i32.store $heap
     local.get $t0
     if

@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $copied (param $ys.1.len i32) (param $ys.1.buffer.capacity i32) (param $ys.1.buffer.ptr i32) (result i32) (local $t0 i32) (local $ys.0.len i32)
+  (func $copied (param $t1 i32) (param $t2 i32) (param $ys.1.len i32) (result i32) (local $t0 i32) (local $ys.0.len i32)
     ;; 21 |     ys := (xs.clone(), xs)
     global.get $stack
     global.get $stack_limit
@@ -31,13 +31,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $ys.1.len
+    local.get $t1
     i32.store $heap offset=8
     local.get $t0
-    local.get $ys.1.buffer.capacity
+    local.get $t2
     i32.store $heap offset=12
     local.get $t0
-    local.get $ys.1.buffer.ptr
+    local.get $ys.1.len
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -75,8 +75,10 @@
     call $"impl[T < Clone] Clone for List[T].clone[string]"
     local.get $t0
     i32.load $heap offset=8
+    local.set $t1
     local.get $t0
     i32.load $heap offset=12
+    local.set $t2
     local.get $t0
     i32.load $heap offset=16
     local.get $t0
@@ -89,12 +91,10 @@
     i32.const 0
     i32.store $heap offset=16
     local.set $ys.1.len
-    local.set $ys.1.buffer.capacity
-    local.set $ys.1.buffer.ptr
     local.tee $ys.0.len
+    local.get $t1
+    local.get $t2
     ;; 22 |     ys._0.len() + ys._1.len()
-    local.get $ys.1.buffer.ptr
-    local.get $ys.1.buffer.capacity
     local.get $ys.1.len
     call $rt:release_spilled'1
     local.get $ys.0.len

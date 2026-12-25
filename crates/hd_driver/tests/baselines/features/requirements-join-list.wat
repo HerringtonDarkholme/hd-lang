@@ -1145,7 +1145,7 @@
             i32.const 0
             i32.store $heap offset=12
             local.set $keys.buffer.ptr
-            local.set $self.buffer.capacity
+            local.set $size
             local.set $self.buffer.ptr
             i32.const 40
             i32.const 2
@@ -1154,7 +1154,7 @@
             local.get $self.buffer.ptr
             i32.store $heap
             local.get $keys.buffer.capacity
-            local.get $self.buffer.capacity
+            local.get $size
             i32.store $heap offset=4
             local.get $keys.buffer.capacity
             i32.const 0

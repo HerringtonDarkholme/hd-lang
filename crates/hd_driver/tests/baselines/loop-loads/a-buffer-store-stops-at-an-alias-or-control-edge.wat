@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $after_loop (param $xs i32) (param $at i32) (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $after_loop (param $xs i32) (param $at i32) (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 33 |     for i in 0..n:
     i32.const 0
     local.set $t0
@@ -43,10 +43,12 @@
         i32.mul
         i32.add
         local.tee $t3
-        local.get $t3
         i32.load $heap
         i32.const 1
         i32.add
+        local.set $t4
+        local.get $t3
+        local.get $t4
         i32.store $heap
     ;; 33 |     for i in 0..n:
         local.get $t0
@@ -78,7 +80,7 @@
     i32.add
     i32.load $heap
   )
-  (func $next_index (param $xs i32) (param $n i32) (result i32) (local $sum i32) (local $at i32) (local $t0 i32) (local $t1 i32) (local $key i32)
+  (func $next_index (param $xs i32) (param $n i32) (result i32) (local $sum i32) (local $at i32) (local $t0 i32) (local $t1 i32) (local $key i32) (local $t2 i32)
     ;; 18 |     for i in 0..n:
     i32.const 0
     local.set $t0
@@ -117,10 +119,12 @@
         i32.mul
         i32.add
         local.tee $key
-        local.get $key
         i32.load $heap
         i32.const 1
         i32.add
+        local.set $t2
+        local.get $key
+        local.get $t2
         i32.store $heap
     ;; 20 |         at += 1
         local.get $at
@@ -156,7 +160,7 @@
     ;; 22 |     sum
     local.get $sum
   )
-  (func $as_unsigned (param $xs i32) (param $address i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32)
+  (func $as_unsigned (param $xs i32) (param $address i32) (param $n i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32) (local $t3 i32)
     ;; 41 |     for i in 0..n:
     local.get $xs
     i32.load $heap offset=8
@@ -186,10 +190,12 @@
           i32.mul
           i32.add
           local.tee $t2
-          local.get $t2
           i32.load $heap
           i32.const 1
           i32.add
+          local.set $t3
+          local.get $t2
+          local.get $t3
           i32.store $heap
     ;; 43 |         sum += *Ptr::[u32] { address: address }.offset(i).as_ref()
           local.get $sum
@@ -236,10 +242,12 @@
           i32.mul
           i32.add
           local.tee $t2
-          local.get $t2
           i32.load $heap
           i32.const 1
           i32.add
+          local.set $t3
+          local.get $t2
+          local.get $t3
           i32.store $heap
     ;; 43 |         sum += *Ptr::[u32] { address: address }.offset(i).as_ref()
           local.get $sum
@@ -259,7 +267,7 @@
     ;; 44 |     sum
     local.get $sum
   )
-  (func $conditional (param $xs i32) (param $n i32) (param $change i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32)
+  (func $conditional (param $xs i32) (param $n i32) (param $change i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i32) (local $t3 i32)
     ;; 26 |     for i in 0..n:
     local.get $xs
     i32.load $heap offset=8
@@ -292,10 +300,12 @@
             i32.mul
             i32.add
             local.tee $t2
-            local.get $t2
             i32.load $heap
             i32.const 1
             i32.add
+            local.set $t3
+            local.get $t2
+            local.get $t3
             i32.store $heap
     ;; 27 |         if change:
           end
@@ -347,10 +357,12 @@
             i32.mul
             i32.add
             local.tee $t2
-            local.get $t2
             i32.load $heap
             i32.const 1
             i32.add
+            local.set $t3
+            local.get $t2
+            local.get $t3
             i32.store $heap
     ;; 27 |         if change:
           end
@@ -384,7 +396,7 @@
     ;; 30 |     sum
     local.get $sum
   )
-  (func $alias (param $xs i32) (param $out i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $alias (param $xs i32) (param $out i32) (param $n i32) (result i32) (local $sum i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32)
     ;; 9 |     for i in 0..n:
     i32.const 0
     local.set $t0
@@ -420,10 +432,12 @@
         i32.mul
         i32.add
         local.tee $t1
-        local.get $t1
         i32.load $heap
         i32.const 1
         i32.add
+        local.set $t2
+        local.get $t1
+        local.get $t2
         i32.store $heap
     ;; 11 |         out.write(0)
         local.get $out

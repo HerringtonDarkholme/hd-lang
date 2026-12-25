@@ -154,7 +154,7 @@
     i32.add
     global.set $stack
   )
-  (func $beside_a_copy (param $label.0 i32) (param $label.1 i32) (param $k i64) (result i64) (local $t0 i32) (local $t1 i64)
+  (func $beside_a_copy (param $label.0 i32) (param $label.1 i32) (param $k i64) (result i64) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -191,13 +191,11 @@
     i32.add
     i64.const 3
     call $apply'3
-    local.set $t1
     local.get $k
     ;; 30 |     later := fn(x: i64) -> i64: x * i64(label.len())
     local.get $label.1
     i64.extend_i32_u
     i64.mul
-    local.set $k
     local.get $label.0
     global.get $heap_floor
     i32.ge_u
@@ -206,8 +204,6 @@
       call $rt:release_ref
     end
     ;; (no span)
-    local.get $t1
-    local.get $k
     i64.add
     local.get $t0
     i32.const 32

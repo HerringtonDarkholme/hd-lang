@@ -20,6 +20,7 @@
       local.get $t.0
       call $rt:release_ref
     end
+    ;; 25 |     *q = t
     local.get $t.1
   )
   (func $new_mut (param $s.0 i32) (param $s.1 i32) (param $t.0 i32) (param $t.1 i32) (result i32)
@@ -40,6 +41,7 @@
       local.get $t.0
       call $rt:release_ref
     end
+    ;; 19 |     m.name = t
     local.get $t.1
   )
   (func $make (param $s.0 i32) (param $s.1 i32) (result i32 i32)

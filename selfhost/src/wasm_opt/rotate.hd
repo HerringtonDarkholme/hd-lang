@@ -78,7 +78,7 @@ fn starts_at_zero(b: &List[Ins], from: usize, index: u32) -> bool:
 
 # How many labels a branch at `k` must cross to reach the loop at `head`.
 fn back(s: &Structure, k: usize, head: usize) -> u32:
-    s.depth[k] - s.depth[head] - 1
+    s.depth(k) - s.depth(head) - 1
 
 # A loop from 0 to a positive constant: its first trip is proven.
 fn nonempty(b: &List[Ins], s: &Structure, head: usize, test: usize) -> Plan?:
@@ -86,7 +86,7 @@ fn nonempty(b: &List[Ins], s: &Structure, head: usize, test: usize) -> Plan?:
         return .None
     if !starts_at_zero(b, head - 1, arg(&b[test])):
         return .None
-    latch := s.end[head] - 1
+    latch := s.end(head) - 1
     # A new block around the body makes old continues reach the latch. It
     # goes in only when no outward edge needs its depth adjusted.
     let continues = false
@@ -122,7 +122,7 @@ fn setup(c: u8) -> bool:
 
 # A loop whose first check of its body reads two locals it never writes.
 fn guarded(b: &List[Ins], s: &Structure, head: usize) -> Plan?:
-    latch := s.end[head] - 1
+    latch := s.end(head) - 1
     # Only non-trapping local setup may precede the check, and the arm that
     # panics must not see it or branch to the loop.
     let at = head + 5
@@ -133,7 +133,7 @@ fn guarded(b: &List[Ins], s: &Structure, head: usize) -> Plan?:
         return .None
     cond := condition(b, start)?
     test := start + 3
-    stop := s.end[test]
+    stop := s.end(test)
     if stop > latch || code(&b[stop - 1]) != op.UNREACHABLE:
         return .None
     for k in test + 1..stop - 1:
@@ -158,7 +158,7 @@ fn guarded(b: &List[Ins], s: &Structure, head: usize) -> Plan?:
     while at < latch:
         same := condition(b, at) == .Some(cond) && code(&b[at + 2]) == code(&b[start + 2])
         if same && s.otherwise(at + 3).is_none():
-            next := s.end[at + 3] + 1
+            next := s.end(at + 3) + 1
             redundant.push((at, next))
             at = next
         else:
@@ -191,10 +191,10 @@ fn entry_test(b: &List[Ins], head: usize) -> usize?:
     if fits: .Some(test) else: .None
 
 fn plan(b: &List[Ins], s: &Structure, head: usize, test: usize) -> Plan?:
-    end := s.end[head]
+    end := s.end(head)
     if (
-        s.end[head - 1] != end + 1
-        || s.nested[head]
+        s.end(head - 1) != end + 1
+        || s.nested(head)
         || code(&b[end - 1]) != op.BR
         || arg(&b[end - 1]) != 0
     ):

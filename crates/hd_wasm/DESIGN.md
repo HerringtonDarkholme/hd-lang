@@ -859,7 +859,7 @@ shims of the parts that have their own. A heap object's release glue
     (`InstanceTable::lent`), as Swift SIL fixes `@owned` and `@guaranteed`
     on each apply operand before IRGen: emission reads only those.
     The boundary rows take back what that costs where they can
-    (`hd_tir::own::boundary::plan`, after collection): a
+    (`selfhost/src/emit/boundary.hd`): a
     function parameter an instance receives borrowed, which the body never
     stores, addresses or captures, and whose every read of all of it lends
     or is an argument a direct callee borrows at this instance too, takes
@@ -2749,21 +2749,25 @@ into a later link while its inputs are unchanged, as rustc reuses
 a codegen unit's work product (`determine_cgu_reuse`) and wasm-ld merges
 object files.
 
-- A unit is one instance's emission on a module of its own
-  (`Module::emit_unit`): the functions it defined, its count shim
+- A unit is one instance's emission on tables of its own
+  (`selfhost/src/emit/unit.hd`): the functions it defined, its count shim
   requests, its table edits and its static data requests. Its symbol,
-  global and signature tables are its own (`Symbols::unit`), every entry
-  it names in first-use order, so nothing in it depends on the module or
-  the run.
+  global and signature tables hold every entry it names in first-use
+  order, so nothing in it depends on the module or the run.
 - The merge (`Linker.merge`, §23.45) runs in content order: it interns the
-  unit's table entries, places its static data, queues its shims,
-  applies its edits and renumbers each function once. An entry the module
+  unit's table entries, places its static data and applies its edits. Each
+  function is renumbered once, where its code is read. An entry the module
   has keeps its id and the others are added in the unit's order, so a
   stored unit and a fresh one leave the module the same. Cost: one intern
   per table entry, one step per static request and per instruction.
-- Stored form (`module/wire.rs`, `selfhost/src/emit/unit.hd`): a listing per type of its variants and
-  fields, exhaustive in both directions, so a variant the listing lacks is
-  a compile error. Types are rows of the program's type tables
+- Stored form (`selfhost/src/emit/unit.hd`): first the few facts that the
+  link's request needs (the count shims and vtables it asks for,
+  `module/wire.rs`), then the tables and what each function is, and last
+  each function's code with its length before it. Rust copies all but the
+  first part as bytes, and the linker reads the tables without the code,
+  as ThinLTO reads a module's summary without its bodies. A type's form is
+  a listing of its variants and fields, exhaustive in both directions, so
+  a variant the listing lacks is a compile error. Types are rows of the program's type tables
   (`hd_types::wire`), as a TIR body's are. A unit that names a recursive
   boundary codec or a package host interface, which the module numbers, is
   not stored; nor is one the merge emits again in order.
@@ -3066,7 +3070,10 @@ module's bytes or an error (`answer.hd`). A tool that reads origins and a
 REPL input also get each function's map and the session's new tables.
 
 1. **Merge** (`linker.hd`). Every unit's table entries get the module's
-   numbers, one a content, and its functions are renumbered in place.
+   numbers, one a content. In an optimized build a function's code stays
+   bytes (`wasm_opt/stored.hd`), with the unit's numbers beside it, until an
+   instance of the optimizer or a reader of that function opens it; other
+   builds read and renumber it here.
    Static data is one symbol a content (`data.hd`), at the largest alignment
    that a unit asks for. The entry's functions, the count shims and the
    runtime's helpers come from `emit/rt`, each written when a walk from the
@@ -3097,8 +3104,8 @@ REPL input also get each function's map and the session's new tables.
   steps, and between them the instance that links does what needs the whole
   program, on a summary that each step gives: what a function passes to its
   callees, what it calls, what it names. The first step sends each other
-  instance of the stage a part of the functions, about equal in length, and
-  the last brings them back. This is ThinLTO's shape: a short serial step on
+  instance of the stage a part of the functions, about equal in length, most
+  as the bytes of their units, and the last brings them back. This is ThinLTO's shape: a short serial step on
   summaries between backends that run at once. The driver starts the
   instances (`hd_driver::selfhost::Crew`), two a thread, so that a slow core
   leaves no thread idle for long. Tables that a rule makes are numbered in
@@ -3109,6 +3116,16 @@ REPL input also get each function's map and the session's new tables.
   reads, such as the names of inlined calls. Threads on one heap would share
   the functions, but hd 0.0.14 lets no thread's closure reach a top-level
   `let`, which every constant of the optimizer is.
+- **A step leaves nothing for the next to find.** A run of the local rules
+  walks a body about twenty times, so a later pass that changes a body costs
+  another twenty. The first step therefore folds the literals before the
+  local rules run. Before each later sweep of these it folds them again,
+  since the sweep before has brought more literals to their reads, and drops
+  the blocks that no branch names. No block goes before the first sweep:
+  jump threading (`pkg.wasm_opt.threads`) reads the blocks as emission nests
+  them, and without it a test that every path decides stays, with all that
+  the code behind it names. A pass reports a change only when the body differs: a literal that it
+  showed to a fold and put back is none.
 - **Addresses** are an address-class value of the target throughout, and
   `memory64` is a field of the request, so nothing here holds an address in
   32 bits.

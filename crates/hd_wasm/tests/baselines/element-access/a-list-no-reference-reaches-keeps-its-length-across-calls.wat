@@ -477,7 +477,7 @@
     global.set $stack
     return_call $"println[i64]"
   )
-  (func $captured (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32)
+  (func $captured (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32)
     ;; 65 |     f := fn() -> i64:
     global.get $stack
     global.get $stack_limit
@@ -741,7 +741,7 @@
     i32.add
     global.set $stack
   )
-  (func $copy_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
+  (func $copy_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
     ;; 27 |     n := xs.len()
     global.get $stack
     global.get $stack_limit
@@ -1187,7 +1187,7 @@
     i32.add
     global.set $stack
   )
-  (func $shrunk_between (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $n i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
+  (func $shrunk_between (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $n i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
     ;; 53 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit

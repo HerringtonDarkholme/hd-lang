@@ -179,13 +179,10 @@ fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
         if i.flags & COLD != 0:
             _ := cold.insert(i.key)
         id := l.name(&.Inst(i.key))
-        rank := i.rank
-        f := l.merge(i.unit, &i.tables, rank)
-        l.define(id, f, rank)
+        l.merge(id, i.unit, &i.tables, i.rank)
     for s in replace(&mut input.shims, []):
         id := l.name(&s.sym)
-        f := l.merge(s.unit, &[], TOOLCHAIN)
-        l.define(id, f, TOOLCHAIN)
+        l.merge(id, s.unit, &[], TOOLCHAIN)
     for ask in &input.asked.shims:
         l.ask(ask)
     l.store(&{})
@@ -314,12 +311,18 @@ fn bulk_operations(l: &mut Linker) -> void:
         l.m.funcs[k] = .Some(f)
 
 tests:
+    use pkg.emit.layout.Leaf
+    use pkg.emit.op
     use pkg.emit.rt.probe.key
     use pkg.emit.unit.Unit
     use pkg.link.input.{Inst, decode_input}
+    use pkg.wasm_opt.ins.i32c
     use pkg.wasm_opt.case.case
     use pkg.link.probe.{body, function_names, host, request, sections, unit}
     use std.testing.{assert, assert_equal}
+
+    fn leaf(offset: u32) -> Leaf:
+        Leaf { offset, val: 0, bytes: 4, signed: false }
 
     # `a` calls `b` and shows a datum's first word; `c` is `b` again, and
     # nothing reaches `d`.
@@ -380,6 +383,48 @@ tests:
             # And a stored one gives the bytes that the input itself does.
             let (bytes, tys) = request(units(), 1, optimized).encode()
             assert(link(decode_input(bytes, tys).unwrap()).unwrap().wasm == first)
+
+    it("a program whose code stays stored links as one read whole"):
+        flag := Global.Storage(key(50), 0, 0)
+        glue := Sym.Helper(.DropParts([leaf(0)], [(0, .Address(0, true))]))
+        let mut main = unit(
+            "main",
+            [.Inst(key(1)), .Inst(key(3)), glue, host("seen"), .Helper(.CanCancel)],
+            [.Literal([5, 6, 7, 8], 0)],
+            "call #0; global.get #0; call #3; call #1; slot #2; call #4; I32Add; Drop; static #0 0; call #3",
+        )
+        main.globals = [flag]
+        for k in 0..main.main.body.len():
+            match main.main.body[k]:
+                .TableSlot(to) =>
+                    main.main.body[k] = .Glue(to)
+                    main.main.body.insert(k + 1, i32c(1))
+                    main.main.body.insert(k + 2, .Op(op.plain(op.I32_ADD)))
+                    break
+                _ => pass
+        let mut init = unit("init", [], [], "i32 7; global.set #0")
+        init.globals = [flag]
+        cold := unit("cold", [host("seen")], [], "i32 9; call #0; i32 1; Drop")
+        made := fn() -> Input:
+            let mut input = request(
+                [main.clone(), init.clone(), unit("b", [], [], ""), cold.clone()],
+                1,
+                true,
+            )
+            input.insts[3].flags = COLD | NEVER
+            input.inits = [key(1)]
+            input
+        whole := link(made()).unwrap().wasm
+        let (bytes, tys) = made().encode()
+        let mut input = decode_input(bytes, tys).unwrap()
+        assert(input.insts.all(fn(i): !i.unit.codes.is_empty()))
+        input.verify = true
+        assert(link(input).unwrap().wasm == whole)
+        # The steps on the whole program changed it: the init's store is gone,
+        # and the cold function goes through the table.
+        code := sections(&whole).find(fn(s): s._0 == "10").unwrap()._1
+        assert(code.contains(&0x11))
+        assert(!function_names(&whole).contains(&"init"))
 
     it("the sections of a module are in the order that an engine asks"):
         let mut input = request(units(), 1, false)
@@ -448,3 +493,10 @@ tests:
                 .Ok(_) => panic("a body that pops nothing links")
                 .Err(why) =>
                     assert_equal(why, "after emission, function bad: at 2: it pops 1 of 0 operands")
+        # A stored body is checked where it is read.
+        let mut input = request([unit("bad", [], [], "i32 1; Drop; Drop")], 1, true)
+        input.verify = true
+        let (bytes, tys) = input.encode()
+        let .Err(why) = link(decode_input(bytes, tys).unwrap()) else:
+            panic("a body that pops nothing links")
+        assert(why.contains("the link's choices, function bad: at 2: it pops 1"), why)

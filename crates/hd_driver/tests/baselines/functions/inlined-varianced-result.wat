@@ -12,7 +12,6 @@
       return
     ;; 14 |     if first:
     end
-    ;; 16 |     read
     i32.const 244 ;; &vtable[read#adapter]
   )
   (func $use_view (param $value i32) (result i32) (local $t0 i32)

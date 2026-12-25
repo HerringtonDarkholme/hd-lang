@@ -8,7 +8,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $first_len (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $item i32)
+  (func $first_len (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 72 |     for x in xs:
     local.get $xs
     i32.load $heap
@@ -32,7 +32,7 @@
         local.set $t1
     ;; 73 |         total += x.first().len()
         local.get $xs
-        local.set $item
+        local.set $t2
         block
           block
             local.get $xs
@@ -48,7 +48,7 @@
           unreachable
         end
         local.get $total
-        local.get $item
+        local.get $t2
         i32.load $heap offset=4
         i32.add
         local.set $total
@@ -59,7 +59,7 @@
     ;; 74 |     total
     local.get $total
   )
-  (func $has_just (param $xs i32) (param $v i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32)
+  (func $has_just (param $xs i32) (param $v i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $right i32) (local $t3 i32)
     ;; 38 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -119,12 +119,20 @@
                   i32.const 4
                   i32.add
                   local.set $xs
+                  local.get $t0
+                  i32.const 8
+                  i32.add
+                  local.set $right
                   block
                     block
+                      local.get $right
+                      i32.const 4
+                      i32.add
+                      local.set $right
                       local.get $xs
                       i32.load $heap
-                      local.get $t0
-                      i32.load $heap offset=12
+                      local.get $right
+                      i32.load $heap
                       i32.eq
                       local.set $xs
                       br 1
@@ -244,7 +252,7 @@
       br 0
     end
   )
-  (func $has (param $xs i32) (param $v i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 i32)
+  (func $has (param $xs i32) (param $v i32) (result i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $right i32) (local $t3 i32)
     ;; 15 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -305,12 +313,20 @@
                   i32.const 4
                   i32.add
                   local.set $xs
+                  local.get $t0
+                  i32.const 8
+                  i32.add
+                  local.set $right
                   block
                     block
+                      local.get $right
+                      i32.const 4
+                      i32.add
+                      local.set $right
                       local.get $xs
                       i32.load $heap
-                      local.get $t0
-                      i32.load $heap offset=12
+                      local.get $right
+                      i32.load $heap
                       i32.eq
                       local.set $xs
                       br 1

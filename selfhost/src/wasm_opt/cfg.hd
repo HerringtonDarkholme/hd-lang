@@ -4,14 +4,12 @@
 ##
 ## Cost: O(instructions + branch-table entries).
 use pkg.emit.op
-use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.ins.{code}
+use pkg.emit.unit.Func
+use pkg.wasm_opt.ins.NONE
 use pkg.wasm_opt.structure.{Structure, structure}
 
 pub struct Cfg:
     pub s: Structure
-    ## The block of each instruction.
-    pub block_of: List[u32]
     ## Each block's first instruction.
     pub starts: List[usize]
     ## Block `p`'s successors are `succs[first[p]..first[p + 1]]`.
@@ -20,81 +18,99 @@ pub struct Cfg:
     ## Every edge leads to a later block: the body has no loop.
     pub forward: bool
 
-## Appends where control goes after instruction `at`; past the body for the
-## function's end.
-pub fn targets(body: &List[Ins], s: &Structure, at: usize, out: &mut List[usize]) -> void:
-    c := code(&body[at])
+# Appends the rows after which control goes on from row `r`, past the body for
+# the function's end.
+fn follow(s: &Structure, r: usize, out: &mut List[usize]) -> void:
+    row := &s.rows[r]
+    past := s.rows.len()
+    c := row.code
     if c == op.IF:
-        out.push(at + 1)
-        out.push(s.close(at) + 1)
+        out.push(r)
+        out.push(s.close_row(r))
     else if c == op.ELSE:
-        out.push(s.end[at] + 1)
+        out.push(s.close_row(r))
     else if c == op.BR:
-        out.push(s.landing(body, s.of[at]))
+        out.push(s.landing(row.of).unwrap_or(past))
     else if c == op.BR_IF:
-        out.push(at + 1)
-        out.push(s.landing(body, s.of[at]))
+        out.push(r)
+        out.push(s.landing(row.of).unwrap_or(past))
     else if c == op.BR_TABLE:
-        table := &s.tables[s.of[at]]
+        table := &s.tables[row.of]
         for name in &table._0:
-            out.push(s.landing(body, *name))
-        out.push(s.landing(body, table._1))
+            out.push(s.landing(*name).unwrap_or(past))
+        out.push(s.landing(table._1).unwrap_or(past))
     else if c != op.RETURN && c != op.UNREACHABLE:
-        out.push(at + 1)
+        out.push(r)
 
+## Appends where control goes after the instruction at `at`; past the body for
+## the function's end.
+pub fn targets(s: &Structure, at: usize, out: &mut List[usize]) -> void:
+    match s.control(at):
+        .Some(r) =>
+            first := out.len()
+            follow(s, r, out)
+            for k in first..out.len():
+                to := out[k]
+                out[k] = if to < s.rows.len(): usize(s.rows[to].at) + 1 else: s.size()
+        .None => out.push(at + 1)
+
+# Whether an instruction of control ends its block.
 fn ends_block(c: u8) -> bool:
-    (
-        c == op.IF
-        || c == op.ELSE
-        || c == op.BR
-        || c == op.BR_IF
-        || c == op.BR_TABLE
-        || c == op.RETURN
-        || c == op.UNREACHABLE
-    )
+    c != op.BLOCK && c != op.LOOP && c != op.END
 
 ## `f`'s blocks; `.None` when its body is empty or its labels do not nest.
 pub fn cfg(f: &Func) -> Cfg?:
-    body := &f.body
-    n := body.len()
+    n := f.body.len()
     s := structure(f)
     if n == 0 || !s.valid:
         return .None
-    let mut leads: List[bool] = List::filled(n + 1, false)
-    leads[0] = true
+    # Whether a block starts after each row.
+    let mut leads: List[bool] = List::filled(s.rows.len() + 1, false)
     let mut to: List[usize] = []
-    for at in 0..n:
-        if ends_block(code(&body[at])):
-            leads[at + 1] = true
+    for r in 0..s.rows.len():
+        if ends_block(s.rows[r].code):
+            leads[r] = true
             to.clear()
-            targets(body, &s, at, &mut to)
+            follow(&s, r, &mut to)
             for t in &to:
                 leads[*t] = true
-    let mut starts: List[usize] = []
-    let mut block_of: List[u32] = List::with_capacity(n)
-    for at in 0..n:
-        if leads[at]:
+    let mut starts: List[usize] = [0]
+    # The block that starts after each row, or [`NONE`], and the last row of
+    # each block but the body's last.
+    let mut block: List[u32] = List::filled(leads.len(), NONE)
+    let mut last: List[u32] = []
+    for r in 0..s.rows.len():
+        at := usize(s.rows[r].at) + 1
+        if leads[r] && at < n:
+            block[r] = u32(starts.len())
+            last.push(u32(r))
             starts.push(at)
-        block_of.push(u32(starts.len() - 1))
     let mut first: List[usize] = [0]
     let mut succs: List[u32] = []
     let forward = true
     for p in 0..starts.len():
         to.clear()
-        end := if p + 1 < starts.len(): starts[p + 1] else: n
-        targets(body, &s, end - 1, &mut to)
+        if p < last.len():
+            r := usize(last[p])
+            follow(&s, r, &mut to)
+        else if !s.rows.is_empty() && usize(s.rows[s.rows.len() - 1].at) + 1 == n:
+            follow(&s, s.rows.len() - 1, &mut to)
         for t in &to:
-            if *t < n:
-                q := block_of[*t]
+            q := block[*t]
+            if q != NONE:
                 forward = forward && usize(q) > p
                 succs.push(q)
         first.push(succs.len())
-    .Some(Cfg { s, block_of, starts, first, succs, forward })
+    .Some(Cfg { s, starts, first, succs, forward })
 
 impl Cfg:
     pub fn blocks(&self) -> usize:
         self.starts.len()
 
+    ## The block that holds the instruction at `at`. Cost: a binary search.
+    pub fn block_of(&self, at: usize) -> usize:
+        self.starts.partition_point(fn(from): *from <= at) - 1
+
     ## Where block `p` ends.
     pub fn end(&self, p: usize) -> usize:
-        if p + 1 < self.starts.len(): self.starts[p + 1] else: self.block_of.len()
+        if p + 1 < self.starts.len(): self.starts[p + 1] else: self.s.size()

@@ -133,7 +133,7 @@
       br 0
     end
   )
-  (func $make (param $n i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $make (param $n i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 14 |     if n == 0: .Text("hello") else if n == 1: .Pair("hi", "there") else: .Empty
     local.get $n
     i32.eqz
@@ -141,8 +141,8 @@
       i32.const 0
       i32.const 345 ;; &"hello"
       i32.const 5
-      local.set $n
       local.set $t0
+      local.set $n
     else
       local.get $n
       i32.const 1
@@ -155,16 +155,16 @@
         i32.const 5
         local.set $t1
         local.set $t2
-        local.set $t3
         local.set $t0
+        local.set $n
       else
         i32.const 2
+        i32.const 0
+        local.set $n
       end
-      local.get $t3
-      local.set $n
     end
-    local.get $t0
     local.get $n
+    local.get $t0
     local.get $t2
     local.get $t1
   )

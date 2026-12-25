@@ -1041,7 +1041,6 @@
     ;; 35 |     println(p.items.len())
     local.get $t3
     i32.load $heap offset=8
-    local.set $block
     local.get $t3
     if
       local.get $t3
@@ -1053,7 +1052,6 @@
         call $rt:release_known
       end
     end
-    local.get $block
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0

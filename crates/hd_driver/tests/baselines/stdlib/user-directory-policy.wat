@@ -2139,10 +2139,6 @@
                   br 1
                 end
               end
-              local.get $t11
-              local.get $t12
-              local.set $t6
-              local.set $t7
               local.get $provider0
               global.get $heap_floor
               i32.ge_u
@@ -2153,6 +2149,10 @@
                 call $skipped_test
               end
               i32.const 5
+              local.get $t11
+              local.get $t12
+              local.set $t6
+              local.set $t7
               local.set $t3
             end
             local.get $t1
@@ -2510,8 +2510,8 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 10 |         println(config_dir().expect("config").expect("available config"))
     local.get $value.0
+    ;; 10 |         println(config_dir().expect("config").expect("available config"))
     global.get $heap_floor
     i32.ge_u
     if
@@ -2618,8 +2618,8 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
     local.get $value.0
+    ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
     global.get $heap_floor
     i32.ge_u
     if
@@ -2726,8 +2726,8 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     local.get $value.0
+    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $heap_floor
     i32.ge_u
     if

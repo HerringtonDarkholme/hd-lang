@@ -224,17 +224,17 @@
     i32.const 1
     local.get $t4
   )
-  (func $largest (param $heap i32) (result i64) (local $value i64)
+  (func $largest (param $heap i32) (result i64) (local $t0 i64)
     ;; 9 |     heap.pop().unwrap_or(0)
     local.get $heap
     call $"impl[T < Ord] Heap[T].pop[i64]"
-    local.set $value
+    local.set $t0
     local.set $heap
     block
       local.get $heap
       i32.eqz
       br_if 0
-      local.get $value
+      local.get $t0
       return
     end
     i64.const 0

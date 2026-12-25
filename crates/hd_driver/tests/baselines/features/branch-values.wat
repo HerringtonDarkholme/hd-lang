@@ -121,8 +121,7 @@
       local.get $a.0
       call $rt:release_ref
     end
-    local.set $a.0
-    local.get $a.0
+    ;; 18 |         _ => b
     local.get $b.1
   )
   (func $pick (param $c i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32)

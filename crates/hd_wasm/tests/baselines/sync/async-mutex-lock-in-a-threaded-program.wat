@@ -1789,7 +1789,6 @@
     local.get $t
     i64.load $heap
     ;; 20 |     TOTAL.lock!(fn!(t: &mut u64) -> u64:
-    local.set $n
     local.get $t1
     global.get $heap_floor
     i32.ge_u
@@ -1797,7 +1796,6 @@
       local.get $t1
       call $rt:release_ref
     end
-    local.get $n
     local.get $frame
     if
       local.get $frame

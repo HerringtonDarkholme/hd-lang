@@ -263,7 +263,7 @@
           i32.const 1
           i32.eq
           br_if 1
-          br 2
+          return
         end
         local.get $t0
         i32.load $heap offset=16

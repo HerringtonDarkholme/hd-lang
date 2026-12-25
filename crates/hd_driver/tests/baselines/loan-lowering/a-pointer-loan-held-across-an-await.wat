@@ -2195,7 +2195,6 @@
           local.get $t1
           i32.load $heap offset=16
           i32.load $heap offset=8
-          local.set $value.1
           local.get $t1
           i32.load $heap offset=16
           local.tee $provider1
@@ -2214,7 +2213,6 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=16
-          local.get $value.1
           local.get $t1
           i32.load $heap
           local.get $t1

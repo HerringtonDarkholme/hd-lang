@@ -1,6 +1,5 @@
-## The Wasm instructions an emitted function holds, numbered as the
-## `ops!` listing of `crates/hd_wasm/src/op.rs` numbers them: a stored unit
-## holds these numbers. Generated from that listing, in its order.
+## The Wasm instructions an emitted function holds. A stored unit holds
+## these numbers, so a change to one needs a new `VERSION` in `unit.hd`.
 use pkg.emit.codec.{Coded, In, Out}
 
 pub let ATOMIC_FENCE: u8 = 0
@@ -624,18 +623,16 @@ impl Coded for Op:
             if self.a == BLOCK_RESULT:
                 o.w.u8(u8(self.b))
             else if self.a == BLOCK_FUNCTION:
-                o.w.u32(u32(self.b))
-        else if shape == N32:
-            o.w.u32(u32(self.a))
-        else if shape == N64:
-            o.w.u64(self.a)
+                o.w.small(self.b)
+        else if shape == N32 || shape == N64:
+            o.w.small(self.a)
         else if shape == TWO:
-            o.w.u32(u32(self.a))
-            o.w.u32(u32(self.b))
+            o.w.small(self.a)
+            o.w.small(self.b)
         else if shape == MEM:
             self.put_mem(o)
         else if shape == CODE_MEM:
-            o.w.u32(self.simd)
+            o.w.small(u64(self.simd))
             self.put_mem(o)
         else if shape == WIDE:
             o.w.u64(self.a)
@@ -643,41 +640,45 @@ impl Coded for Op:
 
     fn get(i: &mut In) -> Op?:
         code := i.r.u8()
-        shape := SHAPES.get(usize(code))?
-        let mut op = plain(code)
-        if shape == BT:
-            op.a = u64(i.r.u8())
-            if op.a == BLOCK_RESULT:
-                op.b = u64(i.r.u8())
-            else if op.a == BLOCK_FUNCTION:
-                op.b = u64(i.r.u32())
-            else if op.a != BLOCK_EMPTY:
-                return .None
-        else if shape == N32:
-            op.a = u64(i.r.u32())
-        else if shape == N64:
-            op.a = i.r.u64()
-        else if shape == TWO:
-            op.a = u64(i.r.u32())
-            op.b = u64(i.r.u32())
-        else if shape == MEM:
-            op.get_mem(i)
-        else if shape == CODE_MEM:
-            op.simd = i.r.u32()
-            op.get_mem(i)
-        else if shape == WIDE:
-            op.a = i.r.u64()
-            op.b = i.r.u64()
-        .Some(op)
+        next_op(code, i)
+
+## The instruction of number `code`, whose operands are next in `i`.
+pub fn next_op(code: u8, i: &mut In) -> Op?:
+    shape := SHAPES.get(usize(code))?
+    let mut op = plain(code)
+    if shape == BT:
+        op.a = u64(i.r.u8())
+        if op.a == BLOCK_RESULT:
+            op.b = u64(i.r.u8())
+        else if op.a == BLOCK_FUNCTION:
+            op.b = i.r.small()
+        else if op.a != BLOCK_EMPTY:
+            return .None
+    else if shape == N32 || shape == N64:
+        op.a = i.r.small()
+    else if shape == TWO:
+        op.a = i.r.small()
+        op.b = i.r.small()
+    else if shape == MEM:
+        op.get_mem(i)
+    else if shape == CODE_MEM:
+        op.simd = u32(i.r.small() & 0xFFFF_FFFF)
+        op.get_mem(i)
+    else if shape == WIDE:
+        op.a = i.r.u64()
+        op.b = i.r.u64()
+    .Some(op)
 
 impl Op:
     fn put_mem(&self, o: &mut Out) -> void:
-        o.w.u64(self.a)
-        o.w.u64(self.b)
+        o.w.small(self.a)
+        # The memory's number stays above the alignment's six bits.
+        o.w.small((self.b >> 32) << 6 | (self.b & 0x3F))
 
     fn get_mem(&mut self, i: &mut In) -> void:
-        self.a = i.r.u64()
-        self.b = i.r.u64()
+        self.a = i.r.small()
+        b := i.r.small()
+        self.b = (b >> 6) << 32 | (b & 0x3F)
 
     ## The instruction as a listing prints it.
     pub fn text(&self) -> string:

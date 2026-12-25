@@ -118,18 +118,16 @@
     local.get $n.0
     local.get $n.1
     call $through_mut
-    local.set $u.name.0
     ;; 34 |     let mut v = u
     local.get $t0
     i32.load $heap offset=8
-    local.tee $u.name.1
+    local.tee $u.name.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $u.name.1
+      local.get $u.name.0
       call $rt:release_ref
     end
-    local.get $u.name.0
     local.get $t0
     i32.const 16
     i32.add

@@ -19,6 +19,7 @@
   )
   (func $counted (param $base.kept.buffer.ptr i32) (param $base.kept.buffer.capacity i32) (param $base.kept.len i32) (param $base.name.0 i32) (param $base.name.1 i32) (param $base.n i32) (param $name.0 i32) (param $name.1 i32) (result i32 i32 i32 i32 i32 i32)
     ;; 14 |     update(base, name)
+    local.get $base.kept.buffer.ptr
     local.get $base.name.0
     global.get $heap_floor
     i32.ge_u
@@ -26,7 +27,6 @@
       local.get $base.name.0
       call $rt:release_ref
     end
-    local.get $base.kept.buffer.ptr
     local.get $base.kept.buffer.capacity
     local.get $base.kept.len
     local.get $name.0

@@ -154,8 +154,6 @@
       return
     end
     i32.const 1
-    local.set $value
-    local.get $value
     local.get $error
   )
 )
@@ -192,8 +190,6 @@
       return
     end
     i32.const 1
-    local.set $value
-    local.get $value
     local.get $error
   )
 )

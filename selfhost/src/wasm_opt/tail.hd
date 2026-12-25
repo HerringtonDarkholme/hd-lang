@@ -165,13 +165,13 @@ fn exits(f: &Func, env: &Env) -> Exits:
         else if c == op.END:
             on = k + 1
         else if c == op.ELSE:
-            on = s.end[k] + 1
+            on = s.end(k) + 1
         else if c == op.BR:
-            to := s.of[k]
+            to := s.of(k)
             if to == FUNC:
                 x.exit[k] = true
             else if code(&b[to]) != op.LOOP:
-                on = s.end[to] + 1
+                on = s.end(usize(to)) + 1
         else if restore(b, k, env) != 0:
             x.len[k] = u8(restore(b, k, env))
             on = k + usize(x.len[k])

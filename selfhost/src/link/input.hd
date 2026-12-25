@@ -129,8 +129,8 @@ fn put_unit(unit: &Unit, o: &mut Out) -> void:
         o.ty(*t)
 
 # Its types are after its bytes, which are read where they are: a program's
-# units are nearly all of its input.
-fn read_unit(i: &mut In) -> Unit?:
+# units are nearly all of its input. With `thin`, its code stays stored.
+fn read_unit(i: &mut In, thin: bool) -> Unit?:
     n := i.r.count()
     start := i.r.pos()
     i.r.skip(n)
@@ -142,7 +142,7 @@ fn read_unit(i: &mut In) -> Unit?:
     after := i.r.pos()
     i.r.seek(start)
     outer := replace(&mut i.tys, tys)
-    unit := next_unit(i)
+    unit := next_unit(i, thin)
     i.tys = outer
     if !i.r.ok() || i.r.pos() != start + n:
         return .None
@@ -156,7 +156,7 @@ impl Coded for Shim:
 
     fn get(i: &mut In) -> Shim?:
         let sym: Sym = read(i)?
-        .Some(Shim { sym, unit: read_unit(i)? })
+        .Some(Shim { sym, unit: read_unit(i, false)? })
 
 impl Coded for Inst:
     fn put(&self, o: &mut Out) -> void:
@@ -167,11 +167,14 @@ impl Coded for Inst:
         self.tables.put(o)
 
     fn get(i: &mut In) -> Inst?:
-        let key: Hash128 = read(i)?
-        let rank: u8 = read(i)?
-        let flags: u32 = read(i)?
-        unit := read_unit(i)?
-        .Some(Inst { key, rank, flags, unit, tables: read(i)? })
+        read_inst(i, false)
+
+fn read_inst(i: &mut In, thin: bool) -> Inst?:
+    let key: Hash128 = read(i)?
+    let rank: u8 = read(i)?
+    let flags: u32 = read(i)?
+    unit := read_unit(i, thin)?
+    .Some(Inst { key, rank, flags, unit, tables: read(i)? })
 
 impl Input:
     pub fn encode(&self) -> (List[u8], List[u32]):
@@ -219,19 +222,36 @@ pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
 pub fn rest_of(i: &mut In) -> Input?:
     if i.r.u32() != VERSION:
         return .None
+    let memory64: bool = read(i)?
+    let optimized: bool = read(i)?
+    let inline_counts: bool = read(i)?
+    let double: bool = read(i)?
+    let release: bool = read(i)?
+    let threads: bool = read(i)?
+    let counts_polls: bool = read(i)?
+    let open: bool = read(i)?
+    let lends: bool = read(i)?
+    let tools: bool = read(i)?
+    let verify: bool = read(i)?
+    # A tool and a build without the optimizer read whole functions before the
+    # passes do.
+    thin := optimized && !tools
+    let mut insts: List[Inst] = []
+    for _ in 0..i.r.count():
+        insts.push(read_inst(i, thin)?)
     input := Input {
-        memory64: read(i)?,
-        optimized: read(i)?,
-        inline_counts: read(i)?,
-        double: read(i)?,
-        release: read(i)?,
-        threads: read(i)?,
-        counts_polls: read(i)?,
-        open: read(i)?,
-        lends: read(i)?,
-        tools: read(i)?,
-        verify: read(i)?,
-        insts: read(i)?,
+        memory64,
+        optimized,
+        inline_counts,
+        double,
+        release,
+        threads,
+        counts_polls,
+        open,
+        lends,
+        tools,
+        verify,
+        insts,
         inits: read(i)?,
         shims: read(i)?,
         slots: read(i)?,
@@ -268,6 +288,8 @@ tests:
         input.release = true
         input.lends = true
         input.verify = true
+        # So its functions are read whole.
+        input.tools = true
         input.insts[0].rank = 2
         input.insts[1].flags = COLD | RUNTIME
         input.insts[1].tables = [1]

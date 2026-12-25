@@ -256,7 +256,7 @@
     local.get $c.d
     i64.store $heap offset=24
   )
-  (func $counted (param $xs i32) (param $i i32) (local $value.name.1 i32) (local $value.b i64) (local $value.name.0 i32) (local $value.a i64) (local $index i32)
+  (func $counted (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $value.a i64) (local $previous.name.0 i32)
     ;; 35 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -277,27 +277,27 @@
     i32.const 24
     i32.mul
     i32.add
-    local.tee $value.name.1
+    local.tee $t0
     i64.load $heap offset=8
-    local.get $value.name.1
+    local.get $t0
     i64.load $heap offset=16
-    local.set $value.b
-    local.get $value.name.1
+    local.set $t1
+    local.get $t0
     i32.load $heap
-    local.set $value.name.0
-    local.get $value.name.1
+    local.set $t2
+    local.get $t0
     i32.load $heap offset=4
-    local.set $value.name.1
+    local.set $t0
     ;; 36 |     c.a += 1
     i64.const 1
     i64.add
     ;; 35 |     let mut c = xs[i]
-    local.get $value.name.0
+    local.get $t2
     ;; 37 |     xs[i] = c
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.name.0
+      local.get $t2
       call $retain
     end
     local.set $value.a
@@ -308,11 +308,11 @@
     i32.mul
     i32.add
     i32.load $heap
-    local.tee $index
+    local.tee $previous.name.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $index
+      local.get $previous.name.0
       call $rt:release_ref
     end
     local.get $xs
@@ -325,13 +325,19 @@
     local.get $value.a
     i64.store $heap offset=8
     local.get $xs
-    local.get $value.b
+    ;; 35 |     let mut c = xs[i]
+    local.get $t1
+    ;; 37 |     xs[i] = c
     i64.store $heap offset=16
     local.get $xs
-    local.get $value.name.0
+    ;; 35 |     let mut c = xs[i]
+    local.get $t2
+    ;; 37 |     xs[i] = c
     i32.store $heap
     local.get $xs
-    local.get $value.name.1
+    ;; 35 |     let mut c = xs[i]
+    local.get $t0
+    ;; 37 |     xs[i] = c
     i32.store $heap offset=4
   )
   (func $nested_place (param $xs i32) (param $i i32) (local $t0 i32) (local $t2 i64) (local $t1 i64)
