@@ -70,6 +70,11 @@ fn refuse((rel, line, path): (&str, usize, &str), error: &str) -> ! {
 }
 
 fn main() {
+    // No stage runs in a build script, which lexes std for its skims.
+    hd_syntax::install_lexer(hd_syntax::Lexer {
+        lex: |text| Ok(hd_syntax::rust_lex(text.as_bytes())),
+        highlight: |_| Err("a build script highlights nothing".to_owned()),
+    });
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
     // A published package cannot read outside its own directory, so
     // `tools/src/publish_crates.hd` copies `lib/std` into it as `std/`. That

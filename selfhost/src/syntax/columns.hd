@@ -1,7 +1,7 @@
 ## A parsed file as the compiler takes it from a stage: the token and tree
 ## columns, each lent for one call (`crates/hd_syntax/DESIGN.md` §4.7).
 use pkg.host.Compiler
-use pkg.syntax.lexer.{Diagnostic, lex}
+use pkg.syntax.lexer.{Diagnostic, TokenBuf, lex}
 use pkg.syntax.parser.{Parse, parse_within}
 
 ## A syntax stage's whole run: the compiler's source in, its columns out.
@@ -19,7 +19,18 @@ pub fn run(compiler: *mut dyn Compiler, chain_limit: u32) -> void:
 ## gives). Cost: one call per column, and the encoding of the
 ## diagnostics, O(their text).
 pub fn give(compiler: *mut dyn Compiler, parsed: &Parse, diagnostics: &List[u8]) -> void:
-    tokens := &parsed.tokens
+    give_tokens(compiler, &parsed.tokens, diagnostics)
+    tree := &parsed.tree
+    compiler.halves(14, &tree.kind)
+    compiler.words(15, &tree.first_token)
+    compiler.words(16, &tree.last_token)
+    compiler.words(17, &tree.subtree_len)
+    compiler.bytes(18, &encode(&parsed.diagnostics))
+    compiler.words(19, &nodes(&parsed.broken))
+    compiler.words(20, &nodes(&parsed.whole))
+
+## Gives a text's tokens alone, whose lexer reported `diagnostics`.
+pub fn give_tokens(compiler: *mut dyn Compiler, tokens: &TokenBuf, diagnostics: &List[u8]) -> void:
     compiler.bytes(1, &tokens.kind)
     compiler.words(2, &tokens.start)
     compiler.words(3, &tokens.end)
@@ -33,14 +44,6 @@ pub fn give(compiler: *mut dyn Compiler, parsed: &Parse, diagnostics: &List[u8])
     compiler.bytes(11, &tokens.com_kind)
     compiler.words(12, &tokens.resync)
     compiler.bytes(13, diagnostics)
-    tree := &parsed.tree
-    compiler.halves(14, &tree.kind)
-    compiler.words(15, &tree.first_token)
-    compiler.words(16, &tree.last_token)
-    compiler.words(17, &tree.subtree_len)
-    compiler.bytes(18, &encode(&parsed.diagnostics))
-    compiler.words(19, &nodes(&parsed.broken))
-    compiler.words(20, &nodes(&parsed.whole))
 
 # Node indices as the tree columns hold them.
 fn nodes(at: &List[usize]) -> List[u32]:
@@ -69,7 +72,8 @@ pub fn encode(diagnostics: &List[Diagnostic]) -> List[u8]:
                 text(&mut out, edit.text)
     out
 
-fn word(out: &mut List[u8], value: u32) -> void:
+## Adds `value`, little-endian.
+pub fn word(out: &mut List[u8], value: u32) -> void:
     out.push(u8(value & 255))
     out.push(u8((value >> 8) & 255))
     out.push(u8((value >> 16) & 255))

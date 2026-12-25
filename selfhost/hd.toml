@@ -43,6 +43,11 @@ module = "bin.front_stage"
 name = "fmt-stage"
 module = "bin.fmt_stage"
 
+# The lexer for texts outside a file's parse, an instance per process.
+[[executable]]
+name = "lex-stage"
+module = "bin.lex_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"

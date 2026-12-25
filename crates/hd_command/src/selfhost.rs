@@ -43,6 +43,10 @@ pub(crate) fn alone() -> bool {
 /// Rust implementation of, building any whose image is missing. Nothing
 /// when there are none.
 pub(crate) fn install() -> Result<(), String> {
+    hd_syntax::install_lexer(hd_syntax::Lexer {
+        lex: |text| TEXTS.lex(text),
+        highlight: |line| TEXTS.highlight(line),
+    });
     let value = std::env::var_os("HD_SELFHOST").unwrap_or_default();
     let value = value.to_string_lossy();
     let mut stages: Vec<Ported> = Ported::ALL.into_iter().filter(|s| s.alone()).collect();
@@ -106,6 +110,14 @@ pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
     let (_, path) = module_image(Program::Format, hd_stages::FMT?)?;
     crate::engine::stage_runner(&[(Program::Format, &path)], &images_dir())?.format()
 }
+
+/// The lexer of texts outside a file's parse, whose module is in the binary
+/// too. The first such text starts it.
+static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
+    crate::cache_cap()?;
+    let (_, path) = module_image(Program::Lex, hd_stages::LEX?)?;
+    crate::engine::stage_runner(&[(Program::Lex, &path)], &images_dir())?.lex()
+});
 
 /// Where the `selfhost` package is.
 fn package_dir() -> PathBuf {

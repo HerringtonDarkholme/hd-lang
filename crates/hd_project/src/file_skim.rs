@@ -2,7 +2,7 @@
 //! native std manifest generation and the driver's module graph/cache.
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_syntax::{HeaderKind, Lexed, TokenBuf, lex, skim_lexed};
+use hd_syntax::{HeaderKind, Lexed, TokenBuf, skim_lexed};
 use std::sync::OnceLock;
 
 /// A byte range of a text: start and end.
@@ -195,7 +195,7 @@ fn only_uses(lines: &[u32], use_lines: &[(u32, u32)]) -> bool {
 impl FileSkim {
     #[must_use]
     pub fn of(text: &str) -> FileSkim {
-        Self::of_lexed(text, &lex(text.as_bytes()))
+        Self::of_lexed(text, &crate::lex(text.as_bytes()))
     }
 
     /// The skim of a text that nothing reads, for a module whose own is not
@@ -475,7 +475,7 @@ fn main_visibility(text: &str, t: &TokenBuf, header: (usize, usize)) -> Option<b
 
 #[cfg(test)]
 mod tests {
-    use super::{UseShape, lex};
+    use super::UseShape;
 
     #[test]
     fn include_discovery_uses_doc_comments_and_survives_the_skim_wire() {
@@ -500,7 +500,7 @@ mod tests {
     fn documentation_is_hashed_once_per_block() {
         let hashed = |n: usize| {
             let text = "## x\n".repeat(n) + include_str!("file_skim_documented.hd");
-            super::doc_key(&text, &hd_syntax::lex(text.as_bytes())).1
+            super::doc_key(&text, &crate::lex(text.as_bytes())).1
         };
         let (small, large) = (hashed(100), hashed(1_000));
         // `x` joined by newlines: 2n - 1 bytes.
@@ -536,7 +536,7 @@ mod tests {
     fn names(line: &str) -> Vec<(String, String)> {
         let at = u32::try_from(line.find("use").expect("a use line")).expect("short");
         let end = u32::try_from(line.len()).expect("short");
-        UseShape::of(line, &lex(line.as_bytes()).tokens, (at, end)).names
+        UseShape::of(line, &crate::lex(line.as_bytes()).tokens, (at, end)).names
     }
 
     /// A grouped use's names with the local names they bind; an item

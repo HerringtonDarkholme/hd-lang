@@ -345,6 +345,52 @@ impl Columns {
         Ok(())
     }
 
+    /// The tokens alone, from a stage that lexes a text and parses nothing.
+    /// cost: as [`Self::finish`].
+    ///
+    /// # Errors
+    /// As [`Self::finish`], and a column past the tokens'.
+    pub fn finish_tokens(self) -> Result<Lexed, ColumnError> {
+        crate::work::lexed_bytes(self.len as usize);
+        for (tag, put) in ALL_TAGS.iter().zip(&self.put[1..]) {
+            let token = (*tag as usize) <= Tag::LexDiagnostics as usize;
+            if token != *put {
+                let gave = if token { "no" } else { "an extra" };
+                return bad(format!("the stage gave {gave} {tag:?} column"));
+            }
+        }
+        self.check_tokens()?;
+        Ok(Lexed {
+            tokens: self.tokens,
+            diagnostics: self.lex_diagnostics,
+        })
+    }
+
+    /// Checks what one token column says of another.
+    fn check_tokens(&self) -> Result<(), ColumnError> {
+        let t = &self.tokens;
+        let n = t.kind.len();
+        token_indices(&t.line_tok, n, "LineTok")?;
+        if let Some(i) = t.resync.iter().position(|r| (*r as usize) >= n.max(1)) {
+            return bad(format!("stage column Resync element {i} out of range"));
+        }
+        if t.start.len() != n || t.end.len() != n {
+            return bad("stage token columns of different lengths");
+        }
+        let lines = t.line_start.len();
+        if t.line_tok.len() != lines || t.line_indent.len() != lines || t.line_flags.len() != lines
+        {
+            return bad("stage line columns of different lengths");
+        }
+        if t.line_first.len() > n.div_ceil(32) {
+            return bad("stage line_first bitset longer than the tokens");
+        }
+        if t.com_end.len() != t.com_start.len() || t.com_kind.len() != t.com_start.len() {
+            return bad("stage comment columns of different lengths");
+        }
+        Ok(())
+    }
+
     /// The stage's syntax from its columns, or `None` when it gave none,
     /// which declines the file. cost: one read of each column that
     /// indexes another; nothing is copied.
@@ -364,33 +410,7 @@ impl Columns {
         if tree_present != 0 && tree_present != TREE_TAGS.len() {
             return bad("the stage gave some tree columns but not all");
         }
-        let t = &self.tokens;
-        let n = t.kind.len();
-        let tokens = |v: &[TokenIdx], what: &str| match v
-            .iter()
-            .position(|v| token_or_none(v.raw(), n).is_none())
-        {
-            Some(i) => bad(format!("stage column {what} element {i} out of range")),
-            None => Ok(()),
-        };
-        tokens(&t.line_tok, "LineTok")?;
-        if let Some(i) = t.resync.iter().position(|r| (*r as usize) >= n.max(1)) {
-            return bad(format!("stage column Resync element {i} out of range"));
-        }
-        if t.start.len() != n || t.end.len() != n {
-            return bad("stage token columns of different lengths");
-        }
-        let lines = t.line_start.len();
-        if t.line_tok.len() != lines || t.line_indent.len() != lines || t.line_flags.len() != lines
-        {
-            return bad("stage line columns of different lengths");
-        }
-        if t.line_first.len() > n.div_ceil(32) {
-            return bad("stage line_first bitset longer than the tokens");
-        }
-        if t.com_end.len() != t.com_start.len() || t.com_kind.len() != t.com_start.len() {
-            return bad("stage comment columns of different lengths");
-        }
+        self.check_tokens()?;
         let lexed = Lexed {
             tokens: self.tokens,
             diagnostics: self.lex_diagnostics,
@@ -399,6 +419,8 @@ impl Columns {
             return Ok(Some(Syntax { lexed, tree: None }));
         }
         let nodes = self.node_kind.len();
+        let n = lexed.tokens.len();
+        let tokens = |v: &[TokenIdx], what: &str| token_indices(v, n, what);
         tokens(&self.node_first, "NodeFirst")?;
         tokens(&self.node_last, "NodeLast")?;
         if self.node_first.len() != nodes
@@ -480,6 +502,14 @@ fn column<T>(
         Column::Words(v) => v.iter().enumerate().try_for_each(|(i, w)| push(i, *w))?,
     }
     Ok(out)
+}
+
+/// Refuses column `what` unless each element is a token of `n`, or none.
+fn token_indices(v: &[TokenIdx], n: usize, what: &str) -> Result<(), ColumnError> {
+    match v.iter().position(|v| token_or_none(v.raw(), n).is_none()) {
+        Some(i) => bad(format!("stage column {what} element {i} out of range")),
+        None => Ok(()),
+    }
 }
 
 /// A token index below `n`, or the `NONE` sentinel (`u32::MAX`).

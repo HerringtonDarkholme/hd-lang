@@ -6,7 +6,7 @@ use hd_base::{FileId, Span};
 use hd_diag::{Code, DiagBuf};
 use hd_syntax::SyntaxKind;
 #[cfg(test)]
-use hd_syntax::{TokenKind, lex};
+use hd_syntax::TokenKind;
 
 /// `types.lifetime.convention`: a lifetime parameter written before a type
 /// parameter of the same generic list.
@@ -76,7 +76,7 @@ fn collect_sources<'a>(sources: impl IntoIterator<Item = (FileId, &'a str)>) -> 
         if source.is_ascii() {
             continue;
         }
-        let lexed = lex(source.as_bytes());
+        let lexed = hd_testkit::lex(source.as_bytes());
         if !lexed.diagnostics.is_empty() {
             continue;
         }
@@ -225,7 +225,7 @@ mod tests {
     fn invalid_sources_and_an_empty_input_are_quiet() {
         for invalid in ["a\u{301}я", "`1а`", "аbc\0"] {
             assert!(
-                hd_syntax::lex(invalid.as_bytes())
+                hd_testkit::lex(invalid.as_bytes())
                     .diagnostics
                     .iter()
                     .any(|diagnostic| diagnostic.code == Code::InvalidToken),

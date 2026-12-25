@@ -27,7 +27,7 @@ pub mod known_failures;
 pub mod pipe_race;
 pub use hd_node as node;
 pub mod stages;
-pub use hd_stages::testing::{install_parser, parse};
+pub use hd_stages::testing::{install_parser, lex, parse};
 
 /// A [`MemoryStore`] that counts its lookups and the bytes they returned
 /// (Cost Model: a warm run's lookups do not grow with the program).

@@ -15,8 +15,10 @@ pub mod node;
 mod runner;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod texts;
 
 pub use runner::{COLUMNS, Front, Given, StageRunner, UnitColumns};
+pub use texts::Texts;
 
 /// A program of the package that runs selected stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +36,9 @@ pub enum Program {
     /// The formatter, an instance per command. No
     /// stage of a build, so `HD_SELFHOST` does not name it.
     Format,
+    /// The lexer for texts outside a file's parse, an instance per process
+    /// ([`Texts`]). No stage of a build either.
+    Lex,
 }
 
 impl Program {
@@ -47,6 +52,7 @@ impl Program {
             Program::Opt => "opt",
             Program::Emit => "emit",
             Program::Format => "fmt",
+            Program::Lex => "lex",
         }
     }
 }

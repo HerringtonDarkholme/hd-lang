@@ -132,7 +132,17 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
         .set(installs(runner, stages))
         .map_err(|_| "ported stages are already selected for this process".to_owned())?;
     #[cfg(not(feature = "rust-syntax"))]
-    hd_syntax::install_parser(parse);
+    {
+        hd_syntax::install_parser(parse);
+        // `hd` installed its own before this one, which the page keeps.
+        hd_syntax::install_lexer(hd_syntax::Lexer {
+            lex: |text| {
+                let syntax = Session::default().syntax(&Arc::from(text), "a text a tool reads");
+                syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
+            },
+            highlight: |_| Err("this compiler has no highlighter".to_owned()),
+        });
+    }
     Ok(())
 }
 

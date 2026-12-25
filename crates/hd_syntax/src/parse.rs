@@ -181,13 +181,8 @@ impl Parse {
     /// The parse of a text no parser could take, `why` as its internal error.
     #[cfg(not(feature = "rust-syntax"))]
     pub(crate) fn failed(why: &str) -> Parse {
-        let start = hd_base::Span {
-            file: hd_base::FileId::from_raw(0),
-            lo: 0,
-            hi: 0,
-        };
         Parse {
-            diagnostics: vec![Diagnostic::internal_error(start, why)],
+            diagnostics: vec![internal_error(why)],
             ..Parse::stopped()
         }
     }
@@ -240,6 +235,17 @@ pub fn parse(source: &[u8]) -> Parse {
             None => Parse::failed("this build has no Rust parser, and no ported one is installed"),
         }
     }
+}
+
+/// Why a text has no tokens or no parse, reported at its start.
+#[cfg(not(feature = "rust-syntax"))]
+pub(crate) fn internal_error(why: &str) -> Diagnostic {
+    let start = hd_base::Span {
+        file: hd_base::FileId::from_raw(0),
+        lo: 0,
+        hi: 0,
+    };
+    Diagnostic::internal_error(start, why)
 }
 
 /// Parses a text, or says why it could not.

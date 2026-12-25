@@ -6,6 +6,7 @@ mod tests {
 
     #[test]
     fn a_file_skim_round_trips() {
+        hd_testkit::install_parser();
         let text = include_str!("programs/skims/file_skim.hd");
         let s = FileSkim::of(text);
         assert!(s.has_tests_block && s.public_main.is_some() && s.private_main.is_none());
@@ -34,6 +35,7 @@ mod tests {
     /// rename, a trailing comment.
     #[test]
     fn use_paths_are_the_written_paths() {
+        hd_testkit::install_parser();
         let lf = include_str!("programs/skims/use_forms.hd");
         for text in [lf.to_owned(), lf.replace('\n', "\r\n")] {
             let s = FileSkim::of(&text);

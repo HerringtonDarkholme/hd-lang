@@ -297,10 +297,8 @@ pub(crate) fn highlight(code: &str) -> String {
             out.push('\n');
         }
         let mut at = 0;
-        let mut operators = Vec::new();
-        let spans =
-            hd_syntax::highlight::spans_with_operators(line, |lo, hi| operators.push((lo, hi)));
-        let mut operators = operators.into_iter().peekable();
+        let spans = crate::highlighted(line);
+        let mut operators = spans.operators.into_iter().peekable();
         // Both streams are ordered and disjoint. Emit the operators in
         // each uncolored gap, including the tail, in one forward pass.
         let mut plain = |out: &mut String, mut from: usize, to: usize| {
@@ -315,7 +313,7 @@ pub(crate) fn highlight(code: &str) -> String {
             }
             out.push_str(&escape(&line[from..to]));
         };
-        for (lo, hi, c) in spans {
+        for (lo, hi, c) in spans.colored {
             if lo < at || hi <= lo {
                 continue;
             }
