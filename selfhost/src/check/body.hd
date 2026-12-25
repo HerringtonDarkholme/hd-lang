@@ -613,7 +613,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.finish.finish_places
 use pkg.tir.loans.Loans
 use pkg.tir.loans.local_read
-use pkg.tir.topo.{topology, view}
+use pkg.tir.topo.{Topology, topology, view}
 use pkg.tir.wire.erase_deps
 use pkg.tir.tag.{
     SCOPE,
@@ -8007,7 +8007,7 @@ impl Ck:
         life := capture_life(self)
         moves_out_of_place(self, &*topo, &life)?
         once := mark_once(self)
-        moved_uses(self, life)?
+        moved_uses(self, &*topo, life)?
         unmark(self, &once)
         matched := guard_changes(&self.b.body, &self.names.pool, &self.guards)
         for i in &matched:
@@ -8022,8 +8022,8 @@ impl Ck:
             taken.draft = .Some(replace(&mut self.b, builder(0, 0)).body)
             return .Err(REFUSED)
         match self.top:
-            .Some(top) => finish_statements(&mut self.b.body, &loans, &mut top.first)?
-            .None => finish_places(&mut self.b.body, &loans)?
+            .Some(top) => finish_statements(&mut self.b.body, &*topo, &loans, &mut top.first)?
+            .None => finish_places(&mut self.b.body, &*topo, &loans)?
         end := self.b.body.sub_root[0]
         modes := capture_modes(self, &crossing)?
         match replace(&mut self.b, builder(0, 0)).finish(end, &modes, &[]):
@@ -8038,10 +8038,15 @@ impl Ck:
 # instructions: `first`, the first one of each statement, is kept to their
 # numbers. Each instruction names itself in place of its syntax meanwhile, and
 # an added one takes the name of the one that it is for.
-fn finish_statements(b: &mut Body, loans: &Loans, first: &mut List[usize]) -> Result[void, string]:
+fn finish_statements(
+    b: &mut Body,
+    topo: &Topology,
+    loans: &Loans,
+    first: &mut List[usize],
+) -> Result[void, string]:
     names := [for i in 0..b.len() => word(i)]
     syn := replace(&mut b.syn, names)
-    finish_places(b, loans)?
+    finish_places(b, topo, loans)?
     let next: usize = 0
     for i in 0..b.len():
         if b.syn[i] == NONE:

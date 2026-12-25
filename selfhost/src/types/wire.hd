@@ -160,7 +160,9 @@ impl Writer:
 
     ## Length then bytes.
     pub fn blob(&mut self, b: &List[u8]) -> void:
-        self.take_blob(b.clone())
+        self.u32(u32(b.len()))
+        for x in b:
+            self.bytes.push(*x)
 
     ## `bytes` as they are, in one copy.
     pub fn append(&mut self, bytes: List[u8]) -> void:

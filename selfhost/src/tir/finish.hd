@@ -11,15 +11,16 @@ use pkg.tir.loans.{Holder, Loans, Site, place}
 use pkg.tir.marks.verify_marks
 use pkg.tir.root.root_places
 use pkg.tir.tag.READ
+use pkg.tir.topo.{Topology, topology}
 use pkg.tir.wire.{read_body, write_body}
 use pkg.types.intern.Paths
 use pkg.types.pool.new_pool
 use pkg.types.wire.{Reader, reader}
 
-## Places `loans` in checked body `b` and roots its places. An error is a
-## compiler bug.
-pub fn finish_places(b: &mut Body, loans: &Loans) -> Result[void, string]:
-    place(b, loans)?
+## Places `loans` in checked body `b`, whose block structure is `topo`, and
+## roots its places. An error is a compiler bug.
+pub fn finish_places(b: &mut Body, topo: &Topology, loans: &Loans) -> Result[void, string]:
+    place(b, topo, loans)?
     root_places(b)
 
 fn read_loans(r: &mut Reader) -> Loans:
@@ -62,7 +63,8 @@ pub fn view(input: List[u8], finished: List[u8]) -> string:
     let mut b = body
     b.cap_mode = [for _ in 0..r.count() => r.u8()]
     loans := read_loans(&mut r)
-    match finish_places(&mut b, &loans):
+    topo := topology(&b)
+    match finish_places(&mut b, &topo, &loans):
         .Ok(_) => pass
         .Err(what) => return "$what\n"
     same := match write_body(&b, &pool, &paths):
