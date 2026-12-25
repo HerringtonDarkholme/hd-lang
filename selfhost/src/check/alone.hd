@@ -166,6 +166,9 @@ let LIST: string = "pub struct List[T]:\n    len: usize\n"
 # What builds a list literal, and the list of a variadic call's arguments.
 let BUILDS_LIST: string = "pub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, item: T) -> void\n\n@literal_default\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]:\n        List { len: 0 }\n\n    fn literal_push(&mut self, item: T) -> void:\n        pass\n"
 
+# What a loop over a list, and a spread of one, read.
+let ITERATES_LIST: string = "pub trait Iterable[T]:\n    type IntoIter < Iterator[T]\n    fn into_iter(self) -> Self::IntoIter\n\npub struct ListIter[T]:\n    items: List[T]\n\nimpl[T] Iterator[T] for ListIter[T]:\n    fn next(&mut self) -> T?: .None\n    fn size_hint(&self) -> (usize, usize?): (0, .None)\n\nimpl[T] Iterable[T] for List[T]:\n    type IntoIter = ListIter[T]\n    fn into_iter(self) -> ListIter[T]: ListIter { items: self }\n\n"
+
 ## The functions of the module `source`, which uses only `Suspend`, `List`,
 ## and the `join` and `race` of `std.task`.
 pub fn checked_with_tasks(source: string) -> List[Checked]:
@@ -197,6 +200,25 @@ pub fn linear(source: fn(usize) -> string, per_line: usize) -> void:
     works := [for n in [500usize, 1000, 2000] => work_of(source(n))]
     assert_equal(works[1] - works[0], 500 * per_line)
     assert_equal(works[2] - works[1], 1000 * per_line)
+
+## How the check of the module `source` beside the modules `others` ended for
+## each body that it did not take: the line and code of each error, or why it
+## was declined.
+pub fn told(others: List[(string, string)], source: string) -> string:
+    let mut given = others.clone()
+    for name in ["std.core", "std.ops"]:
+        if !others.iter().any(fn(m): m._0 == name):
+            given.push((name, ""))
+    let (bodies, _) = checked_after(given, source)
+    let mut out: List[string] = []
+    for c in &bodies:
+        for d in &c.refusal.rows:
+            line := source.slice(0, usize(d.span.lo)).split("\n").count()
+            out.push("$line ${d.code}")
+        match &c.body:
+            .Err(why) if c.refusal.is_none() && why != "no body" => out.push("declined: $why")
+            _ => pass
+    out.join(", ")
 
 ## What the check says of the last body of `source`, which uses only what the
 ## compiler supplies of `std.core` and `std.ops`.
@@ -245,7 +267,7 @@ pub fn verdict_with_lists(source: string) -> string:
     verdict_after(
         [
             ("std.collections.list", LIST),
-            ("std.iter", "$iterator$BUILDS_LIST"),
+            ("std.iter", "$iterator$ITERATES_LIST$BUILDS_LIST"),
             ("std.core", "pub enum Option[T]:\n    None\n    Some(value: T)\n"),
             ("std.collections", "pub use std.collections.list.{List}\n"),
         ],

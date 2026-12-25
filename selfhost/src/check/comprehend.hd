@@ -261,3 +261,16 @@ tests:
         assert_equal(over("Ones"), "taken")
         assert_equal(over("&mut Ones"), "taken")
         assert_equal(over("&Ones"), "not-writable: loop over a shared reference to an iterator")
+
+    it("joins the values of a list, and spreads only lists"):
+        for (body, says) in [
+            # expr.list.spread.type; the test's `List` has no loop to insert it
+            ("_x := [1, xs...]", "callee"),
+            ("_x := [1, k...]", "refused"),
+            ("_x := [true, xs...]", "refused"),
+            # types.lct.no-common
+            ("_x := [if b: 1 else: true]", "refused"),
+            ("_x := [1, true]", "refused"),
+        ]:
+            source := "use std.collections.List\n\nfn f(k: i32, b: bool, xs: List[i32]) -> void:\n    $body\n"
+            assert_equal(verdict_with_lists(source), says, reason=body)

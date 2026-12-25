@@ -743,7 +743,7 @@ fn scalars(ck: &mut Ck, padded: u32?, p: &Piece, n: usize) -> Result[u32, Declin
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_after, functions}
+    use pkg.check.alone.{checked_after, functions, told}
     use pkg.tir.body.L_CAPTURED
     use pkg.tir.tag.REF
 
@@ -841,3 +841,9 @@ tests:
             ("X", "X"),
         ]:
             assert_equal(fields(text), says, reason=text)
+
+    it("takes a `usize` for a width"):
+        # expr.interp.spec.count.usize
+        for (ty, says) in [("i32", "1 type-mismatch"), ("string", "1 type-mismatch")]:
+            source := "fn f(n: i32, w: $ty) -> string: \"\${n:>\$w}\"\n"
+            assert_equal(told([], source), says, reason=ty)

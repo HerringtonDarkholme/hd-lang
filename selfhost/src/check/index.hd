@@ -197,3 +197,26 @@ pub fn literal_key(ck: &mut Ck, index: u32, t: u32, key: u32) -> Result[void, De
             .Fails(_) => pass
             _ => return .Err("index several implementations may take")
     .Ok(())
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.told
+
+    it("holds the key and the base of an index to an implementation"):
+        ops := "pub trait Index[K]:\n    type Out\n    fn index(&self, key: K) -> &Self::Out\n"
+        head := "use std.ops.Index\n\nstruct Rows:\n    n: i32\n\nimpl Index[usize] for Rows:\n    type Out = i32\n    fn index(&self, key: usize) -> &i32: &self.n\n\n"
+        for (e, says) in [
+            ("r[k]", ""),
+            ("r[0]", ""),
+            # expr.index.trait.shared-place
+            ("r[true]", "11 type-mismatch"),
+            ("r[s]", "11 type-mismatch"),
+            ("k[0]", "11 type-mismatch"),
+            # expr.index.string.unsigned, expr.index.negative-element
+            ("s[k]", ""),
+            ("s[i]", "11 type-mismatch"),
+            ("s[-1]", "11 type-mismatch"),
+            ("s[true]", "11 type-mismatch"),
+        ]:
+            source := "${head}fn f(r: Rows, k: usize, s: string, i: i32) -> void:\n    _x := $e\n"
+            assert_equal(told([("std.ops", ops)], source), says, reason=e)

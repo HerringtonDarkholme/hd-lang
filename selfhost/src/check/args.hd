@@ -9,7 +9,16 @@
 ## Cost: a visit an argument, and for a named one or a spread the
 ## parameters.
 use pkg.check.body.{Ck, Declined, Member}
-use pkg.check.report.{error_value, joined, report, settled_type, shown, spoiled, stand_in, valueless}
+use pkg.check.report.{
+    error_value,
+    joined,
+    report,
+    settled_type,
+    shown,
+    spoiled,
+    stand_in,
+    valueless,
+}
 use pkg.check.closures.{bounded, wanted}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default

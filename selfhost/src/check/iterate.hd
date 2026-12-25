@@ -339,7 +339,7 @@ impl Iterable[i32] for &Bag:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{verdict, verdict_of_loop}
+    use pkg.check.alone.{told, verdict, verdict_of_loop}
 
     it("advances the iterator that a `&mut` refers to"):
         assert_equal(
@@ -411,3 +411,14 @@ tests:
             ),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)
+
+    it("takes numbers for the bounds of a range"):
+        for (e, says) in [
+            # expr.range.bound.numeric
+            ("true..false", "2 type-mismatch"),
+            ("s..s", "2 type-mismatch"),
+            ("c..c", "2 type-mismatch"),
+            ("1..s", "2 type-mismatch"),
+        ]:
+            source := "fn f(s: string, c: char) -> void:\n    _x := $e\n"
+            assert_equal(told([], source), says, reason=e)

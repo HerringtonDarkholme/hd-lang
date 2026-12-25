@@ -189,7 +189,8 @@ fn head_of(pool: &Pool, t: u32) -> u32:
     match pool.get(t):
         .Param(_, _) => NONE
         .Prim(_) => t
-        .Adt(_, _) => pool.adt(t).map(fn(a): a._0).unwrap_or(POISON)
+        .Adt(_, _) =>
+            pool.adt(t).map(fn(a): a._0).unwrap_or(POISON)
         _ => POISON
 
 # The implementations `items` as a table (`impl_table`). Rows of one trait

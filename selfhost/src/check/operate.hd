@@ -8,7 +8,16 @@
 ## implementations and one solve, which the solver remembers.
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.apart.apart
-use pkg.check.report.{defaulted, error_value, reference_equality, report, settled_type, shown, shown_pair, spoiled}
+use pkg.check.report.{
+    defaulted,
+    error_value,
+    reference_equality,
+    report,
+    settled_type,
+    shown,
+    shown_pair,
+    spoiled,
+}
 use pkg.check.goals.{keys, prove, trait_call, unmet}
 use pkg.syntax.kind.{CALL_EXPR, VARIANT_EXPR}
 use pkg.syntax.token.{
@@ -336,7 +345,7 @@ pub fn untaken(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> bool:
 
 # Whether `t` is a counted reference.
 fn counted(ck: &Ck, t: u32) -> bool:
-    match ck.names.pool.get(ck.shallow(t)):
+    match ck.shape(t):
         .Ref(_, _, counted) => counted
         _ => false
 
@@ -392,8 +401,7 @@ fn same_place(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value,
         # A trait value may be of the other's type, if that has the trait.
         differ := match (ck.names.pool.trait_value(from), ck.names.pool.trait_value(to)):
             (.Some(_), .Some(_)) => false
-            (.Some((trait_, args)), .None) =>
-                unmet(ck, trait_, to, ck.names.pool.list_items(args))
+            (.Some((trait_, args)), .None) => unmet(ck, trait_, to, ck.names.pool.list_items(args))
             (.None, .Some((trait_, args))) =>
                 unmet(ck, trait_, from, ck.names.pool.list_items(args))
             (.None, .None) => apart(ck, a, c)
@@ -576,7 +584,7 @@ fn ordered(ck: &mut Ck, op: u8, left: &Side, right0: &Side, n: usize) -> Result[
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.{checked_after, functions}
+    use pkg.check.alone.{checked_after, functions, told}
     use pkg.tir.tag.{CALL, IS, PRIM}
     use pkg.tir.verify.verify_checked
 
@@ -649,3 +657,49 @@ tests:
             "fn f(a: u32) -> u32:\n    -a\n",
         ]:
             assert(shape(line).starts_with("declined"), reason=line)
+
+    it("reports operands whose places `is` cannot compare"):
+        head := "struct P:\n    n: i32\n\nstruct Q:\n    n: i32\n\n"
+        for (takes, compares, says) in [
+            # expr.is.value-operand, expr.is.tuple, expr.is.function.operand
+            ("a: P, b: P", "a is b", "8 identity-requires-references"),
+            ("a: i32, b: i32", "a is b", "8 identity-requires-references"),
+            ("a: (i32, i32), b: (i32, i32)", "a is b", "8 identity-requires-references"),
+            ("a: fn() -> i32, b: fn() -> i32", "a is b", "8 identity-requires-references"),
+            ("a: i32?, b: i32?", "a is b", "8 identity-requires-references"),
+            # ref.identity.non-reference
+            ("a: *P, b: P", "a is b", "8 identity-requires-references"),
+            ("a: *P, b: P", "a is 1", "8 identity-requires-references"),
+            # expr.is.incompatible.data
+            ("a: *P, b: *Q", "a is b", "8 incompatible-identity-operands"),
+            ("a: &P, b: &Q", "a is b", "8 incompatible-identity-operands"),
+            ("a: &P, b: &mut P", "a is b", ""),
+            # ref.identity.no-equality
+            ("a: *P, b: *mut P", "a == b", "8 reference-equality"),
+            ("a: *P, b: *P", "a != b", "8 reference-equality"),
+        ]:
+            source := "${head}fn f($takes) -> bool:\n    $compares\n"
+            assert_equal(told([], source), says, reason="$takes: $compares")
+
+    it("reports an operator that no implementation takes"):
+        head := "struct V:\n    n: i32\n\nstruct W:\n    n: i32\n\nimpl Mul[i32] for V:\n    type Output = V\n    fn mul(self, by: i32) -> V: self\n\nimpl Neg for V:\n    type Output = V\n    fn neg(self) -> V: self\n\n"
+        ops := "pub trait Mul[R]:\n    type Output\n    fn mul(self, by: R) -> Self::Output\n\npub trait Neg:\n    type Output\n    fn neg(self) -> Self::Output\n\npub trait Add[R]:\n    type Output\n    fn add(self, by: R) -> Self::Output\n"
+        cmp := "pub trait PartialOrd:\n    fn below(&self, other: &Self) -> bool\n"
+        for (e, says) in [
+            ("v * 2", ""),
+            # expr.op.no-impl
+            ("v * true", "18 type-mismatch"),
+            ("v * w", "18 type-mismatch"),
+            ("v + 1", "18 type-mismatch"),
+            ("w * 2", "18 type-mismatch"),
+            ("v == v", "18 type-mismatch"),
+            ("v < v", "18 type-mismatch"),
+            ("-v", ""),
+            ("-w", "18 type-mismatch"),
+            ("~w", "18 type-mismatch"),
+        ]:
+            source := "use std.ops.{Mul, Neg}\n\n${head}fn f(v: V, w: W) -> void:\n    _x := $e\n"
+            assert_equal(said_with_ops(ops, cmp, source), says, reason=e)
+
+    fn said_with_ops(ops: string, cmp: string, source: string) -> string:
+        told([("std.ops", ops), ("std.cmp", cmp)], source)

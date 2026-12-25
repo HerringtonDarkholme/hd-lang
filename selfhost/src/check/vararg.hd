@@ -121,10 +121,10 @@ tests:
             # expr.tuple.rest.collect
             ("    let t: R = (1, 2, 3)\n    t._0\n", "taken"),
             ("    let t: R = (1, 2, true)\n    1\n", "refused"),
-            ("    let t: (i32, i32, List[i32]...) = (1,)\n    1\n", "tuple of another length"),
+            ("    let t: (i32, i32, List[i32]...) = (1,)\n    1\n", "refused"),
             # expr.tuple.rest.spread
             ("    t := (1, xs...)\n    total(t...)\n", "taken"),
-            ("    let t: R = (1, 2, xs...)\n    1\n", "tuple of another length"),
+            ("    let t: R = (1, 2, xs...)\n    1\n", "refused"),
             ("    t := (1, k...)\n    1\n", "spread of no list"),
             # flow.match.spread
             (

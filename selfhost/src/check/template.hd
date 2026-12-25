@@ -30,7 +30,7 @@ tests:
             (
                 "if *self == *self: 1 else: 2",
                 "impl Eq for Point:\n    fn eq(&self, other: &Point) -> bool: true\n",
-                "goal with no one proof",
+                "refused",
             ),
         ]:
             assert_equal(told(line, beside), says, reason=line)

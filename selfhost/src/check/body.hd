@@ -3656,10 +3656,7 @@ impl Ck:
         if op == TILDE:
             whole := (found < u32(CHAR) && is_integer(u8(found))) || built_in(self, op, true, found)
             if !whole && self.class(found) != INT_LIT && self.class(found) != SIGNED_INT_LIT:
-                return if self.numeric(t):
-                    no_unary(self, "~", t, n)
-                else:
-                    sign(self, op, r, t, n)
+                return if self.numeric(t): no_unary(self, "~", t, n) else: sign(self, op, r, t, n)
             return .Ok((self.b.prim(P_NOT, &[r], t, self.syn(n)), t))
         if op == MINUS && !(self.numeric(t) || built_in(self, op, true, found)):
             return sign(self, op, r, t, n)

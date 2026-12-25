@@ -8,12 +8,14 @@ use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.goals.trait_call
 use pkg.syntax.kind.{FIELD_EXPR, PATH_EXPR, SUSPEND_EXPR, TYPE_ARGS_EXPR, VARIANT_EXPR}
 use pkg.syntax.token.EQ
-use pkg.types.pool.{NEVER, VOID}
+use pkg.types.pool.{NEVER, POISON, VOID}
 
 ## `f()` for a value `f` that is no function (`Ck::apply_call`).
 pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
     t := ck.infer.resolve(&mut ck.names.pool, f._1)
-    if t == NEVER || t == VOID || ck.is_open(t) || ck.ref_inner(t).is_some():
+    # A closure that calls itself has no type before its result is known.
+    unknown := t == POISON || ck.is_open(t)
+    if unknown || t == NEVER || t == VOID || ck.ref_inner(t).is_some():
         return .Err("call of a value that is no function")
     # `expr.call.apply.arguments`
     if !args.is_empty():

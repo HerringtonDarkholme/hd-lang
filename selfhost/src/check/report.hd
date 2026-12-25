@@ -436,7 +436,12 @@ pub fn no_deref(ck: &mut Ck, t: u32, n: usize) -> Result[(u32, u32), Declined]:
 
 ## The tuple `n` has `count` elements before its spread, if any, which do not
 ## fill the fixed ones of the expected type `want` (`expr.tuple.rest.collect`).
-pub fn fixed_elements(ck: &mut Ck, want: u32, count: usize, n: usize) -> Result[(u32, u32), Declined]:
+pub fn fixed_elements(
+    ck: &mut Ck,
+    want: u32,
+    count: usize,
+    n: usize,
+) -> Result[(u32, u32), Declined]:
     to := settled_type(ck, want)?
     what := position(ck, n)
     report(
@@ -451,13 +456,28 @@ pub fn fixed_elements(ck: &mut Ck, want: u32, count: usize, n: usize) -> Result[
 pub fn out_of_range(ck: &mut Ck, x: &Literal, t: u32) -> void:
     of := shown(ck, t)
     if t == u32(F32) || t == u32(F64):
-        report(ck, "float-literal-range", x.node, "the floating-point literal is out of the range of $of")
+        report(
+            ck,
+            "float-literal-range",
+            x.node,
+            "the floating-point literal is out of the range of $of",
+        )
         return
     if x.negated && is_unsigned(u8(t)):
-        report(ck, "type-mismatch", x.node, "a negated literal is of no unsigned type, and $of is one")
+        report(
+            ck,
+            "type-mismatch",
+            x.node,
+            "a negated literal is of no unsigned type, and $of is one",
+        )
         return
     sign := if x.negated: "-" else: ""
-    report(ck, "integer-literal-range", x.node, "the literal $sign${x.text} is out of the range of $of")
+    report(
+        ck,
+        "integer-literal-range",
+        x.node,
+        "the literal $sign${x.text} is out of the range of $of",
+    )
 
 ## The unary operator `op` at `n` on a value of the type `t`, which is no
 ## number that it takes (`expr.arith.unary-plus`, `expr.arith.unary-minus`,
@@ -822,12 +842,8 @@ pub fn reference_equality(ck: &mut Ck, op: u8, sides: (usize, usize), n: usize) 
             values.push(Edit { lo: at.lo, hi: at.lo, text: "*(" })
             values.push(Edit { lo: at.hi, hi: at.hi, text: ")" })
     fixes := &mut ck.m.reports.rows.last_mut().unwrap().fixes
-    fixes.push(
-        Fix { message: "compare the places with `is`", exact: false, edits: identity },
-    )
-    fixes.push(
-        Fix { message: "compare the values with `*`", exact: false, edits: values },
-    )
+    fixes.push(Fix { message: "compare the places with `is`", exact: false, edits: identity })
+    fixes.push(Fix { message: "compare the values with `*`", exact: false, edits: values })
 
 ## Whether `t` is a function type or a closure's.
 pub fn callable(t: &TyData) -> bool:
@@ -926,6 +942,8 @@ fn errors(source: string) -> string:
     out.join("\n")
 
 tests:
+    use pkg.check.alone.told
+
     it("reports each error of a body, in source order"):
         source := "fn g(a: i32, b: string) -> i32: a\n\nfn f(n: i32) -> string:\n    x := g(\"a\", n)\n    let y: bool = n\n    x\n"
         assert_equal(
@@ -1128,3 +1146,140 @@ tests:
         # `h` calls `g`, but the error is in `f`.
         for (_, rows, cause) in shown.slice(1, 3):
             assert_equal((rows, cause), (0, .Some(first)))
+
+    it("reports a literal that its type does not hold"):
+        for (body, says) in [
+            # types.literal.negation.unsigned
+            ("let _x: u32 = -1", "2 type-mismatch"),
+            ("x := -1\n    let _y: usize = x", "2 type-mismatch"),
+            ("_x := u << -1", "2 type-mismatch"),
+            # types.literal.int-range, types.literal.negation
+            ("let _x: i8 = 128", "2 integer-literal-range"),
+            ("let _x: i8 = -128", ""),
+            ("let _x: i8 = -129", "2 integer-literal-range"),
+            ("let _x: u8 = 256", "2 integer-literal-range"),
+            ("_x := 99999999999999999999", "2 integer-literal-range"),
+            # types.literal.primitive.kind, types.literal.primitive.integer-range
+            ("_x := 1f32", "2 type-mismatch"),
+            ("_x := 300u8", "2 integer-literal-range"),
+            ("_x := -128i8", ""),
+            # Each error of a body is said, the literal's too.
+            ("let _x: bool = u\n    let _y: u8 = 256", "2 type-mismatch, 3 integer-literal-range"),
+        ]:
+            assert_equal(told([], "fn f(u: u32) -> void:\n    $body\n"), says, reason=body)
+
+    it("reports an operand that a unary operator, `*` or a range does not take"):
+        for (e, says) in [
+            # expr.arith.unary-minus, expr.op.complement
+            ("-u", "2 type-mismatch"),
+            ("-i", ""),
+            ("+b", "2 type-mismatch"),
+            ("-s", "2 type-mismatch"),
+            ("~d", "2 type-mismatch"),
+            ("~u", ""),
+            # ref.deref.not-reference
+            ("*i", "2 type-mismatch"),
+            ("*r", ""),
+            # expr.power.int.exponent and a base that is no number
+            ("c ** 2", "2 type-mismatch"),
+        ]:
+            source := "fn f(i: i32, u: u32, d: f64, b: bool, c: char, s: string, r: &i32) -> void:\n    _x := $e\n"
+            assert_equal(told([], source), says, reason=e)
+
+    it("reports what `?` cannot return"):
+        head := "use std.convert.From\nuse std.error.Error\n\nstruct Low: pass\n\nstruct High: pass\n\nstruct Other: pass\n\nimpl From[Low] for High:\n    fn from(value: Low) -> High: High {}\n\nimpl Error for Low\n\n"
+        others := [
+            ("std.convert", "pub trait From[T]:\n    fn from(value: T) -> Self\n"),
+            ("std.error", "pub trait Error\n"),
+        ]
+        left := "declined: propagation that converts the error"
+        for (takes, gives, body, says) in [
+            ("x: Result[i32, Low]", "Result[i32, Low]", ".Ok(x?)", ""),
+            # expr.try.convert.from, expr.try.convert.none
+            ("x: Result[i32, Low]", "Result[i32, High]", ".Ok(x?)", left),
+            (
+                "x: Result[i32, Other]",
+                "Result[i32, High]",
+                ".Ok(x?)",
+                "16 invalid-result-propagation",
+            ),
+            # expr.try.convert.no-injection
+            (
+                "x: Result[i32, Low]",
+                "Result[i32, High?]",
+                ".Ok(x?)",
+                "16 invalid-result-propagation",
+            ),
+            # expr.try.convert.erased-reference
+            ("x: Result[i32, Low]", "Result[i32, *dyn Error]", ".Ok(x?)", left),
+            (
+                "x: Result[i32, Other]",
+                "Result[i32, *dyn Error]",
+                ".Ok(x?)",
+                "16 invalid-result-propagation",
+            ),
+            # expr.try.misuse.operand, expr.try.misuse.target
+            ("x: i32", "Result[i32, Low]", ".Ok(x?)", "16 invalid-result-propagation"),
+            ("x: i32?", "Result[i32, Low]", ".Ok(x?)", "16 invalid-result-propagation"),
+            ("x: Result[i32, Low]", "i32?", "x?", "16 invalid-result-propagation"),
+            ("x: i32?", "i32", "x?", "16 invalid-result-propagation"),
+        ]:
+            source := "${head}fn f($takes) -> $gives:\n    $body\n"
+            assert_equal(told(others.clone(), source), says, reason="$takes, $gives: $body")
+
+    it("holds `?` in a closure to the result that the closure infers"):
+        head := "struct Low: pass\n\nstruct Other: pass\n\nfn any[T]() -> T: panic(\"\")\n\n"
+        for (takes, body, says) in [
+            # expr.try.convert.inferred-closure
+            ("x: Result[i32, Low]", "x?\n        .Ok(1)", ""),
+            ("x: i32?", "x?\n        .Some(true)", ""),
+            (
+                "x: Result[i32, Low]",
+                "_ := x?\n        let y: Result[i32, Other] = .Ok(1)\n        y",
+                "11 no-common-type",
+            ),
+            # expr.try.target.nearest-function
+            ("x: Result[i32, Low]", "_ := x?\n        true", "10 no-common-type"),
+            (
+                "x: Result[i32, Low]",
+                "_ := x?\n        let y: Result[i32, Low]? = .Some(.Ok(7))\n        y",
+                "9 invalid-result-propagation",
+            ),
+            # expr.try.misuse.operand
+            ("x: i32", "_ := x?\n        pass", "9 invalid-result-propagation"),
+            # expr.try.expected.inferred-kind
+            (
+                "x: i32?",
+                "let y: i32 = any()?\n        .Some(y)",
+                "declined: variant without a type",
+            ),
+            ("x: i32?", "let y: i32 = any()?\n        y", "9 invalid-result-propagation"),
+        ]:
+            source := "${head}fn f($takes) -> void:\n    g := fn():\n        $body\n    _ := g()\n"
+            assert_equal(told([], source), says, reason="$takes: $body")
+
+    it("adds no error to a type that the resolver refused in part"):
+        # The parameter may have any trait: `Missing` is the one error.
+        for (bound, says) in [
+            (" < K", "3 identity-requires-references"),
+            (" < Missing", "declined: identity of a value"),
+        ]:
+            source := "trait K\n\nfn f[T$bound](a: T, b: T) -> bool: a is b\n"
+            assert_equal(told([], source), says, reason=bound)
+
+    it("says of two counted references how to compare them"):
+        source := "struct P:\n    n: i32\n\nfn f(a: *P, b: *P) -> bool: a == b\n"
+        assert_equal(
+            errors(source),
+            "4 reference-equality: `==` between two references may mean two things: write `a is b` to compare the places they refer to, or `*a == *b` to compare the values\n  fix: fn f(a: *P, b: *P) -> bool: a is b\n  fix: fn f(a: *P, b: *P) -> bool: *a == *b",
+        )
+
+    it("lets a script's top level propagate no `None`"):
+        # expr.try.misuse.target
+        head := "fn some() -> i32?: .Some(1)\n\n"
+        assert_equal(told([], "${head}_ := some()?\n"), "3 invalid-result-propagation")
+
+    it("gives each closure a type of its own"):
+        # fn.closure.type.distinct
+        source := "fn f() -> void:\n    let g = fn(): 1\n    g = fn(): 2\n"
+        assert_equal(told([], source), "3 type-mismatch")

@@ -449,7 +449,7 @@ tests:
 
     it("leaves a cause that is no error, and a message that names no member"):
         cause := "@error\nenum E:\n    A(@source why: P)\n\nstruct P: pass\n"
-        assert_equal(steps(cause, "error Error for E.source"), ["unproved bound"])
+        assert_equal(steps(cause, "error Error for E.source"), ["cause that is not an error"])
         # The error itself has no name in its message.
         for name in ["other", "self"]:
             source := "@error(\"got ${"$"}$name\")\nstruct E:\n    n: string\n"

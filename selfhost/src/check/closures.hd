@@ -1012,7 +1012,7 @@ tests:
             ("change(fn(x):\n        k += 1\n        x\n    )", "taken"),
             # fn.type.ctor.inputs
             ("read(fn(x, y): x)", "closure parameter without a type"),
-            ("read(fn(): 1)", "type-mismatch: two functions"),
+            ("read(fn(): 1)", "refused"),
             ("read(fn(x): true)", "refused"),
         ]:
             source := "${head}fn f(n: i32) -> i32:\n    let k = n\n    $body\n"
@@ -1051,7 +1051,4 @@ tests:
             "taken",
         )
         check("fn f!(g: fn!(i32) -> i32) -> i32:\n    kept := g(5)\n    kept!()\n", "taken")
-        check(
-            "fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n",
-            "type-mismatch: two functions",
-        )
+        check("fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n", "refused")

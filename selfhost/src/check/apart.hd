@@ -231,7 +231,9 @@ fn other_row(ck: &mut Ck, x: u32, y: u32) -> bool:
     if a == b:
         return false
     pool := &ck.names.pool
-    ![a, b].any(fn(r): pool.row_data(*r).keys.any(fn(k): *k == POISON || pool.has_infer(*k)))
+    ![a, b].any(fn(r):
+        pool.row_data(*r).keys.any(fn(k): *k == POISON || pool.has_infer(*k))
+    )
 
 # The variance of the argument `k` of the declared type `def`: 1 covariant,
 # -1 contravariant, 0 neither. An enum's argument that is a whole payload
@@ -267,3 +269,112 @@ fn variance(ck: &Ck, def: u32, k: usize, shared: bool) -> i8:
             return 0
         pool.children(t, &mut within)
     1
+
+# What the check says where it is not certain.
+let LEFT: string = "declined: type-mismatch: types that a conversion may join"
+
+let HEAD: string = """struct S:
+    n: i32
+
+struct Other: pass
+
+struct Kept[T]:
+    x: T
+
+struct Grow[+T]:
+    x: T
+
+enum Way[T]:
+    Go(x: T)
+    Stop
+
+trait Low:
+    fn low(&self) -> i32
+
+trait High < Low:
+    fn high(&self) -> i32
+
+impl Low for S:
+    fn low(&self) -> i32: 1
+
+"""
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.told
+
+    # What the check says of a value of the type `got` where one of `want` is
+    # expected.
+    fn meets_type(got: string, want: string) -> string:
+        found := told([], "${HEAD}fn f(x: $got) -> $want: x\n")
+        if found == "25 type-mismatch": "apart" else if found.is_empty(): "taken" else: found
+
+    it("tells the types that no conversion joins"):
+        let mut wrong: List[string] = []
+        for (got, want, says) in [
+            ("i32", "i32?", "taken"),
+            # types.assign.optional: one layer only, and none is taken away
+            ("i32", "i32??", "apart"),
+            ("i32?", "i32", "apart"),
+            ("bool?", "i32?", "apart"),
+            # types.variance.no-insertion
+            ("Kept[i32]", "Kept[i32?]", "apart"),
+            ("Way[i32]", "Way[i32?]", "apart"),
+            ("Grow[*mut S]", "Grow[*S]", LEFT),
+            ("Grow[S]", "Grow[Other]", "apart"),
+            # An error of its own, `variance-representation-change`.
+            ("Grow[i32]", "Grow[i32?]", LEFT),
+            ("fn() -> i32", "fn() -> i32?", LEFT),
+            ("(i32, i32)", "(i32, i32?)", LEFT),
+            ("S", "Other", "apart"),
+            ("Kept[S]", "Kept[Other]", "apart"),
+            ("Way[S]", "Way[Other]", "apart"),
+            ("(S, i32)", "(S, i32, i32)", "apart"),
+            ("S", "()", "apart"),
+            # ref.convert.weaken, types.variance.mut-invariant
+            ("*mut S", "*S", "taken"),
+            ("*S", "*Other", "apart"),
+            ("Kept[*S]", "Kept[*mut S]", "apart"),
+            ("*mut Kept[*mut S]", "*mut Kept[*S]", "apart"),
+            # types.never.not-structural
+            ("(never, i32)", "(i32, i32)", "apart"),
+            ("i32", "never", "apart"),
+            # trait.dyn.ref.widen, trait.dyn.ref.convert.impl
+            ("*dyn High", "*dyn Low", "taken"),
+            ("*dyn Low", "*dyn High", "apart"),
+            ("*S", "*dyn Low", "taken"),
+            ("*S", "*dyn High", "apart"),
+            ("*Other", "*dyn Low", "apart"),
+            # types.variance.row, req.row.subsume
+            ("fn() -> void", "fn() -> void \$ Low", "taken"),
+            ("fn() -> void \$ Low", "fn() -> void", "apart"),
+            ("Kept[fn() -> void]", "Kept[fn() -> void \$ Low]", "apart"),
+            ("fn(i32) -> i32", "fn(i32) -> bool", "apart"),
+            ("fn(i32) -> i32", "fn(i32, i32) -> i32", "apart"),
+            ("fn(*S) -> i32", "fn(*mut S) -> i32", LEFT),
+            ("fn(*mut S) -> i32", "fn(*S) -> i32", "apart"),
+            ("fn(i32) -> i32", "i32", "apart"),
+            # fn.type.suspend.weaken goes one way
+            ("fn(i32) -> i32", "fn!(i32) -> i32", "apart"),
+        ]:
+            found := meets_type(got, want)
+            if found != says:
+                wrong.push("$got to $want: $found")
+        assert_equal(wrong.join("\n"), "")
+
+    it("lets a tuple with a rest go only where the same tuple does"):
+        # types.tuple.rest.assign
+        head := "pub struct List[T]:\n    len: usize\n"
+        for (got, want, says) in [
+            ("(i32, List[i32]...)", "(i32, List[i32])", "3 type-mismatch"),
+            ("(i32, List[i32])", "(i32, List[i32]...)", "3 type-mismatch"),
+            ("(i32, List[i32]...)", "(i32, i32, List[i32]...)", "3 type-mismatch"),
+            ("(*mut i32, List[i32]...)", "(*i32, List[i32]...)", "3 type-mismatch"),
+            ("(i32, List[i32]...)", "(i32, List[i32]...)", ""),
+        ]:
+            source := "use std.collections.List\n\nfn f(x: $got) -> $want: x\n"
+            assert_equal(told([("std.collections", head)], source), says, reason="$got to $want")
+
+    it("names a type whose parts are still open by its head"):
+        source := "fn make[T]() -> T: panic(\"\")\n\nfn take[T](x: &mut T) -> void: pass\n\nfn f(n: i32) -> void: take(n)\n"
+        assert_equal(told([], source), "5 type-mismatch")
