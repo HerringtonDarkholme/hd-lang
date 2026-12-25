@@ -352,7 +352,7 @@ impl[C < RowCost] Policy[C]:
     ## instructions, and the retained calls of its straight-line entry.
     ## `whole` asks also that it be copyable.
     pub fn priced[R < RowCost](&self, b: &Body, limit: usize, rows: &R, whole: bool) -> bool:
-        if (whole && !copyable(b)) || !sized(b, limit, rows):
+        if !sized(b, limit, rows) || (whole && !copyable(b)):
             return false
         retained := self.entry_work(b)
         retained <= limit && (retained == 0 || sized(b, limit - retained, rows))

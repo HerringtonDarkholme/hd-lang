@@ -790,17 +790,18 @@ impl[C < RowCost] Inliner[C]:
     # the writer, so the known target is not lost at each layer.
     fn forwards_writer(&self, pool: &mut Pool, made: &Instantiated, nested: &Hashed) -> bool:
         p := &self.policy
+        b := &made.copy.body
+        if (
+            !metadata_fits(&nested.body)
+            || !sized(b, INLINE_THRESHOLD, &p.rows)
+            || !copyable(b)
+        ):
+            return false
         let calls: usize = 0
-        for t in &made.copy.body.tags:
+        for t in &b.tags:
             if *t == CALL:
                 calls += 1
-        (
-            calls == 1
-            && metadata_fits(&nested.body)
-            && copyable(&made.copy.body)
-            && sized(&made.copy.body, INLINE_THRESHOLD, &p.rows)
-            && p.scalar_writer_refs(pool, &nested.body).is_some()
-        )
+        calls == 1 && p.scalar_writer_refs(pool, &nested.body).is_some()
 
     # Flag methods.
 
