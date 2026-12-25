@@ -663,7 +663,7 @@ jobs:
       # with the Rust stages is `hd_driver --test selfhost`, a Rust test.
       - name: Self-host package tests
         if: ${{ !cancelled() }}
-        timeout-minutes: 11
+        timeout-minutes: 13
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
@@ -673,8 +673,10 @@ jobs:
           # One cold release build of the whole port, about 100 s and growing.
           timeout 280 hd test --release --engine wasmtime
           timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
-          # Its own compiler run may take 120 s.
+          # Their own compiler runs may take 120 s.
           timeout 150 node --test tests/std.test.ts
+          # The linker's steps at two sizes: one release build of it and 3 s.
+          timeout 150 node --test tests/link/steps.test.ts
 
       # The last release builds the compiler's stages (selfhost/STAGE0): a
       # source that needs a newer `hd` could start no new checkout. It is

@@ -35,6 +35,11 @@ module = "bin.code_stage"
 name = "link"
 module = "bin.link"
 
+# Links a program of a shape and size, for `tests/link/steps.test.ts`.
+[[executable]]
+name = "link-steps"
+module = "bin.link_steps"
+
 # The parser and the resolver in one program, which `hd` runs in place of
 # `hd_resolve::build_unit` when `HD_SELFHOST` names `resolve`, and of the
 # lexer and parser when it names `syntax` too.
