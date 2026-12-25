@@ -23,6 +23,7 @@ use pkg.check.body.{
     plain,
     scope_generics,
 }
+use pkg.check.part.{ERROR_CAUSE, ERROR_FROM, ERROR_MESSAGE}
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.error_type.{ErrVariant, Generated, error_line, error_shape, interpolated, label}
@@ -106,7 +107,11 @@ pub fn check_errors(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> 
                 &mut taken,
             )
             names.pool.end_body()
-            out.push(Checked { def: method, node: usize(NONE), body, uses, taken })
+            part := match g:
+                .Display => ERROR_MESSAGE
+                .Error => ERROR_CAUSE
+                .From(_, _) => ERROR_FROM
+            out.push(Checked { def: method, node: usize(NONE), body, part, uses, taken })
 
 # The error type that `h` declares, if it is one.
 fn target_of(m: *Module, h: &Head) -> Target?:

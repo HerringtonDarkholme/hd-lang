@@ -494,6 +494,14 @@ impl Body:
         n := self.record_len(self.b[i])
         n == 4 || n == 5
 
+    ## The locals that the closure literal `i` captures; none for another
+    ## instruction.
+    pub fn captures(&self, i: usize) -> List[u32]:
+        if self.tags[i] != CLOSURE || self.is_instantiation(i):
+            return []
+        row := self.record(self.b[i])
+        [for c in row[0]..row[0] + row[1] => self.cap_local[usize(c)]]
+
     ## A `CellFlag` intrinsic's constant row and the place word it holds.
     pub fn cell_flag_place(&self, i: usize) -> (usize, u32)?:
         if self.tags[i] != INTRINSIC || self.a[i] & 0x7FFFFFFF != I_CELL_FLAG:

@@ -1663,7 +1663,14 @@ fn check_fn_body_as(
     // against more than their declarations, which no stage was given.
     if matches!(hooks, (None, None))
         && inferred.is_none()
-        && let Some(done) = crate::ported::body(cx, def, node.index())?
+        && let Some(done) = crate::ported::body(
+            cx,
+            crate::ported::Key {
+                def,
+                part: crate::ported::Part::Function,
+                node: node.index(),
+            },
+        )?
     {
         return Ok(done);
     }
@@ -1905,7 +1912,12 @@ pub fn check_default(
 ) -> StageResult<Body> {
     let def = default_body_def(&cx.names, owner, cx.names.text(input.slot.0));
     // A stage gives a default by its expression's node.
-    if let Some((body, ..)) = crate::ported::body(cx, def, expr.index())? {
+    let key = crate::ported::Key {
+        def,
+        part: crate::ported::Part::Default,
+        node: expr.index(),
+    };
+    if let Some((body, ..)) = crate::ported::body(cx, key)? {
         return Ok(body);
     }
     match default_steps(cx, owner, input, expr, diags) {

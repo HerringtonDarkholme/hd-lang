@@ -155,6 +155,16 @@ pub fn check_facts(
         .lookup
         .item(owner)
         .map_or_else(String::new, |item| cx.names.text(item.name).to_owned());
+    let key = crate::ported::Key {
+        def,
+        part: crate::ported::Part::Facts,
+        node: node.index(),
+    };
+    if let Some((mut body, ..)) = crate::ported::body(cx, key)? {
+        body.kind = BodyKind::Fact;
+        body.label = label.as_str().into();
+        return Ok(body);
+    }
     check_fact_list(
         cx,
         (owner, def),

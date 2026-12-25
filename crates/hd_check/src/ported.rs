@@ -1,8 +1,9 @@
 //! Bodies a ported check stage gave (#3384, `crates/hd_tir/DESIGN.md`
 //! §4.13.1 "The Check Stage Frame"). The stage hands back finished TIR in
 //! its wire form, and [`crate::body::check_fn_body`], which every check of
-//! a declared function goes through, takes it in place of its own check, as
-//! [`crate::body::check_default`] does for a default value.
+//! a declared function goes through, takes it in place of its own check.
+//! What makes a default's value, a generated method or a function's facts
+//! asks for its body too ([`Part`]).
 //! So a caller, the inference of omitted rows and the module's summaries
 //! read a ported body as they read a Rust one.
 
@@ -22,12 +23,60 @@ use crate::results::RowFacts;
 /// The node of a module's `Init` body: the file's root.
 const ROOT: NodeIdx = NodeIdx::from_raw(0);
 
-/// The wire forms of the bodies a stage checked in one module, by the
-/// declaration's node, or a default's by its expression's: a `@cfg` pair
-/// shares its definition.
+/// What a body is of its definition (`selfhost/src/check/part.hd`). The
+/// order is the frame's: a new one is added at the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Part {
+    /// A function's or a method's, at its declaration's node, or a
+    /// forwarding method's, which has none.
+    Function,
+    /// A default's value, at its expression's node.
+    Default,
+    /// The message, the cause and the `From` conversion that `@error`
+    /// generates, without a node.
+    ErrorMessage,
+    ErrorCause,
+    ErrorFrom,
+    /// A derived method's, without a node.
+    Derived,
+    /// The module's initialization, at the file's root.
+    Init,
+    /// The facts of a function, at its declaration's node.
+    Facts,
+}
+
+impl Part {
+    const ALL: [Part; 8] = [
+        Part::Function,
+        Part::Default,
+        Part::ErrorMessage,
+        Part::ErrorCause,
+        Part::ErrorFrom,
+        Part::Derived,
+        Part::Init,
+        Part::Facts,
+    ];
+
+    #[must_use]
+    pub fn from_u8(v: u8) -> Option<Part> {
+        Self::ALL.get(usize::from(v)).copied()
+    }
+}
+
+/// Which body of a module: a `@cfg` pair shares its definition, and only its
+/// node tells the two apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Key {
+    pub def: DefId,
+    pub part: Part,
+    /// [`NodeIdx::NONE`] for a body that the source does not write.
+    pub node: NodeIdx,
+}
+
+/// The wire forms of the bodies a stage checked in one module.
 #[derive(Debug, Default)]
 pub struct Ported {
-    bodies: HashMap<NodeIdx, Given>,
+    bodies: HashMap<Key, Given>,
 }
 
 /// One body a stage gave: its TIR's wire form, and that of what it has
@@ -39,27 +88,25 @@ struct Given {
 }
 
 impl Ported {
-    pub fn add(&mut self, node: NodeIdx, tir: Vec<u8>, beside: Vec<u8>) {
-        self.bodies.insert(node, Given { tir, beside });
+    /// Keeps a body; `false` when the stage gave another for `key`.
+    #[must_use]
+    pub fn add(&mut self, key: Key, tir: Vec<u8>, beside: Vec<u8>) -> bool {
+        self.bodies.insert(key, Given { tir, beside }).is_none()
     }
 }
 
-/// The body the stage gave for `def`, declared at `node`, with what a
-/// check of it gives: its result type, the inferred one if its declaration
+/// The body the stage gave for `key`, with what a check of it gives: its result type, the inferred one if its declaration
 /// omits it, and its row facts. `None` when the
 /// stage declined it, or when a tool collects the check's source facts,
 /// which a body's TIR does not hold.
 ///
 /// The stage accepts only a body that reports nothing. A body that does not
-/// read back as `def`'s is a bug of the stage. Cost: one decode of the body and one pass over it.
-pub(crate) fn body(
-    cx: &BodyCx<'_>,
-    def: DefId,
-    node: NodeIdx,
-) -> StageResult<Option<(Body, Ty, RowFacts)>> {
-    let Some((body, beside)) = read(cx, def, node)? else {
+/// read back as its definition's is a bug of the stage. Cost: one decode of the body and one pass over it.
+pub(crate) fn body(cx: &BodyCx<'_>, key: Key) -> StageResult<Option<(Body, Ty, RowFacts)>> {
+    let Some((body, beside)) = read(cx, key)? else {
         return Ok(None);
     };
+    let def = key.def;
     // An omitted result is the one the body gave.
     let ret = body
         .value_ty(body.sub_root[0])
@@ -194,11 +241,19 @@ fn take_impl(
     }
 }
 
-/// The body the stage gave for `def`, declared at `node`.
-fn read(cx: &BodyCx<'_>, def: DefId, node: NodeIdx) -> StageResult<Option<(Body, Beside)>> {
-    let Some(given) = cx.ported.and_then(|p| p.bodies.get(&node)) else {
+/// [`body`] of a method `def` that the compiler writes, the part `part` of
+/// what makes it.
+pub(crate) fn generated(cx: &BodyCx<'_>, def: DefId, part: Part) -> StageResult<Option<Body>> {
+    let node = NodeIdx::NONE;
+    Ok(body(cx, Key { def, part, node })?.map(|(b, ..)| b))
+}
+
+/// The body the stage gave for `key`.
+fn read(cx: &BodyCx<'_>, key: Key) -> StageResult<Option<(Body, Beside)>> {
+    let Some(given) = cx.ported.and_then(|p| p.bodies.get(&key)) else {
         return Ok(None);
     };
+    let def = key.def;
     if cx.source_facts.is_some() {
         return Ok(None);
     }
@@ -243,11 +298,16 @@ pub(crate) fn init(
     module: &str,
     stmts: &[NodeRef<'_>],
 ) -> StageResult<Option<(Body, Vec<StmtSummary>)>> {
-    let given = cx.ported.is_some_and(|p| p.bodies.contains_key(&ROOT));
+    let key = Key {
+        def: item,
+        part: Part::Init,
+        node: ROOT,
+    };
+    let given = cx.ported.is_some_and(|p| p.bodies.contains_key(&key));
     if !given || crate::init::init_statements(&cx.src).len() != stmts.len() {
         return Ok(None);
     }
-    let Some((body, beside)) = read(cx, item, ROOT)? else {
+    let Some((body, beside)) = read(cx, key)? else {
         return Ok(None);
     };
     let facts = statement_facts(cx, item, module, stmts, (&body, &beside.taken))?;

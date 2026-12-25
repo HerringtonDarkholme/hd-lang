@@ -1,0 +1,90 @@
+# test: a closure in a default runs with the type arguments of its own instance: a struct field's, a function's, a method's with its implementation's parameter, one within another closure, and a trait method's with `Self`
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: text int
+# expect-stdout: text int
+# expect-stdout: text+int text+text int+int int+text
+# expect-stdout: text int
+# expect-stdout: in text in int
+# expect-stdout: named int named text with int with text
+# expect-stdout: lent int lent text
+use std.ops.Fn
+
+trait Label:
+    fn label() -> string
+
+impl Label for i32:
+    fn label() -> string:
+        "int"
+
+impl Label for string:
+    fn label() -> string:
+        "text"
+
+fn call_str[F < Fn() -> string](f: F) -> string:
+    f()
+
+fn keep[F < Fn() -> string](f: F) -> F:
+    f
+
+struct Conf[T < Label]:
+    value: T
+    base: string = call_str(keep(fn(): T.label()))
+
+fn of[T < Label](value: T, label: string = call_str(keep(fn(): T.label()))) -> string:
+    label
+
+struct Holder[T < Label]:
+    value: T
+
+impl[T < Label] Holder[T]:
+    # A method's own default, over the implementation's parameter and its own.
+    fn show[U < Label](
+        &self,
+        other: U,
+        label: string = call_str(keep(fn(): "${T.label()}+${U.label()}"))
+    ) -> string:
+        label
+
+    # An associated function's.
+    fn made(value: T, label: string = call_str(keep(fn(): T.label()))) -> string:
+        label
+
+# A closure within a closure within a default.
+struct Nested[T < Label]:
+    value: T
+    base: string = call_str(
+        keep(fn():
+            call_str(keep(fn(): "in ${T.label()}"))
+        )
+    )
+
+# A trait's default method, and the default of its parameter.
+trait Named < Label:
+    fn named(&self) -> string:
+        call_str(keep(fn(): "named ${Self.label()}"))
+
+    fn with(&self, label: string = call_str(keep(fn(): "with ${Self.label()}"))) -> string:
+        label
+
+impl Named for i32
+impl Named for string
+
+# A lifetime parameter beside a type parameter.
+fn lent['a, T < Label](
+    value: &'a T,
+    label: string = call_str(keep(fn(): "lent ${T.label()}"))
+) -> string:
+    label
+
+pub fn main() -> void $ Console:
+    println("${Conf { value: "a" }.base} ${Conf { value: +1 }.base}")
+    println("${of("a")} ${of(+1)}")
+    a := Holder { value: "a" }
+    b := Holder { value: +1 }
+    println("${a.show(+1)} ${a.show("x")} ${b.show(+1)} ${b.show("x")}")
+    println("${Holder.made("a")} ${Holder.made(+1)}")
+    println("${Nested { value: "a" }.base} ${Nested { value: +1 }.base}")
+    one := +1
+    text := "x"
+    println("${one.named()} ${text.named()} ${one.with()} ${text.with()}")
+    println("${lent(&one)} ${lent(&text)}")

@@ -43,6 +43,7 @@ use std::thread::ThreadId;
 use hd_base::Hash128;
 use hd_base::SliceSort as _;
 use hd_base::work::Counter;
+use hd_resolve::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
 
 use crate::unit_stage::file_key;
@@ -376,6 +377,7 @@ pub(crate) fn source(text: &str) -> Vec<u8> {
 /// # Errors
 /// As [`Session::syntax`]'s.
 pub(crate) fn check(
+    names: &Names<'_>,
     path: &str,
     modules: usize,
     bundle: impl FnOnce() -> Vec<u8>,
@@ -397,7 +399,7 @@ pub(crate) fn check(
             Given::Syntax(_) => Err("a unit's job gave a file".to_owned()),
         })
         .and_then(|bytes| {
-            crate::unit_stage::bodies(&bytes, modules)
+            crate::unit_stage::bodies(names, &bytes, modules)
                 .ok_or_else(|| "its bodies do not read".into())
         });
     hd_base::work::add(Counter::StageCalls, u64::from(given.is_ok()));
@@ -434,6 +436,38 @@ pub(crate) struct Emit<'a> {
 /// How many of a link's refusal reasons its trace line names.
 const REASONS: usize = 8;
 
+/// The units a link takes from the stage; `None` for one the Rust emitter
+/// makes. Counts them, and names the most common reasons in the trace.
+fn settled(
+    units: Vec<Result<hd_wasm::ported::Unit, String>>,
+) -> Vec<Option<hd_wasm::ported::Unit>> {
+    let mut refused = std::collections::BTreeMap::<String, usize>::new();
+    let units: Vec<_> = units
+        .into_iter()
+        .map(|unit| {
+            unit.map_err(|why| *refused.entry(why).or_default() += 1)
+                .ok()
+        })
+        .collect();
+    let declined: usize = refused.values().sum();
+    hd_base::work::add(Counter::StageDeclined, declined as u64);
+    hd_base::work::add(Counter::StageUnits, (units.len() - declined) as u64);
+    drop(hd_base::trace::span("phase", || {
+        let mut most: Vec<_> = refused.iter().collect();
+        most.sort_stable_by_key(|(reason, n)| (std::cmp::Reverse(**n), reason.as_str()));
+        let mut text = format!(
+            "selfhost emit: {} of {} units",
+            units.len() - declined,
+            units.len()
+        );
+        for (reason, n) in most.into_iter().take(REASONS) {
+            let _ = write!(text, "; {n} {reason}");
+        }
+        text
+    }));
+    units
+}
+
 impl hd_wasm::ported::Emitter for Emit<'_> {
     fn emits(&self) -> bool {
         INSTALLED.get().is_some_and(|i| i.emit)
@@ -447,41 +481,24 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         let Some(installed) = INSTALLED.get() else {
             return Ok(vec![None; link.len()]);
         };
-        let request: Arc<[u8]> = link.encode(self.pool, self.paths, self.syms)?.into();
-        let answer = installed.runner.emit(&request).map_err(|why| {
+        let mut request = match link.encode(self.pool, self.paths, self.syms) {
+            Ok(request) => request,
+            // Its tables name a type with no wire form, which every unit
+            // reads: the Rust emitter makes this link's units.
+            Err(why) => return Ok(settled(vec![Err(why.what); link.len()])),
+        };
+        let bytes: Arc<[u8]> = std::mem::take(&mut request.bytes).into();
+        let answer = installed.runner.emit(&bytes).map_err(|why| {
             NotImplemented::bug(
                 Stage::Emit,
                 format!("the ported `emit` stage failed: {why}"),
             )
         })?;
-        let units =
+        let mut units =
             hd_wasm::ported::read_units(&answer, link.len(), self.pool, self.paths, self.syms)?;
-        let mut refused = std::collections::BTreeMap::<String, usize>::new();
-        let units: Vec<_> = units
-            .into_iter()
-            .map(|unit| {
-                unit.map_err(|why| *refused.entry(why).or_default() += 1)
-                    .ok()
-            })
-            .collect();
-        let declined: usize = refused.values().sum();
+        request.settle(&mut units);
         hd_base::work::add(Counter::StageCalls, 1);
-        hd_base::work::add(Counter::StageDeclined, declined as u64);
-        hd_base::work::add(Counter::StageUnits, (units.len() - declined) as u64);
-        drop(hd_base::trace::span("phase", || {
-            let mut most: Vec<_> = refused.iter().collect();
-            most.sort_stable_by_key(|(reason, n)| (std::cmp::Reverse(**n), reason.as_str()));
-            let mut text = format!(
-                "selfhost emit: {} of {} units",
-                units.len() - declined,
-                units.len()
-            );
-            for (reason, n) in most.into_iter().take(REASONS) {
-                let _ = write!(text, "; {n} {reason}");
-            }
-            text
-        }));
-        Ok(units)
+        Ok(settled(units))
     }
 
     #[cfg(feature = "testing")]
@@ -501,7 +518,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(recorded::Emitted {
-                request,
+                request: request.bytes,
                 units,
                 names: link.names().collect::<Vec<_>>().join("\n"),
             });
