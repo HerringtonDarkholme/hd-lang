@@ -17,8 +17,8 @@ fn has_style(facts: Facts) -> bool:
 > app/main/has_style
 >   local $0 facts: Facts [param read captured]
 >   local $2 self: RenameAll? [read]
->   %0 = Box #0 #255 : ()
->   %1 = Ref local frame promoted [$0] : &Facts
+>   %0 = Box #0 #0 : ()
+>   %1 = Ref local frame [$0] : &Facts
 >   %2 = Call std/meta/impl Facts.find[RenameAll] (%1) : RenameAll?
 >   %3 = LoanEnd [%1] : ()
 >   %4 = Store [$2] %2 : ()
@@ -39,6 +39,7 @@ fn has_style(facts: Facts) -> bool:
 >   %22 = If %19 [%21 -] : ()
 >   %23 = Release %24 Exit local $0 #2 : ()
 >   %24 = Block %18 : bool
+>   storage sub 0: $0 slot
 >   summary kept [] borrows [$0]
 
 fn name_of(m: &Member, frames: &List[Frame]) -> string:

@@ -23,7 +23,6 @@ pub use splice::{BatchInsert, compact_labels, insert_batch, reorder};
 mod storage;
 pub use storage::RecursiveBindings;
 pub use storage::captures as closure_captures;
-pub use storage::settle;
 
 pub use reason::Reason;
 

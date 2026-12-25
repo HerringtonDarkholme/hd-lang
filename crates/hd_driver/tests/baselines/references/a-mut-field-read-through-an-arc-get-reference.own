@@ -33,5 +33,5 @@ app/main/main
   %97 = Call app/main/run[] (%96) : ()
   %98 = LoanEnd [%96] : ()
   %99 = Drop [$2] : ()
-  storage sub 0: $1 cell, $3 slot, $4 cell, $7 cell, $9 slot, $10 cell
+  storage sub 0: $1 cell, $3 slot, $4 cell, $7 cell, $9 slot, $10 cell, $11 slot
   summary kept [] writes
