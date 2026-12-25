@@ -211,7 +211,10 @@ impl Env<'_> {
             "inert_handle" | "supplied" | "counted_build" | "template" => {
                 self.structure_answer(kind, r, &t, &mut w)?;
             }
-            _ => return None,
+            "own_type" | "own_parts" | "own_pair" | "own_input" | "laid_field" => {
+                self.own_type_answer(kind, r, &t, &mut w)?;
+            }
+            _ => self.own_call_answer(kind, r, &t, &mut w)?,
         }
         r.ok().then_some(w.bytes)
     }

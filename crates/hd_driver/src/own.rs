@@ -58,13 +58,13 @@ pub(super) struct PlacePart {
 pub(super) type PlaceSubstitutions = HashMap<(DefId, TyList), HashMap<Ty, Ty>>;
 
 impl Env<'_> {
+    /// O(1) indexed declaration access; substitute just the selected field.
+    /// Cache each type edge, never copy/scan every field for each reference.
     /// The type of field `field` of a `ty`, at `variant` of an enum.
     pub(super) fn field_part(&self, ty: Ty, variant: Option<u32>, field: u32) -> Option<Ty> {
         self.own_place_part(PlacePart { ty, variant, field })
     }
 
-    /// O(1) indexed declaration access; substitute just the selected field.
-    /// Cache each type edge, never copy/scan every field for each reference.
     fn own_place_part(&self, key: PlacePart) -> Option<Ty> {
         if let Some(hit) = lock(&self.run.own_place_parts).get(&key) {
             return *hit;
@@ -2422,6 +2422,17 @@ impl Env<'_> {
         let returns = summarize
             .then(|| hd_tir::own::returned_param(&body))
             .flatten();
+        if let Some(decided) = self.own_in_stage(&mut body, summarize, returns)? {
+            if !decided.uncopied.is_empty() {
+                self.uncopied(&body, &decided.uncopied)?;
+            }
+            return Ok(Passed {
+                body: self.lowered(body)?,
+                summary: decided.summary,
+                relies: decided.relies,
+                fields: summarize.then_some(decided.fields),
+            });
+        }
         // A body's passes never run another's; the tables are taken out
         // anyway, so a nested run would only start from empty ones. They
         // are only reused allocations: what a caller needs of them is

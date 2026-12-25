@@ -480,15 +480,19 @@ fn an_unknown_stage_name_is_refused() {
 /// `hd build --release` of `main` through the ported optimizer's stage on
 /// `jobs` threads: the module, and the work report.
 fn optimized(name: &str, main: &str, jobs: &str) -> (Vec<u8>, String) {
+    optimized_in(&empty_package(name), main, jobs)
+}
+
+/// The same in `dir`, with the cache its last build left.
+fn optimized_in(dir: &Path, main: &str, jobs: &str) -> (Vec<u8>, String) {
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
-    let dir = empty_package(name);
     std::fs::write(dir.join("src/main.hd"), main).unwrap();
     let manifest = "[package]\nname = \"empty\"\n\n[[executable]]\nname = \"out\"\nmodule = \"main\"\n\n[capabilities]\nConsole = true\n";
     std::fs::write(dir.join("hd.toml"), manifest).unwrap();
     let cache = dir.join("cache");
     crate::own_objects(&cache);
     let work = dir.join("work.json");
-    let out = crate::hd_cmd(&dir, &cache)
+    let out = crate::hd_cmd(dir, &cache)
         .env("HD_SELFHOST", "opt")
         .env("HD_SELFHOST_PATH", &package)
         .env("HD_WORK", &work)
@@ -502,6 +506,25 @@ fn optimized(name: &str, main: &str, jobs: &str) -> (Vec<u8>, String) {
         std::fs::read(dir.join("build/release/out.wasm")).unwrap(),
         report,
     )
+}
+
+/// An edit to a callee's body changes what the ownership passes know of it:
+/// `keep` first reads its row, then holds it, and `down` and `up`, which
+/// call each other, reach it. A build over the last one's cache takes fewer
+/// jobs than a clean one and makes the same module.
+#[test]
+fn a_rebuild_after_a_callees_edit_makes_the_module_of_a_clean_build() {
+    let reads = include_str!("programs/selfhost/shelf.hd");
+    let holds = reads.replace("shelf.seen += row.len()", "shelf.rows.push(row)");
+    assert_ne!(reads, holds);
+    let dir = empty_package("opt-edit");
+    let (before, _) = optimized_in(&dir, reads, "1");
+    let (after, warm) = optimized_in(&dir, &holds, "1");
+    let (clean, cold) = optimized("opt-edit-clean", &holds, "1");
+    assert!(before != after, "the edit is not seen");
+    assert!(after == clean, "the rebuild differs from a clean build");
+    let (warm, cold) = (counter(&warm, "stage_calls"), counter(&cold, "stage_calls"));
+    assert!((1..cold).contains(&warm), "{warm} of {cold}");
 }
 
 /// The optimizer's stage gives a body that no other job shaped: one

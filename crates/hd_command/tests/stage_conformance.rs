@@ -18,6 +18,12 @@ use hd_base::work::{Counter, start, totals};
 mod conformance;
 
 fn main() {
+    // std/process's output-pipe case starts this executable with `--help`,
+    // which a test harness would answer.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--help") {
+        println!("usage: stage_conformance, configured by HD_CONFORMANCE_* variables");
+        return;
+    }
     if std::env::var_os("HD_SELFHOST").is_none_or(|stages| stages.is_empty()) {
         println!("no HD_SELFHOST: nothing to judge");
         return;

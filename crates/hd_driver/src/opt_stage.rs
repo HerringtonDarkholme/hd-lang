@@ -32,7 +32,7 @@ use hd_base::{Hash128, NotImplemented, Stage, StageResult, WasmTarget};
 use hd_opt::cleanup::{Cleanup, CleanupEnv};
 use hd_opt::inline::{CopyReads, OptEnv};
 use hd_tir::ir::Body;
-use hd_types::TyList;
+use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::selfhost::{self, Front, Given};
@@ -40,6 +40,7 @@ use super::selfhost::{self, Front, Given};
 /// What a job asks for (`pkg.program.job`).
 const CLEAN: u8 = 0;
 const INLINE_CALLS: u8 = 1;
+pub(super) const OWN: u8 = 2;
 
 /// The instances of one run, each kept between jobs with what it was told.
 /// One is taken per running job, so there are as many as threads that
@@ -220,9 +221,12 @@ impl Env<'_> {
         }
         let (pool, paths, syms) = self.tables();
         let mut job = Writer::default();
-        let input = hd_tir::wire::write_body(body, pool, paths, syms).ok();
-        if input.and_then(|input| write(&mut job, &input)).is_none() {
-            return Ok(Made::Declined("a body with no wire form".to_owned()));
+        let input = match hd_tir::wire::write_body(body, pool, paths, syms) {
+            Ok(input) => input,
+            Err(why) => return Ok(Made::Declined(format!("a body with no wire form: {why}"))),
+        };
+        if write(&mut job, &input).is_none() {
+            return Ok(Made::Declined("a job with no wire form".to_owned()));
         }
         let idle = || (self.run.opt.idle.lock()).unwrap_or_else(PoisonError::into_inner);
         let taken = idle().pop();
@@ -280,7 +284,34 @@ impl Env<'_> {
                 return Err(format!("invariant {invariant}: {what}"));
             }
         }
+        // A type the inliner missed to substitute has no layout, so it would
+        // fail far from here. One pass over each body, in a debug build.
+        if cfg!(debug_assertions)
+            && let Some(ty) = self.open_type(&made)
+            && self.open_type(body).is_none()
+        {
+            let ty = hd_mono::shown_type(pool, self, ty);
+            return Err(format!("it left the open type {ty} in a closed body"));
+        }
         Ok(Made::Body(Box::new(made), hash, told))
+    }
+
+    /// The first open type `body` records, in its columns, then its records.
+    fn open_type(&self, body: &Body) -> Option<Ty> {
+        use hd_tir::ir::TypeWord;
+        let columns = body.ty.iter().chain(&body.local_ty).copied();
+        let mut all = columns.chain(body.consts.iter().map(|&(ty, _)| ty));
+        let mut open = all.find(|&t| self.is_open(t));
+        hd_tir::ir::record_type_words(body, &mut |at, word| {
+            open = open.or_else(|| match word {
+                TypeWord::Ty => Some(Ty(body.extra[at])).filter(|&t| self.is_open(t)),
+                TypeWord::List => {
+                    let list = self.run.pool.list_items(TyList(body.extra[at]));
+                    list.iter().copied().find(|&t| self.is_open(t))
+                }
+            });
+        });
+        open
     }
 
     /// [`Self::opt_answer`] after the number of its note, or
@@ -293,7 +324,19 @@ impl Env<'_> {
         // A kept answer is the ownership view's, never a link's.
         let answer = self.owning(|| self.opt_answer(request));
         let reads = self.reads_close();
-        let none = (reads.as_deref()).is_some_and(|r| Reader::new(r).count() == 0);
+        // One that holds for its job alone needs no note: the job's own
+        // frame took its reads in.
+        let once = [
+            "own_item",
+            "own_param",
+            "own_cold",
+            "own_binding",
+            "own_call",
+        ]
+        .iter()
+        .chain(&["own_argument", "own_fields", "own_receiver"])
+        .any(|&kind| request.split_once(' ').is_some_and(|(k, _)| k == kind));
+        let none = once || (reads.as_deref()).is_some_and(|r| Reader::new(r).count() == 0);
         let mut w = Writer::default();
         w.u32(if none {
             hd_tir::ir::NONE
