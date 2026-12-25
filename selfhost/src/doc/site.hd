@@ -1,58 +1,309 @@
-## The Markdown half of the output files of `hd doc` (`cli.doc.files`):
-## each module's Markdown page, `index.md`, `llms.txt` and `llms-full.txt`
-## (`crates/hd_doc/src/lib.rs` `render`).
-use pkg.doc.build.{module_markdown, render_in}
-use pkg.doc.exports.{Module, Package, exports, module_path}
-use pkg.doc.text.{module_doc_text, page_stem}
+## The output files of `hd doc` (`cli.doc.files`): each module's Markdown
+## and HTML pages, each item's HTML page, the entry pages, `llms.txt`,
+## `llms-full.txt` and the data files.
+use pkg.doc.build.{content, in_package, markdown, others, render_in}
+use pkg.doc.data.{Example, Shown, data_files, self_type}
+use pkg.doc.exports.{Exports, Module, Package, get_of, module_path}
+use pkg.doc.html.{Site, Templates, href, item_dir, item_stem}
+use pkg.doc.items.{ImplHead, Lifecycle, Section}
+use pkg.doc.links.{BrokenLink, Links, links}
+use pkg.doc.md.{Content, Entry}
+use pkg.doc.pages.{item_page, notices, under_summary}
+use pkg.doc.prose.prose
+use pkg.doc.shell.{Bar, Row, Shell, Tree, directory, labels, page, tree}
+use pkg.doc.signature.View
+use pkg.doc.text.{module_doc_text, page_stem, shown_name, summary, with_examples}
 
 ## One output file, by its path below the output directory.
 pub struct DocFile:
     pub path: string
     pub text: string
 
-## The Markdown files of the package's documentation, in the order they
-## are written: each published module's page (the root module first, the
-## others in path order), then `index.md`, `llms.txt` and `llms-full.txt`
-## (`cli.doc.llms`, `cli.doc.llms-full`).
-pub fn markdown_files(p: &Package) -> List[DocFile]:
-    ex := exports(p, false)
-    # `cli.doc.llms-full`: the root module first, the others in path order.
-    let mut paths: List[(usize, string)] = []
-    for m in &p.modules:
-        if ex.published(module_path(p, m.path)):
-            paths.push((if m.path == "": 0usize else: 1usize, m.path.clone()))
+## The output files and what is wrong with what they document.
+pub struct Rendered:
+    pub files: List[DocFile]
+    ## Public re-exports without exactly one full item on their published
+    ## page.
+    pub export_errors: List[string]
+    ## Each link that names no documented item, once
+    ## (`cli.doc.link.broken.lint`). The pages are complete all the same.
+    pub broken: List[BrokenLink]
+
+# What all pages share.
+struct Writer:
+    p: *Package
+    links: *mut Links
+    ex: *mut Exports
+    shown: *mut Shown
+    templates: *Templates
+    tree: Tree
+    bar: *Bar
+    files: List[DocFile] = []
+    # How many full entries each item has, by its page's module.
+    definitions: Map[(string, string), usize] = {}
+    # Each public re-export of an item of the package, and the module and
+    # the name that document it.
+    exported: List[(string, string, (string, string))] = []
+    # The rows of the entry pages, and the text of the agents' files.
+    entries: List[(string, string)] = []
+    rows: List[Row] = []
+    llms: string = ""
+    full: List[string] = []
+    root_summary: string = ""
+
+## Every output file of `hd doc` for the package `p`. `bar` is what each
+## HTML page's top bar shows, and `examples` what the checker said about
+## each example, by its text.
+pub fn render(
+    p: *Package,
+    bar: *Bar,
+    templates: *Templates,
+    examples: &Map[string, Example],
+) -> Rendered:
+    links := links(&*p)
+    # `cli.doc.llms-full`: the root module, whose path is empty, comes
+    # first, the others in path order.
+    let mut paths: List[string] = [for m in &p.modules if links.ex.published(
+        module_path(&*p, m.path),
+    ) => m.path.clone()]
     paths.sort()
-    let mut files: List[DocFile] = []
-    let mut llms_modules = ""
-    let mut full = ""
-    let mut root_summary = ""
-    let mut entries = ""
-    for (_, path) in &paths:
-        module := module_path(p, path)
-        built := module_markdown(ex, p, module.clone(), false)
-        sum := render_in(ex, module.clone(), built.summary)
+    let mut w = Writer {
+        p,
+        links,
+        ex: links.ex,
+        shown: box(Shown.new()),
+        templates,
+        tree: tree([for path in &paths => (shown_name(*path), page_stem(*path))]),
+        bar,
+    }
+    for path in paths:
+        w.module(path)
+    w.entry()
+    w.files.extend(data_files(w.shown, links, examples))
+    Rendered { export_errors: w.export_errors(), files: w.files, broken: links.broken() }
+
+impl Writer:
+    fn view(&self, module: string, dir: string, here: string) -> *View:
+        box(
+            View {
+                links: self.links,
+                templates: self.templates,
+                shown: self.shown,
+                module,
+                dir,
+                here,
+            },
+        )
+
+    # A text of `module` with its links made from the output directory.
+    fn from_root(&self, text: string, module: string) -> string:
+        self.links.resolve(text, &Site { module, dir: "", here: .None, ext: "html" })
+
+    fn html(&mut self, s: Shell) -> void:
+        text := page(&s, &self.tree, &*self.bar, &*self.templates)
+        self.files.push(DocFile { path: "${s.path}.html", text })
+
+    # The pages of the module at `path` and of its items.
+    fn module(&mut self, path: string) -> void:
+        full := module_path(&*self.p, path)
+        let .Some(c) = content(self.ex, &*self.p, full, self.p.root == "std") else:
+            return
+        let links = self.links
+        named := fn(module: string, text: string) -> string: links.named(text, module)
+        md := markdown(self.ex, &*self.p, &c, named).md
+        sum := summary(c.doc.clone())
+        self.list(path, &c, links.named(sum, full), self.from_root(sum, full))
+        stem := page_stem(path)
+        name := shown_name(path)
+        self.files.push(DocFile { path: "$stem.md", text: md })
+        self.full.push(md)
+        view := self.view(full, stem.rsplit_once("/").map(fn(s): s._0).unwrap_or(""), stem)
+        self.shown.page(stem, full, .None)
+        self.shown.module(full, stem, sum, c.marks.clone())
+        let (intro, titles) = view.outlined(with_examples(c.doc.clone()), full, 1)
+        # Lists the module's items, then the re-exports whose declarations
+        # are on other pages.
+        let mut rows: Map[string, List[Row]] = {}
+        for e in &c.entries:
+            s := &e.item.section
+            rows.get_or_insert(e.kind.clone(), [])
+                .push(
+                    Row {
+                        code: s.anchor.clone(),
+                        href: href(
+                            stem,
+                            .Some(s.anchor.clone()),
+                            .Some(e.kind.clone()),
+                            &view.site(full),
+                        ),
+                        summary: view.resolve(summary(s.doc.clone()), e.source.clone()),
+                        anchor: .Some(s.anchor.clone()),
+                        marks: s.marks.clone(),
+                    },
+                )
+        for (kind, row) in self.reexports(&*view):
+            rows.get_or_insert(kind, []).push(row)
+        let (body, rail) = directory(&rows, false, &*self.templates)
+        self.html(
+            Shell {
+                title: "Module $name - ${self.p.name}",
+                package: self.p.name.clone(),
+                module: .Some(stem),
+                path: stem,
+                outline: titles + rail,
+                intro: under_summary(intro, notices(&c.marks, full, view)),
+                marks: labels(&c.marks),
+                body,
+            },
+        )
+        for e in &c.entries:
+            self.item(stem, full, e)
+        self.count(&c)
+
+    # An item's own page.
+    fn item(&mut self, stem: string, full: string, e: &Entry) -> void:
+        it := &e.item
+        name := it.section.anchor
+        path := item_stem(stem, e.kind.clone(), name)
+        self.shown.page(
+            path,
+            "$full.$name",
+            self_type(e.kind.clone(), name, it.section.signature.text.clone()),
+        )
+        self.shown.item(full, e.source.clone(), path, e.kind.clone(), it)
+        # Each trait implementation has the methods that the trait's
+        # declaration documents.
+        let mut heads: List[(ImplHead, List[Section])] = []
+        for h in &e.impls:
+            methods := match self.ex.inline_item(h.trait_module.clone(), h.trait_name.clone()):
+                .Some(t) => [for m in &t.members if m.method => m.clone()]
+                .None => []
+            heads.push((h.clone(), methods))
+        shown := item_page(
+            it,
+            e.kind.clone(),
+            &heads,
+            self.view(e.source.clone(), item_dir(stem), path),
+        )
+        module := self.tree.name_of(stem)
+        self.html(
+            Shell {
+                title: "$name in $module - ${self.p.name}",
+                package: self.p.name.clone(),
+                module: .Some(stem),
+                path,
+                outline: shown.outline.clone(),
+                marks: shown.marks.clone(),
+                kind: .Some(e.kind.clone()),
+                body: shown.html.clone(),
+            },
+        )
+
+    # Links re-exports to the declaring page. Names resolve there, and the
+    # links start from the page that shows the summary
+    # (`cli.doc.reexport.link`).
+    fn reexports(&mut self, view: &View) -> List[(string, Row)]:
+        let mut out: List[(string, Row)] = []
+        full := view.module
+        at := view.site(full)
+        below := "${self.p.root}."
+        for (code, path, sum, marks) in self.ex.modules(full):
+            if !self.ex.published(path):
+                continue
+            let .Some(local) = path.strip_prefix(below) else:
+                continue
+            url := href(page_stem(local), .None, .None, &at)
+            out.push(("module", Row { code, href: url, summary: view.resolve(sum, path), marks }))
+        for e in others(self.ex, &*self.p, full):
+            found := self.ex.summary_of(e.module.clone(), e.name.clone())
+            url := if e.found && in_package(&*self.p, e.module.clone()):
+                let kind: string? = .None
+                match &found:
+                    .Some((badge, _)) if badge != "item" => kind = .Some(badge.clone())
+                    _ => pass
+                let (home, anchor) = self.home(e.module.clone(), e.name.clone())
+                href(page_stem(home.strip_prefix(below).unwrap_or("")), .Some(anchor), kind, &at)
+            else:
+                # A std item, by the path the reference documents it under.
+                through := self.ex.reference(full, e.public.clone())
+                through.or(self.ex.reference(e.module.clone(), e.name.clone())).unwrap_or("")
+            marks := self.ex.marks_of(e.module.clone(), e.name.clone())
+            let (kind, summary) = match found:
+                .Some((kind, sum)) => (kind, view.resolve(sum, e.module.clone()))
+                .None => ("item", "re-export of `${e.module}.${e.name}`")
+            out.push((kind, Row { code: e.public.clone(), href: url, summary, marks }))
+        out
+
+    # The module whose page has item `name` of `module`, and its name there.
+    fn home(&self, module: string, name: string) -> (string, string):
+        self.ex.home(module, name).unwrap_or((module, name))
+
+    # Notes the module at `path` for the entry pages and the agents' files.
+    fn list(&mut self, path: string, c: &Content, sum: string, html: string) -> void:
         if path == "":
-            root_summary = sum.clone()
-        argument := ex.argument(module)
-        llms_modules += "- $argument: $sum\n"
+            self.root_summary = sum
+        argument := self.ex.argument(c.full.clone())
+        self.llms += "- $argument: $sum\n"
         # Nested pages live on their parent and in the flat llms index.
-        if !path.contains("."):
-            entries += "- `$argument`"
-            if sum != "":
-                entries += ": $sum"
-            entries += "\n"
-        if full != "":
-            full += "\n"
-        full += built.page.md
-        files.push(DocFile { path: "${page_stem(path)}.md", text: built.page.md.clone() })
-    files.push(DocFile { path: "index.md", text: "# ${p.name}\n\n$entries\n" })
-    let mut llms = "# ${p.name}\n\n"
-    if root_summary != "":
-        llms += "> $root_summary\n\n"
-    llms += "## Modules\n$llms_modules"
-    files.push(DocFile { path: "llms.txt", text: llms })
-    files.push(DocFile { path: "llms-full.txt", text: full })
-    files
+        if path.contains("."):
+            return
+        self.entries.push((argument, sum))
+        self.rows.push(
+            Row {
+                code: shown_name(path),
+                href: "${page_stem(path)}.html",
+                summary: html,
+                marks: c.marks.clone(),
+            },
+        )
+
+    # Counts the full entries of a page, and notes the re-exports, which can
+    # name a page written later.
+    fn count(&mut self, c: &Content) -> void:
+        for e in &c.entries:
+            key := (c.full.clone(), e.item.section.anchor.clone())
+            n := self.definitions.get(&key).copied().unwrap_or(0)
+            self.definitions[key] = n + 1
+        for e in self.ex.items(c.full.clone()):
+            if e.found && in_package(&*self.p, e.module.clone()):
+                target := self.home(e.module.clone(), e.name.clone())
+                self.exported.push((c.full.clone(), e.public.clone(), target))
+
+    fn export_errors(&self) -> List[string]:
+        let mut out: List[string] = []
+        for (module, public, target) in &self.exported:
+            count := self.definitions.get(&target).copied().unwrap_or(0)
+            if count != 1:
+                let (home, name) = target
+                out.push("$module.$public has $count full entries at $home#$name")
+        out
+
+    # `index.md`, `index.html`, `llms.txt` and `llms-full.txt`
+    # (`cli.doc.llms`, `cli.doc.llms-full`).
+    fn entry(&mut self) -> void:
+        package := self.p.name
+        root := self.p.root
+        let mut index = "# $package\n\n"
+        for (argument, sum) in &self.entries:
+            index += if sum == "": "- `$argument`\n" else: "- `$argument`: $sum\n"
+        self.files.push(DocFile { path: "index.md", text: index + "\n" })
+        let mut intro = ""
+        match self.ex.reader_of(root):
+            .Some(r) if self.ex.published(root) =>
+                doc := self.ex.expand_doc(root, module_doc_text(r.src.text, &r.src.parse.tokens))
+                text := with_examples(self.from_root(doc, root))
+                intro = prose(text, 1, "", &*self.templates, .None)._0
+            _ => pass
+        let mut rows: Map[string, List[Row]] = {}
+        rows["module"] = self.rows.clone()
+        let (body, _) = directory(&rows, true, &*self.templates)
+        self.html(Shell { title: package, package, path: "index", intro, body })
+        let mut llms = "# $package\n\n"
+        if self.root_summary != "":
+            llms += "> ${self.root_summary}\n\n"
+        llms += "## Modules\n${self.llms}"
+        self.files.push(DocFile { path: "llms.txt", text: llms })
+        self.files.push(DocFile { path: "llms-full.txt", text: self.full.join("\n") })
 
 LIB := """@@ Tools for the shop.
 
@@ -77,8 +328,13 @@ fn shop() -> Package:
     }
 
 tests:
+    use pkg.doc.html.templates_for_tests
+
     it("writes the page set, the index and the agent files"):
-        files := markdown_files(&shop())
+        found := render(box(shop()), box(Bar {}), box(templates_for_tests()), &{})
+        files := [for f in found.files if !f.path.ends_with(".html") && !f.path.starts_with(
+            "data/",
+        ) => f]
         assert_equal(
             [for f in &files => f.path.clone()],
             ["pkg.md", "text.md", "index.md", "llms.txt", "llms-full.txt"],

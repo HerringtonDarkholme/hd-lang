@@ -780,6 +780,46 @@ pub fn declared(r: &Reader) -> List[Declared]:
             .None => pass
     out
 
+## What a written trait implementation has that the interfaces leave out:
+## its head with its documentation, the names of its methods, and its
+## associated types and constants.
+pub struct Written:
+    pub module: string
+    pub head: Signature
+    pub methods: Set[string]
+    pub bindings: List[Signature]
+
+## The trait implementations a module writes, each with its trait and its
+## target as written. Cost: one visit to each top-level declaration and to
+## each member of an implementation.
+pub fn written(r: &Reader, module: string) -> List[(string, string, Written)]:
+    let mut out: List[(string, string, Written)] = []
+    for node in r.src.children(0):
+        if r.src.kind(node) != IMPL_DECL:
+            continue
+        let (.Some(tr), .Some(ty)) = header_types(r, node) else:
+            continue
+        let mut head = r.signature(node, false)
+        head.doc = r.doc(node)
+        let mut methods: Set[string] = Set.new()
+        let mut bindings: List[Signature] = []
+        for m in r.members(node):
+            kind := r.src.kind(m)
+            if kind == FN_DECL:
+                match r.name(m):
+                    .Some(name) => _ := methods.insert(name)
+                    .None => pass
+            else if kind == ASSOCIATED_TYPE_DECL || kind == TYPE_DECL || kind == LET_STMT:
+                bindings.push(r.whole(m))
+        out.push(
+            (
+                r.whole(tr).text,
+                r.whole(ty).text,
+                Written { module: module.clone(), head, methods, bindings },
+            ),
+        )
+    out
+
 ## What a fact type's `@annotate` line says, as Markdown: the kinds of
 ## target its values attach to (`annot.target.limit`), and how a target's
 ## type is checked: an inferred parameter

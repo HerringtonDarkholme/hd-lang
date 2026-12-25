@@ -1,0 +1,335 @@
+## What every HTML page has around its own text (`cli.doc.top-bar`,
+## `cli.doc.navigation`): the head, the top bar, the module tree, the
+## breadcrumb, the title and the outline; and the lists of items by kind.
+## All addresses are relative to the page's file.
+use std.text.StringBuilder
+use pkg.doc.build.groups
+use pkg.doc.exports.get_of
+use pkg.doc.html.{Templates, escape}
+use pkg.doc.items.{Lifecycle, MarkKind}
+use pkg.doc.prose.{inline, slug}
+
+## What every page's top bar shows (`cli.doc.top-bar`).
+pub struct Bar:
+    ## `--site-nav`: the site's own links, which replace the bar's.
+    pub site_nav: string? = .None
+    ## The package's version, from its release tags.
+    pub version: string? = .None
+    ## The web address of `[package] repository`.
+    pub repository: string? = .None
+    ## `[[doc.link]]`: each label and address, in order.
+    pub links: List[(string, string)] = []
+
+## A page before its shell.
+pub struct Shell:
+    ## The kind of the item that the page documents, none for a module's
+    ## page and the entry page.
+    pub kind: string? = .None
+    pub intro: string = ""
+    ## The labels of its lifecycle marks, beside its title.
+    pub marks: string = ""
+    pub title: string
+    pub package: string
+    ## The stem of the page's module; none for the entry page.
+    pub module: string? = .None
+    ## The page's own stem, below the output directory: `fs/struct.Entry`.
+    pub path: string
+    pub outline: string = ""
+    pub body: string
+
+## One row of a list of items or modules.
+@derive(Clone)
+pub struct Row:
+    pub code: string
+    pub href: string
+    pub summary: string
+    ## The anchor of an item's row, which keeps the item's old address on
+    ## its module's page (`cli.doc.item-page.anchor`).
+    pub anchor: string? = .None
+    pub marks: List[Lifecycle] = []
+
+fn icon(kind: string, t: &Templates) -> string:
+    match kind:
+        "enum" => t.view("enum")
+        "trait" => t.view("trait")
+        "fn" => t.view("fn")
+        "struct" => t.view("struct")
+        "module" => t.view("folder")
+        _ => t.view("type")
+
+pub fn link(href: string, label: string) -> string:
+    "<a href=\"${escape(href)}\">${escape(label)}</a>"
+
+pub fn heading(id: string, title: string, count: usize, t: &Templates) -> string:
+    t.view("heading", [("id", id), ("title", title), ("count", "$count")])
+
+pub fn outline(title: string, count: usize, links: string, open: bool, t: &Templates) -> string:
+    opened := if open: " open" else: ""
+    t.view("outline", [("title", title), ("count", "$count"), ("links", links), ("open", opened)])
+
+## The labels beside a marked name (`cli.doc.lifecycle`).
+pub fn labels(marks: &List[Lifecycle]) -> string:
+    let mut out = ""
+    for m in marks:
+        out += "<small class=\"tag ${m.label()}\">${m.label()}</small>"
+    out
+
+## The lists of `rows` by kind, each with its anchor: the links to them
+## above, the lists, and their entries in the outline. The entry page has
+## one list, of modules, which its script filters.
+pub fn directory(rows: &Map[string, List[Row]], entry: bool, t: &Templates) -> (string, string):
+    let mut jumps = ""
+    let mut sections = ""
+    let mut rail = ""
+    let mut kinds = groups()
+    kinds.extend([("module", "Modules"), ("item", "Re-exports")])
+    for (kind, title) in kinds:
+        let .Some(found) = rows.get(&kind) else:
+            continue
+        id := slug(title)
+        icon := icon(kind, t)
+        let mut shown = ""
+        let mut links = ""
+        for row in found:
+            if row.href != "":
+                links += link(row.href.clone(), row.code.clone())
+            shown += symbol(kind, icon, row, t)
+        let mut head = heading(id, title, found.len(), t)
+        if entry:
+            head = "<div class=\"bar titlebar\" data-filter=\"modules\">$head</div>"
+        else:
+            if links != "":
+                rail += outline(title, found.len(), links, jumps == "", t)
+            jumps += "<a href=\"#$id\">$icon$title <small>${found.len()}</small></a>"
+        sections += t.view("directory", [("id", id), ("heading", head), ("rows", shown)])
+    if jumps != "":
+        jumps = t.view("kinds", [("links", jumps)])
+    (jumps + sections, rail)
+
+# A row is one link, so the links in its summary are their text.
+fn symbol(kind: string, icon: string, row: &Row, t: &Templates) -> string:
+    name := escape(row.code.clone())
+    # A deprecated name is struck through and keeps its link.
+    struck := row.marks.any(fn(m): m.kind == MarkKind.Deprecated)
+    linked := row.href != ""
+    anchor := match &row.anchor:
+        .Some(a) => " id=\"${escape(a.clone())}\" data-item"
+        .None => ""
+    t.view(
+        "symbol",
+        [
+            ("tag", if linked: "a" else: "div"),
+            ("kind", kind),
+            ("anchor", anchor),
+            ("href", if linked: " href=\"${escape(row.href.clone())}\"" else: ""),
+            ("name", name),
+            ("shown", (if struck: "<s>$name</s>" else: name) + labels(&row.marks)),
+            ("icon", icon),
+            ("summary", inline(row.summary.clone(), false)),
+            ("arrow", if linked: t.view("arrow") else: "")
+        ]
+    )
+
+## The module tree of every page: each module's name and page stem, in the
+## order of their names' segments.
+pub struct Tree:
+    modules: List[(string, string)]
+    # The stem of each module by name, and the name by stem.
+    stems: Map[string, string] = {}
+    names: Map[string, string] = {}
+
+pub fn tree(modules: List[(string, string)]) -> Tree:
+    let mut keyed: List[(List[string], string)] = [for (name, stem) in modules => (
+        name.split(".").collect(),
+        stem,
+    )]
+    keyed.sort()
+    let mut out = Tree { modules: [for (parts, stem) in keyed => (parts.join("."), stem)] }
+    for (name, stem) in &out.modules:
+        out.stems[name.clone()] = stem.clone()
+        out.names[stem.clone()] = name.clone()
+    out
+
+impl Tree:
+    ## The name of the module whose page is `stem`.
+    pub fn name_of(&self, stem: string) -> string:
+        get_of(&self.names, &stem).unwrap_or(stem)
+
+    # The tree as links, with the branches of module `path` open. Each page
+    # has the whole tree, so it works without scripts. The open branches
+    # wait on a list, so a deep package takes no stack.
+    fn html(&self, root: string, path: string?, t: &Templates) -> string:
+        out := StringBuilder.new()
+        let mut open: List[string] = []
+        for i in 0..self.modules.len():
+            let (name, stem) = self.modules[i]
+            while !open.is_empty() && !name.starts_with("${open[open.len() - 1]}."):
+                _ := open.pop()
+                out.push("</details>")
+            active := path == .Some(name)
+            branch := i + 1 < self.modules.len() && self.modules[i + 1]._0.starts_with("$name.")
+            if branch:
+                within := match &path:
+                    .Some(p) => active || p.starts_with("$name.")
+                    .None => false
+                out.push(if within: "<details open><summary>" else: "<details><summary>")
+            shown := if open.is_empty():
+                name
+            else:
+                name.slice(open[open.len() - 1].len() + 1, name.len())
+            out.push(
+                t.view(
+                    "module",
+                    [
+                        ("active", if active: " active" else: ""),
+                        ("current", if active: " aria-current=\"page\"" else: ""),
+                        ("href", "$root${escape(stem)}.html"),
+                        ("name", escape(shown)),
+                    ]
+                )
+            )
+            if branch:
+                out.push("</summary>")
+                open.push(name)
+        out.push("</details>".repeat(open.len()))
+        out.build()
+
+# The pages above a page, each with its address, and the page's own name.
+fn trail(s: &Shell, tree: &Tree, name: string?, root: string) -> (List[(string, string)], string):
+    home := "${root}index.html"
+    let .Some(name) = name else:
+        return ([], s.package.clone())
+    item := s.module != .Some(s.path.clone())
+    let mut out = [(s.package.clone(), home)]
+    if name == "pkg":
+        if item:
+            out[0]._1 = "${root}pkg.html"
+        else:
+            out.push((name, ""))
+    else:
+        let mut path = ""
+        for part in name.split("."):
+            path += if path == "": part else: ".$part"
+            match tree.stems.get(&path):
+                .Some(stem) => out.push((part, "$root$stem.html"))
+                .None => pass
+    if item:
+        return (out, s.path.rsplit(".").next().unwrap_or(""))
+    let .Some((last, _)) = out.pop() else:
+        return (out, name)
+    (out, last)
+
+fn kind_label(kind: string) -> string:
+    match kind:
+        "fn" => "Function"
+        "type" => "Type alias"
+        "let" => "Constant"
+        "struct" => "Struct"
+        "trait" => "Trait"
+        "enum" => "Enum"
+        _ => "Built-in type"
+
+## The whole page. Cost: the module tree and the page's own text.
+pub fn page(s: &Shell, tree: &Tree, bar: &Bar, t: &Templates) -> string:
+    root := "../".repeat(s.path.split("/").count() - 1)
+    let name: string? = .None
+    match &s.module:
+        .Some(stem) => name = get_of(&tree.names, &stem)
+        .None => pass
+    let (above, last) = trail(s, tree, name, root)
+    leaf := escape(last)
+    let mut crumb = link("${root}index.html", "API reference")
+    separator := t.view("separator")
+    let mut path = ""
+    for (part, url) in &above:
+        crumb += separator + link(url, part)
+        path += link(url, part) + "."
+    crumb += "$separator<b aria-current=\"page\">$leaf</b>"
+    head := match &s.kind:
+        .Some(kind) =>
+            t.view(
+                "item",
+                [
+                    ("icon", icon(kind.clone(), t)),
+                    ("kind", kind_label(kind.clone())),
+                    ("id", leaf),
+                    ("ns", path),
+                    ("marks", s.marks.clone()),
+                ],
+            )
+        .None =>
+            t.view(
+                "intro",
+                [
+                    ("icon", icon("module", t)),
+                    ("kind", if s.module.is_some(): "Module" else: "Package"),
+                    (
+                        "title",
+                        (if path == "": leaf else: "<span class=\"ns\">$path</span>$leaf") + s.marks
+                    ),
+                    ("docs", s.intro.clone()),
+                ]
+            )
+    reading := t.view("reading", [("crumb", crumb), ("body", head + s.body)])
+    # Without an outline the text keeps the width it has beside one.
+    content := if s.outline == "":
+        t.view("split", [("reading", reading)])
+    else:
+        t.view("detail", [("reading", reading), ("outline", s.outline.clone())])
+    let mut nav = ""
+    if bar.site_nav.is_none():
+        links := [for (label, url) in &bar.links => link(url.clone(), label.clone())].join("")
+        nav = t.view("nav", [("root", root), ("links", links)])
+    t.view(
+        "page",
+        [
+            ("root", root),
+            ("title", escape(s.title.clone())),
+            ("package", escape(s.package.clone())),
+            ("side", tree.html(root, name, t)),
+            ("nav", nav),
+            ("site", bar.site_nav.clone().unwrap_or("")),
+            ("tools", tools(bar, t)),
+            ("content", content),
+        ],
+    )
+
+# The version and the repository, at the end of the bar.
+fn tools(bar: &Bar, t: &Templates) -> string:
+    let mut out = ""
+    match &bar.version:
+        .Some(version) => out += "<span class=\"version\">v${escape(version.clone())}</span>"
+        .None => pass
+    match &bar.repository:
+        .Some(url) =>
+            github := url.starts_with("https://github.com/")
+            label := if github: "GitHub" else: "Repository"
+            icon := t.view(if github: "github" else: "repository")
+            out += "<a href=\"${escape(url.clone())}\" aria-label=\"$label\" title=\"$label\">$icon</a>"
+        .None => pass
+    out
+
+tests:
+    it("nests the module tree and opens the page's branch"):
+        t := Templates { sources: { "module": "[{{name}}{{active}} {{href}}]" } }
+        modules := ["b", "a.c.d", "a-b", "a", "a.c", "pkg"]
+        tree := tree([for m in modules => (m, m.replace(".", "/"))])
+        assert_equal(
+            tree.html("../", .Some("a.c"), &t),
+            "<details open><summary>[a ../a.html]</summary><details open><summary>[c active ../a/c.html]</summary>[d ../a/c/d.html]</details></details>[a-b ../a-b.html][b ../b.html][pkg ../pkg.html]",
+        )
+        assert(!tree.html("", .None, &t).contains("open"))
+
+    it("says where a page is"):
+        tree := tree([("pkg", "pkg"), ("fs", "fs"), ("fs.path", "fs/path")])
+        at := fn(module: string, path: string) -> string:
+            s := Shell { title: "", package: "shop", module: .Some(module), path, body: "" }
+            let (above, last) = trail(&s, &tree, get_of(&tree.names, &module), "")
+            [for (part, url) in above => "$part=$url "].join("") + last
+        assert_equal(at("fs/path", "fs/path"), "shop=index.html fs=fs.html path")
+        assert_equal(
+            at("fs/path", "fs/path/fn.join"),
+            "shop=index.html fs=fs.html path=fs/path.html join",
+        )
+        assert_equal(at("pkg", "pkg"), "shop=index.html pkg")
+        assert_equal(at("pkg", "pkg/fn.go"), "shop=pkg.html go")

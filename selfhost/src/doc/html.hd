@@ -364,12 +364,29 @@ pub fn example_lines(code: string) -> List[(bool, string)]:
     header := header_len(&texts)
     [for i in 0..lines.len() => (lines[i]._0 || i < header, lines[i]._1.clone())]
 
-let ALLCODE: string = "<label class=\"allcode\"><input type=\"checkbox\"> Show all code</label>"
+## The page's HTML fragments with named slots, by file name without the
+## extension (`crates/hd_command/doc-ui/templates`).
+pub struct Templates:
+    pub sources: Map[string, string]
+
+impl Templates:
+    ## Template `name` with its slots filled.
+    pub fn view(&self, name: string, slots: List[(string, string)] = []) -> string:
+        match self.sources.get(&name):
+            .Some(source) => fill(source.clone(), slots)
+            .None => ""
+
+## A code block that is no example.
+pub fn code_block(code: string, lang: string?) -> string:
+    class := match lang:
+        .Some(l) => " class=\"language-${escape(l)}\""
+        .None => ""
+    "<pre class=\"code\"><code$class>${escape(code)}</code></pre>\n"
 
 ## A doc test's code as an HTML example: the leading `use` header and the
 ## hidden lines are omitted, the others lose their common indentation, and
 ## a control reveals the rest (`cli.doc.example.hidden`).
-pub fn example(code: string) -> string:
+pub fn example(code: string, templates: &Templates) -> string:
     lines := example_lines(code)
     let mut first: usize? = .None
     let mut last: usize? = .None
@@ -415,11 +432,8 @@ pub fn example(code: string) -> string:
         body += "</span>"
         if omitted:
             body += "</span>"
-    more := if toggle: ALLCODE else: ""
-    fill(
-        "<div class=\"example\"><pre><code>{{code}}</code></pre>{{more}}</div>",
-        [("code", body), ("more", more)],
-    )
+    more := if toggle: templates.view("allcode") else: ""
+    templates.view("example", [("code", body), ("more", more)])
 
 ## Fills the named slots of a template. Only the template is scanned for
 ## slots: a value (already escaped or rendered markup) cannot introduce a
@@ -499,7 +513,20 @@ pub fn href(stem: string, anchor: string?, kind: string?, at: &Site) -> string:
     path += to.slice(common, to.len()).join("/")
     "$path.${at.ext}$fragment"
 
+## The templates an example needs, for the tests.
+pub fn templates_for_tests() -> Templates:
+    Templates {
+        sources: {
+            "allcode": "<label class=\"allcode\"></label>",
+            "example": "<div class=\"example\"><pre><code>{{code}}</code></pre>{{more}}</div>\n",
+        },
+    }
+
 tests:
+    # An example with the templates it needs.
+    fn shown(code: string) -> string:
+        example(code, &templates_for_tests())
+
     it("keeps compound operators whole in uncolored gaps"):
         html := highlight("x:=a..=b -> T::Item == y # ->")
         let mut found: List[string] = []
@@ -521,7 +548,7 @@ tests:
         )
 
     it("hides the use header with no marker and shows all code on request"):
-        html := example(
+        html := shown(
             "use std.fs.{MemoryFs}\nuse std.testing.{assert_equal}\n\nfs := MemoryFs::new()\nassert_equal(1, 1)",
         )
         assert(html.contains("<label class=\"allcode\">"), reason=html)
@@ -532,18 +559,18 @@ tests:
         assert(!html.contains("\\"), reason=html)
 
     it("hides marked lines and dedents the rest"):
-        html := example(
+        html := shown(
             "use pkg.{go}\n\nfn shown() -> i32: 1\n\n\\ $.with(A=1):\n\\     go(shown())\n\\",
         )
         assert(html.contains("allcode"), reason=html)
-        indented := example("\\ $.with(A=1):\n    go()\n    stop()")
+        indented := shown("\\ $.with(A=1):\n    go()\n    stop()")
         assert(indented.contains("--i:4ch;--short:0ch"), reason=indented)
 
     it("shows an example with nothing hidden whole"):
-        html := example("go()\nstop()")
+        html := shown("go()\nstop()")
         assert(!html.contains("allcode"), reason=html)
         assert(!html.contains("\\"), reason=html)
-        only_setup := example("use pkg.{go}\n\\ go()")
+        only_setup := shown("use pkg.{go}\n\\ go()")
         assert(!only_setup.contains("allcode"), reason=only_setup)
 
     it("links pages relatively"):

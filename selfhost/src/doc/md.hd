@@ -142,10 +142,14 @@ fn close(
         drops[start] = true
         drops[n] = true
 
-# Whether the code span `e` is all that a pair of brackets holds, and may
-# be a name.
-fn is_shortcut(text: string, e: &Spanned, name: string) -> bool:
-    if !text.slice(0, e.lo).ends_with("[") || !text.slice(e.hi, text.len()).starts_with("]"):
+## Whether the code span `e` of `text`, which holds `name`, is a shortcut
+## (`cli.doc.link.shortcut`): all that a pair of brackets holds, with no
+## target after it, and a name.
+pub fn is_shortcut(text: string, e: &Spanned, name: string) -> bool:
+    after := text.slice(e.hi, text.len())
+    if !text.slice(0, e.lo).ends_with("[") || !after.starts_with("]"):
+        return false
+    if after.starts_with("](") || after.starts_with("][") || name == "":
         return false
     !(name.contains(" ") || name.contains("[") || name.contains("]") || name.contains("`"))
 
@@ -319,33 +323,45 @@ impl Page:
             .None => pass
         start
 
+## An item on a module's page: the module that declares it, the group of
+## its kind, and the trait implementations it has.
+pub struct Entry:
+    pub source: string
+    pub kind: string
+    pub item: Item
+    pub impls: List[ImplHead]
+
+## What a module's page shows, for each of its formats.
+pub struct Content:
+    ## The module's full path.
+    pub full: string
+    pub doc: string
+    pub marks: List[Lifecycle]
+    ## The items in page order.
+    pub entries: List[Entry]
+
 ## The module's page: its title, marks, documentation and the sections of
-## each item in `entries`, with their members and implementation lines
+## each item, with their members and implementation lines
 ## (`cli.doc.page.exports`, `cli.doc.item.headings`). `argument` is the
-## module's `hd doc` name, `impls` the trait implementations of each item.
-## The caller adds the index and calls `done`.
-pub fn module_page(
-    argument: string,
-    module_doc: string,
-    module_marks: &List[Lifecycle],
-    entries: &List[Item],
-    impls: &List[List[ImplHead]],
-    top: &Cx,
-    cxs: &List[Cx],
-) -> Page:
+## module's `hd doc` name, and `render` turns a text of a module into
+## Markdown. The caller adds the index and calls `done`.
+pub fn module_page(argument: string, c: &Content, render: fn(string, string) -> string) -> Page:
     let mut page = Page {}
     page.add("# Module `$argument`\n\n")
-    page.marks(module_marks, top)
-    page.text((top.render)(with_examples(module_doc)))
-    for n in 0..entries.len():
-        it := &entries[n]
-        cx := &cxs[n]
-        start := page.section(2, &it.section, cx)
+    full := c.full
+    top := Cx { render: fn(text): render(full, text) }
+    page.marks(&c.marks, &top)
+    page.text((top.render)(with_examples(c.doc.clone())))
+    for entry in &c.entries:
+        it := &entry.item
+        source := entry.source
+        cx := Cx { render: fn(text): render(source, text) }
+        start := page.section(2, &it.section, &cx)
         let block: usize? = .None
         for member in &it.members:
             if shown_in_declaration(member):
                 let mut alone = Page {}
-                _ := alone.section(3, member, cx)
+                _ := alone.section(3, member, &cx)
                 alone.done()
                 page.hidden[member.anchor.clone()] = alone.md
                 continue
@@ -354,14 +370,13 @@ pub fn module_page(
                 match block:
                     .Some(b) =>
                         if b < it.blocks.len():
-                            page.block_head(&it.blocks[b], it, cx)
+                            page.block_head(&it.blocks[b], it, &cx)
                     .None => pass
-            at := page.section(3, member, cx)
+            at := page.section(3, member, &cx)
             page.sections.push((member.anchor.clone(), (at, page.out.len())))
-        heads := &impls[n]
-        for head in heads:
+        for head in &entry.impls:
             page.add("- ${head.line()}\n")
-        if heads.len() > 0:
+        if !entry.impls.is_empty():
             page.add("\n")
         page.sections.push((it.section.anchor.clone(), (start, page.out.len())))
     page
@@ -438,15 +453,12 @@ tests:
                 derived: true,
             },
         )
-        let mut page = module_page(
-            "pkg",
-            "Tools for the shop.",
-            &[],
-            &found,
-            &impls,
-            &Cx { render: fn(s): s },
-            &[Cx { render: fn(s): s }, Cx { render: fn(s): s }]
-        )
+        let mut entries: List[Entry] = []
+        for (n, item) in found.into_iter().enumerate():
+            kind := kind_of(item.section.signature.text.clone())
+            entries.push(Entry { source: "shop", kind, item, impls: impls[n].clone() })
+        content := Content { full: "shop", doc: "Tools for the shop.", marks: [], entries }
+        let mut page = module_page("pkg", &content, fn(_module, text): text)
         want := [
             "# Module `pkg`\n\nTools for the shop.\n\n",
             "## `Line`\n\n```hd\npub struct Line:\n    pub name: string\n    # private fields omitted\n```\n\nA cart's line.\n\n",
