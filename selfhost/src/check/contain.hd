@@ -110,7 +110,7 @@ fn members(b: &mut Bounds, t: u32) -> List[u32]:
                     for v in variants:
                         for f in &v.fields:
                             out.push(f.ty)
-                .Newtype(inner, _) => out.push(inner)
+                .Newtype(inner, _, _) => out.push(inner)
                 _ => pass
             types := u.names.pool.list_items(args)
             [for m in &out => u.names.pool.subst_owner(*m, def, &types)]

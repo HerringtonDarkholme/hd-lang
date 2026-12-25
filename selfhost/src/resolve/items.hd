@@ -51,6 +51,7 @@ use pkg.resolve.lower.{
     row_of,
     segments,
     slot_lists,
+    take_fn_written,
     ty_in_slot,
 }
 use pkg.resolve.names.{Names, VARIANT}
@@ -327,11 +328,19 @@ pub fn lower_item(l: &mut Lower, h: &Head, out: &mut List[Item]) -> void:
         impl_item(l, h, name, out)
     else if h.kind == NEWTYPE:
         gs := own_generics(l, h.node, h.def, h.def)
+        l.fn_written.truncate(0)
+        # The slots are for an alias in it, which gives its arguments' to the
+        # function types it expands to.
+        l.in_newtype = true
+        around := begin_slots(l)
         t := ty_in_slot(l, 1, written_body(l, h.node))
+        _ := end_slots(l, around)
+        l.in_newtype = false
+        fn_lifetimes := take_fn_written(l, t)
         # `@derive` on a newtype names implementations from the base
         # type's (`trait.derive.newtype`).
         derived(l, h, &gs, &[t], out)
-        let data: ItemData = .Newtype(t, TypeAttrs {})
+        let data: ItemData = .Newtype(t, fn_lifetimes, TypeAttrs {})
         out.push(Item { def: h.def, name, public: h.public, generics: gs, data })
     else if h.kind == BINDING:
         # The written type alone, which the parser requires
@@ -411,14 +420,23 @@ fn alias_item(l: &mut Lower, h: &Head, cyclic: bool, out: &mut List[Item]) -> vo
     # Its messages name those parameters as the alias writes them.
     l.names.shown_alias = h.def
     gs := own_generics(l, n, h.def, l.names.known.alias_params)
+    l.fn_written.truncate(0)
     around := begin_slots(l)
     t := if cyclic: POISON else: alias_body(l, h, written_body(l, n))
     lifetimes := end_slots(l, around)
+    fn_lifetimes := take_fn_written(l, t)
     l.names.shown_alias = NONE
     let mut rows: List[bool] = []
     for g in &gs:
         rows.push(g.row)
-    l.u.aliases[h.def] = box(AliasBody { rows, body: t, lifetimes: lifetimes.clone() })
+    l.u.aliases[h.def] = box(
+        AliasBody {
+            rows,
+            body: t,
+            lifetimes: lifetimes.clone(),
+            fn_lifetimes: fn_lifetimes.clone(),
+        },
+    )
     l.u.generics[h.def] = box(gs.clone())
     let mut marks: List[Mark] = []
     lifecycle_marks(l, n, &[], &mut marks)
@@ -429,7 +447,7 @@ fn alias_item(l: &mut Lower, h: &Head, cyclic: bool, out: &mut List[Item]) -> vo
             name,
             public: h.public,
             generics: gs,
-            data: .Alias(t, lifetimes),
+            data: .Alias(t, lifetimes, fn_lifetimes),
             marks,
         },
     )

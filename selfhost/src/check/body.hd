@@ -1678,7 +1678,7 @@ impl Ck:
                         match &item.data:
                             .Struct(_, attrs) => attrs.must_use.is_some()
                             .Enum(_, _, attrs) => attrs.must_use.is_some()
-                            .Newtype(_, attrs) => attrs.must_use.is_some()
+                            .Newtype(_, _, attrs) => attrs.must_use.is_some()
                             .Builtin(attrs) => attrs.must_use.is_some()
                             _ => false
                     .None => false
@@ -2293,10 +2293,10 @@ impl Ck:
         match &item.data:
             .Enum(_, _, _) => pass
             .Struct(_, _) => pass
-            .Newtype(_, _) => pass
+            .Newtype(_, _, _) => pass
             .Builtin(_) => pass
             .Binding(_) => return .Ok(.None)
-            .Alias(_, _) => return .Ok(.Some(self.alias(item, &written)?))
+            .Alias(_, _, _) => return .Ok(.Some(self.alias(item, &written)?))
             _ => return .Err("member of a type")
         args := self.type_args(&item.generics, def, &written)?
         .Ok(.Some(self.applied(def, self.names.pool.list(&args))))
@@ -2318,7 +2318,7 @@ impl Ck:
 
     # The type the alias `item` stands for, at new variables.
     pub fn alias(&mut self, item: *Item, written: &List[u32]) -> Result[u32, Declined]:
-        let .Alias(body, lifetimes) = &item.data else:
+        let .Alias(body, lifetimes, _) = &item.data else:
             return .Err("alias")
         if !lifetimes.is_empty():
             return .Err("alias of a lifetime")
@@ -3620,11 +3620,11 @@ impl Ck:
         let .Some(item) = self.m.u.item(c.def) else:
             return .Err("callee")
         let inner: u32? = match &item.data:
-            .Newtype(inner, _) => .Some(inner)
+            .Newtype(inner, _, _) => .Some(inner)
             .Struct(_, _) => .None
             .Enum(_, _, _) => .None
             .Builtin(_) => .None
-            .Alias(_, _) =>
+            .Alias(_, _, _) =>
                 t := self.alias(item, &c.written)?
                 if t < u32(PRIMS):
                     return self.conversion(t, args, n)
@@ -3660,7 +3660,7 @@ impl Ck:
             return .Ok(.None)
         let .Some(item) = self.m.u.item(def) else:
             return .Err("callee")
-        let .Newtype(inner, _) = &item.data else:
+        let .Newtype(inner, _, _) = &item.data else:
             return .Ok(.None)
         types := self.names.pool.list_items(targs)
         base := self.names.pool.subst_owner(inner, def, &types)

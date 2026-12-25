@@ -88,8 +88,8 @@ pub fn header_parts(pool: &Pool, it: &Item, defs: &mut List[u32], tys: &mut List
             for (_, t) in &d.assoc:
                 tys.push(t)
         .AssocType(_, bounds, _) => tys.extend(bounds.clone())
-        .Alias(body, _) => tys.push(body)
-        .Newtype(body, _) => tys.push(body)
+        .Alias(body, _, _) => tys.push(body)
+        .Newtype(body, _, _) => tys.push(body)
         .Binding(body) => tys.push(body)
         .Builtin(_) => pass
 
@@ -112,8 +112,8 @@ fn is_declared_type(it: &Item) -> bool:
     match &it.data:
         .Struct(_, _) => true
         .Enum(_, _, _) => true
-        .Newtype(_, _) => true
-        .Alias(_, _) => true
+        .Newtype(_, _, _) => true
+        .Alias(_, _, _) => true
         _ => false
 
 fn is_impl_item(it: &Item) -> bool:

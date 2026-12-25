@@ -70,7 +70,7 @@ impl Declarations for Decls:
             return .Builtin
         match &item.data:
             .Enum(_, _, _) => .Enum
-            .Newtype(base, _) => .Newtype(base)
+            .Newtype(base, _, _) => .Newtype(base)
             .Struct(_, _) => .Struct
             _ => .Builtin
 
@@ -142,7 +142,7 @@ impl Declarations for Decls:
                     for f in &v.fields:
                         members.push(f.ty)
                 attrs.not_copy
-            .Newtype(base, attrs) =>
+            .Newtype(base, _, attrs) =>
                 members = [base]
                 attrs.not_copy
             _ => return .Copies
@@ -154,7 +154,7 @@ impl Declarations for Decls:
         match &item.data:
             .Struct(_, attrs) => attrs.not_clone || attrs.has_drop
             .Enum(_, _, attrs) => attrs.not_clone || attrs.has_drop
-            .Newtype(_, attrs) => attrs.not_clone || attrs.has_drop
+            .Newtype(_, _, attrs) => attrs.not_clone || attrs.has_drop
             _ => false
 
     # `trait_implies_copy`: one visit a supertrait.

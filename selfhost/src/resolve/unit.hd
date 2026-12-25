@@ -130,9 +130,16 @@ fn note_seed(u: *mut Unit, s: &Item) -> void:
         u.kinds[s.def] = k
     u.seeds[s.def] = box(s.clone())
     match &s.data:
-        .Alias(body, lifetimes) =>
+        .Alias(body, lifetimes, fn_lifetimes) =>
             rows := [for g in &s.generics => g.row]
-            u.aliases[s.def] = box(AliasBody { rows, body, lifetimes: lifetimes.clone() })
+            u.aliases[s.def] = box(
+                AliasBody {
+                    rows,
+                    body,
+                    lifetimes: lifetimes.clone(),
+                    fn_lifetimes: fn_lifetimes.clone(),
+                },
+            )
         .Trait(t) => u.trait_assoc[s.def] = [for (n, _) in &t.assoc => n]
         _ => pass
 

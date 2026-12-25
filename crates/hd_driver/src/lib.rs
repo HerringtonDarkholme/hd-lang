@@ -15960,7 +15960,7 @@ impl LayoutEnv for Env<'_> {
     }
     fn newtype_base(&self, def: DefId) -> Option<Ty> {
         match &self.p.items.get(def.get()?)?.data {
-            ItemData::Newtype(inner, _) => Some(self.low(*inner)),
+            ItemData::Newtype(inner, ..) => Some(self.low(*inner)),
             _ => None,
         }
     }
@@ -16654,7 +16654,7 @@ impl ProgramEnv for Env<'_> {
         match &self.p.items.get(def.get()?)?.data {
             ItemData::Struct(fs, _) => Some(fs.iter().map(|f| self.low(f.ty)).collect()),
             // A newtype is a data value of its one inner value.
-            ItemData::Newtype(inner, _) => Some(vec![self.low(*inner)]),
+            ItemData::Newtype(inner, ..) => Some(vec![self.low(*inner)]),
             _ => None,
         }
     }

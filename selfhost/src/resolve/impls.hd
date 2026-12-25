@@ -6,6 +6,7 @@
 ## and the derive expanders; here a rejected implementation is left out
 ## where its header is lowered, so nothing else is reported about it. Cost:
 ## linear in the header's nodes and the distinct types it names.
+use pkg.resolve.fn_written.all_zero
 use pkg.resolve.checks.same_module
 use pkg.resolve.decorators.{decorator_lines, decorators, deco, line_of, skips}
 use pkg.resolve.error_type.{Generated, error_shape, has_cause, interpolated, label}
@@ -30,15 +31,7 @@ use pkg.resolve.item.{
     UNION_TEMPLATE,
     WRITTEN,
 }
-use pkg.resolve.lower.{
-    all_zero,
-    begin_slots,
-    end_slots,
-    find_path,
-    segments,
-    trait_value_from,
-    ty_at,
-}
+use pkg.resolve.lower.{begin_slots, end_slots, find_path, segments, trait_value_from, ty_at}
 use pkg.resolve.names.{IMPL_PATH, MEMBER, Names}
 use pkg.resolve.scope.{ITEM, PUB_USE}
 use pkg.resolve.sig.{broken_variance, variance_error}

@@ -211,7 +211,7 @@ impl Carried:
                     for f in &v.fields:
                         members.push(f.ty)
                 !attrs.not_copy
-            .Newtype(inner, attrs) =>
+            .Newtype(inner, _, attrs) =>
                 members = [inner]
                 !attrs.not_copy
             _ => true
