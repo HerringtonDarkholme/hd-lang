@@ -27,7 +27,9 @@ function withoutOrigins(module: Uint8Array): Uint8Array {
     for (let shift = 0; ; shift += 7) {
       const byte = module[at++]!;
       value |= (byte & 127) << shift;
-      if (byte < 128) return value >>> 0;
+      if (byte < 128) {
+        return value >>> 0;
+      }
     }
   };
   while (at < module.length) {
@@ -37,7 +39,9 @@ function withoutOrigins(module: Uint8Array): Uint8Array {
     const end = at + size;
     const length = id === 0 ? u32() : 0;
     const name = new TextDecoder().decode(module.subarray(at, at + length));
-    if (!ORIGINS.has(name)) kept.push(module.subarray(start, end));
+    if (!ORIGINS.has(name)) {
+      kept.push(module.subarray(start, end));
+    }
     at = end;
   }
   return Buffer.concat(kept);

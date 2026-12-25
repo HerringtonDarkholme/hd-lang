@@ -68,7 +68,9 @@ export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembl
           new Uint8Array(getMemory().buffer, at >>> 0, bytes >>> 0).slice();
         let compiled = stages.get(module);
         if (compiled === undefined) {
-          compiled = new WebAssembly.Module(decompress(lent(module, moduleLength)));
+          // It allocates what it returns, which its type does not say.
+          const unpacked = decompress(lent(module, moduleLength)) as Uint8Array<ArrayBuffer>;
+          compiled = new WebAssembly.Module(unpacked);
           stages.set(module, compiled);
         }
         answer = stageAnswer(compiled, lent(input, length));
