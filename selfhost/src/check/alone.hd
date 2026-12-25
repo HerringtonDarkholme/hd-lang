@@ -6,6 +6,7 @@ use pkg.check.facts.FACT
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
 use pkg.check.members.no_asks
+use pkg.check.plans.plans_of
 use pkg.check.report.REFUSED
 use pkg.check.view.from_store
 use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
@@ -14,7 +15,7 @@ use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.UseRoots
-use pkg.resolve.world.{Answers, Iface, ModIn, UnitIn, decode_iface, new_store}
+use pkg.resolve.world.{Answers, Iface, ModIn, Store, UnitIn, decode_iface, new_store}
 use pkg.tir.view as tir_view
 use pkg.tir.wire.write_body
 
@@ -104,8 +105,11 @@ fn over_std(source: string, home: string) -> (UnitIn, UnitOut):
     beside_std(source, home)._1
 
 # [`over_std`], after std's own unit.
-fn beside_std(source: string, home: string) -> ((UnitIn, UnitOut), (UnitIn, UnitOut)):
-    store := new_store()
+fn beside_std(
+    source: string,
+    home: string,
+    store: *mut Store = new_store(),
+) -> ((UnitIn, UnitOut), (UnitIn, UnitOut)):
     let mut std: List[(UnitIn, UnitOut)] = []
     for path in ["std", home]:
         given := if path == "std": STD.clone() else: [(path, source)]
@@ -259,9 +263,12 @@ pub fn with_std_counted(source: string, home: string) -> (Map[string, string], u
 ## The unit of the module `source`, whose path is `home`, over the
 ## declarations of [`STD`], and every body of it.
 pub fn std_bodies(source: string, home: string = "app") -> (*mut Unit, List[Checked]):
-    let (unit, built) = over_std(source, home)
+    store := new_store()
+    let (std, (unit, built)) = beside_std(source, home, store)
     assert_equal([for d in &built.diags.rows => d.code], [])
     assert_equal([for d in &built.use_diags.rows => d.message], [])
+    units := [(&std._0, &std._1), (&unit, &built)]
+    built.unit.plans = .Some(box(plans_of(units, .None, store)))
     (
         built.unit,
         check_module(built.unit, unit.mods[0].src, built.scopes[0].scope, home, &built.heads[0]),
@@ -540,8 +547,7 @@ tests:
         bodies := with_std(
             "use std.collections.list.List\nuse std.core.Clone\n\nstruct P:\n    l: List[i32]\n\nfn f(p: &P) -> P:\n    p.clone()\n",
         )
-        # gap: the port has no form for that proof yet.
-        assert_equal(bodies[&"app/f 0"], "method of an unproved trait")
+        assert(bodies[&"app/f 0"].contains("Clone.clone for P [] via Builtin"))
 
     it("remembers a skipped binding past a branch that never completes"):
         # `names.definite.skipped`: `x` is bound only where `a` holds.

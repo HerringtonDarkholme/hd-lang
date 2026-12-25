@@ -26,7 +26,7 @@ use pkg.resolve.variance.Variances
 use pkg.resolve.world.{Iface, Store, templates_by_trait}
 use pkg.structure.selfref.{Mutual, mutual}
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
-use pkg.types.impls.HeadKey
+use pkg.types.impls.{HeadKey, MemberStep}
 use pkg.types.intern.NONE
 use pkg.types.pool.{POISON as POISONED, PRIM_NAMES}
 
@@ -75,11 +75,20 @@ pub fn item_kind(it: &Item) -> u8?:
         .Method(_, _, _, _) => .None
         .AssocType(_, _, _) => .None
 
+## What the derive templates of tuples and unions ask of each member, which
+## the check of their bodies tells (`TuplePlans`).
+pub trait MemberPlans:
+    ## The steps of `template`, or `.None` when they cannot be told.
+    fn steps(&mut self, template: u32) -> List[MemberStep]?
+
 ## One unit's lookups and the facts its headers record.
 pub struct Unit:
     pub names: *mut Names
     pub store: *mut Store
     pub r: *mut Resolver
+    ## The member steps of the templates that a goal's proof goes through, for
+    ## the check of the unit.
+    pub plans: (*mut dyn MemberPlans)? = .None
     ## The width of `usize` in bits (`types.usize.behavior`).
     pub ptr_bits: u32 = 32
     ## The head kind of each of the unit's own declarations.

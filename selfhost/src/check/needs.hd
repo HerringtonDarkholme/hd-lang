@@ -8,6 +8,7 @@
 ## the one that decides, each question a probe (`rows/keys.hd`).
 use std.collections.Set
 use std.mem.replace
+use pkg.check.binds.fills_from
 use pkg.check.body.{
     ABSENT,
     Checked,
@@ -1081,9 +1082,9 @@ pub fn as_dyn(
         ck.names.pool.get(to),
     ) else:
         return .Err("value where a trait value reference goes")
-    if ck.names.pool.has_infer(tv):
-        return .Err("open type")
     behind := ck.infer.resolve(&mut ck.names.pool, inner0)
+    if ck.names.pool.has_infer(tv) && ck.names.pool.trait_value(behind).is_none():
+        return .Err("open type")
     if (
         ck.names.pool.trait_value(behind).is_none()
         && (from_counted || !counted)
@@ -1092,6 +1093,8 @@ pub fn as_dyn(
     ):
         return stand_in(ck, r0, to, n)
     literal := ck.is_open(behind) && ck.class(behind) != GENERAL
+    # What the trait value binds decides an open literal in the type.
+    _ := fills_from(ck, behind, tv)
     inner := ck.zonk(inner0)?
     if inner == NEVER || inner == VOID:
         return .Err("value where a trait value reference goes")
@@ -1124,10 +1127,46 @@ pub fn as_dyn(
         if counted && ck.names.pool.ref_slots(inner) != 0:
             return .Err("trait value that holds a reference")
         return .Ok(dyn_ref(ck, r, got, tv, to, C_REF_TO_TRAIT_VALUE, n))
-    if !ck.m.keys.supers_of(&mut *ck.m.u, inner).contains(&tv):
+    if !reaches(ck, inner, tv)?:
         mismatch(ck, got0, to, n)?
         return stand_in(ck, r, to, n)
     .Ok(dyn_ref(ck, r, got, tv, to, C_SUPERTRAIT, n))
+
+# Whether the trait value `from` has the supertrait `to`
+# (`trait.dyn.ref.widen`): of the instances of that trait which it reaches,
+# one that `to` can be, whose arguments then fill what is open in `to`. An
+# instance may bind more associated types than `to` names. Cost: one visit of
+# each supertrait.
+fn reaches(ck: &mut Ck, from: u32, to: u32) -> Result[bool, Declined]:
+    supers := ck.m.keys.supers_of(&mut *ck.m.u, from)
+    if supers.contains(&to):
+        return .Ok(true)
+    let .TraitValue(trait_, _, wanted) = ck.names.pool.get(to) else:
+        return .Ok(false)
+    let mut fits: List[u32] = []
+    for k in 0..supers.len():
+        let .TraitValue(def, args, bindings) = ck.names.pool.get(supers[k]) else:
+            continue
+        if def != trait_:
+            continue
+        let mut named: List[(u32, u32)] = []
+        for (name, bound) in &bindings:
+            if wanted.iter().any(fn(w): w._0 == name):
+                named.push((name, bound))
+        if named.len() != wanted.len():
+            continue
+        candidate := ck.names.pool.intern_ty(&.TraitValue(def, args, named))
+        mark := ck.infer.snapshot()
+        met := ck.infer.unify(&mut ck.names.pool, candidate, to).is_none()
+        ck.infer.rollback(mark)
+        if met && !fits.contains(&candidate):
+            fits.push(candidate)
+    if fits.len() > 1:
+        return .Err("open type")
+    let .Some(only) = fits.pop() else:
+        return .Ok(false)
+    let _ = ck.infer.unify(&mut ck.names.pool, only, to)
+    .Ok(true)
 
 ## Whether a trait value has no method `sym` of the signature `sig`, which
 ## only a type that the caller knows supplies (`trait.dyn.member.unavailable`). Reports
@@ -1183,7 +1222,7 @@ pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32, n: usize) -> Result
             says := "names `Self` outside its receiver, which is unavailable on a trait value"
             report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
             return .Err(REPORTED)
-        .Some(false) => return .Err("projection of a trait value")
+        .Some(false) => pass
         .None => pass
     let (.Ref(_, excl, counted), .Ref(_, writable, held)) = (
         pool.get(sig.params[0]._1),
@@ -1273,19 +1312,13 @@ tests:
             ("\$.with(Clock=1):\n        pass", "20 type-mismatch"),
             ("\$.with(Clock=box(Bare {})):\n        pass", "20 type-mismatch"),
             # req.with.type.binding.reference-values
-            (
-                "\$.with(Store[Item = i32]=Fixed {}):\n        pass",
-                "declined: unsatisfied-trait-bound: bound with a binding",
-            ),
+            ("\$.with(Store[Item = i32]=Fixed {}):\n        pass", ""),
             ("\$.with(Store[Item = bool]=Fixed {}):\n        pass", "20 type-mismatch"),
             ("\$.with(1...):\n        pass", "20 type-mismatch"),
             ("_ := \$.context(Clock=Bare {})", "declined: context value"),
             # trait.dyn.ref.convert.impl, trait.dyn.binding.reference-convert
             ("let _x: &dyn Clock = &Bare {}", "20 type-mismatch"),
-            (
-                "let _x: &dyn Store[Item = i32] = &Fixed {}",
-                "declined: unsatisfied-trait-bound: bound with a binding",
-            ),
+            ("let _x: &dyn Store[Item = i32] = &Fixed {}", ""),
             ("let _x: &dyn Store[Item = bool] = &Fixed {}", "20 type-mismatch"),
             # types.literal.local.erased.reference-values
             ("let _x: &dyn Clock = &1", "20 type-mismatch"),

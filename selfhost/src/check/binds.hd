@@ -1,0 +1,112 @@
+## What the bound of a type parameter fixes at a use: the arguments of its
+## trait that only the bound names (`types.generic.infer.bound`), and the
+## associated types that it binds (`trait.binding.use-site`), as `E` in
+## `T < Parse[Error = E]`.
+##
+## rustc solves the same with a pending projection goal in its fulfillment
+## context. Here each bound that a body owes is such a goal: it is asked when
+## the call's arguments are known, again when another bound decided a part of
+## it, and last with every type solved, where one that does not hold is an
+## error.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined}
+use pkg.check.goals.{judge, one_impl}
+use pkg.check.report.{report, shown}
+use pkg.types.canon.TraitRef
+use pkg.types.pool.{NEVER, POISON}
+use pkg.types.solver.variables
+use pkg.types.unify.GENERAL
+
+## Whether the bound `bound` of the type `t`, which is known but for parts of
+## it, decided something that was open of either.
+pub fn fills_from(ck: &mut Ck, t: u32, bound: u32) -> bool:
+    of := ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
+    at := ck.infer.resolve(&mut ck.names.pool, bound)
+    if of == NEVER || of == POISON || (ck.is_open(of) && ck.class(of) == GENERAL):
+        return false
+    if !ck.names.pool.has_infer(at) && !ck.names.pool.has_infer(of):
+        return false
+    let .TraitValue(trait_, args, bindings) = ck.names.pool.get(at) else:
+        return false
+    if ck.is_open(of):
+        # `types.literal.local.obligation.one-impl`: an open number has the
+        # type of the one implementation whose arguments fit.
+        goal := TraitRef { trait_, self_ty: of, args }
+        return ck.names.pool.has_infer(args) && one_impl(ck, goal)
+    let mut wanted: Set[u32] = Set::new()
+    for v in variables(&ck.names.pool, &ck.names.pool.list_items(args)):
+        _ := wanted.insert(v)
+    if !wanted.is_empty():
+        let learned: List[(u32, u32)] = match judge(ck, TraitRef { trait_, self_ty: of, args }):
+            .Ok(.Proves(p)) => p.learned.clone()
+            .Ok(.Waits(some)) => some
+            _ => []
+        # What is open of `t` itself is for its own uses to decide.
+        taken := [for x in learned if wanted.contains(&x._0) => x]
+        if !taken.is_empty():
+            _ := ck.infer.unify_batch(&mut ck.names.pool, &taken)
+    for (assoc, want) in &bindings:
+        to := ck.infer.resolve(&mut ck.names.pool, want)
+        given := projected(ck, of, (trait_, args), assoc)
+        if given == to || ck.names.pool.has_assoc(given):
+            continue
+        mark := ck.infer.snapshot()
+        if ck.infer.unify(&mut ck.names.pool, given, to).is_some():
+            ck.infer.rollback(mark)
+    # A variable that another replaced is no more known.
+    now := [for t in [of, at] => ck.infer.resolve(&mut ck.names.pool, t)]
+    variables(&ck.names.pool, &now).len() < variables(&ck.names.pool, &[of, at]).len()
+
+# The type that `of` binds `assoc` of the trait `goal` to, normalized.
+fn projected(ck: &mut Ck, of: u32, goal: (u32, u32), assoc: u32) -> u32:
+    open := ck.names.pool.intern_ty(&.Assoc(assoc, goal._0, of, goal._1))
+    found := ck.normal(ck.infer.resolve(&mut ck.names.pool, open))
+    ck.infer.resolve(&mut ck.names.pool, found)
+
+## Checks what `bound` binds against the type `t`, both solved, which a call
+## or a written type at the node `n` needs.
+pub fn misbound(ck: &mut Ck, t: u32, bound: u32, n: usize) -> Result[void, Declined]:
+    let .TraitValue(trait_, args, bindings) = ck.names.pool.get(bound) else:
+        return .Ok(())
+    if t == NEVER || ck.names.pool.has_poison(t) || ck.names.pool.has_poison(bound):
+        return .Ok(())
+    for (assoc, want) in &bindings:
+        given := projected(ck, t, (trait_, args), assoc)
+        if given == want || ck.names.pool.has_poison(given):
+            continue
+        match ck.names.pool.get(given):
+            # The bound itself reports that nothing implements the trait.
+            .Assoc(_, _, of, _) =>
+                match ck.names.pool.get(of):
+                    .Param(_, _) => pass
+                    _ => continue
+            _ => pass
+        if ck.names.pool.has_assoc(given) && ck.names.pool.has_assoc(want):
+            return .Err("projection that a bound binds")
+        report(
+            ck,
+            "unsatisfied-trait-bound",
+            n,
+            "${shown(ck, t)} does not satisfy ${ck.names.display_name(trait_)}: its `${ck.names.display_name(assoc)}` is ${shown(ck, given)}, not ${shown(ck, want)}",
+        )
+    .Ok(())
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict
+
+    # The function `f` whose body is `line`, beside a trait with an associated
+    # type, two types that bind it apart, and functions that ask for it.
+    fn asking(line: string) -> string:
+        head := "trait Parse:\n    type Error\n    fn parse(&self) -> i32\n\nstruct One:\n    x: i32\n\nimpl Parse for One:\n    type Error = string\n    fn parse(&self) -> i32: 1\n\n"
+        uses := "fn failed[T < Parse[Error = E], E](x: T, y: E?) -> E?: y\n\nfn stated[T < Parse[Error = bool]](x: T) -> void: pass\n\n"
+        "$head${uses}pub fn f() -> void:\n    $line\n"
+
+    it("infers what only a bound names, and checks what a bound states"):
+        for (line, says) in [
+            ("let e: string? = failed(One { x: 1 }, .None)", "taken"),
+            ("e := failed(One { x: 1 }, .None)", "taken"),
+            ("let e: bool? = failed(One { x: 1 }, .None)", "unsatisfied-trait-bound"),
+            ("stated(One { x: 1 })", "unsatisfied-trait-bound"),
+        ]:
+            assert_equal(verdict(asking(line)), says, reason=line)

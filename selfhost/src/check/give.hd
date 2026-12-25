@@ -15,15 +15,16 @@
 ##   `NONE` when it has its own (`pkg.check.report`);
 ## - `DECLINED`: why. The Rust checker takes the body.
 use pkg.check.always.always_errors
-use pkg.check.body.{Checked, Declined, Module, checked_module, checked_templates}
+use pkg.check.body.{Checked, Declined, Module, checked_module}
 use pkg.check.entry.entries_of
 use pkg.check.header.{Declared, unit_errors}
 use pkg.check.held.fact_errors
 use pkg.check.members.Asks
+use pkg.check.plans.{plans_of, templates_of}
 use pkg.check.report.{encode_rows, in_order}
 use pkg.resolve.names.Names
-use pkg.resolve.unit.{UnitOut, build_unit}
-use pkg.resolve.world.{Store, UnitIn, read_job}
+use pkg.resolve.unit.UnitOut
+use pkg.resolve.world.{Store, UnitIn}
 use pkg.tir.body.word
 use pkg.tir.wire.write_body
 use pkg.types.intern.NONE
@@ -56,6 +57,7 @@ pub fn checked_bodies(
     for m in &unit.mods:
         *files.get_or_insert(m.path, 0) += 1
     let mut modules: List[(*Module, List[Checked])] = []
+    built.unit.plans = .Some(box(plans_of([(unit, built)], unit.answers.live, store)))
     for k in 0..unit.mods.len():
         m := &unit.mods[k]
         scope := built.scopes[k].scope
@@ -64,6 +66,8 @@ pub fn checked_bodies(
         asks.read(module, &checked)
         modules.push((module, checked))
     errors := unit_rows(unit, built, store, asks, &modules)
+    # It holds the unit.
+    built.unit.plans = .None
     for k in 0..unit.mods.len():
         if files[&unit.mods[k].path] > 1:
             continue
@@ -132,18 +136,10 @@ fn unit_rows(
 fn read_templates(m: *Module, unit: &UnitIn, store: *mut Store, asks: *mut Asks) -> void:
     let .Some(live) = unit.answers.live else:
         return
+    let .Some(plans) = m.u.plans else:
+        return
     for path in asks.missing(m):
-        let (_, taken) = read_job(store.names, live, live.ask("module", path).to_utf8())
-        let mut of = taken
-        of.over = true
-        built := build_unit(&mut of, store)
-        let (module, bodies) = checked_templates(
-            built.unit,
-            of.mods[0].src,
-            built.scopes[0].scope,
-            path,
-            &built.heads[0],
-        )
+        let (module, bodies) = templates_of(path, live, store, plans)
         asks.read(module, &bodies)
 
 # The wire forms of the body of `c` and of what it has beside it, or why the

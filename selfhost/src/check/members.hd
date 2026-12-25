@@ -22,16 +22,19 @@ use pkg.check.body.{Checked, Module}
 use pkg.check.bounds.{CHOICE_BOUND, CHOICE_IMPL}
 use pkg.check.derive.{Covered, Places, edit, member_lines, members_covered}
 use pkg.check.held.{Held, declaration}
+use pkg.check.report.REFUSED
 use pkg.resolve.anchor.Places as Spans
 use pkg.resolve.heads.{Head, IMPL}
 use pkg.resolve.item.{DERIVATION, DERIVED, ImplData, Item, is_template}
 use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
 use pkg.resolve.src.Span
+use pkg.resolve.state.Unit
 use pkg.syntax.kind.{LIST_EXPR, SPREAD_EXPR}
 use pkg.tir.body.{Body, Callee, KIND_FN}
 use pkg.tir.tag.{AWAIT, CALL}
 use pkg.types.canon.TraitRef
+use pkg.types.impls.{MEMBER_PARAM, MemberOn, MemberStep}
 use pkg.types.intern.{MEMBER, NONE}
 use pkg.types.pool.{EMPTY_LIST, VOID}
 
@@ -47,6 +50,10 @@ struct Asked:
     data_owner: u32
     data_bounds: List[u32]
     builds: bool
+    # What a tuple's rest element owes, through its item type: the bounds of
+    # the first parameter of `rest`, when the walker has that method
+    # (`annot.walker.obligation.rest`).
+    rest: (u32, List[u32])?
     ## Whether a member with a default owes nothing
     ## (`annot.impl-fact.fills-defaults.exempt`).
     fills_defaults: bool
@@ -82,6 +89,39 @@ impl Asks:
                 .Ok(body) => asked(m, owner, c.def, body)
                 .Err(why) => .Err(why.clone())
 
+    ## What the methods of `template`, one that tuples or unions derive with,
+    ## ask of each member, each step once (`Ck::tuple_plan_steps`). `.None`
+    ## when the port cannot tell.
+    pub fn plan(&self, u: *mut Unit, template: u32) -> List[MemberStep]?:
+        it := u.item(template)?
+        pool := &mut u.names.pool
+        let .Impl(shape) = &it.data else:
+            return .None
+        let mut out: List[MemberStep] = []
+        let mut seen: Set[MemberStep] = Set::new()
+        for (_, method) in &shape.methods:
+            found := match self.of.get(&method)?:
+                .Ok(found) => found
+                # Its module reports the errors of a template that has some.
+                .Err(why) if why == REFUSED => return .Some([])
+                .Err(_) => return .None
+            for a in &found.asked:
+                own := (a.owner, &a.bounds)
+                let mut asks = [(MemberOn.Elements, own)]
+                match &a.rest:
+                    .Some((owner, bounds)) => asks.push((.RestItem, (owner, bounds)))
+                    .None => asks.push((.RestList, own))
+                for (on, (owner, bounds)) in asks:
+                    for b in bounds:
+                        member := pool.intern_ty(&.Param(template, MEMBER_PARAM))
+                        mine := pool.subst_owner(*b, owner, &[member])
+                        let .Some((trait_, args)) = pool.trait_value(mine) else:
+                            continue
+                        step := MemberStep { on, trait_, args }
+                        if seen.insert(step):
+                            out.push(step)
+        .Some(out)
+
     ## The modules of the templates that the derivations of the module `m`
     ## ask about and whose bodies are not read.
     pub fn missing(&self, m: *Module) -> List[string]:
@@ -116,8 +156,8 @@ fn owing(m: *Module) -> List[(*Item, u32)]:
             out.push((*it, template))
     out
 
-# The template whose method `def` is.
-fn template_method(m: *Module, def: u32) -> u32?:
+## The template whose method `def` is.
+pub fn template_method(m: *Module, def: u32) -> u32?:
     item := m.u.item(def)?
     let .Method(owner, _, _, _) = &item.data else:
         return .None
@@ -197,6 +237,7 @@ fn one_call(m: *Module, template: u32, protocol: (u32, bool), w: u32) -> Result[
                 bounds,
                 data_owner,
                 data_bounds,
+                rest: hook(m, data, "rest", &own),
                 builds,
                 fills_defaults: builds && data.fills_defaults,
                 skips: data.skips.clone(),

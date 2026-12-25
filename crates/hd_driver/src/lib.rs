@@ -10002,7 +10002,7 @@ impl Run<'_> {
         // them (spec 14 `annot.metadata.eval-as-fact`).
         hd_check::check_enum_tagging_decls(&cx, &heads, &mut declared);
         for h in &heads {
-            hd_check::check_decl_facts(&cx, h.def, h.node, &mut declared);
+            hd_check::check_decl_facts(&cx, h.def, h.node, &mut diags);
         }
         for h in &heads {
             hd_check::check_duplicate_facts(&cx, &heads, h, &mut declared);

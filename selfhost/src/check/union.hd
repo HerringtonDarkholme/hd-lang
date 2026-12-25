@@ -147,8 +147,5 @@ tests:
             assert_equal(got.split(":").next(), .Some(says), reason=line)
 
     it("gives a variant of one field as a function value (data.enum.fn-value)"):
-        for (ty, line) in [
-            ("fn(i32) -> E", "E.B"),
-            ("(fn(i32) -> i32 | string)", "Union._0"),
-        ]:
+        for (ty, line) in [("fn(i32) -> E", "E.B"), ("(fn(i32) -> i32 | string)", "Union._0")]:
             assert_equal(verdict(source(ty, line)), "taken", reason=line)

@@ -1244,6 +1244,13 @@ impl Pool:
     pub fn bare_trait(&mut self, def: u32) -> u32:
         self.intern_ty(&.TraitValue(def, EMPTY_LIST, []))
 
+    ## The trait value `t` without its associated bindings.
+    pub fn without_bindings(&mut self, t: u32) -> u32:
+        match self.get(t):
+            .TraitValue(def, args, bindings) if !bindings.is_empty() =>
+                self.intern_ty(&.TraitValue(def, args, []))
+            _ => t
+
     ## Generic parameter `index` of `owner`: a row parameter, as a row,
     ## when `row`, else a type parameter.
     pub fn generic_param(&mut self, owner: u32, index: u16, row: bool) -> u32:

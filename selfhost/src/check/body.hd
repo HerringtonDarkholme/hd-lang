@@ -144,6 +144,7 @@ use pkg.check.report.{
     Failed,
     Owing,
 }
+use pkg.check.binds.{fills_from, misbound}
 use pkg.check.goals.{choose, judge, one_impl, open_parts, settle_choice}
 use pkg.resolve.diag.Diags
 use pkg.check.pipe.{pipe, suspending_step}
@@ -192,6 +193,7 @@ use pkg.check.init.{
     late_reads,
 }
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
+use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.normal.{normal, rigid}
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
@@ -2045,6 +2047,13 @@ impl Ck:
             to = self.normal(want)
         self.coerce_in(v, from, to, n, to)
 
+    # Whether `a` and `b` are values of one trait, whatever its arguments.
+    fn one_trait(&mut self, a: u32, b: u32) -> bool:
+        let (one, other) = (self.shallow(a), self.shallow(b))
+        match (self.names.pool.trait_value(one), self.names.pool.trait_value(other)):
+            (.Some((had, _)), .Some((wanted, _))) => had == wanted
+            _ => false
+
     # The same, where `want` is `whole` or, inside an optional, a part of it:
     # an error names the whole.
     fn coerce_in(
@@ -2075,6 +2084,10 @@ impl Ck:
             && !self.names.pool.has_infer(known)
             && self.literals_only(g)
         )
+        # Values of one trait only differ in arguments, which must meet.
+        one_trait := match (self.names.pool.get(g), self.names.pool.get(w)):
+            (.Ref(from, _, _), .Ref(to, _, _)) => self.one_trait(from, to)
+            _ => false
         # A literal goes into an optional by a conversion, as its default
         # type does.
         pool := &mut self.names.pool
@@ -2087,7 +2100,7 @@ impl Ck:
                 if to_mut && !from_mut:
                     return .Err("reference conversion")
                 tv := self.infer.resolve(pool, to)
-                if !same && pool.trait_value(tv).is_some():
+                if !same && !one_trait && pool.trait_value(tv).is_some():
                     return as_dyn(self, (v, g), tv, w, .Dyn, n)
                 if self.infer.unify(pool, from, to).is_some():
                     mismatch(self, g, whole, n)?
@@ -2126,6 +2139,11 @@ impl Ck:
                 r := self.b.coerce(C_CLOSURE_TO_FN, NONE, v, sig, self.syn(n))
                 return self.coerce_in(r, sig, want, n, whole)
             _ => pass
+        if self.names.pool.has_ref(g) && self.names.pool.has_ref(w):
+            from := self.infer.resolve(&mut self.names.pool, g)
+            to := self.infer.resolve(&mut self.names.pool, w)
+            if from != to && lends_kind(&self.names.pool, from, to):
+                return lent_parts(self, v, from, to, n)
         mark := self.infer.snapshot()
         if self.infer.unify(&mut self.names.pool, g, w).is_some():
             functions := match (self.names.pool.get(g), self.names.pool.get(w)):
@@ -2669,6 +2687,21 @@ impl Ck:
                 .None => 0
             self.called.push(CallBounds { from, to: self.owed.len(), stmt, by })
 
+    # Lets each bound owed since number `from` fix what is open of its
+    # arguments and of what it binds, once the type that it bounds is known: a
+    # type parameter that only a bound names has no argument to solve it
+    # (`types.generic.infer.bound`, `trait.binding.inference`). Bounds that
+    # name each other are asked again when one decided something. Cost: a
+    # solve for each bound with an open argument, again for each that decides.
+    pub fn fill_from_bounds(&mut self, from: usize) -> void:
+        let again = true
+        while again:
+            again = false
+            for k in from..self.owed.len():
+                let (t, bound) = self.owed[k]
+                if fills_from(self, t, bound):
+                    again = true
+
     # Lets the bounds the body owes decide what is still open of their types
     # (`types.literal.local.obligation.one-impl`), before a number takes its
     # default type. A bound is asked again when another decided a part of it:
@@ -2692,7 +2725,8 @@ impl Ck:
             at := self.infer.resolve(&mut self.names.pool, bound)
             let .Some((trait_, args)) = self.names.pool.trait_value(at) else:
                 continue
-            if !one_impl(self, TraitRef { trait_, self_ty: t, args }):
+            filled := fills_from(self, t, at)
+            if !one_impl(self, TraitRef { trait_, self_ty: t, args }) && !filled:
                 continue
             for class in open:
                 work.extend(by_class.remove(&class).unwrap_or([]))
@@ -2725,11 +2759,17 @@ impl Ck:
         let mut failed = Failed::new()
         static_ := self.names.pool.bare_trait(self.names.known.static_bound)
         let mut local: Set[(u32, u32)] = Set::new()
+        let mut found_bound: Set[(u32, u32)] = Set::new()
         # The calls took their bounds in the order these were owed.
         let next = 0
         for (k, (t, bound)) in replace(&mut self.owed, []).into_iter().enumerate():
-            goal := (self.zonk(t)?, self.zonk(bound)?)
+            of := self.zonk(t)?
+            whole := self.zonk(bound)?
+            # What a bound binds is judged apart from it (`trait.binding.use-site`).
+            goal := (of, self.names.pool.without_bindings(whole))
             goals.push(goal)
+            if goal._1 != whole && found_bound.insert((of, whole)):
+                misbound(self, of, whole, nodes[k]._0)?
             while next < self.called.len() && self.called[next].to <= k:
                 next += 1
             asked := if next < self.called.len() && self.called[next].from <= k:
@@ -5307,6 +5347,7 @@ impl Ck:
             return .Ok(error_value(self, n))
         if c.owner != NONE && !sig.suspends:
             self.method_result(&sig.generics, &vars, ret, want)?
+        self.fill_from_bounds(owed)
         if boxes:
             spot := self.hold(refs[0], vars[0], self.syn(n))
             r := self.make_ref(&spot, true, true, self.syn(n))
@@ -5390,10 +5431,6 @@ impl Ck:
         match want:
             .Some(w) if w != VOID => self.meet(ret, w)
             _ => pass
-        # What is known but holds an open type is asked of the bounds.
-        for k in 0..gs.len():
-            if !gs[k].bounds.is_empty() && !self.is_open(vars[k]) && self.unsolved(vars[k]):
-                return .Err("type argument that a bound fills")
         .Ok(())
 
     # The references that the call `v` of a function with the signature

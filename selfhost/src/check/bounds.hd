@@ -280,7 +280,6 @@ pub let CHOICE_IMPL: u32 = 0
 pub let CHOICE_BOUND: u32 = 1
 pub let CHOICE_TRAIT_VALUE: u32 = 2
 pub let CHOICE_BUILTIN: u32 = 3
-let BUILTIN_COPY: u32 = 14
 ## The value word of a call through a bound. No stage reads which clause it
 ## was, and the clauses' order is the check's own: a word that told them apart
 ## would make two equal bodies differ. The word of a call through a trait
@@ -353,9 +352,10 @@ pub struct Bounds:
     poisoned: Set[u32] = Set::new()
     # The types whose opaque parts have their bounds as clauses.
     opaques: Set[u32] = Set::new()
-    # The tuple and union templates whose steps for each member a solve asked
-    # for (`TuplePlans`), which the port does not make: an answer that went
-    # through one is not known to hold.
+    # The steps for each member of the tuple and union templates met so far,
+    # and the templates without them that the last solve asked about: its
+    # answer is not known to hold.
+    plans: *mut Map[u32, List[MemberStep]]
     unplanned: *mut Set[u32]
     # Each definition whose unit a lookup of implementations asked for.
     asked: *mut Set[u32]
@@ -399,6 +399,7 @@ pub fn bounds(u: *mut Unit, local_traits: bool = false) -> Bounds:
         remote: known.remote,
         ptr: known.ptr,
     }
+    let plans: *mut Map[u32, List[MemberStep]] = box({})
     let unplanned: *mut Set[u32] = box(Set::new())
     let asked: *mut Set[u32] = box(Set::new())
     module_of := fn(d: u32) -> u32:
@@ -416,8 +417,11 @@ pub fn bounds(u: *mut Unit, local_traits: bool = false) -> Bounds:
         arity: fn(d: u32) -> usize: 0,
         hidden: box(unseen()),
         plans: fn(d: u32) -> List[MemberStep]?:
-            _ := unplanned.insert(d)
-            .None
+            match plans.get(&d):
+                .Some(steps) => .Some(steps.clone())
+                .None =>
+                    _ := unplanned.insert(d)
+                    .None
     }
     Bounds {
         slots: layouts(u, known.suspend),
@@ -428,6 +432,7 @@ pub fn bounds(u: *mut Unit, local_traits: bool = false) -> Bounds:
         global: box(global_memo()),
         proofs: box(proofs()),
         env: box(param_env()),
+        plans,
         unplanned,
         asked,
     }
@@ -768,8 +773,9 @@ impl Bounds:
             .TraitValue(_) =>
                 asked := self.u.names.pool.trait_value(bound)?
                 .Some((CHOICE_TRAIT_VALUE, asked._0))
-            # A type that copies clones by copying.
-            .Builtin(.Copy) => .Some((CHOICE_BUILTIN, 1 + BUILTIN_COPY))
+            # A type that copies clones by copying, and another that has no
+            # `Clone` of its own clones each member.
+            .Builtin(b) => .Some((CHOICE_BUILTIN, 1 + b.number()))
             _ => .None
 
     ## What the solver says of a goal that may hold open types, as Rust hd's
@@ -880,6 +886,21 @@ impl Bounds:
             )
         .Some(out)
 
+    # Reads the plans that the last solve asked for and did not have: whether
+    # there are some, and the goal is to be asked again. `.None` when one
+    # cannot be told.
+    fn planned(&mut self) -> bool?:
+        if self.unplanned.is_empty():
+            return .Some(false)
+        wanted := [for d in &*self.unplanned => *d]
+        self.unplanned.clear()
+        self.global.forget()
+        for d in wanted:
+            # The check of a template may ask for goals of its own.
+            steps := self.u.plans?.steps(d)?
+            self.plans[d] = steps
+        .Some(true)
+
     # The solver's answer to `goal` once every unit it asks for is read.
     fn settle(&mut self, kind: u8, goal: TraitRef) -> Answer?:
         self.assume_opaque(goal.self_ty)
@@ -896,10 +917,11 @@ impl Bounds:
             if grew:
                 self.global.forget()
             answer := self.ask(kind, goal)
-            if !self.unplanned.is_empty():
-                self.unplanned.clear()
-                self.global.forget()
-                return .None
+            match self.planned()?:
+                true =>
+                    grew = true
+                    continue
+                false => pass
             grew = self.read_asked()
             if grew:
                 continue
@@ -939,8 +961,8 @@ impl Bounds:
                 .Proves(Proved { choice, learned, by: .Some((row, args)) })
             .Bound(_, _, _) =>
                 .Proves(Proved { choice: (CHOICE_BOUND, BY_BOUND), learned, by: .None })
-            .Builtin(.Copy) =>
-                .Proves(Proved { choice: (CHOICE_BUILTIN, 1 + BUILTIN_COPY), learned, by: .None })
+            .Builtin(b) =>
+                .Proves(Proved { choice: (CHOICE_BUILTIN, 1 + b.number()), learned, by: .None })
             _ => .Unsure
 
     ## The arguments of the implementation that the proof `p` names.
@@ -1189,10 +1211,8 @@ impl Bounds:
         _ := self.read_goal(goal)
         while true:
             answer := self.ask(IMPLEMENTS, goal)
-            if !self.unplanned.is_empty():
-                self.unplanned.clear()
-                self.global.forget()
-                return .None
+            if self.planned()?:
+                continue
             whole := self.decls.missing.is_empty()
             let grew = self.read_missing()
             match answer:

@@ -16,7 +16,7 @@ use pkg.resolve.src.Src
 use pkg.resolve.std_names.std_index
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
 use pkg.syntax.file.File
-use pkg.types.impls.HeadKey
+use pkg.types.impls.{HeadKey, MemberStep}
 use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader}
 
@@ -460,6 +460,9 @@ pub struct Store:
     pub names: *mut Names
     ## The scope of `src/lib.hd`, once a REPL input's session took it.
     pub lib: (*Library)? = .None
+    ## What the templates of tuples and unions ask of each member, by
+    ## template, `.None` for one that cannot be told (`check.plans`).
+    pub plans: Map[u32, List[MemberStep]?] = {}
 
 ## `src/lib.hd` as a REPL session sees it: its scope, private names
 ## included, and the head kind of each declaration the scope binds.

@@ -17,6 +17,7 @@ pub use self.{
     init,
     lends,
     members,
+    plans,
     moved,
     moves,
     part,

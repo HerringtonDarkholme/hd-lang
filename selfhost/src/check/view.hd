@@ -17,10 +17,13 @@ use pkg.check.entry.entries_of
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
 use pkg.check.members.no_asks
+use pkg.check.plans.{Plans, plans_of}
 use pkg.check.report.{REFUSED, Refusal}
+use pkg.resolve.item.{TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Src
 use pkg.resolve.iface.{unit_iface, write_iface}
 use pkg.resolve.names.Names
+use pkg.resolve.state.MemberPlans
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
 use pkg.syntax.file.File
@@ -170,8 +173,21 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     world := from_store(store)
     # What the templates checked so far ask, whichever unit has them.
     let mut asks = no_asks()
-    for (u, built) in &resolved:
+    for (_, built) in &resolved:
         built.unit.r.world.live = .Some(world)
+    # A later input's bodies go through the templates of this one.
+    let mut plans = plans_of([for (u, built) in &resolved => (u, built)], .None, store)
+    for (_, built) in &resolved:
+        for heads in &built.heads:
+            for h in heads:
+                for it in built.unit.item(h.def):
+                    match &it.data:
+                        .Impl(data) if [TUPLE_TEMPLATE, UNION_TEMPLATE].contains(&data.kind) =>
+                            _ := plans.steps(h.def)
+                        _ => pass
+    let plans: *mut Plans = box(plans)
+    for (u, built) in &resolved:
+        built.unit.plans = .Some(plans)
         errors := unit_errors(built, &u.mods, entries_of(names, u))
         let mut checked: List[(*Module, List[Checked])] = []
         for k in 0..u.mods.len():
@@ -247,6 +263,10 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             continue
         if name.ends_with(" Init"):
             count(&mut declined, "initialization with no statement")
+            continue
+        # Rust hd makes a body to compare a declaration's facts, which nothing
+        # runs; `check.held` and `check.tagging` compare them as they are.
+        if name.contains("duplicate facts ") || name.contains("enum tagging check "):
             continue
         if name.ends_with(" Default") && (name.contains("facts") || name.contains(" check ")):
             for _ in left:

@@ -6,7 +6,7 @@
 ##
 ## Cost: one check of each operand, one lookup of the left type's
 ## implementations and one solve, which the solver remembers.
-use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.body.{Ck, Declined, Value, prim_op}
 use pkg.check.apart.apart
 use pkg.check.report.{
     defaulted,
@@ -40,7 +40,7 @@ use pkg.syntax.token.{
     STAR,
 }
 use pkg.tir.body.{PROJ_DEREF, READ_USE, ROOT_VALUE}
-use pkg.tir.tag.{IS, MATCH, NEW_VARIANT, P_NOT, READ, SWITCH_TAG, TO_ARM}
+use pkg.tir.tag.{IS, MATCH, NEW_VARIANT, P_NEG, P_NOT, READ, SWITCH_TAG, TO_ARM}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{ITEM, NONE}
 use pkg.types.pool.{BOOL, EMPTY_LIST, NEVER, STRING, is_unsigned, POISON}
@@ -107,12 +107,13 @@ pub fn read_operand(ck: &mut Ck, op: u8, x: Value, n: usize) -> Result[Value, De
 pub fn sign(ck: &mut Ck, op: u8, v: u32, t: u32, n: usize) -> Result[Value, Declined]:
     if ck.is_open(t) || t == NEVER:
         return .Err("operand type")
-    if vector(ck, t):
-        return .Err("operator on a vector")
     let (name, method) = if op == MINUS: ("Neg", "neg") else: ("Not", "not")
     trait_ := ck.names.child(ck.names.known.ops_module, ITEM, name)
     if unmet(ck, trait_, t, []):
         return unanswered(ck, trait_, t, "", n)
+    if vector(ck, t):
+        made := ck.b.prim(if op == MINUS: P_NEG else: P_NOT, &[v], t, ck.syn(n))
+        return .Ok((made, t))
     made := trait_call(ck, trait_, method, (v, t), &[], n)?
     .Ok((made.value, made.ty))
 
@@ -449,9 +450,6 @@ fn operator_of(ck: &mut Ck, op: u8) -> Result[(u32, string), Declined]:
 
 # `left op right` of a declared left type.
 fn arithmetic(ck: &mut Ck, op: u8, left: &Side, right: &Side, n: usize) -> Result[Value, Declined]:
-    # Two vectors have a lane-wise instruction.
-    if vector(ck, left.t):
-        return .Err("operator on a vector")
     let (trait_, method) = operator_of(ck, op)?
     # A literal on the left has its default type
     # (`expr.op.left-literal.no-fit`).
@@ -462,6 +460,14 @@ fn arithmetic(ck: &mut Ck, op: u8, left: &Side, right: &Side, n: usize) -> Resul
         return unanswered(ck, trait_, left.t, " for this operand", n)
     if ck.open_within(right.t):
         return .Err("operand whose type is open")
+    # Two vectors, or a vector and a shift count, have a lane-wise instruction.
+    # One number for every lane is spread by the implementation.
+    counts := (op == SHL || op == SHR) && ck.is_number(right.t)
+    if vector(ck, left.t) && (vector(ck, right.t) || counts):
+        let .Some(prim) = prim_op(op) else:
+            return .Err("operator token ${op}")
+        made := ck.b.prim(prim, &[left.v, right.v], left.t, ck.syn(n))
+        return .Ok((made, left.t))
     made := trait_call(ck, trait_, method, (left.v, left.t), &[(right.v, right.t, right.n)], n)?
     .Ok((made.value, made.ty))
 
@@ -600,7 +606,11 @@ tests:
         ops := "pub trait Add[Rhs = Self]:\n    type Out\n    fn add(self, rhs: Rhs) -> Self::Out\n\npub trait BitAnd[Rhs = Self]:\n    type Out\n    fn bit_and(self, rhs: Rhs) -> Self::Out\n\npub trait Neg:\n    type Out\n    fn neg(self) -> Self::Out\n\npub trait Not:\n    type Out\n    fn not(self) -> Self::Out\n"
         head := "use std.num.{Float, Integer, Num}\nuse std.ops.{Add, Neg, Not}\n\npub struct Sum:\n    n: i32\n\nimpl Add[i32] for Sum:\n    type Out = Sum\n    fn add(self, rhs: i32) -> Sum: Sum { n: self.n + rhs }\n\nimpl Add[bool] for Sum:\n    type Out = bool\n    fn add(self, rhs: bool) -> bool: rhs\n\nimpl Neg for Sum:\n    type Out = Sum\n    fn neg(self) -> Sum: self\n\nimpl Add[Sum] for i32:\n    type Out = Sum\n    fn add(self, rhs: Sum) -> Sum: rhs\n\n"
         num := "use std.ops.{Add, BitAnd, Neg, Not}\n\npub trait Num < Add[Out = Self]\n\npub trait Integer < Num & BitAnd[Out = Self] & Not[Out = Self]\n\npub trait Float < Num & Neg[Out = Self]\n"
-        let (all, _) = checked_after([("std.ops", ops), ("std.num", num)], "$head$source")
+        operations([("std.ops", ops), ("std.num", num)], "$head$source")
+
+    # The operations of the last function of `source`, in order.
+    fn operations(others: List[(string, string)], source: string) -> string:
+        let (all, _) = checked_after(others, source)
         bodies := functions(all)
         match &bodies[bodies.len() - 1].body:
             .Ok(b) =>
@@ -626,6 +636,17 @@ tests:
             ("fn f(a: i32, b: Sum) -> Sum:\n    a + b\n", "call"),
         ]:
             assert_equal(shape(line), want, reason=line)
+
+    it("operates on two vectors, or a vector and a count, lane by lane"):
+        simd := "use std.ops.{Add, BitAnd, Neg, Not}\n\npub struct Simd[T]: pass\n\nimpl[T] Add for Simd[T]:\n    type Out = Simd[T]\n    fn add(self, rhs: Simd[T]) -> Simd[T]: self + rhs\n\nimpl[T] Add[T] for Simd[T]:\n    type Out = Simd[T]\n    fn add(self, rhs: T) -> Simd[T]: self\n\nimpl[T] Neg for Simd[T]:\n    type Out = Simd[T]\n    fn neg(self) -> Simd[T]: -self\n\n"
+        for (body, says) in [("x + x", "prim"), ("-x", "prim"), ("x + 1.0", "call")]:
+            ops := "pub trait Add[Rhs = Self]:\n    type Out\n    fn add(self, rhs: Rhs) -> Self::Out\n\npub trait BitAnd[Rhs = Self]:\n    type Out\n    fn bit_and(self, rhs: Rhs) -> Self::Out\n\npub trait Neg:\n    type Out\n    fn neg(self) -> Self::Out\n\npub trait Not:\n    type Out\n    fn not(self) -> Self::Out\n"
+            source := "use std.simd.Simd\n\npub fn f(x: Simd[f64]) -> Simd[f64]: $body\n"
+            assert_equal(
+                operations([("std.ops", ops), ("std.simd", simd)], source),
+                says,
+                reason=body,
+            )
 
     it("operates on a parameter by its bounds"):
         for (line, want) in [

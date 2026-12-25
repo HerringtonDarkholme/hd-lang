@@ -19,6 +19,7 @@
 use std.format.debug
 
 use pkg.types.answer.{
+    BUILTINS,
     Answer,
     Builtin,
     Candidate,
@@ -75,27 +76,6 @@ let FACT_NAMES: List[string] = [
     "const-slot",
     "no-auto-clone",
     "needs-copy",
-]
-
-let BUILTINS: List[Builtin] = [
-    .Any,
-    .AnyVal,
-    .AnyRef,
-    .Inspectable,
-    .Tuple,
-    .Union,
-    .Num,
-    .Integer,
-    .Float,
-    .Suspend,
-    .Structure,
-    .Static,
-    .Fn,
-    .FnMut,
-    .Copy,
-    .Marker,
-    .Clone,
-    .StructuralClone,
 ]
 
 # The recorded declarations, and what was asked past them.
