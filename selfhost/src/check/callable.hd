@@ -4,27 +4,89 @@
 ## `Update::update(&mut v, x)`.
 ##
 ## Cost: that of the one or two calls.
-use pkg.check.body.{Ck, Declined, Value}
-use pkg.check.goals.trait_call
-use pkg.syntax.kind.{FIELD_EXPR, PATH_EXPR, SUSPEND_EXPR, TYPE_ARGS_EXPR, VARIANT_EXPR}
+use pkg.check.body.{Ck, Declined, Spot, Value, is_plain}
+use pkg.check.closures.call_value
+use pkg.check.goals.{judge, trait_call}
+use pkg.check.misuse.{is_function, type_as_value}
+use pkg.check.report.{error_value, is_unknown, report, shown, spoiled}
+use pkg.resolve.scope.ITEM
+use pkg.resolve.src.Span
+use pkg.syntax.kind.{
+    BLOCK,
+    FIELD_EXPR,
+    NAMED_ARGUMENT,
+    NAME_EXPR,
+    PATH_EXPR,
+    SPREAD_EXPR,
+    SUSPEND_EXPR,
+    TYPE_ARGS_EXPR,
+    VARIANT_EXPR,
+}
 use pkg.syntax.token.EQ
+use pkg.types.canon.TraitRef
 use pkg.types.pool.{NEVER, POISON, VOID}
+use pkg.types.unify.GENERAL
+
+# What the solver says of `t`, or of what it refers to, having the callable
+# trait `name`, whatever its arguments are.
+fn callable(ck: &mut Ck, t: u32, name: string) -> Result[bool, Declined]:
+    trait_ := ck.names.item("std.ops", name)
+    let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+        return .Err("call of a value that is no function")
+    vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+    match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
+        .Fails(_, _) => .Ok(false)
+        .Unsure => .Err("call of a value that is no function")
+        _ => .Ok(true)
 
 ## `f()` for a value `f` that is no function (`Ck::apply_call`).
 pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
+    if is_unknown(ck, f._1):
+        # `expr.call.callee-unknown`: said once, so the type is an error's.
+        says := "the type of this callee is not known here: annotate the value it comes from"
+        report(ck, "cannot-infer-type", n, says)
+        _ := ck.infer.unify(&mut ck.names.pool, f._1, POISON)
+        return uncallable(ck, args, n)
+    ck.settle_literal(f._1)?
     t := ck.infer.resolve(&mut ck.names.pool, f._1)
-    # A closure that calls itself has no type before its result is known.
-    unknown := t == POISON || ck.is_open(t)
-    if unknown || t == NEVER || t == VOID || ck.ref_inner(t).is_some():
+    if spoiled(ck, t):
+        return uncallable(ck, args, n)
+    if t == NEVER || ck.names.pool.has_opaque(t):
         return .Err("call of a value that is no function")
-    # `expr.call.apply.arguments`
-    if !args.is_empty():
-        return .Err("argument count")
-    apply := ck.names.item("std.ops", "Apply")
-    if ck.m.u.item(apply).is_none():
+    let through = t
+    let mut steps = [t]
+    while ck.ref_inner(through).is_some():
+        through = ck.ref_inner(through).unwrap_or(POISON)
+        steps.push(through)
+    if ck.is_open(through) || ck.names.pool.trait_value(through).is_some():
         return .Err("call of a value that is no function")
-    made := trait_call(ck, apply, "apply", (f._0, t), &[], n)?
-    .Ok((made.value, made.ty))
+    for k in 0..steps.len():
+        if t == VOID || !callable(ck, steps[k], "Apply")?:
+            continue
+        if k > 0:
+            return .Err("call of a reference to a callable value")
+        # `expr.call.apply.arguments`
+        if !args.is_empty():
+            report(ck, "argument-count", n, "a callable value takes no arguments")
+            return .Ok(error_value(ck, n))
+        made := trait_call(ck, ck.names.item("std.ops", "Apply"), "apply", (f._0, t), &[], n)?
+        return .Ok((made.value, made.ty))
+    # `expr.call.apply.not-callable`
+    report(ck, "not-callable", n, "${shown(ck, t)} is not a function")
+    .Ok(error_value(ck, n))
+
+# The call `n` of an error's value, whose arguments are still checked.
+fn uncallable(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
+    for a in args:
+        if is_plain(ck.src.kind(*a)):
+            _ := ck.expr(*a, .Some(POISON))?
+    .Ok(error_value(ck, n))
+
+# The call `lhs` names no place (`expr.call.apply.place`).
+fn no_place(ck: &mut Ck, lhs: usize) -> Result[u32, Declined]:
+    says := "this call is not a place: its callee's type does not implement `Update`"
+    report(ck, "invalid-assignment-target", lhs, says)
+    .Ok(VOID)
 
 ## `v() = x` and `v() op= x`: the callee once, then the value, which a
 ## compound one computes from `Apply::apply(v)` (`Ck::call_place`).
@@ -40,21 +102,47 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
         || kind == TYPE_ARGS_EXPR
         || kind == SUSPEND_EXPR
     ):
+        return no_place(ck, lhs)
+    if kind == NAME_EXPR && names_item(ck, callee)?:
+        return no_place(ck, lhs)
+    let (place, of): (Spot?, u32) = match ck.place_of(callee, .None)?:
+        .Place(p) =>
+            ty := p.ty
+            (.Some(p), ty)
+        .Value(_, t) => (.None, t)
+    held := ck.infer.resolve(&mut ck.names.pool, of)
+    t := ck.ref_inner(held).unwrap_or(held)
+    if spoiled(ck, t):
+        return .Ok(VOID)
+    if (
+        t == NEVER
+        || ck.is_open(t)
+        || ck.ref_inner(t).is_some()
+        || ck.names.pool.has_opaque(t)
+        || ck.names.pool.trait_value(t).is_some()
+    ):
         return .Err("assignment to a call")
+    if t == VOID || is_function(ck, t) || !callable(ck, t, "Update")?:
+        return no_place(ck, lhs)
     if kids.len() > 1 && !ck.src.children(kids[1]).is_empty():
-        return .Err("argument count")
-    let .Place(p) = ck.place_of(callee, .None)? else:
+        report(ck, "argument-count", lhs, "a callable value takes no arguments")
+        return .Ok(VOID)
+    let .Some(p) = place else:
         return .Err("assignment to a call of a value")
-    t := ck.infer.resolve(&mut ck.names.pool, p.ty)
-    if t == NEVER || ck.is_open(t) || ck.ref_inner(t).is_some():
-        return .Err("assignment to a call")
+    if t != held:
+        return .Err("assignment to a call through a reference")
     if !ck.writable(&p):
         return .Err("place not writable")
     at := ck.make_ref(&p, true, false, ck.syn(callee))
+    compound := ck.assign_op(lhs) != EQ
+    if compound && !callable(ck, t, "Apply")?:
+        says := "${shown(ck, t)} does not implement `Apply`, so this compound assignment cannot read the call place"
+        report(ck, "not-callable", lhs, says)
+        return .Ok(VOID)
     ops := (ck.names.item("std.ops", "Apply"), ck.names.item("std.ops", "Update"))
     if ck.m.u.item(ops._0).is_none() || ck.m.u.item(ops._1).is_none():
         return .Err("assignment to a call")
-    let (v, vt) = if ck.assign_op(lhs) == EQ:
+    let (v, vt) = if !compound:
         ck.expr(rhs, .None)?
     else:
         # `expr.assign.compound.call-read-write`
@@ -67,6 +155,75 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
         return .Err("operand that never completes")
     _ := trait_call(ck, ops._1, "update", (at, t), &[(v, vt, rhs)], s)?
     .Ok(VOID)
+
+## The call `n` of the value that the index `path` gives, or of a name whose
+## type arguments lack their `::`: `f[T](..)` (`Ck::bracket_type_args`) and
+## `Set[T]()`.
+pub fn call_indexed(
+    ck: &mut Ck,
+    path: usize,
+    args: &List[usize],
+    n: usize,
+) -> Result[Value, Declined]:
+    base := ck.parts(path)[0]
+    token := ck.first(base)
+    if ck.src.kind(base) == NAME_EXPR && ck.find_local(ck.sym(token)).is_none():
+        name := ck.src.text(token)
+        if takes_types(ck, name):
+            alone(ck, args)?
+            says := "`$name[..]` indexes the generic function `$name`; its type arguments go after `::`, as in `$name::[..](..)`"
+            report(ck, "cannot-infer-type", path, says)
+            at := ck.src.token_span(token)
+            fix := "insert `::` before the type arguments"
+            ck.m.reports.add_fix(fix, false, Span { ...at, lo: at.hi }, "::")
+            return .Ok(error_value(ck, n))
+        if ck.named_type(base)?.is_some():
+            type_as_value(ck, base)
+            alone(ck, args)?
+            return .Ok(error_value(ck, n))
+    f := ck.expr(path, .None)?
+    match ck.shape(f._1):
+        .Fn(_, _, _, _, _, _) => .Err("call of an element")
+        _ => call_value(ck, f, args, n)
+
+# Checks the arguments of a call that has no parameters for them.
+fn alone(ck: &mut Ck, args: &List[usize]) -> Result[void, Declined]:
+    for a in args:
+        kind := ck.src.kind(*a)
+        if kind == SPREAD_EXPR:
+            continue
+        e := if kind == NAMED_ARGUMENT: ck.src.children(*a)[0] else: *a
+        _ := ck.expr(e, if kind == BLOCK: .Some(POISON) else: .None)?
+    .Ok(())
+
+# Whether `name` is a function with type parameters.
+fn takes_types(ck: &Ck, name: string) -> bool:
+    let .Some(b) = ck.scope.lookup(name) else:
+        return false
+    if b.kind != ITEM:
+        return false
+    let .Some(item) = ck.m.u.item(b.value) else:
+        return false
+    match &item.data:
+        .Fn(sig, _) => !sig.generics.is_empty()
+        _ => false
+
+# Whether the name `n` is that of a function of a module, which no local or
+# binding hides.
+fn names_item(ck: &mut Ck, n: usize) -> Result[bool, Declined]:
+    token := ck.first(n)
+    if ck.find_local(ck.sym(token)).is_some():
+        return .Ok(false)
+    let .Some(b) = ck.scope.lookup(ck.src.text(token)) else:
+        return .Ok(false)
+    if b.kind != ITEM:
+        return .Ok(false)
+    let .Some(item) = ck.m.u.item(b.value) else:
+        return .Err("assignment to a call")
+    match &item.data:
+        .Fn(_, _) => .Ok(true)
+        .Binding(_) => .Ok(false)
+        _ => .Err("assignment to a call")
 
 tests:
     use std.testing.assert_equal
@@ -87,13 +244,13 @@ tests:
             ("fn f[T](c: Cell[T]) -> T:\n    c()\n", "taken"),
             ("fn f[C < Apply](c: C) -> C::Out:\n    c()\n", "taken"),
             # expr.call.apply.arguments
-            ("fn f(c: Cell[i32]) -> i32:\n    c(1)\n", "argument count"),
+            ("fn f(c: Cell[i32]) -> i32:\n    c(1)\n", "refused"),
             # expr.call.apply.write-ref
             ("fn f(mut c: Cell[i32]) -> void:\n    c() = 1\n", "taken"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c() += 1\n", "taken"),
             ("fn f(c: Cell[i32]) -> void:\n    c() = 1\n", "place not writable"),
             ("fn f(mut c: Cell[i32]) -> void:\n    c() = true\n", "goal with no one proof"),
-            ("fn f(mut c: Cell[i32]) -> void:\n    c(1) = 1\n", "argument count"),
+            ("fn f(mut c: Cell[i32]) -> void:\n    c(1) = 1\n", "refused"),
         ]:
             assert_equal(verdict_after([("std.ops", ops)], "$head$body"), says, reason=body)
         for body in [

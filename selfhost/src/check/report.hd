@@ -20,6 +20,7 @@
 ## error costs the forms above its node, the text of its types, whose length
 ## is bounded, and its place in the sort of the body's errors; the first of a
 ## module costs one pass over the module's nodes.
+use std.testing.assert
 use pkg.check.alone.checked_after
 use pkg.check.apart.apart
 use pkg.check.body.{Ck, Declined, Literal, Module}
@@ -71,12 +72,11 @@ use pkg.syntax.kind.{
 }
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.syntax.token.NOT_EQ
-use pkg.tir.body.is_const
+use pkg.tir.body.{is_const, word}
 use pkg.tir.tag.{CALL, C_IDENTITY, POISON as ERROR_TAG}
-use pkg.tir.body.word
 use pkg.types.canon.TraitRef
 use pkg.types.solver.variables
-use pkg.types.unify.literal_default
+use pkg.types.unify.{literal_default, FLOAT_LIT, GENERAL}
 use pkg.types.intern.NONE
 use pkg.types.pool.{
     CHAR,
@@ -99,12 +99,16 @@ use pkg.types.pool.{
     is_unsigned,
 }
 use pkg.types.wire.writer
-use pkg.types.unify.{FLOAT_LIT, GENERAL}
 use std.collections.Set
 use std.mem.replace
 
 ## The reason of a body that is refused, where a `Declined` stands.
 pub let REFUSED: string = "refused"
+
+## The reason of an expression that has no value because of an error in it
+## that is reported: `Ck.expr` gives such a one the value of an error, so the
+## rest of the body is still checked.
+pub let REPORTED: string = "error in an expression"
 
 ## What a refused body reported, in source order.
 pub struct Refusal:
@@ -270,6 +274,8 @@ pub fn stand_in(ck: &mut Ck, v: u32, want: u32, n: usize) -> Result[u32, Decline
 ## `types.num.narrowing`), or declines what may be another error or a
 ## conversion that this port does not make.
 pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Declined]:
+    if ck.hinted > 0:
+        return .Err("type-mismatch: in the call that a newtype wraps")
     let (.Ok(g), .Ok(w)) = (settled_type(ck, got), settled_type(ck, want)) else:
         # Types whose heads differ do so whatever is still open in them.
         g := named_type(ck, got)?
@@ -365,7 +371,7 @@ pub fn valueless(ck: &mut Ck, t: u32, want: u32?) -> bool:
 # number.
 fn vague(ck: &mut Ck, t: u32) -> bool:
     ck.assume()
-    ck.m.bounds.vague && ck.names.pool.has_param(t)
+    ck.m.bounds.breaks() && ck.names.pool.has_param(t)
 
 ## Reports that the value at `n`, of the type `t`, is not what `needs` says.
 pub fn wrong_value(ck: &mut Ck, t: u32, needs: string, n: usize) -> Result[(u32, u32), Declined]:
@@ -386,6 +392,11 @@ pub fn error_value(ck: &mut Ck, n: usize) -> (u32, u32):
 ## one: nothing is reported of it.
 pub fn spoiled(ck: &Ck, t: u32) -> bool:
     erring(ck) && ck.shallow(t) == POISON
+
+## Whether nothing has solved or narrowed the type `t`: it is not known.
+pub fn is_unknown(ck: &mut Ck, t: u32) -> bool:
+    found := ck.infer.resolve(&mut ck.names.pool, t)
+    ck.is_open(found) && ck.class(found) == GENERAL
 
 # The type `t` as it is solved, when it says what a value is: one that holds
 # a projection or an opaque type is not known to differ from another.
@@ -491,49 +502,56 @@ pub fn no_unary(ck: &mut Ck, op: string, t: u32, n: usize) -> Result[(u32, u32),
     report(ck, "type-mismatch", n, "unary `$op` does not apply to ${shown(ck, found)}")
     .Ok(error_value(ck, n))
 
-## The argument `n` of the type `got` for a parameter that an earlier one
-## solved as `solved`: whether it converts to that as any value does. The two
-## meet by weaker permissions only: a conversion to a trait value or to a
-## supertrait is no way to meet (`types.generic.infer.join.no-trait-value`),
-## and is reported. Declines references that may meet.
-pub fn joined(ck: &mut Ck, got: u32, solved: u32, n: usize) -> Result[bool, Declined]:
+## Whether the argument `n` of the type `got` may meet the solution `solved`
+## of its type parameter and `first`, the type of the first argument for it,
+## and reports it when not. Two arguments meet by weaker permissions only
+## (`types.generic.infer.join`).
+pub fn joined(ck: &mut Ck, got: u32, solved: u32, first: u32?, n: usize) -> Result[bool, Declined]:
     g := ck.infer.resolve(&mut ck.names.pool, got)
     s := ck.infer.resolve(&mut ck.names.pool, solved)
-    if g == s:
-        return .Ok(true)
-    if dynamic(ck, g) || dynamic(ck, s):
-        if ck.ref_inner(g) == ck.ref_inner(s):
-            return .Err("arguments that join")
+    # `types.generic.infer.join.no-trait-value`
+    if (dynamic(ck, g) || dynamic(ck, s)) && ck.ref_inner(g) != ck.ref_inner(s):
         _ := settled_type(ck, g)?
         _ := settled_type(ck, s)?
-        let (first, second) = shown_pair(ck, s, g)
+        let (one, other) = shown_pair(ck, s, g)
         report(
             ck,
             "no-common-type",
             n,
-            "the arguments for one type parameter have no common type: $first and $second; write the type argument, as in `f::[T](...)`",
+            "the arguments for one type parameter have no common type: $one and $other; write the type argument, as in `f::[T](...)`",
         )
         return .Ok(false)
-    # The solution may be the hint of a constructor around the call, which
-    # gives way to an argument that it unwraps (`types.newtype.construct`).
-    match ck.names.pool.adt(g):
-        .Some((def, _)) =>
-            newtype := match ck.m.u.item(def):
-                .Some(item) =>
-                    match &item.data:
-                        .Newtype(_, _) => true
-                        _ => false
-                .None => false
-            if newtype:
-                return .Err("arguments that join")
-        .None => pass
-    # Any other conflict is a mismatch of the later one
-    # (`types.generic.infer.join.other-conflict`).
-    if !apart(ck, g, s):
-        for t in [g, s]:
-            if ck.names.pool.has_ref(t) || ck.names.pool.has_fn(t) || ck.option_layers(t) != 0:
-                return .Err("arguments that join")
-    .Ok(true)
+    # `types.generic.infer.join.other-conflict`: what the hint alone solved
+    # is no argument, and a value converts to it.
+    let .Some(before) = first else:
+        return .Ok(true)
+    b := ck.infer.resolve(&mut ck.names.pool, before)
+    if meets(ck, b, g):
+        return .Ok(true)
+    let (to, found) = shown_pair(ck, settled_type(ck, b)?, settled_type(ck, g)?)
+    what := position(ck, n)
+    report(
+        ck,
+        "type-mismatch",
+        n,
+        "in $what: expected $to, found $found; convert the argument explicitly",
+    )
+    .Ok(false)
+
+# Whether two arguments of the types `a` and `b` meet: one borrow may weaken
+# the other's permission, and what is within is the same. A type that is not
+# solved, or is a parameter's, is left to the conversion.
+fn meets(ck: &Ck, a: u32, b: u32) -> bool:
+    pool := &ck.names.pool
+    for x in [a, b]:
+        if pool.has_infer(x) || pool.has_param(x) || pool.has_opaque(x) || pool.has_assoc(x):
+            return true
+        match pool.get(x):
+            .Fn(_, _, _, _, _, _) => return true
+            _ => pass
+    match (pool.get(a), pool.get(b)):
+        (.Ref(x, _, false), .Ref(y, _, false)) => x == y
+        _ => a == b
 
 # Whether `t` is a reference to a trait value.
 fn dynamic(ck: &mut Ck, t: u32) -> bool:
@@ -1006,39 +1024,68 @@ fn parents_of(src: &Src) -> List[usize]:
         out.push(above[above.len() - 1])
         above.push(n)
     out
+## How each body of the module `source` that has an error ended, a line each:
+## its errors with their lines, what was not checked, and what it is refused
+## for.
+pub fn errors(source: string) -> string:
+    errors_after([], source)
+
+## [`errors`] of a module that uses the modules `others`, each a path and a
+## source.
+pub fn errors_after(others: List[(string, string)], source: string) -> string:
+    let mut units = others
+    for path in ["std.core", "std.ops"]:
+        if !units.iter().any(fn(u): u._0 == path):
+            units.push((path, ""))
+    let (bodies, _) = checked_after(units, source)
+    let mut out: List[string] = []
+    for c in &bodies:
+        if c.refusal.is_none():
+            continue
+        for d in &c.refusal.rows:
+            line := source.slice(0, usize(d.span.lo)).split("\n").count()
+            out.push("$line ${d.code}: ${d.message}")
+            for f in &d.fixes:
+                let mut at = 0u32
+                let mut text = ""
+                for e in &f.edits:
+                    text += source.slice(usize(at), usize(e.lo)) + e.text
+                    at = e.hi
+                text += source.slice(usize(at), source.len())
+                fixed := text.split("\n").nth(line - 1).unwrap_or("")
+                out.push("  fix: ${fixed.trim()}")
+        match c.refusal.partial:
+            .Some(why) => out.push("  then: $why")
+            .None => pass
+        if c.refusal.cause.is_some():
+            assert(c.refusal.rows.is_empty())
+            out.push("line ${c.node}: refused for another")
+    out.join("\n")
+
+## The errors of the module that `head` and then `source` make, which uses the
+## modules `others`: a line `LINE:COLUMN code: message` for each, in source
+## order, where `source` starts on line 1.
+pub fn placed_errors(others: List[(string, string)], head: string, source: string) -> string:
+    let mut units = others
+    for path in ["std.core", "std.ops"]:
+        if !units.iter().any(fn(u): u._0 == path):
+            units.push((path, ""))
+    whole := head + source
+    first := head.split("\n").count()
+    let mut found: List[(usize, string)] = []
+    for c in &checked_after(units, whole)._0:
+        for d in &c.refusal.rows:
+            at := usize(d.span.lo)
+            let lines: List[string] = whole.slice(0, at).split("\n").collect()
+            column := lines[lines.len() - 1].len() + 1
+            line := lines.len() + 1 - first
+            found.push((at, "$line:$column ${d.code}: ${d.message}"))
+    found.sort_by_key(fn(e: &(usize, string)) -> usize: e._0)
+    [for (_, says) in found => says].join("\n")
 
 tests:
     use pkg.check.alone.{checked_after, std_bodies}
-    use std.testing.assert
 
-    # How each body of the module `source` that has an error ended, a line each:
-    # its errors with their lines, what was not checked, and what it is refused
-    # for.
-    fn errors(source: string) -> string:
-        let (bodies, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
-        let mut out: List[string] = []
-        for c in &bodies:
-            if c.refusal.is_none():
-                continue
-            for d in &c.refusal.rows:
-                line := source.slice(0, usize(d.span.lo)).split("\n").count()
-                out.push("$line ${d.code}: ${d.message}")
-                for f in &d.fixes:
-                    let mut at = 0u32
-                    let mut text = ""
-                    for e in &f.edits:
-                        text += source.slice(usize(at), usize(e.lo)) + e.text
-                        at = e.hi
-                    text += source.slice(usize(at), source.len())
-                    fixed := text.split("\n").nth(line - 1).unwrap_or("")
-                    out.push("  fix: ${fixed.trim()}")
-            match c.refusal.partial:
-                .Some(why) => out.push("  then: $why")
-                .None => pass
-            if c.refusal.cause.is_some():
-                assert(c.refusal.rows.is_empty())
-                out.push("line ${c.node}: refused for another")
-        out.join("\n")
     use pkg.check.alone.told
 
     it("reports each error of a body, in source order"):
@@ -1055,6 +1102,17 @@ tests:
         # `x` counts as an `i32`, so its uses are fine.
         source := "fn f(n: i32) -> i32:\n    let x: i32 = \"a\"\n    y := x + n\n    if y > 0: x else: y\n"
         assert_equal(errors(source), "2 type-mismatch: in binding: expected i32, found string")
+
+    it("refuses a newtype's plain value, and no call that it only hints to"):
+        head := "type Key(string)\n\ntype Outer(Key)\n\nfn same[T](x: T) -> T: x\n\n"
+        assert_equal(
+            errors("${head}fn f(k: Key) -> string:\n    string(Key(same(Outer(k))))\n"),
+            "",
+        )
+        assert_equal(
+            errors("${head}fn f(n: i32) -> Key:\n    Key(n)\n"),
+            "8 type-mismatch: in argument: expected string, found i32",
+        )
 
     it("names the whole expected type of an optional"):
         source := "fn f(n: bool) -> i32?:\n    n\n"
@@ -1391,11 +1449,7 @@ tests:
             # expr.try.misuse.operand
             ("x: i32", "_ := x?\n        pass", "9 invalid-result-propagation"),
             # expr.try.expected.inferred-kind
-            (
-                "x: i32?",
-                "let y: i32 = any()?\n        .Some(y)",
-                "declined: variant without a type",
-            ),
+            ("x: i32?", "let y: i32 = any()?\n        .Some(y)", "10 missing-contextual-enum-type"),
             ("x: i32?", "let y: i32 = any()?\n        y", "9 invalid-result-propagation"),
         ]:
             source := "${head}fn f($takes) -> void:\n    g := fn():\n        $body\n    _ := g()\n"

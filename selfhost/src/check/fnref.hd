@@ -9,17 +9,19 @@
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
 use pkg.check.normal.rigid
-use pkg.check.body.{Ck, Declined, Member, Through, Value}
+use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT, UNCLEAR}
 use pkg.check.bounds.{CHOICE_BOUND, CHOICE_TRAIT_VALUE}
 use pkg.check.closures.captures_nothing_lent
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.lends.Lent
-use pkg.check.needs.row_at
+use pkg.check.needs.{row_at, unavailable}
 use pkg.resolve.item.{FnSig, is_template}
+use pkg.check.misuse.{no_method, type_as_value}
+use pkg.check.report.{REPORTED, error_value, report, shown, spoiled}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.STATIC_LIFETIME
-use pkg.syntax.kind.{NAME_EXPR, PATH_EXPR}
+use pkg.syntax.kind.{CALL_EXPR, FIELD_EXPR, NAME_EXPR, PATH_EXPR, TYPE_ARGS_EXPR}
 use pkg.tir.body.{Callee, L_ASSIGNED, L_CAPTURED, L_PARAM, L_READ, READ_USE, word}
 use pkg.tir.tag.{AWAIT, ITEM_REF, NEW_STRUCT}
 use pkg.types.intern.NONE
@@ -52,7 +54,13 @@ pub fn declaration(
             t := ck.applied(def, ck.names.pool.list(&args))
             none := ck.b.record(&[])
             .Ok((ck.b.emit(NEW_STRUCT, NONE, none, t, ck.syn(n)), t))
-        _ => .Err("name of an item")
+        .Trait(_) => .Err("name of an item")
+        .Binding(_) => .Err("name of an item")
+        _ =>
+            # `names.type-as-value`
+            named := if ck.src.kind(n) == TYPE_ARGS_EXPR: ck.parts(n)[0] else: n
+            type_as_value(ck, named)
+            .Ok(error_value(ck, n))
 
 ## Whether `def` registers a test, which only a statement in test position
 ## does (`module.testing.direct-call`), or runs a package's executable, which
@@ -78,7 +86,18 @@ pub fn explicit(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     if ck.src.kind(kids[0]) == PATH_EXPR:
         return path_value(ck, kids[0], written, want)
     let .Some((def, _)) = ck.item_path(kids[0])? else:
-        return .Err("type arguments of a value")
+        head := ck.src.kind(kids[0])
+        # A local function with type parameters is no value.
+        valued := match ck.find_local(ck.sym(ck.first(kids[0]))):
+            .Some(l) if head == NAME_EXPR => !ck.templates.contains_key(&l)
+            _ => head == FIELD_EXPR
+        if !valued:
+            return .Err("type arguments of a value")
+        f := ck.expr(kids[0], .None)?
+        if !spoiled(ck, f._1):
+            # `expr.call.generic.targets`
+            report(ck, "argument-count", kids[1], "a value takes no type arguments")
+        return .Ok(f)
     declaration(ck, def, written, want, n)
 
 ## `Owner::name` as a value (`Ck::path_value`).
@@ -91,11 +110,11 @@ pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Resu
             return declaration(ck, def, written, want, n)
         .None => pass
     match trait_named(ck, base):
-        .Some(def) => return unbound(ck, member_of_trait(ck, def, name, written)?, want, n)
+        .Some(def) => return unbound(ck, member_of_trait(ck, def, name, written, n)?, want, n)
         .None => pass
     match ck.named_type(base)?:
         .Some(t) =>
-            c := member_of_type(ck, t, name)?
+            c := member_of_type(ck, t, name, n)?
             return unbound(ck, Member { ...c, written }, want, n)
         .None => pass
     bound(ck, base, name, written, want, n)
@@ -162,6 +181,7 @@ pub fn member_of_trait(
     trait_: u32,
     name: u32,
     written: List[u32],
+    n: usize,
 ) -> Result[Member, Declined]:
     let .Some(item) = ck.m.u.item(trait_) else:
         return .Err("trait that cannot be read")
@@ -183,19 +203,33 @@ pub fn member_of_trait(
                 .None => ck.infer.fresh(&mut ck.names.pool, GENERAL)
             through := Through { self_ty, choice: CHOICE_OPEN, value: 0 }
             return .Ok(Member { def, owner: trait_, through: .Some(through), written })
-    .Err("method the trait lacks")
+    says := "no method `${ck.src.text(name)}` on trait ${ck.names.display_name(trait_)}"
+    report(ck, "unknown-method", n, says)
+    .Err(REPORTED)
 
 ## The member `name` of the type `t`, its own or a trait's
 ## (`Ck::member_of`).
-pub fn member_of_type(ck: &mut Ck, t: u32, name: u32) -> Result[Member, Declined]:
+pub fn member_of_type(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Member, Declined]:
     solved := ck.shallow(t)
     if ck.names.pool.trait_value(solved).is_some():
         return .Err("member of a trait value's type")
-    ck.method(t, name)
+    match ck.method(t, name, n):
+        .Err(why) if why == ABSENT => .Err(no_method(ck, solved, name, n, false))
+        .Err(why) if why == UNCLEAR && ck.src.kind(n) == CALL_EXPR =>
+            # `trait.assoc-call.parameter.one`
+            called := ck.src.text(name)
+            traits := [for d in ck.m.bounds.declaring(
+                solved,
+                ck.sym(name),
+            ) => "`${ck.names.display_name(d)}`"]
+            says := "`${shown(ck, solved)}::$called` is ambiguous: the bounds ${traits.join(" and ")} each declare it; write one bound's trait explicitly"
+            report(ck, "ambiguous-method", n, says)
+            .Err(REPORTED)
+        found => found
 
 ## How the call of `c` reaches a trait's method, once its arguments are
 ## checked (`Ck::call_choice`).
-pub fn chosen(ck: &mut Ck, c: &Member) -> Result[Through?, Declined]:
+pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
     let .Some(by) = c.through else:
         return .Ok(.None)
     if by.choice != CHOICE_OPEN:
@@ -203,7 +237,14 @@ pub fn chosen(ck: &mut Ck, c: &Member) -> Result[Through?, Declined]:
     t := ck.infer.resolve(&mut ck.names.pool, by.self_ty)
     if ck.names.pool.has_infer(t):
         return .Err("trait member of an open type")
-    if ck.names.pool.trait_value(t).is_some():
+    whole := ck.ref_inner(t).unwrap_or(t)
+    if ck.names.pool.trait_value(whole).is_some():
+        let .Some(item) = ck.m.u.item(c.def) else:
+            return .Err("callee")
+        let .Method(_, sig, _, _) = &item.data else:
+            return .Err("callee")
+        if sig.receiver && unavailable(ck, item.name, sig, n):
+            return .Err(REPORTED)
         return .Err("trait member of a trait value")
     ck.assume()
     bounded := match ck.names.pool.get(t):
@@ -328,7 +369,7 @@ fn unbound(ck: &mut Ck, c: Member, want: u32?, n: usize) -> Result[Value, Declin
     fit_expected(ck, f.ty, want)
     all_solved(ck, &c, &f.vars)?
     let mut targs: List[u32] = []
-    match chosen(ck, &c)?:
+    match chosen(ck, &c, n)?:
         .Some(by) => targs.push(by.self_ty)
         .None => pass
     targs.extend(c.owner_args.clone())
@@ -420,9 +461,6 @@ tests:
             ("fn f[T < Make]() -> T:\n    T.make()\n", "taken"),
             ("fn f[T < Make](x: T) -> i32:\n    Make.read(x)\n", "taken"),
             ("fn f[T < Make]() -> fn(T) -> i32:\n    T::read\n", "taken"),
-            (
-                "fn f[T < Make & Other]() -> T:\n    T.make()\n",
-                "method of a parameter no bound declares",
-            ),
+            ("fn f[T < Make & Other]() -> T:\n    T.make()\n", "refused"),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)

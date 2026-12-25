@@ -102,7 +102,7 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
     by_value := ck.names.pool.trait_value(of).is_some()
     m := if by_value:
         # Of the trait value's traits, only the protocol's method is meant.
-        found := dyn_method(ck, of, t, ck.names.sym("dispose"))?
+        found := dyn_method(ck, of, t, ck.names.sym("dispose"), s)?
         if found.owner != ck.names.item("std.ops", name):
             return .Err("disposal of a trait value")
         found

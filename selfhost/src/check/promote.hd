@@ -7,10 +7,18 @@
 ##
 ## Cost: one lookup for each part of the struct, whose depth the language
 ## limits (`data.embed.depth`).
-use pkg.check.body.Ck
+use pkg.check.body.{Ck, Declined}
+use pkg.check.goals.judge
+use pkg.check.report.{REPORTED, report, shown}
+use pkg.types.canon.TraitRef
+use pkg.types.impls.head_key
+use pkg.types.unify.GENERAL
 
 # The deepest chain of embedded parts (`data.embed.depth`).
 let MAX_DEPTH: usize = 3
+
+# Why a call that only such a chain answers is left to Rust.
+let PROMOTED: string = "method an embedded field promotes"
 
 ## One step of a field path: the field's index and its type.
 pub type Step = (u32, u32)
@@ -36,6 +44,66 @@ pub fn promoted_field(ck: &mut Ck, t: u32, sym: u32) -> List[Step]?:
                 .None => pass
         level = next
     .None
+
+## The names of the embedded fields that lead from the struct type `t` to a
+## part with an own public method `sym`, the nearest first
+## (`Ck::promoted_method_path`).
+pub fn promoted_method(ck: &mut Ck, t: u32, sym: u32) -> List[string]?:
+    let mut level: List[(u32, List[string])] = [(t, [])]
+    for _ in 0..MAX_DEPTH:
+        let mut next: List[(u32, List[string])] = []
+        for (ty, path) in &level:
+            for (k, part) in parts(ck, ty):
+                let mut longer = path.clone()
+                longer.push(field_name(ck, ty, k))
+                next.push((part, longer))
+        if next.is_empty():
+            return .None
+        for (ty, path) in &next:
+            found := ck.m.u.inherent_named(head_key(&ck.names.pool, ty), sym)
+            if (
+                found.iter()
+                    .any(fn(f):
+                        ck.m.u.item(f._1).is_some_and(fn(it): it.public)
+                    )
+            ):
+                return .Some(path.clone())
+        level = next
+    .None
+
+fn field_name(ck: &Ck, t: u32, k: u32) -> string:
+    let .Some((def, _)) = ck.names.pool.adt(t) else:
+        return ""
+    let .Some(item) = ck.m.u.item(def) else:
+        return ""
+    match &item.data:
+        .Struct(fields, _) => ck.names.text(fields[usize(k)].name)
+        _ => ""
+
+## A method `name` of the struct type `t` that the part at `path` promotes
+## is left to Rust, unless a trait gives `t` one too: then neither is the one
+## meant (`names.method-lookup.ambiguous`).
+pub fn beside_promoted(
+    ck: &mut Ck,
+    t: u32,
+    path: &List[string],
+    name: u32,
+    n: usize,
+) -> Result[Declined, Declined]:
+    if ck.names.pool.has_infer(t):
+        return .Ok(PROMOTED)
+    for (trait_, _) in ck.m.by_method.get(&name).map(fn(l): l.clone()).unwrap_or([]):
+        let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+            continue
+        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
+            .Proves(_) => pass
+            _ => continue
+        called := ck.names.text(name)
+        says := "`$called` on ${shown(ck, t)} is ambiguous: a trait method and the promoted method `${path.join(".")}.$called`; write `Trait::$called(..)` or the explicit path"
+        report(ck, "ambiguous-method", n, says)
+        return .Ok(REPORTED)
+    .Ok(PROMOTED)
 
 # The embedded fields of the struct type `t`.
 fn parts(ck: &mut Ck, t: u32) -> List[Step]:
@@ -69,7 +137,9 @@ fn public_field(ck: &mut Ck, t: u32, sym: u32) -> Step?:
 let PARTS: string = "struct Inner:\n    pub xs: Pair[User, User]\n    hidden: i32\n\nstruct Base:\n    pub inner: Inner\n\nstruct Outer:\n    Base\n    own: i32\n\nstruct Far:\n    Outer\n\n"
 
 tests:
+    use std.testing.assert_equal
     use pkg.check.alone.judge
+    use pkg.check.report.placed_errors
 
     it("reads and changes a promoted field at its explicit path"):
         judge(
@@ -102,7 +172,7 @@ tests:
                 (
                     "names.promote.member",
                     "struct Base:\n    hidden: i32\n\nstruct Outer:\n    Base\n\nfn f(o: &Outer) -> i32:\n    o.hidden\n",
-                    "unknown field",
+                    "refused",
                 ),
                 (
                     "ref.excl.args",
@@ -116,3 +186,17 @@ tests:
                 ),
             ],
         )
+
+    it("reports a method that no part promotes, or that a trait gives too"):
+        head := "trait Tall:\n    fn height(&self) -> i32: 1\n\nstruct Part:\n    size: i32\n\nimpl Part:\n    pub fn grow(&self) -> i32: 1\n    fn shrink(&self) -> i32: 1\n    pub fn height(&self) -> i32: 1\n\nstruct Whole:\n    Part\n\nimpl Tall for Whole\n\nimpl Tall for i32\n\nfn f(w: Whole) -> void:\n"
+        for (source, says) in [
+            ("    _ := w.missing()\n", "1:10 unknown-method: no method `missing` on Whole"),
+            ("    _ := w.size()\n", "1:10 unknown-method: no method `size` on Whole"),
+            ("    _ := w.shrink()\n", "1:10 unknown-method: no method `shrink` on Whole"),
+            (
+                "    _ := w.height()\n",
+                "1:10 ambiguous-method: `height` on Whole is ambiguous: a trait method and the promoted method `Part.height`; write `Trait::height(..)` or the explicit path",
+            ),
+            ("    _ := w.grow()\n", ""),
+        ]:
+            assert_equal(placed_errors([], head, source), says, reason=source)

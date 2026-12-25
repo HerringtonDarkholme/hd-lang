@@ -43,7 +43,7 @@ use pkg.tir.body.{PROJ_DEREF, READ_USE, ROOT_VALUE}
 use pkg.tir.tag.{IS, MATCH, NEW_VARIANT, P_NOT, READ, SWITCH_TAG, TO_ARM}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{ITEM, NONE}
-use pkg.types.pool.{BOOL, EMPTY_LIST, NEVER, STRING, is_unsigned}
+use pkg.types.pool.{BOOL, EMPTY_LIST, NEVER, STRING, is_unsigned, POISON}
 use pkg.types.solver.variables
 use pkg.types.unify.{GENERAL, SIGNED_INT_LIT, literal_default}
 
@@ -186,7 +186,7 @@ pub fn operation(
                 return .Err("contextual left operand")
             operand(ck, op, l, .None, .None)?
     if spoiled(ck, left.t):
-        _ := ck.expr(r, .None)?
+        _ := ck.expr(r, .Some(POISON))?
         return .Ok(error_value(ck, n))
     if op == KW_IS:
         right := operand(ck, op, r, .Some(left.t), .Some(left.t))?

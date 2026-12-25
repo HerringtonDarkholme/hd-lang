@@ -12,7 +12,7 @@
 ## local one step an open closure.
 use std.collections.Set
 use std.mem.replace
-use pkg.check.args.spread
+use pkg.check.args.{Formals, arguments}
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.callable.apply_call
 use pkg.check.deps.escape.{Escapes, holds_local_ref}
@@ -20,13 +20,22 @@ use pkg.check.deps.fn_flows.scoped_generic
 use pkg.check.lends.Lent
 use pkg.check.localfn.{Form, Template}
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
-use pkg.check.report.{mismatch, stand_in}
+use pkg.check.pipe.suspending_step
+use pkg.check.report.{REPORTED, error_value, is_unknown, mismatch, report, shown, stand_in}
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
 use pkg.resolve.src.is_type
 use pkg.resolve.state.{FN_PARAMS, Lower}
-use pkg.syntax.kind.{BLOCK, DEFAULT_VALUE, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW, SPREAD_EXPR}
+use pkg.syntax.kind.{
+    BLOCK,
+    DEFAULT_VALUE,
+    NAMED_ARGUMENT,
+    PARAMETER,
+    PARAMETER_LIST,
+    REQUIREMENT_ROW,
+    SPREAD_EXPR,
+}
 use pkg.syntax.token.{BANG, ELLIPSIS, KW_MUT, LIFETIME}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -74,6 +83,18 @@ pub struct OpenSub:
     ## The local of the closure's own name, which its body captures.
     pub own: u32 = NONE
     pub writes: bool = false
+    ## Whether its result type is written, and one past the innermost open
+    ## one whose is, zero for none.
+    pub written: bool = false
+    pub bound: usize = 0
+    ## Whether it is a local function, not a closure.
+    pub fixed: bool = false
+    ## The outermost open local function without a result type that its body
+    ## calls, by number: its own when it calls none.
+    pub low: usize = 0
+    ## Whether one within it that writes its result calls it, which ends the
+    ## cycle (`fn.decl.omitted-cycle.resolve`).
+    pub ended: bool = false
 
 ## What a closure expression, a local function, a trailing block and a
 ## default of a local function's parameter share (`ClosureParts`).
@@ -235,8 +256,16 @@ pub fn closure_value(
                 suspends = awaited
             expected_ret = .Some(result)
             wanted = .Some(Wanted { params: formals.clone(), result, deps, lends })
+        # One that no parameter takes, which an error says.
+        .Poison if trailing => pass
         _ if trailing => return .Err("trailing block for a parameter that takes none")
         _ => pass
+    # Whether what is expected is not known, or an error's.
+    unsure := match want:
+        .Some(w) =>
+            at := ck.shallow(w)
+            ck.is_open(at) || at == POISON
+        .None => false
     base := u32(ck.b.body.local_ty.len())
     let mut locals: List[u32] = []
     let mut types: List[u32] = []
@@ -252,11 +281,14 @@ pub fn closure_value(
                     .Some(k) =>
                         if at < k: SEEN_LENT else: NOT_SEEN
                     .None => SEEN
-                parameter(ck, c, seen, &formals, &mut locals, &mut types)?
+                if at == FN_PARAMS:
+                    # `fn.limit.parameters.error`
+                    says := "this is parameter ${at + 1}, past the limit of $FN_PARAMS value parameters"
+                    report(ck, "too-many-parameters", c, says)
+                    break
+                parameter(ck, c, seen, (&formals, unsure), &mut locals, &mut types)?
                 at += 1
         .None => pass
-    if locals.len() > FN_PARAMS:
-        return .Err("closure with too many parameters")
     let (ret, joins) = match p.ret:
         .Some(at) => (ck.written_ty(at)?, false)
         .None => ck.join_target(expected_ret)
@@ -270,15 +302,28 @@ pub fn closure_value(
         .None => pass
     let own = NONE
     if p.name != NONE:
-        # The name's type before the body is that of its written parts. A
-        # name that has none yet is not read in a body that is taken.
-        let t = POISON
-        if p.ret.is_some():
-            t = signature(ck, &types, ret, written, suspends, &wanted)?
+        # The name's type before the body is that of its written parts.
+        given := if p.ret.is_some(): ret else: POISON
+        t := signature(ck, &types, given, written, suspends, &wanted)?
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
         ck.scopes[around_params][p.name] = own
     mark := ck.b.open_sub(&locals)
-    ck.subs.push(OpenSub { mark, base, own })
+    depth := ck.subs.len()
+    around_bound := if depth == 0: 0usize else: ck.subs[depth - 1].bound
+    wrote := p.ret.is_some()
+    ck.subs.push(
+        OpenSub {
+            mark,
+            base,
+            own,
+            written: wrote,
+            bound: if wrote: depth + 1 else: around_bound,
+            fixed: p.fixed,
+            low: depth,
+        }
+    )
+    if own != NONE:
+        ck.owns[own] = depth
     match &p.generic:
         .Some((gs, first)) =>
             # What a call in its own body instantiates.
@@ -318,23 +363,18 @@ pub fn closure_value(
         return .Err("closure form")
     let .Some(sub) = ck.subs.pop() else:
         return .Err("closure form")
+    if own != NONE:
+        _ := ck.owns.remove(&own)
     row := if frame.kind == INFERRED: ck.names.pool.row(&frame.used) else: written
-    sig := signature(ck, &types, ret, row, suspends, &wanted)?
-    recurs := match ck.templates.get(&own):
-        .Some(made) => made.used
-        .None => false
-    if recurs:
-        if p.ret.is_none():
-            return .Err("recursive closure without a result type")
-        if ck.b.body.local_ty[usize(own)] != sig:
-            return .Err("recursive closure whose row is inferred")
-    if own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0:
-        # It calls itself, by the type its name had
-        # (`fn.closure.recursive-result`).
-        if p.ret.is_none():
-            return .Err("recursive closure without a result type")
-        if ck.b.body.local_ty[usize(own)] != sig:
-            return .Err("recursive closure whose row is inferred")
+    captured := own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0
+    recurs := captured || ck.templates.get(&own).is_some_and(fn(made): made.used)
+    circular := !wrote && calls_itself(ck, &sub, recurs, n)?
+    # Its callers have nothing to say of a type that an error left out.
+    result := if circular: POISON else: ret
+    sig := signature(ck, &types, result, row, suspends, &wanted)?
+    if recurs && !circular && ck.b.body.local_ty[usize(own)] != sig:
+        return .Err("recursive closure whose row is inferred")
+    if captured:
         # The name is a shared cell made before the closure, and set after
         # it (`fn.local.capture-rules`).
         ck.b.set(own, NONE, ck.syn(n))
@@ -348,6 +388,54 @@ pub fn closure_value(
     if joins:
         ck.close_join(ret)
     .Ok(((r, sig), own))
+
+## Notes that the body being checked reads the local `l`: a local function
+## around it, whose result type this read needs (`Cycles::read`,
+## `result_cycles.rs`).
+pub fn reads_own(ck: &mut Ck, l: u32) -> void:
+    let .Some(at) = ck.owns.get(&l).copied() else:
+        return
+    if ck.subs[at].written || !ck.subs[at].fixed:
+        return
+    last := ck.subs.len() - 1
+    if ck.subs[last].bound > at:
+        ck.subs[at].ended = true
+        return
+    if at < ck.subs[last].low:
+        ck.subs[last].low = at
+
+# Whether the closed `sub` of the node `n`, which writes no result type,
+# needs its own result to find it, itself or through those within it
+# (`fn.closure.recursive-result`, `fn.decl.omitted-cycle`). A cycle of local
+# functions is reported once, at the outermost, which is the first. Cost:
+# constant, as in Tarjan's walk, whose stack the open ones are.
+fn calls_itself(ck: &mut Ck, sub: &OpenSub, recurs: bool, n: usize) -> Result[bool, Declined]:
+    at := ck.subs.len()
+    if at > 0 && sub.low < ck.subs[at - 1].low:
+        ck.subs[at - 1].low = sub.low
+    if !recurs:
+        return .Ok(false)
+    if !sub.fixed:
+        says := "a recursive closure must write its result type"
+        report(ck, "recursive-function-needs-result-type", n, says)
+        return .Ok(true)
+    if sub.ended:
+        return .Err("recursive local function whose result a call within it needs")
+    if sub.low < at:
+        return .Ok(true)
+    let .Some(name) = ck.src.name(n) else:
+        return .Err("closure form")
+    ck.m.reports.error(
+        "recursive-function-needs-result-type",
+        ck.src.token_span(name),
+        circular_result(ck.src.text(name)),
+    )
+    .Ok(true)
+
+## What an error says of the function `name` whose result type its own calls
+## need.
+pub fn circular_result(name: string) -> string:
+    "`$name` calls itself through functions without a result type; write its result type"
 
 fn signature(
     ck: &mut Ck,
@@ -365,10 +453,11 @@ fn parameter(
     ck: &mut Ck,
     p: usize,
     seen: u8,
-    formals: &List[u32],
+    expected: (&List[u32], bool),
     locals: &mut List[u32],
     types: &mut List[u32],
 ) -> Result[void, Declined]:
+    let (formals, unsure) = expected
     let t = NONE
     for c in ck.src.children(p):
         if ck.src.kind(c) == DEFAULT_VALUE && t != NONE:
@@ -383,8 +472,18 @@ fn parameter(
         ck.owe_within(t, c)?
     if t == NONE:
         if locals.len() >= formals.len():
-            return .Err("closure parameter without a type")
-        t = formals[locals.len()]
+            # An open expected type may be solved by a later argument.
+            if unsure:
+                return .Err("closure-parameter-needs-annotation: open type")
+            # `fn.closure.needs-annotation`
+            says := "a closure parameter needs a type annotation here"
+            report(ck, "closure-parameter-needs-annotation", p, says)
+            t = POISON
+        else:
+            t = formals[locals.len()]
+            # An argument after the closure may solve it.
+            if ck.infer.resolve(&mut ck.names.pool, t) == t || ck.is_open(ck.shallow(t)):
+                ck.vague.push(t)
     let .Some(at) = ck.src.name(p) else:
         return .Err("closure parameter form")
     name := ck.sym(at)
@@ -655,8 +754,13 @@ fn spread_inputs(ck: &mut Ck, whole: usize, input: u32) -> Result[List[u32], Dec
     e := ck.parts(whole)[0]
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
-    if ck.shallow(t) == NEVER || ck.is_open(t):
-        return .Err("spread of an unknown type")
+    if t == NEVER:
+        return .Err("spread of a value that never is")
+    # `expr.call.spread.unknown`
+    if is_unknown(ck, t):
+        says := "the type of this spread operand is not known here: annotate the value"
+        report(ck, "cannot-infer-type", e, says)
+        return .Err(REPORTED)
     v := ck.coerce(r, t, input, e)?
     solved := ck.infer.resolve(&mut ck.names.pool, input)
     match ck.names.pool.product_parts(solved):
@@ -724,26 +828,42 @@ pub fn call_with(
     let .Fn(params, result, row, suspends, inputs, _) = ck.names.pool.get(sig) else:
         return apply_call(ck, (f, t), args, n)
     formals := ck.names.pool.list_items(params)
-    if inputs == REST:
-        return .Err("call of a function value with a vararg")
     let mut refs: List[u32] = []
     whole := args.len() == 1 && ck.src.kind(args[0]) == SPREAD_EXPR
     if form.is_some():
         refs = form.unwrap().placed(ck, &formals, result, args, n)?
+    else if args.iter().any(fn(a): ck.src.kind(*(*a)) == NAMED_ARGUMENT):
+        # `fn.arg.unknown-name`: its type gives its parameters no names.
+        for a in args:
+            if ck.src.kind(*a) == NAMED_ARGUMENT:
+                name := ck.src.text(ck.first(*a))
+                says := "a function value has no parameter names, so `$name=` names none; pass it by position"
+                report(ck, "unknown-named-argument", ck.src.children(*a)[0], says)
+        return .Ok(error_value(ck, n))
     else if inputs == TUPLE:
         if !whole:
-            return .Err("inputs of an unknown arity")
+            # `expr.call.spread.inputs`: how many there are is not known.
+            says := "${shown(ck, sig)} takes its inputs `${shown(ck, formals[0])}` as one spread, as in `f(args...)`: their arity is not known here"
+            report(ck, "type-mismatch", n, says)
+            for a in args:
+                e := if ck.src.kind(*a) == SPREAD_EXPR: ck.parts(*a)[0] else: *a
+                _ := ck.expr(e, if ck.src.kind(e) == BLOCK: .Some(POISON) else: .None)?
+            return .Ok(error_value(ck, n))
         refs = spread_inputs(ck, args[0], formals[0])?
-    else if whole:
-        refs = spread(ck, args[0], &formals, false)?
     else:
-        if formals.len() != args.len():
-            return .Err("argument count")
-        for k in 0..args.len():
-            let (r, at) = ck.expr(args[k], .Some(formals[k]))?
-            if ck.shallow(at) == NEVER || ck.shallow(at) == VOID:
-                return .Err("argument without a value")
-            refs.push(ck.coerce(r, at, formals[k], args[k])?)
+        f := Formals {
+            sig: FnSig {
+                params: [for t in &formals => (NONE, *t)],
+                variadic: inputs == REST,
+                ret: VOID,
+                row: EMPTY_ROW,
+            },
+            vars: [],
+            types: formals.clone(),
+            open: [for t in &formals => ck.is_open(*t)],
+            name: "the function value",
+        }
+        refs = arguments(ck, &Member { def: NONE }, &f, .None, args, n)?._0
     # Its arguments may have solved what its row names.
     solved := ck.infer.resolve(&mut ck.names.pool, sig)
     match ck.names.pool.get(solved):
@@ -760,6 +880,8 @@ pub fn call_with(
     record := ck.b.call_args_record(&refs, &.None)
     # A plain call of a suspending function value is cold; a bang call
     # awaits it.
+    if suspends && ck.bare_step:
+        return .Ok(suspending_step(ck, n))
     ret := if suspends: cold(ck, result) else: result
     v := ck.b.emit(CALL_VALUE, callee, record, ret, ck.syn(n))
     if !own && inputs != TUPLE:
@@ -961,6 +1083,7 @@ pub fn capture_modes(ck: &mut Ck) -> Result[List[u8], Declined]:
 tests:
     use std.testing.assert_equal
     use pkg.check.alone.{checked_alone, verdict, verdict_with_fns}
+    use pkg.check.report.placed_errors
 
     # How each sub-body of the last body of `source` takes its captures.
     fn captures(source: string) -> string:
@@ -984,8 +1107,8 @@ tests:
     it("leaves what breaks a closure's rules to Rust hd"):
         for (source, says) in [
             ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1)\n", "taken"),
-            ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1, 2)\n", "argument count"),
-            ("fn f() -> i32:\n    g := fn(x): x\n    1\n", "closure parameter without a type"),
+            ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1, 2)\n", "refused"),
+            ("fn f() -> i32:\n    g := fn(x): x\n    1\n", "refused"),
             ("fn f(n: i32) -> i32:\n    g := fn(x: i32) -> i32: g(x)\n    g(n)\n", "taken"),
             (
                 "fn f(n: i32) -> i32:\n    let k = n\n    g := fn() -> void: k = 1\n    g()\n    k\n",
@@ -1011,7 +1134,7 @@ tests:
             ("change(fn(x): x + k)", "taken"),
             ("change(fn(x):\n        k += 1\n        x\n    )", "taken"),
             # fn.type.ctor.inputs
-            ("read(fn(x, y): x)", "closure parameter without a type"),
+            ("read(fn(x, y): x)", "refused"),
             ("read(fn(): 1)", "refused"),
             ("read(fn(x): true)", "refused"),
         ]:
@@ -1020,7 +1143,7 @@ tests:
         for (source, says) in [
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(1)\n", "taken"),
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(true)\n", "refused"),
-            ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g()\n", "argument count"),
+            ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g()\n", "refused"),
             (
                 "fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    g(1)\n",
                 "call of a closure that changes a capture",
@@ -1038,7 +1161,7 @@ tests:
                 "call of a closure that changes a capture",
             ),
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    change(g)\n", "taken"),
-            ("fn f[F](g: F) -> i32:\n    g(1)\n", "argument count"),
+            ("fn f[F](g: F) -> i32:\n    g(1)\n", "refused"),
         ]:
             assert_equal(verdict_with_fns("$head$source"), says, reason=source)
 
@@ -1052,3 +1175,21 @@ tests:
         )
         check("fn f!(g: fn!(i32) -> i32) -> i32:\n    kept := g(5)\n    kept!()\n", "taken")
         check("fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n", "refused")
+
+    it("reports a cycle of functions at its first member"):
+        for (source, says) in [
+            (
+                "fn a(n: i32):\n    b(n)\n\nfn b(n: i32):\n    a(n)\n",
+                "1:4 recursive-function-needs-result-type: `a` calls itself through functions without a result type; write its result type",
+            ),
+            (
+                "fn f() -> void:\n    fn a(n: i32):\n        fn b(m: i32):\n            a(m)\n        b(n)\n    _ := a(1)\n",
+                "2:8 recursive-function-needs-result-type: `a` calls itself through functions without a result type; write its result type",
+            ),
+            (
+                "fn f() -> void:\n    fn a(n: i32) -> i32:\n        fn b(m: i32):\n            a(m)\n        b(n)\n    _ := a(1)\n",
+                "",
+            ),
+            ("fn a(n: i32) -> i32:\n    b(n)\n\nfn b(n: i32):\n    a(n)\n", ""),
+        ]:
+            assert_equal(placed_errors([], "", source), says, reason=source)

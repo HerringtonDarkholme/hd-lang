@@ -8,7 +8,8 @@
 ## diagnostics only.
 ##
 ## Cost: each decorator's expression once, and a call for each.
-use pkg.check.report.outcome
+use pkg.check.fnref.{member_of_trait, member_of_type, trait_named}
+use pkg.check.report.{REPORTED, error_value, outcome, report, spoiled}
 use pkg.check.body.{
     Checked,
     Ck,
@@ -18,7 +19,9 @@ use pkg.check.body.{
     Module,
     Owner,
     Spot,
+    Value,
     generic_scope,
+    is_plain,
     plain,
     scope_generics,
 }
@@ -33,7 +36,7 @@ use pkg.resolve.heads.{FN, Head}
 use pkg.resolve.item.Generic
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.Lower
-use pkg.syntax.kind.{LIST_EXPR, NAME_EXPR, SPREAD_EXPR}
+use pkg.syntax.kind.{LIST_EXPR, NAME_EXPR, SPREAD_EXPR, FIELD_EXPR, PATH_EXPR}
 use pkg.tir.body.{Body, L_ASSIGNED, Providers, READ_USE, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{DEFAULT_CALL, NEW_STRUCT}
@@ -194,8 +197,11 @@ fn facts_value(ck: &mut Ck, list: u32, items: u32, ty: u32, at: u32) -> u32:
 ## facts, or no facts when no decorator attaches one. The argument is a name
 ## and no value. Any other form is the Rust checker's, which reports most.
 pub fn facts_of_call(ck: &mut Ck, args: &List[usize], n: usize) -> Result[(u32, u32), Declined]:
-    if args.len() != 1 || ck.src.kind(args[0]) != NAME_EXPR:
-        return .Err("form of `facts_of`")
+    if args.len() != 1 || !is_plain(ck.src.kind(args[0])):
+        report(ck, "argument-count", n, "`facts_of` takes one argument")
+        return .Ok(error_value(ck, n))
+    if ck.src.kind(args[0]) != NAME_EXPR:
+        return missing_target(ck, args[0], n)
     name := ck.src.text(ck.first(args[0]))
     sym := ck.names.sym(name)
     if ck.find_local(sym).is_some():
@@ -216,6 +222,33 @@ pub fn facts_of_call(ck: &mut Ck, args: &List[usize], n: usize) -> Result[(u32, 
         return .Err("`Facts` without its items")
     list := listed(ck, &[], items, at)?
     .Ok((facts_value(ck, list, items, ty, at), ty))
+
+# `facts_of` of the member or field at `e`: one that is missing has the error
+# it has as a value (`annot.facts-of.target.unresolved`), and Rust reports
+# any other, which is no function of a module.
+fn missing_target(ck: &mut Ck, e: usize, n: usize) -> Result[Value, Declined]:
+    kind := ck.src.kind(e)
+    if kind != PATH_EXPR && kind != FIELD_EXPR:
+        return .Err("form of `facts_of`")
+    base := ck.parts(e)[0]
+    name := ck.src.span_tokens(e)._1
+    let missing = false
+    if ck.module_named(base).is_some():
+        return .Err("form of `facts_of`")
+    if kind == FIELD_EXPR:
+        let (_, t) = ck.expr(e, .None)?
+        missing = spoiled(ck, t)
+    else:
+        found := match trait_named(ck, base):
+            .Some(def) => member_of_trait(ck, def, name, [], e)
+            .None =>
+                match ck.named_type(base)?:
+                    .Some(t) => member_of_type(ck, t, name, e)
+                    .None => return .Err("form of `facts_of`")
+        match found:
+            .Err(why) if why == REPORTED => missing = true
+            _ => pass
+    if missing: .Ok(error_value(ck, n)) else: .Err("form of `facts_of`")
 
 fn has_facts(ck: &Ck, def: u32) -> bool:
     let .Some(item) = ck.m.u.item(def) else:
@@ -287,7 +320,8 @@ fn listed(ck: &mut Ck, values: &List[u32], ty: u32, at: u32) -> Result[u32, Decl
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.with_std
+    use pkg.check.alone.{library, with_std}
+    use pkg.check.report.placed_errors
 
     # The calls of the facts body of `f` in the module `source` with their
     # arguments, in order, or why it was declined.
@@ -333,13 +367,33 @@ tests:
         assert(bare.contains("(0:usize)"), reason=bare)
 
     it("leaves an argument that names no function of the module"):
-        # `annot.facts-of.target.error`: a local, a call, a type, two of them.
+        # `annot.facts-of.target.error`: a local, a call, a type.
         for body in [
             "    f := k\n    facts_of(f)\n",
             "    facts_of(tag(1))\n",
             "    facts_of(Tag)\n",
-            "    facts_of(f, f)\n",
-            "    facts_of()\n",
         ]:
             found := read("@tag(1)\n", body)
             assert_equal(found, "form of `facts_of`", reason=body)
+
+    it("reports a call of `facts_of` without one name, or with one that is missing"):
+        head := "use std.meta.facts_of\n\nstruct User:\n    name: string\n\ntrait Shape:\n    fn area(&self) -> i32\n\nfn tag() -> void: pass\n\nfn f(u: User) -> void:\n"
+        for (source, says) in [
+            ("    _ := facts_of()\n", "1:10 argument-count: `facts_of` takes one argument"),
+            ("    _ := facts_of(tag, tag)\n", "1:10 argument-count: `facts_of` takes one argument"),
+            ("    _ := facts_of(tag...)\n", "1:10 argument-count: `facts_of` takes one argument"),
+            ("    _ := facts_of(f=tag)\n", "1:10 argument-count: `facts_of` takes one argument"),
+            (
+                "    _ := facts_of(User::missing)\n",
+                "1:19 unknown-method: no method `missing` on User",
+            ),
+            (
+                "    _ := facts_of(Shape::missing)\n",
+                "1:19 unknown-method: no method `missing` on trait Shape",
+            ),
+            (
+                "    _ := facts_of(User.missing)\n",
+                "1:19 type-used-as-value: `User` is a type, not a value",
+            ),
+        ]:
+            assert_equal(placed_errors(library(), head, source), says, reason=source)

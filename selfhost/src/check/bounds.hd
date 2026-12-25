@@ -328,10 +328,10 @@ pub struct Bounds:
     # indexed when it is first asked about.
     methods: Map[(u32, u32), (usize, u32)] = {}
     unclear: Set[(u32, u32)] = Set::new()
+    # The types with a bound that names no trait: each may have any, and any
+    # method may be its (`finish` in `pkg.resolve.lower`).
+    broken: Set[u32] = Set::new()
     indexed: Set[u32] = Set::new()
-    # Whether a bound of the body's parameters names no trait: its parameter
-    # may then have any (`finish` in `pkg.resolve.lower`).
-    pub vague: bool = false
     # The heads (`head_of`) of the types that may have any trait, as an
     # implementation of theirs names none.
     poisoned: Set[u32] = Set::new()
@@ -420,8 +420,8 @@ impl Bounds:
         self.wheres = false
         self.methods = {}
         self.unclear = Set::new()
+        self.broken = Set::new()
         self.indexed = Set::new()
-        self.vague = false
         let .Some(item) = self.u.item(def) else:
             return
         match &item.data:
@@ -527,6 +527,45 @@ impl Bounds:
         if found.len() != 1:
             return .None
         .Some(found[0])
+    ## Whether a bound of the parameter `t` is a family of numbers, a trait
+    ## of `std.num`.
+    pub fn is_numeric(&self, t: u32) -> bool:
+        clauses := match self.env.clauses_of(t):
+            .Some(list) => list.clone()
+            .None => []
+        for i in clauses:
+            if self.u.names.module_of(self.env.clause_trait[i]) == "std.num":
+                return true
+        false
+
+    ## Whether a bound of `t` names no trait.
+    pub fn is_broken(&self, t: u32) -> bool:
+        self.broken.contains(&t)
+
+    ## Whether a bound of any type names no trait.
+    pub fn breaks(&self) -> bool:
+        !self.broken.is_empty()
+
+    ## Whether several bounds of `t`, which [`Bounds.bound_method`] was asked
+    ## for, declare `name`.
+    pub fn unclear(&self, t: u32, name: u32) -> bool:
+        self.unclear.contains(&(t, name))
+
+    ## The traits among the bounds of `t` that declare a method `name`, in the
+    ## order of the bounds. Cost: one visit for each method of the traits.
+    pub fn declaring(&mut self, t: u32, name: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        clauses := match self.env.clauses_of(t):
+            .Some(list) => list.clone()
+            .None => []
+        for i in clauses:
+            def := self.env.clause_trait[i]
+            let .Some(item) = self.u.item(def) else:
+                continue
+            match &item.data:
+                .Trait(data) if data.methods.iter().any(fn(m): m._0 == name) => out.push(def)
+                _ => pass
+        out
 
     # The clause of a declared bound, then those of its supertraits, depth
     # first in declared order (`add_bound`). A header's bounds carry their
@@ -538,7 +577,7 @@ impl Bounds:
                 break
             pool := &mut self.u.names.pool
             let .TraitValue(def, args, bindings) = pool.get(at) else:
-                self.vague = self.vague || at == POISON
+                _ := self.broken.insert(t)
                 continue
             if !self.env.push(t, def, args, bindings):
                 continue
@@ -616,7 +655,7 @@ impl Bounds:
         match answer:
             .Holds(obligations, evidence, learned) if obligations == NO_PROOF =>
                 self.proved(evidence, learned)
-            .Fails(_) if self.vague || self.may_have_any(goal) => .Unsure
+            .Fails(_) if self.breaks() || self.may_have_any(goal) => .Unsure
             .Fails(info) =>
                 at := &info.leaf
                 derived := match info.chain.first():

@@ -16,6 +16,8 @@ pub use self.{
     lends,
     moves,
     part,
+    misuse,
+    pipe,
     report,
     view,
 }

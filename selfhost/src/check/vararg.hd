@@ -6,6 +6,7 @@
 ## Cost: one check and one call an argument.
 use pkg.check.body.{Ck, Declined, Spot}
 use pkg.check.lends.Lent
+use pkg.check.report.{error_value, report}
 use pkg.syntax.kind.SPREAD_EXPR
 use pkg.tir.body.{L_ASSIGNED, READ_USE}
 use pkg.tir.tag.NEW_TUPLE
@@ -39,8 +40,17 @@ pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u3
     for i in 0..args.len():
         e := args[i]
         spread := ck.src.kind(e) == SPREAD_EXPR
-        if spread && (i + 1 != args.len() || (i != 0 && (tail == NONE || i != fixed))):
-            return .Err("vararg of values and a spread")
+        # `expr.call.spread.vararg-duplicate`
+        if spread && i + 1 != args.len():
+            says := "the vararg is given by the spread and by a value"
+            report(ck, "duplicate-argument", args[i + 1], says)
+            return .Ok(error_value(ck, n)._0)
+        if spread && i != 0 && is_list:
+            says := "the vararg is given by separate values and by a spread"
+            report(ck, "duplicate-argument", e, says)
+            return .Ok(error_value(ck, n)._0)
+        if spread && i != 0 && (tail == NONE || i != fixed):
+            return .Err("type-mismatch: vararg of values and a spread")
         at := if spread: ck.parts(e)[0] else: e
         # The last spread after a tuple's elements is its rest.
         to := if spread:

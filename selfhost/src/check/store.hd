@@ -138,7 +138,7 @@ pub fn operands(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
         found := operands(ck, base)?
         whole := ck.infer.resolve(&mut ck.names.pool, found)
         t := ck.ref_inner(whole).unwrap_or(whole)
-        return .Ok(ck.field_named(t, ck.src.span_tokens(n)._1)?._1)
+        return .Ok(ck.field_named(t, ck.src.span_tokens(n)._1, n)?._1)
     if kind == NAME_EXPR:
         return match ck.bound_local(ck.sym(ck.first(n)))?:
             .Some(l) => .Ok(ck.b.body.local_ty[usize(l)])

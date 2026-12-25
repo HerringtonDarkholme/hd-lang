@@ -3,15 +3,29 @@
 ##
 ## Cost: one solve for each trait in scope that declares the name.
 use std.collections.Set
-use pkg.check.body.{Ck, Declined}
+use pkg.check.body.{ABSENT, Ck, Declined, Member}
 use pkg.check.goals.{judge, keys, waits}
+use pkg.check.misuse.lookable
+use pkg.check.report.{REPORTED, report, shown}
+use pkg.syntax.kind.PATH_EXPR
 use pkg.types.canon.TraitRef
+use pkg.types.impls.HeadKey
+use pkg.types.pool.{F64, I32, U32}
 use pkg.types.unify.GENERAL
+
+# Why a call of an opaque type's method is left to Rust.
+let OPAQUE: string = "method of an opaque type"
 
 ## The one of `found`, traits in scope with their methods, that the solved
 ## type `t` implements. A trait that the port cannot decide leaves the call to
 ## Rust: a second implementation would make it ambiguous.
-pub fn sole_trait(ck: &mut Ck, t: u32, found: &List[(u32, u32)]) -> Result[(u32, u32), Declined]:
+pub fn sole_trait(
+    ck: &mut Ck,
+    t: u32,
+    found: &List[(u32, u32)],
+    name: u32,
+    n: usize,
+) -> Result[(u32, u32), Declined]:
     if ck.names.pool.has_infer(t):
         return .Err("method of an open type")
     let one: (u32, u32)? = .None
@@ -24,10 +38,44 @@ pub fn sole_trait(ck: &mut Ck, t: u32, found: &List[(u32, u32)]) -> Result[(u32,
             .Fails(_, _) => continue
             .Unsure => return .Err("method several traits declare")
             _ => pass
-        if one.is_some():
-            return .Err("ambiguous method")
+        match one:
+            .Some((first, _)) =>
+                a := ck.names.display_name(first)
+                b := ck.names.display_name(trait_)
+                called := ck.names.text(name)
+                path := ck.src.kind(n) == PATH_EXPR
+                call := if path: "" else: "(..)"
+                # `Type::name` names no value.
+                at := if path: n else: ck.parts(n).first().unwrap_or(n)
+                typed := ck.src.kind(at) == PATH_EXPR && ck.named_type(ck.parts(at)[0])?.is_some()
+                of := if typed: "`${shown(ck, t)}::$called`" else: "`$called` on ${shown(ck, t)}"
+                says := "$of is ambiguous: the traits `$a` and `$b` each supply it; write `Trait::$called$call`"
+                report(ck, "ambiguous-method", n, says)
+                return .Err(REPORTED)
+            .None => pass
         one = .Some((trait_, def))
-    one.ok_or("method no trait gives the type")
+    one.ok_or(if lookable(ck, t): ABSENT else: "method no trait gives the type")
+
+## Why the call of the method `name` of the type `t`, an `impl Trait` of the
+## bound `bound`, has none: [`ABSENT`] when no trait in scope that declares
+## one holds for it (`types.opaque.head-only`). The rest is left to Rust, which
+## knows the type behind it.
+##
+## Cost: one solve for each trait in scope that declares the name.
+pub fn opaque_method(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[Declined, Declined]:
+    ck.assume()
+    ck.m.bounds.add_bound(t, bound)
+    if ck.m.bounds.breaks():
+        return .Ok(OPAQUE)
+    for (trait_, _) in ck.m.by_method.get(&name).map(fn(l): l.clone()).unwrap_or([]):
+        let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+            return .Ok(OPAQUE)
+        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        args := ck.names.pool.list(&vars)
+        match judge(ck, TraitRef { trait_, self_ty: t, args })?:
+            .Fails(_, _) => pass
+            _ => return .Ok(OPAQUE)
+    .Ok(ABSENT)
 
 ## A call that chooses its trait's instantiation by its arguments
 ## (`trait.resolve.applies`) is taken only where no value fits two of them
@@ -47,8 +95,44 @@ pub fn one_applies(ck: &mut Ck, trait_: u32, t: u32, choice: u32) -> Result[void
             return .Err("ambiguous-method: instantiations that one argument may fit")
     .Ok(())
 
+## The method `sym` that an implementation over a family of numbers, such as
+## `impl[N < Integer] N`, gives the type parameter `t`: its bounds hold for
+## the parameter by the parameter's own (`Ck::inherent_where`).
+##
+## Cost: one lookup and one proof for each block that declares the name.
+pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]:
+    ck.assume()
+    if !ck.m.bounds.is_numeric(t):
+        return .Ok(.None)
+    let one: Member? = .None
+    # Every family has one of these: a signed or an unsigned integer, or a
+    # float.
+    for p in [I32, U32, F64]:
+        head := HeadKey.Prim(p)
+        if !ck.m.u.reads_inherent(head):
+            return .Err("type whose methods cannot be read")
+        for (block, method) in ck.m.u.inherent_named(head, sym):
+            let .Impl(data) = &block.data else:
+                return .Err("callee")
+            let .Param(_, _) = ck.names.pool.get(data.self_ty) else:
+                continue
+            if one.as_ref().is_some_and(fn(m): m.def == method):
+                continue
+            let holds = true
+            for bound in &block.generics[0].bounds:
+                at := ck.names.pool.subst_owner(*bound, block.def, &[t])
+                holds = holds && ck.m.bounds.chosen(t, at).is_some()
+            if !holds:
+                continue
+            if one.is_some():
+                return .Err("several methods of one name")
+            one = .Some(Member { def: method, owner: block.def, owner_args: [t] })
+    .Ok(one)
+
 tests:
-    use pkg.check.alone.judge as says
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{judge as says, with_std}
+    use pkg.check.report.placed_errors
 
     it("takes the one trait that a type implements"):
         source := "trait A:\n    fn go(&self) -> i32: 1\n\ntrait B:\n    fn go(&self) -> i32: 2\n\nstruct One: pass\n\nstruct Both: pass\n\nstruct None_: pass\n\nimpl A for One\n\nimpl A for Both\n\nimpl B for Both\n\n"
@@ -58,13 +142,9 @@ tests:
                 (
                     "trait.resolve.ambiguous",
                     "${source}fn f(x: Both) -> i32:\n    x.go()\n",
-                    "ambiguous method",
+                    "refused",
                 ),
-                (
-                    "trait.method.lookup",
-                    "${source}fn f(x: None_) -> i32:\n    x.go()\n",
-                    "method no trait gives the type",
-                ),
+                ("trait.method.lookup", "${source}fn f(x: None_) -> i32:\n    x.go()\n", "refused"),
             ],
         )
 
@@ -82,3 +162,51 @@ tests:
                 ),
             ],
         )
+
+    it("gives a parameter the methods of its family of numbers"):
+        # The blocks are those of `alone.STD`; an interface has no private
+        # method of theirs.
+        uses := "use std.num.{Integer, Num, Signed}\n\n"
+        for (bound, method, says) in [
+            ("Integer", "twice", "taken"),
+            ("Signed", "twice", "taken"),
+            ("Signed", "negative", "taken"),
+            ("Integer", "hidden", "refused"),
+            ("Integer", "negative", "refused"),
+            ("Num", "twice", "refused"),
+        ]:
+            source := "${uses}fn f[T < $bound](x: T) -> bool:\n    x.$method()\n"
+            text := with_std(source).get(&"app/f 0").copied().unwrap_or("")
+            got := if says == "taken": text.contains("Call ") else: text == says
+            assert(got, reason="$bound $method: $text")
+
+    it("reports a method that two traits supply, for each form of the call"):
+        head := "trait Left:\n    fn go(&self) -> i32: 1\n    fn make() -> i32: 1\n\ntrait Right:\n    fn go(&self) -> i32: 2\n    fn make() -> i32: 2\n\nstruct Both: pass\n\nimpl Left for Both\n\nimpl Right for Both\n\nfn f[T < Left & Right](b: Both, x: T) -> void:\n"
+        for (source, says) in [
+            (
+                "    _ := b.go()\n",
+                "1:10 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+            (
+                "    _ := Both::go(&b)\n",
+                "1:10 ambiguous-method: `Both::go` is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+            (
+                "    _ := b::go\n",
+                "1:10 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go`",
+            ),
+            (
+                "    _ := T::go(&x)\n",
+                "1:10 ambiguous-method: `T::go` is ambiguous: the bounds `Left` and `Right` each declare it; write one bound's trait explicitly",
+            ),
+            (
+                "    _ := T::make()\n",
+                "1:10 ambiguous-method: `T::make` is ambiguous: the bounds `Left` and `Right` each declare it; write one bound's trait explicitly",
+            ),
+            ("    _ := Left::go(&b)\n", ""),
+            (
+                "    _ := b.go(1)\n",
+                "1:10 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+        ]:
+            assert_equal(placed_errors([], head, source), says, reason=source)

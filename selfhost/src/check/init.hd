@@ -17,8 +17,9 @@ use std.cmp.max
 use std.collections.Set
 use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL}
 use pkg.check.binding.let_pattern
+use pkg.check.misuse.takes
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
-use pkg.check.report.report
+use pkg.check.report.{error_value, report}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
@@ -349,10 +350,13 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
         let .Some(variant) = by_name.get(&ck.sym(named)).copied() else:
             return .Err("shared constructor data")
         let .Some(call) = ck.src.child(v, VARIANT_SHARED_DATA) else:
-            return .Err("variant without shared data")
+            # `data.shared.constructor`
+            says := "variant `${ck.src.text(named)}` gives no shared data of `$enum_name`"
+            report(ck, "missing-required-field", v, says)
+            continue
         if ck.src.text(ck.first(call)) != enum_name:
             return .Err("shared data of another enum")
-        values := shared_args(ck, shared, &defaults, call)?
+        values := shared_args(ck, enum_name, shared, &defaults, call)?
         for k in 0..shared.len():
             f := &shared[k]
             def := ck.names.child(variant, HIDDEN, ck.names.text(f.name))
@@ -365,6 +369,7 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
 # (`data.shared.default.eval-order`).
 fn shared_args(
     ck: &mut Ck,
+    enum_name: string,
     shared: &List[Field],
     defaults: &List[usize?],
     call: usize,
@@ -374,21 +379,35 @@ fn shared_args(
     args := match ck.src.child(call, ARGUMENT_LIST):
         .Some(list) => ck.src.children(list)
         .None => []
-    for a in args:
-        let .Some(e) = ck.src.first_child(a) else:
+    for i in 0..args.len():
+        let .Some(e) = ck.src.first_child(args[i]) else:
             return .Err("named argument")
         if ck.src.kind(e) == SPREAD_EXPR:
+            if i + 1 < args.len() && ck.src.kind(args[i + 1]) != NAMED_ARGUMENT:
+                # `expr.call.spread.position`
+                late := ck.src.first_child(args[i + 1]).unwrap_or(args[i + 1])
+                says := "a positional spread must be the final positional argument"
+                report(ck, "nonfinal-positional-spread", late, says)
             return .Err("spread argument")
         let at = next
-        if ck.src.kind(a) == NAMED_ARGUMENT:
-            name := ck.sym(ck.first(a))
-            match shared.iter().position(fn(f): (*f).name == name):
-                .Some(k) => at = k
-                .None => return .Err("named argument")
+        if ck.src.kind(args[i]) == NAMED_ARGUMENT:
+            called := ck.src.text(ck.first(args[i]))
+            name := ck.sym(ck.first(args[i]))
+            let .Some(k) = shared.iter().position(fn(f): (*f).name == name) else:
+                says := "`$enum_name` has no parameter `$called`"
+                report(ck, "unknown-named-argument", e, says)
+                continue
+            if given[k].is_some():
+                report(ck, "duplicate-argument", e, "`$called` is given twice")
+                continue
+            at = k
         else:
             next += 1
-        if at >= shared.len() || given[at].is_some():
-            return .Err("argument count")
+        if at >= shared.len():
+            if at == shared.len():
+                report(ck, "argument-count", call, takes(enum_name, shared.len()))
+            _ := ck.expr(e, .None)?
+            continue
         given[at] = .Some(shared_value(ck, e, shared[at].ty)?)
     let mut out: List[u32] = []
     for k in 0..shared.len():
@@ -398,7 +417,9 @@ fn shared_args(
                 continue
             .None => pass
         let .Some(e) = defaults[k] else:
-            return .Err("missing field")
+            says := "`$enum_name` needs `${ck.names.text(shared[k].name)}`"
+            report(ck, "missing-required-field", call, says)
+            return .Ok([for _ in shared => error_value(ck, call)._0])
         ck.scopes.push({})
         for i in 0..k:
             l := ck.b.local(shared[i].ty, shared[i].name, L_ASSIGNED, word(e))
@@ -839,7 +860,10 @@ fn facts_of(m: &Module, x: &Index, b: &Body, from: usize, to: usize) -> Facts:
     f
 
 tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.library
     use pkg.check.body.check_module
+    use pkg.check.report.placed_errors
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
@@ -884,7 +908,7 @@ tests:
         # stores; `Y` makes two; then the block.
         assert_equal(v[&"init"], "c0 s7")
         late := verdicts("enum E(a: i32):\n    X -> E()\n")
-        assert_equal(late[&"init"], "missing field")
+        assert_equal(late[&"init"], "refused")
 
     it("types a binding from its initializer for the bodies after it"):
         v := verdicts("a := g()\n\nfn g() -> u8:\n    1\n\nfn f() -> u8:\n    a\n")
@@ -918,3 +942,36 @@ tests:
         let mut met = [false, false]
         assert_equal(reach(&facts, [0, 1], &mut met), [1, 0])
         assert_equal(reach(&facts, [1, 0], &mut met), [])
+
+    it("reports the arguments of an enum's shared constructor"):
+        for (source, says) in [
+            (
+                "enum Status(code: i32, phrase: string = \"ok\"):\n    Fine -> Status(1)\n    Lost\n",
+                "3:5 missing-required-field: variant `Lost` gives no shared data of `Status`",
+            ),
+            (
+                "enum Status(code: i32, phrase: string = \"ok\"):\n    Lost -> Status()\n",
+                "2:13 missing-required-field: `Status` needs `code`",
+            ),
+            (
+                "enum Status(code: i32, phrase: string = \"ok\"):\n    Lost -> Status(1, code=2)\n",
+                "2:28 duplicate-argument: `code` is given twice",
+            ),
+            (
+                "enum Status(code: i32, phrase: string = \"ok\"):\n    Lost -> Status(1, extra=2)\n",
+                "2:29 unknown-named-argument: `Status` has no parameter `extra`",
+            ),
+            (
+                "enum Status(code: i32, phrase: string = \"ok\"):\n    Lost -> Status(1, \"a\", 2)\n",
+                "2:13 argument-count: `Status` takes 2 arguments",
+            ),
+            (
+                "let t: (i32, string) = (1, \"a\")\n\nenum Status(code: i32, phrase: string = \"ok\"):\n    Lost -> Status(t..., 1)\n",
+                "4:26 nonfinal-positional-spread: a positional spread must be the final positional argument",
+            ),
+            (
+                "enum Status(code: i32, phrase: string = \"ok\"):\n    Lost -> Status(phrase=\"a\")\n",
+                "2:13 missing-required-field: `Status` needs `code`",
+            ),
+        ]:
+            assert_equal(placed_errors(library(), "", source), says, reason=source)

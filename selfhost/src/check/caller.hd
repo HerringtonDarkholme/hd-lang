@@ -6,6 +6,7 @@
 ## that ran it. A call of one inside another passes that one's own `$site`
 ## on (`fn.caller.chain`), and `Location::caller()` decodes it.
 use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.report.{error_value, report}
 use pkg.resolve.item.FnAttrs
 use pkg.tir.body.{L_PARAM, Providers}
 use pkg.types.pool.{EMPTY_LIST, STRING}
@@ -40,7 +41,9 @@ pub fn site_arg(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
 ## its decoder applied to `$site` (`fn.caller.accessor.inside`).
 pub fn caller_access(ck: &mut Ck, key: string, ret: u32, n: usize) -> Result[Value, Declined]:
     let .Some(site) = own_site(ck, n) else:
-        return .Err("caller outside a tracked function")
+        says := "`Location::$key` is read outside a `@track_caller` function"
+        report(ck, "caller-outside-track-caller", n, says)
+        return .Ok(error_value(ck, n))
     decoder := if key == "caller_args": "site_args" else: "site_location"
     def := ck.names.item("std.meta", decoder)
     let none: Providers = .None

@@ -104,7 +104,7 @@ tests:
                 (
                     "data.update.replace",
                     "fn f(u: User) -> User:\n    User { ...u, size: 1 }\n",
-                    "unknown or repeated field",
+                    "refused",
                 ),
             ],
         )
