@@ -20,7 +20,6 @@ use pkg.tir.body.{
     L_PARAM,
     PROJ_DEREF,
     PROJ_KIND,
-    calls_signature,
     is_const,
     takes_call_loans,
     word,
@@ -169,7 +168,7 @@ pub fn run_loans(g: &Gen, sol: &Solution) -> Loans:
         guard := match g.f.calls.get(&i):
             .Some(sig) => sig.guard
             .None => false
-        result := calls_signature(tag) && guard && !lent_reads.contains(&i)
+        result := guard && !lent_reads.contains(&i)
         if !result && !g.f.runtime[usize(i)]:
             continue
         # A `*T` read takes a loan only where a call lends it as a local

@@ -87,7 +87,7 @@ pub struct CallSig:
     pub bare: List[Var] = []
     ## Whether the result takes the variables.
     pub result: bool = false
-    ## Whether the result may hold a guard: a call of hd code.
+    ## Whether the result may hold a guard: a call of hd code, or a default.
     pub guard: bool = false
     ## Whether the call may store through a `&mut` argument
     ## (`ref.generic.store`, `ref.lifetime.store.call`).
@@ -126,6 +126,12 @@ impl CallSig:
                     _ => true
             )
         )
+
+    # The call is of a default. Its value may hold a loan of a counted object,
+    # as a function's result may, but for a static reference.
+    fn omitted(&mut self) -> void:
+        self.default = true
+        self.guard = !self.outs.all(fn(o): o.contains(&.Life(STATIC)))
 
     ## Whether the call checks an argument at one of the body's own
     ## lifetimes.
@@ -319,7 +325,7 @@ fn held_inputs(pool: &Pool, sig: &FnSig) -> Map[(u32, u16), List[Var]]:
     out
 
 # The local whose value call `i` of a function value calls, or `NONE`.
-fn called_local(b: &Body, i: usize) -> u32:
+pub fn called_local(b: &Body, i: usize) -> u32:
     f := usize(b.a[i])
     if is_const(b.a[i]) || b.tags[f] != READ:
         return NONE
@@ -557,7 +563,7 @@ impl Calls:
                     by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
                     let mut out = self.mapped(ls, b, i, &map, &by, (NONE, .None), [])?
                     out.fresh = fresh
-                    out.default = true
+                    out.omitted()
                     return .Ok(.Some(out))
                 .None => pass
             function := b.ty[usize(b.a[i])]
@@ -634,7 +640,7 @@ impl Calls:
         by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
         let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, .None), [])?
         out.fresh = sig.fresh.contains(&u16(count))
-        out.default = true
+        out.omitted()
         .Ok(.Some(out))
 
     # The map of the call `i` of a function value, that of its type `own`

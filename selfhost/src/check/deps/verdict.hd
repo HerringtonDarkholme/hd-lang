@@ -192,7 +192,7 @@ impl['a] Rules['a]:
             match o:
                 .Through(_) => return true
                 _ => pass
-            if of.fresh && self.temporary(o) || of.deep && self.statik(o):
+            if of.fresh && self.temporary(o) || of.deep && global:
                 return true
             return match &of.dep:
                 .Some(dep) => self.closure_allows(of.sub, dep, o, ids) || self.captured(of, e.to, l)
@@ -233,8 +233,14 @@ impl['a] Rules['a]:
             _ => pass
         if !self.g.opened.contains(&r):
             return false
-        let .Some((literal, _)) = &of.scoped else:
-            return false
+        let literal: u32 = 0
+        match (of.omitted, &of.scoped):
+            (.Some(own), _) =>
+                if self.sol.holds(self.g.lent[&own], l):
+                    return true
+                literal = self.g.f.lends[&own]._0
+            (.None, .Some((closure, _))) => literal = closure
+            _ => return false
         for c in &self.g.f.b.captures(usize(literal)):
             for held in self.g.tops(&self.g.local(*c)):
                 if self.sol.holds(held, l):
