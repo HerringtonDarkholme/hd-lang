@@ -13,6 +13,7 @@ use pkg.emit.sym.{Global, Helper, Import, Sym}
 use pkg.emit.unit.StoredBinding
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.tir.body.{KIND_FACT, KIND_HANDLE}
+use pkg.tir.tag
 use pkg.types.wire.writer
 
 ## Where a count statement stands (`ir::count::At`), and its part.
@@ -32,6 +33,17 @@ fn global(em: &Em, results: &List[u8], k: usize) -> Global:
 fn note() -> Sym:
     .Import(Import { module: "hd:rt", name: "fact", params: [I32], results: [] })
 
+## The count that the globals' value takes where the body states one at
+## `where`.
+fn kept(em: &mut Em, where: u32, held: &List[u32], ret: u32) -> Result[void, string]:
+    match own.stated_reason(em, tag.RETAIN, where, PART_RESULT, 0):
+        .Some(why) =>
+            was := own.because(em, why)
+            count_locals(em, held, ret, true)?
+            own.again(em, was)
+        .None => pass
+    .Ok(())
+
 ## The way in (`OnceCell::enter`): a value already there returns, with a
 ## count of its own.
 pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
@@ -50,8 +62,7 @@ pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     for k in 0..n:
         em.code.global_get(global(em, results, k))
         em.code.set(held[k])
-    if own.states(em, AT_READ, PART_RESULT):
-        count_locals(em, &held, ret, true)?
+    kept(em, AT_READ, &held, ret)?
     for l in &held:
         em.code.get(*l)
     em.code.op(op.RETURN)
@@ -76,8 +87,7 @@ pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
 pub fn leave(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     held := [for v in results => em.code.local(*v)]
     em.set_all(&held)
-    if own.states(em, AT_WRITE, PART_RESULT):
-        count_locals(em, &held, ret, true)?
+    kept(em, AT_WRITE, &held, ret)?
     for k in 0..held.len():
         em.code.get(held[k])
         em.code.global_set(global(em, results, k))
@@ -108,6 +118,7 @@ pub fn enter_flagged(em: &mut Em) -> void:
         # A checked run's teardown clears the flag between test cases.
         binding := StoredBinding { vals: [I32], counted: .None, slot: .None }
         em.code.unit.edits.push(.Stored(cell, binding))
+    em.name_cell(cell, "evaluating")
     em.code.global_get(.Storage(cell, 0, I32))
     em.code.block(op.IF)
     em.code.i32(1)

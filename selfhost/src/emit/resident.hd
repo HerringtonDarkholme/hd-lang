@@ -13,6 +13,7 @@ use pkg.emit.code.{HEAP, V128, vector_load, vector_store}
 use pkg.emit.op
 use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.susp.{FRAME, LOAD_ALL, SPILL_BASE}
+use pkg.wasm_opt.ins.remap
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.cfg.cfg
 use pkg.wasm_opt.sets.{EMPTY, Sets, sets}
@@ -131,15 +132,19 @@ fn add(f: &Func) -> Op:
 ## starts over a cold frame (`susp_spill::initial`).
 pub fn initial(f: &mut Func, area: &List[Saved]) -> void:
     let mut out: List[Ins] = List::with_capacity(f.body.len() + 3 * area.len())
-    for ins in &f.body:
-        match ins:
+    let mut origins = remap(f)
+    for at in 0..f.body.len():
+        before := out.len()
+        match &f.body[at]:
             .Op(o) if o.code == LOAD_ALL =>
                 for (l, at, v) in area:
                     get(&mut out, FRAME)
                     put(&mut out, load_op(v, at))
                     set(&mut out, l)
-            _ => out.push(ins.clone())
+            ins => out.push(ins.clone())
+        origins.merged(at, at + 1, out.len() - before)
     f.body = out
+    origins.finish(f)
 
 ## Gives each local of `area` its slot in `f`, a body that may wait
 ## (`susp_spill::resident`): the slots lie `start` to `size` in the frame,
@@ -157,6 +162,7 @@ pub fn resident(
     let mut slot: List[(u32, u8)?] = List::filled(f.params.len() + f.locals.len(), .None)
     for (l, at, v) in area:
         slot[usize(l)] = .Some((at - start, v))
+    let mut origins = remap(f)
     body := replace(&mut f.body, [])
     let mut out: List[Ins] = List::with_capacity(body.len() + body.len() / 2)
     # One test of the frame: its slots, or fresh ones, zeroed and given the
@@ -187,27 +193,34 @@ pub fn resident(
             get(&mut out, l)
             put(&mut out, store_op(v, at - start))
     put(&mut out, plain(op.END))
+    origins.repeat(f.origin_root, out.len())
     let mut temps: Map[u8, u32] = {}
-    for ins in &body:
+    for k in 0..body.len():
+        ins := &body[k]
         let .Op(o) = ins else:
             out.push(ins.clone())
+            origins.copy(k, k + 1)
             continue
         if o.code == LOAD_ALL:
             continue
         if o.code == SPILL_BASE:
             put(&mut out, addr(f, start))
             put(&mut out, add(f))
+            origins.merged(k, k + 1, 2)
             continue
         moves := o.code == op.LOCAL_SET || o.code == op.LOCAL_TEE
         if !moves && o.code != op.LOCAL_GET:
             put(&mut out, o)
+            origins.copy(k, k + 1)
             continue
         let .Some((at, v)) = slot.get(usize(o.a)).unwrap_or(.None) else:
             put(&mut out, o)
+            origins.copy(k, k + 1)
             continue
         if !moves:
             get(&mut out, base)
             put(&mut out, load_op(v, at))
+            origins.merged(k, k + 1, 2)
             continue
         temp := match temps.get(&v).copied():
             .Some(t) => t
@@ -220,7 +233,9 @@ pub fn resident(
         get(&mut out, base)
         get(&mut out, temp)
         put(&mut out, store_op(v, at))
+        origins.merged(k, k + 1, 4)
     f.body = out
+    origins.finish(f)
 
 tests:
     use std.testing.{assert, assert_equal}

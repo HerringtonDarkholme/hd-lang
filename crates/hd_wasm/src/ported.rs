@@ -43,6 +43,7 @@ use hd_layout::rows::Row;
 use hd_mono::dyn_graph::DynPaths;
 use hd_mono::{Sub, Target, TargetKind};
 use hd_tir::ir::{Body, Callee as IrCallee, Coercion, PlaceRoot, Proj, Tag};
+use hd_tir::own::Reason;
 use hd_tir::own::boundary::{Boundary, Entry};
 use hd_tir::own::pointer::Crossed;
 use hd_types::wire::{TableWriter, Tables};
@@ -54,7 +55,7 @@ use crate::module::{Address, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -71,6 +72,9 @@ pub mod options {
     pub const LENDS: u32 = 1 << 9;
     /// A kept loan can leave the function that takes it.
     pub const RETURNED_LOANS: u32 = 1 << 10;
+    /// Each instruction's place in the source, and what counts and locals
+    /// are called, for development tools.
+    pub const ORIGINS: u32 = 1 << 11;
 }
 
 /// The bits of an instance's or a callee's flags word.
@@ -151,6 +155,8 @@ struct Inst {
     boundary: Option<u32>,
     ret: Ty,
     args: Vec<Ty>,
+    /// With origins: each argument's printed name.
+    shown_args: Vec<String>,
     row: Vec<Ty>,
     by_address: ByAddress,
     /// For a suspending function, whether its cold frame takes each
@@ -243,6 +249,15 @@ pub(crate) struct Reads {
     pub(crate) summaries: crate::SummaryReads,
 }
 
+/// What development tools call a type and its counts, and the path of each
+/// of its values (`hd_layout::value_paths`).
+struct Shown {
+    ty: Ty,
+    name: String,
+    subject: String,
+    paths: Vec<String>,
+}
+
 /// What one link asks of a ported emitter.
 pub struct Link<'a> {
     options: u32,
@@ -275,6 +290,11 @@ pub struct Link<'a> {
     /// The name of each type a type test or `TypeId` names, and the name
     /// it shows.
     type_ids: Vec<(Ty, String, String)>,
+    /// In a build that names its counts, by body, why each value read as a
+    /// copy is copied (`hd_tir::own::copy_reasons`).
+    copy_reasons: Vec<Vec<(u32, Reason)>>,
+    /// With origins, what development tools read of each type.
+    shown: Vec<Shown>,
     /// The runtime's test for a collection that traces a frame.
     marking: Hash128,
     insts: Vec<Inst>,
@@ -283,7 +303,7 @@ pub struct Link<'a> {
     /// The count shims it asks for, the names of the functions that retain
     /// and release a value, and the `Drop` hook of each type under them.
     shims: Vec<ShimRequest>,
-    shim_names: [String; 2],
+    shim_items: [DefId; 2],
     hooks: Vec<Hook>,
     /// Each hook's callee row, by the type.
     hook_at: HashMap<Ty, u32>,
@@ -536,6 +556,10 @@ impl<'a> Link<'a> {
         link.key_ids = link.key_ids(input);
         link.type_ids = link.type_ids(input);
         link.rows = link.layouts(input);
+        if link.options & (options::ORIGINS | options::CHECKED) != 0 {
+            link.copy_reasons = link.bodies.iter().map(|b| copy_reasons(input, b)).collect();
+        }
+        link.shown = link.shown(input);
         link
     }
 
@@ -558,6 +582,7 @@ impl<'a> Link<'a> {
             }
         }
         self.rows = self.layouts(input);
+        self.shown = self.shown(input);
     }
 
     /// Whether an answer of `n` units holds what this link asks for.
@@ -620,11 +645,11 @@ impl<'a> Link<'a> {
             | bit(m.open_world, options::OPEN_WORLD)
             | bit(input.features.wide_arithmetic, options::WIDE_ARITHMETIC)
             | bit(!m.lent.is_empty(), options::LENDS)
-            | bit(m.returned_loans, options::RETURNED_LOANS);
+            | bit(m.returned_loans, options::RETURNED_LOANS)
+            | bit(m.track_origins, options::ORIGINS);
         let mut addressed: Vec<(Hash128, Address)> =
             m.addressed.iter().map(|(&h, &at)| (h, at)).collect();
         addressed.sort_stable_by_key(|a| a.0);
-        let named = |item| format!("{}#0", (input.path)(item));
         Link {
             options,
             float_ops: input.float_ops,
@@ -642,11 +667,13 @@ impl<'a> Link<'a> {
             fn_rows: Vec::new(),
             key_ids: Vec::new(),
             type_ids: Vec::new(),
+            copy_reasons: Vec::new(),
+            shown: Vec::new(),
             marking: input.runtime.cycle.marking,
             insts: Vec::new(),
             reads_of: Vec::new(),
             shims: Vec::new(),
-            shim_names: [input.shim_items.0, input.shim_items.1].map(named),
+            shim_items: [input.shim_items.0, input.shim_items.1],
             hooks: Vec::new(),
             hook_at: HashMap::default(),
         }
@@ -733,6 +760,7 @@ impl<'a> Link<'a> {
             boundary: None,
             ret,
             args: input.pool.list_items(args).to_vec(),
+            shown_args: self.shown_args(input, args),
             row: hd_mono::declared_row_keys(input.pool, input.env, item, args),
             by_address: ByAddress::of(m, Some(id)),
             transfers: match sub {
@@ -812,6 +840,7 @@ impl<'a> Link<'a> {
             boundary: Some(self.boundary(making, plan)),
             ret: call.cold.unwrap_or(call.ret),
             args: of.args.clone(),
+            shown_args: of.shown_args.clone(),
             row: of.row.clone(),
             by_address: ByAddress::default(),
             transfers: Vec::new(),
@@ -983,6 +1012,44 @@ impl<'a> Link<'a> {
         out
     }
 
+    /// The printed names of `args`, which only origins hold.
+    fn shown_args(&self, input: &Input<'_>, args: TyList) -> Vec<String> {
+        if self.options & options::ORIGINS == 0 {
+            return Vec::new();
+        }
+        (input.pool.list_items(args).iter())
+            .map(|t| hd_mono::printed_type_name(input.pool, input.env, *t))
+            .collect()
+    }
+
+    /// What development tools call the counts and the values of each type
+    /// the link names: with origins, those of each type that counts or has
+    /// several values.
+    fn shown(&self, input: &Input<'_>) -> Vec<Shown> {
+        if self.options & options::ORIGINS == 0 {
+            return Vec::new();
+        }
+        let (pool, env) = (input.pool, input.env);
+        (self.rows.iter())
+            .filter_map(|row| {
+                let paths = crate::layout::value_paths(pool, env, row.ty);
+                let counted = crate::layout::tracked(pool, env, row.ty)
+                    || crate::layout::holds_drop(pool, env, row.ty);
+                let subject = if counted {
+                    crate::views::count_subject(pool, env, row.ty)
+                } else {
+                    String::new()
+                };
+                (counted || paths.len() > 1).then(|| Shown {
+                    ty: row.ty,
+                    name: hd_mono::printed_type_name(pool, env, row.ty),
+                    subject,
+                    paths,
+                })
+            })
+            .collect()
+    }
+
     /// What instance `k`'s part was made from.
     pub(crate) fn reads_of(&self, k: usize) -> &Reads {
         &self.reads_of[k]
@@ -1104,6 +1171,21 @@ impl<'a> Link<'a> {
             o.w.str(name);
             o.w.str(shown);
         }
+        o.w.len_of(&self.copy_reasons);
+        for reasons in &self.copy_reasons {
+            o.w.len_of(reasons);
+            for (value, reason) in reasons {
+                o.w.u32(*value);
+                reason.put(&mut o);
+            }
+        }
+        o.w.len_of(&self.shown);
+        for shown in &self.shown {
+            shown.ty.put(&mut o);
+            o.w.str(&shown.name);
+            o.w.str(&shown.subject);
+            shown.paths.put(&mut o);
+        }
         self.marking.put(&mut o);
         o.w.len_of(&self.insts);
         for i in &self.insts {
@@ -1124,8 +1206,8 @@ impl<'a> Link<'a> {
             Hash128::default().put(&mut o);
             ask.put(&mut o);
         }
-        for name in &self.shim_names {
-            o.w.str(name);
+        for item in self.shim_items {
+            def(&mut o, item);
         }
         o.w.len_of(&self.hooks);
         for hook in &self.hooks {
@@ -1172,6 +1254,7 @@ impl<'a> Link<'a> {
         i.boundary.put(o);
         i.ret.put(o);
         i.args.put(o);
+        i.shown_args.put(o);
         i.row.put(o);
         i.by_address.0.put(o);
         i.transfers.put(o);
@@ -1299,6 +1382,17 @@ impl<'a> Link<'a> {
             }
         }
     }
+}
+
+/// Why each value of `b` read as a copy is copied, for the counts a checked
+/// build and development tools name.
+fn copy_reasons(input: &Input<'_>, b: &Body) -> Vec<(u32, Reason)> {
+    let mut found = Vec::new();
+    hd_tir::own::copy_reasons(b, &hd_tir::ir::Topology::new(b), input.own_cx, &mut found);
+    (0u32..)
+        .zip(found)
+        .filter_map(|(i, reason)| Some((i, reason?)))
+        .collect()
 }
 
 /// The link pass's loan tables by instance. Cost: O(their rows), sorted

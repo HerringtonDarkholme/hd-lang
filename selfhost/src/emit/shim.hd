@@ -45,7 +45,7 @@ pub fn units(em: &mut Em, asked: List[ShimRequest]) -> List[Result[Unit, string]
 fn unit(em: &mut Em, ask: &ShimRequest) -> Result[Unit, string]:
     let .Some(b) = body(em, ask)? else:
         return .Err("a count shim of a type that counts one address or none")
-    name := em.link.shim_names[usize(if ask.kind == RETAIN: 0 else: 1)].clone()
+    name := "${em.link.paths.display(b.item)}#0"
     let mut calls: Map[u32, Target] = {}
     let mut loans: List[u32] = []
     for i in 0..b.len():
@@ -76,6 +76,9 @@ fn unit(em: &mut Em, ask: &ShimRequest) -> Result[Unit, string]:
     inst.key = ask.key
     inst.lends = 1
     inst.args = [ask.ty]
+    match em.link.shown.get(&ask.ty):
+        .Some(shown) => inst.shown_args = [shown.name]
+        .None => pass
     inst.boundary = .Some(u32(em.link.boundaries.len() - 1))
     inst.calls = calls
     made := em.instance(inst, .None)
@@ -87,7 +90,7 @@ fn unit(em: &mut Em, ask: &ShimRequest) -> Result[Unit, string]:
 fn body(em: &mut Em, ask: &ShimRequest) -> Result[Body?, string]:
     portion := ask.portion
     of := Request {
-        item: 0,
+        item: em.link.shim_items[usize(if ask.kind == RETAIN: 0 else: 1)],
         ty: ask.ty,
         release: ask.kind != RETAIN,
         portion: u32(portion),
@@ -121,8 +124,13 @@ tests:
 
     ## A link's emitter over no program.
     fn emitter(wasm64: bool) -> Em:
-        let mut link = Link::empty(new_cx(new_pool(), new_env(), wasm64), Paths::new())
-        link.shim_names = ["retain", "release"]
+        let mut paths = Paths::new()
+        items := [
+            paths.item("std", "rt.alloc", "retain_value"),
+            paths.item("std", "rt.alloc", "release_value"),
+        ]
+        let mut link = Link::empty(new_cx(new_pool(), new_env(), wasm64), paths)
+        link.shim_items = items
         new_em(link)
 
     ## The release of a `t` where it lies.

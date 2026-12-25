@@ -147,10 +147,10 @@ pub fn call_known(em: &mut Em, i: u32, at: u32, on: u32) -> Result[void, string]
             if b.tags[usize(x)] == tag.LOAN_CLOSE:
                 loan.close(em, b.a[usize(x)], b.b[usize(x)])?
     # The check is `block_on`'s, by its place in the source.
-    here := em.code.f.at
+    place := em.here()
     em.anchor_at(on)
     em.code.helper(Helper.ForbidCheck)
-    em.code.f.at = here
+    em.back_to(place)
     c := &em.link.callees[usize(at)]
     key := c.key
     complete := c.flags & READY != 0
@@ -162,7 +162,7 @@ pub fn call_known(em: &mut Em, i: u32, at: u32, on: u32) -> Result[void, string]
         em.code.addr(0)
     em.code.set(frame)
     em.set_all(&values)
-    provider.release(em, made)
+    provider.release(em, i, made)?
     em.susp.driven[on] = Driven { values, buffer: .None, complete }
     em.code.get(frame)
     em.store(i)

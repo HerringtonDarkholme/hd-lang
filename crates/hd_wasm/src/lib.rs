@@ -1189,12 +1189,7 @@ fn link_prepared(
         })
         .collect();
     drop(cells);
-    // A ported emitter makes units for a plain program only: a session's
-    // units name an earlier module's, and a mapped build's hold source
-    // anchors.
-    let ported = input
-        .ported
-        .filter(|_| session.is_none() && previous.is_none() && !track_origins);
+    let ported = input.ported;
     // A recording holds each unit as the Rust emitter makes it.
     let recording = ported.is_some_and(ported::Emitter::records);
     let ported = ported.filter(|p| p.emits() || recording);

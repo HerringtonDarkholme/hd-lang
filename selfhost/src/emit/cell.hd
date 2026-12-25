@@ -264,11 +264,11 @@ pub fn new_object(em: &mut Em, size: u32, glue: Sym?, cyclic: bool, recursive: b
     match glue:
         .Some(g) =>
             id := em.code.symbol(g)
-            em.code.f.body.push(.Glue(id))
+            em.code.push(.Glue(id))
             em.code.i32(if cyclic: CYCLIC + 1 else: 1)
             em.code.op(op.I32_ADD)
             if cyclic || recursive:
-                em.code.f.body.push(.DrainGlue(id))
+                em.code.push(.DrainGlue(id))
         .None => em.code.i32(0)
     # Wasm64 takes every object from std's `alloc` (`rt::new_helper`).
     fixed := !em.link.on(CHECKED) && size <= CLASS_BYTES - HEADER && !em.link.cx.wasm64
@@ -383,10 +383,12 @@ pub fn make_box(em: &mut Em, l: u32, word: u32) -> Result[void, string]:
         return .Ok(())
     c := cell_of(em, l)?
     if own.store_releases(em, em.cells[&l]):
+        was := own.because(em, .Overwritten)
         if kind == SLOT:
             release_slot(em, l, c)?
         else:
             release_known(em, c)
+        own.again(em, was)
     at := make(em, l, kind)?
     # A path may leave before the declaration fills the cell.
     if word & ZERO != 0 && !em.unread_slot(l) && em.needs_drop(em.b.local_ty[usize(l)]):
@@ -506,7 +508,7 @@ pub fn set_part(em: &mut Em, i: u32, l: u32, path: &List[u32], v: u32) -> Result
     if em.needs_drop(t):
         own.consume(em, v, i)?
         if own.store_releases(em, i):
-            count_value(em, &Lies.Mem(c, 0, leaves.clone()), t, false)?
+            own.release_old(em, &Lies.Mem(c, 0, leaves.clone()), t)?
     store_src(em, c, 0, &leaves, &.Ref(v))
 
 ## `Read move` `i` of the part of cell local `l` that `path` reaches: its

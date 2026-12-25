@@ -17,10 +17,10 @@ use pkg.emit.layout.{INPUT_OWNED, Leaf, Mem, Part}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
-use pkg.emit.own.{PART_CAPTURES, count_locals, operation, retain_copy}
+use pkg.emit.own.{PART_CAPTURES, again, because, count_locals, operation_reason, retain_copy}
 use pkg.emit.place.{Src, store_src}
 use pkg.emit.provider
-use pkg.emit.sym.{Counted, Helper, RowAdapter, RowEntry, Sym}
+use pkg.emit.sym.{Counted, Helper, Reason, RowAdapter, RowEntry, Sym}
 use pkg.emit.value.HEADER
 use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
 use pkg.tir.tag
@@ -180,19 +180,23 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
     store_slot(em, at, .Inst(key))
     for k in 0..caps.len():
         store_part(em, at, &m, &parts[k], &srcs[k])?
-    if operation(em, i, tag.RETAIN, PART_CAPTURES, 0):
-        # The move put a moved capture's count there.
-        let mut moved: Map[u32, bool] = {}
-        for k in 0..caps.len():
-            if caps[k].moved:
-                moved[u32(parts[k].first)] = true
-        let mut taken: List[(u32, Counted)] = []
-        for (first, way) in counted:
-            if !moved.contains_key(&first):
-                taken.push((first, way))
-        if !taken.is_empty():
-            em.code.get(at)
-            em.code.helper(.RetainFields(m.leaves.clone(), taken))
+    match operation_reason(em, i, tag.RETAIN, PART_CAPTURES, 0):
+        .Some(why) =>
+            # The move put a moved capture's count there.
+            let mut moved: Map[u32, bool] = {}
+            for k in 0..caps.len():
+                if caps[k].moved:
+                    moved[u32(parts[k].first)] = true
+            let mut taken: List[(u32, Counted)] = []
+            for (first, way) in counted:
+                if !moved.contains_key(&first):
+                    taken.push((first, way))
+            if !taken.is_empty():
+                was := because(em, why)
+                em.code.get(at)
+                em.code.helper(.RetainFields(m.leaves.clone(), taken))
+                again(em, was)
+        .None => pass
     for c in &caps:
         if c.moved && em.needs_drop(em.b.local_ty[usize(c.local)]):
             clear(em, c.local)?
@@ -218,10 +222,14 @@ fn value(
     if tys.len() != caps.len() + 1:
         return .Err("a closure's type of other captures")
     srcs := sources(em, caps)?
-    if operation(em, i, tag.RETAIN, PART_CAPTURES, 0):
-        for k in 0..caps.len():
-            if !caps[k].moved:
-                count_locals(em, &srcs[k], tys[k + 1], true)?
+    match operation_reason(em, i, tag.RETAIN, PART_CAPTURES, 0):
+        .Some(why) =>
+            was := because(em, why)
+            for k in 0..caps.len():
+                if !caps[k].moved:
+                    count_locals(em, &srcs[k], tys[k + 1], true)?
+            again(em, was)
+        .None => pass
     em.code.table_slot(.Inst(key))
     for ls in &srcs:
         for l in ls:
@@ -488,8 +496,7 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
         .None => pass
     em.results(i, if suspends: em.ty_of(i) else: result)?
     own.arguments_ended(em, i, &args)
-    provider.release(em, made)
-    .Ok(())
+    provider.release(em, i, made)
 
 ## Takes a count on each capture held by value or shared, for a body that
 ## the entry statement of its root says owns them.
@@ -501,19 +508,24 @@ pub fn retain_captures(
     let mut held = [for l in em.locals.keys() => *l]
     held.sort()
     takes := em.b.sub_flags[usize(em.sub)] & S_ONCE != 0
-    counts := !takes && own.states(em, own.AT_ENTRY, PART_CAPTURES)
+    let copies: Reason? = if takes:
+        .None
+    else:
+        own.stated_reason(em, tag.RETAIN, own.AT_ENTRY, PART_CAPTURES, 0)
     for l in &held:
         if params.contains_key(l):
             continue
         if em.borrowed.contains_key(l) || lent.contains_key(l):
             em.borrowed[*l] = true
             continue
-        if !counts:
+        let .Some(why) = &copies else:
             continue
+        was := because(em, why.clone())
         ls := em.locals[l].clone()
         if em.is_cell(*l):
             em.code.get(ls[0])
             count_address(&mut em.code, em.link.retain, true, true)
         else:
             count_locals(em, &ls, em.b.local_ty[usize(*l)], true)?
+        again(em, was)
     .Ok(())

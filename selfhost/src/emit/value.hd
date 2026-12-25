@@ -14,6 +14,7 @@ use pkg.emit.emitter.Em
 use pkg.emit.indirect
 use pkg.emit.layout.{COUNTED, Disc, Enc, Flat, Leaf}
 use pkg.emit.op
+use pkg.emit.count.Lies
 use pkg.emit.own
 use pkg.emit.place
 use pkg.emit.susp
@@ -206,7 +207,7 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
     if em.needs_drop(part.ty):
         consume(em, v, i)?
         if own.store_releases(em, i):
-            count_locals(em, &to, part.ty, false)?
+            own.release_old(em, &Lies.Locals(to.clone()), part.ty)?
     em.push(v)?
     em.set_all(&to)
     .Ok(())

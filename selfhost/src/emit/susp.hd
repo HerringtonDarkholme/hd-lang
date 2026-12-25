@@ -19,7 +19,7 @@ use pkg.emit.loan
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
-use pkg.emit.own.{count_locals, operation, release_value}
+use pkg.emit.own.{again, because, count_locals, operation_reason, release_value}
 use pkg.emit.provider
 use pkg.emit.request.{DynCall, READY, RELEASE, SUSPENDS, Target}
 use pkg.emit.rt.frame.{
@@ -36,7 +36,7 @@ use pkg.emit.rt.frame.{
     has,
     mark,
 }
-use pkg.emit.sym.{Global, Helper, Sym}
+use pkg.emit.sym.{Global, Helper, Reason, Sym}
 use pkg.tir.body.Body
 use pkg.tir.exits.cancel_block
 use pkg.tir.tag
@@ -738,7 +738,13 @@ fn point(em: &mut Em, i: u32, a: u32, w: u32) -> Result[void, string]:
 fn release_stated(em: &mut Em, s: u32) -> Result[void, string]:
     if own.is_boundary(&*(em.b), usize(s)):
         return .Ok(())
-    release_value(em, em.b.a[usize(s)])
+    match own.reason_at(em, s):
+        .Some(why) =>
+            was := because(em, why)
+            release_value(em, em.b.a[usize(s)])?
+            again(em, was)
+        .None => release_value(em, em.b.a[usize(s)])?
+    .Ok(())
 
 ## Pushes whether the resumed state is `k`.
 fn at_state(em: &mut Em, k: u32) -> void:
@@ -799,8 +805,12 @@ fn release_children(em: &mut Em, i: u32, c: u32) -> Result[void, string]:
             continue
         is_done(em, done, j)
         em.code.block(op.IF)
-        if operation(em, i, tag.RELEASE, PART_RESULTS, 0):
-            count_locals(em, &ls, t, false)?
+        match operation_reason(em, i, tag.RELEASE, PART_RESULTS, 0):
+            .Some(why) =>
+                was := because(em, why)
+                count_locals(em, &ls, t, false)?
+                again(em, was)
+            .None => pass
         em.code.op(op.END)
     em.code.i32(0)
     em.code.set(done)
@@ -910,7 +920,7 @@ fn await_direct(em: &mut Em, i: u32, k: u32, at: u32) -> Result[void, string]:
     # The callee owns the arguments even if it waits, so they end before a
     # way out that saves or unwinds this frame.
     settle(em, i)
-    provider.release(em, made)
+    provider.release(em, i, made)?
     if shields:
         shield_leave(em, i, now, child)?
     em.code.get(now)
@@ -930,7 +940,7 @@ fn await_ready(em: &mut Em, i: u32, at: u32) -> Result[void, string]:
     em.code.call(.Part(em.link.callees[usize(at)].key, .Body))
     em.set_all(&tmp)
     settle(em, i)
-    provider.release(em, made)
+    provider.release(em, i, made)?
     store_awaited(em, i, &tmp)
 
 ## Pushes the frame and the results of bang call `i` through drive slot
@@ -1269,13 +1279,16 @@ fn release_child(em: &mut Em, i: u32, c: u32) -> Result[void, string]:
 ## One count more or less on the object in local `c`, which part `part` of
 ## point `i` states (`Em::count_point_ref`).
 fn count_ref(em: &mut Em, i: u32, part: u32, c: u32, retain: bool) -> Result[void, string]:
-    if !operation(em, i, if retain: tag.RETAIN else: tag.RELEASE, part, 0):
+    t := if retain: tag.RETAIN else: tag.RELEASE
+    let .Some(why) = operation_reason(em, i, t, part, 0) else:
         return .Err("a suspension point that states no count")
+    was := because(em, why)
     if retain:
         retain_ref(em, c)
     else:
         em.code.get(c)
         release_ref(em)
+    again(em, was)
     .Ok(())
 
 ## One count more on the address in local `x`, which may be 0.
@@ -1326,18 +1339,25 @@ fn zero(em: &mut Em, r: u32) -> void:
 ## Releases the parameters' objects that the frame counts, and the wakers of
 ## its `join!`s, at the body's exit (`Em::release_all`).
 pub fn release_all(em: &mut Em) -> Result[void, string]:
-    let mut held: List[(u32, bool)] = []
+    # It runs at no instruction's place but the body's.
+    place := em.here()
+    em.code.f.origin_at = em.code.f.origin_root
+    let mut held: List[(u32, bool, Reason)] = []
     for r in &em.susp.refs:
-        if !own.states_part(em, tag.RELEASE, own.AT_EXIT, own.PART_REFERENT, r.local):
+        why := own.stated_reason(em, tag.RELEASE, own.AT_EXIT, own.PART_REFERENT, r.local)
+        let .Some(why) = why else:
             return .Err("a parameter's object that states no release")
         for k in 0..r.held.len():
-            held.push((r.held[k], r.conditional[k]))
-    for (l, conditional) in held:
+            held.push((r.held[k], r.conditional[k], why.clone()))
+    for (l, conditional, why) in held:
+        was := because(em, why)
         release_referent(em, l, conditional)
+        again(em, was)
     let mut nodes = [for (i, all) in &em.susp.alls => (all.node, *i)]
     nodes.sort()
     for (node, i) in nodes:
         count_ref(em, i, PART_WAKER, node, false)?
+    em.back_to(place)
     .Ok(())
 
 ## One count less on a parameter's object in local `held`

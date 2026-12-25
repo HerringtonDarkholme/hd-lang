@@ -6,7 +6,19 @@ use pkg.emit.op
 use pkg.emit.layout.Leaf
 use pkg.emit.op.{Op, mem, plain, with}
 use pkg.emit.sym.{DataAddr, Global, Helper, Reason, Sym}
-use pkg.emit.unit.{Address, Count, Func, Ins, LOCAL, Of, Site, Static, TraitTable, Unit}
+use pkg.emit.unit.{
+    Address,
+    Count,
+    CountAction,
+    Func,
+    Ins,
+    LOCAL,
+    Of,
+    Site,
+    Static,
+    TraitTable,
+    Unit,
+}
 
 ## The Wasm value classes, as a leaf's `val` numbers them.
 pub let I32: u8 = 0
@@ -94,6 +106,9 @@ impl Code:
     pub fn finish(self) -> Unit:
         let mut unit = self.unit
         unit.main = self.f
+        unit.main.order_tables()
+        for k in 0..unit.defines.len():
+            unit.defines[k]._1.order_tables()
         unit
 
     ## The id of `s`, the next one of the unit's own on first use.
@@ -116,6 +131,52 @@ impl Code:
             .Some(.Inst(_)) => true
             _ => false
 
+    ## Appends `ins`. With origins, a call of a count helper is a count of
+    ## its own, unless the code around it is noted as one.
+    pub fn push(&mut self, ins: Ins) -> void:
+        if self.f.origins.is_none():
+            self.f.body.push(ins)
+            return
+        let to: u32? = match &ins:
+            .Call(to, _) => .Some(to)
+            .CallCount(c, _) => .Some(c.to)
+            _ => .None
+        self.f.push(ins)
+        let .Some(id) = to else:
+            return
+        let .Some(action) = self.count_action(id) else:
+            return
+        self.note_raw(action)
+
+    ## Notes the instruction just pushed as a count of no known type, where
+    ## no note stands.
+    pub fn note_raw(&mut self, action: CountAction) -> void:
+        let .Some(at) = self.f.origin_at else:
+            return
+        if self.f.count_origin(at).is_none():
+            reason := self.f.reason.clone().unwrap_or(Reason.Conservative("drop"))
+            self.f.note_count(self.f.body.len() - 1, action, "counted reference", reason)
+
+    ## What a call of symbol `id` does to a count, when it is a count helper
+    ## or a count shim (`views::helper_count_action`).
+    fn count_action(&self, id: u32) -> CountAction?:
+        match self.name(id)?:
+            .Helper(h) =>
+                match h:
+                    .RetainKnown => .Some(.Retain)
+                    .RetainFields(_, _) => .Some(.Retain)
+                    .RetainAny => .Some(.Retain)
+                    .ReleaseRef => .Some(.Release)
+                    .ReleaseKnown => .Some(.Release)
+                    .DropParts(_, _) => .Some(.Release)
+                    .ReleaseSpilled(_, _, _) => .Some(.Release)
+                    .CycleRelease => .Some(.Release)
+                    .CycleFree => .Some(.Free)
+                    _ => .None
+            .Shim(_, retain, _, _) =>
+                .Some(if retain: .Retain else: .Release)
+            _ => .None
+
     ## The id of `g`, the unit's own by its first use.
     pub fn global(&mut self, g: Global) -> u32:
         match self.global_at.get(&g):
@@ -128,11 +189,11 @@ impl Code:
 
     pub fn global_get(&mut self, g: Global) -> void:
         id := self.global(g)
-        self.f.body.push(.GlobalGet(id))
+        self.push(.GlobalGet(id))
 
     pub fn global_set(&mut self, g: Global) -> void:
         id := self.global(g)
-        self.f.body.push(.GlobalSet(id))
+        self.push(.GlobalSet(id))
 
     ## A new local of class `v`.
     pub fn local(&mut self, v: u8) -> u32:
@@ -140,14 +201,14 @@ impl Code:
         u32(self.f.params.len() + self.f.locals.len() - 1)
 
     pub fn op(&mut self, code: u8) -> void:
-        self.f.body.push(.Op(plain(code)))
+        self.push(.Op(plain(code)))
 
     ## An instruction with its operands.
     pub fn put(&mut self, o: Op) -> void:
-        self.f.body.push(.Op(o))
+        self.push(.Op(o))
 
     pub fn op1(&mut self, code: u8, a: u32) -> void:
-        self.f.body.push(.Op(with(code, u64(a))))
+        self.push(.Op(with(code, u64(a))))
 
     pub fn get(&mut self, l: u32) -> void:
         self.op1(op.LOCAL_GET, l)
@@ -161,7 +222,7 @@ impl Code:
 
     ## An `i64` constant, by its bits.
     pub fn i64(&mut self, bits: u64) -> void:
-        self.f.body.push(.Op(with(op.I64_CONST, bits)))
+        self.push(.Op(with(op.I64_CONST, bits)))
 
     ## An integer constant of the word `wide` names, by its low bits.
     pub fn int(&mut self, wide: bool, bits: u64) -> void:
@@ -180,7 +241,7 @@ impl Code:
         else if v == F32:
             self.op1(op.F32_CONST, f32(f64::from_bits(bits)).to_bits())
         else:
-            self.f.body.push(.Op(with(op.F64_CONST, bits)))
+            self.push(.Op(with(op.F64_CONST, bits)))
 
     ## A branch by the table `labels`, else out `other` levels.
     pub fn br_table(&mut self, labels: List[u32], other: u32) -> void:
@@ -190,18 +251,18 @@ impl Code:
 
     ## `code`, a block, loop or `if`, of no result.
     pub fn block(&mut self, code: u8) -> void:
-        self.f.body.push(.Op(with(code, EMPTY)))
+        self.push(.Op(with(code, EMPTY)))
 
     ## An `if` of one result of class `v`.
     pub fn if_giving(&mut self, v: u8) -> void:
-        self.f.body.push(.Op(Op { code: op.IF, a: RESULT, b: u64(v), simd: 0 }))
+        self.push(.Op(Op { code: op.IF, a: RESULT, b: u64(v), simd: 0 }))
 
     pub fn helper(&mut self, h: Helper) -> void:
         self.call(.Helper(h))
 
     pub fn call(&mut self, s: Sym) -> void:
         id := self.symbol(s)
-        self.f.body.push(.Call(id, Site { at: self.f.at, tail: false }))
+        self.push(.Call(id, Site { at: self.f.at, tail: false }))
 
     ## A call through the table slot on the stack of a function that takes
     ## `params` and gives `results`.
@@ -214,12 +275,12 @@ impl Code:
                 self.unit.signatures.push(signature.clone())
                 self.signature_at[signature] = id
                 id
-        self.f.body.push(.CallIndirect(id, Site { at: self.f.at, tail: false }))
+        self.push(.CallIndirect(id, Site { at: self.f.at, tail: false }))
 
     ## Pushes function `s`'s slot in the table.
     pub fn table_slot(&mut self, s: Sym) -> void:
         id := self.symbol(s)
-        self.f.body.push(.TableSlot(id))
+        self.push(.TableSlot(id))
 
     ## Pushes the address of the static closure object whose code is `s`
     ## (`Module::fn_object`): one per code instance.
@@ -232,7 +293,7 @@ impl Code:
                 self.unit.objects.push(.Code(id))
                 self.object_at[id] = at
                 at
-        self.f.body.push(.VTable(u64(LOCAL) | at))
+        self.push(.VTable(u64(LOCAL) | at))
 
     ## Pushes the address of the vtable that coercion `at` gives a value of
     ## type `from` (`Module::trait_table`), which the merge builds.
@@ -241,13 +302,13 @@ impl Code:
         names := u32(self.unit.names.len())
         shims := u32(self.unit.shims.len())
         self.unit.objects.push(.Table(TraitTable { at, from, names, shims }))
-        self.f.body.push(.VTable(u64(LOCAL) | k))
+        self.push(.VTable(u64(LOCAL) | k))
 
     ## A call of helper `h` through the function table, for a path a caller
     ## rarely takes: an engine inlines none of it (`Func::cold_helper`).
     pub fn cold_helper(&mut self, h: Helper, params: List[u8], results: List[u8]) -> void:
         id := self.symbol(.Helper(h))
-        self.f.body.push(.TableSlot(id))
+        self.push(.TableSlot(id))
         self.call_indirect(params, results)
 
     ## The class of an address.
@@ -264,7 +325,7 @@ impl Code:
     pub fn count(&mut self, retain: bool, of: Of, width: u32, to: Sym) -> void:
         id := self.symbol(to)
         count := Count { to: id, width: u16(width), retain, of }
-        self.f.body.push(.CallCount(count, Site { at: self.f.at, tail: false }))
+        self.push(.CallCount(count, Site { at: self.f.at, tail: false }))
 
     ## The class of local `l`.
     pub fn class(&self, l: u32) -> u8:
@@ -325,11 +386,8 @@ impl Code:
     pub fn address(&mut self, at: &Address) -> void:
         match at:
             .Static(d) =>
-                self.f.data_refs.push(d.clone())
-                if d.data == ABSOLUTE:
-                    self.addr(d.offset)
-                else:
-                    self.f.body.push(.Static(d.clone()))
+                self.f.mark_static(d.clone())
+                if d.data == ABSOLUTE: self.addr(d.offset) else: self.push(.Static(d.clone()))
             .Binding(key) => self.global_get(.Binding(key))
 
     ## Adds `k` to the address on the stack.
@@ -429,8 +487,8 @@ impl Code:
 
     ## Pushes static address `at`.
     pub fn static_addr(&mut self, at: DataAddr) -> void:
-        self.f.data_refs.push(at)
-        self.f.body.push(.Static(at))
+        self.f.mark_static(at)
+        self.push(.Static(at))
 
     ## Asks for `size` zero bytes of static data of their own
     ## (`Module::static_slot`): their address.
@@ -445,7 +503,7 @@ impl Code:
         if pushed && at.data == ABSOLUTE:
             self.addr(at.offset)
         else if pushed:
-            self.f.body.push(.Static(at))
+            self.push(.Static(at))
 
     ## Asks for string literal `text` in the static data: its address,
     ## whose symbol is [`ABSOLUTE`] for the empty one.
@@ -456,7 +514,7 @@ impl Code:
             DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: 0 }
         if at.data != ABSOLUTE:
             self.unit.statics.push(.Bytes(text, 1))
-        self.f.data_refs.push(at)
+        self.f.mark_static(at)
         at
 
     ## Pushes the address of the static empty buffer's payload, past its
@@ -464,8 +522,11 @@ impl Code:
     pub fn empty_buffer(&mut self, header: u32) -> void:
         at := DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: header }
         self.unit.statics.push(.Bytes(List::filled(32, 0), 8))
+        if self.f.origins.is_some():
+            self.unit.labels.push((at, "empty-buffer"))
+        # No value of the program's: tools read nothing of it here.
         self.f.data_refs.push(at)
-        self.f.body.push(.Static(at))
+        self.push(.Static(at))
 
     ## Panics with `message`: the helper never returns.
     pub fn panic(&mut self, message: string) -> void:

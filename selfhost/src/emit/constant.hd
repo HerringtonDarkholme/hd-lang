@@ -103,7 +103,9 @@ fn push(em: &mut Em, p: &Piece, val: u8) -> void:
     match p:
         .Bits(bits) => em.code.scalar(val, bits)
         .Addr(at) => em.code.static_addr(at)
-        .Pending(at) => em.code.f.body.push(.Static(at))
+        .Pending(at) =>
+            em.code.f.name_static(at)
+            em.code.push(.Static(at))
 
 ## The values of constant `v` in order (`Em::const_parts`).
 fn pieces(em: &mut Em, v: &Aggregate, fresh: &mut List[Fresh]) -> Result[List[Piece], string]:
