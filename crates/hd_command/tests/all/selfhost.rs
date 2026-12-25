@@ -208,16 +208,15 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
 fn a_link_gives_the_same_module_on_any_number_of_threads() {
     let dir = empty_package("threads");
     let step = include_str!("programs/selfhost/long_step.hd");
-    let steps = 600;
-    let mut main = "use std.meta.inline\n\n".to_owned();
-    for k in 0..steps {
-        main.push_str(&step.replace("NUMBER", &k.to_string()));
-    }
-    main.push_str("\npub fn main() -> void $ Console:\n    let mut all: List[i64] = [1, 2, 3]\n");
-    for k in 0..steps {
-        main.push_str(&format!("    step{k}(&mut all)\n"));
-    }
-    main.push_str("    println(\"${all.len()} ${all[0usize]}\")\n");
+    let call = "    stepNUMBER(&mut all)\n";
+    let numbered = |text: &str| -> String {
+        (0..600)
+            .map(|k| text.replace("NUMBER", &k.to_string()))
+            .collect()
+    };
+    let main = include_str!("programs/selfhost/long_main.hd");
+    assert!(main.contains(call));
+    let main = main.replace(call, &numbered(call)) + "\n" + &numbered(step);
     std::fs::write(dir.join("src/main.hd"), main).unwrap();
     std::fs::write(
         dir.join("hd.toml"),

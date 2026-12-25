@@ -212,6 +212,7 @@ mod tests {
         // The first of two overlapping windows closes first.
         let (opened, open) = std::sync::mpsc::channel();
         let (closed, close) = std::sync::mpsc::channel::<()>();
+        // cost: one thread, which adds nothing.
         let other = std::thread::spawn(move || {
             super::uncounted(|| {
                 opened.send(()).unwrap();
