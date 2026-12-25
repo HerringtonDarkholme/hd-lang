@@ -219,9 +219,9 @@ tests:
                 args := pool.list(&List::filled(depth, u32(STRING)))
                 let mut b = instantiations(&mut pool, width, EMPTY_LIST)
                 assert_equal(bind_local_arguments(&mut pool, 1, .None, args, &mut b), 2 * depth)
-                first := b.record(b.b[0])[4]
+                first := b.record_at(b.b[0], 4)
                 for i in 0..width:
-                    assert_equal(b.record(b.b[i])[4], first)
+                    assert_equal(b.record_at(b.b[i], 4), first)
                 got := argument_bindings(&pool, first).unwrap()
                 assert_equal(got, [for i in 0..depth => (i, u32(STRING))])
 
@@ -232,21 +232,21 @@ tests:
         let mut b = instantiations(&mut pool, 2, EMPTY_LIST)
         args := pool.list(&[inherited, own, own])
         _ := bind_local_arguments(&mut pool, 1, .Some((2, 1)), args, &mut b)
-        assert_equal(argument_bindings(&pool, b.record(b.b[0])[4]).unwrap(), [(2usize, own)])
+        assert_equal(argument_bindings(&pool, b.record_at(b.b[0], 4)).unwrap(), [(2usize, own)])
         index := pool.intern_ty(&.Const(.Int(U32, 0)))
         previous := pool.list(&[index, u32(STRING)])
         let mut c = instantiations(&mut pool, 2, previous)
         both := pool.list(&[u32(I32), u32(BOOL)])
         _ := bind_local_arguments(&mut pool, 1, .None, both, &mut c)
         assert_equal(
-            argument_bindings(&pool, c.record(c.b[0])[4]).unwrap(),
+            argument_bindings(&pool, c.record_at(c.b[0], 4)).unwrap(),
             [(0usize, u32(STRING)), (1usize, u32(BOOL))],
         )
         substitute_body(&mut pool, &mut c, fn(_p: &mut Pool, t: u32):
             if t == u32(STRING): u32(I32) else: t
         )
         assert_equal(
-            argument_bindings(&pool, c.record(c.b[0])[4]).unwrap(),
+            argument_bindings(&pool, c.record_at(c.b[0], 4)).unwrap(),
             [(0usize, u32(I32)), (1usize, u32(BOOL))],
         )
 

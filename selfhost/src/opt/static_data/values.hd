@@ -272,7 +272,7 @@ pub fn evaluate[E < Environment](b: &Body, env: &E, work: &mut usize) -> Evaluat
                 let .Record(r) = x else:
                     x = .Unknown
                     break
-                x = value(b, &values, b.record(b.b[usize(r)]).get(usize(k))?)
+                x = value(b, &values, b.record_get(b.b[usize(r)], usize(k))?)
             values[i] = x
         else:
             return .None

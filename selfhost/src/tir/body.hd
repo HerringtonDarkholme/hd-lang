@@ -408,6 +408,10 @@ impl Body:
         assert(k < self.record_len(at), "a word past its record")
         self.extra[usize(at) + 1 + k]
 
+    ## Word `k` of the record at `at`, if it has one there.
+    pub fn record_get(&self, at: u32, k: usize) -> u32?:
+        if k < self.record_len(at): .Some(self.record_at(at, k)) else: .None
+
     ## The first word of the record at `at`.
     pub fn record_first(&self, at: u32) -> u32?:
         if self.record_len(at) == 0: .None else: .Some(self.record_at(at, 0))

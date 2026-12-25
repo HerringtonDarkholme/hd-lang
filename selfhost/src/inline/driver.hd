@@ -1115,9 +1115,9 @@ impl[C < RowCost] Inliner[C]:
                 continue
             if b.tags[usize(made)] != ITEM_REF:
                 continue
-            let .Some(def) = b.record(b.a[usize(made)]).get(0) else:
+            let .Some(def) = b.record_get(b.a[usize(made)], 0) else:
                 continue
-            let .Some(targs) = b.record(b.b[usize(made)]).get(0) else:
+            let .Some(targs) = b.record_get(b.b[usize(made)], 0) else:
                 continue
             if env.is_trait_method(def) || env.suspends(def) || spreads_inputs(pool, b, i):
                 continue

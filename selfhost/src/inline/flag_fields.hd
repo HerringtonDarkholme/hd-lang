@@ -247,7 +247,7 @@ impl['a, 'b] Walk['a, 'b]:
                 if f == NONE:
                     held = made
                 else if !is_const(made) && b.tags[usize(made)] == NEW_STRUCT:
-                    held = b.record(b.b[usize(made)]).get(usize(f)).unwrap_or(NONE)
+                    held = b.record_get(b.b[usize(made)], usize(f)).unwrap_or(NONE)
                 s.put(st, *slot, code(held))
         else if p.to - p.from == 1:
             match step(b.extra[p.from]):
@@ -392,7 +392,7 @@ impl['a, 'b] Walk['a, 'b]:
                 .Field(f) =>
                     if tag != NEW_VARIANT && tag != NEW_STRUCT && tag != NEW_TUPLE:
                         return .None
-                    v = self.word(b.record(b.b[j]).get(usize(f))?)
+                    v = self.word(b.record_get(b.b[j], usize(f))?)
         .Some(v)
 
     # Whether call `j` is a `ptr_ref` of a known cursor.
@@ -413,7 +413,7 @@ impl['a, 'b] Forward for Walk['a, 'b]:
             match self.bits_of(b, b.a[i]):
                 .Some(test) =>
                     arm := if test == 0: 1usize else: 0
-                    self.chosen[i] = .Some(b.record(b.b[i]).get(arm).unwrap_or(NONE))
+                    self.chosen[i] = .Some(b.record_get(b.b[i], arm).unwrap_or(NONE))
                 .None => pass
         if b.tags[i] != SWITCH_TAG:
             return

@@ -757,18 +757,13 @@ fn reference_uses(b: &Body, cx: *dyn OwnCx, t: &Moves) -> (List[(u32, u32)], Lis
                     targets.push((l, b.a[i]))
                     bits.push(t.own[i])
             .None => pass
-    let from: usize = 0
-    while from < targets.len():
-        to := if from + 64 < targets.len(): from + 64 else: targets.len()
-        let mut found: List[Reached] = []
-        escaped := part_uses(b, cx, targets.slice(from, to), &mut found)
-        for r in &found:
-            if !r.drop_only:
-                uses.push((r.inst, bits[from + r.bit]))
-        for k in 0..to - from:
-            if escaped >> u64(k) & 1 != 0:
-                pinned[usize(bits[from + k])] = true
-        from = to
+    let mut found: List[Reached] = []
+    escaped := part_uses(b, cx, &targets, &mut found)
+    for r in &found:
+        if !r.drop_only:
+            uses.push((r.inst, bits[r.bit]))
+    for k in escaped.bits():
+        pinned[usize(bits[k])] = true
     (uses, pinned)
 
 # Whether `i` is a whole read of a frame local that the walk found last,

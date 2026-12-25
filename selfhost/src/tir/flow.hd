@@ -404,7 +404,7 @@ impl Graph:
             self.actions[node] = .Nothing
             self.next[node + 1] = []
             if arms != NONE:
-                match b.record(b.b[usize(arms)]).get(usize(p) + 1):
+                match b.record_get(b.b[usize(arms)], usize(p) + 1):
                     .Some(arm) =>
                         to := self.node(b, arm)
                         self.link(node + 1, to)

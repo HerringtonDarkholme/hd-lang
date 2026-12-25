@@ -892,7 +892,7 @@ fn struct_field(b: &Body, i: usize) -> u32?:
     let (from, k) = value_field(b, i)?
     if is_const(from) || b.tags[usize(from)] != NEW_STRUCT:
         return .None
-    b.record(b.b[usize(from)]).get(usize(k))
+    b.record_get(b.b[usize(from)], usize(k))
 
 # The bound a library invariant puts on field load `i`: the type of the
 # value holding the last field of its place, from its root's through each

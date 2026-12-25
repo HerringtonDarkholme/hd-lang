@@ -10,7 +10,6 @@
 ## Cost: a hash of each place; then a read asks for the places that may
 ## share its storage by path (`PathBits`), and for those behind another
 ## root by the words that hold one.
-use std.cmp.min
 use std.collections.Set
 use pkg.own.cx.OwnCx
 use pkg.own.frame.part_loans
@@ -140,9 +139,9 @@ pub fn emptied(
 
 impl['t] Walk['t]:
     # Finds each use through what may point into a moved part of a local
-    # that a reference reaches, 64 parts at a time, and gives the parts
-    # whose every such use it found: no value into one escapes. A read
-    # through an unknown reference cannot reach those.
+    # that a reference reaches, and gives the parts whose every such use it
+    # found: no value into one escapes. A read through an unknown reference
+    # cannot reach those.
     fn part_uses(
         &mut self,
         b: &Body,
@@ -169,19 +168,15 @@ impl['t] Walk['t]:
                         names.push((sub, bit))
                 .None => pass
         let mut tracked: Set[(u32, u32)] = Set::new()
-        let from: usize = 0
-        while from < targets.len():
-            to := min(from + 64, targets.len())
-            let mut found: List[Reached] = []
-            escaped := part_loans(b, cx, targets.slice(from, to), &mut found)
-            for r in &found:
-                if !r.drop_only:
-                    let (sub, bit) = names[from + r.bit]
-                    self.parts.push((r.inst, sub, bit))
-            for k in from..to:
-                if escaped & (1u64 << u64(k - from)) == 0:
-                    _ := tracked.insert(names[k])
-            from = to
+        let mut found: List[Reached] = []
+        escaped := part_loans(b, cx, &targets, &mut found)
+        for r in &found:
+            if !r.drop_only:
+                let (sub, bit) = names[r.bit]
+                self.parts.push((r.inst, sub, bit))
+        for k in 0..names.len():
+            if !escaped.contains(k):
+                _ := tracked.insert(names[k])
         self.parts.sort()
         self.parts.dedup()
         tracked

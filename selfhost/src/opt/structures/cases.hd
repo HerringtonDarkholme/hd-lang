@@ -230,7 +230,7 @@ tests:
             assert_equal(defs(&c), List::filled(n, 81u32))
             for i in 0..c.len():
                 if c.tags[i] == PRIM:
-                    assert_equal(c.const_of(c.record(c.b[i])[0]), .Some((u32(BOOL), 0u64)))
+                    assert_equal(c.const_of(c.record_at(c.b[i], 0)), .Some((u32(BOOL), 0u64)))
 
     it("a body with no lookup keeps its hash and asks for no factory"):
         cx := context(Fake {}, Nothing {})

@@ -69,12 +69,13 @@ impl Origins:
                     .Ok(p) => words[p]._1 & set != 0
                     .Err(_) => false
 
-    fn words(&self) -> List[(usize, u64)]:
+    fn words(&self) -> *List[(usize, u64)]:
         match self:
             .Small(set) =>
-                if set == 0: [] else: [(0, set)]
-            .Wide(words) => words.clone()
+                box(if set == 0: [] else: [(0, set)])
+            .Wide(words) => words
 
+    ## Cost: the words of `self`, each a search of `of`'s for the next.
     pub fn is_subset(&self, of: &Origins) -> bool:
         match self:
             .Small(set) => return set & ~of.first_word() == 0
@@ -85,8 +86,7 @@ impl Origins:
                         let k: usize = 0
                         for i in 0..mine.len():
                             let (at, set) = mine[i]
-                            while k < theirs.len() && theirs[k]._0 < at:
-                                k += 1
+                            k = seek(theirs, k, at)
                             if k == theirs.len() || theirs[k]._0 != at || set & ~theirs[k]._1 != 0:
                                 return false
                         true
@@ -130,10 +130,11 @@ impl Origins:
         packed(out)
 
     # The words of `self`, each kept where `other` has it, or where it
-    # has not.
+    # has not. Cost: as `is_subset`.
     fn masked(&self, other: &Origins, keep: bool) -> Origins:
-        match (*self, *other):
-            (.Small(a), .Small(b)) =>
+        match self:
+            .Small(a) =>
+                b := other.first_word()
                 return .Small(if keep: a & b else: a & ~b)
             _ => pass
         a := self.words()
@@ -142,8 +143,7 @@ impl Origins:
         let j: usize = 0
         for i in 0..a.len():
             let (at, set) = a[i]
-            while j < b.len() && b[j]._0 < at:
-                j += 1
+            j = seek(b, j, at)
             theirs := if j < b.len() && b[j]._0 == at: b[j]._1 else: 0
             left := if keep: set & theirs else: set & ~theirs
             if left != 0:
@@ -159,6 +159,25 @@ impl Origins:
     ## Whether the two sets share a candidate.
     pub fn meets(&self, other: &Origins) -> bool:
         !self.within(other).is_empty()
+
+# The first of `words` from `from` on whose index is at least `at`. Cost: the
+# logarithm of how far that is.
+fn seek(words: &List[(usize, u64)], from: usize, at: usize) -> usize:
+    let low = from
+    let step: usize = 1
+    while low + step <= words.len() && words[low + step - 1]._0 < at:
+        low += step
+        step *= 2
+    let high = low + step - 1
+    if high > words.len():
+        high = words.len()
+    while low < high:
+        mid := low + (high - low) / 2
+        if words[mid]._0 < at:
+            low = mid + 1
+        else:
+            high = mid
+    low
 
 # Clearing the lowest bit visits only the bits set.
 fn word_bits(from: usize, set: u64, out: &mut List[usize]) -> void:

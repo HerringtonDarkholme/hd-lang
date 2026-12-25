@@ -102,7 +102,7 @@
 use pkg.own.addresses.{address_read, addresses, no_addresses}
 use pkg.own.cx.OwnCx
 use pkg.own.frame_cells.cell_uses
-use pkg.own.origins.{NOWHERE, origins_below, origins_of}
+use pkg.own.origins.{NOWHERE, Origins, origins_below, origins_of}
 use pkg.own.places.{read_roots, root_local}
 use pkg.own.reach.{Reach, Reached, new_reach, origin_uses}
 use pkg.own.shape.{lending_read, lent_values}
@@ -412,12 +412,11 @@ fn root_uses(b: &Body, cx: *dyn OwnCx, undecided: bool, uses: &mut List[FrameUse
     targets := whole_targets(&mut locals)
     let mut t = new_reach()
     t.roots = true
-    t.whole = true
     t.read_roots = chains
     t.undecided = undecided
     t.at = at
     let mut found: List[Reached] = []
-    origin_uses(b, cx, &mut t, targets, &[], &mut found)
+    origin_uses(b, cx, &mut t, &targets, &[], &mut found)
     report(&found, &locals, uses)
 
 # Cell liveness of the locals no candidate tracked: a local view of a cell
@@ -442,15 +441,10 @@ fn extra_cell_uses(
             .None => pass
     targets := whole_targets(&mut locals)
     let mut t = new_reach()
-    t.whole = true
     t.undecided = of.undecided
     let mut found: List[Reached] = []
-    origin_uses(b, cx, &mut t, targets, &[], &mut found)
+    origin_uses(b, cx, &mut t, &targets, &[], &mut found)
     report(&found, &locals, uses)
-
-# How many values one run of `viewed_values` follows: what one word of a
-# candidate set holds.
-let VIEWED: usize = 64
 
 ## Rule 7 for a value no local holds: each value whose own memory a call
 ## views as an address, and each use of what may point into it, as (value,
@@ -480,33 +474,26 @@ pub fn viewed_values(b: &Body, cx: *dyn OwnCx) -> List[(u32, u32)]:
             _ => pass
     viewed.sort()
     viewed.dedup()
-    let mut out: List[(u32, u32)] = []
-    let from: usize = 0
-    while from < viewed.len():
-        to := if from + VIEWED < viewed.len(): from + VIEWED else: viewed.len()
-        chunk := viewed.slice(from, to)
-        let mut t = new_reach()
-        t.whole = true
-        let mut found: List[Reached] = []
-        origin_uses(b, cx, &mut t, [], &chunk, &mut found)
-        for r in &found:
-            out.push((chunk[r.bit], r.inst))
-        from = to
+    let mut t = new_reach()
+    let mut found: List[Reached] = []
+    origin_uses(b, cx, &mut t, &[], &viewed, &mut found)
+    let mut out = [for r in &found => (viewed[r.bit], r.inst)]
     out.sort()
-    out.dedup()
     out
 
-## The uses through references into up to 64 projected places, `(local,
-## place word)`, and by bit the places that escaped the body's locals.
+## The uses through references into the projected places `targets`, each
+## (local, place word), and by its index the places that escaped the body's
+## locals.
 pub fn part_uses(
     b: &Body,
     cx: *dyn OwnCx,
-    targets: List[(u32, u32)],
+    targets: &List[(u32, u32)],
     out: &mut List[Reached],
-) -> u64:
+) -> Origins:
     let mut t = new_reach()
+    t.whole = false
     origin_uses(b, cx, &mut t, targets, &[], out)
-    t.out.first_word()
+    t.out
 
 ## [`part_uses`] for the verifier, which asks what a move of a place
 ## empties: a number is no address there, since the memory an address names
@@ -514,10 +501,11 @@ pub fn part_uses(
 pub fn part_loans(
     b: &Body,
     cx: *dyn OwnCx,
-    targets: List[(u32, u32)],
+    targets: &List[(u32, u32)],
     out: &mut List[Reached],
-) -> u64:
+) -> Origins:
     let mut t = new_reach()
+    t.whole = false
     t.loans_only = true
     origin_uses(b, cx, &mut t, targets, &[], out)
-    t.out.first_word()
+    t.out

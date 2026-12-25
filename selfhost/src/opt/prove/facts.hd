@@ -366,7 +366,7 @@ pub fn selected_arm(b: &Body, i: usize) -> u32:
         return NONE
     match b.const_of(b.a[i]):
         .Some((ty, bit)) if ty == u32(BOOL) && bit <= 1 =>
-            b.record(b.b[i]).get(if bit == 0: 1usize else: 0usize).unwrap_or(NONE)
+            b.record_get(b.b[i], if bit == 0: 1usize else: 0usize).unwrap_or(NONE)
         _ => NONE
 
 ## A loop's test: the first `If` among its statements, how many statements
@@ -434,7 +434,7 @@ pub fn loop_test(b: &Body, l: u32) -> (u32, usize, bool, bool)?:
 ## loop leaves when the condition holds.
 pub fn entry_test(b: &Body, topo: &Topology, l: u32) -> (u32, u32, bool)?:
     let (test, _, first, second) = test_of(b, topo, l, true)?
-    iteration := b.record(b.b[usize(test)]).get(if first: 1usize else: 0usize).unwrap_or(NONE)
+    iteration := b.record_get(b.b[usize(test)], if first: 1usize else: 0usize).unwrap_or(NONE)
     if first == second || iteration == NONE: .None else: .Some((test, iteration, first))
 
 ## The statement whose only effect is a break to a label, in `If` arm
@@ -492,7 +492,7 @@ fn aggregate_field(b: &Body, table: &List[u32], v: u32, field: u32) -> u32?:
     tag := b.tags[usize(made)]
     if tag != NEW_STRUCT && tag != NEW_TUPLE:
         return .None
-    .Some(lookup(table, b.record(b.b[usize(made)]).get(usize(field))?))
+    .Some(lookup(table, b.record_get(b.b[usize(made)], usize(field))?))
 
 impl Counters:
     ## The scalar value `v` is a copy of; a mutable place's own read stays.
@@ -765,7 +765,7 @@ impl Facts:
             )
         ):
             return .None
-        arm := b.record(b.b[usize(test)]).get(if exits: 1usize else: 0usize).unwrap_or(NONE)
+        arm := b.record_get(b.b[usize(test)], if exits: 1usize else: 0usize).unwrap_or(NONE)
         up := counters.scope_block.get(usize(topo.blk[usize(step)]))?
         if up != b.a[usize(l)] && (arm == NONE || up != arm):
             return .None
@@ -954,7 +954,7 @@ impl Facts:
                 let .Some((read, k, rest)) = bases.pop() else:
                     return r
                 if !is_const(r) && b.tags[usize(r)] == NEW_STRUCT:
-                    match b.record(b.b[usize(r)]).get(usize(k)):
+                    match b.record_get(b.b[usize(r)], usize(k)):
                         .Some(value) =>
                             r = value
                             left = rest
@@ -1038,7 +1038,7 @@ impl Facts:
     pub fn after_test(&self, test: u32, outcome: bool, x: u32) -> bool:
         if self.dominates(test, x):
             return true
-        arm := self.b.record(self.b.b[usize(test)]).get(if outcome: 0usize else: 1usize)
+        arm := self.b.record_get(self.b.b[usize(test)], if outcome: 0usize else: 1usize)
         match arm:
             .Some(a) => a != NONE && self.nest.child_above(a, x).is_some()
             .None => false
