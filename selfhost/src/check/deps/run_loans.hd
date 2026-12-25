@@ -52,11 +52,15 @@ fn lent_param(b: &Body, pool: &Pool, l: u32) -> bool:
         && is_uncounted(pool, b.local_ty[usize(l)])
     )
 
-## Whether each instruction may take a run-time loan, in a body without
-## closures.
+## Whether each instruction may take a run-time loan (`runtime_sites`). The
+## root of a local that a closure captures may be in a shared cell, but for a
+## whole read of a local reference.
 pub fn runtime_sites(b: &Body, pool: &Pool) -> List[bool]:
     let mut crosses: List[bool] = List::filled(b.len(), false)
     let mut sites: List[bool] = List::filled(b.len(), false)
+    let mut captured: Set[u32] = Set::new()
+    for l in &b.cap_local:
+        _ := captured.insert(*l)
     for i in 0..b.len():
         tag := b.tags[i]
         if tag != REF && tag != READ:
@@ -67,7 +71,13 @@ pub fn runtime_sites(b: &Body, pool: &Pool) -> List[bool]:
         let inherited = false
         let known = NONE
         match p.root:
-            .Local(l) => of_param = lent_param(b, pool, l)
+            .Local(l) =>
+                of_param = lent_param(b, pool, l)
+                whole := tag == READ && b.a[i] & BARE_LOCAL != 0
+                inherited = (
+                    captured.contains(&l)
+                    && !(whole && is_uncounted(pool, b.local_ty[usize(l)]))
+                )
             .Global(_, _) => inherited = true
             .Value(v) if !is_const(v) =>
                 r := usize(v)

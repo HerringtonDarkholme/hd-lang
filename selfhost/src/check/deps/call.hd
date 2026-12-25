@@ -29,16 +29,19 @@ use pkg.check.deps.sig.{ANON, ANY, DepSig, Elided, NO_SOURCE, dep_of, dep_of_fn,
 use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.tir.body.{
+    BARE_LOCAL,
     Body,
     CHOICE_BOUND,
     CHOICE_IMPL,
     CHOICE_TRAIT_VALUE,
     Callee,
+    L_CAPTURED_ASSIGNED,
+    L_MUTATED,
     LoanSlot,
     is_const,
     word,
 }
-use pkg.tir.tag.{CALL_VALUE, REF}
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, ITEM_REF, READ, REF}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
@@ -252,6 +255,28 @@ fn intrinsic(item: &Item) -> bool:
         .Method(_, _, _, call) => call.intrinsic.is_some()
         _ => false
 
+# Whether the function value `v` is known to come from a type that writes no
+# lifetime: a parameter that nothing assigns, or a function made here.
+fn writes_none(ls: &Layouts, b: &Body, v: u32) -> bool:
+    if is_const(v):
+        return false
+    i := usize(v)
+    if b.tags[i] == CLOSURE || b.tags[i] == ITEM_REF:
+        return true
+    if b.tags[i] != READ || b.a[i] & BARE_LOCAL == 0:
+        return false
+    l := usize(b.a[i] & ~BARE_LOCAL)
+    if b.local_flags[l] & (L_MUTATED | L_CAPTURED_ASSIGNED) != 0:
+        return false
+    let .Some(item) = ls.u.item(b.item) else:
+        return false
+    let .Some(sig) = sig_of(item) else:
+        return false
+    # The parameters are the first locals.
+    if l >= sig.params.len():
+        return false
+    l >= sig.fn_lifetimes.len() || sig.fn_lifetimes[l].all(fn(x): *x == 0)
+
 fn extend_new(out: &mut List[Var], seen: &mut Set[Var], more: List[Var]) -> void:
     for v in more:
         if seen.insert(v):
@@ -340,6 +365,10 @@ impl Calls:
             return .Err("call of a value that is no function")
         if ls.u.names.pool.fn_ty_deps(function).is_some():
             return .Err("call with a lifetime in a function type")
+        # gap: the lifetimes that the function type writes where the value
+        # comes from are not traced (`written_inputs`).
+        if !writes_none(ls, b, b.a[i]):
+            return .Err("function value's call that passes a reference")
         by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
         let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, &[]), [])?
         out.result = ls.holds(b.ty[i])

@@ -10,8 +10,9 @@
 ##
 ## Cost: each form adds a constant number of instructions an argument.
 use std.collections.Set
+use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TYPE_ARGS_EXPR}
+use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TRAILING_CALL_EXPR, TYPE_ARGS_EXPR}
 use pkg.tir.body.{L_PARAM, L_READ, Providers, READ_USE, is_const, takes_call_loans}
 use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, ITEM_REF}
 use pkg.types.intern.NONE
@@ -24,7 +25,7 @@ let JOIN_CHILDREN: usize = 31
 ## `f!::[T](..)`, whose bang is before the type arguments
 ## (`grammar.expr.bang-suffix`).
 pub fn awaits(ck: &Ck, n: usize) -> bool:
-    if ck.src.kind(n) != CALL_EXPR:
+    if ck.src.kind(n) != CALL_EXPR && ck.src.kind(n) != TRAILING_CALL_EXPR:
         return false
     let .Some(callee) = ck.src.first_child(n) else:
         return false
@@ -59,11 +60,16 @@ fn result_of(ck: &mut Ck, t: u32) -> u32?:
     solved := ck.infer.resolve(&mut ck.names.pool, t)
     ck.names.pool.sole_arg(solved, ck.names.known.suspend)
 
-## `s!()`: awaits the suspension that the callee `at` holds.
+## `s!()`: awaits the suspension that the callee `at` holds, or calls the
+## suspending function that it is.
 pub fn await_value(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
     let (v, t) = ck.expr(at, .None)?
-    let .Some(result) = result_of(ck, t) else:
-        return .Err("call of a value")
+    match result_of(ck, t):
+        .Some(result) => await_cold(ck, v, result, n)
+        .None => call_value(ck, (v, t), &[], n)
+
+## Awaits the suspension `v`, whose awaited result is `result`.
+pub fn await_cold(ck: &mut Ck, v: u32, result: u32, n: usize) -> Result[Value, Declined]:
     bang_context(ck)?
     let none: Providers = .None
     args := ck.b.call_args_record(&[], &none)
@@ -157,6 +163,7 @@ fn cold_join(
     list := ck.names.pool.list(inputs)
     callable := ck.names.pool.intern_ty(&.Fn(list, result, EMPTY_ROW, true, FIXED, NO_DEPS))
     function := ck.b.close_sub(&sub, root, callable, syn)
+    _ := ck.cold_joins.insert(function)
     suspension := ck.names.pool.applied(ck.names.known.suspend, result)
     let none: Providers = .None
     args := ck.b.call_args_record(children, &none)

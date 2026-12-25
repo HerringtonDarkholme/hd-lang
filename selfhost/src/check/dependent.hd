@@ -26,6 +26,7 @@ use pkg.tir.slots.taken
 use pkg.tir.tag.{
     BLOCK,
     CALL_VALUE,
+    CLOSURE,
     INTRINSIC,
     LOOP,
     NEW_STRUCT,
@@ -171,12 +172,21 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     returns := ls.holds(ret)
     if !returns && !found.keeps && !lends:
         return .Ok(no_loans())
+    # gap: the regions have no constraints of a closure's captures yet.
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE && !ck.cold_joins.contains(&word(i)):
+            return .Err("regions of a body with a closure")
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
     let base = ck.node
     match signature(ck):
         .Some(declared) =>
             if !declared.paths.is_empty() || !declared.crossing.is_empty():
                 return .Err("result that names a path")
+            # gap: the lifetimes that a returned function's type writes are
+            # not compared (`fn.type.lifetime.input`).
+            for l in &declared.fn_lifetimes:
+                if l.any(fn(x): *x != 0):
+                    return .Err("function type that writes a lifetime")
             let mut sig = declared
             sig.ret = ret
             own = dep_of(&mut *ls, &sig)
