@@ -404,7 +404,8 @@ impl Through:
         l := slot_of(&self.target, usize(index), s)
         if l != 0: .Some(.Life(l)) else: .None
 
-fn sig_of(item: &Item) -> FnSig?:
+## The signature of the function or method `item`.
+pub fn sig_of(item: &Item) -> FnSig?:
     match &item.data:
         .Fn(sig, _) => .Some(sig.clone())
         .Method(_, sig, _, _) => .Some(sig.clone())

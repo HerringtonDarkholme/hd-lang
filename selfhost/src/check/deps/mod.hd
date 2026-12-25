@@ -10,6 +10,7 @@ pub use self.{
     fn_flows,
     gen,
     layout,
+    opaque,
     origin,
     path,
     place,
