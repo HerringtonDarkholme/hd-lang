@@ -186,9 +186,8 @@ impl Parse {
             lo: 0,
             hi: 0,
         };
-        let message = format!("{}{why}", hd_diag::INTERNAL_ERROR);
         Parse {
-            diagnostics: vec![Diagnostic::error(Code::Unsupported, start, message)],
+            diagnostics: vec![Diagnostic::internal_error(start, why)],
             ..Parse::stopped()
         }
     }
