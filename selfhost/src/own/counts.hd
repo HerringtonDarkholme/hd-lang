@@ -20,6 +20,7 @@ use pkg.own.cold
 use pkg.own.cold.sub_bodies
 use pkg.own.cx.OwnCx
 use pkg.own.draft.{TEXT, draft, facts}
+use pkg.own.overwrites
 use pkg.own.retains
 use pkg.own.shape.consumers
 use pkg.tir.body.{
@@ -368,6 +369,19 @@ fn operation(b: &Body, cx: *dyn OwnCx, i: usize, out: &mut List[Wanted]) -> void
                 out.push(wanted(RETAIN, at, AT_OPERATION, PART_DYNAMIC_RECEIVER, 0, 1))
                 out.push(wanted(RELEASE, at, AT_OPERATION, PART_DYNAMIC_RECEIVER, 0, R_LAST_USE))
         .None => pass
+
+## The counts of a body whose modes are settled, one batch: what each store
+## replaces is released, a borrowed result is retained, and every other
+## operation's and boundary's counts are stated. `empty` names the stores
+## known to find their places empty. An error is a compiler bug.
+pub fn state_counts(b: &mut Body, cx: *dyn OwnCx, empty: &List[u32]) -> Result[void, string]:
+    topo := topology(b)
+    let mut ed = edits()
+    overwrites.plan(b, cx, &topo, empty, &mut ed)
+    retains.plan(b, cx, &topo, &mut ed)?
+    run(b, cx, &topo, ed)?
+    overwrites.anchor(b)
+    .Ok(())
 
 ## Writes the counts `b` does not state yet, together with the edits
 ## already in `ed`: a borrowed result's retain, queued before, stays ahead

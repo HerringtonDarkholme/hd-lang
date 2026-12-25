@@ -144,6 +144,20 @@ impl Places:
             c = n.parent
         true
 
+    ## The path of `steps` from `at`.
+    pub fn below(&mut self, at: Path, steps: &List[u32]) -> Path:
+        let (root, path) = at
+        if root == NONE:
+            return NOWHERE
+        let to = path
+        for s in steps:
+            to = self.push(to, *s)
+        (root, to)
+
+    ## Whether `x` is `outer` or a part of it.
+    pub fn inside(&self, x: Path, outer: Path) -> bool:
+        x._0 == outer._0 && self.cut(x._1, self.nodes[usize(outer._1)].depth) == outer._1
+
     ## Whether the path is one dereference of its root.
     pub fn is_one_deref(&self, x: Path) -> bool:
         n := &self.nodes[usize(x._1)]

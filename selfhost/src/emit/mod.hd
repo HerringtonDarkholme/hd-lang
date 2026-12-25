@@ -3,6 +3,7 @@ pub use self.{
     closure,
     code,
     codec,
+    cost,
     count,
     emitter,
     indirect,

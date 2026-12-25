@@ -204,7 +204,7 @@ fn init_steps(
                 # What it left open is not the next statement's.
                 ck.scopes.truncate(1)
                 ck.loops.clear()
-                ck.parked = .None
+                ck.parked.clear()
         close_literals(&mut ck, start)
         settle(&mut ck, i)
     match failed:

@@ -26,6 +26,9 @@ pub enum Origin:
     ## guard that leaves only with a dependent result
     ## (`ref.local.pointer-root`).
     Through(at: u32)
+    ## The mark of what may lie outside the body's result path `k`
+    ## (`ref.result.path.callee`).
+    Outside(k: usize)
 
 impl Origin:
     ## Whether the origin only marks a loan, and is no storage.
@@ -34,4 +37,5 @@ impl Origin:
             .Dependent => true
             .Site(_) => true
             .Lent(_) => true
+            .Outside(_) => true
             _ => false
