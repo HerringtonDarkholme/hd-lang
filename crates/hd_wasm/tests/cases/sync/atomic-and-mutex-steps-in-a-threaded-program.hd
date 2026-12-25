@@ -10,8 +10,10 @@
 # and `fetch_add` of a u64 one `i64.atomic.rmw.add`. The ordering argument
 # emits nothing.
 # expected: the width test `size_of[T]() == 8` stays a branch on a local
-# that holds the constant. A body that captures `n` is a closure object,
-# one allocation per `lock` call, though the call to it is direct.
+# that holds the constant. The same test in `std.rt.thread`'s address-word
+# swap (`atomic_swap_usize`) keeps `join` a call. A body that captures `n`
+# is a closure object, one allocation per `lock` call, though the call to
+# it is direct.
 use std.sync.{Atomic, Mutex}
 use std.thread.{Scope, scope}
 

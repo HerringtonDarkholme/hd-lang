@@ -206,8 +206,8 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
         let [calls, parses] = ["stage_calls", "stage_parses"].map(|name| counter(&report, name));
         (stderr, calls, parses)
     };
-    // With `resolve` alone, a call is a unit, and each file of one is
-    // parsed for it.
+    // With `resolve` alone, a call is a unit or a module of one, and each
+    // file of a unit is parsed for it.
     let (stderr, units, files) = agrees("resolve");
     for code in [
         "private-import",
@@ -245,50 +245,63 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
     assert!(parses > 0 && 4 * parses < files, "{parses} {files}");
 }
 
-/// A unit resolved from cached syntax parses its files then, and each is
-/// asked for by its module: the text hashed to name files grows with the
-/// text of an import cycle, not with its square.
+/// The work of an import cycle grows with its modules, not with their
+/// square. A unit resolved from cached syntax parses its files then, and
+/// each is asked for by its module, so its text is hashed once more. The
+/// unit is built once, and gives each of its modules to be checked. An
+/// edit that leaves its interface builds no unit: the module edited is
+/// lowered alone.
 #[test]
-fn a_cycle_of_modules_with_cached_syntax_names_each_file_once() {
+fn a_cycle_of_modules_is_built_once_and_gives_each_module_once() {
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
     // The cycle's bytes, and what the check after an edit of one module's
-    // interface hashes and parses.
+    // interface hashes and copies.
     let edited = |modules: usize| {
         let dir = empty_package(&format!("cycle-{modules}"));
-        // Module `k` of the cycle, which calls the next one's function;
-        // `edited`, its own takes one more parameter.
-        let module = |k: usize, edited: bool| {
+        // Module `k` of the cycle, which calls the next one's function,
+        // with `from` replaced by `to`.
+        let module = |k: usize, (from, to): (&str, &str)| {
             let next = ((k + 1) % modules).to_string();
-            let mut text = include_str!("programs/selfhost/cycle.hd")
+            let text = include_str!("programs/selfhost/cycle.hd")
                 .replace("NEXT", &next)
-                .replace("HERE", &k.to_string());
-            if edited {
-                text = text.replace("(n: i32)", "(n: i32, more: i32 = 0)");
-            }
+                .replace("HERE", &k.to_string())
+                .replace(from, to);
             std::fs::write(dir.join(format!("src/m{k}.hd")), &text).unwrap();
             text.len() as u64
         };
-        let text: u64 = (0..modules).map(|k| module(k, false)).sum();
+        let text: u64 = (0..modules).map(|k| module(k, ("", ""))).sum();
         let work = dir.join("work.json");
         let check = || {
             let out = check_stage(&dir, &work, "syntax,resolve", Some(&package));
             assert!(out.status.success(), "{out:?}");
             let report = std::fs::read_to_string(&work).unwrap();
-            ["stage_key_bytes", "stage_parses"].map(|name| counter(&report, name))
+            let of = |name| counter(&report, name);
+            assert_eq!(of("stage_declined"), 0, "{report}");
+            let built = [of("stage_units"), of("stage_modules")];
+            (built, [of("stage_key_bytes"), of("stage_copied_bytes")])
         };
         check();
-        module(0, true);
-        let [hashed, parses] = check();
-        assert!(parses >= modules as u64, "{parses}");
-        (text, hashed)
+        let interface = ("(n: i32)", "(n: i32, more: i32 = 0)");
+        module(0, interface);
+        let (built, bytes) = check();
+        assert_eq!(built, [1, modules as u64]);
+        module(0, ("== 0: 0", "== 0: 1"));
+        // Back to the first interface, so the unit is built again, and
+        // then only its body differs.
+        check();
+        module(0, ("== 0: 0", "== 0: 2"));
+        assert_eq!(check().0, [0, 1]);
+        (text, bytes)
     };
     let (small, few) = edited(8);
     let (large, many) = edited(40);
     // A file is named once for its own columns and once in its unit's job.
     assert!(
-        many - few <= 3 * (large - small),
-        "{few} bytes hashed for {small}, {many} for {large}"
+        many[0] - few[0] <= 3 * (large - small),
+        "{few:?} bytes for {small}, {many:?} for {large}"
     );
+    // What crosses for one more module: its job, columns and answers.
+    assert!(many[1] - few[1] <= 32 * 5000, "{few:?} {many:?}");
 }
 
 /// A front stage that stops fails the job it runs with an internal error

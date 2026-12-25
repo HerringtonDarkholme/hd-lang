@@ -150,6 +150,13 @@ pub fn use_decls(src: &Src, roots: &UseRoots) -> List[UseDecl]:
             out.push(use_decl(src, c, roots, false))
     out
 
+## Where a file's `tests:` block is (`grammar.tests.once`).
+pub fn tests_block(src: &Src) -> Span?:
+    for c in &src.items:
+        if src.kind(*c) == TESTS_BLOCK:
+            return .Some(src.span(*c))
+    .None
+
 ## The items of a file's `tests:` block, in order.
 pub fn tests_items(src: &Src) -> List[usize]:
     let mut out: List[usize] = []

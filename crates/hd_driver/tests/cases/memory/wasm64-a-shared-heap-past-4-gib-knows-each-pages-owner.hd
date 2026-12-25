@@ -1,0 +1,29 @@
+# @dump: stdout
+# @target: wasm64
+# @build: dev | release
+# A heap that threads share declares 16 GiB on Wasm64, and std's allocator
+# records which thread's heap owns each page of it
+# (module.rt.thread.alloc). The first lists reserve more than 4 GiB, which
+# touches almost none of it, so the strings a thread makes next lie past
+# 4 GiB; the main thread frees them, on that thread's heap.
+use std.thread.{Scope, scope}
+
+fn reserved() -> List[u8]:
+    List::with_capacity(2200000000)
+
+fn made(n: usize) -> List[string]:
+    [for i in 0..n => "item ${i} " + "x".repeat(i % 40)]
+
+pub fn main() -> void $ Console:
+    first := reserved()
+    second := reserved()
+    total := scope(fn(s: &mut Scope) -> usize:
+        let mut sum: usize = 0
+        for round in 0..3:
+            handle := s.spawn(fn() -> List[string]: made(5000 + round))
+            sum += handle.join().len()
+        sum
+    )
+    println(
+        "total ${total} reserved ${first.capacity() > 2199999999 && second.capacity() > 2199999999}",
+    )

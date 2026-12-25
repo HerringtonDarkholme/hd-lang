@@ -895,6 +895,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "hd_features"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bitflags 2.13.2",
+ "either",
+ "errno",
+ "hashbrown 0.17.2",
+ "hd_check",
+ "hd_driver",
+ "hd_host_abi",
+ "hd_resolve",
+ "hd_tir",
+ "hd_types",
+ "hd_wasm",
+ "libc",
+ "memchr",
+ "nix",
+ "proc-macro2",
+ "quote",
+ "rustix",
+ "serde",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "hd_fmt"
 version = "0.0.13"
 dependencies = [
@@ -1118,6 +1144,7 @@ dependencies = [
  "hd_deps",
  "hd_diag",
  "hd_driver",
+ "hd_features",
  "hd_node",
  "hd_project",
  "hd_sched",

@@ -25,5 +25,16 @@ pub fn main!() -> void $ Console + Probe + Workers:
     flag := Arc::new(Atomic::new(0u32))
     let (seen, _) = join!(waiter(flag.clone()), setter(flag))
     println("on another thread: $seen")
+    # The heap is the one the threads share.
+    println("text ${$.use(Probe).text("héllo")}")
+    let bytes: List[u8] = [1, 2, 3, 250]
+    println("sum ${$.use(Probe).sum(&bytes)}")
+    # A list of `usize` has C's `size_t` elements where `usize` is 64 bits.
+    let mut sizes: List[usize] = [1, 2]
+    let mut total: usize = 0
+    if u64(~usize(0)) > 4294967295:
+        sizes.push(usize(5000000000u64))
+        total = $.use(Probe).sizes(&mut sizes)
+    println("sizes ${total} ${sizes[0]}")
     side := u32(21)
     println($.use(Workers).run!(fn() -> u32: side * 2).unwrap_or(0))
