@@ -1003,6 +1003,9 @@ pub struct Ck:
     # node: a receiver's computed root (`place_root`), and those of a store
     # through an element.
     pub parked: Map[usize, Value] = {}
+    ## Whether the method asked for is the referent's of a receiver that is a
+    ## reference: an implementation for the reference itself may supply it.
+    pub via_ref: bool = false
     ## Whether the call is a bare pipe step, which may not suspend.
     pub bare_step: bool = false
     # The types of the links of the places that were asked for.
@@ -2258,7 +2261,7 @@ impl Ck:
         if kind == VARIANT_EXPR:
             let .Some(w) = want else:
                 return .Err("variant without a type")
-            return self.variant(self.shallow(w), self.src.span_tokens(n)._1, &[], n)
+            return self.bare_variant(self.shallow(w), self.src.span_tokens(n)._1, n)
         if kind == TUPLE_EXPR:
             return self.tuple_expr(n, want)
         if kind == LIST_EXPR || kind == MAP_EXPR:
@@ -2388,7 +2391,7 @@ impl Ck:
             .Some(t) =>
                 if !self.has_variant(t, name):
                     return .Err("member of a type")
-                return self.variant(t, name, &[], n)
+                return self.bare_variant(t, name, n)
             .None => pass
         let (r, t) = self.expr(base, .None)?
         self.field_of(r, t, name, (base, n))
@@ -2872,7 +2875,10 @@ impl Ck:
                 .None => self.expr(base, .None)?
             let (held, _) = self.deref(v, t, self.syn(base))
             return .Ok((c, held, outer))
-        c := Member { ...self.method(vt, name, n)?, written }
+        self.via_ref = vt != outer
+        looked := self.method(vt, name, n)
+        self.via_ref = false
+        c := Member { ...looked?, written }
         takes := match self.receiver_kind(c.def):
             .Ok(kind) => kind
             .Err(why) =>
@@ -3038,7 +3044,8 @@ impl Ck:
         let .Some(found) = self.m.by_method.get(&name).map(fn(l): l.clone()) else:
             if spoiled(self, t) || self.m.bounds.is_broken(t):
                 return .Err("method of an error's value")
-            no_method(self, t, self.names.text(name), n)
+            if !self.via_ref:
+                no_method(self, t, self.names.text(name), n)
             return .Err("unknown-method: no trait in scope declares it")
         let (trait_, def) = if found.len() > 1: sole_trait(self, t, &found, name, n)? else: found[0]
         let .Some(arity) = self.m.u.item(trait_).map(fn(it): it.generics.len()) else:
@@ -3064,7 +3071,8 @@ impl Ck:
             # Nothing gives a plain type the trait, so it lacks the method.
             match judge(self, TraitRef { trait_, self_ty: t, args: EMPTY_LIST })?:
                 .Fails if plainly(self, t) =>
-                    no_method(self, t, self.names.text(name), n)
+                    if !self.via_ref:
+                        no_method(self, t, self.names.text(name), n)
                     return .Err("unknown-method: no trait gives it")
                 _ => return .Err("method of an unproved trait")
         .Ok(Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) })
@@ -3204,7 +3212,11 @@ impl Ck:
                 no_field(self, t, text, n)
                 .Ok((0, POISON))
             # A type parameter has no fields, and a number's literal has none.
-            .Param(_, _) if !self.m.bounds.is_broken(t) =>
+            .Param(owner, at) if !self.m.bounds.is_broken(t) =>
+                # A trait's `Self` is told apart by its own rule
+                # (`trait.default.no-self-members`).
+                if at == 0 && self.is_trait(owner):
+                    return .Err("field of a trait's Self")
                 no_field(self, t, text, n)
                 .Ok((0, POISON))
             .Infer(_) if self.class(t) != GENERAL =>
@@ -3212,6 +3224,15 @@ impl Ck:
                 .Ok((0, POISON))
             _ if spoiled(self, t) => .Ok((0, POISON))
             _ => .Err("field")
+
+    # Whether `def` is a trait.
+    fn is_trait(&self, def: u32) -> bool:
+        match self.m.u.item(def):
+            .Some(item) =>
+                match &item.data:
+                    .Trait(_) => true
+                    _ => false
+            .None => false
 
     # Whether this module may use the field `f` of `def`.
     pub fn visible(&self, def: u32, f: &Field) -> bool:
@@ -3324,6 +3345,28 @@ impl Ck:
         t := self.names.pool.product(elems, NONE)
         fields := self.b.record(&refs)
         .Ok((self.b.emit(NEW_TUPLE, NONE, fields, t, self.syn(n)), t))
+
+    # A variant written without an argument clause: a payload-free one is a
+    # value, one with a payload field is a function value, and one with more
+    # is an error (`data.enum.fn-value`).
+    pub fn bare_variant(&mut self, t: u32, name: u32, n: usize) -> Result[Value, Declined]:
+        let .Some((def, _)) = self.names.pool.adt(t) else:
+            return .Err("variant without a type")
+        let .Some(item) = self.m.u.item(def) else:
+            return .Err("variant")
+        let .Enum(_, variants, _) = &item.data else:
+            return .Err("variant of no enum")
+        sym := self.sym(name)
+        for v in variants:
+            if v.name != sym || v.fields.is_empty():
+                continue
+            if v.fields.len() == 1:
+                return .Err("variant constructor as a function value")
+            count := v.fields.len()
+            says := "`${self.src.text(name)}` takes $count values, so it is not a function value; call it"
+            report(self, "unsaturated-enum-constructor", n, says)
+            return .Ok(error_value(self, n))
+        self.variant(t, name, &[], n)
 
     # A variant of the enum type `t`, from its payload's expressions
     # (`Ck::variant_by_name`).

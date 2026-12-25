@@ -1100,7 +1100,10 @@ tests:
     it("reports the closure parameter past the limit"):
         for (count, says) in [
             (32usize, ""),
-            (33, "2 too-many-parameters: this is parameter 33, past the limit of 32 value parameters\n  then: closure with too many parameters"),
+            (
+                33,
+                "2 too-many-parameters: this is parameter 33, past the limit of 32 value parameters\n  then: closure with too many parameters",
+            ),
         ]:
             params := [for k in 0..count => "p$k: i32"].join(", ")
             source := "fn f() -> void:\n    g := fn($params) -> i32: 1\n"

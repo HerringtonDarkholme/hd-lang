@@ -7,14 +7,7 @@
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.goals.{judge, keys, trait_call}
 use pkg.check.report.{error_value, report, shown}
-use pkg.syntax.kind.{
-    FIELD_EXPR,
-    NAME_EXPR,
-    PATH_EXPR,
-    SUSPEND_EXPR,
-    TYPE_ARGS_EXPR,
-    VARIANT_EXPR,
-}
+use pkg.syntax.kind.{FIELD_EXPR, NAME_EXPR, PATH_EXPR, SUSPEND_EXPR, TYPE_ARGS_EXPR, VARIANT_EXPR}
 use pkg.syntax.token.EQ
 use pkg.types.canon.TraitRef
 use pkg.types.pool.{EMPTY_LIST, NEVER, VOID}
@@ -194,7 +187,10 @@ tests:
             ("fn f(g: fn() -> i32) -> void:\n    g() = 1\n", "refused"),
             ("fn f(mut c: Fixed) -> void:\n    c() = 1\n", "refused"),
             ("fn f(c: &mut Fixed) -> void:\n    c() = 1\n", "refused"),
-            ("fn f(c: &mut Cell[i32]) -> void:\n    c() = 1\n", "assignment to a call through a reference"),
+            (
+                "fn f(c: &mut Cell[i32]) -> void:\n    c() = 1\n",
+                "assignment to a call through a reference",
+            ),
             ("fn f(mut c: Cell[i32]) -> i32:\n    c.value() = 1\n    1\n", "refused"),
             # expr.call.apply.not-callable, for a compound store's read
             ("fn f(mut s: Sink) -> void:\n    s() += 1\n", "refused"),

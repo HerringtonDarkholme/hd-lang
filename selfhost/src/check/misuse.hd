@@ -236,7 +236,9 @@ tests:
     it("leaves to Rust what a spread or a block of a type's call may fill"):
         # expr.call.spread.unknown: the operand's type decides.
         assert_equal(
-            verdict("type Meter(i32)\n\nfn unknown[T]() -> T:\n    panic(\"\")\n\nfn f() -> void:\n    _ := Meter(unknown()...)\n"),
+            verdict(
+                "type Meter(i32)\n\nfn unknown[T]() -> T:\n    panic(\"\")\n\nfn f() -> void:\n    _ := Meter(unknown()...)\n",
+            ),
             "spread into a type",
         )
         # fn.trailing.fn-bound: the type may wrap a function.
@@ -246,31 +248,77 @@ tests:
     it("reports a spread that is not last, or does not fit the inputs"):
         for (body, says) in [
             ("_ := add(t...)", ""),
-            ("_ := add(t..., t...)", "17 nonfinal-positional-spread: a positional spread must be the final positional argument"),
-            ("_ := add(t..., 1)", "17 nonfinal-positional-spread: a positional spread must be the final positional argument"),
-            ("_ := add(t..., y=1)", "17 type-mismatch: in spread: the remaining inputs are 1 values, found (i32, i32)"),
+            (
+                "_ := add(t..., t...)",
+                "17 nonfinal-positional-spread: a positional spread must be the final positional argument",
+            ),
+            (
+                "_ := add(t..., 1)",
+                "17 nonfinal-positional-spread: a positional spread must be the final positional argument",
+            ),
+            (
+                "_ := add(t..., y=1)",
+                "17 type-mismatch: in spread: the remaining inputs are 1 values, found (i32, i32)",
+            ),
             ("_ := add(u...)", "17 type-mismatch: in spread: expected a tuple, found User"),
             ("_ := add(n...)", "17 type-mismatch: in spread: expected a tuple, found i32"),
         ]:
             assert_equal(of(body), says, reason=body)
         assert_equal(
-            first("fn add(a: i32, b: i32) -> i32: a\n\nfn f(v: (i32, i32, i32)) -> i32:\n    add(v...)\n"),
+            first(
+                "fn add(a: i32, b: i32) -> i32: a\n\nfn f(v: (i32, i32, i32)) -> i32:\n    add(v...)\n",
+            ),
             "4 type-mismatch: in spread: the remaining inputs are 2 values, found (i32, i32, i32)",
         )
 
     it("reports a field of a type parameter, of a number's literal, of a function"):
         for (source, says) in [
-            ("fn f[T](t: T) -> void:\n    _ := t.label\n", "2 unknown-field: no field `label` on T"),
-            ("fn f() -> void:\n    let mut n = 5\n    n.y = 1\n", "3 unknown-field: no field `y` on an integer literal"),
-            ("fn f(g: fn() -> i32) -> void:\n    _ := g.inputs\n", "2 unknown-field: no field `inputs` on fn() -> i32"),
+            (
+                "fn f[T](t: T) -> void:\n    _ := t.label\n",
+                "2 unknown-field: no field `label` on T",
+            ),
+            (
+                "fn f() -> void:\n    let mut n = 5\n    n.y = 1\n",
+                "3 unknown-field: no field `y` on an integer literal",
+            ),
+            (
+                "fn f(g: fn() -> i32) -> void:\n    _ := g.inputs\n",
+                "2 unknown-field: no field `inputs` on fn() -> i32",
+            ),
         ]:
             assert_equal(first(source), says, reason=source)
 
     it("reports a callee or a spread operand whose type is not known"):
         make := "fn make[T]() -> T:\n    panic(\"\")\n\nfn add(a: i32, b: i32) -> i32: a\n\n"
         for (body, says) in [
-            ("f := make()\n    f(1)", "8 cannot-infer-type: the type of the callee is not known where the call stands"),
-            ("add(make()...)", "7 cannot-infer-type: the type of the spread operand is not known where it stands"),
+            (
+                "f := make()\n    f(1)",
+                "8 cannot-infer-type: the type of the callee is not known where the call stands",
+            ),
+            (
+                "add(make()...)",
+                "7 cannot-infer-type: the type of the spread operand is not known where it stands",
+            ),
             ("g := make::[i32]\n    g()", ""),
         ]:
             assert_equal(first("${make}fn f() -> void:\n    $body\n"), says, reason=body)
+
+    it("takes a variant without an argument clause as a value, a function value or an error"):
+        head := "enum Pair:\n    Both(left: i32, right: i32)\n    One(x: i32)\n    Nil\n\nfn take(make: fn(i32, i32) -> Pair) -> void: pass\n\n"
+        for (body, says) in [
+            (
+                "take(Pair.Both)",
+                "9 unsaturated-enum-constructor: `Both` takes 2 values, so it is not a function value; call it",
+            ),
+            ("_ := Pair.Nil", ""),
+            ("_ := Pair.One", ""),
+        ]:
+            assert_equal(first("${head}fn f() -> void:\n    $body\n"), says, reason=body)
+        assert_equal(
+            first("${head}fn f() -> void:\n    let p: Pair = .Both\n"),
+            "9 unsaturated-enum-constructor: `Both` takes 2 values, so it is not a function value; call it",
+        )
+
+    it("leaves a method of a reference's own implementation to Rust"):
+        source := "struct Cell:\n    value: i32\n\ntrait Pick:\n    fn pick(self) -> i32\n\nimpl Pick for &Cell:\n    fn pick(self) -> i32: 1\n\nfn f(c: &Cell) -> i32:\n    c.pick()\n"
+        assert_equal(first(source), "")
