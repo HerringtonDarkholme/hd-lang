@@ -115,7 +115,7 @@ fn f[T](b: &Bag[T]) -> T:
     b.into()
 """,
             ),
-            "move-out-of-place: move out of a place",
+            "move-out-of-place",
         )
 
     it("takes a reference's own method by value first"):

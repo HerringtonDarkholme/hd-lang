@@ -661,14 +661,7 @@ let PLACES: List[(u16, string)] = [
 # the root to the node, over the children on the way.
 fn position(ck: &Ck, n: usize) -> string:
     src := ck.src
-    let mut path: List[usize] = []
-    let at: usize = 0
-    while at != n:
-        path.push(at)
-        # A child holds the nodes up to its end, in preorder.
-        let .Some(next) = src.children(at).find(fn(c): n < src.end(*c)) else:
-            break
-        at = next
+    let mut path = src.above(n)
     # A label and its value are one place.
     while true:
         let .Some(up) = path.pop() else:

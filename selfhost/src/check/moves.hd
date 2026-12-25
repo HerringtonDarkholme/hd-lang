@@ -1,8 +1,5 @@
 ## Which reads of a body move their value (`Ck::mark_reads`,
-## `crates/hd_check/src/moves.rs`), and whether one of them takes a value
-## out of a place that must keep it (`Ck::check_moves_out_of_place`). A use
-## of a value that moved is found by the marks' own verifier
-## (`verify_marks`), so the port has one walk for both.
+## `crates/hd_check/src/moves.rs`). `moved.hd` reports what they break.
 ##
 ## Rust hd follows each read forward through its uses. Every use of a value
 ## is a later instruction, and so is the owner of a block, so one pass from
@@ -214,33 +211,6 @@ impl['a] Uses['a]:
                 .Field(j) => return k + 1 < p.proj.len() || self.field_is_mut(t, variant, usize(j))
         is_mut_ref(&self.u.names.pool, t)
 
-## Whether a read marked `move` takes its value from behind a reference, out
-## of a top-level binding, or out of a default's parameter
-## (`ref.move.out-of-place`).
-pub fn moves_out_of_place(b: &Body) -> bool:
-    # Whether the place of each read keeps its value: the reads it starts
-    # from go back to a local or to a computed value. A value is made before
-    # its uses, so one pass answers a chain of reads once.
-    let mut kept: List[bool] = List::filled(b.len(), false)
-    for i in 0..b.len():
-        if b.tags[i] != READ:
-            continue
-        p := view(b, b.a[i])
-        kept[i] = (
-            p.has_deref(b)
-            || (match p.root:
-                # A default borrows its function's earlier arguments
-                # (`fn.default.earlier-borrows`).
-                .Local(l) =>
-                    flags := b.local_flags[usize(l)]
-                    flags & L_VIEW != 0 || (b.kind == DEFAULT && flags & L_PARAM != 0)
-                .Value(v) => !is_const(v) && kept[usize(v)]
-                _ => true)
-        )
-        if kept[i] && b.b[i] == READ_MOVE:
-            return true
-    false
-
 tests:
     use pkg.check.alone.judge
 
@@ -250,7 +220,7 @@ tests:
                 (
                     "ref.move.use",
                     "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n    take(x)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.use",
@@ -265,7 +235,7 @@ tests:
                 (
                     "ref.move.use",
                     "fn f[T](x: T, c: bool) -> void:\n    while c:\n        take(x)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.use",
@@ -285,22 +255,22 @@ tests:
                 (
                     "ref.move.use.partial",
                     "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p.a)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.use.partial",
                     "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.pattern",
                     "fn f[T](m: Maybe[T]) -> void:\n    match m:\n        .Some(x) => take(x)\n        .None => pass\n    take(m)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.out-of-place",
                     "fn f[T](p: &Pair[T, i32]) -> void:\n    take(p.a)\n",
-                    "move-out-of-place: move out of a place",
+                    "move-out-of-place",
                 ),
                 (
                     "ref.move.out-of-place",

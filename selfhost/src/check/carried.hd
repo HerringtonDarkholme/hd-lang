@@ -109,6 +109,25 @@ impl Carried:
                 self.known[*s] = !moves.contains(s)
         .Ok(!moves.contains(&t))
 
+    ## The first part of the carried type `t`, in the order of its fields,
+    ## that keeps a value of it from being copied. Cost: one visit a
+    ## distinct type it holds, for a message.
+    pub fn blocker(&mut self, b: &mut Bounds, t: u32) -> Result[u32?, Refused]:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [t]
+        let mut parts: List[u32] = []
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if !seen.insert(at):
+                continue
+            parts.clear()
+            if !self.step(b, at, &mut parts)?:
+                return .Ok(.Some(at))
+            parts.reverse()
+            work.extend(parts.clone())
+        .Ok(.None)
+
     # Whether `t` copies by itself, if it is carried; `work` gets the types
     # it holds by value.
     fn step(&mut self, b: &mut Bounds, t: u32, work: &mut List[u32]) -> Result[bool, Refused]:
@@ -201,7 +220,7 @@ tests:
                 (
                     "ref.move.mut",
                     "fn f(u: &mut User) -> void:\n    a := u\n    change(a)\n    change(u)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.reborrow.explicit",
@@ -222,12 +241,12 @@ tests:
                 (
                     "ref.copy.generic",
                     "fn f[T](x: T) -> void:\n    take(x)\n    take(x)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.holds",
                     "fn f[T](p: Pair[T, i32]) -> void:\n    take(p)\n    take(p)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.holds",

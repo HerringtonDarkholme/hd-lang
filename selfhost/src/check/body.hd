@@ -105,7 +105,8 @@ use pkg.check.init.{
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.normal.{normal, rigid}
-use pkg.check.moves.{mark_reads, moves_out_of_place}
+use pkg.check.moved.{moved_uses, moves_out_of_place}
+use pkg.check.moves.mark_reads
 use pkg.check.localfn.{Form, local_fn}
 use pkg.check.needs.{
     DECLARED,
@@ -312,7 +313,6 @@ use pkg.tir.body.{
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.finish.finish_places
 use pkg.tir.loans.local_read
-use pkg.tir.marks.verify_marks
 use pkg.tir.topo.view
 use pkg.tir.wire.erase_deps
 use pkg.tir.tag.{
@@ -1274,6 +1274,11 @@ impl Ck:
         self.assume()
         self.m.contained.check(&mut *self.m.bounds, t)?
         self.m.carried.check(&mut *self.m.bounds, t)
+
+    ## The first part of the solved type `t` that does not copy.
+    pub fn not_copied(&mut self, t: u32) -> Result[u32?, Declined]:
+        self.assume()
+        self.m.carried.blocker(&mut *self.m.bounds, t)
 
     pub fn shallow(&self, t: u32) -> u32:
         self.infer.shallow(&mut self.names.pool, t)
@@ -4730,17 +4735,18 @@ impl Ck:
             if x.excl:
                 lends[(x.call, x.arg)] = true
         moved := mark_reads(&mut ck.b.body, ck.m.u, ck.src, &copied, &lends)
-        if moves_out_of_place(&ck.b.body):
-            return .Err("move-out-of-place: move out of a place")
-        # Each `copy` mark is of a type that copies.
-        if !verify_marks(&ck.b.body, fn(t: u32) -> bool: t != NONE).is_empty():
-            return .Err("use-of-moved-value: use of a moved value")
+        # Each pass from here on reports all it finds and lets the next one
+        # run; the body is refused after the last.
+        moves_out_of_place(&mut ck)?
+        moved_uses(&mut ck)?
         if guard_changes(&ck.b.body, &ck.names.pool, &ck.guards):
             return .Err("guard that changes the matched value")
         if unread_suspension(&ck):
             return .Err("suspension never read")
         ret := ck.zonk(ck.ret)?
         loans := dependent(&mut ck, root, ret, moved)?
+        if erring(&ck):
+            return .Err(REFUSED)
         finish_places(&mut ck.b.body, &loans)?
         end := ck.b.body.sub_root[0]
         modes := capture_modes(&mut ck)?

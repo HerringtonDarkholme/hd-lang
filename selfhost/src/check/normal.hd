@@ -176,7 +176,7 @@ fn take[T](x: T) -> void:
     pass
 
 """
-        moved := "use-of-moved-value: use of a moved value"
+        moved := "use-of-moved-value"
         for (source, says) in [
             # An implementation's binding, and one that holds another.
             ("fn f(n: &Num) -> i32:\n    read(n) + n.get()\n", "taken"),

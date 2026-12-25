@@ -112,7 +112,7 @@ tests:
                 (
                     "ref.move.out-of-place",
                     "struct Base[T]:\n    pub x: T\n\nstruct Outer[T]:\n    Base[T]\n\nfn f[T](o: &mut Outer[T]) -> void:\n    take(o.x)\n",
-                    "move-out-of-place: move out of a place",
+                    "move-out-of-place",
                 ),
             ],
         )

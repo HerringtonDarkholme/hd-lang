@@ -60,6 +60,19 @@ impl Src:
     pub fn end(&self, node: usize) -> usize:
         self.parse.tree.end(node)
 
+    ## The nodes that hold `node`, the root first. Cost: the children on
+    ## the way down.
+    pub fn above(&self, node: usize) -> List[usize]:
+        let mut path: List[usize] = []
+        let at: usize = 0
+        while at != node:
+            path.push(at)
+            # A child holds the nodes up to its end, in preorder.
+            let .Some(next) = self.children(at).find(fn(c): node < self.end(*c)) else:
+                break
+            at = next
+        path
+
     ## The first child of `kind`.
     pub fn child(&self, node: usize, kind: u16) -> usize?:
         let c = node + 1
