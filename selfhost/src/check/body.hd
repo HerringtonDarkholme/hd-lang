@@ -23,7 +23,7 @@ use std.mem.replace
 use std.collections.Set
 use pkg.check.chain.{Exponent, is_link, operators, receivers, release}
 use pkg.check.peek.{Link, peek, receiver_place_ty}
-use pkg.check.through.{by_value, last_reference, own_method}
+use pkg.check.through.{by_value, last_reference}
 use pkg.check.args.{Formals, arguments, payload, wrapped}
 use pkg.check.declared.check_declarations
 use pkg.check.derive.check_derivations
@@ -4292,8 +4292,9 @@ impl Ck:
             return .Ok((Member { def: NONE, written: [] }, v, t))
         self.settle_literal(found)?
         known := self.infer.resolve(&mut self.names.pool, found)
-        let (op, outer) = last_reference(self, base, self.sym(name), op, known)?
-        vt := self.ref_inner(outer).unwrap_or(outer)
+        reached := last_reference(self, base, self.sym(name), op, known)?
+        let (op, outer) = (reached.value, reached.ty)
+        let vt = self.ref_inner(outer).unwrap_or(outer)
         if self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none():
             # The reference is read through, and the trait value passes what
             # it holds to the method itself (`trait.dyn.ref.member`).
@@ -4312,29 +4313,46 @@ impl Ck:
             let (v, t) = match op:
                 .Some(v) => v
                 .None => self.expr(base, .None)?
+            if bound:
+                # A value of the method holds the reference as it is written.
+                return .Ok((c, v, outer))
             let (held, _) = self.deref(v, t, self.syn(base))
             return .Ok((c, held, outer))
-        looked := match self.method(vt, name, n):
-            .Err(why) if why == ABSENT =>
-                # A reference may have a method of its own.
-                if vt != outer && own_method(self, outer, self.sym(name), false)?.is_some():
-                    return .Err("reference's own method that its referent lacks")
-                return .Err(no_method(self, vt, name, n, true))
-            .Err(why) if why == PROMOTED =>
-                return part_receiver(self, (base, op), vt, name, written, n)
-            other => other?
-        c := Member { ...looked, written }
-        takes := match self.receiver_kind(c.def):
+        # Whether the method takes the reference as any other value: it is one
+        # that the type `outer` has itself.
+        let whole = reached.own.is_some() && !reached.behind
+        looked := match reached.own.clone():
+            .Some(own) => own
+            .None =>
+                match self.method(vt, name, n):
+                    .Err(why) if why == ABSENT =>
+                        let .Some(own) = by_value(self, outer, self.sym(name), .None)? else:
+                            return .Err(no_method(self, vt, name, n, true))
+                        whole = true
+                        own
+                    .Err(why) if why == PROMOTED =>
+                        return part_receiver(self, (base, op), vt, name, written, n)
+                    other => other?
+        let c = Member { ...looked, written }
+        let takes = match self.receiver_kind(c.def):
             .Ok(kind) => kind
             .Err(why) =>
                 # A function of the type itself is no method of its value.
                 if why == NO_RECEIVER && c.through.is_none():
                     return .Err(no_receiver(self, vt, name, n, bound))
                 return .Err(why)
-        if by_value(self, outer, self.sym(name), takes)?.is_some():
-            return .Err("reference's own method beside its referent's")
-        recv := match (self.names.pool.get(outer), takes):
-            (.Ref(_, writable, counted), .Some((mutable, wants_counted))) =>
+        if !whole:
+            for own in by_value(self, outer, self.sym(name), takes)?:
+                c = Member { ...own, written: c.written }
+                takes = .None
+                whole = true
+        if whole:
+            vt = outer
+        let lent: (bool, bool)? = match self.names.pool.get(outer):
+            .Ref(_, writable, counted) if !whole => .Some((writable, counted))
+            _ => .None
+        recv := match (lent, takes):
+            (.Some((writable, counted)), .Some((mutable, wants_counted))) =>
                 if mutable && !writable:
                     read_only_receiver(self, self.src.text(name), outer, base)
                     let (v, t) = error_value(self, base)
@@ -4346,7 +4364,7 @@ impl Ck:
                 if wants_counted && !counted:
                     escaping(self, base, IN_COUNTED_SELF)
                 self.retype(v, self.names.pool.reference(vt, mutable, counted), self.syn(base))
-            (.Ref(_, _, _), .None) =>
+            (.Some(_), .None) =>
                 if bound:
                     return .Err("reference to a method that reads its receiver")
                 let (v, t) = match op:

@@ -860,7 +860,7 @@ impl Bounds:
         match answer:
             .Holds(obligations, evidence, learned) =>
                 self.regional = self.regional || self.asks_static(obligations, goal)
-                self.proved(evidence, learned)
+                self.proved(goal.trait_, evidence, learned)
             .Fails(_) if self.breaks() => .Unsure
             .Fails(_) if self.may_have_any(goal) =>
                 self.excused = true
@@ -1021,7 +1021,8 @@ impl Bounds:
             grew = self.read_unit(*d) || grew
         grew
 
-    fn proved(&self, evidence: Evidence, learned: List[(u32, u32)]) -> Found:
+    # The answer that `evidence` gives a goal on `trait_`.
+    fn proved(&self, trait_: u32, evidence: Evidence, learned: List[(u32, u32)]) -> Found:
         match evidence:
             .Impl(row, args) =>
                 let .Some(unit) = self.view.units.get(&row.module) else:
