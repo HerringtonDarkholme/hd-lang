@@ -3,6 +3,7 @@
 # and answers what its resolution asks, as it does for the front stage; it
 # runs an instance per unit. The stage gives column 1: the wire tables
 # (`pkg.types.wire`) that hold the path of each body's definition, then for
+# each module its errors that belong to no body (`encode_rows`), then for
 # each body the index of its module in the unit, the row of its
 # definition, what it is of that (`pkg.check.part`) in a byte, its node or
 # `NONE`, and how it ended, in a byte:
@@ -18,6 +19,7 @@
 # Cost: the unit's resolution, one check of each function body, and one
 # write of each body the port accepts.
 use pkg.check.body.{Checked, Declined, check_module}
+use pkg.check.header.module_errors
 use pkg.check.report.encode_rows
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
@@ -51,6 +53,8 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
     built := build_unit(&mut unit, store)
     names := store.names
     let mut tables = table_writer()
+    # Each module's errors that belong to no body.
+    let mut errors = writer()
     # The bodies, which follow the tables that they add to.
     let mut rows = writer()
     # Two files that are one module, an error of the package
@@ -62,7 +66,10 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
     for k in 0..unit.mods.len():
         m := &unit.mods[k]
         if files[&m.path] > 1:
+            errors.blob(&encode_rows(&[]))
             continue
+        own := module_errors(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
+        errors.blob(&encode_rows(&own))
         checked := check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
         for c in &checked:
             rows.u32(word(k))
@@ -90,6 +97,7 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
                     rows.str(why)
     let mut out = writer()
     tables.write(&names.paths, &mut out)
+    out.bytes.append(&mut errors.bytes)
     out.bytes.append(&mut rows.bytes)
     compiler.bytes(1, &out.bytes)
 

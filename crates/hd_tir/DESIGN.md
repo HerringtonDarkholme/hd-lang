@@ -134,7 +134,10 @@ as the job `goal bodies`, and gives it no other input. The program is its
 own, with an instance for each unit.
 
 - **Output.** Column 1 of `Compiler.bytes`: the wire tables that hold the
-  path of each body's definition, then for each body its
+  path of each body's definition, then for each module of the unit the
+  length and bytes of its errors that belong to no body (the errors of its
+  declarations; with one, the module is refused, whatever its bodies are),
+  then for each body its
   module's index in the unit, the row of its definition, a byte that says
   what it is of that, its node or `NONE`, and a byte that says how it ended:
   - *Checked* (0): the lengths and bytes of its finished TIR

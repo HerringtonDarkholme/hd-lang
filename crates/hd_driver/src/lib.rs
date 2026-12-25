@@ -9248,6 +9248,9 @@ impl Run<'_> {
         // The `tests:` block's use and header diagnostics, which no unit
         // interface reports.
         diags.append(&lowered.test_diags);
+        if let Some(given) = ported {
+            given.report_errors(&cx, &mut diags);
+        }
         if tests {
             self.test_overlaps(
                 m,

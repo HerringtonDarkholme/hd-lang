@@ -1,0 +1,27 @@
+## The errors of a module that belong to no body (#3384): what its
+## declarations break among themselves (`hd_check::header`, `value`,
+## `conform`, `conflicts`).
+##
+## A module with one is refused even when each of its bodies is fine. The
+## driver reports these next to what the Rust checker finds in the same
+## module and compares neither, so an error that both give shows twice: a
+## check that moves here turns its Rust half off in the same commit.
+use pkg.check.report.in_order
+use pkg.resolve.diag.Diag
+use pkg.resolve.heads.Head
+use pkg.resolve.scope.ModuleScope
+use pkg.resolve.src.Src
+use pkg.resolve.state.Unit
+
+## The module's own errors, in source order.
+pub fn module_errors(
+    _u: *mut Unit,
+    _src: *Src,
+    _scope: *ModuleScope,
+    _path: string,
+    _heads: &List[Head],
+) -> List[Diag]:
+    # gap: no check of a header is ported yet (E32).
+    let mut rows: List[Diag] = []
+    in_order(&mut rows)
+    rows

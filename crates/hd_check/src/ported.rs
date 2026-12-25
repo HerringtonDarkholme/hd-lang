@@ -75,9 +75,11 @@ pub struct Key {
     pub node: NodeIdx,
 }
 
-/// The bodies a stage saw in one module.
+/// What a stage gave of one module: its bodies, and its errors that belong
+/// to no body.
 #[derive(Debug, Default)]
 pub struct Ported {
+    errors: Vec<Row>,
     bodies: HashMap<Key, Given>,
 }
 
@@ -166,6 +168,23 @@ pub fn read_rows(bytes: &[u8]) -> Option<Vec<Row>> {
 }
 
 impl Ported {
+    /// A module with the errors of its declarations and no body yet.
+    #[must_use]
+    pub fn new(errors: Vec<Row>) -> Ported {
+        Ported {
+            errors,
+            bodies: HashMap::default(),
+        }
+    }
+
+    /// Reports the module's errors that belong to no body. With one, the
+    /// module is refused, whatever its bodies are.
+    /// These are not compared with what this checker finds itself: a check
+    /// that a stage takes over must be off here when a stage gave the module.
+    pub fn report_errors(&self, cx: &BodyCx<'_>, diags: &mut DiagBuf) {
+        report(cx, &self.errors, diags);
+    }
+
     /// Keeps how a body ended; `false` when the stage gave another for
     /// `key`. Of the bodies of one key that it declined, as those of a name
     /// declared twice, the first stays.

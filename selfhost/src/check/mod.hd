@@ -9,6 +9,7 @@ pub use self.{
     dependent,
     error,
     facts,
+    header,
     init,
     lends,
     moves,
