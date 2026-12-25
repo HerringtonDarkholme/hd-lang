@@ -1,7 +1,7 @@
 mod structure_input_tests {
     use hd_base::{DefId, NotImplemented, Stage, Symbol};
     use hd_check::testing::{adt_args, structure_decl, with_checker};
-    use hd_resolve::{Field, Item, ItemData, TypeAttrs, Variant};
+    use hd_iface::{Field, Item, ItemData, TypeAttrs, Variant};
     use hd_types::{Ty, TyData};
 
     fn internal_error(error: &NotImplemented) {
@@ -99,7 +99,7 @@ mod structure_input_tests {
 
 mod self_reference_walk_tests {
     use hd_check::testing::with_checker_items;
-    use hd_resolve::{Field, Generic, Item, ItemData, TypeAttrs};
+    use hd_iface::{Field, Generic, Item, ItemData, TypeAttrs};
     use hd_types::{ParamRef, Ty, TyData, TyList};
 
     #[test]

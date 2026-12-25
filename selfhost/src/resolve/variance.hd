@@ -1,4 +1,4 @@
-## Declared variance (`crates/hd_resolve/src/variance.rs`): where each
+## Declared variance (`crates/hd_iface/src/variance.rs`): where each
 ## marked parameter occurs on a type's readonly surface, and whether that
 ## agrees with its marker (`types.variance.verified`).
 ##

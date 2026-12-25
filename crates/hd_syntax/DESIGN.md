@@ -184,7 +184,7 @@ pass. `precede` wraps a finished node through `forward_parent`;
   `nesting-too-deep` once, at the first link past it, and skips the rest
   of the chain into an `ERROR` node. Below it, check, fmt and build fit
   `hd_sched::pool::WORKER_STACK`, which `hd` gives its command thread
-  too. The browser build (`page_syntax_stage.hd`) limits a chain to
+  too. The browser build (`chain_limit` in `selfhost/src/driver.hd`) limits a chain to
   500 links: its frames live on the engine's fixed stack, about 1 MiB
   in V8. A type's `?`
   suffix builds the same left-deep tree in a loop, so `ty` counts its
@@ -264,7 +264,7 @@ comments, doc comments and whitespace.
 Private items a template names are no exception. A private function that
 a template body names has a written result type, and its omitted `$`
 clause means the empty row
-([crates/hd_resolve/DESIGN.md §4.10.1](../hd_resolve/DESIGN.md#4101-header-validation-stages)).
+([crates/hd_iface/DESIGN.md §4.10.1](../hd_iface/DESIGN.md#4101-header-validation-stages)).
 So its header text is its whole interface, and an edit to its body
 changes no api text hash. Default and fact token ranges stay in the hash
 because they are header text; the interface keeps only whether a default
@@ -282,14 +282,15 @@ private function recompiles every user
 
 `parse` builds `Parse::items` (`src/parse.rs`), the header nodes
 of top-level items, in source order. The list carries no names, kinds,
-parents, interface records or synthetic impls. Resolution keeps its own
-item tables (`crates/hd_resolve/src/lower.rs`) and reads `Parse::items`
+parents, interface records or synthetic impls. The stages after it keep their own
+item tables (`crates/hd_iface/src/lower.rs`) and reads `Parse::items`
 for a binary search.
 
 ### 4.7 The Stage Frame
 
-The syntax stage (#3384, `hd_driver::selfhost`) runs outside this
-crate, as an hd program under Wasmtime or Node, a fresh instance per file, and
+The front stage (#3384, `hd_driver::selfhost`) runs outside this
+crate, as an hd program under Wasmtime or Node, one instance per run
+([crates/hd_iface/DESIGN.md §4.13](../hd_iface/DESIGN.md#413-the-stage-frame)), and
 hands back the columns this crate builds. `src/columns.rs` holds the
 column tags and the code that takes them. The stage reads its source and gives each column through its
 `@host` trait, whose lists are lent to the compiler's native provider for
@@ -303,11 +304,10 @@ source_len() -> usize; source(into: &mut List[u8])
 bytes(tag, &List[u8]); halves(tag, &List[u16]); words(tag, &List[u32])
 ```
 
-With `HD_SELFHOST=syntax,resolve` the front stage gives these columns
-instead (`hd_resolve`'s DESIGN, §4.13): the same tags through the same
-methods, but one instance for the run, which keeps each parse and
-resolves units from it. It reads a file's text as the answer to a
-request, not by `source`.
+A tool that parses without a driver run (`hd fmt`, `hd lsp`) uses the
+`syntax-stage` executable, a fresh instance per file. It gives the same
+tags through the same methods, but reads its file by `source`; the front
+stage reads a file's text as the answer to a request.
 
 The tags are `columns::Tag`, numbered from 1: the token columns of
 `TokenBuf` (`TokKind` u8, `TokStart`, `TokEnd`, `LineFirst`,

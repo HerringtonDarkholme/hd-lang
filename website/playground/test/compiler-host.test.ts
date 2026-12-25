@@ -3,15 +3,17 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { zstdCompressSync } from "node:zlib";
-import { compilerImports, startJobs } from "../src/compiler-host.ts";
-import type { CompilerExports } from "../src/compiler-wire.ts";
+import { compilerImports } from "../src/compiler-host.ts";
 
-/** The exports of a compiler that is only its memory. */
-const only = (memory: WebAssembly.Memory) => () => ({ memory }) as CompilerExports;
+/** A compiler that no stage asks. */
+function compiler(memory: WebAssembly.Memory) {
+  const never = () => assert.fail("nothing is asked");
+  return { memory, hd_ask_input: never, hd_ask: never, hd_ask_output: never };
+}
 
 test("NFC uses a sized owned output, including expansion and memory growth", () => {
   const memory = new WebAssembly.Memory({ initial: 1, maximum: 2 });
-  const imports = compilerImports(only(memory));
+  const imports = compilerImports(() => compiler(memory));
   const normalize = imports.hd_web!.nfc_utf8 as (
     input: number,
     length: number,
@@ -43,32 +45,107 @@ test("NFC uses a sized owned output, including expansion and memory growth", () 
   }
 });
 
-const built = (name: string) => join(import.meta.dirname, `../../../target/stages/${name}.wasm`);
-const syntax = built("syntax");
+const stages = join(import.meta.dirname, "../../../target/stages");
+const front = join(stages, "page_front.wasm");
 
-test("a lent text's syntax is taken whole, and a stage that fails says why", (context) => {
-  if (!existsSync(syntax)) {
+interface Stages {
+  start_stage(packed: number, packedLength: number, at: number, length: number): number;
+  run_job(stage: number, job: number, length: number): number;
+  end_stage(stage: number): void;
+  take_answer(output: number): void;
+}
+
+/** A module that is no stage: it has no `hd.init` to call. */
+const bare = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
+
+/** The packed frame of `module` and, after it, `bare`. */
+const frameOf = (module: Uint8Array) => zstdCompressSync(Buffer.concat([module, bare]));
+
+test("a stage does its jobs one after another, each asking the compiler inside its call", (context) => {
+  if (!existsSync(front)) {
     context.skip("run scripts/build-stages.sh");
     return;
   }
-  const memory = new WebAssembly.Memory({ initial: 64 });
-  const { stage, take_answer: take } = compilerImports(only(memory)).hd_web as {
-    stage(module: number, moduleLength: number, input: number, length: number): number;
-    take_answer(output: number): void;
+  const memory = new WebAssembly.Memory({ initial: 128 });
+  const encoder = new TextEncoder();
+  const [asked, given, job, out] = [1 << 22, (1 << 22) + 4096, 5 << 20, 6 << 20] as const;
+  const put = (at: number, bytes: Uint8Array) => {
+    new Uint8Array(memory.buffer, at, bytes.length).set(bytes);
+    return bytes.length;
   };
-  const module = zstdCompressSync(readFileSync(syntax));
-  new Uint8Array(memory.buffer).set(module, 0);
-  const source = new TextEncoder().encode("x := 1\n");
-  new Uint8Array(memory.buffer).set(source, module.length);
-  const out = 1 << 20;
-  const length = stage(0, module.length, module.length, source.length);
-  take(out);
-  const view = new DataView(memory.buffer, out, length);
-  assert.equal(view.getUint8(0), 0);
+  const requests: string[] = [];
+  let request = 0;
+  const host = compilerImports(() => ({
+    memory,
+    hd_ask_input(length: number) {
+      request = length;
+      return asked;
+    },
+    hd_ask() {
+      requests.push(new TextDecoder().decode(new Uint8Array(memory.buffer, asked, request)));
+      // The byte 0 says that the text is the stage's to parse.
+      return put(given, encoder.encode("\0x := 1\n"));
+    },
+    hd_ask_output: () => given,
+  })).hd_web as unknown as Stages;
+  const module = readFileSync(front);
+  const packed = put(0, frameOf(module));
+  const running = host.start_stage(0, packed, 0, module.length);
+  const run = (text: string) => {
+    const length = host.run_job(running, job, put(job, encoder.encode(text)));
+    host.take_answer(out);
+    return new DataView(memory.buffer, out, length);
+  };
+  for (const key of ["a", "b"]) {
+    const answer = run(`syntax ${key}`);
+    assert.equal(answer.getUint8(0), 0);
+    assert.ok(tagsOf(answer).size > 5);
+  }
+  assert.equal(requests.length, 2);
+
+  // The stage panics on it, and does no job after that.
+  assert.equal(run("no job").getUint8(0), 1);
+  assert.equal(run("syntax a").getUint8(0), 1);
+  host.end_stage(running);
+
+  const empty = host.start_stage(0, packed, module.length, bare.length);
+  assert.ok(host.run_job(empty, job, 8) > 1);
+  host.take_answer(out);
+  assert.equal(new Uint8Array(memory.buffer)[out], 1);
+});
+
+test("the optimizer's stage keeps its settings between jobs, and says what does not read", (context) => {
+  if (!existsSync(join(stages, "page_opt.wasm"))) {
+    context.skip("run scripts/build-stages.sh");
+    return;
+  }
+  const memory = new WebAssembly.Memory({ initial: 128 });
+  const host = compilerImports(() => compiler(memory)).hd_web as unknown as Stages;
+  const module = readFileSync(join(stages, "page_opt.wasm"));
+  const packed = frameOf(module);
+  new Uint8Array(memory.buffer).set(packed, 0);
+  const [job, out] = [5 << 20, 6 << 20] as const;
+  const running = host.start_stage(0, packed.length, 0, module.length);
+  const run = (byte: number) => {
+    new Uint8Array(memory.buffer)[job] = byte;
+    const length = host.run_job(running, job, 1);
+    host.take_answer(out);
+    return new TextDecoder().decode(new Uint8Array(memory.buffer, out, length));
+  };
+  // The settings do not read: the stage takes them, and says so of each job.
+  assert.equal(run(0), "\0");
+  const first = run(9);
+  assert.match(first, /the settings do not read/);
+  assert.equal(run(9), first);
+  host.end_stage(running);
+});
+
+/** The tags of an answer's columns, each checked to be whole. */
+function tagsOf(answer: DataView): Set<number> {
   const tags = new Set<number>();
   let at = 1;
-  while (at < length) {
-    const [tag, width, bytes] = [0, 4, 8].map((k) => view.getUint32(at + k, true)) as [
+  while (at < answer.byteLength) {
+    const [tag, width, bytes] = [0, 4, 8].map((k) => answer.getUint32(at + k, true)) as [
       number,
       number,
       number,
@@ -77,41 +154,6 @@ test("a lent text's syntax is taken whole, and a stage that fails says why", (co
     tags.add(tag);
     at += 12 + bytes;
   }
-  assert.equal(at, length);
-  assert.ok(tags.size > 5);
-
-  // Another module, at its own address: an empty one has no `hd.init` to call.
-  const empty = 2 << 20;
-  const bare = zstdCompressSync(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
-  new Uint8Array(memory.buffer).set(bare, empty);
-  const failed = stage(empty, bare.length, module.length, source.length);
-  take(out);
-  assert.equal(new Uint8Array(memory.buffer)[out], 1);
-  assert.ok(failed > 1);
-  assert.equal(stage(0, module.length, module.length, source.length), length);
-});
-
-test("one instance takes each job, and gives the page control between them", (context) => {
-  if (!existsSync(built("page_opt"))) {
-    context.skip("run scripts/build-stages.sh");
-    return;
-  }
-  const run = startJobs(new WebAssembly.Module(readFileSync(built("page_opt"))));
-  const none = () => {
-    throw new Error("no job here asks anything");
-  };
-  // Settings that do not read: the stage takes them, and says so of each job.
-  const [settings, first, second] = [Uint8Array.of(0), Uint8Array.of(9), Uint8Array.of(9)].map(
-    (job) => new TextDecoder().decode(run(job, none)),
-  );
-  assert.equal(settings, "\0");
-  assert.match(first!, /the settings do not read/);
-  assert.equal(second, first);
-
-  // A module that is no stage fails its job, and the next.
-  const empty = new WebAssembly.Module(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
-  const broken = startJobs(empty);
-  for (const job of [settings, first]) {
-    assert.equal(broken(new TextEncoder().encode(job), none)[0], 1);
-  }
-});
+  assert.equal(at, answer.byteLength);
+  return tags;
+}

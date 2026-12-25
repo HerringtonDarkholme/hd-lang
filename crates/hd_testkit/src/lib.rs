@@ -25,6 +25,7 @@ pub mod cli;
 pub mod known_failures;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;
+pub mod programs;
 pub use hd_node as node;
 pub mod stages;
 pub use hd_stages::testing::{documentation, install_parser, lex, parse, syntax};
@@ -393,8 +394,8 @@ mod tests {
 
 mod stdlib;
 pub use stdlib::{
-    copy_std_fixture, demote_module_doc, engine_file, engine_wasm, serial_host, std_library,
-    std_sources,
+    copy_std_fixture, demote_module_doc, engine_file, engine_wasm, fresh_std_library, serial_host,
+    std_library, std_sources,
 };
 
 #[derive(serde::Deserialize)]

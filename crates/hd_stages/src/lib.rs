@@ -25,12 +25,11 @@ pub use texts::Texts;
 /// A program of the package that runs selected stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Program {
-    /// The syntax stage alone, an instance per file.
-    Syntax,
     /// The parser, the resolver and the checker, an instance per run.
     Front,
-    /// The check stage alone, an instance per unit.
-    Check,
+    /// The parser alone, an instance per text, which only tests run
+    /// ([`testing`]).
+    Syntax,
     /// The optimizer's stage, an instance per thread that cleans bodies.
     Opt,
     /// The emitter and the linker, an instance per request of a link.
@@ -66,7 +65,6 @@ impl Program {
         match self {
             Program::Syntax => "syntax",
             Program::Front => "front",
-            Program::Check => "check",
             Program::Opt => "opt",
             Program::Code => "code",
             Program::Format => "fmt",
@@ -86,6 +84,7 @@ impl Program {
     pub fn embedded(self) -> Option<&'static [u8]> {
         match self {
             Program::Syntax => Some(SYNTAX),
+            Program::Front => Some(FRONT),
             Program::Opt => Some(OPT),
             Program::Code => Some(CODE),
             Program::Format => Some(FMT),
@@ -95,7 +94,7 @@ impl Program {
             Program::Diag => Some(DIAG),
             Program::Doc => Some(DOC),
             Program::HostAbi => Some(HOST_ABI),
-            Program::Front | Program::Check | Program::AbiModel => None,
+            Program::AbiModel => None,
         }
     }
 }

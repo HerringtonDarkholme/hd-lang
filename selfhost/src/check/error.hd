@@ -9,11 +9,11 @@
 ## here they open in one loop and close in another. Cost: a visit a variant,
 ## and each message once.
 use std.collections.Set
+use pkg.check.report.{REPORTED, meet_declared, outcome}
 use pkg.check.body.{
     Checked,
     Ck,
     Declined,
-    ImplUse,
     Member,
     Module,
     Owner,
@@ -22,7 +22,10 @@ use pkg.check.body.{
     generic_scope,
     plain,
     scope_generics,
+    move_to,
+    Taken,
 }
+use pkg.check.goals.unmet
 use pkg.check.part.{ERROR_CAUSE, ERROR_FROM, ERROR_MESSAGE}
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses
@@ -34,7 +37,7 @@ use pkg.resolve.state.Lower
 use pkg.tir.body.{Body, L_ASSIGNED, L_PARAM, Place, Proj, READ_USE, REF_LOCAL, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{NEW_STRUCT, NEW_VARIANT, READ, REF, SWITCH_TAG, UNREACHABLE}
-use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.fuel.fuel
 use pkg.types.intern.{HIDDEN, MEMBER, NONE}
 use pkg.types.pool.{EMPTY_ROW, NEVER, STRING}
 
@@ -94,8 +97,8 @@ pub fn check_errors(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> 
             outer := Owner { def, self_ty: .Some(data.self_ty) }
             names.pool.begin_body()
             let mut uses = Uses {}
-            let mut taken: List[ImplUse] = []
-            body := error_body(
+            let mut taken = Taken {}
+            checked := error_body(
                 m,
                 &target,
                 &g,
@@ -107,11 +110,12 @@ pub fn check_errors(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> 
                 &mut taken,
             )
             names.pool.end_body()
+            let (body, refusal) = outcome(m, (method, h.node), checked, &mut taken)
             part := match g:
                 .Display => ERROR_MESSAGE
                 .Error => ERROR_CAUSE
                 .From(_, _) => ERROR_FROM
-            out.push(Checked { def: method, node: usize(NONE), body, part, uses, taken })
+            out.push(Checked { def: method, node: usize(NONE), body, refusal, part, uses, taken })
 
 # The error type that `h` declares, if it is one.
 fn target_of(m: *Module, h: &Head) -> Target?:
@@ -150,13 +154,12 @@ fn error_body(
     outer: &Owner,
     generics: &List[Generic],
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> Result[Body, Declined]:
-    if !plain(generics):
-        return .Err("lifetime, row or constant parameter")
     # Two variants of one name are an error.
     if t.shape.len() != t.fields.len():
         return .Err("name declared twice")
+    move_to(m, t.line)
     let mut ck = Ck {
         m,
         names: m.u.names,
@@ -168,9 +171,11 @@ fn error_body(
         # No block of a message is the body's own.
         fn_body: usize(NONE),
         node: t.line,
+        at: t.line,
+        stmt_at: t.line,
         self_ty: outer.self_ty,
         gn: generic_scope(m, outer, generics, method, &[]),
-        fuel: fuel(BODY_FUEL),
+        fuel: fuel(m.u.r.world.fuel),
     }
     scope_generics(&mut ck, outer, generics, method, &[])
     ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
@@ -202,8 +207,7 @@ fn error_body(
             else:
                 ck.b.emit(NEW_STRUCT, NONE, rec, sig.ret, at)
     end := ck.b.close_block(root, tail, sig.ret, at)
-    *uses = taken_uses(&mut ck)?
-    ck.finish(end, taken)
+    ck.finish(end, uses, taken)
 
 impl Target:
     # Whether the members of variant `k` line up with its declaration.
@@ -281,7 +285,7 @@ fn cause(ck: &mut Ck, t: &Target, x: &Making, k: usize) -> Result[u32, Declined]
     ty := names.pool.subst_owner(t.fields[k][c].ty, t.ty, &x.args)
     # `annot.error.cause.type`.
     held := names.pool.sole_arg(ty, names.known.option)
-    ck.owed.push((held.unwrap_or(ty), names.pool.bare_trait(names.known.error)))
+    ck.owe_one(held.unwrap_or(ty), names.pool.bare_trait(names.known.error), .Used, node)
     let .Some(inner) = held else:
         let (r, found) = lent(ck, t, x, (k, c), ty, &[])
         d := ck.coerce(r, found, erased, node)?
@@ -318,7 +322,9 @@ fn forwarded(
     let (trait_, method) = what
     ty := names.pool.subst_owner(t.fields[k][0].ty, t.ty, &x.args)
     let .Some((choice, value)) = ck.chosen_for(ty, trait_) else:
-        return .Err("transparent member that is no error")
+        # The declaration's check reports it (`annot.error.transparent.type`).
+        meet_declared(ck)
+        return .Err(REPORTED)
     let (r, _) = lent(ck, t, x, (k, 0), ty, &[])
     c := Member {
         def: names.child(trait_, MEMBER, method),
@@ -444,7 +450,10 @@ tests:
 
     it("leaves a cause that is no error, and a message that names no member"):
         cause := "@error\nenum E:\n    A(@source why: P)\n\nstruct P: pass\n"
-        assert_equal(steps(cause, "error Error for E.source"), ["unproved bound"])
+        assert_equal(steps(cause, "error Error for E.source"), ["unsatisfied-trait-bound"])
+        # The declaration's check has its error (`annot.error.transparent.type`).
+        same := "@error\nenum E:\n    @error(transparent)\n    A(why: P)\n\nstruct P: pass\n"
+        assert_equal(steps(same, "error Error for E.source"), ["refused"])
         # The error itself has no name in its message.
         for name in ["other", "self"]:
             source := "@error(\"got ${"$"}$name\")\nstruct E:\n    n: string\n"

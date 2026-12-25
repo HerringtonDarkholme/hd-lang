@@ -3,6 +3,7 @@
 ## speculative select, the same `If` and `Match` arms and their effects still
 ## run. Each region is committed only at the scope owning its common exit.
 use pkg.opt.control.contexts.{Contexts, compute, declaration}
+use pkg.mono.sccp.may_know
 use pkg.mono.value.Value
 use pkg.tir.body.{Body, CHECKED, is_const, word}
 use pkg.tir.labels.compact_labels
@@ -232,7 +233,13 @@ pub fn merge(
         target := b.label_inst[l]
         if tag == CONTINUE || target == NONE || b.value_ty(b.b[i]) != .Some(b.ty[usize(target)]):
             eligible[l] = false
+        else if !may_know(b, b.b[i]):
+            eligible[l] = false
         breaks.push(word(i))
+    for l in 0..b.label_inst.len():
+        if eligible[l]:
+            tail := b.b[usize(b.label_inst[l])]
+            eligible[l] = tail == NONE || may_know(b, tail)
     if !eligible.contains(&true):
         return .Ok(false)
     # One constant lattice: no per-edge value query.

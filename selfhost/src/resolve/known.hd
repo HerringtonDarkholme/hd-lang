@@ -1,5 +1,5 @@
-## The std names name resolution knows, as `crates/hd_resolve/src/known.rs`
-## and `seed.rs`: the prelude rows, the test prelude, and the names and
+## The std names name resolution knows, as `crates/hd_iface/src/known.rs`:
+## the prelude rows, the test prelude, and the names and
 ## kinds of the compiler-supplied std declarations. Their types come with
 ## header lowering (#3384 milestone 2).
 use pkg.resolve.heads.{ALIAS, ENUM, FN, STRUCT, TRAIT}
@@ -50,7 +50,7 @@ pub struct Seed:
     pub name: string
     pub kind: u8
 
-## The seeds of `module`, in `seed::items` order.
+## The seeds of `module`, in the order `pkg.resolve.seed` lists them.
 pub fn seeds(module: string) -> List[Seed]:
     let mut out: List[Seed] = []
     if module == CORE_MODULE:

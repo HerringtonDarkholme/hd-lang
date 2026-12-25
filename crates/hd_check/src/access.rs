@@ -74,7 +74,7 @@ impl Ck<'_, '_> {
 
     /// Whether a method's receiver is `mut self` or `&mut self`
     /// (`req.mut.trait-changing`, `trait.dyn.ref.member.mut`).
-    pub(crate) fn changes_receiver(&self, sig: &hd_resolve::FnSig) -> bool {
+    pub(crate) fn changes_receiver(&self, sig: &hd_iface::FnSig) -> bool {
         sig.mut_self
             || sig.receiver
                 && sig.params.first().is_some_and(|(_, st)| {

@@ -1,5 +1,5 @@
 ## Declaration-relative source positions for interface items, as
-## `crates/hd_resolve/src/anchor.rs`: an anchor names the top-level
+## `crates/hd_iface/src/anchor.rs`: an anchor names the top-level
 ## declaration by its place among the file's declarations, an optional
 ## member of its block, and a token range inside that node. An edit that
 ## leaves the API text alone leaves every anchor valid. Anchors sit
@@ -19,7 +19,7 @@ use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, Head, IMPL, NEWTYPE, STRUCT, TR
 use pkg.resolve.item.{DERIVED, Item}
 use pkg.resolve.names.{IMPL_PATH, MEMBER}
 use pkg.resolve.sig.{field_nodes, nodes_of}
-use pkg.resolve.src.Src
+use pkg.resolve.src.{Span, Src}
 use pkg.resolve.state.Lower
 use pkg.syntax.kind.{
     ASSOCIATED_TYPE_BINDING,
@@ -343,6 +343,67 @@ impl SpanChildren:
             return .None
         k := self.ends[i]._1
         if src.span(self.nodes[k]).lo <= lo: .Some(k) else: .None
+
+## Where the anchors of one module's items are in its source
+## (`ModuleSpans`): the first anchor of each item and slot. Cost: one pass
+## over the anchors, then a probe a position.
+pub struct Places:
+    src: *Src
+    rows: Map[(u32, u32), Anchor] = {}
+    # The file's declarations, and the members of each one asked for.
+    decls: List[usize]
+    members: Map[usize, *List[usize]] = {}
+
+pub fn places(src: *Src, anchors: &List[AnchorRow]) -> Places:
+    let mut rows: Map[(u32, u32), Anchor] = {}
+    for a in anchors:
+        _ := rows.get_or_insert((a.def, a.slot), a.at.clone())
+    Places { src, rows, decls: src.children(0) }
+
+impl Places:
+    fn anchor(&self, def: u32, slot: u32) -> Anchor?:
+        self.rows.get(&(def, slot)).map(fn(a: &Anchor): a.clone())
+
+    # The bytes an anchor names in the file it was taken from.
+    fn resolve(&mut self, a: &Anchor) -> Span?:
+        if a.decl == RAW:
+            return .Some(Span { file: self.src.file, lo: a.tok, hi: a.count })
+        decl := self.decls.get(usize(a.decl))?
+        let base = decl
+        if a.member != 0:
+            if !self.members.contains_key(&decl):
+                nodes := self.src.children(self.src.child(decl, BLOCK)?)
+                self.members[decl] = box(nodes)
+            base = self.members[&decl].get(usize(a.member) - 1)?
+        let (first, _) = self.src.span_tokens(base)
+        lo := first.checked_add(a.tok)?
+        hi := lo.checked_add(a.count.checked_sub(1)?)?
+        _ := self.src.tkind(lo)?
+        _ := self.src.tkind(hi)?
+        .Some(
+            Span {
+                file: self.src.file,
+                lo: self.src.token_span(lo).lo,
+                hi: self.src.token_span(hi).hi,
+            },
+        )
+
+    ## Where the item `def` has its written type `slot`: its header when it
+    ## has no such slot.
+    pub fn at(&mut self, def: u32, slot: u32) -> Span?:
+        let .Some(a) = self.anchor(def, slot) else:
+            header := self.anchor(def, 0)?
+            return self.resolve(&header)
+        self.resolve(&a)
+
+    ## The bytes of the item's `pub` and what follows it to its keyword,
+    ## empty for a private one.
+    pub fn visibility(&mut self, def: u32) -> Span?:
+        first := self.anchor(def, VISIBILITY_SLOT)?
+        keyword := self.anchor(def, VISIBILITY_END_SLOT)?
+        lo := self.resolve(&first)?
+        hi := self.resolve(&keyword)?
+        .Some(Span { file: lo.file, lo: lo.lo, hi: hi.lo })
 
 ## Source positions of many diagnostics in one parsed file (`SpanIndex`),
 ## as rustc's `SourceMap`: ordered endpoints and binary search. The

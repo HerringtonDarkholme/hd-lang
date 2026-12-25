@@ -1,0 +1,182 @@
+## Which locals hold a value that a `using` statement disposes
+## (`cli.lint.unbound-disposable.registered`): a port of
+## `crates/hd_check/src/moves/cleanup.rs`.
+##
+## A value goes on whole through a store into a local and a read of all of
+## it, a conversion, the last value of a block to the instruction that runs the
+## block, and a `break` to its loop. A call, a field and a construction make a
+## new value. Over that graph a local is owned when
+##
+## - each value that reaches it comes from a registered one, for no value that
+##   nothing registers does (forwards), or
+## - its value reaches a registered one on some path (backwards).
+##
+## rustc's borrow checker follows a value's move paths through its locals and
+## joins in the same way. A value of hd may be copied, and a copy of a
+## registered one owns no cleanup of its own either.
+##
+## Cost: the instructions and their operands once, and each edge once a
+## direction (`Unit.work`).
+use pkg.check.body.Ck
+use pkg.tir.body.{Body, word}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{BREAK, COERCE, READ, STORE}
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+
+## Whether each local of the body holds such a value; `using_` are the locals
+## of the `using` statements.
+pub fn registered(ck: &mut Ck, using_: &List[u32]) -> List[bool]:
+    let (out, steps) = owned(&ck.b.body, using_)
+    ck.m.u.work += steps
+    out
+
+# The nodes are the instructions, then the locals.
+fn owned(b: &Body, using_: &List[u32]) -> (List[bool], usize):
+    n := b.len()
+    nodes := n + b.local_ty.len()
+    let mut after: List[List[usize]] = [for _ in 0..nodes => []]
+    let mut before: List[List[usize]] = [for _ in 0..nodes => []]
+    let steps = nodes
+    for (from, to) in edges(b):
+        after[from].push(to)
+        before[to].push(from)
+        steps += 1
+    let mut held: List[bool] = List::filled(nodes, false)
+    for l in using_:
+        held[n + usize(*l)] = true
+    # A value that nothing registers. One that never arrives brings none.
+    let mut fresh: List[bool] = List::filled(nodes, false)
+    let mut work: List[usize] = []
+    for x in 0..nodes:
+        arrives := x >= n || (b.ty[x] != NEVER && b.ty[x] != VOID)
+        if arrives && before[x].is_empty() && !held[x]:
+            fresh[x] = true
+            work.push(x)
+    while true:
+        let .Some(x) = work.pop() else:
+            break
+        for y in &after[x]:
+            steps += 1
+            if !fresh[*y] && !held[*y]:
+                fresh[*y] = true
+                work.push(*y)
+    for l in using_:
+        work.push(n + usize(*l))
+    while true:
+        let .Some(x) = work.pop() else:
+            break
+        for y in &before[x]:
+            steps += 1
+            if !held[*y]:
+                held[*y] = true
+                work.push(*y)
+    ([for x in n..nodes => !fresh[x] || held[x]], steps)
+
+# Where each value goes on whole.
+fn edges(b: &Body) -> List[(usize, usize)]:
+    n := b.len()
+    owner := topology(b).owner
+    let mut out: List[(usize, usize)] = []
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == READ:
+            for l in whole(b, i):
+                out.push((n + usize(l), i))
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            let to: usize? = match op.role:
+                _ if tag == COERCE && b.row_adaptation(i).is_none() => .Some(i)
+                .Consume if tag == STORE =>
+                    whole(b, i).map(fn(l: u32) -> usize: n + usize(l))
+                .Consume if tag == BREAK =>
+                    b.label_inst.get(usize(b.a[i])).filter(fn(x): *x != NONE).map(fn(x): usize(x))
+                # The body's own value goes to its caller.
+                .Tail if owner[i] != NONE => .Some(usize(owner[i]))
+                _ => .None
+            for y in to:
+                out.push((usize(op.value), y))
+    out
+
+# The local that is all of the place of instruction `i`.
+fn whole(b: &Body, i: usize) -> u32?:
+    p := view(b, b.a[i])
+    if p.whole(): p.local() else: .None
+
+tests:
+    use pkg.check.alone.noted_after
+
+    # The lines of `source` whose bindings nothing disposes, and the work of
+    # the check.
+    fn unowned(source: string) -> (List[usize], usize):
+        ops := "pub trait Disposable[$ R = $()]:\n    fn dispose(&mut self) -> void $ R\n\npub trait AsyncDisposable[$ R = $()]:\n    fn dispose!(&mut self) -> void $ R\n"
+        head := "use std.ops.Disposable\nstruct G:\n    id: i32\nimpl Disposable for G:\n    fn dispose(&mut self) -> void: pass\nfn open() -> G: G { id: 1 }\nfn back(g: G) -> G: g\n"
+        let (facts, src, work) = noted_after([("std.ops", ops)], head + source)
+        at := fn(n: usize) -> usize:
+            src.text.slice(head.len(), usize(src.span(n).lo)).split("\n").count()
+        lines := [for b in &facts.bindings if b.unbound_disposable => at(b.name)]
+        (lines, work)
+
+    fn judge_owners(cases: List[(string, List[usize])]) -> void:
+        for (source, want) in cases:
+            assert_equal(unowned(source)._0, want, reason=source)
+
+    it("owns a value taken from a registered local"):
+        judge_owners(
+            [
+                ("fn f() -> i32:\n    using m = open()\n    a := m\n    b := a\n    b.id\n", []),
+                (
+                    "fn f() -> void:\n    using m = open()\n    let mut a = m\n    while a.id < 3:\n        a = m\n",
+                    [],
+                ),
+                # One new value makes it an owner.
+                (
+                    "fn f() -> void:\n    using m = open()\n    let mut a = m\n    while a.id < 3:\n        a = open()\n",
+                    [3],
+                ),
+            ],
+        )
+
+    it("owns a value that a registration takes on some path"):
+        judge_owners(
+            [
+                (
+                    "fn f(l: bool) -> void:\n    a := open()\n    b := open()\n    using m = if l: a else: b\n",
+                    [],
+                ),
+                (
+                    "fn f(l: bool) -> void:\n    a := open()\n    using m = while true:\n        if l:\n            break a\n",
+                    [],
+                ),
+                (
+                    "fn f() -> void:\n    using m = match open():\n        g =>\n            stray := open()\n            g\n",
+                    [4],
+                ),
+            ],
+        )
+
+    it("owns no value that a call or a construction makes of a registered one"):
+        judge_owners(
+            [
+                ("fn f() -> void:\n    a := open()\n", [2]),
+                ("fn f() -> void:\n    using m = open()\n    a := back(m)\n", [3]),
+                ("fn f() -> void:\n    a := open()\n    using m = back(a)\n", [2]),
+                ("fn f() -> void:\n    using m = open()\n    let (a, b) = (m, open())\n", [3, 3]),
+            ],
+        )
+
+    it("follows a chain of locals in linear work"):
+        chain := fn(n: usize) -> usize:
+            let mut lines = ["fn f() -> i32:", "    using m = open()", "    a0 := m"]
+            for k in 1..n:
+                lines.push("    a$k := a${k - 1}")
+                lines.push("    b$k := open()")
+            lines.push("    1\n")
+            let (found, work) = unowned(lines.join("\n"))
+            assert_equal(found.len(), n - 1)
+            work
+        works := [for n in [100usize, 200, 400] => chain(n)]
+        assert_equal(works[2] - works[1], 2 * (works[1] - works[0]))

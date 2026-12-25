@@ -12,12 +12,23 @@
 ## an answer is kept for the module unless such a clause may change it.
 use std.collections.Set
 use pkg.check.bounds.Bounds
+use pkg.check.by_type.{ByType, by_type}
 use pkg.check.normal.{normal_in, rigid}
 use pkg.resolve.state.Unit
 use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
 
 ## Why the port leaves a type to the Rust checker.
 pub type Refused = string
+
+## Why a type is refused with a projection that nothing gives.
+pub let UNNORMAL: string = "projection type"
+
+## Why a type is refused that is past the depth limit.
+pub let DEEP: string = "deep type"
+
+## Why a type that holds one in error, which a declaration reports, has no
+## answer.
+pub let IN_ERROR: Refused = "type in error"
 
 pub struct Carried:
     # Whether a value of each carried type copies.
@@ -29,19 +40,43 @@ pub struct Carried:
     here: Map[u32, bool] = {}
     refused_here: Map[u32, Refused] = {}
     body: usize = 0
+    # By type, whether it copies, once a value of it is known to have no
+    # error: `MOVES` or `COPIES`. A body asks this of each of its values.
+    settled: ByType[u8] = by_type(0)
 
-# Whether `t` is solved, no deeper than the language takes, and names no function or opaque type.
+let MOVES: u8 = 1
+let COPIES: u8 = 2
+
+impl Carried:
+    ## Whether the type `t` copies, when [`Carried.settle`] was told so.
+    pub fn settled(&self, t: u32) -> bool?:
+        k := self.settled.get(t)
+        if k == 0: .None else: .Some(k == COPIES)
+
+    ## Notes that a value of `t` has no error, whichever body asks, and
+    ## whether it copies.
+    pub fn settle(&mut self, b: &Bounds, t: u32, copies: bool) -> void:
+        if !b.u.names.pool.has_param(t):
+            self.settled.set(t, if copies: COPIES else: MOVES)
+
+    ## Forgets the answers, which a local implementation may change.
+    pub fn forget(&mut self) -> void:
+        self.known = {}
+        self.refused = {}
+        self.settled = by_type(0)
+        self.here = {}
+        self.refused_here = {}
+
+# Whether `t` is solved and no deeper than the language takes.
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
     if !rigid(pool, t):
-        return .Err("projection type")
+        return .Err(UNNORMAL)
     if pool.has_poison(t):
-        return .Err("type in error")
+        return .Err(IN_ERROR)
     if pool.has_infer(t):
         return .Err("open type")
-    if pool.has_opaque(t):
-        return .Err("opaque type")
     if pool.depth(t) > TYPE_DEPTH:
-        return .Err("deep type")
+        return .Err(DEEP)
     .Ok(())
 
 # `from`, and each type that holds one of them, by what holds each. Takes
@@ -106,6 +141,7 @@ impl Carried:
         let mut moving: List[u32] = []
         let mut work = [t]
         let mut parts: List[u32] = []
+        let own_bounds = false
         while true:
             let .Some(at) = work.pop() else:
                 break
@@ -145,6 +181,25 @@ impl Carried:
                 self.known[*s] = !moves.contains(s)
         .Ok(!moves.contains(&t))
 
+    ## The first part of the carried type `t`, in the order of its fields,
+    ## that keeps a value of it from being copied. Cost: one visit a
+    ## distinct type it holds, for a message.
+    pub fn blocker(&mut self, b: &mut Bounds, t: u32) -> Result[u32?, Refused]:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [t]
+        let mut parts: List[u32] = []
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if !seen.insert(at):
+                continue
+            parts.clear()
+            if !self.step(b, at, &mut parts)?:
+                return .Ok(.Some(at))
+            parts.reverse()
+            work.extend(parts.clone())
+        .Ok(.None)
+
     # Whether `t` copies by itself, if it is carried; `work` gets the types
     # it holds by value.
     fn step(&mut self, b: &mut Bounds, t: u32, work: &mut List[u32]) -> Result[bool, Refused]:
@@ -165,10 +220,9 @@ impl Carried:
             .Adt(id, args) =>
                 match id:
                     .Declared(def) => self.declared(b, def, args, work)
-                    .Product(_) =>
+                    _ =>
                         work.extend(pool.list_items(args))
                         .Ok(true)
-                    .Sum => .Err("union type")
             # It copies where its declaration says so (`ref.copy.generic`).
             .Assoc(assoc, _, _, _) =>
                 let .Some(item) = u.item(assoc) else:
@@ -185,7 +239,13 @@ impl Carried:
             .Closure(_, _, _, _, captures, _) =>
                 work.extend(pool.list_items(captures))
                 .Ok(true)
-            _ => .Err("type")
+            # The hidden type's copies do not leak (`ref.copy.opaque`).
+            .Opaque(_, _, _, _, bound) =>
+                match pool.trait_value(bound):
+                    .Some((trait_, _)) => .Ok(u.trait_implies(trait_, names.known.copy))
+                    .None => .Err("opaque type of no trait")
+            # A trait value, or a context, which shares its providers.
+            _ => .Ok(true)
 
     fn declared(
         &mut self,
@@ -197,10 +257,6 @@ impl Carried:
         let mut u = b.u
         let .Some(item) = u.item(def) else:
             return .Err("type without a declaration")
-        # No binding, field or argument takes a value of an auto-closing type
-        # (`flow.auto-closing.binding`).
-        if u.implements(def, u.names.known.auto_closing):
-            return .Err("auto-closing type")
         let mut members: List[u32] = []
         copies := match &item.data:
             .Struct(fields, attrs) =>
@@ -211,13 +267,17 @@ impl Carried:
                     for f in &v.fields:
                         members.push(f.ty)
                 !attrs.not_copy
-            .Newtype(inner, attrs) =>
+            .Newtype(inner, _, attrs) =>
                 members = [inner]
                 !attrs.not_copy
             _ => true
         # Its own mark answers for a type that does not copy.
         if !copies:
             return .Ok(false)
+        # A declaration that holds itself has the error, and the members of an
+        # instance may grow without end.
+        if b.holds_itself(def):
+            return .Ok(true)
         types := u.names.pool.list_items(args)
         for m in &members:
             of := u.names.pool.subst_owner(*m, def, &types)
@@ -226,7 +286,7 @@ impl Carried:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_alone, judge, linear, with_std}
+    use pkg.check.alone.{checked_alone, end_of, judge, linear, with_std}
     use pkg.check.body.Checked
 
     it("moves a value whose type does not copy"):
@@ -240,7 +300,7 @@ tests:
                 (
                     "ref.move.mut",
                     "fn f(u: &mut User) -> void:\n    a := u\n    change(a)\n    change(u)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.reborrow.explicit",
@@ -255,18 +315,18 @@ tests:
                 (
                     "ref.move.reborrow.excl",
                     "fn f(u: &mut User) -> void:\n    let a: &mut User = u\n    change(u)\n    change(a)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 ("ref.copy.structure", "fn f(v: User) -> i32:\n    take(v)\n    v.name\n", "taken"),
                 (
                     "ref.copy.generic",
                     "fn f[T](x: T) -> void:\n    take(x)\n    take(x)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.holds",
                     "fn f[T](p: Pair[T, i32]) -> void:\n    take(p)\n    take(p)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "ref.move.holds",
@@ -299,7 +359,7 @@ fn take[U](x: U) -> void:
         take(w)
         take(w)
 """
-        moved := "use-of-moved-value: use of a moved value"
+        moved := "use-of-moved-value"
         for (first, second, says) in [
             (moves, copies, [moved, "taken"]),
             (copies, moves, ["taken", moved]),
@@ -321,13 +381,11 @@ fn take[U](x: U) -> void:
         end := fn(method: string) -> string:
             ends.get(&"app/impl[T] Cell[T].$method 0").copied().unwrap_or("no body")
         assert(end("a").contains("app/take"), reason=end("a"))
-        assert_equal(end("b"), "use-of-moved-value: use of a moved value")
+        assert_equal(end("b"), "use-of-moved-value")
 
     # How the last two bodies ended.
     fn ends(bodies: &List[Checked]) -> List[string]:
-        [for c in bodies.slice(bodies.len() - 2, bodies.len()) => match &c.body:
-            .Ok(_) => "taken"
-            .Err(why) => why]
+        [for c in bodies.slice(bodies.len() - 2, bodies.len()) => end_of(&c)]
 
     it("walks a type that rests on the body once a body"):
         # The same work a use, whatever the fields of the type.

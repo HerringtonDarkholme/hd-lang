@@ -4,7 +4,7 @@
 
 use hd_base::SliceSort as _;
 use hd_diag::Code;
-use hd_resolve::{FnSig, HeadKind, Src};
+use hd_iface::{FnSig, HeadKind, Src};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::{RowData, RowId, RowParamRef, Ty, TyData};
 
@@ -45,7 +45,7 @@ pub(crate) fn supertrait_keys(
         let mut seen = hd_base::HashSet::default();
         let mut stack = vec![(def, args)];
         while let Some((def, args)) = stack.pop() {
-            let Some(hd_resolve::ItemData::Trait(t)) = cx.lookup.item(def).map(|i| &i.data) else {
+            let Some(hd_iface::ItemData::Trait(t)) = cx.lookup.item(def).map(|i| &i.data) else {
                 continue;
             };
             let known = pool.list_items(args);
@@ -839,7 +839,7 @@ impl Ck<'_, '_> {
         // (`types.literal.local.method`).
         let key = self.settle_literals_in(key);
         if !self.available(Need::Key(key), n) {
-            let shown = hd_resolve::show_ty_in(&self.cx.names, self.pool(), key);
+            let shown = hd_iface::show_ty_in(&self.cx.names, self.pool(), key);
             // `module.testing.unit-row.test-runner`,
             // `module.testing.integration-row.unbound.error`.
             let msg = if matches!(self.rows.first(), Some(RowFrame::Profile { .. })) {
@@ -886,7 +886,7 @@ impl Ck<'_, '_> {
         let mut keys: Vec<String> = d
             .keys
             .iter()
-            .map(|k| hd_resolve::show_ty_in(&self.cx.names, self.pool(), *k))
+            .map(|k| hd_iface::show_ty_in(&self.cx.names, self.pool(), *k))
             .collect();
         keys.sort_stable();
         let mut params: Vec<String> = d
@@ -917,12 +917,7 @@ impl Ck<'_, '_> {
             .keys
             .into_iter()
             .filter(|k| matches!(pool.get(*k), TyData::TraitValue { .. }))
-            .map(|k| {
-                (
-                    hd_resolve::show_ty_full_in(&self.cx.names, self.pool(), k),
-                    k,
-                )
-            })
+            .map(|k| (hd_iface::show_ty_full_in(&self.cx.names, self.pool(), k), k))
             .collect();
         keys.sort_stable_by(|a, b| a.0.cmp(&b.0));
         for (_, k) in keys {
@@ -1047,7 +1042,7 @@ impl Ck<'_, '_> {
                 continue;
             }
             if !concrete.iter().any(|c| self.key_fits(*c, *k)) {
-                missing.push(hd_resolve::show_ty_in(&self.cx.names, self.pool(), *k));
+                missing.push(hd_iface::show_ty_in(&self.cx.names, self.pool(), *k));
             }
         }
         for p in &g.params {

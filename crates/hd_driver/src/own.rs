@@ -27,11 +27,11 @@ use std::fmt::Write as _;
 
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
+use hd_iface::AllocKind;
 use hd_mono::ProgramEnv;
 use hd_mono::layout::LayoutEnv as _;
 use hd_opt::inline::InlineHint;
 use hd_opt::steps::{Input::Release, Step};
-use hd_resolve::AllocKind;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, Tag};
 use hd_tir::own::{CallMemory, OwnCx, Pass, Summary, Tri, Uncopied};
@@ -85,11 +85,11 @@ impl Env<'_> {
                 .and_then(|v| pool.list_items(members).get(v as usize).copied()),
             TyData::Adt(AdtId::Declared(def), args) => {
                 let raw = self.p.items.get(def).and_then(|item| match &item.data {
-                    hd_resolve::ItemData::Struct(fields, _) => {
+                    hd_iface::ItemData::Struct(fields, _) => {
                         fields.get(field as usize).map(|f| f.ty)
                     }
-                    hd_resolve::ItemData::Newtype(inner, _) if field == 0 => Some(*inner),
-                    hd_resolve::ItemData::Enum {
+                    hd_iface::ItemData::Newtype(inner, ..) if field == 0 => Some(*inner),
+                    hd_iface::ItemData::Enum {
                         shared, variants, ..
                     } => match key.variant {
                         Some(v) => variants
@@ -389,7 +389,7 @@ impl Env<'_> {
             .p
             .items
             .get(*def)
-            .map_or(AllocKind::None, hd_resolve::Item::alloc)
+            .map_or(AllocKind::None, hd_iface::Item::alloc)
         {
             AllocKind::Fresh => return CallMemory::Allocate,
             AllocKind::Free => return CallMemory::Write(0),
@@ -560,7 +560,7 @@ impl hd_opt::prove::Cx for Env<'_> {
             .run
             .pool
             .sole_arg(hd_layout::strip_newtype(&self.run.pool, self, t), list)?;
-        let hd_resolve::ItemData::Struct(fields, _) = &self.p.items.get(list)?.data else {
+        let hd_iface::ItemData::Struct(fields, _) = &self.p.items.get(list)?.data else {
             return None;
         };
         if self.run.names().text(fields.get(k as usize)?.name) != "len" {
@@ -824,7 +824,7 @@ impl OwnCx for Env<'_> {
                 return None;
             };
             self.intrinsic(*def)
-                .and_then(|key| hd_resolve::intrinsics::view_argument(&key))
+                .and_then(|key| hd_iface::intrinsics::view_argument(&key))
         })
     }
 
@@ -906,7 +906,7 @@ impl OwnCx for Env<'_> {
             return false;
         };
         self.intrinsic(*def)
-            .is_some_and(|key| hd_resolve::intrinsics::address_reference(&key))
+            .is_some_and(|key| hd_iface::intrinsics::address_reference(&key))
     }
 
     fn input_transfers(&self, ty: Ty) -> bool {
@@ -926,7 +926,7 @@ impl OwnCx for Env<'_> {
             return 0;
         };
         self.intrinsic(*def).map_or(0, |key| {
-            u32::from(hd_resolve::intrinsics::raw_addresses(&key))
+            u32::from(hd_iface::intrinsics::raw_addresses(&key))
         })
     }
 
@@ -1034,7 +1034,7 @@ impl OwnCx for Env<'_> {
         };
         if self
             .intrinsic(def)
-            .is_some_and(|key| !hd_resolve::intrinsics::supplies_body(&key))
+            .is_some_and(|key| !hd_iface::intrinsics::supplies_body(&key))
             || ProgramEnv::suspends(self, def)
             || !ProgramEnv::has_body(self, def)
         {
@@ -1705,20 +1705,20 @@ impl Env<'_> {
     /// the hidden call-site record of a `@track_caller` function that reads
     /// it (`fn.caller.site-argument`), which each call passes after the written
     /// arguments. Cost: one item lookup.
-    pub(super) fn arity(&self, def: DefId, sig: &hd_resolve::FnSig) -> usize {
+    pub(super) fn arity(&self, def: DefId, sig: &hd_iface::FnSig) -> usize {
         let hidden = self
             .p
             .items
             .get(def)
-            .and_then(hd_resolve::Item::fn_attrs)
-            .is_some_and(hd_resolve::FnAttrs::takes_site);
+            .and_then(hd_iface::Item::fn_attrs)
+            .is_some_and(hd_iface::FnAttrs::takes_site);
         sig.params.len() + usize::from(hidden)
     }
 
     /// The declared type of value parameter `k` of a body with signature
     /// `sig`, as the backend reads it: past the written ones, the hidden
     /// call-site record, a `string`.
-    fn param_ty(&self, sig: &hd_resolve::FnSig, k: usize) -> Ty {
+    fn param_ty(&self, sig: &hd_iface::FnSig, k: usize) -> Ty {
         sig.params.get(k).map_or(Ty::STRING, |&(_, t)| self.low(t))
     }
 
@@ -1743,7 +1743,7 @@ impl Env<'_> {
         // which counts whatever it keeps itself (`emit/kernel.hd`), unless
         // it takes over its argument ([`OWNING_INTRINSICS`]). An intrinsic
         // whose code the compiler supplies as an ordinary body
-        // (`hd_resolve::intrinsics::supplies_body`) is called as that body:
+        // (`hd_iface::intrinsics::supplies_body`) is called as that body:
         // by its declared parameters, so a value the body consumes moves
         // in. Lending it instead made the backend copy the argument into
         // the owned parameter, which a unique value cannot be.
@@ -1760,7 +1760,7 @@ impl Env<'_> {
         // poll reads them, as a cold call's frame does: it takes a Drop
         // value, which has no count to retain, and retains the rest.
         if let Some(key) = self.intrinsic(def)
-            && hd_resolve::intrinsics::crosses_host(&key)
+            && hd_iface::intrinsics::crosses_host(&key)
         {
             let ty = self.param_ty(sig, k);
             return if self.cold_moves(ty) {
@@ -1771,7 +1771,7 @@ impl Env<'_> {
         }
         if let Some(key) = self.intrinsic(def)
             && !OWNING_INTRINSICS.contains(&key.as_str())
-            && !hd_resolve::intrinsics::supplies_body(&key)
+            && !hd_iface::intrinsics::supplies_body(&key)
         {
             return Pass::Lent;
         }
@@ -2222,7 +2222,7 @@ impl Env<'_> {
             format!(
                 "`{path}` %{}: {what} : {}{open}",
                 s.inst,
-                hd_resolve::show_ty(&names, s.ty)
+                hd_iface::show_ty(&names, s.ty)
             )
         };
         Err(NotImplemented::bug(
@@ -2598,15 +2598,14 @@ impl Env<'_> {
     }
 
     pub(super) fn derived_method(&self, def: DefId) -> bool {
-        use hd_resolve::ImplKind;
+        use hd_iface::ImplKind;
         let items = &self.p.items;
-        let Some(hd_resolve::ItemData::Method { owner, .. }) = items.get(def).map(|i| &i.data)
-        else {
+        let Some(hd_iface::ItemData::Method { owner, .. }) = items.get(def).map(|i| &i.data) else {
             return false;
         };
         matches!(
             items.get(*owner).map(|i| &i.data),
-            Some(hd_resolve::ItemData::Impl { kind, .. }) if matches!(
+            Some(hd_iface::ItemData::Impl { kind, .. }) if matches!(
                 kind,
                 ImplKind::Template
                     | ImplKind::TupleTemplate
@@ -2635,7 +2634,7 @@ impl Env<'_> {
         self.p
             .items
             .get(def)
-            .is_some_and(|i| i.inline() == hd_resolve::iface::COLD)
+            .is_some_and(|i| i.inline() == hd_iface::iface::COLD)
     }
 
     pub(super) fn inline_hint(&self, def: DefId) -> InlineHint {
@@ -2652,9 +2651,9 @@ impl Env<'_> {
             .items
             .get(def)
             .map_or(InlineHint::Default, |i| match i.inline() {
-                hd_resolve::iface::INLINE_AUTO => InlineHint::Auto,
-                hd_resolve::iface::INLINE_ALWAYS => InlineHint::Always,
-                hd_resolve::iface::INLINE_NEVER | hd_resolve::iface::COLD => InlineHint::Never,
+                hd_iface::iface::INLINE_AUTO => InlineHint::Auto,
+                hd_iface::iface::INLINE_ALWAYS => InlineHint::Always,
+                hd_iface::iface::INLINE_NEVER | hd_iface::iface::COLD => InlineHint::Never,
                 _ => InlineHint::Default,
             })
     }
@@ -2839,10 +2838,10 @@ impl Env<'_> {
             return false;
         };
         let names = self.run.names();
-        let hd_resolve::ItemData::Method { owner, .. } = item.data else {
+        let hd_iface::ItemData::Method { owner, .. } = item.data else {
             return false;
         };
-        let Some(hd_resolve::ItemData::Impl {
+        let Some(hd_iface::ItemData::Impl {
             trait_, self_ty, ..
         }) = self.p.items.get(owner).map(|i| &i.data)
         else {
@@ -3006,10 +3005,10 @@ impl Env<'_> {
     /// scan of that implementation's method rows.
     pub(super) fn list_is_empty(&self, def: DefId) -> bool {
         let item = |d: DefId| self.p.items.get(d).map(|i| &i.data);
-        let Some(hd_resolve::ItemData::Method { owner, .. }) = item(def) else {
+        let Some(hd_iface::ItemData::Method { owner, .. }) = item(def) else {
             return false;
         };
-        let Some(hd_resolve::ItemData::Impl {
+        let Some(hd_iface::ItemData::Impl {
             trait_,
             self_ty,
             methods,

@@ -1,5 +1,5 @@
 ## Where std offers a name a module did not import
-## (`hd_resolve::iface::ImportIndex`, #1876): rustc's import candidates
+## (as `hd_iface::ImportIndex` for body checks, #1876): rustc's import candidates
 ## for one crate, by one name probe rather than a walk of the crate.
 use pkg.resolve.diag.Diags
 use pkg.resolve.src.{Span, Src}
@@ -113,12 +113,12 @@ pub fn numeric_type_hint(name: string) -> string:
     else:
         ""
 
-# Where an added `use` goes: the byte, whether it follows a `use` line,
-# and the file's line ending there.
-struct UseInsertion:
-    at: usize
-    after_use: bool
-    newline: string
+## Where an added `use` goes: the byte, whether it follows a `use` line,
+## and the file's line ending there.
+pub struct UseInsertion:
+    pub at: usize
+    pub after_use: bool
+    pub newline: string
 
 # The end of the line `at` is on: its `\n`, or the text's end.
 fn after_line(source: &List[u8], at: usize) -> usize:
@@ -134,10 +134,10 @@ fn crlf_at(source: &List[u8], end: usize) -> bool:
 fn at_most(at: usize, limit: usize) -> usize:
     if at < limit: at else: limit
 
-# After the module's last top-level `use`, else at the top, below the
-# module's lifecycle line and its documentation
-# (`Parse::use_insertion`). One pass over the declarations and comments.
-fn use_insertion(src: &Src) -> UseInsertion:
+## After the module's last top-level `use`, else at the top, below the
+## module's lifecycle line and its documentation
+## (`Parse::use_insertion`). One pass over the declarations and comments.
+pub fn use_insertion(src: &Src) -> UseInsertion:
     text := &src.parse.source
     toks := &src.parse.tokens
     n := text.len()

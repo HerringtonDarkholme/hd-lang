@@ -1,0 +1,745 @@
+## The test cases of a module (spec/lang/10-modules.md "Test Cases"): each
+## registration call in test position, in its `tests:` block or at the top
+## level of a module of tests, by its literal name and options, and a body for
+## each, which the runner calls.
+##
+## The body of an `it` call is its trailing block, or calls the function value
+## it is given. That of another registration runs std's own function for it
+## with the call's arguments (`std.testing.each_case`), which drives the rows
+## or the property's inputs.
+##
+## A case writes no row. The keys it uses are found with those of the
+## module's private functions (`pkg.check.needs`), and the runner binds them:
+## each must be one of [`ModIn.binds`].
+##
+## Cost: one check of each registration, and one lookup of its name.
+use std.collections.Set
+use pkg.check.args.Formals
+use pkg.check.body.{Checked, Ck, Declined, Module, Taken, move_to, seen_at}
+use pkg.check.closures.call_value
+use pkg.check.init.{close_literals, has_try, script_result}
+use pkg.check.needs.{Frame, INFERRED}
+use pkg.check.part.TEST_CASE
+use pkg.check.report.outcome
+use pkg.check.rows.solve.Uses
+use pkg.resolve.diag.Diags
+use pkg.resolve.hints.ImportHint
+use pkg.resolve.item.{FnAttrs, FnSig, Item, ItemData}
+use pkg.resolve.literal.literal_text
+use pkg.resolve.names.Names
+use pkg.resolve.scope.{ITEM, MODULE}
+use pkg.resolve.state.Gen
+use pkg.syntax.kind.{
+    ARGUMENT,
+    ARGUMENT_LIST,
+    BLOCK,
+    CALL_EXPR,
+    CLOSURE_EXPR,
+    ENUM_DECL,
+    EXPR_STMT,
+    FIELD_EXPR,
+    FN_DECL,
+    IMPL_DECL,
+    NAMED_ARGUMENT,
+    NAME_EXPR,
+    STRUCT_DECL,
+    TRAILING_CALL_EXPR,
+    TRAIT_DECL,
+    TYPE_DECL,
+    USE_DECL,
+}
+use pkg.tir.body.{Body, Callee, KIND_TEST_CASE, READ_USE, word}
+use pkg.tir.builder.builder
+use pkg.tir.tag.{AWAIT, SWITCH_TAG}
+use pkg.types.fuel.fuel
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, POISON, RowData, VOID}
+
+let TESTING: string = "std.testing"
+
+## The stable panic categories (`flow.panic.known-categories`), which an
+## `expect_panic` option must name.
+let PANIC_CATEGORIES: List[string] = [
+    "assertion-failed",
+    "borrow-conflict",
+    "durable-unsupported",
+    "explicit-panic",
+    "fact-evaluation-failed",
+    "heap-exhausted",
+    "host-contract",
+    "integer-overflow",
+    "integer-division-by-zero",
+    "invalid-shift",
+    "index-out-of-bounds",
+    "iterator-invalidated",
+    "stack-exhausted",
+    "structure-variant-mismatch",
+    "suspension-competing-driver",
+    "suspension-deadlock",
+    "suspension-forbidden-context",
+    "suspension-invalid-state",
+    "suspension-reentrant-poll",
+    "thread-stopped",
+    "time-limit",
+]
+
+## The kinds of a registration, named as their functions are.
+@derive(Eq)
+pub enum Kind:
+    It
+    Each
+    Prop
+    PropWith
+
+impl Kind:
+    pub fn name(&self) -> string:
+        match self:
+            .It => "it"
+            .Each => "it_each"
+            .Prop => "it_prop"
+            .PropWith => "it_prop_with"
+
+## One test case of a module (`hd_check::tests::TestReg`), in source order.
+pub struct Case:
+    pub name: string
+    pub kind: Kind
+    ## Its body's definition, and its name in the module.
+    pub def: u32
+    pub item: string
+    pub node: usize
+    ## Where its call starts.
+    pub at: u32
+    pub ignore: string? = .None
+    pub expect_panic: string? = .None
+    ## What the body gives, once it is checked.
+    pub ret: u32 = POISON
+    # Whether it reports a `timeout`.
+    timed: bool = false
+
+## The test cases of a module, and the errors of its registrations that belong
+## to no body.
+pub struct Cases:
+    pub found: List[Case] = []
+    pub errors: Diags = Diags::new()
+    ## The function of each case.
+    pub items: List[Item] = []
+
+# A registration call: the call, its kind, and its trailing block.
+struct Registration:
+    call: usize
+    kind: Kind
+    block: usize?
+
+# The registration that the function `def` makes.
+fn kind_of(names: *mut Names, def: u32) -> Kind?:
+    for kind in [Kind.It, .Each, .Prop, .PropWith]:
+        if def == names.item(TESTING, kind.name()):
+            return .Some(kind)
+    .None
+
+## Whether `def` registers a test case (`module.testing.direct-call`).
+pub fn is_registration_fn(names: *mut Names, def: u32) -> bool:
+    kind_of(names, def).is_some()
+
+# What the callee `callee` of a statement names, by its declaration and not by
+# its spelling (`module.testing.reg.identity`).
+fn callee_of(m0: *Module, callee: usize) -> u32?:
+    m := seen_at(m0, callee)
+    src := m.src
+    at := src.span(callee).lo
+    names := m.u.names
+    kind := src.kind(callee)
+    let head = callee
+    if kind == FIELD_EXPR:
+        head = src.children(callee)[0]
+    if src.kind(head) != NAME_EXPR:
+        return .None
+    text := src.text(src.span_tokens(head)._0)
+    if m.locals.at(names.sym(text), at).is_some():
+        return .None
+    if kind == NAME_EXPR:
+        return match m.scope.lookup(text):
+            .Some(b) if b.kind == ITEM => .Some(b.value)
+            _ => .None
+    module := m.scope.module_at(m.scope.row(text)?)?
+    match m.u.export(module, src.text(src.span_tokens(callee)._1)):
+        .Found(def, _) => .Some(def)
+        .Failed(_) => .None
+
+# The call of the expression statement `s`, and its trailing block.
+fn called(m: *Module, s: usize) -> (usize, usize?)?:
+    src := m.src
+    if src.kind(s) != EXPR_STMT:
+        return .None
+    e := src.first_child(s)?
+    if src.kind(e) == CALL_EXPR:
+        return .Some((e, .None))
+    if src.kind(e) != TRAILING_CALL_EXPR:
+        return .None
+    .Some((src.child(e, CALL_EXPR)?, src.child(e, BLOCK)))
+
+fn registration(m: *Module, s: usize) -> Registration?:
+    let (call, block) = called(m, s)?
+    def := callee_of(m, m.src.first_child(call)?)?
+    .Some(Registration { call, kind: kind_of(m.u.names, def)?, block })
+
+## Whether the top-level statement `s` of a module of tests registers a test
+## case (`module.testing.test-position`), and so is not part of its
+## initialization.
+pub fn registers_case(m: *Module, s: usize) -> bool:
+    registration(m, s).is_some()
+
+## The statements of a `tests:` block among its items `items`: those that
+## declare nothing (`grammar.tests.item-forms`).
+pub fn block_statements(m: *Module, items: List[usize]) -> List[usize]:
+    declares := [USE_DECL, FN_DECL, STRUCT_DECL, ENUM_DECL, TRAIT_DECL, TYPE_DECL, IMPL_DECL]
+    [for s in items if !declares.contains(&m.src.kind(s)) => s]
+
+# The std module to import the function of a statement that registers nothing
+# from, when no name in scope is meant.
+fn unknown_hint(m0: *Module, s: usize) -> ImportHint:
+    let .Some((call, _)) = called(m0, s) else:
+        return ImportHint {}
+    let .Some(callee) = m0.src.first_child(call) else:
+        return ImportHint {}
+    m := seen_at(m0, callee)
+    text := m.src.text(m.src.span_tokens(callee)._0)
+    at := m.src.span(callee).lo
+    bound := m.scope.lookup(text).is_some() || m.locals.at(m.u.names.sym(text), at).is_some()
+    if m.src.kind(callee) != NAME_EXPR || bound:
+        return ImportHint {}
+    let mut hint = m.u.r.world.hint(text)
+    hint.text = "; `$text` is unknown or not imported${hint.text}"
+    hint
+
+# The arguments of a registration.
+struct Options:
+    positional: List[usize] = []
+    # The body, given by name.
+    body: usize? = .None
+    timeout: usize? = .None
+    ignore: string? = .None
+    expect_panic: string? = .None
+
+fn options(m: *Module, r: &Registration, errors: &mut Diags) -> Options:
+    src := m.src
+    let mut out = Options {}
+    let .Some(list) = src.child(r.call, ARGUMENT_LIST) else:
+        return out
+    for a in src.children(list):
+        let .Some(e) = src.first_child(a) else:
+            continue
+        if src.kind(a) == ARGUMENT:
+            out.positional.push(e)
+            continue
+        if src.kind(a) != NAMED_ARGUMENT:
+            continue
+        name := src.text(src.span_tokens(a)._0)
+        if name == "timeout":
+            out.timeout = .Some(e)
+        else if name == "body" || (name == "prop" && r.kind != .It):
+            out.body = .Some(e)
+        else if name == "ignore" || name == "expect_panic":
+            text := literal_text(&*src, e)
+            if text.is_none():
+                says := "`$name` takes a string literal"
+                errors.error("non-literal-test-argument", src.span(e), says)
+            if name == "ignore":
+                out.ignore = text
+                continue
+            out.expect_panic = text
+            for category in text:
+                if !PANIC_CATEGORIES.contains(&category):
+                    says := "`$category` names no panic category"
+                    errors.error("unknown-panic-category", src.span(e), says)
+        else if r.kind == .It:
+            # The check of another call reports any other name.
+            says := "`it` has no parameter `$name`"
+            errors.error("unknown-named-argument", src.span(a), says)
+    out
+
+# The table name of a row name `name[i]` (`std-testing.it-each.name`).
+fn row_base(name: string) -> string?:
+    if !name.ends_with("]"):
+        return .None
+    let (base, rest) = name.rsplit_once("[")?
+    index := rest.slice(0, rest.len() - 1)
+    if index.is_empty() || index.bytes().any(fn(b): b < 48 || b > 57):
+        return .None
+    .Some(base)
+
+# The names that a module's cases took so far.
+struct Names_:
+    all: Set[string] = Set::new()
+    # Those of an `it_each` call.
+    tables: Set[string] = Set::new()
+    # The row name of each base that a case has.
+    rows: Map[string, string] = {}
+
+impl Names_:
+    # Takes `name`, or says what it clashes with.
+    fn take(&mut self, name: string, kind: Kind) -> string?:
+        if !self.all.insert(name):
+            return .Some("`$name` is registered twice")
+        base := row_base(name)
+        # `module.testing.reg.row-name-clash`: no other case is named like a
+        # row `name[i]` of an `it_each` call, before it or after it.
+        clash := if kind == .Each:
+            self.rows.get(&name).map(fn(_row): name)
+        else:
+            base.filter(fn(b: &string): self.tables.contains(&*b))
+        for b in base:
+            _ := self.rows.get_or_insert(b, name)
+        for table in clash:
+            return .Some("`$name` and the rows of `$table` share a name")
+        if kind == .Each:
+            _ := self.tables.insert(name)
+        .None
+
+## Checks the statements `stmts` in test position of the module `m`, whose
+## cases may use the keys of the row `binds`: a body for each case.
+pub fn check_cases(m: *Module, stmts: &List[usize], binds: u32, out: &mut List[Checked]) -> Cases:
+    src := m.src
+    let mut cases = Cases {}
+    let mut names = Names_ {}
+    for s in stmts:
+        let .Some(r) = registration(m, *s) else:
+            hint := unknown_hint(m, *s)
+            says := "a `tests:` block holds only test registrations${hint.text}"
+            cases.errors.error("invalid-test-statement", src.span(*s), says)
+            hint.add_fix(src, &mut cases.errors)
+            continue
+        given := options(m, &r, &mut cases.errors)
+        at := src.span(r.call)
+        let .Some(name) = given.positional.get(0).and_then(fn(n): literal_text(&*src, n)) else:
+            cases.errors.error("non-literal-test-argument", at, "a test name is a string literal")
+            continue
+        match names.take(name, r.kind):
+            .Some(says) =>
+                cases.errors.error("duplicate-test-name", at, says)
+                continue
+            .None => pass
+        body := match body_of(&r, &given):
+            .Ok(body) => body
+            .Err((code, says)) =>
+                cases.errors.error(code, at, says)
+                continue
+        item := "\$test${cases.found.len()}"
+        def := m.u.names.item(m.path, item)
+        # A registration's own check begins at its whole call.
+        node := if body == .Call: src.children(*s)[0] else: r.call
+        let mut case = Case {
+            name,
+            kind: r.kind,
+            def,
+            item,
+            node,
+            at: at.lo,
+            ignore: given.ignore,
+            expect_panic: given.expect_panic,
+            timed: given.timeout.is_some(),
+        }
+        out.push(check_case(m, &mut case, node, body, given.timeout, binds))
+        cases.found.push(case)
+    cases
+
+# What the body of a case is.
+@derive(Eq)
+enum CaseBody:
+    # A trailing block, its own body (`expr.try.test.fixed-result`).
+    Block(block: usize)
+    # A function value, which the body calls (`expr.try.test.explicit-closure`).
+    Value(node: usize)
+    # The registration call.
+    Call
+
+# The body of the registration `r` (`module.testing.it.form`): a trailing
+# block, `body=`, or the argument after the name.
+fn body_of(r: &Registration, given: &Options) -> Result[CaseBody, (string, string)]:
+    if r.kind != .It:
+        return .Ok(.Call)
+    if given.positional.len() > 2:
+        return .Err(("argument-count", "`it` takes a name and a body"))
+    match (r.block, given.positional.get(1), given.body):
+        (.Some(block), .None, .None) => .Ok(.Block(block))
+        (.None, .Some(e), .None) => .Ok(.Value(e))
+        (.None, .None, .Some(e)) => .Ok(.Value(e))
+        (.None, .None, .None) => .Err(("argument-count", "`it` takes a body"))
+        _ => .Err(("duplicate-argument", "`body` is given twice"))
+
+fn check_case(
+    m0: *Module,
+    case: &mut Case,
+    node: usize,
+    body: CaseBody,
+    timeout: usize?,
+    binds: u32,
+) -> Checked:
+    m := seen_at(m0, node)
+    let mut uses = Uses {}
+    let mut taken = Taken {}
+    m.u.names.pool.begin_body()
+    checked := case_body(m, case, node, body, timeout, binds, &mut uses, &mut taken)
+    m.u.names.pool.end_body()
+    let (body, refusal) = outcome(m, (case.def, node), checked, &mut taken)
+    Checked {
+        def: case.def,
+        node,
+        body,
+        refusal,
+        kind: KIND_TEST_CASE,
+        part: TEST_CASE,
+        uses,
+        taken,
+    }
+
+## A test body's result: `void`, or `Result[void, *dyn Error]` when it uses
+## `?` (`expr.try.test.with-try.reference-values`, `expr.try.test.without-try`).
+pub fn case_result(m: *Module, body: usize) -> u32:
+    let tries = false
+    for c in m.src.children(body):
+        tries = tries || has_try(m.src, c)
+    if tries: script_result(m) else: VOID
+
+fn case_body(
+    m: *Module,
+    case: &mut Case,
+    node: usize,
+    body: CaseBody,
+    timeout: usize?,
+    binds: u32,
+    uses: &mut Uses,
+    taken: &mut Taken,
+) -> Result[Body, Declined]:
+    at := match body:
+        .Block(b) => b
+        .Value(e) => e
+        .Call => node
+    let ret = match body:
+        .Block(b) => case_result(m, b)
+        .Value(_) => VOID
+        .Call => registered_result(m, node)
+    fn_body := match body:
+        .Block(b) => b
+        _ => usize(NONE)
+    move_to(m, at)
+    let mut ck = Ck {
+        m,
+        names: m.u.names,
+        src: m.src,
+        scope: m.scope,
+        b: builder(case.def, KIND_TEST_CASE),
+        env: case.def,
+        ret,
+        fn_body,
+        node,
+        at,
+        stmt_at: usize(NONE),
+        self_ty: .None,
+        gn: Gen::new(),
+        fuel: fuel(m.u.r.world.fuel),
+        suspends: [true],
+        registering: body == .Call,
+    }
+    ck.rows.push(Frame { kind: INFERRED, row: binds, runner: true })
+    _ := ck.carry(ret)?
+    root := ck.b.open_block()
+    match (body, timeout):
+        # Evaluated first, in the case's instance
+        # (`std-testing.option.timeout-at-run`).
+        (.Block(_), .Some(e)) => case_timeout(&mut ck, e)?
+        (.Value(_), .Some(e)) => case_timeout(&mut ck, e)?
+        _ => pass
+    let tail: u32? = .None
+    match body:
+        .Block(b) => tail = ck.block_value(b, .Some(ret))?._0
+        .Value(e) =>
+            let (v, t) = call_body(&mut ck, e)?
+            tail = .Some(v)
+            ret = t
+        .Call =>
+            start := ck.infer.var_count()
+            let (v, t) = ck.expr(node, .Some(ret))?
+            close_literals(&mut ck, start)
+            ck.settle_bounds()
+            tail = .Some(ck.coerce(v, t, ret, node)?)
+    ck.ret = ret
+    end := ck.b.close_block(root, tail.unwrap_or(NONE), ret, word(at))
+    ck.settle()?
+    case.ret = ck.zonk(ret)?
+    ck.close(end, uses, taken)
+
+# What the case of the registration `node` gives: its body's result.
+fn registered_result(m: *Module, node: usize) -> u32:
+    src := m.src
+    call := if src.kind(node) == CALL_EXPR: node else: src.child(node, CALL_EXPR).unwrap_or(node)
+    # The body closure is given by name, or last in position.
+    let mut last: usize? = .None
+    let mut named: usize? = .None
+    for list in src.child(call, ARGUMENT_LIST):
+        for a in src.children(list):
+            let .Some(e) = src.first_child(a) else:
+                continue
+            if src.kind(a) == ARGUMENT:
+                last = .Some(e)
+            else if src.kind(a) == NAMED_ARGUMENT:
+                name := src.text(src.span_tokens(a)._0)
+                if name == "body" || name == "prop":
+                    named = .Some(e)
+    match named.or(last):
+        .Some(e) if src.kind(e) == CLOSURE_EXPR => case_result(m, e)
+        _ => VOID
+
+# Calls the explicit test body `e`, whose result stays its own and implements
+# `Termination`, the bound on `it` (`expr.try.test.explicit-closure`).
+fn call_body(ck: &mut Ck, e: usize) -> Result[(u32, u32), Declined]:
+    f := ck.expr(e, .None)?
+    ck.calls_case = .Some(e)
+    let (v, t) = call_value(ck, f, &[], e)?
+    ck.calls_case = .None
+    ret := ck.normal(t)
+    bound := ck.names.pool.bare_trait(ck.names.item("std.process", "Termination"))
+    ck.owe_one(ret, bound, .Used, e)
+    .Ok((v, ret))
+
+# The type of a registration's `timeout`, `std.time.Duration?`
+# (`std-testing.option.timeout-any-duration`).
+fn timeout_type(ck: &mut Ck) -> (u32, u32):
+    names := ck.names
+    duration := names.pool.intern_ty(
+        &.Adt(.Declared(names.item("std.time", "Duration")), EMPTY_LIST),
+    )
+    (names.pool.applied(names.known.option, duration), duration)
+
+fn case_timeout(ck: &mut Ck, e: usize) -> Result[void, Declined]:
+    let (want, _) = timeout_type(ck)
+    let (v, t) = ck.expr(e, .Some(want))?
+    r := ck.coerce(v, t, want, e)?
+    report_timeout(ck, r, e)
+    .Ok(())
+
+## Reports the `timeout` of a test case, the value `v`, to the runner: std's
+## `case_timeout` when it holds a duration (`std-testing.runner.timeout`).
+pub fn report_timeout(ck: &mut Ck, v: u32, n: usize) -> void:
+    let (_, duration) = timeout_type(ck)
+    syn := ck.syn(n)
+    held := ck.b.open_block()
+    limit := ck.b.payload(v, 1, 0, READ_USE, duration, syn)
+    reports := ck.names.item(TESTING, "case_timeout")
+    _ := ck.b.call(&.Item(reports, EMPTY_LIST), &[limit], &.None, VOID, syn)
+    some := ck.b.close_block(held, NONE, VOID, syn)
+    empty := ck.b.open_block()
+    none := ck.b.close_block(empty, NONE, VOID, syn)
+    sides := ck.b.record(&[1, some, none])
+    _ := ck.b.emit(SWITCH_TAG, v, sides, VOID, syn)
+
+## The function that runs the test case of the registration function `def`
+## (lib/std/testing.hd). Its parameters are the registration's, so the case
+## passes the call's arguments as they are.
+pub fn case_runner(names: *mut Names, def: u32) -> u32?:
+    match kind_of(names, def)?:
+        .It => .None
+        .Each => .Some(names.item(TESTING, "each_case"))
+        .Prop => .Some(names.item(TESTING, "prop_case"))
+        .PropWith => .Some(names.item(TESTING, "prop_with_case"))
+
+## Gives the body closure of the registration call of `f` that writes no result
+## type the one that a test body has
+## (`module.testing.reg.body-closure-result.reference-values`).
+pub fn registered_body(ck: &mut Ck, f: &Formals, args: &List[usize]) -> void:
+    src := ck.src
+    let .Some((name, _)) = f.sig.params.last() else:
+        return
+    let .Some(takes) = f.types.last() else:
+        return
+    let given: usize? = .None
+    let k: usize = 0
+    for a in args:
+        if src.kind(*a) == NAMED_ARGUMENT:
+            if src.text(ck.first(*a)) == ck.names.text(name):
+                given = src.first_child(*a)
+            continue
+        k += 1
+        if k == f.sig.params.len():
+            given = given.or(.Some(*a))
+    let .Some(body) = given else:
+        return
+    if src.kind(body) != CLOSURE_EXPR || src.type_child(body).is_some():
+        return
+    solved := ck.infer.resolve(&mut ck.names.pool, takes)
+    match ck.names.pool.get(solved):
+        .Fn(_, result, _, _, _, _) =>
+            want := case_result(ck.m, body)
+            _ := ck.infer.unify(&mut ck.names.pool, result, want)
+        _ => pass
+
+## The registration call `n` as its test case makes it: a call of the function
+## `runner` with the arguments `refs` of the call, whose result is that of the
+## registration's own body, its last parameter.
+pub fn registered(
+    ck: &mut Ck,
+    runner: u32,
+    f: &Formals,
+    refs: &List[u32],
+    args: &List[usize],
+    n: usize,
+) -> Result[(u32, u32), Declined]:
+    let ret = u32(VOID)
+    for takes in f.types.last():
+        solved := ck.infer.resolve(&mut ck.names.pool, takes)
+        match ck.names.pool.get(solved):
+            .Fn(_, result, _, _, _, _) => ret = ck.normal(result)
+            _ => pass
+    for a in args:
+        if ck.src.kind(*a) != NAMED_ARGUMENT || ck.src.text(ck.first(*a)) != "timeout":
+            continue
+        for k in 0..refs.len():
+            if ck.names.text(f.sig.params[k]._0) == "timeout":
+                report_timeout(ck, refs[k], n)
+    callee := Callee.Item(runner, ck.names.pool.list(&f.vars))
+    v := ck.b.call(&callee, refs, &.None, ret, ck.syn(n))
+    ck.b.body.tags[usize(v)] = AWAIT
+    .Ok((v, ret))
+
+## The functions that the cases `cases` are, whose bodies are among `bodies`:
+## each has the row that its body was found to use, by the keys of `binds`
+## that supply it, and the capabilities that std's code reports to the runner
+## with (`std-testing.runner.binding`).
+pub fn case_items(m: *Module, cases: &Cases, bodies: &List[Checked], binds: u32) -> List[Item]:
+    names := m.u.names
+    let mut rows: Map[u32, u32] = {}
+    for c in bodies:
+        if c.part == TEST_CASE:
+            rows[c.def] = c.row
+    let mut out: List[Item] = []
+    for case in &cases.found:
+        index := m.keys.index(&mut *m.u, binds)
+        let mut keys: List[u32] = []
+        for key in names.pool.row_data(rows.get(&case.def).copied().unwrap_or(EMPTY_ROW)).keys:
+            keys.push(index.supplier(&names.pool, key).unwrap_or(key))
+        if case.kind == .Prop || case.kind == .PropWith:
+            keys.push(names.pool.bare_trait(names.item(TESTING, "TestExecution")))
+        if case.kind == .Each || case.timed:
+            keys.push(names.pool.bare_trait(names.item(TESTING, "TestRunner")))
+        row := names.pool.row(&RowData { keys, params: [] })
+        sig := FnSig { params: [], variadic: false, ret: case.ret, row, suspends: true }
+        let data: ItemData = .Fn(sig, FnAttrs {})
+        out.push(Item { def: case.def, name: names.sym(case.item), public: false, data })
+    out
+
+# What the test cases' blocks stand under.
+let ABOVE: string = "use std.testing.{TestRunner, it_each}\nuse std.time.milliseconds\n\npub trait Clock:\n    fn now(&self) -> i32\n\nfn next(x: i32) -> i32: x\n\nfn asks() -> i32 \$ Clock:\n    \$.use(Clock).now()\n"
+
+tests:
+    use std.testing.{assert_equal, it_each}
+    use pkg.check.alone.checked_cases
+
+    # What the cases of a `tests:` block with the statements `block` are: each
+    # error's line in the block and code, then `NAME KIND ITEM` for each case,
+    # with its options and how its body ended.
+    fn listed(block: string) -> List[string]:
+        source := "${ABOVE}\ntests:\n$block"
+        first := ABOVE.split("\n").count() + 1
+        let (cases, bodies) = checked_cases(source)
+        line := fn(at: u32) -> usize: source.slice(0, usize(at)).split("\n").count() - first
+        let mut out = [for d in &cases.errors.rows => "${line(d.span.lo)} ${d.code}"]
+        for case in &cases.found:
+            let .Some(body) = [for c in &bodies if c.def == case.def => c].first() else:
+                panic("the case has no body")
+            let mut says = "${case.name} ${case.kind.name()} ${case.item}"
+            for why in case.ignore:
+                says += " ignored $why"
+            for category in case.expect_panic:
+                says += " panics $category"
+            for d in &body.refusal.rows:
+                says += " ${line(d.span.lo)} ${d.code}"
+            match &body.body:
+                .Err(why) if body.refusal.is_none() => says += " declined $why"
+                _ => pass
+            out.push(says)
+        assert_equal(cases.items.len(), cases.found.len())
+        out
+
+    it_each(
+        "lists each registration of a block, with its body",
+        [
+            (
+                "    it(\"a\"):\n        assert(next(1) == 1)\n\n    it(\"b\", body=fn(): pass)\n",
+                ["a it \$test0", "b it \$test1"],
+            ),
+            # A declaration of the block is seen by its cases alone.
+            (
+                "    fn twice(x: i32) -> i32: next(next(x))\n\n    it(\"a\"):\n        assert(twice(1) == 1)\n",
+                ["a it \$test0"],
+            ),
+            (
+                "    it(\"a\", ignore=\"later\", expect_panic=\"explicit-panic\"):\n        pass\n",
+                ["a it \$test0 ignored later panics explicit-panic"],
+            ),
+            ("    it(\"a\", timeout=.Some(milliseconds(5))):\n        pass\n", ["a it \$test0"]),
+            (
+                "    it_each(\"a\", 1, body=fn!(x: i32):\n        assert(x == 1)\n    )\n",
+                ["a it_each \$test0"],
+            ),
+            # Its body has its own error, and the next case is checked still.
+            (
+                "    it(\"a\"):\n        assert(1)\n\n    it(\"b\"):\n        pass\n",
+                ["a it \$test0 2 type-mismatch", "b it \$test1"],
+            ),
+            (
+                "    it(\"a\"):\n        fn same[T](x: T) -> T: x\n        assert(same(1) == 1)\n",
+                ["a it \$test0"],
+            ),
+            # The runner binds `TestRunner` and no other key.
+            ("    it(\"a\"):\n        \$.use(TestRunner).report_timeout(5)\n", ["a it \$test0"]),
+            # `grammar.tests.once`: a second block is an error, and has no case.
+            (
+                "    it(\"a\"):\n        pass\n\ntests:\n    it(\"b\"):\n        pass\n",
+                ["a it \$test0"],
+            ),
+            (
+                "    it(\"a\"):\n        assert(asks() == 1)\n",
+                ["a it \$test0 2 missing-requirement"],
+            ),
+        ],
+        body=fn!(c: (string, List[string])): assert_equal(listed(c._0), c._1, reason=c._0)
+    )
+
+    it_each(
+        "refuses a registration that is not one",
+        [
+            ("    next(1)\n", ["1 invalid-test-statement"]),
+            (
+                "    name := \"a\"\n    it(name):\n        pass\n",
+                ["1 invalid-test-statement", "2 non-literal-test-argument"],
+            ),
+            (
+                "    it(\"a\", ignore=1):\n        pass\n",
+                ["1 non-literal-test-argument", "a it \$test0"],
+            ),
+            (
+                "    it(\"a\", expect_panic=\"no\"):\n        pass\n",
+                ["1 unknown-panic-category", "a it \$test0 panics no"],
+            ),
+            (
+                "    it(\"a\", when=1):\n        pass\n",
+                ["1 unknown-named-argument", "a it \$test0"],
+            ),
+            ("    it(\"a\")\n", ["1 argument-count"]),
+            ("    it(\"a\", body=fn(): pass):\n        pass\n", ["1 duplicate-argument"]),
+            (
+                "    it(\"a\"):\n        pass\n\n    it(\"a\"):\n        pass\n",
+                ["4 duplicate-test-name", "a it \$test0"],
+            ),
+            # A row name of a table, on either side of it.
+            (
+                "    it(\"a[0]\"):\n        pass\n\n    it_each(\"a\", 1, body=fn!(x: i32): pass)\n",
+                ["4 duplicate-test-name", "a[0] it \$test0"],
+            ),
+            (
+                "    it_each(\"a\", 1, body=fn!(x: i32): pass)\n\n    it(\"a[0]\"):\n        pass\n",
+                ["3 duplicate-test-name", "a it_each \$test0"],
+            ),
+        ],
+        body=fn!(c: (string, List[string])): assert_equal(listed(c._0), c._1, reason=c._0)
+    )

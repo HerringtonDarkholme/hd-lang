@@ -6,7 +6,7 @@
 use hd_base::DefId;
 use hd_base::SliceSort as _;
 use hd_diag::Code;
-use hd_resolve::{FnSig, ImplKind, ItemData, Lookup, Names};
+use hd_iface::{FnSig, ImplKind, ItemData, Lookup, Names};
 use hd_syntax::NodeRef;
 use hd_types::{ParamRef, Ty, TyData, TyList, Types};
 use std::fmt::Write as _;
@@ -288,7 +288,7 @@ impl Ck<'_, '_> {
             crate::derive::structure_member_role(self.cx.names, self.cx.lookup, trait_, tm)
                 .is_some();
         // A result left out is `missing-result-type` already.
-        let omitted = hd_resolve::Src::type_child(node).is_none();
+        let omitted = hd_iface::Src::type_child(node).is_none();
         // `Self::X` of this implementation is its own `type X = ...`.
         let bound = |t: Ty| match pool.get(t) {
             TyData::Assoc {

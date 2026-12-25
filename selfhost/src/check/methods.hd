@@ -3,52 +3,154 @@
 ##
 ## Cost: one solve for each trait in scope that declares the name.
 use std.collections.Set
-use pkg.check.body.{Ck, Declined}
-use pkg.check.goals.{judge, keys, waits}
+use pkg.check.body.{ABSENT, Ck, Declined, Member}
+use pkg.check.goals.{judge, trait_vars}
+use pkg.check.misuse.lookable
+use pkg.check.report.{REPORTED, report, shown}
+use pkg.syntax.kind.PATH_EXPR
 use pkg.types.canon.TraitRef
+use pkg.types.impls.HeadKey
+use pkg.types.pool.{F64, I32, POISON, U32}
+use pkg.types.solver.variables
 use pkg.types.unify.GENERAL
+
+# Why a call of an opaque type's method is left to Rust.
+let OPAQUE: string = "method of an opaque type"
 
 ## The one of `found`, traits in scope with their methods, that the solved
 ## type `t` implements. A trait that the port cannot decide leaves the call to
 ## Rust: a second implementation would make it ambiguous.
-pub fn sole_trait(ck: &mut Ck, t: u32, found: &List[(u32, u32)]) -> Result[(u32, u32), Declined]:
-    if ck.names.pool.has_infer(t):
-        return .Err("method of an open type")
+pub fn sole_trait(
+    ck: &mut Ck,
+    t: u32,
+    found: &List[(u32, u32)],
+    name: u32,
+    n: usize,
+) -> Result[(u32, u32), Declined]:
+    # What is still open of it may decide between two that may hold; a trait
+    # that fails now holds for no solution.
+    open := variables(&ck.names.pool, &[t])
+    # Whether what is still open decides about one of them.
+    let depends = false
     let one: (u32, u32)? = .None
     for (trait_, def) in found:
-        let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+        let .Some(vars) = trait_vars(ck, trait_) else:
             return .Err("trait in scope that cannot be read")
-        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         args := ck.names.pool.list(&vars)
         match judge(ck, TraitRef { trait_, self_ty: t, args })?:
-            .Fails => continue
-            .Unsure => return .Err("method several traits declare")
-            _ => pass
-        if one.is_some():
-            return .Err("ambiguous method")
+            .Fails(_, _) => continue
+            .Waits(_) => depends = true
+            .Proves(p) =>
+                depends = depends || p.learned.iter().any(fn(l): open.contains(&l._0))
+            _ => return .Err("method several traits declare")
+        match one:
+            .Some(_) if depends => return .Err(undecided(ck, &open, name, n))
+            .Some((first, _)) => return .Err(ambiguous(ck, t, &[first, trait_], name, n)?)
+            .None => pass
         one = .Some((trait_, def))
-    one.ok_or("method no trait gives the type")
+    one.ok_or(if lookable(ck, t): ABSENT else: "method no trait gives the type")
 
-## A call that chooses its trait's instantiation by its arguments
-## (`trait.resolve.applies`) is taken only where no value fits two of them
-## by a conversion, as a `T` fits `T` and `T?` (`trait.resolve.many-apply`).
-## The rest wait for the port of `trial.rs`.
-pub fn one_applies(ck: &mut Ck, trait_: u32, t: u32, choice: u32) -> Result[void, Declined]:
-    if !waits(choice):
-        return .Ok(())
-    let mut seen: Set[u32] = Set::new()
-    each := keys(ck, trait_, t)?
-    for k in &each:
-        plain := match ck.names.pool.get(*k):
-            .Prim(_) => true
-            .Adt(_, _) => ck.option_arg(*k).is_none()
-            _ => false
-        if each.len() > 1 && !(plain && seen.insert(*k)):
-            return .Err("ambiguous-method: instantiations that one argument may fit")
-    .Ok(())
+## Reports the use `n` of the method `name` of `trait_`, whose proof for the
+## receiver needs more nested bounds than the limit (`trait.bound.depth.limit`).
+pub fn too_deep(ck: &mut Ck, trait_: u32, name: u32, n: usize) -> Declined:
+    let (of, called) = (ck.names.display_name(trait_), ck.names.text(name))
+    says := "`$called` needs a proof that its receiver implements $of, and that proof needs more than 64 nested bounds"
+    report(ck, "trait-resolution-depth", n, says)
+    REPORTED
+
+## Reports the use `n` of the method `name` of the type `t`, which each of
+## `traits` supplies (`names.method-lookup.ambiguous`).
+pub fn ambiguous(
+    ck: &mut Ck,
+    t: u32,
+    traits: &List[u32],
+    name: u32,
+    n: usize,
+) -> Result[Declined, Declined]:
+    let mut names = [for d in traits => "`${ck.names.display_name(*d)}`"]
+    names.sort()
+    by := names.join(" and ")
+    called := ck.names.text(name)
+    path := ck.src.kind(n) == PATH_EXPR
+    call := if path: "" else: "(..)"
+    # `Type::name` names no value.
+    at := if path: n else: ck.parts(n).first().unwrap_or(n)
+    typed := ck.src.kind(at) == PATH_EXPR && ck.named_type(ck.parts(at)[0])?.is_some()
+    of := if typed: "`${shown(ck, t)}::$called`" else: "`$called` on ${shown(ck, t)}"
+    says := "$of is ambiguous: the traits $by each supply it; write `Trait::$called$call`"
+    report(ck, "ambiguous-method", n, says)
+    .Ok(REPORTED)
+
+## Reports the call `n` of the method `name`, whose trait the types `open` of
+## the receiver decide (`trait.resolve.lookup.unknown-argument`). They are an
+## error's from here on, so that this is said once.
+pub fn undecided(ck: &mut Ck, open: &List[u32], name: u32, n: usize) -> Declined:
+    called := ck.names.text(name)
+    says := "the receiver's type is not known enough here: annotate its binding before selecting `$called`"
+    report(ck, "cannot-infer-type", n, says)
+    for v in open:
+        part := ck.names.pool.intern_ty(&.Infer(*v))
+        _ := ck.infer.unify(&mut ck.names.pool, part, POISON)
+    REPORTED
+
+## Why the call of the method `name` of the type `t`, an `impl Trait` of the
+## bound `bound`, has none: [`ABSENT`] when no trait in scope that declares
+## one holds for it (`types.opaque.head-only`). The rest is left to Rust, which
+## knows the type behind it.
+##
+## Cost: one solve for each trait in scope that declares the name.
+pub fn opaque_method(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[Declined, Declined]:
+    ck.assume()
+    ck.m.bounds.add_bound(t, bound)
+    if ck.m.bounds.breaks():
+        return .Ok(OPAQUE)
+    for (trait_, _) in ck.traits_with(name):
+        let .Some(vars) = trait_vars(ck, trait_) else:
+            return .Ok(OPAQUE)
+        args := ck.names.pool.list(&vars)
+        match judge(ck, TraitRef { trait_, self_ty: t, args })?:
+            .Fails(_, _) => pass
+            _ => return .Ok(OPAQUE)
+    .Ok(ABSENT)
+
+## The method `sym` that an implementation over a family of numbers, such as
+## `impl[N < Integer] N`, gives the type parameter `t`: its bounds hold for
+## the parameter by the parameter's own (`Ck::inherent_where`).
+##
+## Cost: one lookup and one proof for each block that declares the name.
+pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]:
+    ck.assume()
+    if !ck.m.bounds.is_numeric(t):
+        return .Ok(.None)
+    let one: Member? = .None
+    # Every family has one of these: a signed or an unsigned integer, or a
+    # float.
+    for p in [I32, U32, F64]:
+        head := HeadKey.Prim(p)
+        if !ck.m.u.reads_inherent(head):
+            return .Err("type whose methods cannot be read")
+        for (block, method) in ck.m.u.inherent_named(head, sym):
+            let .Impl(data) = &block.data else:
+                return .Err("callee")
+            let .Param(_, _) = ck.names.pool.get(data.self_ty) else:
+                continue
+            if one.as_ref().is_some_and(fn(m): m.def == method):
+                continue
+            let holds = true
+            for bound in &block.generics[0].bounds:
+                at := ck.names.pool.subst_owner(*bound, block.def, &[t])
+                holds = holds && ck.m.bounds.chosen(t, at).is_some()
+            if !holds:
+                continue
+            if one.is_some():
+                return .Err("several methods of one name")
+            one = .Some(Member { def: method, owner: block.def, owner_args: [t] })
+    .Ok(one)
 
 tests:
-    use pkg.check.alone.judge as says
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{judge as says, told, with_std}
+    use pkg.check.report.placed_errors
 
     it("takes the one trait that a type implements"):
         source := "trait A:\n    fn go(&self) -> i32: 1\n\ntrait B:\n    fn go(&self) -> i32: 2\n\nstruct One: pass\n\nstruct Both: pass\n\nstruct None_: pass\n\nimpl A for One\n\nimpl A for Both\n\nimpl B for Both\n\n"
@@ -58,27 +160,181 @@ tests:
                 (
                     "trait.resolve.ambiguous",
                     "${source}fn f(x: Both) -> i32:\n    x.go()\n",
-                    "ambiguous method",
+                    "ambiguous-method",
                 ),
                 (
                     "trait.method.lookup",
                     "${source}fn f(x: None_) -> i32:\n    x.go()\n",
-                    "method no trait gives the type",
+                    "unknown-method",
                 ),
             ],
         )
 
-    it("leaves a call whose argument may fit two instantiations"):
-        head := "trait Take[A]:\n    fn take(&self, a: A) -> i32\n\nstruct X: pass\n\nimpl Take[i32] for X:\n    fn take(&self, a: i32) -> i32: a\n\n"
-        with := fn(other: string) -> string:
-            "${head}impl Take[$other] for X:\n    fn take(&self, a: $other) -> i32: 0\n\nfn f(x: X, k: i32) -> i32:\n    x.take(k)\n"
-        says(
-            [
-                ("trait.resolve.one-applies", with("bool"), "taken"),
-                (
-                    "trait.resolve.many-apply",
-                    with("i32?"),
-                    "ambiguous-method: instantiations that one argument may fit",
-                ),
-            ],
-        )
+    it("asks for the type arguments that decide which trait gives a method"):
+        # `trait.resolve.lookup.unknown-argument`
+        head := "trait A:\n    fn go(&self) -> i32\n\ntrait B:\n    fn go(&self) -> i32\n\nstruct H[X]:\n    x: X\n\nfn new[T]() -> H[T]:\n    panic(\"\")\n\n"
+        impl_ := fn(of: string) -> string: "impl$of:\n    fn go(&self) -> i32: 1\n\n"
+        some := impl_(" A for H[i32]") + &impl_(" B for H[string]")
+        one := impl_("[T] A for H[T]") + &impl_(" B for H[string]")
+        both := impl_("[T] A for H[T]") + &impl_("[T] B for H[T]")
+        apart := impl_("[T] A for H[T]") + &impl_(" B for i32")
+        body := "fn f() -> void:\n    v := new()\n    _ := v.go()\n    let _: H[i32] = v\n"
+        named := "fn f(h: H[i32]) -> i32:\n    H::go(&h)\n"
+        for (impls, code) in [
+            (some, "cannot-infer-type"),
+            (one, "cannot-infer-type"),
+            (both, "ambiguous-method"),
+            (apart, "taken"),
+        ]:
+            for f in [body, named]:
+                says([("trait.resolve.lookup.unknown-argument", "$head$impls$f", code)])
+
+    it("checks an argument against the one instantiation that a type has"):
+        head := """trait Layer[W]:
+    type Output
+    fn wrap(self, work: W) -> Self::Output
+
+struct AddCon: pass
+
+impl[T, \$ R] Layer[fn() -> T \$ R] for AddCon:
+    type Output = fn() -> T \$ R + Con
+    fn wrap(self, work: fn() -> T \$ R) -> (fn() -> T \$ R + Con):
+        fn() -> T \$ R + Con: work()
+
+struct Keep: pass
+
+impl[T, \$ R] Layer[fn() -> T \$ R] for Keep:
+    type Output = fn() -> T \$ R
+    fn wrap(self, work: fn() -> T \$ R) -> (fn() -> T \$ R):
+        work
+
+struct Stack[I, O]:
+    inner: I
+    outer: O
+
+impl[W, I < Layer[W], O < Layer[I::Output]] Layer[W] for Stack[I, O]:
+    type Output = O::Output
+    fn wrap(self, work: W) -> O::Output:
+        self.outer.wrap(self.inner.wrap(work))
+
+trait Con
+
+"""
+        for call in [
+            "Keep {}.wrap(fn() -> usize: 8)",
+            "Keep {}.wrap(fn(): 8)",
+            "AddCon {}.wrap(fn() -> usize: 8)",
+        ]:
+            assert_equal(told([], "${head}fn f() -> void:\n    _ := $call\n"), "", reason=call)
+
+    it("gives a parameter the methods of its family of numbers"):
+        # The blocks are those of `alone.STD`; an interface has no private
+        # method of theirs.
+        uses := "use std.num.{Integer, Num, Signed}\n\n"
+        for (bound, method, says) in [
+            ("Integer", "twice", "taken"),
+            ("Signed", "twice", "taken"),
+            ("Signed", "negative", "taken"),
+            ("Integer", "hidden", "private-member"),
+            ("Integer", "negative", "unknown-method"),
+            ("Num", "twice", "unknown-method"),
+        ]:
+            source := "${uses}fn f[T < $bound](x: T) -> bool:\n    x.$method()\n"
+            text := with_std(source).get(&"app/f 0").copied().unwrap_or("")
+            got := if says == "taken": text.contains("Call ") else: text == says
+            assert(got, reason="$bound $method: $text")
+
+    it("reports a method that two traits supply, for each form of the call"):
+        head := "trait Left:\n    fn go(&self) -> i32: 1\n    fn make() -> i32: 1\n\ntrait Right:\n    fn go(&self) -> i32: 2\n    fn make() -> i32: 2\n\nstruct Both: pass\n\nimpl Left for Both\n\nimpl Right for Both\n\nfn f[T < Left & Right](b: Both, x: T) -> void:\n"
+        for (source, says) in [
+            (
+                "    _ := b.go()\n",
+                "1:10 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+            (
+                "    _ := Both::go(&b)\n",
+                "1:10 ambiguous-method: `Both::go` is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+            (
+                "    _ := b::go\n",
+                "1:10 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go`",
+            ),
+            (
+                "    _ := T::go(&x)\n",
+                "1:10 ambiguous-method: `T::go` is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+            (
+                "    _ := T::make()\n",
+                "1:10 ambiguous-method: `T::make` is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::make(..)`",
+            ),
+            ("    _ := Left::go(&b)\n", ""),
+            (
+                "    _ := x.go()\n",
+                "1:10 ambiguous-method: `go` on T is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+            (
+                "    _ := b.go(1)\n",
+                "1:10 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+        ]:
+            assert_equal(placed_errors([], head, source), says, reason=source)
+
+    it("reports a method that two traits of a trait value or of a reference supply"):
+        # `names.method-lookup.ambiguous`
+        head := "trait Left:\n    fn go(&self) -> i32\n\ntrait Right:\n    fn go(&self) -> i32\n\ntrait Both < Left & Right:\n    fn both(&self) -> i32\n\ntrait One:\n    fn by(self) -> i32\n\ntrait Two:\n    fn by(self) -> i32\n\nstruct P: pass\n\nimpl One for &P:\n    fn by(self) -> i32: 1\n\nimpl Two for &P:\n    fn by(self) -> i32: 2\n\n"
+        for (function, says) in [
+            ("fn f(b: &dyn Both) -> i32:\n    b.both()\n", ""),
+            (
+                "fn f(b: &dyn Both) -> i32:\n    b.go()\n",
+                "2:5 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+            (
+                "fn f(p: &P) -> i32:\n    p.by()\n",
+                "2:5 ambiguous-method: `by` on &P is ambiguous: the traits `One` and `Two` each supply it; write `Trait::by(..)`",
+            ),
+        ]:
+            assert_equal(placed_errors([], head, function), says, reason=function)
+
+    it("calls the methods of types, traits and implementations that a body declares"):
+        types := "trait Listed_:\n    fn listed_(&self) -> i32\n\nfn f[T](x: T) -> i32:\n    struct Cell:\n        value: T\n    let c = Cell { value: x }\n"
+        for (rule, source, says) in [
+            # names.local-type.refs
+            (
+                "names.local-type.refs",
+                "$types    impl Cell:\n        fn one(&self) -> i32: 1\n    c.one()\n",
+                "",
+            ),
+            (
+                "trait.avail.scope",
+                "$types    trait Named:\n        fn named(&self) -> i32: 2\n    impl Named for Cell\n    c.named()\n",
+                "",
+            ),
+            # trait.impl.local.lookup
+            (
+                "trait.impl.local.lookup",
+                "$types    n := c.one()\n    impl Cell:\n        fn one(&self) -> i32: 1\n    n\n",
+                "8 unknown-method",
+            ),
+            (
+                "trait.impl.local.lookup",
+                "$types    if true:\n        impl Listed_ for Cell:\n            fn listed_(&self) -> i32: 1\n    c.listed_()\n",
+                "11 unknown-method",
+            ),
+            (
+                "trait.impl.local.lookup",
+                "$types    impl Listed_ for Cell:\n        fn listed_(&self) -> i32: 1\n    c.listed_()\n",
+                "",
+            ),
+            # Each argument of a type may have a method of the name.
+            (
+                "trait.own.inherent",
+                "struct Box[T]:\n    x: T\n\nimpl Box[i32]:\n    fn go(&self) -> i32: 1\n\nimpl Box[bool]:\n    fn go(&self) -> bool: true\n\nfn f(b: Box[bool]) -> bool: b.go()\n",
+                "",
+            ),
+            (
+                "trait.own.inherent",
+                "struct Box[T]:\n    x: T\n\nimpl Box[i32]:\n    fn go(&self) -> i32: 1\n\nimpl Box[bool]:\n    fn go(&self) -> bool: true\n\nfn f(b: Box[string]) -> bool: b.go()\n",
+                "10 unknown-method",
+            ),
+        ]:
+            assert_equal(told([], source), says, reason="$rule: $source")

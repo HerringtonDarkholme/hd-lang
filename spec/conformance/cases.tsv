@@ -4662,6 +4662,7 @@ lang/lexical/physical-and-logical-lines/crlf-line-endings.hd	runtime	accept	lang
 lang/lexical/whitespace-and-indentation/no-final-line-ending.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.indent.eof-newline
 lang/lexical/whitespace-and-indentation/tab-only-as-content.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.tab.content
 lang/lexical/physical-and-logical-lines/bare-carriage-return.hd	parse	reject	lang/01-lexical-structure.md#r-lex.line.bare-cr
+lang/lexical/physical-and-logical-lines/a-bare-carriage-return-in-a-multiline-literal.hd	parse	reject	lang/01-lexical-structure.md#r-lex.line.bare-cr
 lang/lexical/identifiers/non-nfc-identifier.hd	parse	reject	lang/01-lexical-structure.md#r-lex.ident.non-nfc
 lang/lexical/processing-model/bom-inside-comment.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.encoding.stray-bom
 lang/lexical/physical-and-logical-lines/implicit-continuation-in-delimiters.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.continue.delimiters
@@ -6305,6 +6306,12 @@ lang/functions/function-types-and-values/lifetimes-in-function-types/local-refer
 lang/functions/function-types-and-values/lifetimes-in-function-types/function-values-from-every-source-pass-at-the-written-lifetime.hd	type	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/function-value-written-lifetime-nested-type.hd	type	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/function-values-from-every-source-run-at-the-written-lifetime.hd	runtime	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/function-values-through-an-alias-or-a-newtype-run-at-the-written-lifetime.hd	runtime	accept	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-alias-parameter.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-through-an-alias.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-in-an-alias-argument.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-in-a-newtype.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
+lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-input-is-an-alias-argument.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-closure-annotation.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written.closure
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-closure-in-tuple.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written.closure
 lang/functions/function-types-and-values/lifetimes-in-function-types/local-reference-escapes-function-value-written-lifetime-closure-elided-parameter.hd	type	reject	lang/07-functions.md#r-fn.type.lifetime.call.written.closure
@@ -8062,6 +8069,7 @@ lang/functions/declarations/nested-instantiations/a-third-generic-local-level-ke
 lang/functions/declarations/nested-instantiations/an-enclosing-row-stays-bound-in-a-nested-local-instance.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
 lang/functions/declarations/nested-instantiations/two-enclosing-instantiations-do-not-share-a-nested-substitution.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
 lang/lexical/format-specs/an-unknown-type-letter-is-an-invalid-format-spec.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.grammar
+lang/lexical/format-specs/a-width-longer-than-any-integer-is-an-invalid-format-spec.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.grammar
 lang/lexical/format-specs/a-spec-is-scanned-raw-to-the-closing-brace.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.interp.spec
 lang/lexical/format-specs/an-inline-if-in-an-interpolation-needs-parentheses.hd	parse	reject	lang/01-lexical-structure.md#r-lex.interp.spec.inline-if
 lang/lexical/format-specs/a-parenthesised-inline-if-takes-a-spec.hd	runtime	accept	lang/01-lexical-structure.md#r-lex.interp.spec.inline-if

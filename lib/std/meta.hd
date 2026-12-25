@@ -240,7 +240,7 @@ impl Debug for TypeId:
 # the traversals, and fills the `hd_` fields.
 #
 # Resolution seeds the items the compiler supplies here, `Structure` among
-# them (crates/hd_resolve/src/seed.rs); the rest is an ordinary std module.
+# them (selfhost/src/resolve/seed.hd); the rest is an ordinary std module.
 # The handle declarations name their parameters `HdS` and `HdF`: the
 # prototype cannot infer an inherent method's parameters from a receiver
 # whose type arguments are the caller's parameters of the same names.

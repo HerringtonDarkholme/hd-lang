@@ -10,13 +10,25 @@
 ##
 ## Cost: each form adds a constant number of instructions an argument.
 use std.collections.Set
+use pkg.check.default.DEFAULT
+use pkg.check.report.{report, error_value, settled_type, shown, spoiled}
 use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TRAILING_CALL_EXPR, TYPE_ARGS_EXPR}
+use pkg.syntax.kind.{
+    NAMED_ARGUMENT,
+    CALL_EXPR,
+    DECORATOR,
+    SPREAD_EXPR,
+    SUSPEND_EXPR,
+    TRAILING_CALL_EXPR,
+    TYPE_ARGS_EXPR,
+    BLOCK,
+}
+use pkg.check.misuse.no_trailing
 use pkg.tir.body.{L_PARAM, L_READ, Providers, READ_USE, is_const, takes_call_loans}
 use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, ITEM_REF}
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, Pool}
+use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, POISON, Pool}
 
 # `req.combinator.join-arity`: only the tuple form has a fixed arity.
 let JOIN_CHILDREN: usize = 31
@@ -25,29 +37,52 @@ let JOIN_CHILDREN: usize = 31
 ## `f!::[T](..)`, whose bang is before the type arguments
 ## (`grammar.expr.bang-suffix`).
 pub fn awaits(ck: &Ck, n: usize) -> bool:
+    if ck.calls_case == .Some(n):
+        return true
+    # A step function's body is `step_do!` at its line (`annot.step.body`).
+    if ck.src.kind(n) == DECORATOR:
+        return ck.step_block.is_some()
     if ck.src.kind(n) != CALL_EXPR && ck.src.kind(n) != TRAILING_CALL_EXPR:
         return false
-    let .Some(callee) = ck.src.first_child(n) else:
+    let .Some(first) = ck.src.first_child(n) else:
         return false
+    callee := ck.unwrapped(first)
     if ck.src.kind(callee) == SUSPEND_EXPR:
         return true
     ck.src.kind(callee) == TYPE_ARGS_EXPR && ck.src.kind(ck.parts(callee)[0]) == SUSPEND_EXPR
 
 ## A bang call stands in a suspending function or closure
 ## (`req.bang.driver-forms`).
-pub fn bang_context(ck: &Ck) -> Result[void, Declined]:
-    if !ck.suspends.last().unwrap_or(false):
-        return .Err("bang call outside a suspending function")
+pub fn bang_context(ck: &mut Ck, n: usize) -> Result[void, Declined]:
+    if ck.suspends.last().unwrap_or(false):
+        return .Ok(())
+    top := ck.suspends.is_empty() && ck.top.is_some()
+    # `module.init.script-driver`
+    if top && ck.m.drives():
+        return .Ok(())
+    if ck.suspends.is_empty() && !top:
+        report(ck, "suspension-forbidden-context", n, "a default or a fact cannot suspend")
+    else:
+        report(
+            ck,
+            "bang-call-outside-suspension",
+            n,
+            "a bang call needs a suspending function or closure",
+        )
     .Ok(())
 
 ## The value `v` of a bang call is that of a suspension point; the callee
 ## of any other does not suspend.
-pub fn awaited(ck: &Ck, v: u32) -> Result[void, Declined]:
+pub fn awaited(ck: &mut Ck, v: u32, n: usize) -> Result[void, Declined]:
     if v != NONE && !is_const(v):
         tag := ck.b.body.tags[usize(v)]
         if tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL:
             return .Ok(())
-    .Err("bang call of a function that does not suspend")
+        # An error left it without a value.
+        if ck.b.body.ty[usize(v)] == POISON:
+            return .Ok(())
+    report(ck, "not-suspending", n, "a bang call of a function that does not suspend")
+    .Ok(())
 
 ## The type of a call of a suspending function without a bang, whose
 ## awaited result is `ret`. What the suspension holds of the arguments
@@ -70,7 +105,7 @@ pub fn await_value(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
 
 ## Awaits the suspension `v`, whose awaited result is `result`.
 pub fn await_cold(ck: &mut Ck, v: u32, result: u32, n: usize) -> Result[Value, Declined]:
-    bang_context(ck)?
+    bang_context(ck, n)?
     let none: Providers = .None
     args := ck.b.call_args_record(&[], &none)
     .Ok((ck.b.emit(AWAIT_VALUE, v, args, result, ck.syn(n)), result))
@@ -79,22 +114,46 @@ pub fn await_cold(ck: &mut Ck, v: u32, result: u32, n: usize) -> Result[Value, D
 ## the tuple of their results. `join(..)` is that as a suspension itself.
 pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
     if args.iter().any(fn(e): ck.src.kind(*(*e)) == SPREAD_EXPR):
+        if args.len() != 1:
+            # `req.combinator.join-list.only`.
+            says := "`join` takes either its tasks as direct arguments or one spread of a list of tasks"
+            report(ck, "type-mismatch", n, says)
+            return .Ok(error_value(ck, n))
         return join_list(ck, args, n)
+    for e in args:
+        if ck.src.kind(*e) == NAMED_ARGUMENT:
+            says := "`join` takes its tasks as positional arguments, not named ones"
+            report(ck, "type-mismatch", ck.src.children(*e)[0], says)
+            return .Ok(error_value(ck, n))
+    # `req.combinator.join-arity`
     if args.len() > JOIN_CHILDREN:
-        return .Err("join of too many tasks")
+        says := "`join!` takes at most 31 direct children; use its list form for a larger group"
+        report(ck, "argument-count", args[JOIN_CHILDREN], says)
+        return .Ok(error_value(ck, n))
+    match args.last():
+        .Some(e) if ck.src.kind(e) == BLOCK =>
+            no_trailing(ck, "join", n)
+            return .Ok(error_value(ck, n))
+        _ => pass
     bang := awaits(ck, n)
     if bang:
-        bang_context(ck)?
+        bang_context(ck, n)?
     let mut refs: List[u32] = []
     let mut inputs: List[u32] = []
     let mut results: List[u32] = []
+    let broken = false
     for e in args:
         let (v, t) = ck.expr(*e, .None)?
         let .Some(result) = result_of(ck, t) else:
-            return .Err("task that is no suspension")
+            # `req.combinator.all-argument`.
+            no_task(ck, t, *e, "in argument: expected a cold suspension")?
+            broken = true
+            continue
         refs.push(v)
         inputs.push(ck.infer.resolve(&mut ck.names.pool, t))
         results.push(result)
+    if broken:
+        return .Ok(error_value(ck, n))
     elems := ck.names.pool.list(&results)
     joined := ck.names.pool.product(elems, NONE)
     if !bang:
@@ -102,32 +161,38 @@ pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, De
     tasks := ck.b.record(&refs)
     .Ok((ck.b.emit(AWAIT_ALL, NONE, tasks, joined, ck.syn(n)), joined))
 
+# The value at `e` of the type `t` is not the task that `join` takes.
+fn no_task(ck: &mut Ck, t: u32, e: usize, says: string) -> Result[void, Declined]:
+    if spoiled(ck, t):
+        return .Ok(())
+    found := settled_type(ck, t)?
+    report(ck, "type-mismatch", e, "$says, found ${shown(ck, found)}")
+    .Ok(())
+
 # `join!(tasks...)`: a call of std's `all_list!` engine, which the task
 # list goes to. Without a bang its frame is kept
 # (`Ck::await_join_list`).
 fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
-    if args.len() != 1:
-        return .Err("join of tasks and a spread")
     syn := ck.syn(n)
     let (v, t) = ck.expr(ck.parts(args[0])[0], .None)?
     tasks := ck.infer.resolve(&mut ck.names.pool, t)
-    let .Some(task) = ck.names.pool.sole_arg(tasks, ck.names.known.list) else:
-        return .Err("task list that is no list")
-    let .Some(result) = result_of(ck, task) else:
-        return .Err("task that is no suspension")
-    if ck.names.pool.has_infer(result) || ck.names.pool.ref_slots(result) != 0:
-        return .Err("join of an open type")
+    let found: u32? = match ck.names.pool.sole_arg(tasks, ck.names.known.list):
+        .Some(task) => result_of(ck, task)
+        .None => .None
+    let .Some(result) = found else:
+        no_task(ck, tasks, args[0], "in spread: expected a list of cold suspensions")?
+        return .Ok(error_value(ck, n))
     joined := ck.names.pool.applied(ck.names.known.list, result)
     engine := ck.names.item("std.task", "all_list")
     targs := ck.names.pool.list(&[result])
     let none: Providers = .None
     if awaits(ck, n):
-        bang_context(ck)?
+        bang_context(ck, n)?
         call := ck.b.call(&.Item(engine, targs), &[v], &none, joined, syn)
         ck.b.body.tags[usize(call)] = AWAIT
         return .Ok((call, joined))
     inputs := ck.names.pool.list(&[tasks])
-    callable := ck.names.pool.intern_ty(&.Fn(inputs, joined, EMPTY_ROW, true, FIXED, NO_DEPS))
+    callable := ck.names.pool.joining(inputs, joined, true)
     item := ck.b.record(&[engine])
     types := ck.b.record(&[targs])
     function := ck.b.emit(ITEM_REF, item, types, callable, syn)
@@ -146,8 +211,6 @@ fn cold_join(
     n: usize,
 ) -> Result[Value, Declined]:
     syn := ck.syn(n)
-    if ck.names.pool.has_infer(result) || ck.names.pool.ref_slots(result) != 0:
-        return .Err("join of an open type")
     let mut params: List[u32] = []
     for k in 0..inputs.len():
         name := ck.names.sym("\$join$k")
@@ -161,7 +224,7 @@ fn cold_join(
     joined := ck.b.emit(AWAIT_ALL, NONE, tasks, result, syn)
     root := ck.b.close_block(block, joined, result, syn)
     list := ck.names.pool.list(inputs)
-    callable := ck.names.pool.intern_ty(&.Fn(list, result, EMPTY_ROW, true, FIXED, NO_DEPS))
+    callable := ck.names.pool.joining(list, result, true)
     function := ck.b.close_sub(&sub, root, callable, syn)
     _ := ck.cold_joins.insert(function)
     suspension := ck.names.pool.applied(ck.names.known.suspend, result)
@@ -169,21 +232,28 @@ fn cold_join(
     args := ck.b.call_args_record(children, &none)
     .Ok((ck.b.emit(CALL_VALUE, function, args, suspension, syn), suspension))
 
-## Whether a binding holds a suspension that nothing reads
-## (`flow.unused.must-use`), once the locals' types are solved.
-pub fn unread_suspension(ck: &Ck) -> bool:
+## Reports each suspension that a binding holds and nothing reads
+## (`flow.unused.must-use`), and says whether there is one. Cost: one step a
+## local.
+pub fn unread_suspension(ck: &mut Ck) -> bool:
+    let mut found: List[usize] = []
     b := &ck.b.body
     for l in 0..b.local_ty.len():
         if (
             b.local_flags[l] & (L_READ | L_PARAM) == 0
             && ck.names.pool.sole_arg(b.local_ty[l], ck.names.known.suspend).is_some()
         ):
-            return true
-    false
+            found.push(l)
+    for l in &found:
+        name := ck.names.text(ck.b.body.local_name[*l])
+        t := shown(ck, ck.b.body.local_ty[*l])
+        says := "`$name` binds a $t value that is never read; handle it or write `_ := ...`"
+        report(ck, "discarded-must-use-value", usize(ck.b.body.local_syn[*l]), says)
+    !found.is_empty()
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.checked_with_tasks
+    use pkg.check.alone.{checked_with_tasks, list_modules, told, verdict}
     use pkg.tir.tag.TAG_NAMES
     use pkg.tir.verify.verify_checked
 
@@ -234,6 +304,35 @@ tests:
                 "fn f() -> i32:\n    one()\n",
             ],
         )
+
+    it("takes a bang call at a script's top level alone"):
+        head := "${head()}pub fn mine!() -> i32: 1\n\n"
+        for (line, script, ordinary) in [
+            # module.init.script-driver
+            ("x := mine!()", "", "11 bang-call-outside-suspension"),
+            ("mine!()", "", "11 bang-call-outside-suspension"),
+            # req.suspend.closure.trailing-only
+            (
+                "f := fn(): mine!()",
+                "11 bang-call-outside-suspension",
+                "11 bang-call-outside-suspension",
+            ),
+        ]:
+            source := "$head$line\n"
+            assert_equal(told(list_modules(), source, runs=true), script, reason=line)
+            assert_equal(told(list_modules(), source), ordinary, reason=line)
+            started := "${source}\npub fn main() -> void: pass\n"
+            assert_equal(told(list_modules(), started, runs=true), ordinary, reason=line)
+
+    it("takes `block_on` where the program starts, and in no other initialization"):
+        task := "pub fn block_on[T](s: Suspend[T]) -> T: panic(\"\")\n"
+        source := "use std.task.block_on\n\nfn mine!() -> i32: 1\n\nx := block_on(mine())\n"
+        main := "\npub fn main() -> void: pass\n"
+        others := [("std.task", task)]
+        # module.init.entry.row-free-block-on, req.drive.block-on.direct
+        assert_equal(told(others.clone(), source, runs=true), "")
+        assert_equal(told(others.clone(), "$source$main", runs=true), "")
+        assert_equal(told(others.clone(), source), "5 suspension-forbidden-context")
 
     it("takes a bang call only in a driver context"):
         # `req.bang.top-level-module`, and `req.suspend.closure.trailing-only`:
@@ -296,6 +395,7 @@ tests:
                 # `req.combinator.join-list.only`.
                 "fn f!(t: List[Suspend[i32]]) -> List[i32]:\n    join!(one(), t...)\n",
                 "fn f!(t: List[i32]) -> List[i32]:\n    join!(t...)\n",
+                "fn f!(t: (Suspend[i32], Suspend[i32])) -> void:\n    _ := join!(t...)\n",
             ],
         )
 
@@ -311,6 +411,18 @@ tests:
             ],
         )
 
+    it("lends what the tasks of a join borrow for as long as its results"):
+        # `ref.dep.suspension.result`: a list, awaited and cold, and a tuple.
+        lent := "struct Cell:\n    n: i32\n\nfn pick!(x: &Cell) -> &i32:\n    &x.n\n\nfn keep(xs: List[&i32]) -> void:\n    pass\n\nfn both(xs: (&i32, &i32)) -> void:\n    pass\n\nfn f!() -> void:\n    let mut c = Cell { n: 1 }\n"
+        for (made, used) in [
+            ("got := join!([pick(&c)]...)", "keep(got)"),
+            ("got := join([pick(&c)]...)", "keep(got!())"),
+            ("got := join(pick(&c), pick(&c))", "both(got!())"),
+        ]:
+            assert_equal(points("$lent    $made\n    c.n = 2\n    $used\n"), "refused", reason=made)
+            after := points("$lent    $made\n    $used\n    c.n = 2\n")
+            assert(after.starts_with("Await") || after.starts_with("CallValue"), reason=after)
+
     it("joins at most 31 children in a tuple"):
         # `req.combinator.join-arity`.
         joined := fn(n: usize) -> string:
@@ -318,7 +430,7 @@ tests:
             tasks := [for _ in 0..n => "one()"].join(", ")
             points("fn f!() -> ($types):\n    join!($tasks)\n")
         assert_equal(joined(31), "AwaitAll")
-        assert_equal(joined(32), "join of too many tasks")
+        assert_equal(joined(32), "refused")
 
     it("types a race as the plain variadic function it is"):
         # `req.combinator.race-signature`.
@@ -339,3 +451,17 @@ tests:
                 "fn f!() -> i32:\n    race!::[i32](tasks=[])\n",
             ],
         )
+
+    it("calls a suspending function between parentheses"):
+        source := "fn g![T](x: T) -> T:\n    x\n\nfn f!() -> i32:\n    ((g!::[i32]))(1)\n"
+        assert_equal(verdict(source), "taken")
+
+    it("reports a join written as no direct call takes it"):
+        # `req.combinator.all-direct`.
+        for (line, says) in [
+            ("join!::[i32, i32](one(), one())", "6 type-mismatch"),
+            ("join!(a=one(), b=one())", "6 type-mismatch"),
+            ("join", "6 type-mismatch"),
+        ]:
+            source := "use std.task.join\n\nfn one!() -> i32: 1\n\nfn f!() -> void:\n    _ := $line\n"
+            assert_equal(told(list_modules(), source), says, reason=line)

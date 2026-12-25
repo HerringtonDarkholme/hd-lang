@@ -1,0 +1,128 @@
+## Whether a parameter's default makes something of its own that its value
+## may refer to (`fn.default.earlier-borrows`), as `&mut []` does and
+## `source` or `&LIMITS` does not. A call that omits the argument holds that
+## temporary in its own suite (`ref.dep.scope.temporary`), so its signature
+## says which defaults make one.
+##
+## The answer is read from the expression's form, and is `true` for every
+## form that this does not know to make none. The check of the default holds
+## it to a `false`.
+##
+## Cost: one visit a node of the default.
+use std.cmp.min
+use pkg.resolve.item.FnSig
+use pkg.resolve.src.Src
+use pkg.resolve.state.Lower
+use pkg.syntax.kind.{
+    ARGUMENT,
+    ARGUMENT_LIST,
+    CALL_EXPR,
+    DEFAULT_VALUE,
+    DEREF_EXPR,
+    FIELD_EXPR,
+    INDEX_EXPR,
+    LITERAL_EXPR,
+    NAMED_ARGUMENT,
+    NAME_EXPR,
+    PAREN_EXPR,
+    PATH_EXPR,
+    REF_EXPR,
+    TYPE_ARGS_EXPR,
+}
+
+## The parameters `nodes` of `sig` with such a default whose value a place
+## outside the call may hold: one that writes a lifetime, or one that a
+## result without one may borrow from.
+pub fn fresh_defaults(l: &Lower, nodes: &List[usize], sig: &FnSig) -> List[u16]:
+    pool := &l.names.pool
+    held := (
+        pool.ref_slots(sig.ret) != 0
+        || pool.has_param(sig.ret)
+        || pool.has_assoc(sig.ret)
+        || pool.has_opaque(sig.ret)
+    )
+    let mut out: List[u16] = []
+    let at: usize = 0
+    for k in 0..sig.params.len():
+        end := at + pool.ref_slots(sig.params[k]._1)
+        if sig.defaults[k] && end > at:
+            let named = false
+            for s in at..min(end, sig.lifetimes.len()):
+                named = named || sig.lifetimes[s] != 0
+            if (held || named) && fresh_default(l.src, nodes[k]):
+                out.push(u16(k))
+        at = end
+    out
+
+## Whether the parameter or field `n` has a default that makes one.
+pub fn fresh_default(src: &Src, n: usize) -> bool:
+    match src.child(n, DEFAULT_VALUE):
+        .Some(d) =>
+            src.first_child(d).is_some_and(fn(e): makes_own(src, e))
+        .None => false
+
+## Whether the default `value` makes something that its value may refer to.
+pub fn makes_own(src: &Src, value: usize) -> bool:
+    # A part, and whether it must be a place or a value that no `&` needs a
+    # hidden local for.
+    let mut work: List[(usize, bool)] = [(value, false)]
+    while true:
+        let .Some((n, placed)) = work.pop() else:
+            break
+        kind := src.kind(n)
+        if kind == NAME_EXPR || kind == PATH_EXPR || kind == LITERAL_EXPR:
+            continue
+        else if kind == PAREN_EXPR || kind == TYPE_ARGS_EXPR:
+            match src.first_child(n):
+                .Some(e) => work.push((e, placed))
+                .None => return true
+        else if kind == FIELD_EXPR || kind == INDEX_EXPR:
+            # A method of a value takes it by a hidden local, so a base is a
+            # place even where the field is only read.
+            let base = true
+            for c in src.children(n):
+                work.push((c, base))
+                base = false
+        else if kind == REF_EXPR:
+            for c in src.children(n):
+                work.push((c, true))
+        else if kind == DEREF_EXPR:
+            for c in src.children(n):
+                work.push((c, false))
+        else if kind == CALL_EXPR && !placed:
+            for c in src.children(n):
+                work.push((c, false))
+        else if kind == ARGUMENT_LIST || kind == ARGUMENT || kind == NAMED_ARGUMENT:
+            for c in src.children(n):
+                work.push((c, false))
+        else:
+            return true
+    false
+
+tests:
+    use std.testing.assert_equal
+    use pkg.syntax.kind.PARAMETER
+
+    it("knows the defaults that only pass on what they are given"):
+        for (value, want) in [
+            ("a", false),
+            ("&a.b[1]", false),
+            ("&*a", false),
+            ("&3", false),
+            ("pick(a, b=&c.d)", false),
+            ("a.pick(c)", false),
+            ("m.pick::[i32](a)", false),
+            ("&mut []", true),
+            ("&P { n: 1 }", true),
+            ("&pick(a)", true),
+            ("pick(&[1])", true),
+            ("pick(a).first()", true),
+            ("&(a + b)", true),
+            ("if a: b else: c", true),
+        ]:
+            text := "fn f(x: &T = $value) -> void: pass\n"
+            src := Src::new(0, [for b in text.bytes() => b])
+            let at: usize = 0
+            while src.kind(at) != PARAMETER:
+                at += 1
+            assert_equal(fresh_default(&src, at), want, reason=value)

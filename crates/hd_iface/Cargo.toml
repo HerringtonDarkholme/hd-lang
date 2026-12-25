@@ -1,0 +1,30 @@
+[package]
+name = "hd_iface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+include.workspace = true
+description = "Unit interfaces and module scopes: their tables, encodings and hashes, and the lookups over them (hd compiler internals, no stable API; install `hd-lang`)"
+
+[features]
+testing = []
+
+[dependencies]
+hd_base = { workspace = true }
+hd_diag = { workspace = true }
+hd_intern = { workspace = true }
+hd_syntax = { workspace = true }
+hd_types = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+hd_iface = { path = ".", features = ["testing"] }
+hd_cache = { path = "../hd_cache" }
+hd_driver = { path = "../hd_driver" }
+hd_project = { path = "../hd_project" }
+hd_sched = { path = "../hd_sched" }
+hd_testkit = { path = "../hd_testkit" }

@@ -1,16 +1,16 @@
 ## Function signatures, fields and the shape rules of parameter and field
-## lists, as the `sig`, `fields` and `enum_names` parts of
-## `crates/hd_resolve/src/lower.rs`.
+## lists.
 ##
 ## As rustc's `lower_fn_decl` and Go types2's `funcType` do, a signature is
 ## one pass: its generics, then its parameters in order, then its result,
 ## with the slots each writes recorded beside. Cost: linear in the
 ## declaration's nodes; a parameter list is bounded by the limit of
 ## `fn.limit.parameters`, and names are compared by symbol.
+use pkg.resolve.fn_written.all_zero
 use pkg.resolve.assoc.TraitView
+use pkg.resolve.fresh.{fresh_default, fresh_defaults}
 use pkg.resolve.item.{Crossing, Field, FnSig, Generic}
 use pkg.resolve.lower.{
-    all_zero,
     begin_slots,
     bind_bounds,
     borrowing_opaques,
@@ -105,10 +105,10 @@ pub fn default_order(l: &mut Lower, params: &List[usize], final_fn: bool, bare_f
             "`$name` follows a parameter with a default, so it needs one too",
         )
 
-# Whether the final parameter's type is a bare type parameter of `gs`
-# bounded by a zero-argument `Fn` or `FnMut`, which a trailing block fills
-# as it fills a function type (`fn.default.final-function`).
-fn final_bare_fn(l: &Lower, params: &List[usize], gs: &List[Generic]) -> bool:
+## Whether the final parameter's type is a bare type parameter of `gs`
+## bounded by a zero-argument `Fn` or `FnMut`, which a trailing block fills
+## as it fills a function type (`fn.default.final-function`).
+pub fn final_bare_fn(l: &Lower, params: &List[usize], gs: &List[Generic]) -> bool:
     if params.is_empty():
         return false
     let .Some(t) = l.src.type_child(params[params.len() - 1]) else:
@@ -167,11 +167,11 @@ pub fn sig(l: &mut Lower, f: usize, owner: u32) -> FnSig:
     l.u.use_next = around._2
     out
 
-# Lowers one argument-position `impl Trait` as a fresh anonymous type
-# parameter appended to the function's written generic parameters. The
-# bound is no part of the parameter's type: its references record no slot
-# of the signature, but the bound's own.
-fn anonymous_parameter(l: &mut Lower, n: usize, owner: u32, index: u16) -> (u32, Generic):
+## Lowers one argument-position `impl Trait` as a fresh anonymous type
+## parameter appended to the function's written generic parameters. The
+## bound is no part of the parameter's type: its references record no slot
+## of the signature, but the bound's own.
+pub fn anonymous_parameter(l: &mut Lower, n: usize, owner: u32, index: u16) -> (u32, Generic):
     name := l.names.sym("<impl:$index>")
     l.names.paths.set_param_name(owner, index, "impl Trait")
     t := l.names.pool.intern_ty(&.Param(owner, index))
@@ -285,7 +285,7 @@ fn parameter(l: &mut Lower, p: usize, i: usize, owner: u32, out: &mut Params) ->
     type_kind := match type_node:
         .Some(t) => l.src.kind(t)
         .None => 0
-    l.fn_written = []
+    l.fn_written.truncate(0)
     let t = VOID
     if type_kind == IMPL_TYPE:
         let (param, g) = anonymous_parameter(
@@ -353,7 +353,7 @@ fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
     l.opaque_result = .Some((owner, 0, ins > 0))
     recorded := l.slot_count().unwrap_or(0)
     l.result_paths = .Some(ResultPaths { params: out.list.clone(), ins: recorded })
-    l.fn_written = []
+    l.fn_written.truncate(0)
     result_node := l.src.type_child(f)
     ret := ty_in_slot(l, u32(out.list.len()) + 1, result_node)
     out.fn_lifetimes.push(take_fn_written(l, ret))
@@ -390,7 +390,7 @@ fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
         out.fn_lifetimes = []
     row := row_of(l, l.src.child(f, REQUIREMENT_ROW))
     wheres := where_bounds(l, f)
-    FnSig {
+    let mut sig = FnSig {
         generics: out.generics,
         params: out.list,
         defaults: out.defaults,
@@ -406,6 +406,8 @@ fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
         wheres,
         crossing: out.crossing,
     }
+    sig.fresh = fresh_defaults(l, &nodes, &sig)
+    sig
 
 # A crossing parameter's `+ M & 's` (`fn.crossing.parameter`): its marker,
 # and the lifetime its captured references are lent for.
@@ -551,7 +553,7 @@ pub fn fields(l: &mut Lower, holder: usize?, lifetimes: bool) -> List[Field]:
         slots_around := begin_slots(l)
         let holds: List[u16]? = if lifetimes: .Some([]) else: .None
         held_around := replace(&mut l.held, holds)
-        l.fn_written = []
+        l.fn_written.truncate(0)
         slot := l.u.use_next
         l.u.use_next = slot + 1
         t := ty_in_slot(l, slot, l.src.type_child(f))
@@ -569,6 +571,7 @@ pub fn fields(l: &mut Lower, holder: usize?, lifetimes: bool) -> List[Field]:
                 public: l.src.is_pub(f),
                 has_default: !embedded && l.src.child(f, DEFAULT_VALUE).is_some(),
                 embedded,
+                fresh: l.names.pool.ref_slots(t) != 0 && fresh_default(l.src, f),
                 lifetimes: slots,
                 fn_lifetimes,
             },
@@ -688,14 +691,14 @@ pub fn broken_variance(gs: &List[Generic], seen: &List[Seen]) -> (u32, i8)?:
     .None
 
 pub fn variance_error(l: &mut Lower, node: usize, name: u32, marker: i8) -> void:
+    message := variance_message(l.names.text(name), marker)
+    l.error("invalid-variance", l.src.span(node), message)
+
+## What `invalid-variance` says of the parameter `name`, declared `marker`.
+pub fn variance_message(name: string, marker: i8) -> string:
     declared := if marker > 0: "covariant (`+`)" else: "contravariant (`-`)"
     at := if marker > 0: "negative or invariant" else: "positive or invariant"
-    text := l.names.text(name)
-    l.error(
-        "invalid-variance",
-        l.src.span(node),
-        "`$text` is declared $declared, but it occurs in a $at position here",
-    )
+    "`$name` is declared $declared, but it occurs in a $at position here"
 
 ## Checks the fields under `holder` against the declared markers of
 ## `owner`'s parameters (`types.variance.verified`): each field is a

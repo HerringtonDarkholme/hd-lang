@@ -1,0 +1,104 @@
+## What the bounds that a body takes ask of its values to be `'static`
+## (`ref.generic.static.impl`): a port of `call_proof_statics`,
+## `bound_origins` and the uses that `check_dependent_results` reads.
+##
+## A bound is a goal over the parameters that the callee, or the type of a
+## constructor, declares. Each slot of the goal the body proved lines up with
+## a parameter's slot or with a lifetime that the bound writes, and what the
+## proof asks of the slot is asked of what the parameter or the lifetime
+## stands for: a variable of the call, or a slot of the value made.
+##
+## Cost: for each bound whose proof asks something, one line-up of its goal,
+## and one walk of the proof for each goal and set of origins.
+use std.collections.Set
+use pkg.check.deps.layout.Layouts
+use pkg.check.deps.outlives.{Origins, Prover, goal_lifetimes, goal_tuple, line_up_goal}
+use pkg.resolve.item.Generic
+use pkg.resolve.state.STATIC_LIFETIME
+use pkg.types.answer.NO_PROOF
+use pkg.types.canon.TraitRef
+use pkg.types.pool.VOID
+
+## The proof of a bound that a call or a constructor takes, whose type
+## parameter `from` names by its owner and number, with the bound's number
+## there.
+pub struct RegionUse:
+    pub from: (u32, u16, usize)
+    pub goal: TraitRef
+    pub proof: u32
+
+## A bound's goal over the parameters of `owner`, `declared`, with the
+## lifetimes that its slots write, and the goal the body proved for it.
+pub struct Asked:
+    pub owner: u32
+    pub declared: u32
+    pub written: List[u16]
+    pub goal: u32
+    pub proof: u32
+
+## The bound that `x` takes, as its owner, which has the parameters `gs`,
+## declares it.
+pub fn of_bound(ls: &mut Layouts, gs: &List[Generic], x: &RegionUse) -> Asked?:
+    let (owner, index, nth) = x.from
+    g := gs.get_ref(usize(index))?
+    pool := &mut ls.u.names.pool
+    let (_, args) = pool.trait_value(g.bounds.get(nth)?)?
+    of := pool.intern_ty(&.Param(owner, index))
+    declared := goal_tuple(pool, of, args)
+    goal := goal_tuple(pool, x.goal.self_ty, x.goal.args)
+    own := g.bound_lifetimes.get(nth).unwrap_or([])
+    written := goal_lifetimes(ls, of, args, &[], &own)
+    .Some(Asked { owner, declared, written, goal, proof: x.proof })
+
+## The goal of a call of a method of the trait `goal` names: its `Self` and
+## the trait's arguments.
+pub fn of_method(ls: &mut Layouts, goal: TraitRef, proof: u32) -> Asked:
+    pool := &mut ls.u.names.pool
+    count := pool.list_len(goal.args)
+    params := [for k in 0..count => pool.intern_ty(&.Param(goal.trait_, u16(k + 1)))]
+    of := pool.intern_ty(&.Param(goal.trait_, 0))
+    declared := goal_tuple(pool, of, pool.list(&params))
+    Asked {
+        owner: goal.trait_,
+        declared,
+        written: [],
+        goal: goal_tuple(pool, goal.self_ty, goal.args),
+        proof,
+    }
+
+## The goal that the type `subject` has a trait, whose slots are its own.
+pub fn of_value(ls: &mut Layouts, goal: TraitRef, proof: u32) -> (Asked, Origins):
+    pool := &mut ls.u.names.pool
+    whole := goal_tuple(pool, goal.self_ty, goal.args)
+    slots := [for k in 0..ls.count(goal.self_ty) => [u32(k)]]
+    (Asked { owner: goal.trait_, declared: VOID, written: [], goal: whole, proof }, slots)
+
+## What the parameters and lifetimes of a goal's owner stand for, by the
+## caller's own numbers: each slot of a parameter, and lifetime `l` at
+## `lives + l`.
+pub struct Stands:
+    pub slots: Map[(u32, u16, usize), List[u32]] = {}
+    pub lives: u32 = 0
+
+## What each slot of the goal of `x` may hold.
+pub fn slot_origins(ls: &mut Layouts, x: &Asked, by: &Stands) -> Origins:
+    ls.u.work += 1
+    let mut out: Origins = []
+    for key in line_up_goal(ls, x.declared, x.goal):
+        out.push(
+            match key:
+                .Param(owner, index, s) =>
+                    by.slots.get(&(owner, index, s)).map(fn(l): l.clone()).unwrap_or([])
+                .Decl(d) =>
+                    l := x.written.get(d).unwrap_or(0)
+                    if l == 0 || l == STATIC_LIFETIME: [] else: [by.lives + u32(l)]
+                _ => []
+        )
+    out
+
+## What the proof of `x` asks to be `'static`. `.None` when the proof cannot
+## be followed.
+pub fn asks(ls: &mut Layouts, by: &mut Prover, x: &Asked, slots: Origins) -> Set[u32]?:
+    if x.proof == NO_PROOF:
+        return .Some(Set::new())
+    by.statics(ls, x.proof, x.goal, slots)

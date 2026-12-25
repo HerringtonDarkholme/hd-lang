@@ -7,12 +7,12 @@
 //! call of the function, through a function value or `&dyn` too, runs the
 //! step: the definition changed, not its calls. Swift's property wrappers
 //! and Kotlin's `suspend` lowering rewrite a definition the same way;
-//! `hd_resolve` has no body IR, so it marks the function
+//! `hd_iface` has no body IR, so it marks the function
 //! (`CallAttrs::step`) and the rewrite happens where bodies are built.
 
 use hd_base::{DefId, StageResult};
 use hd_diag::Code;
-use hd_resolve::{ItemData, Src};
+use hd_iface::{ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::Ref;
 use hd_types::solver::TraitRef;
@@ -39,7 +39,7 @@ impl Ck<'_, '_> {
             .children()
             .filter(|c| c.kind() == SyntaxKind::Decorator)
             .find(|d| crate::facts::decorator_def(self.cx, *d) == Some(known.step));
-        // ruled out: hd_resolve marks a step function only for an `@step`
+        // ruled out: hd_iface marks a step function only for an `@step`
         // line it resolved to `std.durable.step`, whose module declares
         // `step_do`, so both are in the program.
         let (Some(line), Some(step_do)) = (line, self.cx.lookup.item(known.step_do)) else {
@@ -77,7 +77,7 @@ impl Ck<'_, '_> {
                 .cx
                 .lookup
                 .item(def)
-                .and_then(hd_resolve::Item::call)
+                .and_then(hd_iface::Item::call)
                 .is_some_and(|c| c.step)
     }
 

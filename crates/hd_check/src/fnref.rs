@@ -15,7 +15,7 @@
 use crate::body::Deferred;
 use hd_base::{DefId, NotImplemented, Stage, StageResult};
 use hd_diag::Code;
-use hd_resolve::{FnSig, HeadKind, ItemData};
+use hd_iface::{FnSig, HeadKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::ir::ReadMode;
 use hd_tir::ir::{Callee, ChoiceKind, NONE, Providers, Ref, Tag, local_flags};
@@ -297,7 +297,7 @@ impl Ck<'_, '_> {
     ) -> StageResult<(Ref, Ty)> {
         self.note_use(def, &[], n);
         if def == self.cx.names.known.dbg {
-            self.note_dbg(n, false);
+            self.cx.note_dbg(n, false);
         }
         // A registration function is never a value (`module.testing.direct-call`).
         if self.is_registration_fn(def) {
@@ -315,7 +315,7 @@ impl Ck<'_, '_> {
             .cx
             .lookup
             .item(def)
-            .and_then(hd_resolve::Item::intrinsic)
+            .and_then(hd_iface::Item::intrinsic)
             .is_some_and(|k| self.cx.names.text(k) == "facts_of")
         {
             return Ok(self.bad_facts_target(n, "it is called, not used as a value"));
@@ -325,7 +325,7 @@ impl Ck<'_, '_> {
             .cx
             .lookup
             .item(def)
-            .and_then(hd_resolve::Item::intrinsic)
+            .and_then(hd_iface::Item::intrinsic)
             .is_some_and(|k| self.cx.names.text(k) == "task_all")
         {
             self.err(
@@ -377,7 +377,7 @@ impl Ck<'_, '_> {
         let sym = self.cx.names.syms.intern(name);
         let (n_trait, found) = match self.cx.lookup.item(tr) {
             Some(
-                item @ hd_resolve::Item {
+                item @ hd_iface::Item {
                     data: ItemData::Trait(td),
                     ..
                 },

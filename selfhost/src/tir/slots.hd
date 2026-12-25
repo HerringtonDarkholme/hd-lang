@@ -2,6 +2,7 @@
 ## `hd_tir::ir::slots`. One schema serves the wire form's readers, the
 ## verifier and the passes, as LLVM's `TableGen` operand tables do, so
 ## they agree on what a use is.
+use std.meta.inline
 use std.cmp.min
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -337,6 +338,12 @@ pub fn slots(b: &Body, i: usize, out: &mut List[Operand]) -> void:
             walk(b, i, 0, first, LAYOUT_A[tag], out)
     else if has_first:
         walk(b, i, 0, first, LAYOUT_A[tag], out)
+
+## Whether an instruction of `tag` may run a block: [`for_blocks`] of any
+## other gives none.
+@inline
+pub fn may_run(tag: u8) -> bool:
+    RUNS[usize(tag)]
 
 ## The blocks instruction `i` runs, in slot order, onto `out`.
 ## Cost: its blocks, and a switch's cases.

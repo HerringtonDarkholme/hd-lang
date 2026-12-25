@@ -12,11 +12,11 @@ use super::own::{Traversal, note_reads, reading, room_bytes};
 use super::own_answers::tri;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId};
+use hd_iface::ItemData;
 use hd_mono::ProgramEnv;
 use hd_mono::facts::SourceEnv;
 use hd_mono::layout::LayoutEnv as _;
 use hd_opt::inline::InlineHint;
-use hd_resolve::ItemData;
 use hd_structure::GeneratedBody;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
@@ -293,7 +293,7 @@ impl Env<'_> {
         let signature = self.signature(def);
         let of_signature =
             |on: fn(&(Vec<Ty>, bool, bool)) -> bool| signature.as_ref().is_some_and(on);
-        let attrs = item.and_then(hd_resolve::Item::fn_attrs);
+        let attrs = item.and_then(hd_iface::Item::fn_attrs);
         w.u32(flags(&[
             self.facts_factory(def),
             self.reads_fact(def),
@@ -313,7 +313,7 @@ impl Env<'_> {
             self.generic_rows(owner).contains(&true),
             in_impl,
             self.sig(def).is_some(),
-            attrs.is_some_and(hd_resolve::FnAttrs::takes_site),
+            attrs.is_some_and(hd_iface::FnAttrs::takes_site),
             OwnCx::has_requirement_row(self, def),
             item.and_then(|i| i.value_attrs())
                 .is_some_and(|a| a.not_copy),
@@ -369,7 +369,7 @@ impl Env<'_> {
                     rows(&mut v.fields.iter().map(|f| f.ty), w)?;
                 }
             }
-            Some(ItemData::Newtype(base, _)) => {
+            Some(ItemData::Newtype(base, ..)) => {
                 w.u8(3);
                 w.u32(tables.ty(*base).ok()?);
             }

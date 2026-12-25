@@ -7,7 +7,7 @@
 use pkg.resolve.src.Src
 use pkg.tir.body.{Body, L_PARAM, word}
 use pkg.tir.tag.{BLOCK, BREAK, CALL, CONTINUE, IF, LOOP, MATCH, RETURN, SWITCH_INT, SWITCH_TAG}
-use pkg.tir.topo.{Topology, topology}
+use pkg.tir.topo.Topology
 use pkg.types.intern.NONE
 use pkg.types.pool.NEVER
 
@@ -20,7 +20,7 @@ let CONTINUES: u8 = 4
 pub struct Order['a]:
     b: &'a Body
     src: *Src
-    pub topo: Topology
+    pub topo: *Topology
     # What runs each instruction, or `NONE`, and its distance from the root.
     up: List[u32] = []
     depth: List[u32] = []
@@ -34,8 +34,7 @@ struct Meet:
     y: u32
 
 impl['a] Order['a]:
-    pub fn new(b: &'a Body, src: *Src) -> Order['a]:
-        topo := topology(b)
+    pub fn new(b: &'a Body, src: *Src, topo: *Topology) -> Order['a]:
         n := b.len()
         let mut out = Order { b, src, topo }
         out.rest = List::filled(n, 0)

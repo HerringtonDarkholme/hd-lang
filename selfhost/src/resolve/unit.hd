@@ -1,5 +1,5 @@
-## Resolving and lowering one unit, as `crates/hd_resolve/src/lower.rs`'s
-## `build_unit` (§4.10 steps 1 to 4): bind the module scopes, lower the
+## Resolving and lowering one unit (`crates/hd_iface/DESIGN.md` §4.10, steps
+## 1 to 4): bind the module scopes, lower the
 ## aliases and every header they rest on, then every item, then the rules
 ## that need them all.
 ##
@@ -35,7 +35,7 @@ use pkg.resolve.seed.seed_items
 use pkg.resolve.src.Src
 use pkg.resolve.state.{AliasBody, Slot, Unit, item_kind}
 use pkg.resolve.uses.{test_use_decls, tests_items}
-use pkg.resolve.world.{Store, UnitIn}
+use pkg.resolve.world.{Store, UnitIn, read_job}
 use pkg.syntax.kind.{
     ASSOCIATED_TYPE_DECL,
     BLOCK,
@@ -58,7 +58,6 @@ pub struct UnitOut:
     pub names: Exports
     ## Each module's anchors.
     pub anchors: List[List[AnchorRow]]
-    pub module_marks: List[ModuleMark]
     pub diags: Diags
     ## What a use that names nothing reports, which the interface leaves
     ## to the checks (`UnitOut::use_diags`).
@@ -122,17 +121,24 @@ fn slot_at(src: &Src, g: usize, k: u16) -> Slot:
         .None => pass
     .Const(prim)
 
-# Records a seed the unit's lookups reach before its module is lowered.
-fn note_seed(u: *mut Unit, s: &Item) -> void:
+## Records a seed the unit's lookups reach before its module is lowered.
+pub fn note_seed(u: *mut Unit, s: &Item) -> void:
     let .Some(k) = item_kind(s) else:
         return
     if !u.kinds.contains_key(&s.def):
         u.kinds[s.def] = k
     u.seeds[s.def] = box(s.clone())
     match &s.data:
-        .Alias(body, lifetimes) =>
+        .Alias(body, lifetimes, fn_lifetimes) =>
             rows := [for g in &s.generics => g.row]
-            u.aliases[s.def] = box(AliasBody { rows, body, lifetimes: lifetimes.clone() })
+            u.aliases[s.def] = box(
+                AliasBody {
+                    rows,
+                    body,
+                    lifetimes: lifetimes.clone(),
+                    fn_lifetimes: fn_lifetimes.clone(),
+                },
+            )
         .Trait(t) => u.trait_assoc[s.def] = [for (n, _) in &t.assoc => n]
         _ => pass
 
@@ -235,6 +241,35 @@ fn session_around(u: *mut Unit, nodes: List[u32], items: &List[Item], index: &It
                             .None => pass
                 _ => pass
     out.session = nodes
+    out
+
+## Gives `u`, the unit of a REPL input, the private declarations of the
+## session's library, the module `path`, which its interface leaves out
+## (`cli.repl.package.lib`). Its implementations are the interface's. Cost: one
+## lowering of the library a run, and one visit of each such declaration.
+pub fn note_library(u: *mut Unit, path: string) -> void:
+    match u.store.lib:
+        .Some(lib) =>
+            if lib.private.is_none():
+                lib.private = .Some(private_items(u, path))
+            for it in lib.private.clone().unwrap_or([]):
+                note_seed(u, it)
+        .None => pass
+
+fn private_items(u: *mut Unit, path: string) -> List[*Item]:
+    let .Some(live) = u.r.world.live else:
+        return []
+    let (_, taken) = read_job(u.names, live, live.ask("module", path).to_utf8())
+    let mut unit = taken
+    unit.over = true
+    let mut out: List[*Item] = []
+    for items in &build_unit(&mut unit, u.store).modules:
+        for it in items:
+            implements := match &it.data:
+                .Impl(_) => true
+                _ => false
+            if !it.public && !implements:
+                out.push(*it)
     out
 
 # Lowers the items of module `k` after its aliases, `first`.
@@ -364,7 +399,7 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
     for list in &items:
         for it in list:
             u.own[it.def] = *it
-    module_marks := module_decorators(u, &mut m)
+    u.module_marks = module_decorators(u, &mut m)
     u.own = {}
     for list in &items:
         for it in list:
@@ -385,13 +420,13 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
         reread_uses(u.r, store, &s.uses[k], seen)
         if unit.mods[k].with_tests:
             reread_uses(u.r, store, &test_use_decls(unit.mods[k].src, &unit.mods[k].roots), seen)
+    u.built = true
     UnitOut {
         modules: items,
         scopes: m.scopes,
         heads: m.heads,
         names,
         anchors,
-        module_marks,
         diags: m.diags,
         use_diags: s.use_diags,
         test_diags: m.test_diags,
@@ -426,6 +461,7 @@ tests:
     use pkg.resolve.iface.{encode_dependency, unit_iface, write_iface}
     use pkg.resolve.item.encode_items
     use pkg.resolve.names.Names
+    use pkg.resolve.scope.item
     use pkg.resolve.world.{Iface, decode_iface, new_store, read_bundle}
 
     fn keys(rows: &Map[(string, string), bool]) -> List[(string, string)]:
@@ -440,30 +476,82 @@ tests:
         for def in defs:
             let .Some(found) = i.item(*def) else:
                 panic("the interface has no item ${names.path(*def)}")
-            bytes := encode_items(names, &[found], &[], &[]).unwrap()
+            bytes := encode_items(names, &[found], &[], &[])
             generics := i.generics_of(*def).map(fn(g): g.len()).unwrap_or(0)
             out.push("${names.path(*def)} $generics ${debug(bytes)}")
         out
 
-    # The diagnostics of the input `source`, whose session holds the
-    # module `repl.lib` with `Taken` and a private `helper`.
-    fn input_codes(source: string) -> List[string]:
+    # The unit `app` of the one module `source`, which uses no other, and
+    # what resolving it took ([`Names.work`]).
+    fn resolved(source: string) -> (UnitOut, usize):
         store := new_store()
-        head := "unit repl.n2\nmodule repl.n2 0 ${source.len()}\n$source\nroots repl repl.n2 repl none 0\n"
-        session := "session repl.lib\nbind Taken 0 src/lib.hd item repl.lib Taken 1\nbind helper 0 src/lib.hd item repl.lib helper 0\n"
-        asks := "ask unit repl.n2 repl.n2\nask unit repl.lib repl.lib\nask iface repl.lib 0\nend\n"
-        match read_bundle(store.names, (head + session + asks).to_utf8()):
+        bundle := "unit app\nmodule app 0 ${source.len()}\n$source\nroots app app app none 0\nask unit app app\nend\n"
+        match read_bundle(store.names, bundle.to_utf8()):
             .Ok(units) =>
                 let mut unit = units[0].clone()
                 built := build_unit(&mut unit, store)
-                assert_equal(built.names.private_names.len(), 0)
-                [for d in &built.diags.rows => d.code]
+                (built, store.names.work)
             .Err(message) => panic(message)
 
-    it("a session is one module: an input exports its names and redeclares none"):
-        assert_equal(input_codes("struct Fresh:\n    x: Taken\n"), [])
-        assert_equal(input_codes("struct Taken:\n    pass\n"), ["duplicate-type"])
-        assert_equal(input_codes("fn helper() -> void: pass\n"), ["duplicate-binding"])
+    # Tenfold the declarations take at most twelvefold the steps.
+    fn linear(what: string, source: fn(usize) -> string, n: usize) -> void:
+        let (_, few) = resolved(source(n))
+        let (_, many) = resolved(source(10 * n))
+        assert(
+            0 < few && many <= 12 * few,
+            reason="$what: $n take $few steps, ten times as many $many",
+        )
+
+    fn each(n: usize, one: fn(usize) -> string) -> string:
+        [for i in 0..n => one(i)].join("")
+
+    fn member(i: usize) -> string:
+        "struct S$i: pass\nimpl S$i:\n    fn get(self) -> i32: 1\n"
+
+    fn local_member(i: usize) -> string:
+        """fn g$i() -> i32:
+    struct P:
+        a: i32
+    impl P:
+        fn get(self) -> i32: self.a
+    1
+"""
+
+    it("inherent members of one name are compared by the head of their target"):
+        linear("members", fn(n): each(n, member), 100)
+        linear("local members", fn(n): each(n, local_member), 100)
+
+    # A struct that embeds the two before it.
+    fn embeds_two(i: usize) -> string:
+        fields := if i < 2: "    x: i32\n" else: "    S${i - 1}\n    S${i - 2}\n"
+        "struct S$i:\n$fields"
+
+    it("a struct's embedding depth reads each embedded field once, into a cycle too"):
+        linear("two fields", fn(n): each(n, embeds_two), 100)
+        ring := "struct A:\n    B\nstruct B:\n    A\n"
+        linear("into a cycle", fn(n):
+            ring + each(n, fn(i): "struct S$i:\n    A\n")
+        , 100)
+
+    # A type whose implementation is inside `n` functions, each inside the
+    # one before it, whose parameters it sees.
+    fn nested(n: usize) -> string:
+        let mut out = ""
+        for level in 0..n:
+            out += "${"    ".repeat(level)}fn level$level[U$level]() -> void:\n"
+        pad := "    ".repeat(n)
+        cell := "${pad}struct Cell:\n$pad    value: U0\n"
+        "$out$cell${pad}impl Cell:\n$pad    fn visit(self) -> void: pass\n"
+
+    it("local headers read the declarations around them from one walk"):
+        local := fn(i: usize): "    struct S$i:\n        x: i32\n"
+        linear("one suite", fn(n): "fn f() -> i32:\n${each(n, local)}    1\n", 100)
+        linear("nested functions", nested, 10)
+
+    it("a chain of generic aliases that doubles its type costs its distinct types"):
+        link := fn(i: usize): "type A${i + 1}[S] = (A$i[S], A$i[S])\n"
+        use_of := fn(n: usize): "fn pair[S](s: &S, v: A$n[S]) -> (&S, A$n[S]): (s, v)\n"
+        linear("aliases", fn(n): "type A0[S] = (S, S)\n${each(n, link)}${use_of(n)}", 20)
 
     # What each of `inputs` reports, the inputs `repl.n1`, `repl.n2` and so
     # on of one session, each resolved after those before it.
@@ -514,6 +602,35 @@ tests:
         assert(found[3][0].contains("repl#2"))
         assert(found[4][0].starts_with("unknown-type"))
 
+    it("a session is one module: an input redeclares no name of another"):
+        first := "struct Taken:\n    x: i32\nfn helper() -> void: pass\n"
+        found := session_codes(
+            &[first, "struct Taken:\n    y: i32\n", "fn helper() -> void: pass\n"],
+        )
+        assert(found[1].join("; ").starts_with("duplicate-type"), reason=found[1].join("; "))
+        assert(found[2].join("; ").starts_with("duplicate-binding"), reason=found[2].join("; "))
+
+    it("the prelude binds only what the std that is there exports"):
+        store := new_store()
+        # A std of one module, of whose prelude names it exports one, keeps
+        # one private and lacks two.
+        texts := [("std.cmp", "pub trait Eq\ntrait Ord\n"), ("app", "")]
+        let mut bundle = "unit app\n"
+        for (path, text) in &texts:
+            bundle += "module $path 0 ${text.len()}\n$text\nroots app app app none 0\n"
+        for (path, _) in &texts:
+            bundle += "ask unit $path app\nask usable $path 1\nask test $path 0\nask published $path 0\n"
+        units := match read_bundle(store.names, (bundle + "end\n").to_utf8()):
+            .Ok(units) => units
+            .Err(message) => panic(message)
+        let mut unit = units[0].clone()
+        built := build_unit(&mut unit, store)
+        assert_equal([for d in &built.diags.rows => d.message], [])
+        scope := built.scopes[1].scope
+        assert_equal(scope.lookup("Eq"), .Some(item(store.names.item("std.cmp", "Eq"))))
+        for name in ["Ord", "PartialOrd", "Ordering", "Display", "i32"]:
+            assert_equal(scope.lookup(name), .None, reason=name)
+
     it("an interface this run built and the same one read from bytes have the same tables"):
         store := new_store()
         names := store.names
@@ -549,7 +666,7 @@ pub fn pick[A, B](a: A, b: B) -> A: a
 fn private() -> void: pass
 """,
             ),
-            ("std.meta.away", "pub use std.meta.{Gone}\n"),
+            ("std.meta.away", "@deprecated(\"gone\")\n\npub use std.meta.{Gone}\n"),
             ("std.meta.torn", "pub struct Torn(\n"),
         ]
         let mut bundle = "unit std.meta\n"
@@ -564,16 +681,19 @@ fn private() -> void: pass
         built := build_unit(&mut unit, store)
         r := built.unit.r
         out := write_iface(&unit, &built, &mut r.world, store)
-        entry := out.clone().unwrap()
         # As the driver gives a dependency (`unit_stage::dependency`).
         paths := [for m in &unit.mods => m.path]
-        bytes := encode_dependency(&entry, &built.names.broken_names, &paths)
+        bytes := encode_dependency(&out, &built.names.broken_names, &paths)
         let mut held = unit_iface(&unit, &built, &out)
         let mut read = decode_iface(names, bytes).unwrap()
 
         path := fn(d: &u32) -> string: names.path(*d)
         assert_equal(&held.modules, &read.modules)
         assert_equal(&held.module_uses, &read.module_uses)
+        marks := fn(of: &List[ModuleMark]) -> List[string]:
+            [for m in of => "${names.path(m.module)} ${names.text(m.mark.message.unwrap())}"]
+        assert_equal(marks(&held.module_marks), ["std/meta.away gone"])
+        assert_equal(marks(&read.module_marks), marks(&held.module_marks))
         assert_equal(held.deep.hex(), read.deep.hex())
         assert_equal(held.exports.len(), read.exports.len())
         for (key, found) in &held.exports:
@@ -586,7 +706,7 @@ fn private() -> void: pass
             [for d in &held.without_trait => path(d)],
             [for d in &read.without_trait => path(d)],
         )
-        defs := [for x in &entry.items => x.def]
+        defs := [for x in &out.items => x.def]
         for (def, _) in &held.items:
             assert(defs.contains(def), reason="${path(def)} is held and is not in the entry")
         assert_equal(records(names, &mut held, &defs), records(names, &mut read, &defs))

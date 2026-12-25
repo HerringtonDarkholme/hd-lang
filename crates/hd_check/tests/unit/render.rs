@@ -2,8 +2,8 @@
 
 use hd_base::NodeIdx;
 use hd_check::render;
+use hd_iface::{KnownItems, Names};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_resolve::{KnownItems, Names};
 use hd_tir::ir::{BodyKind, IntrinsicOp, Place, PlaceRoot, Proj, Tag, TirBuilder, local_flags};
 use hd_tir::wire::{read_body, write_body};
 use hd_types::{InternPool, Ty};

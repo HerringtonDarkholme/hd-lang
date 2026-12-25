@@ -5,7 +5,7 @@
 //! Cost: one solver goal per field of the one type, on the error path only.
 
 use hd_base::DefId;
-use hd_resolve::{ItemData, Lookup, Names};
+use hd_iface::{ItemData, Lookup, Names};
 use hd_types::{Ty, Types};
 
 /// The fields of `ty`, a struct's or each variant's, by name and with its
@@ -29,7 +29,7 @@ pub(crate) fn fields(
         return Vec::new();
     };
     let args = pool.list_items(args).to_vec();
-    let one = |f: &hd_resolve::Field| {
+    let one = |f: &hd_iface::Field| {
         let t = pool.subst_owner(f.ty, def, &args);
         (names.text(f.name).to_owned(), t)
     };

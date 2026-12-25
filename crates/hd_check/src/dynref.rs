@@ -480,7 +480,7 @@ impl Ck<'_, '_> {
         // A parameter's local is declared at its function.
         if flags & local_flags::PARAM != 0
             && node.kind() != SyntaxKind::Parameter
-            && let Some(list) = hd_resolve::Src::child(node, SyntaxKind::ParameterList)
+            && let Some(list) = hd_iface::Src::child(node, SyntaxKind::ParameterList)
             && let Some(p) = list.children().find(|p| {
                 p.kind() == SyntaxKind::Parameter
                     && p.name(&src.parse.tokens)

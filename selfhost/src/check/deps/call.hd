@@ -7,14 +7,13 @@
 ## what a type parameter stands for. A result slot takes the variables that
 ## may flow there.
 ##
-## A call whose callee writes a lifetime in a function type or in an `Fn`
-## bound is left to the Rust checker.
-##
 ## Cost: the slots of the call's types and the links its bounds write.
 use std.collections.Set
 use std.hash.Hash
 use std.mem.replace
+use pkg.check.deps.asked.{Asked, Stands, asks, slot_origins}
 use pkg.check.deps.bound.{Lives, impl_slots, value_slots}
+use pkg.check.deps.defaults.default_map
 use pkg.check.deps.fn_flows.{
     Param,
     Spot,
@@ -24,6 +23,7 @@ use pkg.check.deps.fn_flows.{
     scoped_generic,
     scoped_param,
 }
+use pkg.check.deps.fn_inputs.{FnParts, FnValues, fn_parts, inputs_of, own_inputs}
 use pkg.check.deps.kept.static_bounded
 use pkg.check.deps.layout.{
     Layout,
@@ -40,10 +40,22 @@ use pkg.check.deps.layout.{
     referent,
 }
 use pkg.check.deps.loan_shapes.Shapes
+use pkg.check.deps.outlives.Prover
 use pkg.check.deps.path.call_paths
-use pkg.check.deps.sig.{ANON, ANY, DepSig, Elided, NO_SOURCE, dep_of, dep_of_fn, trait_lifetimes}
+use pkg.check.deps.sig.{
+    ANON,
+    ANY,
+    DepSig,
+    Elided,
+    NO_SOURCE,
+    STATIC,
+    dep_of,
+    dep_of_fn,
+    trait_lifetimes,
+}
 use pkg.check.deps.var.{Link, Var}
-use pkg.resolve.item.{FnSig, Generic, Item}
+use pkg.resolve.item.{Field, FnSig, Generic, Item}
+use pkg.resolve.state.Unit
 use pkg.tir.body.{
     Body,
     CHOICE_BOUND,
@@ -54,36 +66,37 @@ use pkg.tir.body.{
     is_const,
     word,
 }
-use pkg.check.deps.regions.{FIELD_CAPTURE, FLOW, FORWARD, STATIC_PARAM}
-use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, REF}
-use pkg.types.intern.NONE
-use pkg.types.pool.Pool
+use pkg.check.deps.regions.{FIELD_CAPTURE, FLOW, FORWARD, STATIC_PARAM, STATIC_PROOF}
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, DEFAULT_CALL, READ, REF}
+use pkg.tir.topo.view
+use pkg.types.intern.{HIDDEN, NONE}
+use pkg.types.pool.{Pool, VOID}
 
 ## A call's map over the types it instantiates.
 pub struct CallSig:
     ## Each parameter's type, its argument's where the two line up, and the
     ## variable each of its slots takes.
-    pub params: List[(u32, List[Var])]
+    pub params: List[(u32, List[Var])] = []
     ## By parameter, then slot: the category of the check of what a function
     ## value there captured, by where the callee keeps it; [`FLOW`] where it
     ## has a position.
-    pub cats: List[List[u8]]
+    pub cats: List[List[u8]] = []
     ## Each result slot's variables.
-    pub outs: List[List[Var]]
+    pub outs: List[List[Var]] = []
     ## What a result with no slots takes.
-    pub bare: List[Var]
+    pub bare: List[Var] = []
     ## Whether the result takes the variables.
-    pub result: bool
-    ## Whether the result may hold a guard: a call of hd code.
-    pub guard: bool
+    pub result: bool = false
+    ## Whether the result may hold a guard: a call of hd code, or a default.
+    pub guard: bool = false
     ## Whether the call may store through a `&mut` argument
     ## (`ref.generic.store`, `ref.lifetime.store.call`).
-    pub store: bool
+    pub store: bool = false
     ## The arguments whose reference the result holds (`ref.excl.call`).
-    pub held: List[u32]
-    pub loan_slots: List[LoanSlot]
+    pub held: List[u32] = []
+    pub loan_slots: List[LoanSlot] = []
     ## The variables that are one.
-    pub links: List[Link]
+    pub links: List[Link] = []
     ## Variables whose origins flow into others: what a closure captured or
     ## returned into the results it may leave by.
     pub flows: List[Link] = []
@@ -94,6 +107,14 @@ pub struct CallSig:
     ## Each argument that the result holds only a part of, and the steps to
     ## the part (`ref.result.path.caller`).
     pub parts: List[(u32, List[u32])] = []
+    ## Each closure literal that the call takes at its own lifetimes, and the
+    ## one at each of its inputs, or 0 (`fn.closure.lifetime.call`).
+    pub closures: List[(u32, List[u16])] = []
+    ## Whether any slot of the result may refer to what the call makes, as a
+    ## default's may (resolve/fresh.hd).
+    pub fresh: bool = false
+    ## Whether the call is of a default, whose temporaries its caller holds.
+    pub default: bool = false
 
 impl CallSig:
     # Whether an argument has a lifetime that another place may name.
@@ -106,21 +127,100 @@ impl CallSig:
             )
         )
 
+    # The call is of a default. Its value may hold a loan of a counted object,
+    # as a function's result may, but for a static reference.
+    fn omitted(&mut self) -> void:
+        self.default = true
+        self.guard = !self.outs.all(fn(o): o.contains(&.Life(STATIC)))
+
     ## Whether the call checks an argument at one of the body's own
     ## lifetimes.
     pub fn passes_own(&self) -> bool:
         let own = fn(v: &Var) -> bool:
             match v:
                 .Own(_) => true
+                .At(_, _) => true
                 _ => false
         self.params.any(fn(p): p._1.any(own)) || self.links.any(fn(l): own(&l._0) || own(&l._1))
 
+## By call, what its callee's type arguments write `'static`, by their
+## places, and which slots the type before the callee's name does.
+pub struct WrittenCalls:
+    pub args: Map[u32, List[(usize, List[usize])]] = {}
+    pub owners: Map[u32, List[Key]] = {}
+    ## By function value: of a named function, the slots of its type
+    ## parameters that are; of a variant, by its node, `'static` or 0 at each
+    ## input of its closure.
+    pub items: Map[u32, List[Key]] = {}
+    pub variants: Map[u32, List[u16]] = {}
+
+# What the declaration of a callee says of each call of it: its signature
+# and the map of that.
+struct Called:
+    sig: *FnSig
+    dep: DepSig
+    # The paths of the result, by the parameter each starts at.
+    paths: List[(usize, List[u32])]
+    held: Map[(u32, u16), List[Var]]
+    # Whether it writes through a `&mut` what holds references, and whether it
+    # is an intrinsic.
+    writes: bool
+    inner: bool
+
+## What the calls of a module's bodies ask of their callees and of types, each
+## found once for the module.
+pub struct Known:
+    ## Not those of the bounds, whose proofs a body's calls ask meanwhile.
+    pub ls: *mut Layouts
+    pub lives: Lives = Lives::new()
+    shapes: Shapes = Shapes::new()
+    pub parts: *mut FnParts
+    sigs: Map[u32, *FnSig] = {}
+    # By callee, and the result type found for one that writes none.
+    called: Map[(u32, u32), *Called] = {}
+    # By implementation, its instance's `Self` and the trait's arguments: the
+    # lifetimes of [`Through.target`], and the slots that are one.
+    headers: Map[(u32, u32, u32), *(*List[List[u32]], List[Link])] = {}
+
+pub fn known(ls: Layouts) -> Known:
+    Known { ls: box(ls), parts: box(fn_parts()) }
+
+impl Known:
+    ## `sig`, which the function `def` is declared with, as each body shares
+    ## it: copied once.
+    pub fn declared(&mut self, def: u32, sig: &FnSig) -> *FnSig:
+        match self.sigs.get(&def):
+            .Some(found) => return *found
+            .None => pass
+        kept := box(sig.clone())
+        self.sigs[def] = kept
+        kept
+
+    ## The signature of a function or a method.
+    pub fn sig_of(&mut self, item: &Item) -> (*FnSig)?:
+        match &item.data:
+            .Fn(sig, _) => .Some(self.declared(item.def, sig))
+            .Method(_, sig, _, _) => .Some(self.declared(item.def, sig))
+            _ => .None
+
 ## What the calls of one body are read with.
 pub struct Calls:
-    pub lives: Lives
-    shapes: Shapes
-    ## The function type by which a type parameter's bound calls its values.
-    pub bounds: Map[u32, u32] = {}
+    known: *mut Known
+    ## At which lifetimes the body's function values take their inputs.
+    pub values: FnValues
+    ## By call, the bounds it takes whose proofs ask for `'static`.
+    pub asked: Map[u32, List[Asked]] = {}
+    pub prover: Prover
+    ## What the types that name each callee write `'static`
+    ## (`ref.static.form`).
+    pub written: WrittenCalls = WrittenCalls {}
+    ## By local, the map of the default of a local function's parameter that
+    ## it holds, and whether its value may refer to what it makes.
+    pub defaults: Map[u32, (DepSig, bool)] = {}
+    # The structs whose fields were read, and the bodies of the defaults
+    # among them that make what they refer to.
+    owners: Set[u32] = Set::new()
+    fresh: Set[u32] = Set::new()
 
 ## The type of argument `a` for a parameter of type `decl`: its own, but the
 ## counted address a `&self` call takes of a temporary is the local reference
@@ -212,6 +312,10 @@ struct Took:
     # By type parameter: those whose variables a result of it takes too, as
     # a function value returns them.
     returns: Map[(u32, u16), List[(u32, u16)]] = {}
+    # By type parameter in the result of a function type: the lifetimes that
+    # the type's inputs write, which a result of it may hold
+    # (`fn.type.lifetime.result.param`).
+    held: Map[(u32, u16), List[Var]] = {}
 
 fn add_to[K < Eq & Hash & Copy](m: &mut Map[K, List[Var]], k: K, v: Var) -> bool:
     match m.get_mut(&k):
@@ -250,14 +354,45 @@ impl Took:
                 )
         out
 
+# By type parameter in the result of a parameter's function type, the
+# lifetimes that the type's inputs write.
+fn held_inputs(pool: &Pool, sig: &FnSig) -> Map[(u32, u16), List[Var]]:
+    let mut out: Map[(u32, u16), List[Var]] = {}
+    for p in 0..sig.params.len():
+        if p >= sig.fn_lifetimes.len() || !sig.fn_lifetimes[p].any(fn(l): *l != 0):
+            continue
+        let .Fn(_, result, _, _, _, _) = pool.get(pool.fn_view(sig.params[p]._1)) else:
+            continue
+        lts := own_inputs(pool, sig.params[p]._1, &sig.fn_lifetimes[p])
+        for q in bare_parts(pool, result)._0:
+            for l in &lts:
+                if *l != 0:
+                    _ := add_to(&mut out, q, .Life(u32(*l)))
+    out
+
+# The local whose value call `i` of a function value calls, or `NONE`.
+pub fn called_local(b: &Body, i: usize) -> u32:
+    f := usize(b.a[i])
+    if is_const(b.a[i]) || b.tags[f] != READ:
+        return NONE
+    at := view(b, b.a[f])
+    match at.root:
+        .Local(l) if at.from == at.to => l
+        _ => NONE
+
 # Where the callee keeps what a function value that its type parameter `p`
 # holds captured (`ref.generic.outlives.instance`).
-fn keeps(ls: &Layouts, sig: (&FnSig)?, def: u32, p: Param) -> u8:
+fn keeps(ls: &Layouts, sig: (*FnSig)?, def: u32, p: Param) -> u8:
     let .Some(sig) = sig else:
         return FLOW
     names := ls.u.names
-    k := usize(p._1)
+    let k = usize(p._1)
     let of: (*List[Generic])? = if p._0 == def: .None else: ls.u.generics_of(p._0)
+    match ls.u.item(p._0):
+        # A trait's first parameter is `Self`.
+        .Some(item) if item.is_trait() =>
+            if k == 0: of = .None else: k -= 1
+        _ => pass
     statik := match &of:
         .Some(gs) => k < gs.len() && static_bounded(names, &gs[k])
         .None => p._0 == def && k < sig.generics.len() && static_bounded(names, &sig.generics[k])
@@ -279,7 +414,7 @@ fn fn_flows(
     ls: &mut Layouts,
     b: &Body,
     args: &List[u32],
-    sig: &FnSig,
+    sig: *FnSig,
     def: u32,
     took: &Took,
 ) -> FnFlows:
@@ -336,11 +471,11 @@ fn fn_flows(
 
 # Where each top slot of the result of a closure of type `t` lies in its
 # bound's result `output`.
-fn spots(ls: &mut Layouts, sig: &FnSig, def: u32, output: u32, t: u32) -> List[Spot]:
+fn spots(ls: &mut Layouts, sig: *FnSig, def: u32, output: u32, t: u32) -> List[Spot]:
     fun := ls.u.names.pool.fn_view(t)
     let .Fn(_, result, _, _, _, _) = ls.u.names.pool.get(fun) else:
         return []
-    keys := ls.line_up(output, result, true).unwrap_or([])
+    keys := ls.line_up(output, result, true).unwrap_or(box([]))
     let mut out: List[Spot] = []
     for k in &ls.of(result).tops:
         out.push(
@@ -385,14 +520,16 @@ struct Through:
     trait_def: u32
     # By argument of the trait, `Self` first: the trait's lifetime that each
     # slot has where an implementation or a trait value fixes it, or 0.
-    target: List[List[u32]]
+    target: (*List[List[u32]])? = .None
     # By argument after `Self`: the caller's own lifetime that a bound writes
     # for each slot, or 0.
-    own: List[List[u32]]
-    by_bound: bool
+    own: (*List[List[u32]])? = .None
+    by_bound: bool = false
 
-fn slot_of(rows: &List[List[u32]], k: usize, s: usize) -> u32:
-    if k < rows.len(): rows[k].get(s).unwrap_or(0) else: 0
+fn slot_of(rows: (*List[List[u32]])?, k: usize, s: usize) -> u32:
+    match rows:
+        .Some(rows) if k < rows.len() => rows[k].get(s).unwrap_or(0)
+        _ => 0
 
 impl Through:
     # The variable that the trait's argument `index` fixes for slot `s`.
@@ -400,11 +537,20 @@ impl Through:
         if owner != self.trait_def:
             return .None
         if index > 0:
-            l := slot_of(&self.own, usize(index) - 1, s)
+            l := slot_of(self.own, usize(index) - 1, s)
             if l != 0:
                 return .Some(.Own(l))
-        l := slot_of(&self.target, usize(index), s)
+        l := slot_of(self.target, usize(index), s)
         if l != 0: .Some(.Life(l)) else: .None
+
+# The fields of the struct `owner`.
+fn fields_of(u: *mut Unit, owner: u32) -> List[Field]:
+    match u.item(owner):
+        .Some(item) =>
+            match &item.data:
+                .Struct(fields, _) => fields.clone()
+                _ => []
+        .None => []
 
 ## The signature of the function or method `item`.
 pub fn sig_of(item: &Item) -> FnSig?:
@@ -412,6 +558,15 @@ pub fn sig_of(item: &Item) -> FnSig?:
         .Fn(sig, _) => .Some(sig.clone())
         .Method(_, sig, _, _) => .Some(sig.clone())
         _ => .None
+
+# The function type of the values that call `i` takes and gives. A constant
+# holds no origin, whatever its type.
+fn engine_type(ls: &mut Layouts, b: &Body, i: usize) -> u32:
+    pool := &mut ls.u.names.pool
+    params := pool.list(
+        &[for a in b.call_args(i) => if is_const(a) || a == NONE: VOID else: b.ty[usize(a)]]
+    )
+    pool.joining(params, b.ty[i], false)
 
 fn intrinsic(item: &Item) -> bool:
     match &item.data:
@@ -425,8 +580,8 @@ fn extend_new(out: &mut List[Var], seen: &mut Set[Var], more: List[Var]) -> void
             out.push(v)
 
 impl Calls:
-    pub fn new() -> Calls:
-        Calls { lives: Lives::new(), shapes: Shapes::new() }
+    pub fn new(known: *mut Known, values: FnValues, prover: Prover) -> Calls:
+        Calls { known, values, prover }
 
     ## The map of call `i`; `.None` when neither its arguments nor its result
     ## may hold an origin. `ret` is the callee's result where its declaration
@@ -448,8 +603,19 @@ impl Calls:
                 held = true
         if !holds:
             return .Ok(.None)
+        if b.tags[i] == DEFAULT_CALL:
+            return self.of_default(ls, b, i)
         if b.tags[i] == CALL_VALUE:
-            return self.of_value(ls, b, i)
+            match self.defaults.get(&called_local(b, i)).map(fn(d): d.clone()):
+                .Some((map, fresh)) =>
+                    by := Through { trait_def: NONE }
+                    let mut out = self.mapped(ls, b, i, &map, &by, (NONE, .None), [])?
+                    out.fresh = fresh
+                    out.omitted()
+                    return .Ok(.Some(out))
+                .None => pass
+            function := b.ty[usize(b.a[i])]
+            return self.of_value(ls, b, i, function)
         let .Some(callee) = b.callee(i) else:
             return .Err("callee")
         let mut links: List[Link] = []
@@ -458,57 +624,103 @@ impl Calls:
             .TraitMethod(_, method, _, targs, _, _) => (method, targs)
         by := self.through(ls, &callee, &mut links)?
         let .Some(item) = ls.u.item(def) else:
+            # A private engine of std that a form calls, such as `all_list`,
+            # is in no interface: its map is that of the function type which
+            # this call has.
+            function := engine_type(ls, b, i)
+            return self.of_value(ls, b, i, function)
+        let .Some(known) = self.called(ls, item, ret) else:
             return .Err("callee")
-        let .Some(sig) = sig_of(item) else:
-            return .Err("callee")
-        let mut sig = sig
-        match ret:
-            .Some(t) => sig.ret = t
-            .None => pass
-        for l in &sig.fn_lifetimes:
-            if l.any(fn(x): *x != 0):
-                return .Err("call with a lifetime in a function type")
-        if !sig.crossing.is_empty():
-            return .Err("call with a crossing parameter")
-        for g in &sig.generics:
-            match fn_bound(ls.u.names, g):
-                .Some((_, _, true)) => return .Err("call with a lifetime in a function type")
-                _ => pass
-        let mut dep = dep_of(ls, &sig)
-        self.lives.with_wholes(ls, &mut dep)
-        let mut out = self.mapped(ls, b, i, &dep, &by, (def, .Some(&sig)), links)?
-        self.bound_links(ls, &callee, item, &sig, targs, &mut out.links)
+        let mut out = self.mapped(ls, b, i, &known.dep, &by, (def, .Some(known)), links)?
+        self.bound_links(ls, &callee, item, &*known.sig, targs, &mut out.links)
         # A call through a bound passes at the trait's lifetimes the ones the
         # bound writes, the caller's own. A trait's method numbers its trait's
         # lifetimes first.
-        if !by.own.is_empty():
+        for own in by.own:
             match ls.u.item(by.trait_def):
                 .Some(tr) =>
-                    lts := trait_lifetimes(&tr.generics, &by.own)
+                    lts := trait_lifetimes(&tr.generics, &*own)
                     for k in 0..lts.len():
                         if lts[k] != 0:
                             out.links.push((.Life(u32(k + 1)), .Own(lts[k])))
                 .None => pass
-        for (p, steps) in call_paths(ls, &sig, &dep):
-            match b.call_args(i).get(p):
-                .Some(a) if a != NONE && !is_const(a) => out.parts.push((a, steps))
+        out.links.extend(self.values.links(i, &[]))
+        out.closures = self.values.literals.remove(&word(i)).unwrap_or([])
+        for (p, steps) in &known.paths:
+            match args.get(p):
+                .Some(a) if a != NONE && !is_const(a) => out.parts.push((a, steps.clone()))
                 _ => pass
-        out.guard = out.result && !intrinsic(item)
-        out.store = held && out.shared() && writes(ls, &sig)
+        out.guard = out.result && !known.inner
+        out.store = held && known.writes && out.shared()
         self.finish(ls, b, i, &mut out)
         .Ok(.Some(out))
 
-    # The map of the call `i` of a function value, that of its type
-    # (`DepSig::of_fn`). A type that writes a lifetime is left to Rust.
-    fn of_value(&mut self, ls: &mut Layouts, b: &Body, i: usize) -> Result[CallSig?, string]:
-        own := b.ty[usize(b.a[i])]
-        function := match self.bounds.get(&own):
-            .Some(t) => *t
+    # What is known of the function `item`, whose result is `ret` where it
+    # writes none.
+    fn called(&mut self, ls: &mut Layouts, item: &Item, ret: u32?) -> (*Called)?:
+        key := (item.def, ret.unwrap_or(NONE))
+        match self.known.called.get(&key):
+            .Some(found) => return .Some(*found)
+            .None => pass
+        let sig = self.known.sig_of(item)?
+        for t in ret:
+            sig = box(FnSig { ...(*sig).clone(), ret: t })
+        let mut dep = dep_of(ls, &*sig)
+        self.known.lives.with_wholes(ls, &mut dep)
+        paths := call_paths(ls, &*sig, &dep)
+        held := held_inputs(&ls.u.names.pool, &*sig)
+        writes := writes(ls, &*sig)
+        found := box(Called { sig, dep, paths, held, writes, inner: intrinsic(item) })
+        self.known.called[key] = found
+        .Some(found)
+
+    # Whether `body`, the default of a field of `owner`, makes what its value
+    # refers to. The fields of a struct are read once.
+    fn fresh_field(&mut self, ls: &mut Layouts, owner: u32, body: u32) -> bool:
+        if self.owners.insert(owner):
+            for f in fields_of(ls.u, owner):
+                ls.u.work += 1
+                if f.fresh:
+                    names := ls.u.names
+                    _ := self.fresh.insert(names.child(owner, HIDDEN, names.text(f.name)))
+        self.fresh.contains(&body)
+
+    # The map of the default call `i` over the arguments before its own
+    # (`fn.default.earlier-borrows`); a field's borrows from no argument.
+    fn of_default(&mut self, ls: &mut Layouts, b: &Body, i: usize) -> Result[CallSig?, string]:
+        if !ls.holds(b.ty[i]):
+            return .Ok(.None)
+        owner := ls.u.names.paths.parent(b.record(b.a[i])[0])
+        let .Some(sig) = ls.u.item(owner).and_then(fn(item): sig_of(item)) else:
+            outs := [for _ in 0..ls.count(b.ty[i]) => []]
+            fresh := self.fresh_field(ls, owner, b.record(b.a[i])[0])
+            return .Ok(if fresh: .Some(CallSig { outs, fresh, default: true }) else: .None)
+        count := b.call_args(i).len()
+        let mut dep = default_map(ls, &mut self.known.lives, &sig, count)
+        dep.params.truncate(count)
+        by := Through { trait_def: NONE }
+        let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, .None), [])?
+        out.fresh = sig.fresh.contains(&u16(count))
+        out.omitted()
+        .Ok(.Some(out))
+
+    # The map of the call `i` of a function value, that of its type `own`
+    # (`DepSig::of_fn`), and the lifetimes that its declaration writes.
+    fn of_value(
+        &mut self,
+        ls: &mut Layouts,
+        b: &Body,
+        i: usize,
+        own: u32,
+    ) -> Result[CallSig?, string]:
+        function := match self.values.bounds.get(&own):
+            .Some(bound) => bound.ty
             .None => ls.u.names.pool.fn_view(own)
         let .Some(dep) = dep_of_fn(ls, function) else:
             return .Err("call of a value that is no function")
-        by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
+        by := Through { trait_def: NONE }
         let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, .None), [])?
+        out.links.extend(self.values.links(i, &inputs_of(ls, &dep)))
         out.result = ls.holds(b.ty[i])
         out.guard = out.result
         self.finish(ls, b, i, &mut out)
@@ -533,34 +745,37 @@ impl Calls:
         i: usize,
         dep: &DepSig,
         by: &Through,
-        callee: (u32, (&FnSig)?),
+        callee: (u32, (*Called)?),
         given: List[Link],
     ) -> Result[CallSig, string]:
-        let (def, sig) = callee
+        let (def, known) = callee
+        sig := known.map(fn(of): of.sig)
         args := b.call_args(i)
         result_ty := b.ty[i]
         let mut links = given
         let mut took = Took {}
         let mut params: List[(u32, List[Var])] = []
         let mut cats: List[List[u8]] = []
+        # The slots that an argument of the method's trait writes as `'static`,
+        # by parameter: the parameter's type, which no proof has to ask for.
+        let mut stated: Set[(usize, usize)] = Set::new()
         # The first lifetime of each projection.
         let mut firsts: Map[u32, u32] = {}
         for p in 0..dep.params.len():
             decl := dep.params[p]._0
             ids := &dep.params[p]._1
             let ty = decl
-            let mut keys: List[Key] = [for j in 0..ids.len() => .Decl(j)]
             found := match args.get(p):
                 .Some(a) => arg_ty(&mut ls.u.names.pool, b, a, decl)
                 .None => .None
-            match found:
-                .Some(t) =>
-                    match ls.line_up(decl, t, true):
-                        .Some(lined) =>
-                            ty = t
-                            keys = lined
-                        .None => pass
-                .None => pass
+            lined := match found:
+                .Some(t) => ls.line_up(decl, t, true)
+                .None => .None
+            let keys: *List[Key] = match lined:
+                .Some(lined) =>
+                    ty = found.unwrap_or(decl)
+                    lined
+                .None => box([for j in 0..ids.len() => Key.Decl(j)])
             outlives := match sig:
                 .Some(sig) => outlives_field(&ls.u.names.pool, def, &sig.generics, decl)
                 .None => .None
@@ -568,13 +783,24 @@ impl Calls:
             lay := ls.of(ty)
             let mut slots: List[Var] = []
             let mut kept: List[u8] = []
+            # What a type parameter bounded by `'static` stands for holds no
+            # other reference in its top slots (`ref.generic.static.error`):
+            # those before `inner` are behind the last of them.
+            let inner: usize = 0
             for k in 0..keys.len():
                 if k >= lay.slots.len():
                     break
                 s := &lay.slots[k]
                 kept.push(
                     if !s.fun || s.hold:
-                        FLOW
+                        match &keys[k]:
+                            .Param(owner, index, _) if k >= inner =>
+                                inner = s.end
+                                if keeps(ls, sig, def, (owner, index)) == STATIC_PARAM:
+                                    STATIC_PROOF
+                                else:
+                                    FLOW
+                            _ => FLOW
                     else:
                         match &keys[k]:
                             .Param(owner, index, _) => keeps(ls, sig, def, (owner, index))
@@ -593,10 +819,12 @@ impl Calls:
                                     .Some(l) => x = .Life(u32(l))
                                     .None => pass
                         took.add(owner, index, slot, x)
+                        if index > 0 && x == .Life(STATIC):
+                            _ := stated.insert((p, k))
                         x
                     .AllOf(owner, _, proj) =>
                         whole := if s.whole && by.by_bound && owner == by.trait_def:
-                            self.lives.of_whole(ls, s.ty).get(0)
+                            self.known.lives.of_whole(ls, s.ty).get(0)
                         else:
                             .None
                         match whole:
@@ -608,6 +836,15 @@ impl Calls:
                 kept = [for _ in &slots => FLOW]
             params.push((ty, slots))
             cats.push(kept)
+        self.fix_written(ls, b, i, callee, &took, &mut links)
+        proved := self.proved(ls, word(i), &took)?
+        if !proved.is_empty():
+            for p in 0..params.len():
+                for k in 0..cats[p].len():
+                    if stated.contains(&(p, k)):
+                        continue
+                    if cats[p][k] != STATIC_PARAM && proved.contains(&params[p]._1[k]):
+                        cats[p][k] = STATIC_PROOF
         let mut fns = FnFlows {}
         match sig:
             .Some(sig) =>
@@ -615,6 +852,9 @@ impl Calls:
                 fns.stores(ls, &params)
             .None => pass
         took.returns = replace(&mut fns.returns, {})
+        match &known:
+            .Some(known) if !known.held.is_empty() => took.held = known.held.clone()
+            _ => pass
         let mut outs = self.outs(ls, dep, result_ty, by, &took)
         # A value at a position of a bound's own may leave in any slot of its
         # kind of the call's result, but by a suspension's alone where the
@@ -669,6 +909,71 @@ impl Calls:
             },
         )
 
+    # Links what call `i` of `callee` passes where a type argument writes
+    # `'static` with it.
+    fn fix_written(
+        &self,
+        ls: &mut Layouts,
+        b: &Body,
+        i: usize,
+        callee: (u32, (*Called)?),
+        took: &Took,
+        links: &mut List[Link],
+    ) -> void:
+        for list in self.written.owners.get(&word(i)):
+            for key in list:
+                match key:
+                    .Param(owner, index, s) =>
+                        for v in took.at(owner, index, s):
+                            links.push((v, .Life(STATIC)))
+                    _ => pass
+        let (.Some(written), (def, .Some(known))) = (self.written.args.get(&word(i)), callee) else:
+            return
+        sig := known.sig
+        targs := match b.callee(i):
+            .Some(.Item(_, targs)) => ls.u.names.pool.list_items(targs)
+            .Some(.TraitMethod(_, _, _, targs, _, _)) => ls.u.names.pool.list_items(targs)
+            .None => return
+        # An argument stands for a parameter that has a name.
+        named := [for k in 0..sig.generics.len() if !sig.generics[k].anonymous => k]
+        before := targs.len().saturating_sub(sig.generics.len())
+        for (position, slots) in written:
+            let .Some(k) = named.get(position) else:
+                continue
+            let .Some(t) = targs.get(before + k) else:
+                continue
+            at := ls.of(t).written_slots()
+            for s in slots:
+                let .Some(slot) = at.get(*s) else:
+                    continue
+                for v in took.at(def, u16(k), slot):
+                    links.push((v, .Life(STATIC)))
+
+    # The variables of call `i` that the proofs of its bounds ask to be
+    # `'static` (`ref.generic.static.impl`). `took` is what its type
+    # parameters stand for.
+    fn proved(&mut self, ls: &mut Layouts, i: u32, took: &Took) -> Result[Set[Var], string]:
+        let mut out: Set[Var] = Set::new()
+        let .Some(bounds) = self.asked.get(&i) else:
+            return .Ok(out)
+        # The variables by number, as the walk of a proof names them.
+        let mut vars: List[Var] = []
+        let mut by = Stands {}
+        for (at, list) in &took.slot:
+            let mut ids: List[u32] = []
+            for v in list:
+                ids.push(u32(vars.len()))
+                vars.push(*v)
+            by.slots[*at] = ids
+        by.lives = u32(vars.len())
+        for x in bounds:
+            held := slot_origins(ls, x, &by)
+            let .Some(found) = asks(ls, &mut self.prover, x, held) else:
+                return .Err("unproved bound: a proof of a template's member")
+            for k in found:
+                _ := out.insert(if k < by.lives: vars[usize(k)] else: .Life(k - by.lives))
+        .Ok(out)
+
     # How the call reaches its method's trait.
     fn through(
         &mut self,
@@ -676,7 +981,7 @@ impl Calls:
         callee: &Callee,
         links: &mut List[Link],
     ) -> Result[Through, string]:
-        let mut by = Through { trait_def: NONE, target: [], own: [], by_bound: false }
+        let mut by = Through { trait_def: NONE }
         match callee:
             .Item(_, _) => pass
             .TraitMethod(trait_def, _, self_ty, targs, choice, value) =>
@@ -686,12 +991,24 @@ impl Calls:
                         return .Err("implementation")
                     let .Impl(data) = &imp.data else:
                         return .Err("implementation")
-                    args := ls.u.names.pool.list_items(targs)
-                    by.target = impl_slots(ls, data, self_ty, &args, links)
+                    key := (value, self_ty, targs)
+                    known := match self.known.headers.get(&key):
+                        .Some(known) => *known
+                        .None =>
+                            args := ls.u.names.pool.list_items(targs)
+                            let mut own: List[Link] = []
+                            slots := impl_slots(ls, data, self_ty, &args, &mut own)
+                            let made: *(*List[List[u32]], List[Link]) = box((box(slots), own))
+                            self.known.headers[key] = made
+                            made
+                    by.target = .Some(known._0)
+                    links.extend(known._1.clone())
                 else if choice == CHOICE_TRAIT_VALUE:
-                    by.target = [value_slots(ls, trait_def, self_ty)]
+                    by.target = .Some(box([value_slots(ls, trait_def, self_ty)]))
                 else if choice == CHOICE_BOUND:
-                    by.own = (*self.lives.bound_ids(ls, self_ty, trait_def)).clone()
+                    own := self.known.lives.bound_ids(ls, self_ty, trait_def)
+                    if !own.is_empty():
+                        by.own = .Some(own)
                     by.by_bound = true
         .Ok(by)
 
@@ -707,7 +1024,7 @@ impl Calls:
         match firsts.get(&proj):
             .Some(l) => return *l
             .None => pass
-        lts := self.lives.of_proj(ls, proj)
+        lts := self.known.lives.of_proj(ls, proj)
         first := lts.get(0).unwrap_or(NO_SOURCE)
         for k in 1..lts.len():
             links.push((.Life(first), .Life(lts[k])))
@@ -726,15 +1043,15 @@ impl Calls:
         took: &mut Took,
         links: &mut List[Link],
     ) -> List[Var]:
-        let mut vs: List[Var] = [for l in self.lives.of_whole(ls, decl) => .Life(l)]
-        theirs := if by.by_bound: self.lives.of_whole(ls, t) else: []
+        let mut vs: List[Var] = [for l in self.known.lives.of_whole(ls, decl) => .Life(l)]
+        theirs := if by.by_bound: self.known.lives.of_whole(ls, t) else: []
         if !theirs.is_empty() && proj_holds(&ls.u.names.pool, decl, by.trait_def, 0):
             vs.push(.Own(theirs[0]))
         let (bare, _) = bare_parts(&ls.u.names.pool, decl)
         for (owner, index) in &bare:
             let v: Var = .Param(owner, index, 0)
             if owner == by.trait_def && index > 0:
-                l := slot_of(&by.own, usize(index) - 1, 0)
+                l := slot_of(by.own, usize(index) - 1, 0)
                 if l != 0:
                     v = .Own(l)
                 for x in &theirs:
@@ -783,18 +1100,21 @@ impl Calls:
                     )
                     extend_new(&mut all, &mut seen, vs)
                     vs = all
+                let mut seen: Set[Var] = Set::new()
+                for v in &vs:
+                    _ := seen.insert(*v)
+                match took.held.get(&(owner, index)):
+                    .Some(lts) => extend_new(&mut vs, &mut seen, lts.clone())
+                    .None => pass
                 match took.returns.get(&(owner, index)):
                     .Some(from) =>
-                        let mut seen: Set[Var] = Set::new()
-                        for v in &vs:
-                            _ := seen.insert(*v)
                         for p in from:
                             extend_new(&mut vs, &mut seen, took.all(*p))
                     .None => pass
                 vs
             .AllOf(_, _, proj) =>
                 let mut vs = took.of_proj(&ls.u.names.pool, proj)
-                for l in &*self.lives.of_proj(ls, proj):
+                for l in &*self.known.lives.of_proj(ls, proj):
                     vs.push(.Life(*l))
                 vs
 
@@ -809,7 +1129,7 @@ impl Calls:
         match ls.line_up(dep.ret, t, true):
             .Some(keys) =>
                 let mut out: List[List[Var]] = []
-                for k in &keys:
+                for k in &*keys:
                     out.push(self.out(ls, dep, k, by, took))
                 out
             .None =>
@@ -823,7 +1143,7 @@ impl Calls:
                     .None => .None
                 match lined:
                     .Some(keys) =>
-                        let mut out = [for k in &keys => self.out(ls, dep, k, by, took)]
+                        let mut out = [for k in &*keys => self.out(ls, dep, k, by, took)]
                         out.push([.Held])
                         out
                     .None => [for _ in 0..ls.count(t) => [.Held]]
@@ -851,12 +1171,12 @@ impl Calls:
                     .Method(owner, _, _, _) =>
                         match ls.u.item(owner):
                             .Some(block) if !block.is_trait() =>
-                                self.lives.links(ls, owner, &block.generics, &args, links)
+                                self.known.lives.links(ls, owner, &block.generics, &args, links)
                                 skip = block.generics.len()
                             _ => pass
                     _ => pass
         rest := if skip < args.len(): args.slice(skip, args.len()) else: []
-        self.lives.links(ls, item.def, &sig.generics, &rest, links)
+        self.known.lives.links(ls, item.def, &sig.generics, &rest, links)
 
     # The arguments the result holds, and the fragments of the arguments and
     # the result that share an origin (`ref.excl.alias.loan`).
@@ -894,7 +1214,7 @@ impl Calls:
         out: &mut List[LoanSlot],
     ) -> void:
         let (arg, ty) = of
-        for shape in &*self.shapes.of(ls, ty):
+        for shape in &*self.known.shapes.of(ls, ty):
             let mut picked: List[Var] = []
             match &shape.slots:
                 .Some(at) =>

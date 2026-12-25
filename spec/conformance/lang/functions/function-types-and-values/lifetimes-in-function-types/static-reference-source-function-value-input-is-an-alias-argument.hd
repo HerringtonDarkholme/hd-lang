@@ -1,0 +1,11 @@
+# test: a lifetime in an alias's argument is the one its function type takes the argument at
+# Spec 07 Function Types: fn.type.lifetime.call.written. `Both`'s function type
+# takes a `T`, which is `&'static Point` here.
+struct Point:
+    x: i32
+
+type Both['a, T] = (&'a Point, fn(T) -> i32)
+
+fn local['a](t: Both['a, &'static Point]) -> i32:
+    q := Point { x: 1 }
+    (t._1)(&q) # diagnostic: static-reference-source

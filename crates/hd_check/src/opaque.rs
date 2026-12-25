@@ -3,7 +3,7 @@
 
 use crate::body::Ck;
 use hd_base::StageResult;
-use hd_resolve::view::Src;
+use hd_iface::view::Src;
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::ANON_SUM;
 use hd_types::{Ty, TyData, VarKind};
@@ -245,11 +245,11 @@ impl Ck<'_, '_> {
             })
             .collect();
         let owner = self.b.body_mut().item;
-        let args = if let Some(hd_resolve::ItemData::Method { owner: parent, .. }) =
+        let args = if let Some(hd_iface::ItemData::Method { owner: parent, .. }) =
             self.cx.lookup.item(owner).map(|item| &item.data)
             && matches!(
                 self.cx.lookup.item(*parent).map(|item| &item.data),
-                Some(hd_resolve::ItemData::Trait(_))
+                Some(hd_iface::ItemData::Trait(_))
             ) {
             self.self_ty.into_iter().chain(args).collect()
         } else {

@@ -1,0 +1,588 @@
+## The types a header writes, against the bounds their declarations put on
+## them (`trait.bound.unsatisfied`, `trait.bound.no-implied.positions`,
+## `types.generic.default.bound`): `ItemCheck::check_ty`, `arg_bounds` and
+## the rest of that walk in `crates/hd_check/src/header.rs`, with the goals of
+## `written_bounds.rs`.
+##
+## Only a goal that certainly fails is an error, as in rustc's `wfcheck`,
+## whose obligations these are.
+##
+## Cost: a type of the module's headers is walked once an environment, and a
+## closed one once: a chain of aliases, each of which names the one before it
+## twice, costs its nodes and not its expansion. A written argument asks one
+## goal for each bound declared on its parameter.
+use std.collections.Set
+use pkg.check.projected.HOLDS_ITSELF
+use pkg.check.contain.inline_types
+use pkg.check.deps.outlives.{Written, goal_lifetimes, goal_tuple}
+use pkg.check.header.Heads
+use pkg.check.normal.{normal_in, rigid}
+use pkg.resolve.item.{AliasUse, Generic, Item}
+use pkg.resolve.lower.bound_goals
+use pkg.resolve.state.STATIC_LIFETIME
+use pkg.types.answer.{Answer, NO_PROOF}
+use pkg.types.canon.TraitRef
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, NEVER, POISON, TYPE_DEPTH, is_float}
+
+## Written arguments against their bounds: each argument's position, the
+## argument, and one bound of its parameter.
+pub type Goals = List[(usize, u32, u32)]
+
+pub let TOO_DEEP: string = "this type nests deeper than the compiler allows; name a struct to wrap part of it"
+pub let TOO_MANY: string = "this type holds more references than the compiler allows, counting each use of a part; keep them in a list"
+
+## The goals of the arguments `args` of `def`, whose parameters `generics`
+## are. `self_ty` is there when `def` is a trait: its parameter 0 is `Self`.
+## An argument that is its parameter's default asks nothing: the declaration
+## answered for it (`types.generic.default.bound`).
+pub fn goals_of(h: &mut Heads, def: u32, self_ty: u32?, args: &List[u32]) -> Goals:
+    let .Some(item) = h.u.item(def) else:
+        return []
+    bound_goals(h.names, def, &item.generics, self_ty, args)
+
+## The solver's answer to `t: bound`, with an error of its own at `slot`: a
+## proof past the depth limit (`trait.bound.depth.limit`), or a header that
+## needs too much work (`fn.limit.complexity.error`).
+pub fn ask(h: &mut Heads, t: u32, bound: u32, slot: u32) -> Answer?:
+    # There is no value of type `never`, so it breaks no bound
+    # (`types.never`).
+    if h.too_complex || t == NEVER:
+        return .None
+    let (trait_, args) = h.names.pool.trait_value(bound)?
+    if h.names.pool.has_poison(t) || h.names.pool.has_poison(args):
+        return .None
+    answer := h.bounds.answer(TraitRef { trait_, self_ty: t, args })
+    match &answer:
+        .Some(.Overflow) =>
+            message := "the proof that ${h.show(t)} implements ${h.names.display_name(trait_)} needs more than 64 nested bounds"
+            h.report_depth(slot, message)
+        .Some(.OutOfFuel) => h.exhausted()
+        .None => h.leave("unsatisfied-trait-bound: the port cannot tell")
+        _ => pass
+    answer
+
+## Whether `t` certainly does not implement `bound`.
+pub fn fails(h: &mut Heads, t: u32, bound: u32, slot: u32) -> bool:
+    match ask(h, t, bound, slot):
+        .Some(.Fails(_)) => true
+        _ => false
+
+# What a missing `Ord` of a float adds, as rustc's notes suggest `total_cmp`.
+fn float_note(h: &Heads, t: u32, bound: u32) -> string:
+    ord := h.names.pool.trait_value(bound).is_some_and(fn(b): b._0 == h.names.known.ord)
+    float := match h.names.pool.get(t):
+        .Prim(p) => is_float(p)
+        _ => false
+    if ord && float:
+        return "; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`"
+    ""
+
+# The first field of the struct or enum `t` that lacks the thread marker
+# `bound` (`module.marker.unsatisfied.part`). A std type's fields are private,
+# and its own rule names the marker. Cost: a goal a field, on an error only.
+fn marker_note(h: &mut Heads, t: u32, bound: u32, slot: u32) -> string:
+    known := &h.names.known
+    marker := h.names.pool.trait_value(bound).map(fn(b): b._0).unwrap_or(NONE)
+    if marker == NONE || (marker != known.send && marker != known.sync):
+        return ""
+    let .Some((def, args)) = h.names.pool.adt(t) else:
+        return ""
+    module := h.names.module_of(def)
+    if module == "std" || module.starts_with("std."):
+        return ""
+    let .Some(item) = h.u.item(def) else:
+        return ""
+    fields := match &item.data:
+        .Struct(fs, _) => [for f in fs => (f.name, f.ty)]
+        .Enum(_, variants, _) =>
+            let mut all: List[(u32, u32)] = []
+            for v in variants:
+                for f in &v.fields:
+                    all.push((f.name, f.ty))
+            all
+        _ => []
+    items := h.names.pool.list_items(args)
+    for (name, ty) in &fields:
+        of := h.names.pool.subst_owner(ty, def, &items)
+        if fails(h, of, bound, slot):
+            shown := h.show(of)
+            return ": its field `${h.names.text(name)}` is $shown, which is not ${h.names.display_name(marker)}"
+    ""
+
+## One error for each written argument that misses a bound of its parameter,
+## or a binding of it (`trait.bound.no-implied.positions`).
+pub fn arg_bounds(h: &mut Heads, goals: &Goals, slot: u32) -> void:
+    let missed: usize? = .None
+    for (i, a, bound) in goals:
+        if missed == .Some(i):
+            continue
+        trait_ := h.names.pool.trait_value(bound).map(fn(b): b._0).unwrap_or(NONE)
+        name := h.names.display_name(h.item.def)
+        if !fails(h, a, bound, slot):
+            misses := binding_misses(h, a, bound)
+            if !misses.is_empty():
+                let (assoc, got, want) = misses[0]
+                message := "${h.show(a)} does not satisfy ${h.names.display_name(trait_)} in `$name`: its `${h.names.display_name(assoc)}` is ${h.show(got)}, not ${h.show(want)}"
+                h.report(slot, "unsatisfied-trait-bound", message)
+                missed = .Some(i)
+            continue
+        args := h.names.pool.trait_value(bound).map(fn(b): b._1).unwrap_or(EMPTY_LIST)
+        bare := h.names.pool.intern_ty(&.TraitValue(trait_, args, []))
+        note := float_note(h, a, bare)
+        part := marker_note(h, a, bare, slot)
+        message := "${h.show(a)} does not implement ${h.show(bare)} in `$name`$note$part"
+        h.report(slot, "unsatisfied-trait-bound", message)
+        missed = .Some(i)
+
+# The arguments at which the trait `def[args]` of `self_ty` gives `wanted`, a
+# trait above it.
+fn projection_of(h: &mut Heads, self_ty: u32, bound: u32, assoc: u32) -> u32?:
+    let (def, args) = h.names.pool.trait_value(bound)?
+    item := h.u.item(assoc)?
+    let .AssocType(owner, _, _) = &item.data else:
+        return .None
+    at := h.bounds.above(self_ty, def, args, owner)?
+    .Some(h.names.pool.intern_ty(&.Assoc(assoc, owner, self_ty, at)))
+
+## The bindings of `bound` that `t`, which implements its trait, does not
+## meet, each with what `t` has and what is wanted, normalized. One that does
+## not settle is left to the uses that normalize it.
+pub fn binding_misses(h: &mut Heads, t: u32, bound: u32) -> List[(u32, u32, u32)]:
+    let mut out: List[(u32, u32, u32)] = []
+    for (assoc, want0) in h.names.pool.trait_value_bindings(bound).unwrap_or([]):
+        let .Some(at) = projection_of(h, t, bound, assoc) else:
+            continue
+        let .Some(got) = normal(h, at) else:
+            continue
+        let .Some(want) = normal(h, want0) else:
+            continue
+        pool := &h.names.pool
+        if got != want && !pool.has_poison(got) && !pool.has_poison(want):
+            out.push((assoc, got, want))
+    out
+
+## `t`, a type of a signature that a body reads, normalized; poison, with an
+## error at the header, when a projection in it has no end
+## (`trait.assoc.projection.cycle`, `trait.assoc.projection.depth`).
+pub fn settled(h: &mut Heads, t: u32) -> u32:
+    if !h.names.pool.has_assoc(t):
+        return t
+    of := normal_in(&mut *h.bounds, t, &mut [])
+    let .Some((head, cycle)) = h.bounds.unsettled else:
+        return of
+    shown := h.show(head)
+    h.report_depth(0, unsettled_message(shown, cycle))
+    POISON
+
+## What an error says of the projection `shown`, whose bindings need it again
+## or go on past the depth limit.
+pub fn unsettled_message(shown: string, cycle: bool) -> string:
+    if cycle:
+        "`$shown` cannot normalize: its associated-type bindings form a cycle that needs `$shown` again"
+    else:
+        too_deep(shown)
+
+fn too_deep(shown: string) -> string:
+    "normalizing `$shown` needs more than 64 nested associated-type bindings"
+
+## `t` with each projection replaced by what it stands for under the header's
+## bounds; `.None` when one does not settle: it needs itself, or its chain is
+## past the depth limit (`trait.assoc.projection.depth`).
+pub fn normal(h: &mut Heads, t: u32) -> u32?:
+    let mut learned: List[(u32, u32)] = []
+    of := normal_in(&mut *h.bounds, t, &mut learned)
+    if h.bounds.unsettled.is_none() && rigid(&h.names.pool, of): .Some(of) else: .None
+
+## Whether the type `t` is past the limits of a written type
+## (`types.limit.type-size.error`, `types.limit.references.error`), reported
+## once an item.
+fn too_large(h: &mut Heads, t: u32, slot: u32) -> bool:
+    message := if h.names.pool.depth(t) > TYPE_DEPTH:
+        TOO_DEEP
+    else if h.slots.over(&h.names.pool, t):
+        TOO_MANY
+    else:
+        return false
+    if !h.too_deep:
+        h.too_deep = true
+        h.report(slot, "type-too-large", message)
+    true
+
+# A step of the walk: a type, a requirement key, whose own rule comes first,
+# or the end of a type's walk, with the number of faults at its start.
+enum Step:
+    Type(t: u32, slot: u32)
+    Key(t: u32, slot: u32)
+    Clean(t: u32, env: u32, faults: usize)
+
+## Checks the written type `t` and each part of it. A walk with its own
+## stack, in the order a recursive one takes.
+pub fn check_type(h: &mut Heads, t: u32, slot: u32) -> void:
+    walk(h, .Type(t, slot))
+
+## The same of a requirement key.
+pub fn check_key(h: &mut Heads, t: u32, slot: u32) -> void:
+    walk(h, .Key(t, slot))
+
+fn walk(h: &mut Heads, first: Step) -> void:
+    let (root, at) = match first:
+        .Type(t, slot) => (t, slot)
+        .Key(t, slot) => (t, slot)
+        .Clean(t, _, _) => (t, 0)
+    if too_large(h, root, at):
+        return
+    let mut work = [first]
+    let mut seen: Set[(u32, u32, bool)] = Set::new()
+    let mut kids: List[Step] = []
+    while true:
+        let .Some(step) = work.pop() else:
+            break
+        let t = root
+        let slot = at
+        match step:
+            .Clean(of, env, faults) =>
+                if h.found.len() == faults && !h.too_complex && h.left.is_empty():
+                    _ := h.clean.insert((of, env))
+                continue
+            .Key(of, to) =>
+                if !seen.insert((of, to, true)):
+                    continue
+                inspectable_key(h, of, to)
+                t = of
+                slot = to
+            .Type(of, to) =>
+                if !seen.insert((of, to, false)):
+                    continue
+                t = of
+                slot = to
+        pool := &h.names.pool
+        closed := !(
+            pool.has_param(t)
+            || pool.has_infer(t)
+            || pool.has_assoc(t)
+            || pool.has_opaque(t)
+        )
+        # No environment changes a closed type's answer.
+        env := if closed: NONE else: h.bounds.env_key()
+        if h.clean.contains(&(t, env)):
+            continue
+        work.push(.Clean(t, env, h.found.len()))
+        h.work += 1
+        one_type(h, t, slot, &mut kids)
+        while true:
+            let .Some(kid) = kids.pop() else:
+                break
+            work.push(kid)
+
+# `req.key.inspectable.error`: a requirement key is no `Inspectable`.
+fn inspectable_key(h: &mut Heads, t: u32, slot: u32) -> void:
+    let .Some((def, _)) = h.names.pool.trait_value(t) else:
+        return
+    inspectable := h.names.known.inspectable
+    if def == inspectable || h.u.trait_implies(def, inspectable):
+        message := "${h.show(t)} is `Inspectable` or extends it, so it cannot be a requirement key"
+        h.report(slot, "inspectable-requirement", message)
+
+# The rules of one type, and its parts onto `kids` in order.
+fn one_type(h: &mut Heads, t: u32, slot: u32, kids: &mut List[Step]) -> void:
+    containment(h, t, slot)
+    match h.names.pool.get(t):
+        .Adt(_, args) =>
+            items := h.names.pool.list_items(args)
+            match h.names.pool.adt(t):
+                .Some((def, _)) =>
+                    goals := goals_of(h, def, .None, &items)
+                    arg_bounds(h, &goals, slot)
+                .None => pass
+            for a in items:
+                kids.push(.Type(a, slot))
+        .TraitValue(def, args, bindings) =>
+            # Only the arguments written or filled from defaults are kept; a
+            # default that names `Self` fills none (`trait.dyn.generic-trait`).
+            items := h.names.pool.list_items(args)
+            want := match h.u.item(def):
+                .Some(item) => item.generics.len()
+                .None => 0
+            if items.len() < want:
+                message := "`${h.names.display_name(def)}` is written without all of its generic arguments"
+                h.report(slot, "partial-generic-arguments", message)
+            trait_args(h, t, t, slot)
+            for a in items:
+                kids.push(.Type(a, 0))
+            for (_, b) in &bindings:
+                kids.push(.Type(b, 0))
+        .Ref(inner, _, _) => kids.push(.Type(inner, slot))
+        .Fn(params, result, row, _, _, _) =>
+            for p in h.names.pool.list_items(params):
+                kids.push(.Type(p, slot))
+            kids.push(.Type(result, slot))
+            for k in h.names.pool.row_data(row).keys:
+                kids.push(.Key(k, slot))
+        .Row(row) =>
+            for k in h.names.pool.row_data(row).keys:
+                kids.push(.Key(k, slot))
+        .Context(row) =>
+            for k in h.names.pool.row_data(row).keys:
+                kids.push(.Key(k, slot))
+        .Opaque(_, _, _, args, bound) =>
+            for a in h.names.pool.list_items(args):
+                kids.push(.Type(a, slot))
+            kids.push(.Type(bound, slot))
+        .Closure(_, _, _, sig, _, _) => kids.push(.Type(sig, slot))
+        .Assoc(_, _, self_ty, args) =>
+            kids.push(.Type(self_ty, slot))
+            for a in h.names.pool.list_items(args):
+                kids.push(.Type(a, slot))
+        _ => pass
+
+## A trait reference with `Self` as `self_ty`: each argument meets the bounds
+## that the trait declares on its parameter. The one check of every trait
+## reference: an implementation's header, a bound, a supertrait and a trait
+## value type, whose `Self` is itself.
+pub fn trait_args(h: &mut Heads, self_ty: u32, bound: u32, slot: u32) -> void:
+    let .Some((def, args)) = h.names.pool.trait_value(bound) else:
+        return
+    items := h.names.pool.list_items(args)
+    goals := goals_of(h, def, .Some(self_ty), &items)
+    arg_bounds(h, &goals, slot)
+
+## A written bound on `self_ty`: the types in it are written types, and its
+## own arguments may be left to defaults.
+pub fn check_bound(h: &mut Heads, self_ty: u32, bound: u32) -> void:
+    match h.names.pool.get(bound):
+        .TraitValue(_, args, bindings) =>
+            for a in h.names.pool.list_items(args):
+                check_type(h, a, 0)
+            for (_, t) in &bindings:
+                check_type(h, t, 0)
+        _ => pass
+    trait_args(h, self_ty, bound, 0)
+
+## The uses of a bounded alias, which its expansion leaves no trace of.
+pub fn alias_uses(h: &mut Heads, uses: &List[AliasUse]) -> void:
+    for use_ in uses:
+        let mut goals: Goals = []
+        for (i, a, bound) in &use_.goals:
+            if h.names.pool.trait_value(bound).is_some():
+                goals.push((usize(i), a, bound))
+        arg_bounds(h, &goals, use_.slot)
+
+## The defaults of an item's parameters meet their bounds
+## (`types.generic.default.bound`), one error a parameter at the header.
+pub fn check_defaults(h: &mut Heads, generics: &List[Generic]) -> void:
+    for g in generics:
+        if g.row:
+            continue
+        for d in g.default:
+            for k in 0..g.bounds.len():
+                b := &g.bounds[k]
+                match ask(h, d, *b, 0):
+                    .Some(.Fails(_)) =>
+                        note := float_note(h, d, *b)
+                        message := "the default ${h.show(d)} does not implement ${h.show(*b)}$note"
+                        h.report(0, "unsatisfied-trait-bound", message)
+                        break
+                    .Some(.Holds(p, _, _)) if default_escapes(h, p, g, k) =>
+                        h.report(
+                            0,
+                            "local-reference-escapes",
+                            "the default ${h.show(d)} does not outlive the lifetime required by its bound",
+                        )
+                        break
+                    _ => pass
+
+# Whether the default of the parameter `g` has the bound `k` of `g`, by the
+# proof `proof`, only where a lifetime it writes is `'static` and is not
+# (`ref.generic.static.impl`).
+fn default_escapes(h: &mut Heads, proof: u32, g: &Generic, k: usize) -> bool:
+    let (.Some(d), .Some((_, args))) = (g.default, h.names.pool.trait_value(g.bounds[k])) else:
+        return false
+    if proof == NO_PROOF:
+        return false
+    # An elided lifetime is the default's own, never `'static`.
+    let mut own = g.default_lifetimes.clone()
+    for i in 0..h.names.pool.ref_slots(d):
+        if i >= own.len():
+            own.push(0)
+        if own[i] == 0:
+            own[i] = STATIC_LIFETIME - 1
+    rest := g.bound_lifetimes.get(k).map(fn(l): l.clone()).unwrap_or([])
+    goal := goal_tuple(&mut h.names.pool, d, args)
+    w := Written { declared: goal_lifetimes(&mut h.bounds.slots, d, args, &own, &rest) }
+    match h.bounds.escapes(proof, goal, goal, &w):
+        .Some(found) => found
+        .None =>
+            h.leave("local-reference-escapes: a proof that cannot be read")
+            false
+
+# An instance that holds itself by value through what an associated type
+# stands for (`data.enum.no-recursion`), which its declaration alone does not
+# show, or one whose bindings chain past the limit. One walk of its members.
+fn containment(h: &mut Heads, t: u32, slot: u32) -> void:
+    pool := &h.names.pool
+    if pool.has_param(t) || pool.has_infer(t):
+        return
+    match pool.get(t):
+        .Adt(_, _) => pass
+        .Assoc(_, _, _, _) => pass
+        _ => return
+    if !h.instances.insert(t):
+        return
+    # Each type entered with whether an associated type led to it, and the
+    # path to it.
+    let mut path: List[(u32, bool)] = []
+    let mut active: Map[u32, usize] = {}
+    let mut done: Set[u32] = Set::new()
+    let mut todo = [(t, false)]
+    while true:
+        let .Some((raw, leave)) = todo.pop() else:
+            # No type met leads back to itself, whatever type leads to it.
+            for of in &done:
+                _ := h.whole.insert(*of)
+            return
+        if leave:
+            match path.pop():
+                .Some((of, _)) =>
+                    _ := active.remove(&of)
+                    _ := done.insert(of)
+                .None => pass
+            _ := done.insert(raw)
+            continue
+        if done.contains(&raw) || h.whole.contains(&raw):
+            continue
+        let at = raw
+        if h.names.pool.has_assoc(raw):
+            match normal(h, raw):
+                .Some(n) => at = n
+                .None =>
+                    match h.bounds.unsettled:
+                        .Some((head, _)) => h.report_depth(slot, too_deep(h.show(head)))
+                        .None => pass
+                    return
+        projected := at != raw
+        match active.get(&at).copied():
+            .Some(k) =>
+                let through = projected
+                for (_, p) in path.slice(k + 1, path.len()):
+                    through = through || p
+                if through:
+                    # One error for all the instances of the cycle
+                    # (`data.enum.no-recursion.group`).
+                    known := h.cycles.contains(&at)
+                    for (of, _) in path.slice(k, path.len()):
+                        _ := h.cycles.insert(of)
+                    if !known:
+                        h.report(slot, "recursive-value-type", HOLDS_ITSELF)
+                    return
+                continue
+            .None => pass
+        if done.contains(&at):
+            _ := done.insert(raw)
+            continue
+        h.work += 1
+        active[at] = path.len()
+        path.push((at, projected))
+        todo.push((raw, true))
+        for m in members(h, at).iter().rev():
+            todo.push((*m, false))
+
+# The types a value of `t` holds directly. A declaration that holds itself is
+# an error of its own and is not entered: its fields may grow without end.
+fn members(h: &mut Heads, t: u32) -> List[u32]:
+    match h.names.pool.adt(t):
+        .Some((def, args)) =>
+            if h.bounds.holds_itself(def):
+                return []
+            items := h.names.pool.list_items(args)
+            let .Some(item) = h.u.item(def) else:
+                return []
+            [for f in inline_types(item) => h.names.pool.subst_owner(f, def, &items)]
+        .None =>
+            match h.names.pool.get(t):
+                .Adt(.Product(_), _) =>
+                    h.names.pool.product_parts(t).map(fn(p): p._0).unwrap_or([])
+                .Adt(.Sum, args) => h.names.pool.list_items(args)
+                _ => []
+
+## The value rule of a declaration (`data.struct.no-recursion`,
+## `data.enum.no-recursion`, `types.newtype.no-recursion`): one error for each
+## group of declarations that hold one another, at the first position of the
+## member that reports it, with a fix-it that writes `*` before every such
+## position. Structs that embed themselves are `embedding-cycle` alone.
+pub fn check_containment(h: &mut Heads, it: &Item) -> void:
+    let .Some(own) = h.bounds.holding(it.def) else:
+        return
+    if (
+        !own.cyclic
+        || h.bounds.contained().reporter(h.u, &own.group) != .Some(it.def)
+        || embeds_itself(h, it)
+    ):
+        return
+    types := inline_types(it)
+    let mut holding: List[u32] = []
+    for k in 0..types.len():
+        if h.bounds.contained().holds_group(&h.names.pool, types[k], own.group[0]):
+            holding.push(u32(k + 1))
+    let .Some(first) = holding.first() else:
+        return
+    name := h.names.display_name(it.def)
+    k := usize(first - 1)
+    through := match &it.data:
+        .Struct(fields, _) =>
+            "the struct `$name` holds itself through the field `${h.names.text(fields[k].name)}`"
+        .Enum(shared, variants, _) =>
+            let mut all = [for f in shared => f.name]
+            for v in variants:
+                for f in &v.fields:
+                    all.push(f.name)
+            "the enum `$name` holds itself through the payload field `${h.names.text(all[k])}`"
+        _ => "the newtype `$name` holds itself through its base type"
+    message := "$through; a value cannot contain itself, so hold it through a counted reference (`*`), an optional reference, or a collection"
+    h.report(first, "recursive-value-type", message)
+    h.found[h.found.len() - 1].refs = holding
+
+# Whether a struct embeds itself through embedded fields alone.
+fn embeds_itself(h: &mut Heads, it: &Item) -> bool:
+    let mut seen: Set[u32] = Set::new()
+    let mut work = [it.def]
+    while true:
+        let .Some(d) = work.pop() else:
+            return false
+        let .Some(item) = h.u.item(d) else:
+            continue
+        let .Struct(fields, _) = &item.data else:
+            continue
+        for f in fields:
+            if !f.embedded:
+                continue
+            match h.names.pool.adt(f.ty):
+                .Some((e, _)) if e == it.def => return true
+                .Some((e, _)) =>
+                    if seen.insert(e):
+                        work.push(e)
+                .None => pass
+    false
+
+tests:
+    use pkg.check.alone.judge_declarations as judge
+
+    it("a type holds at most 1,024 references (types.limit.references.error)"):
+        many := "type-too-large 12 this type holds more references than the compiler allows, counting each use of a part; keep them in a list"
+        # Ten pairs of pairs: 1,024 uses of the first type.
+        chain := fn(first: string) -> string:
+            let mut out = "type T0 = $first\n"
+            for k in 1..11:
+                out += "type T$k = (T${k - 1}, T${k - 1})\n"
+            out
+        judge(
+            [for (first, last, over) in [
+                ("fn() -> i32", "T10", false),
+                ("fn() -> i32", "(T10, T0)", true),
+                # What a function takes is not the type's own to hold.
+                ("fn(&i32, &i32) -> i32", "T10", false),
+                ("*(fn() -> i32)", "(T10, T0)", true),
+                ("*i32", "(T10, T0)", false),
+                ("i32", "(T10, T10)", false),
+            ] => ("${chain(first)}fn f(x: $last) -> void: pass\n", if over: [many] else: [])]
+        )

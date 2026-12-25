@@ -2,7 +2,7 @@
 use std::fmt::Write as _;
 
 use hd_check::testing::{CaptureFixQueries, with_checker};
-use hd_resolve::{Binding, BindingKind, ModuleScope, Origin, Src};
+use hd_iface::{Binding, BindingKind, ModuleScope, Origin, Src};
 
 #[test]
 fn capture_fix_index_and_fresh_names_are_linear_and_warm_queries_scan_nothing() {
@@ -17,15 +17,16 @@ fn capture_fix_index_and_fresh_names_are_linear_and_warm_queries_scan_nothing() 
             for name in
                 std::iter::once("Fn".to_owned()).chain((0..width).map(|i| format!("CaptureFn{i}")))
             {
-                scope.bind(
-                    names.syms.intern(&name),
-                    Binding {
-                        kind: BindingKind::Item,
-                        value: names.item("app.main", &name).raw(),
-                    },
-                    Origin::Own,
-                    0,
-                );
+                let sym = names.syms.intern(&name);
+                scope
+                    .index
+                    .insert(sym, u32::try_from(scope.name.len()).unwrap());
+                scope.name.push(sym);
+                scope.binding.push(Binding {
+                    kind: BindingKind::Item,
+                    value: names.item("app.main", &name).raw(),
+                });
+                scope.origin.push(Origin::Own);
             }
             for i in 0..width {
                 writeln!(

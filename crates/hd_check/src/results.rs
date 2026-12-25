@@ -29,7 +29,7 @@ use hd_types::AdtId;
 
 use hd_base::{DefId, NodeIdx, StageResult};
 use hd_diag::{Code, DiagBuf};
-use hd_resolve::{FnSig, ImplKind, ItemData, Src};
+use hd_iface::{FnSig, ImplKind, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
 use hd_types::{RowData, RowId, RowParamRef, Ty, TyData, Types};
@@ -265,7 +265,7 @@ impl Results {
     /// A template names `def`: a private callable with an omitted result
     /// type follows the public signature rules, so it is an error, once at
     /// its declaration (`module.package.template-private.result`).
-    fn template_names(&mut self, cx: &BodyCx<'_>, def: DefId) {
+    pub(crate) fn template_names(&mut self, cx: &BodyCx<'_>, def: DefId) {
         let Some(omits) = self.omits.get(&def).copied().filter(|o| o.ret) else {
             return;
         };
@@ -655,7 +655,7 @@ impl Results {
                         continue;
                     }
                     let (got, want) = (self.settle_ty(cx, got), self.settle_ty(cx, want));
-                    let show = |t| hd_resolve::show_ty_in(&cx.names, pool, t);
+                    let show = |t| hd_iface::show_ty_in(&cx.names, pool, t);
                     let shown = (show(want), show(got));
                     let (w, g) = crate::body::show_pair(&cx.names, pool, shown, (want, got));
                     let msg =
@@ -711,7 +711,7 @@ fn missing_from(
         .keys
         .iter()
         .filter(|k| !held.supplies(pool, **k))
-        .map(|k| hd_resolve::show_ty_in(&cx.names, pool, *k))
+        .map(|k| hd_iface::show_ty_in(&cx.names, pool, *k))
         .collect();
     keys.sort_stable();
     let mut params: Vec<String> = need
@@ -886,7 +886,7 @@ fn template_named(cx: &BodyCx<'_>, bodies: &[(DefId, NodeRef<'_>)]) -> hd_base::
                 continue;
             };
             if let Some(b) = cx.scope.lookup(cx.names.syms.intern(name))
-                && b.kind == hd_resolve::BindingKind::Item
+                && b.kind == hd_iface::BindingKind::Item
             {
                 out.insert(DefId::from_raw(b.value));
             }
@@ -1488,7 +1488,7 @@ pub fn module_diags(cx: &BodyCx<'_>) -> DiagBuf {
 /// One callable's inferred parts: what the module's items carry as its
 /// result type and row (`crates/hd_tir/DESIGN.md` §4.13.1), and for a
 /// C-bound method the sequences its parameters lend (`FnSig::spans`).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Inferred {
     pub def: DefId,
     pub ret: Option<Ty>,

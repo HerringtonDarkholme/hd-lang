@@ -16,7 +16,7 @@ use crate::support::warm_std_store;
 use hd_driver::testing::*;
 use hd_driver::*;
 
-use hd_resolve::{Item, ItemData};
+use hd_iface::{Item, ItemData};
 
 mod program_items_tests {
     use super::{DefId, Item, ItemData, ProgramItems};
@@ -27,12 +27,12 @@ mod program_items_tests {
             DefId::from_raw(raw),
             Symbol::from_raw(raw),
             public,
-            ItemData::Struct(Vec::new(), hd_resolve::TypeAttrs::default()),
+            ItemData::Struct(Vec::new(), hd_iface::TypeAttrs::default()),
         )
     }
 
-    fn items(list: Vec<Item>) -> hd_resolve::Items {
-        hd_resolve::Items::new(list)
+    fn items(list: Vec<Item>) -> hd_iface::Items {
+        hd_iface::Items::new(list)
     }
 
     #[test]
@@ -1754,7 +1754,7 @@ mod secondary_label_codec_tests {
     fn header_and_module_label_transport_keeps_anchors() {
         let labels = vec![(
             "app.other".to_owned(),
-            hd_resolve::anchor::Anchor {
+            hd_iface::anchor::Anchor {
                 decl: 2,
                 member: 1,
                 tok: 3,

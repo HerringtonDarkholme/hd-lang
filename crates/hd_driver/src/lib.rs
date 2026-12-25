@@ -35,9 +35,11 @@ use hd_cache::{
 use hd_check::BodyCx;
 use hd_check::init::InputBinding;
 use hd_check::opt_ins::{self, Derived, HeadIndex, declaration_bodies, traitless, traitless_for};
-use hd_check::ported::Ported;
+use hd_check::ported::{Flow, Joint, Ported};
 use hd_check::structure::FactBodies;
 use hd_diag::{Code, DiagBuf, Severity};
+use hd_iface::iface::IfaceIndex;
+use hd_iface::{Item, ItemData, Items, Lookup, ModOut, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
 pub use hd_layout::Niche;
 use hd_mono::layout::{LayoutEnv, StdKind};
@@ -45,8 +47,6 @@ use hd_mono::{Collected, HostItems, ProgramEnv};
 use hd_project::{
     MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceEntry, SourceSet,
 };
-use hd_resolve::iface::IfaceIndex;
-use hd_resolve::{Item, ItemData, Items, Lookup, ModOut, Names, Src, UnitIface};
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
 use hd_syntax::Parse;
 use hd_tir::Body;
@@ -64,6 +64,7 @@ pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 #[cfg_attr(not(feature = "analysis"), path = "analysis_off.rs")]
 pub mod analysis;
 pub mod bench;
+mod checked;
 mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
@@ -72,8 +73,7 @@ mod dbg;
 mod diag_rows;
 pub mod diagnostics;
 pub mod ide;
-#[cfg(feature = "rust-resolve")]
-mod import_hints;
+mod joint;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -84,10 +84,6 @@ mod positions;
 mod reach;
 mod remote;
 mod report;
-#[cfg(feature = "rust-resolve")]
-mod resolve_trace;
-#[cfg(not(feature = "rust-resolve"))]
-#[path = "resolve_trace_off.rs"]
 mod resolve_trace;
 mod unit_stage;
 pub use resolve_trace::ResolveTrace;
@@ -108,7 +104,7 @@ pub use texts::Texts;
 include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
 /// The module of the entry and test-case result glue ([`RT_SOURCE`]).
-pub const ENTRY_MODULE: &str = hd_resolve::known::ENTRY_MODULE;
+pub const ENTRY_MODULE: &str = hd_iface::known::ENTRY_MODULE;
 /// The [`ENTRY_MODULE`] functions an entry's glue hands a root's result to,
 /// plain, `Error` and `dyn Error` (`report_fn`).
 const ENTRY_STATUS_FNS: [&str; 3] = ["entry_status", "entry_status_error", "entry_status_dyn_ref"];
@@ -155,12 +151,12 @@ fn rt_roots(
     // lowering call, whatever the program uses. The checked runtime and
     // the entry's hd are rooted above.
     let leaf = table
-        .module(hd_resolve::known::RUNTIME_MODULE)
+        .module(hd_iface::known::RUNTIME_MODULE)
         .into_iter()
         .chain(table.modules.iter().filter_map(|module| {
             let child = module
                 .path
-                .strip_prefix(hd_resolve::known::RUNTIME_MODULE)?
+                .strip_prefix(hd_iface::known::RUNTIME_MODULE)?
                 .strip_prefix('.')?;
             let own = !child.contains('.')
                 && ![
@@ -283,6 +279,86 @@ pub enum Executor {
     /// Needs the `threads` feature.
     #[cfg(feature = "threads")]
     Pool(usize),
+}
+
+impl Executor {
+    /// How many threads the graph runs on.
+    fn threads(self) -> usize {
+        match self {
+            Executor::Serial(_) => 1,
+            #[cfg(feature = "threads")]
+            Executor::Pool(threads) => threads,
+        }
+    }
+}
+
+/// A job of a unit in the front stage, as the driver answers its requests
+/// ([`Run::unit_answer`]).
+#[derive(Default)]
+struct UnitJob<'a> {
+    /// The instance it runs in.
+    at: usize,
+    /// The file it was asked to parse, until it told its parse.
+    parsing: Option<skims::Parsing<'a>>,
+    /// Std's import index, which it builds.
+    index: Option<BuildingIndex<'a>>,
+    /// What it told the driver and does not read.
+    failed: Option<NotImplemented>,
+    /// The interfaces it may read.
+    reads: Reads,
+}
+
+/// The interfaces of other units a job of a unit may read: those its task
+/// waits for, so that one built early changes nothing.
+#[derive(Clone, Copy, Default)]
+enum Reads {
+    /// Those the unit's uses lead to.
+    #[default]
+    Uses,
+    /// Those a module's body reads: its unit's, those the uses of its
+    /// `tests:` block lead to in the test role, and the language's.
+    Module(usize),
+    /// Every one: the check of the unit's bodies waits for the language's.
+    Every,
+}
+
+/// Which job of the run's front stage builds std's import index: one at a
+/// time, so a hint of another waits for it.
+#[derive(Default)]
+struct IndexJob {
+    building: Mutex<bool>,
+    ended: std::sync::Condvar,
+}
+
+/// The claim to build std's import index. The job that has it waits for
+/// nothing but files other jobs parse now ([`skims::FileSkims::source`]).
+struct BuildingIndex<'a>(&'a IndexJob);
+
+impl IndexJob {
+    fn claim(&self) -> Option<BuildingIndex<'_>> {
+        // A claim is made only when it is one: dropping it ends the build.
+        let taken = std::mem::replace(&mut *lock(&self.building), true);
+        if taken {
+            None
+        } else {
+            Some(BuildingIndex(self))
+        }
+    }
+
+    /// Returns once no job builds the index.
+    fn wait(&self) {
+        drop(
+            self.ended
+                .wait_while(lock(&self.building), |building| *building),
+        );
+    }
+}
+
+impl Drop for BuildingIndex<'_> {
+    fn drop(&mut self) {
+        *lock(&self.0.building) = false;
+        self.0.ended.notify_all();
+    }
 }
 
 /// A function body of `Body(m)`: its item and declaration, and the body
@@ -408,7 +484,7 @@ pub enum Goal {
 }
 
 /// The module of the property engine ([`Goal::Engine`]).
-pub const ENGINE_MODULE: &str = hd_resolve::known::ENGINE_MODULE;
+pub const ENGINE_MODULE: &str = hd_iface::known::ENGINE_MODULE;
 
 /// A test case as the test plan lists it (§19.2), in content order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -711,7 +787,7 @@ pub struct Output {
     pub doc_pages: Vec<String>,
     /// With [`Packages::doc_scopes`], each module of the root package with
     /// the names its scope binds: its own declarations and its `use`s.
-    pub scopes: Vec<(String, Vec<(String, hd_resolve::Named)>)>,
+    pub scopes: Vec<(String, Vec<(String, hd_iface::Named)>)>,
     /// With [`Packages::query`], what the name there refers to.
     pub reference: Option<ide::Reference>,
     /// With a completion [`Packages::query`], the names that may be
@@ -867,7 +943,7 @@ type IfaceDiags = Vec<(
     usize,
     Code,
     Severity,
-    hd_resolve::anchor::Anchor,
+    hd_iface::anchor::Anchor,
     String,
     Vec<IfaceFix>,
     Vec<IfaceLabel>,
@@ -876,7 +952,7 @@ type IfaceDiags = Vec<(
 /// A secondary location anchored to its declaration, including other modules.
 struct IfaceLabel {
     module: String,
-    anchor: hd_resolve::anchor::Anchor,
+    anchor: hd_iface::anchor::Anchor,
     message: String,
 }
 
@@ -888,24 +964,30 @@ struct IfaceLabel {
 struct IfaceFix {
     title: String,
     exact: bool,
-    edits: Vec<(usize, hd_resolve::anchor::Anchor, u32, u32, String)>,
+    edits: Vec<(usize, hd_iface::anchor::Anchor, u32, u32, String)>,
 }
 
 /// A module's TIR and body diagnostics after `Body(m)`, the hidden
 /// methods its derivations add (`crates/hd_tir/DESIGN.md` §4.13.9), and the
 /// results and rows inferred for its private callables (§4.13.1).
-type BodyOut = (
-    Vec<Body>,
-    Vec<(usize, BuildProfile)>,
-    DiagBuf,
-    Vec<Item>,
-    Vec<hd_check::results::Inferred>,
-    hd_check::init::InitSummary,
-    Vec<hd_check::DbgRef>,
-    Vec<InputBinding>,
-    Vec<hd_check::inst_cycles::Edge>,
-    hd_check::crossing::Reach,
-);
+struct BodyOut {
+    bodies: Vec<Body>,
+    /// Those of `@cfg` functions, by index.
+    configured: Vec<(usize, BuildProfile)>,
+    diags: DiagBuf,
+    derived: Vec<Item>,
+    inferred: Vec<hd_check::results::Inferred>,
+    summary: hd_check::init::InitSummary,
+    dbg: Vec<hd_check::DbgRef>,
+    bindings: Vec<InputBinding>,
+    generic_edges: Vec<hd_check::inst_cycles::Edge>,
+    /// What hd's checks of several modules read of it, in place of
+    /// `generic_edges`, `summary` and `reach`: its part of its unit's, the
+    /// bindings that only their statement stores, and its flow.
+    joint: Joint,
+    flow: Option<(Vec<DefId>, Flow)>,
+    reach: hd_check::crossing::Reach,
+}
 
 /// A module's init body at its instance, its hash, and the value each
 /// binding it stores once is given (`hd_opt::static_data::stored_globals`).
@@ -937,6 +1019,7 @@ struct CheckOut {
     content: Hash128,
     has_errors: bool,
     generic_edges: Vec<hd_check::inst_cycles::Edge>,
+    joint: Joint,
     /// The module's part of the package's crossing reach graph
     /// (`fn.crossing.global`), which the package join reads.
     reach: hd_check::crossing::Reach,
@@ -1021,7 +1104,7 @@ impl PreludeNames {
         self.0
             .get_or_init(|| {
                 let mut names = HashMap::default();
-                for &(module, bindings) in hd_resolve::PRELUDE {
+                for &(module, bindings) in hd_iface::PRELUDE {
                     for &name in bindings {
                         if let Some(def) = exported(module, name).filter(|d| *d != DefId::NONE) {
                             names.entry(def).or_insert(name);
@@ -1052,7 +1135,7 @@ struct EntryCx {
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     syms: Arc<ShardedInterner>,
-    known: Arc<hd_resolve::KnownItems>,
+    known: Arc<hd_iface::KnownItems>,
     build_profile: BuildProfile,
 }
 
@@ -1079,7 +1162,7 @@ struct StdModule {
 }
 
 struct StdEntry {
-    items: hd_resolve::Items,
+    items: hd_iface::Items,
     positions: HashMap<DefId, u32>,
     bodies: HashMap<Hash128, LazyBody>,
 }
@@ -1129,7 +1212,7 @@ impl StdEntry {
             known: &cx.known,
         };
         let range = item_section(entry)?;
-        let items = hd_resolve::decode_lazy_in(&names, entry.clone(), range)?.0;
+        let items = hd_iface::decode_lazy_in(&names, entry.clone(), range)?.0;
         let configured = configured_bodies(&names, &items, cx.build_profile);
         let mut bodies = HashMap::default();
         for (mut item, at) in body_index(entry)? {
@@ -1161,7 +1244,7 @@ impl StdEntry {
 /// build selects that profile (`annot.cfg.selection`).
 fn configured_bodies(
     names: &Names<'_>,
-    items: &hd_resolve::Items,
+    items: &hd_iface::Items,
     profile: BuildProfile,
 ) -> HashMap<Hash128, Option<Hash128>> {
     let mut configured = HashMap::default();
@@ -1184,12 +1267,12 @@ fn configured_bodies(
 
 /// Where a program's items come from.
 enum ItemSource {
-    Check(Box<hd_resolve::Items>),
+    Check(Box<hd_iface::Items>),
     Interface(Arc<UnitIface>),
 }
 
 impl ItemSource {
-    fn items(&self) -> &hd_resolve::Items {
+    fn items(&self) -> &hd_iface::Items {
         match self {
             ItemSource::Check(items) => items,
             ItemSource::Interface(iface) => &iface.items,
@@ -1210,7 +1293,7 @@ impl ProgramItems {
 
     /// The impls this program holds whose kind and inherence `want` accepts,
     /// reading only their records.
-    fn impls(&self, want: fn(hd_resolve::ImplKind, bool) -> bool) -> impl Iterator<Item = &Item> {
+    fn impls(&self, want: fn(hd_iface::ImplKind, bool) -> bool) -> impl Iterator<Item = &Item> {
         self.sources
             .iter()
             .enumerate()
@@ -1243,7 +1326,7 @@ impl ProgramItems {
     }
 
     /// A checked module's items replace earlier versions of those items.
-    fn add_checked(&mut self, items: hd_resolve::Items) {
+    fn add_checked(&mut self, items: hd_iface::Items) {
         self.add(ItemSource::Check(Box::new(items)), true);
     }
 
@@ -1403,14 +1486,14 @@ fn skim_module(
     // a `tests:` block is test code only in the test role.
     let package = table.modules[m].package;
     let testing_elsewhere = table
-        .module_of_use(hd_resolve::known::TESTING_MODULE)
+        .module_of_use(hd_iface::known::TESTING_MODULE)
         .is_some_and(|t| table.modules[t.idx()].package != package);
     if testing_elsewhere {
         if table.modules[m].role == hd_project::Role::Test {
-            uses.push(hd_resolve::known::TESTING_MODULE.to_owned());
-            refs.push(namespace_ref(hd_resolve::known::TESTING_MODULE));
+            uses.push(hd_iface::known::TESTING_MODULE.to_owned());
+            refs.push(namespace_ref(hd_iface::known::TESTING_MODULE));
         } else if file.has_tests_block {
-            test_uses.push(hd_resolve::known::TESTING_MODULE.to_owned());
+            test_uses.push(hd_iface::known::TESTING_MODULE.to_owned());
         }
     }
     // A REPL input sees `src/lib.hd`, once its session holds it, and the
@@ -1423,8 +1506,8 @@ fn skim_module(
     uses.extend(session);
     // The prelude's fixed uses (`module.prelude.fixed-uses`): each row is
     // a grouped use of its names.
-    if module != hd_resolve::known::CORE_MODULE {
-        for (row, names) in hd_resolve::known::prelude_rows(module) {
+    if module != hd_iface::known::CORE_MODULE {
+        for (row, names) in hd_iface::known::prelude_rows(module) {
             uses.push((*row).to_owned());
             refs.push(hd_project::UseRef {
                 path: (*row).to_owned(),
@@ -1452,11 +1535,11 @@ fn skim_module(
 /// not source `use` edges, so they create no artificial module cycles.
 /// Cost: O(K) lookups for the fixed compiler tables, never a path-table scan.
 fn language_modules(table: &ModuleTable) -> Vec<usize> {
-    let paths = hd_resolve::known::PRELUDE
+    let paths = hd_iface::known::PRELUDE
         .iter()
         .map(|(p, _)| *p)
-        .chain(hd_resolve::known::item_modules().iter().map(String::as_str))
-        .chain(hd_resolve::known::BUILTIN_HOMES.iter().map(|(_, p)| *p));
+        .chain(hd_iface::known::item_modules().iter().map(String::as_str))
+        .chain(hd_iface::known::BUILTIN_HOMES.iter().copied());
     let mut modules: Vec<usize> = paths
         .filter_map(|p| table.module(p).map(ModuleId::idx))
         .collect();
@@ -1597,9 +1680,7 @@ type PlanCell = Arc<OnceLock<Option<Arc<[MemberStep]>>>>;
 /// `src/lib.hd` lowered for a REPL session: its scope, its kinds, and its
 /// private items, which no interface carries.
 struct LibScope {
-    scope: hd_resolve::ModuleScope,
-    #[cfg(feature = "rust-resolve")]
-    kinds: hd_resolve::Kinds,
+    scope: hd_iface::ModuleScope,
     private: Vec<Item>,
 }
 
@@ -1905,6 +1986,7 @@ struct Run<'a> {
     /// path ([`Packages::profile`]).
     profile: Vec<DefId>,
     boundary_traits: HashSet<DefId>,
+    bound_rows: unit_stage::BoundRows,
     host_packages: Vec<HostPackage>,
     /// Each `[host]` entry that names a C provider, built once from
     /// `host_packages` ([`HostIndex`]).
@@ -1915,11 +1997,11 @@ struct Run<'a> {
     /// `PathId` and `ModuleId`: the tables have unrelated insertion orders.
     module_nodes: HashMap<PathId, ModuleId>,
     texts: Texts<'a>,
-    span_indexes: Vec<OnceLock<hd_resolve::anchor::SpanIndex>>,
+    span_indexes: Vec<OnceLock<hd_iface::anchor::SpanIndex>>,
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     /// The compiler-known std items, resolved once for the run.
-    known: Arc<hd_resolve::KnownItems>,
+    known: Arc<hd_iface::KnownItems>,
     syms: Arc<ShardedInterner>,
     /// Per unit: its impl table and `arg_impls` section, built once per
     /// run from its interface on first use.
@@ -1993,14 +2075,17 @@ struct Run<'a> {
     /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
     /// each module scope once.
     use_found: Vec<Mutex<Option<DiagBuf>>>,
-    /// Per unit: what the ported check stage gave of each of its modules
-    /// ([`Run::ported_bodies`]).
-    ported: Vec<OnceLock<Result<Option<Vec<Ported>>, NotImplemented>>>,
+    /// Per module: what the ported check stage gave of it and of those it is
+    /// checked with, whose first it is ([`Run::ported_bodies`]).
+    ported: Vec<OnceLock<Result<Vec<Ported>, NotImplemented>>>,
+    /// Per unit: its modules that one job checks ([`Run::checked_together`]).
+    together: Vec<OnceLock<Vec<ModuleId>>>,
     /// The first body found to hold poison when no error was reported yet
     /// ([`Run::settle_poison`]).
     unexplained_poison: Mutex<Option<String>>,
-    /// With [`Packages::resolve_trace`], each built unit's trace.
-    resolve_traces: Option<Mutex<Vec<ResolveTrace>>>,
+    /// With [`Packages::resolve_trace`], each built unit's trace, and a
+    /// front stage that builds no unit.
+    resolve_traces: Option<(Mutex<Vec<ResolveTrace>>, selfhost::Session)>,
     /// Per module that declares a derivation template: its items and scope,
     /// lowered once per run for the opt-ins that instantiate it.
     template_mods: Vec<OnceLock<Option<ModOut>>>,
@@ -2033,9 +2118,6 @@ struct Run<'a> {
     /// The item records the reused interfaces had decoded before this run
     /// took them, which its counters leave out.
     reused_records: Mutex<(usize, usize)>,
-    /// Per REPL input: the session scope its own scope is nested in.
-    #[cfg(feature = "rust-resolve")]
-    session_scopes: Vec<OnceLock<Arc<hd_resolve::SessionScope>>>,
     /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
     /// For a REPL input's build, per module: whether the run read it, as
@@ -2161,6 +2243,9 @@ struct RunCaches {
     /// Per unit: whether it is an earlier REPL input's, read from the
     /// session ([`Run::read_kept`]), so it has no task.
     kept: OnceLock<Vec<bool>>,
+    /// Per module: whether the run checks its bodies
+    /// ([`TaskKind::ModulePrep`]), set with the run's tasks.
+    prepared: OnceLock<Vec<bool>>,
     /// `src/lib.hd`'s scope, kinds and items, lowered once for the REPL
     /// inputs' session scopes (`cli.repl.package.lib`).
     lib_scope: OnceLock<Option<LibScope>>,
@@ -2177,7 +2262,10 @@ struct RunCaches {
     language_context: OnceLock<contexts::UnitSet>,
     language_key: OnceLock<Option<Hash128>>,
     /// Std's import index as the store holds it, once the front stage asked.
-    index_entry: OnceLock<Option<hd_resolve::iface::ImportIndex>>,
+    index_entry: OnceLock<Option<hd_iface::iface::ImportIndex>>,
+    /// The job that builds it when neither the store nor an earlier run
+    /// did.
+    index_job: IndexJob,
     /// For a REPL input's build, per unit: whether the input's closure or
     /// the runtime's holds it ([`Run::builds`]); `None` for every other
     /// run.
@@ -2271,9 +2359,9 @@ struct HostReads {
 /// error stops the build. The table's `module` is left for the caller.
 /// Cost: one item lookup per method, one visit per parameter.
 fn c_table_of_items(
-    names: &hd_resolve::Names<'_>,
+    names: &hd_iface::Names<'_>,
     def: DefId,
-    item_of: &dyn Fn(DefId) -> Option<hd_resolve::Item>,
+    item_of: &dyn Fn(DefId) -> Option<hd_iface::Item>,
     handle: bool,
 ) -> Option<(hd_host_abi::c::Table, Vec<DefId>)> {
     let item = item_of(def)?;
@@ -2504,10 +2592,9 @@ pub struct Packages<'a> {
     /// Whether the output holds each root-package module's scope
     /// ([`Output::scopes`]), which `hd doc` resolves its links in.
     pub doc_scopes: bool,
-    /// Whether the output holds the resolve stage's inputs and scope view
-    /// of each unit whose interface the run builds
-    /// ([`Output::resolve_traces`]), which the self-host harness compares
-    /// with the ported stage's (#3384).
+    /// Whether the output holds the resolver's inputs and views of each
+    /// unit whose interface the run builds ([`Output::resolve_traces`]),
+    /// which the self-host harness gives to another build of it (#3384).
     pub resolve_trace: bool,
     /// Outputs requested for [`Goal::Analyze`] and [`Goal::CheckTests`].
     pub check_output: CheckOutput,
@@ -2711,7 +2798,7 @@ struct Reused {
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     syms: Arc<ShardedInterner>,
-    known: Arc<hd_resolve::KnownItems>,
+    known: Arc<hd_iface::KnownItems>,
     ifaces: Arc<HashMap<Hash128, ReusedIface>>,
     member: Option<OnceLock<HashMap<Hash128, ReusedIface>>>,
 }
@@ -3456,6 +3543,7 @@ fn run_setup<'r>(
         sets,
         table.modules.len(),
         true,
+        host.executor.threads(),
     );
     let repl_inputs = ReplInputs::new(
         &table,
@@ -3519,7 +3607,7 @@ fn run_setup<'r>(
     } else {
         let paths = PathTable::new();
         let syms = paths.symbols();
-        let known = hd_resolve::KnownItems::new(&paths);
+        let known = hd_iface::KnownItems::new(&paths);
         (
             Arc::new(InternPool::for_target(packages.wasm_target)),
             Arc::new(paths),
@@ -3625,10 +3713,21 @@ fn run_setup<'r>(
         let (module, name) = path.rsplit_once('.')?;
         Some(names.item(module, name))
     };
-    let boundary_traits = profile
-        .iter()
-        .filter_map(|p| def(hd_host_abi::provider_bridge(p).map_or(p.as_str(), |b| b.wire_path)))
-        .collect();
+    let wire_path = |p: &'_ String| {
+        hd_host_abi::provider_bridge(p).map_or_else(|| p.clone(), |b| b.wire_path.to_owned())
+    };
+    let bound: Vec<String> = profile.iter().map(wire_path).collect();
+    let boundary_traits = bound.iter().filter_map(|p| def(p)).collect();
+    let bound_rows = unit_stage::BoundRows::new(
+        |path| table.module(path),
+        bound.iter().map(String::as_str),
+        packages.host_packages.iter().flat_map(|p| {
+            let root = &table.roots[usize::from(p.package)];
+            (p.declarations.iter())
+                .flat_map(|d| d.providers.iter().flatten())
+                .map(move |e| (format!("{root}.{}", e.trait_path), e.c.as_deref()))
+        }),
+    );
     let profile = profile.iter().filter_map(|p| def(p)).collect();
     let root_settings = root_settings_key(packages.profile.as_deref());
     let check_package = root_package_key(package, packages.profile.as_deref());
@@ -3698,6 +3797,7 @@ fn run_setup<'r>(
         check_package,
         host_reads,
         boundary_traits,
+        bound_rows,
         profile,
         host_packages: packages.host_packages.clone(),
         host_index: HostIndex::new(&packages.host_packages),
@@ -3738,9 +3838,10 @@ fn run_setup<'r>(
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
-        ported: (0..nf).map(|_| OnceLock::new()).collect(),
+        ported: (0..n).map(|_| OnceLock::new()).collect(),
+        together: (0..nf).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
-        resolve_traces: packages.resolve_trace.then(Mutex::default),
+        resolve_traces: packages.resolve_trace.then(Default::default),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
         unit_templates: (0..nf).map(|_| OnceLock::new()).collect(),
         body: (0..n).map(|_| OnceLock::new()).collect(),
@@ -3766,8 +3867,6 @@ fn run_setup<'r>(
             }))
         .then(|| Mutex::new(HashMap::default())),
         reused_records: Mutex::new((0, 0)),
-        #[cfg(feature = "rust-resolve")]
-        session_scopes: (0..n).map(|_| OnceLock::new()).collect(),
         repl_inputs,
         reached,
         check_roots: packages.check_roots.clone(),
@@ -4040,7 +4139,10 @@ fn run_output(
     // locations from the check entry as on a warm hit (#3214).
     if !run.analyze() {
         for (m, slot) in run.body.iter().enumerate() {
-            let Some(Some((bodies, configured, ..))) = slot.get() else {
+            let Some(Some(BodyOut {
+                bodies, configured, ..
+            })) = slot.get()
+            else {
                 continue;
             };
             if run.check[m]
@@ -4143,7 +4245,7 @@ fn run_output(
         resolve_traces: run
             .resolve_traces
             .as_ref()
-            .map_or_else(Vec::new, |t| std::mem::take(&mut *lock(t))),
+            .map_or_else(Vec::new, |(t, _)| std::mem::take(&mut *lock(t))),
         doc_pages: if packages.doc_scopes {
             // Reuse the analyzed graph, including grouped child exports.
             // An empty importer is outside every named package. Cost:
@@ -4661,6 +4763,7 @@ fn package_skims<'a>(
         &[sources],
         table.modules.len(),
         false,
+        1,
     )
 }
 
@@ -4693,8 +4796,8 @@ fn u32_of(i: usize) -> u32 {
 /// index, slot, anchor).
 fn spans_of(
     items: &Items,
-    rows: &[(u32, u32, u32, hd_resolve::anchor::Anchor)],
-) -> HashMap<(DefId, u32), (u32, hd_resolve::anchor::Anchor)> {
+    rows: &[(u32, u32, u32, hd_iface::anchor::Anchor)],
+) -> HashMap<(DefId, u32), (u32, hd_iface::anchor::Anchor)> {
     rows.iter()
         .filter_map(|(i, m, slot, a)| Some(((*items.defs().get(*i as usize)?, *slot), (*m, *a))))
         .collect()
@@ -4712,7 +4815,7 @@ impl Run<'_> {
         if items.is_none_or(|items| items.get(names.known.simd).is_none()) {
             return hash;
         }
-        let module = hd_resolve::known::SIMD_MODULE;
+        let module = hd_iface::known::SIMD_MODULE;
         let owner = names.member(
             DefId::from_raw(names.module(module).raw()),
             PathKind::Impl,
@@ -5009,8 +5112,19 @@ impl Run<'_> {
 
     /// Reports a stop at the construct, or at the sentinel span when the
     /// stage has no position: a construct this build does not support, or
-    /// a compiler bug ([`NotImplemented::bug`]).
+    /// a compiler bug ([`NotImplemented::bug`]). A front stage's instance
+    /// that failed stops every later job alike: that is one report, whose
+    /// text names what failed, whichever caller it stopped first.
     fn stop(&self, s: Stage, e: &NotImplemented) {
+        let ended;
+        let (s, e) = match self.files.stages.ended_by(e) {
+            None => (s, e),
+            Some(true) => {
+                ended = NotImplemented::bug(e.stage, e.what.clone());
+                (e.stage, &ended)
+            }
+            Some(false) => return,
+        };
         diagnostics::report_stop(&mut lock(&self.diags), s, e);
     }
 
@@ -5173,14 +5287,10 @@ impl Run<'_> {
     /// diagnostics are the user's.
     fn parse_of(&self, m: usize) -> &Parse {
         self.parse[m].get_or_init(|| {
-            // The skim's tokens when it lexed this text (#2625): held from
-            // the skim to here, then owned by the parse.
-            let text = &self.texts[m];
-            let syntax = self
-                .files
-                .take_lexed(m, text)
-                .unwrap_or_else(|| self.files.stages.syntax(text, &self.table.sources[m].1));
-            let syntax = match syntax {
+            // The parse the skim or a unit's job made of this text (#2625):
+            // held from there to here, then owned by the module.
+            let path = &self.table.sources[m].1;
+            let syntax = match self.files.parse(m, &self.texts[m], path) {
                 Ok(syntax) => syntax,
                 Err(stop) => {
                     // A ported stage's bug: reported once, here, at the
@@ -5275,6 +5385,19 @@ impl Run<'_> {
             .get(module.file.idx())
             .is_some_and(|(_, file)| hd_project::Root::of(file).0 == hd_project::Root::Flat);
         module.package == 0 && (module.entry || single_file)
+    }
+
+    /// What the check of module `m` reads of the program that this run
+    /// starts.
+    fn entering(&self, m: usize) -> unit_stage::Entering {
+        let module = &self.table.modules[m];
+        let prints = self.printed_module(&module.path);
+        unit_stage::Entering {
+            runs: self.runs_entry_behavior(m),
+            module: self.entry_module(m) && module.role != Role::Test,
+            prints: (prints != module.path).then_some(prints),
+            file: self.table.files[m].clone(),
+        }
     }
 
     /// The full paths of a fixture's modules, made once per run, as each
@@ -5505,6 +5628,7 @@ impl Run<'_> {
             prep_task[m] = Some(prep);
         }
         let _ = checked;
+        let _ = (self.prepared).set(prep_task.iter().map(Option::is_some).collect());
         // A REPL input's bodies read the earlier inputs' bindings from their
         // `check` entries: its `ModulePrep` waits for theirs to finish
         // checking and publishing. An edge from the input
@@ -5561,6 +5685,27 @@ impl Run<'_> {
     /// Shared reach of a unit, without a materialized closure vector.
     fn closure(&self, unit: UnitId) -> contexts::UnitSet {
         self.contexts.closure(&self.graph, [unit])
+    }
+
+    /// Whether the uses of unit `from` lead to unit `to`, whose interface is
+    /// then built before `from`'s. Any other may be built by now or not, so
+    /// `from` never reads it. Cost: one lookup, once `from`'s closure is
+    /// made.
+    fn leads_to(&self, from: UnitId, to: UnitId) -> bool {
+        self.closure(from).contains(to.raw())
+    }
+
+    /// Whether a job of unit `from` that reads `reads` may open unit `to`.
+    fn may_read(&self, from: UnitId, reads: Reads, to: UnitId) -> bool {
+        match reads {
+            Reads::Uses => self.leads_to(from, to),
+            Reads::Module(m) => {
+                let units = self.module_units(m);
+                units.into_iter().any(|unit| self.leads_to(unit, to))
+                    || self.language_context().contains(to.raw())
+            }
+            Reads::Every => true,
+        }
     }
 
     /// Unit `f`'s [`Digest`]: `None` while a unit of its closure has no
@@ -5752,10 +5897,10 @@ impl Run<'_> {
         &self,
         fid: UnitId,
         items: impl IntoIterator<Item = &'a Item>,
-        exports: &[hd_resolve::Export],
+        exports: &[hd_iface::Export],
     ) -> Option<Vec<(String, Hash128)>> {
         let mut units = std::collections::BTreeSet::new();
-        for d in hd_resolve::mentioned_defs(&self.pool, items, exports) {
+        for d in hd_iface::mentioned_defs(&self.pool, items, exports) {
             if let Some(f) = self.item_unit(d)
                 && f != fid
             {
@@ -5795,43 +5940,6 @@ impl Run<'_> {
         ))
     }
 
-    /// Reports each unit that `fid`'s interface names but does not reach:
-    /// its interface can never be built after that unit's, so the two
-    /// form a loop the unit graph does not show, and every unit that
-    /// reaches either is blocked.
-    #[cfg(feature = "rust-resolve")]
-    fn unordered_mentions<'a>(
-        &self,
-        fid: UnitId,
-        items: impl IntoIterator<Item = &'a Item>,
-        exports: &[hd_resolve::Export],
-    ) {
-        let reach = self.closure(fid);
-        let names = self.names();
-        let mut seen = HashSet::default();
-        for d in hd_resolve::mentioned_defs(&self.pool, items, exports) {
-            let Some(f) = self.item_unit(d) else {
-                continue;
-            };
-            if f == fid || reach.contains(f.raw()) || !seen.insert(f) {
-                continue;
-            }
-            let span = Span {
-                file: FileId::from_raw(u32::MAX),
-                lo: 0,
-                hi: 0,
-            };
-            let msg = format!(
-                "units form a cycle: the interface of {} names `{}.{}` of unit {}, which it does not use",
-                self.table.units[fid.idx()].path,
-                self.item_module_text(d),
-                names.display_name(d),
-                self.table.units[f.idx()].path,
-            );
-            lock(&self.diags).error(Code::ModuleCycle, span, &msg);
-        }
-    }
-
     /// The units an interface entry's mention section names, with this
     /// run's deep hashes: `None` when one is not built or is gone.
     fn mentioned(&self, b: &[u8]) -> Option<Vec<(String, Hash128)>> {
@@ -5861,7 +5969,7 @@ impl Run<'_> {
     fn place_module_diags(&self, modules: &[ModuleId], diags: &IfaceDiags, d: &mut DiagBuf) {
         // A replayed interface is of a unit whose modules all parse
         // (`unit_iface`), so each anchor names a declaration of this run.
-        let place = |m: usize, anchor: &hd_resolve::anchor::Anchor| {
+        let place = |m: usize, anchor: &hd_iface::anchor::Anchor| {
             let mid = modules.get(m)?;
             self.span_index(mid.idx())
                 .resolve(&self.src(mid.idx()), anchor)
@@ -5904,7 +6012,7 @@ impl Run<'_> {
         }
     }
 
-    /// `UnitIface(F)` (`crates/hd_resolve/DESIGN.md` §4.10). Its key
+    /// `UnitIface(F)` (`crates/hd_iface/DESIGN.md` §4.10). Its key
     /// is F's own source and what F's header lowering read last time
     /// (`crates/hd_cache/DESIGN.md` §5.3): the read list, an entry under
     /// `reads_key`, names the modules it asked about and the units whose
@@ -5995,37 +6103,31 @@ impl Run<'_> {
             return;
         }
         let mut unbuilt: Option<String> = None;
+        let mut asked = resolve_trace::Asked::default();
+        let job = self.unit_job(fi, unit_stage::UnitGoal::Entry);
         let entry = self.front(
+            (fi, Reads::Uses),
             &unit.path,
-            || self.unit_job(fi, unit_stage::UnitGoal::Entry),
-            &mut |request| {
-                let answer = self.unit_answer(fi, request);
+            job,
+            &mut |request, answer| {
                 if let Some(named) = request.strip_prefix("deep ")
                     && answer == b"-"
                 {
                     unbuilt.get_or_insert_with(|| named.to_owned());
                 }
-                answer
+                if self.resolve_traces.is_some() {
+                    resolve_trace::note(&mut asked, request, answer);
+                }
             },
         );
         let entry = entry.and_then(|columns| {
             let bug = |why: String| selfhost::resolve_bug(&unit.path, &why);
-            columns
-                .map(|c| selfhost::UnitEntry::of(c).map_err(bug))
-                .transpose()
+            selfhost::UnitEntry::of(columns).map_err(bug)
         });
         match entry {
-            #[cfg(feature = "rust-resolve")]
-            Ok(None) => self.build_iface(fi, own, (input, broken), key_of),
-            #[cfg(not(feature = "rust-resolve"))]
-            Ok(None) => {
-                let bug = selfhost::resolve_bug(&unit.path, "it gave no result");
-                self.stage::<()>(Stage::UnitIface, Err(bug));
-                let _ = self.iface[fi].set(None);
-            }
-            // As `mentions` for the Rust stage: a named unit has no
-            // interface. Its own build stopped, or it is out of order.
-            Ok(Some(_)) if let Some(named) = &unbuilt => {
+            // A named unit has no interface. Its own build stopped, or it
+            // is out of order.
+            Ok(_) if let Some(named) = &unbuilt => {
                 if let Some(bug) = self.out_of_order(fid, named) {
                     self.stage::<()>(Stage::UnitIface, Err(bug));
                 } else {
@@ -6033,12 +6135,16 @@ impl Run<'_> {
                 }
                 let _ = self.iface[fi].set(None);
             }
-            Ok(Some(entry)) => {
+            Ok(entry) => {
                 if self.stop_source_error() {
                     let _ = self.iface[fi].set(None);
                 } else if let Err(e) = self.take_entry(fi, own, (input, broken), &entry, key_of) {
                     self.stage::<()>(Stage::UnitIface, Err(e));
                     let _ = self.iface[fi].set(None);
+                } else if let Some(iface) = self.iface_of(fid)
+                    && let Err(e) = self.trace_unit(fi, &iface, &entry, asked)
+                {
+                    self.stage::<()>(Stage::UnitIface, Err(e));
                 }
             }
             Err(e) => {
@@ -6048,270 +6154,28 @@ impl Run<'_> {
         }
     }
 
-    /// Sets unit `fi`'s interface from the Rust resolver, and stores the
-    /// entry. `own` and `key_of` are the parts of its key, and `input` and
-    /// `broken` whether it holds a REPL input or a module that does not
-    /// parse, whose interface no later run reads.
-    #[cfg(feature = "rust-resolve")]
-    fn build_iface(
-        &self,
-        fi: usize,
-        own: Hash128,
-        (input, broken): (bool, bool),
-        key_of: impl FnOnce(&[(String, bool)]) -> Hash128,
-    ) {
-        let unit = &self.table.units[fi];
-        let fid = unit.id;
-        let names = self.names();
-        let mods: Vec<hd_resolve::ModIn<'_>> =
-            unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
-        let world = hd_resolve::Recorded::new(self);
-        let cx = hd_resolve::Cx {
-            names,
-            unit: fid.raw(),
-            world: &world,
-        };
-        let mut diags = DiagBuf::default();
-        let mut out = hd_resolve::build_unit(&cx, &mods, None, &mut diags);
-        if self.stop_source_error() {
-            let _ = self.iface[fi].set(None);
-            return;
-        }
-        if let Some(traces) = &self.resolve_traces {
-            let unit_path = |u: u32| self.table.units[u as usize].path.clone();
-            let trace =
-                resolve_trace::trace(names, (fid.raw(), &unit.path), &mods, self, &unit_path);
-            lock(traces).push(trace);
-        }
-        *lock(&self.use_found[fi]) = Some(std::mem::take(&mut out.use_diags));
-        let reads = self.read_list(fid, &world.reads());
-        let key = key_of(&reads);
-        let mut anchored = Vec::new();
-        for (mi, m) in out.modules.iter().enumerate() {
-            for (def, slot, a) in &m.anchors {
-                anchored.push((*def, u32_of(mi), *slot, *a));
-            }
-        }
-        let all: Vec<Item> = out.modules.into_iter().flat_map(|m| m.items).collect();
-        for item in &all {
-            names.record_params(item);
-        }
-        let hidden = if input {
-            hd_base::HashSet::default()
-        } else {
-            hd_resolve::private_impl_items(&self.pool, &all)
-        };
-        let items = if input {
-            all
-        } else {
-            hd_resolve::interface_items(&self.pool, all)
-        };
-        let blob = match hd_resolve::encode_items(&names, &items, &out.exports, &out.module_marks) {
-            Ok(b) => b,
-            Err(e) => {
-                self.stage::<()>(Stage::UnitIface, Err(e));
-                let _ = self.iface[fi].set(None);
-                return;
-            }
-        };
-        // What a dependent reads leaves out the impls of private types
-        // (`crates/hd_resolve/DESIGN.md` §4.10, "Two hashes, two readers").
-        let api_read = items.iter().filter(|item| !hidden.contains(&item.def));
-        let api_blob = if hidden.is_empty() {
-            Ok(None)
-        } else {
-            hd_resolve::encode_items(&names, api_read.clone(), &out.exports, &out.module_marks)
-                .map(|b| Some(hd_base::hash128(&b)))
-        };
-        // The part of that a unit reads without naming this one (#2986).
-        let transitive =
-            hd_resolve::transitive_hash(&names, api_read, &out.exports, &out.module_uses);
-        let (api_blob, transitive) = match (api_blob, transitive) {
-            (Ok(a), Ok(t)) => (a, t),
-            (Err(e), _) | (_, Err(e)) => {
-                self.stage::<()>(Stage::UnitIface, Err(e));
-                let _ = self.iface[fi].set(None);
-                return;
-            }
-        };
-        let docs = hd_resolve::encode_docs(&items);
-        let hsec = api_blob.map_or_else(Vec::new, |h| h.0.to_le_bytes().to_vec());
-        // The units whose functions or bindings the interface names, which
-        // a check that reads it reads whole (#2986).
-        let mut value_units: Vec<String> =
-            hd_resolve::named_values(&self.pool, &items, &out.exports)
-                .into_iter()
-                .filter_map(|d| self.item_unit(d))
-                .filter(|f| *f != fid)
-                .map(|f| self.table.units[f.idx()].path.clone())
-                .collect();
-        value_units.sort_stable();
-        value_units.dedup();
-        let tsec = encode_transitive(transitive, &value_units);
-        let idiags = self.anchored_diags(fi, &diags);
-        let dsec = encode_iface_diags(&idiags);
-        let by_def: HashMap<DefId, u32> = items
-            .iter()
-            .enumerate()
-            .map(|(i, it)| (it.def, u32_of(i)))
-            .collect();
-        let rows: Vec<(u32, u32, u32, hd_resolve::anchor::Anchor)> = anchored
-            .into_iter()
-            .filter_map(|(d, m, slot, a)| Some((*by_def.get(&d)?, m, slot, a)))
-            .collect();
-        let asec = hd_resolve::anchor::encode(&rows);
-        let psec = hd_resolve::encode_private_names(&names, &out.private_names);
-        let lsec = hd_resolve::encode_private_names(&names, &out.loop_names);
-        let usec = hd_resolve::encode_module_uses(&out.module_uses);
-        let nhash = names_hash(&psec, &lsec);
-        let Some(mentions) = self.mentions(fid, &items, &out.exports) else {
-            self.unordered_mentions(fid, &items, &out.exports);
-            self.blocked(Stage::UnitIface);
-            let _ = self.iface[fi].set(None);
-            return;
-        };
-        // The units the interface names, so a hit finds them without
-        // decoding its items (#213).
-        let msec = encode_mentioned(&mentions);
-        let sections = [
-            &blob, &dsec, &asec, &psec, &lsec, &usec, &hsec, &msec, &docs, &tsec,
-        ];
-        let traced = self.resolve_traces.is_some().then(|| {
-            [
-                ("reads", encode_reads(&reads)),
-                ("diags", dsec.clone()),
-                ("private", psec.clone()),
-                ("loops", lsec.clone()),
-                ("uses", usec.clone()),
-                ("mentions", msec.clone()),
-                ("items", blob.clone()),
-                ("hidden", hsec.clone()),
-                ("transitive", tsec.clone()),
-                ("anchors", asec.clone()),
-                ("documentation", docs.clone()),
-            ]
-        });
-        // The source set's record is published when the run finishes.
-        if !broken {
-            self.rows
-                .record_iface(fi, (own, key), &encode_reads(&reads), &sections);
-        }
-        self.keep_input(
-            unit.modules[0].idx(),
-            |e| &mut e.iface,
-            || {
-                vec![
-                    blob.clone(),
-                    dsec,
-                    asec,
-                    psec,
-                    lsec,
-                    usec.clone(),
-                    hsec,
-                    msec,
-                    docs,
-                    tsec,
-                ]
-            },
-        );
-        self.keep_input(
-            unit.modules[0].idx(),
-            |e| &mut e.mentions,
-            || mentions.clone(),
-        );
-        let mut own_items = Items::new(items);
-        own_items.set_module_marks(out.module_marks);
-        let mut iface = hd_resolve::unit_iface(
-            &unit.path,
-            own_items,
-            out.exports,
-            Arc::from(blob),
-            api_blob,
-            &mentions,
-            out.module_uses,
-        );
-        iface.spans = spans_of(&iface.items, &rows);
-        iface.private_names = out.private_names.into_iter().collect();
-        iface.loop_names = out.loop_names.into_iter().collect();
-        iface.names_hash = nhash;
-        iface.visible_hash = transitive;
-        iface.value_units = value_units;
-        iface.set_broken(&names, out.broken_names, &mentions);
-        if let (Some(traces), Some(traced)) = (&self.resolve_traces, &traced)
-            && let Some(trace) = lock(traces).iter_mut().rev().find(|t| t.unit == unit.path)
-        {
-            let sections: Vec<(&str, &[u8])> =
-                traced.iter().map(|(n, b)| (*n, b.as_slice())).collect();
-            let ranks: Vec<(String, u32)> = mentions
-                .iter()
-                .filter_map(|(path, _)| {
-                    let id = self.table.units.iter().find(|u| u.path == *path)?.id;
-                    Some((path.clone(), id.raw()))
-                })
-                .collect();
-            trace.set_iface(&sections, &iface, &ranks);
-        }
-        lock(&self.diags).append(&diags);
-        self.note_iface(&unit.path, &iface, true);
-        self.report_lock().ok(Stage::UnitIface);
-        self.iface_index.insert(unit.id, &iface);
-        let iface = Arc::new(iface);
-        let _ = self.iface[fi].set(Some(Arc::clone(&iface)));
-        self.trace_modules(fi, &iface);
-        if !input && !broken {
-            self.leave_reused(fi, own, reads, key, idiags, &mentions);
-        }
-    }
-
-    /// With [`Packages::resolve_trace`], adds what `lower_module` makes of
-    /// each module of unit `fi`, over its interface `iface`, to its trace.
-    #[cfg(feature = "rust-resolve")]
-    fn trace_modules(&self, fi: usize, iface: &Arc<UnitIface>) {
-        let Some(traces) = &self.resolve_traces else {
-            return;
-        };
-        let unit = &self.table.units[fi];
-        let unit_path = |u: u32| self.table.units[u as usize].path.clone();
-        let diags = |k: usize, d: &DiagBuf| {
-            encode_iface_diags(&self.anchored_module_diags(&unit.modules[k..=k], d))
-        };
-        let mods = |k: usize, tests: bool| hd_resolve::ModIn {
-            tests,
-            uses: true,
-            imports: true,
-            ..self.mod_in(unit.modules[k].idx())
-        };
-        if let Some(trace) = lock(traces).iter_mut().rev().find(|t| t.unit == unit.path) {
-            trace.set_modules(
-                self.names(),
-                (unit.id.raw(), iface),
-                self,
-                &unit_path,
-                (unit.modules.len(), &mods, &diags),
-            );
-        }
-    }
-
     /// The front stage's job for unit `fi`, for `goal`
-    /// (`crates/hd_resolve/DESIGN.md` §4.13): its modules, each by the
+    /// (`crates/hd_iface/DESIGN.md` §4.13): its modules, each by the
     /// key of its text. No module is parsed for it.
     fn unit_job(&self, fi: usize, goal: unit_stage::UnitGoal) -> Vec<u8> {
-        self.modules_job(fi, &self.table.units[fi].modules, goal, false)
+        self.modules_job(fi, &self.table.units[fi].modules, goal, false, &[])
     }
 
     /// [`Self::unit_job`] of only the modules `mods` of unit `fi`, their
-    /// `tests:` blocks too with `tests`.
+    /// `tests:` blocks too with `tests`. A job for bodies has what it asks of
+    /// each module.
     fn modules_job(
         &self,
         fi: usize,
         mods: &[ModuleId],
         goal: unit_stage::UnitGoal,
         tests: bool,
+        checks: &[unit_stage::Checking],
     ) -> Vec<u8> {
         // The jobs that build a unit, and those that take one module.
         match goal {
             unit_stage::UnitGoal::Entry => {
-                hd_base::work::add(hd_base::work::Counter::StageUnits, 1);
+                hd_base::work::add(hd_base::work::Counter::StageIfaces, 1);
             }
             unit_stage::UnitGoal::Module => {
                 hd_base::work::add(hd_base::work::Counter::StageModules, 1);
@@ -6327,61 +6191,91 @@ impl Run<'_> {
             .map(|&m| {
                 let roots = self.table.use_roots(m);
                 let session = self.session_outer(m.idx());
-                (
-                    m,
-                    roots,
-                    session,
-                    unit_stage::file_key(&self.texts[m.idx()]),
-                )
+                let key = unit_stage::file_key(&self.texts[m.idx()]);
+                (m, roots, session, key, self.entering(m.idx()))
             })
             .collect();
         let lines = mods
             .iter()
-            .map(|(m, roots, session, key)| unit_stage::ModLines {
-                path: &self.table.modules[m.idx()].path,
-                tests,
-                roots,
-                session: session.as_deref().map(unit_stage::Session::Nest),
-                source: unit_stage::Source::Key {
-                    key,
-                    asked: self.queried(m.idx()),
+            .enumerate()
+            .map(
+                |(k, (m, roots, session, key, entering))| unit_stage::ModLines {
+                    path: &self.table.modules[m.idx()].path,
+                    tests,
+                    roots,
+                    session: session.as_deref(),
+                    source: unit_stage::Source::Key {
+                        key,
+                        asked: self.queried(m.idx()),
+                    },
+                    entering,
+                    check: checks.get(k),
                 },
-            });
+            );
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
+        if self.resolve_traces.is_some() {
+            job.extend_from_slice(b"forget\n");
+        }
         job.extend(unit_stage::bundle(&unit.path, lines));
+        if mods.iter().any(|m| m.4.module) {
+            job.extend(unit_stage::host_rows(&self.names(), &self.profile).into_bytes());
+        }
+        if let Some(steps) = self.body_fuel.filter(|_| unit.package == 0) {
+            job.extend(format!("fuel {steps}\n").into_bytes());
+        }
+        if goal == unit_stage::UnitGoal::Bodies {
+            job.extend(self.bound_rows.of(mods.iter().map(|m| m.0)).into_bytes());
+        }
         job.extend_from_slice(b"end\n");
         job
     }
 
-    /// The answer to a request the front stage makes while it resolves
-    /// unit `fi` (`crates/hd_resolve/DESIGN.md` §4.13): what the Rust stage
-    /// reads through [`hd_resolve::World`].
-    fn unit_answer(&self, fi: usize, request: &str) -> Vec<u8> {
-        use hd_resolve::World as _;
-        let (question, key) = request.split_once(' ').unwrap_or((request, ""));
+    /// The answer to a request a job of unit `fi` in the front stage makes
+    /// (`crates/hd_iface/DESIGN.md` §4.13). The first word is the question,
+    /// and what the job tells the driver follows its first line.
+    fn unit_answer<'a>(&'a self, fi: usize, job: &mut UnitJob<'a>, request: &[u8]) -> Vec<u8> {
+        let line = request.split(|b| *b == b'\n').next().unwrap_or_default();
+        let told = request.get(line.len() + 1..).unwrap_or_default();
+        let line = String::from_utf8_lossy(line);
+        let (question, key) = line.split_once(' ').unwrap_or((&line, ""));
         let path = |u: u32| self.table.units[u as usize].path.clone();
         let flag = |on: bool| u8::from(on).to_string();
         let none = || "-".to_owned();
         let unit = || self.table.unit_at(key);
-        // A module's job reads its own unit's interface, which an import
-        // of a test unit from outside never does ([`World::iface`]).
         let iface = |u: UnitId| {
+            // A module's job reads its own unit's interface, which an
+            // import of a test unit from outside never does
+            // ([`Self::iface`]). A unit whose build the job's task does not
+            // wait for has none, built or not.
             if u.idx() == fi {
                 self.iface_of(u)
-            } else {
+            } else if self.may_read(self.table.units[fi].id, job.reads, u) {
                 self.iface(u.raw())
+            } else {
+                None
             }
         };
         let answer = match question {
             // The bundle named the module's file by its key, so the text
             // is not hashed again to find it.
             "source" => {
-                return self
-                    .table
-                    .module(key)
-                    .map_or_default(|m| selfhost::source(&self.texts[m.idx()]));
+                return (self.table.module(key)).map_or_default(|m| self.source(m.idx(), job));
+            }
+            // The file `source` asked it to parse.
+            "parsed" => {
+                if let Some(parsing) = job.parsing.take() {
+                    job.failed = parsing.end(told).err().or(job.failed.take());
+                }
+                return Vec::new();
+            }
+            // The index `hints` or a job of its own asked it to build.
+            "index" => {
+                job.failed = self.keep_index(told).err().or(job.failed.take());
+                job.index = None;
+                return Vec::new();
             }
             "interface" => {
+                hd_base::work::add(hd_base::work::Counter::StageInterfaces, 1);
                 return unit()
                     .and_then(|u| Some((u, iface(u)?)))
                     .map_or_default(|(u, iface)| {
@@ -6393,56 +6287,144 @@ impl Run<'_> {
                         unit_stage::dependency(&self.names(), &iface, &modules)
                     });
             }
-            "unit" => self.module_unit(key).map_or_else(none, path),
-            "usable" => flag(self.usable(key)),
-            "test" => flag(self.test_only(key)),
-            "published" => self.published(key).map_or_else(none, flag),
-            "outside" => self.outside_source(key).unwrap_or_else(none),
+            "place" => {
+                let unit = (self.table.unit_of_module(key)).map_or_else(none, |u| path(u.raw()));
+                let usable = flag(self.table.usable(key));
+                let test = flag(self.test_only(key));
+                let published = self.table.published(key).map_or_else(none, flag);
+                let outside = self.table.outside_source(key).unwrap_or("-");
+                format!("{unit} {usable} {test} {published} {outside}")
+            }
             "iface" => flag(unit().is_some_and(|u| iface(u).is_some())),
             "rank" => unit().map_or_else(none, |u| u.raw().to_string()),
             "deep" => unit()
                 .and_then(|u| self.iface_of(u))
                 .map_or_else(none, |i| format!("{:032x}", i.deep_hash.0)),
-            "hints" => self
-                .held_index()
-                .map_or_else(|| "?".to_owned(), |index| unit_stage::hint_rows(index, key)),
+            "hints" => loop {
+                if let Some(index) = self.held_index() {
+                    break unit_stage::hint_rows(index, key);
+                }
+                if let Some(claim) = self.index_job.claim() {
+                    job.index = Some(claim);
+                    break "?".to_owned();
+                }
+                self.index_job.wait();
+            },
             "std" => return self.std_job(),
+            // The bindings of a module of a REPL input's session, which its
+            // check gave before the input's.
+            "earlier" => {
+                return self
+                    .table
+                    .module(key)
+                    .and_then(|m| self.input_bindings[m.idx()].get())
+                    .and_then(|b| encode_bindings(b, &self.names()).ok())
+                    .unwrap_or_default();
+            }
             // `src/lib.hd`, whose scope a REPL input's is nested in.
             "module" => {
                 return self.table.module(key).map_or_default(|m| {
                     let unit = self.table.modules[m.idx()].unit;
-                    self.modules_job(unit.idx(), &[m], unit_stage::UnitGoal::Uses, false)
+                    self.modules_job(unit.idx(), &[m], unit_stage::UnitGoal::Uses, false, &[])
                 });
             }
             // The units whose implementations neither their trait nor their
             // type leads to, in the closure of a unit under check. A unit
             // whose closure does not read is not checked.
-            "universe" => unit()
-                .and_then(|u| self.check_view([u]))
-                .map_or_default(|c| {
-                    let units: Vec<String> = c.metadata.universe.iter().map(path).collect();
-                    units.join(",")
-                }),
+            //
+            // Or every unit of the closure, for a rule over all the traits a
+            // type implements.
+            "universe" | "closure" => unit().map_or_default(|u| self.closure_answer(question, [u])),
             _ => String::new(),
         };
         answer.into_bytes()
     }
 
-    /// One job of the front stage (`Session::resolve`). An import index it
-    /// built for a hint is kept.
+    /// Module `m`'s file for the instance whose job is `job`: its text to
+    /// parse, or the parse another instance made.
+    fn source<'a>(&'a self, m: usize, job: &mut UnitJob<'a>) -> Vec<u8> {
+        use selfhost::{Wanted, parsed, source};
+        let text = &self.texts[m];
+        match self.files.source(m, text, job.at) {
+            skims::Source::Parse(None) => source(text, Wanted::No),
+            skims::Source::Parse(parsing) => {
+                job.parsing = parsing;
+                source(text, Wanted::Yes)
+            }
+            skims::Source::Columns(answer) => answer,
+            // Its `Parse` has the syntax, so this waits for no job.
+            skims::Source::Taken => {
+                let parse = self.parse_of(m);
+                parsed(|out| {
+                    let nodes = [&parse.broken[..], &parse.whole];
+                    hd_syntax::columns::write_file(text, &parse.tokens, &parse.tree, nodes, out);
+                })
+            }
+        }
+    }
+
+    /// The columns of `job`, a job of unit `fi` in the instance the unit
+    /// belongs to. A stop names `path`. `seen` is told each request and its
+    /// answer.
     fn front(
         &self,
+        (fi, reads): (usize, Reads),
         path: &str,
-        bundle: impl FnOnce() -> Vec<u8>,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
-    ) -> Result<Option<selfhost::UnitColumns>, NotImplemented> {
-        let (columns, hints) = self.files.stages.resolve(path, bundle, serve)?;
-        if let Some(rows) = hints {
-            let index = Self::read_index(&rows)?;
-            self.host.std.import_index(|| index);
-            self.put(EntryKind::Graph, self.index_key(), &[&rows]);
+        job: Vec<u8>,
+        seen: &mut dyn FnMut(&str, &[u8]),
+    ) -> Result<selfhost::UnitColumns, NotImplemented> {
+        self.serving((fi, reads), seen, |instance, serve| {
+            instance.resolve(path, job, serve)
+        })
+    }
+
+    /// [`Self::answering`] in the instance unit `fi` belongs to.
+    fn serving<R>(
+        &self,
+        (fi, reads): (usize, Reads),
+        seen: &mut dyn FnMut(&str, &[u8]),
+        run: impl FnOnce(
+            &mut selfhost::Held<'_>,
+            &mut dyn FnMut(&[u8]) -> Vec<u8>,
+        ) -> Result<R, NotImplemented>,
+    ) -> Result<R, NotImplemented> {
+        let unit = &self.table.units[fi];
+        let near = unit
+            .modules
+            .first()
+            .and_then(|m| self.files.parsed_by(m.idx()));
+        let mut instance = self.files.stages.hold(Some(unit.id), near)?;
+        self.answering((fi, reads), &mut instance, seen, run)
+    }
+
+    /// `run` in `instance`, with what answers the requests of a job of unit
+    /// `fi`, which may read `reads`.
+    fn answering<R>(
+        &self,
+        (fi, reads): (usize, Reads),
+        instance: &mut selfhost::Held<'_>,
+        seen: &mut dyn FnMut(&str, &[u8]),
+        run: impl FnOnce(
+            &mut selfhost::Held<'_>,
+            &mut dyn FnMut(&[u8]) -> Vec<u8>,
+        ) -> Result<R, NotImplemented>,
+    ) -> Result<R, NotImplemented> {
+        let mut job = UnitJob {
+            at: instance.at,
+            reads,
+            ..UnitJob::default()
+        };
+        let ran = run(instance, &mut |request| {
+            let answer = self.unit_answer(fi, &mut job, request);
+            if let Ok(request) = std::str::from_utf8(request) {
+                seen(request, &answer);
+            }
+            answer
+        });
+        match job.failed.take() {
+            Some(bug) => Err(bug),
+            None => ran,
         }
-        Ok(columns)
     }
 
     /// The front stage's job for std's import index: every module of std
@@ -6456,6 +6438,7 @@ impl Run<'_> {
                 (module, roots, unit_stage::file_key(&self.texts[m]))
             })
             .collect();
+        let entering = unit_stage::Entering::default();
         let lines = mods
             .iter()
             .map(|(module, roots, key)| unit_stage::ModLines {
@@ -6464,6 +6447,8 @@ impl Run<'_> {
                 roots,
                 session: None,
                 source: unit_stage::Source::Key { key, asked: false },
+                entering: &entering,
+                check: None,
             });
         let mut job = format!("goal {}\n", unit_stage::UnitGoal::Hints.word()).into_bytes();
         job.extend(unit_stage::bundle("std", lines));
@@ -6478,18 +6463,17 @@ impl Run<'_> {
         key.finish()
     }
 
-    fn read_index(rows: &[u8]) -> Result<hd_resolve::iface::ImportIndex, NotImplemented> {
+    fn read_index(rows: &[u8]) -> Result<hd_iface::iface::ImportIndex, NotImplemented> {
         std::str::from_utf8(rows)
             .ok()
-            .and_then(hd_resolve::iface::ImportIndex::from_rows)
+            .and_then(hd_iface::iface::ImportIndex::from_rows)
             .ok_or_else(|| selfhost::resolve_bug("std", "its import index does not read"))
     }
 
     /// The import index a run or the store holds. The front stage asks
-    /// while its own job runs, so this starts no job and never waits for
-    /// [`Self::make_index`], whose job waits for that one. The stage builds
-    /// a missing index itself.
-    fn held_index(&self) -> Option<&hd_resolve::iface::ImportIndex> {
+    /// while its own job runs, so this starts no job. The stage builds a
+    /// missing index itself.
+    fn held_index(&self) -> Option<&hd_iface::iface::ImportIndex> {
         self.host.std.held_import_index().or_else(|| {
             self.index_entry
                 .get_or_init(|| self.stored_index())
@@ -6497,7 +6481,7 @@ impl Run<'_> {
         })
     }
 
-    fn stored_index(&self) -> Option<hd_resolve::iface::ImportIndex> {
+    fn stored_index(&self) -> Option<hd_iface::iface::ImportIndex> {
         let key = self.index_key();
         let Some(sections) = self.fetch(EntryKind::Graph, key) else {
             // No other build waits for this one's: each makes its own.
@@ -6507,33 +6491,53 @@ impl Run<'_> {
         Self::read_index(sections.first()?.as_ref()).ok()
     }
 
-    /// Std's import index for the Rust checker's hints: the front stage's,
-    /// when it runs.
-    fn make_index(&self) -> hd_resolve::iface::ImportIndex {
-        #[cfg(feature = "rust-resolve")]
-        if !selfhost::Session::resolves() {
-            return import_hints::build(self.host.std);
-        }
-        if let Some(index) = self.stored_index() {
-            return index;
-        }
-        let job = self
-            .files
-            .stages
-            .resolve("std", || self.std_job(), &mut |request| {
-                self.unit_answer(0, request)
+    /// Keeps the index the front stage built, for this run, later ones and
+    /// the store.
+    fn keep_index(&self, rows: &[u8]) -> Result<(), NotImplemented> {
+        self.host.std.keep_import_index(Self::read_index(rows)?);
+        self.put(EntryKind::Graph, self.index_key(), &[rows]);
+        Ok(())
+    }
+
+    /// Std's import index for the Rust checker's hints, which a job of the
+    /// front stage builds when neither a run nor the store holds it.
+    fn index(&self) -> &hd_iface::iface::ImportIndex {
+        loop {
+            if let Some(index) = self.held_index() {
+                return index;
+            }
+            // The instance first, so that a job which builds the index
+            // waits for no instance.
+            let built = self.files.stages.hold(None, None).map(|mut instance| {
+                let claim = self.index_job.claim()?;
+                let job = self.std_job();
+                let ran = self.answering(
+                    (0, Reads::Uses),
+                    &mut instance,
+                    &mut |_, _| {},
+                    |instance, serve| instance.index(job, serve),
+                );
+                drop(claim);
+                Some(ran)
             });
-        let index = job.and_then(|(_, hints)| {
-            let rows =
-                hints.ok_or_else(|| selfhost::resolve_bug("std", "it gave no import index"))?;
-            let index = Self::read_index(&rows)?;
-            self.put(EntryKind::Graph, self.index_key(), &[&rows]);
-            Ok(index)
-        });
-        index.unwrap_or_else(|e| {
-            self.stage::<()>(Stage::Body, Err(e));
-            hd_resolve::iface::ImportIndex::default()
-        })
+            match built {
+                Ok(None) => self.index_job.wait(),
+                Ok(Some(Ok(()))) if self.held_index().is_some() => {}
+                Ok(Some(Ok(()))) => {
+                    self.no_index(selfhost::resolve_bug("std", "it gave no import index"));
+                }
+                Ok(Some(Err(e))) | Err(e) => self.no_index(e),
+            }
+        }
+    }
+
+    /// Reports why there is no import index, and has the run read an empty
+    /// one.
+    fn no_index(&self, e: NotImplemented) {
+        self.stage::<()>(Stage::Body, Err(e));
+        self.host
+            .std
+            .keep_import_index(hd_iface::iface::ImportIndex::default());
     }
 
     /// The module a use names that does not exist. `None` for a single use
@@ -6552,54 +6556,8 @@ impl Run<'_> {
         gone(missing).then_some(missing)
     }
 
-    /// The uses of module `m` whose root is wrong or whose module does not
-    /// exist, from its skim.
-    #[cfg(feature = "rust-resolve")]
-    fn rust_use_paths(&self, m: usize, found: &mut DiagBuf) {
-        let skim = self.skim_of(m);
-        for &(line, error) in &skim.root_errors {
-            let path: Vec<_> = skim.file.use_paths[line as usize].split('.').collect();
-            let (code, message) = hd_resolve::lower::use_root_diagnostic(error, &path);
-            let (lo, hi) = skim.file.use_lines[line as usize];
-            found.error(
-                code,
-                Span {
-                    file: FileId::from_raw(u32_of(m)),
-                    lo,
-                    hi,
-                },
-                &message,
-            );
-        }
-        for use_ref in &skim.refs {
-            let Some(line) = use_ref.line else { continue };
-            let Some(missing) = self.missing_module(use_ref) else {
-                continue;
-            };
-            let written = &skim.file.use_paths[line as usize];
-            let message = hd_resolve::lower::missing_module_diagnostic(
-                missing,
-                written,
-                false,
-                "",
-                self.table.outside_source(missing),
-            );
-            let (lo, hi) = skim.file.use_lines[line as usize];
-            found.error(
-                Code::UnknownModule,
-                Span {
-                    file: FileId::from_raw(u32_of(m)),
-                    lo,
-                    hi,
-                },
-                &message,
-            );
-        }
-    }
-
-    /// What the uses of unit `fi` report when they name nothing
-    /// (`hd_resolve::use_diags`), for an interface this run reused: from
-    /// the ported resolve stage, when it runs.
+    /// What the uses of unit `fi` report when they name nothing, for an
+    /// interface this run reused.
     /// Or which of its paths name no module, for a unit it does not build
     /// ([`unit_stage::UnitGoal::Paths`]).
     fn unit_use_diags(
@@ -6609,43 +6567,16 @@ impl Run<'_> {
     ) -> Result<DiagBuf, NotImplemented> {
         let unit = &self.table.units[fi];
         let mut found = DiagBuf::default();
-        let ported = self.front(&unit.path, || self.unit_job(fi, goal), &mut |request| {
-            self.unit_answer(fi, request)
-        })?;
-        if let Some([.., uses, _]) = ported {
-            let uses = uses
-                .and_then(|bytes| decode_iface_diags(&bytes))
-                .ok_or_else(|| {
-                    selfhost::resolve_bug(&unit.path, "its use diagnostics do not read")
-                })?;
-            self.place_iface_diags(fi, &uses, &mut found);
-            return Ok(found);
-        }
-        #[cfg(feature = "rust-resolve")]
-        if matches!(goal, unit_stage::UnitGoal::Paths) {
-            for m in &unit.modules {
-                self.rust_use_paths(m.idx(), &mut found);
-            }
-        } else {
-            self.rust_use_diags(fi, &mut found);
-        }
+        let job = self.unit_job(fi, goal);
+        let [.., uses] = self.front((fi, Reads::Uses), &unit.path, job, &mut |_, _| {})?;
+        let uses = uses
+            .and_then(|bytes| decode_iface_diags(&bytes))
+            .ok_or_else(|| selfhost::resolve_bug(&unit.path, "its use diagnostics do not read"))?;
+        self.place_iface_diags(fi, &uses, &mut found);
         Ok(found)
     }
 
-    #[cfg(feature = "rust-resolve")]
-    fn rust_use_diags(&self, fi: usize, found: &mut DiagBuf) {
-        let unit = &self.table.units[fi];
-        let mods: Vec<hd_resolve::ModIn<'_>> =
-            unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
-        let cx = hd_resolve::Cx {
-            names: self.names(),
-            unit: unit.id.raw(),
-            world: self,
-        };
-        hd_resolve::use_diags(&cx, &mods, found);
-    }
-
-    /// Sets unit `fi`'s interface from the entry a ported resolve stage
+    /// Sets unit `fi`'s interface from the entry the front stage
     /// gave, as a stored entry's is set, and stores the entry. An entry
     /// that does not read is a bug of the stage.
     fn take_entry(
@@ -6810,8 +6741,8 @@ impl Run<'_> {
             .collect()
     }
 
-    fn span_index(&self, m: usize) -> &hd_resolve::anchor::SpanIndex {
-        self.span_indexes[m].get_or_init(|| hd_resolve::anchor::SpanIndex::new(&self.src(m)))
+    fn span_index(&self, m: usize) -> &hd_iface::anchor::SpanIndex {
+        self.span_indexes[m].get_or_init(|| hd_iface::anchor::SpanIndex::new(&self.src(m)))
     }
 
     fn anchor_labels(&self, diags: &DiagBuf, row: usize) -> Vec<IfaceLabel> {
@@ -6836,46 +6767,11 @@ impl Run<'_> {
             .resolve(&self.src(module.idx()), &label.anchor)
     }
 
-    /// The modules and units a header lowering of unit `fid` read, as
-    /// its read list: each module path it asked about, and whether it
-    /// opened the interface of that module's unit. A unit opened
-    /// through no module it asked about is listed by its first module.
-    #[cfg(feature = "rust-resolve")]
-    fn read_list(&self, fid: UnitId, reads: &hd_resolve::Reads) -> Vec<(String, bool)> {
-        // `reads.modules` is sorted, so `out` is, by path.
-        let mut out: Vec<(String, bool)> = Vec::new();
-        let mut covered = Vec::new();
-        for m in &reads.modules {
-            let f = self.table.unit_of_module(m).map(UnitId::raw);
-            let opened = f.is_some_and(|f| f != fid.raw() && reads.units.contains(&f));
-            if opened {
-                covered.extend(f);
-            }
-            out.push((m.clone(), opened));
-        }
-        for f in reads.units.iter().filter(|f| !covered.contains(*f)) {
-            let first = self
-                .table
-                .units
-                .get(*f as usize)
-                .and_then(|g| g.modules.first());
-            if let Some(m) = first {
-                let path = &self.table.modules[m.idx()].path;
-                match out.binary_search_by(|(p, _)| p.cmp(path)) {
-                    Ok(at) => out[at].1 = true,
-                    Err(at) => out.insert(at, (path.clone(), true)),
-                }
-            }
-        }
-        out
-    }
-
     /// The run's answer for each read of a read list, for `iface_key`:
     /// the module's unit, whether a use may name it and whether it is
     /// test-only code, and, when the lowering opened its unit's
     /// interface, that interface's deep hash and names hash.
     fn read_answers(&self, fid: UnitId, reads: &[(String, bool)]) -> Vec<(String, Hash128)> {
-        use hd_resolve::World as _;
         reads
             .iter()
             .map(|(m, opened)| {
@@ -6885,7 +6781,8 @@ impl Run<'_> {
                         k.u8(1);
                         k.str(&self.table.units[f.idx()].path);
                         if *opened {
-                            match self.iface_of(f).filter(|_| f != fid) {
+                            let read = f != fid && self.leads_to(fid, f);
+                            match self.iface_of(f).filter(|_| read) {
                                 Some(i) => {
                                     k.u8(1);
                                     k.hash(i.deep_hash);
@@ -6897,9 +6794,9 @@ impl Run<'_> {
                     }
                     None => k.u8(0),
                 }
-                k.u8(u8::from(self.usable(m)));
+                k.u8(u8::from(self.table.usable(m)));
                 k.u8(u8::from(self.test_only(m)));
-                k.u8(self.published(m).map_or(2, u8::from));
+                k.u8(self.table.published(m).map_or(2, u8::from));
                 (m.clone(), k.finish())
             })
             .collect()
@@ -7036,22 +6933,22 @@ impl Run<'_> {
         let (blob, dsec) = (sections.first()?.as_ref(), sections.get(1)?.as_ref());
         let blob: Arc<[u8]> = Arc::from(blob);
         // Each item record decodes on first use (#213).
-        let (mut items, exports) = hd_resolve::decode_lazy(&names, blob.clone())?;
+        let (mut items, exports) = hd_iface::decode_lazy(&names, blob.clone())?;
         items.attach_docs(sections.get(8)?.as_ref())?;
         let (Some(diags), Some(rows), Some(private), Some(looped), Some(module_uses)) = (
             decode_iface_diags(dsec),
             sections
                 .get(2)
-                .and_then(|b| hd_resolve::anchor::decode(b.as_ref())),
+                .and_then(|b| hd_iface::anchor::decode(b.as_ref())),
             sections
                 .get(3)
-                .and_then(|b| hd_resolve::decode_private_names(&names, b.as_ref())),
+                .and_then(|b| hd_iface::decode_private_names(&names, b.as_ref())),
             sections
                 .get(4)
-                .and_then(|b| hd_resolve::decode_private_names(&names, b.as_ref())),
+                .and_then(|b| hd_iface::decode_private_names(&names, b.as_ref())),
             sections
                 .get(5)
-                .and_then(|b| hd_resolve::decode_module_uses(b.as_ref())),
+                .and_then(|b| hd_iface::decode_module_uses(b.as_ref())),
         ) else {
             return None;
         };
@@ -7071,7 +6968,7 @@ impl Run<'_> {
         // The part a unit reads without naming this one, and the units
         // whose functions it names: a section every entry has.
         let (transitive, value_units) = decode_transitive(sections.get(9)?.as_ref())?;
-        let mut iface = hd_resolve::unit_iface(
+        let mut iface = hd_iface::unit_iface(
             &unit.path,
             items,
             exports,
@@ -7087,7 +6984,7 @@ impl Run<'_> {
         iface.visible_hash = transitive;
         iface.value_units = value_units;
         if let Some(broken) = built {
-            let broken = hd_resolve::decode_private_names(&names, broken)?;
+            let broken = hd_iface::decode_private_names(&names, broken)?;
             iface.set_broken(&names, broken, &mentions);
         }
         self.emit_iface_diags(fi, &diags);
@@ -7147,22 +7044,6 @@ impl Run<'_> {
         c.deep_hashes.insert(path.to_owned(), iface.deep_hash);
         c.iface_blobs
             .insert(path.to_owned(), hd_base::hash128(&iface.blob));
-    }
-
-    #[cfg(feature = "rust-resolve")]
-    fn mod_in(&self, m: usize) -> hd_resolve::ModIn<'_> {
-        let path = self.table.modules[m].path.clone();
-        let seeds = hd_resolve::seed::items(&self.names(), &path);
-        hd_resolve::ModIn {
-            path,
-            roots: self.table.use_roots(ModuleId::from_raw(u32_of(m))),
-            src: self.src(m),
-            seeds,
-            tests: false,
-            session: self.session_scope(m),
-            uses: false,
-            imports: false,
-        }
     }
 
     /// The number of the REPL input module `m` is, if it is one
@@ -7424,7 +7305,7 @@ impl Run<'_> {
             let syms = &self.names().syms;
             let own = || iface.exports.iter().filter(|e| e.module == module.path);
             let methods = own()
-                .filter(|e| e.kind == hd_resolve::iface::HeadKind::Trait)
+                .filter(|e| e.kind == hd_iface::iface::HeadKind::Trait)
                 .filter_map(|e| {
                     let declared = self.iface_of(self.item_unit(e.def)?)?;
                     let item = declared.items.get(*declared.by_def.get(&e.def)?)?;
@@ -7566,76 +7447,10 @@ impl Run<'_> {
                     .collect();
                 Some(LibScope {
                     scope: o.scope,
-                    #[cfg(feature = "rust-resolve")]
-                    kinds: o.kinds,
                     private,
                 })
             })
             .as_ref()
-    }
-
-    /// The session scope of REPL input `m` (`cli.repl.package.lib`):
-    /// `src/lib.hd`'s scope, with the top-level names of each earlier input
-    /// nested in it, the newest last. An input exports every top-level
-    /// name it declares or uses (`hd_resolve::ModIn::session`), so its
-    /// interface's exports are those names.
-    #[cfg(feature = "rust-resolve")]
-    fn session_scope(&self, m: usize) -> Option<Arc<hd_resolve::SessionScope>> {
-        self.repl_number(m)?;
-        let scope = self.session_scopes[m].get_or_init(|| {
-            let lib = if self.with_lib(m) {
-                self.lib_scope()
-            } else {
-                None
-            };
-            let mut out = lib.map_or_else(hd_resolve::SessionScope::default, |lib| {
-                hd_resolve::SessionScope {
-                    scope: lib.scope.clone(),
-                    kinds: lib.kinds.clone(),
-                    declared_by: lib
-                        .scope
-                        .name
-                        .iter()
-                        .zip(&lib.scope.origin)
-                        .filter(|(_, o)| **o != hd_resolve::Origin::Prelude)
-                        .map(|(&n, _)| (n, "src/lib.hd".to_owned()))
-                        .collect(),
-                    modules: Vec::new(),
-                }
-            });
-            out.modules = self.session_modules(m);
-            for &(number, k) in self.earlier_inputs(m) {
-                let module = &self.table.modules[k];
-                let Some(iface) = self.iface_of(module.unit) else {
-                    continue;
-                };
-                let mut inner = hd_resolve::ModuleScope::default();
-                for e in iface.exports.iter().filter(|e| e.module == module.path) {
-                    let b = hd_resolve::Binding {
-                        kind: hd_resolve::BindingKind::Item,
-                        value: e.def.raw(),
-                    };
-                    inner.bind(e.name, b, hd_resolve::Origin::Use, u32::MAX);
-                    out.kinds.insert(e.def, e.kind);
-                    out.declared_by.insert(e.name, format!("repl#{number}"));
-                }
-                let names = self.names();
-                for (_, local, path) in &iface.module_uses {
-                    let name = names.syms.intern(local);
-                    let value = u32::try_from(inner.modules.len()).unwrap_or(u32::MAX);
-                    inner.modules.push(path.clone());
-                    let b = hd_resolve::Binding {
-                        kind: hd_resolve::BindingKind::Module,
-                        value,
-                    };
-                    inner.bind(name, b, hd_resolve::Origin::Use, u32::MAX);
-                    out.declared_by.insert(name, format!("repl#{number}"));
-                }
-                out.scope.nest(&inner);
-            }
-            Arc::new(out)
-        });
-        Some(Arc::clone(scope))
     }
 
     /// One module's items (private ones included), scope and kinds,
@@ -7645,62 +7460,23 @@ impl Run<'_> {
     fn lower_module(&self, m: usize, diags: &mut DiagBuf) -> Option<ModOut> {
         let module = &self.table.modules[m];
         self.iface_of(module.unit)?;
-        match self.ported_module(m, diags) {
-            #[cfg(feature = "rust-resolve")]
-            Ok(None) => self.build_module(m, diags),
-            Ok(ported) => ported,
-            Err(e) => {
-                self.stage::<()>(Stage::ModulePrep, Err(e));
-                None
-            }
-        }
-    }
-
-    /// [`Self::lower_module`] from the Rust resolver.
-    #[cfg(feature = "rust-resolve")]
-    fn build_module(&self, m: usize, diags: &mut DiagBuf) -> Option<ModOut> {
-        let module = &self.table.modules[m];
-        let own = self.iface_of(module.unit)?;
-        let cx = hd_resolve::Cx {
-            names: self.names(),
-            unit: module.unit.raw(),
-            world: self,
-        };
-        // In the test role, its `tests:` block's items are its items too.
-        let mods = [hd_resolve::ModIn {
-            tests: self.role(m) == "test",
-            uses: self.lint_reads_uses(m) || self.records_uses(m),
-            imports: self.records_uses(m),
-            ..self.mod_in(m)
-        }];
-        let out = hd_resolve::lower::build_unit(&cx, &mods, Some(own), diags);
-        out.modules.into_iter().next()
+        self.stage(Stage::ModulePrep, self.front_module(m, diags))
     }
 
     /// [`Self::lower_module`] from the front stage: the module its unit's
     /// build made, or the one module lowered over the unit's interface.
-    /// `None` when the stage is not selected, or declines it.
     /// cost: the module's sections, written, copied and read once.
-    fn ported_module(
-        &self,
-        m: usize,
-        diags: &mut DiagBuf,
-    ) -> Result<Option<ModOut>, NotImplemented> {
+    fn front_module(&self, m: usize, diags: &mut DiagBuf) -> Result<ModOut, NotImplemented> {
         let module = &self.table.modules[m];
         let fi = module.unit.idx();
         let mid = [ModuleId::from_raw(u32_of(m))];
         let tests = self.role(m) == "test";
-        let columns = self.front(
-            &module.path,
-            || self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests),
-            &mut |request| self.unit_answer(fi, request),
-        )?;
-        let Some([items, docs, facts, uses, tested, ..]) = columns else {
-            return Ok(None);
-        };
+        let job = self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests, &[]);
+        let [items, docs, facts, uses, tested, ..] =
+            self.front((fi, Reads::Module(m)), &module.path, job, &mut |_, _| {})?;
         let sections = [&items, &docs, &facts].map(|s| s.as_deref().unwrap_or_default());
         let read = |bytes: Option<Vec<u8>>| decode_iface_diags(&bytes?);
-        let out = hd_resolve::module_wire::decode_module(&self.names(), module.file, sections)
+        let out = hd_iface::module_wire::decode_module(&self.names(), module.file, sections)
             .zip(read(uses))
             .zip(read(tested));
         let Some(((mut out, uses), tested)) = out else {
@@ -7709,12 +7485,12 @@ impl Run<'_> {
         };
         self.place_module_diags(&mid, &uses, diags);
         self.place_module_diags(&mid, &tested, &mut out.test_diags);
-        Ok(Some(out))
+        Ok(out)
     }
 
     /// The scope of each module of the root package, as text (`hd doc`
     /// links): the module's own declarations and the names its `use`s bind.
-    fn doc_scopes(&self) -> Vec<(String, Vec<(String, hd_resolve::Named)>)> {
+    fn doc_scopes(&self) -> Vec<(String, Vec<(String, hd_iface::Named)>)> {
         let names = self.names();
         let mut out = Vec::new();
         for (m, module) in self.table.modules.iter().enumerate() {
@@ -7771,9 +7547,7 @@ impl Run<'_> {
         let mid = self.item_module(def)?;
         let module = &self.table.modules[mid.idx()];
         let iface = self.iface_of(module.unit)?;
-        let (m, anchor) = iface
-            .spans
-            .get(&(def, hd_resolve::anchor::VISIBILITY_SLOT))?;
+        let (m, anchor) = iface.spans.get(&(def, hd_iface::anchor::VISIBILITY_SLOT))?;
         let target = self.table.units[module.unit.idx()]
             .modules
             .get(*m as usize)?;
@@ -7781,7 +7555,7 @@ impl Run<'_> {
         let first = self.span_index(target.idx()).resolve(&src, anchor)?;
         let (end_module, end_anchor) = iface
             .spans
-            .get(&(def, hd_resolve::anchor::VISIBILITY_END_SLOT))?;
+            .get(&(def, hd_iface::anchor::VISIBILITY_END_SLOT))?;
         if end_module != m {
             return None;
         }
@@ -7897,7 +7671,7 @@ impl Run<'_> {
             &[],
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(self),
+            hd_iface::iface::ImportHints::Lazy(self),
         );
         let (universe, extra) = self.context_universe(&context);
         let arity = |d: DefId| lookup.item(d).map_or(0, |i| i.generics.len());
@@ -7989,6 +7763,9 @@ impl Run<'_> {
     }
 
     fn emit_findings(&self, findings: &[hd_check::header::Finding]) {
+        let findings: Vec<_> = (findings.iter())
+            .filter(|f| !self.judges_item(f.item))
+            .collect();
         let mut d = lock(&self.diags);
         for f in findings {
             emit_finding(
@@ -8060,6 +7837,14 @@ impl Run<'_> {
         let mut out = Vec::new();
         let mut stuck = false;
         for cycle in &cycles {
+            if selfhost::checks() {
+                match self.cycle_runs(cycle) {
+                    Ok(runs) => out.push(runs),
+                    Err(true) => stuck = true,
+                    Err(false) => return None,
+                }
+                continue;
+            }
             let mut sums = Vec::new();
             for (m, b) in cycle {
                 let Some(sum) = decode_summary(b, &names, &self.lines(*m)) else {
@@ -8239,7 +8024,7 @@ impl Run<'_> {
         };
         self.computed(Stage::Coherence);
         let names = self.names();
-        let u = hd_resolve::Universe::new(names, all.iter().flat_map(|i| i.items.impls()));
+        let u = hd_iface::Universe::new(names, all.iter().flat_map(|i| i.items.impls()));
         // A REPL session is one module whose content runs `src/lib.hd`
         // first, then the inputs by number (`cli.repl.redefine.impl`), so
         // input 10 sorts after input 9.
@@ -8276,15 +8061,15 @@ impl Run<'_> {
                 .find_map(|i| i.item(d))
                 .map_or(1, |it| match &it.data {
                     ItemData::Impl {
-                        kind: hd_resolve::ImplKind::Error,
+                        kind: hd_iface::ImplKind::Error,
                         ..
                     } => 0,
                     ItemData::Impl {
-                        kind: hd_resolve::ImplKind::Derived,
+                        kind: hd_iface::ImplKind::Derived,
                         ..
                     } => 2,
                     ItemData::Impl {
-                        kind: hd_resolve::ImplKind::Derivation,
+                        kind: hd_iface::ImplKind::Derivation,
                         ..
                     } => 3,
                     _ => 1,
@@ -8430,12 +8215,21 @@ impl Run<'_> {
         } else {
             encode_overlaps(&found, &all)
         };
+        self.say_overlaps(&found);
+        bytes
+    }
+
+    /// Reports the overlaps `found`: the implementation at fault, the one it
+    /// conflicts with, and the message.
+    fn say_overlaps(&self, found: &[(DefId, DefId, String)]) {
+        let found: Vec<_> = (found.iter())
+            .filter(|(item, ..)| !self.judges_item(*item))
+            .collect();
         let mut d = lock(&self.diags);
         for (item, other, msg) in found {
-            d.error(Code::OverlappingImpl, self.item_span(item, 0), &msg);
-            d.add_label(self.item_span(other, 0), "conflicting implementation");
+            d.error(Code::OverlappingImpl, self.item_span(*item, 0), msg);
+            d.add_label(self.item_span(*other, 0), "conflicting implementation");
         }
-        bytes
     }
 
     /// The key of the package's coherence rows: one `graph` entry per
@@ -8562,13 +8356,7 @@ impl Run<'_> {
             return false;
         };
         self.report_lock().ok(Stage::Coherence);
-        {
-            let mut d = lock(&self.diags);
-            for (item, other, msg) in found {
-                d.error(Code::OverlappingImpl, self.item_span(item, 0), &msg);
-                d.add_label(self.item_span(other, 0), "conflicting implementation");
-            }
-        }
+        self.say_overlaps(&found);
         for (&f, r) in units.iter().zip(runs) {
             let _ = self.init_runs[f].set(r);
             self.report_lock().ok(Stage::InitOrder);
@@ -8587,8 +8375,8 @@ impl Run<'_> {
     fn test_overlaps(
         &self,
         m: usize,
-        ifaces: &hd_resolve::iface::Interfaces<'_>,
-        (items, anchors): (&[Item], &hd_resolve::anchor::Anchors),
+        ifaces: &hd_iface::iface::Interfaces<'_>,
+        (items, anchors): (&[Item], &hd_iface::anchor::Anchors),
         src: &Src<'_>,
         diags: &mut DiagBuf,
     ) {
@@ -8604,7 +8392,7 @@ impl Run<'_> {
         }
         let test_only: HashSet<DefId> = test_impls.iter().map(|i| i.def).collect();
         let names = self.names();
-        let u = hd_resolve::Universe::new(
+        let u = hd_iface::Universe::new(
             names,
             ifaces
                 .iter()
@@ -8618,7 +8406,7 @@ impl Run<'_> {
             }
         }
         let anchor = |d: DefId| by_def.get(&d).copied();
-        let positions = hd_resolve::anchor::SpanIndex::new(src);
+        let positions = hd_iface::anchor::SpanIndex::new(src);
         // Content order: the block's impls come after every impl the test
         // code sees, in source order, so the later impl reported is the
         // block's.
@@ -8914,9 +8702,10 @@ impl Run<'_> {
                 .filter_map(|i| {
                     let (kind, _) = items.impl_kind(i)?;
                     let template = match kind {
-                        hd_resolve::ImplKind::Template => true,
-                        hd_resolve::ImplKind::TupleTemplate
-                        | hd_resolve::ImplKind::UnionTemplate => false,
+                        hd_iface::ImplKind::Template => true,
+                        hd_iface::ImplKind::TupleTemplate | hd_iface::ImplKind::UnionTemplate => {
+                            false
+                        }
                         _ => return None,
                     };
                     let p = self.item_module_text(*items.defs().get(i)?).into_owned();
@@ -9032,8 +8821,7 @@ impl Run<'_> {
         // The scratch holds what the module's uses report, which the
         // unit's `HeaderCheck` reports to the user.
         let use_errors = (0..scratch.len()).any(|i| {
-            scratch.severity[i] == Severity::Error
-                && hd_resolve::USE_CODES.contains(&scratch.code[i])
+            scratch.severity[i] == Severity::Error && hd_iface::USE_CODES.contains(&scratch.code[i])
         });
         // Both stages use the same frozen interface and role. Borrow the
         // scopes and anchors for checking, then transfer the declarations
@@ -9136,7 +8924,7 @@ impl Run<'_> {
                 let iface = self.iface_of(f)?;
                 // Only the impls' records are read (#213).
                 let impls: Vec<&Item> = iface.items.impls().collect();
-                let table = hd_resolve::impl_table(&self.names(), &impls);
+                let table = hd_iface::impl_table(&self.names(), &impls);
                 let fi = UnitImpls::new(f, table, self.pool.types(), &self.paths, self.owners());
                 lock(&self.counters).view_units += 1;
                 Some(Arc::new(fi))
@@ -9305,34 +9093,139 @@ impl Run<'_> {
     }
 
     /// The bodies of module `m` that the ported check stage gives, when
-    /// one is selected. The stage checks a unit's modules in one call, on
-    /// the first module that asks: a module that waits here for another's
-    /// call runs nothing meanwhile, and the call waits on no other task.
+    /// one is selected. Each module has its own call, so a unit of many is
+    /// checked by as many threads as are free; those that must be checked
+    /// together ([`Self::checked_together`]) have one, on the first that
+    /// asks: a module that waits here for another's call runs nothing
+    /// meanwhile, and the call waits on no other task.
     fn ported_bodies(&self, m: usize) -> Result<Option<&Ported>, NotImplemented> {
-        // A REPL input's functions see the bindings of the inputs before
-        // it, which a bundle does not hold.
-        if self.repl_number(m).is_some() {
+        if !selfhost::checks() {
             return Ok(None);
         }
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
-        let given = self.ported[fi].get_or_init(|| {
-            self.files.stages.check(
-                &self.names(),
-                &unit.path,
-                unit.modules.len(),
-                || self.unit_job(fi, unit_stage::UnitGoal::Bodies),
-                &mut |request| self.unit_answer(fi, request),
-            )
+        let alone = [ModuleId::from_raw(u32_of(m))];
+        let with_tests = self.checked_with_tests(m);
+        let mut modules = self.checked_together(fi);
+        // The modules of a unit do not see each other's `tests:` blocks, so
+        // one with a block is checked alone.
+        if with_tests || !modules.contains(&alone[0]) {
+            modules = &alone;
+        }
+        let given = self.ported[modules[0].idx()].get_or_init(|| {
+            let asks: Vec<_> = modules
+                .iter()
+                .map(|m| self.stage_asks(m.idx(), with_tests))
+                .collect();
+            let goal = unit_stage::UnitGoal::Bodies;
+            let job = self.modules_job(fi, modules, goal, with_tests, &asks);
+            let near = self.files.parsed_by(m);
+            let mut instance = self.files.stages.hold(Some(unit.id), near)?;
+            let reads = (fi, Reads::Every);
+            self.answering(reads, &mut instance, &mut |_, _| {}, |instance, serve| {
+                let mut serve = |request: &[u8]| {
+                    // The unit as this module's check sees it, which has what
+                    // its `tests:` block uses.
+                    match str::from_utf8(request).ok().and_then(|r| r.split_once(' ')) {
+                        Some((question @ ("universe" | "closure"), key)) if key == unit.path => {
+                            self.closure_answer(question, self.module_units(m))
+                                .into_bytes()
+                        }
+                        _ => serve(request),
+                    }
+                };
+                instance.check(&self.names(), (unit.path.as_str(), &asks), job, &mut serve)
+            })
         });
         match given {
-            Ok(None) => Ok(None),
-            Ok(Some(given)) => {
-                let at = unit.modules.iter().position(|x| x.idx() == m);
+            Ok(given) => {
+                let at = modules.iter().position(|x| x.idx() == m);
                 Ok(at.and_then(|k| given.get(k)))
             }
             Err(e) => Err(e.clone()),
         }
+    }
+
+    /// The modules of unit `fi` that one job checks: the files of one path,
+    /// which are one module to the stage (`module.path.no-root-mod`).
+    fn checked_together(&self, fi: usize) -> &[ModuleId] {
+        self.together[fi].get_or_init(|| {
+            let modules = &self.table.units[fi].modules;
+            if modules.len() < 2 {
+                return Vec::new();
+            }
+            let path = |m: &ModuleId| self.table.modules[m.idx()].path.as_str();
+            let mut files: HashMap<&str, usize> = HashMap::default();
+            for m in modules {
+                *files.entry(path(m)).or_default() += 1;
+            }
+            (modules.iter().copied())
+                .filter(|m| files[path(m)] > 1 && !self.checked_with_tests(m.idx()))
+                .collect()
+        })
+    }
+
+    /// Whether the check stage checks module `m` alone, with its `tests:`
+    /// block (`names.tests.module-items`).
+    fn checked_with_tests(&self, m: usize) -> bool {
+        self.role(m) == "test" && self.skim_of(m).file.has_tests_block
+    }
+
+    /// What the job for the bodies of module `m` asks of it, with its
+    /// `tests:` block or without.
+    fn stage_asks(&self, m: usize, with_tests: bool) -> unit_stage::Checking {
+        // A test module registers its cases at its top level, in every role.
+        let registers = with_tests || self.table.modules[m].role == Role::Test;
+        let names = self.names();
+        let binds = if registers {
+            self.runner_keys(m)
+                .into_iter()
+                .map(|def| (names.module_of(def), names.display_name(def).to_owned()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        unit_stage::Checking {
+            file: FileId::from_raw(u32_of(m)),
+            noted: self.stage_notes(m),
+            binds,
+        }
+    }
+
+    /// The units of a question about a closure of `units`, `universe` or
+    /// `closure` ([`Self::unit_answer`]).
+    fn closure_answer(&self, question: &str, units: impl IntoIterator<Item = UnitId>) -> String {
+        self.check_view(units).map_or_default(|c| {
+            let found = if question == "universe" {
+                &c.metadata.universe
+            } else {
+                &c.metadata.reach
+            };
+            let paths: Vec<_> = (found.iter())
+                .map(|u| self.table.units[u as usize].path.as_str())
+                .collect();
+            paths.join(",")
+        })
+    }
+
+    /// Whether a check stage notes the linter's facts of module `m`: it gives
+    /// neither a completion's members nor every written name.
+    fn stage_notes(&self, m: usize) -> bool {
+        self.collect_checked_facts(m) && !self.probing(m) && !self.records_uses(m)
+    }
+
+    /// Whether the check stage judges the declarations of the module of
+    /// `item`, so that what the Rust checker finds there is not reported.
+    /// Asked for a finding, so a unit without one costs nothing.
+    ///
+    /// A module without a [`TaskKind::ModulePrep`] reports nothing of its
+    /// stage's: the Rust findings about it stand.
+    fn judges_item(&self, item: DefId) -> bool {
+        self.item_module(item).is_some_and(|m| {
+            let m = m.idx();
+            (self.prepared.get()).is_some_and(|prepared| prepared[m])
+                && matches!(self.ported_bodies(m), Ok(Some(given)) if given.judged())
+        })
     }
 
     /// `Body(m)`: every body of the module, in source order.
@@ -9354,6 +9247,17 @@ impl Run<'_> {
                 return;
             }
         };
+        if let Some(given) = ported.filter(|given| self.takes_whole(m, given)) {
+            let out = match self.body_given(m, given, lowered) {
+                Ok(out) => Some(out),
+                Err(e) => {
+                    self.stage::<()>(Stage::Body, Err(e));
+                    None
+                }
+            };
+            let _ = self.body[m].set(out);
+            return;
+        }
         // A REPL input also sees `src/lib.hd`'s private items
         // (`cli.repl.package.lib`), which no interface carries.
         // Only an input whose session holds the library asks: its closure
@@ -9373,14 +9277,14 @@ impl Run<'_> {
             &own,
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(self),
+            hd_iface::iface::ImportHints::Lazy(self),
         );
         let names = self.names();
         // A rendered body's fields by name (`hd_check::render`).
         let field_names = |t: Ty, k: u32| -> Option<(String, Ty)> {
             let pool = names.pool;
             let (def, types) = pool.adt(t)?;
-            let hd_resolve::ItemData::Struct(fs, _) = &lookup.item(def)?.data else {
+            let hd_iface::ItemData::Struct(fs, _) = &lookup.item(def)?.data else {
                 return None;
             };
             let f = fs.get(k as usize)?;
@@ -9403,7 +9307,7 @@ impl Run<'_> {
             .iter()
             .filter(|i| matches!(i.data, ItemData::Impl { .. }))
             .collect();
-        let own_table = hd_resolve::impl_table(&names, &own_impls);
+        let own_table = hd_iface::impl_table(&names, &own_impls);
         let (universe, extra) = self.context_universe(&context);
         let arity = |d: DefId| lookup.item(d).map_or(0, |i| i.generics.len());
         let impls = ImplView {
@@ -9421,7 +9325,7 @@ impl Run<'_> {
         // A test run checks the `tests:` block's items with the module's
         // (`names.tests.module-items`), each seeing the block's scope.
         let tests = self.role(m) == "test";
-        let heads = hd_resolve::heads(&names, &src, &module.path, tests);
+        let heads = hd_iface::heads(&names, &src, &module.path, tests);
         let blocks: Vec<Span> = src
             .root()
             .children()
@@ -9429,7 +9333,7 @@ impl Run<'_> {
             .map(|b| src.span(b))
             .collect();
         let solver = TableSolver;
-        let locals = hd_resolve::local_items(&heads);
+        let locals = hd_iface::local_items(&heads);
         let session = self.session_nodes(m);
         let printed = self.frame_module(&self.table.modules[m].path);
         let cx = hd_base::stack::on_heap(|| BodyCx {
@@ -9475,13 +9379,26 @@ impl Run<'_> {
             ported,
         });
         let mut diags = DiagBuf::default();
-        hd_check::init::earlier_binding_clashes(&cx, &heads, &mut diags);
+        if ported.is_none() {
+            hd_check::init::earlier_binding_clashes(&cx, &heads, &mut diags);
+        }
+        // The errors of the module's declarations, which belong to no body.
+        let mut declared = DiagBuf::default();
         // `ref.local.escape.*`: written local references that are kept.
-        hd_check::local_ref_declarations(&cx.src, &mut diags);
+        hd_check::local_ref_declarations(&cx.src, &mut declared);
         // The `tests:` block's use and header diagnostics, which no unit
         // interface reports.
         diags.append(&lowered.test_diags);
-        if tests {
+        if let Some(given) = ported {
+            match given.left() {
+                None => given.report_errors(&cx, &mut diags),
+                Some(why) => {
+                    let of = || format!("{} declarations", module.path);
+                    hd_base::stage_log::left("check", of, why);
+                }
+            }
+        }
+        if tests && !ported.is_some_and(Ported::judged) {
             self.test_overlaps(
                 m,
                 lookup.ifaces,
@@ -9490,44 +9407,19 @@ impl Run<'_> {
                 &mut diags,
             );
         }
-        // `grammar.tests.once`: a file's second and later `tests:` blocks.
-        // `module.test.no-tests-block`: no block of a test module or an
-        // integration test. Each offending block gets one diagnostic.
-        // An integration test module is any module under the test root
-        // (`module.test.integration`), at any depth; a test module is a
-        // `_test` file beside the code it tests.
-        let integration = hd_project::Root::of(&self.table.files[m]).0 == hd_project::Root::Test;
-        for (i, block) in blocks.iter().enumerate() {
-            if module.role == Role::Test {
-                diags.error(
-                    Code::MisplacedTestsBlock,
-                    *block,
-                    if integration {
-                        "an integration test module holds its test cases at top level; it has no `tests:` block"
-                    } else {
-                        "a test module holds its test cases at top level; it has no `tests:` block"
-                    },
-                );
-            } else if i > 0 {
-                diags.error(
-                    Code::DuplicateTestsBlock,
-                    *block,
-                    "a file has at most one `tests:` block",
-                );
-            }
-        }
+        self.tests_blocks(m, &src, &mut diags);
         let mut bodies = Vec::new();
         let mut cfg_bodies = Vec::new();
         let mut failed = None;
         // M1 (`crates/hd_tir/DESIGN.md` §4.13.1 "Omitted result types"): the
         // private callables without a result type are checked before
         // their callers, from the top-level statements on.
-        let methods = hd_resolve::body_nodes(&names, &src, &heads);
+        let methods = hd_iface::body_nodes(&names, &src, &heads);
         let inference_methods: Vec<_> = methods
             .iter()
             .copied()
             .filter(|(_, node)| {
-                hd_resolve::lower::cfg_profile(&src, *node)
+                hd_iface::lower::cfg_profile(&src, *node)
                     .is_none_or(|profile| profile == BuildProfile::Checked)
             })
             .collect();
@@ -9585,10 +9477,7 @@ impl Run<'_> {
                 .collect();
         // A written implementation writes every required trait method
         // (spec 09 `trait.impl.required`), reported at its header.
-        for h in heads
-            .iter()
-            .filter(|h| h.kind == hd_resolve::HeadKind::Impl)
-        {
+        for h in heads.iter().filter(|h| h.kind == hd_iface::HeadKind::Impl) {
             let missing = hd_check::omitted_trait_methods(&names, &lookup, h.def);
             let faults = hd_check::assoc_faults(&lookup, h.def);
             let mut omitted = Vec::new();
@@ -9608,13 +9497,13 @@ impl Run<'_> {
                     "the implementation does not {}",
                     omitted.join(" and does not ")
                 );
-                diags.error(Code::MissingTraitMethod, src.span(h.node), &msg);
+                declared.error(Code::MissingTraitMethod, src.span(h.node), &msg);
             }
             // An associated type the trait does not declare
             // (spec 09 `trait.impl.extra-methods`), at its binding.
             for extra in faults.extra {
                 let name = names.display_name(extra);
-                let decl = hd_resolve::Src::child(h.node, hd_syntax::SyntaxKind::Block)
+                let decl = hd_iface::Src::child(h.node, hd_syntax::SyntaxKind::Block)
                     .into_iter()
                     .flat_map(hd_syntax::NodeRef::children)
                     .find(|c| {
@@ -9624,7 +9513,7 @@ impl Run<'_> {
                     });
                 let msg = format!("the trait does not declare an associated type `{name}`");
                 let at = decl.map_or_else(|| src.span(h.node), |d| src.span(d));
-                diags.error(Code::ExtraTraitMember, at, &msg);
+                declared.error(Code::ExtraTraitMember, at, &msg);
             }
         }
         // Member promotion conflicts are declaration errors (spec 03
@@ -9633,7 +9522,7 @@ impl Run<'_> {
         let mut inherent = None;
         for h in heads
             .iter()
-            .filter(|h| h.kind == hd_resolve::HeadKind::Struct)
+            .filter(|h| h.kind == hd_iface::HeadKind::Struct)
         {
             let Some(item) = lookup.item(h.def) else {
                 continue;
@@ -9646,7 +9535,7 @@ impl Run<'_> {
                 .get_or_insert_with(|| hd_check::conflicts::inherent_methods(&names, &lookup));
             for c in hd_check::conflicts::promotion_conflicts(&names, &lookup, inherent, item) {
                 let node = match c.field {
-                    Some(i) => hd_resolve::Src::child(h.node, hd_syntax::SyntaxKind::Block)
+                    Some(i) => hd_iface::Src::child(h.node, hd_syntax::SyntaxKind::Block)
                         .into_iter()
                         .flat_map(hd_syntax::NodeRef::children)
                         .filter(|f| {
@@ -9660,7 +9549,7 @@ impl Run<'_> {
                     None => methods.iter().find(|(d, _)| *d == c.item).map(|(_, n)| *n),
                 };
                 if let Some(node) = node {
-                    diags.error(Code::AmbiguousPromotedMember, src.span(node), &c.message);
+                    declared.error(Code::AmbiguousPromotedMember, src.span(node), &c.message);
                 }
             }
         }
@@ -9670,7 +9559,7 @@ impl Run<'_> {
         for (def, node) in methods {
             // A body-less method of a built-in family (`impl[N < Num] Add
             // for N`) is the compiler's: there is no source to check.
-            if hd_resolve::Src::child(node, hd_syntax::SyntaxKind::Block).is_none() {
+            if hd_iface::Src::child(node, hd_syntax::SyntaxKind::Block).is_none() {
                 continue;
             }
             // A method whose impl header was rejected has no item
@@ -9688,7 +9577,7 @@ impl Run<'_> {
             {
                 continue;
             }
-            let profile = hd_resolve::lower::cfg_profile(&src, node);
+            let profile = hd_iface::lower::cfg_profile(&src, node);
             let taken = if profile.is_none_or(|p| p == BuildProfile::Checked) {
                 hd_check::results::take(&cx, def)
             } else {
@@ -9706,7 +9595,7 @@ impl Run<'_> {
                 let _ = k;
                 None
             };
-            let profile = hd_resolve::lower::cfg_profile(&src, node);
+            let profile = hd_iface::lower::cfg_profile(&src, node);
             let checked = if let Some((checked, own)) = taken {
                 diags.append(&own);
                 checked
@@ -9769,13 +9658,13 @@ impl Run<'_> {
         for h in heads.iter().filter(|h| {
             matches!(
                 h.kind,
-                hd_resolve::HeadKind::Struct | hd_resolve::HeadKind::Enum
+                hd_iface::HeadKind::Struct | hd_iface::HeadKind::Enum
             )
         }) {
             if failed.is_some() && !self.analyze() {
                 break;
             }
-            let Some(shape) = hd_resolve::error_type::shape(&src, h.node) else {
+            let Some(shape) = hd_iface::error_type::shape(&src, h.node) else {
                 continue;
             };
             match hd_check::error::error_bodies(&cx, h.def, &shape, &mut diags) {
@@ -9791,10 +9680,7 @@ impl Run<'_> {
         }
         // The forwarding methods of the delegating implementations
         // (spec 09 `trait.by.generated-receiver`).
-        for h in heads
-            .iter()
-            .filter(|h| h.kind == hd_resolve::HeadKind::Impl)
-        {
+        for h in heads.iter().filter(|h| h.kind == hd_iface::HeadKind::Impl) {
             if failed.is_some() && !self.analyze() {
                 break;
             }
@@ -9815,12 +9701,12 @@ impl Run<'_> {
         // `trait.derive.newtype.base`).
         // The derived impls by the type they target, indexed once, so each
         // newtype reads its own (#1928).
-        let mut derived_of: HashMap<DefId, Vec<&hd_resolve::Item>> = HashMap::default();
-        hd_resolve::work::derive_work(cx.lookup.own.len());
+        let mut derived_of: HashMap<DefId, Vec<&hd_iface::Item>> = HashMap::default();
+        hd_iface::work::derive_work(cx.lookup.own.len());
         for it in cx.lookup.own {
             if let ItemData::Impl {
                 self_ty,
-                kind: hd_resolve::ImplKind::Derived,
+                kind: hd_iface::ImplKind::Derived,
                 ..
             } = &it.data
                 && let Some((def, _)) = names.pool.adt(*self_ty)
@@ -9830,18 +9716,22 @@ impl Run<'_> {
         }
         for h in heads
             .iter()
-            .filter(|h| h.kind == hd_resolve::HeadKind::Newtype)
+            .filter(|h| h.kind == hd_iface::HeadKind::Newtype)
         {
             if failed.is_some() && !self.analyze() {
                 break;
             }
             let derived = derived_of.get(&h.def).into_iter().flatten().copied();
             match hd_check::newtype::derived_newtype_findings(
-                &cx, h.def, derived, h.node, &mut diags,
+                &cx,
+                h.def,
+                derived,
+                h.node,
+                &mut declared,
             ) {
                 Ok(findings) => {
                     for f in findings {
-                        diags.error(
+                        declared.error(
                             Code::NewtypeDerivationSelf,
                             self.item_span(f.impl_, 0),
                             &f.message,
@@ -9863,8 +9753,14 @@ impl Run<'_> {
         }
         if !test_stmts.is_empty() && failed.is_none() {
             let profile = self.test_profile(m);
-            match hd_check::tests::check_tests(&cx, &module.path, &test_stmts, profile, &mut diags)
-            {
+            let given = match hd_check::ported::cases(&cx, &module.path, &mut diags) {
+                Ok(None) => {
+                    let stmts = &test_stmts;
+                    hd_check::tests::check_tests(&cx, &module.path, stmts, profile, &mut diags)
+                }
+                given => given.map(Option::unwrap_or_default),
+            };
+            match given {
                 Ok(t) => {
                     self.report_lock().body_ok += t.bodies.len();
                     bodies.extend(t.bodies);
@@ -9882,16 +9778,16 @@ impl Run<'_> {
         // (`crates/hd_tir/DESIGN.md` "Default calls").
         let mut defaults = Vec::new();
         for h in &heads {
-            if h.kind == hd_resolve::HeadKind::Struct
+            if h.kind == hd_iface::HeadKind::Struct
                 && let Some(ItemData::Struct(fields, _)) = cx.lookup.item(h.def).map(|i| &i.data)
             {
-                for f in hd_resolve::Src::child(h.node, hd_syntax::SyntaxKind::Block)
+                for f in hd_iface::Src::child(h.node, hd_syntax::SyntaxKind::Block)
                     .into_iter()
                     .flat_map(hd_syntax::NodeRef::children)
                 {
                     if f.kind() == hd_syntax::SyntaxKind::DataField
                         && let Some(dv) =
-                            hd_resolve::Src::child(f, hd_syntax::SyntaxKind::DefaultValue)
+                            hd_iface::Src::child(f, hd_syntax::SyntaxKind::DefaultValue)
                         && let Some(e) = dv.children().next()
                         && let Some(t) = f.name(&src.parse.tokens)
                         && let Some(field) =
@@ -9907,16 +9803,15 @@ impl Run<'_> {
                 }
             }
         }
-        for (def, node) in hd_resolve::body_nodes(&names, &src, &heads) {
+        for (def, node) in hd_iface::body_nodes(&names, &src, &heads) {
             let Some(sig) = cx.lookup.item(def).and_then(Item::sig) else {
                 continue;
             };
-            let Some(pl) = hd_resolve::Src::child(node, hd_syntax::SyntaxKind::ParameterList)
-            else {
+            let Some(pl) = hd_iface::Src::child(node, hd_syntax::SyntaxKind::ParameterList) else {
                 continue;
             };
             for p in pl.children() {
-                if let Some(dv) = hd_resolve::Src::child(p, hd_syntax::SyntaxKind::DefaultValue)
+                if let Some(dv) = hd_iface::Src::child(p, hd_syntax::SyntaxKind::DefaultValue)
                     && let Some(e) = dv.children().next()
                     && let Some(t) = p.name(&src.parse.tokens)
                     && let Some(i) = sig
@@ -9929,7 +9824,7 @@ impl Run<'_> {
                         earlier: &sig.params[..i],
                         later: &sig.params[i..],
                     };
-                    defaults.push((def, input, e, hd_resolve::lower::cfg_profile(&src, node)));
+                    defaults.push((def, input, e, hd_iface::lower::cfg_profile(&src, node)));
                 }
             }
         }
@@ -9954,7 +9849,7 @@ impl Run<'_> {
         // which `facts_of` reads (spec 14 `annot.facts-of.result.compiler-decorators.v2`).
         for h in heads
             .iter()
-            .filter(|h| h.kind == hd_resolve::HeadKind::Fn)
+            .filter(|h| h.kind == hd_iface::HeadKind::Fn)
             .filter(|h| {
                 (lookup.item(h.def))
                     .and_then(Item::fn_attrs)
@@ -9964,7 +9859,7 @@ impl Run<'_> {
             match hd_check::check_facts(&cx, h.def, h.node, &mut diags) {
                 Ok(b) => {
                     self.report_lock().body_ok += 1;
-                    if let Some(profile) = hd_resolve::lower::cfg_profile(&src, h.node) {
+                    if let Some(profile) = hd_iface::lower::cfg_profile(&src, h.node) {
                         cfg_bodies.push((bodies.len(), profile));
                     }
                     bodies.push(b);
@@ -9979,12 +9874,12 @@ impl Run<'_> {
         // The fact and metadata expressions of the declarations, their
         // members and their derivation blocks, checked though nothing reads
         // them (spec 14 `annot.metadata.eval-as-fact`).
-        hd_check::check_enum_tagging_decls(&cx, &heads, &mut diags);
+        hd_check::check_enum_tagging_decls(&cx, &heads, &mut declared);
         for h in &heads {
             hd_check::check_decl_facts(&cx, h.def, h.node, &mut diags);
         }
         for h in &heads {
-            hd_check::check_duplicate_facts(&cx, &heads, h, &mut diags);
+            hd_check::check_duplicate_facts(&cx, &heads, h, &mut declared);
             self.foreign_repeats(m, (&cx, &heads, &impls), h, &mut diags);
         }
         if !init_facts.is_empty() {
@@ -9995,24 +9890,21 @@ impl Run<'_> {
         // `describe` or `build` of `Structure` (`annot.template.body`). A
         // body that did not finish says nothing about its calls.
         if failed.is_none() {
-            for h in heads
-                .iter()
-                .filter(|h| h.kind == hd_resolve::HeadKind::Impl)
-            {
+            for h in heads.iter().filter(|h| h.kind == hd_iface::HeadKind::Impl) {
                 let Some(it) = lookup.item(h.def) else {
                     continue;
                 };
                 if matches!(
                     &it.data,
                     ItemData::Impl {
-                        kind: hd_resolve::ImplKind::Template
-                            | hd_resolve::ImplKind::TupleTemplate
-                            | hd_resolve::ImplKind::UnionTemplate,
+                        kind: hd_iface::ImplKind::Template
+                            | hd_iface::ImplKind::TupleTemplate
+                            | hd_iface::ImplKind::UnionTemplate,
                         ..
                     }
                 ) && !hd_check::results::reads_structure(&cx, h.def)
                 {
-                    diags.error(
+                    declared.error(
                         Code::MarkerTemplate,
                         src.span(h.node),
                         "a template must have a body that calls `walk`, `describe`, or `build`",
@@ -10023,9 +9915,13 @@ impl Run<'_> {
         // The reports that template bodies left for the module: they are
         // checked after the first sweep took the module's reports.
         diags.append(&hd_check::results::module_diags(&cx));
-        self.private_headers(&cx, &lowered.anchors, &mut diags);
-        let c_spans = self.host_boundaries(&cx, &heads, &mut diags);
-        self.entry_points(m, &cx, &heads, &mut diags);
+        self.private_headers(&cx, &lowered.anchors, &mut declared);
+        let c_spans = if let Some(hosts) = ported.and_then(Ported::hosts) {
+            self.host_findings(src.file, hosts, &mut diags)
+        } else {
+            self.host_boundaries(&cx, &heads, &mut diags)
+        };
+        self.entry_points(m, &cx, &heads, &mut declared);
         // Each derivation opt-in checks its template's instance
         // (spec 14 `annot.template.checked`, `crates/hd_tir/DESIGN.md` §4.13.9),
         // whose bodies join the module's.
@@ -10035,7 +9931,17 @@ impl Run<'_> {
             return;
         }
         if failed.is_none() {
-            derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut diags);
+            match hd_check::ported::derived(&cx) {
+                Ok(Some(made)) => derived = made,
+                Ok(None) => {
+                    derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut declared);
+                }
+                Err(e) => failed = Some(e),
+            }
+        }
+        // What the check stage judges is not said twice.
+        if !ported.is_some_and(Ported::judged) {
+            diags.append(&declared);
         }
         if self.probing(m)
             && let Some(facts) = &cx.source_facts
@@ -10051,8 +9957,21 @@ impl Run<'_> {
             let _ = self.body[m].set(None);
             return;
         }
+        if let (Some(facts), Some(noted)) = (&cx.source_facts, ported.and_then(Ported::noted)) {
+            facts.borrow_mut().extend(noted.clone());
+        }
         if !diags.has_errors() {
-            self.lint_module(m, &cx, &lowered.blocks, &lowered.uses);
+            let facts = cx.source_facts.as_ref().map(std::cell::RefCell::borrow);
+            let of = analysis::Linted {
+                src,
+                names,
+                scope: &lowered.scope,
+                lookup: &lookup,
+                facts: facts.as_deref(),
+                blocks: &lowered.blocks,
+                uses: &lowered.uses,
+            };
+            self.lint_module(m, &of);
         }
         if self.records_uses(m)
             && let Some(facts) = &cx.source_facts
@@ -10072,25 +9991,30 @@ impl Run<'_> {
         // holds it (`cli.repl.package.lib`): a later input may reassign
         // one, so none of its `let` bindings is constant.
         let shared = input || self.lib_module() == Some(m);
+        let flow = selfhost::checks().then(|| hd_check::flow::of(&cx, &init_facts));
         let summary = hd_check::init::summary(&cx, init_facts, &same_unit, shared);
+        let flow = flow.map(|flow| (summary.constants.clone(), flow));
+        let joint = ported.map_or_default(|g| g.joint().clone());
         let dbg = cx.dbg_refs.take();
         let bindings = if shared {
             hd_check::init::input_bindings(&cx)
         } else {
             Vec::new()
         };
-        let _ = self.body[m].set(Some((
+        let _ = self.body[m].set(Some(BodyOut {
             bodies,
-            cfg_bodies,
+            configured: cfg_bodies,
             diags,
-            derived.items,
+            derived: derived.items,
             inferred,
             summary,
             dbg,
             bindings,
             generic_edges,
+            joint,
+            flow,
             reach,
-        )));
+        }));
     }
 
     /// The function bodies of `Body(m)` that can be checked on the pool,
@@ -10122,7 +10046,7 @@ impl Run<'_> {
         // The bodies before the first that M1 checked with an error.
         let mut todo = Vec::new();
         for (k, (def, node, taken)) in slots.iter().enumerate() {
-            if hd_resolve::lower::cfg_profile(&cx.src, *node).is_some() {
+            if hd_iface::lower::cfg_profile(&cx.src, *node).is_some() {
                 continue;
             }
             match taken {
@@ -10178,7 +10102,7 @@ impl Run<'_> {
             && let Some(lib) = self.lib_scope()
         {
             for (&name, origin) in lib.scope.name.iter().zip(&lib.scope.origin) {
-                if *origin != hd_resolve::Origin::Prelude {
+                if *origin != hd_iface::Origin::Prelude {
                     out.insert(name, "src/lib.hd".to_owned());
                 }
             }
@@ -10247,7 +10171,7 @@ impl Run<'_> {
     fn private_headers(
         &self,
         cx: &BodyCx<'_>,
-        anchors: &hd_resolve::anchor::Anchors,
+        anchors: &hd_iface::anchor::Anchors,
         diags: &mut DiagBuf,
     ) {
         let hcx = hd_check::header::HeaderCx {
@@ -10265,7 +10189,7 @@ impl Run<'_> {
         if findings.is_empty() {
             return;
         }
-        let spans = hd_resolve::anchor::ModuleSpans::from_anchors(anchors);
+        let spans = hd_iface::anchor::ModuleSpans::from_anchors(anchors);
         for f in findings {
             emit_finding(
                 diags,
@@ -10291,7 +10215,7 @@ impl Run<'_> {
     fn host_boundaries(
         &self,
         cx: &BodyCx<'_>,
-        heads: &[hd_resolve::Head<'_>],
+        heads: &[hd_iface::Head<'_>],
         diags: &mut DiagBuf,
     ) -> Vec<hd_check::results::Inferred> {
         let hcx = hd_check::header::HeaderCx {
@@ -10359,7 +10283,7 @@ impl Run<'_> {
         if findings.is_empty() {
             return lent;
         }
-        let spans = hd_resolve::anchor::ModuleSpans::new(&cx.names, &cx.src, heads, cx.lookup.own);
+        let spans = hd_iface::anchor::ModuleSpans::new(&cx.names, &cx.src, heads, cx.lookup.own);
         for f in findings {
             let span = spans
                 .span(&cx.src, (f.item, f.slot))
@@ -10377,10 +10301,10 @@ impl Run<'_> {
         &self,
         m: usize,
         cx: &BodyCx<'_>,
-        heads: &[hd_resolve::Head<'_>],
+        heads: &[hd_iface::Head<'_>],
         diags: &mut DiagBuf,
     ) {
-        if !self.entry_module(m) || self.table.modules[m].role == Role::Test {
+        if !self.entering(m).module {
             return;
         }
         let hcx = hd_check::header::HeaderCx {
@@ -10393,7 +10317,7 @@ impl Run<'_> {
             fuel: cx.fuel,
         };
         for h in heads.iter().filter(|h| {
-            h.kind == hd_resolve::HeadKind::Fn
+            h.kind == hd_iface::HeadKind::Fn
                 && h.public
                 && h.local.is_none()
                 && h.test.is_none()
@@ -10427,10 +10351,10 @@ impl Run<'_> {
             .map_or_else(|| cx.src.span(node), |t| cx.src.token_span(t));
         match f.at {
             EntryAt::Name => name,
-            EntryAt::Result => hd_resolve::Src::type_child(node).map_or(name, |t| cx.src.span(t)),
+            EntryAt::Result => hd_iface::Src::type_child(node).map_or(name, |t| cx.src.span(t)),
             EntryAt::Key(def) => {
                 let wanted = cx.names.display_name(def);
-                hd_resolve::Src::child(node, hd_syntax::SyntaxKind::RequirementRow)
+                hd_iface::Src::child(node, hd_syntax::SyntaxKind::RequirementRow)
                     .into_iter()
                     .flat_map(hd_syntax::NodeRef::children)
                     .filter(|c| c.kind().is_type())
@@ -10459,7 +10383,7 @@ impl Run<'_> {
         &self,
         m: usize,
         cx: &BodyCx<'t>,
-        heads: &[hd_resolve::Head<'t>],
+        heads: &[hd_iface::Head<'t>],
         impls: &ImplView<'_>,
         diags: &mut DiagBuf,
     ) -> Derived {
@@ -10503,7 +10427,7 @@ impl Run<'_> {
     fn foreign_facts<'t>(
         &self,
         m: usize,
-        (cx, heads, impls): (&BodyCx<'t>, &[hd_resolve::Head<'t>], &ImplView<'_>),
+        (cx, heads, impls): (&BodyCx<'t>, &[hd_iface::Head<'t>], &ImplView<'_>),
         opt: &hd_check::derive::OptIn,
         lines: &[hd_check::derive::MemberLine<'t>],
         (decl, derived): (&mut HashMap<DefId, Option<FactBodies>>, &mut Derived),
@@ -10543,8 +10467,8 @@ impl Run<'_> {
     fn foreign_repeats<'t>(
         &self,
         m: usize,
-        (cx, heads, impls): (&BodyCx<'t>, &[hd_resolve::Head<'t>], &ImplView<'_>),
-        h: &hd_resolve::Head<'t>,
+        (cx, heads, impls): (&BodyCx<'t>, &[hd_iface::Head<'t>], &ImplView<'_>),
+        h: &hd_iface::Head<'t>,
         diags: &mut DiagBuf,
     ) {
         let names = self.names();
@@ -10601,7 +10525,7 @@ impl Run<'_> {
             && let Some(bm) = self.item_module(block.def).map(hd_base::ModuleId::idx)
             && bm != dm
         {
-            let layer = |bcx: &BodyCx<'_>, bheads: &[hd_resolve::Head<'_>]| {
+            let layer = |bcx: &BodyCx<'_>, bheads: &[hd_iface::Head<'_>]| {
                 let bh = bheads.iter().find(|x| x.def == block.def)?;
                 hd_check::layer_types(bcx, bh, &prior, None)
             };
@@ -10629,7 +10553,7 @@ impl Run<'_> {
     fn session_decl<'t>(
         &self,
         m: usize,
-        (cx, heads, impls): (&BodyCx<'t>, &[hd_resolve::Head<'t>], &ImplView<'_>),
+        (cx, heads, impls): (&BodyCx<'t>, &[hd_iface::Head<'t>], &ImplView<'_>),
         data: DefId,
         derived: &mut Derived,
     ) -> Option<FactBodies> {
@@ -10659,7 +10583,7 @@ impl Run<'_> {
         if bm == dm {
             return Some(base);
         }
-        let layer = |bcx: &BodyCx<'_>, bheads: &[hd_resolve::Head<'_>], derived: &mut Derived| {
+        let layer = |bcx: &BodyCx<'_>, bheads: &[hd_iface::Head<'_>], derived: &mut Derived| {
             let node = bheads.iter().find(|h| h.def == block.def)?.node;
             let lines = hd_check::derive::member_lines(&bcx.src, node);
             let item = bcx.lookup.item(data)?;
@@ -10694,7 +10618,7 @@ impl Run<'_> {
         m: usize,
         tm: usize,
         (own, own_impls): (&[Item], Option<&hd_types::solver::ImplTable>),
-        f: impl for<'a> FnOnce(&BodyCx<'a>, &[hd_resolve::Head<'a>]) -> R,
+        f: impl for<'a> FnOnce(&BodyCx<'a>, &[hd_iface::Head<'a>]) -> R,
     ) -> Option<R> {
         let names = self.names();
         let tmod = self.template_mods[tm]
@@ -10721,7 +10645,7 @@ impl Run<'_> {
             &items,
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(self),
+            hd_iface::iface::ImportHints::Lazy(self),
         );
         let (universe, extra) = self.context_universe(&context);
         let arity = |d: DefId| lookup.item(d).map_or(0, |i| i.generics.len());
@@ -10737,8 +10661,8 @@ impl Run<'_> {
             plans: Some(self),
         };
         let src = self.src(tm);
-        let theads = hd_resolve::heads(&names, &src, &self.table.modules[tm].path, false);
-        let tlocals = hd_resolve::local_items(&theads);
+        let theads = hd_iface::heads(&names, &src, &self.table.modules[tm].path, false);
+        let tlocals = hd_iface::local_items(&theads);
         let session = self.session_nodes(tm);
         let tprinted = self.frame_module(&self.table.modules[tm].path);
         let tcx = BodyCx {
@@ -10789,14 +10713,14 @@ impl Run<'_> {
             &tmod.items,
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(self),
+            hd_iface::iface::ImportHints::Lazy(self),
         );
         let own_impls: Vec<&Item> = tmod
             .items
             .iter()
             .filter(|i| matches!(i.data, ItemData::Impl { .. }))
             .collect();
-        let own_table = hd_resolve::impl_table(&names, &own_impls);
+        let own_table = hd_iface::impl_table(&names, &own_impls);
         let (universe, extra) = self.context_universe(&context);
         let arity = |d: DefId| lookup.item(d).map_or(0, |i| i.generics.len());
         let view = ImplView {
@@ -10812,8 +10736,8 @@ impl Run<'_> {
         };
         let memo = GlobalMemo::default();
         let src = self.src(tm);
-        let theads = hd_resolve::heads(&names, &src, &self.table.modules[tm].path, false);
-        let tlocals = hd_resolve::local_items(&theads);
+        let theads = hd_iface::heads(&names, &src, &self.table.modules[tm].path, false);
+        let tlocals = hd_iface::local_items(&theads);
         let tprinted = self.frame_module(&self.table.modules[tm].path);
         let tcx = BodyCx {
             names,
@@ -10844,7 +10768,7 @@ impl Run<'_> {
         let ItemData::Impl { methods, .. } = &lookup.item(template)?.data else {
             return None;
         };
-        let bodies = hd_resolve::body_nodes(&names, &tcx.src, &theads);
+        let bodies = hd_iface::body_nodes(&names, &tcx.src, &theads);
         let sink = std::cell::RefCell::new(Vec::new());
         for (_, d) in methods {
             let Some(&(def, node)) = bodies.iter().find(|b| b.0 == *d) else {
@@ -10879,9 +10803,9 @@ impl Run<'_> {
         inline_sites: &HashMap<DefId, Span>,
         use_errors: bool,
     ) {
-        let Some(Some((
+        let Some(Some(BodyOut {
             bodies,
-            cfg_bodies,
+            configured: cfg_bodies,
             diags,
             derived,
             inferred,
@@ -10889,8 +10813,10 @@ impl Run<'_> {
             dbg,
             bindings,
             generic_edges,
+            joint,
+            flow,
             reach,
-        ))) = self.body[m].get()
+        })) = self.body[m].get()
         else {
             self.blocked(Stage::ModuleFinish);
             let _ = self.check[m].set(None);
@@ -10931,11 +10857,14 @@ impl Run<'_> {
         };
         // A module with errors has no TIR, so no statement to order.
         let empty = hd_check::init::InitSummary::default();
-        let summary = encode_summary(
-            if diags.has_errors() { &empty } else { summary },
-            &names,
-            &lines,
-        );
+        let summary = match flow {
+            Some((constants, flow)) => joint::encode_flow(constants, flow, &names, &lines),
+            None => encode_summary(
+                if diags.has_errors() { &empty } else { summary },
+                &names,
+                &lines,
+            ),
+        };
         // The init order of a module cycle reads the summary, and the
         // program runs that order: the summary is part of the content
         // `prog_key` reads.
@@ -10976,7 +10905,7 @@ impl Run<'_> {
         }
         let mut rw = Writer::default();
         encode_regs(regs, &mut rw, &lines);
-        let items = match hd_resolve::encode_items(&names, &all_items, &[], &[]) {
+        let items = match hd_iface::encode_items(&names, &all_items, &[], &[]) {
             Ok(x) => x,
             Err(e) => {
                 self.stage::<()>(Stage::ModuleFinish, Err(e));
@@ -11014,7 +10943,7 @@ impl Run<'_> {
         // are outside the content hash like dbg references below.
         let mut promises = all_items
             .iter()
-            .filter(|i| i.inline() == hd_resolve::iface::INLINE_ALWAYS)
+            .filter(|i| i.inline() == hd_iface::iface::INLINE_ALWAYS)
             .peekable();
         meta.u8(u8::from(promises.peek().is_some()));
         for item in promises {
@@ -11047,7 +10976,7 @@ impl Run<'_> {
         // Each method's frame names its impl's type: the impls by item,
         // indexed in the same pass, so a method finds its impl by one
         // probe, not a scan of the module's items (#1888).
-        let mut impls: HashMap<DefId, (&[hd_resolve::Generic], hd_types::Ty)> = HashMap::default();
+        let mut impls: HashMap<DefId, (&[hd_iface::Generic], hd_types::Ty)> = HashMap::default();
         for i in &all_items {
             if let ItemData::Impl { self_ty, .. } = &i.data {
                 impls.entry(i.def).or_insert((&i.generics, *self_ty));
@@ -11073,7 +11002,7 @@ impl Run<'_> {
                 Some(positions::code_line_of(lines.starts, text, at))
             });
         }
-        let generic_edges = encode_generic_edges(generic_edges, reach, &lines);
+        let generic_edges = encode_generic_edges((generic_edges, joint), reach, &lines);
         let mut sections: Vec<&[u8]> = vec![
             &dw.bytes,
             &meta.bytes,
@@ -11326,7 +11255,7 @@ impl Run<'_> {
             let bindings = decode_bindings(b.as_ref(), &self.names()).unwrap_or_default();
             let _ = self.input_bindings[m].set(bindings);
         }
-        let Some((generic_edges, reach)) = sections
+        let Some((generic_edges, joint, reach)) = sections
             .get(8)
             .and_then(|b| decode_generic_edges(b.as_ref(), &lines, file))
         else {
@@ -11364,6 +11293,7 @@ impl Run<'_> {
             content,
             has_errors,
             generic_edges,
+            joint,
             reach,
             has_opaque,
             has_init,
@@ -11477,7 +11407,7 @@ impl Run<'_> {
             let mut wanted: HashSet<Hash128> = HashSet::default();
             if let Some(decoded) = sections
                 .get(2)
-                .and_then(|bytes| hd_resolve::decode_items(&self.names(), bytes))
+                .and_then(|bytes| hd_iface::decode_items(&self.names(), bytes))
             {
                 for item in decoded.0.iter().filter(|item| item.configured()) {
                     let canonical = self.names().path_hash(item.def);
@@ -11495,7 +11425,7 @@ impl Run<'_> {
                 for item in decoded
                     .0
                     .into_iter()
-                    .filter(|item| item.inline() == hd_resolve::iface::INLINE_ALWAYS)
+                    .filter(|item| item.inline() == hd_iface::iface::INLINE_ALWAYS)
                 {
                     let canonical = self.names().path_hash(item.def);
                     wanted.insert(canonical);
@@ -11559,7 +11489,7 @@ impl Run<'_> {
             };
             let Some(items) = sections
                 .get(2)
-                .and_then(|b| hd_resolve::decode_items(&self.names(), b))
+                .and_then(|b| hd_iface::decode_items(&self.names(), b))
             else {
                 continue;
             };
@@ -11590,13 +11520,9 @@ impl Run<'_> {
         hd_check::package::check_opaque_cycles(&self.pool, &facts, &mut lock(&self.diags));
     }
 
-    #[inline(never)]
-    fn package_result(&self, sp: &dyn Spawn) {
-        self.report_lock().ok(Stage::PackageResult);
-        if self.metadata_only {
-            return;
-        }
-        self.settle_poison();
+    /// The checks of several modules together, of what this checker found of
+    /// each.
+    fn rust_joins(&self) {
         self.inline_inputs();
         self.opaque_inputs();
         // Recompute the unit graph from current module summaries, including
@@ -11624,6 +11550,21 @@ impl Run<'_> {
             .map(|c| &c.reach)
             .collect();
         hd_check::crossing::join(&reach, &mut lock(&self.diags));
+    }
+
+    #[inline(never)]
+    fn package_result(&self, sp: &dyn Spawn) {
+        self.report_lock().ok(Stage::PackageResult);
+        if self.metadata_only {
+            return;
+        }
+        self.settle_poison();
+        if selfhost::checks() {
+            self.unit_errors();
+            self.crossing_errors();
+        } else {
+            self.rust_joins();
+        }
         // `InitOrder(F)` reads the init summaries of the unit's modules,
         // so it runs once they are checked.
         let kept = self.kept.get();
@@ -11711,7 +11652,7 @@ impl Run<'_> {
             }
             let range = item_section(entry)?;
             let test_role = self.role(m) == "test";
-            let decoded = hd_resolve::decode_lazy_in(&names, Arc::clone(entry), range)?.0;
+            let decoded = hd_iface::decode_lazy_in(&names, Arc::clone(entry), range)?.0;
             let configured = configured_bodies(&names, &decoded, self.build_profile);
             if test_role {
                 for (i, def) in decoded.defs().iter().enumerate() {
@@ -11771,7 +11712,7 @@ impl Run<'_> {
             .filter(|d| !impl_rows.contains_key(*d))
             .filter_map(|d| items.get(*d))
             .collect();
-        let test_impls = hd_resolve::impl_table(&names, &test_impls);
+        let test_impls = hd_iface::impl_table(&names, &test_impls);
         for (row, d) in test_impls.def.iter().enumerate() {
             impl_rows.insert(
                 *d,
@@ -12092,7 +12033,7 @@ impl Run<'_> {
                             items
                                 .get(def)
                                 .and_then(Item::fn_attrs)
-                                .is_some_and(hd_resolve::FnAttrs::takes_site)
+                                .is_some_and(hd_iface::FnAttrs::takes_site)
                         })
                     });
                     if sites {
@@ -12820,7 +12761,7 @@ impl Run<'_> {
                 .filter(|(_, m)| paths.contains(&m.path))
             {
                 let src = self.src(m);
-                for head in hd_resolve::heads(&names, &src, &data.path, false) {
+                for head in hd_iface::heads(&names, &src, &data.path, false) {
                     let Some(item) = p.items.get(head.def) else {
                         continue;
                     };
@@ -13037,7 +12978,7 @@ impl Run<'_> {
     /// case also gets the host capability traits of the default profile
     /// (`module.testing.integration-row`, `module.profile.default`), as the
     /// host ABI table lists them. The kind decides (`module.testing.kind-decides`).
-    fn test_profile(&self, m: usize) -> hd_types::RowId {
+    fn runner_keys(&self, m: usize) -> Vec<DefId> {
         let module = &self.table.modules[m];
         let integration = module.role == Role::Test
             && self
@@ -13054,8 +12995,12 @@ impl Run<'_> {
                 Some(names.item(owner, name))
             }));
         }
-        let keys = defs
-            .into_iter()
+        defs
+    }
+
+    /// The row of [`Self::runner_keys`].
+    fn test_profile(&self, m: usize) -> hd_types::RowId {
+        let keys = (self.runner_keys(m).into_iter())
             .map(|def| self.pool.bare_trait(def))
             .collect();
         self.pool.row(&hd_types::RowData {
@@ -13602,16 +13547,16 @@ impl Run<'_> {
                 .as_deref()
                 .and_then(split_sections)
                 .and_then(|sections| sections.get(2).copied())
-                .and_then(|b| hd_resolve::decode_items(&names, b))
+                .and_then(|b| hd_iface::decode_items(&names, b))
             else {
                 continue;
             };
-            let by_def: HashMap<DefId, &hd_resolve::Item> =
+            let by_def: HashMap<DefId, &hd_iface::Item> =
                 items.0.iter().map(|i| (i.def, i)).collect();
             // An item of this module, or of a root-package unit's
             // interface: a handle trait a C method returns is public, so
             // its unit exports it.
-            let item_of = |def: DefId| -> Option<hd_resolve::Item> {
+            let item_of = |def: DefId| -> Option<hd_iface::Item> {
                 if let Some(item) = by_def.get(&def) {
                     return Some((*item).clone());
                 }
@@ -13687,7 +13632,7 @@ impl Run<'_> {
             };
             let Some(items) = sections
                 .get(2)
-                .and_then(|b| hd_resolve::decode_items(&names, b))
+                .and_then(|b| hd_iface::decode_items(&names, b))
             else {
                 continue;
             };
@@ -13779,12 +13724,12 @@ impl Run<'_> {
         };
         let main = names.item(&module.path, "main");
         let facts = skims::EntryFacts {
-            main: hd_resolve::heads(&names, &src, &module.path, false)
+            main: hd_iface::heads(&names, &src, &module.path, false)
                 .into_iter()
                 .find(|h| h.def == main)
                 .map(|head| {
                     let row =
-                        hd_resolve::Src::child(head.node, hd_syntax::SyntaxKind::RequirementRow);
+                        hd_iface::Src::child(head.node, hd_syntax::SyntaxKind::RequirementRow);
                     (span(head.node), row.map(span))
                 }),
             init: hd_check::init::init_statements(&src)
@@ -14344,7 +14289,7 @@ impl Run<'_> {
                         // One pass over the instance table for the inits the
                         // groups name, not a scan of it per init.
                         let table = &c.collected.table;
-                        let runtime = names.module(hd_resolve::known::RUNTIME_MODULE);
+                        let runtime = names.module(hd_iface::known::RUNTIME_MODULE);
                         let wanted: HashSet<Hash128> = units.iter().flatten().copied().collect();
                         table
                             .key
@@ -14865,42 +14810,22 @@ impl TuplePlans for Run<'_> {
     }
 }
 
-impl hd_resolve::iface::ImportIndexSource for Run<'_> {
-    fn import_index(&self) -> &hd_resolve::iface::ImportIndex {
-        self.host.std.import_index(|| self.make_index())
+impl hd_iface::iface::ImportIndexSource for Run<'_> {
+    fn import_index(&self) -> &hd_iface::iface::ImportIndex {
+        self.index()
     }
 }
 
-impl hd_resolve::World for Run<'_> {
-    fn import_hints(&self) -> hd_resolve::iface::ImportHints<'_> {
-        hd_resolve::iface::ImportHints::Lazy(self)
-    }
-    fn module_path_node(&self, module: PathId) -> Option<&str> {
-        self.module_nodes
-            .get(&module)
-            .map(|m| self.table.modules[m.idx()].path.as_str())
-    }
-    fn module_unit_node(&self, _names: &Names<'_>, module: PathId) -> Option<u32> {
-        self.module_nodes
-            .get(&module)
-            .map(|m| self.table.modules[m.idx()].unit.raw())
-    }
-    fn module_unit(&self, module: &str) -> Option<u32> {
-        self.table.unit_of_module(module).map(UnitId::raw)
-    }
-    fn usable(&self, module: &str) -> bool {
-        self.table.usable(module)
-    }
+/// What the project tells the resolution of a unit about other modules
+/// and units.
+impl Run<'_> {
+    /// Whether `module` is test-only code (a test module or an integration
+    /// test module), which non-test code may not use
+    /// (`module.test.non-test-use.test-module`).
     fn test_only(&self, module: &str) -> bool {
         self.table
             .module(module)
             .is_some_and(|m| self.table.modules[m.idx()].role == hd_project::Role::Test)
-    }
-    fn published(&self, module: &str) -> Option<bool> {
-        self.table.published(module)
-    }
-    fn outside_source(&self, module: &str) -> Option<String> {
-        self.table.outside_source(module).map(str::to_owned)
     }
     fn iface(&self, unit: u32) -> Option<Arc<UnitIface>> {
         // A use from outside the test unit never reads it: only test code
@@ -14959,7 +14884,7 @@ impl Lines<'_> {
 
 /// Stable call-edge identities and anchored source positions, without TIR.
 fn encode_generic_edges(
-    edges: &[hd_check::inst_cycles::Edge],
+    (edges, joint): (&[hd_check::inst_cycles::Edge], &Joint),
     reach: &hd_check::crossing::Reach,
     lines: &Lines<'_>,
 ) -> Vec<u8> {
@@ -14978,6 +14903,12 @@ fn encode_generic_edges(
         lines.write(&mut w, edge.span.lo);
         lines.write(&mut w, edge.span.hi);
     }
+    w.len_of(&joint.places);
+    for (lo, hi) in &joint.places {
+        lines.write(&mut w, *lo);
+        lines.write(&mut w, *hi);
+    }
+    w.blob(&joint.part);
     // The module's crossing reach part (`fn.crossing.global`).
     let hashes = |w: &mut Writer, hs: &[Hash128]| {
         w.len_of(hs);
@@ -15011,7 +14942,11 @@ fn decode_generic_edges(
     bytes: &[u8],
     lines: &Lines<'_>,
     file: FileId,
-) -> Option<(Vec<hd_check::inst_cycles::Edge>, hd_check::crossing::Reach)> {
+) -> Option<(
+    Vec<hd_check::inst_cycles::Edge>,
+    Joint,
+    hd_check::crossing::Reach,
+)> {
     let mut r = Reader::new(bytes);
     let mut edges = Vec::new();
     for _ in 0..r.count() {
@@ -15033,6 +14968,12 @@ fn decode_generic_edges(
             span: Span { file, lo, hi },
         });
     }
+    let joint = Joint {
+        places: (0..r.count())
+            .map(|_| (lines.read(&mut r), lines.read(&mut r)))
+            .collect(),
+        part: r.blob().to_vec(),
+    };
     let hashes = |r: &mut Reader<'_>| (0..r.count()).map(|_| r.hash()).collect::<Vec<_>>();
     let mut reach = hd_check::crossing::Reach::default();
     for _ in 0..r.count() {
@@ -15057,7 +14998,7 @@ fn decode_generic_edges(
             span: Span { file, lo, hi },
         });
     }
-    r.ok().then_some((edges, reach))
+    r.ok().then_some((edges, joint, reach))
 }
 
 /// A module's init summary in its `check` entry: the statement count
@@ -15128,6 +15069,10 @@ fn summary_constants(b: &[u8], names: &Names<'_>) -> Option<Vec<DefId>> {
     }
     let mut r = Reader::new(b);
     let _ = r.count();
+    if selfhost::checks() {
+        // The crossing closures of a flow (`joint::encode_flow`).
+        let _ = r.count();
+    }
     let t = hd_types::wire::Tables::read(&mut r, names.pool, names.paths, names.syms)?;
     (0..r.count()).map(|_| t.def(r.u32())).collect()
 }
@@ -15368,19 +15313,6 @@ fn names_hash(private: &[u8], looped: &[u8]) -> Hash128 {
     k.bytes(private);
     k.bytes(looped);
     k.finish()
-}
-
-/// A header lowering's read list ([`Run::read_list`]), as its entry
-/// stores it: sorted rows of (module path, opened).
-#[cfg(feature = "rust-resolve")]
-fn encode_reads(reads: &[(String, bool)]) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.len_of(reads);
-    for (m, opened) in reads {
-        w.str(m);
-        w.u8(u8::from(*opened));
-    }
-    w.bytes
 }
 
 fn decode_reads(b: &[u8]) -> Option<Vec<(String, bool)>> {
@@ -15639,7 +15571,7 @@ fn coherence_unit_key(
 /// the unit's impls of it, from their records and their ranks `order`.
 /// `None` when an impl does not encode.
 fn coherence_unit(
-    u: &hd_resolve::Universe<'_>,
+    u: &hd_iface::Universe<'_>,
     iface: &UnitIface,
     impls: &[&Item],
     key: Hash128,
@@ -15792,37 +15724,11 @@ fn decode_overlaps(b: &[u8], all: &[Arc<UnitIface>]) -> Option<Vec<(DefId, DefId
     (r.ok() && r.at_end()).then_some(out)
 }
 
-/// An interface entry's transitive section (#2986): the hash of the part
-/// a unit reads without naming this one ([`UnitIface::visible_hash`]),
-/// then the paths of [`UnitIface::value_units`].
-#[cfg(feature = "rust-resolve")]
-fn encode_transitive(visible: Hash128, value_units: &[String]) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.hash(visible);
-    w.len_of(value_units);
-    for path in value_units {
-        w.str(path);
-    }
-    w.bytes
-}
-
 fn decode_transitive(b: &[u8]) -> Option<(Hash128, Vec<String>)> {
     let mut r = Reader::new(b);
     let visible = r.hash();
     let paths = (0..r.count()).map(|_| r.str().to_owned()).collect();
     (r.ok() && r.at_end()).then_some((visible, paths))
-}
-
-/// Stage-B findings by item index in the unit's interface.
-/// The units an interface names, by path, for its entry.
-#[cfg(feature = "rust-resolve")]
-fn encode_mentioned(mentions: &[(String, Hash128)]) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.len_of(mentions);
-    for (path, _) in mentions {
-        w.str(path);
-    }
-    w.bytes
 }
 
 /// Reports a stage-B finding at the span `span_of` gives its slot, with
@@ -15935,10 +15841,10 @@ fn decode_header_findings(b: &[u8], items: &Items) -> Option<Vec<hd_check::heade
 /// that token's start ([`IfaceFix`]). An empty edit is anchored by the
 /// byte after it.
 fn edit_anchor(
-    index: &hd_resolve::anchor::SpanIndex,
+    index: &hd_iface::anchor::SpanIndex,
     src: &Src<'_>,
     span: Span,
-) -> (hd_resolve::anchor::Anchor, u32, u32) {
+) -> (hd_iface::anchor::Anchor, u32, u32) {
     let anchor = index.of_span(src, span.lo, span.hi.max(span.lo.saturating_add(1)));
     let base = index.resolve(src, &anchor).map_or(span.lo, |s| s.lo);
     (
@@ -15948,14 +15854,14 @@ fn edit_anchor(
     )
 }
 
-fn encode_anchor(w: &mut Writer, a: &hd_resolve::anchor::Anchor) {
+fn encode_anchor(w: &mut Writer, a: &hd_iface::anchor::Anchor) {
     for v in [a.decl, a.member, a.tok, a.count] {
         w.u32(v);
     }
 }
 
-fn decode_anchor(r: &mut Reader<'_>) -> hd_resolve::anchor::Anchor {
-    hd_resolve::anchor::Anchor {
+fn decode_anchor(r: &mut Reader<'_>) -> hd_iface::anchor::Anchor {
+    hd_iface::anchor::Anchor {
         decl: r.u32(),
         member: r.u32(),
         tok: r.u32(),
@@ -16331,14 +16237,14 @@ impl LayoutEnv for Env<'_> {
     }
     fn newtype_base(&self, def: DefId) -> Option<Ty> {
         match &self.p.items.get(def.get()?)?.data {
-            ItemData::Newtype(inner, _) => Some(self.low(*inner)),
+            ItemData::Newtype(inner, ..) => Some(self.low(*inner)),
             _ => None,
         }
     }
 }
 
 impl Env<'_> {
-    fn sig(&self, def: DefId) -> Option<&hd_resolve::FnSig> {
+    fn sig(&self, def: DefId) -> Option<&hd_iface::FnSig> {
         self.p.items.get(def)?.sig()
     }
 
@@ -16359,7 +16265,7 @@ impl Env<'_> {
             return None;
         };
         items
-            .impls(|kind, _| kind == hd_resolve::ImplKind::Template)
+            .impls(|kind, _| kind == hd_iface::ImplKind::Template)
             .find_map(|template| match &template.data {
                 ItemData::Impl {
                     trait_: t, methods, ..
@@ -16915,7 +16821,7 @@ impl ProgramEnv for Env<'_> {
         let ItemData::Impl { self_ty, kind, .. } = &it.data else {
             return false;
         };
-        if *kind != hd_resolve::ImplKind::Derived {
+        if *kind != hd_iface::ImplKind::Derived {
             return false;
         }
         matches!(self.run.pool.get(*self_ty), TyData::Adt(AdtId::Declared(def), _) if self.p.items.get(def).is_some_and(|i| matches!(i.data, ItemData::Newtype(..))))
@@ -16969,13 +16875,13 @@ impl ProgramEnv for Env<'_> {
         self.p
             .items
             .get(def)
-            .is_some_and(|i| i.inline() == hd_resolve::iface::COLD)
+            .is_some_and(|i| i.inline() == hd_iface::iface::COLD)
     }
     fn never_inline(&self, def: DefId) -> bool {
         self.p.items.get(def).is_some_and(|i| {
             matches!(
                 i.inline(),
-                hd_resolve::iface::INLINE_NEVER | hd_resolve::iface::COLD
+                hd_iface::iface::INLINE_NEVER | hd_iface::iface::COLD
             )
         })
     }
@@ -16991,7 +16897,7 @@ impl ProgramEnv for Env<'_> {
         Some(self.run.syms.resolve(k).to_owned())
     }
     fn host_intrinsic(&self, key: &str) -> bool {
-        hd_resolve::intrinsics::crosses_host(key)
+        hd_iface::intrinsics::crosses_host(key)
     }
     fn host_boundary(&self, def: DefId, handle: bool) -> hd_mono::HostBoundary {
         use hd_mono::HostBoundary;
@@ -17025,7 +16931,7 @@ impl ProgramEnv for Env<'_> {
         match &self.p.items.get(def.get()?)?.data {
             ItemData::Struct(fs, _) => Some(fs.iter().map(|f| self.low(f.ty)).collect()),
             // A newtype is a data value of its one inner value.
-            ItemData::Newtype(inner, _) => Some(vec![self.low(*inner)]),
+            ItemData::Newtype(inner, ..) => Some(vec![self.low(*inner)]),
             _ => None,
         }
     }
@@ -17214,7 +17120,7 @@ impl ProgramEnv for Env<'_> {
     }
     fn crossing_items(&self) -> Option<(DefId, DefId, DefId, DefId)> {
         let names = self.run.names();
-        let item = |name| names.item(hd_resolve::known::REMOTE_MODULE, name);
+        let item = |name| names.item(hd_iface::known::REMOTE_MODULE, name);
         let items = (
             item("crossing_number"),
             item("crossing_run"),
@@ -17235,7 +17141,7 @@ impl ProgramEnv for Env<'_> {
     }
     fn step_items(&self) -> Option<(DefId, DefId)> {
         let names = self.run.names();
-        let item = |name| names.item(hd_resolve::known::REMOTE_MODULE, name);
+        let item = |name| names.item(hd_iface::known::REMOTE_MODULE, name);
         let items = (item("step_pick"), item("step_serve"));
         (items.0 != DefId::NONE).then_some(items)
     }
@@ -17253,7 +17159,7 @@ impl ProgramEnv for Env<'_> {
         let rows = self.p.private_templates.get_or_init(|| {
             let known = &self.run.names().known;
             let traits = [known.dbg_structural, known.wire_structural, known.clone];
-            let template = |kind, _| kind == hd_resolve::ImplKind::Template;
+            let template = |kind, _| kind == hd_iface::ImplKind::Template;
             let mut rows = Vec::new();
             for item in self.p.items.impls(template) {
                 let ItemData::Impl {
@@ -17312,7 +17218,7 @@ impl Declarations for Env<'_> {
         // A `&self` or `&mut self` method is available on a `dyn` value
         // (`trait.dyn.member.other-with-opaque`): a trait value meets its
         // trait's and supertraits' bounds whatever their receivers.
-        hd_resolve::declares_assoc_function(|d| self.p.items.get(d), trait_)
+        hd_iface::declares_assoc_function(|d| self.p.items.get(d), trait_)
     }
     fn is_local(&self, def: DefId) -> bool {
         self.run.names().is_local(def)
@@ -17327,7 +17233,7 @@ impl Declarations for Env<'_> {
             .map_or(hd_types::CopyDecl::Copies, Item::copy_decl)
     }
     fn trait_requires_copy(&self, trait_: DefId) -> bool {
-        hd_resolve::iface::trait_implies_copy(
+        hd_iface::iface::trait_implies_copy(
             self.run.pool.types(),
             &|d| self.p.items.get(d),
             self.sealed.copy,

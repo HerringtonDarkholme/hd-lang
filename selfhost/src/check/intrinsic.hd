@@ -1,0 +1,159 @@
+## Calls of std's intrinsics that checking gives a form of their own, a port
+## of `Ck::lowered_call` and of the intrinsic part of `Ck::emit_call`
+## (`crates/hd_check/src/call.rs`): a `std.simd` operation is one
+## instruction, a `Ptr` reads and writes the place it names, `Fn.call` calls
+## the function value its receiver refers to, and `identity_of` reads its
+## reference's identity. Their arguments are checked as any call's are.
+##
+## Cost: one comparison of the key with the names below.
+use pkg.check.body.{Ck, Declined}
+use pkg.tir.body.{Providers, READ_USE, ROOT_PTR, is_const}
+use pkg.tir.tag.{
+    CALL_VALUE,
+    P_CONV,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MAX,
+    P_MIN,
+    P_NE,
+    P_SAT_ADD,
+    P_SAT_SUB,
+    P_SELECT,
+    READ,
+    REF,
+    REF_IDENTITY,
+    STORE,
+    VECTOR,
+    VEC_KEYS,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+# The keys with a form, beside those of `std.simd`.
+let CHECKED: List[string] = ["fn_call", "fn_mut_call", "ptr_read", "ptr_write", "ref_identity"]
+
+## Whether checking gives a call of the intrinsic `key` its own form here.
+pub fn has_form(key: string) -> bool:
+    CHECKED.contains(&key) || vector_op(key).is_some() || lane_op(key).is_some()
+
+## The call `n` of the intrinsic `key` with the checked arguments `refs` and
+## the result type `ret`; [`has_form`] holds of `key`.
+pub fn lowered(
+    ck: &mut Ck,
+    key: string,
+    refs: &List[u32],
+    ret: u32,
+    n: usize,
+) -> Result[u32, Declined]:
+    syn := ck.syn(n)
+    match vector_op(key):
+        .Some(op) => return .Ok(ck.b.emit(VECTOR, op, ck.b.record(refs), ret, syn))
+        .None => pass
+    match lane_op(key):
+        .Some(op) => return .Ok(ck.b.prim(op, refs, ret, syn))
+        .None => pass
+    if key == "ref_identity":
+        return .Ok(ck.b.emit(REF_IDENTITY, refs[0], NONE, ret, syn))
+    if key == "ptr_read" || key == "ptr_write":
+        at := ck.b.record(&[ROOT_PTR, refs[0]])
+        if key == "ptr_read":
+            return .Ok(ck.b.emit(READ, at, READ_USE, ret, syn))
+        return .Ok(ck.b.emit(STORE, at, refs[1], VOID, syn))
+    function := callee(ck, refs[0], syn)?
+    let none: Providers = .None
+    record := ck.b.call_args_record(&refs.slice(1, refs.len()), &none)
+    .Ok(ck.b.emit(CALL_VALUE, function, record, ret, syn))
+
+# The function value that the receiver `r` of `Fn.call` refers to. A
+# reference that the call made of a binding is that place itself, read where
+# it is called, so a value that does not copy is borrowed and not moved
+# (`expr.call.callee-place`).
+fn callee(ck: &mut Ck, r: u32, syn: u32) -> Result[u32, Declined]:
+    if is_const(r):
+        return .Err("function value with no reference")
+    at := usize(r)
+    t := ck.b.body.ty[at]
+    if ck.b.body.tags[at] == REF:
+        place := ck.b.body.a[at]
+        bound := match ck.b.body.decode_place(place).map(fn(p): p.root):
+            .Some(.Local(_)) => true
+            .Some(.Global(_, _)) => true
+            _ => false
+        if bound:
+            inner := ck.ref_inner(t).unwrap_or(t)
+            return .Ok(ck.b.emit(READ, place, READ_USE, inner, syn))
+    .Ok(ck.deref(r, t, syn)._0)
+
+fn vector_op(key: string) -> u32?:
+    VEC_KEYS.iter().position(fn(k): *k == key).map(fn(i: usize) -> u32: u32(i))
+
+# The lane-wise operation of a `std.simd` function (`PrimOp::from_simd_key`).
+fn lane_op(key: string) -> u32?:
+    match key:
+        "simd_eq" => .Some(P_EQ)
+        "simd_ne" => .Some(P_NE)
+        "simd_lt" => .Some(P_LT)
+        "simd_le" => .Some(P_LE)
+        "simd_gt" => .Some(P_GT)
+        "simd_ge" => .Some(P_GE)
+        "simd_min" => .Some(P_MIN)
+        "simd_max" => .Some(P_MAX)
+        "simd_saturating_add" => .Some(P_SAT_ADD)
+        "simd_saturating_sub" => .Some(P_SAT_SUB)
+        "simd_cast" => .Some(P_CONV)
+        "simd_select" => .Some(P_SELECT)
+        _ => .None
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.with_std
+
+    # The lines of the text of the function `f` of `source` that hold `part`,
+    # without their numbers, or why `f` was declined.
+    fn lines(source: string, part: string) -> string:
+        text := with_std(source, home="std.probe")
+            .get(&"std/probe/f 0")
+            .copied()
+            .unwrap_or("no function f")
+        if !text.starts_with("reencode"):
+            return text
+        found := [for l in text.split("\n") if l.contains(part) && l.contains(" = ") => l.split(
+            " = ",
+        )
+            .last()
+            .unwrap_or("")]
+        found.join("; ")
+
+    it("moves a value out through a pointer, one that copies too"):
+        # `module.rt.ptr.read`.
+        head := "use std.rt.memory.Ptr\n\n"
+        assert_equal(
+            lines("${head}fn f(p: Ptr[i32]) -> i32:\n    p.read()\n", "ptr"),
+            "Read move [ptr %0] : i32",
+        )
+        assert_equal(
+            lines("${head}fn f[T](p: Ptr[T]) -> void:\n    _ := p.read()\n", "ptr"),
+            "Read move [ptr %0] : f#0",
+        )
+
+    it("stores through a pointer"):
+        # `module.rt.ptr.write`.
+        assert_equal(
+            lines(
+                "use std.rt.memory.Ptr\n\nfn f(p: Ptr[i32], v: i32) -> void:\n    p.write(v)\n",
+                "ptr",
+            ),
+            "Store [ptr %0] %1 : ()",
+        )
+
+    it("calls the function a binding holds through `Fn.call`, and keeps it"):
+        # `expr.call.callee-place`.
+        source := "use std.ops.Fn\n\nfn f[F < Fn[(i32,), i32]](g: F) -> i32:\n    g.call((1,)) + g.call((2,))\n"
+        assert_equal(
+            lines(source, "[\$0]"),
+            "Ref local [\$0] : &f#0; Read borrow [\$0] : f#0; Ref local [\$0] : &f#0; Read borrow [\$0] : f#0",
+        )
+        assert_equal(lines(source, "CallValue").split("; ").count(), 2)

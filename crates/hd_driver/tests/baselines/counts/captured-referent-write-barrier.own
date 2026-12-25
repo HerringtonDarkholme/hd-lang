@@ -8,8 +8,8 @@ use std.ops.FnMut
 fn apply(mut f: impl FnMut() -> usize) -> usize:
     f()
 > app/main/apply
->   local $0 f: <impl:0> [param read]
->   %0 = Read borrow [$0] : <impl:0>
+>   local $0 f: impl Trait [param read]
+>   %0 = Read borrow [$0] : impl Trait
 >   %1 = CallValue %0 [] tail : usize
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
 >   %3 = Drop [$0] : ()

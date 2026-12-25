@@ -1,4 +1,4 @@
-## A module's scope, as `crates/hd_resolve/src/lib.rs`'s `ModuleScope`:
+## A module's scope, which the Rust checker reads as `hd_iface::ModuleScope`:
 ## one row per name, in binding order, and an index by name. A binding is
 ## a kind and a value: an item's definition, or a module's index in
 ## `modules`, or an ambiguous name's row.
@@ -94,6 +94,15 @@ impl ModuleScope:
                 self.origin.push(origin)
                 self.use_row.push(use_row)
                 self.index[name] = row
+
+    ## Binds the name `name`, whatever bound it before.
+    pub fn rebind(&mut self, name: string, b: Binding, origin: u8) -> void:
+        match self.index.get(&name).copied():
+            .Some(row) =>
+                self.binding[usize(row)] = b
+                self.origin[usize(row)] = origin
+                self.use_row[usize(row)] = NO_ROW
+            .None => self.bind(name, b, origin, NO_ROW)
 
     ## Starts noting each name [`ModuleScope.lookup`] is asked for, in
     ## this scope and every copy of it.

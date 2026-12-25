@@ -1,0 +1,119 @@
+## The data that the variants of an enum share (`data.shared.per-variant`).
+## Each variant's value of a shared parameter is a binding of the module that
+## declares the enum, set once by the variant's constructor call (`init.hd`),
+## so a read picks the binding of the value's variant by its tag. The field is
+## a read-only place: a reference to it is one to that binding
+## (`expr.place.enum-shared-field`), and nothing stores through it
+## (`data.shared.no-place`).
+##
+## Cost: a read has one test for each variant of the enum but the last.
+use pkg.check.noted.member_used
+use pkg.check.body.{Ck, Value}
+use pkg.check.report.{report, shown}
+use pkg.resolve.item.Field
+use pkg.tir.body.{Place, READ_USE, REF_LOCAL}
+use pkg.tir.tag.{REF, SWITCH_TAG}
+use pkg.types.intern.HIDDEN
+
+## The shared parameter that the token `name` names, or `_k` counts, of the
+## enum type `t`.
+pub fn shared_param(ck: &Ck, t: u32, name: u32) -> Field?:
+    let (def, _) = ck.names.pool.adt(t)?
+    item := ck.m.u.item(def)?
+    let .Enum(shared, _, _) = &item.data else:
+        return .None
+    text := ck.src.text(name)
+    match shared.iter().find(fn(f): ck.names.text(f.name) == text):
+        .Some(f) =>
+            member_used(ck, def, f.name, name)
+            return .Some(f.clone())
+        .None => pass
+    if !text.starts_with("_"):
+        return .None
+    k := usize::parse_radix(text.slice(1, text.len()), 10).ok()?
+    shared.get_ref(k).map(fn(f): f.clone())
+
+## The value of the shared parameter `f` of the enum value `r` of type `t`,
+## and its type; with `by_ref`, a reference to it.
+pub fn shared_field(ck: &mut Ck, r: u32, t: u32, f: &Field, by_ref: bool, n: usize) -> Value?:
+    let (def, _) = ck.names.pool.adt(t)?
+    item := ck.m.u.item(def)?
+    let .Enum(_, variants, _) = &item.data else:
+        return .None
+    if variants.is_empty():
+        return .None
+    name := ck.names.text(f.name)
+    syn := ck.syn(n)
+    ty := if by_ref: ck.names.pool.reference(f.ty, false, false) else: f.ty
+    # The branch of each variant, and the block of those after it.
+    let mut branches: List[(u32, usize)] = []
+    let v = 0u32
+    for k in 0..variants.len():
+        last := k + 1 == variants.len()
+        let branch: usize? = if last: .None else: .Some(ck.b.open_block())
+        global := ck.names.child(variants[k].def, HIDDEN, name)
+        v = if by_ref:
+            place := ck.b.place(&Place { root: .Global(global, f.ty), proj: [] })
+            ck.b.emit(REF, place, REF_LOCAL, ty, syn)
+        else:
+            ck.b.read_global(global, READ_USE, ty, syn)
+        for b in branch:
+            then := ck.b.close_block(b, v, ty, syn)
+            branches.push((then, ck.b.open_block()))
+    while true:
+        let .Some((then, rest)) = branches.pop() else:
+            break
+        other := ck.b.close_block(rest, v, ty, syn)
+        sides := ck.b.record(&[u32(branches.len()), then, other])
+        v = ck.b.emit(SWITCH_TAG, r, sides, ty, syn)
+    .Some((v, ty))
+
+## Reports a change to the shared field `name` of the enum type `t` in place
+## (`data.shared.no-place`).
+pub fn shared_write(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
+    says := "the shared field `${ck.src.text(name)}` of ${shown(ck, t)} is its variant's fixed data, which nothing changes; build a new value instead"
+    report(ck, "not-writable", n, says)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{checked_alone, told}
+
+    fn enums() -> string:
+        "struct Bag:\n    n: i32\n\nenum Plan(size: i32, bag: Bag):\n    Free -> Plan(1, Bag { n: 1 })\n    Team(k: i32) -> Plan(2, Bag { n: 2 })\n    Many -> Plan(3, Bag { n: 3 })\n\nfn look(b: &Bag) -> i32: b.n\n\nfn change(_b: &mut Bag) -> void: pass\n\n"
+
+    it("reads the data that variants share"):
+        for (body, says) in [
+            ("p.size", ""),
+            ("p._0", ""),
+            ("p.bag.n", ""),
+            ("look(&p.bag)", ""),
+            ("Plan.Free.size", ""),
+            ("p.other", "15 unknown-field"),
+            # expr.place.enum-shared-field, data.shared.no-place
+            ("p.size = 1\n    1", "15 invalid-assignment-target"),
+            ("p.bag.n = 1\n    1", "15 not-writable"),
+            ("change(&mut p.bag)\n    1", "15 not-writable"),
+        ]:
+            for of in ["Plan", "&Plan"]:
+                source := "${enums()}fn f(p0: $of) -> i32:\n    let mut p = p0\n    $body\n"
+                assert_equal(told([], source), says, reason="$of: $body")
+
+    it("borrows shared data to compare it"):
+        ops := "pub trait PartialEq[Rhs = Self]:\n    fn eq(&self, other: &Rhs) -> bool\n"
+        head := "use std.ops.PartialEq\n\nstruct Bag:\n    n: i32\n\nimpl !Copy for Bag\n\nimpl PartialEq for Bag:\n    fn eq(&self, other: &Bag) -> bool: self.n == other.n\n\nenum Plan(bag: Bag):\n    Free -> Plan(Bag { n: 1 })\n    Team -> Plan(Bag { n: 2 })\n\n"
+        for of in [
+            "p.bag == b",
+            "Plan.Free.bag == b",
+            "b == Plan.Free.bag",
+            "p.bag == Plan.Team.bag",
+        ]:
+            source := "${head}fn f(p: Plan, b: Bag) -> bool: $of\n"
+            assert_equal(told([("std.ops", ops)], source), "", reason=of)
+
+    it("tests each variant but the last for a read"):
+        let (bodies, _) = checked_alone("${enums()}fn f(p: &Plan) -> i32: p.size\n")
+        let count: usize = 0
+        for c in &bodies:
+            for b in c.body.as_ref().ok():
+                count += b.tags.iter().filter(fn(t): *t == SWITCH_TAG).count()
+        assert_equal(count, 2)

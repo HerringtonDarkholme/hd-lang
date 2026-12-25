@@ -13,6 +13,7 @@ use std.console.{eprintln, print}
 use std.fs.{FsRead, read_bytes}
 use std.path.Path
 use std.process.ExitCode
+use pkg.check.members.{Asks, no_asks}
 use pkg.check.view.view
 use pkg.resolve.world.new_store
 
@@ -22,11 +23,12 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
         eprintln("usage: bodies --batch FILE...")
         return ExitCode(2)
     store := new_store()
+    let asks: *mut Asks = box(no_asks())
     for k in 1..values.len():
         file := values[k]
         let (status, text) = match read_bytes!(Path(file)):
             .Ok(bytes) =>
-                match view(bytes, store):
+                match view(bytes, store, asks):
                     .Ok(text) => ("ok", text)
                     .Err(message) => ("error", message)
             .Err(_) => ("error", "cannot read $file")
