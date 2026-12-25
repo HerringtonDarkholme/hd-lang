@@ -148,6 +148,13 @@ impl Layouts {
         self.by_ty.borrow().len()
     }
 
+    /// The types laid out so far: what a link's recording reads
+    /// (`crate::replay`).
+    #[cfg(feature = "testing")]
+    pub(crate) fn typed_keys(&self) -> Vec<Ty> {
+        self.by_ty.borrow().keys().copied().collect()
+    }
+
     /// `layout`'s id: an equal layout's, or a new one.
     pub fn intern(&self, layout: Layout) -> LayoutId {
         if let Some(&id) = self.ids.borrow().get(&layout) {

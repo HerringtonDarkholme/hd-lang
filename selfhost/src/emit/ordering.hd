@@ -1,0 +1,262 @@
+## Three-way comparisons that only decisions read: a port of
+## `crates/hd_wasm/src/emit/ordering.rs`. When every use of a primitive
+## `cmp` tests its variant, the call computes the relations the tests ask
+## for and no `Ordering`, as LLVM's `foldICmpSelectConstant` folds them. One
+## relation is one bool; several are two bits, less and equal, with greater
+## as neither.
+##
+## Cost: near linear in the body's instructions and operands: values that
+## forward one another are one class of a union-find, and nothing iterates
+## to a fixpoint. A body with no such call costs one pass over its calls.
+use pkg.emit.arith.operate
+use pkg.emit.emitter.Em
+use pkg.emit.op
+use pkg.emit.request.{CallKind, Target}
+use pkg.emit.tagmap
+use pkg.emit.tagmap.TagTest
+use pkg.tir.body.{Body, is_const}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool.NEVER
+
+## `cmp` in the order of `hd_base::BuiltinOp`.
+pub let B_CMP: u8 = 13
+
+## The most variants an `Ordering` has.
+let VARIANTS: u32 = 3
+
+## Classes of values, by union by size with path compression.
+struct Classes:
+    parent: List[u32]
+    size: List[u32]
+    ## Whether some value of the class is read as a tag.
+    blocked: List[bool]
+
+impl Classes:
+    fn find(&mut self, i: u32) -> u32:
+        let root = i
+        while self.parent[usize(root)] != root:
+            root = self.parent[usize(root)]
+        let at = i
+        while self.parent[usize(at)] != root:
+            next := self.parent[usize(at)]
+            self.parent[usize(at)] = root
+            at = next
+        root
+
+    fn union(&mut self, x: u32, y: u32) -> void:
+        let a = self.find(x)
+        let b = self.find(y)
+        if a == b:
+            return
+        if self.size[usize(a)] < self.size[usize(b)]:
+            c := a
+            a = b
+            b = c
+        self.parent[usize(b)] = a
+        self.size[usize(a)] += self.size[usize(b)]
+        if self.blocked[usize(b)]:
+            self.blocked[usize(a)] = true
+
+    fn block(&mut self, i: u32) -> void:
+        root := self.find(i)
+        self.blocked[usize(root)] = true
+
+    ## Value `from` becomes `to`'s, as a block's tail does.
+    fn link(&mut self, b: &Body, to: u32, from: u32) -> void:
+        if from == NONE:
+            return
+        # A constant has the ordinary representation, which the whole class
+        # keeps.
+        if is_const(from):
+            self.block(to)
+        else if b.ty[usize(to)] == b.ty[usize(from)]:
+            self.union(to, from)
+        else if b.ty[usize(from)] != NEVER:
+            self.block(to)
+
+## Whether `t` gives a value of the blocks it runs.
+fn forwards(t: u8) -> bool:
+    (
+        t == tag.BLOCK
+        || t == tag.SCOPE
+        || t == tag.GUARD
+        || t == tag.IF
+        || t == tag.LOOP
+        || t == tag.WITH
+        || t == tag.MATCH
+        || t == tag.SWITCH_TAG
+        || t == tag.SWITCH_INT
+    )
+
+## The relations asked of each value that is a comparison read by decisions
+## alone, a bit a variant (`Em::ordering_queries`).
+pub fn queries(em: &mut Em) -> Map[u32, u32]:
+    b := em.b
+    let mut calls: List[u32] = []
+    for (i, target) in &em.calls:
+        match target:
+            .Call(c) =>
+                match &c.kind:
+                    .Builtin(_, which, _, _) =>
+                        if which == .Some(B_CMP):
+                            calls.push(*i)
+                    _ => pass
+            _ => pass
+    let mut compares: Map[u32, bool] = {}
+    for i in &calls:
+        # The end of a value that ends with work may read its tag.
+        if !em.needs_drop(b.ty[usize(*i)]):
+            compares[*i] = true
+    let mut out: Map[u32, u32] = {}
+    if compares.is_empty():
+        return out
+    let mut classes = Classes {
+        parent: [for i in 0..u32(b.len()) => i],
+        size: List::filled(b.len(), 1),
+        blocked: List::filled(b.len(), false),
+    }
+    for i in 0..u32(b.len()):
+        join(&*b, i, &mut classes)
+    root := [for i in 0..u32(b.len()) => classes.find(i)]
+    let mut blocked = classes.blocked.clone()
+    let mut holds = List::filled(b.len(), false)
+    let mut masks: List[u32] = List::filled(b.len(), 0)
+    let mut words: List[Operand] = []
+    for i in 0..b.len():
+        t := b.tags[i]
+        if compares.contains_key(&u32(i)):
+            holds[usize(root[i])] = true
+        else if !forwards(t) && !b.same_value_coercion(i):
+            # Any other value is an ordinary tag.
+            blocked[usize(root[i])] = true
+        slots(&*b, i, &mut words)
+        for w in &words:
+            if !w.slot.uses_value() || is_const(w.value) || usize(w.value) >= b.len():
+                continue
+            match w.slot:
+                .Dropped => continue
+                _ => pass
+            from := usize(root[usize(w.value)])
+            asked := reads(&*b, i, w.value, usize(root[i]) == from, &root)
+            match asked:
+                .Some(mask) => masks[from] |= mask
+                .None => blocked[from] = true
+    for i in 0..b.len():
+        r := usize(root[i])
+        if holds[r] && !blocked[r] && masks[r] != 0:
+            out[u32(i)] = masks[r]
+    out
+
+## Unites instruction `i` with the values it forwards.
+fn join(b: &Body, i: u32, classes: &mut Classes) -> void:
+    t := b.tags[usize(i)]
+    x := b.a[usize(i)]
+    w := b.b[usize(i)]
+    if t == tag.BLOCK || t == tag.LOOP || t == tag.WITH:
+        classes.link(b, i, w)
+    else if t == tag.BREAK:
+        match b.label_inst.get(usize(x)):
+            .Some(to) => classes.link(b, to, w)
+            .None => pass
+    else if t == tag.SCOPE || t == tag.GUARD || b.same_value_coercion(usize(i)):
+        classes.link(b, i, x)
+    else if t == tag.IF || t == tag.MATCH:
+        # A match's first block is its decision, not an arm.
+        r := b.record(w)
+        for k in (if t == tag.MATCH: 1 else: 0)..r.len():
+            classes.link(b, i, r[k])
+    else if t == tag.SWITCH_TAG || t == tag.SWITCH_INT:
+        r := b.record(w)
+        for k in 0..r.len():
+            if k % 2 == 1 || k + 1 == r.len():
+                classes.link(b, i, r[k])
+
+## The variants that instruction `i` asks of its operand `v`, by bit, 0
+## where it only passes `v` on; `.None` where it needs the tag itself.
+fn reads(b: &Body, i: usize, v: u32, joined: bool, root: &List[u32]) -> u32?:
+    t := b.tags[i]
+    if t == tag.MATCH && b.a[i] == v:
+        return .Some(0)
+    if t == tag.SWITCH_TAG && b.a[i] == v:
+        let mask: u32 = 0
+        r := b.record(b.b[i])
+        for k in 0..r.len() / 2:
+            if r[2 * k] >= VARIANTS:
+                return .None
+            mask |= u32(1) << r[2 * k]
+        return .Some(mask)
+    if t == tag.INTRINSIC && b.a[i] == tag.I_TAG_MAP:
+        let (from, test) = tagmap.test_of(b, b.b[i])?
+        if from != v:
+            return .None
+        let (variant, _) = relation(&test)?
+        return .Some(u32(1) << variant)
+    if t == tag.BLOCK && b.b[i] == v || b.same_value_coercion(i) && b.a[i] == v:
+        return if joined: .Some(0) else: .None
+    if t == tag.BREAK && b.b[i] == v:
+        to := b.label_inst.get(usize(b.a[i]))?
+        return if root[usize(to)] == root[usize(v)]: .Some(0) else: .None
+    .None
+
+## A set of the three outcomes as one relation and whether it is inverted
+## (`match_value::ordering_relation`).
+pub fn relation(test: &TagTest) -> (u32, bool)?:
+    match test:
+        .Is(v) =>
+            if v < VARIANTS: .Some((v, false)) else: .None
+        .Below(k) =>
+            if k == 1: .Some((0, false)) else if k == 2: .Some((2, true)) else: .None
+        .From(k) =>
+            if k == 1: .Some((0, true)) else if k == 2: .Some((2, false)) else: .None
+        .Mask(m) =>
+            # Each lone variant, and the set of the other two.
+            for v in 0..VARIANTS:
+                if m == u64(1) << v:
+                    return .Some((v, false))
+                if m == 7 ^ u64(1) << v:
+                    return .Some((v, true))
+            .None
+
+## Whether call `i`, a `cmp` of `args`, is only asked for relations, which
+## it then computes (`Em::queried_ordering`).
+pub fn compare(em: &mut Em, i: u32, args: &List[u32]) -> Result[bool, string]:
+    let .Some(mask) = em.orderings.get(&i).copied() else:
+        return .Ok(false)
+    if mask.count_ones() == 1:
+        operate(em, i, if mask == 1: tag.P_LT else if mask == 2: tag.P_EQ else: tag.P_GT, args)?
+    else:
+        operate(em, i, tag.P_LT, args)?
+        operate(em, i, tag.P_EQ, args)?
+        em.code.i32(1)
+        em.code.op(op.I32_SHL)
+        em.code.op(op.I32_OR)
+    em.store(i)?
+    .Ok(true)
+
+## Pushes whether comparison `value` is `variant`, when it is only asked
+## for relations (`Em::ordering_test`).
+pub fn test(em: &mut Em, value: u32, variant: u32) -> Result[bool, string]:
+    let .Some(mask) = em.orderings.get(&value).copied() else:
+        return .Ok(false)
+    em.comp(value, 0)?
+    # A lone relation is the bool itself.
+    if mask.count_ones() > 1:
+        if variant < 2:
+            em.code.i32(u32(1) << variant)
+            em.code.op(op.I32_AND)
+        else:
+            em.code.op(op.I32_EQZ)
+    .Ok(true)
+
+tests:
+    use std.testing.assert_equal
+
+    it("names every set of outcomes one relation has"):
+        assert_equal(relation(&TagTest.Mask(1)), .Some((0, false)))
+        assert_equal(relation(&TagTest.Mask(6)), .Some((0, true)))
+        assert_equal(relation(&TagTest.Mask(3)), .Some((2, true)))
+        assert_equal(relation(&TagTest.Mask(5)), .Some((1, true)))
+        assert_equal(relation(&TagTest.Mask(7)), .None)
+        assert_equal(relation(&TagTest.From(2)), .Some((2, false)))

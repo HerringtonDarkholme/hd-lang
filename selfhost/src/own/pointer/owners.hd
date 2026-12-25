@@ -1,0 +1,296 @@
+## Whose borrowed parameter a place in an inlined body is reached through
+## (`hd_tir::own::pointer::owners`). It follows an argument's identity, not
+## the nesting of copies, as LLVM `InlineFunction`'s scoped alias metadata
+## does; another alias, or a second counted dereference, is nobody's.
+use pkg.tir.body.{Body, L_CAPTURED, L_CAPTURED_ASSIGNED, PROJ_DEREF, PROJ_KIND, is_const, word}
+use pkg.tir.facts.{local_read, stored_local}
+use pkg.tir.tag.REF
+use pkg.tir.topo.{PlaceView, Root, csr, view}
+use pkg.types.intern.NONE
+
+## An owner's label is its number in a walk of the owner tree, so an owner
+## and those inside it are one range of labels. Label 0 is nobody's.
+pub struct Owners:
+    # Per local and per value its owner, per instruction the owner that it
+    # begins, and per owner its range of labels. Owner 0 is nobody.
+    locals: List[u32] = []
+    values: List[u32] = []
+    origins: List[u32] = []
+    ranges: List[(u32, u32)] = []
+
+## The owners in `b`. Cost: the instructions, the locals and the inlined
+## parameters, and each distinct place word's steps once.
+pub fn owners_of(b: &Body) -> Owners:
+    if b.inlined.borrowed.is_empty():
+        return Owners {}
+    n := b.len()
+    let mut locals: List[u32] = List::filled(b.local_ty.len(), 0)
+    let mut origins: List[u32] = List::filled(n, 0)
+    let mut stores: List[u32] = List::filled(b.local_ty.len(), 0)
+    for i in 0..n:
+        match stored_local(b, i):
+            .Some((l, whole)) =>
+                if whole:
+                    stores[usize(l)] += 1
+            .None => pass
+    # Per owner, the argument that begins it.
+    let mut source: List[u32] = [0]
+    for (local, argument) in &b.inlined.borrowed:
+        if is_const(argument) || usize(argument) >= n:
+            continue
+        if origins[usize(argument)] == 0:
+            origins[usize(argument)] = word(source.len())
+            source.push(argument)
+        l := usize(local)
+        if l < stores.len() && stores[l] == 1:
+            if b.local_flags[l] & (L_CAPTURED | L_CAPTURED_ASSIGNED) == 0:
+                locals[l] = origins[usize(argument)]
+    let mut values: List[u32] = List::filled(n, 0)
+    let mut parents: List[(u32, u32)] = []
+    # Per place word, whether it is a part of what its root refers to.
+    let mut behind: Map[u32, bool] = {}
+    for i in 0..n:
+        let owner: u32 = 0
+        read := local_read(b, i)
+        if read.is_some():
+            # Only the copied parameter itself forwards its owner: a store
+            # into an ordinary local does not.
+            owner = locals[usize(read.unwrap_or(0))]
+        else if b.same_value_coercion(i):
+            if !is_const(b.a[i]):
+                owner = values[usize(b.a[i])]
+        else if b.tags[i] == REF:
+            w := b.a[i]
+            p := view(b, w)
+            within := match behind.get(&w).copied():
+                .Some(known) => known
+                .None => one_deref(b, &p)
+            behind[w] = within
+            if within:
+                owner = root_owner(&locals, &values, &p.root)
+        origin := origins[i]
+        if origin != 0:
+            # An argument depends only on an earlier one.
+            parents.push((if source[usize(owner)] < word(i): owner else: 0, origin))
+            owner = origin
+        values[i] = owner
+    let (from, children) = csr(source.len(), &parents)
+    let mut ranges: List[(u32, u32)] = List::filled(source.len(), (0, 0))
+    let next: u32 = 0
+    let mut open: List[(u32, bool)] = [(0, false)]
+    while true:
+        let .Some((node, closes)) = open.pop() else:
+            break
+        k := usize(node)
+        if closes:
+            let (start, _) = ranges[k]
+            ranges[k] = (start, next)
+            continue
+        ranges[k] = (next, next)
+        next += 1
+        open.push((node, true))
+        let c = from[k + 1]
+        while c > from[k]:
+            c -= 1
+            open.push((children[usize(c)], false))
+    Owners { locals, values, origins, ranges }
+
+# Whether the first step of `p`, and only it, is a dereference.
+fn one_deref(b: &Body, p: &PlaceView) -> bool:
+    if !p.first_is_deref(b):
+        return false
+    for k in p.from + 1..p.to:
+        if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+            return false
+    true
+
+fn root_owner(locals: &List[u32], values: &List[u32], root: &Root) -> u32:
+    match root:
+        .Local(l) => locals[usize(l)]
+        .Value(v) => values[usize(v)]
+        _ => 0
+
+impl Owners:
+    ## The label of the owner whose parameter place `p` is reached through.
+    pub fn label(&self, b: &Body, p: &PlaceView) -> u32:
+        if self.ranges.is_empty() || !p.first_is_deref(b):
+            return 0
+        self.ranges[usize(root_owner(&self.locals, &self.values, &p.root))]._0
+
+    ## The labels of the owner that value `origin` begins, for a loan whose
+    ## range starts at `from`. A range that starts earlier crosses a loop's
+    ## rounds, and the same parameter in another round is another owner.
+    pub fn scope(&self, origin: u32, from: u32) -> (u32, u32)?:
+        if from < origin:
+            return .None
+        owner := self.origins.get(usize(origin)).unwrap_or(0)
+        if owner == 0: .None else: .Some(self.ranges[usize(owner)])
+
+## Sorted accesses, each a position and its owner's label, with a tree of
+## the least and greatest label of each range of them, so a query for an
+## access of another owner reads no list: a segment tree built and asked
+## bottom up, as in the AtCoder library.
+pub struct Positions:
+    at: List[u32]
+    # Twice as long as `at`, the leaves in its second half; empty when all
+    # are nobody's.
+    tree: List[(u32, u32)]
+
+## Cost: sorting `rows`.
+pub fn positions(rows: List[(u32, u32)]) -> Positions:
+    let mut rows = rows
+    rows.sort()
+    n := rows.len()
+    at := [for (p, _) in &rows => p]
+    if rows.iter().all(fn(r) -> bool: r._1 == 0):
+        return Positions { at, tree: [] }
+    let mut tree: List[(u32, u32)] = List::filled(2 * n, (NONE, 0))
+    for k in 0..n:
+        let (_, label) = rows[k]
+        tree[n + k] = (label, label)
+    let k = n
+    while k > 1:
+        k -= 1
+        tree[k] = join(tree[2 * k], tree[2 * k + 1])
+    Positions { at, tree }
+
+fn join(a: (u32, u32), b: (u32, u32)) -> (u32, u32):
+    (if a._0 < b._0: a._0 else: b._0, if a._1 > b._1: a._1 else: b._1)
+
+impl Positions:
+    ## Whether an access lies in `from..to` but not at `skip`, by an owner
+    ## outside `scope`. Cost: logarithmic; `work` counts the steps.
+    pub fn foreign(
+        &self,
+        from: u32,
+        to: u32,
+        skip: u32,
+        scope: (u32, u32)?,
+        work: &mut usize,
+    ) -> bool:
+        if skip < from || skip >= to:
+            return self.hits(from, to, scope, work)
+        self.hits(from, skip, scope, work) || self.hits(skip + 1, to, scope, work)
+
+    fn hits(&self, from: u32, to: u32, scope: (u32, u32)?, work: &mut usize) -> bool:
+        if from >= to:
+            return false
+        n := self.at.len()
+        let l = self.at.partition_point(fn(p): *p < from)
+        let r = self.at.partition_point(fn(p): *p < to)
+        *work += 2 * usize(64 - u64(n).leading_zeros())
+        if l == r:
+            return false
+        let .Some((lo, hi)) = scope else:
+            return true
+        if self.tree.is_empty():
+            return true
+        l += n
+        r += n
+        let range = (NONE, 0u32)
+        while l < r:
+            *work += 1
+            if l & 1 != 0:
+                range = join(range, self.tree[l])
+                l += 1
+            if r & 1 != 0:
+                r -= 1
+                range = join(range, self.tree[r])
+            l /= 2
+            r /= 2
+        range._0 < lo || range._1 >= hi
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{TEXT, draft}
+    use pkg.tir.body.{Place, Proj, READ_COPY}
+    use pkg.tir.tag.C_IDENTITY
+
+    # `depth` borrowed parameters, each the argument of the next, then
+    # `width` references behind the last.
+    fn chain(width: usize, depth: usize) -> (Body, u32):
+        let mut d = draft()
+        let l = d.binding(TEXT)
+        let mut borrowed: List[(u32, u32)] = []
+        for _ in 0..depth:
+            v := d.copy(l, TEXT)
+            argument := d.coerce(C_IDENTITY, v, TEXT)
+            l = d.binding(TEXT)
+            d.b.set(l, argument, 1)
+            borrowed.push((l, argument))
+        let mut proj: List[Proj] = [.Deref]
+        for k in 0..20:
+            proj.push(.Field(k))
+        at := d.b.place(&Place { root: .Local(l), proj })
+        for _ in 0..width:
+            _ := d.b.emit(REF, at, 0, TEXT, 1)
+        other := d.binding(TEXT)
+        d.b.set(other, d.copy(l, TEXT), 1)
+        named := d.b.get(other, READ_COPY, TEXT, 1)
+        let mut b = d.body()
+        b.inlined.borrowed = borrowed
+        (b, named)
+
+    it("a parameter lent on is inside the first, and a named copy is not"):
+        let (b, named) = chain(3, 20)
+        o := owners_of(&b)
+        first := b.inlined.borrowed[0]._1
+        last := b.inlined.borrowed[19]._1
+        let (lo, hi) = o.scope(first, first).unwrap_or((0, 0))
+        let (inner, end) = o.scope(last, last).unwrap_or((0, 0))
+        assert(0 < lo && lo < inner && end <= hi)
+        assert(o.scope(last, first).is_none())
+        assert_equal(o.values[usize(named)], 0)
+        for i in 0..b.len():
+            if b.tags[i] == REF:
+                assert_equal(o.label(&b, &view(&b, b.a[i])), inner)
+
+    it("parameters lent side by side are apart, at any number"):
+        for width in [1, 2000]:
+            let mut d = draft()
+            outer := d.binding(TEXT)
+            let mut borrowed: List[(u32, u32)] = []
+            for _ in 0..width:
+                argument := d.copy(outer, TEXT)
+                l := d.binding(TEXT)
+                d.b.set(l, argument, 1)
+                borrowed.push((l, argument))
+            let mut b = d.body()
+            b.inlined.borrowed = borrowed
+            o := owners_of(&b)
+            let end: u32 = 1
+            for (_, argument) in &b.inlined.borrowed:
+                assert_equal(o.scope(argument, argument), .Some((end, end + 1)))
+                end += 1
+
+    it("a parameter stored twice or captured is nobody's"):
+        for how in [0, 1, 2]:
+            let mut d = draft()
+            argument := d.copy(d.binding(TEXT), TEXT)
+            l := d.binding(TEXT)
+            d.b.set(l, argument, 1)
+            if how == 1:
+                d.b.set(l, argument, 1)
+            let mut b = d.body()
+            b.inlined.borrowed = [(l, argument)]
+            if how == 2:
+                b.local_flags[usize(l)] |= L_CAPTURED
+            assert_equal(owners_of(&b).locals[usize(l)], if how == 0: 1 else: 0)
+
+    it("a range query is a scan's answer"):
+        rows := [for k in 0u32..64 => (k / 2, k % 7)]
+        index := positions(rows.clone())
+        let mut work: usize = 0
+        let scopes: List[(u32, u32)?] = [.None, .Some((1, 7)), .Some((2, 4))]
+        for from in 0u32..34:
+            for to in 0u32..34:
+                for scope in &scopes:
+                    let expected = false
+                    for (p, label) in &rows:
+                        inside := match scope:
+                            .Some((lo, hi)) => lo <= label && label < hi
+                            .None => false
+                        if p >= from && p < to && p != 11 && !inside:
+                            expected = true
+                    got := index.foreign(from, to, 11, *scope, &mut work)
+                    assert(got == expected, "$from..$to")

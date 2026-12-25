@@ -1,0 +1,117 @@
+## The ownership passes over one body, in order: a port of `hd_tir::own`'s
+## `run`, whose module doc has the pipeline. A structural stage splices its
+## edits before the next one reads the body; the derivation, the moves, the
+## known-null values and the arm drops share one batch, and so do the
+## counts.
+##
+## Cost: each stage's, which its module states: linear in the body, but for
+## the bit sets of the data flow.
+use pkg.own.copy_modes.{copy_borrows, copy_captures, lend_places}
+use pkg.own.copy_struct.expand
+use pkg.own.counts.state_counts
+use pkg.own.cx.OwnCx
+use pkg.own.derive
+use pkg.own.derive.Derived
+use pkg.own.drop_flags
+use pkg.own.insert
+use pkg.own.known
+use pkg.own.late
+use pkg.own.lend_parameters
+use pkg.own.lent_moves
+use pkg.own.loan_ends.loan_ends
+use pkg.own.local_refs
+use pkg.own.moves
+use pkg.own.place_moves.move_places
+use pkg.own.return_loan.forward_places
+use pkg.own.scopes.lower
+use pkg.own.self_store
+use pkg.own.share_counters.share_counters
+use pkg.own.temporaries
+use pkg.own.uncopied.{Uncopied, uncopied}
+use pkg.own.values.{aliases, forward}
+use pkg.tir.body.Body
+use pkg.tir.splice.edits
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+## What the passes tell of the body beside its code.
+pub struct Owned:
+    ## The exclusive parameters its borrows rely on, a bit each.
+    pub relies: u64
+    ## Each reference parameter's position, with the referent's first
+    ## fields the body and its callees may touch, or `.None` for any part.
+    pub param_fields: List[(u32, List[u32]?)]
+    ## The copies of a value that does not copy.
+    pub uncopied: List[Uncopied]
+    ## The kept and the borrows bits of the summary.
+    pub kept: (u64, u64)?
+
+## The batch of the borrow derivation. `empty` names the stores known to
+## find their places empty, and gains those the batch finds.
+pub fn derive_modes(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    pool: &Pool,
+    empty: &mut List[u32],
+) -> Result[Derived, string]:
+    topo := topology(b)
+    let mut ed = edits()
+    derived := derive.run(b, &topo, cx, pool)
+    derived.apply(b, &topo, &mut ed)
+    moves.run(b, &topo, cx, &mut ed)
+    found := known.run(b, &topo, cx, &mut ed)
+    known.place_arm_drops(b, &found, &mut ed)
+    numbers := ed.apply(b, &topo)?
+    let mut out: List[u32] = []
+    for i in &found.empty_stores:
+        out.push(numbers[usize(*i)])
+    for i in &*empty:
+        out.push(numbers[usize(*i)])
+    out.retain(fn(i: &u32) -> bool: *i != NONE)
+    *empty = out
+    .Ok(derived)
+
+pub fn place_drop_flags(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    topo := topology(b)
+    let mut ed = edits()
+    drop_flags.run(b, cx, &topo, &mut ed)
+    _ := ed.apply(b, &topo)?
+    .Ok(())
+
+## Runs the passes over every sub-body of `b`. An error is a malformed body
+## or edit, a compiler bug.
+pub fn run(b: &mut Body, cx: *dyn OwnCx, pool: &Pool) -> Result[Owned, string]:
+    copy_borrows(b, cx)?
+    lent_moves.run(b, cx)
+    lend_places(b)
+    copy_captures(b, cx)
+    lower(b)?
+    forward_places(b, cx)
+    local_refs.run(b, cx)?
+    expand(b, cx)?
+    temporaries.run(b, cx)?
+    aliases(b, cx)?
+    forward(b, cx)?
+    late.run(b, cx)?
+    share_counters(b, cx)?
+    insert.run(b, cx)?
+    let moved = move_places(b, cx)?
+    let mut empty = moved.empty_stores.clone()
+    let mut derived = derive_modes(b, cx, pool, &mut empty)?
+    self_store.run(b, cx, &mut empty)?
+    # What the body lends, the summary says it does not keep.
+    for l in lend_parameters.run(b, cx, &derived.unlendable(), &mut empty)?:
+        derived.facts.l[usize(l)].unowned = true
+        derived.facts.l[usize(l)].kept = 0
+    _ := loan_ends(b, cx)
+    state_counts(b, cx, &empty)?
+    place_drop_flags(b, cx)?
+    .Ok(
+        Owned {
+            relies: derived.relies,
+            param_fields: moved.param_fields,
+            uncopied: uncopied(b, cx, pool),
+            kept: derived.kept(b, cx),
+        },
+    )

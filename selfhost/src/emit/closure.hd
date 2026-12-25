@@ -1,0 +1,418 @@
+## Closures and function values: a port of
+## `crates/hd_wasm/src/emit/closure.rs`. A function value is the payload
+## address of an object that holds its code's table slot, then its captures;
+## a capture-free one is static. A closure's own type is laid out as a
+## tuple instead, whose image a call passes as the environment, as rustc
+## calls a closure through its own type with no allocation. A local that a
+## closure shares lives in a cell, and the environment holds its address.
+##
+## Cost: each capture once, where its closure is made and where its code
+## starts.
+use pkg.emit.cell
+use pkg.emit.code.HEAP
+use pkg.emit.count.count_address
+use pkg.emit.emitter.Em
+use pkg.emit.layout.{INPUT_OWNED, Leaf, Mem, Part}
+use pkg.emit.op
+use pkg.emit.op.mem
+use pkg.emit.own
+use pkg.emit.own.{count_locals, operation, retain_copy}
+use pkg.emit.place.{Src, store_src}
+use pkg.emit.provider
+use pkg.emit.sym.{Counted, Helper, Sym}
+use pkg.emit.value.HEADER
+use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
+use pkg.tir.tag
+use pkg.hash.xxh3.Hash128
+use pkg.types.intern.NONE
+
+## The parts of a count statement (`ir::count::Part`).
+let PART_CAPTURES: u32 = 7
+let PART_ARGUMENTS: u32 = 8
+
+## A `CaptureMode` that moves the local in, and the first that shares it.
+let MOVES: u8 = 1
+let SHARES: u8 = 2
+
+## The bits of a descriptor that name its release glue
+## (`crate::module::GLUE`).
+let GLUE: u32 = 0xFFFF
+
+## A captured local: whether the closure shares its cell, and whether the
+## environment takes its count.
+struct Capture:
+    local: u32
+    shared: bool
+    moved: bool
+
+## The captures of `Closure` `ci`, but its own name in itself.
+fn captures(em: &Em, ci: u32) -> List[Capture]:
+    b := em.b
+    own := em.facts.self_local.get(&ci).copied()
+    row := b.record(b.b[usize(ci)])
+    let mut out: List[Capture] = []
+    for c in row[0]..row[0] + row[1]:
+        l := b.cap_local[usize(c)]
+        if own == .Some(l):
+            continue
+        mode := b.cap_mode.get(usize(c)).unwrap_or(0)
+        out.push(
+            Capture {
+                local: l,
+                shared: mode >= SHARES && !em.facts.recursive.contains_key(&l),
+                moved: mode == MOVES,
+            },
+        )
+    out
+
+## The tuple a closure's own type `t` is laid out as, `.None` for another
+## type (`Em::closure_value_type`).
+fn image(em: &Em, t: u32) -> u32?:
+    match em.link.cx.pool.get(t):
+        .Closure(_, _, _, _, _, _) => pass
+        _ => return .None
+    repr := em.link.cx.strip(t)
+    match em.link.cx.pool.get(repr):
+        .Adt(_, _) => .Some(repr)
+        _ => .None
+
+## The layout of an environment of `fields`, each a type or a cell's
+## address, after its code's table slot, and each one's place in it.
+fn environment(em: &mut Em, fields: &List[u32?]) -> Result[(Mem, List[Part]), string]:
+    em.link.cx.env_mem(fields).ok_or("a closure's captures of no layout")
+
+## The environment that a value laid out as the tuple `repr` is the image
+## of (`Em::closure_env`).
+fn image_environment(em: &mut Em, repr: u32) -> Result[(Mem, List[Part]), string]:
+    tys := em.link.cx.members(repr).tys.clone()
+    let fields: List[u32?] = [for t in &tys.slice(1, tys.len()) => .Some(*t)]
+    environment(em, &fields)
+
+## The environment closure `ci` reads its `caps` from (`Em::env_layout`).
+fn own_environment(em: &mut Em, ci: u32, caps: &List[Capture]) -> Result[(Mem, List[Part]), string]:
+    match image(em, em.b.ty[usize(ci)]):
+        .Some(repr) => return image_environment(em, repr)
+        .None => pass
+    environment(em, &fields_of(em, caps))
+
+fn fields_of(em: &Em, caps: &List[Capture]) -> List[u32?]:
+    let mut out: List[u32?] = []
+    for c in caps:
+        out.push(if c.shared: .None else: .Some(em.b.local_ty[usize(c.local)]))
+    out
+
+## The locals that hold what each capture copies: a shared one's cell, or
+## the local's value.
+fn sources(em: &mut Em, caps: &List[Capture]) -> Result[List[List[u32]], string]:
+    let mut out: List[List[u32]] = []
+    for c in caps:
+        out.push(if c.shared: [cell.cell_of(em, c.local)?] else: cell.local_value(em, c.local)?)
+    .Ok(out)
+
+## The parts of a payload of `fields`, laid out as `parts`, that count
+## anything (`Em::payload_parts`).
+fn counted_parts(
+    em: &mut Em,
+    fields: &List[u32?],
+    parts: &List[Part],
+) -> Result[List[(u32, Counted)], string]:
+    let mut out: List[(u32, Counted)] = []
+    for k in 0..fields.len():
+        first := u32(parts[k].first)
+        match fields[k]:
+            .Some(t) =>
+                for (_, way) in cell.typed_parts(em, t)?:
+                    out.push((first, way))
+            .None => out.push((first, .Address(0, true)))
+    .Ok(out)
+
+fn store_part(em: &mut Em, at: u32, m: &Mem, p: &Part, src: &List[u32]) -> Result[void, string]:
+    store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Locals(src.clone()))
+
+fn store_slot(em: &mut Em, at: u32, key: Hash128) -> void:
+    em.code.get(at)
+    em.code.table_slot(.Inst(key))
+    em.code.put(mem(op.I32_STORE, 0, 2, HEAP))
+
+## `Closure` `i` (`Em::closure`): its object with a count more on each
+## capture, its code's static object for none, or its own type's value.
+pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
+    key := match em.calls.get(&i):
+        .Some(.Closure(key)) => key
+        _ => return .Err("a closure of no code")
+    let mut caps = captures(em, i)
+    for k in 0..caps.len():
+        # A lent parameter has no count to move.
+        if em.borrowed.contains_key(&caps[k].local):
+            caps[k].moved = false
+    match image(em, em.b.ty[usize(i)]):
+        .Some(repr) => return value(em, i, key, repr, &caps)
+        .None => pass
+    if caps.is_empty():
+        em.code.fn_object(.Inst(key))
+        return em.store(i)
+    let (m, parts) = own_environment(em, i, &caps)?
+    srcs := sources(em, &caps)?
+    if em.b.sub_flags.get(usize(em.b.a[usize(i)])).unwrap_or(0) & S_FRAME_ENV != 0:
+        # The ownership passes keep each captured local alive over every
+        # use of the value, so the frame's object takes no count.
+        at := frame_area(em, m.size)?
+        store_slot(em, at, key)
+        for k in 0..caps.len():
+            store_part(em, at, &m, &parts[k], &srcs[k])?
+        em.code.get(at)
+        return em.store(i)
+    fields := fields_of(em, &caps)
+    let cyclic = false
+    for f in &fields:
+        match f:
+            .Some(t) => cyclic = cyclic || cell.cyclic_holding(em, t)
+            .None => cyclic = true
+    counted := counted_parts(em, &fields, &parts)?
+    at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
+    store_slot(em, at, key)
+    for k in 0..caps.len():
+        store_part(em, at, &m, &parts[k], &srcs[k])?
+    if operation(em, i, tag.RETAIN, PART_CAPTURES, 0):
+        # The move put a moved capture's count there.
+        let mut moved: Map[u32, bool] = {}
+        for k in 0..caps.len():
+            if caps[k].moved:
+                moved[u32(parts[k].first)] = true
+        let mut taken: List[(u32, Counted)] = []
+        for (first, way) in counted:
+            if !moved.contains_key(&first):
+                taken.push((first, way))
+        if !taken.is_empty():
+            em.code.get(at)
+            em.code.helper(.RetainFields(m.leaves.clone(), taken))
+    for c in &caps:
+        if c.moved && em.needs_drop(em.b.local_ty[usize(c.local)]):
+            clear(em, c.local)?
+    em.code.get(at)
+    em.store(i)
+
+## Empties a local whose count moved into an environment.
+fn clear(em: &mut Em, l: u32) -> Result[void, string]:
+    for x in &em.local(l)?:
+        em.code.zero(*x)
+    .Ok(())
+
+## `Closure` `i` of its own type, laid out as `repr` (`Em::closure_value`):
+## its code's table slot, then its captures.
+fn value(
+    em: &mut Em,
+    i: u32,
+    key: Hash128,
+    repr: u32,
+    caps: &List[Capture],
+) -> Result[void, string]:
+    tys := em.link.cx.members(repr).tys.clone()
+    if tys.len() != caps.len() + 1:
+        return .Err("a closure's type of other captures")
+    srcs := sources(em, caps)?
+    if operation(em, i, tag.RETAIN, PART_CAPTURES, 0):
+        for k in 0..caps.len():
+            if !caps[k].moved:
+                count_locals(em, &srcs[k], tys[k + 1], true)?
+    em.code.table_slot(.Inst(key))
+    for ls in &srcs:
+        for l in ls:
+            em.code.get(*l)
+    for c in caps:
+        if c.moved:
+            clear(em, c.local)?
+    em.store(i)
+
+## `Coerce` `i` of closure `a`'s own type to its signature's
+## (`Em::closure_to_fn`): an object whose payload is the value's image.
+pub fn to_fn(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
+    in_frame := em.b.closure_in_frame(usize(i))
+    let .Some(repr) = image(em, em.ty_of(a)) else:
+        # Already an object: a lent one's value is a copy.
+        if !in_frame:
+            return own.same_value(em, i, a)
+        retain_copy(em, a)?
+        em.push(a)?
+        return em.store(i)
+    let (m, rest) = image_environment(em, repr)?
+    if in_frame:
+        at := frame_area(em, m.size)?
+        store_src(em, at, 0, &m.leaves, &.Ref(a))?
+        em.code.get(at)
+        return em.store(i)
+    tys := em.link.cx.members(repr).tys.clone()
+    let mut parts = [Part { first: 0, count: 1, offset: 0 }]
+    parts.extend(rest)
+    let fields: List[u32?] = [for t in &tys => .Some(*t)]
+    counted := counted_parts(em, &fields, &parts)?
+    let cyclic = false
+    for t in &tys:
+        cyclic = cyclic || cell.cyclic_holding(em, *t)
+    at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
+    own.consume(em, a, i)?
+    store_src(em, at, 0, &m.leaves, &.Ref(a))?
+    em.code.get(at)
+    em.store(i)
+
+## A new area of the frame for an object of `size` payload bytes
+## (`Em::frame_area`), which no count reaches: the local of its payload's
+## address.
+fn frame_area(em: &mut Em, size: u32) -> Result[u32, string]:
+    end := em.frame.map(fn(f): f._1).unwrap_or(0)
+    off := eights(end)
+    base := widen_frame(em, eights(off + HEADER + size))
+    em.pinned = true
+    em.code.get(base)
+    em.code.i64(0)
+    em.code.put(mem(op.I64_STORE, u64(off), 3, HEAP))
+    at := em.code.local(em.code.ptr())
+    em.code.get(base)
+    em.code.addr_add(off + HEADER)
+    em.code.set(at)
+    .Ok(at)
+
+fn eights(x: u32) -> u32:
+    (x + 7) & ~7
+
+## The local of the frame's address, the frame being `size` bytes or more.
+fn widen_frame(em: &mut Em, size: u32) -> u32:
+    let (held, was) = em.frame.unwrap_or((NONE, 0))
+    base := if held == NONE: em.code.local(em.code.ptr()) else: held
+    em.frame = .Some((base, if was > size: was else: size))
+    base
+
+## The prologue of closure `ci`'s code (`Em::load_captures`): each capture
+## from the environment, which parameter 0 holds, into its local.
+pub fn load_captures(em: &mut Em, ci: u32) -> Result[void, string]:
+    match em.facts.self_local.get(&ci).copied():
+        .Some(l) =>
+            ls := em.local(l)?
+            em.code.get(0)
+            em.code.set(ls[0])
+            em.borrowed[l] = true
+        .None => pass
+    caps := captures(em, ci)
+    if caps.is_empty():
+        return .Ok(())
+    let (m, parts) = own_environment(em, ci, &caps)?
+    for k in 0..caps.len():
+        l := caps[k].local
+        shared := caps[k].shared
+        boxed := !shared && em.is_cell(l)
+        if !shared && !boxed:
+            # The environment outlives the call: a reference to the copy
+            # points there.
+            em.captured[l] = parts[k].offset
+        ls := if boxed:
+            [for v in em.classes_of(em.b.local_ty[usize(l)])? => em.code.local(v)]
+        else:
+            em.local(l)?
+        let leaves: List[Leaf] = m.leaves.slice(parts[k].first, parts[k].first + parts[k].count)
+        for n in 0..ls.len():
+            em.code.get(0)
+            em.code.load(&leaves[n], 0)
+            em.code.set(ls[n])
+        if boxed:
+            cell.param_cell(em, l, ls)?
+        if shared:
+            em.borrowed[l] = true
+    if em.b.sub_flags[usize(em.sub)] & S_ONCE != 0:
+        give_up(em)
+    .Ok(())
+
+## Takes the release glue off the environment's descriptor once a body that
+## runs once took its captures (`Em::give_up_captures`).
+fn give_up(em: &mut Em) -> void:
+    desc := em.code.local(em.code.ptr())
+    em.code.get(0)
+    em.code.addr(4)
+    em.code.addr_op(op.I32_SUB, op.I64_SUB)
+    em.code.op1(op.LOCAL_TEE, desc)
+    em.code.get(desc)
+    em.code.put(mem(op.I32_LOAD, 0, 2, HEAP))
+    em.code.i32(~GLUE)
+    em.code.op(op.I32_AND)
+    em.code.put(mem(op.I32_STORE, 0, 2, HEAP))
+
+## `CallValue` `i` of `callee` (`Em::call_value`): the environment, the
+## arguments and the row's context, to its code: the closure's own when
+## collection knows it, else through the object's table slot.
+pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
+    args := em.b.call_args(usize(i))
+    if operation(em, i, tag.RELEASE, PART_ARGUMENTS, 0):
+        return .Err("a call that ends its arguments")
+    t := em.ty_of(callee)
+    let (list, result, suspends) = provider.function(em, t)?
+    tys := em.link.cx.pool.list_items(list)
+    let mut params = [em.code.ptr()]
+    for p in &tys:
+        params.extend(em.classes_of(*p)?)
+    match image(em, t):
+        .Some(repr) =>
+            # The frame keeps one area for the images calls pass.
+            let (m, _) = image_environment(em, repr)?
+            size := em.frame.map(fn(f): f._1).unwrap_or(0)
+            off := em.spill.unwrap_or(eights(size))
+            em.spill = .Some(off)
+            base := widen_frame(em, eights(off + HEADER + m.size))
+            env := em.code.local(em.code.ptr())
+            em.code.get(base)
+            em.code.addr_add(off + HEADER)
+            em.code.set(env)
+            # The code reads the captures alone, not its own table slot.
+            for k in 1..m.leaves.len():
+                em.code.get(env)
+                em.comp(callee, k)?
+                em.code.store_leaf(&m.leaves[k], 0)
+            em.code.get(env)
+        .None => em.comp(callee, 0)?
+    if tys.len() == args.len():
+        # A function value borrows its Copy inputs and owns the others.
+        let lends = u64(em.b.call_lends(usize(i)))
+        for k in 0..args.len():
+            if k < 64 && !em.link.cx.flag(tys[k], INPUT_OWNED):
+                lends |= 1 << u64(k)
+            own.push_arg(em, i, k, args[k], tys[k], lends)?
+    else:
+        for r in &args:
+            em.push(*r)?
+    made := provider.pass_to_value(em, i, t)?
+    params.push(em.code.ptr())
+    match em.calls.get(&i):
+        .Some(.KnownClosure(key)) => em.code.call(.Inst(key))
+        _ =>
+            results := em.classes_of(em.b.ty[usize(i)])?
+            em.comp(callee, 0)?
+            em.code.put(mem(op.I32_LOAD, 0, 2, HEAP))
+            em.code.call_indirect(params, results)
+    em.results(i, if suspends: em.ty_of(i) else: result)?
+    provider.release(em, made)
+    .Ok(())
+
+## Takes a count on each capture held by value or shared, for a body that
+## the entry statement of its root says owns them.
+pub fn retain_captures(
+    em: &mut Em,
+    lent: &Map[u32, bool],
+    params: &Map[u32, bool],
+) -> Result[void, string]:
+    let mut held = [for l in em.locals.keys() => *l]
+    held.sort()
+    takes := em.b.sub_flags[usize(em.sub)] & S_ONCE != 0
+    counts := !takes && own.states(em, own.AT_ENTRY, PART_CAPTURES)
+    for l in &held:
+        if params.contains_key(l):
+            continue
+        if em.borrowed.contains_key(l) || lent.contains_key(l):
+            em.borrowed[*l] = true
+            continue
+        if !counts:
+            continue
+        ls := em.locals[l].clone()
+        if em.is_cell(*l):
+            em.code.get(ls[0])
+            count_address(&mut em.code, em.link.retain, true, true)
+        else:
+            count_locals(em, &ls, em.b.local_ty[usize(*l)], true)?
+    .Ok(())

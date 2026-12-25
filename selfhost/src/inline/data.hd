@@ -34,7 +34,7 @@ fn global_read(b: &Body, i: usize) -> bool:
 
 ## Folds what `b` reads of built-once data: a hash per datum used, none when
 ## nothing changed.
-pub fn fold_static[C < RowCost](p: &Policy[C], pool: &mut Pool, b: &mut Body) -> List[Hash128]:
+pub fn fold_static[C < RowCost](p: &Policy[C], pool: *mut Pool, b: &mut Body) -> List[Hash128]:
     # Built-once data is a handle call's or a top-level binding's.
     let any = b.tags.contains(&CALL)
     for i in 0..b.len():
@@ -55,7 +55,7 @@ struct Through:
 ## only with `sources`.
 pub fn fold_from[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &mut Body,
     index: Statics,
     sources: bool,
@@ -180,7 +180,7 @@ fn closure_code[C < RowCost](p: &Policy[C], from: &Body, sub: u32) -> Body?:
 # argument itself where the copy only reads through it.
 fn copy_codes[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &mut Body,
     index: &mut Statics,
     sources: bool,

@@ -1,6 +1,6 @@
 mod tests {
     use hd_base::DefId;
-    use hd_types::{InternPool, Ty};
+    use hd_types::{AdtId, InternPool, ParamRef, Ty, TyData};
     use hd_wasm::testing::cycle_graph::*;
 
     fn shape(parts: Vec<Ty>) -> Shape {
@@ -8,8 +8,7 @@ mod tests {
             parts,
             value_open: false,
             object_open: false,
-            declaration: None,
-            rank: 0,
+            endless: false,
         }
     }
     #[test]
@@ -49,9 +48,9 @@ mod tests {
                 ..shape(vec![])
             },
         };
-        let root = graph.get(Ty(1), 4, classify);
+        let root = graph.get(Ty(1), classify);
         assert!(root.value && !root.recursive);
-        let cycle = graph.get(Ty(2), 4, classify);
+        let cycle = graph.get(Ty(2), classify);
         assert!(cycle.recursive && !cycle.value);
     }
     #[test]
@@ -66,11 +65,7 @@ mod tests {
                 } else {
                     vec![Ty(ty.0 - 1)]
                 };
-                Shape {
-                    declaration: Some(DefId::from_raw(7)),
-                    rank: ty.0,
-                    ..shape(parts)
-                }
+                shape(parts)
             };
             for reverse in [false, true] {
                 let mut graph = Graph::default();
@@ -80,7 +75,7 @@ mod tests {
                     (1..=count + 1).collect()
                 };
                 for n in order {
-                    let facts = graph.get(Ty(n), 4, classify);
+                    let facts = graph.get(Ty(n), classify);
                     assert!(!facts.value && !facts.recursive);
                 }
                 assert!(
@@ -116,15 +111,14 @@ mod tests {
                 for order in [[0, 1, 2], [2, 1, 0]] {
                     let mut graph = Graph::default();
                     for a in order {
-                        let result = graph.get(Ty(a), 4, |ty| Shape {
+                        let result = graph.get(Ty(a), |ty| Shape {
                             parts: (0..3)
                                 .filter(|&b| adjacent(ty.0 as usize, b))
                                 .map(|b| Ty(u32::try_from(b).unwrap()))
                                 .collect(),
                             value_open: terminals & (1 << ty.0) != 0,
                             object_open: false,
-                            declaration: None,
-                            rank: 0,
+                            endless: false,
                         });
                         assert_eq!(
                             result.value,
@@ -145,11 +139,88 @@ mod tests {
     #[test]
     fn growing_families_stop_and_remain_conservative() {
         let mut graph = Graph::default();
-        let result = graph.get(Ty(1), 4, |ty| Shape {
-            declaration: Some(DefId::from_raw(7)),
+        let result = graph.get(Ty(1), |ty| Shape {
+            endless: ty.0 == 2,
             ..shape(vec![Ty(ty.0 + 1)])
         });
-        assert!(result.value && result.recursive);
-        assert!(graph.visits <= 80);
+        assert!(result.value && result.object && result.recursive);
+        assert!(graph.visits <= 24);
+    }
+
+    /// `declared[k]` gives the members of declaration `k + 1`, which has
+    /// one parameter.
+    fn growing(pool: &InternPool, declared: &[Vec<Ty>]) -> Vec<bool> {
+        let members = |def: DefId| declared[def.raw() as usize - 1].clone();
+        let mut growth = Growth::default();
+        (1..=u32::try_from(declared.len()).unwrap())
+            .rev()
+            .map(|k| growth.grows(pool, DefId::from_raw(k), &members))
+            .rev()
+            .collect()
+    }
+
+    #[test]
+    fn a_declaration_grows_only_on_a_cycle_that_wraps_its_parameter() {
+        let pool = InternPool::default();
+        let param = |k| {
+            pool.intern_ty(&TyData::Param(ParamRef {
+                owner: DefId::from_raw(k),
+                index: 0,
+            }))
+        };
+        let of = |k, t| {
+            pool.intern_ty(&TyData::Adt(
+                AdtId::Declared(DefId::from_raw(k)),
+                pool.list(&[t]),
+            ))
+        };
+        let pair = |t| pool.product(pool.list(&[t, t]), None);
+        // 1 holds itself at a pair of its parameter, and 2 holds 1. 3 and
+        // 4 hold each other, and only 4 wraps. 5 holds itself unchanged,
+        // under a fixed argument, and wrapped in what forgets it. 6 holds
+        // its parameter, as an optional does.
+        let declared = [
+            vec![param(1), of(6, of(1, pair(param(1))))],
+            vec![of(1, param(2))],
+            vec![of(4, param(3))],
+            vec![of(6, of(3, of(6, param(4))))],
+            vec![of(5, param(5)), of(5, Ty::I32), of(6, of(6, param(5)))],
+            vec![param(6)],
+        ];
+        assert_eq!(
+            growing(&pool, &declared),
+            [true, false, true, true, false, false]
+        );
+    }
+
+    #[test]
+    fn growth_reads_each_declaration_once() {
+        let pool = InternPool::default();
+        let n = 5000u32;
+        let param = |k| {
+            pool.intern_ty(&TyData::Param(ParamRef {
+                owner: DefId::from_raw(k),
+                index: 0,
+            }))
+        };
+        // A chain of declarations, each holding the next at a pair.
+        let reads = std::cell::Cell::new(0);
+        let members = |def: DefId| {
+            reads.set(reads.get() + 1);
+            if def.raw() == n {
+                return Vec::new();
+            }
+            let t = param(def.raw());
+            let arg = pool.product(pool.list(&[t, t]), None);
+            vec![pool.intern_ty(&TyData::Adt(
+                AdtId::Declared(DefId::from_raw(def.raw() + 1)),
+                pool.list(&[arg]),
+            ))]
+        };
+        let mut growth = Growth::default();
+        for k in 1..=n {
+            assert!(!growth.grows(&pool, DefId::from_raw(k), &members));
+        }
+        assert_eq!(reads.get(), n);
     }
 }

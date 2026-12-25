@@ -118,6 +118,7 @@ fn container(ck: &mut Ck, base: usize) -> Result[u32, Declined]:
 ## node, and gives the type of what the place holds (`Ck::place_operands`).
 ## Checked again, a place takes what was kept.
 pub fn operands(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
+    ck.m.u.work += 1
     kind := ck.src.kind(n)
     if kind == PAREN_EXPR:
         return operands(ck, ck.parts(n)[0])

@@ -10,6 +10,7 @@
 ## grammar has no glob import, so no round can add a name another needs,
 ## and one walk per chain is the whole fixpoint. Cost: O(heads + use names
 ## + links) per unit, plus one world question per name a use binds.
+use std.collections.Set
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL, broken_names, decl_kind, head_name_span, heads}
 use pkg.resolve.hints.home_of
@@ -1187,6 +1188,28 @@ pub fn unit_exports(
             broken_names.push(*key)
     broken_names.sort()
     Exports { exports, private_names, loop_names, broken_names }
+
+## What each module of `unit` exports, and no more: no type or body is
+## read, and a name that does not resolve is left out (`public_exports`).
+pub fn public_exports(unit: &mut UnitIn, store: *mut Store) -> (List[Export], Resolver):
+    let mut all_heads: List[List[Head]] = []
+    let mut all_uses: List[List[UseDecl]] = []
+    for m in &unit.mods:
+        all_heads.push(heads(store.names, m.src, m.path, false))
+        all_uses.push(use_decls(m.src, &m.roots))
+    let mut r = Resolver::new(unit, &all_heads, &all_uses, store)
+    let mut exports: List[Export] = []
+    publics := public_names(&mut r, store, unit, &all_uses)
+    for k in 0..unit.mods.len():
+        path := unit.mods[k].path
+        let mut seen: Set[string] = Set::new()
+        for name in &publics[k]:
+            if !seen.insert(*name):
+                continue
+            match r.export(store, path, *name):
+                .Found(def, kind) => exports.push(Export { module: path, name: *name, def, kind })
+                .Failed(_) => pass
+    (exports, r)
 
 ## The modules the uses of a REPL input bind (`Exports.module_uses`),
 ## each with the scope of its module in `scopes`. The scope holds the

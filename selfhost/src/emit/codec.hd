@@ -1,0 +1,275 @@
+## The stored form of an emitted unit's parts: a port of the codec trait of
+## `crates/hd_wasm/src/module/wire.rs`. Little-endian; a list is its length
+## and items, an optional a 0 or 1 and its value, a tuple its fields, and an
+## enum its variant's tag and fields. A signed word is kept as its bits.
+##
+## Cost: linear in what is written or read.
+use pkg.emit.layout.{Disc, Discr, Enc, Flat, Leaf, Mem, Niche}
+use pkg.hash.xxh3.Hash128
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## The writer of a unit: its bytes, and the types they name by index.
+pub struct Out:
+    pub w: Writer
+    ## The types named so far, in first-use order.
+    pub tys: List[u32]
+    ty_at: Map[u32, u32]
+
+pub fn new_out() -> Out:
+    Out { w: writer(), tys: [], ty_at: {} }
+
+impl Out:
+    ## Writes type `t` as its index in `tys`.
+    pub fn ty(&mut self, t: u32) -> void:
+        at := match self.ty_at.get(&t):
+            .Some(at) => *at
+            .None =>
+                next := u32(self.tys.len())
+                self.ty_at[t] = next
+                self.tys.push(t)
+                next
+        self.w.u32(at)
+
+## The reader of a unit: its bytes and the types they name.
+pub struct In:
+    pub r: Reader
+    pub tys: List[u32]
+
+pub fn new_in(bytes: List[u8], tys: List[u32]) -> In:
+    In { r: reader(bytes), tys }
+
+impl In:
+    pub fn ty(&mut self) -> u32?:
+        self.tys.get(usize(self.r.u32()))
+
+## A value with a stored form.
+pub trait Coded:
+    fn put(&self, o: &mut Out) -> void
+    ## `.None` when the bytes do not hold one.
+    fn get(i: &mut In) -> Self?
+
+## [`Coded.get`] at the type its place wants.
+pub fn read[T < Coded](i: &mut In) -> T?:
+    T::get(i)
+
+impl Coded for u8:
+    fn put(&self, o: &mut Out) -> void:
+        o.w.u8(*self)
+
+    fn get(i: &mut In) -> u8?:
+        .Some(i.r.u8())
+
+impl Coded for bool:
+    fn put(&self, o: &mut Out) -> void:
+        o.w.u8(if *self: 1 else: 0)
+
+    fn get(i: &mut In) -> bool?:
+        match i.r.u8():
+            0 => .Some(false)
+            1 => .Some(true)
+            _ => .None
+
+impl Coded for u16:
+    fn put(&self, o: &mut Out) -> void:
+        o.w.u32(u32(*self))
+
+    fn get(i: &mut In) -> u16?:
+        x := i.r.u32()
+        if x > 0xFFFF: .None else: .Some(u16(x))
+
+impl Coded for u32:
+    fn put(&self, o: &mut Out) -> void:
+        o.w.u32(*self)
+
+    fn get(i: &mut In) -> u32?:
+        .Some(i.r.u32())
+
+impl Coded for u64:
+    fn put(&self, o: &mut Out) -> void:
+        o.w.u64(*self)
+
+    fn get(i: &mut In) -> u64?:
+        .Some(i.r.u64())
+
+impl Coded for string:
+    fn put(&self, o: &mut Out) -> void:
+        o.w.str(*self)
+
+    fn get(i: &mut In) -> string?:
+        .Some(i.r.str())
+
+impl Coded for Hash128:
+    fn put(&self, o: &mut Out) -> void:
+        o.w.hash(*self)
+
+    fn get(i: &mut In) -> Hash128?:
+        .Some(i.r.hash())
+
+impl[T < Coded] Coded for *T:
+    fn put(&self, o: &mut Out) -> void:
+        T::put(&*(*self), o)
+
+    fn get(i: &mut In) -> (*T)?:
+        .Some(box(T::get(i)?))
+
+impl[T < Coded] Coded for T?:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .None => o.w.u8(0)
+            .Some(x) =>
+                o.w.u8(1)
+                x.put(o)
+
+    fn get(i: &mut In) -> T??:
+        match i.r.u8():
+            0 => .Some(.None)
+            1 => .Some(.Some(T::get(i)?))
+            _ => .None
+
+impl[T < Coded] Coded for List[T]:
+    fn put(&self, o: &mut Out) -> void:
+        o.w.len(self.len())
+        for x in self:
+            x.put(o)
+
+    fn get(i: &mut In) -> List[T]?:
+        n := i.r.count()
+        let mut out: List[T] = List::with_capacity(n)
+        for _ in 0..n:
+            out.push(T::get(i)?)
+        if i.r.ok(): .Some(out) else: .None
+
+impl[A < Coded, B < Coded] Coded for (A, B):
+    fn put(&self, o: &mut Out) -> void:
+        self._0.put(o)
+        self._1.put(o)
+
+    fn get(i: &mut In) -> (A, B)?:
+        .Some((A::get(i)?, B::get(i)?))
+
+impl[A < Coded, B < Coded, C < Coded] Coded for (A, B, C):
+    fn put(&self, o: &mut Out) -> void:
+        self._0.put(o)
+        self._1.put(o)
+        self._2.put(o)
+
+    fn get(i: &mut In) -> (A, B, C)?:
+        .Some((A::get(i)?, B::get(i)?, C::get(i)?))
+
+impl[A < Coded, B < Coded, C < Coded, D < Coded] Coded for (A, B, C, D):
+    fn put(&self, o: &mut Out) -> void:
+        self._0.put(o)
+        self._1.put(o)
+        self._2.put(o)
+        self._3.put(o)
+
+    fn get(i: &mut In) -> (A, B, C, D)?:
+        .Some((A::get(i)?, B::get(i)?, C::get(i)?, D::get(i)?))
+
+impl Coded for Leaf:
+    fn put(&self, o: &mut Out) -> void:
+        self.offset.put(o)
+        self.val.put(o)
+        self.bytes.put(o)
+        self.signed.put(o)
+
+    fn get(i: &mut In) -> Leaf?:
+        let offset: u32 = read(i)?
+        let val: u8 = read(i)?
+        let bytes: u8 = read(i)?
+        let signed: bool = read(i)?
+        .Some(Leaf { offset, val, bytes, signed })
+
+impl Coded for Niche:
+    fn put(&self, o: &mut Out) -> void:
+        self.offset.put(o)
+        self.bytes.put(o)
+        self.size.put(o)
+        self.start.put(o)
+        self.end.put(o)
+
+    fn get(i: &mut In) -> Niche?:
+        let offset: u32 = read(i)?
+        let bytes: u8 = read(i)?
+        let size: u8 = read(i)?
+        let start: u64 = read(i)?
+        let end: u64 = read(i)?
+        .Some(Niche { offset, bytes, size, start, end })
+
+impl Coded for Mem:
+    fn put(&self, o: &mut Out) -> void:
+        self.size.put(o)
+        self.align.put(o)
+        self.leaves.put(o)
+        self.niche.put(o)
+        self.uninhabited.put(o)
+
+    fn get(i: &mut In) -> Mem?:
+        let size: u32 = read(i)?
+        let align: u32 = read(i)?
+        let leaves: List[Leaf] = read(i)?
+        let niche: Niche? = read(i)?
+        let uninhabited: bool = read(i)?
+        .Some(Mem { size, align, leaves, niche, uninhabited })
+
+impl Coded for Discr:
+    fn put(&self, o: &mut Out) -> void:
+        self.leaf.put(o)
+        self.value.put(o)
+        self.enc.put(o)
+
+    fn get(i: &mut In) -> Discr?:
+        let leaf: Leaf = read(i)?
+        let value: u32 = read(i)?
+        let enc: Enc = read(i)?
+        .Some(Discr { leaf, value, enc })
+
+impl Coded for Flat:
+    fn put(&self, o: &mut Out) -> void:
+        self.mem.put(o)
+        self.disc.put(o)
+        self.positions.put(o)
+        self.offsets.put(o)
+        self.leaves.put(o)
+
+    fn get(i: &mut In) -> Flat?:
+        let mem: Mem = read(i)?
+        let disc: Disc = read(i)?
+        let positions: List[List[List[u32]]] = read(i)?
+        let offsets: List[List[u32]] = read(i)?
+        let leaves: List[List[List[Leaf]]] = read(i)?
+        .Some(Flat { mem, disc, positions, offsets, leaves })
+
+impl Coded for Enc:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Direct => o.w.u8(0)
+            .Niche(untagged, first, last, start, bytes) =>
+                o.w.u8(1)
+                untagged.put(o)
+                first.put(o)
+                last.put(o)
+                start.put(o)
+                bytes.put(o)
+
+    fn get(i: &mut In) -> Enc?:
+        match i.r.u8():
+            0 => .Some(.Direct)
+            1 => .Some(.Niche(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?))
+            _ => .None
+
+impl Coded for Disc:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .One(x) =>
+                o.w.u8(0)
+                x.put(o)
+            .Cell(x) =>
+                o.w.u8(1)
+                x.put(o)
+
+    fn get(i: &mut In) -> Disc?:
+        match i.r.u8():
+            0 => .Some(.One(read(i)?))
+            1 => .Some(.Cell(read(i)?))
+            _ => .None

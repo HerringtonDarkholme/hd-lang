@@ -105,7 +105,7 @@ fn tuple_effect_summaries_borrow_small_and_shared_wide_operands() {
                 ..Packages::default()
             },
             &Goal::Fixture {
-                module: "main".into(),
+                modules: vec!["main".into()],
             },
         );
         assert!(!out.diags.has_errors(), "{}", out.render());
@@ -148,7 +148,7 @@ fn existing_read_only_string_helpers_keep_their_effects() {
             ..Packages::default()
         },
         &Goal::Fixture {
-            module: "main".into(),
+            modules: vec!["main".into()],
         },
     );
     assert!(!out.diags.has_errors(), "{}", out.render());
@@ -182,7 +182,7 @@ fn wide_tuple_comparisons_build_with_linear_place_verifier_work() {
                     ..Packages::default()
                 },
                 &Goal::Fixture {
-                    module: "main".into(),
+                    modules: vec!["main".into()],
                 },
             )
         });
