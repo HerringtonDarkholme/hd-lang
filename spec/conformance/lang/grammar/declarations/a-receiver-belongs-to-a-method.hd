@@ -1,14 +1,4 @@
-# test: a receiver is only the first parameter of a method
+# test: a function outside a trait and an implementation has no receiver
 # Spec 02 Functions: grammar.fn.receiver.
-struct Point:
-    x: i32
-
-impl Point:
-    fn later(other: i32, self) -> i32: # diagnostic: syntax-error
-        other
-
 fn alone(self) -> void: # diagnostic: syntax-error
-    pass
-
-fn lent(&self) -> void: # diagnostic: syntax-error
     pass

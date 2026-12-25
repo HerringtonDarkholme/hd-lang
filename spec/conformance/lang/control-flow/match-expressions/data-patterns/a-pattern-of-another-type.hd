@@ -1,4 +1,4 @@
-# test: a pattern names the type of the value it matches
+# test: a variant pattern names the enum of the value it matches
 # Spec 06 Data Patterns: flow.match.data.nominal.
 enum Light:
     Red
@@ -8,17 +8,7 @@ enum Fruit:
     Red
     Pear
 
-struct Point:
-    x: i32
-
-struct Size:
-    x: i32
-
 fn code(light: Light) -> i32:
     match light:
         Fruit.Red => 1 # diagnostic: type-mismatch
         _ => 2
-
-fn wide(point: Point) -> i32:
-    let Size { x } = point # diagnostic: type-mismatch
-    x

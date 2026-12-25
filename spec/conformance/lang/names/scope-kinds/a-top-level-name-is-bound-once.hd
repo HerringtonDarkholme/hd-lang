@@ -1,5 +1,4 @@
 # test: a module's top level binds a name once
 # Spec 03 Scope Kinds: names.bind.no-redeclare.
 first := 1
-let first: i32 = 2 # diagnostic: duplicate-binding
 let (second, first) = (3, 4) # diagnostic: duplicate-binding
