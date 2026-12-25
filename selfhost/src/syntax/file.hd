@@ -1,0 +1,19 @@
+## A file the front stage holds for one run of the compiler: its parse and
+## text, which every unit that holds the file shares, and what its lexer
+## reported, as the columns hold it.
+use pkg.syntax.columns.encode
+use pkg.syntax.lexer.lex
+use pkg.syntax.parser.{Parse, parse_lexed}
+
+pub struct File:
+    pub parse: *Parse
+    pub text: string
+    pub diagnostics: List[u8]
+
+impl File:
+    ## Lexes and parses `source`.
+    pub fn new(source: List[u8]) -> File:
+        text := string::from_utf8_lossy(source.clone())
+        lexed := lex(source)
+        diagnostics := encode(&lexed.diagnostics)
+        File { parse: box(parse_lexed(lexed)), text, diagnostics }

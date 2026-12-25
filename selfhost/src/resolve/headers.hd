@@ -1,0 +1,374 @@
+## Entering a declaration's header: the parameters it takes from around it,
+## its own, a trait's supertraits, and the members of a trait or an
+## implementation, as the `enter`, `outer_generics_at`, `supers` and
+## `members` parts of `crates/hd_resolve/src/lower.rs`.
+##
+## rustc's `generics_of` keeps a parent link where hd copies the enclosing
+## parameters (`names.local-type.refs`): a local declaration's header and
+## body then name them as its own. Cost: linear in the header's nodes, and
+## for a local declaration in the lists around it.
+use pkg.resolve.decorators.{
+    alloc_kind,
+    has_cfg,
+    inline_hint,
+    intrinsic_line,
+    lifecycle_marks,
+    step_function,
+}
+use pkg.resolve.heads.{FN, Head}
+use pkg.resolve.intrinsics.misfit
+use pkg.resolve.item.{CallAttrs, FnSig, Generic, Item}
+use pkg.resolve.lower.{check_clashes, generics, slot_lists, trait_with_slots, written_type}
+use pkg.resolve.names.{MEMBER, Names}
+use pkg.resolve.show.show_ty
+use pkg.resolve.sig.{nodes_of, result_required, sig}
+use pkg.resolve.state.{Gen, Lower, TyParam}
+use pkg.syntax.kind.{
+    ASSOCIATED_TYPE_DECL,
+    BLOCK,
+    BOUND_LIST,
+    FN_DECL,
+    GENERIC_PARAMETER_LIST,
+    NAMED_TYPE,
+    TRAIT_DECL,
+}
+use pkg.types.pool.{EMPTY_LIST, POISON}
+
+## The byte of `BuiltinOp::RuntimeType`, the last of the operations.
+let RUNTIME_TYPE: u8 = 22
+
+## The operations a bare `@intrinsic` std method names, by byte
+## (`hd_base::BuiltinOp`).
+let BUILTIN_OPS: List[string] = [
+    "add",
+    "sub",
+    "mul",
+    "div",
+    "rem",
+    "neg",
+    "bit_and",
+    "bit_or",
+    "bit_xor",
+    "not",
+    "shl",
+    "shr",
+    "eq",
+    "cmp",
+    "partial_cmp",
+    "abs",
+    "trunc",
+    "floor",
+    "ceil",
+    "round_ties_even",
+    "sqrt",
+    "copysign",
+    "runtime_type",
+]
+
+## Enters head `h`. The local declarations in scope are those visible where
+## it is declared, itself included, and a local one sees the type, const
+## and row parameters of the declarations around it
+## (`names.local-type.refs`).
+pub fn enter(l: &mut Lower, h: &Head) -> void:
+    l.at = l.src.span(h.node).lo
+    l.u.enter_item(h.def)
+    l.gn = Gen::new()
+    l.outer_lists = []
+    l.outer_self = .None
+    l.outer_trait = .None
+    l.outer_takes_self = false
+    if h.local.is_none():
+        l.set_outer([], false)
+        return
+    scope := l.u.enclosing_of(l.module, l.src, l.locals).of(l.at)
+    l.set_outer(scope.raw_lists, scope.self_owner.is_some())
+    l.outer_self = scope.self_owner
+    l.outer_trait = scope.trait_self
+    if h.kind != FN:
+        l.outer_takes_self = scope.trait_self.is_some()
+        l.outer_lists = scope.lists
+
+# The trait whose Self the visible context captures, including through a
+# local target inside an intervening impl.
+fn enclosing_trait(l: &Lower) -> u32?:
+    owner := l.outer_trait?
+    if l.src.kind(owner) != TRAIT_DECL:
+        return .None
+    t := l.src.name(owner)?
+    match l.locals.at(l.sym(t), l.src.span(owner).lo):
+        .Some((def, _)) => return .Some(def)
+        .None => pass
+    l.scope_def(l.src.text(t))
+
+# The type parameters of the declarations around a local one, which lead
+# its own: each list lowered again with the local declaration as their
+# owner. Their diagnostics are the enclosing declarations', reported there.
+# Numbered from `base`: 1 for a trait, whose parameter 0 is `Self`.
+fn outer_generics(l: &mut Lower, def: u32, owner: u32, base: usize) -> List[Generic]:
+    let mut out: List[Generic] = []
+    if l.outer_lists.is_empty() && !l.outer_takes_self:
+        return out
+    lists := l.outer_lists.clone()
+    l.outer_lists = []
+    mark := l.diags.len()
+    self_sym := l.names.sym("Self")
+    let taken: usize? = .None
+    if l.outer_takes_self:
+        # The enclosing trait's `Self`, the eventual implementing type.
+        index := u16(base)
+        l.names.paths.set_param_name(def, index, "Self")
+        t := l.names.pool.intern_ty(&.Param(owner, index))
+        taken = .Some(l.gn.tys.push(TyParam { name: self_sym, ty: t }))
+        l.gn.opaque_params.push((owner, index, false))
+        out.push(Generic::plain(self_sym))
+    for gl in &lists:
+        out.extend(generics(l, .Some(*gl), def, owner, base + out.len()))
+    # The taken `Self` implements its trait, at the trait's parameters as
+    # taken here, so a local impl's body can call its methods.
+    match taken:
+        .Some(slot) =>
+            match enclosing_trait(l):
+                .Some(tr) =>
+                    match l.u.generics_of(tr):
+                        .Some(gs) =>
+                            let mut args: List[u32] = []
+                            for g in gs.iter():
+                                args.push(l.gn.ty_named(g.name).unwrap_or(POISON))
+                            list := l.names.pool.list(&args)
+                            bound := l.names.pool.intern_ty(&.TraitValue(tr, list, []))
+                            out[0].bound = .Some(tr)
+                            out[0].bounds = [bound]
+                            l.gn.tys.items[slot].bounds.push((tr, list))
+                        .None => pass
+                .None => pass
+        .None => pass
+    l.diags.truncate(mark)
+    l.outer_lists = lists
+    for i in 0..out.len():
+        out[i].outer = true
+    out
+
+## The parameters of the declaration `n`: those it takes from around it,
+## then its own list. They are named under `def` and their types owned by
+## `owner`: an alias's are positional (`KnownItems::alias_params`).
+pub fn own_generics(l: &mut Lower, n: usize, def: u32, owner: u32) -> List[Generic]:
+    let mut out = outer_generics(l, def, owner, 0)
+    own := generics(l, l.src.child(n, GENERIC_PARAMETER_LIST), def, owner, out.len())
+    out.extend(own)
+    out
+
+## A trait's `Self` (its parameter 0), which its header is lowered under,
+## and its declared parameters.
+pub fn trait_generics(l: &mut Lower, h: &Head) -> (u32, List[Generic]):
+    self_ty := l.names.pool.intern_ty(&.Param(h.def, 0))
+    l.names.paths.set_param_name(h.def, 0, "Self")
+    l.gn.self_ty = .Some(self_ty)
+    l.gn.self_trait = .Some((h.def, EMPTY_LIST))
+    # A local trait's parameters from around it lead its own.
+    let mut out = outer_generics(l, h.def, h.def, 1)
+    gl := l.src.child(h.node, GENERIC_PARAMETER_LIST)
+    own := generics(l, gl, h.def, h.def, 1 + out.len())
+    out.extend(own)
+    (self_ty, out)
+
+## A trait declaration's supertrait list, as trait-value types over its
+## `Self`, and the lifetimes each writes.
+pub fn supers(l: &mut Lower, h: &Head, self_ty: u32) -> (List[u32], List[List[u16]]):
+    let mut out: List[u32] = []
+    let mut written: List[List[u16]] = []
+    let mut seen: Map[u32, bool] = {}
+    match l.src.child(h.node, BOUND_LIST):
+        .Some(bl) =>
+            for b in l.src.children_of(bl, NAMED_TYPE):
+                let (bound, slots) = trait_with_slots(l, b, .Some(self_ty))
+                let .Some(t) = bound else:
+                    continue
+                # A supertrait bound lists a trait once
+                # (`trait.super.unique`).
+                if seen.contains_key(&t):
+                    shown := show_ty(l.names, t)
+                    l.error(
+                        "duplicate-supertrait",
+                        l.src.span(b),
+                        "the supertrait `$shown` is listed twice",
+                    )
+                seen[t] = true
+                out.push(t)
+                written.push(slots)
+            check_clashes(l, self_ty, &out, l.src.span(bl))
+        .None => pass
+    match l.u.cut_supers.get(&h.def):
+        .Some(cut) =>
+            # A cycle, already reported: its lifetimes are not kept.
+            out = without_edges(l.names, &out, cut)
+            written = []
+        .None => pass
+    lists := slot_lists(l.names, &out, written)
+    (out, lists)
+
+## `supers` without the edges to the traits `cut`, which close a reported
+## supertrait cycle: they become one poison bound, so the cycle stays the
+## only error.
+pub fn without_edges(names: &Names, supers: &List[u32], cut: &List[u32]) -> List[u32]:
+    let mut out: List[u32] = []
+    for t in supers:
+        kept := match names.pool.trait_value(*t):
+            .Some((def, _)) => !cut.contains(&def)
+            .None => true
+        if kept:
+            out.push(*t)
+    if out.len() != supers.len() && !out.contains(&POISON):
+        out.push(POISON)
+    out
+
+# --- Members ---
+
+## An associated type written in a trait or an implementation.
+pub struct AssocDecl:
+    pub name: u32
+    pub def: u32
+    pub ty: u32?
+    pub slots: List[u16]
+    pub bounds: List[u32] = []
+    pub written: List[List[u16]] = []
+
+## The declaration's `@intrinsic("key")`, checked against the intrinsic
+## table (`trait.impl.intrinsic.shape`): the key, and the operation a bare
+## line's name gives.
+pub fn checked_intrinsic(l: &mut Lower, n: usize, s: &FnSig) -> (u32?, u8?):
+    let .Some((d, key)) = intrinsic_line(l, n) else:
+        return (.None, .None)
+    if key.is_empty():
+        if !l.in_std():
+            return (.None, .None)
+        let .Some(t) = l.src.name(n) else:
+            return (.None, .None)
+        return match BUILTIN_OPS.index_of(&l.src.text(t)):
+            .Some(i) => (.None, .Some(u8(i)))
+            .None => (.None, .None)
+    # Outside std, `@intrinsic` names no binding
+    # (`trait.impl.intrinsic.std-only`), which decorator checking reports.
+    if l.in_std():
+        match misfit(l.names, key, s):
+            .Some(why) => l.error("invalid-intrinsic", l.src.span(d), why)
+            .None => pass
+    (.Some(l.names.sym(key)), .None)
+
+## The attributes of the callable `n`, lowered to `s`.
+pub fn call_attrs(l: &mut Lower, n: usize, def: u32, s: &FnSig) -> CallAttrs:
+    let (intrinsic, builtin) = checked_intrinsic(l, n, s)
+    inline := inline_hint(l, n, def)
+    alloc := alloc_kind(l, n)
+    step := step_function(l, n)
+    CallAttrs { intrinsic, builtin, inline, alloc, step }
+
+## The methods and associated types of `block`, whose items go to `out`.
+## `trait_block`: a trait's or a trait implementation's, whose methods each
+## declare their result type (`fn.decl.result-required-pub`).
+pub fn members(
+    l: &mut Lower,
+    block: usize?,
+    owner: u32,
+    public: bool,
+    trait_block: bool,
+    out: &mut List[Item],
+) -> (List[(u32, u32)], List[AssocDecl]):
+    let mut methods: List[(u32, u32)] = []
+    let mut assoc: List[AssocDecl] = []
+    let .Some(b) = block else:
+        return (methods, assoc)
+    for f in l.src.children(b):
+        k := l.src.kind(f)
+        if k != FN_DECL && k != ASSOCIATED_TYPE_DECL:
+            continue
+        let .Some(t) = l.src.name(f) else:
+            continue
+        text := l.src.text(t)
+        name := l.names.sym(text)
+        def := l.names.child(owner, MEMBER, text)
+        if k == FN_DECL:
+            is_pub := l.src.is_pub(f)
+            result_required(l, f, trait_block || is_pub)
+            s := sig(l, f, def)
+            let mut call = call_attrs(l, f, def, &s)
+            if call.builtin.is_none() && owner == l.names.known.inspectable:
+                call.builtin = .Some(RUNTIME_TYPE)
+            let mut marks = []
+            lifecycle_marks(l, f, &[], &mut marks)
+            has_body := l.src.child(f, BLOCK).is_some()
+            out.push(
+                Item {
+                    def,
+                    name,
+                    public: public || is_pub,
+                    data: .Method(owner, s, has_body, call),
+                    marks,
+                },
+            )
+            methods.push((name, def))
+            continue
+        let mut decl = AssocDecl { name, def, ty: .None, slots: [] }
+        match l.src.type_child(f):
+            .Some(c) =>
+                let (at, slots) = written_type(l, c)
+                decl.ty = .Some(at)
+                decl.slots = slots
+            .None => pass
+        for c in nodes_of(l, l.src.child(f, BOUND_LIST), NAMED_TYPE):
+            let (bound, slots) = trait_with_slots(l, c, l.gn.self_ty)
+            match bound:
+                .Some(at) =>
+                    decl.bounds.push(at)
+                    decl.written.push(slots)
+                .None => pass
+        assoc.push(decl)
+    (methods, assoc)
+
+# The method and associated type nodes of a block.
+fn member_nodes(l: &Lower, block: usize?) -> List[usize]:
+    match block:
+        .Some(b) => [for c in l.src.children(b) if is_member(l.src.kind(c)) => c]
+        .None => []
+
+fn is_member(k: u16) -> bool:
+    k == FN_DECL || k == ASSOCIATED_TYPE_DECL
+
+## A marker declares no member (`module.marker.members`).
+pub fn marker_members(l: &mut Lower, supers: &List[u32], block: usize?) -> void:
+    let is_marker = false
+    for t in supers:
+        match l.names.pool.trait_value(*t):
+            .Some((def, _)) =>
+                if def == l.names.known.marker:
+                    is_marker = true
+            .None => pass
+    if !is_marker:
+        return
+    for f in member_nodes(l, block):
+        l.error("invalid-marker-trait", l.src.span(f), "a marker trait declares no members")
+
+## A trait or trait implementation declares each member once
+## (`trait.member.unique`), a `@cfg` pair aside.
+pub fn duplicate_members(l: &mut Lower, block: usize?) -> void:
+    nodes := member_nodes(l, block)
+    let mut seen: Map[string, bool] = {}
+    let mut twice: List[(usize, string)] = []
+    # The names with a configured declaration, read once if one repeats.
+    let mut configured: Map[string, bool] = {}
+    for f in &nodes:
+        let .Some(t) = l.src.name(*f) else:
+            continue
+        name := l.src.text(t)
+        if seen.contains_key(&name):
+            twice.push((*f, name))
+        seen[name] = true
+    if twice.is_empty():
+        return
+    for f in &nodes:
+        if l.src.kind(*f) == FN_DECL && has_cfg(l.src, *f):
+            match l.src.name(*f):
+                .Some(t) => configured[l.src.text(t)] = true
+                .None => pass
+    for (f, name) in &twice:
+        if !configured.contains_key(&name):
+            l.error("duplicate-trait-member", l.src.span(f), "`$name` is declared twice")

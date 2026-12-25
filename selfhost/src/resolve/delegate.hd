@@ -1,0 +1,333 @@
+## What implementations take from outside their own text once every item of
+## a unit is lowered, as `crates/hd_resolve/src/lower.rs`'s
+## `drop_extra_methods`, `delegations` and `caller_chains`: a trait's
+## undeclared methods go, a delegating implementation gains its part's
+## members, and call-site reads follow the unit's calls.
+use pkg.resolve.item.{
+    CallAttrs,
+    DELEGATED,
+    DERIVED,
+    FnAttrs,
+    FnSig,
+    Generic,
+    ImplData,
+    Item,
+    ItemData,
+    TraitData,
+    WRITTEN,
+}
+use pkg.resolve.names.{MEMBER, Names}
+use pkg.resolve.state.Unit
+use pkg.types.intern.NONE
+
+## The unit's lowered items by definition, as (module, item): the first of
+## each. The passes that read it only add items after their scan, so the
+## positions hold while it is read.
+pub fn unit_items(modules: &List[List[Item]]) -> Map[u32, (usize, usize)]:
+    let mut at: Map[u32, (usize, usize)] = {}
+    for m in 0..modules.len():
+        for i in 0..modules[m].len():
+            d := modules[m][i].def
+            if !at.contains_key(&d):
+                at[d] = (m, i)
+    at
+
+# The trait `d`: the unit's, or else another unit's or a seed.
+fn trait_data(
+    u: *mut Unit,
+    modules: &List[List[Item]],
+    at: &Map[u32, (usize, usize)],
+    d: u32,
+) -> TraitData?:
+    match at.get(&d).copied():
+        .Some((m, i)) => trait_in(&modules[m][i])
+        .None => trait_in(u.item(d)?)
+
+fn trait_in(it: &Item) -> TraitData?:
+    match &it.data:
+        .Trait(t) => .Some(t.clone())
+        _ => .None
+
+# The signature of the method `d`.
+fn sig_of(
+    u: *mut Unit,
+    modules: &List[List[Item]],
+    at: &Map[u32, (usize, usize)],
+    d: u32,
+) -> FnSig?:
+    match at.get(&d).copied():
+        .Some((m, i)) => sig_in(&modules[m][i])
+        .None => sig_in(u.item(d)?)
+
+fn sig_in(it: &Item) -> FnSig?:
+    match &it.data:
+        .Method(_, s, _, _) => .Some(s.clone())
+        .Fn(s, _) => .Some(s.clone())
+        _ => .None
+
+## Leaves out of a written or delegating implementation each method its
+## trait does not declare (`trait.impl.extra-methods`): such a method is no
+## part of the trait implementation, so a later call to it is the ordinary
+## unknown method. The checker reports it once, where its body is checked.
+## Cost: one probe per method; each trait's names are hashed once, however
+## many implementations it has.
+pub fn drop_extra_methods(
+    u: *mut Unit,
+    modules: &mut List[List[Item]],
+    at: &Map[u32, (usize, usize)],
+) -> void:
+    let mut declared: Map[u32, Map[u32, bool]?] = {}
+    for m in 0..modules.len():
+        for i in 0..modules[m].len():
+            let .Impl(d) = &modules[m][i].data else:
+                continue
+            if (d.kind != WRITTEN && d.kind != DELEGATED) || d.trait_def == NONE:
+                continue
+            tr := d.trait_def
+            if !declared.contains_key(&tr):
+                let known: Map[u32, bool]? = match trait_data(u, modules, at, tr):
+                    .Some(t) => .Some({for (n, _) in &t.methods => n: true})
+                    .None => .None
+                declared[tr] = known
+            let .Some(names) = &declared[&tr] else:
+                continue
+            kept := [for (n, f) in &d.methods if names.contains_key(&n) => (n, f)]
+            if kept.len() == d.methods.len():
+                continue
+            match &mut modules[m][i].data:
+                .Impl(d) => d.methods = kept
+                _ => pass
+
+# What one delegating implementation takes from its part.
+struct Taken:
+    module: usize
+    item: usize
+    binds: List[(u32, u32)]
+    forwarders: List[Item]
+
+# The part an implementation takes members from, and whether it takes only
+# the methods with a receiver: a delegating one from the embedded field it
+# names, a derived newtype from its base type
+# (`trait.derive.newtype.base`).
+fn part_of(names: *mut Names, d: &ImplData, target: &Item, args: u32) -> (u32, bool)?:
+    actual := names.pool.list_items(args)
+    if d.kind == DELEGATED:
+        by := d.by?
+        let .Struct(fields, _) = &target.data else:
+            return .None
+        for f in fields:
+            if f.embedded && f.name == by:
+                return .Some((names.pool.subst_owner(f.ty, target.def, &actual), true))
+        return .None
+    match &target.data:
+        .Newtype(inner, _) => .Some((names.pool.subst_owner(inner, target.def, &actual), false))
+        _ => .None
+
+## The members a delegating implementation `impl Tr for C by E`, or a
+## derived newtype, takes from its part:
+##
+## - each associated type of `Tr` it does not bind is the projection
+##   `<F as Tr[A]>::Name`, where `F` is the part (trait.by.assoc-types);
+## - each method of `Tr` it does not write gets a forwarding method, with
+##   the trait method's signature at the implementation's own types
+##   (trait.by.generated-receiver), whose body the checker writes.
+##
+## An implementation whose part is not an embedded field of a struct takes
+## nothing: the checker reports it (`invalid-delegation`). Cost: one probe
+## per trait member, and the substituted signatures.
+pub fn delegations(
+    u: *mut Unit,
+    modules: &mut List[List[Item]],
+    at: &Map[u32, (usize, usize)],
+) -> void:
+    names := u.names
+    let mut found: List[Taken] = []
+    for m in 0..modules.len():
+        for i in 0..modules[m].len():
+            it := &modules[m][i]
+            let .Impl(d) = &it.data else:
+                continue
+            if d.kind != DELEGATED && d.kind != DERIVED:
+                continue
+            let .Some((c, cargs)) = names.pool.adt(d.self_ty) else:
+                continue
+            taken := match at.get(&c).copied():
+                .Some((tm, ti)) => part_of(names, d, &modules[tm][ti], cargs)
+                .None =>
+                    match u.item(c):
+                        .Some(target) => part_of(names, d, target, cargs)
+                        .None => .None
+            let .Some((part, receivers_only)) = taken else:
+                continue
+            let .Some(tr) = trait_data(u, modules, at, d.trait_def) else:
+                continue
+            bound := {for (a, _) in &d.assoc => a: true}
+            written := {for (n, _) in &d.methods => n: true}
+            let mut binds: List[(u32, u32)] = []
+            for (_, a) in &tr.assoc:
+                if !bound.contains_key(&a):
+                    t := names.pool.intern_ty(&.Assoc(a, d.trait_def, part, d.trait_args))
+                    binds.push((a, t))
+            targs := names.pool.list_items(d.trait_args)
+            let mut forwarders: List[Item] = []
+            for (name, method) in &tr.methods:
+                if written.contains_key(&name):
+                    continue
+                let .Some(s) = sig_of(u, modules, at, method) else:
+                    continue
+                if receivers_only && !s.receiver:
+                    continue
+                text := names.text(name)
+                def := names.child(it.def, MEMBER, text)
+                fsig := forward_sig(names, s, method, def, d, &targs)
+                let data: ItemData = .Method(it.def, fsig, true, CallAttrs {})
+                forwarders.push(Item { def, name, public: true, data })
+            found.push(Taken { module: m, item: i, binds, forwarders })
+    for t in found:
+        match &mut modules[t.module][t.item].data:
+            .Impl(d) =>
+                d.assoc.extend(t.binds)
+                for f in &t.forwarders:
+                    d.methods.push((f.name, f.def))
+            _ => pass
+        modules[t.module].extend(t.forwarders)
+
+# The signature `s` of the trait method `method` for the forwarder `def`
+# of the implementation `d`: the trait's `Self` and parameters at the
+# implementation's, the method's own as the forwarder's. Every type goes
+# through one substitution, so a part they share is mapped once.
+fn forward_sig(
+    names: *mut Names,
+    s: FnSig,
+    method: u32,
+    def: u32,
+    d: &ImplData,
+    targs: &List[u32],
+) -> FnSig:
+    let mut own: List[u32] = []
+    for k in 0..s.generics.len():
+        own.push(names.pool.intern_ty(&.Param(def, u16(k))))
+    # Every type of the signature in one list, in the order they go back.
+    let mut tys: List[u32] = []
+    for g in &s.generics:
+        tys.extend(g.bounds.clone())
+        match g.default:
+            .Some(t) => tys.push(t)
+            .None => pass
+    for (_, t) in &s.params:
+        tys.push(t)
+    tys.push(s.ret)
+    for (p, b) in &s.wheres:
+        tys.push(p)
+        tys.push(b)
+    for (_, e) in &s.spans:
+        tys.push(e)
+    row := names.pool.intern_ty(&.Row(s.row))
+    tys.push(row)
+    trait_def := d.trait_def
+    self_ty := d.self_ty
+    args := targs.clone()
+    names.pool.subst_many(&mut tys, fn(o: u32, index: u16) -> u32?:
+        i := usize(index)
+        if o == trait_def:
+            if i == 0: .Some(self_ty) else if i - 1 < args.len(): .Some(args[i - 1]) else: .None
+        else if o == method && i < own.len():
+            .Some(own[i])
+        else:
+            .None
+    )
+    let mut out = s
+    let at: usize = 0
+    for k in 0..out.generics.len():
+        for b in 0..out.generics[k].bounds.len():
+            out.generics[k].bounds[b] = tys[at]
+            at += 1
+        if out.generics[k].default.is_some():
+            out.generics[k].default = .Some(tys[at])
+            at += 1
+    for k in 0..out.params.len():
+        out.params[k] = (out.params[k]._0, tys[at])
+        at += 1
+    out.ret = tys[at]
+    at += 1
+    for k in 0..out.wheres.len():
+        out.wheres[k] = (tys[at], tys[at + 1])
+        at += 2
+    for k in 0..out.spans.len():
+        out.spans[k] = (out.spans[k]._0, tys[at])
+        at += 1
+    match names.pool.get(tys[at]):
+        .Row(r) => out.row = r
+        _ => pass
+    out
+
+## `fn.caller.reads` and `fn.caller.record.args` through a chain, across
+## the unit's modules: a `@track_caller` function that may call one of the
+## unit that reads its record passes its call site on, so it reads its own
+## record too, and its records hold argument texts when the callee's do.
+## Returns the edges followed.
+##
+## Cost: linear in the functions and the chain edges, whatever the chains'
+## width or depth: each function gains each of its two bits at most once,
+## and each edge is followed once per bit its callee gains.
+pub fn caller_chains(modules: &mut List[List[Item]], edges: &List[(u32, u32)]) -> usize:
+    if edges.is_empty():
+        return 0
+    let mut callers: Map[u32, List[u32]] = {}
+    for (caller, callee) in edges:
+        if !callers.contains_key(&callee):
+            callers[callee] = []
+        callers[&callee].push(caller)
+    # Each `@track_caller` function's two bits, and the work left: a callee
+    # and whether its callers take the argument texts from it.
+    let mut bits: Map[u32, (bool, bool)] = {}
+    let mut work: List[(u32, bool)] = []
+    for m in 0..modules.len():
+        for it in &modules[m]:
+            match &it.data:
+                .Fn(_, a) =>
+                    if a.track_caller:
+                        bits[it.def] = (a.reads_site, a.reads_args)
+                        if a.reads_site:
+                            work.push((it.def, a.reads_args))
+                _ => pass
+    let followed: usize = 0
+    while true:
+        let .Some((callee, args)) = work.pop() else:
+            break
+        let .Some(from) = callers.get(&callee) else:
+            continue
+        for caller in from:
+            followed += 1
+            let .Some((site, texts)) = bits.get(caller).copied() else:
+                continue
+            if !site || (args && !texts):
+                bits[*caller] = (true, texts || args)
+                work.push((*caller, args))
+    for m in 0..modules.len():
+        for i in 0..modules[m].len():
+            let .Some((site, texts)) = bits.get(&modules[m][i].def).copied() else:
+                continue
+            match &modules[m][i].data:
+                .Fn(_, a) =>
+                    let mut attrs = a
+                    attrs.reads_site = site
+                    attrs.reads_args = texts
+                    modules[m][i].set_fn_attrs(attrs)
+                _ => pass
+    followed
+
+tests:
+    fn tracked(def: u32, reads: bool) -> Item:
+        attrs := FnAttrs { track_caller: true, reads_site: reads, reads_args: reads }
+        Item { def, name: 0, public: true, data: .Fn(FnSig { ret: 0, row: 0 }, attrs) }
+
+    it("a chain of n callers follows each edge at most twice"):
+        for n in [4u32, 64, 1024]:
+            let mut modules: List[List[Item]] = [[for d in 0..n => tracked(d, d == 0)]]
+            edges := [for d in 1..n => (d, d - 1)]
+            followed := caller_chains(&mut modules, &edges)
+            assert(followed <= 2 * edges.len(), reason="$n callers followed $followed edges")
+            match &modules[0][usize(n - 1)].data:
+                .Fn(_, a) => assert(a.reads_site && a.reads_args)
+                _ => assert(false)

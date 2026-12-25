@@ -1,1 +1,18 @@
-pub use self.{body, builder, render, slots, tag, verify, view, wire}
+pub use self.{
+    body,
+    builder,
+    finish,
+    flow,
+    loans,
+    marks,
+    paths,
+    render,
+    root,
+    slots,
+    splice,
+    tag,
+    topo,
+    verify,
+    view,
+    wire,
+}

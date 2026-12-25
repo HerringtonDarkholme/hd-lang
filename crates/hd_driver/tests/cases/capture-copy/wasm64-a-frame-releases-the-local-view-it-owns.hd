@@ -1,0 +1,16 @@
+# @dump: stdout
+# @target: wasm64
+# @build: dev | checked | release
+# The suspending callback's frame owns the object its local view `point`
+# names, and releases it when the address is not zero. That test is of a
+# 64-bit address on Wasm64; a 32-bit one made the module invalid (#3385).
+fn make(point: &i32) -> fn!() -> i32:
+    copied := *point
+    fn!() -> i32:
+        point := &copied
+        *point + 1
+
+pub fn main!() -> void $ Console:
+    value := +3
+    let mut callback = make(&value)
+    println(callback!())

@@ -1,0 +1,118 @@
+## The "did you mean" of a misspelt name (`hd_diag::suggest`), as rustc's
+## `find_best_match_for_name`: a match that differs only in case, else the
+## least restricted Damerau-Levenshtein distance within `max(len, 3) / 3`,
+## else the same `_`-separated words in another order. rustc takes the
+## first of equal candidates; a tie suggests nothing here, since the
+## fix-it that applies a suggestion must be certain.
+use std.mem.swap
+
+## The optimal-string-alignment distance from `a` to `b` in characters, or
+## `.None` past `limit`. O(|a|·|b|) time after the common prefix and
+## suffix, three rows of the shorter name's length in space.
+pub fn edit_distance(a0: string, b0: string, limit: usize) -> usize?:
+    let mut a = [for c in a0.chars() => c]
+    let mut b = [for c in b0.chars() => c]
+    if a.len() < b.len():
+        swap(&mut a, &mut b)
+    if a.len() - b.len() > limit:
+        return .None
+    let lo: usize = 0
+    while lo < b.len() && a[lo] == b[lo]:
+        lo += 1
+    let n = a.len() - lo
+    let m = b.len() - lo
+    while m > 0 && a[lo + n - 1] == b[lo + m - 1]:
+        n -= 1
+        m -= 1
+    let mut before = [for _ in 0..m + 1 => 0usize]
+    let mut prev = [for j in 0..m + 1 => j]
+    let mut cur = [for _ in 0..m + 1 => 0usize]
+    for i in 1..n + 1:
+        cur[0] = i
+        x := a[lo + i - 1]
+        for j in 1..m + 1:
+            y := b[lo + j - 1]
+            let d = prev[j - 1] + (if x == y: 0usize else: 1usize)
+            if prev[j] + 1 < d:
+                d = prev[j] + 1
+            if cur[j - 1] + 1 < d:
+                d = cur[j - 1] + 1
+            if i > 1 && j > 1 && x == b[lo + j - 2] && a[lo + i - 2] == y && before[j - 2] + 1 < d:
+                d = before[j - 2] + 1
+            cur[j] = d
+        swap(&mut before, &mut prev)
+        swap(&mut prev, &mut cur)
+    if prev[m] <= limit: .Some(prev[m]) else: .None
+
+# The words of a `_`-separated name, sorted.
+fn sorted_words(name: string) -> List[string]:
+    let mut words = [for w in name.split("_") => w]
+    words.sort()
+    words
+
+## The candidates `lookup` may misspell, best first, each with its rank:
+## by case-only difference, then edit distance, then reordered words.
+## O(n·k²) for n candidates of about k characters, on an error only, plus
+## a sort of the near ones.
+pub fn near(lookup: string, candidates: &List[string]) -> List[(usize, string)]:
+    lower := lookup.lower()
+    chars := lookup.chars().count()
+    limit := (if chars > 3: chars else: 3usize) / 3
+    words := sorted_words(lookup)
+    let mut out: List[(usize, string)] = []
+    let mut seen: Map[string, bool] = {}
+    for c0 in candidates:
+        c := *c0
+        if c == lookup || seen.contains_key(&c):
+            continue
+        seen[c] = true
+        if c.lower() == lower:
+            out.push((0, c))
+            continue
+        match edit_distance(lookup, c, limit):
+            .Some(d) => out.push((1 + d, c))
+            .None =>
+                if words.len() > 1 && sorted_words(c) == words:
+                    out.push((2 + limit, c))
+    out.sort()
+    out
+
+## The one candidate of `ranked` that alone holds the best rank among
+## those `accepted` accepts, by index.
+pub fn best_of(ranked: &List[(usize, string)], accepted: &List[bool]) -> string?:
+    let found: usize? = .None
+    for k in 0..ranked.len():
+        match found:
+            .Some(f) =>
+                if ranked[f]._0 < ranked[k]._0:
+                    break
+            .None => pass
+        if accepted[k]:
+            if found.is_some():
+                return .None
+            found = .Some(k)
+    .Some(ranked[found?]._1)
+
+## The end of a message naming the best match, or nothing.
+pub fn did_you_mean(best: string?) -> string:
+    match best:
+        .Some(b) => "; did you mean `$b`?"
+        .None => ""
+
+tests:
+    it("distances match rustc's"):
+        assert_equal(edit_distance("strnig", "string", 2), .Some(1))
+        assert_equal(edit_distance("kitten", "sitting", 3), .Some(3))
+        assert_equal(edit_distance("kitten", "sitting", 2), .None)
+        assert_equal(edit_distance("", "ab", 2), .Some(2))
+        assert_equal(edit_distance("ab", "ab", 0), .Some(0))
+
+    it("a tie suggests nothing"):
+        ranked := near("cat", &["car", "bat", "dog"])
+        assert_equal(ranked.len(), 2)
+        assert_equal(best_of(&ranked, &[true, true]), .None)
+        assert_equal(best_of(&ranked, &[false, true]), .Some("car"))
+
+    it("a case difference beats a nearer spelling, and words reorder"):
+        assert_equal(near("stringref", &["StringRef", "stringrex"])[0]._1, "StringRef")
+        assert_equal(near("ref_string", &["string_ref"]).len(), 1)

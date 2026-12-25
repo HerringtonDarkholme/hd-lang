@@ -539,11 +539,7 @@ fn recorded(state: &State, key: i64, status: u32) {
     }
     state.set_buffer(0);
     state
-        .read_buffer(|address, length| {
-            bytes
-                .get(address as usize..(address + length) as usize)
-                .map(<[u8]>::to_vec)
-        })
+        .read_buffer(|address, length| bytes.get(address..address + length).map(<[u8]>::to_vec))
         .expect("read the draw buffer");
 }
 

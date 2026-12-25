@@ -1,0 +1,132 @@
+## Declared variance (`crates/hd_resolve/src/variance.rs`): where each
+## marked parameter occurs on a type's readonly surface, and whether that
+## agrees with its marker (`types.variance.verified`).
+##
+## rustc infers variance by a fixpoint over every declaration; hd's is
+## declared, so one walk per written type checks it. Cost: each (type,
+## polarity) pair once, on an explicit stack: a type doubled through n
+## aliases costs its n distinct nodes, not its 2^n leaves.
+use pkg.resolve.names.Names
+
+## The polarities a parameter was seen at.
+pub struct Seen:
+    pub pos: bool = false
+    pub neg: bool = false
+    pub inv: bool = false
+
+impl Seen:
+    fn add(&mut self, polarity: i8) -> void:
+        if polarity == 1:
+            self.pos = true
+        else if polarity == -1:
+            self.neg = true
+        else:
+            self.inv = true
+
+    ## Whether the occurrences break a declared marker.
+    pub fn breaks(&self, marker: i8) -> bool:
+        if marker == 1:
+            return self.neg || self.inv
+        marker == -1 && (self.pos || self.inv)
+
+    ## The variance the occurrences give a parameter: 0 when mixed or
+    ## invariant (`types.variance.target.derived`).
+    pub fn derived(&self) -> i8:
+        if self.inv || self.pos == self.neg:
+            return 0
+        if self.pos: 1 else: -1
+
+## The declared variances a walk reads.
+pub trait Variances:
+    fn variances(&mut self, def: u32) -> List[i8]
+
+pub fn unseen(n: usize) -> List[Seen]:
+    [for _ in 0..n => Seen {}]
+
+## Records each occurrence of a parameter of `owner` in `t`, walked at
+## `polarity`, in `seen` by index. Returns the nodes visited.
+pub fn walk[V < Variances](
+    names: *mut Names,
+    view: &mut V,
+    t: u32,
+    polarity: i8,
+    owner: u32,
+    seen: &mut List[Seen],
+) -> usize:
+    let mut visited: Map[(u32, i8), bool] = {}
+    let mut stack: List[(u32, i8)] = [(t, polarity)]
+    let steps: usize = 0
+    while true:
+        let .Some((x, p)) = stack.pop() else:
+            break
+        if !names.pool.has_param(x) || visited.contains_key(&(x, p)):
+            continue
+        visited[(x, p)] = true
+        steps += 1
+        match names.pool.get(x):
+            .Param(o, index) =>
+                if o == owner:
+                    if usize(index) < seen.len():
+                        seen[usize(index)].add(p)
+            .Adt(.Declared(def), args) =>
+                vs := view.variances(def)
+                items := names.pool.list_items(args)
+                for j in 0..items.len():
+                    let v: i8 = if j < vs.len(): vs[j] else: 0
+                    stack.push((items[j], p * v))
+            .Adt(_, args) =>
+                for a in names.pool.list_items(args):
+                    stack.push((a, p))
+            .Fn(params, result, row, _, _, _) =>
+                for a in names.pool.list_items(params):
+                    stack.push((a, -p))
+                stack.push((result, p))
+                # The requirement row is invariant
+                # (`types.variance.function`).
+                for k in names.pool.row_data(row).keys:
+                    stack.push((k, 0))
+            _ =>
+                # Every other part is invariant: beneath `mut` and a
+                # reference's operand, a trait value's arguments and
+                # bindings, a projection's base.
+                let mut kids: List[u32] = []
+                names.pool.children(x, &mut kids)
+                for k in &kids:
+                    stack.push((*k, 0))
+    steps
+
+tests:
+    use pkg.resolve.names.new_names
+    use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NO_DEPS, TyData}
+
+    struct Covariant:
+        by: i8 = 1
+
+    impl Variances for Covariant:
+        fn variances(&mut self, def: u32) -> List[i8]:
+            [self.by, self.by]
+
+    it("a doubled type is walked once per distinct node"):
+        names := new_names()
+        owner := names.item("app", "f")
+        let t = names.pool.intern_ty(&.Param(owner, 0))
+        for _ in 0..60:
+            list := names.pool.list(&[t, t])
+            t = names.pool.intern_ty(&.Adt(.Product(false), list))
+        let mut seen = unseen(1)
+        let mut view = Covariant {}
+        assert_equal(walk(names, &mut view, t, 1, owner, &mut seen), 61usize)
+        assert(seen[0].breaks(-1) && !seen[0].breaks(1))
+        assert_equal(seen[0].derived(), 1i8)
+
+    it("a function type's inputs flip the polarity"):
+        names := new_names()
+        owner := names.item("app", "f")
+        p := names.pool.intern_ty(&.Param(owner, 0))
+        list := names.pool.list(&[p])
+        f := names.pool.intern_ty(&.Fn(list, p, EMPTY_ROW, false, FIXED, NO_DEPS))
+        let mut seen = unseen(1)
+        let mut view = Covariant {}
+        _ := walk(names, &mut view, f, 1, owner, &mut seen)
+        assert(seen[0].pos && seen[0].neg)
+        assert_equal(seen[0].derived(), 0i8)

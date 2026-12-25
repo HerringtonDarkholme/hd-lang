@@ -108,6 +108,15 @@ fn a_c_provider_binds_every_value_table_row_and_destroys_at_close() {
     // The same module prebuilt, on a named Wasmtime.
     let prebuilt = hd(dir, &["build/debug/probe_app.wasm", "--engine", "wasmtime"]);
     assert_eq!(text(&prebuilt.stdout), text(&run.stdout));
+    // A Wasm64 module's addresses, lengths and `usize`s are 64-bit
+    // (`cli.target.engines`).
+    let wide = hd(dir, &["run", "--target", "wasm64"]);
+    assert_eq!(
+        text(&wide.stdout),
+        text(&run.stdout) + "sizes 5000000003 2 4 10000000000\n",
+        "{}",
+        text(&wide.stderr)
+    );
     // A trap still closes the instance, and `destroy` runs.
     std::fs::write(
         dir.join("src/main.hd"),
@@ -153,10 +162,21 @@ fn a_program_with_a_c_provider_runs_background_work_on_another_thread() {
     // provider's imports the same way (`std-remote.workers.host`).
     assert_eq!(
         text(&run.stdout),
-        "narrow -7\non another thread: true\n42\n"
+        "narrow -7\non another thread: true\ntext 506\nsum 256\nsizes 0 1\n42\n"
     );
     // No thread instance failed to start, and the provider was destroyed once.
     assert_eq!(text(&run.stderr), "probe destroyed\n");
+    // The heap such a program shares with its threads is a Wasm64 one too,
+    // so the provider reads the string and the list, and writes the
+    // `usize`s, through 64-bit addresses and lengths.
+    let wide = hd(dir, &["run", "--target", "wasm64"]);
+    assert_eq!(
+        text(&wide.stdout),
+        text(&run.stdout).replace("sizes 0 1", "sizes 5000000003 2"),
+        "{}",
+        text(&wide.stderr)
+    );
+    assert_eq!(text(&wide.stderr), "probe destroyed\n");
 }
 
 /// `hd install` copies the C library into the installation and records
@@ -343,6 +363,8 @@ fn a_c_provider_returns_handles_and_hd_test_reaches_it() {
     let run = hd(dir, &["run", "walk"]);
     assert!(run.status.success(), "{}", text(&run.stderr));
     assert_eq!(text(&run.stdout), "11 12 21\n");
+    let wide = hd(dir, &["run", "walk", "--target", "wasm64"]);
+    assert_eq!(text(&wide.stdout), "11 12 21\n", "{}", text(&wide.stderr));
     let stderr = text(&run.stderr);
     for line in [
         "cursor 12 destroyed",
@@ -393,7 +415,8 @@ fn build_reader(dir: &Path, read: &str, read_abort: &str) {
 
 /// A C provider's `!` methods complete from threads of the library's own
 /// (`cli.host.c.thread`): a `List[u8]` and a `Result`'s `i32` error
-/// (`cli.host.c.bytes`), and an `i64`. A `race!` whose timer wins cancels a
+/// (`cli.host.c.bytes`), an `i64` and
+/// a `usize` (`cli.host.c.complete-types`). A `race!` whose timer wins cancels a
 /// pending C read: its abort slot runs once, before the guest goes on, with
 /// `completed` false, and the provider is destroyed after it
 /// (`cli.host.c.abort`, `cli.host.c.token`). Before that, a library that
@@ -444,9 +467,13 @@ fn a_race_cancels_a_c_read_and_runs_its_abort_slot_once() {
     );
     assert_eq!(
         text(&run.stdout),
-        "ok 2 [104, 105]\nerror 5\ntotal 400000000000\nerror -1\naborts 1 discarded 0\n"
+        "ok 2 [104, 105]\nerror 5\ntotal 400000000000 size 10\nerror -1\naborts 1 discarded 0\n"
     );
     assert_eq!(text(&run.stderr), "read aborted\nreader destroyed\n");
+    // On Wasm64 the slots' tokens, bytes and `usize`s are the same.
+    let wide = hd(dir, &["run", "--target", "wasm64"]);
+    assert_eq!(text(&wide.stdout), text(&run.stdout));
+    assert_eq!(text(&wide.stderr), text(&run.stderr));
 }
 
 /// A durable run binds a package's C provider and journals its calls, as

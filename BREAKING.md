@@ -61,6 +61,26 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   A script that read the directory from standard output should use
   `--format json`, whose `path` field is still the directory.
 
+- `hd check --tests` and `hd test` now report the header errors of the
+  declarations inside a `tests:` block, as they do outside one. A block
+  that declared any of these used to pass and now fails:
+  - an implementation the package may not write (`orphan-impl`,
+    `sealed-trait-implementation`), or whose type parameter nothing
+    constrains (`unconstrained-impl-parameter`);
+  - a repeated member, field, variant or type parameter
+    (`duplicate-trait-member`, `duplicate-inherent-member`,
+    `duplicate-field`, `duplicate-variant`, `duplicate-binding`);
+  - a cycle of supertraits (`supertrait-cycle`), or a type parameter used
+    against its variance (`invalid-variance`);
+  - an undeclared lifetime (`unknown-lifetime`) or a `&'static mut` type
+    (`static-reference-mut`);
+  - a decorator on a declaration it does not take
+    (`decorator-not-annotator`).
+
+  Fix the declaration as the message says; the same code outside a
+  `tests:` block was always an error. `hd check` without `--tests` is
+  unchanged.
+
 ## v0.0.13 — 2026-12-23
 
 - `hd doc NAME` now lists one level at a time: a module's items, or a

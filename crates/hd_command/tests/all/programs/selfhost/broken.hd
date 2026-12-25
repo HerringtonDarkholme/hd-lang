@@ -1,0 +1,6 @@
+## A declaration that does not parse, beside one that does.
+pub fn whole() -> i32:
+    1
+
+pub fn torn[T: Eq](value: T) -> i32:
+    2

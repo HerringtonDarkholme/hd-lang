@@ -1,0 +1,1040 @@
+## Closed const evaluation of const generic arguments
+## (`types.generic.const.argument` to `types.generic.const.nonconstant`),
+## as `crates/hd_resolve/src/const_eval.rs`. It reads syntax only: the
+## parameter's declared type types the literals, so header lowering and
+## body checks share it through [`ConstScope`].
+##
+## It is a stack machine: a step pushes the step that joins its operands
+## and then the operands, so a chain of n named constants uses no native
+## stack. An integer is a sign and a 64-bit magnitude, where Rust holds an
+## `i128`: every scalar type fits one, and a result past 64 bits fits no
+## type.
+##
+## Cost: each named constant's initializer is read once per type its uses
+## give it and once for its natural type, over all the arguments of its
+## module ([`ConstRead`]), so a module's constants cost time linear in
+## their nodes.
+use pkg.resolve.literal.{decode_piece, radix_digits, split_suffix, strip_piece}
+use pkg.resolve.names.Names
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{
+    ADDITIVE_EXPR,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    CALL_EXPR,
+    COMPARISON_EXPR,
+    CONST_ARGUMENT,
+    LITERAL_EXPR,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    MULTIPLICATIVE_EXPR,
+    NAMED_TYPE,
+    NAME_EXPR,
+    PAREN_EXPR,
+    PAREN_TYPE,
+    POWER_EXPR,
+    SHIFT_EXPR,
+    STRING_EXPR,
+    UNARY_EXPR,
+    UNION_TYPE,
+}
+use pkg.syntax.token.{
+    AMP,
+    BANG,
+    CARET,
+    CHAR as CHAR_TOKEN,
+    EQ_EQ,
+    GT,
+    GT_EQ,
+    IDENT,
+    KW_FALSE,
+    KW_PASS,
+    KW_TRUE,
+    LT,
+    LT_EQ,
+    MINUS,
+    NOT_EQ,
+    NUMBER,
+    PERCENT,
+    PIPE,
+    PLUS,
+    RAW_IDENT,
+    SHL,
+    SLASH,
+    STAR,
+    STRING as STRING_TOKEN,
+    TILDE,
+}
+use pkg.types.intern.{NONE, TEXT}
+use pkg.types.pool.{
+    BOOL,
+    CHAR,
+    ConstValue,
+    F32,
+    F64,
+    I16,
+    I32,
+    I8,
+    PRIMS,
+    PRIM_NAMES,
+    STRING,
+    U16,
+    U32,
+    U8,
+    USIZE,
+    is_unsigned,
+}
+
+## Bytes a const string may have (`types.limit.const-string.error`).
+let CONST_STRING: usize = 65536
+
+## What a name in a const argument denotes, as the scope it is read in
+## sees it.
+pub enum ConstName:
+    ## A const parameter in scope (`types.generic.const.type-position`).
+    Param(owner: u32, index: u16)
+    ## A top-level `:=` binding (`types.generic.const.named`): its
+    ## initializer in its module's source.
+    Binding(src: *Src, init: usize)
+    ## A value known only at run time: a local, a parameter, a function.
+    Runtime
+    ## No value of that name is in scope.
+    Unknown
+    ## An enclosing declaration's parameter that a local impl around the
+    ## use does not take (`names.local-type.refs.impl`).
+    Untaken
+    ## A type, trait or row, which no const slot takes.
+    Type
+    ## A name already reported, or one this evaluator cannot read yet.
+    Poison
+
+## Where a const argument's names are looked up.
+pub trait ConstScope:
+    ## What `name` denotes: in the argument's own scope, or, with `top`,
+    ## in a named constant's initializer, where only the module's
+    ## top-level names are in scope.
+    fn const_name(&mut self, name: string, top: bool) -> ConstName
+
+## A const argument: an evaluated value, or a bare const parameter.
+@derive(Eq, Debug)
+pub enum ConstArg:
+    Value(value: ConstValue)
+    Param(owner: u32, index: u16)
+    ## An error already reported elsewhere.
+    Poison
+
+## Why an argument is not a const value, as a diagnostic on the argument.
+@derive(Eq, Debug)
+pub struct ConstError:
+    pub code: string
+    pub message: string
+
+enum Fail:
+    Error(e: ConstError)
+    Poison
+
+# A value while evaluating.
+enum V:
+    Int(neg: bool, mag: u64, prim: u8)
+    Bool(b: bool)
+    Char(c: char)
+    Str(s: string)
+
+impl V:
+    fn prim(&self) -> u8:
+        match self:
+            .Int(_, _, p) => p
+            .Bool(_) => BOOL
+            .Char(_) => CHAR
+            .Str(_) => STRING
+
+fn failed(what: string) -> Fail:
+    .Error(
+        ConstError { code: "const-evaluation-failed", message: "const evaluation failed: $what" },
+    )
+
+fn nonconstant(why: string) -> Fail:
+    .Error(
+        ConstError {
+            code: "nonconstant-generic-argument",
+            message: "a const generic argument must be a closed const expression: $why",
+        },
+    )
+
+fn unavailable() -> Fail:
+    nonconstant("this operation is not available to const evaluation")
+
+fn mismatch(want: u8, found: u8) -> Fail:
+    f := PRIM_NAMES[usize(found)]
+    w := PRIM_NAMES[usize(want)]
+    .Error(
+        ConstError {
+            code: "type-mismatch",
+            message: "this const argument has type `$f`, but `$w` is expected",
+        },
+    )
+
+# A unary `op` on an operand of type `found`, which it does not apply to.
+fn unary_mismatch(op: string, found: u8) -> Fail:
+    .Error(
+        ConstError {
+            code: "type-mismatch",
+            message: "unary `$op` does not apply to ${PRIM_NAMES[usize(found)]}",
+        },
+    )
+
+fn overflow(prim: u8) -> Fail:
+    failed("overflow: the result does not fit `${PRIM_NAMES[usize(prim)]}`")
+
+fn width(prim: u8, ptr_bits: u32) -> u32:
+    if prim == I8 || prim == U8:
+        8
+    else if prim == I16 || prim == U16:
+        16
+    else if prim == I32 || prim == U32:
+        32
+    else if prim == USIZE:
+        ptr_bits
+    else:
+        64
+
+# The low `w` bits.
+fn mask(w: u32) -> u64:
+    if w >= 64: 0xFFFF_FFFF_FFFF_FFFF else: (1u64 << w) - 1
+
+# The integer of type `prim` with this sign and magnitude, when it fits.
+fn int(neg: bool, mag: u64, prim: u8, ptr_bits: u32) -> Result[V, Fail]:
+    w := width(prim, ptr_bits)
+    let most: u64 = if is_unsigned(prim):
+        if neg: 0 else: mask(w)
+    else if neg:
+        1u64 << (w - 1)
+    else:
+        mask(w - 1)
+    if mag > most:
+        return .Err(overflow(prim))
+    .Ok(.Int(neg && mag != 0, mag, prim))
+
+# The two's complement bits of a value, sign-extended to 64.
+fn bits_of(neg: bool, mag: u64) -> u64:
+    if neg: (~mag).wrapping_add(1) else: mag
+
+# The value whose low `width` bits are `bits`.
+fn from_bits(bits: u64, prim: u8, ptr_bits: u32) -> V:
+    w := width(prim, ptr_bits)
+    low := bits & mask(w)
+    if is_unsigned(prim) || (low >> (w - 1)) == 0:
+        return .Int(false, low, prim)
+    .Int(true, (~low & mask(w)) + 1, prim)
+
+# The operands' sum; past 64 bits it fits no type.
+fn add(a: (bool, u64), b: (bool, u64), prim: u8, ptr_bits: u32) -> Result[V, Fail]:
+    if a._0 == b._0:
+        let .Some(sum) = a._1.checked_add(b._1) else:
+            return .Err(overflow(prim))
+        return int(a._0, sum, prim, ptr_bits)
+    if a._1 >= b._1:
+        return int(a._0, a._1 - b._1, prim, ptr_bits)
+    int(b._0, b._1 - a._1, prim, ptr_bits)
+
+fn mul(a: (bool, u64), b: (bool, u64), prim: u8, ptr_bits: u32) -> Result[V, Fail]:
+    let .Some(product) = a._1.checked_mul(b._1) else:
+        return .Err(overflow(prim))
+    int(a._0 != b._0, product, prim, ptr_bits)
+
+# An identifier's text without the raw marker (`r#`).
+fn plain_name(text: string) -> string:
+    match text.strip_prefix("r#"):
+        .Some(s) => s
+        .None => text
+
+## The name an argument is when it is one bare name.
+pub fn bare_name(src: &Src, n: usize) -> string?:
+    if (src.kind(n) != NAME_EXPR && src.kind(n) != NAMED_TYPE) || src.first_child(n).is_some():
+        return .None
+    let (lo, hi) = src.span_tokens(n)
+    if lo == NONE || lo != hi:
+        return .None
+    match src.tkind(lo):
+        .Some(k) =>
+            if k == IDENT || k == RAW_IDENT: .Some(plain_name(src.text(lo))) else: .None
+        .None => .None
+
+fn prim_named(name: string) -> u8?:
+    for p in 0..PRIMS:
+        if PRIM_NAMES[usize(p)] == name:
+            return .Some(p)
+    .None
+
+# The kind of the operator token after a binary node's left operand.
+fn op_after(src: &Src, l: usize) -> u8:
+    let (_, hi) = src.span_tokens(l)
+    match src.tkind(hi + 1):
+        .Some(k) => k
+        .None => 0
+
+fn first_kind(src: &Src, n: usize) -> u8?:
+    src.tkind(src.span_tokens(n)._0)
+
+# A number's digits: `Past64` fits 128 bits signed, `Large` does not.
+enum Digits:
+    Fits(value: u64)
+    Past64
+    Large
+
+fn parse_digits(text: string, radix: u64) -> Digits:
+    # Four 32-bit limbs, the lowest first.
+    let mut limbs: List[u64] = [0, 0, 0, 0]
+    if text.is_empty():
+        return .Large
+    for c in text.chars():
+        let .Some(d) = c.to_digit(u32(radix)) else:
+            return .Large
+        let carry = u64(d)
+        for k in 0..4:
+            v := limbs[k] * radix + carry
+            limbs[k] = v & 0xFFFF_FFFF
+            carry = v >> 32
+        if carry != 0 || limbs[3] > 0x7FFF_FFFF:
+            return .Large
+    if limbs[2] != 0 || limbs[3] != 0: .Past64 else: .Fits((limbs[1] << 32) | limbs[0])
+
+# A literal typed by `want`: an unsuffixed integer takes it, or `i32`.
+# With `negated`, the literal is the operand of a unary `-` and is negated
+# before its range check, so `-128i8` fits.
+fn literal(src: &Src, n: usize, want: u8?, negated: bool, ptr_bits: u32) -> Result[V, Fail]:
+    let (t, _) = src.span_tokens(n)
+    let .Some(kind) = src.tkind(t) else:
+        return .Err(.Poison)
+    if kind == KW_TRUE:
+        return .Ok(.Bool(true))
+    if kind == KW_FALSE:
+        return .Ok(.Bool(false))
+    if kind == KW_PASS:
+        return .Err(nonconstant("a no-op is not a scalar const value"))
+    if kind == CHAR_TOKEN:
+        raw := src.text(t)
+        opened := match raw.strip_prefix("'"):
+            .Some(s) => s
+            .None => raw
+        inner := match opened.strip_suffix("'"):
+            .Some(s) => s
+            .None => opened
+        pieces := decode_piece(inner)
+        if pieces.len() != 1:
+            return .Err(.Poison)
+        return match &pieces[0]:
+            .Text(s) =>
+                match s.chars().next():
+                    .Some(c) => .Ok(.Char(c))
+                    .None => .Err(.Poison)
+            .Name(_) => .Err(.Poison)
+    if kind != NUMBER:
+        return .Err(.Poison)
+    let (written, suffix) = split_suffix(src.text(t))
+    let prim: u8 = I32
+    if suffix.is_empty():
+        match want:
+            .Some(p) =>
+                if p != BOOL && p != CHAR && p != STRING:
+                    prim = p
+            .None => pass
+    else:
+        let .Some(p) = prim_named(suffix) else:
+            return .Err(
+                nonconstant(
+                    "the suffix `$suffix` calls a function, not a const operation; use a built-in numeric conversion such as `i64(5)`",
+                ),
+            )
+        prim = p
+    if prim == F32 || prim == F64:
+        return .Err(mismatch(want.unwrap_or(I32), prim))
+    digits := written.replace("_", "")
+    let floats = false
+    let parsed: Digits = match radix_digits(digits):
+        .Some((radix, d)) => parse_digits(d, u64(radix))
+        .None =>
+            floats = digits.contains(".") || digits.contains("e") || digits.contains("E")
+            parse_digits(digits, 10)
+    match parsed:
+        .Large =>
+            # A float literal, which no const type holds.
+            .Err(if floats: mismatch(prim, F64) else: failed("overflow: the literal is too large"))
+        _ =>
+            if negated && is_unsigned(prim):
+                return .Err(
+                    .Error(
+                        ConstError {
+                            code: "type-mismatch",
+                            message: "a negated literal does not fit unsigned ${PRIM_NAMES[usize(prim)]}",
+                        },
+                    ),
+                )
+            match parsed:
+                .Fits(v) => int(negated, v, prim, ptr_bits)
+                _ => .Err(overflow(prim))
+
+# A plain string literal; interpolation and prefixes are not const
+# operations.
+fn string_value(src: &Src, n: usize) -> Result[V, Fail]:
+    why := "string interpolation or a string prefix is not a const operation"
+    let (lo, hi) = src.span_tokens(n)
+    text := src.text(lo)
+    if lo != hi || src.tkind(lo) != .Some(STRING_TOKEN) || !text.starts_with("\""):
+        return .Err(nonconstant(why))
+    let out = ""
+    for p in decode_piece(strip_piece(text, STRING_TOKEN)):
+        match p:
+            .Text(s) => out += s
+            .Name(_) => return .Err(nonconstant(why))
+    string_fits(out.len())?
+    .Ok(.Str(out))
+
+# Checks a const string's length before a string of that length is built.
+fn string_fits(len: usize) -> Result[void, Fail]:
+    if len > CONST_STRING:
+        return .Err(failed("the value is longer than $CONST_STRING bytes"))
+    .Ok(pass)
+
+# A named constant by its initializer, and the type its use gives it.
+struct Key:
+    file: usize
+    init: usize
+
+# One step of the machine; each takes its operands from the value stack.
+enum Step:
+    Eval(src: *Src, node: usize, want: u8?)
+    # The value must be a `bool`; `negate` is `!`.
+    ToBool(negate: bool)
+    # The left operand of `&&` or `||`; reads the right one unless the left
+    # decides (`types.generic.const.short-circuit`).
+    Logic(and: bool, src: *Src, right: usize)
+    # A unary `-`, `+` or `~`.
+    Unary(op: u8)
+    Compare(op: u8)
+    # Joins an operand of a flat `|` chain to the value before it.
+    Join(prim: u8)
+    # A shift or a power whose left operand was read at type `prim`.
+    Count(power: bool, op: u8, prim: u8)
+    Binary(op: u8)
+    # The initializer of a named constant was read at type `want`.
+    Bound(file: usize, init: usize, want: u8?)
+
+# A step of reading a natural type.
+enum Look:
+    At(src: *Src, node: usize)
+    Done(file: usize, init: usize)
+
+## What was read of a module's named constants: an initializer sees only
+## the module's top level, so its value and type are the same for every
+## use.
+pub struct ConstRead:
+    # The value of each binding read so far, by the type its use gave it,
+    # which is a primitive or `NO_PRIM`.
+    values: Map[(usize, usize, u8), V] = {}
+    # The natural type of each binding read so far.
+    naturals: Map[(usize, usize), u8?] = {}
+
+pub fn new_const_read() -> *mut ConstRead:
+    box(ConstRead {})
+
+# One argument's evaluation.
+struct Eval:
+    # The bindings whose initializers are being evaluated.
+    active: Map[(usize, usize), bool] = {}
+    read: *mut ConstRead
+    ptr_bits: u32
+    # How many nodes were read, which the tests bound.
+    visits: usize = 0
+
+let NO_PRIM: u8 = 0xFF
+
+fn is_binary(k: u16) -> bool:
+    (
+        k == ADDITIVE_EXPR
+        || k == MULTIPLICATIVE_EXPR
+        || k == BITWISE_AND_EXPR
+        || k == BITWISE_OR_EXPR
+        || k == BITWISE_XOR_EXPR
+    )
+
+impl Eval:
+    # The type `node` has on its own, before a context types its literals:
+    # a suffix, a non-integer literal, an operator's result, or a named
+    # constant's. `.None` for an unsuffixed integer. The first typed
+    # operand in reading order decides, for every constant being read on
+    # the way to it.
+    fn natural[S < ConstScope](&mut self, s: &mut S, src: *Src, node: usize) -> u8?:
+        let mut stack: List[Look] = [.At(src, node)]
+        let mut typing: Map[(usize, usize), bool] = {}
+        let found: u8? = .None
+        while found.is_none():
+            let .Some(look) = stack.pop() else:
+                break
+            match look:
+                .Done(file, init) =>
+                    _ := typing.remove(&(file, init))
+                    self.read.naturals[(file, init)] = .None
+                .At(at, n) =>
+                    self.visits += 1
+                    k := at.kind(n)
+                    if k == LITERAL_EXPR:
+                        found = literal_type(at, n)
+                    else if k == STRING_EXPR:
+                        found = .Some(STRING)
+                    else if k == COMPARISON_EXPR || k == LOGICAL_AND_EXPR || k == LOGICAL_OR_EXPR:
+                        found = .Some(BOOL)
+                    else if k == UNARY_EXPR && first_kind(at, n) == .Some(BANG):
+                        found = .Some(BOOL)
+                    else if (
+                        k == PAREN_EXPR
+                        || k == UNARY_EXPR
+                        || k == SHIFT_EXPR
+                        || k == POWER_EXPR
+                    ):
+                        match at.first_child(n):
+                            .Some(c) => stack.push(.At(at, c))
+                            .None => pass
+                    else if is_binary(k):
+                        kids := at.children(n)
+                        if kids.len() > 1:
+                            stack.push(.At(at, kids[1]))
+                        if !kids.is_empty():
+                            stack.push(.At(at, kids[0]))
+                    else if k == NAME_EXPR || k == NAMED_TYPE:
+                        let .Some(name) = bare_name(at, n) else:
+                            continue
+                        top := !self.active.is_empty() || !typing.is_empty()
+                        match s.const_name(name, top):
+                            .Binding(bound, init) =>
+                                key := (bound.file, init)
+                                match self.read.naturals.get(&key).copied():
+                                    .Some(known) => found = known
+                                    .None =>
+                                        # A cycle has no type; evaluating
+                                        # it reports it.
+                                        if !typing.contains_key(&key):
+                                            typing[key] = true
+                                            stack.push(.Done(bound.file, init))
+                                            stack.push(.At(bound, init))
+                            _ => pass
+        for (key, _) in &typing:
+            self.read.naturals[*key] = found
+        found
+
+    # Reads the expression `node` at type `want`.
+    fn run[S < ConstScope](
+        &mut self,
+        s: &mut S,
+        src: *Src,
+        node: usize,
+        want: u8?,
+    ) -> Result[V, Fail]:
+        let mut steps: List[Step] = [.Eval(src, node, want)]
+        let mut vals: List[V] = []
+        while true:
+            let .Some(step) = steps.pop() else:
+                break
+            match step:
+                .Eval(at, n, w) => self.enter(s, at, n, w, &mut steps, &mut vals)?
+                .Bound(file, init, w) =>
+                    _ := self.active.remove(&(file, init))
+                    match vals.last():
+                        .Some(v) => self.read.values[(file, init, w.unwrap_or(NO_PRIM))] = v.clone()
+                        .None => pass
+                .ToBool(negate) =>
+                    v := top_of(&mut vals)?
+                    let .Bool(b) = v else:
+                        return .Err(mismatch(BOOL, v.prim()))
+                    vals.push(.Bool(b != negate))
+                .Logic(and, at, right) =>
+                    v := top_of(&mut vals)?
+                    let .Bool(b) = v else:
+                        return .Err(mismatch(BOOL, v.prim()))
+                    if b != and:
+                        vals.push(.Bool(b))
+                    else:
+                        steps.push(.ToBool(false))
+                        steps.push(.Eval(at, right, .Some(BOOL)))
+                .Unary(op) =>
+                    v := top_of(&mut vals)?
+                    vals.push(unary(op, &v, self.ptr_bits)?)
+                .Compare(op) =>
+                    b := top_of(&mut vals)?
+                    a := top_of(&mut vals)?
+                    vals.push(compare(op, &a, &b)?)
+                .Join(p) =>
+                    b := top_of(&mut vals)?
+                    a := top_of(&mut vals)?
+                    let .Int(bn, bm, q) = b else:
+                        return .Err(mismatch(p, b.prim()))
+                    if q != p:
+                        return .Err(mismatch(p, q))
+                    let .Int(an, am, _) = a else:
+                        return .Err(.Poison)
+                    vals.push(from_bits(bits_of(an, am) | bits_of(bn, bm), p, self.ptr_bits))
+                .Count(power, op, p) =>
+                    b := top_of(&mut vals)?
+                    a := top_of(&mut vals)?
+                    vals.push(counted(power, op, p, &a, &b, self.ptr_bits)?)
+                .Binary(op) =>
+                    b := top_of(&mut vals)?
+                    a := top_of(&mut vals)?
+                    vals.push(binary(op, &a, &b, self.ptr_bits)?)
+        top_of(&mut vals)
+
+    # Starts one expression: its value, or the steps that compute it.
+    fn enter[S < ConstScope](
+        &mut self,
+        s: &mut S,
+        at: *Src,
+        n: usize,
+        want: u8?,
+        steps: &mut List[Step],
+        vals: &mut List[V],
+    ) -> Result[void, Fail]:
+        self.visits += 1
+        k := at.kind(n)
+        if k == LITERAL_EXPR:
+            vals.push(literal(at, n, want, false, self.ptr_bits)?)
+            return .Ok(pass)
+        if k == STRING_EXPR:
+            vals.push(string_value(at, n)?)
+            return .Ok(pass)
+        if k == NAME_EXPR || k == NAMED_TYPE:
+            return self.name(s, at, n, want, steps, vals)
+        if k == CALL_EXPR:
+            return .Err(nonconstant("a call or cast is not a const operation"))
+        kids := at.children(n)
+        if k == PAREN_EXPR || k == PAREN_TYPE:
+            if kids.len() != 1:
+                return .Err(nonconstant("a tuple is not a scalar"))
+            steps.push(.Eval(at, kids[0], want))
+            return .Ok(pass)
+        if k == UNION_TYPE:
+            # A `|` chain of names in a const slot: the parser cannot tell
+            # it from a union type, so it keeps one flat node, which is a
+            # left-to-right bitwise or (`grammar.generic.const.argument`).
+            let p = want
+            for c in &kids:
+                if p.is_some():
+                    break
+                p = self.natural(s, at, *c)
+            prim := p.unwrap_or(I32)
+            vals.push(.Int(false, 0, prim))
+            for i in 0..kids.len():
+                steps.push(.Join(prim))
+                steps.push(.Eval(at, kids[kids.len() - 1 - i], .Some(prim)))
+            return .Ok(pass)
+        if k == UNARY_EXPR:
+            if kids.len() != 1:
+                return .Err(.Poison)
+            e := kids[0]
+            op := first_kind(at, n).unwrap_or(0)
+            if op == BANG:
+                steps.push(.ToBool(true))
+                steps.push(.Eval(at, e, .Some(BOOL)))
+                return .Ok(pass)
+            if op != MINUS && op != PLUS && op != TILDE:
+                return .Err(unavailable())
+            let p = want
+            if p.is_none():
+                p = self.natural(s, at, e)
+            prim := p.unwrap_or(I32)
+            if op == MINUS && at.kind(e) == LITERAL_EXPR && first_kind(at, e) == .Some(NUMBER):
+                vals.push(literal(at, e, .Some(prim), true, self.ptr_bits)?)
+                return .Ok(pass)
+            steps.push(.Unary(op))
+            steps.push(.Eval(at, e, .Some(prim)))
+            return .Ok(pass)
+        logic := k == LOGICAL_AND_EXPR || k == LOGICAL_OR_EXPR
+        counts := k == SHIFT_EXPR || k == POWER_EXPR
+        if !logic && !counts && k != COMPARISON_EXPR && !is_binary(k):
+            return .Err(unavailable())
+        if kids.len() != 2:
+            return .Err(.Poison)
+        l := kids[0]
+        r := kids[1]
+        if logic:
+            steps.push(.Logic(k == LOGICAL_AND_EXPR, at, r))
+            steps.push(.Eval(at, l, .Some(BOOL)))
+            return .Ok(pass)
+        op := op_after(at, l)
+        if counts:
+            # A shift count and an exponent type apart from the left operand
+            # (`expr.shift.count-literal`, `expr.power.int.literal`).
+            let p = want
+            if p.is_none():
+                p = self.natural(s, at, l)
+            prim := p.unwrap_or(I32)
+            count := self.natural(s, at, r).unwrap_or(U32)
+            steps.push(.Count(k == POWER_EXPR, op, prim))
+            steps.push(.Eval(at, r, .Some(count)))
+            steps.push(.Eval(at, l, .Some(prim)))
+            return .Ok(pass)
+        let p: u8? = if k == COMPARISON_EXPR: .None else: want
+        if p.is_none():
+            p = self.natural(s, at, l)
+        if p.is_none():
+            p = self.natural(s, at, r)
+        prim := p.unwrap_or(I32)
+        steps.push(if k == COMPARISON_EXPR: .Compare(op) else: .Binary(op))
+        steps.push(.Eval(at, r, .Some(prim)))
+        steps.push(.Eval(at, l, .Some(prim)))
+        .Ok(pass)
+
+    fn name[S < ConstScope](
+        &mut self,
+        s: &mut S,
+        at: *Src,
+        n: usize,
+        want: u8?,
+        steps: &mut List[Step],
+        vals: &mut List[V],
+    ) -> Result[void, Fail]:
+        let .Some(name) = bare_name(at, n) else:
+            return .Err(unavailable())
+        match s.const_name(name, !self.active.is_empty()):
+            .Param(_, _) =>
+                .Err(
+                    nonconstant(
+                        "`$name` is a const parameter, and stage 1 has no symbolic const arithmetic",
+                    ),
+                )
+            .Runtime => .Err(nonconstant("`$name` depends on runtime data"))
+            .Poison => .Err(.Poison)
+            .Unknown =>
+                .Err(
+                    .Error(
+                        ConstError {
+                            code: "unknown-name",
+                            message: "no value named `$name` is in scope",
+                        },
+                    ),
+                )
+            .Untaken =>
+                .Err(
+                    .Error(
+                        ConstError {
+                            code: "local-impl-outer-parameter",
+                            message: "`$name` is an enclosing parameter this local impl does not take; a local impl names an enclosing parameter only through its local target or trait",
+                        },
+                    ),
+                )
+            .Type =>
+                .Err(
+                    .Error(
+                        ConstError {
+                            code: "generic-kind-mismatch",
+                            message: "a const parameter takes a value, but `$name` names a type, trait, or row",
+                        },
+                    ),
+                )
+            # The use's type types the initializer
+            # (`types.generic.const.evaluate`).
+            .Binding(bound, init) =>
+                match self.read.values.get(&(bound.file, init, want.unwrap_or(NO_PRIM))):
+                    .Some(v) =>
+                        vals.push(v.clone())
+                        return .Ok(pass)
+                    .None => pass
+                key := (bound.file, init)
+                if self.active.contains_key(&key):
+                    return .Err(nonconstant("`$name` refers to itself"))
+                self.active[key] = true
+                steps.push(.Bound(bound.file, init, want))
+                steps.push(.Eval(bound, init, want))
+                .Ok(pass)
+
+fn top_of(vals: &mut List[V]) -> Result[V, Fail]:
+    match vals.pop():
+        .Some(v) => .Ok(v)
+        .None => .Err(.Poison)
+
+# The type a literal has by itself.
+fn literal_type(src: &Src, n: usize) -> u8?:
+    let (t, _) = src.span_tokens(n)
+    k := src.tkind(t)?
+    if k == KW_TRUE || k == KW_FALSE:
+        return .Some(BOOL)
+    if k == CHAR_TOKEN:
+        return .Some(CHAR)
+    if k != NUMBER:
+        return .None
+    prim_named(split_suffix(src.text(t))._1)
+
+fn unary(op: u8, v: &V, ptr_bits: u32) -> Result[V, Fail]:
+    sign := if op == MINUS: "-" else if op == PLUS: "+" else: "~"
+    let .Int(neg, mag, p) = v else:
+        return .Err(unary_mismatch(sign, v.prim()))
+    if op == PLUS:
+        return .Ok(.Int(neg, mag, p))
+    if op == TILDE:
+        return .Ok(from_bits(~bits_of(neg, mag), p, ptr_bits))
+    # `expr.arith.unary-minus`.
+    if is_unsigned(p):
+        return .Err(unary_mismatch(sign, p))
+    int(!neg, mag, p, ptr_bits)
+
+fn compare(op: u8, a: &V, b: &V) -> Result[V, Fail]:
+    if a.prim() != b.prim():
+        return .Err(mismatch(a.prim(), b.prim()))
+    let less = false
+    let same = false
+    match a:
+        .Int(an, am, _) =>
+            let .Int(bn, bm, _) = b else:
+                return .Err(.Poison)
+            same = an == bn && am == bm
+            less = if an != bn: an else if an: am > bm else: am < bm
+        .Char(x) =>
+            let .Char(y) = b else:
+                return .Err(.Poison)
+            same = x == y
+            less = x < y
+        .Str(x) =>
+            let .Str(y) = b else:
+                return .Err(.Poison)
+            same = x == y
+            less = x < y
+        .Bool(x) =>
+            let .Bool(y) = b else:
+                return .Err(.Poison)
+            if op != EQ_EQ && op != NOT_EQ:
+                return .Err(mismatch(I32, BOOL))
+            same = x == y
+    let out = false
+    if op == EQ_EQ:
+        out = same
+    else if op == NOT_EQ:
+        out = !same
+    else if op == LT:
+        out = less
+    else if op == LT_EQ:
+        out = less || same
+    else if op == GT:
+        out = !less && !same
+    else if op == GT_EQ:
+        out = !less
+    else:
+        return .Err(unavailable())
+    .Ok(.Bool(out))
+
+# A shift, or a power (`expr.power.checked`), whose count or exponent is
+# `b`.
+fn counted(power: bool, op: u8, want: u8, a: &V, b: &V, ptr_bits: u32) -> Result[V, Fail]:
+    let .Int(neg, mag, p) = a else:
+        return .Err(mismatch(want, a.prim()))
+    let .Int(cn, c, cp) = b else:
+        return .Err(mismatch(want, b.prim()))
+    if power:
+        if !is_unsigned(cp):
+            return .Err(mismatch(U32, cp))
+        if mag == 0:
+            return int(false, if c == 0: 1 else: 0, p, ptr_bits)
+        if mag == 1:
+            return int(neg && c % 2 == 1, 1, p, ptr_bits)
+        # A base of magnitude two or more overflows every type within 64
+        # steps.
+        let acc: V = .Int(false, 1, p)
+        for _ in 0..c:
+            let .Int(an, am, _) = acc else:
+                break
+            acc = mul((an, am), (neg, mag), p, ptr_bits)?
+        let .Int(an, am, _) = acc else:
+            return .Err(.Poison)
+        return int(an, am, p, ptr_bits)
+    w := width(p, ptr_bits)
+    # `types.arith.shift-count`.
+    if cn || c >= u64(w):
+        sign := if cn: "-" else: ""
+        return .Err(
+            failed(
+                "invalid shift: the count $sign$c is outside 0 to ${w - 1} for `${PRIM_NAMES[usize(p)]}`",
+            ),
+        )
+    if !is_unsigned(cp):
+        return .Err(mismatch(U32, cp))
+    bits := bits_of(neg, mag)
+    by := u32(c)
+    if op == SHL:
+        return .Ok(from_bits(bits << by, p, ptr_bits))
+    # An arithmetic shift: a negative value's high bits stay set.
+    let shifted = bits >> by
+    if neg && by > 0:
+        shifted |= ~(mask(64) >> by)
+    .Ok(from_bits(shifted, p, ptr_bits))
+
+fn binary(op: u8, a: &V, b: &V, ptr_bits: u32) -> Result[V, Fail]:
+    match a:
+        .Str(x) =>
+            match b:
+                .Str(y) =>
+                    if op == PLUS:
+                        string_fits(x.len() + y.len())?
+                        return .Ok(.Str(x + y))
+                _ => pass
+        _ => pass
+    let .Int(an, am, p) = a else:
+        return .Err(mismatch(a.prim(), b.prim()))
+    let .Int(bn, bm, q) = b else:
+        return .Err(mismatch(p, b.prim()))
+    if p != q:
+        return .Err(mismatch(p, q))
+    if op == PLUS:
+        return add((an, am), (bn, bm), p, ptr_bits)
+    if op == MINUS:
+        return add((an, am), (!bn, bm), p, ptr_bits)
+    if op == STAR:
+        return mul((an, am), (bn, bm), p, ptr_bits)
+    if op == SLASH || op == PERCENT:
+        if bm == 0:
+            return .Err(failed("division by zero"))
+        # `expr.arith.int.divide`: truncation toward zero.
+        if op == SLASH:
+            return int(an != bn && am >= bm, am / bm, p, ptr_bits)
+        return int(an && am % bm != 0, am % bm, p, ptr_bits)
+    x := bits_of(an, am)
+    y := bits_of(bn, bm)
+    if op == AMP:
+        return .Ok(from_bits(x & y, p, ptr_bits))
+    if op == PIPE:
+        return .Ok(from_bits(x | y, p, ptr_bits))
+    if op == CARET:
+        return .Ok(from_bits(x ^ y, p, ptr_bits))
+    .Err(unavailable())
+
+# The value as a constant: an integer's bits sign-extended (signed types)
+# or zero-extended to 64.
+fn const_value(names: *mut Names, v: &V) -> ConstValue:
+    match v:
+        .Int(neg, mag, p) => .Int(p, bits_of(neg, mag))
+        .Bool(b) => .Bool(b)
+        .Char(c) => .Char(c.to_u32())
+        .Str(s) => .Str(names.paths.intern(NONE, TEXT, s))
+
+## Evaluates `node`, the argument of a const parameter of type `want`
+## (`types.generic.const.evaluate`), whose names `s` looks up. `want` is
+## `.None` when the parameter's declared type is itself an error. The
+## diagnostic when it is not a closed const expression of type `want`, or
+## its evaluation fails.
+## `read` is what the module's earlier arguments read.
+pub fn const_argument[S < ConstScope](
+    s: &mut S,
+    names: *mut Names,
+    src: *Src,
+    node: usize,
+    want: u8?,
+    ptr_bits: u32,
+    read: *mut ConstRead,
+) -> Result[ConstArg, ConstError]:
+    let arg = node
+    if src.kind(node) == CONST_ARGUMENT:
+        let .Some(e) = src.first_child(node) else:
+            return .Ok(.Poison)
+        arg = e
+    match bare_name(src, arg):
+        .Some(name) =>
+            match s.const_name(name, false):
+                .Param(owner, index) => return .Ok(.Param(owner, index))
+                _ => pass
+        .None => pass
+    let mut ev = Eval { read, ptr_bits }
+    match ev.run(s, src, arg, want):
+        .Err(.Poison) => .Ok(.Poison)
+        .Err(.Error(e)) => .Err(e)
+        .Ok(v) =>
+            let .Some(p) = want else:
+                return .Ok(.Poison)
+            if v.prim() != p:
+                return match mismatch(p, v.prim()):
+                    .Error(e) => .Err(e)
+                    .Poison => .Ok(.Poison)
+            .Ok(.Value(const_value(names, &v)))
+
+tests:
+    use pkg.resolve.state.top_bindings
+    use pkg.types.pool.{I64, U64}
+
+    struct Tops:
+        src: *Src
+        tops: Map[string, usize]
+
+    impl ConstScope for Tops:
+        fn const_name(&mut self, name: string, top: bool) -> ConstName:
+            match self.tops.get(&name).copied():
+                .Some(init) => .Binding(self.src, init)
+                .None => .Unknown
+
+    # The value of the binding `x` of `text` at type `want`, and how many
+    # nodes were read.
+    fn read(text: string, want: u8) -> (string, usize):
+        src := box(Src::new(0, [for b in text.bytes() => b]))
+        tops := top_bindings(src)
+        node := tops[&"x"]
+        let mut s = Tops { src, tops }
+        let mut ev = Eval { read: new_const_read(), ptr_bits: 32 }
+        shown := match ev.run(&mut s, src, node, .Some(want)):
+            .Ok(.Int(neg, mag, p)) =>
+                sign := if neg: "-" else: ""
+                "$sign$mag${PRIM_NAMES[usize(p)]}"
+            .Ok(.Bool(b)) => "$b"
+            .Ok(.Char(c)) => "$c"
+            .Ok(.Str(t)) => t
+            .Err(.Poison) => "poison"
+            .Err(.Error(e)) => e.message
+        (shown, ev.visits)
+
+    it("operators keep each scalar type's range"):
+        fits := "const evaluation failed: overflow: the result does not fit"
+        for (text, want, value) in [
+            ("1 + 2 * 3", I32, "7i32"),
+            ("-128i8", I8, "-128i8"),
+            ("127i8 + 1i8", I8, "$fits `i8`"),
+            ("18446744073709551615 * 18446744073709551615", U64, "$fits `u64`"),
+            ("18446744073709551615 ** 2", U64, "$fits `u64`"),
+            ("(-2) ** 63", I64, "-9223372036854775808i64"),
+            ("(-1) ** 4000000000", I64, "1i64"),
+            ("1 << 31", I32, "-2147483648i32"),
+            ("-8 >> 1", I32, "-4i32"),
+            ("-1 >> 0", I64, "-1i64"),
+            ("~0", U16, "65535u16"),
+            ("-7 / 2", I32, "-3i32"),
+            ("-7 % 2", I32, "-1i32"),
+            ("-4 & 6", I32, "4i32"),
+            ("1 / 0", I32, "const evaluation failed: division by zero"),
+            ("4294967296", USIZE, "$fits `usize`"),
+            (
+                "0xEFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+                U64,
+                "const evaluation failed: overflow: the literal is too large",
+            ),
+            ("\"a\" + \"b\"", STRING, "ab"),
+            ("false && 1 / 0 == 1", BOOL, "false"),
+            ("!(1 < 2)", BOOL, "false"),
+            ("'c' >= 'b'", BOOL, "true"),
+        ]:
+            assert_equal(read("x := $text\n", want)._0, value)
+
+    it("a chain of named constants is read once each, on no native stack"):
+        n := 20000
+        let text = "c0 := 1\n"
+        for i in 1..n:
+            text += "c$i := c${i - 1} + c${i - 1}\n"
+        # Each constant adds a sum and two names; the last overflows.
+        let (value, visits) = read("${text}x := c30 + c30\n", I32)
+        assert_equal(value, "const evaluation failed: overflow: the result does not fit `i32`")
+        assert(visits <= 200)
+        let line = "c0 := 0\n"
+        for i in 1..n:
+            line += "c$i := c${i - 1} + c${i - 1}\n"
+        let (zero, all) = read("${line}x := c${n - 1}\n", I32)
+        assert_equal(zero, "0i32")
+        assert_equal(all, 3 * (n - 1) + 2)
+
+    it("a constant that reads itself is reported"):
+        assert_equal(
+            read("a := b\nb := a\nx := a\n", I32)._0,
+            "a const generic argument must be a closed const expression: `a` refers to itself",
+        )

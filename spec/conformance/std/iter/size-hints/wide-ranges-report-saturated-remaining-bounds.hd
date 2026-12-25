@@ -1,5 +1,7 @@
 # test: bounded integer range hints saturate only counts that exceed usize
 # Covers std-iter.size-hint.range and std-iter.size-hint.range-exhausted.
+# fixture-target: wasm32
+# The 32-bit counts saturate only where `usize` is 32 bits.
 use std.iter.DoubleEndedIterator
 use std.testing.assert_equal
 use std.num.Integer

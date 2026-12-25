@@ -1,0 +1,1211 @@
+## Decorator lines: what each names, what the compiler reads of it, and
+## whether it may stand on its target, as `crates/hd_resolve/src/facts.rs`
+## and `lower/decorators.rs` (`annot.target.*`, `annot.error.form.*`).
+##
+## Like rustc's `check_attr` pass, the target check is one walk over a
+## module's declarations once every header is lowered: a decorator's fact
+## type is the result type of the function it calls, so it needs no body.
+## Cost: linear in the module's decorators and their arguments, each callee
+## resolved by one probe per path segment.
+use pkg.resolve.heads.{BINDING, FN as FN_ITEM, IMPL as IMPL_ITEM}
+use pkg.resolve.item.{
+    ALLOC_FREE,
+    ALLOC_FRESH,
+    ALLOC_NONE,
+    COLD,
+    Field,
+    INLINE_ALWAYS,
+    INLINE_AUTO,
+    INLINE_NEVER,
+    Item,
+    Mark,
+    MustUse,
+    TypeAttrs,
+    Variant,
+}
+use pkg.resolve.literal.literal_text
+use pkg.resolve.lower.{segments, ty}
+use pkg.resolve.resolver.Res
+use pkg.resolve.scope.{ITEM, MODULE as MODULE_BINDING}
+use pkg.resolve.sig.{field_nodes, nodes_of}
+use pkg.resolve.src.{Span, Src, is_type}
+use pkg.resolve.state.{Lower, item_kind}
+use pkg.syntax.kind.{
+    ARGUMENT,
+    ARGUMENT_LIST,
+    BLOCK,
+    CALL_EXPR,
+    CLOSURE_EXPR,
+    COMPARISON_EXPR,
+    DATA_EXPR,
+    DECORATOR,
+    DERIVATION,
+    ENUM_DECL,
+    ENUM_VARIANT,
+    FIELD_EXPR,
+    FN_DECL,
+    INFER_TYPE,
+    REQUIREMENT_ROW,
+    GENERIC_PARAMETER_LIST,
+    IMPL_DECL,
+    LET_STMT,
+    LIST_EXPR,
+    LITERAL_EXPR,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    MAP_EXPR,
+    NAMED_ARGUMENT,
+    NAME_EXPR,
+    PARAMETER,
+    PARAMETER_LIST,
+    PATH_EXPR,
+    STRING_EXPR,
+    STRUCT_DECL,
+    TRAIT_DECL,
+    TUPLE_EXPR,
+    TYPE_ARGS_EXPR,
+    TYPE_ARGUMENT_LIST,
+    TYPE_DECL,
+    VARIANT_EXPR,
+}
+use pkg.syntax.token.{
+    BANG,
+    EQ,
+    IDENT,
+    KW_ENUM,
+    KW_PASS,
+    KW_SELF_TYPE,
+    KW_STRUCT,
+    PLUS_EQ,
+    RAW_IDENT,
+}
+use pkg.types.pool.POISON
+
+## The target kinds, one bit each (`annot.target.kind.*`).
+pub let FN: u16 = 1
+pub let DATA: u16 = 2
+pub let ENUM: u16 = 4
+pub let NEWTYPE: u16 = 8
+pub let FIELD: u16 = 16
+pub let VARIANT: u16 = 32
+pub let PARAM: u16 = 64
+pub let TRAIT: u16 = 128
+pub let IMPL: u16 = 256
+pub let METHOD: u16 = 512
+## A top-level `let` binding and a transparent alias, which only a
+## lifecycle line may mark.
+pub let LET_BINDING: u16 = 1024
+pub let ALIAS: u16 = 2048
+## What `@deprecated` and `@experimental` may mark
+## (`annot.lifecycle.targets`): all but a parameter and an implementation.
+pub let LIFECYCLE: u16 = 0xEBF
+
+let KIND_BITS: List[string] = [
+    "Fn", "Data", "Enum", "Newtype", "Field", "Variant", "Param", "Trait", "Impl", "Method",
+]
+
+fn kind_bit(name: string) -> u16:
+    match KIND_BITS.index_of(&name):
+        .Some(i) => 1 << u16(i)
+        .None => 0
+
+# The decorators that attach no value: each is read by the compiler.
+let COMPILER_DECORATORS: List[string] = [
+    "derive",
+    "error",
+    "from",
+    "source",
+    "intrinsic",
+    "host",
+    "cfg",
+    "auto_closing",
+    "track_caller",
+    "must_use",
+    "literal_default",
+    "deprecated",
+    "experimental",
+]
+
+let NO_FORM: List[u16] = [INFER_TYPE, REQUIREMENT_ROW]
+
+# --- Lines ---
+
+## The decorators before `n`.
+pub fn decorators(l: &Lower, n: usize) -> List[usize]:
+    l.src.children_of(n, DECORATOR)
+
+# A decorator line's expression without its arguments: its callee, with
+# type arguments when it writes them.
+fn written_callee(src: &Src, d: usize) -> usize?:
+    e := src.first_child(d)?
+    if src.kind(e) == CALL_EXPR: src.first_child(e) else: .Some(e)
+
+# The callee without its type arguments either.
+fn callee(src: &Src, d: usize) -> usize?:
+    c := written_callee(src, d)?
+    if src.kind(c) == TYPE_ARGS_EXPR: src.first_child(c) else: .Some(c)
+
+# The argument list a decorator line calls with.
+fn arguments(src: &Src, d: usize) -> usize?:
+    e := src.first_child(d)?
+    if src.kind(e) == CALL_EXPR: src.child(e, ARGUMENT_LIST) else: .None
+
+## A decorator line whose callee is a plain name: `@name`, `@name(...)` or
+## `@name::[T](...)`.
+pub struct Deco:
+    pub name: string
+    ## The line calls nothing.
+    pub bare: bool
+    ## The callee carries type arguments.
+    pub typed: bool
+    pub args: usize?
+
+pub fn deco(src: &Src, d: usize) -> Deco?:
+    c := callee(src, d)?
+    if src.kind(c) != NAME_EXPR:
+        return .None
+    t := src.first_ident(c)?
+    e := src.first_child(d)?
+    .Some(
+        Deco {
+            name: src.text(t),
+            bare: src.kind(e) != CALL_EXPR,
+            typed: src.kind(written_callee(src, d)?) == TYPE_ARGS_EXPR,
+            args: arguments(src, d),
+        },
+    )
+
+## One decorator line as its name and its argument texts (`@derive(Eq,
+## Hash)` gives `derive` and `Eq`, `Hash`).
+pub fn decorator_line(src: &Src, d: usize) -> (string, List[string])?:
+    t := src.first_ident(written_callee(src, d)?)?
+    let mut out: List[string] = []
+    match arguments(src, d):
+        .Some(al) =>
+            for a in src.children(al):
+                out.push(src.node_text(a).trim_matches("\""))
+        .None => pass
+    .Some((src.text(t), out))
+
+## The decorator lines before `n`, as [`decorator_line`] reads them.
+pub fn decorator_lines(l: &Lower, n: usize) -> List[(string, List[string])]:
+    let mut out: List[(string, List[string])] = []
+    for d in decorators(l, n):
+        match decorator_line(l.src, d):
+            .Some(line) => out.push(line)
+            .None => pass
+    out
+
+# Whether `n` carries a plain-name line `@name`.
+fn has_line(l: &Lower, n: usize, name: string) -> bool:
+    for d in decorators(l, n):
+        match deco(l.src, d):
+            .Some(line) =>
+                if line.name == name:
+                    return true
+            .None => pass
+    false
+
+# The value of an argument list's one positional argument.
+fn sole_arg(src: &Src, args: usize?) -> usize?:
+    kids := src.children(args?)
+    if kids.len() != 1 || src.kind(kids[0]) != ARGUMENT:
+        return .None
+    inner := src.children(kids[0])
+    if inner.len() == 1: .Some(inner[0]) else: .None
+
+# The message of a `@must_use(...)` or lifecycle line: its one argument
+# when that is a plain string literal (`annot.must-use.argument`).
+fn line_message(src: &Src, args: usize?) -> string?:
+    literal_text(src, sole_arg(src, args)?)
+
+# The names a path expression writes, outermost first; none when its base
+# is no name. A loop down the chain, so a long path takes no stack.
+fn name_path(src: &Src, n: usize) -> List[string]:
+    let at = n
+    let mut out: List[string] = []
+    while src.kind(at) != NAME_EXPR:
+        k := src.kind(at)
+        if k != FIELD_EXPR && k != PATH_EXPR:
+            return []
+        out.push(src.text(src.span_tokens(at)._1))
+        let .Some(base) = src.first_child(at) else:
+            return []
+        at = base
+    out.push(src.text(src.span_tokens(at)._0))
+    out.reverse()
+    out
+
+## The declaration a decorator's possibly qualified callee reaches from the
+## module's scope. An unresolved one is checked as an ordinary expression,
+## which reports it.
+pub fn decorator_def(l: &mut Lower, d: usize) -> u32?:
+    path := name_path(l.src, callee(l.src, d)?)
+    if path.is_empty():
+        return .None
+    b := l.scope.lookup(path[0])?
+    if b.kind == ITEM:
+        return if path.len() == 1: .Some(b.value) else: .None
+    if b.kind != MODULE_BINDING || path.len() == 1:
+        return .None
+    let module = l.scope.modules[usize(b.value)]
+    # A `use` of a module brings in that module alone, not its children; a
+    # root module's name is the exception.
+    if path.len() > 2 && module.contains("."):
+        return .None
+    for k in 1..path.len() - 1:
+        module += "." + path[k]
+    match l.u.export(module, path[path.len() - 1]):
+        .Found(def, _) => .Some(def)
+        .Failed(_) => .None
+
+# --- What the compiler reads ---
+
+## The first decorator before `n` that names `def`.
+pub fn line_of(l: &mut Lower, n: usize, def: u32) -> usize?:
+    for d in decorators(l, n):
+        if decorator_def(l, d) == .Some(def):
+            return .Some(d)
+    .None
+
+# The first type argument a decorator line writes.
+fn line_type(src: &Src, d: usize) -> usize?:
+    c := written_callee(src, d)?
+    src.first_child(src.child(c, TYPE_ARGUMENT_LIST)?)
+
+## The fact types that the implementation `n` names with `std.meta`'s
+## `skips::[F]()` (`annot.impl-fact.skips.decl`).
+pub fn skips(l: &mut Lower, n: usize) -> List[u32]:
+    let mut out: List[u32] = []
+    known := l.names.known.skips
+    for d in decorators(l, n):
+        if decorator_def(l, d) != .Some(known):
+            continue
+        match line_type(l.src, d):
+            .Some(t) =>
+                if is_type(l.src.kind(t)):
+                    out.push(ty(l, t))
+            .None => pass
+    out
+
+# The last identifier under `n`.
+fn last_ident(src: &Src, n: usize) -> string:
+    let out = ""
+    for t in src.tokens(n):
+        if src.tkind(t) == .Some(IDENT):
+            out = src.text(t)
+    out
+
+# The target kinds a declaration's `@annotate(...)` lines list, and
+# whether one is typed (`annot.target.limit`): a typed fact type attaches
+# only to a field or a function (`annot.typed-fact.targets`).
+fn annotate_line(l: &mut Lower, n: usize) -> (u16, bool)?:
+    let mask: u16? = .None
+    let typed_line = false
+    known := l.names.known.annotate
+    for d in decorators(l, n):
+        if decorator_def(l, d) != .Some(known):
+            continue
+        let m: u16 = 0
+        match arguments(l.src, d):
+            .Some(al) =>
+                for a in l.src.children(al):
+                    m |= kind_bit(last_ident(l.src, a))
+            .None => pass
+        match written_callee(l.src, d):
+            .Some(c) =>
+                if l.src.kind(c) == TYPE_ARGS_EXPR:
+                    m &= FN | FIELD
+                    typed_line = true
+            .None => pass
+        mask = .Some(mask.unwrap_or(0) | m)
+    .Some((mask?, typed_line))
+
+## A struct's or enum's `@annotate` and `@must_use` attributes. The
+## pattern of an `@annotate::[pattern](...)` line makes it a typed fact
+## type (`annot.typed-fact.declare`).
+pub fn type_attrs(l: &mut Lower, n: usize) -> TypeAttrs:
+    let mut out = TypeAttrs { must_use: must_use(l, n) }
+    let .Some((mask, typed)) = annotate_line(l, n) else:
+        return out
+    out.targets = .Some(mask)
+    if !typed:
+        return out
+    known := l.names.known.annotate
+    let pattern = POISON
+    for d in decorators(l, n):
+        if decorator_def(l, d) != .Some(known):
+            continue
+        # Wrong-kind arguments are diagnosed by the ordinary argument
+        # checker: only a declaration type is pattern metadata.
+        match line_type(l.src, d):
+            .Some(t) =>
+                k := l.src.kind(t)
+                if has_form(k):
+                    pattern = ty(l, t)
+                    break
+            .None => pass
+    out.fact_pattern = .Some(pattern)
+    out
+
+# Whether a type node has a lowered form of its own.
+fn has_form(k: u16) -> bool:
+    is_type(k) && !NO_FORM.contains(&k)
+
+## The `@must_use` line of a module-level function, a struct or an enum. A
+## malformed line still marks its target, so its spelling error is the one
+## mistake; only a valid message is kept.
+pub fn must_use(l: &Lower, n: usize) -> MustUse?:
+    for d in decorators(l, n):
+        let .Some(line) = deco(l.src, d) else:
+            continue
+        if line.name != "must_use":
+            continue
+        let message: u32? = .None
+        if !line.typed:
+            match line_message(l.src, line.args):
+                .Some(text) => message = .Some(l.names.sym(text))
+                .None => pass
+        return .Some(MustUse { message })
+    .None
+
+# The `CallAttrs::inline` value of a line that names std's `inline` or
+# `cold`, and whether its argument is one the compiler reads.
+fn inline_value(l: &mut Lower, d: usize) -> (u8, bool)?:
+    def := decorator_def(l, d)?
+    cold := def == l.names.known.cold
+    if !cold && def != l.names.known.inline:
+        return .None
+    typed := l.src.kind(written_callee(l.src, d)?) == TYPE_ARGS_EXPR
+    args := match arguments(l.src, d):
+        .Some(al) => l.src.children(al)
+        .None => []
+    if cold:
+        return .Some((COLD, !typed && args.is_empty()))
+    let hint: u8? = .None
+    if args.is_empty():
+        hint = .Some(INLINE_AUTO)
+    else if args.len() == 1:
+        a := args[0]
+        k := l.src.kind(a)
+        named := k == NAMED_ARGUMENT && l.src.text(l.src.span_tokens(a)._0) == "hint"
+        match l.src.first_child(a):
+            .Some(v) =>
+                if l.src.kind(v) == VARIANT_EXPR && (k == ARGUMENT || named):
+                    name := last_ident(l.src, v)
+                    if name == "Auto":
+                        hint = .Some(INLINE_AUTO)
+                    else if name == "Always":
+                        hint = .Some(INLINE_ALWAYS)
+                    else if name == "Never":
+                        hint = .Some(INLINE_NEVER)
+            .None => pass
+    .Some((hint.unwrap_or(INLINE_AUTO), !typed && hint.is_some()))
+
+## A callable's `@inline` or `@cold` choice, or 0.
+pub fn inline_hint(l: &mut Lower, n: usize, def: u32) -> u8:
+    for d in decorators(l, n):
+        match inline_value(l, d):
+            .Some((hint, _)) =>
+                if hint == INLINE_ALWAYS:
+                    l.u.inline_sites[def] = l.src.span(d)
+                return hint
+            .None => pass
+    0
+
+## The `@allocator` line of a callable (#3119).
+pub fn alloc_kind(l: &mut Lower, n: usize) -> u8:
+    known := l.names.known.allocator
+    for d in decorators(l, n):
+        if decorator_def(l, d) != .Some(known):
+            continue
+        let .Some(al) = arguments(l.src, d) else:
+            continue
+        kids := l.src.children(al)
+        if kids.len() != 1:
+            continue
+        let .Some(v) = l.src.first_child(kids[0]) else:
+            continue
+        name := last_ident(l.src, v)
+        if name == "Fresh":
+            return ALLOC_FRESH
+        if name == "Free":
+            return ALLOC_FREE
+    ALLOC_NONE
+
+## The key of an `@intrinsic("key")` line; `""` for a bare one.
+pub fn intrinsic_line(l: &Lower, n: usize) -> (usize, string)?:
+    for d in decorators(l, n):
+        match decorator_line(l.src, d):
+            .Some((name, args)) =>
+                if name == "intrinsic":
+                    return .Some((d, if args.is_empty(): "" else: args[0]))
+            .None => pass
+    .None
+
+fn is_intrinsic(l: &Lower, n: usize) -> bool:
+    match intrinsic_line(l, n):
+        .Some((_, key)) => !key.is_empty()
+        .None => false
+
+# Why the step function `n` is not one whose body can be a step
+# (`annot.step.suspends`, `annot.step.body-own`).
+fn step_refusal(l: &Lower, n: usize) -> string?:
+    if l.src.child(n, BLOCK).is_none() || is_intrinsic(l, n):
+        return .Some("only a function or method with a body of its own is a step")
+    if l.src.direct_token(n, BANG).is_none():
+        return .Some("a step suspends, so an `@step` function is a `!` function")
+    .None
+
+## Whether `n` is a step function whose body is checked as the call
+## `step_do!(NAME): BODY` (`annot.step.body`).
+pub fn step_function(l: &mut Lower, n: usize) -> bool:
+    known := l.names.known.step
+    line_of(l, n, known).is_some() && step_refusal(l, n).is_none()
+
+## Whether a function carries an `@auto_closing` or `@track_caller` line. A
+## misspelled line still marks it: its spelling error is the one mistake.
+pub fn auto_closing(l: &Lower, n: usize) -> bool:
+    has_line(l, n, "auto_closing")
+
+pub fn track_caller(l: &Lower, n: usize) -> bool:
+    has_line(l, n, "track_caller")
+
+## Whether a function has a line that attaches a value, a fact
+## (annotations, "Function Facts"): not one the compiler reads itself, nor
+## a literal marker or std's `inline`, `cold`, `allocator` or `annotate`.
+pub fn has_facts(l: &mut Lower, n: usize) -> bool:
+    for d in decorators(l, n):
+        let .Some(c) = callee(l.src, d) else:
+            continue
+        if l.src.kind(c) == NAME_EXPR:
+            match l.src.first_ident(c):
+                .Some(t) =>
+                    if COMPILER_DECORATORS.contains(&l.src.text(t)):
+                        continue
+                .None => pass
+        match decorator_def(l, d):
+            .Some(def) =>
+                if (
+                    l.names.known.literal_marker(def) != 0
+                    || def == l.names.known.inline
+                    || def == l.names.known.cold
+                    || def == l.names.known.allocator
+                    || def == l.names.known.annotate
+                ):
+                    continue
+            .None => pass
+        return true
+    false
+
+## `@num_suffix` or `@str_prefix` before a function, by the callee's
+## declaration.
+pub fn literal_fn(l: &mut Lower, n: usize) -> u8:
+    for d in decorators(l, n):
+        match decorator_def(l, d):
+            .Some(def) =>
+                marker := l.names.known.literal_marker(def)
+                if marker != 0:
+                    return marker
+            .None => pass
+    0
+
+## The `@deprecated` and `@experimental` lines before `node`, recorded
+## under `member`, its names below its item (`annot.lifecycle.interface`).
+pub fn lifecycle_marks(l: &Lower, node: usize, member: &List[string], out: &mut List[Mark]) -> void:
+    for d in decorators(l, node):
+        let .Some(line) = deco(l.src, d) else:
+            continue
+        if line.name != "deprecated" && line.name != "experimental":
+            continue
+        let message: u32? = .None
+        match line_message(l.src, line.args):
+            .Some(text) => message = .Some(l.names.sym(text))
+            .None => pass
+        out.push(
+            Mark {
+                member: [for name in member => l.names.sym(*name)],
+                experimental: line.name == "experimental",
+                message,
+            },
+        )
+
+## Whether `n` carries a `@cfg` line.
+pub fn has_cfg(src: &Src, n: usize) -> bool:
+    for d in src.children_of(n, DECORATOR):
+        match decorator_line(src, d):
+            .Some((name, _)) =>
+                if name == "cfg":
+                    return true
+            .None => pass
+    false
+
+## The profile a valid `@cfg` line names: `.Debug` or `.Release`. A
+## malformed line is left to the decorator check and is no profile.
+pub fn cfg_profile(src: &Src, n: usize) -> string?:
+    let found: string? = .None
+    for d in src.children_of(n, DECORATOR):
+        let .Some((name, args)) = decorator_line(src, d) else:
+            continue
+        if name != "cfg":
+            continue
+        if found.is_some() || args.len() != 1 || !is_profile(args[0]):
+            return .None
+        found = .Some(args[0])
+    found
+
+fn is_profile(text: string) -> bool:
+    text == ".Debug" || text == ".Release"
+
+# --- Targets ---
+
+# What surrounds a target, for the `@error` and `@from` forms.
+struct Place:
+    kind: u16
+    # The enclosing declaration is an error type.
+    error_type: bool = false
+    # The number of members in the target's own list.
+    members: usize = 0
+    # The member's resolved type.
+    ty: u32? = .None
+    # The target is a method of a trait implementation.
+    trait_impl: bool = false
+
+fn scope_item(l: &mut Lower, name: string) -> (u32, *Item)?:
+    d := l.scope_def(name)?
+    .Some((d, l.u.item(d)?))
+
+# Whether a value made by `def` may stand on a target of `kind`: a limited
+# fact type allows only the kinds it lists (`annot.target.limit.kind-error`).
+fn target_allowed(l: &mut Lower, def: u32, kind: u16) -> bool:
+    known := (l.names.known.inline, l.names.known.cold, l.names.known.allocator)
+    if def == known._0 || def == known._1 || def == known._2:
+        return kind & (FN | METHOD) != 0
+    let .Some(it) = l.u.item(def) else:
+        return true
+    fact := match &it.data:
+        .Fn(sig, _) =>
+            match l.names.pool.adt(sig.ret):
+                .Some((d, _)) => d
+                .None => return true
+        .Struct(_, _) => def
+        .Enum(_, _, _) => def
+        _ => return true
+    let .Some(target) = l.u.item(fact) else:
+        return true
+    match &target.data:
+        .Struct(_, a) => a.targets.is_none() || a.targets.unwrap_or(0) & kind != 0
+        .Enum(_, _, a) => a.targets.is_none() || a.targets.unwrap_or(0) & kind != 0
+        .Newtype(_, a) => a.targets.is_none() || a.targets.unwrap_or(0) & kind != 0
+        .Builtin(a) => a.targets.is_none() || a.targets.unwrap_or(0) & kind != 0
+        _ => true
+
+fn target_error(l: &mut Lower, span: Span, what: string) -> void:
+    l.error("decorator-target-kind", span, what)
+
+fn marker_error(l: &mut Lower, span: Span, what: string) -> void:
+    l.error("invalid-error-marker", span, what)
+
+fn is_transparent(src: &Src, value: usize) -> bool:
+    if src.kind(value) != NAME_EXPR:
+        return false
+    match src.first_ident(value):
+        .Some(t) => src.text(t) == "transparent"
+        .None => false
+
+# Whether an `@error` line's arguments are one message or `transparent`. A
+# prefixed string runs a user function, so it is no message.
+fn error_args_ok(src: &Src, args: usize?) -> bool:
+    let .Some(v) = sole_arg(src, args) else:
+        return false
+    if src.kind(v) == STRING_EXPR:
+        return src.text(src.span_tokens(v)._0).starts_with("\"")
+    is_transparent(src, v)
+
+fn error_transparent(src: &Src, args: usize?) -> bool:
+    match sole_arg(src, args):
+        .Some(v) => is_transparent(src, v)
+        .None => false
+
+# A line that must be bare: no arguments and no type arguments.
+fn check_bare(l: &mut Lower, span: Span, line: &Deco) -> void:
+    if !line.bare || line.typed:
+        target_error(l, span, "write bare `@${line.name}`, without arguments or type arguments")
+
+# A line that may take one string literal: no type arguments, and no other
+# argument.
+fn message_ok(src: &Src, line: &Deco) -> bool:
+    !line.typed && (line.args.is_none() || line_message(src, line.args).is_some())
+
+# Checks the decorators of one target; returns whether it carries a valid
+# `@from` or `@source` cause marker.
+fn check_target(l: &mut Lower, n: usize, place: &Place) -> bool:
+    let cause = false
+    let must_use = false
+    let mut lifecycle: List[bool] = [false, false]
+    k := place.kind
+    for d in decorators(l, n):
+        let .Some(line) = deco(l.src, d) else:
+            # A qualified callee may still name a limited fact type.
+            continue
+        span := l.src.span(d)
+        name := line.name
+        if name == "cfg":
+            if k & (FN | METHOD) == 0:
+                l.error(
+                    "invalid-cfg-declaration",
+                    span,
+                    "`@cfg` precedes only a function or method with a body",
+                )
+        else if name == "host":
+            if k != TRAIT || !l.src.is_pub(n):
+                target_error(l, span, "`@host` precedes only a package-owned `pub trait`")
+            else if !line.bare || line.typed:
+                check_bare(l, span, &line)
+            else:
+                # `module.host.package.not-generic`: the invoker binds one
+                # provider for the trait, not one per instance.
+                match l.src.child(n, GENERIC_PARAMETER_LIST):
+                    .Some(params) =>
+                        l.error(
+                            "boundary-not-safe",
+                            l.src.span(params),
+                            "a host capability trait declares no type parameters",
+                        )
+                    .None => pass
+        else if name == "literal_default" && k != IMPL:
+            target_error(l, span, "`@literal_default` precedes only a trait implementation")
+        else if name == "track_caller" || name == "auto_closing":
+            if k != FN:
+                target_error(l, span, "`@$name` precedes only a module-level function")
+            else:
+                check_bare(l, span, &line)
+        else if name == "must_use":
+            if k & (FN | DATA | ENUM) == 0:
+                target_error(
+                    l,
+                    span,
+                    "`@must_use` precedes only a module-level function, a struct or an enum",
+                )
+            else if !message_ok(l.src, &line):
+                target_error(
+                    l,
+                    span,
+                    "write bare `@must_use`, or `@must_use(\"...\")` with one string literal",
+                )
+            else if must_use:
+                l.error("duplicate-fact", span, "a declaration has one `@must_use` line")
+            else:
+                must_use = true
+        else if name == "deprecated" || name == "experimental":
+            if k & LIFECYCLE == 0:
+                target_error(
+                    l,
+                    span,
+                    "`@$name` precedes only a module-level function, type, trait or binding, a method, a field or a variant",
+                )
+            else if place.trait_impl:
+                target_error(
+                    l,
+                    span,
+                    "a method of a trait implementation takes no `@$name`: mark the trait's method",
+                )
+            else:
+                check_lifecycle(l, d, &line, &mut lifecycle)
+        else if name == "derive":
+            if k & (FN | TRAIT | IMPL | METHOD) != 0:
+                l.error(
+                    "decorator-not-annotator",
+                    span,
+                    "`@derive` precedes only a data type or an enum",
+                )
+        else if name == "error":
+            check_error_line(l, span, &line, place)
+        else if (name == "from" || name == "source") && place.error_type:
+            if check_cause_marker(l, span, &line, place, cause):
+                cause = true
+        else if name == "intrinsic":
+            # `trait.impl.intrinsic.std-only`.
+            if !l.in_std():
+                l.error(
+                    "unknown-name",
+                    span,
+                    "`intrinsic` names no binding outside the standard library",
+                )
+        else:
+            match decorator_def(l, d):
+                .Some(def) =>
+                    if !target_allowed(l, def, k):
+                        target_error(l, span, "the value's fact type does not allow this target")
+                .None =>
+                    # Outside an error type a cause marker is an ordinary
+                    # decorator (`annot.error.marker.outside`): it must
+                    # resolve.
+                    if name == "from" || name == "source":
+                        l.error("unknown-name", span, "`@$name` names no binding")
+    cause
+
+fn check_error_line(l: &mut Lower, span: Span, line: &Deco, place: &Place) -> void:
+    ok := if line.bare: place.kind == ENUM else: place.kind & (DATA | VARIANT) != 0
+    if !ok:
+        target_error(l, span, "this `@error` form does not precede this target")
+    else if line.bare:
+        pass
+    else if !error_args_ok(l.src, line.args):
+        marker_error(l, span, "`@error` takes one message or `transparent`")
+    else if error_transparent(l.src, line.args) && place.members != 1:
+        target_error(l, span, "`@error(transparent)` needs exactly one member")
+
+# A `@from` or `@source` line in an error type; returns whether it marks
+# the cause.
+fn check_cause_marker(l: &mut Lower, span: Span, line: &Deco, place: &Place, marked: bool) -> bool:
+    name := line.name
+    if place.kind != FIELD || (name == "from" && place.members != 1):
+        target_error(l, span, "`@$name` does not mark this member")
+        return false
+    if !line.bare:
+        marker_error(l, span, "`@$name` takes no argument")
+        return false
+    if marked:
+        # `annot.error.cause.one-marker`.
+        marker_error(
+            l,
+            span,
+            "this member already has a cause marker; `@from` alone marks the cause",
+        )
+        return false
+    if name == "from":
+        match place.ty:
+            .Some(t) =>
+                match l.names.pool.get(t):
+                    .Param(_, _) =>
+                        marker_error(
+                            l,
+                            span,
+                            "`@from` on a bare type parameter overlaps every other `From`",
+                        )
+                    _ => pass
+            .None => pass
+    true
+
+# A lifecycle line's spelling and count on its target; `seen` holds
+# whether the target already has a `@deprecated` and an `@experimental`.
+fn check_lifecycle(l: &mut Lower, d: usize, line: &Deco, seen: &mut List[bool]) -> void:
+    span := l.src.span(d)
+    name := line.name
+    let i: usize = if name == "experimental": 1 else: 0
+    if !message_ok(l.src, line):
+        target_error(l, span, "write bare `@$name`, or `@$name(\"...\")` with one string literal")
+    else if seen[i]:
+        l.error("duplicate-fact", span, "a declaration has one `@$name` line")
+    else:
+        seen[i] = true
+
+# The members of one list, their cause markers counted: a second cause is
+# an error (`annot.error.cause.one`). `fs` gives their resolved types.
+fn check_members(
+    l: &mut Lower,
+    nodes: &List[usize],
+    kind: u16,
+    error_type: bool,
+    fs: &List[Field],
+) -> void:
+    let causes: usize = 0
+    for i in 0..nodes.len():
+        let t: u32? = if fs.len() == nodes.len(): .Some(fs[i].ty) else: .None
+        place := Place { kind, error_type, members: nodes.len(), ty: t }
+        if check_target(l, nodes[i], &place):
+            causes += 1
+            if causes > 1:
+                marker_error(l, l.src.span(nodes[i]), "a second `@from` or `@source` member")
+
+# --- Callables ---
+
+fn check_step(l: &mut Lower, f: usize) -> void:
+    known := l.names.known.step
+    let .Some(line) = line_of(l, f, known) else:
+        return
+    let .Some(why) = step_refusal(l, f) else:
+        return
+    l.error("invalid-step-function", l.src.span(line), why)
+    if l.src.child(f, BLOCK).is_some() && !is_intrinsic(l, f):
+        match l.src.name(f):
+            .Some(t) =>
+                at := l.src.token_span(t).hi
+                l.diags.add_fix(
+                    "make it a `!` function",
+                    false,
+                    Span { file: l.src.file, lo: at, hi: at },
+                    "!",
+                )
+            .None => pass
+
+# At most one `@auto_closing` and one `@track_caller` line.
+fn check_once(l: &mut Lower, f: usize) -> void:
+    let mut seen: List[string] = []
+    for d in decorators(l, f):
+        let .Some(line) = deco(l.src, d) else:
+            continue
+        name := line.name
+        if name != "auto_closing" && name != "track_caller":
+            continue
+        if seen.contains(&name):
+            l.error("duplicate-fact", l.src.span(d), "a function has one `@$name` line")
+        else:
+            seen.push(name)
+
+# The `@inline` and `@cold` lines of a callable (`annot.inline.*`): a valid
+# argument, a body of its own, and one choice.
+fn check_inline(l: &mut Lower, f: usize) -> void:
+    bodyless := l.src.child(f, BLOCK).is_none() || is_intrinsic(l, f)
+    let first: u8? = .None
+    for d in decorators(l, f):
+        let .Some((v, ok)) = inline_value(l, d) else:
+            continue
+        span := l.src.span(d)
+        code := "invalid-inline-decorator"
+        if !ok:
+            why := if v == COLD:
+                "`@cold` takes no argument"
+            else:
+                "`@inline` takes `.Auto`, `.Always` or `.Never`"
+            l.error(code, span, why)
+        else if bodyless:
+            l.error(
+                code,
+                span,
+                "only a function or method with a body of its own takes this decorator",
+            )
+        else:
+            match first:
+                .Some(p) =>
+                    if (p == COLD) == (v == COLD):
+                        l.error(
+                            "duplicate-fact",
+                            span,
+                            "a second inlining choice for this function",
+                        )
+                    else:
+                        l.error(
+                            code,
+                            span,
+                            "`@cold` already keeps this function from being inlined; write one of the two",
+                        )
+                .None => first = .Some(v)
+
+fn check_fn(l: &mut Lower, f: usize, k: u16, trait_impl: bool) -> void:
+    check_cfg(l, f, k)
+    check_inline(l, f)
+    check_step(l, f)
+    check_once(l, f)
+    _ := check_target(l, f, &Place { kind: k, trait_impl })
+    params := nodes_of(l, l.src.child(f, PARAMETER_LIST), PARAMETER)
+    check_members(l, &params, PARAM, false, &[])
+
+# The compiler-known `@cfg(.Debug)` / `@cfg(.Release)` form.
+fn check_cfg(l: &mut Lower, f: usize, k: u16) -> void:
+    let count: usize = 0
+    for d in decorators(l, f):
+        let .Some(line) = deco(l.src, d) else:
+            continue
+        if line.name != "cfg":
+            continue
+        count += 1
+        args := match line.args:
+            .Some(al) => l.src.children(al)
+            .None => []
+        valid := args.len() == 1 && is_profile(l.src.node_text(args[0]))
+        why := if count > 1:
+            "a declaration has one `@cfg` line"
+        else if k & (FN | METHOD) == 0 || l.src.child(f, BLOCK).is_none():
+            "`@cfg` precedes only a function or method with a body"
+        else if line.bare || line.typed || !valid:
+            "`@cfg` takes exactly `.Debug` or `.Release`"
+        else:
+            ""
+        if !why.is_empty():
+            l.error("invalid-cfg-declaration", l.src.span(d), why)
+
+# --- Derivation blocks ---
+
+# Whether an expression of this form can never have a list type
+# (`annot.line.right.not-list`).
+fn never_a_list(k: u16) -> bool:
+    (
+        k == LITERAL_EXPR
+        || k == STRING_EXPR
+        || k == TUPLE_EXPR
+        || k == MAP_EXPR
+        || k == DATA_EXPR
+        || k == CLOSURE_EXPR
+        || k == COMPARISON_EXPR
+        || k == LOGICAL_AND_EXPR
+        || k == LOGICAL_OR_EXPR
+    )
+
+fn is_omit(l: &Lower, rhs: usize) -> bool:
+    if l.src.kind(rhs) != LITERAL_EXPR:
+        return false
+    for t in l.src.tokens(rhs):
+        if l.src.tkind(t) == .Some(KW_PASS):
+            return true
+    false
+
+# The form of a member line: `pass` omits a member by `=` alone, and not
+# in a block with no trait; `Self` and a whole variant cannot be omitted;
+# any other right side is a list.
+fn check_line_form(
+    l: &mut Lower,
+    line: usize,
+    on_self: bool,
+    variant: bool,
+    traitless: bool,
+) -> void:
+    kids := l.src.children(line)
+    if kids.is_empty():
+        return
+    rhs := kids[kids.len() - 1]
+    let why = ""
+    if is_omit(l, rhs):
+        if l.src.direct_token(line, PLUS_EQ).is_some():
+            why = "`+=` extends a list and cannot take `pass`"
+        else if on_self:
+            why = "`Self` cannot be omitted"
+        else if variant:
+            why = "a whole variant cannot be omitted"
+        else if traitless:
+            why = "a block with no trait writes only metadata, so it cannot omit a member"
+    else if never_a_list(l.src.kind(rhs)):
+        why = "the right side of a member line is a list"
+    if !why.is_empty():
+        l.error("invalid-member-line", l.src.span(line), why)
+
+# Whether `it` has a direct member `name`: a field, or a variant.
+fn has_member(l: &Lower, it: &Item, name: string) -> bool:
+    match &it.data:
+        .Struct(fs, _) =>
+            for f in fs:
+                n := l.names.text(f.name)
+                if n == name || name == "_" + n:
+                    return true
+            false
+        .Enum(_, variants, _) =>
+            for v in variants:
+                if l.names.text(v.name) == name:
+                    return true
+            false
+        _ => true
+
+# A derivation block's `Name = [values]` line for the target `def`: the
+# name is a direct member (a whole variant for enums) or `Self`
+# (`annot.line.name`, `annot.line.enum`).
+fn check_member_line(l: &mut Lower, line: usize, def: u32, it: &Item, traitless: bool) -> void:
+    toks := l.src.tokens(line)
+    if toks.is_empty():
+        return
+    first := toks[0]
+    on_self := l.src.tkind(first) == .Some(KW_SELF_TYPE)
+    is_enum := match &it.data:
+        .Enum(_, _, _) => true
+        _ => false
+    name := l.src.text(first)
+    own := l.u.own.contains_key(&def)
+    variant := is_enum && !on_self && own && has_member(l, it, name)
+    check_line_form(l, line, on_self, variant, traitless)
+    named := l.src.tkind(first) == .Some(IDENT) || l.src.tkind(first) == .Some(RAW_IDENT)
+    if named && own && !has_member(l, it, name):
+        target := l.names.text(it.name)
+        what := if is_enum: "variant" else: "member"
+        l.error(
+            "unknown-annotation-member",
+            l.src.span(line),
+            "`$name` is not a $what of `$target`",
+        )
+    # Fact targets are checked in a block with no trait.
+    if !traitless:
+        return
+    k := if on_self:
+        if is_enum: ENUM else: DATA
+    else if variant:
+        VARIANT
+    else:
+        FIELD
+    let .Some(list) = l.src.child(line, LIST_EXPR) else:
+        return
+    for e in l.src.children(list):
+        let c: usize? = .Some(e)
+        if l.src.kind(e) == CALL_EXPR:
+            c = l.src.first_child(e)
+        let .Some(called) = c else:
+            continue
+        if l.src.kind(called) != NAME_EXPR:
+            continue
+        let .Some(t) = l.src.first_ident(called) else:
+            continue
+        match l.scope_def(l.src.text(t)):
+            .Some(made) =>
+                if l.u.item(made).is_some() && !target_allowed(l, made, k):
+                    target_error(
+                        l,
+                        l.src.span(line),
+                        "the value's fact type does not allow this member",
+                    )
+            .None => pass
+
+# --- The module walk ---
+
+# Whether a declaration carries the `@error` line that makes it an error
+# type: bare on an enum, with an argument on a struct.
+fn has_error(l: &Lower, n: usize, bare: bool) -> bool:
+    for d in decorators(l, n):
+        match deco(l.src, d):
+            .Some(line) =>
+                if line.name == "error" && line.bare == bare:
+                    return true
+            .None => pass
+    false
+
+# The item of the declaration whose name follows `kw`.
+fn item_of(l: &mut Lower, n: usize, kw: u8) -> (*Item)?:
+    d := l.scope_def(l.src.text(l.src.name_after(n, kw)?))?
+    l.u.own.get(&d).copied()
+
+## Checks every decorator of the declarations `declared`, a module's or
+## its `tests:` block's (`annot.decorator.*`, `annot.target.*`,
+## `annot.error.form.misplaced`).
+pub fn check_module_decorators(l: &mut Lower, declared: &List[usize]) -> void:
+    src := l.src
+    for n in declared:
+        n := *n
+        k := src.kind(n)
+        if k == FN_DECL:
+            check_fn(l, n, FN, false)
+        else if k == LET_STMT:
+            _ := check_target(l, n, &Place { kind: LET_BINDING })
+        else if k == DECORATOR:
+            # `annot.lifecycle.module`: the module's own line.
+            match deco(src, n):
+                .Some(line) => check_lifecycle(l, n, &line, &mut [false, false])
+                .None => pass
+        else if k == TYPE_DECL:
+            alias := src.direct_token(n, EQ).is_some()
+            _ := check_target(l, n, &Place { kind: if alias: ALIAS else: NEWTYPE })
+        else if k == STRUCT_DECL:
+            nodes := field_nodes(l, src.child(n, BLOCK))
+            _ := check_target(l, n, &Place { kind: DATA, members: nodes.len() })
+            error_type := has_error(l, n, false)
+            match item_of(l, n, KW_STRUCT):
+                .Some(it) =>
+                    match &it.data:
+                        .Struct(fs, _) => check_members(l, &nodes, FIELD, error_type, fs)
+                        _ => check_members(l, &nodes, FIELD, error_type, &[])
+                .None => check_members(l, &nodes, FIELD, error_type, &[])
+        else if k == ENUM_DECL:
+            check_enum(l, n)
+        else if k == TRAIT_DECL:
+            _ := check_target(l, n, &Place { kind: TRAIT })
+            for f in nodes_of(l, src.child(n, BLOCK), FN_DECL):
+                check_fn(l, f, METHOD, false)
+        else if k == IMPL_DECL:
+            check_impl(l, n)
+        else:
+            check_cfg(l, n, 0)
+
+fn check_enum(l: &mut Lower, n: usize) -> void:
+    _ := check_target(l, n, &Place { kind: ENUM })
+    error_type := has_error(l, n, true)
+    shared := nodes_of(l, l.src.child(n, PARAMETER_LIST), PARAMETER)
+    check_members(l, &shared, FIELD, false, &[])
+    variants := nodes_of(l, l.src.child(n, BLOCK), ENUM_VARIANT)
+    check_default_variant(l, n, &variants)
+    let mut declared: List[Variant] = []
+    match item_of(l, n, KW_ENUM):
+        .Some(it) =>
+            match &it.data:
+                .Enum(_, vs, _) => declared = vs.clone()
+                _ => pass
+        .None => pass
+    for i in 0..variants.len():
+        params := nodes_of(l, l.src.child(variants[i], PARAMETER_LIST), PARAMETER)
+        place := Place { kind: VARIANT, error_type, members: params.len() }
+        _ := check_target(l, variants[i], &place)
+        if i < declared.len():
+            check_members(l, &params, FIELD, error_type, &declared[i].fields)
+        else:
+            check_members(l, &params, FIELD, error_type, &[])
+
+fn check_impl(l: &mut Lower, n: usize) -> void:
+    _ := check_target(l, n, &Place { kind: IMPL })
+    let mut tys: List[usize] = []
+    for c in l.src.children(n):
+        if is_type(l.src.kind(c)):
+            tys.push(c)
+    let target: (u32, *Item)? = .None
+    if !tys.is_empty():
+        segs := segments(l, tys[tys.len() - 1])
+        if segs.len() == 1:
+            match scope_item(l, segs[0]._0):
+                .Some((d, it)) =>
+                    if item_kind(it).is_some():
+                        target = .Some((d, it))
+                .None => pass
+    let by = false
+    for t in l.src.direct_tokens(n):
+        if l.src.text(t) == "by":
+            by = true
+    traitless := tys.len() == 1
+    let .Some(b) = l.src.child(n, BLOCK) else:
+        return
+    for m in l.src.children(b):
+        k := l.src.kind(m)
+        if k == FN_DECL:
+            check_fn(l, m, METHOD, !traitless)
+        else if k == DERIVATION && by:
+            match target:
+                .Some((d, it)) => check_member_line(l, m, d, it, traitless)
+                .None => pass
+
+# `std-ops.default.derive.one-variant`: an enum that derives `Default`
+# marks exactly one variant `@default`.
+fn check_default_variant(l: &mut Lower, n: usize, variants: &List[usize]) -> void:
+    known := l.names.known.default
+    marker := l.names.known.default_marker
+    let derive: usize? = .None
+    for d in decorators(l, n):
+        match deco(l.src, d):
+            .Some(line) =>
+                if line.name != "derive" || derive.is_some():
+                    continue
+                let .Some(al) = line.args else:
+                    continue
+                for x in al..l.src.end(al):
+                    if l.src.kind(x) != NAME_EXPR:
+                        continue
+                    match l.src.first_ident(x):
+                        .Some(t) =>
+                            if l.scope_def(l.src.text(t)) == .Some(known):
+                                derive = .Some(d)
+                        .None => pass
+            .None => pass
+    let .Some(at) = derive else:
+        return
+    let mut marks: List[usize] = []
+    for v in variants:
+        for d in decorators(l, *v):
+            match deco(l.src, d):
+                .Some(line) =>
+                    if line.bare && decorator_def(l, d) == .Some(marker):
+                        marks.push(d)
+                .None => pass
+    if marks.is_empty():
+        l.error(
+            "invalid-default-variant",
+            l.src.span(at),
+            "a derived `Default` enum marks one variant `@default`, and none is marked",
+        )
+    else if marks.len() > 1:
+        l.error(
+            "invalid-default-variant",
+            l.src.span(marks[1]),
+            "a derived `Default` enum marks one variant `@default`, and a second is marked",
+        )

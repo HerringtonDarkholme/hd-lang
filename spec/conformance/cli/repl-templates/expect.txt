@@ -1,0 +1,4 @@
+# A template and a `@literal_default` implementation sit in the module of their
+# trait, and a session is one module, so a later input may hold them.
+run: hd --repl session.in
+transcript: transcript.txt

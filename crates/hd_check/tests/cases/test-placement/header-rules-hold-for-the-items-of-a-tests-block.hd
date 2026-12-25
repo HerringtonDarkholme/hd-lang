@@ -1,0 +1,31 @@
+# @dump: diagnostics
+# @build: tests
+# The header rules of a `tests:` block's items, which no unit interface
+# holds: each error is reported as it is for a module's own item.
+pub trait Shape:
+    fn area(&self) -> i32
+
+tests:
+    struct Pair[A, B]:
+        a: A
+        b: B
+
+    impl Iterator for List[i32]:
+        type Item = i32
+        fn next(&mut self) -> i32?: .None
+
+    impl[T] Shape for Pair[T, i32]:
+        fn area(&self) -> i32: 2
+        fn area(&self) -> i32: 3
+
+    impl[T] Shape for i32:
+        fn area(&self) -> i32: 2
+
+    struct Twice:
+        x: i32
+        x: i32
+
+    fn same[T, T](a: T) -> void: pass
+
+    @derive(Eq)
+    fn misplaced() -> void: pass
