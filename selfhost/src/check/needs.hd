@@ -236,7 +236,8 @@ fn row_note(names: *mut Names, src: &Src, node: usize, row: u32) -> string:
 pub fn require_key(ck: &mut Ck, key0: u32, n: usize) -> Result[void, Declined]:
     # An open literal in a key takes its default type here
     # (`types.literal.local.method`).
-    key := ck.zonk(key0)?
+    key := ck.numbered(key0)
+    open := ck.names.pool.has_infer(key)
     let k = ck.rows.len()
     while k > 0:
         k -= 1
@@ -246,6 +247,9 @@ pub fn require_key(ck: &mut Ck, key0: u32, n: usize) -> Result[void, Declined]:
         if kind == INFERRED:
             ck.rows[k].used.keys.push(key)
             return .Ok(())
+        if open:
+            # A later use solves it, and what supplies it.
+            return .Err("requirement of a type not known yet")
         if supplies(ck, ck.rows[k].row, key):
             return .Ok(())
         if kind == DECLARED:
@@ -688,11 +692,10 @@ fn resolved_list(ck: &mut Ck, list: u32) -> u32:
 
 ## What the body needs, once its types are solved: each call once.
 pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
-    base := &mut ck.rows[0]
-    let mut out = Uses {
-        used: replace(&mut base.used, RowData { keys: [], params: [] }),
-        node: if ck.top.is_some(): NONE else: word(ck.node)
-    }
+    let mut used = replace(&mut ck.rows[0].used, RowData { keys: [], params: [] })
+    for k in 0..used.keys.len():
+        used.keys[k] = ck.zonk(used.keys[k])?
+    let mut out = Uses { used, node: if ck.top.is_some(): NONE else: word(ck.node) }
     for (callee, row) in ck.m.pending.take_fresh():
         solved := solved_row(ck, row)?
         ck.m.pending.solve(callee, solved)

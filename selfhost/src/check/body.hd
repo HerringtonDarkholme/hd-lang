@@ -290,7 +290,7 @@ use pkg.check.suspend.{
     join_tasks,
     unread_suspension,
 }
-use pkg.check.contextual.{expected_enum, no_data, unknown_data, unsaturated}
+use pkg.check.contextual.{data_head, expected_enum, no_data, unknown_data, unsaturated}
 use pkg.check.unknown.{failed_use, item_as_value, names_global, type_as_value, unknown_name}
 use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.{rest_tuple, vararg}
@@ -3621,7 +3621,7 @@ impl Ck:
             return match self.module_named(self.parts(at)[0]):
                 .Some(module) =>
                     let .Some(def) = self.exported(module, self.src.span_tokens(at)._1, at)? else:
-                        return .Err("member of a module")
+                        return .Err(REPORTED)
                     .Ok(.Some((def, written)))
                 .None => .Ok(.None)
         if self.src.kind(at) != NAME_EXPR:
@@ -3772,7 +3772,7 @@ impl Ck:
     # `written` for `def`, after the parameters that a local declaration takes
     # from around it, each the one of its name in scope here
     # (`names.local-type.refs`).
-    fn with_outer(&mut self, gs: &List[Generic], def: u32, written: &List[u32]) -> List[u32]:
+    pub fn with_outer(&mut self, gs: &List[Generic], def: u32, written: &List[u32]) -> List[u32]:
         let (outer, missing) = outer_args(self.names, &self.gn, def, gs)
         for message in missing:
             report(self, "local-impl-outer-parameter", self.at, message)
@@ -4984,13 +4984,12 @@ impl Ck:
     # default body's value, after the written ones.
     pub fn data_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kids := self.parts(n)
-        let .Some((def, written)) = self.item_path(kids[0])? else:
+        let .Some((def, given)) = data_head(self, kids[0])? else:
             return unknown_data(self, kids[0], n)
         let .Some(item) = self.m.u.item(def) else:
             return .Err("literal of an unknown type")
         let .Struct(fields, _) = &item.data else:
             return no_data(self, item, kids[0], n)
-        given := self.with_outer(&item.generics, def, &written)
         types := self.fresh_vars(&item.generics, def, &given)?
         match fields.iter().find(fn(f): !self.visible(def, *f)):
             .Some(f) =>
@@ -6789,6 +6788,21 @@ impl Ck:
             else:
                 k + 1
         false
+
+    # `t` as it is solved so far, where each literal open in it takes its
+    # default type.
+    pub fn numbered(&mut self, t: u32) -> u32:
+        r := self.normal(self.infer.resolve(&mut self.names.pool, t))
+        if !self.names.pool.has_infer(r):
+            return r
+        for v in variables(&self.names.pool, &[r]):
+            var := self.names.pool.intern_ty(&.Infer(v))
+            match literal_default(self.class(var)):
+                .Some(d) =>
+                    self.note_fallback(var)
+                    _ := self.infer.unify(&mut self.names.pool, var, d)
+                .None => pass
+        self.normal(self.infer.resolve(&mut self.names.pool, r))
 
     # `t` with its variables solved; an open literal class takes its
     # default type.
