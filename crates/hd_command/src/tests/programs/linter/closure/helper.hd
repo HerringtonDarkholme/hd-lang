@@ -6,3 +6,6 @@ struct Hidden:
 @"internal"
 impl Hidden by Structure:
     id += ["key"]
+
+pub fn value() -> i32:
+    +1

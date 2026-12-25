@@ -2,8 +2,6 @@
 //! writes its facts by hand, cannot see. The rules' messages and fixes are
 //! in the `cli/lint-*` cases.
 
-use std::fmt::Write as _;
-
 use hd_base::SliceSort as _;
 use hd_cache::MemoryStore;
 use hd_diag::{Code, Severity};
@@ -40,13 +38,12 @@ fn files(out: &Output) -> Vec<&str> {
 /// one did.
 #[test]
 fn a_body_is_linted_once_inferred_parallel_or_warm() {
-    let mut source = include_str!("tests/programs/linter/pair.hd").to_owned();
-    source.push_str("fn inferred(a: u32):\n    extra := +1\n    a >= 0\n");
+    let (shared, body) = include_str!("tests/programs/linter/bodies.hd")
+        .split_once("# body\n")
+        .expect("the marker");
+    let mut source = shared.to_owned();
     for i in 0..64 {
-        let _ = writeln!(
-            source,
-            "fn f_{i}(value: Pair, a: u32) -> i32:\n    let mut count = +1\n    count += +1\n    unused := a >= 0\n    match value:\n        .Values(right, left) => count + left - right"
-        );
+        source.push_str(&body.replace("f_0", &format!("f_{i}")));
     }
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &source);
@@ -78,19 +75,16 @@ fn a_body_is_linted_once_inferred_parallel_or_warm() {
 /// dependency.
 #[test]
 fn a_run_lints_the_root_modules_it_reaches_and_no_dependency() {
-    let annotated = format!(
-        "{}\npub fn value() -> i32:\n    +1\n",
-        include_str!("tests/programs/linter/block_decorator_std.hd")
-    );
+    let annotated = include_str!("tests/programs/linter/closure/helper.hd");
     let mut sources = MemorySources::default();
     sources.insert(
         "src/main.hd",
         include_str!("tests/programs/linter/closure/main.hd"),
     );
-    sources.insert("src/helper.hd", &annotated);
-    sources.insert("src/unreached.hd", &annotated);
+    sources.insert("src/helper.hd", annotated);
+    sources.insert("src/unreached.hd", annotated);
     let mut remote = MemorySources::default();
-    remote.insert("src/lib.hd", &annotated);
+    remote.insert("src/lib.hd", annotated);
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
     let linter = linter();
