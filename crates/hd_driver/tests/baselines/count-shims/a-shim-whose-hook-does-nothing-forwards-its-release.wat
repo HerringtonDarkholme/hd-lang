@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $v.buffer.ptr i32) (local $v.buffer.capacity i32) (local $t1 f64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $v.buffer.ptr i32) (local $v.buffer.capacity i32)
     ;; 16 |     for i in 0..10:
     block
       loop
@@ -28,7 +28,7 @@
         call $make
         local.set $value
         local.set $v.buffer.capacity
-        local.tee $v.buffer.ptr
+        local.set $v.buffer.ptr
     ;; 18 |         total = total + v[0] + v[1]
         i32.const 0
         local.get $value
@@ -42,10 +42,9 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        f64.load $heap
-        local.set $t1
         local.get $total
-        local.get $t1
+        local.get $v.buffer.ptr
+        f64.load $heap
         f64.add
         i32.const 1
         local.get $value
@@ -198,7 +197,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $v.buffer.ptr i32) (local $v.buffer.capacity i32) (local $t1 f64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $total f64) (local $t0 i32) (local $value i32) (local $v.buffer.ptr i32) (local $v.buffer.capacity i32)
     ;; 16 |     for i in 0..10:
     block
       loop
@@ -216,7 +215,7 @@
         call $make
         local.set $value
         local.set $v.buffer.capacity
-        local.tee $v.buffer.ptr
+        local.set $v.buffer.ptr
     ;; 18 |         total = total + v[0] + v[1]
         i32.const 0
         local.get $value
@@ -230,10 +229,9 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        f64.load $heap
-        local.set $t1
         local.get $total
-        local.get $t1
+        local.get $v.buffer.ptr
+        f64.load $heap
         f64.add
         i32.const 1
         local.get $value
@@ -433,9 +431,7 @@
         f64.store $heap offset=8
     ;; 18 |         total = total + v[0] + v[1]
         local.get $total
-    ;; 17 |         v := make(i)
         local.get $value
-    ;; 18 |         total = total + v[0] + v[1]
         f64.load $heap
         f64.add
         local.get $value

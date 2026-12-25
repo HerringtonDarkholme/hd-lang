@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (local $g i32) (local $hash i32) (local $base i32) (local $t1 i32) (local $alignment i32) (local $x i64) (local $t0 i32) (local $lx i64) (local $ll i64) (local $at i32) (local $index i32) (local $found_hash i32) (local $found i32) (local $old i32) (local $t2 i32)
+  (func $main (local $hash i32) (local $base i32) (local $t1 i32) (local $alignment i32) (local $x i64) (local $t0 i32) (local $lx i64) (local $ll i64) (local $g i32) (local $at i32) (local $index i32) (local $found_hash i32) (local $found i32) (local $t3 i32) (local $t2 i32)
     ;; 11 |     let mut children: Map[u32, *mut List[u32]] = {}
     global.get $stack
     global.get $stack_limit
@@ -30,6 +30,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
     i32.const 0
     call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]"
@@ -38,12 +39,9 @@
     local.set $t1
     local.set $base
     local.set $hash
-    local.set $g
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    local.get $g
     i32.store $heap offset=8
     local.get $t0
     local.get $hash
@@ -279,11 +277,11 @@
                 i32.eq
                 if
                   local.get $index
-                  local.get $t1
-                  local.get $index
                   i32.load $heap
-                  local.set $old
+                  local.get $index
+                  local.get $t1
                   i32.store $heap
+                  local.set $t3
                   br 6
                 end
               end
@@ -365,14 +363,14 @@
         br 0
       end
     end
-    local.get $old
+    local.get $t3
     if
-      local.get $old
+      local.get $t3
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $old
+        local.get $t3
         call $rt:release_known
       end
     end

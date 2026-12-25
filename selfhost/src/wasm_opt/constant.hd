@@ -7,7 +7,8 @@
 ## value per dominator-tree scope: the write's frame is still open
 ## (structured control enters a frame only at its start), it is the local's
 ## last write in walk order, and no loop entered after it writes the local,
-## whose back edge would reach the read. A declared local starts zero: its
+## whose back edge would reach the read. The writes of fields that were pushed
+## together each find their own literal. A declared local starts zero: its
 ## zero is a write before the body's first instruction, so a local that only
 ## ever holds 0 reads as 0, and a branch on it folds.
 ##
@@ -95,8 +96,28 @@ struct Written:
     exposed: List[(usize, u32)] = []
     # The literals that repeat what a tee wrote, by position.
     repeated: List[usize] = []
+    # While nothing follows the last `local.set`, `out.len()` then: how much
+    # of `out` ends with the push of the value under the one it took.
+    set_at: usize = NOWHERE
+    under: usize = 0
 
 impl Written:
+    # Writes `i`, a `local.set`; gives the literal it takes, if it takes one.
+    # Fields that are pushed together are set one after another, so the value
+    # may stand before the pushes of the sets in front.
+    fn set(&mut self, i: Ins) -> Ins?:
+        n := self.out.len()
+        k := if self.set_at == n: self.under else: n
+        self.out.push(i)
+        self.set_at = NOWHERE
+        if k == 0:
+            return .None
+        value := self.out[k - 1]
+        if literal(&value) || code(&value) == op.LOCAL_GET:
+            self.set_at = n + 1
+            self.under = k - 1
+        if literal(&value): .Some(value) else: .None
+
     # Takes the last instruction back, and gives its origin.
     fn pop(&mut self) -> u32?:
         _ := self.out.pop()
@@ -279,11 +300,14 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
         else if writes_local(c):
             l := arg(&i)
             let mut value: Ins? = .None
-            match w.out.last():
-                .Some(last) =>
-                    if literal(&last):
-                        value = .Some(last)
-                .None => pass
+            if c == op.LOCAL_SET:
+                value = w.set(i)
+            else:
+                match w.out.last():
+                    .Some(last) =>
+                        if literal(&last):
+                            value = .Some(last)
+                    .None => pass
             # A plain block no branch names ends only by falling through, so
             # what it writes holds past its end: the fact belongs to the
             # nearest frame around that joins.
@@ -311,7 +335,13 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                     at += 1
                     moved += 1
                     continue
-                _ => w.out.push(i)
+                _ if c == op.LOCAL_TEE => w.out.push(i)
+                _ => pass
+        else if c == op.DROP && w.out.last().is_some_and(fn(i): literal(&i)):
+            _ := w.pop()
+            changed = true
+            at += 1
+            continue
         else if c == op.IF:
             match known(w.out.last()):
                 .Some(then) =>
@@ -784,6 +814,28 @@ tests:
         assert_equal(
             ran(0, 1, "i32 3; set 0; get 0; i32 4; I32Mul; call 0"),
             "i32 3; set 0; i32 12; call 0",
+        )
+
+    it("each field of literals pushed together is known"):
+        assert_equal(
+            ran(
+                1,
+                3,
+                "i32 5; get 0; i32 7; i32 0; Drop; set 1; set 2; set 3; get 1; get 3; I32Add; call 0",
+            ),
+            "i32 5; get 0; i32 7; set 1; set 2; set 3; i32 12; call 0",
+        )
+        # A value that is computed, or taken, ends the row.
+        for body in [
+            "i32 5; get 0; I32Eqz; set 1; set 2; get 2; call 0",
+            "i32 5; i32 6; set 1; call 1; set 2; get 2; call 0",
+            "i32 5; get 0; set 1; set 2; get 1; call 0",
+        ]:
+            assert_equal(ran(1, 2, body), body)
+        # A tee's value stands at the top, not under a set.
+        assert_equal(
+            ran(0, 2, "i32 5; i32 6; set 0; tee 1; call 0"),
+            "i32 5; i32 6; set 0; tee 1; call 0",
         )
 
     it("an arm a constant rules out goes"):

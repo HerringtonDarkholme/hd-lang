@@ -48,16 +48,12 @@
       i32.sub
       i32.store $heap
     end
-    i32.const 0
-    local.set $alias
     block
     ;; 14 |         .Completed(value) => value
-      local.get $alias
-      br_if 0
       local.get $log
     ;; 13 |     match block_on(append(log, alias)):
       return
     end
-    i32.const 0
+    unreachable
   )
 )

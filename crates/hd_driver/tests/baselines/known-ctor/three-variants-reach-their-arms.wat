@@ -51,7 +51,7 @@
     local.get $h
     i64.mul
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $s i64) (local $block i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $index i32) (local $k i64) (local $h i64) (local $value'1 i64) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $remaining i64) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $s i64) (local $block i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $k i64) (local $h i64) (local $value'1 i64) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $remaining i64) (local $at i32)
     ;; 29 |     let mut s: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -136,14 +136,12 @@
         local.get $block
         i32.ge_u
         br_if 1
+        local.get $t3
         local.get $t1
-        local.set $index
         local.get $t1
         i32.const 1
         i32.add
         local.set $t1
-        local.get $t3
-        local.get $index
         i32.const 8
         i32.mul
         i32.add
@@ -280,31 +278,31 @@
     local.get $block
     i32.const 1
     i32.add
-    local.tee $index
+    local.tee $t4
     local.get $t1
     i32.add
-    local.tee $t4
-    i32.const 1
-    i32.add
     local.tee $t5
-    local.get $t2
+    i32.const 1
     i32.add
     local.tee $t6
-    i32.const 1
+    local.get $t2
     i32.add
     local.tee $t7
-    local.get $t3
+    i32.const 1
     i32.add
     local.tee $t8
+    local.get $t3
+    i32.add
+    local.tee $t9
     i32.const 16
-    local.set $t9
+    local.set $t10
     if
-      local.get $t8
+      local.get $t9
       call $rt:str
-      local.set $t9
+      local.set $t10
     end
-    local.get $t9
-    local.tee $t10
+    local.get $t10
+    local.tee $t11
     local.get $block
     i32.add
     local.set $at
@@ -332,13 +330,13 @@
         br 0
       end
     end
-    local.get $t10
+    local.get $t11
     local.get $block
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t10
-    local.get $index
+    local.get $t11
+    local.get $t4
     i32.add
     local.set $block
     local.get $k
@@ -392,13 +390,13 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t10
-    local.get $t4
+    local.get $t11
+    local.get $t5
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t10
-    local.get $t5
+    local.get $t11
+    local.get $t6
     i32.add
     local.get $t2
     i32.add
@@ -427,13 +425,13 @@
         br 0
       end
     end
-    local.get $t10
-    local.get $t6
+    local.get $t11
+    local.get $t7
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t10
-    local.get $t7
+    local.get $t11
+    local.get $t8
     i32.add
     local.set $block
     local.get $s
@@ -487,17 +485,17 @@
       i32.const 45
       i32.store8 $heap
     end
+    local.get $t10
     local.get $t9
-    local.get $t8
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 29 |     let mut s: i64 = 0
-    local.get $t9
+    local.get $t10
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t9
+      local.get $t10
       call $rt:release_known
     end
     local.get $t0
@@ -536,7 +534,9 @@
     i64.const 1
     i64.add
     local.set $t0
+    ;; 16 |     if k == 0:
     i32.const 2
+    ;; 20 |     .Box(k, k + 1)
     local.get $k
     local.get $t0
   )

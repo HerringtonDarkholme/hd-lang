@@ -986,6 +986,7 @@
             call $rt:release_spilled'3
             br 3
           end
+          local.get $t10
           local.get $t1
           i64.load $heap offset=16
           local.tee $t13
@@ -996,7 +997,6 @@
           i64.sub
           i64.and
           i32.wrap_i64
-          local.set $t9
           local.get $t1
           local.get $t13
           local.get $t2
@@ -1008,8 +1008,6 @@
           local.get $t2
           i64.sub
           i64.store $heap offset=24
-          local.get $t10
-          local.get $t9
           i32.add
           local.set $t9
           local.get $t0

@@ -198,7 +198,7 @@
     local.get $command.program.1
     local.get $command.program.0
   )
-  (func $run_sample.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $run_sample.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 16 |     script.run!(command)
     local.get $t0
     if
@@ -247,6 +247,7 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
+    i32.const 1
     local.get $t0
     i32.load $heap offset=24
     local.get $t0
@@ -319,11 +320,6 @@
     local.set $t4
     local.set $t5
     local.set $t6
-    local.set $t7
-    local.set $t8
-    local.set $t9
-    local.set $t10
-    local.set $t11
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -336,12 +332,6 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
-    local.get $t11
-    local.get $t10
-    local.get $t9
-    local.get $t8
-    local.get $t7
     local.get $t6
     local.get $t5
     local.get $t4
@@ -639,7 +629,7 @@
     i32.store $heap offset=176
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.status" (param $t4 i32) (param $t1 i32) (param $t3 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i64) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i32) (param $t26 i64) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i32) (param $t31 i64) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (param $t37 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t44 i32) (local $t43 i32) (local $t42 i32) (local $t38 i64) (local $t39 i64) (local $t40 i64) (local $t45 i32) (local $t46 i32) (local $t47 i32) (local $t48 i32) (local $t49 i32) (local $t52 i32) (local $t54 i32) (local $t53 i32) (local $t50 i64) (local $t55 i32) (local $t57 i32) (local $t56 i32) (local $t58 i32) (local $t59 i64) (local $t41 i32) (local $t51 i32) (local $t60 i32)
+  (func $"impl Process for ScriptedProcess.status" (param $t4 i32) (param $t1 i32) (param $t3 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i64) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i32) (param $t26 i64) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i32) (param $t31 i64) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (param $t37 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t44 i32) (local $t43 i32) (local $t42 i32) (local $t38 i64) (local $t39 i64) (local $t40 i64) (local $t52 i32) (local $t49 i32) (local $t48 i32) (local $t47 i32) (local $t46 i32) (local $t45 i32) (local $t54 i32) (local $t53 i32) (local $t50 i64) (local $t55 i32) (local $t57 i32) (local $t56 i32) (local $t58 i32) (local $t59 i64) (local $t41 i32) (local $t51 i32) (local $t60 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -953,7 +943,7 @@
           i32.const 128
           i32.lt_u
           if
-            local.get $t21
+            i64.const 0
             local.get $t38
             i64.or
             local.set $t21
@@ -1448,13 +1438,13 @@
               i32.const 64
               local.get $t47
               i32.add
-              local.tee $t48
+              local.tee $t49
               local.set $t47
-              local.get $t48
+              local.get $t49
               i32.const 128
               i32.lt_u
               if
-                local.get $t21
+                i64.const 0
                 local.get $t38
                 i64.or
                 local.set $t21
@@ -1516,7 +1506,7 @@
                 i64.or
                 i64.xor
                 local.set $t31
-                local.get $t48
+                local.get $t49
                 i32.const 128
                 i32.sub
                 local.tee $t47
@@ -2012,7 +2002,7 @@
                 i32.const 128
                 i32.lt_u
                 if
-                  local.get $t21
+                  i64.const 0
                   local.get $t38
                   i64.or
                   local.set $t21
@@ -2343,11 +2333,11 @@
                 local.set $t4
                 local.get $t47
                 i32.load $heap offset=24
-                local.tee $t45
-                local.set $t48
+                local.tee $t48
+                local.set $t45
                 local.get $t47
                 i32.load $heap
-                local.get $t48
+                local.get $t45
                 i32.const 16 ;; &"heap-exhausted"
                 i32.mul
                 i32.add
@@ -2355,7 +2345,7 @@
                 i32.load $heap
                 local.get $t49
                 i32.load $heap offset=4
-                local.set $t48
+                local.set $t45
                 local.get $t49
                 i32.const 0
                 i32.store $heap
@@ -2367,7 +2357,7 @@
                 local.get $t3
                 i32.store $heap
                 local.get $t8
-                local.get $t48
+                local.get $t45
                 i32.store $heap offset=4
                 local.get $t8
                 local.get $t52
@@ -2376,7 +2366,7 @@
                 local.get $t46
                 i32.store $heap offset=12
                 local.get $t47
-                local.get $t45
+                local.get $t48
                 i32.const 1
                 i32.add
                 i32.store $heap offset=24
@@ -2392,7 +2382,7 @@
                 i32.const 4
                 i32.mul
                 i32.add
-                local.get $t45
+                local.get $t48
                 i32.store $heap offset=8
                 local.get $t47
                 local.get $t47
@@ -2450,74 +2440,73 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
+        i64.const 239
         local.get $t44
         i32.load $heap
         local.get $t45
         i32.const 36
         i32.mul
         i32.add
-        local.tee $t52
+        local.tee $t45
         i32.load $heap
-        local.set $t4
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=4
-        local.set $t1
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=8
-        local.set $t3
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=12
-        local.set $t45
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=16
-        local.set $t46
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=20
-        local.set $t47
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=24
-        local.set $t48
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=28
-        local.set $t49
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=32
+        local.set $t45
+        local.set $t46
+        local.set $t47
+        local.set $t48
+        local.set $t49
         local.set $t52
-        i64.const 239
-        local.get $t4
+        local.set $t4
+        local.set $t1
+        local.tee $t3
         i64.extend_i32_u
         i64.shr_u
         i32.wrap_i64
         i32.const 1
         i32.and
         if
-          local.get $t4
-          local.get $t1
           local.get $t3
-          local.get $t45
-          local.get $t46
-          local.get $t47
-          local.get $t48
-          local.get $t49
+          local.get $t1
+          local.get $t4
           local.get $t52
+          local.get $t49
+          local.get $t48
+          local.get $t47
+          local.get $t46
+          local.get $t45
           call $"retain_value[Result[i32, std.process.ProcessError]]"
         end
         br 1
       end
+      i32.const 2
       local.get $t2
       i32.load $heap
       local.get $t2
       i32.load $heap offset=4
-      local.set $t3
-      local.set $t1
       local.get $t2
       i32.const 0
       i32.store $heap
       local.get $t2
       i32.const 0
       i32.store $heap offset=4
-      i32.const 2
       local.set $t4
+      local.set $t1
+      local.set $t3
     end
     local.get $t2
     if
@@ -2532,15 +2521,15 @@
         call $rt:release_known
       end
     end
-    local.get $t4
-    local.get $t1
     local.get $t3
-    local.get $t45
-    local.get $t46
-    local.get $t47
-    local.get $t48
-    local.get $t49
+    local.get $t1
+    local.get $t4
     local.get $t52
+    local.get $t49
+    local.get $t48
+    local.get $t47
+    local.get $t46
+    local.get $t45
     local.get $t0
     i32.const 120
     i32.add
@@ -2710,7 +2699,7 @@
     local.get $command.program.1
     local.get $command.program.0
   )
-  (func $status_sample.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $status_sample.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 10 |     script.status!(command)
     local.get $t0
     if
@@ -2758,6 +2747,7 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
+    i32.const 1
     local.get $t0
     i32.load $heap offset=24
     local.get $t0
@@ -2829,11 +2819,6 @@
     local.set $t3
     local.set $t4
     local.set $t5
-    local.set $t6
-    local.set $t7
-    local.set $t8
-    local.set $t9
-    local.set $t10
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -2846,12 +2831,6 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
-    local.get $t10
-    local.get $t9
-    local.get $t8
-    local.get $t7
-    local.get $t6
     local.get $t5
     local.get $t4
     local.get $t3
@@ -4047,7 +4026,7 @@
           i32.const 128
           i32.lt_u
           if
-            local.get $t17
+            i64.const 0
             local.get $t39
             i64.or
             local.set $t17
@@ -4548,7 +4527,7 @@
               i32.const 128
               i32.lt_u
               if
-                local.get $t17
+                i64.const 0
                 local.get $t39
                 i64.or
                 local.set $t17
@@ -5106,7 +5085,7 @@
                 i32.const 128
                 i32.lt_u
                 if
-                  local.get $t17
+                  i64.const 0
                   local.get $t39
                   i64.or
                   local.set $t17
@@ -5956,7 +5935,7 @@
     local.get $command.program.1
     local.get $command.program.0
   )
-  (func $run_sample.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $run_sample.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 16 |     script.run!(command)
     local.get $t0
     if
@@ -6005,6 +5984,7 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
+    i32.const 1
     local.get $t0
     i32.load $heap offset=24
     local.get $t0
@@ -6077,11 +6057,6 @@
     local.set $t4
     local.set $t5
     local.set $t6
-    local.set $t7
-    local.set $t8
-    local.set $t9
-    local.set $t10
-    local.set $t11
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -6094,12 +6069,6 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
-    local.get $t11
-    local.get $t10
-    local.get $t9
-    local.get $t8
-    local.get $t7
     local.get $t6
     local.get $t5
     local.get $t4
@@ -6421,7 +6390,7 @@
     i32.store $heap offset=176
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.status" (param $t3 i32) (param $t0 i32) (param $t2 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i64) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i64) (param $t31 i32) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t44 i32) (local $t43 i32) (local $t42 i32) (local $t37 i64) (local $t38 i64) (local $t39 i64) (local $t40 i64) (local $t45 i32) (local $t46 i32) (local $t47 i32) (local $t50 i32) (local $t51 i32) (local $t52 i32) (local $t54 i32) (local $t53 i32) (local $t48 i64) (local $t55 i32) (local $t57 i32) (local $t56 i32) (local $t58 i32) (local $t59 i64) (local $t41 i32) (local $t49 i32) (local $t60 i32)
+  (func $"impl Process for ScriptedProcess.status" (param $t3 i32) (param $t0 i32) (param $t2 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i64) (param $t21 i32) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i64) (param $t26 i32) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i64) (param $t31 i32) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t44 i32) (local $t43 i32) (local $t42 i32) (local $t37 i64) (local $t38 i64) (local $t39 i64) (local $t40 i64) (local $t52 i32) (local $t51 i32) (local $t50 i32) (local $t47 i32) (local $t46 i32) (local $t45 i32) (local $t54 i32) (local $t53 i32) (local $t48 i64) (local $t55 i32) (local $t57 i32) (local $t56 i32) (local $t58 i32) (local $t59 i64) (local $t41 i32) (local $t49 i32) (local $t60 i32)
     ;; (no span)
     local.get $t0
     global.get $heap_floor
@@ -8845,11 +8814,11 @@
                 local.set $t9
                 local.get $t46
                 i32.load $heap offset=24
-                local.tee $t50
-                local.set $t51
+                local.tee $t51
+                local.set $t50
                 local.get $t46
                 i32.load $heap
-                local.get $t51
+                local.get $t50
                 i32.const 16 ;; &"heap-exhausted"
                 i32.mul
                 i32.add
@@ -8857,7 +8826,7 @@
                 i32.load $heap
                 local.get $t47
                 i32.load $heap offset=4
-                local.set $t51
+                local.set $t50
                 local.get $t47
                 i32.const 0
                 i32.store $heap
@@ -8869,7 +8838,7 @@
                 local.get $t52
                 i32.store $heap
                 local.get $t3
-                local.get $t51
+                local.get $t50
                 i32.store $heap offset=4
                 local.get $t3
                 local.get $t7
@@ -8878,7 +8847,7 @@
                 local.get $t45
                 i32.store $heap offset=12
                 local.get $t46
-                local.get $t50
+                local.get $t51
                 i32.const 1
                 i32.add
                 i32.store $heap offset=24
@@ -8894,7 +8863,7 @@
                 i32.const 4
                 i32.mul
                 i32.add
-                local.get $t50
+                local.get $t51
                 i32.store $heap offset=8
                 local.get $t46
                 local.get $t46
@@ -8977,74 +8946,73 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
+        i64.const 239
         local.get $t44
         i32.load $heap
         local.get $t45
         i32.const 36
         i32.mul
         i32.add
-        local.tee $t52
+        local.tee $t45
         i32.load $heap
-        local.set $t3
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=4
-        local.set $t0
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=8
-        local.set $t2
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=12
-        local.set $t45
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=16
-        local.set $t46
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=20
-        local.set $t47
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=24
-        local.set $t50
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=28
-        local.set $t51
-        local.get $t52
+        local.get $t45
         i32.load $heap offset=32
+        local.set $t45
+        local.set $t46
+        local.set $t47
+        local.set $t50
+        local.set $t51
         local.set $t52
-        i64.const 239
-        local.get $t3
+        local.set $t3
+        local.set $t0
+        local.tee $t2
         i64.extend_i32_u
         i64.shr_u
         i32.wrap_i64
         i32.const 1
         i32.and
         if
-          local.get $t3
-          local.get $t0
           local.get $t2
-          local.get $t45
-          local.get $t46
-          local.get $t47
-          local.get $t50
-          local.get $t51
+          local.get $t0
+          local.get $t3
           local.get $t52
+          local.get $t51
+          local.get $t50
+          local.get $t47
+          local.get $t46
+          local.get $t45
           call $"retain_value[Result[i32, std.process.ProcessError]]"
         end
         br 1
       end
+      i32.const 2
       local.get $t1
       i32.load $heap
       local.get $t1
       i32.load $heap offset=4
-      local.set $t2
-      local.set $t0
       local.get $t1
       i32.const 0
       i32.store $heap
       local.get $t1
       i32.const 0
       i32.store $heap offset=4
-      i32.const 2
       local.set $t3
+      local.set $t0
+      local.set $t2
     end
     local.get $t1
     local.set $t7
@@ -9084,15 +9052,15 @@
         end
       end
     end
-    local.get $t3
-    local.get $t0
     local.get $t2
-    local.get $t45
-    local.get $t46
-    local.get $t47
-    local.get $t50
-    local.get $t51
+    local.get $t0
+    local.get $t3
     local.get $t52
+    local.get $t51
+    local.get $t50
+    local.get $t47
+    local.get $t46
+    local.get $t45
   )
   (func $status_sample'1 (param $script i32) (param $command.program.0 i32) (param $command.program.1 i32) (param $command.args.buffer.ptr i32) (param $command.args.buffer.capacity i32) (param $command.args.len i32) (param $command.env.buffer.ptr i32) (param $command.env.buffer.capacity i32) (param $command.env.len i32) (param $command.current_dir.0 i32) (param $command.current_dir.1 i32) (param $command.stdin.0 i32) (param $command.stdin.1 i32) (param $command.stdout.0 i32) (param $command.stdout.1 i32) (param $command.stdout.2 i32) (param $command.stdout.3 i64) (param $command.stdout.4 i32) (param $command.stderr.0 i32) (param $command.stderr.1 i32) (param $command.stderr.2 i32) (param $command.stderr.3 i64) (param $command.stderr.4 i32) (param $command.input.0 i32) (param $command.input.1 i32) (param $command.input.2 i32) (param $command.input.3 i64) (param $command.input.4 i32) (param $command.env_cleared i32) (param $command.stdin_bytes.0 i32) (param $command.stdin_bytes.1 i32) (param $command.stdin_bytes.2 i32) (param $command.stdin_bytes.3 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 10 |     script.status!(command)
@@ -9281,7 +9249,7 @@
     local.get $command.program.1
     local.get $command.program.0
   )
-  (func $status_sample.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $status_sample.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
     ;; 10 |     script.status!(command)
     local.get $t0
     if
@@ -9329,6 +9297,7 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
+    i32.const 1
     local.get $t0
     i32.load $heap offset=24
     local.get $t0
@@ -9400,11 +9369,6 @@
     local.set $t3
     local.set $t4
     local.set $t5
-    local.set $t6
-    local.set $t7
-    local.set $t8
-    local.set $t9
-    local.set $t10
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -9417,12 +9381,6 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
-    local.get $t10
-    local.get $t9
-    local.get $t8
-    local.get $t7
-    local.get $t6
     local.get $t5
     local.get $t4
     local.get $t3

@@ -404,7 +404,6 @@
       local.set $t4
       local.set $env
     else
-      i32.const 0
       local.get $ctx
       local.get $t0
       i32.const 0
@@ -412,6 +411,7 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
       local.set $env
+      i32.const 0
     end
     local.get $ctx
     if
@@ -556,7 +556,6 @@
       local.set $t4
       local.set $env
     else
-      i32.const 0
       local.get $ctx
       local.get $t0
       i32.const 0
@@ -564,6 +563,7 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
       local.set $env
+      i32.const 0
     end
     local.get $ctx
     if

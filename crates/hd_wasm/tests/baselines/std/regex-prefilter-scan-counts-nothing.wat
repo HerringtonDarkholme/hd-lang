@@ -278,6 +278,7 @@
     local.get $text.1
     local.get $t0
     call $"impl Regex.captures_all"
+    ;; ...
     local.get $t0
     i32.load $heap
     local.get $t0

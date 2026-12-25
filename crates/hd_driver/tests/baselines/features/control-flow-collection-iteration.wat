@@ -193,7 +193,7 @@
     i32.add
     global.set $stack
   )
-  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $index i32)
+  (func $by_ref (param $m i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 14 |     for (_, v) in m:
     local.get $m
     i32.load $heap offset=20
@@ -218,31 +218,31 @@
               i32.lt_u
               i32.eqz
               br_if 1
+              local.get $t3
               local.get $m
-              local.set $index
               local.get $m
               i32.const 1
               i32.add
               local.set $m
-              local.get $t3
-              local.get $index
               i32.const 20
               i32.mul
               i32.add
-              local.set $index
+              local.set $t4
               block
-                local.get $index
+                local.get $t4
                 i32.load $heap
                 i32.eqz
                 br_if 0
-                local.get $index
+                local.get $t4
+                local.get $t4
                 i32.const 8
                 i32.add
-                local.set $t3
                 local.get $t0
                 i32.const 1
                 i32.sub
                 local.set $t0
+                local.set $t4
+                local.set $t3
                 br 3
               end
               br 0
@@ -250,16 +250,16 @@
           end
           i32.const 0
           i32.const 0
+          local.set $t4
           local.set $t3
-          local.set $index
         end
-        local.get $index
+        local.get $t3
         i32.eqz
         br_if 1
     ;; 15 |         n += v.len()
         local.get $n
     ;; 14 |     for (_, v) in m:
-        local.get $t3
+        local.get $t4
     ;; 15 |         n += v.len()
         i32.load $heap offset=4
         i32.add

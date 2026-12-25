@@ -61,16 +61,14 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
     local.get $self
     i32.const 8
     i32.add
     call $"impl[T] Clone for Arc[T].clone[i64]"
-    local.set $self
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    local.get $self
     i32.store $heap offset=8
     local.get $t0
     i32.const 1

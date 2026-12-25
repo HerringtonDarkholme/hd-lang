@@ -68,7 +68,6 @@
       local.set $t4
       local.set $env
     else
-      i32.const 0
       local.get $ctx
       local.get $t0
       i32.const 0
@@ -76,6 +75,7 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
       local.set $env
+      i32.const 0
     end
     local.get $ctx
     if
@@ -1199,9 +1199,9 @@
                   local.set $t5
                   br 1
                 end
-                i32.const 16 ;; &""
                 i32.const 0
                 local.set $self.0
+                i32.const 16 ;; &""
                 local.set $t5
               end
               local.get $self.0
@@ -1264,13 +1264,6 @@
               i32.add
               i32.const 32
               i32.store8 $heap
-              i32.const 4677 ;; &" "
-              global.get $heap_floor
-              i32.ge_u
-              if
-                i32.const 4677 ;; &" "
-                call $rt:release_ref
-              end
               local.get $t5
               local.get $text.0
               local.set $self.0
@@ -2235,6 +2228,7 @@
       local.set $env
       local.set $t3
     else
+      i32.const 0
       local.get $ctx
       local.get $t0
       local.get $t1
@@ -2242,8 +2236,6 @@
       local.get $ctx
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32)
-      local.set $env
-      local.set $t3
       local.get $t0
       global.get $heap_floor
       i32.ge_u
@@ -2251,7 +2243,8 @@
         local.get $t0
         call $rt:release_ref
       end
-      i32.const 0
+      local.set $env
+      local.set $t3
     end
     local.get $ctx
     if

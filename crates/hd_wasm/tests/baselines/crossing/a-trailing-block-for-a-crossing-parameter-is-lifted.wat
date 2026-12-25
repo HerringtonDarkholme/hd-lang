@@ -924,17 +924,15 @@
     local.tee $shared.len
     ;; 29 |     count + words.len()
     call $rt:release_spilled'1
+    ;; 27 |     count := run_send():
+    local.get $shared.len
+    ;; 29 |     count + words.len()
     local.get $t0
     i32.load $heap offset=16
-    local.set $t1
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[string]]"
-    ;; 27 |     count := run_send():
-    local.get $shared.len
-    ;; 29 |     count + words.len()
-    local.get $t1
     i32.add
     ;; 26 |     shared := words.clone()
     local.get $t0
@@ -942,7 +940,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block'1 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $block'2 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $destination i32)
     ;; 32 |     println("${wire(40, ["a", "b"])} ${send(["c"])}")
     global.get $stack
     global.get $stack_limit
@@ -998,19 +996,13 @@
     i32.const 517 ;; &"b"
     i32.const 1
     call $"impl[T] List[T].push[string]"
+    i32.const 40
     local.get $t0
     i32.load $heap offset=8
-    local.set $block'1
     local.get $t0
     i32.load $heap offset=12
-    local.set $block'2
     local.get $t0
     i32.load $heap offset=16
-    local.set $t1
-    i32.const 40
-    local.get $block'1
-    local.get $block'2
-    local.get $t1
     call $wire
     i64.extend_i32_s
     local.tee $value'1
@@ -1061,25 +1053,23 @@
     i32.const 1
     call $"impl[T] List[T].push[string]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=32
-    local.set $block'2
     local.get $t0
     i32.load $heap offset=36
-    local.set $t1
+    local.set $block'2
     local.get $t0
     i32.load $heap offset=40
-    local.set $t2
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap offset=48
-    local.get $t0
-    local.get $block'2
     i32.store $heap offset=56
     local.get $t0
-    local.get $t1
+    local.get $block'2
     i32.store $heap offset=60
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=64
     local.get $t0
     i32.const 1

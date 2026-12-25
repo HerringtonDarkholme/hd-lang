@@ -30,8 +30,8 @@
       return
     ;; 17 |     if value < -128 || value > 127:
     end
-    ;; 19 |     .Ok(i8(value))
     i32.const 0
+    ;; 19 |     .Ok(i8(value))
     local.get $value
     i32.wrap_i64
     i32.extend8_s

@@ -3,7 +3,7 @@
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"Iterator.max[std.iter.MapIter[std.collections.list.ListIntoIter[i64], i64, i64, largest_square#closure1], i64]" (param $t3 i32) (param $t5 i32) (param $t0 i32) (param $t1 i32) (param $t6 i32) (result i32 i64) (local $t2 i32) (local $t4 i64) (local $t7 i64)
+  (func $"Iterator.max[std.iter.MapIter[std.collections.list.ListIntoIter[i64], i64, i64, largest_square#closure1], i64]" (param $t2 i32) (param $t4 i32) (param $t0 i32) (param $t1 i32) (param $t5 i32) (result i32 i64) (local $t3 i64) (local $t6 i64) (local $t7 i32)
     block
       block
         block
@@ -13,24 +13,22 @@
             local.get $t1
             i32.ge_u
             br_if 0
+            local.get $t2
             local.get $t0
-            local.set $t2
             local.get $t0
             i32.const 1
             i32.add
             local.set $t0
-            local.get $t3
-            local.get $t2
             i32.const 8
             i32.mul
             i32.add
             i64.load $heap
-            local.set $t4
+            local.set $t3
             block
-              local.get $t4
-              local.get $t4
+              local.get $t3
+              local.get $t3
               i64.mul
-              local.set $t4
+              local.set $t3
               br 2
             end
           end
@@ -41,11 +39,11 @@
         br 1
       end
       block
-        local.get $t3
-        local.get $t5
+        local.get $t2
+        local.get $t4
         local.get $t0
         local.get $t1
-        local.get $t6
+        local.get $t5
         call $rt:release_spilled'1
         i32.const 0
         i64.const 0
@@ -62,24 +60,22 @@
                 local.get $t1
                 i32.ge_u
                 br_if 0
+                local.get $t2
                 local.get $t0
-                local.set $t2
                 local.get $t0
                 i32.const 1
                 i32.add
                 local.set $t0
-                local.get $t3
-                local.get $t2
                 i32.const 8
                 i32.mul
                 i32.add
                 i64.load $heap
-                local.set $t7
+                local.set $t6
                 block
-                  local.get $t7
-                  local.get $t7
+                  local.get $t6
+                  local.get $t6
                   i64.mul
-                  local.set $t7
+                  local.set $t6
                   br 2
                 end
               end
@@ -87,21 +83,21 @@
                 br 5
               end
             end
-            local.get $t7
-            local.get $t4
+            local.get $t6
+            local.get $t3
             i64.lt_s
-            local.set $t2
+            local.set $t7
             block
               block
                 block
-                  local.get $t2
+                  local.get $t7
                   br_if 0
                   br 1
                 end
                 br 1
               end
-              local.get $t7
-              local.set $t4
+              local.get $t6
+              local.set $t3
             end
             br 1
           end
@@ -109,14 +105,14 @@
         br 0
       end
     end
-    local.get $t3
-    local.get $t5
+    local.get $t2
+    local.get $t4
     local.get $t0
     local.get $t1
-    local.get $t6
+    local.get $t5
     call $rt:release_spilled'1
     i32.const 1
-    local.get $t4
+    local.get $t3
   )
   (func $largest_square#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
     ;; 18 |     xs.into_iter().map(fn(x: i64) -> i64: x * x).max()
@@ -140,7 +136,7 @@
     local.get $xs.len
     return_call $"Iterator.min[std.collections.list.ListIntoIter[i64], i64]"
   )
-  (func $"Iterator.max[std.collections.list.ListIntoIter[i64], i64]" (param $t3 i32) (param $t5 i32) (param $t0 i32) (param $t1 i32) (result i32 i64) (local $t2 i32) (local $t4 i64) (local $t6 i64)
+  (func $"Iterator.max[std.collections.list.ListIntoIter[i64], i64]" (param $t2 i32) (param $t4 i32) (param $t0 i32) (param $t1 i32) (result i32 i64) (local $t3 i64) (local $t5 i64) (local $t6 i32)
     block
       block
     ;; (no span)
@@ -148,24 +144,22 @@
         local.get $t1
         i32.ge_u
         br_if 0
+        local.get $t2
         local.get $t0
-        local.set $t2
         local.get $t0
         i32.const 1
         i32.add
         local.set $t0
-        local.get $t3
-        local.get $t2
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
-        local.set $t4
+        local.set $t3
         br 1
       end
       block
-        local.get $t3
-        local.get $t5
+        local.get $t2
+        local.get $t4
         local.get $t0
         local.get $t1
         call $rt:release_spilled'2
@@ -182,34 +176,32 @@
             local.get $t1
             i32.ge_u
             br_if 3
+            local.get $t2
             local.get $t0
-            local.set $t2
             local.get $t0
             i32.const 1
             i32.add
             local.set $t0
-            local.get $t3
-            local.get $t2
             i32.const 8
             i32.mul
             i32.add
             i64.load $heap
-            local.set $t6
-            local.get $t6
-            local.get $t4
+            local.set $t5
+            local.get $t5
+            local.get $t3
             i64.lt_s
-            local.set $t2
+            local.set $t6
             block
               block
                 block
-                  local.get $t2
+                  local.get $t6
                   br_if 0
                   br 1
                 end
                 br 1
               end
-              local.get $t6
-              local.set $t4
+              local.get $t5
+              local.set $t3
             end
             br 1
           end
@@ -217,15 +209,15 @@
         br 0
       end
     end
-    local.get $t3
-    local.get $t5
+    local.get $t2
+    local.get $t4
     local.get $t0
     local.get $t1
     call $rt:release_spilled'2
     i32.const 1
-    local.get $t4
+    local.get $t3
   )
-  (func $"Iterator.min[std.collections.list.ListIntoIter[i64], i64]" (param $t3 i32) (param $t5 i32) (param $t0 i32) (param $t1 i32) (result i32 i64) (local $t2 i32) (local $t4 i64) (local $t6 i64)
+  (func $"Iterator.min[std.collections.list.ListIntoIter[i64], i64]" (param $t2 i32) (param $t4 i32) (param $t0 i32) (param $t1 i32) (result i32 i64) (local $t3 i64) (local $t5 i64) (local $t6 i32)
     block
       block
     ;; (no span)
@@ -233,24 +225,22 @@
         local.get $t1
         i32.ge_u
         br_if 0
+        local.get $t2
         local.get $t0
-        local.set $t2
         local.get $t0
         i32.const 1
         i32.add
         local.set $t0
-        local.get $t3
-        local.get $t2
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
-        local.set $t4
+        local.set $t3
         br 1
       end
       block
-        local.get $t3
-        local.get $t5
+        local.get $t2
+        local.get $t4
         local.get $t0
         local.get $t1
         call $rt:release_spilled'2
@@ -267,32 +257,30 @@
             local.get $t1
             i32.ge_u
             br_if 3
+            local.get $t2
             local.get $t0
-            local.set $t2
             local.get $t0
             i32.const 1
             i32.add
             local.set $t0
-            local.get $t3
-            local.get $t2
             i32.const 8
             i32.mul
             i32.add
             i64.load $heap
-            local.set $t6
-            local.get $t6
-            local.get $t4
+            local.set $t5
+            local.get $t5
+            local.get $t3
             i64.lt_s
-            local.set $t2
+            local.set $t6
             block
               block
                 block
-                  local.get $t2
+                  local.get $t6
                   br_if 0
                   br 1
                 end
-                local.get $t6
-                local.set $t4
+                local.get $t5
+                local.set $t3
                 br 1
               end
             end
@@ -302,13 +290,13 @@
         br 0
       end
     end
-    local.get $t3
-    local.get $t5
+    local.get $t2
+    local.get $t4
     local.get $t0
     local.get $t1
     call $rt:release_spilled'2
     i32.const 1
-    local.get $t4
+    local.get $t3
   )
   (func $largest_square (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i64)
     ;; 18 |     xs.into_iter().map(fn(x: i64) -> i64: x * x).max()

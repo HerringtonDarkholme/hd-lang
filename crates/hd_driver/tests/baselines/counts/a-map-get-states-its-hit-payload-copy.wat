@@ -155,12 +155,10 @@
               br 1
             end
           end
+          i32.const 64
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $hasher.bits
-          i32.const 64
-          local.get $hasher.bits
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -168,7 +166,7 @@
           i32.const 128
           i32.lt_u
           if
-            local.get $hasher.high
+            i64.const 0
             local.get $low
             i64.or
             local.set $hasher.high
@@ -666,12 +664,10 @@
               br 1
             end
           end
+          i32.const 64
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $hasher.bits
-          i32.const 64
-          local.get $hasher.bits
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -679,7 +675,7 @@
           i32.const 128
           i32.lt_u
           if
-            local.get $hasher.high
+            i64.const 0
             local.get $low
             i64.or
             local.set $hasher.high
@@ -1034,7 +1030,9 @@
         local.get $t4
         i32.eqz
         br_if 0
+    ;; 11 |     match values.get_ref(&key):
         i32.const 1
+    ;; 12 |         .Some(found) => .Some(found.clone())
         local.get $t4
         call $"impl[T < Clone] Clone for List[T].clone[string]"
     ;; 11 |     match values.get_ref(&key):
@@ -1202,12 +1200,10 @@
               br 1
             end
           end
+          i32.const 64
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $hasher.bits
-          i32.const 64
-          local.get $hasher.bits
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -1215,7 +1211,7 @@
           i32.const 128
           i32.lt_u
           if
-            local.get $hasher.high
+            i64.const 0
             local.get $low
             i64.or
             local.set $hasher.high
@@ -1723,12 +1719,10 @@
               br 1
             end
           end
+          i32.const 64
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $hasher.bits
-          i32.const 64
-          local.get $hasher.bits
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -1736,7 +1730,7 @@
           i32.const 128
           i32.lt_u
           if
-            local.get $hasher.high
+            i64.const 0
             local.get $low
             i64.or
             local.set $hasher.high

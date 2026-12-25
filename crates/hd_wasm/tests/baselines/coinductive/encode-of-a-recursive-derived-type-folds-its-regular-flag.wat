@@ -227,17 +227,17 @@
     i32.add
     call $"derive Serialize for Node.serialize[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]"
     drop
+    i32.const 4
     local.get $t0
     i32.const 196
     i32.add
     call $"impl TextRoom.take_text"
-    local.set $n.kids.buffer.ptr
-    local.set $n.kids.buffer.capacity
     local.get $t0
     i32.const 88
     i32.add
     call $"release_value[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]"
-    i32.const 4
+    local.set $n.kids.buffer.ptr
+    local.set $n.kids.buffer.capacity
     local.set $n.kids.len
     local.get $t0
     i32.const 40

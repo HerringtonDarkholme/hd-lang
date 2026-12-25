@@ -434,17 +434,15 @@
     local.get $t.tags.len
     ;; 25 |     u.tags.len() + t.tags.len()
     call $rt:release_spilled'1
+    ;; 24 |     u := bumped(t.clone(), s)
+    local.get $t.tags.len
+    ;; 25 |     u.tags.len() + t.tags.len()
     local.get $t0
     i32.load $heap offset=24
-    local.set $t.tags.buffer.capacity
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[Tagged]"
-    ;; 24 |     u := bumped(t.clone(), s)
-    local.get $t.tags.len
-    ;; 25 |     u.tags.len() + t.tags.len()
-    local.get $t.tags.buffer.capacity
     i32.add
     ;; 24 |     u := bumped(t.clone(), s)
     local.get $t0

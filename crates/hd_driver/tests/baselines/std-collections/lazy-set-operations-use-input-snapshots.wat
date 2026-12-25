@@ -182,7 +182,7 @@
     end
     unreachable
   )
-  (func $symmetric_count (param $left i32) (param $right i32) (result i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
+  (func $symmetric_count (param $left i32) (param $right i32) (result i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
     ;; 22 |     left.symmetric_difference(right).count()
     global.get $stack
     global.get $stack_limit
@@ -198,6 +198,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
     local.get $left
     local.get $right
     call $"impl[T < Eq & Hash] Set[T].symmetric_difference[i32]"
@@ -209,12 +210,9 @@
     local.set $t4
     local.set $t5
     local.set $t6
-    local.set $t7
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    local.get $t7
     i32.store $heap offset=8
     local.get $t0
     local.get $t6
@@ -271,7 +269,7 @@
     i32.add
     global.set $stack
   )
-  (func $union_count (param $left i32) (param $right i32) (result i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
+  (func $union_count (param $left i32) (param $right i32) (result i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $found i32)
     ;; 13 |     left.union(right).count()
     global.get $stack
     global.get $stack_limit
@@ -287,6 +285,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
     local.get $left
     local.get $right
     call $"impl[T < Eq & Hash] Set[T].union[i32]"
@@ -297,12 +296,9 @@
     local.set $t3
     local.set $t4
     local.set $t5
-    local.set $t6
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    local.get $t6
     i32.store $heap offset=8
     local.get $t0
     local.get $t5

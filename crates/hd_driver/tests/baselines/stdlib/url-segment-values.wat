@@ -2929,14 +2929,12 @@
             local.get $t2
             i32.ge_u
             br_if 3
+            local.get $t5
             local.get $t3
-            local.set $t6
             local.get $t3
             i32.const 1
             i32.add
             local.set $t3
-            local.get $t5
-            local.get $t6
             i32.add
             i32.load8_u $heap
             local.set $t6
@@ -3350,14 +3348,12 @@
             local.get $t2
             i32.ge_u
             br_if 3
+            local.get $t5
             local.get $t3
-            local.set $t6
             local.get $t3
             i32.const 1
             i32.add
             local.set $t3
-            local.get $t5
-            local.get $t6
             i32.add
             i32.load8_u $heap
             local.set $t6
@@ -3985,6 +3981,8 @@
     else
       call $skipped_test
     end
+    ;; 10 |     text := encode_component("a/b +", .PathSegment)
+    local.get $t0
     ;; 16 |     println(url.path_segments().join("|"))
     local.get $t0
     i32.const 8
@@ -3992,7 +3990,6 @@
     call $"impl Url.path_segments"
     local.set $value.force_query
     local.set $text.1
-    local.set $text.0
     local.get $t0
     i32.const 8
     i32.add
@@ -4001,10 +3998,6 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=248
-    local.get $t0
-    ;; 16 |     println(url.path_segments().join("|"))
-    local.get $text.0
-    ;; 10 |     text := encode_component("a/b +", .PathSegment)
     i32.store $heap offset=256
     ;; 16 |     println(url.path_segments().join("|"))
     local.get $t0
@@ -4591,7 +4584,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Url.path_segments" (param $t1 i32) (result i32 i32 i32) (local $t6 i32) (local $t7 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32)
+  (func $"impl Url.path_segments" (param $t1 i32) (result i32 i32 i32) (local $t6 i32) (local $t7 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t5 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -4748,6 +4741,7 @@
       call $room
       local.set $t2
       local.set $t3
+      local.get $t0
       i32.const 301 ;; &"/"
       i32.load8_u $heap
       local.tee $t4
@@ -4757,7 +4751,6 @@
       i64.and
       i32.wrap_i64
       local.set $t4
-      local.set $t5
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -4767,8 +4760,6 @@
       local.get $t0
       local.get $t1
       i32.store $heap offset=44
-      local.get $t0
-      local.get $t5
       i32.store8 $heap offset=8
       local.get $t0
       local.get $t4

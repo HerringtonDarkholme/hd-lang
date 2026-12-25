@@ -110,10 +110,8 @@ impl Part:
         let mut values: List[Values] = []
         for item in &mut self.items:
             f := &mut item.f
-            _ := constant.run(f, &[], self.shared.double)
+            _ := literals(f, env, self.shared.double)
             self.check.after(&"constants", f, env)
-            _ := blocks.run(f, env)
-            self.check.after(&"blocks", f, env)
             # The first sweep brings more literals to their reads.
             double := self.shared.double
             locals.sweeps(f, env, fn(f): literals(f, env, double))
@@ -177,12 +175,10 @@ impl Part:
             items.push(item)
         self.items = items
 
-# Folds the constants of `f`, and drops the blocks that this leaves unnamed.
+# Folds the constants of `f`, and drops the blocks that no branch names.
 fn literals(f: &mut Func, env: &Env, double: bool) -> bool:
     folds := constant.run(f, &[], double)
-    if folds:
-        _ := blocks.run(f, env)
-    folds
+    blocks.run(f, env) || folds
 
 # What `f` names, each once.
 fn named(f: &Func) -> Edges:

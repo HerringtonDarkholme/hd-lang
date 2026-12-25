@@ -511,7 +511,6 @@ fn replaced_optional(input: Names) -> usize:
     old + source.second.len() + churn.len()
 >   release app.main.Names [first.0, second.0] (last use)
 >   release string (last use)
->   release string (last use)
 
 fn behind_pointer(p: *mut Names, alias: *mut Names) -> usize:
     holder := Wrapped { values: *p, n: 1 }
@@ -610,7 +609,6 @@ pub fn main() -> void $ Console:
 >   release app.main.Names? (last use)
 >   release app.main.Names [first.0, second.0] (last use)
 >   release string (last use)
->   release string (last use)
     println(source.second)
     println(enum_len(source.first))
     println(tuple_len(source.first))
@@ -626,7 +624,6 @@ pub fn main() -> void $ Console:
 >   release string (overwritten)
 >   release app.main.Names? (last use)
 >   release app.main.Names [first.0, second.0] (last use)
->   release string (last use)
 >   release string (last use)
     println(wide_len(source.first))
     shared := box(Names { first: "alpha" + "one", second: "b" + "eta" })

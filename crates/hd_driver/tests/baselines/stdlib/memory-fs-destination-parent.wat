@@ -50,7 +50,7 @@
       local.set $files
       local.set $files
       local.get $t1
-      local.get $files
+      i32.const 4172 ;; &"missing/f"
       i32.const 9
       i32.const 4181 ;; &"value"
       i32.const 5

@@ -233,16 +233,14 @@
       local.get $t0
       local.get $t4
       i32.store $heap offset=20
+      local.get $t0
       i32.const 0
       i32.const 1
       i32.const 1
       call $room
-      local.set $t1
       local.get $t0
       i64.const 0
       i64.store $heap offset=24
-      local.get $t0
-      local.get $t1
       i32.store $heap offset=32
       local.get $t0
       i32.const 0

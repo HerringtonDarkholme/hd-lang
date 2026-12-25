@@ -257,22 +257,20 @@
     local.get $count
     call $"impl[T] List[T].push[usize]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $copy.buffer.capacity
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $copy.buffer.ptr
-    local.get $t0
-    local.get $block
+    local.set $copy.buffer.capacity
     i32.store $heap offset=32
     local.get $t0
-    local.get $copy.buffer.capacity
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $copy.buffer.ptr
+    local.get $copy.buffer.capacity
     i32.store $heap offset=40
     ;; 22 |     copy := xs.clone()
     local.get $t0

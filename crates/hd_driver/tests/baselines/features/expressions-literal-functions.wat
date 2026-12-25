@@ -37,7 +37,7 @@
     local.get $t.values.len
     call $rt:release_spilled
   )
-  (func $tagged (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $block'1 i32) (local $block'2 i32) (local $t1 i32)
+  (func $tagged (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $block'1 i32) (local $block'2 i32)
     ;; 35 |     tag"<$s>"
     global.get $stack
     global.get $stack_limit
@@ -124,21 +124,17 @@
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.load $heap offset=32
-    local.set $s.0
     local.get $t0
     i32.load $heap offset=36
-    local.set $s.1
+    local.get $block'1
     local.get $t0
     i32.load $heap offset=40
-    local.tee $block'2
+    local.tee $s.0
     i32.add
-    local.set $t1
-    local.get $block'1
+    local.set $s.1
     local.get $s.0
-    local.get $s.1
-    local.get $block'2
     call $rt:release_spilled
-    local.get $t1
+    local.get $s.1
     local.get $t0
     i32.const 48
     i32.add

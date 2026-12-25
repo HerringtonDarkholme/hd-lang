@@ -101,7 +101,7 @@
     local.get $self.books.buffer.capacity
     local.get $self.books.len
   )
-  (func $use_methods (param $self.books.len i32) (param $t1 i32) (param $t2 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
+  (func $use_methods (param $self.books.len i32) (param $self.books.buffer.capacity i32) (param $self.books.buffer.ptr i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 23 |     let mut t = s.clone()
     global.get $stack
     global.get $stack_limit
@@ -127,10 +127,10 @@
     local.get $self.books.len
     i32.store $heap offset=8
     local.get $t0
-    local.get $t1
+    local.get $self.books.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t2
+    local.get $self.books.buffer.ptr
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -174,10 +174,10 @@
     i32.add
     call $"impl[T] Clone for T by Structure.clone[Shelf]"
     local.set $self.books.len
-    local.set $t1
+    local.set $self.books.buffer.capacity
     i32.store $heap offset=56
     local.get $t0
-    local.get $t1
+    local.get $self.books.buffer.capacity
     i32.store $heap offset=60
     local.get $t0
     local.get $self.books.len
@@ -221,7 +221,10 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    local.tee $self.books.len
+    local.set $self.books.len
+    local.set $self.books.buffer.capacity
+    local.set $self.books.buffer.ptr
+    local.get $self.books.len
     i32.const 1
     i32.add
     local.get $self.books.len
@@ -234,10 +237,10 @@
     i32.mul
     i32.const 7
     i32.div_u
-    local.set $t1
+    local.get $self.books.buffer.ptr
+    local.get $self.books.buffer.capacity
     local.get $self.books.len
     call $rt:release_spilled
-    local.get $t1
     i32.add
     local.get $t0
     i32.load $heap offset=56
@@ -245,9 +248,14 @@
     i32.load $heap offset=60
     local.get $t0
     i32.load $heap offset=64
-    local.tee $self.books.len
-    call $rt:release_spilled
+    local.set $self.books.len
+    local.set $self.books.buffer.capacity
+    local.set $self.books.buffer.ptr
     local.get $self.books.len
+    local.get $self.books.buffer.ptr
+    local.get $self.books.buffer.capacity
+    local.get $self.books.len
+    call $rt:release_spilled
     i32.add
     ;; 23 |     let mut t = s.clone()
     local.get $t0

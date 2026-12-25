@@ -20,6 +20,7 @@ use pkg.wasm_opt.ins.{
     arg,
     code,
     code_at,
+    get,
     is_call,
     moved_offset,
     remap,
@@ -80,11 +81,25 @@ impl StackStarts:
         self.starts.push(Boundary { depth: self.depth, at: start.at, before: start.before })
         self.depth += 1
 
+    # The push at `at` moved to before the value from `start`, which stays on
+    # the stack above it.
+    fn kept(&mut self, at: usize, start: Boundary) -> void:
+        self.starts.push(Boundary { depth: self.depth, at, before: start.before })
+        self.starts.push(Boundary { depth: self.depth + 1, at: start.at, before: start.before })
+        self.depth += 2
+
     # The push at `at` moved to just after the `local.tee` at `tee`: the last
     # value ends there, and what followed the tee takes the pushed copy.
     fn split(&mut self, at: usize, tee: usize) -> void:
         self.starts.push(Boundary { depth: self.depth, at, before: tee + 1 })
         self.depth += 1
+
+# A value that a local of one read holds since its `local.set` at `set`: the
+# start of the value, and the depth below it.
+struct Held:
+    local: u32
+    set: usize
+    start: Boundary
 
 # The body's order as links, while instruction indices stay stable. The
 # sentinel, the body's length, is both the predecessor of the first and the
@@ -128,42 +143,92 @@ impl Order:
         origins.finish(f)
         true
 
+# Whether the instruction at `i` reads a local past the parameters that has
+# one read and one write, just after a push without effect.
+fn read_after_push(
+    b: &List[Ins],
+    i: usize,
+    np: usize,
+    reads: &List[u32],
+    writes: &List[u32],
+) -> bool:
+    if i == 0 || code_at(b, i) != op.LOCAL_GET || !pure_push(code(&b[i - 1])):
+        return false
+    a := arg(&b[i])
+    usize(a) >= np && reads[a] == 1 && writes[a] == 1
+
 # Whether the instruction at `i` sets a local past the parameters whose one
 # read comes after one more push without effect.
 fn set_aside(b: &List[Ins], i: usize, np: usize, reads: &List[u32], writes: &List[u32]) -> bool:
-    if code(&b[i]) != op.LOCAL_SET || code_at(b, i + 2) != op.LOCAL_GET:
-        return false
-    a := arg(&b[i])
-    if a != arg(&b[i + 2]) || usize(a) < np || reads[a] != 1 || writes[a] != 1:
-        return false
-    push := code(&b[i + 1])
     (
-        push == op.LOCAL_GET
-        || push == GLOBAL_GET
-        || push == op.I32_CONST
-        || push == op.I64_CONST
-        || static_const(push)
+        code(&b[i]) == op.LOCAL_SET
+        && read_after_push(b, i + 2, np, reads, writes)
+        && arg(&b[i]) == arg(&b[i + 2])
     )
 
+fn pure_push(c: u8) -> bool:
+    (
+        c == op.LOCAL_GET
+        || c == GLOBAL_GET
+        || c == op.I32_CONST
+        || c == op.I64_CONST
+        || static_const(c)
+    )
+
+# A local's last write: where; for a `local.tee`, the depth it left; and the
+# local it copied, if any, which may have been written since.
+struct Write:
+    at: usize = NOWHERE
+    depth: usize = NOWHERE
+    copied: u32 = NONE
+
+# The last writes that a push may read.
+struct Writes:
+    locals: List[Write]
+    globals: Map[u32, usize] = {}
+    call: usize = NOWHERE
+
+impl Writes:
+    # Whether what the push `i` reads was last written before `start`.
+    fn precede(&self, i: &Ins, start: usize) -> bool:
+        c := code(i)
+        if c == op.LOCAL_GET:
+            return precedes(self.locals[arg(i)].at, start)
+        if c == GLOBAL_GET:
+            at := self.globals.get(&arg(i)).copied().unwrap_or(NOWHERE)
+            return precedes(at, start) && precedes(self.call, start)
+        true
+
+# Three orders of a push without effect, `P`, and a value `B` of one read:
+#
+# - `B; set t; P; get t` is `P; B`. When `P` is `get x` for the `local.tee x`
+#   whose value `B` goes on from, `P` stands between the two.
+# - `B; set t; P; get t`, where `P` reads `v` and `B` copies a local `x` to it,
+#   is `get x; B`.
+# - `B; set t; S; P; get t`, where `S` leaves the stack as it is, is
+#   `P; B; S`.
 fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
     np := f.params.len()
     n := f.body.len()
     let (reads, writes) = (&uses._0, &uses._1)
     let any = false
     for i in 0..n:
-        if set_aside(&f.body, i, np, reads, writes):
+        if read_after_push(&f.body, i, np, reads, writes):
             any = true
             break
     if !any:
         return false
     let mut stack_ = StackStarts {}
-    # Each local's last write and, for a `local.tee`, the depth it left.
-    let mut local_write: List[(usize, usize)] = List::filled(reads.len(), (NOWHERE, NOWHERE))
+    let mut last = Writes { locals: List::filled(reads.len(), Write {}) }
+    # The values set aside since which the stack has not gone below them, in
+    # the order of their sets, so of their depths too.
+    let mut held: List[Held] = []
+    # The local that the top of the stack is a copy of, just before `copy_at`.
+    let copied = NONE
+    let copy_at = NOWHERE
     # The last site that moved a push: the depths of the tees before it may
     # count one value less.
     let moved = NOWHERE
-    let mut global_write: Map[u32, usize] = {}
-    let call = NOWHERE
     let mut order = Order {}
     let i: usize = 0
     while i < n:
@@ -171,52 +236,91 @@ fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
         if c == op.LOCAL_SET && set_aside(&f.body, i, np, reads, writes):
             match stack_.single_result():
                 .Some(start) =>
-                    push := code(&f.body[i + 1])
-                    what := arg(&f.body[i + 1])
-                    let movable = true
-                    if push == op.LOCAL_GET:
-                        let (write, depth) = local_write[what]
-                        movable = precedes(write, start.before)
-                        # `A; local.tee x; B; local.set t; local.get x;
-                        # local.get t` is `A; local.tee x; local.get x; B`,
-                        # where `B` goes on from the tee's value.
-                        if !movable && depth == start.depth + 1 && precedes(moved, write):
+                    push := &f.body[i + 1]
+                    what := arg(push)
+                    let movable = last.precede(push, start.before)
+                    if !movable && code(push) == op.LOCAL_GET:
+                        write := last.locals[what]
+                        if write.depth == start.depth + 1 && precedes(moved, write.at):
                             order.start(n)
-                            order.move_before(i + 1, order.next[write])
+                            order.move_before(i + 1, order.next[write.at])
                             order.remove(i)
                             order.remove(i + 2)
-                            stack_.split(i + 1, write)
+                            stack_.split(i + 1, write.at)
+                            lower(&mut held, start.depth)
                             moved = i
                             i += 3
                             continue
-                    else if push == GLOBAL_GET:
-                        movable = (
-                            precedes(
-                                global_write.get(&what).copied().unwrap_or(NOWHERE),
-                                start.before,
-                            )
-                            && precedes(call, start.before)
-                        )
+                        if write.copied != NONE:
+                            source := get(write.copied)
+                            if last.precede(&source, start.before):
+                                f.body[i + 1] = source
+                                movable = true
                     if movable:
                         order.start(n)
                         order.move_before(i + 1, start.at)
                         order.remove(i)
                         order.remove(i + 2)
                         stack_.moved_push(i + 1, start)
+                        lower(&mut held, start.depth)
                         moved = i
                         i += 3
                         continue
                 .None => pass
-        if writes_local(c):
-            depth := if c == op.LOCAL_TEE: stack_.depth else: NOWHERE
-            local_write[arg(&f.body[i])] = (i, depth)
+        if pure_push(c) && read_after_push(&f.body, i + 1, np, reads, writes):
+            t := arg(&f.body[i + 1])
+            match held.iter().position(fn(h): h.local == t):
+                .Some(k) if held[k].start.depth == stack_.depth =>
+                    start := held[k].start
+                    if last.precede(&f.body[i], start.before):
+                        order.start(n)
+                        order.move_before(i, start.at)
+                        order.remove(held[k].set)
+                        order.remove(i + 1)
+                        stack_.kept(i, start)
+                        held.truncate(k)
+                        moved = i
+                        i += 2
+                        continue
+                _ => pass
+        a := arg(&f.body[i])
+        effect := stack(&f.body[i], env)
+        let value: Boundary? = .None
+        if c == op.LOCAL_SET && usize(a) >= np && reads[a] == 1 && writes[a] == 1:
+            value = stack_.single_result()
+        if c == op.LOCAL_GET:
+            copied = a
+            copy_at = i + 1
+        else if writes_local(c):
+            tee := c == op.LOCAL_TEE
+            last.locals[a] = Write {
+                at: i,
+                depth: if tee: stack_.depth else: NOWHERE,
+                copied: if copy_at == i: copied else: NONE
+            }
+            if tee && copy_at == i:
+                copy_at = i + 1
         else if c == GLOBAL_SET:
-            global_write[arg(&f.body[i])] = i
+            last.globals[a] = i
         else if is_call(c):
-            call = i
-        stack_.advance(i, stack(&f.body[i], env))
+            last.call = i
+        match effect:
+            .Some((pops, _)) if pops <= stack_.depth => lower(&mut held, stack_.depth - pops)
+            # What lies under a frame's start, or its end, is not known.
+            _ => held.clear()
+        stack_.advance(i, effect)
+        match value:
+            .Some(start) => held.push(Held { local: a, set: i, start })
+            .None => pass
         i += 1
     order.finish(f)
+
+# Forgets the values set aside above `depth`: the stack goes below them.
+fn lower(held: &mut List[Held], depth: usize) -> void:
+    while true:
+        match held.last():
+            .Some(h) if h.start.depth > depth => _ := held.pop()
+            _ => break
 
 # Whether the last write at `at`, if any, comes before `start`.
 fn precedes(at: usize, start: usize) -> bool:
@@ -417,8 +521,8 @@ tests:
         )
         # The tee's value is not the first of `B`, or `x` is set after it.
         for body in [
-            "get 0; get 0; tee 1; I32Add; set 2; get 1; get 2; I32Sub",
-            "get 0; tee 1; get 0; set 1; I32Eqz; set 2; get 1; get 2; I32Sub",
+            "get 0; get 0; I32Eqz; tee 1; I32Add; set 2; get 1; get 2; I32Sub",
+            "get 0; I32Eqz; tee 1; get 0; I32Eqz; set 1; I32Eqz; set 2; get 1; get 2; I32Sub",
         ]:
             assert_equal(ran(1, 2, body), body)
         # A move inside `B` leaves the tee's place in the stack alone.
@@ -426,9 +530,52 @@ tests:
             ran(
                 1,
                 4,
-                "get 0; tee 1; I32Eqz; set 2; get 0; get 2; I32Add; set 3; get 1; get 3; I32Sub",
+                "get 0; I32Clz; tee 1; I32Eqz; set 2; get 0; get 2; I32Add; set 3; get 1; get 3; I32Sub",
             ),
-            "get 0; get 0; tee 1; I32Eqz; I32Add; set 3; get 1; get 3; I32Sub",
+            "get 0; get 0; I32Clz; tee 1; I32Eqz; I32Add; set 3; get 1; get 3; I32Sub",
+        )
+
+    it("a copy that a run makes goes below the run"):
+        assert_equal(
+            ran(2, 2, "get 0; get 1; set 2; I32Load 0 2 0; set 3; get 2; get 3; I32Sub"),
+            "get 1; get 0; get 1; set 2; I32Load 0 2 0; I32Sub",
+        )
+        assert_equal(
+            ran(2, 3, "get 0; get 1; tee 4; set 2; I32Load 0 2 0; set 3; get 2; get 3; I32Sub"),
+            "get 1; get 0; get 1; tee 4; set 2; I32Load 0 2 0; I32Sub",
+        )
+        # The run writes what it copies, or no local holds the value.
+        for body in [
+            "get 0; i32 7; set 1; get 1; set 2; I32Load 0 2 0; set 3; get 2; get 3; I32Sub",
+            "get 0; get 1; I32Eqz; set 2; I32Load 0 2 0; set 3; get 2; get 3; I32Sub",
+        ]:
+            assert_equal(ran(2, 2, body), body)
+
+    it("a value stays on the stack under what runs before its read"):
+        step := "get 0; i32 1; I32Add; set 0"
+        assert_equal(
+            ran(2, 1, "get 0; set 2; $step; get 1; get 2; I32Sub"),
+            "get 1; get 0; $step; I32Sub",
+        )
+        for body in [
+            # The push reads what the step or a call writes.
+            "get 0; set 2; $step; get 0; get 2; I32Sub",
+            "get 0; set 2; call 0; Drop; global.get 0; get 2; I32Sub",
+            # The value is no longer at the top, or in another block.
+            "get 1; get 0; set 2; I32Eqz; get 1; get 2; I32Sub; I32Sub",
+            "get 0; set 2; Block; $step; End; get 1; get 2; I32Sub",
+            # What was on the stack before the block goes after the set.
+            "get 1; Block; End; get 0; set 2; Drop; get 1; get 2; I32Sub",
+        ]:
+            assert_equal(ran(2, 1, body), body)
+        # A value set aside after it is not mistaken for one below it.
+        assert_equal(
+            ran(
+                2,
+                2,
+                "get 0; set 2; i32 5; I32Eqz; set 3; get 1; get 2; I32Sub; Drop; get 1; get 3; I32Sub",
+            ),
+            "get 1; get 0; i32 5; I32Eqz; set 3; I32Sub; Drop; get 1; get 3; I32Sub",
         )
 
     it("a value set aside for one push swaps with it, but a call not with a global's read"):

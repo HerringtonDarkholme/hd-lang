@@ -256,7 +256,7 @@
     local.get $xs.len
     call $rt:release_spilled
   )
-  (func $each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32) (local $t1 i64)
+  (func $each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32)
     ;; 37 |     for j in 0..n:
     local.get $n
     local.get $xs.len
@@ -273,6 +273,8 @@
           i32.const 1
           i32.add
           local.set $t0
+    ;; 40 |         s += c
+          local.get $s
     ;; 38 |         c := ys[j]
           local.get $xs.buffer.ptr
           local.get $value
@@ -280,7 +282,6 @@
           i32.mul
           i32.add
           i64.load $heap
-          local.set $t1
     ;; 39 |         ys[j] = 0
           local.get $xs.buffer.ptr
           local.get $value
@@ -289,10 +290,6 @@
           i32.add
           i64.const 0
           i64.store $heap
-    ;; 40 |         s += c
-          local.get $s
-    ;; 38 |         c := ys[j]
-          local.get $t1
     ;; 40 |         s += c
           i64.add
           local.set $s
@@ -325,13 +322,15 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
+    ;; 40 |         s += c
+          local.get $s
+    ;; 38 |         c := ys[j]
           local.get $xs.buffer.ptr
           local.get $value
           i32.const 8
           i32.mul
           i32.add
           i64.load $heap
-          local.set $t1
     ;; 39 |         ys[j] = 0
           local.get $xs.buffer.ptr
           local.get $value
@@ -340,10 +339,6 @@
           i32.add
           i64.const 0
           i64.store $heap
-    ;; 40 |         s += c
-          local.get $s
-    ;; 38 |         c := ys[j]
-          local.get $t1
     ;; 40 |         s += c
           i64.add
           local.set $s

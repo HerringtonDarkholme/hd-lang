@@ -22,14 +22,12 @@
           local.get $values.len
           i32.ge_u
           br_if 0
+          local.get $cursor.buffer.ptr
           local.get $values.buffer.ptr
-          local.set $found.1
           local.get $values.buffer.ptr
           i32.const 1
           i32.add
           local.set $values.buffer.ptr
-          local.get $cursor.buffer.ptr
-          local.get $found.1
           i32.const 4
           i32.mul
           i32.add
@@ -98,8 +96,9 @@
     local.get $values.len
     ;; 11 |         .filter_map(fn(value: i32) -> i32?:
     i32.const 0
-    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
+    ;; 10 |     values.into_iter()
     i32.const 1
+    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
     local.get $t0
     i32.const 8
     i32.add
@@ -126,7 +125,7 @@
     i32.add
     i32.store $heap
   )
-  (func $matching (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.buffer.ptr i32) (local $index'2 i32) (local $index'1 i32) (local $t1 i32) (local $t0 i32)
+  (func $matching (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.buffer.ptr i32) (local $index i32) (local $item i32) (local $t1 i32) (local $t0 i32)
     ;; 5 |     let mut cursor = values.into_iter()
     local.get $values.buffer.ptr
     local.get $values.buffer.capacity
@@ -141,33 +140,31 @@
         local.get $values.len
         i32.ge_u
         br_if 1
+        local.get $cursor.buffer.ptr
         local.get $values.buffer.ptr
-        local.set $index'1
         local.get $values.buffer.ptr
         i32.const 1
         i32.add
         local.set $values.buffer.ptr
-        local.get $cursor.buffer.ptr
-        local.get $index'1
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $index'1
-        local.get $index'1
+        local.set $item
+        local.get $item
         i32.const 0
         i32.gt_s
         if
           i32.const 1
-          local.get $index'2
+          local.get $index
           local.set $t0
           local.set $t1
           br 2
         end
-        local.get $index'2
+        local.get $index
         i32.const 1
         i32.add
-        local.set $index'2
+        local.set $index
         br 0
       end
     end
@@ -205,14 +202,12 @@
           local.get $values.len
           i32.ge_u
           br_if 0
+          local.get $cursor.buffer.ptr
           local.get $values.buffer.ptr
-          local.set $found.1
           local.get $values.buffer.ptr
           i32.const 1
           i32.add
           local.set $values.buffer.ptr
-          local.get $cursor.buffer.ptr
-          local.get $found.1
           i32.const 4
           i32.mul
           i32.add
@@ -281,8 +276,9 @@
     local.get $values.len
     ;; 11 |         .filter_map(fn(value: i32) -> i32?:
     i32.const 1
-    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
+    ;; 10 |     values.into_iter()
     i32.const 2
+    ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
     local.get $t0
     i32.const 8
     i32.add
@@ -309,7 +305,7 @@
     i32.add
     i32.store $heap
   )
-  (func $matching (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.buffer.ptr i32) (local $index'2 i32) (local $index'1 i32) (local $t1 i32) (local $t0 i32)
+  (func $matching (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.buffer.ptr i32) (local $index i32) (local $item i32) (local $t1 i32) (local $t0 i32)
     ;; 5 |     let mut cursor = values.into_iter()
     local.get $values.buffer.ptr
     local.get $values.buffer.capacity
@@ -324,33 +320,31 @@
         local.get $values.len
         i32.ge_u
         br_if 1
+        local.get $cursor.buffer.ptr
         local.get $values.buffer.ptr
-        local.set $index'1
         local.get $values.buffer.ptr
         i32.const 1
         i32.add
         local.set $values.buffer.ptr
-        local.get $cursor.buffer.ptr
-        local.get $index'1
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $index'1
-        local.get $index'1
+        local.set $item
+        local.get $item
         i32.const 0
         i32.gt_s
         if
           i32.const 1
-          local.get $index'2
+          local.get $index
           local.set $t0
           local.set $t1
           br 2
         end
-        local.get $index'2
+        local.get $index
         i32.const 1
         i32.add
-        local.set $index'2
+        local.set $index
         br 0
       end
     end

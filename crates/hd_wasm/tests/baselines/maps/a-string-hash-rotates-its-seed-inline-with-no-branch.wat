@@ -57,14 +57,12 @@
       i32.mul
       i32.add
       local.set $t1
+      local.get $t0
       local.get $names
       i64.load $heap offset=8
-      local.set $value
       local.get $t0
       i64.const 0
       i64.store $heap offset=16
-      local.get $t0
-      local.get $value
       i64.store $heap offset=24
       local.get $t0
       i64.const 0

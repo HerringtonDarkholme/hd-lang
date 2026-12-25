@@ -1213,7 +1213,7 @@
       call $rt:release_ref
     end
   )
-  (func $generic#1'1 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32)
+  (func $generic#1'1 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 10 |     fn!() -> T: value
     call $rt:frame'2
     local.tee $t0
@@ -1231,22 +1231,20 @@
     end
     local.get $t1
     i32.load $heap offset=4
-    local.tee $t2
+    local.set $t2
+    local.get $t0
     local.get $t1
     i32.load $heap offset=8
-    local.set $t1
-    local.tee $t3
+    local.get $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t3
+      local.get $t2
       call $retain
     end
     local.get $t0
     local.get $t2
     i32.store $heap offset=32
-    local.get $t0
-    local.get $t1
     i32.store $heap offset=36
     local.get $t0
   )
@@ -2127,22 +2125,20 @@
     end
     local.get $t1
     i32.load $heap offset=4
-    local.tee $t2
+    local.set $t2
+    local.get $t0
     local.get $t1
     i32.load $heap offset=8
-    local.set $t1
-    local.tee $t3
+    local.get $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t3
+      local.get $t2
       call $retain
     end
     local.get $t0
     local.get $t2
     i32.store $heap offset=40
-    local.get $t0
-    local.get $t1
     i32.store $heap offset=44
     local.get $t0
   )

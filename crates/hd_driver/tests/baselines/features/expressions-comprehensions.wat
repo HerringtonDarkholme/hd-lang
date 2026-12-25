@@ -577,48 +577,48 @@
     end
     local.get $t0
     i32.load $heap offset=8
-    local.set $t1
     local.get $t0
     i32.load $heap offset=16
+    local.set $t1
     local.set $t2
     block
       loop
         block
           block
-            local.get $t2
+            local.get $t1
             i32.eqz
             br_if 3
-            local.get $t1
+            local.get $t2
             local.tee $front'1
             i32.const 8
             i32.add
-            local.set $t1
-            local.get $t2
+            local.set $t2
+            local.get $t1
             i32.const 1
             i32.sub
-            local.set $t2
+            local.set $t1
             local.get $t0
             i32.load $heap offset=48
-            local.set $t3
             local.get $t0
             i32.load $heap offset=56
+            local.set $t3
             local.set $t4
             block
               loop
                 block
                   block
-                    local.get $t4
+                    local.get $t3
                     i32.eqz
                     br_if 3
-                    local.get $t3
+                    local.get $t4
                     local.tee $front'2
                     i32.const 8
                     i32.add
-                    local.set $t3
-                    local.get $t4
+                    local.set $t4
+                    local.get $t3
                     i32.const 1
                     i32.sub
-                    local.set $t4
+                    local.set $t3
                     local.get $front'1
                     i32.load $heap offset=4
                     local.get $front'2

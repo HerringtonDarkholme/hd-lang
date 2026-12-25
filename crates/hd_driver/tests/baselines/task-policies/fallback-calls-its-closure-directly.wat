@@ -1014,14 +1014,12 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=32
+    local.get $t0
     local.get $t1
     i32.load $heap offset=8
-    local.set $t2
     local.get $t1
     i32.load $heap offset=12
     local.set $t1
-    local.get $t0
-    local.get $t2
     i32.store $heap offset=36
     local.get $t0
     local.get $t1

@@ -259,6 +259,10 @@ pub(crate) enum Bound {
 pub enum Answer {
     Ready(Vec<u8>),
     Pending(Suspension),
+    /// The provider has no answer until the instance is resumed, when the
+    /// call is dispatched again: a stage's wait for its next job
+    /// ([`crate::Resident`]). No other instance can wait inside a call.
+    Later,
 }
 
 /// A pending call with its value's codec, for the instance's reactor,

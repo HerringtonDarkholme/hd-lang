@@ -74,8 +74,6 @@
         local.set $t17
         local.set $t18
       end
-      i32.const 1
-      local.set $t12
       block
         block
           local.get $t18
@@ -102,6 +100,8 @@
           br 1
         end
         i32.const 1
+        i32.const 1
+        local.set $t12
         local.set $t10
       end
       local.get $t10
@@ -240,26 +240,26 @@
         local.get $t2
         i64.extend_i32_u
       end
+      local.set $t20
+      i32.const 0
+      local.get $t8
+      local.get $t9
       local.get $t16
       i32.wrap_i64
-      local.set $t14
       local.get $t17
       i32.wrap_i64
       i32.const 255
       i32.and
-      local.set $t13
+      local.set $t8
+      local.get $t20
       i32.wrap_i64
       i32.const 255
       i32.and
-      local.set $t10
-      i32.const 0
-      local.get $t8
-      local.get $t9
-      local.get $t14
+      local.set $t14
       local.get $t6
       local.get $t7
-      local.get $t13
-      local.get $t10
+      local.get $t8
+      local.get $t14
       local.get $t3
       local.get $t4
       local.get $t5
@@ -687,8 +687,6 @@
         local.set $t20
         local.set $t21
       end
-      i32.const 1
-      local.set $t12
       block
         block
           local.get $t21
@@ -715,6 +713,8 @@
           br 1
         end
         i32.const 1
+        i32.const 1
+        local.set $t12
         local.set $t10
       end
       local.get $t10
@@ -760,22 +760,22 @@
           br 2
         end
       end
-      local.get $t1
-      i32.const 255
-      i32.and
-      local.set $t14
-      local.get $t0
-      i32.const 255
-      i32.and
-      local.set $t13
       i32.const 0
       local.get $t8
       local.get $t9
+      local.get $t1
+      i32.const 255
+      i32.and
+      local.set $t8
+      local.get $t0
+      i32.const 255
+      i32.and
+      local.set $t14
       local.get $t2
       local.get $t6
       local.get $t7
+      local.get $t8
       local.get $t14
-      local.get $t13
       local.get $t3
       local.get $t4
       local.get $t5
@@ -876,8 +876,6 @@
         local.set $t17
         local.set $t18
       end
-      i32.const 1
-      local.set $t12
       block
         block
           local.get $t18
@@ -904,6 +902,8 @@
           br 1
         end
         i32.const 1
+        i32.const 1
+        local.set $t12
         local.set $t10
       end
       local.get $t10
@@ -1042,26 +1042,26 @@
         local.get $t2
         i64.extend_i32_u
       end
+      local.set $t20
+      i32.const 0
+      local.get $t8
+      local.get $t9
       local.get $t16
       i32.wrap_i64
-      local.set $t14
       local.get $t17
       i32.wrap_i64
       i32.const 255
       i32.and
-      local.set $t13
+      local.set $t8
+      local.get $t20
       i32.wrap_i64
       i32.const 255
       i32.and
-      local.set $t10
-      i32.const 0
-      local.get $t8
-      local.get $t9
-      local.get $t14
+      local.set $t14
       local.get $t6
       local.get $t7
-      local.get $t13
-      local.get $t10
+      local.get $t8
+      local.get $t14
       local.get $t3
       local.get $t4
       local.get $t5
@@ -1489,8 +1489,6 @@
         local.set $t20
         local.set $t21
       end
-      i32.const 1
-      local.set $t12
       block
         block
           local.get $t21
@@ -1517,6 +1515,8 @@
           br 1
         end
         i32.const 1
+        i32.const 1
+        local.set $t12
         local.set $t10
       end
       local.get $t10
@@ -1562,22 +1562,22 @@
           br 2
         end
       end
-      local.get $t1
-      i32.const 255
-      i32.and
-      local.set $t14
-      local.get $t0
-      i32.const 255
-      i32.and
-      local.set $t13
       i32.const 0
       local.get $t8
       local.get $t9
+      local.get $t1
+      i32.const 255
+      i32.and
+      local.set $t8
+      local.get $t0
+      i32.const 255
+      i32.and
+      local.set $t14
       local.get $t2
       local.get $t6
       local.get $t7
+      local.get $t8
       local.get $t14
-      local.get $t13
       local.get $t3
       local.get $t4
       local.get $t5

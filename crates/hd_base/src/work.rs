@@ -74,7 +74,6 @@ counters! {
     StageOptJobs = "stage_opt_jobs",
     StageUnits = "stage_units",
     StageModules = "stage_modules",
-    StageDeclined = "stage_declined",
     StageBodies = "stage_bodies",
     StageCopies = "stage_copies",
     StageCopiedBytes = "stage_copied_bytes",

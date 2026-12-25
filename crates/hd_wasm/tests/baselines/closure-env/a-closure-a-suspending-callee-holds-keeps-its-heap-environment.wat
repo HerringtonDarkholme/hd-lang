@@ -20,7 +20,7 @@
     end
     local.get $t0
   )
-  (func $suspended.poll (param $t0 i32) (result i32 i64) (local $t3 i64) (local $t2 i32) (local $t1 i32)
+  (func $suspended.poll (param $t0 i32) (result i32 i64) (local $t2 i32) (local $t1 i32)
     ;; 11 |     later!(fn() -> i64: i64(label.len()))
     local.get $t0
     if
@@ -60,12 +60,12 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
+    i32.const 1
     local.get $t0
     i32.load $heap offset=24
     local.get $t0
     i32.load $heap offset=28
     call $suspended'1
-    local.set $t3
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -78,8 +78,6 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
-    local.get $t3
     local.get $t0
     if
       local.get $t0

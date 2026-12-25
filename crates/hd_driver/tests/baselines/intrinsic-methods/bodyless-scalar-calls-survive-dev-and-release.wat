@@ -934,14 +934,13 @@
           local.get $t0
           br_table 1 1 0 2 1
         end
-    ;; 20 |         .Some(_) => .Some(left)
+    ;; (no span)
         i32.const 1
     ;; 19 |         .Some(.Greater) => .Some(right)
         local.get $right
     ;; (no span)
         return
       end
-    ;; 21 |         .None => .None
       i32.const 1
     ;; 20 |         .Some(_) => .Some(left)
       local.get $left

@@ -1059,9 +1059,7 @@
       return
     ;; 18 |     if a % 2 == 0:
     end
-    ;; 20 |     .None
     i32.const 0
-    ;; 18 |     if a % 2 == 0:
     i64.const 0
   )
 )

@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $for_list (param $xs i32) (param $source.buffer.ptr i32) (param $source.buffer.capacity i32) (param $source.len i32) (local $t0 i32) (local $index i32) (local $size i32)
+  (func $for_list (param $xs i32) (param $source.buffer.ptr i32) (param $source.buffer.capacity i32) (param $source.len i32) (local $t0 i32) (local $i i32) (local $size i32)
     ;; 19 |     for i in source:
     local.get $source.buffer.ptr
     local.get $source.buffer.capacity
@@ -18,19 +18,17 @@
         local.get $source.len
         i32.ge_u
         br_if 1
+        local.get $t0
         local.get $source.buffer.ptr
-        local.set $index
         local.get $source.buffer.ptr
         i32.const 1
         i32.add
         local.set $source.buffer.ptr
-        local.get $t0
-        local.get $index
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $index
+        local.set $i
     ;; 20 |         xs.push(i)
         local.get $xs
         i32.load $heap offset=8
@@ -66,7 +64,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $index
+        local.get $i
         i32.store $heap
         local.get $xs
         local.get $size

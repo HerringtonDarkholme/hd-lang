@@ -191,12 +191,10 @@
                       br 1
                     end
                   end
+                  i32.const 64
                   local.get $t8
                   i32.const 8
                   i32.mul
-                  local.set $t4
-                  i32.const 64
-                  local.get $t4
                   i32.add
                   local.tee $t8
                   local.set $t4
@@ -204,7 +202,7 @@
                   i32.const 128
                   i32.lt_u
                   if
-                    local.get $t5
+                    i64.const 0
                     local.get $t10
                     i64.or
                     local.set $t5
@@ -698,12 +696,10 @@
                   br 1
                 end
               end
+              i32.const 64
               local.get $t2
               i32.const 8
               i32.mul
-              local.set $t1
-              i32.const 64
-              local.get $t1
               i32.add
               local.tee $t2
               local.set $t1
@@ -711,7 +707,7 @@
               i32.const 128
               i32.lt_u
               if
-                local.get $t10
+                i64.const 0
                 local.get $t24
                 i64.or
                 local.set $t10
@@ -1153,16 +1149,14 @@
         i32.const 128
         i32.add
         local.get $t0
+        local.get $t0
         i32.load $heap offset=8
-        local.set $t1
         local.get $t0
         i32.load $heap offset=12
-        local.set $t2
-        local.get $t0
-        local.get $t1
+        local.set $t1
         i32.store $heap offset=24
         local.get $t0
-        local.get $t2
+        local.get $t1
         i32.store $heap offset=28
         local.set $t1
         block
@@ -1326,12 +1320,10 @@
                 br 1
               end
             end
+            i32.const 64
             local.get $t8
             i32.const 8
             i32.mul
-            local.set $t4
-            i32.const 64
-            local.get $t4
             i32.add
             local.tee $t8
             local.set $t4
@@ -1339,7 +1331,7 @@
             i32.const 128
             i32.lt_u
             if
-              local.get $t5
+              i64.const 0
               local.get $t10
               i64.or
               local.set $t5

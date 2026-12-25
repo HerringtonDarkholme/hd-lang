@@ -2016,7 +2016,7 @@
     i32.add
     global.set $stack
   )
-  (func $twice (param $self.end i32) (param $self.start i32) (param $t1 i32) (result i32) (local $t0 i32) (local $n i32) (local $t3 i32) (local $t2 i32) (local $index i32)
+  (func $twice (param $self.end i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $n i32) (local $t3 i32) (local $index i32)
     ;; 59 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -2039,10 +2039,10 @@
     local.get $self.end
     i32.store $heap offset=8
     local.get $t0
-    local.get $self.start
+    local.get $t1
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    local.get $t2
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -2060,75 +2060,122 @@
     i32.const 1
     i32.store $heap offset=36
     ;; 60 |     for x in xs.walk():
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $self.end
-    local.set $self.start
-    local.get $self.end
-    local.get $self.start
-    i32.sub
-    local.set $t1
-    local.get $self.start
-    local.get $self.end
-    i32.const 0
-    local.set $self.end
-    local.set $self.start
-    local.set $t2
-    local.set $t3
     block
-      loop
-        local.get $self.end
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.get $t0
+      i32.load $heap offset=16
+      local.tee $self.end
+      i32.const 0
+      i32.sub
+      local.set $t1
+      local.get $self.end
+      i32.const 0
+      local.set $self.end
+      local.set $t2
+      local.tee $t3
+      i32.const 16
+      i32.shr_u
+      i32.const 1
+      i32.add
+      memory.size $heap
+      i32.lt_u
+      if
         local.get $t1
-        i32.ge_u
-        br_if 1
-        local.get $self.end
-        local.get $self.end
-        i32.const 1
-        i32.add
-        local.set $self.end
-        local.tee $index
-        local.get $self.start
-        local.get $t2
-        i32.sub
-        i32.ge_u
-        br_if 1
-        local.get $t2
-        local.get $index
-        i32.add
-        local.tee $index
         local.get $t3
         i32.load $heap offset=8
-        i32.ge_u
+        i32.le_u
         if
-          i32.const 520 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 539 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 2
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
+          block
+            loop
+              local.get $self.end
+              local.get $t1
+              i32.ge_u
+              br_if 1
+              local.get $self.end
+              local.get $self.end
+              i32.const 1
+              i32.add
+              local.set $self.end
+              local.tee $index
+              local.get $t2
+              i32.const 0
+              i32.sub
+              i32.ge_u
+              br_if 1
+    ;; 61 |         n += x.len() * 2
+              local.get $n
+    ;; 60 |     for x in xs.walk():
+              local.get $t3
+              i32.load $heap
+              local.get $index
+              i32.const 8
+              i32.mul
+              i32.add
+    ;; 61 |         n += x.len() * 2
+              i32.load $heap offset=4
+              i32.const 2
+              i32.mul
+              i32.add
+              local.set $n
+    ;; 60 |     for x in xs.walk():
+              br 0
+            end
+          end
+    ;; (no span)
+          br 2
+    ;; 60 |     for x in xs.walk():
         end
+      end
+      block
+        loop
+          local.get $self.end
+          local.get $t1
+          i32.ge_u
+          br_if 1
+          local.get $self.end
+          local.get $self.end
+          i32.const 1
+          i32.add
+          local.set $self.end
+          local.tee $index
+          local.get $t2
+          i32.const 0
+          i32.sub
+          i32.ge_u
+          br_if 1
+          local.get $index
+          local.get $t3
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            i32.const 520 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 539 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 2
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
     ;; 61 |         n += x.len() * 2
-        local.get $n
+          local.get $n
     ;; 60 |     for x in xs.walk():
-        local.get $t3
-        i32.load $heap
-        local.get $index
-        i32.const 8
-        i32.mul
-        i32.add
+          local.get $t3
+          i32.load $heap
+          local.get $index
+          i32.const 8
+          i32.mul
+          i32.add
     ;; 61 |         n += x.len() * 2
-        i32.load $heap offset=4
-        i32.const 2
-        i32.mul
-        i32.add
-        local.set $n
+          i32.load $heap offset=4
+          i32.const 2
+          i32.mul
+          i32.add
+          local.set $n
     ;; 60 |     for x in xs.walk():
-        br 0
+          br 0
+        end
       end
     end
     ;; 59 |     let n: usize = 0
@@ -2144,7 +2191,7 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $self.end i32) (param $self.start i32) (param $cursor.source.end i32) (result i32 i32) (local $t0 i32) (local $cursor.source.view.items i32) (local $cursor.source.view.start i32) (local $t1 i32)
+  (func $indexed (param $self.end i32) (param $cursor.source.end i32) (param $cursor.source.view.items i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 52 |     let mut cursor = values.walk().enumerate()
     global.get $stack
     global.get $stack_limit
@@ -2167,10 +2214,10 @@
     local.get $self.end
     i32.store $heap offset=8
     local.get $t0
-    local.get $self.start
+    local.get $cursor.source.end
     i32.store $heap offset=12
     local.get $t0
-    local.get $cursor.source.end
+    local.get $cursor.source.view.items
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -2190,40 +2237,32 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 0
     local.get $t0
     i32.load $heap offset=16
-    local.set $self.end
-    local.set $self.start
-    local.get $self.end
-    local.get $self.start
+    local.tee $self.end
+    i32.const 0
     i32.sub
     local.set $cursor.source.end
-    local.get $self.start
     local.get $self.end
-    i32.const 0
     local.set $self.end
-    local.set $self.start
-    local.set $cursor.source.view.start
     local.set $cursor.source.view.items
     ;; 53 |     match cursor.next():
     block
       block
         block
           block
-            local.get $self.end
+            i32.const 0
             local.get $cursor.source.end
             i32.ge_u
             br_if 0
+            i32.const 0
+            local.tee $cursor.source.end
             local.get $self.end
-            local.get $self.start
-            local.get $cursor.source.view.start
+            i32.const 0
             i32.sub
             i32.ge_u
             br_if 0
-            local.get $cursor.source.view.start
-            local.get $self.end
-            i32.add
+            local.get $cursor.source.end
             local.get $cursor.source.view.items
             i32.load $heap offset=8
             i32.ge_u
@@ -2244,9 +2283,7 @@
             br 2
           end
         end
-    ;; 54 |         .Some(pair) => .Some(pair._0)
         i32.const 1
-    ;; 53 |     match cursor.next():
         local.set $t1
         br 1
       end
@@ -2265,7 +2302,7 @@
     i32.add
     global.set $stack
   )
-  (func $after_call (param $self.end i32) (param $self.start i32) (param $cursor.end i32) (param $f i32) (result i32) (local $t0 i32) (local $cursor.view.items i32) (local $key i32)
+  (func $after_call (param $self.end i32) (param $cursor.end i32) (param $cursor.view.items i32) (param $f i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 68 |     f()
     global.get $stack
     global.get $stack_limit
@@ -2288,10 +2325,10 @@
     local.get $self.end
     i32.store $heap offset=8
     local.get $t0
-    local.get $self.start
+    local.get $cursor.end
     i32.store $heap offset=12
     local.get $t0
-    local.get $cursor.end
+    local.get $cursor.view.items
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -2314,42 +2351,33 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32)
     ;; 69 |     let mut cursor = values.walk()
-    i32.const 0
     local.get $t0
     i32.load $heap offset=16
-    local.set $self.end
-    local.set $self.start
-    local.get $self.end
-    local.get $self.start
+    local.tee $self.end
+    i32.const 0
     i32.sub
     local.set $cursor.end
     local.get $t0
     i32.const 8
     i32.add
-    local.get $self.start
     local.get $self.end
-    i32.const 0
     local.set $self.end
-    local.set $self.start
-    local.set $f
     local.set $cursor.view.items
     ;; 70 |     match cursor.next():
     block
       block
-        local.get $self.end
+        i32.const 0
         local.get $cursor.end
         i32.ge_u
         br_if 0
+        i32.const 0
+        local.tee $cursor.end
         local.get $self.end
-        local.get $self.start
-        local.get $f
+        i32.const 0
         i32.sub
         i32.ge_u
         br_if 0
-        local.get $f
-        local.get $self.end
-        i32.add
-        local.tee $key
+        local.get $cursor.end
         local.get $cursor.view.items
         i32.load $heap offset=8
         i32.ge_u
@@ -2364,14 +2392,14 @@
         end
         local.get $cursor.view.items
         i32.load $heap
-        local.get $key
+        local.get $cursor.end
         i32.const 4
         i32.mul
         i32.add
     ;; 71 |         .Some(x) => *x
         i32.load $heap
     ;; 70 |     match cursor.next():
-        local.set $key
+        local.set $t1
         br 1
       end
     end
@@ -2381,7 +2409,7 @@
     i32.add
     call $"release_value[List[i32]]"
     ;; 70 |     match cursor.next():
-    local.get $key
+    local.get $t1
     ;; 68 |     f()
     local.get $t0
     i32.const 40
@@ -2726,7 +2754,7 @@
     i32.add
     global.set $stack
   )
-  (func $twice (param $self.end i32) (param $self.start i32) (param $t1 i32) (result i32) (local $t0 i32) (local $n i32) (local $t3 i32) (local $t2 i32) (local $index i32)
+  (func $twice (param $self.end i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $n i32) (local $t3 i32) (local $index i32)
     ;; 59 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -2749,10 +2777,10 @@
     local.get $self.end
     i32.store $heap offset=8
     local.get $t0
-    local.get $self.start
+    local.get $t1
     i32.store $heap offset=12
     local.get $t0
-    local.get $t1
+    local.get $t2
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -2770,75 +2798,122 @@
     i32.const 1
     i32.store $heap offset=36
     ;; 60 |     for x in xs.walk():
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 0
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $self.end
-    local.set $self.start
-    local.get $self.end
-    local.get $self.start
-    i32.sub
-    local.set $t1
-    local.get $self.start
-    local.get $self.end
-    i32.const 0
-    local.set $self.end
-    local.set $self.start
-    local.set $t2
-    local.set $t3
     block
-      loop
-        local.get $self.end
+      local.get $t0
+      i32.const 8
+      i32.add
+      local.get $t0
+      i32.load $heap offset=16
+      local.tee $self.end
+      i32.const 0
+      i32.sub
+      local.set $t1
+      local.get $self.end
+      i32.const 0
+      local.set $self.end
+      local.set $t2
+      local.tee $t3
+      i32.const 16
+      i32.shr_u
+      i32.const 1
+      i32.add
+      memory.size $heap
+      i32.lt_u
+      if
         local.get $t1
-        i32.ge_u
-        br_if 1
-        local.get $self.end
-        local.get $self.end
-        i32.const 1
-        i32.add
-        local.set $self.end
-        local.tee $index
-        local.get $self.start
-        local.get $t2
-        i32.sub
-        i32.ge_u
-        br_if 1
-        local.get $t2
-        local.get $index
-        i32.add
-        local.tee $index
         local.get $t3
         i32.load $heap offset=8
-        i32.ge_u
+        i32.le_u
         if
-          i32.const 952 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 971 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 2
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
+          block
+            loop
+              local.get $self.end
+              local.get $t1
+              i32.ge_u
+              br_if 1
+              local.get $self.end
+              local.get $self.end
+              i32.const 1
+              i32.add
+              local.set $self.end
+              local.tee $index
+              local.get $t2
+              i32.const 0
+              i32.sub
+              i32.ge_u
+              br_if 1
+    ;; 61 |         n += x.len() * 2
+              local.get $n
+    ;; 60 |     for x in xs.walk():
+              local.get $t3
+              i32.load $heap
+              local.get $index
+              i32.const 8
+              i32.mul
+              i32.add
+    ;; 61 |         n += x.len() * 2
+              i32.load $heap offset=4
+              i32.const 2
+              i32.mul
+              i32.add
+              local.set $n
+    ;; 60 |     for x in xs.walk():
+              br 0
+            end
+          end
+    ;; (no span)
+          br 2
+    ;; 60 |     for x in xs.walk():
         end
+      end
+      block
+        loop
+          local.get $self.end
+          local.get $t1
+          i32.ge_u
+          br_if 1
+          local.get $self.end
+          local.get $self.end
+          i32.const 1
+          i32.add
+          local.set $self.end
+          local.tee $index
+          local.get $t2
+          i32.const 0
+          i32.sub
+          i32.ge_u
+          br_if 1
+          local.get $index
+          local.get $t3
+          i32.load $heap offset=8
+          i32.ge_u
+          if
+            i32.const 952 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 971 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 2
+            call_indirect $table0 (param i32 i32 i32 i32)
+            unreachable
+          end
     ;; 61 |         n += x.len() * 2
-        local.get $n
+          local.get $n
     ;; 60 |     for x in xs.walk():
-        local.get $t3
-        i32.load $heap
-        local.get $index
-        i32.const 8
-        i32.mul
-        i32.add
+          local.get $t3
+          i32.load $heap
+          local.get $index
+          i32.const 8
+          i32.mul
+          i32.add
     ;; 61 |         n += x.len() * 2
-        i32.load $heap offset=4
-        i32.const 2
-        i32.mul
-        i32.add
-        local.set $n
+          i32.load $heap offset=4
+          i32.const 2
+          i32.mul
+          i32.add
+          local.set $n
     ;; 60 |     for x in xs.walk():
-        br 0
+          br 0
+        end
       end
     end
     ;; 59 |     let n: usize = 0
@@ -2854,7 +2929,7 @@
     i32.add
     global.set $stack
   )
-  (func $indexed (param $self.end i32) (param $self.start i32) (param $cursor.source.end i32) (result i32 i32) (local $t0 i32) (local $cursor.source.view.items i32) (local $cursor.source.view.start i32) (local $t1 i32)
+  (func $indexed (param $self.end i32) (param $cursor.source.end i32) (param $cursor.source.view.items i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 52 |     let mut cursor = values.walk().enumerate()
     global.get $stack
     global.get $stack_limit
@@ -2877,10 +2952,10 @@
     local.get $self.end
     i32.store $heap offset=8
     local.get $t0
-    local.get $self.start
+    local.get $cursor.source.end
     i32.store $heap offset=12
     local.get $t0
-    local.get $cursor.source.end
+    local.get $cursor.source.view.items
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -2900,40 +2975,32 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 0
     local.get $t0
     i32.load $heap offset=16
-    local.set $self.end
-    local.set $self.start
-    local.get $self.end
-    local.get $self.start
+    local.tee $self.end
+    i32.const 0
     i32.sub
     local.set $cursor.source.end
-    local.get $self.start
     local.get $self.end
-    i32.const 0
     local.set $self.end
-    local.set $self.start
-    local.set $cursor.source.view.start
     local.set $cursor.source.view.items
     ;; 53 |     match cursor.next():
     block
       block
         block
           block
-            local.get $self.end
+            i32.const 0
             local.get $cursor.source.end
             i32.ge_u
             br_if 0
+            i32.const 0
+            local.tee $cursor.source.end
             local.get $self.end
-            local.get $self.start
-            local.get $cursor.source.view.start
+            i32.const 0
             i32.sub
             i32.ge_u
             br_if 0
-            local.get $cursor.source.view.start
-            local.get $self.end
-            i32.add
+            local.get $cursor.source.end
             local.get $cursor.source.view.items
             i32.load $heap offset=8
             i32.ge_u
@@ -2954,9 +3021,7 @@
             br 2
           end
         end
-    ;; 54 |         .Some(pair) => .Some(pair._0)
         i32.const 1
-    ;; 53 |     match cursor.next():
         local.set $t1
         br 1
       end
@@ -2975,7 +3040,7 @@
     i32.add
     global.set $stack
   )
-  (func $after_call (param $self.end i32) (param $self.start i32) (param $cursor.end i32) (param $f i32) (result i32) (local $t0 i32) (local $cursor.view.items i32) (local $key i32)
+  (func $after_call (param $self.end i32) (param $cursor.end i32) (param $cursor.view.items i32) (param $f i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 68 |     f()
     global.get $stack
     global.get $stack_limit
@@ -2998,10 +3063,10 @@
     local.get $self.end
     i32.store $heap offset=8
     local.get $t0
-    local.get $self.start
+    local.get $cursor.end
     i32.store $heap offset=12
     local.get $t0
-    local.get $cursor.end
+    local.get $cursor.view.items
     i32.store $heap offset=16
     local.get $t0
     i32.const 1
@@ -3024,42 +3089,33 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32)
     ;; 69 |     let mut cursor = values.walk()
-    i32.const 0
     local.get $t0
     i32.load $heap offset=16
-    local.set $self.end
-    local.set $self.start
-    local.get $self.end
-    local.get $self.start
+    local.tee $self.end
+    i32.const 0
     i32.sub
     local.set $cursor.end
     local.get $t0
     i32.const 8
     i32.add
-    local.get $self.start
     local.get $self.end
-    i32.const 0
     local.set $self.end
-    local.set $self.start
-    local.set $f
     local.set $cursor.view.items
     ;; 70 |     match cursor.next():
     block
       block
-        local.get $self.end
+        i32.const 0
         local.get $cursor.end
         i32.ge_u
         br_if 0
+        i32.const 0
+        local.tee $cursor.end
         local.get $self.end
-        local.get $self.start
-        local.get $f
+        i32.const 0
         i32.sub
         i32.ge_u
         br_if 0
-        local.get $f
-        local.get $self.end
-        i32.add
-        local.tee $key
+        local.get $cursor.end
         local.get $cursor.view.items
         i32.load $heap offset=8
         i32.ge_u
@@ -3074,14 +3130,14 @@
         end
         local.get $cursor.view.items
         i32.load $heap
-        local.get $key
+        local.get $cursor.end
         i32.const 4
         i32.mul
         i32.add
     ;; 71 |         .Some(x) => *x
         i32.load $heap
     ;; 70 |     match cursor.next():
-        local.set $key
+        local.set $t1
         br 1
       end
     end
@@ -3091,7 +3147,7 @@
     i32.add
     call $"release_value[List[i32]]"
     ;; 70 |     match cursor.next():
-    local.get $key
+    local.get $t1
     ;; 68 |     f()
     local.get $t0
     i32.const 40

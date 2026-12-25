@@ -798,13 +798,9 @@
                 local.get $t3
                 i32.eqz
                 br_if 0
-                local.get $t5
-                local.get $t3
-                local.set $t5
-                local.set $t3
                 i32.const 8
-                local.get $t3
                 local.get $t5
+                local.get $t3
                 local.set $t4
                 local.set $t6
                 local.set $t3

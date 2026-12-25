@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $reuse (param $items i32) (param $key i32) (param $turns i32) (param $rounds i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $cursor i32) (local $t2 i32)
+  (func $reuse (param $items i32) (param $key i32) (param $turns i32) (param $rounds i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $cursor i32)
     ;; 20 |     for _ in 0..rounds:
     i32.const 0
     local.set $t0
@@ -51,6 +51,9 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
+    ;; 22 |         total += first + items[index]
+        local.get $total
+    ;; 21 |         first := checked_after_loop(items, index, turns)
         local.get $cursor
         local.get $items
         local.get $key
@@ -59,7 +62,6 @@
         i32.add
         i32.load $heap
         i32.add
-        local.set $cursor
     ;; 22 |         total += first + items[index]
         local.get $items
         local.get $key
@@ -67,10 +69,6 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $t2
-        local.get $total
-        local.get $cursor
-        local.get $t2
         i32.add
         i32.add
         local.set $total

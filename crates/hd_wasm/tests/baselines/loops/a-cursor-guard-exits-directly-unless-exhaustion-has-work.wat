@@ -30,7 +30,7 @@
     i32.const 1
     i32.add
     i32.store $heap offset=4
-    ;; 28 |         .Some(old)
+    ;; 24 |         if self.current >= self.limit:
     i32.const 1
     ;; 26 |         old := self.current
     local.get $t0

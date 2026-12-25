@@ -186,25 +186,23 @@
       return
     end
   )
-  (func $clear_all (param $xs i32) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $clear_all (param $xs i32) (local $self.end i32) (local $t0 i32) (local $value i32)
     ;; 66 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     loop
       block
         block
-          local.get $t1
           local.get $t0
+          local.get $self.end
           i32.ge_u
           br_if 0
-          local.get $t1
+          local.get $t0
           local.tee $value
           i32.const 1
           i32.add
-          local.set $t1
+          local.set $t0
     ;; 67 |         xs[i].update(clear)
           local.get $value
           local.get $xs

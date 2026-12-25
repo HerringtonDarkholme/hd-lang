@@ -29,7 +29,7 @@
     i32.eq
     i32.and
   )
-  (func $list_eq (param $a i32) (param $b i32) (result i32) (local $t0 i32) (local $index i32) (local $t1 i32) (local $t2 i32)
+  (func $list_eq (param $a i32) (param $b i32) (result i32) (local $t0 i32) (local $index i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 21 |     a == b
     local.get $a
     i32.load $heap offset=8
@@ -54,19 +54,21 @@
         i32.lt_u
         i32.eqz
         br_if 1
+        local.get $a
+        local.get $index
+        i32.const 8
+        i32.mul
+        i32.add
+        local.tee $t1
+        local.get $b
+        local.get $index
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $t2
+        local.set $t3
         block
-          local.get $a
-          local.get $index
-          i32.const 8
-          i32.mul
-          i32.add
-          local.tee $t1
-          local.get $b
-          local.get $index
-          i32.const 8
-          i32.mul
-          i32.add
-          local.set $t2
+          local.get $t3
           i32.load $heap offset=4
           local.get $t2
           i32.load $heap offset=4

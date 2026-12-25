@@ -53,7 +53,7 @@
     local.get $held.len
     i32.store $heap offset=8
   )
-  (func $main (local $t0 i32) (local $block'1 i32) (local $t2 i32) (local $t1 i32) (local $block'2 i32) (local $t3 i32) (local $t4 i32)
+  (func $main (local $t0 i32) (local $block'1 i32) (local $t1 i32) (local $block'2 i32) (local $t2 i32) (local $t3 i32)
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
     global.get $stack
     global.get $stack_limit
@@ -103,6 +103,7 @@
     i32.const 1
     call $"impl[T] List[T].push[i32]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
@@ -110,7 +111,6 @@
     i32.load $heap offset=16
     local.set $block'1
     local.set $t1
-    local.set $t2
     i32.const 12
     call $alloc
     local.tee $block'2
@@ -140,15 +140,13 @@
     local.set $block'2
     local.get $t0
     i32.load $heap offset=36
-    local.set $t3
+    local.set $t2
     local.get $t0
     i32.load $heap offset=40
-    local.set $t4
+    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap offset=48
-    local.get $t0
-    local.get $t2
     i32.store $heap offset=56
     local.get $t0
     local.get $t1
@@ -160,10 +158,10 @@
     local.get $block'2
     i32.store $heap offset=68
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store $heap offset=72
     local.get $t0
-    local.get $t4
+    local.get $t3
     i32.store $heap offset=76
     local.get $t0
     i32.const 1
@@ -233,20 +231,14 @@
     i32.const 3
     call $"impl[T] List[T].push[i32]"
     local.get $t0
-    i32.load $heap offset=136
-    local.set $block'1
-    local.get $t0
-    i32.load $heap offset=140
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=144
-    local.set $t2
-    local.get $t0
     i32.const 56
     i32.add
-    local.get $block'1
-    local.get $t1
-    local.get $t2
+    local.get $t0
+    i32.load $heap offset=136
+    local.get $t0
+    i32.load $heap offset=140
+    local.get $t0
+    i32.load $heap offset=144
     call $rebuild
     local.tee $block'1
     ;; 25 |     if old.len() + table.rows.len() + table.spare.len() != 3:

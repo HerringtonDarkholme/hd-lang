@@ -3,27 +3,25 @@
   (import "fixture" "impl[T] List[T].reserve_for[u32]" (func $"impl[T] List[T].reserve_for[u32]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sum (param $xs i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $sum (param $xs i32) (result i32) (local $total i32) (local $self.end i32) (local $t0 i32) (local $value i32)
     ;; 10 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
-        local.get $t1
         local.get $t0
+        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 11 |         total = total + xs[i]
         local.get $total
         local.get $xs
@@ -83,14 +81,12 @@
       end
     end
   )
-  (func $pairs (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i32)
+  (func $pairs (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $self.end i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i32)
     ;; 22 |     for r in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.tee $t0
-    local.set $t1
-    local.set $t2
+    local.set $self.end
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -98,15 +94,15 @@
       loop
         block
           block
-            local.get $t2
             local.get $t1
+            local.get $self.end
             i32.ge_u
             br_if 3
-            local.get $t2
+            local.get $t1
             local.tee $value'1
             i32.const 1
             i32.add
-            local.set $t2
+            local.set $t1
     ;; 23 |         total = total + xs[r]
             local.get $total
             local.get $xs

@@ -56,19 +56,23 @@
         i32.eqz
         br_if 0
         local.get $left
-        i32.load $heap offset=4
         local.get $t0
-        i32.load $heap offset=28
+        i32.const 24
+        i32.add
+        local.set $t2
+        i32.load $heap offset=4
+        local.get $t2
+        i32.load $heap offset=4
         i32.eq
         if (result i32)
           local.get $left
           i32.load $heap
           local.get $left
           i32.load $heap offset=4
-          local.get $t0
-          i32.load $heap offset=24
-          local.get $t0
-          i32.load $heap offset=28
+          local.get $t2
+          i32.load $heap
+          local.get $t2
+          i32.load $heap offset=4
           call $rt:bytes_mismatch
           local.get $left
           i32.load $heap offset=4

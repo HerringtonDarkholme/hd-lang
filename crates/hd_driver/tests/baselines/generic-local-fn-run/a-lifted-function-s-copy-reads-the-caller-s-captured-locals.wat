@@ -235,7 +235,7 @@
     i32.add
     global.set $stack
   )
-  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (param $tag.0 i32) (param $tag.1 i32) (param $label.0 i32) (param $label.1 i32) (result i32 i32 i32 i32 i32) (local $seen i32) (local $sum i32) (local $t0 i32) (local $index i32) (local $t1 i32)
+  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (param $tag.0 i32) (param $tag.1 i32) (param $label.0 i32) (param $label.1 i32) (result i32 i32 i32 i32 i32) (local $seen i32) (local $sum i32) (local $t0 i32) (local $x i32)
     ;; 13 |     for x in xs:
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
@@ -249,33 +249,29 @@
         local.get $xs.len
         i32.ge_u
         br_if 1
+        local.get $t0
         local.get $xs.buffer.ptr
-        local.set $index
         local.get $xs.buffer.ptr
         i32.const 1
         i32.add
         local.set $xs.buffer.ptr
-        local.get $t0
-        local.get $index
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $index
+        local.set $x
     ;; 14 |         let (a, b, _) = shift(x)
         local.get $seen
         i32.const 1
         i32.add
         local.set $seen
-        local.get $offset
-        local.get $seen
-        i32.add
-        local.set $t1
     ;; 15 |         sum += a + b
         local.get $sum
     ;; 14 |         let (a, b, _) = shift(x)
-        local.get $index
-        local.get $t1
+        local.get $x
+        local.get $offset
+        local.get $seen
+        i32.add
     ;; 15 |         sum += a + b
         i32.add
         i32.add

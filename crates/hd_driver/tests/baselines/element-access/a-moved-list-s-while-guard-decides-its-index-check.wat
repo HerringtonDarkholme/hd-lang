@@ -1913,9 +1913,8 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
-    ;; 33 |     escaped := "ab%01"
-    i32.const 501 ;; &"ab%01"
     ;; 36 |     decoded := decode(&escaped)
+    i32.const 501 ;; &"ab%01"
     i32.const 5
     call $decode'1
     local.set $decoded.len
@@ -2756,9 +2755,8 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
-    ;; 33 |     escaped := "ab%01"
-    i32.const 935 ;; &"ab%01"
     ;; 36 |     decoded := decode(&escaped)
+    i32.const 935 ;; &"ab%01"
     i32.const 5
     call $decode'1
     local.set $decoded.len

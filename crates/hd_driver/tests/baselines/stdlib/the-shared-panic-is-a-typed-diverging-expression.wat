@@ -1357,7 +1357,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 12 funcref))
-  (func $main (local $actual i64) (local $actual.0 i32) (local $actual.1 i32) (local $t1 i32) (local $t0 i32)
+  (func $main (local $actual i64) (local $actual.1 i32) (local $actual.0 i32) (local $t1 i32) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
     global.get $stack_limit
@@ -1394,15 +1394,10 @@
       unreachable
     end
     ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
-    i32.const 501 ;; &"kept"
     i32.const 4
     local.set $actual.1
+    i32.const 501 ;; &"kept"
     local.set $actual.0
-    block
-      block
-        br 1
-      end
-    end
     block
       local.get $actual.1
       i32.const 4
@@ -1427,20 +1422,15 @@
       call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
       unreachable
     end
-    i32.const 0
     ;; 43 |     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
-    i32.const 505 ;; &"variant"
-    i32.const 7
     i64.const 7
     local.set $actual
+    i32.const 0
+    i32.const 505 ;; &"variant"
+    i32.const 7
     local.set $actual.1
     local.set $actual.0
     local.set $t1
-    block
-      block
-        br 1
-      end
-    end
     local.get $t0
     i64.const 0
     i64.store $heap offset=64
@@ -1569,11 +1559,11 @@
       call $"release_value[std.rt_tests.stage_case.Choice]"
     end
     ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
-    i32.const 512 ;; &"pair"
     i32.const 4
     local.set $actual.1
-    local.set $actual.0
     i64.const 9
+    i32.const 512 ;; &"pair"
+    local.set $actual.0
     local.set $actual
     local.get $t0
     i64.const 0
@@ -1665,6 +1655,11 @@
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
     i32.const 368 ;; &vtable[main#1]
     local.set $actual.1
+    block
+      block
+        br 1
+      end
+    end
     local.get $actual.1
     i32.const 0
     local.get $actual.1

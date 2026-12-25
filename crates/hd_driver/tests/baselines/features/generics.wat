@@ -137,9 +137,14 @@
     local.get $s.0
     local.get $s.1
     call $"keep[string]"
-    local.tee $s.0
-    call $rt:release_spilled
+    local.set $s.0
+    local.set $s.1
+    local.set $t1
     local.get $s.0
+    local.get $t1
+    local.get $s.1
+    local.get $s.0
+    call $rt:release_spilled
     i32.add
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity

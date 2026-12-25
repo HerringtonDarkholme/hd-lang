@@ -9,27 +9,25 @@
     local.get $x
     i64.add
   )
-  (func $fold (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $fold (param $xs i32) (result i64) (local $s i64) (local $self.end i32) (local $t0 i32) (local $value i32)
     ;; 15 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
-        local.get $t1
         local.get $t0
+        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 16 |         s = mix(s, xs[i])
         local.get $s
         local.get $xs

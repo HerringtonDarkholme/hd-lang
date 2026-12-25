@@ -38,6 +38,7 @@
     local.get $t0
     local.get $values.len
     i32.store $heap offset=16
+    local.get $t0
     ;; 9 |     for v in out.clone():
     local.get $t0
     i32.const 8
@@ -45,15 +46,10 @@
     call $"impl[T < Clone] Clone for List[T].clone[string]"
     local.set $values.buffer.ptr
     local.set $values.buffer.capacity
-    local.set $values.len
     ;; 8 |     let mut out = values
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    ;; 9 |     for v in out.clone():
-    local.get $values.len
-    ;; 8 |     let mut out = values
     i32.store $heap offset=32
     ;; 9 |     for v in out.clone():
     local.get $t0
@@ -207,6 +203,7 @@
       local.get $t0
       i32.const 1
       i32.store $heap offset=36
+      local.get $t0
     ;; 15 |     snapshot := items.clone()
       local.get $t0
       i32.const 8
@@ -214,15 +211,10 @@
       call $"impl[T < Clone] Clone for List[T].clone[string]"
       local.set $values.buffer.ptr
       local.set $values.buffer.capacity
-      local.set $values.len
     ;; 14 |     let mut items = values
       local.get $t0
       i64.const 0
       i64.store $heap offset=40
-      local.get $t0
-    ;; 15 |     snapshot := items.clone()
-      local.get $values.len
-    ;; 14 |     let mut items = values
       i32.store $heap offset=48
     ;; 15 |     snapshot := items.clone()
       local.get $t0
@@ -249,16 +241,16 @@
     ;; 16 |     for first in snapshot.iter():
       local.get $t0
       i32.load $heap offset=48
-      local.set $values.buffer.ptr
       local.get $t0
       i32.load $heap offset=56
+      local.set $values.buffer.ptr
       local.set $values.buffer.capacity
       block
         loop
           block
             block
               block
-                local.get $values.buffer.capacity
+                local.get $values.buffer.ptr
                 i32.eqz
                 br_if 2
                 br 1
@@ -268,15 +260,15 @@
     ;; 17 |         items.push(s)
               local.get $t0
               i32.load $heap offset=16
-              local.set $values.buffer.capacity
+              local.set $values.buffer.ptr
               local.get $t0
               i32.load $heap offset=12
-              local.get $values.buffer.capacity
+              local.get $values.buffer.ptr
               i32.le_u
               if
                 i32.const 1
                 i32.const -1
-                local.get $values.buffer.capacity
+                local.get $values.buffer.ptr
                 i32.sub
                 i32.gt_u
                 if
@@ -291,14 +283,14 @@
                 local.get $t0
                 i32.const 8
                 i32.add
-                local.get $values.buffer.capacity
+                local.get $values.buffer.ptr
                 i32.const 1
                 i32.add
                 call $"impl[T] List[T].reserve_for[string]"
               end
               local.get $t0
               i32.load $heap offset=8
-              local.get $values.buffer.capacity
+              local.get $values.buffer.ptr
               i32.const 8
               i32.mul
               i32.add
@@ -309,12 +301,12 @@
               local.get $s.1
               i32.store $heap offset=4
               local.get $t0
-              local.get $values.buffer.capacity
+              local.get $values.buffer.ptr
               i32.const 1
               i32.add
               i32.store $heap offset=16
     ;; 18 |         return first.len() + items.len()
-              local.get $values.buffer.ptr
+              local.get $values.buffer.capacity
               i32.load $heap offset=4
               local.get $t0
               i32.load $heap offset=16

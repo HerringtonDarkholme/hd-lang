@@ -3119,9 +3119,12 @@ REPL input also get each function's map and the session's new tables.
 - **A step leaves nothing for the next to find.** A run of the local rules
   walks a body about twenty times, so a later pass that changes a body costs
   another twenty. The first step therefore folds the literals and drops the
-  blocks that no branch names before the local rules run, and again between
-  their sweeps, where the first sweep has brought more literals to their
-  reads. A pass reports a change only when the body differs: a literal that it
+  blocks that no branch names before the local rules run, and again before
+  their second sweep, since the first has brought more literals to their
+  reads. The rules must then hold without the blocks that emission nests: a
+  test that every path decides goes by the fold of its literal where no block
+  marks the paths (`pkg.wasm_opt.constant`), with all that the code behind it
+  names. A pass reports a change only when the body differs: a literal that it
   showed to a fold and put back is none.
 - **Addresses** are an address-class value of the target throughout, and
   `memory64` is a field of the request, so nothing here holds an address in

@@ -21,9 +21,9 @@
           i32.const 11
           local.set $self.2'1
           local.set $self.2'1
-          local.get $self.1'1
+          i32.const 7731 ;; &"source"
           i32.const 6
-          local.get $self.2'1
+          i32.const 7737 ;; &"destination"
           i32.const 11
           local.get $self.0'1
           i32.const 7156 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
@@ -137,29 +137,29 @@
                   end
                   br 1
                 end
-                local.get $message.1
-                local.set $provider0
+                i32.const 7748 ;; &"copy tree"
+                local.set $message.1
                 i32.const 0
                 local.tee $message.1
                 local.set $self.1'2
                 local.get $self.1'1
-                local.set $provider0.vtable
+                local.set $provider0
                 i32.const 0
                 local.set $self.1'1
-                local.get $provider0.vtable
-                i32.const 7212 ;; &vtable[rt:dyn_slot]
-                local.set $self.0'1
-                local.set $t0
-                i32.const 0
-                local.set $provider0.vtable
-                local.get $t0
-                local.set $provider0.vtable
-                i32.const 0
-                local.tee $t0
-                local.set $self.0'1
                 local.get $provider0
+                i32.const 7212 ;; &vtable[rt:dyn_slot]
+                local.set $provider0.vtable
+                local.set $self.0'1
+                i32.const 0
+                local.set $provider0
+                local.get $self.0'1
+                local.set $provider0
+                i32.const 0
+                local.tee $self.0'1
+                local.set $provider0.vtable
+                i32.const 7748 ;; &"copy tree"
                 i32.const 9
-                local.get $provider0.vtable
+                local.get $provider0
                 i32.const 7212 ;; &vtable[rt:dyn_slot]
                 i32.const 78
                 call_indirect $table0 (param i32 i32 i32 i32)
@@ -202,9 +202,9 @@
           i32.const 11
           local.set $self.2'1
           local.set $self.2'1
-          local.get $self.1'1
+          i32.const 8167 ;; &"source"
           i32.const 6
-          local.get $self.2'1
+          i32.const 8173 ;; &"destination"
           i32.const 11
           local.get $self.0'1
           i32.const 7592 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
@@ -318,29 +318,29 @@
                   end
                   br 1
                 end
-                local.get $message.1
-                local.set $provider0
+                i32.const 8184 ;; &"copy tree"
+                local.set $message.1
                 i32.const 0
                 local.tee $message.1
                 local.set $self.1'2
                 local.get $self.1'1
-                local.set $provider0.vtable
+                local.set $provider0
                 i32.const 0
                 local.set $self.1'1
-                local.get $provider0.vtable
-                i32.const 7648 ;; &vtable[rt:dyn_slot]
-                local.set $self.0'1
-                local.set $t0
-                i32.const 0
-                local.set $provider0.vtable
-                local.get $t0
-                local.set $provider0.vtable
-                i32.const 0
-                local.tee $t0
-                local.set $self.0'1
                 local.get $provider0
+                i32.const 7648 ;; &vtable[rt:dyn_slot]
+                local.set $provider0.vtable
+                local.set $self.0'1
+                i32.const 0
+                local.set $provider0
+                local.get $self.0'1
+                local.set $provider0
+                i32.const 0
+                local.tee $self.0'1
+                local.set $provider0.vtable
+                i32.const 8184 ;; &"copy tree"
                 i32.const 9
-                local.get $provider0.vtable
+                local.get $provider0
                 i32.const 7648 ;; &vtable[rt:dyn_slot]
                 i32.const 78
                 call_indirect $table0 (param i32 i32 i32 i32)

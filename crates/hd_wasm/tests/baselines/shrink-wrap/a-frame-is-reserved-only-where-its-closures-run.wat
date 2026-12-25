@@ -7,16 +7,14 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $on_both_arms#2 (param $env i32) (param $x i64) (param $ctx i32) (result i64) (local $k i64)
+  (func $on_both_arms#2 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
     ;; 29 |         apply(fn(x: i64) -> i64: x * k + i64(label.len()), 5)
+    local.get $x
     local.get $env
     i64.load $heap offset=8
-    local.set $k
     local.get $env
     i32.load $heap offset=20
     local.set $env
-    local.get $x
-    local.get $k
     i64.mul
     local.get $env
     i64.extend_i32_u
@@ -231,16 +229,14 @@
     ;; 21 |     total
     local.get $total
   )
-  (func $returning_inside#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64) (local $k i64)
+  (func $returning_inside#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
     ;; 34 |         total = apply(fn(x: i64) -> i64: x + k + i64(label.len()), 3)
+    local.get $x
     local.get $env
     i64.load $heap offset=8
-    local.set $k
     local.get $env
     i32.load $heap offset=20
     local.set $env
-    local.get $x
-    local.get $k
     i64.add
     local.get $env
     i64.extend_i32_u
@@ -262,14 +258,12 @@
   )
   (func $in_a_conditional_loop#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
     ;; 19 |             total += apply(fn(x: i64) -> i64: x + i + i64(label.len()), total)
+    local.get $x
     local.get $env
     i32.load $heap offset=4
-    local.set $ctx
     local.get $env
     i32.load $heap offset=12
     local.set $env
-    local.get $x
-    local.get $ctx
     i64.load $heap
     i64.add
     local.get $env

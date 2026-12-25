@@ -53,10 +53,10 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
+    i32.const 1
     local.get $t0
     i32.load $heap offset=24
     call $ready'1
-    local.set $t1
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -69,8 +69,6 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
-    local.get $t1
     local.get $t0
     if
       local.get $t0

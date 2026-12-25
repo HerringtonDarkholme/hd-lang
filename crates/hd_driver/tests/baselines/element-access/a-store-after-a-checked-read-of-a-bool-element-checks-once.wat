@@ -78,14 +78,12 @@
         local.get $order.len
         i32.ge_u
         br_if 1
+        local.get $order.buffer.capacity
         local.get $n
-        local.set $alignment
         local.get $n
         i32.const 1
         i32.add
         local.set $n
-        local.get $order.buffer.capacity
-        local.get $alignment
         i32.const 4
         i32.mul
         i32.add

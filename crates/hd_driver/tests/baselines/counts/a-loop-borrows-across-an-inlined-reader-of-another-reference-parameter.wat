@@ -52,24 +52,24 @@
     i32.store $heap offset=36
     local.get $t0
     i32.load $heap offset=8
-    local.set $t1
     local.get $t0
     i32.load $heap offset=16
+    local.set $t1
     local.set $t2
     block
       loop
-        local.get $t2
+        local.get $t1
         i32.eqz
         br_if 1
-        local.get $t1
+        local.get $t2
         local.tee $front
         i32.const 8
         i32.add
-        local.set $t1
-        local.get $t2
+        local.set $t2
+        local.get $t1
         i32.const 1
         i32.sub
-        local.set $t2
+        local.set $t1
         local.get $sum
         local.get $tape
         i32.load $heap

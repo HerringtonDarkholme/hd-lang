@@ -783,13 +783,6 @@
                         local.get $t9
                         i32.const 761554990
                         i32.store $heap align=1
-                        i32.const 65 ;; &".hd-tmp"
-                        global.get $heap_floor
-                        i32.ge_u
-                        if
-                          i32.const 65 ;; &".hd-tmp"
-                          call $rt:release_ref
-                        end
                         local.get $t4
                         if
                           local.get $t4

@@ -11,11 +11,9 @@
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $widened (param $xs i32) (result i64) (local $h i64) (local $t0 i32) (local $value i32)
     ;; 23 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $xs
-    local.set $t0
     block
       loop
         local.get $t0
@@ -44,11 +42,9 @@
   )
   (func $scaled (param $xs i32) (result i32) (local $h i32) (local $t0 i32) (local $value i32)
     ;; 10 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.set $xs
-    local.set $t0
     block
       loop
         local.get $t0
@@ -479,13 +475,11 @@
     i32.add
     global.set $stack
   )
-  (func $total (param $xs i32) (result i64) (local $t i64) (local $t1 i32) (local $t0 i32) (local $value i32) (local $t2 i64) (local $t3 i64)
+  (func $total (param $xs i32) (result i64) (local $t i64) (local $self.end i32) (local $t0 i32) (local $value i32) (local $t1 i64) (local $t2 i64)
     ;; 29 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -493,15 +487,15 @@
       loop
         block
           block
-            local.get $t1
             local.get $t0
+            local.get $self.end
             i32.ge_u
             br_if 3
-            local.get $t1
+            local.get $t0
             local.tee $value
             i32.const 1
             i32.add
-            local.set $t1
+            local.set $t0
     ;; 30 |         t = t + xs[i]
             local.get $xs
             local.get $value
@@ -510,16 +504,16 @@
             i32.add
             i64.load $heap
             local.get $t
+            local.set $t1
             local.set $t2
-            local.set $t3
+            local.get $t1
             local.get $t2
-            local.get $t3
             i64.add
             local.set $t
-            local.get $t2
+            local.get $t1
             local.get $t
             i64.xor
-            local.get $t3
+            local.get $t2
             local.get $t
             i64.xor
             i64.and
@@ -539,41 +533,39 @@
     ;; 31 |     t
     local.get $t
   )
-  (func $pairs (param $xs i32) (result i32) (local $h i32) (local $t1 i32) (local $t0 i32) (local $value'1 i32) (local $t2 i32) (local $value'2 i32)
+  (func $pairs (param $xs i32) (result i32) (local $h i32) (local $self.end i32) (local $t0 i32) (local $value'1 i32) (local $t1 i32) (local $value'2 i32)
     ;; 16 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
     local.tee $xs
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     block
       loop
         block
           block
-            local.get $t1
             local.get $t0
+            local.get $self.end
             i32.ge_u
             br_if 3
-            local.get $t1
+            local.get $t0
             local.tee $value'1
             i32.const 1
             i32.add
-            local.set $t1
+            local.set $t0
     ;; 17 |         for j in 0..xs.len():
             i32.const 0
-            local.set $t2
+            local.set $t1
             block
               loop
-                local.get $t2
+                local.get $t1
                 local.get $xs
                 i32.ge_u
                 br_if 1
-                local.get $t2
+                local.get $t1
                 local.tee $value'2
                 i32.const 1
                 i32.add
-                local.set $t2
+                local.set $t1
     ;; 18 |             h = h ^ (i + j)
                 local.get $h
                 local.get $value'1

@@ -319,7 +319,7 @@
           call $rt:release_spilled
           i32.const 0
           local.set $child.waited
-    ;; 10 |     .Ok(())
+    ;; 8 |     child := Command::new(program).spawn!()?
           i32.const 8
           i32.const 0
           i32.const 0
@@ -328,7 +328,6 @@
           i32.const 0
           i32.const 0
           i32.const 0
-    ;; 8 |     child := Command::new(program).spawn!()?
           local.set $child.control.1
           local.set $child.control.0
           local.set $t7

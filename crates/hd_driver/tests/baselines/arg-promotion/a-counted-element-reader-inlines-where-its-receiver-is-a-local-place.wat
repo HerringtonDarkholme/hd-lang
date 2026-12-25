@@ -11,7 +11,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $local (param $n i32) (result i32) (local $t0 i32) (local $block i32) (local $tape.names.buffer.capacity i32) (local $tape.names.len i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
+  (func $local (param $n i32) (result i32) (local $t0 i32) (local $block i32) (local $tape.names.buffer.capacity i32) (local $tape.at i32) (local $tape.names.buffer.ptr i32) (local $total i32) (local $t1 i32) (local $key i32) (local $t2 i32)
     ;; 25 |     let mut tape = Tape { names: ["a", "bc"] }
     global.get $stack
     global.get $stack_limit
@@ -143,22 +143,22 @@
     i32.const 1
     i32.add
     i32.store $heap offset=16
+    i32.const 0
     local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $tape.names.buffer.capacity
     local.get $t0
     i32.load $heap offset=16
-    local.set $tape.names.len
-    i32.const 0
+    local.set $block
+    local.set $tape.names.buffer.capacity
+    local.set $tape.names.buffer.ptr
     local.set $tape.at
     ;; 27 |     for i in 0..n:
     i32.const 0
     local.set $t1
     block
-      local.get $block
+      local.get $tape.names.buffer.ptr
       i32.const 4
       i32.add
       local.set $t2
@@ -179,7 +179,7 @@
         local.tee $tape.at
     ;; 29 |         total += tape.name().len()
         local.tee $key
-        local.get $tape.names.len
+        local.get $block
         i32.ge_u
         if
           i32.const 394 ;; &"index-out-of-bounds"
@@ -204,9 +204,9 @@
       end
     end
     local.get $tape.at
-    local.get $block
+    local.get $tape.names.buffer.ptr
     local.get $tape.names.buffer.capacity
-    local.get $tape.names.len
+    local.get $block
     call $rt:release_spilled
     ;; 30 |     total
     local.get $total

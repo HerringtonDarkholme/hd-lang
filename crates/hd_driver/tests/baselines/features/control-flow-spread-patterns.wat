@@ -42,15 +42,15 @@
       call $rt:release_ref
     end
     ;; 8 |     let (a, xs...) = t
+    local.get $t.0.1
+    ;; 9 |     a.len() + xs.len()
+    local.get $t.1.len
+    ;; 8 |     let (a, xs...) = t
     local.get $t.1.buffer.ptr
     local.get $t.1.buffer.capacity
     ;; 9 |     a.len() + xs.len()
     local.get $t.1.len
     call $rt:release_spilled
-    ;; 8 |     let (a, xs...) = t
-    local.get $t.0.1
-    ;; 9 |     a.len() + xs.len()
-    local.get $t.1.len
     i32.add
   )
 )

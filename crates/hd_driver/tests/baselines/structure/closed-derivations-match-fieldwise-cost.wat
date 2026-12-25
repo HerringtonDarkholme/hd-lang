@@ -265,24 +265,22 @@
     call $"debug[&Pair]"
     local.set $expected'1
     local.set $actual'1
+    ;; 57 |     value := Pair { first: 3, second: 5 }
+    local.get $t0
+    ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
     local.get $t0
     i64.load $heap offset=8
-    local.set $expected'2
     local.get $t0
     i64.load $heap offset=16
-    local.set $actual'2
+    local.set $expected'2
     ;; 57 |     value := Pair { first: 3, second: 5 }
     local.get $t0
     i64.const 0
     i64.store $heap offset=72
-    local.get $t0
-    ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
-    local.get $expected'2
-    ;; 57 |     value := Pair { first: 3, second: 5 }
     i64.store $heap offset=80
     ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
     local.get $t0
-    local.get $actual'2
+    local.get $expected'2
     i64.store $heap offset=88
     i32.const 4
     local.set $alignment'1
@@ -559,18 +557,16 @@
         end
       end
       block
+        local.get $t0
         local.get $out
         local.get $shape.name.0
         local.get $shape.name.1
         call $"impl DebugWriter.debug_struct"
         local.set $out
         local.set $shape.name.1
-        local.set $shape.name.0
         local.get $t0
         i64.const 0
         i64.store $heap
-        local.get $t0
-        local.get $shape.name.0
         i32.store $heap offset=8
         local.get $t0
         local.get $shape.name.1
@@ -625,7 +621,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Debug for Direct.debug" (param $self i32) (param $out i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $"impl Debug for Direct.debug" (param $self i32) (param $out i32) (local $t1 i32) (local $t0 i32)
     ;; 51 |         let mut fields = out.debug_struct("Pair")
     global.get $stack
     global.get $stack_limit
@@ -641,18 +637,16 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
     local.get $out
     i32.const 819 ;; &"Pair"
     i32.const 4
     call $"impl DebugWriter.debug_struct"
     local.set $out
     local.set $t1
-    local.set $t2
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    local.get $t2
     i32.store $heap offset=8
     local.get $t0
     local.get $t1
