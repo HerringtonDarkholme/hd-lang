@@ -57,6 +57,13 @@ impl Questions for Resolved:
     fn interface(&mut self, key: string) -> List[u8]:
         panic("the interface of $key is not resolved")
 
+## Answers the questions of a body's check from the units in `store`.
+pub fn from_store(store: *mut Store) -> *mut dyn Questions:
+    let mut held: Set[string] = Set::new()
+    for (unit, _) in &store.units:
+        _ := held.insert(*unit)
+    box(Resolved { holder: store.module_unit.clone(), units: held })
+
 # The names of the body kinds the port checks, by number: a facts body is
 # recorded as the default it is checked as.
 let KINDS: List[string] = ["Fn", "Init", "TestCase", "Default", "Default"]
@@ -93,10 +100,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
         if !is_std_unit(u.path):
             added.push(u.path)
         resolved.push((u, built))
-    let mut held: Set[string] = Set::new()
-    for (unit, _) in &store.units:
-        _ := held.insert(*unit)
-    let world: *mut dyn Questions = box(Resolved { holder: store.module_unit.clone(), units: held })
+    world := from_store(store)
     for (u, built) in &resolved:
         built.unit.r.world.live = .Some(world)
         for k in 0..u.mods.len():
