@@ -1,6 +1,6 @@
 //! The overlap check of coherence (§4.12.3, `crates/hd_check/DESIGN.md` (trait solver) §5.2), over
 //! the impl heads of frozen interfaces. The header checks that need goals
-//! are `hd_check::header`'s, asked through the solver.
+//! are hd's (`selfhost/src/check/header.hd`).
 
 use hd_base::HashMap;
 use hd_base::SliceSort as _;

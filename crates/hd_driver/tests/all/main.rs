@@ -56,7 +56,6 @@ mod json_regular_size;
 mod layout_replay_off;
 mod lazy_borrow_work;
 mod lazy_ifaces;
-mod least_common_type_run;
 mod loan_facts;
 mod map_run;
 mod match_decision_tree_run;

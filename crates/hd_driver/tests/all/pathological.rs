@@ -101,7 +101,7 @@ fn an_alias_chain_at_the_type_depth_checks_and_one_more_is_too_large() {
 // Solver: #2013, a generic call whose argument is an instance of a
 // declaration that holds itself (`keep(h)` with `h: G[i32]?`) asks `Copy`
 // of it, and the row's walk of the instance's fields never ended. The row
-// stops at such an instance (`hd_check::value::SolverDecls`), as the
+// stops at such an instance, as the
 // ownership walk does: the proof costs a few types once per run.
 
 fn interpolation(n: usize) -> String {

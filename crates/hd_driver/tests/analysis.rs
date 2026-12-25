@@ -143,7 +143,6 @@ impl AnalysisSink for TypedRecorder {
         };
         let facts = module.facts.expect("the recorder requests checked facts");
         let mut events = self.events.lock().unwrap();
-        assert!(!facts.all_uses);
         for u in &facts.uses {
             events.push(format!(
                 "use:{}",

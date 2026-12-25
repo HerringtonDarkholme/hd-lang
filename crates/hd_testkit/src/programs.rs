@@ -156,7 +156,7 @@ pub fn param_alias_chain(n: usize) -> String {
 }
 
 // #1828, the value rule (`recursive-value-type`) decides each
-// declaration once per run (`hd_check::value::InlineDecls`, #2011), so a
+// declaration once per run (#2011), so a
 // chain of structs held inline costs its length, not its length per
 // struct.
 /// `struct C0: x: i32`, `struct C1: next: C0`, and so on.
@@ -170,7 +170,7 @@ pub fn struct_chain(n: usize) -> String {
 }
 
 // #2008, which declarations hold themselves inline
-// (`hd_check::value::holds_itself`) is decided once per declaration per
+// is decided once per declaration per
 // run, and every body reads the run's decisions: a chain of generic
 // structs, each instance used in its own body, costs its length, not its
 // length per body that asks.
@@ -206,7 +206,7 @@ pub fn growing_users(n: usize) -> String {
 }
 
 // #2011, the value rule decides each declaration from its
-// written fields (`hd_check::value::InlineDecls`), never from its
+// written fields never from its
 // instances: `k` fields that grow a struct's argument `k` ways give `k^d`
 // distinct instances `d` levels down, and the header walked them to the
 // type depth limit.
@@ -242,7 +242,7 @@ pub fn growing_ring(n: usize) -> String {
 }
 
 // #1830, the value rule decides each declaration once per run by
-// its component (`hd_check::value::InlineDecls`, #2011), so a ring of n
+// its component (#2011), so a ring of n
 // structs, a chain of n structs into a two-struct ring, and a comb of n
 // rings hung on a chain each enter their size in types, not a re-walk of
 // the chain per struct. Each source grows linearly in n.
