@@ -208,7 +208,7 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) {
                 operation: env.builtin(def),
                 declared: env.declared_may_write(&callee),
                 owned: effects.any(),
-                inliner: hd_opt::inline::OptEnv::call_may_write(env, &callee),
+                inliner: super::Env::call_may_write(env, &callee),
                 discardable: env.discardable_target(&callee, body, i),
             }
         })
@@ -328,7 +328,7 @@ pub(crate) fn observe_wire_reasons<'b>(
 
 /// Check, for each instance body the next builds on this thread link,
 /// that pricing it (`hd_tir::inline::lowered_size`) and asking whether
-/// each of its values lives in memory (`OptEnv::memory_value`) leave a
+/// each of its values lives in memory (`Env::memory_value`) leave a
 /// link's layout cache alone: the inliner asks both on threads that also
 /// emit a link's units, whose emission would read what it left there.
 pub fn arm_link_layouts() {
@@ -355,7 +355,6 @@ pub(crate) fn observe_link_layouts<'b>(
     env: &super::Env<'_>,
     bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
 ) {
-    use hd_opt::inline::OptEnv;
     if !env.run.armed.link_layouts.load(Ordering::Relaxed) {
         return;
     }

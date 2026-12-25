@@ -301,7 +301,7 @@ fn read_asks(r: &mut Reader<'_>) -> Option<Vec<(Ask, Hash128)>> {
 /// The program-wide answers the passes and the walk read besides the
 /// summaries, each recorded with its answer in the call that gives it.
 impl Env<'_> {
-    /// [`hd_opt::inline::OptEnv::sole_caller`], noted in the run's reads.
+    /// [`Env::sole_caller`], noted in the run's reads.
     pub(super) fn noted_sole_caller(&self, def: hd_base::DefId) -> Option<hd_base::DefId> {
         let id = self.run.names().path_hash(def);
         let (caller, answer) = self.caller_answer(id);
@@ -372,7 +372,7 @@ impl Env<'_> {
         // cost: index body keys once per release run. Module privacy
         // (module.vis.private-default) bounds the use scan to one pass
         // over each queried module, with no caller-by-callee search.
-        let modules = self.run.summaries.as_ref()?.inline.uses.get_or_init(|| {
+        let modules = self.run.summaries.as_ref()?.module_uses.get_or_init(|| {
             let mut index = HashMap::<usize, hd_opt::inline::ModuleUses>::default();
             for (&key, b) in bodies {
                 if let Some((m, ..)) = &b.wire {

@@ -29,16 +29,12 @@ use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_mono::ProgramEnv;
 use hd_mono::layout::LayoutEnv as _;
-use hd_opt::cleanup::CleanupEnv;
-use hd_opt::inline::{InlineHint, OptEnv};
-use hd_opt::passes::flags;
-use hd_opt::steps::{Input::Flag, Input::Release, Step, fact};
-use hd_opt::structure_specialize::GeneratedHandle;
+use hd_opt::inline::InlineHint;
+use hd_opt::steps::{Input::Release, Step};
 use hd_resolve::AllocKind;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, Tag};
 use hd_tir::own::{CallMemory, OwnCx, Pass, Summary, Tri, Uncopied};
-use hd_tir::replay::pass;
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, ParamEnv, Selection, SolveCx, Solver, TableSolver, TraitRef,
 };
@@ -54,6 +50,21 @@ pub(super) struct PlacePart {
     ty: Ty,
     variant: Option<u32>,
     field: u32,
+}
+
+/// The operation selected by collection for a supplied body.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Traversal {
+    Walk,
+    Build,
+    Describe,
+}
+
+/// What a generated handle factory describes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GeneratedHandle {
+    Variant { variant: u32 },
+    Field { variant: u32, field: u32 },
 }
 
 pub(super) type PlaceSubstitutions = HashMap<(DefId, TyList), HashMap<Ty, Ty>>;
@@ -130,6 +141,7 @@ impl Env<'_> {
 }
 
 mod effects;
+mod fact_find;
 pub(crate) mod place_types;
 mod program;
 pub(crate) mod reuse;
@@ -172,8 +184,8 @@ pub(super) struct Summaries {
     effect_indices:
         std::sync::Mutex<HashMap<(DefId, Ty), std::sync::Arc<hd_tir::own::EffectIndex>>>,
     effect_depths: std::sync::Mutex<HashMap<Ty, u32>>,
-    /// The inliner's copies and the functions it found recursive.
-    inline: hd_opt::inline::Memo,
+    /// Per module, its lazy bodies and what each calls once.
+    module_uses: std::sync::OnceLock<HashMap<usize, hd_opt::inline::ModuleUses>>,
     /// Per item, type arguments and whether of the exclusive copy, its
     /// promoted copy (#1151, [`Env::promoted_copy`]), once asked.
     promoted: std::sync::Mutex<HashMap<PromotedKey, Option<Exclusive>>>,
@@ -567,7 +579,10 @@ impl hd_opt::prove::Cx for Env<'_> {
     }
     fn field_max(&self, t: Ty, k: u32) -> Option<u64> {
         let list = self.run.known.list;
-        let elem = self.run.pool.sole_arg(self.strip(t), list)?;
+        let elem = self
+            .run
+            .pool
+            .sole_arg(hd_layout::strip_newtype(&self.run.pool, self, t), list)?;
         let hd_resolve::ItemData::Struct(fields, _) = &self.p.items.get(list)?.data else {
             return None;
         };
@@ -1468,41 +1483,6 @@ impl OwnCx for Env<'_> {
 }
 
 impl Env<'_> {
-    fn checked_dead_access(&self, b: &Body, word: u32) -> bool {
-        use hd_tir::ir::{Proj, Root};
-        let p = b.view(word);
-        let mut ty = match p.root {
-            Root::Local(l) => b.local_ty[l as usize],
-            Root::Value(v) => b.ty[v as usize],
-            Root::Global(_, ty) => ty,
-            _ => return true,
-        };
-        let mut variant = None;
-        for step in p.steps(b) {
-            match step {
-                Proj::Deref => {
-                    let TyData::Ref { inner, counted, .. } = self.run.pool.get(ty) else {
-                        return true;
-                    };
-                    if counted {
-                        return true;
-                    }
-                    ty = inner;
-                    variant = None;
-                }
-                Proj::Variant(v) => variant = Some(v),
-                Proj::Field(field) => {
-                    let Some(next) = self.own_place_part(PlacePart { ty, variant, field }) else {
-                        return true;
-                    };
-                    ty = next;
-                    variant = None;
-                }
-            }
-        }
-        false
-    }
-
     /// Runs `f` in the ownership view: as ownership work ([`OwnWork`]),
     /// over the run's layout cache, never a link's
     /// ([`hd_layout::cached_apart_for_run`]). The run memoizes the policy
@@ -1898,7 +1878,7 @@ impl Env<'_> {
 
     /// Whether `t` names a type parameter, an associated type or an opaque
     /// type, which an instance decides.
-    fn is_open(&self, t: Ty) -> bool {
+    pub(super) fn is_open(&self, t: Ty) -> bool {
         let types = self.run.pool.types();
         types.has_param(t) || types.has_assoc(t) || types.has_opaque(t)
     }
@@ -1979,7 +1959,7 @@ impl Env<'_> {
         {
             if hd_mono::dispatches_through_table(&self.run.pool, self, *self_ty, *trait_) {
                 *choice = (ChoiceKind::TraitValue, 0);
-            } else if let Some(d) = OptEnv::select_impl(self, *trait_, *self_ty, *targs) {
+            } else if let Some(d) = Env::select_impl(self, *trait_, *self_ty, *targs) {
                 *choice = (ChoiceKind::Impl, d.raw());
             }
         }
@@ -1995,7 +1975,7 @@ impl Env<'_> {
         {
             let base = hd_mono::layout::strip_newtype(&self.run.pool, self, *self_ty);
             let Some(d) = (base != *self_ty)
-                .then(|| OptEnv::select_impl(self, *trait_, base, *targs))
+                .then(|| Env::select_impl(self, *trait_, base, *targs))
                 .flatten()
             else {
                 break;
@@ -2540,11 +2520,33 @@ impl Env<'_> {
         // `hd_mono::instantiate`, so a trait call it chose through a bound,
         // as a list literal's builder calls, is chosen at its closed
         // receiver here, as `fold_and_inline` chooses a plain body's.
-        hd_tir::inline::rechoose(&mut body, &|t, s, a| OptEnv::select_choice(self, t, s, a));
+        hd_tir::inline::rechoose(&mut body, &|t, s, a| Env::select_choice(self, t, s, a));
         Self::root(&mut body, None);
         let body = self.own_passes(body, false)?.body;
         lock(&self.run.counters).uncached_owned += 1;
         Ok(body)
+    }
+}
+
+impl hd_opt::whole::MutationEnv for Env<'_> {
+    fn strip(&self, t: Ty) -> Ty {
+        hd_layout::strip_newtype(&self.run.pool, self, t)
+    }
+
+    fn mutable_counted_ref_target(&self, t: Ty) -> Option<Ty> {
+        let TyData::Ref {
+            inner,
+            mutable: true,
+            ..
+        } = self.run.pool.get(t)
+        else {
+            return None;
+        };
+        Some(hd_layout::strip_newtype(
+            &self.run.pool,
+            self,
+            self.low(inner),
+        ))
     }
 }
 
@@ -2608,8 +2610,8 @@ impl hd_tir::inline::RowCost for Env<'_> {
     }
 }
 
-impl OptEnv for Env<'_> {
-    fn logical_variants(&self, ty: Ty) -> Option<usize> {
+impl Env<'_> {
+    pub(super) fn logical_variants(&self, ty: Ty) -> Option<usize> {
         match self.run.pool.get(ty) {
             TyData::Adt(AdtId::Sum, args) => Some(self.run.pool.list_items(args).len()),
             TyData::Adt(AdtId::Declared(def), _) => match &self.p.items.get(def.get()?)?.data {
@@ -2620,43 +2622,17 @@ impl OptEnv for Env<'_> {
         }
     }
 
-    // The stage tells what the build's inliner did (`Env::inline`).
-    fn inline_work(&self, _: hd_opt::inline::InlineWork) {}
-
-    fn pool(&self) -> &hd_types::InternPool {
+    pub(super) fn pool(&self) -> &hd_types::InternPool {
         &self.run.pool
     }
 
-    fn prepare_copy(&self, body: &mut Body, hash: Hash128) -> Hash128 {
-        let structure = hd_opt::structure_specialize::specialize_calls(self, body, hash);
-        hd_opt::fact_specialize::specialize_calls(self, body, structure)
-    }
-
-    fn quiet(&self, body: &Body, i: usize) -> bool {
-        match body.tags[i] {
-            // A facts factory builds its static record once and only
-            // returns it; a fact lookup only reads a list. A handle
-            // factory evaluates its members' facts when it first builds,
-            // so it is quiet only when those run nothing a program sees
-            // (`inert_handle`, `annot.fact.eval.lazy`).
-            hd_tir::Tag::Call => match body.callee(i) {
-                Some(hd_tir::ir::Callee::Item { def, targs }) => self.quiet_item(def, targs),
-                _ => false,
-            },
-            hd_tir::Tag::Drop => body
-                .local_in_place(body.data[i][0])
-                .is_some_and(|l| !self.holds_drop_value(body.local_ty[l.idx()])),
-            _ => false,
-        }
-    }
-
-    fn lifted_args(
+    pub(super) fn lifted_args(
         &self,
         def: DefId,
         args: TyList,
         [sub, first, own, context]: [u32; 4],
     ) -> Option<TyList> {
-        let (generic, _) = OptEnv::checked_body(self, def)?;
+        let (generic, _) = Env::checked_body(self, def)?;
         let around = self.lifting(def, generic).scope(sub as usize);
         let own = self.run.pool.list_items(TyList(own));
         hd_mono::lifted_args(
@@ -2669,12 +2645,12 @@ impl OptEnv for Env<'_> {
         )
     }
 
-    fn lifted_body(&self, def: DefId, at: TyList) -> Option<(Body, Hash128)> {
-        let (generic, hash) = OptEnv::checked_body(self, def)?;
+    pub(super) fn lifted_body(&self, def: DefId, at: TyList) -> Option<(Body, Hash128)> {
+        let (generic, hash) = Env::checked_body(self, def)?;
         let template = self.lifted_template(def, at, generic)?;
         // The function, not the sub-bodies of its parameters' defaults.
         let sub = (self.lifted_subs(def, at).into_iter()).find(|&k| generic.sub_is_generic(k))?;
-        let choose = |t, s, a| OptEnv::select_choice(self, t, s, a);
+        let choose = |t, s, a| Env::select_choice(self, t, s, a);
         // One build per lifted instance: the inliner asks once per callee
         // key (`hd_opt::inline::Memo`), as collection builds an instance.
         lock(&self.run.counters).instances_built += 1;
@@ -2690,7 +2666,11 @@ impl OptEnv for Env<'_> {
         Some((hd_tir::inline::function_body(&body, sub, budget)?, *hash))
     }
 
-    fn once_body(&self, def: DefId, args: TyList) -> Option<(std::sync::Arc<Body>, Hash128)> {
+    pub(super) fn once_body(
+        &self,
+        def: DefId,
+        args: TyList,
+    ) -> Option<(std::sync::Arc<Body>, Hash128)> {
         // A tuple's or union's handle is a member of its supplied family,
         // built at its closed target; another target's is its own
         // generated body, instantiated.
@@ -2699,11 +2679,11 @@ impl OptEnv for Env<'_> {
             return (body.kind == hd_tir::BodyKind::Handle)
                 .then(|| (std::sync::Arc::new(body.clone()), family.hash));
         }
-        let (checked, hash) = OptEnv::checked_body(self, def)?;
+        let (checked, hash) = Env::checked_body(self, def)?;
         if checked.kind != hd_tir::BodyKind::Handle {
             return None;
         }
-        let choose = |t, s, a| OptEnv::select_choice(self, t, s, a);
+        let choose = |t, s, a| Env::select_choice(self, t, s, a);
         let body = hd_mono::instantiate(
             &self.run.pool,
             self,
@@ -2715,21 +2695,11 @@ impl OptEnv for Env<'_> {
         Some((std::sync::Arc::new(body), *hash))
     }
 
-    fn constant_global(&self, def: DefId) -> Option<hd_opt::static_data::Constant> {
-        let (init, value) = self.stored_constant(def)?;
-        let (body, hash, _) = self.init_source(init)?;
-        Some(hd_opt::static_data::Constant {
-            body: body.clone(),
-            hash: *hash,
-            value,
-        })
-    }
-
-    fn closure_shares(&self, closure: Ty) -> bool {
+    pub(super) fn closure_shares(&self, closure: Ty) -> bool {
         let TyData::Closure { item, sub, .. } = self.run.pool.get(closure) else {
             return false;
         };
-        let Some((checked, _)) = OptEnv::checked_body(self, item) else {
+        let Some((checked, _)) = Env::checked_body(self, item) else {
             return false;
         };
         (0..checked.len())
@@ -2747,7 +2717,7 @@ impl OptEnv for Env<'_> {
             })
     }
 
-    fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128, Vec<bool>)> {
+    pub(super) fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128, Vec<bool>)> {
         let TyData::Closure {
             item,
             sub,
@@ -2761,7 +2731,7 @@ impl OptEnv for Env<'_> {
         if args != TyList::EMPTY {
             return None;
         }
-        let (checked, hash) = OptEnv::checked_body(self, item)?;
+        let (checked, hash) = Env::checked_body(self, item)?;
         // The literal that makes the closure: its captures, by value and
         // in the order of the type's, are the copy's first locals.
         let made = (0..checked.len()).find(|&i| {
@@ -2776,7 +2746,7 @@ impl OptEnv for Env<'_> {
             return None;
         }
         let shared = modes.iter().map(|m| m.shares()).collect();
-        let choose = |t, s, a| OptEnv::select_choice(self, t, s, a);
+        let choose = |t, s, a| Env::select_choice(self, t, s, a);
         let body = hd_mono::instantiate(
             &self.run.pool,
             self,
@@ -2799,7 +2769,7 @@ impl OptEnv for Env<'_> {
         Some((copy, h.finish(), shared))
     }
 
-    fn call_may_write(&self, callee: &Callee) -> bool {
+    pub(super) fn call_may_write(&self, callee: &Callee) -> bool {
         if self.call_reads(callee).is_some() {
             return false;
         }
@@ -2821,93 +2791,7 @@ impl OptEnv for Env<'_> {
         self.declared_writes(callee).any()
     }
 
-    fn simplify(&self, copy: &mut Body, inlined: bool, hash: Hash128) -> Option<Hash128> {
-        // No `decided`: only a derived copy takes the structure and facts
-        // folds (`OptEnv::prepare_copy`), and only in a pipeline with
-        // `const_fold`, whose fold runs whether or not they decided.
-        let _ = (copy, inlined, hash);
-        None
-    }
-
-    fn clean_copy(&self, copy: &mut Body) {
-        // A copy the pass refuses stays as it was: it is only priced.
-        if self.run.gates.runs(Step::SiteSroa) {
-            let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            let spill = hd_opt::sroa::ColdSpill::Off;
-            let _ = pass(
-                || Some(self.tables()),
-                "sroa",
-                copy,
-                |copy, rec| {
-                    rec.given("spill", spill);
-                    hd_opt::sroa::run(
-                        copy,
-                        &self.run.pool,
-                        &|t| rec.ask("copies", t, || copies(t)),
-                        spill,
-                        &|def| rec.ask("intrinsic", def, || false),
-                    )
-                },
-            );
-        }
-    }
-
-    fn thread_copy(&self, copy: &mut Body) -> Option<()> {
-        if self.run.gates.runs(Step::SiteKnownCtor) {
-            let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            let payload = self.run.syms.intern("$payload");
-            let mapped = pass(
-                || Some(self.tables()),
-                "map_returns",
-                copy,
-                |copy, rec| {
-                    let plain = |t| !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No;
-                    hd_opt::known_ctor::map_returns(
-                        copy,
-                        &|t| rec.ask("copies", t, || copies(t)),
-                        &|t| rec.ask("plain", t, || plain(t)),
-                        self.run.pool.target(),
-                    )
-                },
-            );
-            let threaded = pass(
-                || Some(self.tables()),
-                "known_ctor",
-                copy,
-                |copy, rec| {
-                    rec.given("temp", payload);
-                    let copies = |t| rec.ask("copies", t, || copies(t));
-                    hd_opt::known_ctor::run(copy, &copies, payload)
-                },
-            )
-            .ok()?
-                || mapped;
-            if self
-                .run
-                .gates
-                .runs_on(Step::SiteFold, if threaded { fact::THREADED } else { 0 })
-            {
-                // The site's first fold precedes threading. Normalize the
-                // newly exposed landings once before pricing what will splice.
-                if let Some(folded) =
-                    hd_mono::defaults::fold(copy, &|_| None, true, self.run.pool.target())
-                {
-                    *copy = folded;
-                }
-                self.discard_dead(copy);
-            }
-            pass(
-                || Some(self.tables()),
-                "control",
-                copy,
-                |copy, _| hd_opt::control::run(copy, self.run.pool.target()),
-            )
-            .ok()?;
-        }
-        Some(())
-    }
-
-    fn retained_call_cost(&self, callee: &Callee) -> usize {
+    pub(super) fn retained_call_cost(&self, callee: &Callee) -> usize {
         let def = match *callee {
             Callee::Item { def, .. } => def,
             Callee::TraitMethod {
@@ -2953,27 +2837,7 @@ impl OptEnv for Env<'_> {
         }
     }
 
-    fn memo(&self) -> Option<&hd_opt::inline::Memo> {
-        self.run.summaries.as_ref().map(|all| &all.inline)
-    }
-
-    fn reads_open(&self) {
-        reuse::open_frame();
-    }
-
-    fn reads_close(&self) -> hd_opt::inline::CopyReads {
-        self.run.close_frame(self.p).map(Into::into)
-    }
-
-    fn reads_note(&self, reads: &hd_opt::inline::CopyReads) {
-        reuse::absorb(reads.as_deref());
-    }
-
-    fn reads_bodies(&self, defs: &[DefId]) {
-        note_reads(defs);
-    }
-
-    fn memory_value(&self, t: Ty) -> (bool, bool) {
+    pub(super) fn memory_value(&self, t: Ty) -> (bool, bool) {
         if self.is_open(t) {
             return (false, false);
         }
@@ -2983,11 +2847,7 @@ impl OptEnv for Env<'_> {
         })
     }
 
-    fn const_fold(&self) -> bool {
-        self.run.gates.reads(Step::Inline, Flag(flags::CONST_FOLD))
-    }
-
-    fn derived_method(&self, def: DefId) -> bool {
+    pub(super) fn derived_method(&self, def: DefId) -> bool {
         use hd_resolve::ImplKind;
         let items = &self.p.items;
         let Some(hd_resolve::ItemData::Method { owner, .. }) = items.get(def).map(|i| &i.data)
@@ -3007,34 +2867,28 @@ impl OptEnv for Env<'_> {
         )
     }
 
-    fn local_readers(&self) -> bool {
-        self.run
-            .gates
-            .reads(Step::Inline, Flag(flags::LOCAL_READERS))
-    }
-
-    fn fresh_allocator(&self, def: DefId) -> bool {
+    pub(super) fn fresh_allocator(&self, def: DefId) -> bool {
         self.p
             .items
             .get(def)
             .is_some_and(|i| i.alloc() == AllocKind::Fresh)
     }
 
-    fn frees(&self, def: DefId) -> bool {
+    pub(super) fn frees(&self, def: DefId) -> bool {
         self.p
             .items
             .get(def)
             .is_some_and(|i| i.alloc() == AllocKind::Free)
     }
 
-    fn cold_item(&self, def: DefId) -> bool {
+    pub(super) fn cold_item(&self, def: DefId) -> bool {
         self.p
             .items
             .get(def)
             .is_some_and(|i| i.inline() == hd_resolve::iface::COLD)
     }
 
-    fn inline_hint(&self, def: DefId) -> InlineHint {
+    pub(super) fn inline_hint(&self, def: DefId) -> InlineHint {
         // A scenario-held body is replaced by a pending poll at emission.
         // Its written body cannot prove readiness or replace that boundary.
         if self
@@ -3055,7 +2909,7 @@ impl OptEnv for Env<'_> {
             })
     }
 
-    fn signature(&self, def: DefId) -> Option<(Vec<Ty>, bool, bool)> {
+    pub(super) fn signature(&self, def: DefId) -> Option<(Vec<Ty>, bool, bool)> {
         if let Some(sig) = self.sig(def) {
             return Some((
                 sig.params.iter().map(|&(_, t)| t).collect(),
@@ -3075,7 +2929,7 @@ impl OptEnv for Env<'_> {
         })
     }
 
-    fn result(&self, def: DefId) -> Option<Ty> {
+    pub(super) fn result(&self, def: DefId) -> Option<Ty> {
         if let Some(sig) = self.sig(def) {
             return Some(sig.ret);
         }
@@ -3085,41 +2939,15 @@ impl OptEnv for Env<'_> {
             .flatten()
     }
 
-    fn checked_body(&self, def: DefId) -> Option<&(Body, Hash128)> {
+    pub(super) fn checked_body(&self, def: DefId) -> Option<&(Body, Hash128)> {
         self.run.decode(self.run.lazy_body(self.p, def)?)
     }
 
-    fn fresh_body(&self, def: DefId) -> Option<Body> {
-        let run = self.run;
-        let (m, entry, at) = run.lazy_body(self.p, def)?.wire.as_ref()?;
-        let mut fresh =
-            hd_tir::wire::read_body(entry.get(at.clone())?, &run.pool, &run.paths, &run.syms)?;
-        run.checked_room_calls(&mut fresh, Hash128::default());
-        run.simd_reference_calls(&mut fresh, Hash128::default(), Some(&self.p.items));
-        // A fetched package's call-site records keep the cleared
-        // root-package bit `decode` gave them (`fn.caller.root-package`), so
-        // its `dbg` calls print nothing (`module.dbg.dependency`).
-        if run.fetched[usize::from(run.table.modules[*m].package)] {
-            crate::dbg::foreign_sites(&mut fresh, |d| {
-                self.p
-                    .items
-                    .get(d)
-                    .and_then(hd_resolve::Item::fn_attrs)
-                    .is_some_and(hd_resolve::FnAttrs::takes_site)
-            });
-        }
-        Some(fresh)
-    }
-
-    fn reference(&self, t: Ty) -> bool {
+    pub(super) fn reference(&self, t: Ty) -> bool {
         self.layout_facts(t).1.is_some()
     }
 
-    fn counted_value(&self, t: Ty) -> bool {
-        OwnCx::counted(self, t)
-    }
-
-    fn lent_referent(&self, t: Ty) -> Option<Ty> {
+    pub(super) fn lent_referent(&self, t: Ty) -> Option<Ty> {
         // A layout that fits in locals is not necessarily Copy. A promoted
         // argument reads that value out of the caller's place, and another
         // use of the place can make the ownership passes keep that read as
@@ -3131,14 +2959,14 @@ impl OptEnv for Env<'_> {
     /// A value no copy may take: one that holds a `std.rt.Drop`, or a type
     /// that is not `Copy`, whose by-value binding the passes could only
     /// keep by borrowing, which a later copy in the same body may refuse.
-    fn rooted_referent(&self, t: Ty) -> Option<Ty> {
+    pub(super) fn rooted_referent(&self, t: Ty) -> Option<Ty> {
         hd_layout::facts::rooted_referent(&self.run.pool, self, t).or_else(|| {
             hd_layout::facts::lent_referent(&self.run.pool, self, t)
                 .filter(|&r| self.copies(r) == Tri::No)
         })
     }
 
-    fn counted_referent(&self, t: Ty) -> bool {
+    pub(super) fn counted_referent(&self, t: Ty) -> bool {
         hd_layout::facts::lent_referent(&self.run.pool, self, t).is_some()
             && hd_layout::facts::promotable_referent(&self.run.pool, self, t).is_none()
     }
@@ -3148,7 +2976,7 @@ impl OptEnv for Env<'_> {
     /// and the trait's arguments as selection binds them (`Bind` steps
     /// included), then the method's own; or the trait's default body at the
     /// receiver and the call's.
-    fn impl_target(&self, callee: &Callee) -> Option<(DefId, TyList)> {
+    pub(super) fn impl_target(&self, callee: &Callee) -> Option<(DefId, TyList)> {
         let &Callee::TraitMethod {
             trait_,
             method,
@@ -3186,7 +3014,7 @@ impl OptEnv for Env<'_> {
     /// The impl of `trait_` at a concrete receiver and trait arguments, as
     /// collection selects it; `None` for an open type or a compiler-supplied
     /// implementation.
-    fn select_impl(&self, trait_: DefId, self_ty: Ty, targs: TyList) -> Option<DefId> {
+    pub(super) fn select_impl(&self, trait_: DefId, self_ty: Ty, targs: TyList) -> Option<DefId> {
         match self.solve(trait_, self_ty, targs)? {
             Chosen::Impl(d) => Some(d),
             Chosen::Builtin(_) => None,
@@ -3201,7 +3029,12 @@ impl OptEnv for Env<'_> {
     /// no choice for it);
     /// any other closed receiver runs the impl or builtin the solver
     /// selects.
-    fn select_choice(&self, trait_: DefId, self_ty: Ty, targs: TyList) -> Option<Chosen> {
+    pub(super) fn select_choice(
+        &self,
+        trait_: DefId,
+        self_ty: Ty,
+        targs: TyList,
+    ) -> Option<Chosen> {
         if hd_mono::dispatches_through_table(&self.run.pool, self, self_ty, trait_) {
             return None;
         }
@@ -3218,21 +3051,16 @@ impl OptEnv for Env<'_> {
         self.solve(trait_, self_ty, targs)
     }
 
-    fn sole_caller(&self, def: DefId) -> Option<DefId> {
+    pub(super) fn sole_caller(&self, def: DefId) -> Option<DefId> {
         self.noted_sole_caller(def)
     }
 
-    fn supplied_traversal(
+    pub(super) fn supplied_traversal(
         &self,
         origin: DefId,
         callee: &Callee,
-    ) -> Option<(
-        Body,
-        Hash128,
-        TyList,
-        hd_opt::structure_specialize::Traversal,
-    )> {
-        use hd_opt::structure_specialize::Traversal;
+    ) -> Option<(Body, Hash128, TyList, Traversal)> {
+        use Traversal;
         let Callee::TraitMethod {
             trait_,
             method,
@@ -3284,7 +3112,7 @@ impl OptEnv for Env<'_> {
         Some((family.bodies[index].clone(), family.hash, args, kind))
     }
 
-    fn directory_method(&self, def: DefId, name: &str, receiver: Ty) -> bool {
+    pub(super) fn directory_method(&self, def: DefId, name: &str, receiver: Ty) -> bool {
         let Some(item) = self.p.items.get(def) else {
             return false;
         };
@@ -3310,23 +3138,10 @@ impl OptEnv for Env<'_> {
             && names.text(item.name) == name
             && names.pool.sole_arg(*self_ty, expected).is_some()
     }
-    fn index_method(&self) -> DefId {
+    pub(super) fn index_method(&self) -> DefId {
         self.run.known.index_method
     }
-    fn inert_variant(&self, body: &Body, i: usize) -> bool {
-        let ty = body.ty[i];
-        // The constructor fixes the active case. Fields of other cases
-        // cannot own anything here. A user destructor still sees the tag.
-        !self.is_open(ty)
-            && self.counted(ty)
-            && self.own_drop(ty) == Tri::No
-            && body.record(body.data[i][1]).iter().all(|&v| {
-                body.value_ty(v)
-                    .is_some_and(|field| !self.counted(field) && self.holds_drop(field) == Tri::No)
-            })
-    }
-
-    fn private_template(&self, callee: &Callee) -> Option<Node> {
+    pub(super) fn private_template(&self, callee: &Callee) -> Option<Node> {
         let Callee::TraitMethod {
             trait_,
             method,
@@ -3358,18 +3173,11 @@ impl OptEnv for Env<'_> {
         }
         Some((def, self.run.pool.list(&[self_ty])))
     }
-    fn source_method(&self, method: DefId, name: &str) -> bool {
-        self.run
-            .names()
-            .paths
-            .segment(hd_base::PathId::from_raw(method.raw()))
-            == name
-    }
-    fn list_iteration(&self) -> (DefId, DefId) {
+    pub(super) fn list_iteration(&self) -> (DefId, DefId) {
         let items = &self.run.known.boundary;
         (items.into_iter, items.next)
     }
-    fn counted_build(
+    pub(super) fn counted_build(
         &self,
         method: DefId,
         args: TyList,
@@ -3387,41 +3195,36 @@ impl OptEnv for Env<'_> {
         hd_structure::counted_build(&cx, &target, method, cursor, sequential, subject).ok()?
     }
 
-    fn generated_structure_walk(&self, def: DefId) -> bool {
+    pub(super) fn generated_structure_walk(&self, def: DefId) -> bool {
         hd_structure::is_generated_walk(&self.run.names(), def)
     }
 
-    fn generated_structure_build(&self, def: DefId) -> bool {
+    pub(super) fn generated_structure_build(&self, def: DefId) -> bool {
         hd_structure::generated_body(&self.run.names(), def)
             == Some(hd_structure::GeneratedBody::Build)
     }
 
-    fn generated_structure_describe(&self, def: DefId) -> bool {
-        hd_structure::generated_body(&self.run.names(), def)
-            == Some(hd_structure::GeneratedBody::Describe)
-    }
-
-    fn describer_trait(&self) -> DefId {
+    pub(super) fn describer_trait(&self) -> DefId {
         self.run.known.describer
     }
 
-    fn walker_trait(&self) -> DefId {
+    pub(super) fn walker_trait(&self) -> DefId {
         self.run.known.walker
     }
 
-    fn source_trait(&self) -> DefId {
+    pub(super) fn source_trait(&self) -> DefId {
         self.run.known.source
     }
 
-    fn walker_data_variant(&self) -> DefId {
+    pub(super) fn walker_data_variant(&self) -> DefId {
         self.run.known.walker_data_variant
     }
 
-    fn walker_data_member(&self) -> DefId {
+    pub(super) fn walker_data_member(&self) -> DefId {
         self.run.known.walker_data_member
     }
 
-    fn generated_structure_handle(&self, def: DefId) -> Option<GeneratedHandle> {
+    pub(super) fn generated_structure_handle(&self, def: DefId) -> Option<GeneratedHandle> {
         match hd_structure::generated_body(&self.run.names(), def)? {
             hd_structure::GeneratedBody::Handle(hd_structure::GeneratedHandle::Variant {
                 variant,
@@ -3435,7 +3238,7 @@ impl OptEnv for Env<'_> {
         }
     }
 
-    fn inert_handle(&self, def: DefId, args: TyList) -> Option<(bool, Hash128)> {
+    pub(super) fn inert_handle(&self, def: DefId, args: TyList) -> Option<(bool, Hash128)> {
         self.generated_structure_handle(def)?;
         // A tuple's factory is a member of its supplied family; another
         // target's is its own generated body.
@@ -3471,7 +3274,7 @@ impl OptEnv for Env<'_> {
         Some((!runs, key.finish()))
     }
 
-    fn reads_fact(&self, def: DefId) -> bool {
+    pub(super) fn reads_fact(&self, def: DefId) -> bool {
         def == self.run.known.fact_find
     }
 
@@ -3479,7 +3282,7 @@ impl OptEnv for Env<'_> {
     /// text, which a bound edit changes: the method `is_empty` of an
     /// inherent implementation for `List`. Cost: two item lookups and a
     /// scan of that implementation's method rows.
-    fn list_is_empty(&self, def: DefId) -> bool {
+    pub(super) fn list_is_empty(&self, def: DefId) -> bool {
         let item = |d: DefId| self.p.items.get(d).map(|i| &i.data);
         let Some(hd_resolve::ItemData::Method { owner, .. }) = item(def) else {
             return false;
@@ -3504,30 +3307,11 @@ impl OptEnv for Env<'_> {
                 .iter()
                 .any(|&(name, m)| m == def && names.text(name) == "is_empty")
     }
-
-    fn strip(&self, t: Ty) -> Ty {
-        hd_layout::strip_newtype(&self.run.pool, self, t)
-    }
-    fn mutable_counted_ref_target(&self, t: Ty) -> Option<Ty> {
-        let TyData::Ref {
-            inner,
-            mutable: true,
-            ..
-        } = self.run.pool.get(t)
-        else {
-            return None;
-        };
-        Some(hd_layout::strip_newtype(
-            &self.run.pool,
-            self,
-            self.low(inner),
-        ))
-    }
 }
 
 impl Env<'_> {
     /// The init body of the module of top-level binding `def`, and the
-    /// value its one store gives ([`OptEnv::constant_global`]).
+    /// value its one store gives ([`Env::constant_global`]).
     pub(super) fn stored_constant(&self, def: DefId) -> Option<(DefId, u32)> {
         let run = self.run;
         let m = run.item_module(def)?.idx();
@@ -3550,8 +3334,8 @@ impl Env<'_> {
         let run = self.run;
         let m = run.item_module(init)?.idx();
         let made = run.init_sources[m].get_or_init(|| {
-            let (checked, hash) = OptEnv::checked_body(self, init)?;
-            let choose = |t, s, a| OptEnv::select_choice(self, t, s, a);
+            let (checked, hash) = Env::checked_body(self, init)?;
+            let choose = |t, s, a| Env::select_choice(self, t, s, a);
             let body = hd_mono::instantiate(
                 &run.pool,
                 self,
@@ -3787,7 +3571,7 @@ impl hd_mono::facts::SourceEnv for Env<'_> {
                     return out.into();
                 };
                 let from_list = self.run.known.boundary.from_list;
-                let Some(chosen) = OptEnv::select_choice(self, from_list, items, elems) else {
+                let Some(chosen) = Env::select_choice(self, from_list, items, elems) else {
                     return out.into();
                 };
                 let start = Callee::TraitMethod {
@@ -3797,7 +3581,7 @@ impl hd_mono::facts::SourceEnv for Env<'_> {
                     targs: elems,
                     choice: chosen.choice(),
                 };
-                let mut node = hd_opt::inline::OptEnv::impl_target(self, &start);
+                let mut node = Env::impl_target(self, &start);
                 out.extend(node);
                 while let Some(at) = node
                     && let Some(body) = self.checked_instance(at)
@@ -3842,7 +3626,7 @@ impl Env<'_> {
             def,
             args,
             Cow::Borrowed(raw),
-            &|t, s, a| OptEnv::select_choice(self, t, s, a),
+            &|t, s, a| Env::select_choice(self, t, s, a),
         ))
     }
 
@@ -3875,7 +3659,7 @@ impl Env<'_> {
         }
         let ids = (k.list, k.index, k.option);
         let Some((mut body, hash)) =
-            hd_opt::cleanup::fact_find_tir(self, def, args, slot, by_value, ids).transpose()?
+            fact_find::fact_find_tir(self, def, args, slot, by_value, ids).transpose()?
         else {
             return Ok(None);
         };
@@ -4276,7 +4060,7 @@ impl Env<'_> {
             def,
             args,
             Cow::Borrowed(generic),
-            &|t, s, a| OptEnv::select_choice(self, t, s, a),
+            &|t, s, a| Env::select_choice(self, t, s, a),
         ))
     }
 
@@ -4335,7 +4119,7 @@ impl Env<'_> {
                 if walk == Some(t) {
                     return Some(Chosen::Builtin(0));
                 }
-                OptEnv::select_choice(self, t, s, a)
+                Env::select_choice(self, t, s, a)
             })
         };
         if supplied.is_some() && !walk {
@@ -4347,12 +4131,12 @@ impl Env<'_> {
             let names = self.run.names();
             names.paths.segment(hd_base::PathId::from_raw(def.raw())) == "build"
         };
-        let shared = if walk || OptEnv::generated_structure_walk(self, def) {
+        let shared = if walk || Env::generated_structure_walk(self, def) {
             Shared::Walk
         } else if supplied
             .as_ref()
             .is_some_and(|(_, at)| *at == 0 && builds())
-            || OptEnv::generated_structure_build(self, def)
+            || Env::generated_structure_build(self, def)
         {
             Shared::Build
         } else {
@@ -4470,7 +4254,7 @@ impl Env<'_> {
         // again at its opened receiver, as an instance's calls are
         // (`hd_mono::instantiate`).
         if hd_mono::close_body(&self.run.pool, self, body) {
-            hd_tir::inline::rechoose(body, &|t, s, a| OptEnv::select_choice(self, t, s, a));
+            hd_tir::inline::rechoose(body, &|t, s, a| Env::select_choice(self, t, s, a));
         }
         // A body with generic local functions keeps its own part, each
         // function being an instance of its own (`hd_tir::ir::lift`,
@@ -5109,7 +4893,7 @@ fn keep_facts(run: u64, t: Ty, entry: TypeFacts) {
 }
 
 /// Records reads of `defs` for the innermost [`reading`] call running.
-fn note_reads(defs: &[DefId]) {
+pub(super) fn note_reads(defs: &[DefId]) {
     READS.with(|r| {
         if let Some(top) = r.borrow_mut().last_mut() {
             top.extend_from_slice(defs);
@@ -6575,8 +6359,8 @@ fn deep(pool: &InternPool, depths: &mut HashMap<Ty, u32>, n: Node) -> bool {
 #[cfg(feature = "testing")]
 pub(crate) mod test_hooks;
 
-impl CleanupEnv for Env<'_> {
-    fn returns_guard(&self, def: DefId) -> bool {
+impl Env<'_> {
+    pub(super) fn returns_guard(&self, def: DefId) -> bool {
         use hd_tir::ir::loan_word;
         let Some(lazy) = self.run.lazy_body(self.p, def) else {
             return true;
@@ -6591,23 +6375,17 @@ impl CleanupEnv for Env<'_> {
         });
         *transfers
     }
-    fn stream_summary(&self, c: &Callee) -> Option<(hd_tir::own::full_copy::sink::Action, u64)> {
+    pub(super) fn stream_summary(
+        &self,
+        c: &Callee,
+    ) -> Option<(hd_tir::own::full_copy::sink::Action, u64)> {
         let summary = self.resolved_summary(self.resolvable(c)?)?;
         Some((summary.action, summary.appends))
     }
-    fn declared_write(&self, c: &Callee) -> bool {
+    pub(super) fn declared_write(&self, c: &Callee) -> bool {
         self.declared_may_write(c)
     }
-    fn has_intrinsic(&self, def: DefId) -> bool {
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|item| item.intrinsic().is_some())
-    }
-    fn ctor_payload(&self) -> hd_base::Symbol {
-        self.run.syms.intern("$payload")
-    }
-    fn lane_shape(&self, t: Ty) -> Option<hd_mono::lanes::Shape> {
+    pub(super) fn lane_shape(&self, t: Ty) -> Option<hd_mono::lanes::Shape> {
         let s = hd_layout::vector_shape(&self.run.pool, self, t)?.ok()?;
         Some(hd_mono::lanes::Shape {
             lane: s.lane,
@@ -6615,14 +6393,11 @@ impl CleanupEnv for Env<'_> {
             mask: s.mask,
         })
     }
-    fn facts_factory(&self, def: DefId) -> bool {
+    pub(super) fn facts_factory(&self, def: DefId) -> bool {
         matches!(
             hd_structure::generated_body(&self.run.names(), def),
             Some(hd_structure::GeneratedBody::Facts)
         )
-    }
-    fn dead_access(&self, b: &Body, word: u32) -> bool {
-        self.checked_dead_access(b, word)
     }
 }
 

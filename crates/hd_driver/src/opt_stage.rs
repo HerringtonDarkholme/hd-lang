@@ -32,12 +32,13 @@ use std::sync::{Mutex, PoisonError};
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
-use hd_opt::inline::{CopyReads, OptEnv};
+use hd_opt::inline::CopyReads;
 use hd_tir::ir::Body;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
+use super::own::{note_reads, reuse};
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
@@ -325,8 +326,8 @@ impl Env<'_> {
         // The notes of the answers this job read, new and kept.
         for _ in 0..r.count() {
             let note = (notes.get(r.u32() as usize)).ok_or("it names a note no answer had")?;
-            self.reads_note(&note.asks);
-            self.reads_bodies(&note.bodies);
+            reuse::absorb(note.asks.as_deref());
+            note_reads(&note.bodies);
         }
         match r.u8() {
             // What an answer did not say, which no pass can go on without.
@@ -390,14 +391,14 @@ impl Env<'_> {
     /// answer read is what the next body's would.
     fn noted_answer(&self, request: &str, notes: &mut Vec<Note>, told: &mut Told) -> Vec<u8> {
         crate::work::stage_ask();
-        self.reads_open();
+        reuse::open_frame();
         // A kept answer is the ownership view's, never a link's.
         let answer = self.owning(|| self.opt_answer(request, told));
         let mut bodies = super::own::peek_reads();
         bodies.retain(|&def| !self.run.is_std_def(def));
         bodies.sort_stable_by_key(|def| def.raw());
         bodies.dedup();
-        let asks = self.reads_close();
+        let asks = self.run.close_frame(self.p).map(Into::into);
         // What a summary decides holds for its job alone, so it needs no
         // note: the job's own frame took its reads in.
         let kind = request.split_once(' ').map_or(request, |(kind, _)| kind);
