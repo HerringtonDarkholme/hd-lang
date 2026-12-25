@@ -318,3 +318,31 @@ tests:
         let mut b = coercions(20000)
         assert(drop_unused(&mut b, is_seven))
         assert(!b.tags.contains(&CALL))
+
+    it("asks once whether a record's call is quiet, and keeps a demanded chain"):
+        for (n, def) in [(100usize, 7u32), (10_000, 7), (10_000, 8)]:
+            let mut t = builder(3, KIND_FN)
+            block := t.open_block()
+            let v = t.call(&.Item(def, 0), &[], &Providers.None, INT, 1)
+            for k in 0..n:
+                l := t.local(INT, 0, L_READ | L_ASSIGNED, 1)
+                t.set(l, v, 1)
+                v = t.get(l, READ_COPY, INT, 1)
+            root := t.close_block(block, NONE, VOID, 1)
+            let mut b = t.body.clone()
+            b.sub_root[0] = root
+            let asked: *mut usize = box(0)
+            changed := drop_unused(&mut b, fn(b: &Body, i: usize) -> bool:
+                *asked += 1
+                is_seven(b, i)
+            )
+            assert_equal((changed, *asked), (def == 7, 1))
+            assert_equal(b.tags.contains(&CALL), def != 7)
+            assert_equal(verify_checked(&b).len(), 0)
+        let mut b = coercions(1000)
+        root := usize(b.sub_root[0])
+        b.b[root] = word(root - 1)
+        b.ty[root] = INT
+        before := b.tags.clone()
+        assert(!drop_unused(&mut b, is_seven))
+        assert_equal(b.tags, before)

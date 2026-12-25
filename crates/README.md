@@ -344,7 +344,8 @@ The repository hook is [`.githooks/pre-commit`](../.githooks/pre-commit).
 change, the hook runs `cargo fmt --all --check` and
 `cargo clippy --all-targets -- -D warnings` on the default members, so a commit
 never builds wasmtime. CI lints with `--workspace --all-features`. The hook
-does nothing for a documentation-only commit.
+does nothing for a documentation-only commit, nor for a merge of a commit on
+`origin/main` that leaves every Rust and Cargo file as that commit has it.
 
 ## Disk Cache
 

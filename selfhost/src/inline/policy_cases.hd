@@ -21,7 +21,8 @@ use pkg.inline.price.EachRow
 use pkg.inline.program.{Hashed, Hint, Signature}
 use pkg.tir.body.{BARE_LOCAL, Body, KIND_FN, L_PARAM, READ_COPY, READ_USE, word}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{LOOP, READ, RETURN, STORE, WITH}
+use pkg.tir.tag.{LOOP, READ, RETURN, STORE, WITH, CALL}
+use pkg.tir.wire.{compacted}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, I32, NEVER, Pool, VOID, new_pool}
 
@@ -118,11 +119,39 @@ tests:
     it("counts a body's metadata up to the budget"):
         let mut b = Body { item: 1, kind: KIND_FN }
         assert_equal(bounded_metadata(&b), .Some(0))
-        b.extra = List::filled(1000, 0)
+        b.consts = List::filled(1000, (u32(I32), 0u64))
         b.strings = ["", "four", "five5"]
         assert_equal(bounded_metadata(&b), .Some(1004))
         b.inlined.captures = List::filled(7, (0, 0, 0))
         assert_equal(bounded_metadata(&b), .None)
+
+    it("counts the records a body reaches, once each, and no others"):
+        clean := calls(3, 0)
+        cost := bounded_metadata(&clean).unwrap_or(0)
+        assert(cost > clean.len())
+        let mut b = clean.clone()
+        # What earlier rewrites left behind changes no choice.
+        b.extra.extend(List::filled(5000, 0xFFFFFFFF))
+        assert_equal(bounded_metadata(&b), .Some(cost))
+        assert(metadata_fits(&b))
+        # Calls that share an argument record add only their rows.
+        for _ in 0..100:
+            b.tags.push(b.tags[0])
+            b.a.push(b.a[0])
+            b.b.push(b.b[0])
+            b.ty.push(VOID)
+            b.syn.push(NONE)
+        assert_equal(bounded_metadata(&b), .Some(cost + 100))
+        # Compaction keeps the body's meaning and drops the rest.
+        match compacted(&b):
+            .Some(small) =>
+                assert(small.extra.len() <= clean.extra.len())
+                assert_equal(bounded_metadata(&small), bounded_metadata(&b))
+                for i in 0..b.len():
+                    if b.tags[i] == CALL:
+                        assert_equal(small.record(small.a[i]), b.record(b.a[i]))
+                        assert_equal(small.call_args(i), b.call_args(i))
+            .None => panic("5,000 words that nothing reaches stay")
 
     it("gives an argument's kind to unique bindings alone"):
         let mut pool = new_pool()
@@ -162,6 +191,39 @@ tests:
                 NONE
             )
             assert_equal(result_holds_local(&pool, &b), returned)
+
+    it("finds no reference in a return of nothing, or a closure's return"):
+        let mut pool = new_pool()
+        t := reference(&mut pool, false, false)
+        b := reader(t, NEVER, fn(b, _p):
+            _ := b.emit(RETURN, NONE, NONE, NEVER, NONE)
+            NONE
+        )
+        assert(!result_holds_local(&pool, &b))
+        list := pool.list(&[t])
+        code := pool.fn_ty(list, t, 0)
+        nested := reader(t, NEVER, fn(b, _p):
+            q := b.local(t, NONE, L_PARAM, NONE)
+            sub := b.open_sub(&[q])
+            block := b.open_block()
+            v := b.get(q, READ_COPY, t, NONE)
+            _ := b.emit(RETURN, v, NONE, NEVER, NONE)
+            child := b.close_block(block, NONE, NEVER, NONE)
+            _ := b.close_sub(&sub, child, code, NONE)
+            seven := b.const_value(u32(I32), 7)
+            _ := b.emit(RETURN, seven, NONE, NEVER, NONE)
+            NONE
+        )
+        assert(!result_holds_local(&pool, &nested))
+
+    it("reads a wide type's repeated parts once a layer"):
+        let mut pool = new_pool()
+        let t = reference(&mut pool, false, true)
+        for _ in 0..20:
+            wide := pool.list(&List::filled(1000, t))
+            t = pool.intern_ty(&.Adt(.Product(false), wide))
+        assert(!holds_local(&pool, &[t]))
+        assert(!holds_local(&pool, &List::filled(1000, t)))
 
     it("finds a reference by a value's shape, not a function's signature"):
         let mut pool = new_pool()
