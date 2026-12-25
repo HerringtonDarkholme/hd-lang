@@ -171,10 +171,12 @@ pub struct Unit:
     ## Whether the unit is built: its items stay as they are, and a lookup
     ## no longer decides what a use of the unit is keyed by.
     pub built: bool = false
-    # From then on, what [`Unit.item`] said of each item of another unit.
-    others: Map[u32, (*Item)?] = {}
+    # From then on, what [`Unit.item`] said of each item.
+    items: Map[u32, (*Item)?] = {}
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
+    # What [`Unit.iface_unit`] said of each module.
+    opened: Map[u32, string?] = {}
     # Each module's top-level bindings and what was read of them.
     tops: Map[string, *Map[string, usize]] = {}
     const_reads: Map[string, *mut ConstRead] = {}
@@ -202,13 +204,23 @@ impl Unit:
                 self.reads.push(module)
                 found
 
-    # The unit whose interface declares `d`, when it is another's.
+    # The unit whose interface declares `d`, when it is another's. Cost: once
+    # for each module.
     fn iface_unit(&mut self, d: u32) -> string?:
         module := self.names.module_node(d)
-        unit := self.unit_of(module)?
-        if unit == self.r.unit || !self.store.open(&mut self.r.world, unit):
-            return .None
-        .Some(unit)
+        match self.opened.get(&module).copied():
+            .Some(known) => return known
+            .None => pass
+        let found: string? = .None
+        match self.unit_of(module):
+            .Some(unit) =>
+                if unit != self.r.unit && self.store.open(&mut self.r.world, unit):
+                    found = .Some(unit)
+            .None => pass
+        # A read that the world does not record has to be made again.
+        if !self.r.world.held:
+            self.opened[module] = found
+        found
 
     # The unit that holds the std module `path`, which no name of this unit
     # need lead to, when it is another's.
@@ -341,21 +353,18 @@ impl Unit:
 
     ## The item `d` of a seed or of another unit's interface.
     pub fn item(&mut self, d: u32) -> (*Item)?:
-        match self.own.get(&d).copied():
-            .Some(it) => return .Some(it)
-            .None => pass
-        match self.seeds.get(&d).copied():
-            .Some(it) => return .Some(it)
-            .None => pass
-        match self.others.get(&d).copied():
-            .Some(known) => return known
-            .None => pass
-        found := match self.iface_unit(d):
-            .Some(unit) =>
-                self.store.units.get_mut(&unit).and_then(fn(i): i.item(d))
-            .None => .None
         if self.built:
-            self.others[d] = found
+            match self.items.get(&d).copied():
+                .Some(known) => return known
+                .None => pass
+        let found = self.own.get(&d).copied().or_else(fn(): self.seeds.get(&d).copied())
+        if found.is_none():
+            found = match self.iface_unit(d):
+                .Some(unit) =>
+                    self.store.units.get_mut(&unit).and_then(fn(i): i.item(d))
+                .None => .None
+        if self.built:
+            self.items[d] = found
         found
 
     ## Whether a lifecycle line marks `d`, an item or a module's path, or its
