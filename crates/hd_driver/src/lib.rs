@@ -35,7 +35,7 @@ use hd_cache::{
 use hd_check::BodyCx;
 use hd_check::init::InputBinding;
 use hd_check::opt_ins::{self, Derived, HeadIndex, declaration_bodies, traitless, traitless_for};
-use hd_check::ported::Ported;
+use hd_check::ported::{Growth, Ported};
 use hd_check::structure::FactBodies;
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_intern::{PathTable, ShardedInterner};
@@ -64,6 +64,7 @@ pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 #[cfg_attr(not(feature = "analysis"), path = "analysis_off.rs")]
 pub mod analysis;
 pub mod bench;
+mod checked;
 mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
@@ -893,18 +894,22 @@ struct IfaceFix {
 /// A module's TIR and body diagnostics after `Body(m)`, the hidden
 /// methods its derivations add (`crates/hd_tir/DESIGN.md` §4.13.9), and the
 /// results and rows inferred for its private callables (§4.13.1).
-type BodyOut = (
-    Vec<Body>,
-    Vec<(usize, BuildProfile)>,
-    DiagBuf,
-    Vec<Item>,
-    Vec<hd_check::results::Inferred>,
-    hd_check::init::InitSummary,
-    Vec<hd_check::DbgRef>,
-    Vec<InputBinding>,
-    Vec<hd_check::inst_cycles::Edge>,
-    hd_check::crossing::Reach,
-);
+struct BodyOut {
+    bodies: Vec<Body>,
+    /// Those of `@cfg` functions, by index.
+    configured: Vec<(usize, BuildProfile)>,
+    diags: DiagBuf,
+    derived: Vec<Item>,
+    inferred: Vec<hd_check::results::Inferred>,
+    summary: hd_check::init::InitSummary,
+    dbg: Vec<hd_check::DbgRef>,
+    bindings: Vec<InputBinding>,
+    generic_edges: Vec<hd_check::inst_cycles::Edge>,
+    /// In place of `generic_edges`, those of a module that the check stage
+    /// checked whole.
+    growth: Growth,
+    reach: hd_check::crossing::Reach,
+}
 
 /// A module's init body at its instance, its hash, and the value each
 /// binding it stores once is given (`hd_opt::static_data::stored_globals`).
@@ -936,6 +941,7 @@ struct CheckOut {
     content: Hash128,
     has_errors: bool,
     generic_edges: Vec<hd_check::inst_cycles::Edge>,
+    growth: Growth,
     /// The module's part of the package's crossing reach graph
     /// (`fn.crossing.global`), which the package join reads.
     reach: hd_check::crossing::Reach,
@@ -4058,7 +4064,10 @@ fn run_output(
     // locations from the check entry as on a warm hit (#3214).
     if !run.analyze() {
         for (m, slot) in run.body.iter().enumerate() {
-            let Some(Some((bodies, configured, ..))) = slot.get() else {
+            let Some(Some(BodyOut {
+                bodies, configured, ..
+            })) = slot.get()
+            else {
                 continue;
             };
             if run.check[m]
@@ -6376,18 +6385,20 @@ impl Run<'_> {
         let lines = mods
             .iter()
             .enumerate()
-            .map(|(k, (m, roots, session, key, entering))| unit_stage::ModLines {
-                path: &self.table.modules[m.idx()].path,
-                tests,
-                roots,
-                session: session.as_deref().map(unit_stage::Session::Nest),
-                source: unit_stage::Source::Key {
-                    key,
-                    asked: self.queried(m.idx()),
+            .map(
+                |(k, (m, roots, session, key, entering))| unit_stage::ModLines {
+                    path: &self.table.modules[m.idx()].path,
+                    tests,
+                    roots,
+                    session: session.as_deref().map(unit_stage::Session::Nest),
+                    source: unit_stage::Source::Key {
+                        key,
+                        asked: self.queried(m.idx()),
+                    },
+                    entering,
+                    check: checks.get(k),
                 },
-                entering,
-                check: checks.get(k),
-            });
+            );
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
         job.extend(unit_stage::bundle(&unit.path, lines));
         if mods.iter().any(|m| m.4.module) {
@@ -6477,9 +6488,7 @@ impl Run<'_> {
             //
             // Or every unit of the closure, for a rule over all the traits a
             // type implements.
-            "universe" | "closure" => {
-                unit().map_or_default(|u| self.closure_answer(question, [u]))
-            }
+            "universe" | "closure" => unit().map_or_default(|u| self.closure_answer(question, [u])),
             _ => String::new(),
         };
         answer.into_bytes()
@@ -9398,9 +9407,9 @@ impl Run<'_> {
                 &asks,
                 || self.modules_job(fi, modules, goal, with_tests, &asks),
                 &mut |request| match request.split_once(' ') {
-                    Some((question @ ("universe" | "closure"), key)) if key == unit.path => {
-                        self.closure_answer(question, self.module_units(m)).into_bytes()
-                    }
+                    Some((question @ ("universe" | "closure"), key)) if key == unit.path => self
+                        .closure_answer(question, self.module_units(m))
+                        .into_bytes(),
                     _ => self.unit_answer(fi, request),
                 },
             )
@@ -9445,11 +9454,7 @@ impl Run<'_> {
 
     /// The units of a question about a closure of `units`, `universe` or
     /// `closure` ([`Self::unit_answer`]).
-    fn closure_answer(
-        &self,
-        question: &str,
-        units: impl IntoIterator<Item = UnitId>,
-    ) -> String {
+    fn closure_answer(&self, question: &str, units: impl IntoIterator<Item = UnitId>) -> String {
         self.check_view(units).map_or_default(|c| {
             let found = if question == "universe" {
                 &c.metadata.universe
@@ -9502,6 +9507,17 @@ impl Run<'_> {
                 return;
             }
         };
+        if let Some(given) = ported.filter(|given| self.takes_whole(m, given)) {
+            let out = match self.body_given(m, given, lowered) {
+                Ok(out) => Some(out),
+                Err(e) => {
+                    self.stage::<()>(Stage::Body, Err(e));
+                    None
+                }
+            };
+            let _ = self.body[m].set(out);
+            return;
+        }
         // A REPL input also sees `src/lib.hd`'s private items
         // (`cli.repl.package.lib`), which no interface carries.
         // Only an input whose session holds the library asks: its closure
@@ -9651,32 +9667,7 @@ impl Run<'_> {
                 &mut diags,
             );
         }
-        // `grammar.tests.once`: a file's second and later `tests:` blocks.
-        // `module.test.no-tests-block`: no block of a test module or an
-        // integration test. Each offending block gets one diagnostic.
-        // An integration test module is any module under the test root
-        // (`module.test.integration`), at any depth; a test module is a
-        // `_test` file beside the code it tests.
-        let integration = hd_project::Root::of(&self.table.files[m]).0 == hd_project::Root::Test;
-        for (i, block) in blocks.iter().enumerate() {
-            if module.role == Role::Test {
-                diags.error(
-                    Code::MisplacedTestsBlock,
-                    *block,
-                    if integration {
-                        "an integration test module holds its test cases at top level; it has no `tests:` block"
-                    } else {
-                        "a test module holds its test cases at top level; it has no `tests:` block"
-                    },
-                );
-            } else if i > 0 {
-                diags.error(
-                    Code::DuplicateTestsBlock,
-                    *block,
-                    "a file has at most one `tests:` block",
-                );
-            }
-        }
+        self.tests_blocks(m, &src, &mut diags);
         let mut bodies = Vec::new();
         let mut cfg_bodies = Vec::new();
         let mut failed = None;
@@ -10196,10 +10187,7 @@ impl Run<'_> {
         diags.append(&hd_check::results::module_diags(&cx));
         self.private_headers(&cx, &lowered.anchors, &mut declared);
         let c_spans = if let Some(hosts) = ported.and_then(Ported::hosts) {
-            for (def, slot, code, message) in &hosts.elsewhere {
-                diags.error(*code, self.item_span(*def, *slot), message);
-            }
-            hosts.lent.clone()
+            self.host_findings(hosts, &mut diags)
         } else {
             self.host_boundaries(&cx, &heads, &mut diags)
         };
@@ -10243,7 +10231,17 @@ impl Run<'_> {
             facts.borrow_mut().extend(noted.clone());
         }
         if !diags.has_errors() {
-            self.lint_module(m, &cx, &lowered.blocks, &lowered.uses);
+            let facts = cx.source_facts.as_ref().map(std::cell::RefCell::borrow);
+            let of = analysis::Linted {
+                src,
+                names,
+                scope: &lowered.scope,
+                lookup: &lookup,
+                facts: facts.as_deref(),
+                blocks: &lowered.blocks,
+                uses: &lowered.uses,
+            };
+            self.lint_module(m, &of);
         }
         if self.records_uses(m)
             && let Some(facts) = &cx.source_facts
@@ -10270,18 +10268,19 @@ impl Run<'_> {
         } else {
             Vec::new()
         };
-        let _ = self.body[m].set(Some((
+        let _ = self.body[m].set(Some(BodyOut {
             bodies,
-            cfg_bodies,
+            configured: cfg_bodies,
             diags,
-            derived.items,
+            derived: derived.items,
             inferred,
             summary,
             dbg,
             bindings,
             generic_edges,
+            growth: Growth::default(),
             reach,
-        )));
+        }));
     }
 
     /// The function bodies of `Body(m)` that can be checked on the pool,
@@ -11070,9 +11069,9 @@ impl Run<'_> {
         inline_sites: &HashMap<DefId, Span>,
         use_errors: bool,
     ) {
-        let Some(Some((
+        let Some(Some(BodyOut {
             bodies,
-            cfg_bodies,
+            configured: cfg_bodies,
             diags,
             derived,
             inferred,
@@ -11080,8 +11079,9 @@ impl Run<'_> {
             dbg,
             bindings,
             generic_edges,
+            growth,
             reach,
-        ))) = self.body[m].get()
+        })) = self.body[m].get()
         else {
             self.blocked(Stage::ModuleFinish);
             let _ = self.check[m].set(None);
@@ -11264,7 +11264,7 @@ impl Run<'_> {
                 Some(positions::code_line_of(lines.starts, text, at))
             });
         }
-        let generic_edges = encode_generic_edges(generic_edges, reach, &lines);
+        let generic_edges = encode_generic_edges((generic_edges, growth), reach, &lines);
         let mut sections: Vec<&[u8]> = vec![
             &dw.bytes,
             &meta.bytes,
@@ -11517,7 +11517,7 @@ impl Run<'_> {
             let bindings = decode_bindings(b.as_ref(), &self.names()).unwrap_or_default();
             let _ = self.input_bindings[m].set(bindings);
         }
-        let Some((generic_edges, reach)) = sections
+        let Some((generic_edges, growth, reach)) = sections
             .get(8)
             .and_then(|b| decode_generic_edges(b.as_ref(), &lines, file))
         else {
@@ -11555,6 +11555,7 @@ impl Run<'_> {
             content,
             has_errors,
             generic_edges,
+            growth,
             reach,
             has_opaque,
             has_init,
@@ -11807,6 +11808,7 @@ impl Run<'_> {
         for edges in unit_edges.values() {
             hd_check::inst_cycles::growing_cycles(edges, &mut lock(&self.diags));
         }
+        self.growing_calls();
         // The package's crossing closures against its whole call graph
         // (`fn.crossing.global`), cache hits included.
         let reach: Vec<&hd_check::crossing::Reach> = (0..self.table.modules.len())
@@ -15157,7 +15159,7 @@ impl Lines<'_> {
 
 /// Stable call-edge identities and anchored source positions, without TIR.
 fn encode_generic_edges(
-    edges: &[hd_check::inst_cycles::Edge],
+    (edges, growth): (&[hd_check::inst_cycles::Edge], &Growth),
     reach: &hd_check::crossing::Reach,
     lines: &Lines<'_>,
 ) -> Vec<u8> {
@@ -15176,6 +15178,12 @@ fn encode_generic_edges(
         lines.write(&mut w, edge.span.lo);
         lines.write(&mut w, edge.span.hi);
     }
+    w.len_of(&growth.calls);
+    for (lo, hi) in &growth.calls {
+        lines.write(&mut w, *lo);
+        lines.write(&mut w, *hi);
+    }
+    w.blob(&growth.part);
     // The module's crossing reach part (`fn.crossing.global`).
     let hashes = |w: &mut Writer, hs: &[Hash128]| {
         w.len_of(hs);
@@ -15209,7 +15217,11 @@ fn decode_generic_edges(
     bytes: &[u8],
     lines: &Lines<'_>,
     file: FileId,
-) -> Option<(Vec<hd_check::inst_cycles::Edge>, hd_check::crossing::Reach)> {
+) -> Option<(
+    Vec<hd_check::inst_cycles::Edge>,
+    Growth,
+    hd_check::crossing::Reach,
+)> {
     let mut r = Reader::new(bytes);
     let mut edges = Vec::new();
     for _ in 0..r.count() {
@@ -15231,6 +15243,12 @@ fn decode_generic_edges(
             span: Span { file, lo, hi },
         });
     }
+    let growth = Growth {
+        calls: (0..r.count())
+            .map(|_| (lines.read(&mut r), lines.read(&mut r)))
+            .collect(),
+        part: r.blob().to_vec(),
+    };
     let hashes = |r: &mut Reader<'_>| (0..r.count()).map(|_| r.hash()).collect::<Vec<_>>();
     let mut reach = hd_check::crossing::Reach::default();
     for _ in 0..r.count() {
@@ -15255,7 +15273,7 @@ fn decode_generic_edges(
             span: Span { file, lo, hi },
         });
     }
-    r.ok().then_some((edges, reach))
+    r.ok().then_some((edges, growth, reach))
 }
 
 /// A module's init summary in its `check` entry: the statement count

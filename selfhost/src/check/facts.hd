@@ -82,8 +82,8 @@ pub fn check_facts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> v
         let mut taken = Taken {}
         let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
         sources := [for e in fact_lines(&mut l, h.node) => Source.Value(e)]
-        # The driver names the function in the body.
-        at := Attached { owner: h.def, node: h.node, label: "", target: .Function }
+        label := names.text(item.name)
+        at := Attached { owner: h.def, node: h.node, label, target: .Function }
         checked := facts_body(m, &at, def, &sig.generics, &sources, &mut uses, &mut taken)
         names.pool.end_body()
         let (body, refusal) = outcome(m, def, checked, &mut taken)

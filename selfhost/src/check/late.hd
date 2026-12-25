@@ -38,10 +38,13 @@ pub struct Facts:
 
 ## What each statement and each body of a module reads, stores and runs.
 pub struct Gathered:
-    ## For each statement its first instruction and its facts, those of its own
-    ## bindings among them. Empty when the initialization is not checked.
-    pub stmts: List[(usize, Facts)] = []
+    ## For each statement its first instruction, its node and its facts, those of
+    ## its own bindings among them. Empty when the initialization is not checked.
+    pub stmts: List[(usize, usize, Facts)] = []
     pub bodies: List[(u32, Facts)] = []
+    ## A trait, or a method of one, and a method of an implementation that
+    ## answers it, for each in the module.
+    pub answers: List[(u32, u32)] = []
 
 # The latest binding that a body reads: the number of its statement, plus
 # one, and the binding.
@@ -57,6 +60,7 @@ struct Graph:
     number: Map[(u32, bool), usize] = {}
     latest: List[Latest] = []
     callers: List[List[usize]] = []
+    answers: List[(u32, u32)] = []
 
 impl Graph:
     fn node(&mut self, def: u32, any: bool = false) -> usize:
@@ -107,6 +111,7 @@ impl Graph:
         method := names.child(data.trait_def, MEMBER, names.text(item.name))
         to := self.node(def)
         for key in [data.trait_def, method]:
+            self.answers.push((key, def))
             from := self.node(key, true)
             self.callers[to].push(from)
 
@@ -243,6 +248,7 @@ pub fn refuse_late(
                 g.add(c.def, &f)
                 kept.bodies.push((c.def, f))
             .Err(_) => pass
+    kept.answers = g.answers.clone()
     let .Some(k) = init else:
         return kept
     let mut errors = Diags::new()
@@ -257,7 +263,7 @@ pub fn refuse_late(
                 let mut f = facts_of(&*m, b, first[i], end)
                 for t in &taken[i]:
                     note(&*m, t, &mut f)
-                kept.stmts.push((first[i], f.clone()))
+                kept.stmts.push((first[i], stmts[i], f.clone()))
                 # A chain reads back the bindings that it stores.
                 let mut last = g.latest_of(
                     &[for r in &f.reads if g.at.get(r) != .Some(&(i + 1)) => *r],

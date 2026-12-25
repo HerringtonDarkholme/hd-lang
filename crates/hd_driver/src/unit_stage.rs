@@ -16,7 +16,10 @@ use std::fmt::Write as _;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, FileId, HashMap, ModuleId, NodeIdx};
 use hd_check::comparison::SourceFacts;
-use hd_check::ported::{Cases, Derivations, Given, Heading, Hosts, Key, Part, Ported, Refusal, read_rows};
+use hd_check::ported::{
+    Cases, Derivations, Given, Growth, Heading, Hosts, Key, Part, Ported, Refusal, Summary,
+    read_rows,
+};
 use hd_project::UseRoots;
 #[cfg(feature = "rust-resolve")]
 use hd_resolve::BindingKind;
@@ -215,19 +218,16 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
         if !file.is_empty() {
             let _ = writeln!(head, "at {file}");
         }
-        match m.check {
-            Some(check) => {
-                if check.noted {
-                    head.push_str("facts 0\n");
-                }
-                if check.left_out {
-                    head.push_str("skip\n");
-                }
-                for (module, name) in &check.binds {
-                    let _ = writeln!(head, "binds {module} {name}");
-                }
+        if let Some(check) = m.check {
+            if check.noted {
+                head.push_str("facts 0\n");
             }
-            None => {}
+            if check.left_out {
+                head.push_str("skip\n");
+            }
+            for (module, name) in &check.binds {
+                let _ = writeln!(head, "binds {module} {name}");
+            }
         }
         roots(m.roots, &mut head);
         match m.session {
@@ -465,20 +465,19 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         } else {
             None
         };
+        let hosts = Hosts::read(&mut r, &tables)?;
+        let growth = Growth::read(&mut r);
+        let summary = Summary::read(r.blob(), &tables)?;
         out.push(Ported::new(Heading {
             errors,
             left,
             derived,
             cases,
             noted,
-            hosts: Hosts::read(&mut r, &tables)?,
+            hosts,
+            growth,
+            summary,
         }));
-        // The module's part of the unit's generic calls (`write_growth`),
-        // which the driver still finds by itself.
-        for _ in 0..r.count() {
-            let _ = (r.u32(), r.u32());
-        }
-        let _ = r.blob();
     }
     while !r.at_end() {
         let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());
@@ -518,6 +517,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
     if !out.iter().all(Ported::refusals_shown) {
         return None;
     }
+    Ported::settle(&mut out);
     // One for each module of the unit: a module left out has nothing.
     let mut given = out.into_iter();
     modules
@@ -580,6 +580,10 @@ mod tests {
                 w.blob(errors);
                 w.str("");
                 w.str("no derivations");
+                // No generic call, and nothing in its summary.
+                w.u32(0);
+                w.blob(b"");
+                w.blob(&[0; 28]);
             }
             for &(of, part, end) in ends {
                 w.u32(1);
@@ -594,7 +598,6 @@ mod tests {
             w.u8(0);
             w.blob(b"tir");
             w.blob(b"beside");
-            w.blob(&0u32.to_le_bytes());
         };
         let frame = |parts: &[u8]| {
             let ends: Vec<_> = parts.iter().map(|&part| (0, part, checked)).collect();
@@ -608,7 +611,7 @@ mod tests {
         };
         let both = [module(0), module(1)];
         let one = frame(&[0]);
-        assert_eq!(bodies(&names, &one, &both).unwrap().len(), &both);
+        assert_eq!(bodies(&names, &one, &both).unwrap().len(), 2);
         assert!(bodies(&names, &one, &both[..1]).is_none());
         assert!(bodies(&names, &one[..one.len() - 1], &both).is_none());
         // A definition has a body of each part, and one of each.

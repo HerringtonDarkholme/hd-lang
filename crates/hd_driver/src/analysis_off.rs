@@ -6,8 +6,11 @@ use std::convert::Infallible;
 use std::marker::PhantomData;
 
 use hd_base::{Hash128, NodeIdx, StableHasher};
-use hd_check::body::BodyCx;
+use hd_check::comparison::SourceFacts;
 use hd_diag::DiagBuf;
+
+use hd_resolve::facts::WrittenUse;
+use hd_resolve::{Lookup, ModuleScope, Names, Src};
 
 use crate::{Lines, Run};
 
@@ -25,6 +28,19 @@ pub(crate) fn tag_result(k: &mut StableHasher, sink: Option<&Sink<'_>>) {
 /// No consumer names a finding.
 pub(crate) fn code_of(sink: Option<&Sink<'_>>, _: &str) -> Option<hd_diag::Code> {
     sink.and_then(|s| match s.0 {})
+}
+
+/// A checked root module as the module hook reads it.
+#[expect(dead_code, reason = "no consumer reads it")]
+pub(crate) struct Linted<'v> {
+    pub src: Src<'v>,
+    pub names: Names<'v>,
+    pub scope: &'v ModuleScope,
+    pub lookup: &'v Lookup<'v>,
+    pub facts: Option<&'v SourceFacts>,
+    /// Its derivation blocks and the names that its headers write.
+    pub blocks: &'v [NodeIdx],
+    pub uses: &'v [WrittenUse],
 }
 
 /// No lint run exists.
@@ -69,13 +85,7 @@ impl Run<'_> {
         false
     }
 
-    pub(crate) fn lint_module(
-        &self,
-        _: usize,
-        _: &BodyCx<'_>,
-        _: &[NodeIdx],
-        _: &[hd_resolve::facts::WrittenUse],
-    ) {
+    pub(crate) fn lint_module(&self, _: usize, _: &Linted<'_>) {
         self.no_lint();
     }
 
