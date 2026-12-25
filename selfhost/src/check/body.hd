@@ -256,6 +256,8 @@ use pkg.check.operate.{Side, built_in, no_operator, operation, read_operand, sig
 use pkg.check.decide.{Arm, Ask, Part, Pattern, Twin, What, decision}
 use pkg.check.guards.GuardView
 use pkg.check.delegate.check_forwarders
+use pkg.check.deps.call.{Known, known}
+use pkg.check.deps.layout.layouts
 use pkg.check.dependent.dependent
 use pkg.check.earlier.{Before, Earlier, after}
 use pkg.check.deps.asked.RegionUse
@@ -603,7 +605,7 @@ use pkg.tir.body.{
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.finish.finish_places
 use pkg.tir.loans.local_read
-use pkg.tir.topo.view
+use pkg.tir.topo.{topology, view}
 use pkg.tir.wire.erase_deps
 use pkg.tir.tag.{
     SCOPE,
@@ -808,6 +810,10 @@ pub struct Module:
     # The types whose values a body may hold.
     pub carried: *mut Carried
     pub projected: *mut Projected
+    # What the calls of its bodies ask of their callees.
+    pub known: *mut Known
+    # By token, the symbol of its text, or `NONE` until a body asks.
+    pub symbols: *mut List[u32]
     # The bounds proved for the module's bodies.
     pub bounds: *mut Bounds
     # The methods of the traits in the module's scope, by name: each trait
@@ -1286,6 +1292,8 @@ fn opened(
         results,
         carried: box(Carried::new()),
         projected: box(Projected::new()),
+        known: box(known(layouts(u, u.names.known.suspend))),
+        symbols: box(List::filled(src.parse.tokens.kind.len(), NONE)),
         bounds: solver,
         by_method,
         knows_traits,
@@ -2355,9 +2363,15 @@ impl Ck:
     pub fn first(&self, n: usize) -> u32:
         self.src.span_tokens(n)._0
 
+    ## The symbol of token `t`'s text, which one search finds for the file.
     pub fn sym(&self, t: u32) -> u32:
-        text := self.src.text(t)
-        self.names.sym(text)
+        k := usize(t)
+        known := self.m.symbols[k]
+        if known != NONE:
+            return known
+        found := self.names.sym(self.src.text(t))
+        self.m.symbols[k] = found
+        found
 
     pub fn find_local(&self, name: u32) -> u32?:
         let k = self.scopes.len()
@@ -6376,7 +6390,7 @@ impl Ck:
         # Whether the record holds the arguments' texts.
         let texts = false
         let closes = false
-        let (sig, call) = match &item.data:
+        let (sig, intrinsic) = match &item.data:
             .Fn(sig, attrs) =>
                 closes = attrs.auto_closing
                 if closes && self.direct != .Some(n):
@@ -6386,10 +6400,10 @@ impl Ck:
                 tracked = takes_site(&attrs)
                 texts = attrs.reads_args
                 must_use = attrs.must_use.is_some()
-                (sig, attrs.call.clone())
-            .Method(_, sig, _, call) => (sig, call.clone())
+                (sig, attrs.call.intrinsic)
+            .Method(_, sig, _, call) => (sig, call.intrinsic)
             _ => return .Err("call of another item")
-        accessor := call.intrinsic.map(fn(k): self.names.text(k))
+        accessor := intrinsic.map(fn(k): self.names.text(k))
             .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
         # A member's handle relates the type of the fact it reads to its own
         # (`annot.handle.fact.typed`).
@@ -6398,7 +6412,7 @@ impl Ck:
             && self.names.text(item.name) == "fact"
             && self.names.module_of(c.def) == "std.meta"
         )
-        if c.def == self.names.item("std.task", "race"):
+        if c.def == self.names.known.race:
             if args.is_empty():
                 says := "`race` needs at least one task, and this call passes none"
                 report(self, "argument-count", n, says)
@@ -6423,13 +6437,13 @@ impl Ck:
             "a module's initialization"
         else:
             ""
-        if within != "" && self.subs.is_empty() && c.def == self.names.item("std.task", "block_on"):
+        if within != "" && self.subs.is_empty() && c.def == self.names.known.block_on:
             why := "`block_on` cannot be called directly in $within"
             report(self, "suspension-forbidden-context", n, why)
-        serves := c.def == self.names.item("std.remote", "handle_call")
+        serves := c.def == self.names.known.handle_call
         # The intrinsic whose call has a form of its own.
         let form: string? = .None
-        boxes := match call.intrinsic:
+        boxes := match intrinsic:
             .Some(k) =>
                 key := self.names.text(k)
                 if key == "task_all":
@@ -6487,7 +6501,7 @@ impl Ck:
             .Some(h) => hints_of(self, ret, &formals, h)
             .None => []
         inputs := Formals {
-            sig: sig.clone(),
+            sig: self.m.known.declared(c.def, sig),
             vars: vars.clone(),
             types: formals,
             open,
@@ -7712,14 +7726,17 @@ impl Ck:
         for x in &ck.lent:
             if x.excl:
                 lends[(x.call, x.arg)] = true
-        moved := mark_reads(&mut ck.b.body, ck.m.u, ck.src, &copied, &lends)
+        # From here on the passes change what the instructions say and not
+        # where they are, so they read one block structure.
+        topo := box(topology(&ck.b.body))
+        moved := mark_reads(&mut ck.b.body, &*topo, ck.m.u, ck.src, &copied, &lends)
         # A crossing closure moves what it captures where it is made.
         crossing := crossing_modes(&mut ck)?
         ck.b.body.cap_mode = [for m in &crossing => m.unwrap_or(CAP_SHARED)]
         # Each pass from here on reports all it finds and lets the next one
         # run; the body is refused after the last.
         life := capture_life(&mut ck)
-        moves_out_of_place(&mut ck, &life)?
+        moves_out_of_place(&mut ck, &*topo, &life)?
         once := mark_once(&mut ck)
         moved_uses(&mut ck, life)?
         unmark(&mut ck, &once)
@@ -7729,8 +7746,8 @@ impl Ck:
         viewed_in_guards(&mut ck, &matched)
         _ := unread_suspension(&mut ck)
         ret := ck.zonk(ck.ret)?
-        markers := unregistered(&mut ck, root)
-        loans := dependent(&mut ck, root, ret, moved, markers)?
+        markers := unregistered(&mut ck, &*topo, root)
+        loans := dependent(&mut ck, topo, root, ret, moved, markers)?
         settle_notes(&mut ck)
         if erring(&ck):
             return .Err(REFUSED)
@@ -7822,10 +7839,9 @@ tests:
             source := "fn g($params) -> void:\n    pass\n\nfn f() -> void:\n$lets    g($args)\n"
             work := work_of(source)
             # The windows between each argument and the call, whose accesses
-            # are the arguments after it, the types `i32` and `&mut i32`, once
-            # for whether each copies and once for what it holds, and each
-            # function's row.
-            assert_equal(work, n + n * (n - 1) / 2 + 6)
+            # are the arguments after it, the types `i32` and `&mut i32` for
+            # whether each copies, and each function's row.
+            assert_equal(work, n + n * (n - 1) / 2 + 4)
 
     it("compares an access only with the loans live there"):
         linear(fn(n: usize) -> string:

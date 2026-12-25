@@ -94,6 +94,13 @@ pub struct Known:
     pub rename_all: u32
     pub rename_case: u32
     pub remote: u32
+    ## The functions of std whose calls have rules of their own, and the
+    ## module of those that register tests.
+    pub race: u32
+    pub block_on: u32
+    pub handle_call: u32
+    pub hd_run: u32
+    pub testing: u32
     ## What a list and a map literal build through.
     pub index: u32
     pub index_mut: u32
@@ -144,6 +151,7 @@ impl Known:
         error := module_in(paths, "std.error")
         task := module_in(paths, "std.task")
         durable := module_in(paths, "std.durable")
+        testing := module_in(paths, "std.testing")
         serde := module_in(paths, "std.encoding.serde")
         facts := paths.intern(meta, IMPL_PATH, "impl Facts")
         let mut sealed_by_path: List[u32] = []
@@ -221,6 +229,11 @@ impl Known:
             rename_all: paths.intern(serde, ITEM, "rename_all"),
             rename_case: paths.intern(serde, ITEM, "RenameCase"),
             remote: paths.intern(remote, ITEM, "Remote"),
+            race: paths.intern(task, ITEM, "race"),
+            block_on: paths.intern(task, ITEM, "block_on"),
+            handle_call: paths.intern(remote, ITEM, "handle_call"),
+            hd_run: paths.intern(testing, ITEM, "hd_run"),
+            testing,
             index: paths.intern(ops, ITEM, "Index"),
             index_mut: paths.intern(ops, ITEM, "IndexMut"),
             index_set: paths.intern(ops, ITEM, "IndexSet"),

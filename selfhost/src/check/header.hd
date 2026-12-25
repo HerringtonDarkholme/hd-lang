@@ -182,8 +182,8 @@ pub struct Declared:
     ## The types walked, for cost tests.
     pub work: usize
 
-## Checks the declarations of each module of the unit `built`, whose sources
-## are `mods`. `entries` says which are entry modules; without it, no `main`
+## Checks the declarations of each module of `built`, a unit or some of its
+## modules, whose sources are `mods`. `entries` says which are entry modules; without it, no `main`
 ## is held to the rules of an entry point.
 pub fn unit_errors(
     built: &UnitOut,
@@ -249,7 +249,7 @@ pub fn derivable(built: &UnitOut, k: usize, src: &Src) -> Derivable:
     within := scopes.test_scope.is_some_and(fn(s): names(&*s))
     let mut rejected: Set[u32] = Set::new()
     for d in &built.diags.rows:
-        if d.code == "misplaced-derivation" && d.span.file == k:
+        if d.code == "misplaced-derivation" && d.span.file == src.file:
             _ := rejected.insert(d.span.lo)
     Derivable { outside, within, block: tests_block(src), rejected }
 

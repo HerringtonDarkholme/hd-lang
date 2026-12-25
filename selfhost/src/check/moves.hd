@@ -39,7 +39,7 @@ use pkg.tir.tag.{
     STORE,
     SWITCH_TAG,
 }
-use pkg.tir.topo.{Topology, topology, view}
+use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
@@ -79,14 +79,14 @@ struct Uses['a]:
 ## calls' `&mut` arguments.
 pub fn mark_reads(
     b: &mut Body,
+    topo: &Topology,
     u: *mut Unit,
     src: *Src,
     copied: &List[bool],
     lends: &Map[(u32, u32), bool],
 ) -> Moved:
-    topo := topology(b)
     let mut out = Moved {}
-    let (moved, kept) = used_values(b, u, src, copied, lends, &topo)
+    let (moved, kept) = used_values(b, u, src, copied, lends, topo)
     for i in 0..b.len():
         if b.tags[i] == READ:
             # A read through a pointer moves its value out, a copyable one

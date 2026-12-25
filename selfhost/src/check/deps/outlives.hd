@@ -77,9 +77,9 @@ pub fn line_up_goal(ls: &mut Layouts, declared: u32, actual: u32) -> List[Key]:
     for k in 0..ds.len():
         match ls.line_up(ds[k], parts[k], false):
             .Some(keys) =>
-                for key in keys:
+                for s in 0..keys.len():
                     out.push(
-                        match key:
+                        match keys[s]:
                             .Decl(x) => .Decl(x + from)
                             other => other
                     )

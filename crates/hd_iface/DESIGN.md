@@ -622,7 +622,7 @@ The driver's jobs, each the answer to `next`:
 | `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
 | `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
 | `goal hints`, then a unit of all std's modules | nothing; it tells std's import index (`index`), for the Rust checker's hints |
-| `goal bodies`, then a unit | the check stage only: the unit's function bodies ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
+| `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
 
 A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's

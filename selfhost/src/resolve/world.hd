@@ -16,7 +16,7 @@ use pkg.resolve.std_names.std_index
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
 use pkg.syntax.file.File
 use pkg.types.fuel.BODY_FUEL
-use pkg.types.impls.{HeadKey, MemberStep}
+use pkg.types.impls.{HeadKey, ImplTable, MemberStep}
 use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader}
 
@@ -49,9 +49,6 @@ pub struct ModIn:
     ## module and a name (`module.testing.runner-provider`): none when the
     ## check leaves the cases out.
     pub binds: List[(string, string)] = []
-    ## Whether the check gives its bodies. A job for the bodies of a unit
-    ## leaves out a module whose `tests:` block another job checks with it.
-    pub asked: bool = true
 
 ## What a REPL input sees besides its own names (`SessionScope`):
 ## `src/lib.hd`'s scope, its private declarations included, with each
@@ -83,7 +80,7 @@ pub enum Goal:
     ## Which of its use paths name no root or no module, for a unit the run
     ## builds no interface of (`use_paths`).
     Paths
-    ## Its function bodies, for the check stage.
+    ## The function bodies of the modules it names, for the check stage.
     Bodies
     ## One module of it, private items and all (`ModOut`).
     Module
@@ -316,6 +313,8 @@ pub struct UnitIn:
     ## which then answers for the modules left out, and for the public
     ## names of these. Their private names are in their own scopes.
     pub over: bool = false
+    ## Whether `mods` are known to be all the unit's modules.
+    pub whole: bool = true
     ## The host capability traits of the run's profile, each a module and a
     ## name (`module.profile.definition`), for a unit with an entry module.
     pub host: List[(string, string)] = []
@@ -325,6 +324,32 @@ pub struct UnitIn:
     ## The traits of the packages' `[host]` tables, each a module, a name and
     ## the C library that provides it, or `-`, for the same unit.
     pub provided: List[(string, string, string)] = []
+
+## The implementations of traits that a unit holds, with its modules.
+pub struct Implemented:
+    ## Each module's node.
+    pub modules: List[u32]
+    pub impls: List[*Item]
+    ## Those as the solver looks them up, once a check asked.
+    pub table: (*ImplTable)? = .None
+    ## Those of each trait, once a check asked for a trait's.
+    pub by_trait: Map[u32, List[*Item]]? = .None
+
+impl Implemented:
+    ## The implementations of `trait_`, in the unit's order. Cost: the first
+    ## ask reads each implementation once.
+    pub fn of(&mut self, trait_: u32) -> List[*Item]:
+        if self.by_trait.is_none():
+            let mut by: Map[u32, List[*Item]] = {}
+            for it in &self.impls:
+                match &it.data:
+                    .Impl(data) => by.get_or_insert(data.trait_def, []).push(*it)
+                    _ => pass
+            self.by_trait = .Some(by)
+        match &self.by_trait:
+            .Some(by) =>
+                by.get(&trait_).map(fn(l): l.clone()).unwrap_or([])
+            .None => []
 
 ## A frozen unit interface, as name resolution reads one
 ## (`UnitIface::export`, `is_private`, `loop_names`, `broken_names`).
@@ -359,6 +384,8 @@ pub struct Iface:
     pub module_marks: List[ModuleMark] = []
     ## Its deep hash (`UnitIface::deep_hash`).
     pub deep: Hash128 = Hash128 { lo: 0, hi: 0 }
+    ## Its implementations of traits, once a lookup read them all.
+    pub implemented: (*mut Implemented)? = .None
     ## The answers of [`Iface.implementers`], by trait.
     pub heads_of: Map[u32, *Set[u32]] = {}
     ## The implementations without a trait, by the type they are of, once
@@ -730,8 +757,6 @@ fn read_units(
             else if v[0] == "binds" && v.len() == 3 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].binds.push((v[1], v[2]))
-            else if v[0] == "skip" && !mods.is_empty():
-                mods[mods.len() - 1].asked = false
             else if v[0] == "host" && v.len() == 3:
                 host.push((v[1], v[2]))
             else if v[0] == "fuel" && v.len() == 2:

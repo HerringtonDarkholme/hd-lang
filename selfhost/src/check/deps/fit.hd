@@ -44,9 +44,9 @@ fn param_ids(
     fresh: &mut Fresh,
 ) -> List[u32]?:
     let mut out: List[u32] = []
-    for key in ls.line_up(decl, actual, false)?:
+    for key in &*ls.line_up(decl, actual, false)?:
         out.push(
-            (match key:
+            (match &key:
                 .Decl(j) => header.remap(ids.get(j)?)
                 .Param(owner, index, s) =>
                     written := header.target(owner, index, s)

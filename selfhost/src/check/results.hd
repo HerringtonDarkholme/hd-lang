@@ -462,7 +462,7 @@ tests:
     it("a body is checked three times at most, however many results it reads in turn"):
         judge([(steps(5), [])])
         # Each check takes a step for each link of the chain (`receivers`).
-        linear(steps, 14)
+        linear(steps, 13)
 
     it("a public function writes its result (fn.decl.result-required-pub)"):
         judge(

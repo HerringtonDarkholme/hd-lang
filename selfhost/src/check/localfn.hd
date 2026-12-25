@@ -111,14 +111,16 @@ impl Form:
             .Some(h) => hints_of(ck, ret, types, h)
             .None => []
         f := Formals {
-            sig: FnSig {
-                generics,
-                params,
-                defaults: [for d in &self.defaults => d._0 != NONE],
-                variadic: self.variadic,
-                ret: VOID,
-                row: EMPTY_ROW,
-            },
+            sig: box(
+                FnSig {
+                    generics,
+                    params,
+                    defaults: [for d in &self.defaults => d._0 != NONE],
+                    variadic: self.variadic,
+                    ret: VOID,
+                    row: EMPTY_ROW,
+                },
+            ),
             vars,
             types: types.clone(),
             open: [for t in types => ck.is_open(*t)],

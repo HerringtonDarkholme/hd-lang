@@ -33,6 +33,7 @@ use pkg.lint.facts.{
     WrittenUse,
 }
 use pkg.resolve.item.Field
+use pkg.resolve.module.Parts
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.UnitOut
@@ -142,15 +143,16 @@ pub fn begin_again(m: *Module) -> Notes:
     replace(&mut *m.notes, Notes { on, always })
 
 ## The names that the headers of each module of `unit` write, which the
-## resolver records before the bodies are checked. Cost: one step a name.
-pub fn header_facts(unit: &UnitIn, built: &UnitOut) -> List[SourceFacts]:
-    let mut out: List[SourceFacts] = [for _ in &unit.mods => SourceFacts {}]
-    let mut u: *mut Unit = built.unit
-    for w in u.written.clone():
-        k := usize(w.span.file)
-        if k < out.len() && unit.mods[k].facts.is_some():
-            for use_ in marked(u, w.owner, w.def, [], (w.span.lo, w.span.hi)):
-                out[k].uses.push(use_)
+## resolver recorded in `parts`. Cost: one step a name.
+pub fn header_facts(unit: &UnitIn, built: &UnitOut, parts: &Parts) -> List[SourceFacts]:
+    let mut out: List[SourceFacts] = []
+    for m in &unit.mods:
+        let mut facts = SourceFacts {}
+        if m.facts.is_some():
+            for w in parts.written_in(m.src.file):
+                for use_ in marked(built.unit, w.owner, w.def, [], (w.span.lo, w.span.hi)):
+                    facts.uses.push(use_)
+        out.push(facts)
     out
 
 # --- Names ---

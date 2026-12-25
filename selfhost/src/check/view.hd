@@ -206,7 +206,8 @@ pub fn view(input: List[u8], store: *mut Store, asks: *mut Asks) -> Result[strin
             let (m, bodies) = checked_module(built.unit, at, &built.scopes[k], &built.heads[k])
             asks.read(m, &bodies)
             checked.push((m, bodies))
-        let (parts, always, kept) = joints_of(built.unit, &checked)
+        sites := [for (def, at) in &built.unit.inline_sites => (*def, *at)]
+        let (parts, always, kept) = joints_of(built.unit, sites, &checked)
         for d in [always.rows..., judged(&names.pool, &parts).rows...]:
             m := &u.mods[d.span.file]
             at := place(m.src, d.span.lo)

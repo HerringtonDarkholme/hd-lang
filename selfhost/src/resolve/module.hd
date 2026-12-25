@@ -41,11 +41,24 @@ pub fn parts_of(built: &UnitOut) -> Parts:
         parts.written.get_or_insert(x.span.file, []).push(x.clone())
     for x in &u.r.imports:
         parts.imports.get_or_insert(x.span.file, []).push(x.clone())
+    # A map has no order.
+    for (_, rows) in &mut parts.sites:
+        rows.sort_by(fn(a, b): a._1.cmp(&b._1))
     # A chain resolves a header or a `use` before its turn.
     for lists in [&mut parts.written, &mut parts.imports]:
         for (_, rows) in lists:
             rows.sort_by(fn(a, b): a.span.lo.cmp(&b.span.lo))
     parts
+
+impl Parts:
+    ## The names that the headers of the unit's file `file` write.
+    pub fn written_in(&self, file: usize) -> List[Written]:
+        rows_of(&self.written, file)
+
+    ## The functions of the file `file` that are always copied, each with
+    ## its decorator (`Unit.inline_sites`).
+    pub fn always_in(&self, file: usize) -> List[(u32, Span)]:
+        [for (def, lo, hi) in rows_of(&self.sites, file) => (def, Span { file, lo, hi })]
 
 ## The columns of one module (`ModuleColumns`).
 pub struct ModuleOut:
@@ -114,9 +127,7 @@ fn facts(built: &UnitOut, parts: &Parts, k: usize, file: usize) -> List[u8]:
         w.u32(t.def(&u.names.paths, row.def))
         w.u32(row.slot)
         row.at.encode(&mut w)
-    # In source order: the map has none.
-    let mut sites = rows_of(&parts.sites, file)
-    sites.sort_by(fn(a, b): a._1.cmp(&b._1))
+    sites := rows_of(&parts.sites, file)
     w.len(sites.len())
     for (def, lo, hi) in sites:
         w.u32(t.def(&u.names.paths, def))

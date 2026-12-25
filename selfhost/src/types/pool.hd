@@ -486,6 +486,7 @@ pub struct OpenBody:
     index: IdTable
     generation: u32
     open: bool
+    tier: usize
 
 ## The pool: the global tier, which every body shares, and the local tier
 ## of the body being checked, which [`Pool.begin_body`] empties.
@@ -497,6 +498,10 @@ pub struct Pool:
     generation: u32
     # The generation of the last body begun.
     bodies: u32
+    ## The number of the local tier among those of the run, which no other
+    ## has: what is kept of its types is worth nothing in another.
+    pub tier: usize
+    tiers: usize
     ## Whether a body is open, so its variables may be interned.
     in_body: bool
     # The pool left where [`Pool.take`] took one from.
@@ -517,6 +522,8 @@ pub fn new_pool() -> Pool:
         local_index: id_table(),
         generation: 0,
         bodies: 0,
+        tier: 0,
+        tiers: 0,
         in_body: false,
         taken: false,
         work: 0,
@@ -544,6 +551,8 @@ impl Pool:
                 local_index: id_table(),
                 generation: 0,
                 bodies: 0,
+                tier: 0,
+                tiers: 0,
                 in_body: false,
                 taken: true,
                 work: 0,
@@ -558,6 +567,8 @@ impl Pool:
         self.local_index = id_table()
         self.bodies = (self.bodies + 1) & GEN_MASK
         self.generation = self.bodies
+        self.tiers += 1
+        self.tier = self.tiers
         self.in_body = true
 
     ## Ends the body's local tier: interning a variable is an error again.
@@ -573,6 +584,7 @@ impl Pool:
             index: replace(&mut self.local_index, id_table()),
             generation: self.generation,
             open: self.in_body,
+            tier: self.tier,
         }
         self.in_body = false
         body
@@ -582,6 +594,7 @@ impl Pool:
         self.local_index = body.index
         self.generation = body.generation
         self.in_body = body.open
+        self.tier = body.tier
 
     ## Items in the global tier, as the run's metrics report them.
     pub fn item_count(&self) -> u32:
