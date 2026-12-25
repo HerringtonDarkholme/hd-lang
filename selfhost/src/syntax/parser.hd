@@ -24,6 +24,7 @@ use pkg.syntax.layout.{
     LayoutCursor,
     MISSING,
     NEWLINE,
+    NO_KIND,
     SAME_LINE,
     TOKEN,
     closes,
@@ -251,9 +252,6 @@ use pkg.syntax.kind.{
 use pkg.syntax.token.is_keyword
 use pkg.unicode.{is_xid_continue, is_xid_start}
 
-# No token kind: `current` at a layout token or the end, or a kind past
-# the last token.
-let NO_KIND: u8 = 255
 # No layout token: `layout` at a real token or the end.
 let NO_LAYOUT: u8 = 255
 
@@ -1052,7 +1050,7 @@ impl Parser:
 
     # The next real token's kind, or NO_KIND at a layout token or the end.
     fn current(&mut self) -> u8:
-        if self.cur.peek() == TOKEN: self.cur.toks.kind[self.cur.pos()] else: NO_KIND
+        self.cur.peek_kind()
 
     fn layout(&mut self) -> u8:
         next := self.cur.peek()
