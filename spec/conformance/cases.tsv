@@ -1596,6 +1596,7 @@ lang/references/matching-through-a-reference/match-reference-payload-borrow-conf
 lang/references/matching-through-a-reference/match-reference-payload-borrow-type.hd	type	reject	lang/13-values-and-references.md#r-ref.match.borrow
 lang/control-flow/match-expressions/match-guard-reads-binding.hd	type	accept	lang/06-control-flow.md#match-expressions
 lang/control-flow/match-expressions/match-guards-pick-the-first-arm-whose-guard-holds.hd	runtime	accept	lang/06-control-flow.md#match-expressions
+lang/control-flow/match-expressions/a-guard-that-two-arms-fall-to-owns-its-temporary.hd	runtime	accept	lang/06-control-flow.md#match-expressions
 lang/types/optional-types/optional-propagation.hd	runtime	accept	lang/04-type-system.md#optional-types
 lang/types/result-types/result-propagation.hd	runtime	accept	lang/04-type-system.md#result-types
 lang/modules/use-forms/result-pattern-nested-enum.hd	runtime	accept	lang/10-modules.md#use-forms
