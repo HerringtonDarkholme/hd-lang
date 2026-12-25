@@ -368,8 +368,8 @@ pub struct Checked:
     # The keys the body uses and the rows it needs of the functions whose
     # rows are found with it.
     pub uses: Uses = Uses {}
-    # Whether the function writes no row and its least one is not empty.
-    pub keyed: bool = false
+    # The least row of a function that writes none.
+    pub row: u32 = EMPTY_ROW
 
 ## Checks every function and method body of a module, in source order.
 ##

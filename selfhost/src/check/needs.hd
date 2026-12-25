@@ -224,7 +224,7 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
         match &found:
             .Some(list) =>
                 rows[group[k]] = list[k]
-                out[at[k]].keyed = list[k] != EMPTY_ROW
+                out[at[k]].row = list[k]
             .None => out[at[k]].body = .Err("key that grows without end")
         out[at[k]].uses = replace(&mut uses[k], Uses {})
     if found.is_none():
@@ -704,7 +704,7 @@ tests:
         assert_equal(verdict("$source\npub fn f() -> i32 \$ A:\n    odd(3)\n"), "taken")
         assert_equal(verdict("$source\npub fn f() -> i32:\n    odd(3)\n"), "missing requirement")
         let (bodies, _) = checked_alone(source)
-        assert_equal([for c in &bodies if c.keyed => c.body.is_ok()], [true, true])
+        assert_equal([for c in &bodies if c.row != EMPTY_ROW => c.body.is_ok()], [true, true])
 
     it("finds the rows of a chain of calls in two visits each"):
         linear(fn(n: usize) -> string:
