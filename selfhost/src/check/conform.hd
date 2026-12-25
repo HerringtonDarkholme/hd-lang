@@ -1,16 +1,37 @@
 ## Whether a method of a trait's implementation is the trait's method: a port
-## of `Ck::check_impl_method` (`crates/hd_check/src/conform.rs`), which
-## reports what differs. The port says only that a method conforms, and
-## leaves any other to Rust hd: one that differs, one of a remote trait
-## (`module.remote.r2.impl`).
+## of `Ck::check_impl_method` (`crates/hd_check/src/conform.rs`). The check of
+## a module's declarations reports what differs ([`check_method`]), and a body
+## whose method differs is not checked ([`nonconforming`]).
 ##
-## Cost: the two signatures' types, and one walk of the supertraits.
+## Cost: the two signatures' types, one walk of the supertraits, and a goal for
+## each `impl Trait` in the trait's result.
 use std.collections.Set
 use pkg.check.deps.fit.borrows_fit
+use pkg.check.header.Heads
+use pkg.check.written.{ask, binding_misses, settled}
 use pkg.resolve.item.{DELEGATED, FnSig, ImplData, Item, WRITTEN}
+use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
+use pkg.syntax.token.KW_FN
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
+
+## How a method of an implementation stands to the trait's.
+pub enum Fit:
+    ## It conforms, or is of no trait.
+    Same
+    ## It conforms where the trait's result, this type at the implementation,
+    ## holds an `impl Trait`.
+    Opaque(declared: u32)
+    ## The trait does not declare it (`trait.impl.extra-methods`).
+    Extra
+    ## What differs from the trait's declaration, in words.
+    Differs(why: string)
+    ## Its result borrows from a parameter that the trait's does not
+    ## (`trait.impl.lifetime.subtype`).
+    Borrows
+    ## The port cannot tell.
+    Unsure(why: string)
 
 # The implementation's own binding of the projection `t`, when it has one.
 fn bound(pool: &Pool, data: &ImplData, t: u32) -> u32?:
@@ -25,24 +46,43 @@ fn bound(pool: &Pool, data: &ImplData, t: u32) -> u32?:
 
 # Whether the implementation's type `got` is the trait's `want`
 # (`same_but_projections`). A projection the implementation binds is that
-# binding, and any other matches any type. A projection of `got` is not
-# normalized here, so where one stands against another type the answer is
-# no. Cost: one visit of each pair of types, a pair once.
-fn same(pool: &Pool, data: &ImplData, want: u32, got: u32) -> bool:
+# binding, and any other matches any type; without `data` each matches only
+# itself. An `impl Trait` of `want` is whatever stands at it, one type for all
+# its places, which `hidden` gets. Cost: one visit of each pair of types, a
+# pair once.
+fn same(
+    pool: &Pool,
+    data: (&ImplData)?,
+    want: u32,
+    got: u32,
+    hidden: &mut List[(u32, u32)],
+) -> bool:
     let mut stack = [(want, got)]
     let mut seen: Set[(u32, u32)] = Set::new()
+    let mut known: Map[u32, u32] = {}
     while true:
         let .Some((w, g)) = stack.pop() else:
             break
-        if w == g:
+        opaque := pool.has_opaque(w)
+        if w == g && !opaque:
             continue
-        if !pool.has_assoc(w):
+        if !opaque && (data.is_none() || !pool.has_assoc(w)):
             return false
         if !seen.insert((w, g)):
             continue
         match (pool.get(w), pool.get(g)):
+            (.Opaque(_, _, _, _, _), _) =>
+                match known.get(&w).copied():
+                    .Some(first) =>
+                        if first != g:
+                            return false
+                    .None =>
+                        known[w] = g
+                        hidden.push((w, g))
             (.Assoc(_, _, _, _), _) =>
-                match bound(pool, data, w):
+                let .Some(of) = data else:
+                    return false
+                match bound(pool, of, w):
                     .Some(b) => stack.push((b, g))
                     .None => pass
             (.Ref(a, mutable, counted), .Ref(b, other, kind)) =>
@@ -90,6 +130,23 @@ pub fn is_remote(u: &mut Unit, trait_def: u32) -> bool?:
                 _ => return .None
     .Some(false)
 
+## `V` and `E` of a remote method's result `Result[V, E | CrossError]`
+## (`raw_result`).
+pub fn remote_result(u: &mut Unit, ret: u32) -> (u32, u32)?:
+    cross := u.names.item("std.remote", "CrossError")
+    pool := &u.names.pool
+    let (def, args) = pool.adt(ret)?
+    if def != u.names.known.result || pool.list_len(args) != 2:
+        return .None
+    let .Adt(.Sum, members) = pool.get(pool.list_at(args, 1)) else:
+        return .None
+    if pool.list_len(members) != 2:
+        return .None
+    let (last, _) = pool.adt(pool.list_at(members, 1))?
+    if last != cross:
+        return .None
+    .Some((pool.list_at(args, 0), pool.list_at(members, 0)))
+
 ## Whether `t` mentions the parameter `index` of `owner`. Cost: each type
 ## in `t` once.
 pub fn mentions(pool: &Pool, t: u32, owner: u32, index: u16) -> bool:
@@ -125,59 +182,44 @@ fn takes_member(u: &Unit, trait_def: u32, method: u32, sig: &FnSig) -> bool:
             uses += 1
     if describes: uses == 1 else: uses >= 2
 
-## Why the method `def`, `sig` of the implementation `block`, is left to
-## Rust hd: `.None` when it is of no trait or conforms to the trait's.
-pub fn nonconforming(u: *mut Unit, block: *Item, def: u32, name: u32, sig: &FnSig) -> string?:
-    let .Impl(data) = &block.data else:
-        return .None
-    if data.trait_def == NONE || (data.kind != WRITTEN && data.kind != DELEGATED):
-        return .None
-    let .Some(item) = u.item(data.trait_def) else:
-        return .Some("method of an unread trait")
-    let .Trait(declared) = &item.data else:
-        return .Some("method of an unread trait")
-    let .Some((_, method)) = declared.methods.iter().find(fn(m): m._0 == name) else:
-        return .Some("method the trait does not declare")
-    let .Some(of) = u.item(method) else:
-        return .Some("method of an unread trait")
-    let .Method(_, want, _, _) = &of.data else:
-        return .Some("method of an unread trait")
-    if (
-        want.params.len() != sig.params.len()
-        || want.generics.len() != sig.generics.len()
-        || want.suspends != sig.suspends
-        || sig.defaults.iter().any(fn(d): *(*d))
-    ):
-        return .Some("method that differs from the trait's")
-    match is_remote(u, data.trait_def):
-        .Some(false) => pass
-        .Some(true) => return .Some("method of a remote trait")
-        .None => return .Some("method of an unread trait")
-    lifetimes := block.generics.iter().filter(fn(g): g.lifetime).count()
-    strengthens := takes_member(u, data.trait_def, method, want)
-    pool := &mut u.names.pool
-    # The trait's types, instantiated with one memo: the result, the
-    # parameters, the row, each parameter's bounds and default, and the
-    # `where` conditions.
-    let mut wants = [want.ret]
+# The trait's types at the implementation: a type each, and one for its row.
+struct Wanted:
+    ret: u32
+    params: List[u32]
+    row: u32
+    bounds: List[List[u32]]
+    defaults: List[u32?]
+    wheres: List[(u32, u32)]
+
+# The signature `want` of the trait's method `method`, whose result is `ret`,
+# for the method `def` of the implementation `data`: every type through one
+# substitution, whose memo they share.
+fn at_impl(
+    pool: &mut Pool,
+    data: &ImplData,
+    def: u32,
+    method: u32,
+    want: &FnSig,
+    ret: u32,
+) -> Wanted:
+    let mut all = [ret, pool.intern_ty(&.Row(want.row))]
     for (_, t) in &want.params:
-        wants.push(t)
-    wants.push(pool.intern_ty(&.Row(want.row)))
+        all.push(t)
     for g in &want.generics:
-        wants.extend(g.bounds.clone())
+        all.extend(g.bounds.clone())
         match g.default:
-            .Some(d) => wants.push(d)
+            .Some(d) => all.push(d)
             .None => pass
     for (t, b) in &want.wheres:
-        wants.push(t)
-        wants.push(b)
+        all.push(t)
+        all.push(b)
     let mut args = [data.self_ty]
     args.extend(pool.list_items(data.trait_args))
     let mut own: List[u32] = []
     for k in 0..want.generics.len():
         own.push(pool.generic_param(def, u16(k), want.generics[k].row))
     trait_def := data.trait_def
-    pool.subst_many(&mut wants, fn(owner: u32, index: u16) -> u32?:
+    pool.subst_many(&mut all, fn(owner: u32, index: u16) -> u32?:
         if owner == trait_def:
             args.get(usize(index))
         else if owner == method:
@@ -185,47 +227,486 @@ pub fn nonconforming(u: *mut Unit, block: *Item, def: u32, name: u32, sig: &FnSi
         else:
             .None
     )
-    count := sig.params.len()
-    for k in 0..=count:
-        t := wants[k]
-        got := if k == 0: sig.ret else: sig.params[k - 1]._1
-        if pool.has_opaque(t):
-            return .Some("method of an opaque result")
-        if pool.has_poison(t) || pool.has_poison(got):
-            return .Some("type error")
-        if !same(pool, data, t, got):
-            if pool.has_assoc(got):
-                return .Some("method with a projection")
-            return .Some("method that differs from the trait's")
-    if wants[count + 1] != pool.intern_ty(&.Row(sig.row)):
-        return .Some("method of another row than the trait's")
-    let at = count + 2
-    for k in 0..want.generics.len():
-        w := &want.generics[k]
-        g := &sig.generics[k]
-        let mut wb = [for i in at..at + w.bounds.len() => wants[i]]
-        let mut gb = g.bounds.clone()
-        at += w.bounds.len()
-        wb.sort()
-        gb.sort()
-        if wb != gb && !strengthens:
-            return .Some("method with other bounds than the trait's")
-        let default: u32? = .None
-        if w.default.is_some():
-            default = .Some(wants[at])
+    let at = 2 + want.params.len()
+    params := all.slice(2, at)
+    let mut bounds: List[List[u32]] = []
+    let mut defaults: List[u32?] = []
+    for g in &want.generics:
+        next := at + g.bounds.len()
+        bounds.push(all.slice(at, next))
+        at = next
+        if g.default.is_some():
+            defaults.push(.Some(all[at]))
             at += 1
-        if default != g.default:
-            return .Some("method that differs from the trait's")
-    # A condition on a type the implementation fixes is not repeated
-    # (`trait.where.impl.concrete`).
+        else:
+            defaults.push(.None)
     let mut wheres: List[(u32, u32)] = []
     for _ in &want.wheres:
-        match pool.get(wants[at]):
-            .Param(_, _) => wheres.push((wants[at], wants[at + 1]))
+        # A condition on a type the implementation fixes is not repeated
+        # (`trait.where.impl.concrete`).
+        match pool.get(all[at]):
+            .Param(_, _) => wheres.push((all[at], all[at + 1]))
             _ => pass
         at += 2
-    if wheres != sig.wheres:
-        return .Some("method with other bounds than the trait's")
-    if !borrows_fit(u, data, lifetimes, want, sig):
-        return .Some("trait-method-signature: result that borrows from another parameter")
+    Wanted { ret: all[0], params, row: all[1], bounds, defaults, wheres }
+
+fn fits(pool: &Pool, data: &ImplData, want: u32, got: u32) -> bool:
+    pool.has_poison(want) || pool.has_poison(got) || same(pool, .Some(data), want, got, &mut [])
+
+# What of `sig` differs from the trait's `want`, whose types are `w` at the
+# implementation (`sig_differs`). `got` has the types of `sig`: the result,
+# then the parameters. A type that failed to resolve is an error where it is
+# written, and matches any here.
+fn differs(
+    pool: &mut Pool,
+    data: &ImplData,
+    w: &Wanted,
+    want: &FnSig,
+    sig: &FnSig,
+    got: &List[u32],
+    strengthens: bool,
+) -> string?:
+    if want.params.len() != sig.params.len():
+        return .Some("the parameter count")
+    for k in 0..w.params.len():
+        if !fits(pool, data, w.params[k], got[k + 1]):
+            return .Some(if k == 0: "a parameter or the receiver" else: "a parameter type")
+    if !pool.has_opaque(w.ret) && !fits(pool, data, w.ret, got[0]):
+        return .Some("the result type")
+    if want.suspends != sig.suspends:
+        return .Some("suspension (`!`)")
+    if w.row != pool.intern_ty(&.Row(sig.row)):
+        return .Some("the requirement row")
+    if want.generics.len() != sig.generics.len():
+        return .Some("the number of type parameters")
+    for k in 0..sig.generics.len():
+        # The bounds repeat the trait's in its order
+        # (`trait.impl.generics.bounds`).
+        let mut wanted = w.bounds[k].clone()
+        written := sig.generics[k].bounds.clone()
+        if wanted != written && !strengthens:
+            wanted.extend(written)
+            if !wanted.iter().any(fn(b): pool.has_poison(*(*b))):
+                return .Some("a type parameter's bounds")
+        if w.defaults[k] != sig.generics[k].default:
+            return .Some("a type parameter's default")
+    # The conditions, in order (`trait.where.impl.repeat`).
+    if w.wheres.len() != sig.wheres.len():
+        return .Some("the `where` bounds")
+    for k in 0..w.wheres.len():
+        poisoned := pool.has_poison(w.wheres[k]._1) || pool.has_poison(sig.wheres[k]._1)
+        if w.wheres[k] != sig.wheres[k] && !poisoned:
+            return .Some("the `where` bounds")
+    # The trait declares the defaults (`trait.impl.param-default.no-restate`).
+    if sig.defaults.iter().any(fn(d): *(*d)):
+        return .Some("a parameter default, which only the trait declares")
     .None
+
+# How the method `def`, `sig`, of the implementation `block` stands to its
+# trait's method of the name `name`. `got` has its types as `differs` reads
+# them.
+fn fit(u: *mut Unit, block: &Item, def: u32, name: u32, sig: &FnSig, got: &List[u32]) -> Fit:
+    unread := Fit.Unsure("method of an unread trait")
+    let .Impl(data) = &block.data else:
+        return .Same
+    if data.trait_def == NONE || (data.kind != WRITTEN && data.kind != DELEGATED):
+        return .Same
+    let .Some(item) = u.item(data.trait_def) else:
+        return unread
+    let .Trait(declared) = &item.data else:
+        return unread
+    let .Some((_, method)) = declared.methods.iter().find(fn(m): m._0 == name) else:
+        return .Extra
+    let .Some(of) = u.item(method) else:
+        return unread
+    let .Method(_, want, _, _) = &of.data else:
+        return unread
+    let ret = want.ret
+    match is_remote(u, data.trait_def):
+        # An implementation of a remote method declares the result without
+        # `CrossError` (`module.remote.r2.impl`).
+        .Some(true) =>
+            match remote_result(u, ret):
+                .Some((value, error)) =>
+                    pool := &mut u.names.pool
+                    args := pool.list(&[value, error])
+                    ret = pool.intern_ty(&.Adt(.Declared(u.names.known.result), args))
+                .None => pass
+        .Some(false) => pass
+        .None => return unread
+    strengthens := takes_member(u, data.trait_def, method, want)
+    wanted := at_impl(&mut u.names.pool, data, def, method, want, ret)
+    match differs(&mut u.names.pool, data, &wanted, want, sig, got, strengthens):
+        .Some(why) => return .Differs(why)
+        .None => pass
+    lifetimes := block.generics.iter().filter(fn(g): g.lifetime).count()
+    if !borrows_fit(u, data, lifetimes, want, sig):
+        return .Borrows
+    if u.names.pool.has_opaque(wanted.ret): .Opaque(wanted.ret) else: .Same
+
+## Why the body of the method `def`, `sig`, of the implementation `block` is
+## not checked: `.None` when it is of no trait or conforms to the trait's.
+pub fn nonconforming(u: *mut Unit, block: *Item, def: u32, name: u32, sig: &FnSig) -> string?:
+    # Its types as written: a projection stands against another type for one
+    # that differs.
+    let mut got = [sig.ret]
+    got.extend([for p in &sig.params => p._1])
+    match fit(u, block, def, name, sig, &got):
+        .Same => pass
+        .Opaque(_) => return .Some("method of an opaque result")
+        .Extra => return .Some("method the trait does not declare")
+        .Differs(why) => return .Some("method that differs from the trait's: $why")
+        .Borrows =>
+            return .Some("trait-method-signature: result that borrows from another parameter")
+        .Unsure(why) => return .Some(why)
+    let .Impl(data) = &block.data else:
+        return .None
+    if data.trait_def != NONE && is_remote(u, data.trait_def) == .Some(true):
+        return .Some("method of a remote trait")
+    if got.iter().any(fn(t): u.names.pool.has_poison(*(*t))):
+        return .Some("type error")
+    .None
+
+## Checks the method `it` of an implementation, whose declaration is `node`,
+## against its trait's.
+pub fn check_method(h: &mut Heads, src: &Src, node: usize, it: &Item) -> void:
+    let .Method(owner, sig, _, _) = &it.data else:
+        return
+    let .Some(block) = h.u.item(owner) else:
+        return
+    let .Impl(data) = &block.data else:
+        return
+    code := "trait-method-signature"
+    let mut got = [settled(h, sig.ret)]
+    for (_, t) in &sig.params:
+        got.push(settled(h, t))
+    # A result left out is an error of its own (`fn.decl.result.pub-omit`).
+    omitted := src.type_child(node).is_none()
+    name := h.names.text(it.name)
+    match fit(h.u, block, it.def, it.name, sig, &got):
+        .Same => pass
+        .Opaque(declared) =>
+            if !omitted:
+                hidden_types(h, declared, got[0])
+        .Extra =>
+            # One that a sealed trait above declares is an error of the
+            # implementation (`trait.sealed.user-impl`).
+            if sealed_declares(h.u, data.trait_def, it.name):
+                return
+            trait_ := h.names.display_name(data.trait_def)
+            message := "`$name` is not a member of `$trait_`; write it in an inherent `impl`"
+            span := src.name_after(node, KW_FN)
+                .map(fn(t: u32): src.token_span(t))
+                .unwrap_or(src.span(node))
+            h.report_at(span, "extra-trait-member", message)
+        .Differs(why) =>
+            if omitted && why == "the result type":
+                return
+            note := difference_note(h, data, sig, it.name, why)
+            h.report(0, code, "`$name` differs from the trait's declaration: $why$note")
+        .Borrows =>
+            message := "`$name` differs from the trait's declaration: its result borrows from other parameters"
+            h.report(0, code, message)
+        .Unsure(why) => h.leave("$code: $why")
+
+# What to write instead, where the difference `why` has a known cause.
+fn difference_note(h: &mut Heads, data: &ImplData, sig: &FnSig, name: u32, why: string) -> string:
+    trait_ := data.trait_def
+    let .Some(item) = h.u.item(trait_) else:
+        return ""
+    if trait_ == h.names.known.index_set && why == "a parameter type":
+        params := [for g in &item.generics => h.names.text(g.name)]
+        shown := "`${h.names.display_name(trait_)}[${params.join(", ")}]`"
+        return "; the trait takes ${params.len()} type arguments, $shown, for the key and value types"
+    let .Fn(_, _, row, _, _, _) = h.names.pool.get(sig.ret) else:
+        return ""
+    rows := why == "the result type" && result_row(h, item, name).is_some_and(fn(r): r != row)
+    if !rows && why != "the requirement row":
+        return ""
+    "; `(fn(...) -> T $ Row)` keeps a returned function's row inside its type"
+
+# The row of the function type that the trait's method `name` returns.
+fn result_row(h: &mut Heads, item: &Item, name: u32) -> u32?:
+    let .Trait(of) = &item.data else:
+        return .None
+    let (_, method) = of.methods.iter().find(fn(m): m._0 == name)?
+    declared := h.u.item(method)?
+    match h.names.pool.get(declared.sig()?.ret):
+        .Fn(_, _, row, _, _, _) => .Some(row)
+        _ => .None
+
+# Each `impl Trait` of the trait's result `declared` is one type of the
+# implementation's result `ret`, which meets its bound
+# (`fn.opaque.trait-method`).
+fn hidden_types(h: &mut Heads, declared: u32, ret: u32) -> void:
+    want := settled(h, declared)
+    let mut hidden: List[(u32, u32)] = []
+    if h.names.pool.has_poison(ret):
+        return
+    if !same(&h.names.pool, .None, want, ret, &mut hidden):
+        message := "the result type differs from the trait's opaque result shape"
+        h.report(0, "trait-method-signature", message)
+        return
+    for (opaque, t) in &hidden:
+        let .Opaque(_, _, _, _, bound) = h.names.pool.get(opaque) else:
+            continue
+        let .TraitValue(def, args, bindings) = h.names.pool.get(bound) else:
+            continue
+        filled := h.u.fill_trait_args(def, args, .Some(t))
+        full := h.names.pool.intern_ty(&.TraitValue(def, filled, bindings))
+        h.bounds.assume_opaque(t)
+        match ask(h, t, full, 0):
+            .Some(.Fails(_)) =>
+                bare := h.names.pool.intern_ty(&.TraitValue(def, filled, []))
+                h.report(
+                    0,
+                    "unsatisfied-trait-bound",
+                    "${h.show(t)} does not implement ${h.show(bare)}",
+                )
+            _ =>
+                for (assoc, found, wanted) in binding_misses(h, t, full):
+                    message := "${h.show(t)} does not satisfy ${h.names.display_name(def)}: its `${h.names.display_name(assoc)}` is ${h.show(found)}, not ${h.show(wanted)}"
+                    h.report(0, "unsatisfied-trait-bound", message)
+
+# Whether a sealed trait above `trait_def` declares the method `name`
+# (`Ck::sealed_super_declares`). Cost: each trait above once.
+fn sealed_declares(u: *mut Unit, trait_def: u32, name: u32) -> bool:
+    let mut stack = [trait_def]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(def) = stack.pop() else:
+            break
+        if !seen.insert(def):
+            continue
+        let .Some(item) = u.item(def) else:
+            continue
+        let .Trait(data) = &item.data else:
+            continue
+        named := def != trait_def && data.methods.iter().any(fn(m): m._0 == name)
+        if named && u.names.known.is_sealed(def):
+            return true
+        for s in &data.supers:
+            match u.names.pool.trait_value(*s):
+                .Some((above, _)) => stack.push(above)
+                .None => pass
+    false
+
+# Declarations for the tests.
+let HEAD: string = "trait A\n\ntrait B\n\ntrait G[X]\n\nstruct S: pass\n\nstruct Box[T]:\n    pub it: T\n"
+
+tests:
+    use pkg.check.alone.{judge_declarations as judge}
+
+    # Each case is a trait's method, an implementation's, and what differs, or
+    # "" when it conforms.
+    fn compare(head: string, target: string, cases: List[(string, string, string)]) -> void:
+        for (declared, written, why) in cases:
+            source := "${head}\ntrait $target:\n    type Out\n    $declared\n\nimpl $target for S:\n    type Out = i32\n    $written: panic(\"\")\n"
+            line := head.split("\n").count() + 7
+            want := if why == "":
+                []
+            else:
+                ["trait-method-signature $line `f` differs from the trait's declaration: $why"]
+            judge([(source, want)])
+
+    it("a method has the trait's signature (trait.impl.signature)"):
+        compare(
+            HEAD,
+            "Tr",
+            [
+                ("fn f(&self, x: i32) -> i32", "fn f(&self, x: i32) -> i32", ""),
+                ("fn f(&self, x: i32) -> i32", "fn f(&self) -> i32", "the parameter count"),
+                (
+                    "fn f(&self, x: i32) -> i32",
+                    "fn f(&mut self, x: i32) -> i32",
+                    "a parameter or the receiver",
+                ),
+                ("fn f(&self, x: i32) -> i32", "fn f(&self, x: i64) -> i32", "a parameter type"),
+                ("fn f(&self, x: i32) -> i32", "fn f(&self, x: i32) -> i64", "the result type"),
+                ("fn f(&self, x: i32) -> i32", "fn f!(&self, x: i32) -> i32", "suspension (`!`)"),
+                ("fn f(&self) -> i32", "fn f(&self) -> i32 $ B", "the requirement row"),
+                ("fn f(&self) -> i32 $ B", "fn f(&self) -> i32 $ B", ""),
+                # `Self` is the target, and `Self::Out` what it is bound to.
+                ("fn f(&self) -> Self", "fn f(&self) -> S", ""),
+                ("fn f(&self) -> Self", "fn f(&self) -> Box[S]", "the result type"),
+                ("fn f(&self) -> Self::Out", "fn f(&self) -> i32", ""),
+                ("fn f(&self) -> Self::Out", "fn f(&self) -> Self::Out", ""),
+                ("fn f(&self) -> Self::Out", "fn f(&self) -> i64", "the result type"),
+                ("fn f(&self, x: Box[Self::Out]) -> void", "fn f(&self, x: Box[i32]) -> void", ""),
+                (
+                    "fn f(&self, x: Box[Self::Out]) -> void",
+                    "fn f(&self, x: i32) -> void",
+                    "a parameter type",
+                ),
+            ],
+        )
+
+    it("a method has the trait's type parameters (trait.impl.generics)"):
+        parameters := "the number of type parameters"
+        bounds := "a type parameter's bounds"
+        default := "a type parameter's default"
+        compare(
+            HEAD,
+            "Tr",
+            [
+                ("fn f[T < A](&self, x: T) -> T", "fn f[U < A](&self, x: U) -> U", ""),
+                ("fn f(&self) -> i32", "fn f[T](&self) -> i32", parameters),
+                ("fn f[T](&self) -> i32", "fn f[T < A](&self) -> i32", bounds),
+                ("fn f[T < A](&self) -> i32", "fn f[T](&self) -> i32", bounds),
+                ("fn f[T < A](&self) -> i32", "fn f[T < B](&self) -> i32", bounds),
+                ("fn f[T < A & B](&self) -> i32", "fn f[T < A & B](&self) -> i32", ""),
+                ("fn f[T < A & B](&self) -> i32", "fn f[T < B & A](&self) -> i32", bounds),
+                ("fn f[T < G[Self]](&self) -> i32", "fn f[T < G[S]](&self) -> i32", ""),
+                ("fn f[T < G[Self]](&self) -> i32", "fn f[T < G[i32]](&self) -> i32", bounds),
+                ("fn f[T = i32](&self) -> i32", "fn f[T = i32](&self) -> i32", ""),
+                ("fn f[T = i32](&self) -> i32", "fn f[T](&self) -> i32", default),
+                ("fn f[T](&self) -> i32", "fn f[T = i32](&self) -> i32", default),
+                ("fn f[T = i32](&self) -> i32", "fn f[T = i64](&self) -> i32", default),
+                (
+                    "fn f(&self, x: i32 = 1) -> i32",
+                    "fn f(&self, x: i32 = 1) -> i32",
+                    "a parameter default, which only the trait declares",
+                ),
+                ("fn f(&self, x: i32 = 1) -> i32", "fn f(&self, x: i32) -> i32", ""),
+            ],
+        )
+
+    it("a method repeats the trait's conditions (trait.where.impl)"):
+        head := "trait A\n\ntrait B\n\nstruct S: pass\n\ntrait Tr[T, U]:\n    fn f(&self) -> i32 where T < A, U < B\n\n"
+        message := "trait-method-signature 11 `f` differs from the trait's declaration: the `where` bounds"
+        judge(
+            [
+                (
+                    "${head}impl[X, Y] Tr[X, Y] for S:\n    fn f(&self) -> i32 where X < A, Y < B: 1\n",
+                    [],
+                ),
+                ("${head}impl[X, Y] Tr[X, Y] for S:\n    fn f(&self) -> i32: 1\n", [message]),
+                (
+                    "${head}impl[X, Y] Tr[X, Y] for S:\n    fn f(&self) -> i32 where Y < B, X < A: 1\n",
+                    [message],
+                ),
+                (
+                    "${head}impl[X, Y] Tr[X, Y] for S:\n    fn f(&self) -> i32 where X < B, Y < B: 1\n",
+                    [message],
+                ),
+                # A condition on a type the implementation fixes is not
+                # written.
+                ("${head}impl[Y] Tr[i32, Y] for S:\n    fn f(&self) -> i32 where Y < B: 1\n", []),
+            ],
+        )
+
+    it("a describer may ask more of a member's type (annot.walker.strengthen-member-hook)"):
+        head := "use std.meta.{Describer, Field, Variant}\n\ntrait A\n\nstruct D[S]: pass\n\nimpl[S] Describer[S] for D[S]:\n    type Error = i32\n"
+        judge(
+            [
+                (
+                    "${head}    fn variant(&mut self, v: Variant[S]) -> Result[void, i32]: panic(\"\")\n    fn member[F < A](&mut self, h: Field[S, F]) -> Result[void, i32]: panic(\"\")\n",
+                    [],
+                ),
+                (
+                    "${head}    fn variant(&mut self, v: Variant[S]) -> Result[void, i64]: panic(\"\")\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, i32]: panic(\"\")\n",
+                    [
+                        "trait-method-signature 9 `variant` differs from the trait's declaration: the result type",
+                    ],
+                ),
+            ],
+        )
+
+    it("a result borrows only from what the trait's may (trait.impl.lifetime.subtype)"):
+        head := "trait P:\n    fn p['a, 'b](&self, a: &'a i32, b: &'b i32) -> &'a i32\n\nstruct S: pass\n\nimpl P for S:\n    fn p"
+        judge(
+            [
+                ("${head}['x, 'y](&self, a: &'x i32, b: &'y i32) -> &'x i32: a\n", []),
+                (
+                    "${head}['x](&self, a: &'x i32, b: &'x i32) -> &'x i32: a\n",
+                    [
+                        "trait-method-signature 7 `p` differs from the trait's declaration: its result borrows from other parameters",
+                    ],
+                ),
+            ],
+        )
+
+    it("a hidden result has the trait's shape and bound (trait.opaque)"):
+        head := "trait A\n\nimpl A for i32\n\ntrait C:\n    type Item\n\nimpl C for i32:\n    type Item = i32\n\nstruct Box[T]:\n    pub it: T\n\nstruct S: pass\n\n"
+        for (declared, written, want) in [
+            ("impl A", "i32", ""),
+            ("impl A", "impl A", ""),
+            ("impl A", "bool", "unsatisfied-trait-bound 20 bool does not implement A"),
+            ("impl A", "impl C", "unsatisfied-trait-bound 20 impl C does not implement A"),
+            ("(impl A, i32)", "(i32, i32)", ""),
+            (
+                "Box[impl A]",
+                "i32",
+                "trait-method-signature 20 the result type differs from the trait's opaque result shape",
+            ),
+            (
+                "(impl A, i32)",
+                "(i32, bool)",
+                "trait-method-signature 20 the result type differs from the trait's opaque result shape",
+            ),
+            ("impl C[Item = i32]", "i32", ""),
+            (
+                "impl C[Item = bool]",
+                "i32",
+                "unsatisfied-trait-bound 20 i32 does not satisfy C: its `Item` is i32, not bool",
+            ),
+        ]:
+            source := "${head}trait T:\n    fn t(&self) -> $declared\n\nimpl T for S:\n    fn t(&self) -> $written: panic(\"\")\n"
+            judge([(source, if want == "": [] else: [want])])
+
+    it("an implementation has only its trait's methods (trait.impl.extra-methods)"):
+        head := "trait Up:\n    fn up(&self) -> i32\n\ntrait Tr < Up:\n    fn t(&self) -> i32\n\nstruct S: pass\n\nimpl Up for S:\n    fn up(&self) -> i32: 1\n\nimpl Tr for S:\n    fn t(&self) -> i32: 1\n"
+        judge(
+            [
+                (head, []),
+                (
+                    "$head    fn more(&self) -> i32: 1\n",
+                    [
+                        "extra-trait-member 14 `more` is not a member of `Tr`; write it in an inherent `impl`",
+                    ],
+                ),
+                # A supertrait's method belongs to the supertrait's
+                # implementation.
+                (
+                    "$head    fn up(&self) -> i32: 1\n",
+                    [
+                        "extra-trait-member 14 `up` is not a member of `Tr`; write it in an inherent `impl`",
+                    ],
+                ),
+            ],
+        )
+
+    it("a signature's projections end (trait.assoc.projection.cycle)"):
+        judge(
+            [
+                (
+                    "trait W:\n    type Out\n\ntrait L < W[Out = (Self::Out, i32)]\n\nfn f[T < L](x: T::Out) -> void: pass\n",
+                    [
+                        "trait-resolution-depth 6 `T::Out` cannot normalize: its associated-type bindings form a cycle that needs `T::Out` again",
+                    ],
+                ),
+                (
+                    "trait W:\n    type Out\n\nstruct S: pass\n\nimpl W for S:\n    type Out = Self::Out\n",
+                    [
+                        "trait-resolution-depth 6 normalizing `S::Out` needs more than 64 nested associated-type bindings",
+                    ],
+                ),
+            ],
+        )
+        # A chain of 60 bindings ends, and one of 70 is past the limit
+        # (`trait.assoc.projection.depth`).
+        for (n, want) in [
+            (60, []),
+            (
+                70,
+                [
+                    "trait-resolution-depth 4 normalizing `T0::Out` needs more than 64 nested associated-type bindings",
+                ],
+            ),
+        ]:
+            let mut parameters = ["T$n < W[Out = string]"]
+            for i in 0..n:
+                k := n - 1 - i
+                parameters.push("T$k < W[Out = T${k + 1}::Out]")
+            source := "trait W:\n    type Out\n\nfn f[${parameters.join(", ")}](x: T0::Out) -> void: pass\n"
+            judge([(source, want)])

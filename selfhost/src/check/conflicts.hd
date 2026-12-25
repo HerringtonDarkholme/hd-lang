@@ -14,6 +14,8 @@
 ## is limited (`data.embed.depth`).
 use pkg.check.header.{Fault, Heads}
 use pkg.resolve.item.{Item, ItemData, WRITTEN}
+use pkg.resolve.src.{Span, Src}
+use pkg.syntax.kind.{BLOCK, DATA_FIELD, EMBEDDED_FIELD}
 use pkg.types.impls.HeadKey
 use pkg.types.intern.NONE
 
@@ -39,8 +41,8 @@ struct Part:
     first: usize
     shown: string
 
-## Checks the members of the struct `it`.
-pub fn promotions(h: &mut Heads, it: &Item) -> void:
+## Checks the members of the struct `it`, whose declaration is `node`.
+pub fn promotions(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
     let .Struct(fields, _) = &it.data else:
         return
     if !fields.iter().any(fn(f): f.embedded):
@@ -54,7 +56,7 @@ pub fn promotions(h: &mut Heads, it: &Item) -> void:
             members_of(h, part, depth, &mut table, &mut next)
         level = ends(next)
     for ((_, name), members) in &table:
-        conflict(h, it, root, h.names.text(name), members)
+        conflict(h, src, node, it, root, h.names.text(name), members)
 
 # The first and the last path to each type, by the struct's own field that
 # starts it.
@@ -117,8 +119,29 @@ fn members_of(
             table.get_or_insert((METHOD, name), [])
                 .push(Member { depth, first: part.first, shown, private })
 
+# Where the field `k` of the struct at `node` is declared.
+fn field_span(src: &Src, node: usize?, k: usize) -> Span?:
+    block := src.child(node?, BLOCK)?
+    let field = k
+    for n in src.children(block):
+        kind := src.kind(n)
+        if kind != DATA_FIELD && kind != EMBEDDED_FIELD:
+            continue
+        if field == 0:
+            return .Some(src.span(n))
+        field -= 1
+    .None
+
 # The conflict of the members with one name, if there is one.
-fn conflict(h: &mut Heads, it: &Item, root: string, name: string, members: &List[Member]) -> void:
+fn conflict(
+    h: &mut Heads,
+    src: &Src,
+    node: usize?,
+    it: &Item,
+    root: string,
+    name: string,
+    members: &List[Member],
+) -> void:
     let private: (u32, u32)? = .None
     let promoted: string? = .None
     let least = MAX_DEPTH + 1
@@ -132,7 +155,10 @@ fn conflict(h: &mut Heads, it: &Item, root: string, name: string, members: &List
     match (private, promoted):
         (.Some((item, slot)), .Some(path)) =>
             message := "the private member `$root.$name` is also promoted as `$path`; rename the private member"
-            return h.found.push(Fault { item, slot, code: "ambiguous-promoted-member", message })
+            code := "ambiguous-promoted-member"
+            # A field's slot is at its type, and the error at its name.
+            span := if slot == 0: Option.None else: field_span(src, node, usize(slot) - 1)
+            return h.found.push(Fault { item, slot, code, message, span })
         _ => pass
     if least == 0:
         return

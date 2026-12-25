@@ -27,6 +27,7 @@ use std.testing.{assert, assert_equal}
 use pkg.check.bounds.{Bounds, bounds}
 use pkg.check.coherence.overlaps
 use pkg.check.conflicts.promotions
+use pkg.check.conform.check_method
 use pkg.check.contain.{Contained, contained}
 use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
 use pkg.check.fulfil.{check_impl, missing_members}
@@ -40,18 +41,20 @@ use pkg.check.written.{
     check_defaults,
     check_key,
     check_type,
+    settled,
 }
 use pkg.resolve.anchor.{AnchorRow, NEGATIVE_CLONE_SLOT, Places, places}
 use pkg.resolve.diag.Diag
-use pkg.resolve.heads.Head
+use pkg.resolve.heads.{Head, IMPL, TRAIT}
 use pkg.resolve.item.{Generic, Item, ItemData}
-use pkg.resolve.names.Names
+use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.show.show_ty
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.ModIn
+use pkg.syntax.kind.{BLOCK, FN_DECL}
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.types.intern.NONE
 
@@ -119,6 +122,10 @@ impl Heads:
     pub fn report(&mut self, slot: u32, code: string, message: string) -> void:
         self.found.push(Fault { item: self.item.def, slot, code, message })
 
+    ## An error of the item at `span`.
+    pub fn report_at(&mut self, span: Span, code: string, message: string) -> void:
+        self.found.push(Fault { item: self.item.def, slot: 0, code, message, span: .Some(span) })
+
     ## `trait-resolution-depth` once a slot: the first proof past the limit
     ## tells the cause of the others.
     pub fn report_depth(&mut self, slot: u32, message: string) -> void:
@@ -164,6 +171,13 @@ pub fn unit_errors(built: &UnitOut, mods: &List[ModIn]) -> List[Declared]:
     let mut clashes: List[List[Fault]] = [for _ in mods => []]
     for (k, f) in overlaps(u, &built.modules, &built.anchors):
         clashes[k].push(f)
+    let mut known: Set[u32] = Set::new()
+    let mut doubled: Set[u32] = Set::new()
+    for items in &built.modules:
+        for it in items:
+            if !known.insert(it.def):
+                _ := doubled.insert(it.def)
+    twice := box(doubled)
     let mut out: List[Declared] = []
     for k in 0..mods.len():
         given := replace(&mut clashes[k], [])
@@ -185,6 +199,7 @@ pub fn unit_errors(built: &UnitOut, mods: &List[ModIn]) -> List[Declared]:
                 given,
                 structured,
                 rejected,
+                twice,
             ),
         )
     out
@@ -199,6 +214,7 @@ fn module_errors(
     given: List[Fault],
     structured: bool,
     rejected: Set[u32],
+    twice: *Set[u32],
 ) -> Declared:
     if items.is_empty():
         return Declared { rows: [], left: [], work: 0 }
@@ -209,13 +225,20 @@ fn module_errors(
         item: items[0],
         found: given,
         inline: contained(),
-        private: Private::new(),
+        private: Private::new(twice),
         structured,
         rejected,
     }
     let mut nodes: Map[u32, usize] = {}
     for head in heads:
         _ := nodes.get_or_insert(head.def, head.node)
+        if head.kind != IMPL && head.kind != TRAIT:
+            continue
+        let .Some(block) = src.child(head.node, BLOCK) else:
+            continue
+        for f in src.children_of(block, FN_DECL):
+            for name in src.name(f):
+                _ := nodes.get_or_insert(u.names.child(head.def, MEMBER, src.text(name)), f)
     let mut seen: Set[u32] = Set::new()
     for it in items:
         # A name declared twice is an error already, and one definition.
@@ -323,7 +346,7 @@ fn check_item(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
     alias_uses(h, &it.alias_uses)
     check_signature(h, it)
     check_containment(h, it)
-    promotions(h, it)
+    promotions(h, src, node, it)
     generics := it.own_generics()
     parameter_bounds(h, it, generics)
     check_defaults(h, generics)
@@ -351,7 +374,18 @@ fn check_item(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
             check_impl(h, it)
             missing_members(h, src, node, it)
             opt_in(h, src, node, it)
+        .Method(_, _, _, _) =>
+            for at in node:
+                check_method(h, src, at, it)
         _ => pass
+    # A body reads its signature's types normalized.
+    for at in node:
+        let .Some(sig) = it.sig() else:
+            break
+        if src.child(at, BLOCK).is_some():
+            for w in &written_types(h, it):
+                if !w.key:
+                    _ := settled(h, w.ty)
 
 # The bounds a parameter is written with are written types too
 # (`trait.bound.no-implied.positions`), errors at the header.
@@ -382,14 +416,7 @@ fn negative_clone(h: &mut Heads, it: &Item) -> void:
     h.report(NEGATIVE_CLONE_SLOT, "invalid-negative-impl", message)
 
 tests:
-    use pkg.check.alone.declarations
-
-    # Each case is a source, and the errors of its declarations, each with its
-    # code, line and message. A fault it does not name is a failure.
-    fn judge(cases: List[(string, List[string])]) -> void:
-        for (source, want) in cases:
-            let (got, _) = declarations(source)
-            assert_equal(got, want, reason=source)
+    use pkg.check.alone.{declarations, judge_declarations as judge}
 
     it("a written type meets the bounds of its declaration (trait.bound.unsatisfied)"):
         head := "trait Show:\n    fn show(&self) -> string\n\nimpl Show for i32:\n    fn show(&self) -> string: \"\"\n\nstruct Box[T < Show]:\n    pub item: T\n\n"
@@ -595,6 +622,8 @@ tests:
                     "use std.core.Hash\nuse std.core.Eq\n\n@derive(Eq, Hash)\nstruct P:\n    pub x: F\n\nstruct F: pass\n\nimpl Eq for F:\n    fn eq(&self, other: &F) -> bool: true\n",
                     ["underivable-trait 4 `Hash` has no template and cannot be derived"],
                 ),
+                # A block of no trait only gives facts.
+                ("${head}struct P:\n    pub x: i32\n\nimpl P by Structure\n", []),
                 (
                     "${head}struct P:\n    pub x: i32\n\nimpl Eq for P by Structure\n\nimpl Listed for P by Structure\n",
                     [

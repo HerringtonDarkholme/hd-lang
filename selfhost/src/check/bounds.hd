@@ -318,6 +318,10 @@ pub struct Bounds:
     slots: Layouts
     ## The solves so far, for cost tests.
     pub solves: usize = 0
+    ## The projection whose bindings the last `normal_in` stopped following,
+    ## and whether they need it again: a cycle, or a chain past the limit
+    ## (`trait.assoc.projection.cycle`, `trait.assoc.projection.depth`).
+    pub unsettled: (u32, bool)? = .None
 
 pub fn bounds(u: *mut Unit, local_traits: bool = false) -> Bounds:
     known := &u.names.known

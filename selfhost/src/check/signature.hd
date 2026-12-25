@@ -5,7 +5,7 @@
 ##
 ## Cost: a goal for an `@auto_closing` result and for each type of a remote
 ## method, and one read of each crossing parameter's marker.
-use pkg.check.conform.is_remote
+use pkg.check.conform.{is_remote, remote_result}
 use pkg.check.header.Heads
 use pkg.check.written.fails
 use pkg.resolve.item.{FnSig, Item, ItemData}
@@ -74,7 +74,7 @@ fn broken(h: &mut Heads, sig: &FnSig) -> string?:
     row := h.names.pool.row_data(sig.row)
     if !row.keys.is_empty() || !row.params.is_empty():
         return .Some("has a requirement row")
-    let .Some((value, error)) = remote_result(h, sig.ret) else:
+    let .Some((value, error)) = remote_result(h.u, sig.ret) else:
         return .Some("does not return `Result[V, E | CrossError]`")
     let mut parts: List[u32] = []
     for k in 0..sig.params.len():
@@ -87,19 +87,3 @@ fn broken(h: &mut Heads, sig: &FnSig) -> string?:
         if fails(h, *t, wire, 0):
             return .Some("takes or returns `${h.show(*t)}`, which is not Wire")
     .None
-
-# `V` and `E` of a result `Result[V, E | CrossError]` (`raw_result`).
-fn remote_result(h: &mut Heads, ret: u32) -> (u32, u32)?:
-    cross := h.names.item("std.remote", "CrossError")
-    pool := &h.names.pool
-    let (def, args) = pool.adt(ret)?
-    if def != h.names.known.result || pool.list_len(args) != 2:
-        return .None
-    let .Adt(.Sum, members) = pool.get(pool.list_at(args, 1)) else:
-        return .None
-    if pool.list_len(members) != 2:
-        return .None
-    let (last, _) = pool.adt(pool.list_at(members, 1))?
-    if last != cross:
-        return .None
-    .Some((pool.list_at(args, 0), pool.list_at(members, 0)))

@@ -131,6 +131,13 @@ pub fn declarations(source: string, home: string = "app") -> (List[string], usiz
         out.push("left $why")
     (out, found[0].work)
 
+## Each case is a source, and the errors of its declarations as [`declarations`]
+## gives them. A fault it does not name is a failure.
+pub fn judge_declarations(cases: List[(string, List[string])]) -> void:
+    for (source, want) in cases:
+        let (got, _) = declarations(source)
+        assert_equal(got, want, reason=source)
+
 ## Every body of the module `source` over the few declarations of [`STD`],
 ## by its path and kind: its text (`tir.view`), or why it was declined.
 ## `home` is the module's path; one in `std` may use what only std may.

@@ -182,6 +182,28 @@ pub fn binding_misses(h: &mut Heads, t: u32, bound: u32) -> List[(u32, u32, u32)
             out.push((assoc, got, want))
     out
 
+## `t`, a type of a signature that a body reads, normalized; poison, with an
+## error at the header, when a projection in it has no end
+## (`trait.assoc.projection.cycle`, `trait.assoc.projection.depth`).
+pub fn settled(h: &mut Heads, t: u32) -> u32:
+    if !h.names.pool.has_assoc(t):
+        return t
+    of := normal_in(&mut *h.bounds, t, &mut [])
+    let .Some((head, cycle)) = h.bounds.unsettled else:
+        return of
+    shown := h.show(head)
+    h.report_depth(
+        0,
+        if cycle:
+            "`$shown` cannot normalize: its associated-type bindings form a cycle that needs `$shown` again"
+        else:
+            too_deep(shown)
+    )
+    POISON
+
+fn too_deep(shown: string) -> string:
+    "normalizing `$shown` needs more than 64 nested associated-type bindings"
+
 ## `t` with each projection replaced by what it stands for under the header's
 ## bounds; `.None` when one does not settle: it needs itself, or its chain is
 ## past the depth limit (`trait.assoc.projection.depth`).
@@ -411,8 +433,12 @@ fn borrows(h: &Heads, t: u32, written: &List[u16]) -> bool:
 # show, or one whose bindings chain past the limit. One walk of its members.
 fn containment(h: &mut Heads, t: u32, slot: u32) -> void:
     pool := &h.names.pool
-    if pool.has_param(t) || pool.has_infer(t) || pool.adt(t).is_none():
+    if pool.has_param(t) || pool.has_infer(t):
         return
+    match pool.get(t):
+        .Adt(_, _) => pass
+        .Assoc(_, _, _, _) => pass
+        _ => return
     if !h.instances.insert(t):
         return
     # Each type entered with whether an associated type led to it, and the
@@ -441,7 +467,11 @@ fn containment(h: &mut Heads, t: u32, slot: u32) -> void:
         if h.names.pool.has_assoc(raw):
             match normal(h, raw):
                 .Some(n) => at = n
-                .None => return
+                .None =>
+                    match h.bounds.unsettled:
+                        .Some((head, _)) => h.report_depth(slot, too_deep(h.show(head)))
+                        .None => pass
+                    return
         projected := at != raw
         match active.get(&at).copied():
             .Some(k) =>

@@ -80,7 +80,14 @@ pub fn from_store(store: *mut Store) -> *mut dyn Questions:
 # recorded as the default it is checked as.
 let KINDS: List[string] = ["Fn", "Init", "TestCase", "Default", "Default"]
 
-# The errors of the body `path`, each with its code, its module, its line and
+# The line and the column, in characters, of the byte `lo`, from 1 each.
+fn place(src: &Src, lo: u32) -> string:
+    before := src.text.slice(0, usize(lo))
+    start := before.rfind("\n").map(fn(k: usize): k + 1).unwrap_or(0)
+    column := before.slice(start, before.len()).chars().count() + 1
+    "${before.split("\n").count()}:$column"
+
+# The errors of the body `path`, each with its code, its module, its place and
 # its message; `refuses` first when the Rust checker accepts the body.
 fn refusal(
     names: *mut Names,
@@ -96,8 +103,7 @@ fn refusal(
     if !agreed:
         out.push("refuses $path\n")
     for d in &found.rows:
-        line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
-        out.push("report ${d.code} $module:$line ${d.message}\n")
+        out.push("report ${d.code} $module:${place(src, d.span.lo)} ${d.message}\n")
     match found.partial:
         .Some(why) => out.push("partial $path $why\n")
         .None => pass
@@ -106,7 +112,7 @@ fn refusal(
         .None => pass
 
 # The errors of the unit's declarations, which belong to no body: those its
-# resolution found, one `header CODE MODULE:LINE MESSAGE` each.
+# resolution found, one `header CODE MODULE:LINE:COLUMN MESSAGE` each.
 fn declared(u: &UnitIn, built: &UnitOut, out: &mut List[string]) -> void:
     let mut lists = [&built.diags, &built.use_diags]
     for list in &built.test_diags:
@@ -114,9 +120,8 @@ fn declared(u: &UnitIn, built: &UnitOut, out: &mut List[string]) -> void:
     for list in lists:
         for d in &list.rows:
             m := &u.mods[d.span.file]
-            line := m.src.text.slice(0, usize(d.span.lo)).split("\n").count()
             message := d.message.replace("\n", " ")
-            out.push("header ${d.code} ${m.path}:$line $message\n")
+            out.push("header ${d.code} ${m.path}:${place(m.src, d.span.lo)} $message\n")
 
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
@@ -168,8 +173,8 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             _ := modules.insert(names.path(module))
             own := &errors[k]
             for d in &own.rows:
-                line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
-                out.push("report ${d.code} ${u.mods[k].path}:$line ${d.message}\n")
+                at := place(src, d.span.lo)
+                out.push("report ${d.code} ${u.mods[k].path}:$at ${d.message}\n")
             for why in &own.left:
                 out.push("left ${u.mods[k].path} $why\n")
             for c in check_module(built.unit, src, scope, u.mods[k].path, &built.heads[k]):
