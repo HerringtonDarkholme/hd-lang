@@ -9,7 +9,7 @@
 use pkg.emit.codec.{In, read}
 use pkg.emit.layout.{Cx, new_cx, new_env}
 use pkg.emit.sym.Reason
-use pkg.emit.unit.{Address, Unit, decode}
+use pkg.emit.unit.{Address, ShimRequest, Unit, decode}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.{Body, PlaceRoot}
 use pkg.tir.wire.read_body
@@ -18,7 +18,7 @@ use pkg.types.pool.new_pool
 use pkg.types.wire.{Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 7
+pub let VERSION: u32 = 8
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -258,6 +258,14 @@ pub struct Link:
     pub insts: List[Inst]
     ## What each adapter among them gives, by its position.
     pub adapts: Map[usize, Adapts]
+    ## The count shims to make after them, the names of the functions that
+    ## retain and release a value, and each type's `Drop` hook: its item
+    ## and type arguments, and by those its row among the callees and the
+    ## parameters it takes lent.
+    pub shims: List[ShimRequest]
+    pub shim_names: List[string]
+    pub hooks: Map[u32, (u32, u32)]
+    pub hook_at: Map[(u32, u32), (u32, u64)]
 
 impl Inst:
     ## An instance of body `body` with nothing to say about it.
@@ -310,6 +318,10 @@ impl Link:
             marking: Hash128 { lo: 0, hi: 0 },
             insts: [],
             adapts: {},
+            shims: [],
+            shim_names: ["", ""],
+            hooks: {},
+            hook_at: {},
         }
 
     pub fn on(&self, option: u32) -> bool:
@@ -318,6 +330,9 @@ impl Link:
     ## The body of position `at`; `.None` when its bytes are not one.
     pub fn body(&mut self, at: u32) -> Body?:
         read_body(self.bodies[usize(at)].clone(), &mut self.cx.pool, &mut self.paths)
+
+    pub fn body_count(&self) -> u32:
+        u32(self.bodies.len())
 
 ## The blob's reader past its tables: its types by position are `In`'s, and
 ## its declarations are `defs`.
@@ -628,6 +643,20 @@ pub fn read_link(bytes: List[u8]) -> Link?:
         insts.push(a.inst()?)
         if a.i.r.u8() != 0:
             adapts[k] = a.adapts()?
+    let mut shims: List[ShimRequest] = []
+    for _ in 0..a.i.r.count():
+        shims.push(read(&mut a.i)?)
+    shim_names := [a.i.r.str(), a.i.r.str()]
+    let mut hooks: Map[u32, (u32, u32)] = {}
+    let mut hook_at: Map[(u32, u32), (u32, u64)] = {}
+    for _ in 0..a.i.r.count():
+        t := a.i.ty()?
+        at := a.i.r.u32()
+        lends := a.i.r.u64()
+        of := callees.get_ref(usize(at))?
+        hook := (of.item, pool.list(&of.args))
+        hooks[t] = hook
+        hook_at[hook] = (at, lends)
     if !a.i.r.ok() || !a.i.r.at_end():
         return .None
     cx := new_cx(pool, env, options & WASM64 != 0)
@@ -655,5 +684,9 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             marking,
             insts,
             adapts,
+            shims,
+            shim_names,
+            hooks,
+            hook_at,
         },
     )

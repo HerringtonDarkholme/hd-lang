@@ -29,9 +29,9 @@ pub let THIN: u8 = 1
 pub let REST: u8 = 2
 
 ## A shim's kinds, as a stored request numbers them (`shims::Shim`).
-let RETAIN: u8 = 0
-let RELEASE: u8 = 1
-let CELL_DROP: u8 = 2
+pub let RETAIN: u8 = 0
+pub let RELEASE: u8 = 1
+pub let CELL_DROP: u8 = 2
 
 ## The most addresses a small value counts inline in runtime glue
 ## (`rt::GLUE_ADDRESSES`).
@@ -420,6 +420,34 @@ impl Counts:
                 ShimRequest { at, ty: t, kind: CELL_DROP, portion: ALL, by_value: false, key },
             )
         .Ok(key)
+
+    ## Counts `portion` of the `t` value at the address in local `at` by the
+    ## type's in-place shim, asked for alone in `code`'s unit
+    ## (`rt::in_place_shim`): asking [`Counts.way`] would make the type's
+    ## other forms too, each O(its values) for a nest of tuples kept by
+    ## address.
+    pub fn in_place(
+        &mut self,
+        cx: &mut Cx,
+        code: &mut Code,
+        at: u32,
+        t: u32,
+        portion: u8,
+        retain: bool,
+    ) -> Result[void, string]:
+        of := self.facts(cx, t, portion)
+        if of.count != .Parts && of.count != .Call:
+            return .Err("an in-place count of a part with no in-place shim")
+        shape := of.shape.clone()?
+        kind := if retain: RETAIN else: RELEASE
+        key := shim_key(shape, kind, false)
+        if self.asked.insert(key, true).is_none():
+            code.unit.shims.push(
+                ShimRequest { at: shape, ty: t, kind, portion, by_value: false, key },
+            )
+        code.get(at)
+        call_shim(code, key, retain, 1, !retain && portion != THIN && cx.holds_drop(t))
+        .Ok(())
 
     fn plan(&mut self, cx: &mut Cx, t: u32, portion: u8) -> Result[Counted, string]:
         of := self.facts(cx, t, portion)

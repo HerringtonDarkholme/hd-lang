@@ -485,7 +485,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
             )
         })?;
         let mut units =
-            hd_wasm::ported::read_units(&answer, link.len(), self.pool, self.paths, self.syms)?;
+            hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms)?;
         request.settle(&mut units);
         hd_base::work::add(Counter::StageCalls, 1);
         Ok(settled(units))

@@ -50,11 +50,11 @@ use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
 
 use crate::emit::{ctx, dyn_value};
 use crate::module::wire::{Out, Wire};
-use crate::module::{Address, InitValue, Module};
+use crate::module::{Address, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -280,6 +280,21 @@ pub struct Link<'a> {
     insts: Vec<Inst>,
     /// What each instance's part read, in order.
     reads_of: Vec<Reads>,
+    /// The count shims it asks for, the names of the functions that retain
+    /// and release a value, and the `Drop` hook of each type under them.
+    shims: Vec<ShimRequest>,
+    shim_names: [String; 2],
+    hooks: Vec<Hook>,
+    /// Each hook's callee row, by the type.
+    hook_at: HashMap<Ty, u32>,
+}
+
+/// The `Drop` implementation's instance of a type, which its release calls:
+/// its row among the callees and the parameters it takes lent.
+struct Hook {
+    ty: Ty,
+    callee: u32,
+    lends: u64,
 }
 
 /// What a request is made from, and the numbers it gave so far.
@@ -497,42 +512,7 @@ impl<'a> Link<'a> {
         groups: &crate::emit::BodyGroups<'a>,
         ids: &[InstId],
     ) -> Self {
-        let bit = |on: bool, b: u32| if on { b } else { 0 };
-        let options = bit(m.target.memory64(), options::WASM64)
-            | bit(input.release(), options::RELEASE)
-            | bit(input.optimized(), options::OPTIMIZED)
-            | bit(input.runtime.checked.is_some(), options::CHECKED)
-            | bit(m.threads, options::THREADS)
-            | bit(input.promote_args(), options::PROMOTE_ARGS)
-            | bit(input.mul_divide(), options::MUL_DIVIDE)
-            | bit(m.open_world, options::OPEN_WORLD)
-            | bit(input.features.wide_arithmetic, options::WIDE_ARITHMETIC)
-            | bit(!m.lent.is_empty(), options::LENDS)
-            | bit(m.returned_loans, options::RETURNED_LOANS);
-        let mut addressed: Vec<(Hash128, Address)> =
-            m.addressed.iter().map(|(&h, &at)| (h, at)).collect();
-        addressed.sort_stable_by_key(|a| a.0);
-        let mut link = Link {
-            options,
-            float_ops: input.float_ops,
-            retain: input.runtime.retain,
-            rows: Vec::new(),
-            bodies: Vec::new(),
-            body_paths: Vec::new(),
-            boundaries: Vec::new(),
-            callees: Vec::new(),
-            callee_at: HashMap::default(),
-            reads: HashMap::default(),
-            addressed,
-            loan: input.runtime.loan,
-            lent: Vec::new(),
-            fn_rows: Vec::new(),
-            key_ids: Vec::new(),
-            type_ids: Vec::new(),
-            marking: input.runtime.cycle.marking,
-            insts: Vec::with_capacity(ids.len()),
-            reads_of: Vec::with_capacity(ids.len()),
-        };
+        let mut link = Self::empty(input, m);
         let mut making = Making {
             input,
             m,
@@ -555,6 +535,128 @@ impl<'a> Link<'a> {
         link.fn_rows = fn_rows(input, &link.bodies);
         link.key_ids = link.key_ids(input);
         link.type_ids = link.type_ids(input);
+        link.rows = link.layouts(input);
+        link
+    }
+
+    /// What the link of `input`, merged in `m`, asks of count shims `shims`.
+    pub(crate) fn of_shims(input: &Input<'a>, m: &Module, shims: Vec<ShimRequest>) -> Self {
+        let mut link = Self::empty(input, m);
+        link.ask_shims(input, m, shims);
+        link
+    }
+
+    /// Asks for `shims` too: the answer holds their units after the
+    /// instances', then those of the shims they reach. Cost: the types
+    /// under them, twice, and one row for each `Drop` hook among those.
+    pub(crate) fn ask_shims(&mut self, input: &Input<'_>, m: &Module, shims: Vec<ShimRequest>) {
+        self.shims = shims;
+        for row in self.layouts(input) {
+            if let Some(hook) = self.hook(input, m, row.ty) {
+                self.hook_at.insert(hook.ty, hook.callee);
+                self.hooks.push(hook);
+            }
+        }
+        self.rows = self.layouts(input);
+    }
+
+    /// Whether an answer of `n` units holds what this link asks for.
+    #[must_use]
+    pub fn answers(&self, n: usize) -> bool {
+        let least = self.insts.len() + self.shims.len();
+        n == least || !self.shims.is_empty() && n > least
+    }
+
+    /// The `Drop` hook of type `t`, its instance's row added to the callees.
+    fn hook(&mut self, input: &Input<'_>, m: &Module, t: Ty) -> Option<Hook> {
+        let key = *input.collected.drop_glue.get(&t)?;
+        let id = m.inst(key)?;
+        let table = &input.collected.table;
+        let call = hd_mono::CallTarget {
+            key,
+            item: table.item[id.idx()],
+            args: table.args[id.idx()],
+            ret: Ty::VOID,
+            kind: TargetKind::Instance,
+            lends: table.lent(id),
+        };
+        self.callee(input, m, &call);
+        Some(Hook {
+            ty: t,
+            callee: self.callee_at[&(key, call.args)],
+            lends: call.lends,
+        })
+    }
+
+    /// What the unit of count shim `ask` of this link was made from: the
+    /// hook of each newtype layer of its type and of the base. A part with
+    /// a hook has a shim of its own.
+    pub(crate) fn shim_reads(&self, input: &Input<'_>, ask: &ShimRequest) -> Reads {
+        let mut layers = Vec::new();
+        hd_layout::newtype_layers(input.pool, input.env, ask.0, &mut |t| layers.push(t));
+        layers.push(hd_layout::strip_newtype(input.pool, input.env, ask.0));
+        let of = |t: &Ty| self.hook_at.get(t).map(|&at| &self.callees[at as usize]);
+        let (insts, summaries) = crate::recorded(input, || {
+            (layers.iter().filter_map(of))
+                .map(|(callee, reads)| {
+                    crate::absorb(input, reads);
+                    callee.key
+                })
+                .collect()
+        });
+        Reads { insts, summaries }
+    }
+
+    /// A link that asks for nothing.
+    fn empty(input: &Input<'a>, m: &Module) -> Self {
+        let bit = |on: bool, b: u32| if on { b } else { 0 };
+        let options = bit(m.target.memory64(), options::WASM64)
+            | bit(input.release(), options::RELEASE)
+            | bit(input.optimized(), options::OPTIMIZED)
+            | bit(input.runtime.checked.is_some(), options::CHECKED)
+            | bit(m.threads, options::THREADS)
+            | bit(input.promote_args(), options::PROMOTE_ARGS)
+            | bit(input.mul_divide(), options::MUL_DIVIDE)
+            | bit(m.open_world, options::OPEN_WORLD)
+            | bit(input.features.wide_arithmetic, options::WIDE_ARITHMETIC)
+            | bit(!m.lent.is_empty(), options::LENDS)
+            | bit(m.returned_loans, options::RETURNED_LOANS);
+        let mut addressed: Vec<(Hash128, Address)> =
+            m.addressed.iter().map(|(&h, &at)| (h, at)).collect();
+        addressed.sort_stable_by_key(|a| a.0);
+        let named = |item| format!("{}#0", (input.path)(item));
+        Link {
+            options,
+            float_ops: input.float_ops,
+            retain: input.runtime.retain,
+            rows: Vec::new(),
+            bodies: Vec::new(),
+            body_paths: Vec::new(),
+            boundaries: Vec::new(),
+            callees: Vec::new(),
+            callee_at: HashMap::default(),
+            reads: HashMap::default(),
+            addressed,
+            loan: input.runtime.loan,
+            lent: Vec::new(),
+            fn_rows: Vec::new(),
+            key_ids: Vec::new(),
+            type_ids: Vec::new(),
+            marking: input.runtime.cycle.marking,
+            insts: Vec::new(),
+            reads_of: Vec::new(),
+            shims: Vec::new(),
+            shim_names: [input.shim_items.0, input.shim_items.1].map(named),
+            hooks: Vec::new(),
+            hook_at: HashMap::default(),
+        }
+    }
+
+    /// The rows of each type the link names. Cost: each type's cycle facts
+    /// are memoized for the link.
+    fn layouts(&self, input: &Input<'_>) -> Vec<Row> {
+        let bit = |on: bool, b: u32| if on { b } else { 0 };
+        let link = self;
         let named: Vec<Ty> = (link.bodies.iter())
             .flat_map(|b| {
                 (b.ty.iter().chain(&b.local_ty).copied()).chain(b.consts.iter().map(|c| c.0))
@@ -581,11 +683,11 @@ impl<'a> Link<'a> {
             }))
             .chain(link.bodies.iter().flat_map(|b| referents(input, b)))
             .chain(link.bodies.iter().flat_map(|b| opened(input, b)))
+            .chain(link.shims.iter().map(|s| s.0))
             .filter(|t| !matches!(input.pool.get(*t), hd_types::TyData::Poison))
             .collect();
-        link.rows = hd_layout::rows::rows(input.pool, input.env, named.into_iter());
-        // cost: each type's cycle facts are memoized for the link.
-        for row in &mut link.rows {
+        let mut rows = hd_layout::rows::rows(input.pool, input.env, named.into_iter());
+        for row in &mut rows {
             use hd_layout::rows::flags as shape;
             if row.flags & shape::SHALLOW != 0 {
                 continue;
@@ -598,7 +700,7 @@ impl<'a> Link<'a> {
                     shape::RECURSIVE,
                 );
         }
-        link
+        rows
     }
 
     /// Instance `id`'s part, which names its body, boundary and callees by
@@ -1015,6 +1117,21 @@ impl<'a> Link<'a> {
                     self.put_inst(call, &mut o, pool, &mut def);
                 }
             }
+        }
+        o.w.len_of(&self.shims);
+        for ask in &self.shims {
+            // Only a unit's own request says the shape.
+            Hash128::default().put(&mut o);
+            ask.put(&mut o);
+        }
+        for name in &self.shim_names {
+            o.w.str(name);
+        }
+        o.w.len_of(&self.hooks);
+        for hook in &self.hooks {
+            hook.ty.put(&mut o);
+            o.w.u32(hook.callee);
+            o.w.u64(hook.lends);
         }
         let mut w = Writer::default();
         w.u32(VERSION);
@@ -1652,14 +1769,14 @@ fn put_bodies(
     refused
 }
 
-/// Reads the `n` units [`write_units`]'s form holds, with each refusal's
-/// reason.
+/// Reads the units [`write_units`]'s form holds, those `link` asks for,
+/// with each refusal's reason.
 ///
 /// # Errors
-/// Bytes that are not `n` units: a bug of the stage that wrote them.
+/// Bytes that are not those units: a bug of the stage that wrote them.
 pub fn read_units(
     bytes: &[u8],
-    n: usize,
+    link: &Link<'_>,
     pool: &InternPool,
     paths: &PathTable,
     syms: &ShardedInterner,
@@ -1667,7 +1784,8 @@ pub fn read_units(
     let read = || {
         let r = &mut Reader::new(bytes);
         let tables = Tables::read(r, pool, paths, syms)?;
-        if r.count() != n {
+        let n = r.count();
+        if !link.answers(n) {
             return None;
         }
         let mut out = Vec::with_capacity(n);

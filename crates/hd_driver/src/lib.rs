@@ -14532,6 +14532,7 @@ impl Run<'_> {
                 pool: &self.pool,
                 env,
                 shim: &shim,
+                shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
                 data_rank: &data_rank,
                 package_host: &package_host,

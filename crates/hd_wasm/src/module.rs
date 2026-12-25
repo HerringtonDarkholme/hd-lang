@@ -2235,6 +2235,10 @@ pub(crate) struct Emitted<E> {
 }
 
 impl<E> Emitted<E> {
+    /// The count shims it asks for, in order.
+    pub(crate) fn shims(&self) -> impl Iterator<Item = ShimRequest> {
+        self.unit.shim_queue.iter().map(|&(_, ask)| ask)
+    }
     /// Shares the locals of each function direct calls reach
     /// ([`Module::emit_unit`]).
     pub(crate) fn share_locals(&mut self) {

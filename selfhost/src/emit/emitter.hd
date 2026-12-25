@@ -48,6 +48,7 @@ use pkg.emit.frame.reserve
 use pkg.emit.place
 use pkg.emit.place.Lazy
 use pkg.emit.payload.specialize
+use pkg.emit.shim
 use pkg.emit.tagmap
 use pkg.emit.text
 use pkg.emit.text.{IN_RANGE, Texts}
@@ -315,8 +316,8 @@ pub fn answer(request: List[u8]) -> List[u8]?:
     w.bytes.append(&mut rows.bytes)
     .Some(replace(&mut w.bytes, []))
 
-## Each instance's unit, or why this stage refuses it, and the link, whose
-## tables hold the units' types.
+## Each instance's unit, then the count shims' ([`shim.units`]), or why this
+## stage refuses it, and the link, whose tables hold the units' types.
 pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link):
     let mut link = link
     insts := replace(&mut link.insts, [])
@@ -327,6 +328,8 @@ pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link):
     for inst in insts:
         out.push(em.instance(inst, adapts.remove(&k)))
         k += 1
+    shims := replace(&mut em.link.shims, [])
+    out.extend(shim.units(&mut em, shims))
     (out, em.link)
 
 pub fn new_em(link: Link) -> Em:
@@ -454,7 +457,7 @@ fn lowers(t: u8) -> bool:
 impl Em:
     ## The unit of `inst`, which gives `adapts` when it is an adapter
     ## (`emit::instance`).
-    fn instance(&mut self, inst: Inst, adapts: Adapts?) -> Result[Unit, string]:
+    pub fn instance(&mut self, inst: Inst, adapts: Adapts?) -> Result[Unit, string]:
         match adapts:
             .Some(gives) => adapter.write(self, inst, gives)?
             .None => self.function(inst, false)?
@@ -718,6 +721,21 @@ impl Em:
         self.facts_of[at] = box(facts(&*b))
         .Ok(b)
 
+    ## Makes `b` body `at`, one the stage made and the request does not hold.
+    pub fn lend_body(&mut self, at: u32, b: Body) -> void:
+        self.facts_of[at] = box(facts(&b))
+        self.bodies[at] = box(b)
+
+    ## Forgets body `at` and all that is known of it.
+    pub fn drop_body(&mut self, at: u32) -> void:
+        _ := self.bodies.remove(&at)
+        _ := self.facts_of.remove(&at)
+        _ := self.uses_of.remove(&at)
+        _ := self.loans_of.remove(&at)
+        _ := self.operands_of.remove(&at)
+        _ := self.counted_bodies.remove(&at)
+        _ := self.settled.remove(&at)
+
     ## Whether the function holds a value that ends with work anywhere
     ## (`Em::counts_anything`).
     fn counts_anything(&mut self) -> bool:
@@ -792,8 +810,6 @@ impl Em:
             for t in &b.local_ty:
                 _ := self.classes_of(*t)?
             self.settled[self.body_at] = true
-        if b.phase == LOWERED && self.counts_anything():
-            return .Err("a lowered body")
         .Ok(())
 
     ## The Wasm classes of a value of type `t`.
@@ -1060,10 +1076,17 @@ impl Em:
     ## nested block runs at its owner, and a count that its target's
     ## operation or the function's boundary makes is lowered there.
     pub fn items(&self, list: u32) -> List[u32]:
+        # The releases of a lowered body, a count shim, are statements where
+        # they stand.
+        lowered := self.b.phase == LOWERED
         let mut out: List[u32] = []
         for i in &self.b.record(list):
             t := self.b.tags[usize(*i)]
-            if t != tag.BLOCK && t != tag.RELEASE && !own.is_boundary(&*(self.b), usize(*i)):
+            if (
+                t != tag.BLOCK
+                && (lowered || t != tag.RELEASE)
+                && !own.is_boundary(&*(self.b), usize(*i))
+            ):
                 out.push(*i)
         out
 
@@ -1324,6 +1347,8 @@ impl Em:
             susp.ready_frame(self)
             self.code.op(op.RETURN)
             return .Ok(())
+        if self.b.phase == LOWERED && (t == tag.RETAIN || t == tag.RELEASE):
+            return own.lowered_count(self, i, a, t == tag.RETAIN)
         if t == tag.RETAIN:
             return own.retain(self, a)
         if t == tag.DROP:

@@ -20,6 +20,7 @@ use pkg.emit.indirect
 use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER, Leaf}
 use pkg.emit.op
 use pkg.emit.op.with
+use pkg.emit.place
 use pkg.emit.place.flat_of
 use pkg.emit.provider
 use pkg.emit.request.Entry
@@ -27,8 +28,19 @@ use pkg.emit.susp
 use pkg.emit.sym.{Counted, Reason}
 use pkg.emit.unit.Ins
 use pkg.emit.value.{PlacePart, overlapped, place_part}
+use pkg.layout.shims.IN_PLACE
 use pkg.own.shape.{is_loan_value, loan_read}
-use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    LOWERED,
+    Place,
+    PlaceRoot,
+    Proj,
+    READ_BORROW,
+    READ_MOVE,
+    is_const,
+}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
@@ -80,8 +92,9 @@ pub fn count_portion(
     portion: u8,
     retain: bool,
 ) -> Result[void, string]:
-    if retain && portion != THIN && em.link.cx.holds_drop(t):
-        # A value with a hook is unique: it moves or is cloned.
+    if retain && em.b.phase != LOWERED && portion != THIN && em.link.cx.holds_drop(t):
+        # A value with a hook is unique: it moves or is cloned. A shim is
+        # made per shape, and runs only where a body's retain asks.
         return .Err("a retain of a unique value")
     way := em.counts.way(&mut em.link.cx, &mut em.code, t, portion)?
     count.emit_at(&mut em.code, em.link.retain, &way, lies, retain)
@@ -549,6 +562,34 @@ pub fn retain(em: &mut Em, v: u32) -> Result[void, string]:
         return .Ok(())
     ls := em.computed(v)
     count_locals(em, &ls, em.ty_of(v), true)
+
+## Count statement `i` of a lowered body, a shim's, on `v`
+## (`Em::lowered_count`): an address by the runtime's own count, and a part
+## with its own shim by that shim. Its reason word says which portion it
+## counts, and whether `v` is a `&mut` of the part, counted where it lies.
+pub fn lowered_count(em: &mut Em, i: u32, v: u32, retain: bool) -> Result[void, string]:
+    b := em.b
+    reason := b.extra[usize(b.b[usize(i)]) + 4]
+    portion := u8(reason & ~IN_PLACE)
+    t := em.ty_of(v)
+    if reason & IN_PLACE != 0:
+        let .Ref(inner, _, _) = em.link.cx.pool.get(t) else:
+            return .Err("an in-place count of a value that is no reference")
+        em.comp(v, 0)?
+        at := em.code.local(em.code.ptr())
+        em.code.set(at)
+        return em.counts.in_place(&mut em.link.cx, &mut em.code, at, inner, portion, retain)
+    # An enum may stay where its place is, with only its tag in a local.
+    let home: (u32, u32)? = match em.lazies.get(&v):
+        .Some(kept) => .Some((kept.at, kept.off))
+        .None => em.homes.vals.get(&v).copied()
+    lies := match home:
+        .Some((at, base)) => Lies.Mem(at, base, place.memory(em, t)?.leaves)
+        .None =>
+            if !em.vals.contains_key(&v):
+                return .Ok(())
+            Lies.Locals(em.computed(v))
+    count_portion(em, &lies, t, portion, retain)
 
 ## `Drop` of place word `w` (`Em::own_drop`): the end of a local, a value or
 ## a part of one.

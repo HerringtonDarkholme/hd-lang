@@ -157,38 +157,38 @@ struct Own {
     indirect: Option<indirect::Params>,
 }
 
-/// Emits each count shim emission asked for (`Module::shim_key`), until
-/// none is left: its body from [`Input::shim`], as an instance of its
-/// lang item at its type whose one parameter is lent, so the shim's own
-/// statements are its only counts. A shim may ask for its parts' shims.
+/// Defines each count shim emission asked for (`Module::shim_key`), and
+/// those that they ask for, until none is left: an instance of its lang
+/// item at its type whose one parameter is lent, so the shim's own
+/// statements are its only counts.
 ///
-/// With the link's unit `keys`, a shim is a unit too: emitted on a module
-/// of its own and stored under its key, which names its shape in every
-/// build (`hd_layout::shims::Counts::shape`), and taken from the store
-/// while its reads are unchanged, as an instance's unit is (#2423). A
-/// build that verifies its cache hits emits a stored shim again and
-/// compares it. Cost: each shim emitted or decoded once.
+/// With the link's unit `keys`, a shim is a unit too: stored under its
+/// key, which names its shape in every build
+/// (`hd_layout::shims::Counts::shape`), and taken from the store while its
+/// reads are unchanged, as an instance's unit is (#2423). The others are
+/// asked of the `ported` stage at once. A shim's unit does not depend on
+/// where it came from, and they merge in the order the module asks, so the
+/// module's bytes do not either. Cost: each shim emitted or decoded once.
 pub(crate) fn shims(
     input: &Input<'_>,
     m: &mut Module,
     keys: Option<&crate::units::Keys<'_, '_>>,
+    ported: Option<&dyn crate::ported::Emitter>,
+    recorded: Option<Recorded<'_>>,
 ) -> StageResult<()> {
     use hd_layout::shims::Shim;
+    let mut made = shim_units(input, m, keys, ported, recorded)?;
     while let Some(request) = m.shim_queue.pop() {
         let (t, kind, portion, _, key) = request;
-        let f = match keys {
-            Some(keys) => {
-                let emitted = stored_shim(input, m, keys, &request);
-                m.merge(
-                    emitted,
-                    crate::static_data::DataRank::Toolchain,
-                    |m| shim(input, m, &request),
-                    // ruled out: a count shim coerces nothing.
-                    |_, _| Err(dyn_value::no_table()),
-                )?
-            }
-            None => shim(input, m, &request)?,
-        };
+        // ruled out: `shim_units` follows every request of every unit.
+        let unit = required(made.remove(&key), "a requested count shim");
+        let f = m.merge(
+            unit,
+            crate::static_data::DataRank::Toolchain,
+            |m| shim(input, m, &request),
+            // ruled out: a count shim coerces nothing.
+            |_, _| Err(dyn_value::no_table()),
+        )?;
         let width = u32::try_from(f.params.len()).unwrap_or(u32::MAX);
         let hooked = kind == Shim::Release
             && portion != hd_layout::shims::Portion::Thin
@@ -202,56 +202,131 @@ pub(crate) fn shims(
     Ok(())
 }
 
-/// Shim `request`'s unit: the stored one while its reads are unchanged,
-/// else emitted on a module of its own and stored.
-fn stored_shim(
+/// A recorded link's request and the units of its instances, which its
+/// shims follow (`testing` only).
+pub(crate) type Recorded<'a> = (crate::ported::Link<'a>, Vec<Option<crate::ported::Unit>>);
+
+type ShimUnit = crate::module::Emitted<hd_base::NotImplemented>;
+
+/// The unit of each count shim that `m` waits for, and of each that those
+/// ask for, by key: the stored ones, then the rest from one request.
+fn shim_units(
     input: &Input<'_>,
     m: &Module,
+    keys: Option<&crate::units::Keys<'_, '_>>,
+    ported: Option<&dyn crate::ported::Emitter>,
+    recorded: Option<Recorded<'_>>,
+) -> StageResult<HashMap<Hash128, ShimUnit>> {
+    let mut recorded = recorded;
+    let facts = m.shared_facts();
+    let mut made = HashMap::default();
+    let mut missing = Vec::new();
+    let mut seen = hd_base::HashSet::default();
+    let mut queue = m.shim_queue.clone();
+    while let Some(ask) = queue.pop() {
+        if !seen.insert(ask.4) {
+            continue;
+        }
+        match keys.and_then(|keys| stored_shim(input, &facts, keys, &ask)) {
+            Some(unit) => {
+                queue.extend(unit.shims());
+                made.insert(ask.4, unit);
+            }
+            None => missing.push(ask),
+        }
+    }
+    let answer = match ported.filter(|_| recorded.is_none() && !missing.is_empty()) {
+        None => None,
+        Some(ported) => {
+            let link = crate::ported::Link::of_shims(input, m, missing.clone());
+            Some((ported.emit(&link)?, link))
+        }
+    };
+    // Each shim's unit in the order the stage answers: the ones asked for,
+    // then those each one asks for in turn.
+    let mut asked = hd_base::HashSet::default();
+    let mut order = Vec::new();
+    let mut next = missing.clone();
+    let mut at = 0;
+    loop {
+        order.extend(next.into_iter().filter(|ask| asked.insert(ask.4)));
+        let Some(ask) = order.get(at) else { break };
+        crate::work::shim_emitted();
+        let emit = || Module::emit_unit(&facts, None, false, |u| shim(input, u, ask));
+        let (unit, summaries, reads) = match &answer {
+            None => {
+                let (unit, summaries) = crate::recorded(input, emit);
+                let reads = unit.take_reads();
+                (unit, summaries, reads)
+            }
+            Some((units, link)) => {
+                let unit = (units.get(at).and_then(Option::as_ref))
+                    .and_then(|(bytes, tys)| crate::module::wire::decode(bytes, tys))
+                    .ok_or_else(|| {
+                        hd_base::NotImplemented::bug(
+                            hd_base::Stage::Emit,
+                            "the ported `emit` stage made no unit of a count shim",
+                        )
+                    })?;
+                let read = link.shim_reads(input, ask);
+                (unit, read.summaries, read.insts)
+            }
+        };
+        if let Some((_, answers)) = &mut recorded {
+            answers.push(crate::module::wire::encode(&unit));
+        }
+        if let Some(keys) = keys
+            && let Some(key) = keys.shim_key(ask.4, ask.0)
+            && let Some(summaries) = summaries
+            && let Some((bytes, tys)) = crate::module::wire::encode(&unit)
+            && let Some(reads) = keys.reads(&facts, ask.4, reads)
+        {
+            let unit = crate::StoredUnit {
+                reads,
+                tys,
+                bytes,
+                summaries: summaries.to_vec(),
+            };
+            let known = hd_types::wire::with_parts(input.pool, ask.0);
+            keys.store.put(key, &unit, &known);
+        }
+        next = unit.shims().collect();
+        made.insert(ask.4, unit);
+        at += 1;
+    }
+    if let (Some(ported), Some((mut link, answers))) = (ported, recorded) {
+        link.ask_shims(input, m, missing);
+        ported.record(&link, &answers);
+    }
+    Ok(made)
+}
+
+/// Shim `request`'s stored unit, while its reads are unchanged.
+fn stored_shim(
+    input: &Input<'_>,
+    facts: &std::sync::Arc<crate::module::Facts>,
     keys: &crate::units::Keys<'_, '_>,
     request: &crate::module::ShimRequest,
-) -> crate::module::Emitted<hd_base::NotImplemented> {
-    let facts = m.shared_facts();
-    let emit = || Module::emit_unit(&facts, None, false, |u| shim(input, u, request));
-    let Some(key) = keys.shim_key(request.4, request.0) else {
-        crate::work::shim_emitted();
-        return emit();
-    };
+) -> Option<ShimUnit> {
+    let key = keys.shim_key(request.4, request.0)?;
     // The key holds the shim's type, so its unit names that type and its
     // parts by position: a nest's shims write a row per part, not their
     // whole types (#3342).
     let known = hd_types::wire::with_parts(input.pool, request.0);
-    if let Some(stored) = keys.store.get(key, &known)
-        && keys.fresh(&facts, &stored.reads)
-        && keys.store.unchanged(&stored.summaries)
-        && let Some(unit) = crate::module::wire::decode(&stored.bytes, &stored.tys)
-    {
-        if keys.store.verify() {
-            let again = crate::module::wire::encode(&emit());
-            assert!(
-                again.is_some_and(|(bytes, tys)| bytes == stored.bytes && tys == stored.tys),
-                "a stored count shim differs from its emission again"
-            );
-        }
-        return unit;
+    let stored = keys.store.get(key, &known)?;
+    if !keys.fresh(facts, &stored.reads) || !keys.store.unchanged(&stored.summaries) {
+        return None;
     }
-    crate::work::shim_emitted();
-    let mut emitted = None;
-    let summaries = keys.store.record(&mut || emitted = Some(emit()));
-    // ruled out: `record` runs its argument once.
-    let emitted = required(emitted, "a recorded shim");
-    if let Some(summaries) = summaries
-        && let Some((bytes, tys)) = crate::module::wire::encode(&emitted)
-        && let Some(reads) = keys.reads(&facts, request.4, emitted.take_reads())
-    {
-        let unit = crate::StoredUnit {
-            reads,
-            tys,
-            bytes,
-            summaries: summaries.to_vec(),
-        };
-        keys.store.put(key, &unit, &known);
+    let unit = crate::module::wire::decode(&stored.bytes, &stored.tys)?;
+    if keys.store.verify() {
+        let emit = || Module::emit_unit(facts, None, false, |u| shim(input, u, request));
+        let again = crate::module::wire::encode(&emit());
+        assert!(
+            again.is_some_and(|(bytes, tys)| bytes == stored.bytes && tys == stored.tys),
+            "a stored count shim differs from its emission again"
+        );
     }
-    emitted
+    Some(unit)
 }
 
 /// The function of count shim `request`, emitted on `m`.
