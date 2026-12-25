@@ -13,7 +13,7 @@ use pkg.check.closures.{bounded, wanted}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
 use pkg.check.misuse.{no_trailing, takes}
-use pkg.check.report.{error_value, report}
+use pkg.check.report.{error_value, report, shown}
 use pkg.check.vararg.vararg
 use pkg.resolve.item.{Field, FnSig}
 use pkg.resolve.names.HIDDEN
@@ -64,7 +64,15 @@ pub fn arguments(
     let wrong = false
     # Whether a spread has filled the parameters left.
     let spreads = false
+    # The last positional argument: a spread stands before no other.
+    let mut tail: usize? = .None
+    for k in 0..args.len():
+        kind := ck.src.kind(args[k])
+        if kind != NAMED_ARGUMENT && kind != BLOCK:
+            tail = .Some(k)
+    let mut index = 0usize
     for e in args:
+        index += 1
         kind := ck.src.kind(*e)
         if kind == NAMED_ARGUMENT:
             if !rest.is_empty():
@@ -106,6 +114,14 @@ pub fn arguments(
             free := unnamed(ck, f, skip, at, args)
             if sig.variadic && (at >= fixed || free.first() == .Some(fixed)):
                 rest.push(*e)
+                continue
+            # `expr.call.spread.position`
+            if tail.is_some() && tail.unwrap_or(0) >= index:
+                says := "a positional spread must be the final positional argument"
+                report(ck, "nonfinal-positional-spread", args[index], says)
+                _ := ck.expr(ck.parts(*e)[0], .None)?
+                wrong = true
+                spreads = true
                 continue
             types := [for k in &free => f.types[*k]]
             values := spread(ck, *e, &types, sig.variadic)?
@@ -318,7 +334,18 @@ pub fn spread(
         return .Err("spread of an unknown type")
     let .Some((fixed, rest)) = ck.names.pool.product_parts(t) else:
         if ck.names.pool.sole_arg(t, ck.names.known.list).is_none():
-            return .Err("spread of no tuple")
+            # A type that is known and no tuple does not fill the inputs.
+            known := match ck.names.pool.get(t):
+                .Param(_, _) => true
+                .Prim(_) => true
+                .Adt(_, _) => true
+                _ => false
+            if !known:
+                return .Err("spread of no tuple")
+            says := "in spread: expected a tuple, found ${shown(ck, t)}"
+            report(ck, "type-mismatch", e, says)
+            lost := error_value(ck, e)._0
+            return .Ok([for _ in types => lost])
         says := "a list spreads only at a vararg parameter"
         report(ck, "positional-spread-needs-vararg", e, says)
         lost := error_value(ck, e)._0
@@ -330,7 +357,13 @@ pub fn spread(
     if vararg:
         elems.push(rest)
     if elems.len() != types.len():
-        return .Err("spread of another length")
+        if vararg:
+            return .Err("spread of another length")
+        count := types.len()
+        says := "in spread: the remaining inputs are $count values, found ${shown(ck, t)}"
+        report(ck, "type-mismatch", e, says)
+        lost := error_value(ck, e)._0
+        return .Ok([for _ in types => lost])
     let mut out: List[u32] = []
     for k in 0..elems.len():
         v := ck.b.field(r, u32(k), READ_USE, elems[k], ck.syn(e))
@@ -432,8 +465,8 @@ tests:
             ("add(1, y=2, y=3)", "refused"),
             ("add(1, 2, w=3)", "refused"),
             ("add(1, 2, 3, 4)", "refused"),
-            ("add((1, 2, 3, 4)...)", "spread of another length"),
-            ("add(1, 2, true...)", "spread of no tuple"),
+            ("add((1, 2, 3, 4)...)", "refused"),
+            ("add(1, 2, true...)", "refused"),
         ]:
             assert_equal(verdict("${head}fn f() -> i32:\n    $call\n"), says, reason=call)
 

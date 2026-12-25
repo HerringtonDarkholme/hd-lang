@@ -242,3 +242,18 @@ tests:
         # fn.trailing.fn-bound: the type may wrap a function.
         source := "type Stored[F < Fn() -> i32](F)\n\nfn f() -> void:\n    _ := Stored:\n        1\n"
         assert_equal(verdict_with_fns("use std.ops.Fn\n\n$source"), "trailing block of a newtype")
+
+    it("reports a spread that is not last, or does not fit the inputs"):
+        for (body, says) in [
+            ("_ := add(t...)", ""),
+            ("_ := add(t..., t...)", "17 nonfinal-positional-spread: a positional spread must be the final positional argument"),
+            ("_ := add(t..., 1)", "17 nonfinal-positional-spread: a positional spread must be the final positional argument"),
+            ("_ := add(t..., y=1)", "17 type-mismatch: in spread: the remaining inputs are 1 values, found (i32, i32)"),
+            ("_ := add(u...)", "17 type-mismatch: in spread: expected a tuple, found User"),
+            ("_ := add(n...)", "17 type-mismatch: in spread: expected a tuple, found i32"),
+        ]:
+            assert_equal(of(body), says, reason=body)
+        assert_equal(
+            first("fn add(a: i32, b: i32) -> i32: a\n\nfn f(v: (i32, i32, i32)) -> i32:\n    add(v...)\n"),
+            "4 type-mismatch: in spread: the remaining inputs are 2 values, found (i32, i32, i32)",
+        )
