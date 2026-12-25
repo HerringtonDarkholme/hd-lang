@@ -1588,6 +1588,67 @@ tests:
             ],
         )
 
+    it("takes only a static reference where an alias in a function's type writes `'static`"):
+        judge(
+            [
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    g := fn(p: Fixed) -> i32: p.name\n    _ := g(u)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    g := fn(p: &User, q: Fixed) -> i32: p.name\n    _ := g(u, &origin)\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    g := fn(p: With[&User]) -> i32: p._0.name\n    _ := g((&origin, u))\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    g := fn(p: With[&User]) -> i32: p._0.name\n    _ := g((u, &origin))\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    fn g(p: Fixed, k: i32 = p.name) -> i32: k\n    _ := g(u)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    fn g(p: Fixed, k: i32 = p.name) -> i32: k\n    _ := g(&origin)\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    fn g(p: Fixed) -> i32: p.name\n    h := g\n    _ := h(u)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    fn g[T](x: &T, p: Fixed) -> i32: p.name\n    _ := g(u, u)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    fn g[T](x: &T, p: Fixed) -> i32: p.name\n    _ := g(u, &origin)\n",
+                    "taken",
+                ),
+                (
+                    "ref.lifetime.not-yet.body",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    g := fn(p: &User) -> Fixed: p\n",
+                    "references-not-yet-checked",
+                ),
+                (
+                    "ref.lifetime.not-yet.body",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let g: fn(Fixed) -> i32 = fn(p): p.name\n",
+                    "references-not-yet-checked",
+                ),
+            ],
+        )
+
     it("follows the function value that a newtype wraps"):
         judge(
             [

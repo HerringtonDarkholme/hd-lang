@@ -322,6 +322,8 @@ pub struct FnValues:
     # The lifetimes that a closure's written parameter types give its inputs,
     # by its node (`Ck::closure_lifetimes`).
     pub closures: Map[u32, List[u16]] = {}
+    # The closure of each sub-body, which an instance of it names.
+    templates: Map[u32, u32] = {}
     ## By named function, the slots of its type parameters that its type
     ## arguments write `'static`.
     pub items: Map[u32, List[Key]] = {}
@@ -739,6 +741,8 @@ impl FnValues:
     pub fn new(b: &Body, sig: FnSig?, mine: DepSig?, closures: Map[u32, List[u16]]) -> FnValues:
         let mut out = FnValues { sig, mine, closures }
         for i in 0..b.len():
+            if b.tags[i] == CLOSURE && !b.is_instantiation(i):
+                out.templates[b.a[i]] = word(i)
             if b.tags[i] != STORE:
                 continue
             match view(b, b.a[i]).local():
@@ -827,6 +831,41 @@ impl FnValues:
                 k += 1
         out
 
+    # The inputs that the instance `i` of a generic local function takes
+    # `'static`: such a function may write no other lifetime
+    # (`ref.lifetime.not-yet.body`).
+    fn instance_inputs(&self, ls: &mut Layouts, b: &Body, i: usize) -> List[usize]:
+        let .Some(from) = self.templates.get(&b.a[i]).copied() else:
+            return []
+        let .Some(written) = self.closures.get(&b.syn[usize(from)]) else:
+            return []
+        pool := &mut ls.u.names.pool
+        let (whole, own) = (pool.fn_view(b.ty[usize(from)]), pool.fn_view(b.ty[i]))
+        let (.Fn(params, _, _, _, _, _), .Fn(given, _, _, _, _, _)) = (
+            pool.get(whole),
+            pool.get(own),
+        ) else:
+            return []
+        declared := pool.list_items(params)
+        tys := pool.list_items(given)
+        let mut out: List[usize] = []
+        let k: usize = 0
+        let before: usize = 0
+        for p in 0..min(tys.len(), declared.len()):
+            keys := ls.line_up(declared[p], tys[p], true).unwrap_or([])
+            slots := ls.of(declared[p]).written_slots()
+            for s in ls.of(tys[p]).written_slots():
+                statik := match keys.get(s):
+                    .Some(.Decl(j)) =>
+                        slots.position(fn(x): x == j)
+                            .is_some_and(fn(at): written.get(before + at) == .Some(u16(STATIC)))
+                    _ => false
+                if statik:
+                    out.push(k)
+                k += 1
+            before += slots.len()
+        out
+
     # What the part `path` of value `v` writes itself goes to `own`, and the
     # parts it is made of to `next` (`Ck::trace_value`).
     fn trace(
@@ -862,6 +901,9 @@ impl FnValues:
             let .Some(sig) = sig_of(ls, def) else:
                 return
             for k in self.static_inputs(ls, b, v, &dep_of(ls, &sig)):
+                own.push((k, .Own(STATIC)))
+        else if tag == CLOSURE && path == HERE && b.is_instantiation(i):
+            for k in self.instance_inputs(ls, b, i):
                 own.push((k, .Own(STATIC)))
         else if tag == CLOSURE && path == HERE:
             match self.closures.get(&b.syn[i]):

@@ -1478,6 +1478,8 @@ pub struct OpenTry:
     pub slot: u32
     pub node: usize
 
+let NOT_YET: string = "a lifetime inside a function body is not checked yet"
+
 ## A type argument that writes `'static`: its place in its list, which of its
 ## reference slots do, and the type.
 @derive(Clone)
@@ -3075,6 +3077,9 @@ impl Ck:
             .None => pass
         names := m.u.written.len()
         let t = form(&mut l, n)
+        # A function type here keeps none that an alias writes in it either.
+        if own.is_some() && l.fn_written.contains(&STATIC_LIFETIME):
+            l.error("references-not-yet-checked", self.src.span(n), NOT_YET)
         types_used(self, names)
         slots := replace(&mut l.slots, .None).unwrap_or([])
         let lent: Scoped[NameEntry]? = .None
@@ -3105,8 +3110,10 @@ impl Ck:
         .Ok((.Some(t), slots, lent))
 
     # Reports each lifetime that the type at `n` writes, which a body does not
-    # check yet (`ref.lifetime.not-yet.body`).
+    # check yet (`ref.lifetime.not-yet.body`), or the type where an alias that
+    # it names writes them all.
     pub fn lifetimes_not_yet(&mut self, n: usize) -> void:
+        let found = false
         for c in n..self.src.end(n):
             # A type is told of those among its arguments.
             holder := if self.src.kind(c) == NAMED_TYPE:
@@ -3117,12 +3124,10 @@ impl Ck:
                 self.src.kind(c) != TYPE_ARGUMENT_LIST
                 && self.src.direct_token(holder, LIFETIME).is_some()
             ):
-                report(
-                    self,
-                    "references-not-yet-checked",
-                    c,
-                    "a lifetime inside a function body is not checked yet",
-                )
+                found = true
+                report(self, "references-not-yet-checked", c, NOT_YET)
+        if !found:
+            report(self, "references-not-yet-checked", n, NOT_YET)
 
     # The type at `n`, the annotation of a closure's parameter, and the
     # lifetime of the function's that each of its reference slots writes, or 0
