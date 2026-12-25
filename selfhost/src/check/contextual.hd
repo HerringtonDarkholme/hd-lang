@@ -43,7 +43,8 @@ pub fn expected_enum(ck: &mut Ck, want: u32?, v: usize) -> Result[u32?, Declined
                     if own.is_some():
                         return .Ok(own)
                     # What is around it may still say (`types.lct.contextual`).
-                    if !still_unknown(ck, t):
+                    # A number is of no enum.
+                    if !still_unknown(ck, t) && !ck.is_open(t):
                         return expected_enum(ck, want, v)
                 .Fn(_, _, _, _, _, _) if text == "Some" || text == "None" =>
                     more = "; an optional function is `(fn(...) -> T)?`, while `fn(...) -> T?` returns an optional value"
@@ -120,6 +121,10 @@ pub fn unknown_data(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]
     token := ck.first(path)
     text := ck.src.text(token)
     if failed_use(ck, text):
+        return .Ok(error_value(ck, n))
+    # A module's name (`names.category.syntax.type`).
+    if ck.module_named(path).is_some():
+        report(ck, "unknown-type", at, "no type named `$text`")
         return .Ok(error_value(ck, n))
     if ck.scope.lookup(text).is_some():
         return .Err("literal of an unknown type")
@@ -309,6 +314,12 @@ fn f[T](n: i32) -> void:
 21 unknown-type: no type named `Self`
 22 unknown-type: no type named `T`""",
         )
+
+    it("reports a literal of a module's name"):
+        # `names.category.syntax.type`
+        given := [("std.list", "pub struct P:\n    x: i32\n")]
+        source := "use std.list\n\nfn f() -> void:\n    _ := list { x: 1 }\n"
+        assert_equal(errors_after(given, source), "4 unknown-type: no type named `list`")
 
     it("expects nothing of a value that only joins others"):
         source := """enum Option:

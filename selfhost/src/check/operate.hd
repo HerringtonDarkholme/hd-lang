@@ -255,8 +255,9 @@ pub fn with_left(ck: &mut Ck, op: u8, left: Side, r: usize, n: usize) -> Result[
         trait_ := if is_equality(op): ck.names.known.eq else: ck.names.known.partial_ord
         if unmet(ck, trait_, left.t, []):
             return unanswered(ck, trait_, left.t, "", n)
-        if right.held:
-            ck.expect_ty(right.t, left.t)?
+        if right.held && ck.infer.unify(&mut ck.names.pool, right.t, left.t).is_some():
+            mismatch(ck, right.t, left.t, right.n)?
+            return .Ok(error_value(ck, n))
         return if is_equality(op):
             equal(ck, op, &left, &right, n)
         else:
@@ -852,3 +853,12 @@ tests:
         for (e, says) in [("q + panic(\"\")", ""), ("q - panic(\"\")", "19 type-mismatch")]:
             source := "${head}fn f(q: Q) -> i32:\n    $e\n"
             assert_equal(told([("std.ops", ops)], source), says, reason=e)
+
+    it("compares no value with a reference to another type"):
+        head := "struct P:\n    x: i32\n\nimpl Eq for P:\n    fn eq(&self, other: &P) -> bool: true\n\nstruct Q:\n    pass\n\nimpl Eq for Q:\n    fn eq(&self, other: &Q) -> bool: true\n\n"
+        for (body, says) in [
+            # `expr.op.ref-read.compare`
+            ("fn f(b: &P) -> bool: Q {} == b", "13 type-mismatch"),
+            ("fn f(b: &P) -> bool: P { x: 1 } == b", ""),
+        ]:
+            assert_equal(told([], "${head}$body\n"), says, reason=body)

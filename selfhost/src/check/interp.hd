@@ -5,7 +5,7 @@
 ## A format spec is constant: its fields become call arguments.
 ##
 ## Cost: a constant number of calls a piece and value of the literal.
-use pkg.check.report.{wrong_value, Failed, Owing, shown as named_type, spoiled}
+use pkg.check.report.{wrong_value, Failed, Owing, need_known, shown as named_type, spoiled}
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.lends.Lent
 use pkg.check.unknown.unknown_in_literal
@@ -14,7 +14,7 @@ use pkg.resolve.literal.{decode_piece_spanned, strip_piece_offset}
 use pkg.check.literals.prefixed
 use pkg.syntax.kind.{FIELD_EXPR, INTERPOLATION, PAREN_EXPR, STRING_EXPR}
 use pkg.syntax.token.{FORMAT_SPEC, STRING, STR_HEAD, STR_MID, STR_TAIL}
-use pkg.tir.body.{Callee, GENERATED_PIECE, L_ASSIGNED, Providers, is_const}
+use pkg.tir.body.{CHOICE_BUILTIN, Callee, GENERATED_PIECE, L_ASSIGNED, Providers, is_const}
 use pkg.tir.tag.{NEW_STRUCT, P_ADD, P_CONV, P_DIV, P_MUL, P_SUB}
 use pkg.types.intern.NONE
 use pkg.types.pool.{
@@ -358,8 +358,6 @@ fn prepare(ck: &mut Ck, out: &mut Pieces, v: &Shown, n: usize) -> Result[void, D
     ty := ck.infer.resolve(&mut ck.names.pool, v.ty)
     if spoiled(ck, ty):
         return .Ok(())
-    if v.value == NONE:
-        return .Err("interpolated value without a value")
     syn := ck.syn(n)
     open := is_open_integer(ck, ty)
     whole := ty < u32(CHAR) && is_integer(u8(ty))
@@ -433,12 +431,13 @@ fn display_call(
     let .Some((_, method)) = data.methods.iter().find(fn(m): m._0 == sym).copied() else:
         return .Err("Display that cannot be read")
     open := ck.names.pool.has_infer(t)
-    let choice: (u32, u32) = (0, 0)
+    # What stands in until a type still open, or its error, is known.
+    let choice: (u32, u32) = (CHOICE_BUILTIN, 0)
     if !open:
         ck.assume()
-        let .Some(found) = ck.m.bounds.choice(t, trait_) else:
-            return unshown(ck, t, n)
-        choice = found
+        match ck.m.bounds.choice(t, trait_):
+            .Some(found) => choice = found
+            .None => unshown(ck, t, n)?
     let mut refs = [receiver]
     refs.extend(dest)
     callee := Callee.TraitMethod(trait_, method, t, EMPTY_LIST, choice._0, choice._1)
@@ -516,18 +515,18 @@ pub fn settle_writes(ck: &mut Ck) -> Result[void, Declined]:
         at := usize(ck.b.body.a[usize(w.call)]) + 1
         let .Some((choice, value)) = ck.m.bounds.choice(ck.b.body.extra[at + 3], w.trait_) else:
             of := ck.b.body.extra[at + 3]
-            return unshown(ck, of, usize(ck.b.body.syn[usize(w.call)]))
+            unshown(ck, of, usize(ck.b.body.syn[usize(w.call)]))?
+            continue
         ck.b.body.extra[at + 5] = choice
         ck.b.body.extra[at + 6] = value
     .Ok(())
 
 # The value at `n` is written into a text, and its type `t` is not known to
 # implement `Display`.
-fn unshown[T](ck: &mut Ck, t: u32, n: usize) -> Result[T, Declined]:
+fn unshown(ck: &mut Ck, t: u32, n: usize) -> Result[void, Declined]:
     bound := ck.names.pool.bare_trait(ck.names.known.display)
     let mut failed = Failed::new()
-    failed.unmet(ck, (t, bound), (n, .Used))?
-    .Err("text of a value without `Display`")
+    failed.unmet(ck, (t, bound), (n, .Used))
 
 # ---------------------------------------------------------- format specs
 
@@ -630,8 +629,6 @@ fn spec_value_pieces(
     literal: usize,
 ) -> Result[void, Declined]:
     let (s, span) = spec
-    if v.value == NONE:
-        return .Err("interpolated value without a value")
     column := column_of(ck, v.ty)
     match misapplied(s, column):
         .Some((option, rule)) =>
@@ -640,7 +637,8 @@ fn spec_value_pieces(
             t := ck.infer.resolve(&mut ck.names.pool, v.ty)
             of := ck.ref_inner(t).unwrap_or(t)
             if column == .Other && ck.is_open(of):
-                return .Err("format spec of an open type")
+                # Its type says what the spec may be.
+                need_known(ck, of, "value", n)?
             shows := named_type(ck, t)
             says := "$option in a format spec does not apply to $shows: $rule"
             ck.m.reports.error("format-spec-type", span, says)
@@ -690,8 +688,9 @@ fn spec_value_pieces(
         _ =>
             let mut one = Pieces {}
             prepare(ck, &mut one, v, n)?
+            # A value with an error has no piece.
             let .Some(m) = one.list.pop() else:
-                return .Err("interpolated value without a value")
+                return .Ok(())
             w := scalars(ck, padded, &m.piece, n)?
             (m, w)
     let .Some(total) = padded else:
@@ -933,3 +932,27 @@ tests:
         ]:
             source := "fn f(n: i32, s: string, b: bool) -> string: \"\${$part}\"\n"
             assert_equal(placed_errors([], "", source), says, reason=part)
+
+    it("reports each value whose type lacks `Display`"):
+        head := "struct P:\n    x: i32\n\nfn make[T]() -> T: panic(\"\")\n\nfn f(p: P, n: i32) -> void:\n"
+        shows := "use std.text.StringBuilder\n\npub trait Display:\n    fn write(&self, out: &mut StringBuilder) -> void\n    fn to_string(&self) -> string\n"
+        builder := (
+            text_module()
+                .replace(
+                    "n: usize\n",
+                    "n: Buffer\n\npub struct Buffer:\n    pass\n\nimpl Buffer:\n    pub fn new() -> Buffer: Buffer\n",
+                )
+            + "    pub fn build(&mut self) -> string: \"\"\n"
+        )
+        for (body, says) in [
+            # `expr.interp.display`
+            ("    s := \"\$p \$n \$p \${n + true}\"", "7 unsatisfied-trait-bound, 7 type-mismatch"),
+            ("    s := \"\${p:>3} a\"", "7 unsatisfied-trait-bound"),
+            ("    s := \"\$f\"", "7 unknown-name"),
+            ("    x := make()\n    s := \"\$x\"\n    let y: P = x", "8 unsatisfied-trait-bound"),
+        ]:
+            assert_equal(
+                told([("std.format", shows), ("std.text", builder)], "${head}$body\n"),
+                says,
+                reason=body,
+            )

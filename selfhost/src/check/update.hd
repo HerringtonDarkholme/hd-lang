@@ -47,11 +47,9 @@ pub fn update_source(
             continue
         declared := ck.names.pool.subst_owner(fields[k].ty, def, &types)
         ty := ck.infer.resolve(&mut ck.names.pool, declared)
-        if !runs:
-            if ck.names.pool.has_infer(ty):
-                return .Err("open type")
-            if ck.carry(ty)?:
-                continue
+        # One whose type a later use tells may move.
+        if !runs && !ck.names.pool.has_infer(ty) && ck.carry(ty)?:
+            continue
         values[k] = ck.b.field(source, u32(k), READ_USE, ty, ck.syn(at))
     .Ok(source)
 
@@ -97,6 +95,11 @@ tests:
                 (
                     "expr.update.copy-fields",
                     "fn f[T](p: Pair[T, i32], a: T) -> void:\n    take(Pair { ...p, a })\n    take(p.b)\n",
+                    "taken",
+                ),
+                (
+                    "expr.update.copy-fields",
+                    "fn make[T]() -> T: panic(\"\")\n\nfn f() -> i32:\n    p := Pair { a: make(), b: 1 }\n    q := Pair { ...p, b: 2 }\n    q.a\n",
                     "taken",
                 ),
                 (

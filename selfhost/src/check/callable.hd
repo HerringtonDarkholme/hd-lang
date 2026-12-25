@@ -222,16 +222,18 @@ fn names_item(ck: &mut Ck, n: usize) -> Result[bool, Declined]:
         return .Ok(false)
     if b.kind != ITEM:
         return .Ok(false)
-    let .Some(item) = ck.m.u.item(b.value) else:
-        return .Err("assignment to a call")
-    match &item.data:
-        .Fn(_, _) => .Ok(true)
-        .Binding(_) => .Ok(false)
-        _ => .Err("assignment to a call")
+    .Ok(
+        ck.m.u.item(b.value)
+            .is_some_and(fn(it):
+                match &it.data:
+                    .Fn(_, _) => true
+                    _ => false
+            )
+    )
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{told, verdict_after}
+    use pkg.check.alone.{library, told, verdict_after}
 
     it("calls a value whose type implements `Apply`"):
         ops := "pub trait Apply:\n    type Out\n    fn apply(self) -> Self::Out\n\npub trait Update[V]:\n    fn update(&mut self, value: V) -> void\n"
@@ -302,3 +304,15 @@ tests:
             ("fn f() -> void:\n    two()()\n", "7 argument-count"),
         ]:
             assert_equal(told([("std.ops", ops)], head + f), says, reason=f)
+
+    it("assigns through no call of a declaration"):
+        head := "struct S:\n    pass\n\nenum E:\n    A\n\ntrait T\n\nfn f() -> void:\n"
+        for (body, says) in [
+            # `expr.call.apply.mut-ref`
+            ("    S() = 1", "10 invalid-assignment-target"),
+            ("    E() = 1", "10 type-used-as-value"),
+            ("    T() = 1", "10 type-used-as-value"),
+            ("    E.A() = 1", "10 invalid-assignment-target"),
+            ("    f() = 1", "10 invalid-assignment-target"),
+        ]:
+            assert_equal(told(library(), "${head}$body\n"), says, reason=body)

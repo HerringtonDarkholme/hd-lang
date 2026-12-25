@@ -17,7 +17,7 @@ use pkg.check.facts.{Attached, FACT, FactTarget, Source, checker, facts_body}
 use pkg.check.default.DEFAULT
 use pkg.check.needs.taken_uses
 use pkg.check.part.{ANNOTATE_CHECK, DECLARATION_FACTS}
-use pkg.check.report.{outcome, report}
+use pkg.check.report.{REPORTED, meet_in, outcome, report}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.decorators.{annotate_lines, fact_lines}
 use pkg.resolve.heads.{FN, Head}
@@ -84,7 +84,10 @@ fn emit(m: *Module, h: &Head, work: Work, out: &mut List[Checked]) -> void:
     let mut taken = Taken {}
     names.pool.begin_body()
     let checked: Result[Body, Declined] = match (m.u.item(h.def), &work):
-        (.None, _) => .Err("facts of a declaration with no item")
+        # A header in error gives none.
+        (.None, _) =>
+            meet_in(m)
+            .Err(REPORTED)
         (.Some(item), .Annotations(lines)) =>
             annotate_body(m, &at, item, def, lines, &mut uses, &mut taken)
         (.Some(item), .Facts(sources, _)) =>

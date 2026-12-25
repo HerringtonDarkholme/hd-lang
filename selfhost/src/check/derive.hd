@@ -465,6 +465,13 @@ pub fn declared_places(m: *Module, item: &Item, decl: usize, traitless: usize?) 
     let mut l = Lower::new(m.u, m.src, m.path, seen_at(m, decl).scope, m.locals)
     ty := names.text(item.name)
     sites := member_sites(src, item, decl)
+    held := match &item.data:
+        .Struct(fields, _) => [fields.len()]
+        .Enum(_, variants, _) => [for v in variants => v.fields.len()]
+        _ => return .None
+    if [for s in &sites => s._1.len()] != held:
+        # Another declaration has the name, and `item` is that one.
+        return .None
     of_type := Place { name: "type facts", label: ty, sources: written(&mut l, decl) }
     let mut out = Places { of_type }
     match &item.data:

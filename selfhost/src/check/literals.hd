@@ -5,7 +5,7 @@
 ##
 ## Cost: that of the call, and one pass over a string's text.
 use pkg.check.body.{Ck, Declined, Member, Value}
-use pkg.check.report.{error_value, in_error, report, shown}
+use pkg.check.report.{error_value, in_error, need_known, report, shown}
 use pkg.check.unknown.failed_use
 use pkg.check.vararg.list_of
 use pkg.resolve.hints.numeric_type_hint
@@ -16,7 +16,7 @@ use pkg.syntax.kind.INTERPOLATION
 use pkg.syntax.token.{FORMAT_SPEC, STRING, STR_HEAD, STR_MID, STR_TAIL}
 use pkg.tir.tag.NEW_STRUCT
 use pkg.types.intern.NONE
-use pkg.types.pool.{NEVER, POISON, STRING as STRING_TY, VOID}
+use pkg.types.pool.{NEVER, POISON, STRING as STRING_TY}
 
 ## What marks a function for a number's suffix, and for a string's prefix.
 pub let SUFFIX: u8 = 1
@@ -177,16 +177,15 @@ fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
 # reference itself goes into an object of its own (`Ck::template_value`).
 fn template_value(ck: &mut Ck, v: Value, elem: u32, n: usize) -> Result[u32, Declined]:
     let (r, t0) = v
-    found := ck.shallow(t0)
-    if found == NEVER || found == VOID:
-        return .Err("interpolated value")
     let erased = false
     match ck.ref_inner(elem):
         .Some(inner) => erased = ck.names.pool.trait_value(inner).is_some()
         .None => pass
-    if !erased || ck.ref_inner(t0).is_some():
+    # `types.never.assignable`
+    if !erased || ck.ref_inner(t0).is_some() || ck.shallow(t0) == NEVER:
         return ck.coerce(r, t0, elem, n)
-    t := ck.zonk(t0)?
+    need_known(ck, t0, "value", n)?
+    t := ck.numbered(t0)
     spot := ck.hold(r, t, ck.syn(n))
     made := ck.make_ref(&spot, false, true, ck.syn(n))
     _ := ck.boxes.insert(made)
@@ -222,6 +221,19 @@ tests:
             ("plain(1nope + true)", "7 unknown-name"),
         ]:
             assert_equal(told([], "$head    _ := $e\n"), says, reason=e)
+
+    it("checks each value of a prefixed string"):
+        head := "use std.ops.{Template, str_prefix}\n\n@str_prefix\nfn sql(t: Template[&dyn Any]) -> i32: 1\n\n@str_prefix\nfn num(t: Template[i32]) -> i32: 1\n\nfn make[T]() -> T: panic(\"\")\n\nfn f() -> void:\n"
+        for (body, says) in [
+            # types.lct.contextual
+            ("x := make()\n    _ := sql\"a \$x\"", "cannot-infer-type"),
+            # types.never.assignable
+            ("_ := sql\"a \${panic(\"\")}\"", ""),
+            ("_ := num\"a \${panic(\"\")}\"", ""),
+            ("_ := num\"a \${true}\"", "type-mismatch"),
+        ]:
+            end := with_std("$head    $body\n").remove(&"app/f 0").unwrap_or("no body")
+            assert_equal(if end.contains("reencode"): "" else: end, says, reason=body)
 
     it("reports a format spec in a prefixed string"):
         # expr.interp.spec.template

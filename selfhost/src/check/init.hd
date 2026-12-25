@@ -35,6 +35,7 @@ use pkg.check.binding.let_pattern
 use pkg.check.earlier.clash
 use pkg.check.deps.escape.{IN_TOP_LEVEL, holds_local_ref, message}
 use pkg.check.misuse.takes
+use pkg.check.misfit.bound_sym
 use pkg.check.naming.{check_bindable, is_unseen, report_short, report_unseen}
 use pkg.check.needs.{ANY, DECLARED, Frame, taken_uses}
 use pkg.check.report.{REPORTED, error_value, meet_declared, report, shown}
@@ -515,9 +516,12 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
         return .Err("shared constructor data")
     enum_name := ck.src.text(t)
     let .Some(item) = ck.m.u.item(ck.names.item(ck.m.path, enum_name)) else:
-        return .Err("shared constructor data")
+        meet_declared(ck)
+        return .Ok(())
     let .Enum(shared, variants, _) = &item.data else:
-        return .Err("shared constructor data")
+        # Another declaration has the name (`names.module.unique`).
+        meet_declared(ck)
+        return .Ok(())
     let mut by_name: Map[u32, u32] = {}
     for v in variants:
         if by_name.insert(v.name, v.def).is_some():
@@ -535,14 +539,16 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
                 )
         .None => pass
     if defaults.len() != shared.len():
-        return .Err("shared constructor data")
+        meet_declared(ck)
+        return .Ok(())
     for v in s..ck.src.end(s):
         if ck.src.kind(v) != ENUM_VARIANT:
             continue
         let .Some(named) = ck.src.name(v) else:
             return .Err("shared constructor data")
         let .Some(variant) = by_name.get(&ck.sym(named)).copied() else:
-            return .Err("shared constructor data")
+            meet_declared(ck)
+            continue
         let .Some(call) = ck.src.child(v, VARIANT_SHARED_DATA) else:
             # `data.shared.constructor`
             name := ck.src.text(named)
@@ -663,10 +669,9 @@ fn shared_value(ck: &mut Ck, e: usize, want: u32) -> Result[u32, Declined]:
 fn bound_name(ck: &mut Ck, pat: usize) -> Result[string, Declined]:
     if ck.src.kind(pat) != BINDING_PATTERN || ck.src.first_child(pat).is_some():
         return .Err("binding pattern")
-    let .Some(t) = ck.src.name(pat) else:
-        return .Err("binding pattern")
-    check_bindable(ck, ck.sym(t), pat)
-    name := ck.src.text(t)
+    sym := bound_sym(ck, pat)
+    check_bindable(ck, sym, pat)
+    name := ck.names.text(sym)
     met_twice(ck, name, pat)
     .Ok(name)
 
@@ -772,6 +777,10 @@ impl ConstScope for Constants:
 fn const_init(ck: &mut Ck, def: u32, t: u32, rhs: usize, start: usize) -> Result[bool, Declined]:
     close_literals(ck, start)
     ty := ck.infer.resolve(&mut ck.names.pool, t)
+    if ck.names.pool.has_infer(ty):
+        # A later statement tells its type, or its instructions show that
+        # none does.
+        return .Ok(false)
     let .Some(words) = const_words(ck, rhs, ty)? else:
         return .Ok(false)
     body := &mut ck.b.body
@@ -1064,6 +1073,16 @@ tests:
         assert_equal(taken[&"g"].clone(), [(0, false)])
         assert_equal(taken[&"init"].clone(), [(1, true)])
         assert_equal(taken[&"run"].clone(), [])
+
+    it("leaves a declaration whose name another has to the error of that"):
+        # names.module.unique
+        for (source, says) in [
+            ("enum E(x: i32):\n    A -> E(1)\n\nenum E(x: i32):\n    B -> E(2)\n", ""),
+            ("struct E:\n    y: i32\n\nenum E(x: i32):\n    B -> E(2)\n", ""),
+            ("values := []\n", "1 cannot-infer-type"),
+            ("n := match 1:\n    Self => 2\n", "2 type-used-as-value"),
+        ]:
+            assert_equal(told(library(), source), says, reason=source)
 
     it("reports the arguments of an enum's shared constructor"):
         for (source, says) in [

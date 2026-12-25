@@ -26,6 +26,7 @@ use pkg.check.alone.checked_after
 use pkg.check.apart.apart
 use pkg.check.converts.changes_elements
 use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT, Taken}
+use pkg.check.escapes.{not_static, static_param}
 use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.normal.rigid
 use pkg.check.rows.pending.{named, put_known, put_type, unnamed, waits_name}
@@ -36,6 +37,7 @@ use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.src.Src
 use pkg.resolve.show.{show_as, show_ty}
 use pkg.syntax.kind.{
+    INTERPOLATION,
     UNARY_EXPR,
     POWER_EXPR,
     ADDITIVE_EXPR,
@@ -427,7 +429,11 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
             convert_fix(ck, w, n, false)
             return .Ok(())
         (.Prim(a), .Prim(b)) =>
-            match fit(a, b):
+            fits := match fit(a, b):
+                # A `usize` has fewer bits than a `u64` on some targets.
+                .Unknown if b == USIZE => Fit.Narrower
+                found => found
+            match fits:
                 .Narrower if operand => pass
                 .Narrower =>
                     to := shown(ck, w)
@@ -438,10 +444,8 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
                         "converting to a narrower type in $what: expected $to, found ${shown(ck, g)}; write the conversion",
                     )
                     return .Ok(())
-                .Unknown if operand => pass
                 # `types.usize.convert`, on every target.
-                .Unknown if a == U32 || b == U32 => pass
-                .Unknown => return .Err("implicit-narrowing: `usize` and a type of its size")
+                .Unknown => pass
                 .Wider =>
                     plain_mismatch(ck, g, w, n)
                     convert_fix(ck, w, n, true)
@@ -1072,7 +1076,9 @@ impl Failed:
             meet_declared(ck)
             return .Ok(())
         if trait_ == ck.names.known.static_bound:
-            return .Err("local-reference-escapes: bound by `'static`")
+            if !static_param(ck, t)?:
+                not_static(ck, t, n)
+            return .Ok(())
         # Only the arguments or the row of such a bound can differ.
         if ck.m.bounds.bounded(t, trait_):
             return .Err("unsatisfied-trait-bound: type with a bound on the trait")
@@ -1123,9 +1129,15 @@ impl Failed:
                 message = "`is` compares two references to one type: $message"
                 "incompatible-identity-operands"
         pending := &ck.m.pending
-        if pending.in_type(&mut ck.names.pool, t) || pending.in_type(&mut ck.names.pool, bound):
+        waits := (
+            pending.in_type(&mut ck.names.pool, t)
+            || pending.in_type(&mut ck.names.pool, bound)
+        )
+        # What the body left open but its numbers has no type after it.
+        let (of, needs) = (ck.numbered(t), ck.numbered(bound))
+        if waits && !ck.names.pool.has_infer(of) && !ck.names.pool.has_infer(needs):
             # Its row may still give the proof.
-            ck.uses.bounds.push(Lacking { t, bound, node: ck.syn(n), code, message })
+            ck.uses.bounds.push(Lacking { t: of, bound: needs, node: ck.syn(n), code, message })
             return .Ok(())
         report(ck, code, n, message)
         .Ok(())
@@ -1206,6 +1218,8 @@ let PLACES: List[(u16, string)] = [
     (COMPARISON_EXPR, "operand"),
     (LOGICAL_OR_EXPR, "operand"),
     (ARGUMENT, "argument"),
+    # Of a prefixed string, which is a call (`expr.prefix.fn-call`).
+    (INTERPOLATION, "argument"),
     (NAMED_ARGUMENT, "argument"),
     (CALL_EXPR, "argument"),
     (CONTEXT_ENTRY, "provider"),
@@ -1245,6 +1259,8 @@ pub fn position(ck: &Ck, n: usize) -> string:
             continue
         if kind == SPREAD_EXPR && ck.src.kind(parents[at]) == DATA_EXPR:
             return "copy-update source"
+        if kind == SPREAD_EXPR && [ARGUMENT_LIST, CALL_EXPR].contains(&ck.src.kind(parents[at])):
+            return "argument"
         return PLACES.find(fn(p): p._0 == kind).map(fn(p): p._1).unwrap_or("result")
     "value"
 
@@ -1835,3 +1851,18 @@ fn second[T](value: T) -> i32:
     it("says nothing more of a type with a part in error"):
         source := "fn g(a: (Lost, i32)) -> (i32, Lost):\n    let (c, d, e) = a\n    let b: (Lost, bool) = a\n    let z: bool = 3\n    if z:\n        return a\n"
         assert_equal(told([], source), "3 unknown-type, 4 type-mismatch")
+
+    it("converts no `u64` to a `usize`, and holds a type to `'static`"):
+        head := "fn keep[T < 'static](x: T) -> void: pass\n\n"
+        for (body, says) in [
+            # `types.usize.convert`
+            ("fn f(x: u64) -> usize: x", "3 implicit-narrowing"),
+            ("fn f(x: usize) -> u64: x", "3 type-mismatch"),
+            # `trait.bound.static`
+            (
+                "fn f(x: &i32) -> void:\n    fn own[T < 'static](y: T) -> void: pass\n    own(x)",
+                "5 local-reference-escapes",
+            ),
+            ("fn f(x: i32) -> void:\n    fn own[T < 'static](y: T) -> void: pass\n    own(x)", ""),
+        ]:
+            assert_equal(told([], "${head}$body\n"), says, reason=body)
