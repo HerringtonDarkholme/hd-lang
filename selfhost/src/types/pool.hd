@@ -1804,6 +1804,8 @@ impl Pool:
     ## The walk is an explicit stack, where the Rust map recurses per level
     ## of the type.
     pub fn subst(&mut self, t: u32, f: fn(u32, u16) -> u32?) -> u32:
+        if !self.has_param(t):
+            return t
         let mut s = Subst { f, memo: subst_memo() }
         s.ty(self, t)
 
@@ -1817,9 +1819,18 @@ impl Pool:
     ## [`Pool.subst`] of `owner`'s parameters by `args`, by index; a
     ## parameter of another owner, or past `args`, stays.
     pub fn subst_owner(&mut self, t: u32, owner: u32, args: &List[u32]) -> u32:
-        a := args.clone()
+        if !self.has_param(t):
+            return t
+        match self.get(t):
+            .Param(o, k) =>
+                if o == owner: args.get(usize(k)).unwrap_or(t) else: t
+            _ => self.subst_parts(t, owner, args.clone())
+
+    # [`Pool.subst_owner`] of a type with parts, apart since its closure keeps
+    # what it is given.
+    fn subst_parts(&mut self, t: u32, owner: u32, args: List[u32]) -> u32:
         self.subst(t, fn(o: u32, index: u16) -> u32?:
-            if o == owner && usize(index) < a.len(): .Some(a[usize(index)]) else: .None
+            if o == owner: args.get(usize(index)) else: .None
         )
 
     ## [`Pool.subst`] of `trait_def`'s parameters: index 0 is `Self`, kept
@@ -1832,16 +1843,12 @@ impl Pool:
         self_ty: u32?,
         args: &List[u32],
     ) -> u32:
-        a := args.clone()
+        if !self.has_param(t): t else: self.subst_trait_parts(t, trait_def, self_ty, args.clone())
+
+    # [`Pool.subst_trait_params`] of a type that holds a parameter.
+    fn subst_trait_parts(&mut self, t: u32, trait_def: u32, self_ty: u32?, args: List[u32]) -> u32:
         self.subst(t, fn(o: u32, index: u16) -> u32?:
-            if o != trait_def:
-                .None
-            else if index == 0:
-                self_ty
-            else if usize(index) - 1 < a.len():
-                .Some(a[usize(index) - 1])
-            else:
-                .None
+            if o != trait_def: .None else if index == 0: self_ty else: args.get(usize(index) - 1)
         )
 
     ## Replaces declared parameters in a row (`Types::subst_row`): a row

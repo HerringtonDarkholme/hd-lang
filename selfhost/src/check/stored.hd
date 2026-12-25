@@ -86,9 +86,12 @@ impl Walk:
 
     # The children of `n`, where a type is at `at`.
     fn children(&mut self, n: usize, at: u8, inner: bool) -> void:
-        for c in self.src.children(n):
-            role := if is_type(self.src.kind(c)): Role.Type(at) else: .Any
-            self.todo.push((c, role, inner))
+        src := self.src
+        end := src.end(n)
+        let c = n + 1
+        while c < end:
+            self.todo.push((c, if is_type(src.kind(c)): .Type(at) else: .Any, inner))
+            c = src.end(c)
 
     # A node that is no type. A type in it, as a parameter's, a closure's or an
     # expression's type argument (`ref.generic.local`), may hold a local

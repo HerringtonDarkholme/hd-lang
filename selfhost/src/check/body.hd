@@ -2411,7 +2411,15 @@ impl Ck:
 
     # The children after the decorator lines (`NodeRef::parts`).
     pub fn parts(&self, n: usize) -> List[usize]:
-        [for c in self.src.children(n) if self.src.kind(c) != DECORATOR => c]
+        src := self.src
+        end := src.end(n)
+        let mut out: List[usize] = []
+        let c = n + 1
+        while c < end:
+            if src.kind(c) != DECORATOR:
+                out.push(c)
+            c = src.end(c)
+        out
 
     pub fn first(&self, n: usize) -> u32:
         self.src.span_tokens(n)._0

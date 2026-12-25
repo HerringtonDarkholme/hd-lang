@@ -240,6 +240,10 @@ impl Solution:
     pub fn loans(&self, r: u32) -> List[u32]:
         self.values[usize(self.comp[usize(r)])].members()
 
+    ## Whether region `r` points into no loan.
+    pub fn empty(&self, r: u32) -> bool:
+        self.values[usize(self.comp[usize(r)])].len() == 0
+
     ## The loan set of region `r`.
     pub fn set(&self, r: u32) -> &LoanSet:
         &self.values[usize(self.comp[usize(r)])]

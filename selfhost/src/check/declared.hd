@@ -108,11 +108,14 @@ pub fn decorated(src: &Src, decl: usize) -> List[usize]:
             continue
         let found = false
         is_fn := src.kind(at) == FN_DECL
-        for c in src.children(at):
+        let c = at + 1
+        last := src.end(at)
+        while c < last:
             kind := src.kind(c)
             found = found || kind == DECORATOR
             if is_fn && kind == BLOCK:
                 _ := bodies.insert(c)
+            c = src.end(c)
         if found:
             out.push(at)
         at += 1
