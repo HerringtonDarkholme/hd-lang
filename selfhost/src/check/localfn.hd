@@ -373,13 +373,23 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
     record := ck.b.record(&[0, 0, u32(made.first), ck.names.pool.list(vars)])
     .Ok((ck.b.emit(CLOSURE, made.sub, record, ty, ck.syn(n)), ty))
 
-## The name of the generic local function `l` as a value
-## (`Ck::local_generic_value`).
-pub fn instance_value(ck: &mut Ck, l: u32, n: usize) -> Result[Value, Declined]:
+## The name of the generic local function `l` as a value, with the type
+## arguments `written` (`Ck::local_generic_value`).
+pub fn instance_value(ck: &mut Ck, l: u32, written: List[u32], n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
         return .Err("local function form")
-    vars := instance_vars(ck, &made, [], n)?
+    vars := instance_vars(ck, &made, taken_args(ck, &made, written, n), n)?
     instance(ck, l, &vars, n)
+
+# The type arguments `written` for `made`, less those that it does not take
+# (`fn.generic.explicit.too-long-count`).
+fn taken_args(ck: &mut Ck, made: &Template, written: List[u32], n: usize) -> List[u32]:
+    let mut given = written
+    if given.len() > made.gs.len():
+        says := "${given.len()} type arguments are written, but the function takes ${made.gs.len()}"
+        report(ck, "argument-count", n, says)
+        given.truncate(made.gs.len())
+    given
 
 ## A call of the generic local function `of._0`, named at `of._1`, with the
 ## type arguments `written`.
@@ -396,12 +406,7 @@ pub fn call_instance(
         return .Err("local function form")
     # Its own body knows the parameters' types alone.
     let mut form = ck.forms.get(&l).map(fn(f): f.clone())
-    let mut given = written
-    if given.len() > made.gs.len():
-        says := "${given.len()} type arguments are written, but the function takes ${made.gs.len()}"
-        report(ck, "argument-count", n, says)
-        given.truncate(made.gs.len())
-    vars := instance_vars(ck, &made, given, n)?
+    vars := instance_vars(ck, &made, taken_args(ck, &made, written, n), n)?
     f := instance(ck, l, &vars, path)?
     match &mut form:
         .Some(known) =>

@@ -207,7 +207,8 @@ pub fn fills_from(ck: &mut Ck, t: u32, bound: u32, held: &Set[u32]) -> bool:
     for v in variables(&ck.names.pool, &ck.names.pool.list_items(args)):
         if !held.contains(&v):
             _ := wanted.insert(v)
-    if !wanted.is_empty():
+    own := signature(ck, trait_, of)
+    if own.is_none() && !wanted.is_empty():
         let learned: List[(u32, u32)] = match judge(ck, TraitRef { trait_, self_ty: of, args }):
             .Ok(.Proves(p)) => p.learned.clone()
             .Ok(.Waits(some)) => some
@@ -217,9 +218,12 @@ pub fn fills_from(ck: &mut Ck, t: u32, bound: u32, held: &Set[u32]) -> bool:
         if !taken.is_empty():
             _ := ck.infer.unify_batch(&mut ck.names.pool, &taken)
     else if ck.names.pool.has_infer(args):
-        # Only a row is open. The one bound that gives `of` the trait says it.
+        # A function type `of` says what is open. Else only a row is, and the
+        # one bound that gives `of` the trait says it.
         ck.assume()
-        given := ck.m.bounds.clause_args(of, trait_)
+        given := match own:
+            .Some(items) => [ck.names.pool.list(&items)]
+            .None => ck.m.bounds.clause_args(of, trait_)
         if given.len() == 1:
             mark := ck.infer.snapshot()
             let fits = true
@@ -277,8 +281,8 @@ pub fn misbound(ck: &mut Ck, t: u32, bound: u32, n: usize) -> Result[void, Decli
     .Ok(())
 
 tests:
-    use std.testing.assert_equal
-    use pkg.check.alone.{told, verdict}
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{told, verdict, with_std}
 
     # The function `f` whose body is `line`, beside a trait with an associated
     # type, two types that bind it apart, and functions that ask for it.
@@ -372,3 +376,10 @@ tests:
         ]:
             source := "${head}fn f(x: *mut dyn Sink[Error = string], y: *mut dyn Sink[Error = i32]) -> void:\n    $line\n"
             assert_equal(told([], source), says, reason=line)
+
+    it("solves a parameter by the type of a function that comes later"):
+        source := "use std.ops.Fn\n\nfn invoke[F, T, R](call: fn(&F, (T,)) -> R, f: F, value: T) -> R:\n    call(&f, (value,))\n\nfn inc(value: i32) -> i32:\n    value\n\nfn small() -> i32:\n    invoke(Fn::call, inc, 12)\n\nfn signed() -> i32:\n    invoke(Fn::call, inc, +12)\n"
+        found := with_std(source)
+        for name in ["small", "signed"]:
+            key := "app/$name 0"
+            assert(found[&key].starts_with("reencode identical"), reason=name)

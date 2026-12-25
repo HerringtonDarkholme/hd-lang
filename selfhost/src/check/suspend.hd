@@ -41,8 +41,9 @@ pub fn awaits(ck: &Ck, n: usize) -> bool:
         return ck.step_block.is_some()
     if ck.src.kind(n) != CALL_EXPR && ck.src.kind(n) != TRAILING_CALL_EXPR:
         return false
-    let .Some(callee) = ck.src.first_child(n) else:
+    let .Some(first) = ck.src.first_child(n) else:
         return false
+    callee := ck.unwrapped(first)
     if ck.src.kind(callee) == SUSPEND_EXPR:
         return true
     ck.src.kind(callee) == TYPE_ARGS_EXPR && ck.src.kind(ck.parts(callee)[0]) == SUSPEND_EXPR
@@ -243,7 +244,7 @@ pub fn unread_suspension(ck: &mut Ck) -> bool:
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.{checked_with_tasks, list_modules, told}
+    use pkg.check.alone.{checked_with_tasks, list_modules, told, verdict}
     use pkg.tir.tag.TAG_NAMES
     use pkg.tir.verify.verify_checked
 
@@ -440,3 +441,7 @@ tests:
                 "fn f!() -> i32:\n    race!::[i32](tasks=[])\n",
             ],
         )
+
+    it("calls a suspending function between parentheses"):
+        source := "fn g![T](x: T) -> T:\n    x\n\nfn f!() -> i32:\n    ((g!::[i32]))(1)\n"
+        assert_equal(verdict(source), "taken")

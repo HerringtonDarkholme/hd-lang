@@ -72,6 +72,7 @@ use pkg.syntax.kind.{
     REF_EXPR,
     RANGE_PATTERN,
     RETURN_STMT,
+    SPREAD_EXPR,
     TUPLE_EXPR,
     TUPLE_PATTERN,
     WHILE_EXPR,
@@ -1022,6 +1023,7 @@ let PLACES: List[(u16, string)] = [
     (MAP_ENTRY, "map"),
     (TUPLE_EXPR, "tuple element"),
     (DERIVATION, "member line list"),
+    (SPREAD_EXPR, "list spread"),
     (INDEX_EXPR, "index"),
     (RANGE_EXPR, "range bound"),
 ]
@@ -1492,10 +1494,7 @@ tests:
 
     it("adds no error to a type that the resolver refused in part"):
         # The parameter may have any trait: `Missing` is the one error.
-        for (bound, says) in [
-            (" < K", "3 identity-requires-references"),
-            (" < Missing", "declined: identity of a value"),
-        ]:
+        for (bound, says) in [(" < K", "3 identity-requires-references"), (" < Missing", "")]:
             source := "trait K\n\nfn f[T$bound](a: T, b: T) -> bool: a is b\n"
             assert_equal(told([], source), says, reason=bound)
 

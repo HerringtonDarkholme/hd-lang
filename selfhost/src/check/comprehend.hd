@@ -8,16 +8,17 @@
 ##
 ## Cost: one visit a node, as the loops it stands for.
 use pkg.check.apart.apart
-use pkg.check.report.{mismatch, no_common_type, spoiled, wrong_value}
+use pkg.check.report.{no_common_type, spoiled, wrong_value}
 use pkg.check.bounds.CHOICE_IMPL
 use pkg.check.body.{Ck, Declined, Spot, Value}
-use pkg.check.goals.{choose, judge, meet_all}
+use pkg.check.closures.union_rows
+use pkg.check.goals.{choose, judge, meet_all, trait_call}
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent
 use pkg.syntax.kind.{COMPREHENSION_FOR, COMPREHENSION_IF, MAP_ENTRY}
 use pkg.syntax.token.L_BRACE
 use pkg.tir.body.{L_ASSIGNED, READ_USE}
-use pkg.tir.tag.IF
+use pkg.tir.tag.{BREAK, IF, SWITCH_TAG}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, POISON, USIZE, VOID}
@@ -67,17 +68,14 @@ impl Builder:
         ck.lent.push(Lent { arg: recv, call, excl: true, receiver: true })
 
     ## Adds the items of a spread, whose item type is now final, which move
-    ## in with it (`Ck::builder_spread`). Items that each convert are left to
-    ## Rust hd.
+    ## in with it (`Ck::builder_spread`). Items of another type each convert
+    ## (`expr.list.spread.expected`).
     pub fn extend(&self, ck: &mut Ck, from: &Spread) -> Result[void, Declined]:
         item := ck.infer.resolve(&mut ck.names.pool, from.item)
         elem := ck.infer.resolve(&mut ck.names.pool, self.targs[0])
         if item != elem:
-            # `expr.list.spread.expected`
             if !spoiled(ck, elem) && !spoiled(ck, item):
-                if !apart(ck, item, elem):
-                    return .Err("spread whose items convert")
-                mismatch(ck, item, elem, from.at)?
+                self.each(ck, from, item, elem)?
             return .Ok(())
         args := ck.names.pool.list(&[elem])
         bound := ck.names.pool.intern_ty(&.TraitValue(ck.names.known.iterable, args, []))
@@ -85,6 +83,33 @@ impl Builder:
         let mut targs = self.targs.clone()
         targs.push(from.ty)
         self.call(ck, "literal_extend", &targs, [from.value], ck.syn(from.at))
+        .Ok(())
+
+    # Adds the items of the spread `from`, of the type `item`, one by one as
+    # `elem`: a loop over the operand's cursor.
+    fn each(&self, ck: &mut Ck, from: &Spread, item: u32, elem: u32) -> Result[void, Declined]:
+        at := ck.syn(from.at)
+        let (iterable, iterator) = (ck.names.known.iterable, ck.names.known.iterator)
+        made := trait_call(ck, iterable, "into_iter", (from.value, from.ty), &[], from.at)?
+        own := ck.hold(made.value, made.ty, at)
+        cursor := ck.make_ref(&own, true, false, at)
+        t := ck.b.body.ty[usize(cursor)]
+        held := ck.b.local(t, ck.names.sym("\$spread"), L_ASSIGNED, at)
+        ck.b.set(held, cursor, at)
+        label := ck.b.open_loop()
+        round := ck.b.open_block()
+        now := ck.b.get(held, READ_USE, t, at)
+        next := trait_call(ck, iterator, "next", (now, made.ty), &[], from.at)?
+        block := ck.b.open_block()
+        one := ck.b.payload(next.value, 1, 0, READ_USE, item, at)
+        self.add(ck, [ck.coerce(one, item, elem, from.at)?], at)
+        some := ck.b.close_block(block, NONE, VOID, at)
+        last := ck.b.open_block()
+        _ := ck.b.emit(BREAK, label, NONE, NEVER, at)
+        none := ck.b.close_block(last, NONE, NEVER, at)
+        arms := ck.b.record(&[1, some, none])
+        _ := ck.b.emit(SWITCH_TAG, next.value, arms, VOID, at)
+        _ := ck.b.close_loop(label, ck.b.close_block(round, NONE, VOID, at), VOID, at)
         .Ok(())
 
 ## The operand of a spread in a list literal (`Spread`).
@@ -128,6 +153,11 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
             no_common_type(ck, item, elem, e)?
             _ := ck.unjoined.insert(elem)
             return .Ok(Spread { value, ty: POISON, item: POISON, at: e })
+        # Functions of other rows give the list the union of them.
+        a := ck.infer.resolve(&mut ck.names.pool, item)
+        b := ck.infer.resolve(&mut ck.names.pool, elem)
+        if a != b && ck.names.pool.has_fn(a):
+            union_rows(ck, elem, (a, b))?
     .Ok(Spread { value, ty, item, at: e })
 
 # How the type `t` is built from a literal, where it is (`expr.list.builder`,

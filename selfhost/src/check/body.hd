@@ -43,7 +43,7 @@ use pkg.check.bounds.{
     bounds,
 }
 use pkg.check.caller.{Lines, caller_access, site_arg, site_param, takes_site}
-use pkg.check.carried.Carried
+use pkg.check.carried.{Carried, IN_ERROR}
 use pkg.check.projected.Projected
 use pkg.check.closing.unregistered
 use pkg.check.closures.{
@@ -1830,7 +1830,7 @@ pub fn fn_body(
     if !ck.fuel.charge(NODE_FUEL * u64(src.end(node) - node)):
         return .Err(PAST_FUEL)
     if !omitted:
-        _ := ck.carry(sig.ret)?
+        _ := ck.carry(ret)?
     root := ck.b.open_block()
     # The parameters written `mut`, each the function's own changeable copy
     # (`Ck::mark_mut_params`).
@@ -1946,7 +1946,12 @@ impl Ck:
             return .Ok(true)
         self.assume()
         self.m.projected.check(&mut *self.m.bounds, t)?
-        self.m.carried.check(&mut *self.m.bounds, t)
+        match self.m.carried.check(&mut *self.m.bounds, t):
+            # A field of it has no type, which its declaration reports.
+            .Err(why) if why == IN_ERROR =>
+                meet_declared(self)
+                .Ok(true)
+            found => found
 
     ## The first part of the solved type `t` that does not copy.
     pub fn not_copied(&mut self, t: u32) -> Result[u32?, Declined]:
@@ -2464,12 +2469,13 @@ impl Ck:
     pub fn stmt(&mut self, s: usize, void_tail: bool) -> Result[u32, Declined]:
         names := self.opens.names.len()
         before := self.m.reports.len()
+        owed := self.owed.len()
         out := self.stmt_node(s, void_tail)
         match &out:
             # What declined the statement may be what decides them.
             .Err(why) if why != REPORTED => pass
             _ if self.later.is_some() => pass
-            _ => settle_names(self, names, before)
+            _ => settle_names(self, names, owed, before)
         out
 
     fn stmt_node(&mut self, s: usize, void_tail: bool) -> Result[u32, Declined]:
@@ -3257,7 +3263,7 @@ impl Ck:
         # A binding's own name, once [`Ck.bound_name`] checked the binding.
         if kind == NAME_EXPR || kind == BINDING_PATTERN:
             match self.visible_local(self.sym(self.first(n)), n):
-                .Some(l) if self.templates.contains_key(&l) => return instance_value(self, l, n)
+                .Some(l) if self.templates.contains_key(&l) => return instance_value(self, l, [], n)
                 .Some(l) => return .Ok(self.read_local(l, n))
                 .None => return self.item_name(n, want)
         if kind == TYPE_ARGS_EXPR:
@@ -4729,13 +4735,21 @@ impl Ck:
                 return []
         words
 
+    # Whether `want` is a tuple type that is a rest alone, which `()` builds.
+    fn wants_rest(&self, want: u32?) -> bool:
+        let .Some(w) = want else:
+            return false
+        match self.names.pool.product_parts(self.shallow(w)):
+            .Some((elems, rest)) => elems.is_empty() && rest != NONE
+            .None => false
+
     # `(a, b)`, each element against the expected tuple's
     # (`Ck::tuple_expr`).
     pub fn tuple_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kids := self.parts(n)
-        if kids.is_empty():
+        if kids.is_empty() && !self.wants_rest(want):
             return .Ok((NONE, VOID))
-        spread := self.src.kind(kids[kids.len() - 1]) == SPREAD_EXPR
+        spread := kids.last().is_some_and(fn(k): self.src.kind(k) == SPREAD_EXPR)
         plain := kids.slice(0, kids.len() - (if spread: 1usize else: 0usize))
         let mut wants: List[u32] = []
         # The expected rest tuple, and its rest's list type.
@@ -5270,13 +5284,26 @@ impl Ck:
             written = self.written_args(inner[1])?
         if self.src.kind(path) == SUSPEND_EXPR:
             path = self.parts(path)[0]
+        else if bang && self.src.kind(path) == PAREN_EXPR:
+            # `((f!::[T]))()` names the function as `f!::[T]()` does.
+            path = self.unwrapped(path)
+            if self.src.kind(path) == TYPE_ARGS_EXPR:
+                inner := self.parts(path)
+                path = inner[0]
+                written = self.written_args(inner[1])?
+            path = self.parts(path)[0]
         callee := self.src.kind(path)
         member := callee == FIELD_EXPR || callee == PATH_EXPR
         no_args := given.is_empty() && block.is_none()
         local := callee == NAME_EXPR && self.find_local(self.sym(self.first(path))).is_some()
         # `s!()` of a stored suspension; a name a member may have is looked
         # up first.
-        if bang && no_args && (local || (callee != NAME_EXPR && callee != VARIANT_EXPR && !member)):
+        if (
+            bang
+            && no_args
+            && written.is_empty()
+            && (local || (callee != NAME_EXPR && callee != VARIANT_EXPR && !member))
+        ):
             if local:
                 match self.find_local(self.sym(self.first(path))):
                     .Some(l) => note_call(self, l, path, n)
@@ -6761,7 +6788,7 @@ impl Ck:
             .None => pass
         if !erring(self):
             ambiguous_calls(self)
-        settle_names(self, 0, 0)
+        settle_names(self, 0, 0, 0)
         settle_calls(self)
         if !erring(self):
             untyped(self)
