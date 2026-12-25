@@ -38,8 +38,8 @@ A warm run reads only the source files whose stamps changed, through
 each source set's last-run record (crates/hd_cache/DESIGN.md §5.5). A
 warm run with no change replays its stored report instead: the
 key is `hd_driver::result_key` over the target's listed paths and
-stamps, with the scope, the FILE, the lint policy and the manifest's
-text; one lookup, no doc-test skim, source-allow parse, rendered docs
+stamps, with the scope, the FILE, the linter with its flags and the
+manifest's text; one lookup, no doc-test skim, source-allow parse, rendered docs
 or build. A report holding an internal or command-line error is not
 stored.
 
@@ -139,6 +139,24 @@ accepted and ignored):
 No type checking and no cache entries. On std and every fixture,
 `selfhost/src/bin/format.hd` checks that formatting keeps the tree and the
 comments and that a second run changes nothing (`selfhost/src/fmt/verify.hd`).
+
+**`hd lint`** (`lint_cmd.rs`, `check_cmd.rs`, `linter.rs`). The linter is
+an hd program (`selfhost/src/lint`), one instance per command, and its
+jobs are in `selfhost/src/lint/jobs.hd`. The package is checked first; a
+package with an error is not linted. Then:
+
+1. The program gives the package's levels: its `[lint]` table, under the
+   command's flags.
+2. `hd_driver` checks each root module again without a cached finding and
+   hands it to the linter (`AnalysisSink`): its text, its checked facts, and
+   the declarations its own decorators, `impl` headers and deprecated uses
+   name, never the whole unit's. The findings, before any level, are cached
+   under the module's Check key and the program's hash.
+3. The program judges all findings at once: the levels, then the
+   `# lint-allow:` comments of the selected files.
+
+A module's job costs its text, its facts and its own items, and one lookup
+per name it asks about; the unit's derives are indexed once per unit. The driver's threads take turns in the one instance.
 
 **Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). `hd check
 --fix` and `hd lint --fix` are package mode only; they take

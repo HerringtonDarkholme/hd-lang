@@ -52,7 +52,7 @@ pub struct Manifest {
     /// `[workspace]` (`cli.mode.workspace`).
     pub workspace: Option<Workspace>,
     /// The package's `[lint]` table. Policy names stay uninterpreted here;
-    /// `hd_lint` owns the registry and validates them for `hd lint`.
+    /// the linter owns the registry and validates them for `hd lint`.
     pub lint: Option<LintTable>,
     /// Each table or key that no rule gives a meaning, by its dotted path,
     /// and its line (`cli.manifest.unknown-key.error`).

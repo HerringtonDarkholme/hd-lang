@@ -21,9 +21,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use hd_project::SourceSet as _;
 
+use crate::linter::Linter;
 use crate::report::{Diag, Edit};
 use crate::{HD_FAILURE, check_cmd, disk, fail, package_of_cwd};
 
@@ -99,7 +101,7 @@ struct Outcome {
     remaining: Vec<Diag>,
 }
 
-pub(crate) fn command(command: &str, lint: Option<hd_lint::Policy>) -> ExitCode {
+pub(crate) fn command(command: &str, lint: Option<&Arc<Linter>>) -> ExitCode {
     let mode = if lint.is_some() {
         Mode::Lint
     } else {
@@ -147,7 +149,7 @@ pub(crate) fn command(command: &str, lint: Option<hd_lint::Policy>) -> ExitCode 
                     program.sources.set_text(&files[shown].0, text);
                 }
             }
-            check_cmd::fix_package(program, lint)
+            check_cmd::fix_package(program, lint.cloned())
         }
         Err(e) => vec![Diag::error(None, &e)],
     };

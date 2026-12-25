@@ -1,5 +1,4 @@
-## What a lint reports: the diagnostics of `hd_diag::DiagBuf`, as the
-## linter (`crates/hd_lint`) fills them. A rule writes a finding without
+## What a lint reports: the diagnostics of `hd_diag::DiagBuf`. A rule writes a finding without
 ## a policy; [`pkg.lint.policy.Policy`] then drops it or sets its severity.
 use pkg.syntax.lexer.{Edit, Fix}
 

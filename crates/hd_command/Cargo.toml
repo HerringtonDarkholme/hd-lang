@@ -46,7 +46,6 @@ plant-quadratic = []
 hd_base = { workspace = true }
 hd_cache = { workspace = true, features = ["disk"] }
 hd_check = { workspace = true }
-hd_lint = { workspace = true }
 hd_lsp = { workspace = true }
 hd_deps = { workspace = true }
 hd_diag = { workspace = true }

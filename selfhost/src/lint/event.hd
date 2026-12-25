@@ -1,5 +1,5 @@
 ## The events of a module walk and what a rule reads while it handles
-## one (`hd_lint::walk`). A rule is a function of an event, the module's
+## one. A rule is a function of an event, the module's
 ## context and the findings; it ignores every event but its own.
 use pkg.lint.facts.{Decls, MainSite, Mark, SourceFacts}
 use pkg.resolve.src.Src

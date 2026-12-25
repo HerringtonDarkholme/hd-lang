@@ -39,6 +39,8 @@ pub enum Program {
     /// The lexer for texts outside a file's parse, an instance per process
     /// ([`Texts`]). No stage of a build either.
     Lex,
+    /// The linter, an instance per command, as the formatter.
+    Lint,
 }
 
 impl Program {
@@ -53,6 +55,7 @@ impl Program {
             Program::Emit => "emit",
             Program::Format => "fmt",
             Program::Lex => "lex",
+            Program::Lint => "lint",
         }
     }
 }

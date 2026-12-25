@@ -48,7 +48,7 @@ fn start() -> Result<(Arc<NodeStages>, Hash128), String> {
     Ok((Arc::new(stages), key))
 }
 
-static TEXTS: Texts = Texts::new(|| embedded().0.lex());
+static TEXTS: Texts = Texts::new(|| embedded().0.tool(Program::Lex));
 
 /// Gives `hd_syntax::parse`, `lex` and `highlight` the embedded stages, in
 /// a test whose subject calls them.

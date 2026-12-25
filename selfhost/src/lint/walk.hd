@@ -1,5 +1,5 @@
 ## One verified module's lint walk: every fact a rule asks for as an event,
-## in source order, then the module itself (`hd_lint::walk`).
+## in source order, then the module itself.
 ##
 ## Cost per module: one pass over the tree and one over the tokens
 ## ([`pkg.lint.scan`]); one pass over each checked fact family; one pass
@@ -18,8 +18,7 @@ use pkg.lint.writes.parameter_writes
 use pkg.resolve.src.Src
 use pkg.syntax.kind.DATA_PATTERN_FIELD
 
-# The family numbers that order events at one position, as
-# `hd_lint::walk`'s `Pending::family`.
+# The family numbers that order events at one position.
 let UNREACHABLE: u8 = 0
 let BINDING: u8 = 1
 let PATTERN: u8 = 2
