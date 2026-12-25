@@ -12,7 +12,7 @@ fn errors(r: &CompileResult) -> Vec<String> {
     r.diagnostics
         .iter()
         .filter(|d| d.is_error())
-        .map(hd_driver::diagnostics::Diag::text)
+        .map(|d| d.message.clone())
         .collect()
 }
 

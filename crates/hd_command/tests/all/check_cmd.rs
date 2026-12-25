@@ -94,6 +94,30 @@ fn an_unwritable_cache_warns_once_and_the_check_succeeds() {
     assert!(r.err.contains("check result: ok."), "{}", r.err);
 }
 
+/// A report whose words come from a program needs no place to keep that
+/// program's image. An `hd` without Wasmtime gives Node a file to read, and
+/// then shows the messages alone.
+#[cfg(feature = "wasmtime")]
+#[test]
+fn a_cache_that_is_no_directory_leaves_the_report_whole() {
+    let dir = package(
+        "hd-check-cache-file",
+        include_str!("programs/unknown_name.hd"),
+    );
+    std::fs::write(dir.cache(), "").expect("cache");
+    for (args, line) in [
+        (&["--summary"][..], "error: main.hd: unknown-name: 1\n"),
+        (
+            &["--format", "json"],
+            "\"severity\":\"error\",\"message\":\"`y` is not defined\",\"file\":\"main.hd\"",
+        ),
+    ] {
+        let r = check(&dir, args);
+        assert_eq!(r.code, Some(101), "{}", r.err);
+        assert!((r.err + &r.out).contains(line), "{line}");
+    }
+}
+
 /// A linked directory that leads back above itself (`src/loop -> ..`) is
 /// skipped, not walked again until the path runs out (#285).
 #[cfg(unix)]

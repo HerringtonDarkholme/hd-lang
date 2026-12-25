@@ -256,11 +256,18 @@ one `text` buffer. A `RootKey` is `(item DefId, cause, value)`.
 - **Checkpoint.** `DiagMark` holds the column lengths; rollback
   truncates them, as a trial needs (TC-5).
 - Messages are stored as text, rendered when reported through stable
-  paths, so a message is the same on every run. Rendering into compact
-  or JSON form happens at output, so `--format` never enters a key.
+  paths, so a message is the same on every run. Rendering into text
+  or JSON lines happens at output (`selfhost/src/diag/render.hd`), so
+  `--format` never enters a key.
   Typed message arguments and generated per-template builders are not
   used: text is simpler and deterministic.
 - `--max-errors` caps output, not storage, so summary counts stay exact.
+
+**The stages in hd** report into `Diags` (`selfhost/src/resolve/diag.hd`),
+a list of records. `selfhost/src/diag/buf.hd` orders them, keeps one of
+each, and gives each its file, line and column. It has no `RootKey`: no
+stage makes one, since a poisoned type or name already stops a second
+report.
 
 **Structured `NotImplemented` carries an optional span.**
 `hd_base::unsupported::NotImplemented` has `span: Option<Span>`;
