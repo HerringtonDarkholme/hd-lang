@@ -905,16 +905,17 @@ impl<'a> Link<'a> {
     /// The request's bytes: the version, the type tables, the types and
     /// declarations it names by row, then the options, layout rows,
     /// bodies, boundaries, callees, addressed bindings and instances, each
-    /// type and declaration by its position in those lists.
+    /// type and declaration by its position in those lists. A body with no
+    /// wire form costs only the instances made from it ([`Request`]).
     ///
     /// # Errors
-    /// A type or a body that no cache entry can hold.
+    /// A type that no cache entry can hold.
     pub fn encode(
         &self,
         pool: &InternPool,
         paths: &PathTable,
         syms: &ShardedInterner,
-    ) -> StageResult<Vec<u8>> {
+    ) -> StageResult<Request> {
         let mut o = Out::default();
         let mut defs = Vec::<DefId>::new();
         let mut def_at = HashMap::<DefId, u32>::default();
@@ -941,11 +942,7 @@ impl<'a> Link<'a> {
         // The top-level bindings a body can refer to: every path its form
         // names.
         let mut named = hd_base::HashSet::default();
-        for b in &self.bodies {
-            let (bytes, paths_of) = hd_tir::wire::write_body_named(b, pool, paths, syms)?;
-            o.w.blob(&bytes);
-            named.extend(paths_of.into_iter().map(|p| paths.hash(p)));
-        }
+        let refused = put_bodies(&self.bodies, &mut o.w, &mut named, pool, paths, syms);
         for paths in &self.body_paths {
             paths.put(&mut o);
         }
@@ -1032,7 +1029,13 @@ impl<'a> Link<'a> {
             }
         }
         w.bytes.extend_from_slice(&o.w.bytes);
-        Ok(w.bytes)
+        let refused = (self.insts.iter().enumerate())
+            .filter_map(|(k, i)| Some((k, refused.get(&i.body?)?.clone())))
+            .collect();
+        Ok(Request {
+            bytes: w.bytes,
+            refused,
+        })
     }
 
     /// One instance, but what an adapter gives.
@@ -1601,6 +1604,54 @@ pub fn write_units(
     Some(w.bytes)
 }
 
+/// A link's request, and the instances it could not ask for: their bodies
+/// have no wire form.
+pub struct Request {
+    pub bytes: Vec<u8>,
+    /// Each such instance by its place in the link, and the writer's reason.
+    refused: Vec<(usize, String)>,
+}
+
+impl Request {
+    /// Gives each instance this request could not ask for its own reason, in
+    /// place of what the stage says of the empty body it was sent.
+    pub fn settle(&self, units: &mut [Result<Unit, String>]) {
+        for (k, why) in &self.refused {
+            units[*k] = Err(why.clone());
+        }
+    }
+}
+
+/// Writes each body as a blob, and the paths they name into `named`. A body
+/// with no wire form is an empty blob, which the stage refuses alone, so one
+/// such body costs the link its instances and no other. Returns those bodies'
+/// places, each with the writer's reason.
+///
+/// cost: one encoding of each distinct body.
+fn put_bodies(
+    bodies: &[&Body],
+    w: &mut Writer,
+    named: &mut hd_base::HashSet<Hash128>,
+    pool: &InternPool,
+    paths: &PathTable,
+    syms: &ShardedInterner,
+) -> HashMap<u32, String> {
+    let mut refused = HashMap::default();
+    for (at, b) in bodies.iter().enumerate() {
+        match hd_tir::wire::write_body_named(b, pool, paths, syms) {
+            Ok((bytes, of)) => {
+                w.blob(&bytes);
+                named.extend(of.into_iter().map(|p| paths.hash(p)));
+            }
+            Err(why) => {
+                w.blob(&[]);
+                refused.insert(hd_tir::ir::u32_of(at), why.what);
+            }
+        }
+    }
+    refused
+}
+
 /// Reads the `n` units [`write_units`]'s form holds, with each refusal's
 /// reason.
 ///
@@ -1638,4 +1689,62 @@ pub fn read_units(
             "the ported `emit` stage's answer does not hold the link's units",
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Request, Unit, put_bodies};
+    use hd_base::NodeIdx;
+    use hd_base::wire::{Reader, Writer};
+    use hd_intern::{PathTable, ShardedInterner};
+    use hd_tir::ir::{Body, BodyKind, Coercion, NONE, TirBuilder};
+    use hd_types::{InternPool, Ty};
+
+    /// A body with no wire form costs a link the units made from it, with
+    /// the writer's reason, and no other unit.
+    #[test]
+    fn a_body_with_no_wire_form_declines_its_own_units() {
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let body = |name: &str, evidence: u32| -> Body {
+            let mut b = TirBuilder::new(paths.item("app", "main", name), BodyKind::Fn);
+            let node = NodeIdx::from_raw(0);
+            let block = b.open_block();
+            let value = b.const_value(Ty::I32, 3);
+            let made = b.coerce(Coercion::WrapSome, evidence, value, Ty::I32, node);
+            let root = b.close_block(block, Some(made), Ty::I32, node);
+            b.finish(root, &[]).expect("a coercion's body")
+        };
+        let (first, none, last) = (body("first", NONE), body("none", 1), body("last", NONE));
+        let mut w = Writer::default();
+        let mut named = hd_base::HashSet::default();
+        let refused = put_bodies(
+            &[&first, &none, &last],
+            &mut w,
+            &mut named,
+            &pool,
+            &paths,
+            &syms,
+        );
+        let mut r = Reader::new(&w.bytes);
+        let sizes = [(); 3].map(|()| r.blob().len());
+        assert!(r.ok() && r.at_end());
+        assert!(sizes[0] > 0 && sizes[1] == 0 && sizes[2] > 0, "{sizes:?}");
+        let why = "wire form of coercion evidence";
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[&1], why);
+
+        // The stage refuses the empty body in its own words.
+        let made = |n: u8| -> Result<Unit, String> { Ok((vec![n], Vec::new())) };
+        let mut units = vec![made(0), Err("a malformed body".to_owned()), made(2)];
+        let request = Request {
+            bytes: w.bytes,
+            refused: vec![(1, refused[&1].clone())],
+        };
+        request.settle(&mut units);
+        assert_eq!(units, [made(0), Err(why.to_owned()), made(2)]);
+    }
 }
