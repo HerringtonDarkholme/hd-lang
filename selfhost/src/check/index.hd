@@ -258,3 +258,16 @@ tests:
         ]:
             source := "${head}fn f(r: Rows, k: usize, s: string, i: i32) -> void:\n    _x := $e\n"
             assert_equal(told([("std.ops", ops)], source), says, reason=e)
+
+    # expr.index.list.unsigned
+    it("tells a key that no bound takes from a type whose key lacks a bound"):
+        ops := "pub trait Index[K]:\n    type Out\n    fn index(&self, key: K) -> &Self::Out\n"
+        head := "use std.ops.Index\n\ntrait Whole:\n    fn whole(self) -> i32\n\nimpl Whole for usize:\n    fn whole(self) -> i32: 1\n\nstruct Row:\n    n: i32\n\nimpl[K < Whole] Index[K] for Row:\n    type Out = i32\n    fn index(&self, key: K) -> &i32: &self.n\n\nstruct Table[K]:\n    key: K\n    n: i32\n\nimpl[K < Whole] Index[K] for Table[K]:\n    type Out = i32\n    fn index(&self, key: K) -> &i32: &self.n\n\n"
+        for (e, says) in [
+            ("r[k]", ""),
+            ("r[i]", "25 type-mismatch"),
+            ("t[k]", ""),
+            ("u[i]", "25 unsatisfied-trait-bound"),
+        ]:
+            source := "${head}fn f(r: Row, k: usize, i: i32, t: Table[usize], u: Table[i32]) -> void:\n    _x := $e\n"
+            assert_equal(told([("std.ops", ops)], source), says, reason=e)
