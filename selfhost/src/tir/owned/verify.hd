@@ -3,13 +3,22 @@
 ## body, 10 and 23 to 25.
 use std.ops.FnMut
 use pkg.own.cx.OwnCx
-use pkg.own.frame_lends.reference_uses
+use pkg.own.forwards.{forwarding_reads, rc_sources}
+use pkg.own.frame_lends.{
+    count_neutral_stores,
+    frame_lending_roots,
+    frame_reference_origins,
+    reference_uses,
+}
+use pkg.own.return_loan.verify_result
 use pkg.tir.body.{Body, CHECKED, ELABORATED}
 use pkg.tir.owned.alias.aliases
 use pkg.tir.owned.balance.balance
+use pkg.tir.owned.borrows.borrows
 use pkg.tir.owned.emptied.emptied
 use pkg.tir.owned.raw_owners.raw_owners
 use pkg.tir.owned.rows.{closed, decided, lowered, wrappers}
+use pkg.tir.owned.unowned.unowned
 use pkg.tir.topo.topology
 use pkg.tir.verify.{VerifyError, verify_structure}
 use pkg.types.intern.NONE
@@ -60,10 +69,22 @@ pub fn each_rule(
     let mut errs: List[VerifyError] = []
     raw_owners(b, &topo, cx, &mut errs)
     found("raw_owners", errs)
-    al := aliases(b, cx, reference_uses(b, cx).escaping)
+    refs := reference_uses(b, cx)
+    al := aliases(b, cx, refs.escaping.clone())
+    forwarding := rc_sources(b, cx)
+    origins := frame_reference_origins(b, &forwarding).roots
     let mut errs: List[VerifyError] = []
     _ := emptied(b, &topo, cx, &al, &mut errs)
     found("emptied", errs)
+    let mut errs: List[VerifyError] = []
+    _ := borrows(b, &topo, cx, pool, &al, &origins, &mut errs)
+    found("borrows", errs)
+    let mut errs: List[VerifyError] = []
+    reads := forwarding_reads(b, &forwarding)
+    lends := frame_lending_roots(b, cx, &origins, &reads, &count_neutral_stores(b, cx))
+    unowned(b, &topo, cx, &refs.calls, &lends, &mut errs)
+    verify_result(b, &topo, cx, &mut errs)
+    found("unowned", errs)
     let mut errs: List[VerifyError] = []
     balance(b, &topo, cx, &mut errs)
     found("balance", errs)

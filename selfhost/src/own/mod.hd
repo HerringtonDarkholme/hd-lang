@@ -36,6 +36,7 @@ pub use self.{
     parts,
     place_moves,
     places,
+    pointer,
     promote,
     promote_cases,
     reach,
