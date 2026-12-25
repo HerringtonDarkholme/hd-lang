@@ -29,6 +29,8 @@ pub fn normalize_nfc(text: &str) -> String {
     #[cfg(target_arch = "wasm32")]
     {
         NFC_NORMALIZER.with(|hook| {
+            // ruled out: none installed. The one caller on wasm32 is
+            // hd_web, whose exports install it with their state, first.
             hook.get()
                 .expect("install the web NFC normalizer before compiling")(text)
         })
