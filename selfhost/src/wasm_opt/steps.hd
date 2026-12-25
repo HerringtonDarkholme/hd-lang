@@ -1,6 +1,7 @@
 ## The passes by name, over the functions of one link, for the test tools.
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
+use pkg.wasm_opt.bounds
 use pkg.wasm_opt.buried
 use pkg.wasm_opt.coalesce
 use pkg.wasm_opt.constant
@@ -49,6 +50,10 @@ pub fn apply(name: string, l: &mut Link) -> void:
             "fill" => _ := fill.run(f)
             "rotate" => _ := rotate.run(f)
             "peel" => _ := peel.run(f, env, &[])
+            "version-bounds" =>
+                let mut cold: List[usize] = []
+                _ := bounds.run(f, &mut cold)
+                _ := peel.run(f, env, &cold)
             _ => panic("no pass $name")
 
 # Which parameters of each function hold only constants. A symbol that a

@@ -1,6 +1,7 @@
 pub use self.{
     bases,
     blocks,
+    bounds,
     buried,
     cfg,
     case,
