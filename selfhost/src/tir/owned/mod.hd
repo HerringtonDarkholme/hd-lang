@@ -5,6 +5,7 @@ pub use self.{
     balance_cases,
     borrows,
     borrows_cases,
+    counted,
     emptied,
     locals,
     raw_cases,
@@ -13,4 +14,5 @@ pub use self.{
     rows_cases,
     unowned,
     verify,
+    verify_cases,
 }

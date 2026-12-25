@@ -88,8 +88,8 @@ use pkg.types.pool.{POISON, VOID}
 # The reason of a count that ends a frame's saved referent (`own::reason`).
 let R_SAVED: u32 = 8
 
-# The words a statement is known by.
-fn key(tag: u8, target: u32, info: &Info) -> (u32, u32, u32, u32):
+## The words a statement is known by.
+pub fn key(tag: u8, target: u32, info: &Info) -> (u32, u32, u32, u32):
     (target, u32(tag), info.at << 8 | info.part << 4 | info.reason, info.index)
 
 ## Every operation and boundary count `b` must state, in the order they

@@ -71,7 +71,8 @@ fn owned() -> Body:
         _ := b.call(&.Item(9, EMPTY_LIST), &[read], &.None, VOID, 0)
     end := b.close_block(root, NONE, VOID, 0)
     let mut body = b.finish(end, &[], &[]).unwrap()
-    match run(&mut body, box(TestCx {}), box(new_pool())):
+    cx := TestCx { counted: [u32(STRING)], takes: [9] }
+    match run(&mut body, box(cx), box(new_pool())):
         .Ok(_) => body
         .Err(why) => panic(why)
 

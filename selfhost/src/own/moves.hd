@@ -923,7 +923,7 @@ fn capture_moves(b: &mut Body, topo: &Topology, t: &Moves, ed: &mut Edits) -> vo
 tests:
     use pkg.own.draft.{HOLDER, HOOKED, MAYBE, ONCE, PAIR, POINTER, TEXT, draft, facts}
     use pkg.own.moves_cases.{loop_reads, moved}
-    use pkg.tir.body.READ_BORROW
+    use pkg.tir.body.{Place, READ_BORROW}
     use pkg.tir.topo.topology
 
     it("a local moves at its last read, and a store begins a new life"):
@@ -1141,3 +1141,23 @@ tests:
                 .None => panic("the body has candidates")
         small := work(200)
         assert(work(2000) <= small * 11, "a chain of 200 takes ${small}")
+
+    it("only a part of a value with a `Drop` of its own is under a hook"):
+        let mut d = draft()
+        plain := d.local(HOLDER)
+        hooked := d.local(HOOKED)
+        cell := d.param(POINTER)
+        whole := BARE_LOCAL | plain
+        inner := d.b.place(&Place { root: .Local(plain), proj: [.Field(0), .Field(1)] })
+        beside := d.b.place(&Place { root: .Local(plain), proj: [.Field(1)] })
+        part := d.b.place(&Place { root: .Local(hooked), proj: [.Field(0)] })
+        behind := d.b.place(&Place { root: .Local(cell), proj: [.Deref] })
+        global := d.b.place(&Place { root: .Global(1, HOLDER), proj: [] })
+        b := d.body()
+        let mut hooks = Hooks { parts: {} }
+        under := [for w in [whole, inner, beside, part, behind, global] => hooks.under(
+            &b,
+            facts(),
+            w,
+        )]
+        assert_equal(under, [false, true, false, true, false, false])

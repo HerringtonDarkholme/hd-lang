@@ -1,0 +1,273 @@
+## The count statements a body must have (`hd_tir::own::counts::verify`):
+## each operation's and boundary's counts ([`expected`]) are stated once,
+## where they run, and no other count is; and each exit count runs exactly
+## once on every way out of its sub-body.
+##
+## Cost: one hash lookup a count statement, and for a sub-body with exit
+## counts one forward walk with three bits a count.
+use std.testing.{assert, assert_equal}
+use pkg.own.counts
+use pkg.own.counts.{expected, key}
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{TEXT, draft, table}
+use pkg.own.elaborate.elaborate
+use pkg.tir.body.{Body, word}
+use pkg.tir.count.{
+    AT_EXIT,
+    AT_OPERATION,
+    AT_VALUE,
+    PART_RESULT,
+    R_CANCELLED,
+    R_OVERWRITTEN,
+    member,
+    read_info,
+}
+use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.splice.edits
+use pkg.tir.tag.{RELEASE, RETAIN, RETURN}
+use pkg.tir.topo.{Topology, topology}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, VOID}
+
+type Key = (u32, u32, u32, u32)
+
+# Whether count `i` stands in the bundle right after `target`, whose
+# members are `target`'s counts alone.
+fn adjacent(b: &Body, topo: &Topology, target: u32, i: usize) -> bool:
+    let .Some(blk) = topo.blk.get(usize(target)) else:
+        return false
+    if blk == NONE || blk != topo.blk[i] || topo.pos[usize(target)] >= topo.pos[i]:
+        return false
+    before := member(b, blk, topo.pos[i] - 1).unwrap_or(NONE)
+    if before == target:
+        return true
+    match read_info(b, usize(before)):
+        .Some(c) =>
+            # A borrowed result is owned before its operation's cleanup.
+            result := c.at == AT_VALUE && c.part == PART_RESULT && b.tags[usize(before)] == RETAIN
+            b.a[usize(before)] == target && (c.at == AT_OPERATION || result)
+        .None => false
+
+pub fn counted(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
+    all := expected(b, cx, topo)
+    let mut index: Map[Key, usize] = {}
+    for k in 0..all.len():
+        index[key(all[k].tag, all[k].target, &all[k].info)] = k
+    let mut roots: Map[u32, usize] = {}
+    for s in 0..b.sub_root.len():
+        roots[b.sub_root[s]] = s
+    let mut seen: List[u32] = List::filled(all.len(), 0)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != RETAIN && tag != RELEASE:
+            continue
+        let .Some(info) = read_info(b, i) else:
+            err(errs, word(i), "a malformed count record")
+            continue
+        if b.ty[i] != u32(VOID):
+            err(errs, word(i), "a count statement has a value type")
+        if info.at == AT_VALUE || info.at == AT_OPERATION && info.part == PART_RESULT:
+            # A value is retained, or released by a cancel block; an
+            # operation releases what its store overwrote.
+            sound := if info.at == AT_OPERATION:
+                tag == RELEASE && info.reason == R_OVERWRITTEN
+            else:
+                info.part == PART_RESULT && info.reason == (if tag == RELEASE: R_CANCELLED else: 0)
+            if !sound:
+                err(errs, word(i), "a count without its operation fact")
+            continue
+        let mut found = index.get(&key(tag, b.a[i], &info)).copied()
+        match found:
+            .Some(k) =>
+                target := all[k].target
+                stands := if info.at == AT_OPERATION:
+                    adjacent(b, topo, target, i)
+                else:
+                    # A sub-body's exit count stands on its ways out.
+                    info.at == AT_EXIT && roots.contains_key(&target) || topo.blk[i] == target
+                if !stands:
+                    found = .None
+            .None => pass
+        match found:
+            .Some(k) => seen[k] += 1
+            .None => err(errs, word(i), "a boundary count without its count fact")
+    let mut exits: List[List[usize]] = [for _ in 0..b.sub_root.len() => []]
+    for k in 0..all.len():
+        w := &all[k]
+        sub := if w.info.at == AT_EXIT: roots.get(&w.target).copied() else: .None
+        match sub:
+            .Some(s) => exits[s].push(k)
+            .None => pass
+        if seen[k] == 0 || seen[k] > 1 && sub.is_none():
+            err(errs, w.target, "a required boundary count is absent or repeated")
+    let mut walk = Exits { index, bit: List::filled(all.len(), NONE), counts: 0 }
+    for s in 0..b.sub_root.len():
+        own := &exits[s]
+        if own.is_empty():
+            continue
+        for n in 0..own.len():
+            walk.bit[own[n]] = word(3 * n)
+        walk.counts = word(own.len())
+        let mut fl = flow(3 * own.len())
+        st := fl.arena.alloc()
+        for n in 0..own.len():
+            fl.arena.set(st, word(3 * n), true)
+        if forward(b, topo, &mut fl, &mut walk, b.sub_root[s], st):
+            walk.out(b.sub_root[s], &fl.arena, st)
+        for k in own:
+            walk.bit[*k] = NONE
+    for x in &walk.wrong:
+        err(errs, *x, "a boundary count is absent or repeated on a way out")
+
+fn err(errs: &mut List[VerifyError], inst: u32, what: string) -> void:
+    errs.push(VerifyError { invariant: 23, inst, what })
+
+# The exit counts of one sub-body. Per count, the state holds which of 0,
+# 1 or more runs a path may have made: `bit` and the two after it, joined
+# over paths.
+struct Exits:
+    index: Map[Key, usize]
+    bit: List[u32]
+    counts: u32
+    wrong: List[u32] = []
+
+impl Exits:
+    fn out(&mut self, x: u32, s: &BitArena, st: usize) -> void:
+        for k in 0..self.counts:
+            if s.get(st, 3 * k) || s.get(st, 3 * k + 2):
+                self.wrong.push(x)
+                return
+
+impl Forward for Exits:
+    fn suites_from(&self) -> Suites:
+        .FromEnd(false)
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        i := usize(x)
+        let .Some(info) = read_info(b, i) else:
+            return
+        let .Some(k) = self.index.get(&key(b.tags[i], b.a[i], &info)).copied() else:
+            return
+        at := self.bit[k]
+        if at == NONE:
+            return
+        none := s.get(st, at)
+        once := s.get(st, at + 1)
+        s.set(st, at, false)
+        s.set(st, at + 1, none)
+        s.set(st, at + 2, once || s.get(st, at + 2))
+
+    fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        pass
+
+    fn exit(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.out(x, s, st)
+
+    fn cancel(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.out(x, s, st)
+
+# A function of one text that its caller hands over, returning early where
+# `c` holds. Its body owns the text if `owns`; else the declaration says
+# that a count may arrive, which every way out releases.
+fn handed(owns: bool) -> Body:
+    let mut d = draft()
+    p := d.param(TEXT)
+    c := d.param(u32(BOOL))
+    d.choose(c, fn(d): _ := d.b.emit(RETURN, NONE, NONE, u32(NEVER), 1), fn(_d): pass)
+    let mut b = d.body()
+    if owns:
+        b.exit_drops.push((0, p))
+    b
+
+fn facts() -> *dyn OwnCx:
+    let mut cx = table()
+    cx.arity = .Some(2)
+    box(cx)
+
+# `b` with the counts it must have, elaborated if `ends`.
+fn stated(b: Body, ends: bool) -> Body:
+    let mut b = b
+    topo := topology(&b)
+    counts.run(&mut b, facts(), &topo, edits()).unwrap()
+    if ends:
+        elaborate(&mut b, facts()).unwrap()
+    b
+
+fn findings(b: &Body) -> List[string]:
+    let mut errs: List[VerifyError] = []
+    counted(b, &topology(b), facts(), &mut errs)
+    [for e in errs => e.what]
+
+# The count statements of `b`.
+fn statements(b: &Body) -> List[usize]:
+    [for i in 0..b.len() if b.tags[i] == RETAIN || b.tags[i] == RELEASE => i]
+
+# Takes statement `x` out of its block, or states it there again.
+fn restate(b: &mut Body, x: usize, again: bool) -> void:
+    blk := usize(topology(b).blk[x])
+    let mut out: List[u32] = [for m in &b.record(b.a[blk]) if again || *m != word(x) => *m]
+    if again:
+        at := out.index_of(&word(x)).unwrap()
+        out.insert(at, word(b.len()))
+        b.tags.push(b.tags[x])
+        b.a.push(b.a[x])
+        b.b.push(b.b[x])
+        b.ty.push(b.ty[x])
+        b.syn.push(b.syn[x])
+    b.a[blk] = word(b.extra.len())
+    b.extra.push(word(out.len()))
+    b.extra.extend(out)
+
+let ABSENT: string = "a required boundary count is absent or repeated"
+let WAY_OUT: string = "a boundary count is absent or repeated on a way out"
+
+tests:
+    it("each operation's counts stand right after it, once"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        d.wait()
+        d.closure([l])
+        b := stated(d.body(), false)
+        assert_equal(findings(&b), [])
+        rows := statements(&b)
+        assert(rows.len() > 2)
+        for x in &rows:
+            for again in [false, true]:
+                let mut wrong = b.clone()
+                restate(&mut wrong, *x, again)
+                assert(findings(&wrong).contains(&ABSENT), "%$x, again: $again")
+        # A count of another operation.
+        let mut other = b.clone()
+        other.a[rows[0]] = 0
+        assert_equal(findings(&other)[0], "a boundary count without its count fact")
+
+    it("a parameter that starts to be lent needs the counts its owner did not"):
+        let mut b = stated(handed(true), false)
+        assert_equal(findings(&b), [])
+        b.exit_drops.clear()
+        assert(findings(&b).contains(&ABSENT))
+        assert_equal(findings(&stated(handed(false), false)), [])
+
+    it("an exit count runs once on every way out"):
+        b := stated(handed(false), true)
+        assert_equal(findings(&b), [])
+        rows := statements(&b)
+        # The early return's, and the end's.
+        assert_equal(rows.len(), 2)
+        for x in &rows:
+            for again in [false, true]:
+                let mut wrong = b.clone()
+                restate(&mut wrong, *x, again)
+                assert_equal(findings(&wrong), [WAY_OUT])
+
+    it("refuses a count record no operation states"):
+        let mut b = stated(handed(false), false)
+        x := statements(&b)[0]
+        b.ty[x] = TEXT
+        assert_equal(findings(&b), ["a count statement has a value type"])
+        b.extra[usize(b.b[x]) + 1] = AT_VALUE
+        b.ty[x] = u32(VOID)
+        assert(findings(&b).contains(&"a count without its operation fact"))
+        b.extra[usize(b.b[x])] = 3
+        assert(findings(&b).contains(&"a malformed count record"))

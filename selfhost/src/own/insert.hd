@@ -12,7 +12,7 @@
 ## Cost: linear in the operands, plus for each value and local the blocks
 ## up to its home and a binary search, and for each jump the drops it
 ## writes and the blocks with items it leaves, each a binary search.
-use std.testing.assert
+use std.testing.{assert, assert_equal}
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, run as frame_run, runs_framed, viewed_values}
 use pkg.own.lent
@@ -698,6 +698,9 @@ fn read_locals(b: &Body, topo: &Topology) -> List[u32]:
     roots
 
 tests:
+    use pkg.own.draft.{TEXT, draft}
+    use pkg.tir.tag.LOAN_END
+
     it("finds the live items of a block by a tree, not a scan"):
         for n in [100usize, 1000]:
             # Two blocks; every item but one in 50 ends where it starts.
@@ -721,3 +724,28 @@ tests:
                             k = at.next(from, to, word(pos))
             # A search climbs and descends the tree at most once.
             assert(found > n && at.work <= (found + 2 * n) * 22)
+
+    it("refuses a body with a drop, an exit set or a broken provider footer"):
+        let mut d = draft()
+        c := d.make(TEXT)
+        d.look(c)
+        sound := d.body()
+        assert(well_formed(&sound).is_ok())
+        args := usize(sound.b[usize(c)])
+        let mut broken = sound.clone()
+        broken.extra[args] = 0
+        assert_equal(well_formed(&broken), .Err("missing call provider footer at %$c"))
+        broken = sound.clone()
+        broken.extra[sound.call_footer(usize(c)).unwrap()] = 3
+        assert_equal(well_formed(&broken), .Err("malformed call provider footer at %$c"))
+        broken = sound.clone()
+        broken.exit_drops.push((0, 0))
+        assert_equal(well_formed(&broken), .Err("an exit set before insertion"))
+        let mut d = draft()
+        l := d.binding(TEXT)
+        x := d.drop_local(l)
+        let mut dropped = d.body()
+        assert_equal(well_formed(&dropped), .Err("an ownership statement (tag $DROP) at %$x"))
+        # An alias may end its loan before the passes.
+        dropped.tags[usize(x)] = LOAN_END
+        assert(well_formed(&dropped).is_ok())

@@ -16,6 +16,7 @@ use pkg.tir.body.{Body, CHECKED, ELABORATED}
 use pkg.tir.owned.alias.aliases
 use pkg.tir.owned.balance.balance
 use pkg.tir.owned.borrows.borrows
+use pkg.tir.owned.counted.counted
 use pkg.tir.owned.emptied.emptied
 use pkg.tir.owned.raw_owners.raw_owners
 use pkg.tir.owned.rows.{closed, decided, lowered, wrappers}
@@ -23,7 +24,7 @@ use pkg.tir.owned.unowned.unowned
 use pkg.tir.topo.topology
 use pkg.tir.verify.{VerifyError, verify_structure}
 use pkg.types.intern.NONE
-use pkg.types.pool.Pool
+use pkg.types.pool.{Pool, VOID}
 
 ## Every finding in `b`, with the facts the passes had.
 pub fn verify_owned(b: &Body, cx: *dyn OwnCx, pool: *mut Pool) -> List[VerifyError]:
@@ -87,12 +88,19 @@ pub fn each_rule(
     verify_result(b, &topo, cx, &mut errs)
     found("unowned", errs)
     let mut errs: List[VerifyError] = []
+    counted(b, &topo, cx, &mut errs)
+    found("counted", errs)
+    let mut errs: List[VerifyError] = []
     balance(b, &topo, cx, &mut errs)
     found("balance", errs)
 
 tests:
-    use std.testing.assert_equal
+    use std.testing.{assert, assert_equal}
     use pkg.own.draft.{TEXT, draft, taking}
+    use pkg.own.run.run
+    use pkg.tir.owned.rows_cases.rejects
+    use pkg.tir.owned.verify_cases.{End, ends_loan, judged, stores_loan, traps, with_loans}
+    use pkg.tir.tag.CALL_VALUE
     use pkg.types.pool.new_pool
 
     it("a sound body has no finding, and a leak has one"):
@@ -114,3 +122,32 @@ tests:
             [for e in errs => e.what],
             ["an exit row names sub-body 0 or local 9, which the body lacks"],
         )
+
+    it("the callee of a value call may be a constant"):
+        let mut d = draft()
+        f := d.b.const_value(TEXT, 0)
+        args := d.b.call_args_record(&[], &.None)
+        _ := d.b.emit(CALL_VALUE, f, args, u32(VOID), 1)
+        assert_equal(judged(&d.body(), taking()), [])
+
+    it("a loan's result ends once, by itself or by the local that lent it"):
+        cx := with_loans()
+        for (moves, end, what) in [
+            (true, End.Result, ""),
+            (true, End.Twice, "%6 drops %2 twice"),
+            (false, End.Holder, ""),
+            (false, End.Other, "local 0 may hold a value at the exit, which does not drop it"),
+            (false, End.Moved, "%2 uses %0 after its consumer or its drop"),
+        ]:
+            rejects(judged(&ends_loan(moves, end), box(cx.clone())), what)
+
+    it("a stored alias does not end a borrowed result again"):
+        assert_equal(judged(&stores_loan(false), box(with_loans())), [])
+        assert_equal(judged(&stores_loan(true), box(with_loans())), ["%4 drops %1 twice"])
+
+    it("a match in a loop whose guards never complete is owned"):
+        let mut b = traps()
+        cx := taking()
+        pool := box(new_pool())
+        _ := run(&mut b, cx, pool).unwrap()
+        assert_equal(judged(&b, cx), [])
