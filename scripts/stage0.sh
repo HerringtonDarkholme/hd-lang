@@ -94,5 +94,10 @@ if [[ ! -x "$kept/$exe" ]]; then
   # Another run may have kept its copy first; it has the same bytes.
   mv "$work" "$kept" 2>/dev/null || [[ -x "$kept/$exe" ]] || fail "cannot write $kept"
 fi
-is_pinned "$kept/$exe" || fail "$kept/$exe does not run as hd $version; delete $kept and run this again"
+is_pinned "$kept/$exe" || {
+  # Its own words and exit status say why: a missing library, a signal.
+  status=0
+  said="$("$kept/$exe" --version 2>&1)" || status=$?
+  fail "$kept/$exe does not run as hd $version (exit $status: ${said:-no output}); delete $kept and run this again"
+}
 printf '%s\n' "$kept/$exe"
