@@ -1,0 +1,147 @@
+## Owner locals for the temporaries that local references borrow: a port of
+## `hd_tir::own::temporaries`. The temporary then has the lifetime of a
+## named collection: frame analysis follows its references to their last
+## uses.
+##
+## Cost: a fixed number of passes over the instructions, each read's root
+## chain once, each shared place record copied once, and for a later access
+## of an owned temporary the depth of its blocks.
+use pkg.own.cx.OwnCx
+use pkg.own.places.rooted_at
+use pkg.own.shape.owned_value
+use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, L_READ, word}
+use pkg.tir.splice.{Insert, edits}
+use pkg.tir.tag.{DROP, READ, REF, STORE}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+# The value a `Ref` that makes a local reference is rooted at. A coercion
+# to a trait object reads the holder the checker made, named storage.
+fn borrowed(b: &Body, cx: *dyn OwnCx, i: usize) -> u32?:
+    if b.tags[i] != REF:
+        return .None
+    ty := b.ty[i]
+    if !cx.holds_ref(ty) || cx.counted_refs_only(ty):
+        return .None
+    view(b, b.a[i]).value()
+
+pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    n := b.len()
+    # A read already denotes storage. Follow each value-rooted read once, to
+    # the temporary that its place is a part of; never own a copied header.
+    let mut sources: List[u32] = List::filled(n, NONE)
+    let mut seen: List[bool] = List::filled(n, false)
+    let mut pending: List[u32] = []
+    let planned = false
+    for i in 0..n:
+        let .Some(v) = borrowed(b, cx, i) else:
+            continue
+        if b.tags[usize(v)] != READ:
+            sources[i] = v
+            planned = true
+        else if !seen[usize(v)]:
+            seen[usize(v)] = true
+            pending.push(v)
+    while true:
+        let .Some(v) = pending.pop() else:
+            break
+        let .Some(parent) = view(b, b.a[usize(v)]).value() else:
+            continue
+        if b.tags[usize(parent)] != READ:
+            sources[usize(v)] = parent
+            planned = true
+        else if !seen[usize(parent)]:
+            seen[usize(parent)] = true
+            pending.push(parent)
+    if !planned:
+        return .Ok(())
+    topo := topology(b)
+    let mut owners: List[u32] = List::filled(n, NONE)
+    let mut places: Map[u32, u32] = {}
+    # The first borrower in the source's own block; one in a nested block
+    # puts the store right after the source instead, on every path.
+    let mut first: List[u32] = List::filled(n, NONE)
+    let mut nested: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        if sources[i] == NONE:
+            continue
+        v := usize(sources[i])
+        if topo.blk[v] == topo.blk[i]:
+            if topo.pos[i] < first[v]:
+                first[v] = topo.pos[i]
+        else:
+            nested[v] = true
+    let mut ed = edits()
+    for i in 0..n:
+        if sources[i] == NONE:
+            continue
+        v := usize(sources[i])
+        # A block's value is its owner's, and a borrow has an owner.
+        if (
+            !owned_value(b, v)
+            || !(cx.reference_target(b.ty[v]).is_none() || cx.counted_refs_only(b.ty[v]))
+            || topo.blk[v] == NONE
+            || topo.sub[v] != topo.sub[i]
+        ):
+            continue
+        if owners[v] == NONE:
+            local := word(b.local_ty.len())
+            b.local_ty.push(b.ty[v])
+            b.local_name.push(cx.temporary_owner_name())
+            b.local_syn.push(b.syn[v])
+            b.local_flags.push(L_ASSIGNED | L_READ)
+            # The value moves into its owner just before the first
+            # reference, so the store transfers its one count.
+            _ := ed.insert(
+                Insert {
+                    block: topo.blk[v],
+                    pos: if nested[v]: topo.pos[v] + 1 else: first[v],
+                    tag: STORE,
+                    a: BARE_LOCAL | local,
+                    b: word(v),
+                    ty: VOID,
+                    syn: b.syn[v],
+                }
+            )
+            owners[v] = local
+        b.a[i] = owned_place(b, b.a[i], owners[v], &mut places)
+    # Every access after the owner's store goes through the owner, so a part
+    # the borrowers do not reach moves out of it, not out of the moved value.
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag != READ && tag != REF && tag != STORE && tag != DROP:
+            continue
+        let .Some(root) = view(b, b.a[i]).value() else:
+            continue
+        v := usize(root)
+        if v >= n || owners[v] == NONE:
+            continue
+        store := if nested[v]: topo.pos[v] + 1 else: first[v]
+        if runs_from(&topo, i, topo.blk[v], store):
+            b.a[i] = owned_place(b, b.a[i], owners[v], &mut places)
+    _ := ed.apply(b, &topo)?
+    .Ok(())
+
+fn owned_place(b: &mut Body, w: u32, owner: u32, places: &mut Map[u32, u32]) -> u32:
+    match places.get(&w).copied():
+        .Some(at) => at
+        .None =>
+            at := rooted_at(b, w, owner)
+            places[w] = at
+            at
+
+# Whether instruction `i` runs in block `blk` at position `at` or later: it,
+# or the statement of `blk` whose blocks hold it, is there.
+fn runs_from(topo: &Topology, i: usize, blk: u32, at: u32) -> bool:
+    let block = topo.blk[i]
+    let pos = topo.pos[i]
+    while block != NONE:
+        if block == blk:
+            return pos >= at
+        owner := topo.owner[usize(block)]
+        if topo.is_root[usize(block)] || owner == NONE:
+            return false
+        block = topo.blk[usize(owner)]
+        pos = topo.pos[usize(owner)]
+    false

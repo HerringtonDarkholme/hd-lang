@@ -1,0 +1,82 @@
+## What the move pass's tests ask of it.
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{Draft, TEXT}
+use pkg.own.moves.run
+use pkg.tir.body.{Body, L_PARAM, READ_COPY}
+use pkg.tir.builder.builder
+use pkg.tir.splice.edits
+use pkg.tir.tag.{BREAK, IF, READ}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, VOID}
+
+let NOTHING: u32 = u32(VOID)
+
+## A body as the pass left it, in the draft's numbering: each instruction's
+## data word 1, its place, its new number, and the capture modes.
+pub struct Moved:
+    pub words: List[u32]
+    pub places: List[string]
+    pub modes: List[u8]
+    pub rows: List[u32]
+
+impl Moved:
+    pub fn word(&self, i: u32) -> u32:
+        self.words[usize(i)]
+
+    pub fn removed(&self, i: u32) -> bool:
+        self.rows[usize(i)] == NONE
+
+## Runs the pass over a draft's body.
+pub fn moved(d: Draft, cx: *dyn OwnCx) -> Moved:
+    let mut body = d.body()
+    topo := topology(&body)
+    let mut ed = edits()
+    run(&mut body, &topo, cx, &mut ed)
+    words := body.b.clone()
+    captures := body.cap_mode.clone()
+    places := [for i in 0..body.len() => place_text(&body, i)]
+    match ed.apply(&mut body, &topo):
+        .Ok(rows) => Moved { words, places, modes: captures, rows }
+        .Err(why) => panic(why)
+
+fn place_text(b: &Body, i: usize) -> string:
+    if b.tags[i] != READ:
+        return ""
+    match b.decode_place(b.a[i]):
+        .Some(p) => p.text()
+        .None => ""
+
+## `depth` nested loops that each read every one of `width` locals, then a
+## read of each: the body, the reads in the loops and those after them.
+pub fn loop_reads(width: usize, depth: usize) -> (Body, List[u32], List[u32]):
+    let mut b = builder(4, 0)
+    root := b.open_block()
+    locals := [for _ in 0..width => b.local(TEXT, NONE, L_PARAM, 1)]
+    test := b.local(u32(BOOL), NONE, L_PARAM, 1)
+    let mut loops: List[(u32, usize)] = []
+    let mut inside: List[u32] = []
+    for _ in 0..depth:
+        label := b.open_loop()
+        block := b.open_block()
+        cond := b.get(test, READ_COPY, u32(BOOL), 1)
+        exit := b.open_block()
+        _ := b.emit(BREAK, label, NONE, u32(NEVER), 1)
+        left := b.close_block(exit, NONE, u32(NEVER), 1)
+        arms := b.record(&[left])
+        _ := b.emit(IF, cond, arms, NOTHING, 1)
+        for l in &locals:
+            inside.push(b.get(*l, READ_COPY, TEXT, 1))
+        loops.push((label, block))
+    loops.reverse()
+    for (label, block) in &loops:
+        body := b.close_block(block, NONE, NOTHING, 1)
+        _ := b.close_loop(label, body, NOTHING, 1)
+    last := [for l in &locals => b.get(*l, READ_COPY, TEXT, 1)]
+    whole := b.close_block(root, NONE, NOTHING, 1)
+    match b.finish(whole, &[], &[]):
+        .Ok(body) =>
+            let mut out = body
+            out.exit_drops = [for l in &locals => (0u32, *l)]
+            (out, inside, last)
+        .Err(errs) => panic(errs[0].what)

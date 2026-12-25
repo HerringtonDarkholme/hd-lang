@@ -1,0 +1,1117 @@
+## Moves: a `copy` read whose place no path reads again becomes a `move`,
+## which takes the place's count and leaves it empty. A port of
+## `hd_tir::own::moves`, whose module doc states the rules by number:
+## locals (1), whole temporaries (2), parts (3), the last `Ref` of a local
+## in a cell (4), a closure's captures (5), and a copy of a match binding
+## read as the place the binding borrowed (6).
+##
+## "No path reads it again" is backward liveness with a bit per candidate
+## local, value and part, as rustc's `MaybeLiveLocals` over its move paths.
+## A `borrow` lives on its place: using it uses the candidate at the end of
+## its chain of borrows and binding locals. The Rust pass follows that
+## chain at each use, 16 links at most, and a binding's last store only;
+## here each borrow's ends are found once, for chains of any length and
+## every store.
+##
+## A moved place is read on no path afterwards. A store after the move
+## refills it, and every drop that stays releases what the move left. A
+## drop that goes comes straight after the move.
+##
+## Cost: per body one pass over the instructions, a hashed path per place
+## and one row of the parts it may share storage with; the walk's bits per
+## block, run at most twice; and one solve of [`pkg.own.frame`] for the
+## uses of root locals, one more when a frame local's last read has no drop
+## after it, and one per 64 addressed parts.
+use std.testing.{assert, assert_equal}
+use pkg.own.cx.{OwnCx, Tri}
+use pkg.own.frame.{FrameUse, Mark, Query, analyze, part_uses, roots}
+use pkg.own.reach.Reached
+use pkg.own.shape.{closure_to_frame_fn, is_borrow, is_loan_value, loan_read, owned_value, tracked}
+use pkg.resolve.scc.components
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_COPY,
+    CAP_MOVE,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    PROJ_INDEX,
+    READ_COPY,
+    READ_MOVE,
+    REF_FRAME,
+    REF_LOCAL,
+    REF_TAKES,
+    ROOT_LOCAL,
+    S_FRAME_ENV,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{in_place, local_in_place, only_fields, shares}
+use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.path_bits.path_bits
+use pkg.tir.paths.{ROOT_PATH, paths}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Edits, push_record}
+use pkg.tir.tag.{BLOCK, CLOSURE, COERCE, DROP, READ, REF, SCOPE, STORE}
+use pkg.tir.topo.{Topology, csr, is_await, view}
+use pkg.types.intern.NONE
+
+# What the walk decides of a read or a `Ref`.
+let UNSEEN: u8 = 0
+let MOVE: u8 = 1
+let KEEP: u8 = 2
+# A `Ref` that takes its local's count of the cell.
+let TAKE: u8 = 3
+
+# A run of `Moves.items`.
+type Span = (u32, u32)
+
+let EMPTY: Span = (0, 0)
+
+struct Moves:
+    locals: usize
+    # Each local's and each value's bit, or `NONE`.
+    lnum: List[u32]
+    vnum: List[u32]
+    # Locals a `Ref` or a shared capture reaches, which live in a cell or
+    # a frame slot; those in a frame slot; and those of them whose count
+    # an uncounted copy in a frame object relies on.
+    addr: List[bool]
+    frame: List[bool]
+    lent: List[bool]
+    # Per binding local, the loans its stores leave in it.
+    held: List[List[u32]]
+    # Per instruction that names a place: the bit of the place's root.
+    base: List[u32]
+    # Runs of bits. The first `bits` items are each bit in order, so a run
+    # of neighbouring bits is a span of them.
+    items: List[u32] = []
+    bits: u32 = 0
+    # Per root (locals, then values): its parts, neighbours in bit order.
+    parts: List[Span]
+    # Per instruction: the parts its place may share storage with, and
+    # those its store replaces; and the read's own part, or `NONE`.
+    near: List[Span]
+    refills: List[Span]
+    own: List[u32]
+    # Per local, then per value: the borrows at the ends of the chains it
+    # lives on, each a read of a candidate.
+    ends: List[u32] = []
+    end_rows: List[List[u32]] = [[]]
+    # Parts a reference may outlive the walk's view of.
+    pinned: List[bool] = []
+    # Per instruction: whether its value is its sub-body's result.
+    returned: List[bool]
+    # The bits each instruction uses through references: rows by
+    # instruction.
+    use_at: List[u32] = []
+    use_bits: List[u32] = []
+    # The instructions that touch each root's bit, in order.
+    touch_at: List[u32] = []
+    touches: List[u32] = []
+    # Per local: whether the walk read every use of its frame slot.
+    frame_read: List[bool]
+    record: bool = false
+    # The root value of the place of the instruction the walk is at: a use
+    # of it there reads only that place's parts.
+    place_root: u32 = NONE
+    decide: List[u8]
+    # Each `Copy` capture of a candidate dead after its `Closure`:
+    # (closure, capture row).
+    captures: List[(u32, u32)] = []
+    # What the walks cost: the counted test's work.
+    work: usize = 0
+
+fn new_moves(b: &Body) -> Moves:
+    n := b.len()
+    locals := b.local_ty.len()
+    Moves {
+        locals,
+        lnum: List::filled(locals, NONE),
+        vnum: List::filled(n, NONE),
+        addr: List::filled(locals, false),
+        frame: List::filled(locals, false),
+        lent: List::filled(locals, false),
+        held: List::filled(locals, []),
+        base: List::filled(n, NONE),
+        parts: List::filled(locals + n, EMPTY),
+        near: List::filled(n, EMPTY),
+        refills: List::filled(n, EMPTY),
+        own: List::filled(n, NONE),
+        returned: List::filled(n, false),
+        frame_read: List::filled(locals, false),
+        decide: List::filled(n, UNSEEN),
+    }
+
+fn names_place(tag: u8) -> bool:
+    tag == READ || tag == REF || tag == STORE || tag == DROP
+
+## Whether `Closure` `i` keeps its environment in the frame: its copies
+## take no count, so none moves.
+pub fn frame_env(b: &Body, i: usize) -> bool:
+    b.sub_flags.get(usize(b.a[i])).unwrap_or(0) & S_FRAME_ENV != 0
+
+# The capture rows of `Closure` `i`.
+fn captured(b: &Body, i: usize) -> (usize, usize):
+    at := usize(b.b[i])
+    from := usize(b.extra[at + 1])
+    (from, from + usize(b.extra[at + 2]))
+
+## Runs the pass over every sub-body of `b`. The removed drops go to `ed`
+## beside the borrow pass's edits, which still stand in the body: a drop it
+## deletes is one of a borrowed value or a binding local, no candidate's.
+pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, ed: &mut Edits) -> void:
+    forwarded := forward(b).reads
+    match last_uses(b, topo, cx):
+        .Some(t) =>
+            # A forwarded read that is not the last reads its binding.
+            for (i, w) in &forwarded:
+                if t.decide[usize(i)] != MOVE:
+                    b.a[usize(i)] = w
+            apply(b, topo, cx, &t, ed)
+        .None => pass
+    for (i, w) in &forwarded:
+        if b.b[usize(i)] != READ_MOVE:
+            b.a[usize(i)] = w
+
+# More than one store fills the local, or one that leaves no loan in it.
+let UNBOUND: u32 = 0xFFFF_FFFE
+
+# Rule 6: writes each `copy` of a whole binding local as a read of the
+# place its binding borrowed, a part of a local that is no parameter, so
+# that the walk may find it to be that part's last use. Swift's OSSA
+# forwards an owned enum's lifetime through `unchecked_enum_data` so. The
+# borrow the binding holds keeps every write to the place out, so both
+# read one value.
+#
+# Cost: two passes, and per read the length of the place it writes.
+fn forward(b: &mut Body) -> Forwarded:
+    # Per local, the loan its one whole store leaves in it.
+    let mut stored: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let any = false
+    for i in 0..b.len():
+        if b.tags[i] != STORE:
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        let held = UNBOUND
+        if stored[usize(l)] == NONE && p.whole():
+            match loan_read(b, b.b[i]):
+                .Some(v) =>
+                    held = v
+                    any = true
+                .None => pass
+        stored[usize(l)] = held
+    let mut out = Forwarded {}
+    if !any:
+        return out
+    chains := loans_of_locals(b, &stored)
+    out.work = b.len()
+    for i in 0..b.len():
+        if b.tags[i] != READ || b.b[i] != READ_COPY || b.a[i] & BARE_LOCAL == 0:
+            continue
+        held := stored[usize(b.a[i] & ~BARE_LOCAL)]
+        if held == NONE || held == UNBOUND || chains[usize(held)]._0 == NONE:
+            continue
+        # The steps, last first.
+        let mut steps: List[u32] = []
+        let x = held
+        while x != NONE:
+            out.work += 1
+            p := view(b, b.a[usize(x)])
+            for k in 0..p.to - p.from:
+                steps.push(b.extra[p.to - 1 - k])
+            x = chains[usize(x)]._1
+        if steps.is_empty():
+            continue
+        let mut words: List[u32] = [ROOT_LOCAL, chains[usize(held)]._0]
+        steps.reverse()
+        words.append(&mut steps)
+        out.reads.push((word(i), b.a[i]))
+        b.a[i] = push_record(b, &words)
+    out
+
+# The reads rule 6 rewrote, each with its old place word, and the borrows
+# visited: the counted test's work.
+struct Forwarded:
+    reads: List[(u32, u32)] = []
+    work: usize = 0
+
+# Per value: the local that a chain of borrows in place reads a part of, or
+# `NONE`, and the next borrow up the chain that adds a step to the place.
+# One pass: a borrow comes after the value it borrows from. A borrow of all
+# of another adds no step and is skipped, so a later walk visits only what
+# it writes.
+fn loans_of_locals(b: &Body, stored: &List[u32]) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = List::filled(b.len(), (NONE, NONE))
+    for i in 0..b.len():
+        if !is_borrow(b, word(i)):
+            continue
+        p := view(b, b.a[i])
+        if !in_place(b, &p):
+            continue
+        match p.root:
+            .Value(v) =>
+                if usize(v) < i && is_borrow(b, v):
+                    let (root, up) = out[usize(v)]
+                    out[i] = (root, if view(b, b.a[usize(v)]).whole(): up else: v)
+            .Local(l) =>
+                bound := stored[usize(l)] != NONE && stored[usize(l)] != UNBOUND
+                if !bound && b.local_flags[usize(l)] & L_PARAM == 0:
+                    out[i] = (l, NONE)
+            _ => pass
+    out
+
+# The walk: every read and `Ref` decided. `.None` with no candidate.
+fn last_uses(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> Moves?:
+    let mut t = new_moves(b)
+    slots(b, cx, &mut t)
+    if !candidates(b, cx, &mut t):
+        return .None
+    chains(b, &mut t)
+    returns(b, &mut t)
+    pinned := reference_uses(b, cx, &t)
+    let mut uses = pinned._0
+    t.pinned = pinned._1
+    find_touches(b, &mut t)
+    t.solve(b, &uses)
+    # A frame local's references are no reads of it so far. Where its last
+    # whole read has no drop right after it, their uses are. A root local
+    # is read by each use of what points into its object or buffer.
+    let apart = false
+    for i in 0..b.len():
+        if moves_apart(b, topo, &t, i):
+            apart = true
+            break
+    known := uses.len()
+    if apart:
+        frame_uses(b, topo, cx, &mut t, &mut uses)
+    root_uses(b, cx, &t, &mut uses)
+    if apart || uses.len() > known:
+        t.solve(b, &uses)
+    .Some(t)
+
+impl Moves:
+    # Runs the walk with `uses`, (instruction, bit), as reads.
+    fn solve(&mut self, b: &Body, uses: &List[(u32, u32)]) -> void:
+        let (at, bits) = csr(b.len(), uses)
+        self.use_at = at
+        self.use_bits = bits
+        self.decide = List::filled(b.len(), UNSEEN)
+        self.captures.clear()
+        let mut states = flow(usize(self.bits))
+        backward(b, &mut states, self)
+        self.work += states.arena.work
+
+    fn key(&self, v: u32) -> usize:
+        self.locals + usize(v)
+
+    fn each(&self, s: &mut BitArena, live: usize, span: Span, on: bool) -> void:
+        for k in span._0..span._1:
+            s.set(live, self.items[usize(k)], on)
+
+    # The ends of `key`'s chains: a row of `end_rows`.
+    fn ends_of(&self, key: usize) -> &List[u32]:
+        &self.end_rows[usize(self.ends[key])]
+
+    # What lives on the borrows at `key`'s ends.
+    fn lives_on(&self, s: &mut BitArena, live: usize, key: usize) -> void:
+        for e in self.ends_of(key):
+            s.set(live, self.base[usize(*e)], true)
+            self.each(s, live, self.near[usize(*e)], true)
+
+    # The first instruction after `x` that touches the root with `bit`.
+    fn next_touch(&self, bit: u32, x: u32) -> u32?:
+        let lo = usize(self.touch_at[usize(bit)])
+        end := usize(self.touch_at[usize(bit) + 1])
+        let hi = end
+        while lo < hi:
+            mid := lo + (hi - lo) / 2
+            if self.touches[mid] <= x:
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo < end: .Some(self.touches[lo]) else: .None
+
+    # Whether a part's bit is live, or a reference to it may be.
+    fn part_lives(&self, s: &BitArena, live: usize, bit: u32) -> bool:
+        s.get(live, bit) || self.pinned[usize(bit)]
+
+    fn decided(&self, b: &Body, i: usize, s: &BitArena, live: usize) -> u8:
+        p := view(b, b.a[i])
+        let addressed = false
+        let framed = false
+        match p.local():
+            .Some(l) =>
+                addressed = self.addr[usize(l)]
+                framed = self.frame[usize(l)]
+            .None => pass
+        last := !s.get(live, self.base[i])
+        if b.tags[i] == READ:
+            if b.b[i] != READ_COPY:
+                return UNSEEN
+            if self.own[i] != NONE:
+                return if self.part_lives(s, live, self.own[i]): KEEP else: MOVE
+            if !in_place(b, &p) || addressed && !p.whole():
+                return UNSEEN
+            return if last: MOVE else: KEEP
+        # A local reference never takes its local's count: the local lives
+        # until the reference's last use, unless the reference is the
+        # sub-body's result, which nothing in the body outlives.
+        counts := b.b[i] & REF_LOCAL == 0 || self.returned[i]
+        if !addressed || framed || !p.whole() || !counts:
+            return UNSEEN
+        if last: TAKE else: KEEP
+
+impl Backward for Moves:
+    fn recording(&mut self, record: bool) -> void:
+        self.record = record
+        self.place_root = NONE
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        i := usize(x)
+        tag := b.tags[i]
+        # Its own value is made here: dead before.
+        if self.vnum[i] != NONE:
+            s.set(live, self.vnum[i], false)
+            self.each(s, live, self.parts[self.key(x)], false)
+        self.place_root = NONE
+        if tag == CLOSURE:
+            let (from, to) = captured(b, i)
+            for c in from..to:
+                l := usize(b.cap_local[c])
+                bit := self.lnum[l]
+                if bit == NONE:
+                    continue
+                if self.record && b.cap_mode[c] == CAP_COPY && !s.get(live, bit):
+                    self.captures.push((x, word(c)))
+                s.set(live, bit, true)
+                self.each(s, live, self.parts[l], true)
+            return
+        if tag != READ && tag != REF && tag != STORE:
+            return
+        p := view(b, b.a[i])
+        self.place_root = p.value().unwrap_or(NONE)
+        bit := self.base[i]
+        # A store of all of a local replaces it, in a cell too: no
+        # reference into the old value lives past the write
+        # (`ref.excl.shared`). One into a part reads the way to it.
+        replaces := tag == STORE && p.whole()
+        match p.local():
+            .Some(l) =>
+                if !replaces:
+                    self.lives_on(s, live, usize(l))
+            .None => pass
+        if bit == NONE:
+            return
+        if self.record && tag != STORE:
+            self.decide[i] = self.decided(b, i, s, live)
+        s.set(live, bit, !replaces)
+        self.each(s, live, self.refills[i], false)
+        self.each(s, live, self.near[i], true)
+
+    fn uses(&mut self, b: &Body, v: u32, s: &mut BitArena, live: usize) -> void:
+        if usize(v) >= self.vnum.len():
+            return
+        key := self.key(v)
+        if self.vnum[usize(v)] != NONE:
+            s.set(live, self.vnum[usize(v)], true)
+            if v != self.place_root:
+                self.each(s, live, self.parts[key], true)
+        self.lives_on(s, live, key)
+
+    fn reads(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        for k in self.use_at[usize(x)]..self.use_at[usize(x) + 1]:
+            s.set(live, self.use_bits[usize(k)], true)
+
+# Where each local's value lies, and what its binding stores hold.
+fn slots(b: &Body, cx: *dyn OwnCx, t: &mut Moves) -> void:
+    for i in 0..b.len():
+        if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    t.addr[usize(l)] = true
+                    if b.b[i] & REF_FRAME != 0:
+                        t.frame[usize(l)] = true
+                .None => pass
+        else if b.tags[i] == STORE && is_loan_value(b, b.b[i]):
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(l) =>
+                    if p.whole():
+                        t.held[usize(l)].push(loan_read(b, b.b[i]).unwrap_or(b.b[i]))
+                .None => pass
+        else if b.tags[i] == CLOSURE && frame_env(b, i):
+            # The local keeps the count of a frame environment's copy
+            # until the closure's last use.
+            let (from, to) = captured(b, i)
+            for c in from..to:
+                if b.cap_mode[c] == CAP_COPY:
+                    t.lend(b.cap_local[c])
+        else if closure_to_frame_fn(b, i) && !is_const(b.a[i]):
+            # So does the local whose value an object in the frame copies.
+            v := usize(b.a[i])
+            if b.tags[v] == READ:
+                match view(b, b.a[v]).local():
+                    .Some(l) => t.lend(l)
+                    .None => pass
+
+impl Moves:
+    fn lend(&mut self, l: u32) -> void:
+        self.frame[usize(l)] = true
+        self.lent[usize(l)] = true
+
+# Numbers the candidates, roots first, and lays out their parts. A local
+# is one when the body owns its count (an exit row) or no instance copies
+# it, and it holds no loan; a value, when a `copy` reads it in place. The
+# number of them.
+fn candidates(b: &Body, cx: *dyn OwnCx, t: &mut Moves) -> bool:
+    let mut out: List[bool] = [for h in &t.held => !h.is_empty()]
+    # A shared capture's cell keeps a copied value whole; a value that is
+    # not copied moves out at its last read, as from a `Ref`'s cell: no
+    # closure that captures it runs after that (`ref.move.capture.live`).
+    for c in 0..b.cap_local.len():
+        if shares(b.cap_mode[c]):
+            l := usize(b.cap_local[c])
+            if cx.copies(b.local_ty[l]) == .Yes:
+                out[l] = true
+            else:
+                t.addr[l] = true
+    let mut owned: List[bool] = List::filled(t.locals, false)
+    for (_, l) in &b.exit_drops:
+        owned[usize(l)] = true
+    let k: u32 = 0
+    for l in 0..t.locals:
+        if out[l]:
+            continue
+        # A read of a value no instance copies moves, counted or not
+        # (`ref.move.sites`).
+        counted := t.addr[l] || cx.counted(b.local_ty[l])
+        takes := if counted: owned[l] else: cx.copies(b.local_ty[l]) != .Yes
+        if takes:
+            t.lnum[l] = k
+            k += 1
+    for i in 0..b.len():
+        if b.tags[i] != READ || b.b[i] != READ_COPY:
+            continue
+        p := view(b, b.a[i])
+        let .Some(v) = p.value() else:
+            continue
+        x := usize(v)
+        if t.vnum[x] == NONE && in_place(b, &p) && owned_value(b, x):
+            if tracked(b, cx, x) || cx.copies(b.ty[x]) == .No:
+                t.vnum[x] = k
+                k += 1
+    for i in 0..b.len():
+        if names_place(b.tags[i]):
+            t.base[i] = match view(b, b.a[i]).root:
+                .Local(l) => t.lnum[usize(l)]
+                .Value(v) => t.vnum[usize(v)]
+                _ => NONE
+    if k == 0:
+        return false
+    number_parts(b, cx, t, k)
+    true
+
+# Whether `copy` read `i` reads a part that a move can take: one with a
+# count or that no instance copies, by fields alone out of a cell, where
+# only a part no instance copies goes.
+fn takes_part(b: &Body, cx: *dyn OwnCx, t: &Moves, i: usize) -> bool:
+    if b.tags[i] != READ || b.b[i] != READ_COPY || t.base[i] == NONE:
+        return false
+    p := view(b, b.a[i])
+    if p.whole() || !in_place(b, &p):
+        return false
+    let cell = false
+    let slot = false
+    match p.local():
+        .Some(l) =>
+            cell = t.addr[usize(l)]
+            slot = t.frame[usize(l)]
+        .None => pass
+    if cell && !only_fields(b, &p):
+        return false
+    cx.copies(b.ty[i]) != .Yes || cx.counted(b.ty[i]) && (!cell || slot)
+
+# Per-part liveness (`ref.move.field`): a bit from `first` on for each part
+# a read may take, a root's together, and the parts near each place.
+#
+# Cost: per place its steps, and per distinct place its row.
+fn number_parts(b: &Body, cx: *dyn OwnCx, t: &mut Moves, first: u32) -> void:
+    let mut table = paths()
+    let mut bits = path_bits()
+    # Each part read: its root and path.
+    let mut found: List[(u32, u32, u32)] = []
+    let mut path: List[u32] = List::filled(b.len(), ROOT_PATH)
+    for i in 0..b.len():
+        if t.base[i] == NONE:
+            continue
+        p := view(b, b.a[i])
+        let (id, _) = table.in_place(b, ROOT_PATH, &p)
+        path[i] = id
+        if takes_part(b, cx, t, i):
+            found.push((root_key(t, b, i), id, word(i)))
+    found.sort()
+    let k = first
+    for (key, id, i) in &found:
+        bit := bits.bind(&table, key, id, k)
+        if bit == k:
+            let (from, _) = t.parts[usize(key)]
+            t.parts[usize(key)] = (if from == 0: k else: from, k + 1)
+            k += 1
+        t.own[usize(i)] = bit
+    t.bits = k
+    t.items = [for x in 0..k => x]
+    # Per root and path: its near parts, those it covers first, and where
+    # the others begin.
+    let mut rows: Map[(u32, u32), (u32, u32, u32)] = {}
+    for i in 0..b.len():
+        if t.base[i] == NONE || b.tags[i] == DROP:
+            continue
+        key := root_key(t, b, i)
+        let (from, to) = t.parts[usize(key)]
+        if from == to:
+            continue
+        p := view(b, b.a[i])
+        let row = (from, to, to)
+        if path[i] != ROOT_PATH:
+            match rows.get(&(key, path[i])).copied():
+                .Some(known) => row = known
+                .None =>
+                    near := bits.aliases(&table, key, path[i])
+                    at := word(t.items.len())
+                    for (bit, covered) in &near:
+                        if covered:
+                            t.items.push(bit)
+                    mid := word(t.items.len())
+                    for (bit, covered) in &near:
+                        if !covered:
+                            t.items.push(bit)
+                    row = (at, mid, word(t.items.len()))
+                    rows[(key, path[i])] = row
+        # A store in place replaces the parts under it, and keeps the rest
+        # of those above it; through a dereference it reads the way there.
+        if b.tags[i] == STORE && in_place(b, &p):
+            t.refills[i] = (row._0, row._1)
+            t.near[i] = (row._1, row._2)
+        else:
+            t.near[i] = (row._0, row._2)
+
+fn root_key(t: &Moves, b: &Body, i: usize) -> u32:
+    match view(b, b.a[i]).root:
+        .Local(l) => l
+        .Value(v) => word(t.key(v))
+        # ruled out: only a local or a value has a bit.
+        _ => NONE
+
+# The ends of each local's and each value's borrow chains, solved over the
+# strongly connected components: a binding that a loop moves along a chain
+# of its own borrows is a cycle. A chain's links share one row; only a
+# binding with several stores merges rows, at the cost of their ends.
+fn chains(b: &Body, t: &mut Moves) -> void:
+    let mut next: List[List[usize]] = List::filled(t.locals + b.len(), [])
+    for l in 0..t.locals:
+        next[l] = [for v in &t.held[l] => t.key(*v)]
+    t.ends = List::filled(next.len(), 0)
+    let any = false
+    for i in 0..b.len():
+        if !is_borrow(b, word(i)):
+            continue
+        any = true
+        match view(b, b.a[i]).root:
+            .Local(l) => next[t.key(word(i))].push(usize(l))
+            .Value(v) => next[t.key(word(i))].push(t.key(v))
+            _ => pass
+    if !any:
+        return
+    for comp in &components(&next):
+        let mut ends: List[u32] = []
+        # The one row it takes over as it is, or 0.
+        let row: u32 = 0
+        for k in comp:
+            t.work += 1
+            if *k >= t.locals && t.base[*k - t.locals] != NONE && is_borrow(b, word(*k - t.locals)):
+                ends.push(word(*k - t.locals))
+            for to in &next[*k]:
+                t.work += 1
+                other := t.ends[*to]
+                if other == 0 || other == row:
+                    continue
+                if row == 0 && ends.is_empty():
+                    row = other
+                    continue
+                if row != 0:
+                    ends.append(&mut t.end_rows[usize(row)].clone())
+                    row = 0
+                ends.append(&mut t.end_rows[usize(other)].clone())
+        if !ends.is_empty():
+            if row != 0:
+                ends.append(&mut t.end_rows[usize(row)].clone())
+            t.work += ends.len()
+            ends.sort()
+            ends.dedup()
+            row = word(t.end_rows.len())
+            t.end_rows.push(ends)
+        for k in comp:
+            t.ends[*k] = row
+
+# Marks each value its sub-body returns: the root block's tail, through the
+# blocks, scopes and coercions that keep it.
+fn returns(b: &Body, t: &mut Moves) -> void:
+    for r in &b.sub_root:
+        let v = *r
+        while !is_const(v) && usize(v) < b.len() && !t.returned[usize(v)]:
+            i := usize(v)
+            t.returned[i] = true
+            tag := b.tags[i]
+            if tag == BLOCK:
+                v = b.b[i]
+            else if tag == SCOPE || tag == COERCE && b.row_adaptation(i).is_none():
+                v = b.a[i]
+            else:
+                break
+
+# The uses of each addressed part through references into it, and by bit
+# whether one leaves the walk's view.
+fn reference_uses(b: &Body, cx: *dyn OwnCx, t: &Moves) -> (List[(u32, u32)], List[bool]):
+    let mut uses: List[(u32, u32)] = []
+    let mut pinned: List[bool] = List::filled(usize(t.bits), false)
+    let mut named: List[bool] = List::filled(usize(t.bits), false)
+    let mut targets: List[(u32, u32)] = []
+    let mut bits: List[u32] = []
+    for i in 0..b.len():
+        if t.own[i] == NONE || named[usize(t.own[i])]:
+            continue
+        match view(b, b.a[i]).local():
+            .Some(l) =>
+                if t.addr[usize(l)]:
+                    named[usize(t.own[i])] = true
+                    targets.push((l, b.a[i]))
+                    bits.push(t.own[i])
+            .None => pass
+    let from: usize = 0
+    while from < targets.len():
+        to := if from + 64 < targets.len(): from + 64 else: targets.len()
+        let mut found: List[Reached] = []
+        escaped := part_uses(b, cx, targets.slice(from, to), &mut found)
+        for r in &found:
+            if !r.drop_only:
+                uses.push((r.inst, bits[from + r.bit]))
+        for k in 0..to - from:
+            if escaped >> u64(k) & 1 != 0:
+                pinned[usize(bits[from + k])] = true
+        from = to
+    (uses, pinned)
+
+# Whether `i` is a whole read of a frame local that the walk found last,
+# with no drop of the local right after it.
+fn moves_apart(b: &Body, topo: &Topology, t: &Moves, i: usize) -> bool:
+    if t.decide[i] != MOVE || topo.blk[i] == NONE || b.a[i] & BARE_LOCAL == 0:
+        return false
+    t.frame[usize(b.a[i] & ~BARE_LOCAL)] && next_drop(b, topo, t, i) != .Some(word(i) + 1)
+
+# The uses of each frame candidate through what may point into it. A drop
+# of a value that points into a local reads nothing there, and a use
+# through raw addresses alone stops no move: the memory goes with the
+# value.
+fn frame_uses(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    t: &mut Moves,
+    uses: &mut List[(u32, u32)],
+) -> void:
+    let mut found: List[FrameUse] = []
+    let mut marks: List[Mark] = []
+    solved := analyze(b, topo, cx, .Frames, &mut found, &mut marks)
+    for u in &found:
+        l := usize(u.local)
+        if u.framed && !u.drop_only && t.frame[l] && t.lnum[l] != NONE:
+            if b.tags[usize(u.inst)] != DROP:
+                uses.push((u.inst, t.lnum[l]))
+    for l in 0..t.locals:
+        t.frame_read[l] = t.frame[l] && (solved.is_frame(l) || t.lent[l])
+
+# The uses of each root local through what points into its object. A
+# binding local owns no count of what it holds: a use through it is one of
+# what its loan lives on.
+fn root_uses(b: &Body, cx: *dyn OwnCx, t: &Moves, uses: &mut List[(u32, u32)]) -> void:
+    let mut found: List[FrameUse] = []
+    roots(b, cx, &mut found)
+    for u in &found:
+        if u.drop_only || b.tags[usize(u.inst)] == DROP:
+            continue
+        l := usize(u.local)
+        if t.lnum[l] != NONE:
+            uses.push((u.inst, t.lnum[l]))
+        for e in t.ends_of(l):
+            uses.push((u.inst, t.base[usize(*e)]))
+            let (from, to) = t.near[usize(*e)]
+            for k in from..to:
+                uses.push((u.inst, t.items[usize(k)]))
+
+# The instructions that touch each root: a read, store, reference, drop or
+# capture of it, or a use of what lives on it.
+fn find_touches(b: &Body, t: &mut Moves) -> void:
+    let mut pairs: List[(u32, u32)] = []
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        x := word(i)
+        if names_place(b.tags[i]):
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    if t.base[i] != NONE:
+                        pairs.push((t.base[i], x))
+                    if b.tags[i] != DROP:
+                        for e in t.ends_of(usize(l)):
+                            pairs.push((t.base[usize(*e)], x))
+                .None => pass
+        else if b.tags[i] == CLOSURE:
+            let (from, to) = captured(b, i)
+            for c in from..to:
+                bit := t.lnum[usize(b.cap_local[c])]
+                if bit != NONE:
+                    pairs.push((bit, x))
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if t.vnum[usize(op.value)] != NONE:
+                pairs.push((t.vnum[usize(op.value)], x))
+            if op.role != .Dropped:
+                for e in t.ends_of(t.key(op.value)):
+                    pairs.push((t.base[usize(*e)], x))
+    let (at, rows) = csr(usize(t.bits), &pairs)
+    t.touch_at = at
+    t.touches = rows
+
+# The whole drop of `x`'s candidate root, when it is the next instruction
+# to touch it, in `x`'s block. `bit` is the root's.
+fn drop_after(b: &Body, topo: &Topology, t: &Moves, x: usize, bit: u32) -> u32?:
+    d := t.next_touch(bit, word(x))?
+    i := usize(d)
+    same := b.tags[i] == DROP && topo.blk[i] == topo.blk[x] && t.base[i] == bit
+    if same && view(b, b.a[i]).whole(): .Some(d) else: .None
+
+fn next_drop(b: &Body, topo: &Topology, t: &Moves, i: usize) -> u32?:
+    drop_after(b, topo, t, i, t.base[i])
+
+# Turns each read the walk found last into a `move`, and each last `Ref`
+# of a cell's local into one that takes its count.
+fn apply(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, t: &Moves, ed: &mut Edits) -> void:
+    # A suspending sub-body's frame saves a cell's local at each point,
+    # where a `Ref` that took its count would leave it empty.
+    let mut suspends: List[bool] = List::filled(b.sub_root.len(), false)
+    for i in 0..b.len():
+        if is_await(b.tags[i]) && topo.blk[i] != NONE:
+            suspends[usize(topo.sub[i])] = true
+    let mut hooks = Hooks { parts: {} }
+    for i in 0..b.len():
+        if topo.blk[i] == NONE:
+            continue
+        if t.decide[i] == TAKE && !suspends[usize(topo.sub[i])]:
+            b.b[i] |= REF_TAKES
+            match next_drop(b, topo, t, i):
+                .Some(d) => ed.remove(d)
+                .None => pass
+        else if t.decide[i] == MOVE && moves(b, topo, cx, t, &mut hooks, i):
+            b.b[i] = READ_MOVE
+    if !t.captures.is_empty():
+        capture_moves(b, topo, t, ed)
+
+# Whether last read `i` moves.
+fn moves(b: &Body, topo: &Topology, cx: *dyn OwnCx, t: &Moves, hooks: &mut Hooks, i: usize) -> bool:
+    p := view(b, b.a[i])
+    if !p.whole():
+        if cx.copies(b.ty[i]) != .Yes:
+            return true
+        # A part with no count copies for free. One of a value with a hook
+        # of its own copies, so that the value stays whole and its hook
+        # runs (`module.rt.drop.glue`).
+        return cx.counted(b.ty[i]) && !hooks.under(b, cx, b.a[i])
+    match p.root:
+        # A frame slot empties at its last whole read: insertion put its
+        # drop right after it, or the walk read every use of it.
+        .Local(l) =>
+            slot := t.frame[usize(l)] && !t.frame_read[usize(l)]
+            !slot || next_drop(b, topo, t, i) == .Some(word(i) + 1)
+        # A tracked value moves only when its drop goes with it.
+        .Value(v) => !tracked(b, cx, usize(v)) || next_drop(b, topo, t, i).is_some()
+        _ => false
+
+# Which moves of a part would leave a value with a `Drop` of its own partly
+# moved. The parts of each type are asked for once a body.
+struct Hooks:
+    parts: Map[(u32, u32), List[u32]?]
+
+impl Hooks:
+    # Whether the root of the place at `w`, or a part before its last step,
+    # has a hook or may have one. Cost: the place's steps, up to the first
+    # type that holds no `Drop` value.
+    fn under(&mut self, b: &Body, cx: *dyn OwnCx, w: u32) -> bool:
+        p := view(b, w)
+        let ty = match p.root:
+            .Local(l) => b.local_ty[usize(l)]
+            .Value(v) => b.ty[usize(v)]
+            _ => return false
+        let variant = NONE
+        for k in p.from..p.to:
+            step := b.extra[k]
+            if variant == NONE:
+                if cx.holds_drop(ty) == .No:
+                    return false
+                if cx.own_drop(ty) != .No:
+                    return true
+            if step & PROJ_KIND == PROJ_VARIANT:
+                variant = step & PROJ_INDEX
+                continue
+            # ruled out: a read the walk moves reads in place.
+            if step & PROJ_KIND == PROJ_DEREF || k + 1 == p.to:
+                return false
+            key := (ty, variant)
+            if !self.parts.contains_key(&key):
+                self.parts[key] = cx.parts(ty, if variant == NONE: .None else: .Some(variant))
+            variant = NONE
+            # Parts that are not known may hold a hook anywhere.
+            match self.parts.get(&key).unwrap_or(&.None):
+                .Some(parts) =>
+                    match parts.get(usize(step & PROJ_INDEX)):
+                        .Some(next) => ty = next
+                        .None => return true
+                .None => return true
+        false
+
+# Rule 5: a capture dead after its `Closure` moves when the local's whole
+# drop is the next to touch it, in the closure's block; the drop goes. Not
+# a capture that several `Closure`s read (a lifted generic function's
+# instantiations share its captures), nor one of a local in a cell.
+fn capture_moves(b: &mut Body, topo: &Topology, t: &Moves, ed: &mut Edits) -> void:
+    # The closures that read each capture range, by its start.
+    let mut readers: List[u32] = List::filled(b.cap_local.len(), 0)
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE:
+            let (from, to) = captured(b, i)
+            if from < to:
+                readers[from] += 1
+    for (x, c) in &t.captures:
+        i := usize(x)
+        l := usize(b.cap_local[usize(c)])
+        let (from, _) = captured(b, i)
+        if topo.blk[i] == NONE || readers[from] != 1 || t.addr[l] || frame_env(b, i):
+            continue
+        match drop_after(b, topo, t, i, t.lnum[l]):
+            .Some(d) =>
+                b.cap_mode[usize(c)] = CAP_MOVE
+                ed.remove(d)
+            .None => pass
+
+tests:
+    use pkg.own.draft.{HOLDER, HOOKED, MAYBE, ONCE, PAIR, POINTER, TEXT, draft, facts}
+    use pkg.own.moves_cases.{loop_reads, moved}
+    use pkg.tir.body.READ_BORROW
+    use pkg.tir.topo.topology
+
+    it("a local moves at its last read, and a store begins a new life"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        first := d.copy(l, TEXT)
+        d.eat(first)
+        last := d.copy(l, TEXT)
+        d.eat(last)
+        v := d.make(TEXT)
+        d.b.set(l, v, 1)
+        again := d.copy(l, TEXT)
+        d.eat(again)
+        m := moved(d, facts())
+        assert_equal(m.word(first), READ_COPY)
+        assert_equal(m.word(last), READ_MOVE)
+        assert_equal(m.word(again), READ_MOVE)
+
+    it("a part moves when no path touches it again, though another is read"):
+        let mut d = draft()
+        l := d.local(PAIR)
+        a := d.part(l, [.Field(0)], READ_COPY, TEXT)
+        d.eat(a)
+        b1 := d.part(l, [.Field(1)], READ_COPY, TEXT)
+        d.eat(b1)
+        b2 := d.part(l, [.Field(1)], READ_COPY, TEXT)
+        d.eat(b2)
+        m := moved(d, facts())
+        assert_equal([m.word(a), m.word(b1), m.word(b2)], [READ_MOVE, READ_COPY, READ_MOVE])
+
+    it("a part stays while its whole is read later"):
+        let mut d = draft()
+        l := d.local(PAIR)
+        a := d.part(l, [.Field(0)], READ_COPY, TEXT)
+        d.eat(a)
+        all := d.copy(l, PAIR)
+        d.eat(all)
+        m := moved(d, facts())
+        assert_equal([m.word(a), m.word(all)], [READ_COPY, READ_MOVE])
+
+    it("a part of a value with a drop of its own is copied out"):
+        let mut d = draft()
+        l := d.local(HOOKED)
+        a := d.part(l, [.Field(0)], READ_COPY, TEXT)
+        h := d.local(HOLDER)
+        inner := d.part(h, [.Field(0), .Field(1)], READ_COPY, TEXT)
+        beside := d.part(h, [.Field(1)], READ_COPY, TEXT)
+        m := moved(d, facts())
+        assert_equal([m.word(a), m.word(inner), m.word(beside)], [READ_COPY, READ_COPY, READ_MOVE])
+
+    it("a temporary moves only when its drop goes with it"):
+        let mut d = draft()
+        v := d.make(TEXT)
+        held := d.of(v, [], READ_COPY, TEXT)
+        d.eat(held)
+        dropped := d.make(TEXT)
+        given := d.of(dropped, [], READ_COPY, TEXT)
+        _ := d.drop_value(dropped)
+        d.eat(given)
+        part := d.make(PAIR)
+        field := d.of(part, [.Field(0)], READ_COPY, TEXT)
+        m := moved(d, facts())
+        assert_equal(
+            [m.word(held), m.word(given), m.word(field)],
+            [READ_COPY, READ_MOVE, READ_MOVE],
+        )
+
+    it("the last reference to a cell's local takes its count and its drop"):
+        for suspends in [false, true]:
+            let mut d = draft()
+            l := d.local(TEXT)
+            first := d.reference(l, 0)
+            last := d.reference(l, 0)
+            dropped := d.drop_local(l)
+            local := d.local(TEXT)
+            lent := d.reference(local, REF_LOCAL)
+            kept := d.drop_local(local)
+            if suspends:
+                d.wait()
+            m := moved(d, facts())
+            assert_equal(m.word(first), 0)
+            assert_equal(m.word(last), if suspends: 0 else: REF_TAKES)
+            assert_equal(m.removed(dropped), !suspends)
+            assert_equal(m.word(lent), REF_LOCAL)
+            assert(!m.removed(kept))
+
+    it("a closure takes a capture whose drop comes next"):
+        let mut d = draft()
+        taken := d.local(TEXT)
+        read := d.local(TEXT)
+        d.closure([taken, read])
+        gone := d.drop_local(taken)
+        v := d.copy(read, TEXT)
+        d.eat(v)
+        m := moved(d, facts())
+        assert_equal(m.modes.clone(), [CAP_MOVE, CAP_COPY])
+        assert(m.removed(gone))
+
+    it("a capture two closures read stays a copy"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        d.closure([l])
+        d.same_closure()
+        kept := d.drop_local(l)
+        m := moved(d, facts())
+        assert_equal(m.modes.clone(), [CAP_COPY])
+        assert(!m.removed(kept))
+
+    it("the last copy of a binding moves the payload it borrows"):
+        let mut d = draft()
+        l := d.local(MAYBE)
+        x := d.binding(TEXT)
+        lent := d.part(l, [.Variant(1), .Field(0)], READ_BORROW, TEXT)
+        d.b.set(x, lent, 1)
+        first := d.copy(x, TEXT)
+        d.eat(first)
+        last := d.copy(x, TEXT)
+        d.eat(last)
+        m := moved(d, facts())
+        assert_equal([m.word(first), m.word(last)], [READ_COPY, READ_MOVE])
+        # The copy reads its binding again; the move reads the payload.
+        assert_equal(m.places[usize(first)], "[\$$x]")
+        assert_equal(m.places[usize(last)], "[\$$l as .1 .0]")
+
+    it("a borrow keeps its place at any depth"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        let v = d.part(l, [], READ_BORROW, TEXT)
+        for _ in 0..40:
+            x := d.binding(TEXT)
+            d.b.set(x, v, 1)
+            v = d.part(x, [], READ_BORROW, TEXT)
+        read := d.copy(l, TEXT)
+        d.eat(read)
+        d.look(v)
+        last := d.copy(l, TEXT)
+        m := moved(d, facts())
+        assert_equal([m.word(read), m.word(last)], [READ_COPY, READ_MOVE])
+
+    it("a binding of either of two places keeps both"):
+        let mut d = draft()
+        l := d.local(PAIR)
+        x := d.binding(TEXT)
+        for k in [0u32, 1]:
+            lent := d.part(l, [.Field(k)], READ_BORROW, TEXT)
+            d.b.set(x, lent, 1)
+        a := d.part(l, [.Field(0)], READ_COPY, TEXT)
+        b := d.part(l, [.Field(1)], READ_COPY, TEXT)
+        used := d.part(x, [], READ_BORROW, TEXT)
+        d.look(used)
+        m := moved(d, facts())
+        assert_equal([m.word(a), m.word(b)], [READ_COPY, READ_COPY])
+
+    it("a value no instance copies moves from a cell, by its fields"):
+        let mut d = draft()
+        l := d.local(ONCE)
+        _ := d.reference(l, REF_LOCAL)
+        last := d.copy(l, ONCE)
+        d.eat(last)
+        m := moved(d, facts())
+        assert_equal(m.word(last), READ_MOVE)
+
+    it("reads in a loop stay, those after it move, in linear work"):
+        fn work(width: usize, depth: usize) -> usize:
+            let (b, inside, last) = loop_reads(width, depth)
+            match last_uses(&b, &topology(&b), facts()):
+                .Some(t) =>
+                    for r in &inside:
+                        assert_equal(t.decide[usize(*r)], KEEP)
+                    for r in &last:
+                        assert_equal(t.decide[usize(*r)], MOVE)
+                    t.work
+                .None => panic("the body has candidates")
+        small := work(100, 2)
+        wide := work(1000, 2)
+        assert(wide <= small * 12, "width: ${small} to ${wide}")
+        assert(work(1000, 20) <= wide * 10, "depth")
+        assert(work(1, 70) <= work(1, 7) * 11, "a loop is not entered again")
+
+    it("a long chain of borrows is resolved in linear work"):
+        fn work(n: usize) -> usize:
+            let mut d = draft()
+            l := d.local(PAIR)
+            let v = d.part(l, [.Field(0)], READ_BORROW, TEXT)
+            let last = NONE
+            for _ in 0..n:
+                # Each link is borrowed whole, bound and copied.
+                v = d.of(v, [], READ_BORROW, TEXT)
+                x := d.binding(TEXT)
+                d.b.set(x, v, 1)
+                last = d.copy(x, TEXT)
+                d.eat(last)
+            let mut b = d.body()
+            forwarded := forward(&mut b)
+            assert_equal(forwarded.reads.len(), n)
+            match last_uses(&b, &topology(&b), facts()):
+                .Some(t) =>
+                    assert_equal(t.decide[usize(last)], MOVE)
+                    assert_equal(t.end_rows.len(), 2)
+                    forwarded.work + t.work
+                .None => panic("the body has candidates")
+        small := work(200)
+        assert(work(2000) <= small * 11, "a chain of 200 takes ${small}")

@@ -299,3 +299,98 @@ fn note_private(cx: &mut Cx, ty: u32, out: bool, package: bool) -> Outcome[void]
     else:
         at.decode = key
     .Ok(())
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.boundary_cases.{codecs_of, record, seq_program, table_program}
+    use pkg.mono.collect_cases.{empty, program}
+
+    it("a private type encodes on its way out and decodes on its way in"):
+        for package in [false, true]:
+            let mut p = program()
+            main := p.def("main")
+            hidden := record(&mut p, "Hidden", true, [])
+            # A public wrapper needs the codec of the private type inside.
+            wrapper := record(&mut p, "Wrapper", false, [hidden])
+            send := p.def("Host.send")
+            take := p.def("Host.take")
+            let (host, key) = p.trait_("Host", [send, take])
+            p.method(host, send, &[wrapper], VOID)
+            p.method(host, take, &[], hidden)
+            p.tables.boundaries[host] = if package: .Package else: .Profile
+            p.tables.rows[main] = [key]
+            p.function(main, [], VOID, empty(main))
+            c := codecs_of(p, main)
+            want := if package: ["package_encode", "package_decode"] else: ["encode", "decode"]
+            assert_equal(c.names(hidden), want)
+            assert_equal(c.names(wrapper), [])
+
+    it("a built-in host row lowers its fields and needs no codec"):
+        let mut p = program()
+        main := p.def("main")
+        hidden := record(&mut p, "Hidden", true, [])
+        take := p.def("Host.take")
+        let (host, key) = p.trait_("Host", [take])
+        p.method(host, take, &[hidden], hidden)
+        p.tables.rows[main] = [key]
+        p.function(main, [], VOID, empty(main))
+        c := codecs_of(p, main)
+        assert_equal(c.names(hidden), [])
+        assert_equal(c.collected.table.item, [main])
+        assert(c.collected.host_traits.contains(&host))
+
+    it("a returned handle's methods and a supertrait's cross too"):
+        for package in [false, true]:
+            let mut p = program()
+            main := p.def("main")
+            near := record(&mut p, "Near", true, [])
+            far := record(&mut p, "Far", true, [])
+            send := p.def("Handle.send")
+            let (handle, held) = p.trait_("Handle", [send])
+            p.method(handle, send, &[near], VOID)
+            old := p.def("Base.old")
+            let (base, above) = p.trait_("Base", [old])
+            p.method(base, old, &[far], VOID)
+            open := p.def("Host.open")
+            let (host, key) = p.trait_("Host", [open])
+            p.method(host, open, &[], held)
+            p.tables.supers[host] = [above]
+            p.tables.boundaries[host] = if package: .Package else: .Abi
+            p.tables.boundaries[handle] = .Profile
+            p.tables.rows[main] = [key]
+            p.function(main, [], VOID, empty(main))
+            c := codecs_of(p, main)
+            # A supertrait crosses as its table does. A handle selects its own
+            # row, unless a package boundary covers it.
+            assert_equal(c.names(far), if package: ["package_encode"] else: [])
+            assert_equal(c.names(near), [if package: "package_encode" else: "encode"])
+            for t in [handle, base, host]:
+                assert(c.collected.host_traits.contains(&t))
+
+    it("a sequence crosses by its span on the way out, a new list on the way in"):
+        for (out, back) in [(true, false), (false, true), (true, true)]:
+            let (p, main, list, elem) = seq_program(out, back)
+            c := codecs_of(p, main)
+            let .Some(seq) = &c.collected.boundary[&list].seq else:
+                panic("no sequence codec")
+            assert_equal(seq.elem, elem)
+            assert_equal(seq.span.len(), if out: 2 else: 0)
+            assert_equal(seq.build.len(), if back: 4 else: 0)
+            # The element's own codec follows the list's direction, and the
+            # list, private as it is, has none.
+            let mut want: List[string] = if out: ["encode"] else: []
+            if back:
+                want.push("decode")
+            assert_equal(c.names(elem), want)
+            assert_equal(c.names(list), [])
+
+    it("a map crosses by its cursor on the way out, its inserts on the way in"):
+        for out in [true, false]:
+            let (p, main, map, key, value) = table_program(out)
+            c := codecs_of(p, main)
+            let .Some(table) = &c.collected.boundary[&map].table else:
+                panic("no table codec")
+            assert_equal((table.key, table.value), (key, value))
+            assert_equal(table.walk.len(), if out: 3 else: 0)
+            assert_equal(table.build.len(), if out: 0 else: 2)
+            assert_equal(c.names(value), [if out: "encode" else: "decode"])
