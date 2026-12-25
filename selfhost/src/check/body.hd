@@ -44,7 +44,16 @@ use pkg.check.noted.{
     unreached,
 }
 use pkg.lint.facts.SourceFacts
-use pkg.check.chain.{Exponent, is_link, operators, receivers, release}
+use pkg.check.chain.{
+    Exponent,
+    element_value,
+    is_link,
+    is_postfix,
+    operators,
+    places,
+    receivers,
+    release,
+}
 use pkg.check.peek.{Link, peek, receiver_place_ty}
 use pkg.check.through.{by_value, last_reference}
 use pkg.check.args.{Formals, arguments, payload, wrapped}
@@ -111,7 +120,6 @@ use pkg.check.crossing.{
     crossing_modes,
     crossing_subs,
     crossings_of,
-    declarable,
     finish_crossings,
     misused,
     mark_once,
@@ -211,7 +219,7 @@ use pkg.check.binds.{
 use pkg.check.goals.{choose, judge, one_impl, open_parts, refuted, settle_choice}
 use pkg.resolve.diag.Diags
 use pkg.check.pipe.{pipe, suspending_step}
-use pkg.check.index.{index_expr, index_place, through_index}
+use pkg.check.index.through_index
 use pkg.check.intrinsic.{has_form, lowered as form_call}
 use pkg.check.iterate.{for_loop, loop_site, range_expr, while_loop}
 use pkg.check.operate.{Side, built_in, no_operator, operation, read_operand, sign, with_left}
@@ -247,15 +255,7 @@ use pkg.check.fnref.{
     template_self,
     trait_named,
 }
-use pkg.check.init.{
-    INIT,
-    TopLevel,
-    assign_global,
-    before_init,
-    check_init,
-    global_read,
-    init_statements,
-}
+use pkg.check.init.{INIT, TopLevel, assign_global, check_init, global_read, init_statements}
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
@@ -904,14 +904,10 @@ pub fn checked_module(
     ask_notes(m, at.facts)
     let mut out: List[Checked] = []
     # The top-level statements come before each body that reads what they
-    # bind (`module.init`).
+    # bind (`module.init`), and find the results that they read as they go
+    # ([`result_of`]).
     stmts := init_statements(src)
-    early := before_init(&*m, &first)
-    let mut open = Bodies::new(src, &first)
-    for group in &first:
-        for (def, _) in group:
-            if early.contains(&def):
-                drive(m, def, &mut open, &mut out)
+    m.reads.bodies = Bodies::new(src, &first)
     let mut starts: List[usize] = []
     let mut uses = Uses {}
     let mut taken = Taken {}
@@ -924,8 +920,8 @@ pub fn checked_module(
         .Err(why) => .Err(why)
     for group in &first:
         for (def, _) in group:
-            if !early.contains(&def):
-                drive(m, def, &mut open, &mut out)
+            drive(m, def)
+    out.append(&mut m.reads.checked)
     # Those that write no row come before the bodies that name them, for the
     # type of a function's value holds its row.
     let mut ahead: Set[u32] = Set::new()
@@ -1024,11 +1020,10 @@ pub fn checked_templates(
             wanted.append(&mut body_nodes(u.names, src, h))
     let mut groups = first
     groups.push(wanted.clone())
-    let mut open = Bodies::new(src, &groups)
-    let mut out: List[Checked] = []
+    m.reads.bodies = Bodies::new(src, &groups)
     for (def, _) in &wanted:
-        drive(m, def, &mut open, &mut out)
-    (m, out)
+        drive(m, def)
+    (m, replace(&mut m.reads.checked, []))
 
 # What the bodies of a module are checked against, each body and its node, and
 # those of the functions that write no result, in the order to check them in.
@@ -1684,8 +1679,9 @@ pub struct Ck:
     pub regions: Map[u32, List[RegionUse]] = {}
     # The references that become trait values whose proof asks it.
     pub value_regions: List[(u32, TraitRef, u32)] = []
-    # The expression being checked.
+    # The expression being checked, and how many are.
     pub at: usize = 0
+    pub open: usize = 0
     # The open types a pattern asked about, and whether a value of each was
     # taken to move.
     pub guessed: List[(u32, bool)] = []
@@ -1930,7 +1926,6 @@ pub fn fn_body(
     public := omitted && m.reads.unstated.contains(&def)
     if omitted && !public && !m.open_results.contains(&def):
         return .Err("omitted result")
-    declarable(m.u, sig)?
     if !one_solution(&m.u.names.pool, sig):
         return .Err("row patterns with two solutions")
     move_to(m, node)
@@ -1984,7 +1979,9 @@ pub fn fn_body(
                         .Some(t) => _ := changeable.insert(ck.sym(t))
                         .None => return .Err("mutable parameter")
         .None => pass
-    crossing := crossings_of(sig)
+    crossing := crossings_of(m.u, sig)
+    if crossing.len() < sig.crossing.len():
+        meet_declared(&mut ck)
     for k in 0..sig.params.len():
         let (name, declared) = sig.params[k]
         # `trait.binding.interchangeable`
@@ -3460,7 +3457,10 @@ impl Ck:
     pub fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         around := replace(&mut self.at, n)
         opened := self.nesting()
+        self.open += 1
+        self.m.u.deepest = max(self.m.u.deepest, self.open)
         v := self.expr_node(n, want)
+        self.open -= 1
         self.at = around
         self.scopes.truncate(opened.scopes)
         if v == .Err(REPORTED) && !self.leave(&opened):
@@ -3525,21 +3525,17 @@ impl Ck:
                 .None => return self.item_name(n, want)
         if kind == TYPE_ARGS_EXPR:
             return explicit(self, n, want)
+        if is_postfix(kind):
+            # What it goes on from is checked already, so a chain nests no
+            # checks.
+            held := receivers(self, n)?
+            v := self.postfix(n, want)?
+            release(self, held)
+            return .Ok(v)
         if is_link(kind):
             return operators(self, n, want)
         if is_left_binary(kind):
             return self.binary(n)
-        if (
-            kind == PATH_EXPR
-            || kind == CALL_EXPR
-            || kind == TRAILING_CALL_EXPR
-            || kind == PIPE_EXPR
-        ):
-            # Its receiver is checked already, so a chain nests no calls.
-            held := receivers(self, n)?
-            v := self.applied_expr(n, want)?
-            release(self, held)
-            return .Ok(v)
         if kind == IF_EXPR:
             return self.if_expr(n, want)
         if kind == WHILE_EXPR:
@@ -3548,12 +3544,8 @@ impl Ck:
             return self.match_expr(n, want)
         if kind == FOR_EXPR:
             return loop_site(self, n, want, for_loop)
-        if kind == INDEX_EXPR:
-            return index_expr(self, n)
         if kind == RANGE_EXPR:
             return range_expr(self, n, want)
-        if kind == FIELD_EXPR:
-            return self.field_expr(n, want)
         if kind == DATA_EXPR:
             return self.data_expr(n, want)
         if kind == VARIANT_EXPR:
@@ -3586,10 +3578,16 @@ impl Ck:
             return .Ok(error_value(self, n))
         .Err("expression ${kind}")
 
-    # The expression `n` that takes the value of its first operand, whose own
-    # operands are checked: a path, a call or a pipe.
-    fn applied_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+    # The link `n` of a chain of [`is_postfix`], where the values that it goes
+    # on from are checked.
+    fn postfix(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kind := self.src.kind(n)
+        if kind == FIELD_EXPR:
+            return self.field_expr(n, want)
+        if kind == INDEX_EXPR:
+            return element_value(self, n)
+        if kind == TRY_EXPR || kind == DEREF_EXPR:
+            return operators(self, n, want)
         if kind == PATH_EXPR:
             return path_value(self, n, [], want)
         if kind == PIPE_EXPR:
@@ -3755,6 +3753,15 @@ impl Ck:
             v = self.settled(link, found)?
             at = link
         .Ok(v)
+
+    # Whether a `.name` after `base` names an item of a module or a member of
+    # a type, not a field of a value.
+    pub fn names_member(&mut self, base: usize) -> Result[bool, Declined]:
+        .Ok(
+            self.module_named(base).is_some()
+            || union_named(self, base)
+            || self.named_type(base)?.is_some(),
+        )
 
     # What the field expression `n` names where its `base` is no value: an
     # item of a module, or a variant of a type.
@@ -4098,11 +4105,12 @@ impl Ck:
     # [`Ck.place_of`] for the use `use_`, which decides how an element on its
     # path is lent.
     pub fn place_for(&mut self, n: usize, want: u32?, use_: PlaceUse) -> Result[Operand, Declined]:
+        places(self, n, want, use_)
+
+    # The place that starts a chain at `n`, or the value of any other
+    # expression.
+    pub fn place_root(&mut self, n: usize, want: u32?) -> Result[Operand, Declined]:
         kind := self.src.kind(n)
-        if kind == PAREN_EXPR:
-            return self.place_for(self.parts(n)[0], want, use_)
-        if kind == BINDING_EXPR:
-            return self.place_for(self.bound_name(n)?, want, use_)
         if kind == NAME_EXPR || kind == BINDING_PATTERN:
             match self.bound_local(self.sym(self.first(n)), n)?:
                 .Some(l) =>
@@ -4117,30 +4125,10 @@ impl Ck:
                 return .Ok(.Value(v, t))
             match self.global(self.src.text(self.first(n)))?:
                 .Some((def, ty)) =>
-                    name_used(self, def, self.first(n))
                     # The check of the read leaves one behind.
                     _ := self.b.read_global(def, READ_USE, ty, self.syn(n))
                     return .Ok(.Place(Spot { root: .Global(def, ty), path: [], ty }))
                 .None => pass
-        if kind == DEREF_EXPR:
-            v := self.expr(self.parts(n)[0], .None)?
-            return self.referent(n, v)
-        if kind == INDEX_EXPR:
-            return .Ok(.Place(index_place(self, n, use_)?))
-        if kind == FIELD_EXPR && self.named_type(self.parts(n)[0])?.is_none():
-            # The fields before the last, which nest in the tree.
-            let mut links = [n]
-            let at = self.parts(n)[0]
-            while self.src.kind(at) == FIELD_EXPR && self.named_type(self.parts(at)[0])?.is_none():
-                links.push(at)
-                at = self.parts(at)[0]
-            let b = self.place_for(at, .None, use_)?
-            while true:
-                let .Some(link) = links.pop() else:
-                    break
-                b = self.field_step(b, self.src.span_tokens(link)._1, at, link, use_)?
-                at = link
-            return .Ok(b)
         let (v, t) = self.expr(n, want)?
         .Ok(.Value(v, t))
 
@@ -4220,6 +4208,13 @@ impl Ck:
             v = self.field_read(v, k, ft, syn)
             t = ft
         (v, t)
+
+    # The value of the operand `b`, which the node `n` is.
+    pub fn operand_value(&mut self, b: Operand, n: usize) -> Value:
+        let (v, t) = match b:
+            .Place(p) => self.read_spot(&p, self.syn(n))
+            .Value(v, t) => (v, t)
+        (v, self.shallow(t))
 
     # A reference to the place `p` (`Ck::make_ref`).
     pub fn make_ref(&mut self, p: &Spot, mutable: bool, counted: bool, syn: u32) -> u32:
@@ -4476,7 +4471,7 @@ impl Ck:
     # for its name, a place that holds the value (`expr.bind.one-name`): read
     # as a temporary, it would move the value out. Any other `base` stands for
     # itself (`Ck::bound_name`).
-    fn bound_name(&mut self, base: usize) -> Result[usize, Declined]:
+    pub fn bound_name(&mut self, base: usize) -> Result[usize, Declined]:
         e := self.unwrapped(base)
         if self.src.kind(e) != BINDING_EXPR:
             return .Ok(base)
@@ -5872,7 +5867,10 @@ impl Ck:
     ) -> Result[Value, Declined]:
         v := self.item_call(c, args, n, want)?
         match self.m.u.kind_of(c.def):
-            .Some(kind) if kind != FN_HEAD => self.named_by(v._0, self.parts(n)[0], false)
+            .Some(kind) if kind != FN_HEAD =>
+                # A pipe step may be the name alone.
+                path := if self.src.kind(n) == NAME_EXPR: n else: self.parts(n)[0]
+                self.named_by(v._0, path, false)
             _ => pass
         .Ok(v)
 
@@ -6083,7 +6081,7 @@ impl Ck:
             types: formals,
             open,
             name: self.names.text(item.name),
-            crossing: crossings_of(sig),
+            crossing: crossings_of(self.m.u, sig),
             soft,
             ret,
             want: hinted(self, want),
