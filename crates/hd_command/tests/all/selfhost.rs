@@ -416,9 +416,10 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     }
     assert!(images[0] == images[1], "the check stage's build differs");
     assert!(images[0] == images[2], "the front stage's build differs");
-    // `numbers.hd`'s twenty-two functions, three defaults and its
-    // initialization, and what std's modules give.
-    assert!(taken[1] >= 26, "{taken:?}");
+    // `numbers.hd`'s twenty-eight functions, three defaults, its
+    // initialization, four methods of its errors, a forwarded one and a
+    // function's facts, and what std's modules give.
+    assert!(taken[1] >= 38, "{taken:?}");
     assert_eq!(taken[1], taken[2], "{taken:?}");
 
     std::fs::write(

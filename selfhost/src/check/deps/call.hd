@@ -7,14 +7,29 @@
 ## what a type parameter stands for. A result slot takes the variables that
 ## may flow there.
 ##
-## A call that passes a function value, or whose callee writes a result path
-## or a lifetime in a function type, is left to the Rust checker.
+## A call whose callee writes a result path or a lifetime in a function type
+## or in an `Fn` bound is left to the Rust checker.
 ##
 ## Cost: the slots of the call's types and the links its bounds write.
 use std.collections.Set
 use std.hash.Hash
+use std.mem.replace
 use pkg.check.deps.bound.{Lives, impl_slots, value_slots}
+use pkg.check.deps.fn_flows.{
+    Param,
+    Spot,
+    fn_bound,
+    own_kind,
+    param_flows,
+    scoped_generic,
+    scoped_param,
+}
+use pkg.check.deps.kept.static_bounded
 use pkg.check.deps.layout.{
+    Layout,
+    Slot,
+    param_of,
+    under_mut,
     Key,
     Layouts,
     bare_parts,
@@ -29,19 +44,17 @@ use pkg.check.deps.sig.{ANON, ANY, DepSig, Elided, NO_SOURCE, dep_of, dep_of_fn,
 use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.tir.body.{
-    BARE_LOCAL,
     Body,
     CHOICE_BOUND,
     CHOICE_IMPL,
     CHOICE_TRAIT_VALUE,
     Callee,
-    L_CAPTURED_ASSIGNED,
-    L_MUTATED,
     LoanSlot,
     is_const,
     word,
 }
-use pkg.tir.tag.{CALL_VALUE, CLOSURE, ITEM_REF, READ, REF}
+use pkg.check.deps.regions.{FIELD_CAPTURE, FLOW, FORWARD, STATIC_PARAM}
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, REF}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
@@ -50,6 +63,10 @@ pub struct CallSig:
     ## Each parameter's type, its argument's where the two line up, and the
     ## variable each of its slots takes.
     pub params: List[(u32, List[Var])]
+    ## By parameter, then slot: the category of the check of what a function
+    ## value there captured, by where the callee keeps it; [`FLOW`] where it
+    ## has a position.
+    pub cats: List[List[u8]]
     ## Each result slot's variables.
     pub outs: List[List[Var]]
     ## What a result with no slots takes.
@@ -66,6 +83,13 @@ pub struct CallSig:
     pub loan_slots: List[LoanSlot]
     ## The variables that are one.
     pub links: List[Link]
+    ## Variables whose origins flow into others: what a closure captured or
+    ## returned into the results it may leave by.
+    pub flows: List[Link] = []
+    ## Each closure literal given for a bare type parameter that may hold
+    ## its captures, and where each top slot of its result lies in the
+    ## bound's (`fn.closure.lifetime.return.scoped`).
+    pub scoped: List[(u32, List[Spot])] = []
 
 impl CallSig:
     # Whether an argument has a lifetime that another place may name.
@@ -183,6 +207,9 @@ struct Took:
     param: Map[(u32, u16), List[Var]] = {}
     # The parameters in the order they were first met.
     order: List[(u32, u16)] = []
+    # By type parameter: those whose variables a result of it takes too, as
+    # a function value returns them.
+    returns: Map[(u32, u16), List[(u32, u16)]] = {}
 
 fn add_to[K < Eq & Hash & Copy](m: &mut Map[K, List[Var]], k: K, v: Var) -> bool:
     match m.get_mut(&k):
@@ -205,6 +232,10 @@ impl Took:
             .map(fn(l: &List[Var]) -> List[Var]: l.clone())
             .unwrap_or([])
 
+    # All that parameter `p` took.
+    fn all(&self, p: (u32, u16)) -> List[Var]:
+        self.param.get(&p).map(fn(l: &List[Var]) -> List[Var]: l.clone()).unwrap_or([])
+
     # What the parameters that projection `proj` holds took.
     fn of_proj(&self, pool: &Pool, proj: u32) -> List[Var]:
         let mut out: List[Var] = []
@@ -216,6 +247,136 @@ impl Took:
                         .unwrap_or([])
                 )
         out
+
+# Where the callee keeps what a function value that its type parameter `p`
+# holds captured (`ref.generic.outlives.instance`).
+fn keeps(ls: &Layouts, sig: (&FnSig)?, def: u32, p: Param) -> u8:
+    let .Some(sig) = sig else:
+        return FLOW
+    names := ls.u.names
+    k := usize(p._1)
+    let of: (*List[Generic])? = if p._0 == def: .None else: ls.u.generics_of(p._0)
+    statik := match &of:
+        .Some(gs) => k < gs.len() && static_bounded(names, &gs[k])
+        .None => p._0 == def && k < sig.generics.len() && static_bounded(names, &sig.generics[k])
+    if statik:
+        return STATIC_PARAM
+    if scoped_param(&names.pool, sig, p): FLOW else: FORWARD
+
+# What the function values that a call passes capture and return.
+struct FnFlows:
+    flows: List[Link] = []
+    returns: Map[Param, List[Param]] = {}
+    scoped: List[(u32, List[Spot])] = []
+    # For each type parameter whose bound's result has positions of its own:
+    # whether a reference's and a suspension's are among them, and what its
+    # argument took.
+    own: List[(bool, bool, List[Var])] = []
+
+fn fn_flows(
+    ls: &mut Layouts,
+    b: &Body,
+    args: &List[u32],
+    sig: &FnSig,
+    def: u32,
+    took: &Took,
+) -> FnFlows:
+    let mut out = FnFlows {}
+    # A function value's own type, before a conversion to the parameter's
+    # type took on that type's map.
+    let mut tys: List[u32?] = []
+    for a in args:
+        let at = *a
+        while !is_const(at) && at != NONE && b.tags[usize(at)] == COERCE:
+            at = b.a[usize(at)]
+        tys.push(if at == NONE: .None else: b.value_ty(at))
+    let mut pairs = param_flows(&mut *ls.u.names, sig, def, &tys)
+    # The callee gets an input of a function value only from its caller, so
+    # an argument position of the result's parameter takes what the input's
+    # does (`ref.generic.call.function`).
+    let mut met: Set[Link] = Set::new()
+    for p in 0..sig.params.len():
+        let .Some(f) = param_of(&ls.u.names.pool, sig.params[p]._1) else:
+            continue
+        if f._0 != def || !scoped_generic(ls.u.names, sig, def, f._1):
+            continue
+        let .Some((_, output, _)) = fn_bound(ls.u.names, &sig.generics[usize(f._1)]) else:
+            continue
+        # A result of `R` may hold what the closure for `F` captured, which
+        # its returned value may borrow (`ref.generic.outlives.argument-result`).
+        for q in bare_parts(&ls.u.names.pool, output)._0:
+            if !pairs.contains(&(q, f)):
+                pairs.push((q, f))
+        let refs = false
+        let holds = false
+        for s in &ls.of(output).slots:
+            match own_kind(s):
+                .Some(true) => holds = true
+                .Some(false) => refs = true
+                .None => pass
+        if refs || holds:
+            out.own.push((refs, holds, took.all(f)))
+        let .Some(a) = args.get(p) else:
+            continue
+        if is_const(a) || a == NONE || b.tags[usize(a)] != CLOSURE || b.is_instantiation(usize(a)):
+            continue
+        out.scoped.push((a, spots(ls, sig, def, output, b.ty[usize(a)])))
+    for (q, p) in &pairs:
+        match out.returns.get_mut(&q):
+            .Some(list) => list.push(p)
+            .None => out.returns[q] = [p]
+        into := took.all(q)
+        for v in took.all(p):
+            for r in &into:
+                if *r != v && met.insert((v, *r)):
+                    out.flows.push((v, *r))
+    out
+
+# Where each top slot of the result of a closure of type `t` lies in its
+# bound's result `output`.
+fn spots(ls: &mut Layouts, sig: &FnSig, def: u32, output: u32, t: u32) -> List[Spot]:
+    fun := ls.u.names.pool.fn_view(t)
+    let .Fn(_, result, _, _, _, _) = ls.u.names.pool.get(fun) else:
+        return []
+    keys := ls.line_up(output, result, true).unwrap_or([])
+    let mut out: List[Spot] = []
+    for k in &ls.of(result).tops:
+        out.push(
+            match keys.get(*k):
+                .Some(.Param(owner, index, _)) =>
+                    if keeps(ls, .Some(sig), def, (owner, index)) == STATIC_PARAM:
+                        .Static
+                    else:
+                        .Param
+                _ => .Own
+        )
+    out
+
+impl FnFlows:
+    # What a slot takes of the values at positions of a bound's own.
+    fn own_into(&self, s: &Slot) -> List[Var]:
+        let mut vs: List[Var] = []
+        let .Some(suspension) = own_kind(s) else:
+            return vs
+        let mut seen: Set[Var] = Set::new()
+        for (refs, holds, from) in &self.own:
+            if (suspension && holds) || (!suspension && refs):
+                extend_new(&mut vs, &mut seen, from.clone())
+        vs
+
+    # A value at a position of a bound's own may land in any place behind a
+    # `&mut` argument with a slot of its kind.
+    fn stores(&mut self, ls: &mut Layouts, params: &List[(u32, List[Var])]) -> void:
+        if self.own.is_empty():
+            return
+        for (t, slots) in params:
+            lay := ls.of(t)
+            if slots.len() != lay.slots.len():
+                continue
+            for k in 0..slots.len():
+                if under_mut(ls, &*lay, k):
+                    for v in self.own_into(&lay.slots[k]):
+                        self.flows.push((v, slots[k]))
 
 # What a call through a trait's method knows of the trait's arguments.
 struct Through:
@@ -254,28 +415,6 @@ fn intrinsic(item: &Item) -> bool:
         .Fn(_, attrs) => attrs.call.intrinsic.is_some()
         .Method(_, _, _, call) => call.intrinsic.is_some()
         _ => false
-
-# Whether the function value `v` is known to come from a type that writes no
-# lifetime: a parameter that nothing assigns, or a function made here.
-fn writes_none(ls: &Layouts, b: &Body, v: u32) -> bool:
-    if is_const(v):
-        return false
-    i := usize(v)
-    if b.tags[i] == CLOSURE || b.tags[i] == ITEM_REF:
-        return true
-    if b.tags[i] != READ || b.a[i] & BARE_LOCAL == 0:
-        return false
-    l := usize(b.a[i] & ~BARE_LOCAL)
-    if b.local_flags[l] & (L_MUTATED | L_CAPTURED_ASSIGNED) != 0:
-        return false
-    let .Some(item) = ls.u.item(b.item) else:
-        return false
-    let .Some(sig) = sig_of(item) else:
-        return false
-    # The parameters are the first locals.
-    if l >= sig.params.len():
-        return false
-    l >= sig.fn_lifetimes.len() || sig.fn_lifetimes[l].all(fn(x): *x == 0)
 
 fn extend_new(out: &mut List[Var], seen: &mut Set[Var], more: List[Var]) -> void:
     for v in more:
@@ -329,17 +468,12 @@ impl Calls:
         if !sig.paths.is_empty() || !sig.crossing.is_empty():
             return .Err("call with a result path")
         for g in &sig.generics:
-            for t in &g.bounds:
-                match ls.u.names.pool.trait_value(*t):
-                    .Some((tr, _)) if (
-                        tr == ls.u.names.known.fn_trait
-                        || tr == ls.u.names.known.fn_mut_trait
-                    ) =>
-                        return .Err("call that passes a function and a reference")
-                    _ => pass
+            match fn_bound(ls.u.names, g):
+                .Some((_, _, true)) => return .Err("call with a lifetime in a function type")
+                _ => pass
         let mut dep = dep_of(ls, &sig)
         self.lives.with_wholes(ls, &mut dep)
-        let mut out = self.mapped(ls, b, i, &dep, &by, (def, &sig.generics), links)?
+        let mut out = self.mapped(ls, b, i, &dep, &by, (def, .Some(&sig)), links)?
         self.bound_links(ls, &callee, item, &sig, targs, &mut out.links)
         # A call through a bound passes at the trait's lifetimes the ones the
         # bound writes, the caller's own. A trait's method numbers its trait's
@@ -363,14 +497,8 @@ impl Calls:
         function := ls.u.names.pool.fn_view(b.ty[usize(b.a[i])])
         let .Some(dep) = dep_of_fn(ls, function) else:
             return .Err("call of a value that is no function")
-        if ls.u.names.pool.fn_ty_deps(function).is_some():
-            return .Err("call with a lifetime in a function type")
-        # gap: the lifetimes that the function type writes where the value
-        # comes from are not traced (`written_inputs`).
-        if !writes_none(ls, b, b.a[i]):
-            return .Err("function value's call that passes a reference")
         by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
-        let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, &[]), [])?
+        let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, .None), [])?
         out.result = ls.holds(b.ty[i])
         out.guard = out.result
         self.finish(ls, b, i, &mut out)
@@ -395,15 +523,16 @@ impl Calls:
         i: usize,
         dep: &DepSig,
         by: &Through,
-        callee: (u32, &List[Generic]),
+        callee: (u32, (&FnSig)?),
         given: List[Link],
     ) -> Result[CallSig, string]:
-        let (def, generics) = callee
+        let (def, sig) = callee
         args := b.call_args(i)
         result_ty := b.ty[i]
         let mut links = given
         let mut took = Took {}
         let mut params: List[(u32, List[Var])] = []
+        let mut cats: List[List[u8]] = []
         # The first lifetime of each projection.
         let mut firsts: Map[u32, u32] = {}
         for p in 0..dep.params.len():
@@ -422,15 +551,26 @@ impl Calls:
                             keys = lined
                         .None => pass
                 .None => pass
-            outlives := outlives_field(&ls.u.names.pool, def, generics, decl)
+            outlives := match sig:
+                .Some(sig) => outlives_field(&ls.u.names.pool, def, &sig.generics, decl)
+                .None => .None
+            written := ls.of(decl)
             lay := ls.of(ty)
             let mut slots: List[Var] = []
+            let mut kept: List[u8] = []
             for k in 0..keys.len():
                 if k >= lay.slots.len():
                     break
                 s := &lay.slots[k]
-                if s.fun && !s.hold:
-                    return .Err("call that passes a function and a reference")
+                kept.push(
+                    if !s.fun || s.hold:
+                        FLOW
+                    else:
+                        match &keys[k]:
+                            .Param(owner, index, _) => keeps(ls, sig, def, (owner, index))
+                            .Decl(j) if j < written.slots.len() && !written.slots[j].written => FLOW
+                            _ => FIELD_CAPTURE
+                )
                 let v: Var = match &keys[k]:
                     .Decl(j) => .Life(ids.get(j).unwrap_or(NO_SOURCE))
                     .Nothing => .Life(NO_SOURCE)
@@ -455,8 +595,28 @@ impl Calls:
                 slots.push(v)
             if slots.is_empty() && ls.holds(ty):
                 slots = self.whole_arg(ls, decl, ty, by, &mut took, &mut links)
+                kept = [for _ in &slots => FLOW]
             params.push((ty, slots))
-        outs := self.outs(ls, dep, result_ty, by, &took)
+            cats.push(kept)
+        let mut fns = FnFlows {}
+        match sig:
+            .Some(sig) =>
+                fns = fn_flows(ls, b, &args, sig, def, &took)
+                fns.stores(ls, &params)
+            .None => pass
+        took.returns = replace(&mut fns.returns, {})
+        let mut outs = self.outs(ls, dep, result_ty, by, &took)
+        # A value at a position of a bound's own may leave in any slot of its
+        # kind of the call's result, but by a suspension's alone where the
+        # call is made without `!`.
+        if !fns.own.is_empty() && ls.line_up(dep.ret, result_ty, true).is_some():
+            lay := ls.of(result_ty)
+            for k in 0..outs.len():
+                if k < lay.slots.len():
+                    let mut seen: Set[Var] = Set::new()
+                    for v in &outs[k]:
+                        _ := seen.insert(*v)
+                    extend_new(&mut outs[k], &mut seen, fns.own_into(&lay.slots[k]))
         let mut bare: List[Var] = []
         let mut seen: Set[Var] = Set::new()
         # No lifetime elides to a result of a type parameter that its instance
@@ -485,6 +645,7 @@ impl Calls:
         .Ok(
             CallSig {
                 params,
+                cats,
                 outs,
                 bare,
                 result: ls.holds(result_ty) && depends,
@@ -493,6 +654,8 @@ impl Calls:
                 held: [],
                 loan_slots: [],
                 links,
+                flows: fns.flows,
+                scoped: fns.scoped,
             },
         )
 
@@ -588,13 +751,17 @@ impl Calls:
                 if l == NO_SOURCE: [] else: [.Life(l)]
             .Nothing => []
             .Param(owner, index, s) =>
+                let mut vs: List[Var] = []
+                let fixed = false
                 match by.fixed(owner, index, s):
-                    .Some(v) => return [v]
-                    .None => pass
-                let mut vs = took.at(owner, index, s)
+                    .Some(.Own(l)) => return [.Own(l)]
+                    .Some(v) =>
+                        vs = [v]
+                        fixed = true
+                    .None => vs = took.at(owner, index, s)
                 # A trait's type argument that the implementation fills in may
                 # name `Self`'s lifetimes (`ref.lifetime.impl-target.assoc`).
-                if owner == by.trait_def && index > 0:
+                if !fixed && owner == by.trait_def && index > 0:
                     let mut seen: Set[Var] = Set::new()
                     let mut all: List[Var] = []
                     extend_new(
@@ -606,6 +773,14 @@ impl Calls:
                     )
                     extend_new(&mut all, &mut seen, vs)
                     vs = all
+                match took.returns.get(&(owner, index)):
+                    .Some(from) =>
+                        let mut seen: Set[Var] = Set::new()
+                        for v in &vs:
+                            _ := seen.insert(*v)
+                        for p in from:
+                            extend_new(&mut vs, &mut seen, took.all(*p))
+                    .None => pass
                 vs
             .AllOf(_, _, proj) =>
                 let mut vs = took.of_proj(&ls.u.names.pool, proj)

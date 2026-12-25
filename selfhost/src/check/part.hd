@@ -1,0 +1,22 @@
+## What a checked body is of its declaration, in the check stage's frame
+## (`hd_check::ported::Part`): with the definition and the node, the key by
+## which the Rust checker asks for the body. The values are the frame's, so a
+## new one is added at the end.
+
+## The body that a function or a method writes, or that a forwarding method
+## has. The latter has no node of its own.
+pub let FUNCTION: u8 = 0
+## The value of a default, whose node is its expression's.
+pub let DEFAULT_PART: u8 = 1
+## The methods of the implementations that `@error` generates: the message,
+## the cause, and the conversion from one. None has a node.
+pub let ERROR_MESSAGE: u8 = 2
+pub let ERROR_CAUSE: u8 = 3
+pub let ERROR_FROM: u8 = 4
+## A body made from a derive template, which has no node.
+pub let DERIVED: u8 = 5
+## The module's initialization, at the file's root.
+pub let INITIALIZATION: u8 = 6
+## The facts of a function, at the function's node. The bytes say a default's
+## kind, as the body is checked as one.
+pub let FACTS: u8 = 7

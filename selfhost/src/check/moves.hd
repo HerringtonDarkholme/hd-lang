@@ -20,6 +20,7 @@ use pkg.syntax.kind.{ASSIGNMENT_STMT, LET_STMT}
 use pkg.tir.body.{
     Body,
     L_PARAM,
+    L_VIEW,
     READ_BORROW,
     READ_COPY,
     READ_MOVE,
@@ -230,7 +231,9 @@ pub fn moves_out_of_place(b: &Body) -> bool:
             || (match p.root:
                 # A default borrows its function's earlier arguments
                 # (`fn.default.earlier-borrows`).
-                .Local(l) => b.kind == DEFAULT && b.local_flags[usize(l)] & L_PARAM != 0
+                .Local(l) =>
+                    flags := b.local_flags[usize(l)]
+                    flags & L_VIEW != 0 || (b.kind == DEFAULT && flags & L_PARAM != 0)
                 .Value(v) => !is_const(v) && kept[usize(v)]
                 _ => true)
         )

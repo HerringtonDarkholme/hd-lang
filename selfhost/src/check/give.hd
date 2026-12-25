@@ -1,17 +1,17 @@
 ## A unit's checked bodies as the driver takes them (`goal bodies`,
-## `crates/hd_resolve/DESIGN.md` §4.13): for each body the port accepts,
-## the index of its module in the unit, its node, 0 for the module's
-## initialization (`hd_check::ported::init`), and the length and bytes of
-## the wire forms of its TIR (`pkg.tir.wire`) and of what it has beside it
-## (`write_beside`). The Rust checker takes every body that is not there.
+## `crates/hd_resolve/DESIGN.md` §4.13): the wire tables (`pkg.types.wire`)
+## that hold the path of each body's definition, then for each body the port
+## accepts the index of its module in the unit, the row of its definition,
+## what it is of that (`pkg.check.part`) in a byte, its node or `NONE`, and
+## the length and bytes of the wire forms of its TIR (`pkg.tir.wire`) and of
+## what it has beside it (`write_beside`). The Rust checker takes every body
+## that is not there.
 use pkg.check.body.check_module
-use pkg.check.facts.FACT
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.{Store, UnitIn}
 use pkg.tir.body.word
 use pkg.tir.wire.write_body
-use pkg.types.intern.NONE
-use pkg.types.wire.{write_beside, writer}
+use pkg.types.wire.{table_writer, write_beside, writer}
 
 ## The bodies of `unit`, whose build is `built`, made with `store`.
 ##
@@ -19,16 +19,21 @@ use pkg.types.wire.{write_beside, writer}
 ## port accepts.
 pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List[u8]:
     names := store.names
-    let mut out = writer()
+    let mut tables = table_writer()
+    # The bodies, which follow the tables that they add to.
+    let mut rows = writer()
+    # Two files that are one module, an error of the package
+    # (`module.path.no-root-mod`), have one path, by which the driver finds a
+    # source: the Rust checker takes both.
+    let mut files: Map[string, usize] = {}
+    for m in &unit.mods:
+        *files.get_or_insert(m.path, 0) += 1
     for k in 0..unit.mods.len():
         m := &unit.mods[k]
+        if files[&m.path] > 1:
+            continue
         for c in check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k]):
             let .Ok(body) = c.body else:
-                continue
-            # gap: a generated body has no node, by which the Rust checker
-            # asks for one, and a facts body has its function's: that checker
-            # writes its own.
-            if c.node == usize(NONE) || c.kind == FACT:
                 continue
             # A type with no wire form: the Rust checker takes the body.
             let .Some(bytes) = write_body(&body, &names.pool, &names.paths) else:
@@ -36,8 +41,13 @@ pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List
             taken := [for x in &c.taken => (x.stmt, x.trait_, x.impl_)]
             let .Some(beside) = write_beside(c.row, &taken, &names.pool, &names.paths) else:
                 continue
-            out.u32(word(k))
-            out.u32(word(c.node))
-            out.blob(&bytes)
-            out.blob(&beside)
+            rows.u32(word(k))
+            rows.u32(tables.def(&names.paths, c.def))
+            rows.u8(c.part)
+            rows.u32(word(c.node))
+            rows.blob(&bytes)
+            rows.blob(&beside)
+    let mut out = writer()
+    tables.write(&names.paths, &mut out)
+    out.bytes.append(&mut rows.bytes)
     out.bytes

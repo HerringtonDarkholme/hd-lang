@@ -16,8 +16,9 @@
 use std.collections.Set
 use pkg.check.deps.call.{CallSig, arg_ty}
 use pkg.check.deps.escape.is_lifetime_arg
+use pkg.check.deps.fn_flows.Spot
 use pkg.check.deps.kept.{Kept, drops_held, struct_parts}
-use pkg.check.deps.layout.{Layout, Layouts, is_dyn, local_ref, referent}
+use pkg.check.deps.layout.{Layout, Layouts, is_dyn, local_ref, referent, under_mut}
 use pkg.check.deps.origin.Origin
 use pkg.check.deps.place.{Places, is_counted, is_mut, is_uncounted}
 use pkg.check.deps.regions.{
@@ -30,6 +31,7 @@ use pkg.check.deps.regions.{
     HELD,
     PROVIDER,
     RESULT,
+    SCOPED_STATIC,
     RegionTable,
     STATIC_VALUE,
     Solution,
@@ -54,6 +56,7 @@ use pkg.tir.tag.{
     BLOCK,
     BREAK,
     CALL_VALUE,
+    CLOSURE,
     COERCE,
     CONTEXT_NEW,
     COPY_STRUCT,
@@ -146,6 +149,20 @@ pub fn direct(b: &Body, v: u32) -> u32?:
         at = b.a[usize(at)]
     .None
 
+## What the function, or a closure in it, returns.
+pub struct Results:
+    ## The sub-body, 0 for the function's own.
+    pub sub: u32
+    ## The map of a closure's type; the function's is [`Facts.own`].
+    pub dep: DepSig?
+    ## For a closure given for a type parameter that may hold its captures:
+    ## its literal, and where each top slot of the result lies in the
+    ## bound's (`fn.closure.lifetime.return.scoped`).
+    pub scoped: (u32, List[Spot])?
+    ## The lifetimes each top slot of the result may depend on.
+    pub ids: List[List[u32]]
+    pub values: List[u32]
+
 pub struct Gen['a]:
     pub f: Facts['a]
     pub ls: *mut Layouts
@@ -163,22 +180,12 @@ pub struct Gen['a]:
     shorts: Set[u32]? = .None
     ## The parts of the values that references hide, by the `Ref`.
     pub hidden: Map[u32, View] = {}
-    ## The region of each top result slot that is checked, or `NONE`.
-    pub results: List[u32] = []
+    ## The region of each top slot of each result that is checked.
+    pub results: List[List[u32]] = []
+    ## The result regions that may hold what the closure captured as well.
+    pub opened: Set[u32] = Set::new()
     ## The regions of the body's own lifetimes that a call writes.
     pub owns: Map[u32, u32] = {}
-
-## Whether a write through slot `k` of layout `l` reaches storage that
-## another holder sees: it lies behind a `&mut` or a `*mut`.
-fn under_mut(ls: &Layouts, l: &Layout, k: usize) -> bool:
-    if k >= l.slots.len():
-        return false
-    if l.slots[k].shared_mut:
-        return true
-    for j in 0..k:
-        if l.slots[j].end > k && is_mut(&ls.u.names.pool, l.slots[j].ty):
-            return true
-    false
 
 # The variables that `links` make one with those of `from`, `from` included.
 fn linked(links: &List[Link], from: List[Var]) -> Set[Var]:
@@ -227,9 +234,8 @@ impl['a] Gen['a]:
         g.stat = g.t.fresh(1)
         g
 
-    ## The constraints of the whole body, solved; `ret` holds the lifetimes
-    ## each top slot of the result may depend on.
-    pub fn run(&mut self, values: &List[u32], ret: &List[List[u32]]) -> Solution:
+    ## The constraints of the whole body, solved.
+    pub fn run(&mut self, results: &List[Results]) -> Solution:
         for l in 0..self.locals:
             if self.f.b.local_flags[usize(l)] & L_PARAM != 0:
                 self.param(l)
@@ -238,9 +244,11 @@ impl['a] Gen['a]:
             self.step(i)
             self.escapes(i)
         self.call_loans()
-        self.results = [for _ in ret => self.t.fresh(1)]
-        for v in values:
-            self.returned(*v)
+        for x in results:
+            into := [for _ in &x.ids => self.t.fresh(1)]
+            for v in &x.values:
+                self.returned(*v, &into, x)
+            self.results.push(into)
         self.c.solve(self.t.len)
 
     ## The number of origin `o`'s loan.
@@ -672,6 +680,22 @@ impl['a] Gen['a]:
         self.call_with(&sig, i, me)
         self.f.calls[word(i)] = sig
 
+    # What the function values in argument `v`, for a parameter of type `t`,
+    # captured is checked by where the callee keeps it.
+    fn kept(&mut self, v: &View, t: u32, cats: &List[u8]) -> void:
+        let hub: u32? = if v.r.len() != self.ls.of(t).slots.len():
+            h := self.t.fresh(1)
+            for r in &v.r:
+                self.flow(*r, h)
+            .Some(h)
+        else:
+            .None
+        for k in 0..cats.len():
+            if cats[k] != FLOW:
+                match hub.or(v.r.get(k)):
+                    .Some(r) => self.checked(r, self.stat, cats[k])
+                    .None => pass
+
     fn call_with(&mut self, sig: &CallSig, i: usize, me: &View) -> void:
         flows := sig.result || sig.store
         let base: u8 = if sig.store: CALLER_PLACE else: FLOW
@@ -703,6 +727,10 @@ impl['a] Gen['a]:
             rx := vars.region(&mut self.t, x)
             ry := vars.region(&mut self.t, y)
             self.equal(rx, ry)
+        for (x, y) in &sig.flows:
+            rx := vars.region(&mut self.t, x)
+            ry := vars.region(&mut self.t, y)
+            self.flow(rx, ry)
         any := sig.result && sig.outs.any(fn(o): o.contains(&.Life(ANY)))
         held := sig.result && sig.outs.any(fn(o): o.contains(&.Held))
         args := self.f.b.call_args(i)
@@ -713,7 +741,8 @@ impl['a] Gen['a]:
             let .Some(at) = arg_ty(&mut self.ls.u.names.pool, self.f.b, a, pt) else:
                 continue
             checks := vs.any(fn(v): of_own.contains(v) || of_static.contains(v))
-            if !flows && !checks:
+            keeps := self.ls.holds(at) && sig.cats[p].any(fn(c): *c != FLOW)
+            if !flows && !checks && !keeps:
                 continue
             if self.f.b.tags[usize(a)] != REF && !self.ls.holds(at):
                 h := self.t.fresh(1)
@@ -737,6 +766,10 @@ impl['a] Gen['a]:
                         self.flow_into(h, r, base)
                 continue
             let (v, lent_dyn) = self.arg(a, at)
+            if keeps:
+                self.kept(&v, pt, &sig.cats[p])
+            if !flows && !checks:
+                continue
             lay := self.ls.of(at)
             if any:
                 r := vars.region(&mut self.t, .Life(ANY))
@@ -1056,6 +1089,11 @@ impl['a] Gen['a]:
                 .None => pass
         else if calls_signature(tag):
             self.call(i, &me)
+        else if tag == CLOSURE && !b.is_instantiation(i):
+            # What each captured local holds
+            # (`ref.generic.outlives.argument-origins`).
+            for l in b.captures(i):
+                self.each_into(&self.tops(&self.local(l)), &me.r)
         else if tag == COERCE && b.row_adaptation(i).is_some():
             # The wrapper owns the function value and holds what it captured.
             match self.val(a):
@@ -1159,21 +1197,45 @@ impl['a] Gen['a]:
             .Some(p) => self.relate(&p, &inner, inv, p.ty != inner.ty)
             .None => pass
 
-    # The body returns `v`: each top slot of the result holds only what the
-    # signature lets it (`ref.dep.return`).
-    fn returned(&mut self, v: u32) -> void:
+    # `v` is returned into the regions `into`: each top slot of the result
+    # holds only what the signature lets it (`ref.dep.return`).
+    fn returned(&mut self, v: u32, into: &List[u32], of: &Results) -> void:
         let .Some(view) = self.val(v) else:
             return
         self.at = v
         let mut from = self.tops(&view)
-        n := self.results.len()
+        n := into.len()
         if from.len() != n:
             h := self.t.fresh(1)
             for r in &from:
                 self.flow(*r, h)
             from = List::filled(n, h)
         for k in 0..n:
-            self.checked(from[k], self.results[k], RESULT)
+            match &of.scoped:
+                .Some((literal, spots)) =>
+                    self.captures(from[k], into[k], !of.ids[k].is_empty(), literal, spots.get(k))
+                .None => pass
+            self.checked(from[k], into[k], RESULT)
+
+    # What a scoped closure returns at a slot, `named` where a lifetime of its
+    # map names it: a position of a type parameter bounded by `'static` holds
+    # nothing it captured, another holds it through the closure's value.
+    fn captures(&mut self, from: u32, into: u32, named: bool, literal: u32, spot: Spot?) -> void:
+        at := spot.unwrap_or(.Own)
+        if at == .Static:
+            if !named:
+                self.checked(from, self.stat, SCOPED_STATIC)
+            return
+        if named:
+            if at == .Param:
+                _ := self.opened.insert(into)
+            return
+        _ := self.opened.insert(into)
+        match self.val(literal):
+            .Some(v) =>
+                for r in self.tops(&v):
+                    self.flow(from, r)
+            .None => pass
 
 fn ends_deref(p: &Place) -> bool:
     n := p.proj.len()

@@ -9230,6 +9230,7 @@ impl Run<'_> {
         let unit = &self.table.units[fi];
         let given = self.ported[fi].get_or_init(|| {
             self.files.stages.check(
+                &self.names(),
                 &unit.path,
                 unit.modules.len(),
                 || self.unit_job(fi, unit_stage::UnitGoal::Bodies),

@@ -23,6 +23,7 @@ use pkg.check.body.{
 }
 use pkg.check.default.DEFAULT
 use pkg.check.lends.Lent
+use pkg.check.part.FACTS
 use pkg.check.needs.{DECLARED, Frame, as_dyn, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.decorators.fact_lines
@@ -31,9 +32,9 @@ use pkg.resolve.item.Generic
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.Lower
 use pkg.syntax.kind.NAME_EXPR
-use pkg.tir.body.{Body, L_ASSIGNED, READ_USE, word}
+use pkg.tir.body.{Body, L_ASSIGNED, Providers, READ_USE, word}
 use pkg.tir.builder.builder
-use pkg.tir.tag.NEW_STRUCT
+use pkg.tir.tag.{DEFAULT_CALL, NEW_STRUCT}
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, USIZE, VOID}
@@ -60,7 +61,7 @@ pub fn check_facts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> v
         let mut taken: List[ImplUse] = []
         body := facts_body(m, h, def, &sig.generics, &mut uses, &mut taken)
         names.pool.end_body()
-        out.push(Checked { def, node: h.node, body, kind: FACT, uses, taken })
+        out.push(Checked { def, node: h.node, body, kind: FACT, part: FACTS, uses, taken })
 
 # The body of the facts of the function that `h` declares
 # (`check_fact_list`).
@@ -117,13 +118,53 @@ fn facts_body(
         shared := ck.b.body.ty[usize(object)]
         made.push(as_dyn(&mut ck, (object, shared), tv, erased, e)?)
     list := listed(&mut ck, &made, items, at)?
-    spot := ck.hold(list, items, at)
-    shared := ck.make_ref(&spot, false, true, at)
-    parts := ck.b.record(&[shared])
-    value := ck.b.emit(NEW_STRUCT, NONE, parts, ty, at)
+    value := facts_value(&mut ck, list, items, ty, at)
     end := ck.b.close_block(root, value, ty, at)
     *uses = taken_uses(&mut ck)?
     ck.finish(end, taken)
+
+# The `Facts` of type `ty` that shares the list `list` of type `items`
+# (`Ck::facts_of_list`).
+fn facts_value(ck: &mut Ck, list: u32, items: u32, ty: u32, at: u32) -> u32:
+    spot := ck.hold(list, items, at)
+    shared := ck.make_ref(&spot, false, true, at)
+    parts := ck.b.record(&[shared])
+    ck.b.emit(NEW_STRUCT, NONE, parts, ty, at)
+
+## `facts_of(f)` for a function `f` of a module that its name alone names
+## (`Ck::facts_of_call`, `annot.facts-of.target`): a call of the body of its
+## facts, or no facts when no decorator attaches one. The argument is a name
+## and no value. Any other form is the Rust checker's, which reports most.
+pub fn facts_of_call(ck: &mut Ck, args: &List[usize], n: usize) -> Result[(u32, u32), Declined]:
+    if args.len() != 1 || ck.src.kind(args[0]) != NAME_EXPR:
+        return .Err("form of `facts_of`")
+    name := ck.src.text(ck.first(args[0]))
+    sym := ck.names.sym(name)
+    if ck.find_local(sym).is_some():
+        return .Err("form of `facts_of`")
+    def := match ck.scope.lookup(name):
+        .Some(b) if b.kind == ITEM && is_function(ck, b.value) => b.value
+        _ => return .Err("form of `facts_of`")
+    facts := ck.names.known.facts
+    ty := ck.names.pool.intern_ty(&.Adt(.Declared(facts), EMPTY_LIST))
+    at := word(n)
+    if has_facts(ck, def):
+        body := ck.names.child(def, HIDDEN, "facts")
+        callee := ck.b.record(&[body, EMPTY_LIST])
+        let none: Providers = .None
+        earlier := ck.b.call_args_record(&[], &none)
+        return .Ok((ck.b.emit(DEFAULT_CALL, callee, earlier, ty, at), ty))
+    let .Some(items) = shared_items(ck.m, facts) else:
+        return .Err("`Facts` without its items")
+    list := listed(ck, &[], items, at)?
+    .Ok((facts_value(ck, list, items, ty, at), ty))
+
+fn has_facts(ck: &Ck, def: u32) -> bool:
+    let .Some(item) = ck.m.u.item(def) else:
+        return false
+    match &item.data:
+        .Fn(_, attrs) => attrs.has_facts
+        _ => false
 
 # The type of the list that `Facts` refers to.
 fn shared_items(m: *Module, facts: u32) -> u32?:
@@ -219,3 +260,28 @@ tests:
 
     it("leaves a line that gives no value"):
         assert_equal(made("@none()\nfn f() -> void: pass\n"), ["fact without a value"])
+
+    # The body of `g` in a module where `f` has the facts of `lines`.
+    fn read(lines: string, body: string) -> string:
+        source := "use std.meta.{Facts, facts_of}\n\nstruct Tag:\n    n: i32\n\nfn tag(n: i32) -> Tag: Tag { n }\n\n${lines}fn f() -> void: pass\n\nfn g(k: i32) -> Facts:\n$body"
+        with_std(source).get(&"app/g 0").copied().unwrap_or("no body")
+
+    it("reads the facts of the function it names, and none when it has none"):
+        text := read("@tag(1)\n", "    facts_of(f)\n")
+        assert(text.contains("DefaultCall [app/f.facts"), reason=text)
+        assert(!text.contains("literal_push"), reason=text)
+        bare := read("@track_caller\n", "    facts_of(f)\n")
+        assert(!bare.contains("DefaultCall"), reason=bare)
+        assert(bare.contains("(0:usize)"), reason=bare)
+
+    it("leaves an argument that names no function of the module"):
+        # `annot.facts-of.target.error`: a local, a call, a type, two of them.
+        for body in [
+            "    f := k\n    facts_of(f)\n",
+            "    facts_of(tag(1))\n",
+            "    facts_of(Tag)\n",
+            "    facts_of(f, f)\n",
+            "    facts_of()\n",
+        ]:
+            found := read("@tag(1)\n", body)
+            assert_equal(found, "form of `facts_of`", reason=body)
