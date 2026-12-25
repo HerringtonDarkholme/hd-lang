@@ -30,14 +30,14 @@ pub struct EngineConfig {
     /// an engine of the same choice: it is part of the engine's key and of
     /// wasmtime's compatibility hash, which keys every image.
     pub epochs: bool,
-    /// Whether compiled code counts the instructions it runs
-    /// (`Config::consume_fuel`), so that a stage's work can be reported
-    /// (`HD_WORK`'s `stage_fuel`). It is part of the same hash.
-    pub metered: bool,
     /// What native symbols the program's code is registered with. A stage
     /// of the compiler registers none ([`crate::Stage`]): `HD_PROFILE` asks
     /// about the program, and a host may have no such profiler.
     pub profiler: Option<hd_run::NativeProfiler>,
+    /// Whether compiled code counts the instructions it runs
+    /// (`Config::consume_fuel`), so that a stage's work can be reported
+    /// (`HD_WORK`'s `stage_fuel`). It is part of the same hash.
+    pub metered: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -65,8 +65,8 @@ impl EngineConfig {
             // frames grow, so deep recursion costs nothing until it runs.
             max_wasm_stack: 16 << 20,
             epochs: true,
-            metered: false,
             profiler: hd_run::NativeProfiler::from_env(),
+            metered: false,
         }
     }
 }

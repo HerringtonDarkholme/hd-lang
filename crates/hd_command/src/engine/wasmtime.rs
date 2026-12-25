@@ -272,16 +272,17 @@ pub(crate) fn run(
 pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     hd_run_wasmtime::precompile_key(epochs)
 }
-/// The key of a stage's image ([`precompile_stage`]).
-pub(crate) fn stage_key(metered: bool) -> Result<hd_base::Hash128, String> {
-    hd_run_wasmtime::stage_key(metered)
+pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
+    hd_run_wasmtime::precompile(wasm, crate::default_jobs(), false)
 }
-/// The image of a stage, which [`stage_runner`] loads.
+/// The image of a stage, which [`stage_runner`] loads; its code counts what it
+/// runs when `metered`.
 pub(crate) fn precompile_stage(wasm: &[u8], metered: bool) -> Result<Vec<u8>, String> {
     hd_run_wasmtime::precompile_stage(wasm, crate::default_jobs(), metered)
 }
-pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
-    hd_run_wasmtime::precompile(wasm, crate::default_jobs(), false)
+/// The key of a stage's image ([`precompile_stage`]).
+pub(crate) fn stage_key(metered: bool) -> Result<hd_base::Hash128, String> {
+    hd_run_wasmtime::stage_key(metered)
 }
 /// A build's release image (#2826): each function whose CLIF the last
 /// build of `out` compiled too takes that build's machine code from the
@@ -310,7 +311,7 @@ struct Stages {
     /// Held while a program loads, so two threads do not both make its image.
     loading: std::sync::Mutex<()>,
     syntax: OnceLock<stage::SyntaxStage>,
-    code: OnceLock<stage::AnswerStage>,
+    code: OnceLock<stage::front::FrontStage>,
     front: OnceLock<stage::front::FrontStage>,
     check: OnceLock<stage::front::FrontStage>,
     opt: OnceLock<stage::front::FrontStage>,
@@ -368,10 +369,10 @@ impl hd_driver::selfhost::StageRunner for Stages {
             .syntax(source)
     }
 
-    fn code(&self, request: &std::sync::Arc<[u8]>) -> Result<Vec<u8>, String> {
-        let make = stage::AnswerStage::new;
-        self.loaded(&self.code, hd_stages::Program::Code, make)?
-            .answer(request)
+    fn code(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let make = stage::front::FrontStage::new;
+        let loaded = self.loaded(&self.code, hd_stages::Program::Code, make)?;
+        Ok(Box::new(loaded.start()?))
     }
 
     fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {

@@ -91,8 +91,8 @@ export function startJobs(module: WebAssembly.Module): RunJob {
 // largest. The answer waits here until Rust takes it into a buffer of its
 // length.
 //
-// The optimizer's stage takes jobs, so an instance of it lives here from its
-// first job until Rust closes it. A question it asks during a job goes to
+// The stages that take jobs, the optimizer's and the code stage: an instance of
+// one lives here until Rust closes it. A question it asks during a job goes to
 // `hd_answer`, with the word Rust gave for the job.
 export function compilerImports(getExports: () => CompilerExports): WebAssembly.Imports {
   const getMemory = (): WebAssembly.Memory => getExports().memory;

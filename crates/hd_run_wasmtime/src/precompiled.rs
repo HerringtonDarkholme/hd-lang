@@ -15,8 +15,7 @@ pub(crate) fn engine(jobs: usize, epochs: bool) -> Result<WasmtimeEngine, String
 }
 
 /// The engine of the compiler's own stages: a plain run's, without the
-/// program's profiler (`EngineConfig::profiler`), whose code counts the
-/// instructions it runs when `metered` (`EngineConfig::metered`).
+/// program's profiler (`EngineConfig::profiler`).
 pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<WasmtimeEngine, String> {
     let config = EngineConfig {
         profiler: None,
@@ -86,7 +85,8 @@ pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, Str
 }
 
 /// Compiles the image of a compiler stage, which [`crate::Stage::load`]
-/// loads, of [`stage_key`]'s choice.
+/// loads. Its code counts the instructions it runs when `metered`
+/// (`EngineConfig::metered`).
 pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
     precompile_on(&stage_engine(jobs, metered)?, wasm, jobs)
 }
@@ -147,7 +147,6 @@ pub unsafe fn load(native: &Native) -> Result<(WasmtimeEngine, Module), String> 
 /// # Safety
 /// As [`load`].
 pub(crate) unsafe fn load_stage(native: &Native) -> Result<(WasmtimeEngine, Module), String> {
-    // As in `load`, the second engine is made only for an image that counts.
     // SAFETY: the caller's contract.
     unsafe {
         load_on(

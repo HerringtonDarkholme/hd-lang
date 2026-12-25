@@ -1,0 +1,492 @@
+## The passes that read one function, over a module's functions in parts, a
+## part a worker.
+##
+## A pass here reads its function and what a worker is told of the program, so
+## the functions go to the workers in any split, and the module's bytes do not
+## depend on it. The steps that read every function (`pkg.wasm_opt.module`) run
+## between these, on summaries: this is the shape of LLVM's ThinLTO, whose thin
+## link reads summaries on one thread and whose backends run at once. A worker
+## here keeps its functions from its first step to its last, so each function
+## crosses once each way, and what crosses between is what the steps on the whole
+## program read.
+##
+## A worker is another instance of this program, which the compiler starts
+## ([`Crew`]). Threads on one heap (`std.thread`) would share the functions, but
+## no thread may read a top-level `let`, which every public constant is.
+##
+## Cost: each step visits a function once, and each fact crosses once.
+use std.cmp.{clamp, max}
+use std.mem.replace
+
+use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Func, Ins, LOCAL, Static}
+use pkg.wasm_opt.bases
+use pkg.wasm_opt.blocks
+use pkg.wasm_opt.bounds
+use pkg.wasm_opt.buried
+use pkg.wasm_opt.byte_search
+use pkg.wasm_opt.coalesce
+use pkg.wasm_opt.constant
+use pkg.wasm_opt.constant.VTable
+use pkg.wasm_opt.count_tests
+use pkg.wasm_opt.count_tests.Counts
+use pkg.wasm_opt.counts
+use pkg.wasm_opt.counts.Summary
+use pkg.wasm_opt.empty_loops
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.forward
+use pkg.wasm_opt.ins.{ABSOLUTE, symbol}
+use pkg.wasm_opt.locals
+use pkg.wasm_opt.peel
+use pkg.wasm_opt.shrink_wrap
+use pkg.wasm_opt.static_values
+use pkg.wasm_opt.static_values.Values
+use pkg.wasm_opt.tables
+use pkg.wasm_opt.tables.Records
+use pkg.wasm_opt.verify.Check
+
+## The instances that take parts of the work.
+pub trait Crew:
+    ## Gives each of `jobs`, a list of blobs, to the instance of its place, all
+    ## at once; gives their answers one after another, in the same order. An
+    ## instance keeps what it was given before, until the last of these.
+    fn run(&mut self, jobs: List[u8]) -> List[u8]
+
+## What the passes of every function read.
+pub struct Shared:
+    pub env: Env
+    ## Whether `x * 2.0` becomes `x + x`.
+    pub double: bool = true
+    ## Whether counts take their fast paths in place.
+    pub inline: bool = false
+    pub kept: Counts = Counts {}
+
+## What a function names: the functions and the vtables.
+pub struct Edges:
+    pub symbols: List[u32] = []
+    pub vtables: List[u64] = []
+
+## A function on its way through the passes.
+pub struct Item:
+    ## Its symbol's number.
+    pub at: u32
+    ## Whether it keeps its counts plain calls and its pairs.
+    pub plain: bool
+    pub init: bool
+    pub f: Func
+
+# The functions of one worker, and what it needs for them.
+struct Part:
+    shared: Shared
+    items: List[Item]
+    check: Check
+    # The static data that a rule made for an item, by its place. The item
+    # names it from [`LOCAL`].
+    made: List[(u32, List[Static])] = []
+
+impl Part:
+    # Folds constants and the locals they leave; gives what each function
+    # passes to its callees.
+    fn constants(&mut self) -> List[Values]:
+        env := &self.shared.env
+        let mut values: List[Values] = []
+        for item in &mut self.items:
+            f := &mut item.f
+            _ := constant.run(f, &[], self.shared.double)
+            self.check.after(&"constants", f, env)
+            locals.run(f, env)
+            self.check.after(&"locals", f, env)
+            values.push(static_values.values(f, env, false))
+        values
+
+    # Drops the counts of static data, where the parameters that `fixed` marks,
+    # by item, hold only constants, and the pairs; gives what each
+    # helper and init calls.
+    fn static_counts(&mut self, fixed: &List[List[bool]]) -> List[Summary?]:
+        env := &self.shared.env
+        let mut calls: List[Summary?] = []
+        for k in 0..self.items.len():
+            item := &mut self.items[k]
+            f := &mut item.f
+            paired := !item.plain && counts.pairs(f, env)
+            if static_values.static_counts(f, env, &fixed[k]) || paired:
+                locals.run(f, env)
+            self.check.after(&"counts of static data and pairs", f, env)
+            asked := item.plain || item.init
+            calls.push(if asked: .Some(counts.summary(item.plain, item.init, f)) else: .None)
+        calls
+
+    # Drops the calls of what does nothing, `quiet`, and puts counts in place;
+    # gives what each function names then.
+    fn counts(&mut self, quiet: &List[u32?]) -> List[Edges]:
+        env := &self.shared.env
+        let mut edges: List[Edges] = []
+        for item in &mut self.items:
+            f := &mut item.f
+            if counts.drop_quiet(f, quiet):
+                locals.run(f, env)
+            if self.shared.inline && counts.inline(f, env, self.shared.kept.acyclic):
+                locals.run(f, env)
+            self.check.after(&"counts in place", f, env)
+            edges.push(named(f))
+        edges
+
+    # The rules of each function that `reached` marks, by item, once its counts
+    # are final.
+    fn rules(&mut self, reached: &List[bool], vtables: &List[VTable]) -> void:
+        shared := &self.shared
+        env := &shared.env
+        let mut items: List[Item] = []
+        for (k, item) in replace(&mut self.items, []).into_iter().enumerate():
+            if !reached[k]:
+                continue
+            let mut item = item
+            f := &mut item.f
+            if !item.plain && count_tests.run(f, env, &shared.kept):
+                locals.run(f, env)
+            self.check.after(&"tests around counts", f, env)
+            rules(f, shared, vtables, &mut self.check)
+            let mut records = tables.records(LOCAL)
+            if tables.run(f, &mut records):
+                self.made.push((u32(items.len()), records.made))
+                locals.run(f, env)
+                coalesce.run(f)
+            self.check.after(&"tables", f, env)
+            items.push(item)
+        self.items = items
+
+# What `f` names, each once.
+fn named(f: &Func) -> Edges:
+    let mut edges = Edges {}
+    for i in &f.body:
+        match symbol(i):
+            .Some(to) => edges.symbols.push(to)
+            .None => pass
+        match i:
+            .VTable(k) => edges.vtables.push(k)
+            _ => pass
+    edges.symbols.sort()
+    edges.symbols.dedup()
+    edges.vtables.sort()
+    edges.vtables.dedup()
+    edges
+
+## The fewest instructions of a part, when there are more than one: what a part
+## costs beside its functions is about what its passes do to a few thousand.
+let LEAST: usize = 1 << 13
+
+let FORM: string = "ruled out: a worker is another instance of this program"
+
+# The step that a job asks for, its first byte.
+let CONSTANTS: u8 = 1
+let STATIC_COUNTS: u8 = 2
+let COUNTS: u8 = 3
+let RULES: u8 = 4
+
+## The parts of one module, which run here or, two and more, with a crew.
+pub struct Parts:
+    crew: (*mut dyn Crew)?
+    # The parts, until a crew has them.
+    here: List[Part] = []
+    # The symbols of each part's functions.
+    at: List[List[u32]] = []
+    # What a crew is not told of each symbol's function, since no pass reads
+    # it: the calls that were inlined in it.
+    inlined: List[List[(string, u32, u32)]] = []
+    # How many symbols the module has.
+    symbols: usize
+
+## Splits `items` into at most `workers` parts for `crew`, or makes one without
+## it. An item goes to the part with the fewest instructions so far, so the
+## parts are about equal in whatever order long functions come.
+pub fn split(
+    items: List[Item],
+    shared: Shared,
+    check: &Check,
+    symbols: usize,
+    crew: (*mut dyn Crew)?,
+    workers: usize,
+) -> Parts:
+    let total: usize = 0
+    for item in &items:
+        total += item.f.body.len()
+    n := if crew.is_none(): 1 else: clamp(total / LEAST, 1, max(workers, 1))
+    let mut parts = Parts { crew: if n == 1: .None else: crew, symbols }
+    for _ in 0..n:
+        parts.at.push([])
+        parts.here.push(Part { shared: shared.clone(), items: [], check: check.clone() })
+    if n > 1:
+        parts.inlined.resize(symbols, [])
+    let mut held: List[usize] = List::filled(n, 0)
+    for item in items:
+        let mut item = item
+        if n > 1:
+            parts.inlined[item.at] = replace(&mut item.f.inlined, [])
+        let k: usize = 0
+        for other in 1..n:
+            if held[other] < held[k]:
+                k = other
+        # One more, so that functions of no code are shared out too.
+        held[k] += item.f.body.len() + 1
+        parts.at[k].push(item.at)
+        parts.here[k].items.push(item)
+    parts
+
+impl Parts:
+    # The answers of the crew to `jobs`, one a part.
+    fn ask[T < Coded](&mut self, jobs: Jobs) -> List[T]:
+        let .Some(crew) = self.crew else:
+            return []
+        let mut answers = new_in(crew.run(jobs.o.w.bytes), [])
+        [for _ in &self.at => read(&mut answers).expect(FORM)]
+
+    # `given`, one list a part in its order, by symbol.
+    fn by_symbol[T](&self, given: List[List[T]]) -> List[T?]:
+        let mut out: List[T?] = []
+        out.resize_with(self.symbols, fn(): .None)
+        for (k, list) in given.into_iter().enumerate():
+            for (n, x) in list.into_iter().enumerate():
+                out[self.at[k][n]] = .Some(x)
+        out
+
+    ## Folds constants and the locals they leave; gives what each function
+    ## passes to its callees, by symbol.
+    pub fn constants(&mut self) -> List[Values?]:
+        given := if self.crew.is_none():
+            [self.here[0].constants()]
+        else:
+            let mut jobs = jobs(self.at.len())
+            for part in replace(&mut self.here, []):
+                jobs.add(CONSTANTS, &part)
+            self.ask(jobs)
+        self.by_symbol(given)
+
+    ## Drops the counts of static data, where the parameters that `fixed` marks,
+    ## by symbol, hold only constants, and the pairs; gives what each helper
+    ## and init calls, by symbol.
+    pub fn static_counts(&mut self, fixed: &List[List[bool]]) -> List[Summary?]:
+        let mut given: List[List[Summary?]] = []
+        if self.crew.is_none():
+            of := self.fixed_of(0, fixed)
+            given.push(self.here[0].static_counts(&of))
+        else:
+            let mut jobs = jobs(self.at.len())
+            for k in 0..self.at.len():
+                jobs.add(STATIC_COUNTS, &self.fixed_of(k, fixed))
+            given = self.ask(jobs)
+        [for one in self.by_symbol(given) => one.flatten()]
+
+    fn fixed_of(&self, k: usize, fixed: &List[List[bool]]) -> List[List[bool]]:
+        [for at in &self.at[k] => fixed[*at].clone()]
+
+    ## Drops the calls of what does nothing, `quiet`, and puts counts in place;
+    ## gives what each function names then, by symbol.
+    pub fn counts(&mut self, quiet: &List[u32?]) -> List[Edges?]:
+        given := if self.crew.is_none():
+            [self.here[0].counts(quiet)]
+        else:
+            let mut jobs = jobs(self.at.len())
+            for _ in &self.at:
+                jobs.add(COUNTS, quiet)
+            self.ask(jobs)
+        self.by_symbol(given)
+
+    ## The rules of each function that `reached` marks, by symbol, once its
+    ## counts are final; gives back these functions, by symbol. Tables that the
+    ## rules make join `records`, in the order of their functions' symbols, so
+    ## their numbers do not depend on the split.
+    pub fn rules(
+        self,
+        reached: &List[bool],
+        vtables: &List[VTable],
+        records: &mut Records,
+        check: &mut Check,
+    ) -> List[Func?]:
+        let mut parts = self
+        let mut done: List[Part] = []
+        if parts.crew.is_none():
+            of := [for at in &parts.at[0] => reached[*at]]
+            parts.here[0].rules(&of, vtables)
+            done = replace(&mut parts.here, [])
+        else:
+            let mut jobs = jobs(parts.at.len())
+            for list in &parts.at:
+                jobs.add(RULES, &([for at in list => reached[*at]], vtables.clone()))
+            done = parts.ask(jobs)
+        let mut funcs: List[Func?] = []
+        funcs.resize_with(parts.symbols, fn(): .None)
+        let mut made: List[List[Static]] = []
+        made.resize(parts.symbols, [])
+        for part in done:
+            if check.failed.is_none():
+                check.failed = part.check.failed
+            for (at, statics) in part.made:
+                made[part.items[at].at] = statics
+            for item in part.items:
+                let mut item = item
+                if !parts.inlined.is_empty():
+                    item.f.inlined = replace(&mut parts.inlined[item.at], [])
+                funcs[item.at] = .Some(item.f)
+        for (k, statics) in made.into_iter().enumerate():
+            if statics.is_empty():
+                continue
+            at := [for one in statics => records.place(one)]
+            match &mut funcs[k]:
+                .Some(f) => renumber(&mut f.body, &at)
+                .None => pass
+        funcs
+
+# Gives the data that `body` names from [`LOCAL`] the addresses `at`.
+fn renumber(body: &mut List[Ins], at: &List[DataAddr]) -> void:
+    for k in 0..body.len():
+        match body[k]:
+            .Static(to) if to.data != ABSOLUTE && to.data & LOCAL != 0 =>
+                body[k] = .Static(at[to.data & ~LOCAL])
+            _ => pass
+
+# The jobs of a crew, a list of blobs, written where they are sent from: the
+# first ones hold every function.
+struct Jobs:
+    o: Out
+
+fn jobs(n: usize) -> Jobs:
+    let mut o = new_out()
+    o.w.len(n)
+    Jobs { o }
+
+impl Jobs:
+    # A job of step `step`, which `of` is for.
+    fn add[T < Coded](&mut self, step: u8, of: &T) -> void:
+        at := self.o.w.bytes.len()
+        self.o.w.len(0)
+        self.o.w.u8(step)
+        of.put(&mut self.o)
+        self.o.w.close(at)
+
+## One instance of a crew: it holds a part from its first job to its last.
+pub struct Worker:
+    part: Part? = .None
+
+pub fn new_worker() -> Worker:
+    Worker {}
+
+impl Worker:
+    ## The answer to `job`.
+    pub fn run(&mut self, job: List[u8]) -> List[u8]:
+        let mut i = new_in(job, [])
+        let mut o = new_out()
+        step := i.r.u8()
+        if step == CONSTANTS:
+            self.part = read(&mut i)
+        let .Some(part) = &mut self.part else:
+            return []
+        if step == CONSTANTS:
+            part.constants().put(&mut o)
+        else if step == STATIC_COUNTS:
+            let fixed: List[List[bool]] = read(&mut i).expect(FORM)
+            part.static_counts(&fixed).put(&mut o)
+        else if step == COUNTS:
+            let quiet: List[u32?] = read(&mut i).expect(FORM)
+            part.counts(&quiet).put(&mut o)
+        else:
+            let of: (List[bool], List[VTable]) = read(&mut i).expect(FORM)
+            let (reached, vtables) = of
+            part.rules(&reached, &vtables)
+            part.put(&mut o)
+        o.w.bytes
+
+impl Coded for Part:
+    fn put(&self, o: &mut Out) -> void:
+        shared := &self.shared
+        env := &shared.env
+        env.arity.put(o)
+        env.signatures.put(o)
+        for id in [env.stack, env.limit, env.tracing, env.floor, shared.kept.skipped]:
+            id.put(o)
+        for on in [
+            shared.double,
+            shared.inline,
+            shared.kept.acyclic,
+            shared.kept.known_inlined,
+            self.check.on,
+        ]:
+            on.put(o)
+        self.check.failed.put(o)
+        self.made.put(o)
+        o.w.len(self.items.len())
+        for item in &self.items:
+            item.at.put(o)
+            item.plain.put(o)
+            item.init.put(o)
+            item.f.put(o)
+
+    fn get(i: &mut In) -> Part?:
+        let mut shared = Shared { env: Env {} }
+        shared.env.arity = read(i)?
+        shared.env.signatures = read(i)?
+        shared.env.stack = read(i)?
+        shared.env.limit = read(i)?
+        shared.env.tracing = read(i)?
+        shared.env.floor = read(i)?
+        shared.kept.skipped = read(i)?
+        shared.double = read(i)?
+        shared.inline = read(i)?
+        shared.kept.acyclic = read(i)?
+        shared.kept.known_inlined = read(i)?
+        let mut check = Check { on: read(i)? }
+        check.failed = read(i)?
+        let mut part = Part { shared, items: [], check, made: read(i)? }
+        for _ in 0..i.r.count():
+            part.items.push(Item { at: read(i)?, plain: read(i)?, init: read(i)?, f: read(i)? })
+        .Some(part)
+
+impl Coded for Edges:
+    fn put(&self, o: &mut Out) -> void:
+        self.symbols.put(o)
+        self.vtables.put(o)
+
+    fn get(i: &mut In) -> Edges?:
+        .Some(Edges { symbols: read(i)?, vtables: read(i)? })
+
+# The rules of one function, once its counts are final.
+fn rules(f: &mut Func, shared: &Shared, vtables: &List[VTable], check: &mut Check) -> void:
+    env := &shared.env
+    if blocks.run(f, env):
+        locals.run(f, env)
+    check.after(&"blocks", f, env)
+    if constant.run(f, vtables, shared.double):
+        clean(f, env)
+    check.after(&"constants of vtables", f, env)
+    if empty_loops.run(f):
+        clean(f, env)
+    check.after(&"empty loops", f, env)
+    if byte_search.run(f):
+        clean(f, env)
+    check.after(&"byte searches", f, env)
+    if shrink_wrap.run(f, env):
+        clean(f, env)
+    check.after(&"shrink wrapping", f, env)
+    coalesce.run(f)
+    check.after(&"shared locals", f, env)
+    let mut cold: List[usize] = []
+    versioned := bounds.run(f, &mut cold)
+    peeled := peel.run(f, env, &cold)
+    if versioned || peeled:
+        locals.run(f, env)
+        if peeled:
+            _ := blocks.run(f, env)
+        coalesce.run(f)
+    check.after(&"loop versions", f, env)
+    # Twice: the local rules after the first turn a leaf's sets whose last
+    # read went into drops, which the second takes back.
+    for _ in 0..2:
+        buried_ := buried.run(f, env)
+        if !forward.drops(f) && !buried_:
+            break
+        locals.run(f, env)
+    check.after(&"buried values", f, env)
+
+fn clean(f: &mut Func, env: &Env) -> void:
+    locals.run(f, env)
+    _ := blocks.run(f, env)

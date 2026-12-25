@@ -1,39 +1,39 @@
 ## The link as the compiler asks for it (`crates/hd_wasm/src/module/request.rs`
 ## writes the request): bytes in, bytes out.
-use pkg.emit.codec.{Coded, new_out}
-use pkg.link.input.decode_input
+use pkg.emit.codec.{Coded, new_in, new_out}
+use pkg.link.input.rest_of
 use pkg.link.link.link
+use pkg.wasm_opt.parts.Crew
 
 ## The answer to `request`, which is how many types it names, then its
 ## `Input`: a 1 and the module, or a 0 and why there is none. For a tool or a
 ## session, the module's length is before it, and after it what each function
 ## holds and what the module adds to the session. The link gives
-## a type only its number, so its form names each by it.
-pub fn answer(request: List[u8]) -> List[u8]:
-    let types: u32 = 0
-    if request.len() < 4:
+## a type only its number, so its form names each by it. At most
+## `workers` instances of `crew` take part of the work.
+pub fn answer(request: List[u8], crew: (*mut dyn Crew)? = .None, workers: usize = 1) -> List[u8]:
+    let mut i = new_in(request, [])
+    types := i.r.u32()
+    if !i.r.ok():
         return refused("the request is empty")
-    for k in 0..4:
-        types |= u32(request[k]) << (8 * u32(k))
-    tys := [for t in 0..types => t]
-    let .Some(input) = decode_input(request.slice(4, request.len()), tys) else:
+    i.tys = [for t in 0..types => t]
+    let .Some(input) = rest_of(&mut i) else:
         return refused("its request is of another form")
+    let mut input = input
+    input.crew = crew
+    input.workers = workers
     more := input.tools || input.session.is_some()
     match link(input):
         .Ok(linked) =>
-            let mut out: List[u8] = List::with_capacity(linked.wasm.len() + 1)
-            out.push(1)
-            if !more:
-                out.extend(linked.wasm)
-                return out
-            for k in 0u32..4:
-                out.push(u8(linked.wasm.len() >> (8 * k) & 0xFF))
-            out.extend(linked.wasm)
-            let mut rest = new_out()
-            linked.functions.put(&mut rest)
-            linked.session.put(&mut rest)
-            out.extend(rest.w.bytes)
-            out
+            let mut out = new_out()
+            out.w.u8(1)
+            if more:
+                out.w.len(linked.wasm.len())
+            out.w.append(linked.wasm)
+            if more:
+                linked.functions.put(&mut out)
+                linked.session.put(&mut out)
+            out.w.bytes
         .Err(why) => refused(why)
 
 fn refused(why: string) -> List[u8]:

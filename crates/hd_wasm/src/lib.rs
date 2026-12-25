@@ -1113,7 +1113,7 @@ fn link_prepared(
     drop(span);
     let span = hd_base::trace::span("phase", || "link: emit instances".to_owned());
     let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), targets.as_deref()));
-    let units = emission::instances(input, &m, &groups, keys.as_ref())?;
+    let units = emission::instances(input, &m, &groups, keys.as_ref(), targets.as_ref(), layouts)?;
     report_units(input, keys.as_ref(), &units);
     drop(span);
     let span = hd_base::trace::span("phase", || "link: request".to_owned());

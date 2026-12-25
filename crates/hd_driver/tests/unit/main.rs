@@ -5,6 +5,7 @@
 mod contexts;
 mod count_audit_tests;
 mod count_ops_tests;
+mod crew;
 mod diagnostics;
 mod driver;
 mod lowered_cost;
