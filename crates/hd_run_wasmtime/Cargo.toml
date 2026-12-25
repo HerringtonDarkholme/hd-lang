@@ -65,6 +65,7 @@ tokio = { version = "=1.53.2", default-features = false, features = [
 # `incremental-cache` keeps compiled functions across runs (`code_cache.rs`).
 # `threads` validates the atomic instructions of `std.rt.memory` (`module.rt.memory.atomic`).
 wasmtime = { version = "=52.0.0-rc.1", default-features = false, features = [
+    "async",
     "cranelift",
     "incremental-cache",
     "parallel-compilation",

@@ -21,12 +21,12 @@
 //! inside a host call between jobs, and its trees and interfaces stay on
 //! its heap: a language server's main loop, with the driver as the client.
 //!
-//! The provider lives on the instance's thread and the driver's answers
-//! read a run borrowed on the caller's, so each request crosses to the
-//! caller, which waits for the job anyway, and its answer crosses back.
+//! The instance has a stack of its own on the thread that has the job
+//! (`hd_run_wasmtime::Resident`), so what the job asks is answered in the
+//! call that asks. rustc's queries and Swift's request evaluator answer a
+//! compiler's own questions the same way, on the asker's thread.
 
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use hd_driver::selfhost::{Front, Given};
 use hd_run_wasmtime::native::{Answer, Borrowed, Dispatched, Failure, Handles, HostError, wire};
@@ -35,53 +35,53 @@ use hd_syntax::columns::Column;
 use super::{Op, Ops};
 use hd_stages::columns::{copied, put};
 
-/// What the caller sends the instance's thread.
-type Job = (Vec<u8>, Given);
+/// How the thread that runs a job answers what the job asks.
+type Serve = dyn FnMut(&[u8]) -> Vec<u8>;
 
-/// What the instance's thread sends the caller while a job runs.
-enum Event {
-    Ask(Vec<u8>),
-    /// The job ended: its columns, or why one of them was refused.
-    Done(Result<Given, String>),
-}
+/// The running job's [`Serve`], borrowed for the job ([`Running::run`]).
+struct Lent(*mut Serve);
 
-/// The provider of one instance.
-struct FrontCall {
-    ops: Arc<Ops>,
-    jobs: Receiver<Job>,
-    events: Sender<Event>,
-    answers: Receiver<Vec<u8>>,
+// SAFETY: only the job that lent it uses it, on its thread, and it is taken
+// back before that job's call returns.
+#[allow(unsafe_code)]
+unsafe impl Send for Lent {}
+
+/// What an instance's provider and its [`Running`] share.
+#[derive(Default)]
+struct State {
+    /// The job the instance has not taken yet; an empty one ends it.
+    next: Option<Vec<u8>>,
+    serve: Option<Lent>,
     /// The last request's answer, until `answer` takes it.
     held: Vec<u8>,
-    /// The running job's columns.
+    /// The running job's columns, or why one was refused.
     given: Option<Result<Given, String>>,
 }
 
-impl FrontCall {
-    /// The answer to `request`. cost: the driver's answer, and two thread
-    /// handoffs.
-    fn ask(&mut self, request: &[u8]) -> Result<Vec<u8>, String> {
-        // The caller takes a job's end before it drops the instance, so
-        // only an instance with no job finds it gone.
-        let gone = || "the compiler stopped answering".to_owned();
-        if request != b"next" {
-            let event = Event::Ask(request.to_owned());
-            self.events.send(event).map_err(|_| gone())?;
-            return self.answers.recv().map_err(|_| gone());
+/// The provider of one instance. Whoever resumes the instance holds the
+/// other end and runs it, so the lock is never waited for.
+struct FrontCall {
+    ops: Arc<Ops>,
+    state: Arc<Mutex<State>>,
+}
+
+fn locked(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl State {
+    /// The answer to `request`, or none for `next` while there is no job.
+    fn ask(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        if request == b"next" {
+            return Ok(self.next.take());
         }
-        let next = hd_base::work::waiting(|| {
-            if let Some(given) = self.given.take() {
-                self.events.send(Event::Done(given)).map_err(|_| gone())?;
-            }
-            Ok::<_, String>(self.jobs.recv())
-        })?;
-        Ok(next.map_or_else(
-            |_| Vec::new(),
-            |(job, given)| {
-                self.given = Some(Ok(given));
-                job
-            },
-        ))
+        let Some(Lent(serve)) = &self.serve else {
+            return Err("the stage asked with no job".to_owned());
+        };
+        // SAFETY: `Running::run`, lower on this thread's stacks, lent it and
+        // waits for this call; the state's lock leaves this its only use.
+        #[allow(unsafe_code)]
+        Ok(Some(unsafe { (**serve)(request) }))
     }
 
     /// Takes column `tag` of the running job.
@@ -98,8 +98,14 @@ impl FrontCall {
 
     /// Serves method `method` of the stage trait. cost: one copy of the
     /// list the call lends, and the driver's answer to a request.
-    fn serve(&mut self, method: usize, args: &[u8], borrowed: &mut Borrowed<'_>) -> Dispatched {
-        let Some(op) = self.ops.op(method) else {
+    fn serve(
+        &mut self,
+        ops: &Ops,
+        method: usize,
+        args: &[u8],
+        borrowed: &mut Borrowed<'_>,
+    ) -> Dispatched {
+        let Some(op) = ops.op(method) else {
             return Err(wire::unknown_method(method).into());
         };
         let threw = Failure::Threw;
@@ -109,8 +115,11 @@ impl FrontCall {
         match op {
             Op::Ask => {
                 let request = borrowed.slice::<u8>(0).map_err(threw)?;
+                let Some(answer) = self.ask(request).map_err(refuse)? else {
+                    return Ok(Answer::Later);
+                };
                 copied(request.len());
-                self.held = self.ask(request).map_err(refuse)?;
+                self.held = answer;
                 let mut handles = Handles::default();
                 let mut e = wire::Encoder::new(&mut handles);
                 e.unsigned(self.held.len() as u64);
@@ -147,7 +156,7 @@ impl FrontCall {
     }
 }
 
-/// The dispatch of the stage trait: [`FrontCall::serve`].
+/// The dispatch of the stage trait: [`State::serve`].
 fn dispatch(
     provider: &mut dyn std::any::Any,
     method: usize,
@@ -155,7 +164,8 @@ fn dispatch(
     borrowed: &mut Borrowed<'_>,
     _: &mut Handles,
 ) -> Dispatched {
-    wire::provider::<FrontCall>(provider)?.serve(method, args, borrowed)
+    let call = wire::provider::<FrontCall>(provider)?;
+    locked(&call.state).serve(&call.ops, method, args, borrowed)
 }
 
 /// A loaded stage that takes jobs, and the ops of its trait.
@@ -181,95 +191,75 @@ impl FrontStage {
 
     /// Starts an instance, which waits for its first job.
     pub(crate) fn start(&self) -> Result<Running, String> {
-        let (jobs, next) = channel::<Job>();
-        let (events, happened) = channel::<Event>();
-        let (answers, answered) = channel::<Vec<u8>>();
+        let state = Arc::default();
         let call = FrontCall {
             ops: Arc::clone(&self.ops),
-            jobs: next,
-            events,
-            answers: answered,
-            held: Vec::new(),
-            given: None,
+            state: Arc::clone(&state),
         };
-        let ops = Arc::clone(&self.ops);
-        let bind = Box::new(move || ops.bindings(Box::new(call), dispatch));
+        let mut instance = self.stage.start(self.ops.bindings(call, dispatch))?;
+        if !instance.resume()? {
+            return Err(ENDED.to_owned());
+        }
         Ok(Running {
-            live: Some(Live {
-                call: self.stage.start(bind)?,
-                jobs,
-                events: happened,
-                answers,
-            }),
+            instance: Some(instance),
+            state,
             failed: String::new(),
         })
     }
 }
 
-/// An instance that takes jobs. Dropping it ends the instance, once the
-/// stage's loop returns, and frees its heap.
+const ENDED: &str = "the stage ended before its jobs did";
+
+/// An instance that takes jobs. Dropping it ends the instance and frees its
+/// heap.
 pub(crate) struct Running {
-    live: Option<Live>,
+    /// Gone once the stage ended or failed.
+    instance: Option<hd_run_wasmtime::Resident>,
+    state: Arc<Mutex<State>>,
     /// Why there is no instance: what ended it.
     failed: String,
 }
 
-struct Live {
-    call: hd_run_wasmtime::StageCall,
-    jobs: Sender<Job>,
-    events: Receiver<Event>,
-    answers: Sender<Vec<u8>>,
-}
-
-impl Running {
-    /// Ends the instance: with no sender left, `next` answers with no job.
-    fn end(&mut self) -> Result<(), String> {
-        let Some(live) = self.live.take() else {
-            return Ok(());
-        };
-        drop((live.jobs, live.answers, live.events));
-        live.call.finish().map(|_| ())
-    }
-}
-
 impl Front for Running {
-    /// cost: the stage's work, one copy of the job, of each request and
-    /// answer, and of each column, and two thread handoffs per request.
+    /// cost: the stage's work, and one copy of the job, of each request and
+    /// answer, and of each column.
     fn run(
         &mut self,
         job: Vec<u8>,
         given: Given,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Given, String> {
-        if let Some(live) = &self.live
-            && live.jobs.send((job, given)).is_ok()
+        // Out of its place while it runs, so one that panics is gone.
+        let Some(mut instance) = self.instance.take() else {
+            return Err(self.failed.clone());
+        };
+        // SAFETY: only the lifetime changes. The instance alone uses it,
+        // which runs in `resume` below, and it is taken back after; a panic
+        // through here drops the instance.
+        #[allow(unsafe_code)]
+        let lent = Lent(unsafe {
+            std::mem::transmute::<&mut (dyn FnMut(&[u8]) -> Vec<u8> + '_), &mut Serve>(serve)
+        });
         {
-            // Ends without `Done` when the instance's thread drops the
-            // provider: the stage failed.
-            while let Ok(event) = live.events.recv() {
-                match event {
-                    Event::Done(given) => return given,
-                    Event::Ask(request) => {
-                        if live.answers.send(serve(&request)).is_err() {
-                            break;
-                        }
-                    }
-                }
+            let mut state = locked(&self.state);
+            state.next = Some(job);
+            state.given = Some(Ok(given));
+            state.serve = Some(lent);
+        }
+        let ran = instance.resume();
+        let given = {
+            let mut state = locked(&self.state);
+            state.serve = None;
+            state.given.take()
+        };
+        self.failed = match (ran, given) {
+            (Ok(true), Some(given)) => {
+                self.instance = Some(instance);
+                return given;
             }
-        }
-        if let Err(why) = self.end() {
-            self.failed = why;
-        } else if self.failed.is_empty() {
-            "the stage ended before its jobs did".clone_into(&mut self.failed);
-        }
+            (Err(why), _) => why,
+            _ => ENDED.to_owned(),
+        };
         Err(self.failed.clone())
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        // The stage reported nothing after its last job, so there is no
-        // run left to give an error to.
-        let _ = self.end();
     }
 }

@@ -26,7 +26,7 @@ use hd_host_abi::schema::{Contract, Imports, Interface, Part, Value};
 use hd_run::{Consent, StartError};
 use wasmtime::Linker;
 
-use super::boundary::{self, Data, Delivery, Form, Len, Region};
+use super::boundary::{self, Data, Delivery, Form, Len, Parks, Region};
 use super::reply::{bytes, handle, int_arg, int_val, usize_arg};
 use super::{Host, Stop};
 use crate::native::c::{CTable, Library, Provider};
@@ -653,6 +653,7 @@ fn define_c(
         (m, n),
         ty,
         (form, Data::Heap(regions)),
+        Parks::Never,
         move |caller, params, out| {
             let fail = |why: &str| Stop::Contract(format!("{label}: {why}"));
             let (base, size) = heap(caller)?;
@@ -975,6 +976,7 @@ pub(crate) fn define(
     module: &wasmtime::Module,
     package: Option<&Package>,
     defined: &mut HashSet<(String, String)>,
+    parks: Parks,
 ) -> Result<(), StartError> {
     let Some(package) = package else {
         return Ok(());
@@ -1084,6 +1086,7 @@ pub(crate) fn define(
             (m, n),
             ty,
             (form, data),
+            parks,
             move |caller, params, out| {
                 let fail = |why: &str| Stop::Contract(format!("{label}: {why}"));
                 // The JS host names no method for a bad handle.
@@ -1178,7 +1181,11 @@ pub(crate) fn define(
                                 reply(out, 1, i64::from(h));
                                 return Ok(Delivery::default());
                             }
-                            (_, Answer::Pending(_)) => {
+                            (_, Answer::Later) if parks == Parks::Resident => {
+                                caller.data_mut().parked = true;
+                                return Ok(Delivery::default());
+                            }
+                            (_, Answer::Pending(_) | Answer::Later) => {
                                 return Err(fail(
                                     "a method that does not suspend returned a pending call",
                                 )
