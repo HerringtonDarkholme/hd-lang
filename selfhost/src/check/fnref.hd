@@ -125,11 +125,9 @@ pub fn trait_named(ck: &Ck, base: usize) -> u32?:
     token := ck.first(base)
     if ck.find_local(ck.sym(token)).is_some():
         return .None
-    b := ck.scope.lookup(ck.src.text(token))?
-    if b.kind != ITEM:
-        return .None
-    match &ck.m.u.item(b.value)?.data:
-        .Trait(_) => .Some(b.value)
+    def := ck.named_item(token)?
+    match &ck.m.u.item(def)?.data:
+        .Trait(_) => .Some(def)
         _ => .None
 
 ## The `T` of the template whose method the body is, when `trait_` is

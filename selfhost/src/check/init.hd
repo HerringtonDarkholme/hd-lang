@@ -16,7 +16,7 @@
 use std.cmp.{max, min}
 use std.collections.Set
 use pkg.check.args.spread
-use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL, SCRIPT}
+use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL, SCRIPT, move_to}
 use pkg.check.binding.let_pattern
 use pkg.check.misuse.takes
 use pkg.check.naming.{check_bindable, is_unseen, report_short, report_unseen}
@@ -214,6 +214,7 @@ fn init_steps(
     # (`module.init.script-try.reference-values`).
     tries := script && stmts.any(fn(s): has_try(m.src, *s))
     ret := if tries: script_result(m) else: VOID
+    move_to(m, 0)
     let mut ck = Ck {
         m,
         names: m.u.names,

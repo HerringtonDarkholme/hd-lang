@@ -30,6 +30,11 @@ enum Step:
 let CYCLE: string = "recursive-value-type: type that contains itself by value"
 
 impl Projected:
+    ## Forgets the answers, which a local implementation may change.
+    pub fn forget(&mut self) -> void:
+        self.clean = Set::new()
+        self.asked = Set::new()
+
     pub fn new() -> Projected:
         Projected {}
 

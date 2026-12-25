@@ -92,7 +92,7 @@ pub fn beside_promoted(
 ) -> Result[Declined, Declined]:
     if ck.names.pool.has_infer(t):
         return .Ok(PROMOTED)
-    for (trait_, _) in ck.m.by_method.get(&name).map(fn(l): l.clone()).unwrap_or([]):
+    for (trait_, _) in ck.traits_with(name):
         let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
             continue
         vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]

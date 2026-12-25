@@ -264,7 +264,7 @@ use pkg.check.misfit.{
 use pkg.check.update.{update_source, updated}
 use pkg.resolve.enclosing.EnclosingScope
 use pkg.resolve.locals.Locals
-use pkg.resolve.lower.{fill_type_args, ty as lower_ty}
+use pkg.resolve.lower.{fill_type_args, outer_args, ty as lower_ty}
 use pkg.resolve.heads.{
     ALIAS as ALIAS_HEAD,
     BINDING,
@@ -334,6 +334,7 @@ use pkg.syntax.kind.{
     EXPR_STMT,
     FIELD_EXPR,
     ENUM_DECL,
+    IMPL_DECL,
     FN_DECL,
     STRUCT_DECL,
     TRAIT_DECL,
@@ -620,6 +621,14 @@ pub let STARTS_MAIN: u8 = 1
 ## A script (`module.init.script`): its top level is a driver context.
 pub let SCRIPT: u8 = 2
 
+## A method of a trait that a body declares, and the bytes of the module
+## that see the trait.
+pub struct LocalMethod:
+    trait_: u32
+    method: u32
+    lo: u32
+    hi: u32
+
 ## What the bodies of one module are checked against.
 pub struct Module:
     pub u: *mut Unit
@@ -659,7 +668,9 @@ pub struct Module:
     # each found when first asked for.
     pub builders: *mut Map[bool, (u32, u32)]
     # Whether a block declares a trait or an implementation.
-    pub local_traits: bool
+    ## The methods of the traits that bodies declare, by name: the trait, the
+    ## method, and where the trait is seen.
+    pub local_methods: Map[u32, List[LocalMethod]]
     # The fields of each struct asked for, by name (`GlobalMemo::field_index`).
     pub fields: *mut Map[u32, Map[u32, u32]]
     # The variants of each enum asked for, by name.
@@ -931,7 +942,8 @@ fn opened(
     for d in &named:
         _ := open_rows.remove(d)
     locals := box(Locals::new(u.names, heads))
-    local_traits := locals.items.iter().any(fn(l): l.kind == TRAIT_HEAD || l.kind == IMPL_HEAD)
+    solver := box(bounds(u))
+    solver.hide(locals.impls.clone())
     let (by_method, knows_traits) = trait_methods(u, scope)
     let mut bodies: List[(u32, usize)] = []
     for h in heads:
@@ -958,11 +970,11 @@ fn opened(
             results,
             carried: box(Carried::new()),
             projected: box(Projected::new()),
-            bounds: box(bounds(u, local_traits)),
+            bounds: solver,
             by_method,
             knows_traits,
             builders: box({}),
-            local_traits,
+            local_methods: methods_of_locals(u, locals),
             fields: box({}),
             variants: box({}),
             test_span: tests_block(src),
@@ -1002,6 +1014,22 @@ pub fn trait_methods(u: *mut Unit, scope: *ModuleScope) -> (Map[u32, List[(u32, 
         for (name, method) in &data.methods:
             out.get_or_insert(name, []).push((b.value, method))
     (out, all)
+
+# The methods of the traits among the declarations `locals` inside bodies, by
+# name. Cost: those declarations and methods once.
+fn methods_of_locals(u: *mut Unit, locals: &Locals) -> Map[u32, List[LocalMethod]]:
+    let mut out: Map[u32, List[LocalMethod]] = {}
+    for l in &locals.items:
+        if l.kind != TRAIT_HEAD:
+            continue
+        let .Some(item) = u.item(l.def) else:
+            continue
+        let .Trait(data) = &item.data else:
+            continue
+        for (name, method) in &data.methods:
+            out.get_or_insert(name, [])
+                .push(LocalMethod { trait_: l.def, method, lo: l.lo, hi: l.hi })
+    out
 
 # The names that the module's `let` statements bind with `mut`.
 fn mutable_bindings(src: &Src) -> Set[string]:
@@ -1626,6 +1654,20 @@ pub fn scope_generics(
             if g.const_type.is_some():
                 _ := ck.constants.insert(g.name)
 
+## Moves the check to the node `n`: from here on it sees the local
+## implementations whose extent holds that place (`trait.impl.local.lookup`),
+## as at `Ck::move_to`. What was answered with others is forgotten.
+pub fn move_to(m: *Module, n: usize) -> void:
+    if m.locals.items.is_empty() || n == usize(NONE):
+        return
+    at := m.src.span(n).lo
+    around := m.locals.stretch(m.bounds.seen_from())
+    m.bounds.see_at(at)
+    if m.locals.stretch(at) != around:
+        m.bounds.forget()
+        m.carried.forget()
+        m.projected.forget()
+
 pub fn fn_body(
     m: *Module,
     at: (u32, usize),
@@ -1649,6 +1691,7 @@ pub fn fn_body(
     declarable(m.u, sig)?
     if !one_solution(&m.u.names.pool, sig):
         return .Err("row patterns with two solutions")
+    move_to(m, node)
     let mut ck = Ck {
         m,
         names: m.u.names,
@@ -2217,6 +2260,7 @@ impl Ck:
         let (tail, ty) = self.lines(block, want)?
         cleans := self.cleanups.pop().unwrap_or(false)
         _ := self.scopes.pop()
+        self.move_to(block)
         if !cleans:
             self.b.cancel_block(inner)
             return .Ok((tail, ty))
@@ -2234,6 +2278,7 @@ impl Ck:
         for i in 0..stmts.len():
             s := stmts[i]
             last := i + 1 == stmts.len()
+            self.move_to(s)
             if last && valued && self.src.kind(s) == EXPR_STMT:
                 e := self.parts(s)[0]
                 if self.src.kind(e) == IF_EXPR && self.src.child(e, ELSE_CLAUSE).is_none():
@@ -2320,7 +2365,12 @@ impl Ck:
             local_fn(self, s)?
             return .Ok(VOID)
         declares := kind == STRUCT_DECL || kind == ENUM_DECL || kind == TRAIT_DECL
-        if (declares || kind == TYPE_DECL) && report_declared(self, s):
+        if declares || kind == TYPE_DECL:
+            # Its own members are checked as the module's are.
+            _ := report_declared(self, s)
+            return .Ok(VOID)
+        if kind == IMPL_DECL:
+            # `local-impl-nonlocal-pair` is the declaration's error.
             return .Ok(VOID)
         if kind == LET_STMT:
             return self.let_stmt(s, &kids)
@@ -2728,6 +2778,7 @@ impl Ck:
             if open.is_empty():
                 continue
             let (t, bound) = self.owed[k]
+            self.move_to(self.owed_at[k]._0)
             at := self.infer.resolve(&mut self.names.pool, bound)
             let .Some((trait_, args)) = self.names.pool.trait_value(at) else:
                 continue
@@ -2771,6 +2822,7 @@ impl Ck:
         for (k, (t, bound)) in replace(&mut self.owed, []).into_iter().enumerate():
             of := self.zonk(t)?
             whole := self.zonk(bound)?
+            self.move_to(nodes[k]._0)
             # What a bound binds is judged apart from it (`trait.binding.use-site`).
             goal := (of, self.names.pool.without_bindings(whole))
             goals.push(goal)
@@ -2791,11 +2843,6 @@ impl Ck:
                             found[goal] = .Builtin
                         else:
                             _ := local.insert(goal)
-                    .None if (
-                        self.m.local_traits
-                        && (self.by_default(t) || self.by_default(bound))
-                    ) =>
-                        return .Err("unsatisfied-trait-bound: decided by a literal's default")
                     .None => failed.unmet(self, goal, nodes[k])?
             match asked:
                 .Some(n) if local.contains(&goal) => not_static(self, goal._0, n)
@@ -3182,9 +3229,9 @@ impl Ck:
         match self.global_value(text, n)?:
             .Some(v) => return .Ok(v)
             .None => pass
-        match self.scope.lookup(text):
-            .Some(b) if b.kind == ITEM => declaration(self, b.value, [], want, n)
-            _ => unknown_name(self, text, n, .Value)
+        match self.named_item(self.first(n)):
+            .Some(def) => declaration(self, def, [], want, n)
+            .None => unknown_name(self, text, n, .Value)
 
     # The value of the top-level binding `name`, if there is one.
     pub fn global_value(&mut self, name: string, n: usize) -> Result[Value?, Declined]:
@@ -3341,9 +3388,19 @@ impl Ck:
         token := self.first(at)
         if self.find_local(self.sym(token)).is_some():
             return .Ok(.None)
+        let .Some(def) = self.named_item(token) else:
+            return .Ok(.None)
+        .Ok(.Some((def, written)))
+
+    ## The declaration that the token `token` names, inside a body or in the
+    ## module. The caller has looked for a local value of the name.
+    pub fn named_item(&self, token: u32) -> u32?:
+        match self.m.locals.at(self.sym(token), self.src.token_span(token).lo):
+            .Some((def, _)) => return .Some(def)
+            .None => pass
         match self.scope.lookup(self.src.text(token)):
-            .Some(b) if b.kind == ITEM => .Ok(.Some((b.value, written)))
-            _ => .Ok(.None)
+            .Some(b) if b.kind == ITEM => .Some(b.value)
+            _ => .None
 
     # The written type argument list of the call `n`, for an error of it.
     fn type_list(&self, n: usize) -> usize:
@@ -3398,7 +3455,7 @@ impl Ck:
             match self.gn.ty_named(self.sym(token)):
                 .Some(t) => return .Ok(.Some(t))
                 .None => pass
-            if self.scope.lookup(text).is_none():
+            if self.named_item(token).is_none() && self.scope.lookup(text).is_none():
                 match self.primitive(text):
                     .Some(t) => return .Ok(.Some(t))
                     .None => pass
@@ -3461,9 +3518,15 @@ impl Ck:
         def: u32,
         written: &List[u32],
     ) -> Result[List[u32], Declined]:
+        # A local declaration has the parameters around it first.
+        let (outer, missing) = outer_args(self.names, &self.gn, def, gs)
+        for message in missing:
+            report(self, "local-impl-outer-parameter", self.at, message)
+        let mut given = outer
+        given.extend(written.clone())
         # An omitted argument takes its default with the earlier ones in it
         # (`types.generic.default.written`).
-        filled := fill_type_args(self.names, def, gs, written)
+        filled := fill_type_args(self.names, def, gs, &given)
         self.fresh_vars(gs, def, &filled)
 
     # An argument for each parameter `gs` of `def`: those written, then new
@@ -4126,8 +4189,6 @@ impl Ck:
         t := self.infer.resolve(&mut self.names.pool, t0)
         if self.is_open(t):
             return .Err("method of an open type")
-        if self.m.local_traits:
-            return .Err("method beside a local trait or implementation")
         match promoted_method(self, t, name):
             .Some(path) => return .Err(beside_promoted(self, t, &path, name, n)?)
             .None => pass
@@ -4136,7 +4197,8 @@ impl Ck:
         match self.names.pool.get(t):
             .Opaque(_, _, _, _, bound) => return .Err(opaque_method(self, t, bound, name)?)
             _ => pass
-        let .Some(found) = self.m.by_method.get(&name).map(fn(l): l.clone()) else:
+        found := self.traits_with(name)
+        if found.is_empty():
             if spoiled(self, t):
                 return .Err(REPORTED)
             if is_templated(self, t):
@@ -4178,6 +4240,29 @@ impl Ck:
                 _ => return .Err("method of an unproved trait")
         .Ok(Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) })
 
+    ## The traits that are in scope here with a method `name`, and that method
+    ## (`trait.avail.scope`): the ones that this body declares before this
+    ## place, then the module's. Cost: the traits of the name.
+    pub fn traits_with(&self, name: u32) -> List[(u32, u32)]:
+        let mut out: List[(u32, u32)] = []
+        match self.m.local_methods.get(&name):
+            .Some(declared) =>
+                at := self.m.bounds.seen_from()
+                for l in declared:
+                    if l.lo <= at && at < l.hi:
+                        out.push((l.trait_, l.method))
+            .None => pass
+        match self.m.by_method.get(&name):
+            .Some(bound) =>
+                for (trait_, method) in bound:
+                    out.push((trait_, method))
+            .None => pass
+        out
+
+    ## [`move_to`] for this body.
+    pub fn move_to(&mut self, n: usize) -> void:
+        move_to(self.m, n)
+
     # What gives the type `t` the trait `trait_`, which has no parameters, as
     # a call names it.
     pub fn chosen_for(&mut self, t: u32, trait_: u32) -> (u32, u32)?:
@@ -4195,7 +4280,7 @@ impl Ck:
             return .Ok(.None)
         # Where the block's bounds fail, a trait's method of the name is the
         # one meant (`names.method-lookup.inherent.bounds`).
-        if self.m.by_method.contains_key(&sym) && self.bounds_fail(&own)?:
+        if !self.traits_with(sym).is_empty() && self.bounds_fail(&own)?:
             return .Err("method whose implementation's bounds fail")
         .Ok(.Some(own))
 
@@ -4234,14 +4319,19 @@ impl Ck:
             _ => return .Ok(.None)
         if !self.m.u.reads_inherent(head):
             return .Err("type whose methods cannot be read")
-        found := self.m.u.inherent_named(head, sym)
+        let mut found = [for f in self.m.u.inherent_named(head, sym) if !self.m.bounds.hides(
+            f._0.def,
+        ) => f]
         if found.is_empty():
             return .Ok(.None)
         if found.len() > 1:
-            return .Err("several methods of one name")
+            # Those for other arguments of the type are not meant.
+            found = [for f in found if self.is_target(f._0, solved) => f]
+            if found.is_empty():
+                return .Ok(.None)
+            if found.len() > 1:
+                return .Err("several methods of one name")
         let (block, method) = found[0]
-        if self.names.is_local(block.def):
-            return .Err("method of a local implementation")
         let .Impl(data) = &block.data else:
             return .Err("callee")
         # The bound of a numeric family holds for each member.
@@ -4252,13 +4342,27 @@ impl Ck:
         self.owed_by_call(owed, .None)
         # Where a bound here fails, the method of a trait is called
         # (`trait.resolve.inherent-first`).
-        if self.m.by_method.contains_key(&sym):
+        if !self.traits_with(sym).is_empty():
             for k in owed..self.owed_at.len():
                 self.owed_at[k] = (self.at, .Recovers)
         target := self.names.pool.subst_owner(data.self_ty, block.def, &vars)
         if self.infer.unify(&mut self.names.pool, target, t).is_some():
             return .Err("method of another instantiation")
         .Ok(.Some(Member { def: method, owner: block.def, owner_args: vars }))
+
+    # Whether the type `t` may be a target of the implementation `block`.
+    fn is_target(&mut self, block: *Item, t: u32) -> bool:
+        let .Impl(data) = &block.data else:
+            return false
+        vars := [for _ in 0..block.generics.len() => self.infer.fresh(
+            &mut self.names.pool,
+            GENERAL,
+        )]
+        target := self.names.pool.subst_owner(data.self_ty, block.def, &vars)
+        mark := self.infer.snapshot()
+        fits := self.infer.unify(&mut self.names.pool, target, t).is_none()
+        self.infer.rollback(mark)
+        fits
 
     pub fn declared_here(&self, def: u32) -> bool:
         self.names.module_node(def) == self.names.module_node(self.b.body.item)
@@ -5027,12 +5131,10 @@ impl Ck:
                     report(self, "argument-count", targs, NO_TYPES)
                 return call_value(self, f, args, n)
             .None => pass
-        match self.scope.lookup(text):
-            .Some(b) =>
-                if b.kind != ITEM:
-                    return .Err("call of a name that is no item")
-                c := Member { def: b.value, written }
-                return self.call_item(&c, args, n, want)
+        match self.named_item(name):
+            .Some(def) => return self.call_item(&Member { def, written }, args, n, want)
+            .None if self.scope.lookup(text).is_some() =>
+                return .Err("call of a name that is no item")
             .None => pass
         match self.primitive(text):
             .Some(to) if written.is_empty() => self.conversion(to, args, n)
@@ -6382,6 +6484,7 @@ impl Ck:
             z := ck.zonk(t)?
             ck.b.body.ty[i] = z
             tag := ck.b.body.tags[i]
+            ck.move_to(usize(ck.b.body.syn[i]))
             if ck.closers.contains(&word(i)):
                 copied.push(false)
             else:

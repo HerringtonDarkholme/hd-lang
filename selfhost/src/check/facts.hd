@@ -24,6 +24,7 @@ use pkg.check.body.{
     is_plain,
     plain,
     scope_generics,
+    move_to,
 }
 use pkg.check.default.DEFAULT
 use pkg.check.lends.Lent
@@ -115,6 +116,7 @@ pub fn checker(
         return .Err("lifetime, row or constant parameter")
     names := m.u.names
     outer := Owner { def: NONE, self_ty: .None }
+    move_to(m, to.node)
     let mut ck = Ck {
         m,
         names,

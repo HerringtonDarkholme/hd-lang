@@ -323,9 +323,6 @@ pub struct Proved:
 
 pub struct Bounds:
     pub u: *mut Unit
-    ## Whether a body of the module declares a trait or an implementation,
-    ## which the units read leave out.
-    local_traits: bool
     view: *mut ImplView
     decls: *Decls
     global: *mut GlobalMemo
@@ -377,7 +374,7 @@ pub struct Bounds:
     ## (`trait.assoc.projection.cycle`, `trait.assoc.projection.depth`).
     pub unsettled: (u32, bool)? = .None
 
-pub fn bounds(u: *mut Unit, local_traits: bool = false) -> Bounds:
+pub fn bounds(u: *mut Unit) -> Bounds:
     known := &u.names.known
     traits := SealedTraits {
         any: known.any,
@@ -429,7 +426,6 @@ pub fn bounds(u: *mut Unit, local_traits: bool = false) -> Bounds:
     Bounds {
         slots: layouts(u, known.suspend),
         u,
-        local_traits,
         view: box(view),
         decls: box(Decls { u, traits, missing: box(Set::new()), contained: box(contained()) }),
         global: box(global_memo()),
@@ -441,6 +437,32 @@ pub fn bounds(u: *mut Unit, local_traits: bool = false) -> Bounds:
     }
 
 impl Bounds:
+    ## From here on a proof sees only the local implementations whose extent
+    ## among `extents` holds the byte that [`Bounds.see_at`] says
+    ## (`trait.impl.local.lookup`); each one with no extent.
+    pub fn hide(&mut self, extents: Map[u32, (u32, u32)]) -> void:
+        if extents.is_empty() && self.view.hidden.extents.is_empty():
+            return
+        self.view.hidden.extents = extents
+        self.global.forget()
+
+    ## Moves to the byte `at` of the module. [`Bounds.forget`] is owed when
+    ## that one sees other local implementations.
+    pub fn see_at(&mut self, at: u32) -> void:
+        self.view.hidden.at = at
+
+    ## The byte of the module that proofs are asked at.
+    pub fn seen_from(&self) -> u32:
+        self.view.hidden.at
+
+    ## Forgets what was proved.
+    pub fn forget(&mut self) -> void:
+        self.global.forget()
+
+    ## Whether the local implementation `def` is not seen here.
+    pub fn hides(&self, def: u32) -> bool:
+        self.view.hidden.hides(def)
+
     ## Starts the environment of the body of the function or method `def`:
     ## the bounds of its implementation's parameters, of its own, and its
     ## `where` conditions.
@@ -904,9 +926,13 @@ impl Bounds:
         self.unplanned.clear()
         self.global.forget()
         for d in wanted:
-            # The check of a template may ask for goals of its own.
-            steps := self.u.plans?.steps(d)?
-            self.plans[d] = steps
+            # The check of a template asks for goals of its own, amid this
+            # body's.
+            plans := self.u.plans?
+            body := self.u.names.pool.suspend_body()
+            steps := plans.steps(d)
+            self.u.names.pool.resume_body(body)
+            self.plans[d] = steps?
         .Some(true)
 
     # The solver's answer to `goal` once every unit it asks for is read.
@@ -1149,8 +1175,6 @@ impl Bounds:
                     .None => pass
             of := self.u.names.pool.intern_ty(&.Assoc(assoc, trait_, self_ty, full))
             return (of, false)
-        if self.local_traits:
-            return (t, false)
         if self.u.names.pool.list_len(args) >= self.arity(trait_):
             match self.judge(TraitRef { trait_, self_ty, args }):
                 .Proves(p) =>

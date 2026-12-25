@@ -94,6 +94,8 @@ fn blame(h: &mut Heads, item: u32, code: string, span: Span, message: string) ->
 pub fn check_impl(h: &mut Heads, it: &Item) -> void:
     let .Impl(data) = &it.data else:
         return
+    if h.locals.impls.contains_key(&it.def) && is_impl(data.kind) && !involves_local(h, data):
+        return
     template := data.kind == TUPLE_TEMPLATE || data.kind == UNION_TEMPLATE
     if data.trait_def == NONE || !is_impl(data.kind) || template:
         return
@@ -105,10 +107,15 @@ pub fn check_impl(h: &mut Heads, it: &Item) -> void:
         drop_on_copy(h, data.self_ty)
     if data.trait_def == closing:
         closes(h, data.self_ty)
-    # A local implementation's supertraits are those implemented where it is
-    # declared, which the check of its body asks (`names.member.known-impl`).
-    if !h.names.is_local(it.def):
-        supertraits(h, data)
+    match h.locals.impls.get(&it.def).copied():
+        .Some((lo, _)) =>
+            # A local implementation's supertraits are those implemented where
+            # it is declared (`names.member.known-impl`).
+            h.bounds.hide(h.locals.impls.clone())
+            h.bounds.see_at(lo)
+            supertraits(h, data)
+            h.bounds.hide({})
+        .None => supertraits(h, data)
     if data.kind == WRITTEN:
         assoc_bounds(h, data)
     if data.kind == DELEGATED:
@@ -117,6 +124,22 @@ pub fn check_impl(h: &mut Heads, it: &Item) -> void:
     if data.kind == DERIVED:
         newtype_base(h, data, bound)
         newtype_positions(h, data)
+
+# Whether the implementation `data` inside a body is of a type or a trait
+# that a body declares too (`trait.impl.local.nonlocal`); reports it if not.
+fn involves_local(h: &mut Heads, data: &ImplData) -> bool:
+    target := match h.names.pool.adt(data.self_ty):
+        .Some((def, _)) => h.names.is_local(def)
+        .None => h.names.pool.has_poison(data.self_ty)
+    if target || (data.trait_def != NONE && h.names.is_local(data.trait_def)):
+        return true
+    message := if data.trait_def == NONE:
+        # `trait.impl.local.inherent`
+        "a local inherent implementation must target a local type"
+    else:
+        "implementing ${h.names.display_name(data.trait_def)} for ${h.show(data.self_ty)} belongs at module scope; a local implementation involves a local type or trait"
+    h.report(0, "local-impl-nonlocal-pair", message)
+    false
 
 # `module.rt.drop.not-copy`: a declaration with a `Drop` is not `Copy` for any
 # arguments, or a copy would run the hook again.

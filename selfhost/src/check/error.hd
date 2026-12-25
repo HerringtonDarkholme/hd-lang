@@ -23,6 +23,7 @@ use pkg.check.body.{
     generic_scope,
     plain,
     scope_generics,
+    move_to,
 }
 use pkg.check.goals.unmet
 use pkg.check.part.{ERROR_CAUSE, ERROR_FROM, ERROR_MESSAGE}
@@ -160,6 +161,7 @@ fn error_body(
     # Two variants of one name are an error.
     if t.shape.len() != t.fields.len():
         return .Err("name declared twice")
+    move_to(m, t.line)
     let mut ck = Ck {
         m,
         names: m.u.names,

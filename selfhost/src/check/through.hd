@@ -16,12 +16,7 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
     if !ck.m.knows_traits:
         return .Err("trait in scope that cannot be read")
     let mut found: Member? = .None
-    let .Some(declared) = (
-        ck.m.by_method.get(&name)
-            .map(fn(l: &List[(u32, u32)]) -> List[(u32, u32)]: l.clone())
-    ) else:
-        return .Ok(.None)
-    for (trait_, def) in declared:
+    for (trait_, def) in ck.traits_with(name):
         if by_value && ck.receiver_kind(def).is_err():
             # An associated function is no method.
             continue

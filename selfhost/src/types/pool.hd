@@ -479,6 +479,14 @@ let LOCAL_ROW: u32 = 0x7FFFFFF
 pub fn is_local(id: u32) -> bool:
     id & LOCAL != 0
 
+## The local tier of a body that waits for the check of others
+## ([`Pool.suspend_body`]).
+pub struct OpenBody:
+    local: Cols
+    index: IdTable
+    generation: u32
+    open: bool
+
 ## The pool: the global tier, which every body shares, and the local tier
 ## of the body being checked, which [`Pool.begin_body`] empties.
 pub struct Pool:
@@ -487,6 +495,8 @@ pub struct Pool:
     local: Cols
     local_index: IdTable
     generation: u32
+    # The generation of the last body begun.
+    bodies: u32
     ## Whether a body is open, so its variables may be interned.
     in_body: bool
     # The pool left where [`Pool.take`] took one from.
@@ -506,6 +516,7 @@ pub fn new_pool() -> Pool:
         local: cols(),
         local_index: id_table(),
         generation: 0,
+        bodies: 0,
         in_body: false,
         taken: false,
         work: 0,
@@ -532,6 +543,7 @@ impl Pool:
                 local: cols(),
                 local_index: id_table(),
                 generation: 0,
+                bodies: 0,
                 in_body: false,
                 taken: true,
                 work: 0,
@@ -544,12 +556,32 @@ impl Pool:
     pub fn begin_body(&mut self) -> void:
         self.local = cols()
         self.local_index = id_table()
-        self.generation = (self.generation + 1) & GEN_MASK
+        self.bodies = (self.bodies + 1) & GEN_MASK
+        self.generation = self.bodies
         self.in_body = true
 
     ## Ends the body's local tier: interning a variable is an error again.
     pub fn end_body(&mut self) -> void:
         self.in_body = false
+
+    ## Sets the open body's local tier aside for the check of other bodies,
+    ## which a proof of this one asks for: [`Pool.resume_body`] takes it back.
+    ## Cost: a move of the columns.
+    pub fn suspend_body(&mut self) -> OpenBody:
+        body := OpenBody {
+            local: replace(&mut self.local, cols()),
+            index: replace(&mut self.local_index, id_table()),
+            generation: self.generation,
+            open: self.in_body,
+        }
+        self.in_body = false
+        body
+
+    pub fn resume_body(&mut self, body: OpenBody) -> void:
+        self.local = body.local
+        self.local_index = body.index
+        self.generation = body.generation
+        self.in_body = body.open
 
     ## Items in the global tier, as the run's metrics report them.
     pub fn item_count(&self) -> u32:

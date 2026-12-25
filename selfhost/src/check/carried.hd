@@ -30,6 +30,14 @@ pub struct Carried:
     refused_here: Map[u32, Refused] = {}
     body: usize = 0
 
+impl Carried:
+    ## Forgets the answers, which a local implementation may change.
+    pub fn forget(&mut self) -> void:
+        self.known = {}
+        self.refused = {}
+        self.here = {}
+        self.refused_here = {}
+
 # Whether `t` is solved and no deeper than the language takes.
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
     if !rigid(pool, t):

@@ -39,6 +39,7 @@ use pkg.resolve.state.{
     ConstEntry,
     FN_PARAMS,
     GENERIC_PARAMS,
+    Gen,
     Lower,
     NameEntry,
     Param,
@@ -616,46 +617,57 @@ pub fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
             l.error(e.code, span, e.message)
             POISON
 
-# The parameter `name` around a local declaration, as in scope here.
-fn outer_arg(l: &Lower, name: u32) -> u32?:
-    match l.gn.ty_named(name):
+# The parameter `name` around a local declaration, as in the scope `gn`.
+fn outer_arg(names: *mut Names, gn: &Gen, name: u32) -> u32?:
+    match gn.ty_named(name):
         .Some(t) => return .Some(t)
         .None => pass
-    if l.gn.self_ty.is_some() && l.names.text(name) == "Self":
+    if gn.self_ty.is_some() && names.text(name) == "Self":
         # The enclosing trait's `Self`, in its own body.
-        return l.gn.self_ty
-    match l.gn.consts.last_index(name):
+        return gn.self_ty
+    match gn.consts.last_index(name):
         .Some(i) =>
-            c := l.gn.consts.items[i]
-            return .Some(l.names.pool.intern_ty(&.Param(c.owner, c.index)))
+            c := gn.consts.items[i]
+            return .Some(names.pool.intern_ty(&.Param(c.owner, c.index)))
         .None => pass
-    i := l.gn.rows.last_index(name)?
-    r := l.gn.rows.items[i]
-    .Some(l.names.pool.generic_param(r.owner, r.index, true))
+    i := gn.rows.last_index(name)?
+    r := gn.rows.items[i]
+    .Some(names.pool.generic_param(r.owner, r.index, true))
 
-# `args` written for `def`, after the type, const and row parameters it
-# takes from around it (`names.local-type.refs`), each the one of the same
-# name in scope here. One not in scope is an enclosing parameter a local
-# impl does not take (`names.local-type.refs.impl`).
-fn with_outer_args(l: &mut Lower, def: u32, args: &List[u32], span: Span) -> List[u32]:
-    let .Some(gs) = l.u.generics_of(def) else:
-        return args.clone()
+## The type, const and row parameters that the declaration `def` with the
+## parameters `gs` takes from around it (`names.local-type.refs`), each the
+## one of the same name in the scope `gn`; and the error of the first that is
+## not in scope, an enclosing parameter that a local implementation does not
+## take (`names.local-type.refs.impl`).
+pub fn outer_args(
+    names: *mut Names,
+    gn: &Gen,
+    def: u32,
+    gs: &List[Generic],
+) -> (List[u32], string?):
     let mut out: List[u32] = []
-    let reported = false
+    let missing: string? = .None
     for g in gs.iter():
         if !g.outer:
             break
-        t := outer_arg(l, g.name)
-        if t.is_none() && !reported:
-            owner := l.names.display_name(def)
-            name := l.names.text(g.name)
-            l.error(
-                "local-impl-outer-parameter",
-                span,
+        t := outer_arg(names, gn, g.name)
+        if t.is_none() && missing.is_none():
+            owner := names.display_name(def)
+            name := names.text(g.name)
+            missing = .Some(
                 "`$owner` takes the enclosing parameter `$name`, which this local impl does not take; $ONLY_THROUGH",
             )
-            reported = true
         out.push(t.unwrap_or(POISON))
+    (out, missing)
+
+# `args` written for `def`, after the parameters it takes from around it.
+fn with_outer_args(l: &mut Lower, def: u32, args: &List[u32], span: Span) -> List[u32]:
+    let .Some(gs) = l.u.generics_of(def) else:
+        return args.clone()
+    let (taken, missing) = outer_args(l.names, &l.gn, def, &*gs)
+    for message in missing:
+        l.error("local-impl-outer-parameter", span, message)
+    let mut out = taken
     out.extend(args.clone())
     out
 

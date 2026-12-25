@@ -79,6 +79,10 @@ pub struct Locals:
     by_name: Map[u32, Innermost] = {}
     ## The first declaration of each name in each suite.
     first_in_suite: Map[(usize, u32), usize] = {}
+    ## Where each local implementation is seen (`trait.impl.local.lookup`).
+    pub impls: Map[u32, (u32, u32)] = {}
+    # The first and last bytes of those extents, sorted.
+    ends: List[u32] = []
 
 impl Locals:
     ## The block-local declarations among `heads`, indexed.
@@ -93,6 +97,9 @@ impl Locals:
             item := LocalItem { def: h.def, name, kind: h.kind, lo: l.lo, hi: l.hi, suite: l.suite }
             out.items.push(item)
             if h.kind == IMPL:
+                out.impls[h.def] = (l.lo, l.hi)
+                out.ends.push(l.lo)
+                out.ends.push(l.hi)
                 continue
             if !named.contains_key(&name):
                 named[name] = []
@@ -102,7 +109,14 @@ impl Locals:
                 out.first_in_suite[key] = i
         for (name, extents) in &named:
             out.by_name[*name] = Innermost::new(extents)
+        out.ends.sort()
         out
+
+    ## Which stretch of the module byte `at` is in, between the starts and
+    ## the ends of local implementations: two bytes of one stretch see the
+    ## same ones.
+    pub fn stretch(&self, at: u32) -> usize:
+        self.ends.partition_point(fn(e): *e <= at)
 
     ## The declaration `name` finds at byte `at`: its definition and kind.
     pub fn at(&self, name: u32, at: u32) -> (u32, u8)?:

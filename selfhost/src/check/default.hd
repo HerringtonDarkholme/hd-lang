@@ -17,6 +17,7 @@ use pkg.check.body.{
     PAST_FUEL,
     generic_scope,
     scope_generics,
+    move_to,
 }
 use pkg.check.part.DEFAULT_PART
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
@@ -123,6 +124,7 @@ fn default_body(
         _ => pass
     own := item.own_generics()
     ty := slots.all[k]._1
+    move_to(m, e)
     let mut ck = Ck {
         m,
         names: m.u.names,

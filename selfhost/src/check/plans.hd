@@ -107,7 +107,10 @@ tests:
     # How the check of `f`, which shows an `x` of type `ty`, ended.
     fn shown(ty: string, member: string = "[F < Show]") -> string:
         head := shows(member)
-        let (unit, bodies) = std_bodies("${head}pub fn f(x: $ty) -> i64: x.show()\n")
+        # The proof asks for the check of the template amid the body of `f`,
+        # which has a type that is not known yet.
+        body := "    k := 1\n    n := x.show()\n    n + k\n"
+        let (unit, bodies) = std_bodies("${head}pub fn f(x: $ty) -> i64:\n$body")
         at := bodies.iter().position(fn(c): unit.names.display_name(c.def) == "f").unwrap_or(0)
         last := &bodies[at]
         match &last.body:

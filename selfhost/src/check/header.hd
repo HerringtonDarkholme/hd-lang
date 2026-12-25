@@ -107,6 +107,8 @@ pub struct Heads:
     pub too_complex: bool = false
     # The slots of the item with a `trait-resolution-depth`.
     deep: Set[u32] = Set::new()
+    ## The module's declarations inside bodies.
+    pub locals: *Locals
     ## How many references each type holds.
     pub slots: SlotCounts
     ## The types walked so far, for cost tests.
@@ -244,8 +246,10 @@ fn module_errors(
     if items.is_empty():
         in_order(&mut rows)
         return Declared { rows, left: [], work: 0 }
+    locals := box(Locals::new(u.names, heads))
     let mut h = Heads {
         u,
+        locals,
         names: u.names,
         bounds: solver,
         item: items[0],
@@ -274,7 +278,6 @@ fn module_errors(
             for name in src.name(f):
                 def := u.names.child(head.def, MEMBER, src.text(name))
                 _ := nodes.get_or_insert(def, (f, tested))
-    locals := box(Locals::new(u.names, heads))
     let mut seen: Set[u32] = Set::new()
     for it in items:
         # A name declared twice is an error already, and one definition.

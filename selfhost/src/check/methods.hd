@@ -67,7 +67,7 @@ pub fn opaque_method(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[Decli
     ck.m.bounds.add_bound(t, bound)
     if ck.m.bounds.breaks():
         return .Ok(OPAQUE)
-    for (trait_, _) in ck.m.by_method.get(&name).map(fn(l): l.clone()).unwrap_or([]):
+    for (trait_, _) in ck.traits_with(name):
         let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
             return .Ok(OPAQUE)
         vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
@@ -131,7 +131,7 @@ pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.{judge as says, with_std}
+    use pkg.check.alone.{judge as says, told, with_std}
     use pkg.check.report.placed_errors
 
     it("takes the one trait that a type implements"):
@@ -214,3 +214,47 @@ tests:
             ),
         ]:
             assert_equal(placed_errors([], head, source), says, reason=source)
+
+    it("calls the methods of types, traits and implementations that a body declares"):
+        types := "trait Listed_:\n    fn listed_(&self) -> i32\n\nfn f[T](x: T) -> i32:\n    struct Cell:\n        value: T\n    let c = Cell { value: x }\n"
+        for (rule, source, says) in [
+            # names.local-type.refs
+            (
+                "names.local-type.refs",
+                "$types    impl Cell:\n        fn one(&self) -> i32: 1\n    c.one()\n",
+                "",
+            ),
+            (
+                "trait.avail.scope",
+                "$types    trait Named:\n        fn named(&self) -> i32: 2\n    impl Named for Cell\n    c.named()\n",
+                "",
+            ),
+            # trait.impl.local.lookup
+            (
+                "trait.impl.local.lookup",
+                "$types    n := c.one()\n    impl Cell:\n        fn one(&self) -> i32: 1\n    n\n",
+                "8 unknown-method",
+            ),
+            (
+                "trait.impl.local.lookup",
+                "$types    if true:\n        impl Listed_ for Cell:\n            fn listed_(&self) -> i32: 1\n    c.listed_()\n",
+                "11 unknown-method",
+            ),
+            (
+                "trait.impl.local.lookup",
+                "$types    impl Listed_ for Cell:\n        fn listed_(&self) -> i32: 1\n    c.listed_()\n",
+                "",
+            ),
+            # Each argument of a type may have a method of the name.
+            (
+                "trait.own.inherent",
+                "struct Box[T]:\n    x: T\n\nimpl Box[i32]:\n    fn go(&self) -> i32: 1\n\nimpl Box[bool]:\n    fn go(&self) -> bool: true\n\nfn f(b: Box[bool]) -> bool: b.go()\n",
+                "",
+            ),
+            (
+                "trait.own.inherent",
+                "struct Box[T]:\n    x: T\n\nimpl Box[i32]:\n    fn go(&self) -> i32: 1\n\nimpl Box[bool]:\n    fn go(&self) -> bool: true\n\nfn f(b: Box[string]) -> bool: b.go()\n",
+                "10 unknown-method",
+            ),
+        ]:
+            assert_equal(told([], source), says, reason="$rule: $source")

@@ -40,8 +40,6 @@ pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
 ##
 ## Cost: a trial for each head that may fit, up to the second that does.
 pub fn one_impl(ck: &mut Ck, goal: TraitRef) -> bool:
-    if ck.m.local_traits:
-        return false
     self_ty := ck.infer.resolve(&mut ck.names.pool, goal.self_ty)
     given := ck.names.pool.list_items(goal.args)
     args := [for a in given => ck.infer.resolve(&mut ck.names.pool, a)]
@@ -127,8 +125,6 @@ pub fn choose(ck: &mut Ck, goal: TraitRef) -> Result[(u32, u32), Declined]:
 ## What the solver says of `goal`, whose types are solved as far as they
 ## are known. Nothing is learned.
 pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
-    if ck.m.local_traits:
-        return .Err("goal beside a local trait or implementation")
     ck.assume()
     let of = goal
     if ck.names.pool.has_assoc(goal.self_ty) || ck.names.pool.has_assoc(goal.args):
@@ -171,8 +167,6 @@ pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
         _ => return .Err("implementations of a type that declares none")
     if ck.names.pool.has_assoc(at):
         return .Err("projection in a goal")
-    if ck.m.local_traits:
-        return .Err("goal beside a local trait or implementation")
     ck.assume()
     found := ck.m.bounds.keys(at, trait_).ok_or("implementations of a trait")?
     let mut out: List[u32] = []
